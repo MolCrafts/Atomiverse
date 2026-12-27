@@ -1,0 +1,7 @@
+chapter = "multiscale.md"
+label = "CHELPG ESP charges"
+scope = "C++ RHF/6-31G* water and supplied potentials. Python CPU grid and retained RHF fit."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived h2o_esp replay checks charges, potentials and residuals against PySCF 2.15.1. Live benchmark rows pending."

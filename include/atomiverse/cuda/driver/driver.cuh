@@ -88,6 +88,7 @@
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
 #include "atomiverse/cuda/driver/criterion.cuh"
+#include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -379,7 +380,13 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             units::require_frame_units(frame, this->units_.style);
         if (!this->backend_)
             this->backend_ = std::make_unique<typename Base::BackendT>();
-        this->backend_->init();
+        // Evaluate retrieves immediately after its only step. Retrieval
+        // checks the device fault record before publishing results, so no
+        // later step can consume a poll from the pinned ring.
+        if constexpr (kind_of(PhaseEnum{}) == PhaseKind::Evaluate)
+            this->backend_->init_pass_();
+        else
+            this->backend_->init();
         // LAMMPS `units`: one style for the run, on the Context before any
         // component builds.
         this->backend_->context().units =
@@ -435,6 +442,22 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
         }
     }
 
+    // Keep the same mutation lock across host votes and device policy launches.
+    struct DispatchGuard {
+        Driver& driver;
+        bool previous;
+        const bool* lock;
+        explicit DispatchGuard(Driver& d)
+            : driver(d), previous(d.launching_), lock(d.mutation_lock_) {
+            d.launching_ = true;
+            d.mutation_lock_ = &d.launching_;
+        }
+        ~DispatchGuard() {
+            driver.launching_ = previous;
+            driver.mutation_lock_ = lock;
+        }
+    };
+
     /// @brief Dispatch one child iteration without loading over the parent Plan.
     /// The method owns loop-status binding and convergence; this guard owns the
     /// mutation lock, and Backend owns requests, frequencies and stream dispatch.
@@ -444,19 +467,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             || borrowed_frame_ != &frame)
             throw std::logic_error(
                 "CUDA nested driver has no matching live parent");
-        struct Guard {
-            bool& flag;
-            const bool*& lock;
-            bool saved;
-            const bool* saved_lock;
-            ~Guard() {
-                flag = saved;
-                lock = saved_lock;
-            }
-        } guard{launching_, this->mutation_lock_, launching_,
-                this->mutation_lock_};
-        launching_ = true;
-        this->mutation_lock_ = &launching_;
+        DispatchGuard guard{*this};
         borrowed_backend_->execute_phases(
             this->plan_, step, 0, static_cast<int>(this->plan_.slots.size()));
     }
@@ -490,19 +501,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     /// @brief Single iteration through the compiled Plan.
     /// @param iter_index Zero-based iteration index passed to components.
     void step_once(BigInt iter_index) {
-        struct Guard {
-            bool& flag;
-            const bool*& lock;
-            bool saved;
-            const bool* saved_lock;
-            ~Guard() {
-                flag = saved;
-                lock = saved_lock;
-            }
-        } guard{launching_, this->mutation_lock_, launching_,
-                this->mutation_lock_};
-        launching_ = true;
-        this->mutation_lock_ = &launching_;
+        DispatchGuard guard{*this};
         this->backend_->step(iter_index);
     }
 
@@ -543,49 +542,31 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        instead of `this->backend_`.
     Verdict poll_criteria_(BigInt iteration, const cuda::Frame& frame,
                            const cuda::Context& ctx) {
-        struct DispatchGuard {
-            bool& launching;
-            const bool*& lock;
-            bool saved;
-            const bool* saved_lock;
-            ~DispatchGuard() {
-                launching = saved;
-                lock = saved_lock;
-            }
-        } guard{launching_, this->mutation_lock_, launching_,
-                this->mutation_lock_};
-        launching_ = true;
-        this->mutation_lock_ = &launching_;
+        DispatchGuard guard{*this};
         const cuda::LoopState st{iteration, frame, ctx, metrics_};
-        bool stop = status_.stop_requested;
-        bool satisfied = has_convergence_criterion();
-        bool invalid = false;
-        std::string reason;
-        for (auto& h : criteria_) {
-            const Verdict hv = h->verdict(st);
-            if (hv == Verdict::Stop) {
-                if (!stop)
-                    status_.reason = h->name();
-                stop = true;
-            }
-            if (h->contributes_to_convergence()) {
-                satisfied &= hv == Verdict::Converged;
-                if (hv == Verdict::Converged && reason.empty())
-                    reason = h->name();
-            } else if (hv == Verdict::Converged) {
-                invalid = true;
-            }
+        driver::internal::DeviceVerdict decision;
+        decision.stopped = status_.stop_requested;
+        for (std::size_t i = 0; i < criteria_.size(); ++i) {
+            auto* h = criteria_[i];
+            const Verdict vote = h->verdict(st);
+            decision.add(i, vote, h->contributes_to_convergence());
         }
-        if (invalid)
+        return publish_verdict_(decision);
+    }
+
+    /// Publish a completed vote from host polling or device retrieval.
+    Verdict publish_verdict_(const driver::internal::DeviceVerdict& decision) {
+        if (decision.invalid)
             throw std::logic_error(
                 "Criterion returned Converged without declaring "
                 "contributes_to_convergence()");
-        status_.converged = !stop && satisfied;
-        status_.stop_requested = stop;
-        if (status_.converged)
-            status_.reason = std::move(reason);
-        return stop ? Verdict::Stop
-                    : (satisfied ? Verdict::Converged : Verdict::Continue);
+        const Verdict result = decision.result();
+        status_.converged = result == Verdict::Converged;
+        status_.stop_requested = result == Verdict::Stop;
+        if (result != Verdict::Continue
+            && decision.reason != driver::internal::DeviceVerdict::none)
+            status_.reason = criteria_[decision.reason]->name();
+        return result;
     }
 
     /// @brief Mutable handle to this loop's iteration status (for the per-iteration
@@ -604,11 +585,12 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        require_*. Single pass over `pending_`.
     struct InfraScan {
         bool has_neighbor_list = false; ///< A NeighborProvider is registered.
-        bool has_energy = false;        ///< Some plugin provides_energy().
-        bool has_force = false;         ///< Some plugin provides_force().
-        bool has_integrator = false;    ///< An Integrator kind is registered.
-        bool has_optimizer = false;     ///< An Optimizer kind is registered.
-        bool has_hessian = false;       ///< Some plugin provides_hessian().
+        bool has_charge_updater = false;
+        bool has_energy = false;     ///< Some plugin provides_energy().
+        bool has_force = false;      ///< Some plugin provides_force().
+        bool has_integrator = false; ///< An Integrator kind is registered.
+        bool has_optimizer = false;  ///< An Optimizer kind is registered.
+        bool has_hessian = false;    ///< Some plugin provides_hessian().
         std::string neighbor_consumer_name; ///< First NeighborConsumer.
     };
 
@@ -620,6 +602,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     InfraScan scan_pending_infra_() const {
         InfraScan s;
         for_each_pending([&](const cuda::Component& c) {
+            if (c.updates_owned_charges())
+                s.has_charge_updater = true;
             if (c.provides_energy())
                 s.has_energy = true;
             if (c.provides_force())

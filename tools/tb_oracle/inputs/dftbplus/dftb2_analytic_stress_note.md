@@ -5,12 +5,11 @@
 **oracle:** dftb+ (stress **module boundary** / literature)  
 **oracle_version:** formula-level (Hourahine et al. 2020; Elstner 1998); no DFTB+ binary on Arrhenius login modules at pin time
 
-## Why not a bit-identical DFTB+ number?
+## Scope
 
-1. ATV `basis_data/dftb_mio_tables.h` is an in-tree **mio-style sketch** (H/C/N/O
-   hoppings / Hubbard / exponential repulsive), **not** a DFTB.org mio-1-1
-   `.skf` dump. Absolute \(E\)/\(\sigma\) vs DFTB+ + mio-1-1 is a different slug.
-2. No `dftb+` / DFTB+ Lmod module on this host at wave-2 pin time.
+The isolated water case checks diagonal strain derivatives on the
+transcribed mio-1-1 tables. For a DFTB+ 26.1 mechanical tensor, use the
+periodic `dftb2-ewald-gamma/shear.hsd` deck.
 
 ## What is pinned
 

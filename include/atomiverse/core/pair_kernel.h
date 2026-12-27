@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <type_traits>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_PAIR_HD __host__ __device__
@@ -358,7 +359,15 @@ struct LJKernel {
         const T sr2 = T(sigma_sq) * inv_r2;
         const T sr6 = sr2 * sr2 * sr2;
         const T sr12 = sr6 * sr6;
-        const T fpair = T(24.0) * T(eps) * (T(2.0) * sr12 - sr6) * inv_r2;
+        // Round the FP64 force polynomial once, as in the CPU LJ walk.
+        // Sharing the rounded energy product loses the residual when
+        // another interaction cancels this force at a stationary point.
+        T radial;
+        if constexpr (std::is_same_v<T, double>)
+            radial = std::fma(2.0 * sr6, sr6, -sr6);
+        else
+            radial = T(2.0) * sr12 - sr6;
+        const T fpair = T(24.0) * T(eps) * radial * inv_r2;
         const T energy = T(4.0) * T(eps) * (sr12 - sr6) - T(v_shift);
         return {fpair, energy};
     }
@@ -387,7 +396,8 @@ struct CoulKernel {
     ATV_PAIR_HD double cutoff() const { return cutoff_sq; }
 
     template <class T>
-    ATV_PAIR_HD PairContribution<T> raw(T r2, T qi, T qj) const {
+    ATV_PAIR_HD PairContribution<T> raw(T r2, T qi, T qj,
+                                        T excluded = T(0)) const {
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
         // One reciprocal square root instead of a square root and two
         // divisions; a combined tile term shares it with its LJ part.
@@ -402,7 +412,7 @@ struct CoulKernel {
 #endif
         const T grij = T(alpha) * r;
         const T expm2 = av_exp(-grij * grij);
-        const T erfcv = av_erfc_exp(grij, expm2);
+        const T erfcv = av_erfc_exp(grij, expm2) - excluded;
         const T prefactor = qq;
         const T forcecoul = prefactor * (erfcv + T(kEwaldF) * grij * expm2);
         return {forcecoul * inv_r2, prefactor * erfcv};

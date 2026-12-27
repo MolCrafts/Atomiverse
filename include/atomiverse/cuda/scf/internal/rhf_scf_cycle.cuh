@@ -7,6 +7,7 @@
 /// exactly one stage per call. PySCF `scf.hf.kernel` is the loop shape;
 /// `scf.diis.CDIIS.update` is the mix stage (device CDIIS).
 #pragma once
+#include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
 #include <memory>
 #include <vector>
@@ -24,6 +25,7 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 namespace internal {
+void free_workspace_device(SCFWorkspace& workspace);
 
 /// @brief Private CUDA RHF workspace (not a Driver; owned by RHF only).
 ///
@@ -32,6 +34,9 @@ namespace internal {
 /// `scf::Phase`. The Driver owns iteration and convergence.
 class RhfScfCycle {
   public:
+    /// Transfer device ownership of the standalone response inputs.
+    void detach_reference(SCFWorkspace& reference);
+
     /// @brief RHF from discrete host matrices (no integral pack/bag).
     /// @param S Overlap [n×n].
     /// @param Hcore Core Hamiltonian [n×n, Hartree].
@@ -60,7 +65,7 @@ class RhfScfCycle {
                 const int* atom_of_mol, int n_occ, double tol, int max_iter,
                 double level_shift = 0.0);
 
-    /// @brief Device RHF from ragged Cartesian shells (l ≤ 3).
+    /// @brief Device RHF from ragged Cartesian shells (l ≤ 4).
     ///
     /// Raw table coefficients. See `RHFFockDevice`'s ragged constructor.
     /// @param n_prim_total Length of the flat `alpha` / `coeff` lists.
@@ -72,11 +77,17 @@ class RhfScfCycle {
                 bool spherical = false);
 
     /// @brief One-time device workspace allocation.
-    void build(void* stream, cuda::Frame& frame);
+    /// @param response Static dipole response workspace, if requested.
+    /// @param response_reference Screen ERIs and compensate Fock transforms for RT-TD.
+    void build(void* stream, cuda::Frame& frame, EriPairOrder& order,
+               const double* positions_bohr = nullptr,
+               bool response_reference = false,
+               PolarResponse* response = nullptr);
 
     /// @brief Zero the density and DIIS history before the first stage.
     /// @param stream CUDA stream (cudaStream_t).
-    void begin(void* stream);
+    /// @param gradient_limit Optional RHF occupied–virtual gradient limit [Ha].
+    void begin(void* stream, double gradient_limit = 0);
 
     /// @brief `scf::Phase::fock` — build the unshifted AO Fock.
     void step_fock(void* stream, cuda::Frame& frame, int step);

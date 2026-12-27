@@ -12,6 +12,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/dynamics/distance_constraints.h"
 
 #include <algorithm>
 #include <array>
@@ -284,8 +285,7 @@ void NoseHooverNH::nhc_baro_half(double half_dt) {
     kinetic *= 0.5;
     const double scale = ATV::md::nhc_half_step(
         eta_b_.data(), eta_b_dot_.data(), Q_b_.data(), mpchain_, kinetic,
-        (pdim_ == 3 && !couple_xy_ ? 1 : pdim_) * kT_, kT_, half_dt,
-        pdrag_factor_, eta_b_dotdot_.data());
+        strain_dof() * kT_, kT_, half_dt, pdrag_factor_, eta_b_dotdot_.data());
     for (int axis = 0; axis < 3; ++axis)
         if (couple_axis_[axis])
             eps_dot_[axis] *= scale;
@@ -495,21 +495,21 @@ void NoseHooverNH::kick_v_by_force(const cpu::LaunchContext& ctx,
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
             const double dtfm = dtf / sp_mass[i];
-            sp_vx[i] += dtfm * sp_fx[i];
-            sp_vy[i] += dtfm * sp_fy[i];
-            sp_vz[i] += dtfm * sp_fz[i];
-            sp_x[i] += drift * sp_vx[i];
-            sp_y[i] += drift * sp_vy[i];
-            sp_z[i] += drift * sp_vz[i];
+            sp_vx[i] = std::fma(dtfm, sp_fx[i], sp_vx[i]);
+            sp_vy[i] = std::fma(dtfm, sp_fy[i], sp_vy[i]);
+            sp_vz[i] = std::fma(dtfm, sp_fz[i], sp_vz[i]);
+            sp_x[i] = std::fma(drift, sp_vx[i], sp_x[i]);
+            sp_y[i] = std::fma(drift, sp_vy[i], sp_y[i]);
+            sp_z[i] = std::fma(drift, sp_vz[i], sp_z[i]);
         }
         return;
     }
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i) {
         const double dtfm = dtf / sp_mass[i];
-        sp_vx[i] += dtfm * sp_fx[i];
-        sp_vy[i] += dtfm * sp_fy[i];
-        sp_vz[i] += dtfm * sp_fz[i];
+        sp_vx[i] = std::fma(dtfm, sp_fx[i], sp_vx[i]);
+        sp_vy[i] = std::fma(dtfm, sp_fy[i], sp_vy[i]);
+        sp_vz[i] = std::fma(dtfm, sp_fz[i], sp_vz[i]);
     }
     // KE invalidated; will be recomputed at end_of_step.
 }
@@ -521,46 +521,65 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
     // LAMMPS remap: exp(dto * omega_dot) with dto = dt/2 of this level.
-    const double ax = std::exp(0.5 * dt * eps_dot_[0]);
-    const double ay = std::exp(0.5 * dt * eps_dot_[1]);
-    const double az = std::exp(0.5 * dt * eps_dot_[2]);
+    double half[3];
+    for (int d = 0; d < 3; ++d)
+        half[d] = std::exp(0.5 * dt * eps_dot_[d]);
 
     // Hoisted once for both the owned drift loop and the ghost rescale
     // loop below.
     StorageReal* __restrict sp_x = f.span(kAtom_x);
     StorageReal* __restrict sp_y = f.span(kAtom_y);
     StorageReal* __restrict sp_z = f.span(kAtom_z);
-    const StorageReal* __restrict sp_vx = f.span(kAtom_vx);
-    const StorageReal* __restrict sp_vy = f.span(kAtom_vy);
-    const StorageReal* __restrict sp_vz = f.span(kAtom_vz);
+    const StorageReal* sp_vx = f.span(kAtom_vx);
+    const StorageReal* sp_vy = f.span(kAtom_vy);
+    const StorageReal* sp_vz = f.span(kAtom_vz);
 
     const int total = force_count(ctx);
-    const double half[] = {ax, ay, az};
     Mat3 cell = f.box.cell();
-    // FixNH::remap scales xy with y, and xz/yz with z. Frame stores
-    // lattice vectors in columns, so each column gets its own factor.
-    for (int j = 0; j < 3; ++j)
-        for (int i = 0; i < 3; ++i)
-            cell(i, j) *= half[j];
-
-    if (f.box.is_orthorhombic() || (ax == ay && ay == az)) {
+    if (f.box.is_orthorhombic()
+        || (eps_dot_[0] == eps_dot_[1] && eps_dot_[1] == eps_dot_[2])) {
+        using ATV::md::internal::nh_drift;
+        double strain[3], drift[3];
+        for (int j = 0; j < 3; ++j) {
+            strain[j] = std::expm1(dt * eps_dot_[j]);
+            drift[j] = dt * half[j];
+            for (int i = 0; i < 3; ++i)
+                cell(i, j) = std::fma(cell(i, j), strain[j], cell(i, j));
+        }
+        DistanceConstraints::ShakeChain::apply(
+            ctx.runtime.md.shake, ctx,
+            DistanceConstraints::DiagonalDrift{barostat_ ? &cell : nullptr,
+                                               strain, drift});
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i) {
-            sp_x[i] = (sp_x[i] * ax + sp_vx[i] * dt) * ax;
-            sp_y[i] = (sp_y[i] * ay + sp_vy[i] * dt) * ay;
-            sp_z[i] = (sp_z[i] * az + sp_vz[i] * dt) * az;
+            sp_x[i] = nh_drift<double>(sp_x[i], sp_vx[i], strain[0], drift[0]);
+            sp_y[i] = nh_drift<double>(sp_y[i], sp_vy[i], strain[1], drift[1]);
+            sp_z[i] = nh_drift<double>(sp_z[i], sp_vz[i], strain[2], drift[2]);
         }
+        if (!barostat_)
+            return; // Fixed cell, including its revision.
         // Only owners drift. Their periodic ghosts follow both box remaps.
 #pragma omp parallel for schedule(static) if (total > n)
         for (int i = n; i < total; ++i) {
-            sp_x[i] = sp_x[i] * ax * ax;
-            sp_y[i] = sp_y[i] * ay * ay;
-            sp_z[i] = sp_z[i] * az * az;
+            sp_x[i] = std::fma(sp_x[i], strain[0], sp_x[i]);
+            sp_y[i] = std::fma(sp_y[i], strain[1], sp_y[i]);
+            sp_z[i] = std::fma(sp_z[i], strain[2], sp_z[i]);
         }
     } else {
+        // FixNH::remap scales xy with y, and xz/yz with z. Frame stores
+        // lattice vectors in columns, so each column gets its own factor.
+        for (int j = 0; j < 3; ++j)
+            for (int i = 0; i < 3; ++i)
+                cell(i, j) *= half[j];
         // Both half-remaps preserve fractional coordinates. Since H changes
         // to H D, their Cartesian transform is the same H D H^-1.
         const Mat3 remap = cell * f.box.inv_cell();
+        for (int j = 0; j < 3; ++j)
+            for (int i = 0; i < 3; ++i)
+                cell(i, j) *= half[j];
+        DistanceConstraints::ShakeChain::apply(
+            ctx.runtime.md.shake, ctx,
+            DistanceConstraints::TriclinicDrift{cell, remap, dt});
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < total; ++i) {
             Vec3 r = remap * Vec3{sp_x[i], sp_y[i], sp_z[i]};
@@ -572,9 +591,6 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
             sp_z[i] = r[2];
         }
     }
-    for (int j = 0; j < 3; ++j)
-        for (int i = 0; i < 3; ++i)
-            cell(i, j) *= half[j];
     f.box.set_cell(cell);
 
     // The per-rank slab bounds (sublo/subhi) were set by Backend::set_frame
@@ -604,9 +620,9 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx,
 /// @brief MTK extended (conserved) Hamiltonian — the quantity an exact
 ///        symplectic NPT integrator holds constant. Atom KE + PE +
 ///        barostat KE + both NHC chains' KE/PE + p·V.
-/// @see LAMMPS `FixNH::compute_scalar()` (`src/fix_nh.cpp`) — the same
-///      thermostat+barostat energy LAMMPS adds to PE+KE for its
-///      `econserve` thermo keyword.
+/// @see LAMMPS `FixNH::compute_scalar()` (`src/fix_nh.cpp`), which LAMMPS adds
+///      to PE+KE for its `econserve` thermo keyword; equal except for the
+///      barostat chain under `iso`.
 double NoseHooverNH::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
     const auto& f = ctx.frame;
     // Atom kinetic + potential energy.
@@ -632,9 +648,11 @@ double NoseHooverNH::extended_hamiltonian(const cpu::LaunchContext& ctx) const {
         for (int k = 1; k < mtchain_; ++k)
             H += kT_ * eta_t_[static_cast<std::size_t>(k)];
     }
-    // FixNH::compute_scalar counts each active pressure axis in lkt_press.
+    // The target of nhc_baro_half. FixNH::compute_scalar counts 3 kT for
+    // `iso` although FixNH::nhc_press_integrate drives the chain with 1 kT, so
+    // its `econserve` drifts by 2 kT eta_b[0] and differs from this value.
     if (mpchain_ > 0)
-        H += pdim_ * kT_ * eta_b_[0];
+        H += strain_dof() * kT_ * eta_b_[0];
     for (int k = 1; k < mpchain_; ++k)
         H += kT_ * eta_b_[static_cast<std::size_t>(k)];
     if (pdim_ > 0)
@@ -667,12 +685,14 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
     // and no remap, so one sweep does both and the box revision stays put
     // (nothing keyed to the cell, such as the PPPM influence function, is
     // rebuilt every step).
-    const bool remap = innermost && barostat_;
-    const double drift = innermost && !barostat_ ? step : 0.0;
+    // SHAKE needs the kicked velocities before committing any positions.
+    const bool separate_drift =
+        innermost && (barostat_ || ctx.runtime.md.shake);
+    const double drift = innermost && !separate_drift ? step : 0.0;
 
     if (ctx.at(ATV::md::Phase::initial_integrate) && !outermost) {
         kick_v_by_force(ctx, 0.5 * step, drift);
-        if (remap)
+        if (separate_drift)
             propagate_x_and_box(ctx, step);
     } else if (ctx.at(ATV::md::Phase::initial_integrate)) {
         // Read actual velocities, including changes between run segments.
@@ -711,7 +731,7 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx) {
             scale_v_by_baro(ctx, half_dt);
         }
         kick_v_by_force(ctx, 0.5 * step, drift);
-        if (remap)
+        if (separate_drift)
             propagate_x_and_box(ctx, step);
 
     } else if (ctx.at(ATV::md::Phase::final_integrate)) {

@@ -287,6 +287,10 @@ TEST(PairCoulCut, SetSpecialBondsKeepsIntermolecularPair) {
     EXPECT_NEAR(f.meta.get(kEnergy), e_ref, 1e-12);
 }
 
+TEST(PairCoulCut, LaunchRefreshesFilteredRowsOnSourceChange) {
+    pot_test::expect_filtered_source_change(cpu::PairCoulCut{4});
+}
+
 TEST(PairCoulCut, SetSpecialBondsHalvesOneFourPair) {
     pot_test::expect_half_one_four_weight_halves_energy_and_force(
         [] { return cpu::PairCoulCut(20.0); });
@@ -308,6 +312,25 @@ TEST(PairCoulCut, SetSpecialBondsZeroExcludesOneFourPair) {
     EXPECT_NEAR(f.meta.get(kEnergy), 0.0, 1e-15);
     EXPECT_NEAR(f.span(kAtom_fx)[0], 0.0, 1e-15);
     EXPECT_NEAR(f.span(kAtom_fx)[3], 0.0, 1e-15);
+}
+
+TEST(PairCoulCut, LaunchReadsChangedChargesWithConstantAndShellWeight) {
+    auto f = pot_test::four_atom_chain();
+    auto pairs = pot_test::only_14();
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    cpu::PairCoulCut pair(7);
+    pair.set_special_bonds(0, 0, 0.25).set_coulomb_constant(2);
+    pair.build({ctx, f});
+    for (double charge : {-1.0, 0.0, 0.5}) {
+        f.span(kAtom_charge)[3] = charge;
+        pot_test::zero_forces_energy(f);
+        pair.launch({ctx, f, 0, 0});
+        const double r = f.span(kAtom_x)[3];
+        EXPECT_NEAR(f.meta.get(kEnergy), 0.5 * charge / r, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fx)[0], -0.5 * charge / (r * r), 1e-12);
+    }
+    pair.destroy({ctx, f});
 }
 
 TEST(PairCoulCut, LaunchAppliesForceAndStressRequestsIndependently) {

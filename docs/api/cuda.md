@@ -1,18 +1,27 @@
 # SCF on the CUDA backend
 
-The device RHF, UHF and MP2 methods and the CUDA evaluation entry points.
+The device RHF, RKS, UHF, KUHF, D4 and MP2 methods and the CUDA evaluation entry points.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
 
-::: ATV::cuda::scf::RHF
+--8<-- "cuda-symbols.txt"
 
-::: ATV::cuda::scf::UHF
+For spin-conserving UHF excitations, include
+`atomiverse/cuda/scf/tdhf.cuh`. After a standalone `mf.run(frame)`, use
+`TDA<UHF> td{mf}` and call `td.run(n_states)` before another solve or
+`mf.shutdown()`. Keep `mf` alive while using `td`. The dense solver accepts
+up to 512 spin-conserving singles in total and returns roots above 0.001 Ha.
+The reference requires STO-3G with s and p shells only. You can reuse it
+for successive requests such as `td.run(1)` and `td.run(3)` when at least
+three roots pass the threshold. Each call replaces `td.amplitudes()`. The
+[UHF replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/tddft/uhf-tda.cpp)
+shows how to retrieve both spin blocks with `td.amplitudes()`.
 
-::: ATV::cuda::scf::MP2
+## Harmonic restraints
 
-::: ATV::cuda::scf::SCF
+::: ATV::cuda::bias::HarmonicBias
 
-::: ATV::cuda::Evaluate
+## Vibrations
 
-::: ATV::cuda::single_point
+::: ATV::cuda::vib::Hessian

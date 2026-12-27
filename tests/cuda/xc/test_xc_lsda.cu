@@ -1,6 +1,6 @@
 /// @file tests/cuda/xc/test_xc_lsda.cu
 /// @brief Unit tests of the device LSDA kernels of cuda/xc/xc_lsda.cuh:
-///        `xc_lsda_grid` and `xc_lsda_spin_grid` against the CPU point
+///        `xc_lsda_pw_grid` and `xc_lsda_spin_grid` against the CPU point
 ///        functional `evaluate_xc(XCType::LSDA)` (Slater exchange + VWN5
 ///        correlation, rho < 1e-12 cutoff), and the fixed-tree `xc_energy`
 ///        reduction against a host Kahan sum.
@@ -16,7 +16,7 @@
 using ATV::cpu::xc::evaluate_xc;
 using ATV::cpu::xc::XCType;
 using ATV::cuda::xc::kXcEnergyPartials;
-using ATV::cuda::xc::xc_lsda_grid;
+using ATV::cuda::xc::internal::xc_lsda_pw_grid;
 
 namespace {
 void* dmalloc(size_t bytes) {
@@ -28,13 +28,13 @@ void* dmalloc(size_t bytes) {
 // CPU reference energies are converted to the independent CUDA kernel
 // per-electron test currency; the CPU product kernel returns energy per volume.
 // Host reference: exactly what XCBuilder::step(ws, LSDA) computes per point.
-void host_ref(double rho, double& vxc, double& exc) {
+void host_ref(XCType type, double rho, double& vxc, double& exc) {
     if (rho < 1e-12) {
         vxc = 0.0;
         exc = 0.0;
         return;
     }
-    auto out = evaluate_xc(XCType::LSDA, rho / 2.0, rho / 2.0);
+    auto out = evaluate_xc(type, rho / 2.0, rho / 2.0);
     vxc = out.vrho_alpha;
     exc = out.energy_density / rho;
 }
@@ -64,7 +64,7 @@ struct EnergyCase {
             static_cast<double*>(dmalloc(kXcEnergyPartials * sizeof(double)));
         cudaMemcpy(d_rho, rho.data(), nr * sizeof(double),
                    cudaMemcpyHostToDevice);
-        xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
+        xc_lsda_pw_grid(XCType::LSDA, d_rho, d_vxc, d_exc, nr);
     }
     EnergyCase(const EnergyCase&) = delete;
     EnergyCase& operator=(const EnergyCase&) = delete;
@@ -87,6 +87,27 @@ struct EnergyCase {
 };
 } // namespace
 
+TEST(XcLsda, XcLsdaGridMatchesLibxcAtVacuumBoundary) {
+    // PySCF 2.15.1 / libxc 7.2.2, regressions/scf/rks/water_lsda.json.
+    const double rho[] = {1e-16, 1e-15, 1e-14};
+    const double potential[] = {0, -8.805361364697336e-06,
+                                -4.008572357053007e-05};
+    const double energy[] = {0, -6.612341540046649e-21, -3.009057492787764e-19};
+    auto* data = static_cast<double*>(dmalloc(3 * sizeof(rho)));
+    ASSERT_EQ(cudaMemcpy(data, rho, sizeof(rho), cudaMemcpyHostToDevice),
+              cudaSuccess);
+    ATV::cuda::xc::xc_lsda_grid(data, data + 3, data + 6, 3);
+    double result[6];
+    ASSERT_EQ(
+        cudaMemcpy(result, data + 3, sizeof(result), cudaMemcpyDeviceToHost),
+        cudaSuccess);
+    cudaFree(data);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_NEAR(result[i], potential[i], 1e-12);
+        EXPECT_NEAR(result[i + 3], energy[i] / rho[i], 1e-12);
+    }
+}
+
 TEST(XcLsda, XcLsdaGridMatchesCpuEvaluateXc) {
     // Density sweep: sub-cutoff, tiny, and a realistic range up to ~10.
     std::vector<double> rho;
@@ -108,33 +129,40 @@ TEST(XcLsda, XcLsdaGridMatchesCpuEvaluateXc) {
                          cudaMemcpyHostToDevice),
               cudaSuccess);
 
-    xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
-    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    for (auto type : {XCType::LSDA, XCType::PZ81}) {
+        SCOPED_TRACE(static_cast<int>(type));
+        xc_lsda_pw_grid(type, d_rho, d_vxc, d_exc, nr);
+        ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> vxc(nr), exc(nr);
-    ASSERT_EQ(cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double),
-                         cudaMemcpyDeviceToHost),
-              cudaSuccess);
-    ASSERT_EQ(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
-                         cudaMemcpyDeviceToHost),
-              cudaSuccess);
+        std::vector<double> vxc(nr), exc(nr);
+        ASSERT_EQ(cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double),
+                             cudaMemcpyDeviceToHost),
+                  cudaSuccess);
+        ASSERT_EQ(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
+                             cudaMemcpyDeviceToHost),
+                  cudaSuccess);
 
-    double max_vxc_err = 0, max_exc_err = 0;
-    for (int i = 0; i < nr; ++i) {
-        double ref_vxc, ref_exc;
-        host_ref(rho[i], ref_vxc, ref_exc);
-        // Relative-aware tolerance: values range ~1e-3 … few Hartree. The
-        // residual spread is libdevice vs libm log/atan2/pow, ≲ 1 ulp each.
-        double tv = 1e-12 * std::fmax(1.0, std::abs(ref_vxc));
-        double te = 1e-12 * std::fmax(1.0, std::abs(ref_exc));
-        max_vxc_err = std::max(max_vxc_err, std::abs(vxc[i] - ref_vxc) - tv);
-        max_exc_err = std::max(max_exc_err, std::abs(exc[i] - ref_exc) - te);
-        EXPECT_NEAR(vxc[i], ref_vxc, tv) << "vxc mismatch at rho=" << rho[i];
-        EXPECT_NEAR(exc[i], ref_exc, te) << "exc mismatch at rho=" << rho[i];
+        double max_vxc_err = 0, max_exc_err = 0;
+        for (int i = 0; i < nr; ++i) {
+            double ref_vxc, ref_exc;
+            host_ref(type, rho[i], ref_vxc, ref_exc);
+            // Relative-aware tolerance: values range ~1e-3 … few Hartree. The
+            // residual spread is libdevice vs libm log/atan2/pow, ≲ 1 ulp each.
+            double tv = 1e-12 * std::fmax(1.0, std::abs(ref_vxc));
+            double te = 1e-12 * std::fmax(1.0, std::abs(ref_exc));
+            max_vxc_err =
+                std::max(max_vxc_err, std::abs(vxc[i] - ref_vxc) - tv);
+            max_exc_err =
+                std::max(max_exc_err, std::abs(exc[i] - ref_exc) - te);
+            EXPECT_NEAR(vxc[i], ref_vxc, tv)
+                << "vxc mismatch at rho=" << rho[i];
+            EXPECT_NEAR(exc[i], ref_exc, te)
+                << "exc mismatch at rho=" << rho[i];
+        }
+        // Aggregate margins (negative ⇒ all points within tolerance).
+        EXPECT_LE(max_vxc_err, 0.0);
+        EXPECT_LE(max_exc_err, 0.0);
     }
-    // Aggregate margins (negative ⇒ all points within tolerance).
-    EXPECT_LE(max_vxc_err, 0.0);
-    EXPECT_LE(max_exc_err, 0.0);
 
     cudaFree(d_rho);
     cudaFree(d_vxc);
@@ -152,7 +180,7 @@ TEST(XcLsda, XcLsdaGridDiffersFromPw92Correlation) {
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
-    xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
+    xc_lsda_pw_grid(XCType::LSDA, d_rho, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> exc(nr);
@@ -182,7 +210,7 @@ TEST(XcLsda, XcEnergyMatchesHostKahanSum) {
     double sum = 0, comp = 0;
     for (int i = 0; i < EnergyCase::nr; ++i) {
         double vxc, exc;
-        host_ref(c.rho[i], vxc, exc);
+        host_ref(XCType::LSDA, c.rho[i], vxc, exc);
         double y = c.rho[i] * exc - comp;
         double t = sum + y;
         comp = (t - sum) - y;
@@ -244,74 +272,84 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc) {
                          cudaMemcpyHostToDevice),
               cudaSuccess);
 
-    ATV::cuda::xc::xc_lsda_spin_grid(d_ra, d_rb, d_va, d_vb, d_exc, nr);
-    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    for (auto type : {XCType::LSDA, XCType::PZ81}) {
+        SCOPED_TRACE(static_cast<int>(type));
+        ATV::cuda::xc::xc_lsda_spin_grid(type, d_ra, d_rb, d_va, d_vb, d_exc,
+                                         nr);
+        ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> va(nr), vb(nr), exc(nr);
-    cudaMemcpy(va.data(), d_va, nr * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(vb.data(), d_vb, nr * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
+        std::vector<double> va(nr), vb(nr), exc(nr);
+        cudaMemcpy(va.data(), d_va, nr * sizeof(double),
+                   cudaMemcpyDeviceToHost);
+        cudaMemcpy(vb.data(), d_vb, nr * sizeof(double),
+                   cudaMemcpyDeviceToHost);
+        cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
+                   cudaMemcpyDeviceToHost);
 
-    // An empty or negative channel continues the CPU boundary point linearly
-    // (electronic/vwn5_endpoint.h): e = e(a, 0) + min(m, 0) v_m(a, 0). The
-    // reference is CPU evaluate_xc at the boundary; the majority potential of
-    // a negative minority is the central difference of that continuation.
-    const auto continued = [](double majority, double minority) {
-        const auto edge = evaluate_xc(XCType::LSDA, majority, 0.0);
-        return edge.energy_density + std::min(minority, 0.0) * edge.vrho_beta;
-    };
-    for (int i = 0; i < nr; ++i) {
-        double ra = std::max(0.0, rho_a[i]);
-        double rb = std::max(0.0, rho_b[i]);
-        double ref_va = 0, ref_vb = 0, ref_exc = 0;
-        double fd_slack = 0;
-        if (ra + rb >= 1e-12 && (ra == 0 || rb == 0)) {
-            const bool alpha_major = ra > 0;
-            const double majority = ra + rb;
-            const double minority = alpha_major ? rho_b[i] : rho_a[i];
-            const auto edge = evaluate_xc(XCType::LSDA, majority, 0.0);
-            double v_major = edge.vrho_alpha;
-            if (minority < 0) {
-                // Central difference, or forward where the lower sample
-                // would fall below the 1e-12 vacuum cutoff.
-                const double h = 1e-4 * majority;
-                const bool central = majority - h >= 1e-12;
-                const double lower = central ? majority - h : majority;
-                v_major = (continued(majority + h, minority)
-                           - continued(lower, minority))
-                          / (majority + h - lower);
-                fd_slack = central ? 1e-6 * std::fmax(1.0, std::abs(v_major))
+        // An empty or negative channel continues the CPU boundary point linearly
+        // (electronic/vwn5_endpoint.h): e = e(a, 0) + min(m, 0) v_m(a, 0). The
+        // reference is CPU evaluate_xc at the boundary; the majority potential of
+        // a negative minority is the central difference of that continuation.
+        const auto continued = [type](double majority, double minority) {
+            const auto edge = evaluate_xc(type, majority, 0.0);
+            return edge.energy_density
+                   + std::min(minority, 0.0) * edge.vrho_beta;
+        };
+        for (int i = 0; i < nr; ++i) {
+            double ra = std::max(0.0, rho_a[i]);
+            double rb = std::max(0.0, rho_b[i]);
+            double ref_va = 0, ref_vb = 0, ref_exc = 0;
+            double fd_slack = 0;
+            if (ra + rb >= 1e-12 && (ra == 0 || rb == 0)) {
+                const bool alpha_major = ra > 0;
+                const double majority = ra + rb;
+                const double minority = alpha_major ? rho_b[i] : rho_a[i];
+                const auto edge = evaluate_xc(type, majority, 0.0);
+                double v_major = edge.vrho_alpha;
+                if (minority < 0) {
+                    // Central difference, or forward where the lower sample
+                    // would fall below the 1e-12 vacuum cutoff.
+                    const double h = 1e-4 * majority;
+                    const bool central = majority - h >= 1e-12;
+                    const double lower = central ? majority - h : majority;
+                    v_major = (continued(majority + h, minority)
+                               - continued(lower, minority))
+                              / (majority + h - lower);
+                    fd_slack = central
+                                   ? 1e-6 * std::fmax(1.0, std::abs(v_major))
                                    : 1e-3 * std::abs(v_major) + 1e-12;
+                }
+                ref_va = alpha_major ? v_major : edge.vrho_beta;
+                ref_vb = alpha_major ? edge.vrho_beta : v_major;
+                ref_exc = continued(majority, minority) / majority;
+            } else if (ra + rb >= 1e-12) {
+                auto out = evaluate_xc(type, ra, rb);
+                ref_va = out.vrho_alpha;
+                ref_vb = out.vrho_beta;
+                ref_exc = out.energy_density / (ra + rb);
             }
-            ref_va = alpha_major ? v_major : edge.vrho_beta;
-            ref_vb = alpha_major ? edge.vrho_beta : v_major;
-            ref_exc = continued(majority, minority) / majority;
-        } else if (ra + rb >= 1e-12) {
-            auto out = evaluate_xc(XCType::LSDA, ra, rb);
-            ref_va = out.vrho_alpha;
-            ref_vb = out.vrho_beta;
-            ref_exc = out.energy_density / (ra + rb);
+            const double t = 1e-12 * std::fmax(1.0, std::abs(ref_exc));
+            const double ta =
+                std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_va)),
+                          rho_a[i] > 0 ? fd_slack : 0.0);
+            const double tb =
+                std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_vb)),
+                          rho_b[i] > 0 ? fd_slack : 0.0);
+            EXPECT_NEAR(exc[i], ref_exc, t)
+                << "exc at ra=" << rho_a[i] << " rb=" << rho_b[i];
+            EXPECT_NEAR(va[i], ref_va, ta)
+                << "vxc_a at ra=" << rho_a[i] << " rb=" << rho_b[i];
+            EXPECT_NEAR(vb[i], ref_vb, tb)
+                << "vxc_b at ra=" << rho_a[i] << " rb=" << rho_b[i];
         }
-        const double t = 1e-12 * std::fmax(1.0, std::abs(ref_exc));
-        const double ta = std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_va)),
-                                    rho_a[i] > 0 ? fd_slack : 0.0);
-        const double tb = std::fmax(1e-12 * std::fmax(1.0, std::abs(ref_vb)),
-                                    rho_b[i] > 0 ? fd_slack : 0.0);
-        EXPECT_NEAR(exc[i], ref_exc, t)
-            << "exc at ra=" << rho_a[i] << " rb=" << rho_b[i];
-        EXPECT_NEAR(va[i], ref_va, ta)
-            << "vxc_a at ra=" << rho_a[i] << " rb=" << rho_b[i];
-        EXPECT_NEAR(vb[i], ref_vb, tb)
-            << "vxc_b at ra=" << rho_a[i] << " rb=" << rho_b[i];
-    }
 
-    // ζ = 0 must reproduce the restricted kernel (v_a == v_b).
-    for (int i = 0; i < nr; ++i) {
-        if (std::abs(rho_a[i] - rho_b[i]) < 1e-18
-            && rho_a[i] + rho_b[i] > 1e-12)
-            EXPECT_NEAR(va[i], vb[i], 1e-14);
+        // ζ = 0 must reproduce the restricted kernel (v_a == v_b).
+        for (int i = 0; i < nr; ++i) {
+            if (std::abs(rho_a[i] - rho_b[i]) < 1e-18
+                && rho_a[i] + rho_b[i] > 1e-12)
+                EXPECT_NEAR(va[i], vb[i], 1e-14);
+        }
     }
-
     cudaFree(d_ra);
     cudaFree(d_rb);
     cudaFree(d_va);
@@ -328,15 +366,20 @@ TEST(XcLsda, XcLsdaGridReturnsExactZeroBelowCutoff) {
     auto* d_exc = static_cast<double*>(dmalloc(nr * sizeof(double)));
     cudaMemcpy(d_rho, rho.data(), nr * sizeof(double), cudaMemcpyHostToDevice);
 
-    xc_lsda_grid(d_rho, d_vxc, d_exc, nr);
-    ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
+    for (auto type : {XCType::LSDA, XCType::PZ81}) {
+        SCOPED_TRACE(static_cast<int>(type));
+        xc_lsda_pw_grid(type, d_rho, d_vxc, d_exc, nr);
+        ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> vxc(nr), exc(nr);
-    cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost);
-    cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
-    for (int i = 0; i < nr; ++i) {
-        EXPECT_EQ(vxc[i], 0.0);
-        EXPECT_EQ(exc[i], 0.0);
+        std::vector<double> vxc(nr), exc(nr);
+        cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double),
+                   cudaMemcpyDeviceToHost);
+        cudaMemcpy(exc.data(), d_exc, nr * sizeof(double),
+                   cudaMemcpyDeviceToHost);
+        for (int i = 0; i < nr; ++i) {
+            EXPECT_EQ(vxc[i], 0.0);
+            EXPECT_EQ(exc[i], 0.0);
+        }
     }
     cudaFree(d_rho);
     cudaFree(d_vxc);

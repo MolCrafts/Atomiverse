@@ -1,0 +1,7 @@
+chapter = "dft.md"
+label = "Molecular XDM(BJ)"
+scope = "Neutral restricted H/O STO-3G determinants and supplied free-atom data. Two-body energies and explicit forces at fixed density-derived parameters."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived postg comparisons in regressions/scf/dispersion/molecular-xdm. No live benchmark comparison row."

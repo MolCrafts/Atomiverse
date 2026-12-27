@@ -1,37 +1,49 @@
 # Non-SCC DFTB0
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
+Use DFTB0 for neutral, closed-shell molecules containing H, C, N and O.
+The method uses the mio-1-1 Slater–Koster tables and one generalized
+eigensolve. It omits the self-consistent charge shift.
 
-Case: `ctest -R '^semiempirical/dftb0$'` — sources and oracle record in [`regressions/semiempirical/dftb0/`](../../../regressions/semiempirical/dftb0/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/dftb0 --section <name>`.
+## Energy, Mulliken charges and forces in Python
 
-DFTB0 is closed-shell, non-self-consistent density-functional tight binding:
-the Elstner band energy plus a pair repulsive, on H/C/N/O with static in-tree
-**mio-1-1** Slater–Koster tables. There is no Hubbard \(\gamma\), no
-\(\Delta q\) and no SCC shift on the overlap. The concrete method is
-`cpu::semiempirical::DFTB0` (`run(frame)` / `forces(frame)`; no public
-`*Config`, no `make_*` / `build_*`), mounted on `cpu::Evaluate` at
-`evaluate::Phase::evaluate`. It writes `kEnergy` [eV] and `kAtom_f*` [eV/Å]
-by accumulation (`+=`), so the caller zeros both before `run`.
+Build with `ATV_BUILD_SEMIEMPIRICAL`, `ATV_BUILD_EVALUATE` and
+`ATV_BUILD_PYTHON` enabled. This example evaluates off-equilibrium water.
 
-The case has two CPU sections: `dftb0-h2` pins the H₂ total energy at
-0.74 Å (−18.36635052 eV), and `dftb0-analytic-forces` (below) pins closed-form
-nuclear forces and energies on H₂, H₂O and CO.
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 1.05, -0.26]))
+atoms.insert("y", np.array([0.0, 0.0, 1.0]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(30.0)
+
+method = av.DFTB0()
+forces = method.forces(frame)
+print(method.last_energy(), method.last_charges(), forces)
+```
+
+Standalone `forces(frame)` replaces the energy in eV, charges in e and
+force columns in eV/Å. The returned array has shape `(N, 3)` in input order.
+Positive charge means electron deficiency. Read both accessors immediately
+after the call to avoid a second solve. For energy and charges alone,
+`run(frame)` leaves existing forces untouched. As an evaluator in
+`Evaluate`, DFTB0 adds its energy and requested forces to the other
+contributions and replaces charges.
 
 ## Oracle
 
-**DFTB+ 24.1** only, `SCC = No`, mio-1-1, `PrintForces = Yes`; offline
-transcripts only, nothing executed at ctest time (`oracle: dftb+`,
-`oracle_version: 24.1`). Offline inputs:
-`tools/tb_oracle/inputs/dftbplus/dftb0-analytic-forces/`. Family lock: DFTB
-rows pin to DFTB+ only — OpenMOPAC does not pin DFTB0, xtb does not pin DFTB0,
-and GFN-xTB is not a DFTB3 successor. Roadmap row:
-`docs/roadmap/semiempirical.md` §2 DFTB0 ✓ (analytic F; no SCC γ).
-
-## Build
-
-SE-only closure: `-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON
--DATV_BUILD_REGRESSIONS=ON`, every other method domain and CUDA OFF, in the
-CPU environment (`module load buildenv-gcc/2026.03-mpich`, see `docs/developer/project-contract.md`).
+The [reference record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/dftb0/REFERENCE.md)
+includes DFTB+ 24.1 transcripts and 26.1 pins for two H₂ distances, water
+and CO. The 26.1 comparison also covers 16 urea molecules in an 80 Å box.
+The GEN coordinates use a slightly different Bohr conversion. Follow the
+record when reproducing the printed values.
 
 ## dftb0-analytic-forces — Non-SCC DFTB0 analytic forces — H₂, H₂O, CO (mio-1-1) {#dftb0-analytic-forces}
 
@@ -41,8 +53,6 @@ Forces are the closed-form nuclear gradient of the DFTB0 energy at the
 non-SCC density — Hellmann–Feynman on \(\partial H^0\), Pulay energy-weighted
 density on \(\partial S\), and the pair-repulsive derivative — written onto
 `frame.span(kAtom_f*)` in eV/Å. This is **not** a \(6N\) finite difference.
-Fair wall \(r = T_{\mathrm{ATV}}/T_{\mathrm{DFTB+}} = 0.45\) (cold ATV launch
-vs warm DFTB+), within 10×. Not `perf_exempt`.
 
 ### Method
 
@@ -92,7 +102,7 @@ closed radial form.
 | ---- | ----- |
 | Method | Non-SCC DFTB0, closed shell, integer occupation from valence count |
 | SK | transcribed mio-1-1, all ordered H/C/N/O pairs |
-| DFTB+ | 24.1, `SCC = No`, `PrintForces = Yes`, mio-1-1 |
+| DFTB+ | 24.1 and 26.1, `SCC = No`, `PrintForces = Yes`, mio-1-1 |
 | Cell | Cubic **30 Å** isolation for the four oracle geometries |
 | Units | \(E\) [eV], \(\mathbf{R}\) [Å], \(\mathbf{F}\) [eV/Å] |
 | Ha → eV | \(27.211386245988\) (`kHartreeInEv`) |
@@ -109,7 +119,7 @@ closed radial form.
 | Tilted CO | C (0, 0, 0), O (1.20, 0.15, 0) |
 
 Masses used only as Frame columns (not in the Hamiltonian): H 1.008, C 12.011,
-O 15.999. A fifth geometry, H atoms at 0.20 Å and 7.60 Å inside an **8 Å**
+O 15.999. A separate geometry, H atoms at 0.20 Å and 7.60 Å inside an **8 Å**
 cube, is an ATV minimum-image identity only. DFTB+ `C` geometry does not
 wrap, so that case gates \(F = -\nabla E\) and \(\sum F = 0\), not an
 absolute oracle number.
@@ -220,23 +230,6 @@ gate (H₂ 0.74 Å, \(\sim 2\times10^{-6}\) eV/Å). FD-identity max residual
 \(1.0\times10^{-6}\) eV/Å (wrapped H₂). H₂ 0.74 Å energy
 −18.3663505230 eV, \(\lvert\Delta\rvert = 3\times10^{-9}\) eV from the
 published −18.36635052 eV pin.
-
-### Performance
-
-Fair wall, same thread count. DFTB+ 24.1 single point,
-`OMP_NUM_THREADS=1`, process wall, five repeats. Cold start of the DFTB+
-binary was 0.92 s and is **not** the comparison. ATV is `Evaluate::run`
-in-process chrono inside this section.
-
-| Twin | \(T_{\mathrm{DFTB+}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| H₂ \(R=0.90\) Å, cold ATV vs warm DFTB+ | 0.03 | 0.014 | **0.45** | ✓ | slower reading; first launch includes runtime init |
-| H₂ later repeats | 0.03 | \(< 0.0001\) | \(\sim 0.003\) | ✓ | warm ATV |
-| Off-eq H₂O | 0.04 | 0.0010 | 0.025 | ✓ | warm both |
-| Tilted CO | — | 0.0003 | — | ✓ | no separate DFTB+ median quoted; same binary class |
-
-Gate: \(r = T_{\mathrm{ATV}}/T_{\mathrm{DFTB+}} \le 10\). The binding
-ratio is **0.45** (0.014 / 0.03). Not `perf_exempt`.
 
 ### Limitations
 

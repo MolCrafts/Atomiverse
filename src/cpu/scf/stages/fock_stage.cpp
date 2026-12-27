@@ -64,15 +64,20 @@ void FockStage::build(const cpu::BuildContext& ctx) {
     (void)ctx;
     // One-time allocation of shell-pair lists + (KS) the integration grid,
     // via HamiltonianBuilder's config-free entry.
-    hamiltonian_.prepare(integrals_, is_hf_, grid_level_, n_radial_, n_angular_,
-                         fixed_grid_, ri_, aux_basis_, coulomb_, cfmm_order_,
-                         cfmm_threshold_, max_memory_mb_, mpi_);
+    hamiltonian_.prepare(integrals_, is_hf_, xc_type_, hybrid_alpha_override_,
+                         grid_level_, n_radial_, n_angular_, fixed_grid_, ri_,
+                         aux_basis_, coulomb_, cfmm_order_, cfmm_threshold_,
+                         max_memory_mb_, mpi_);
 }
 
 void FockStage::launch(const cpu::LaunchContext& ctx) {
     if (!ctx.at(ATV::scf::Phase::fock))
         return;
 
+    build_physical_fock_();
+}
+
+void FockStage::build_physical_fock_() {
     if (generalized_) {
         // GHF spinor Fock: F^{σσ'} = δ_{σσ'}(h + J[P^αα+P^ββ]) − K[P^{σσ'}].
         // The common exact engine contracts each working-basis spin block;
@@ -118,8 +123,7 @@ void FockStage::launch(const cpu::LaunchContext& ctx) {
     // to the shared HamiltonianBuilder core, so the outputs are bit-identical to
     // the shipping solver path when pcm_ is null.
     const internal::FockResult result = hamiltonian_.step(
-        integrals_, restricted_, is_hf_, xc_type_, hybrid_alpha_override_,
-        P_alpha_, P_beta_, functional_);
+        integrals_, restricted_, P_alpha_, P_beta_, functional_);
 
     F_alpha_ = result.F_alpha;
     F_beta_ = result.F_beta;

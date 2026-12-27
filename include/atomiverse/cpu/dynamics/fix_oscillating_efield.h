@@ -1,13 +1,13 @@
 /// @file cpu/dynamics/fix_oscillating_efield.h
 /// @brief CPU oscillating (AC) uniform external electric field — LAMMPS variable `fix efield`.
 #pragma once
-#include "atomiverse/core/unit_system.h"
+#include "atomiverse/core/internal/force_argument_revision.h"
+#include "atomiverse/core/oscillating_efield.h"
 
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include <cmath>
 #include <stdexcept>
 
-#include <cmath>
 #include <string>
 #include <vector>
 
@@ -28,6 +28,7 @@ namespace md {
 ///     \mathbf{E}(t) = \mathbf{E}_0\cos\!\bigl(2\pi\, t / T + \varphi\bigr),
 ///     \quad t = n_{\mathrm{step}}\,\Delta t
 ///   \]
+///
 ///   \[
 ///     \mathbf{F}_i \mathrel{+}= q_i\,\texttt{qe2f}\,\mathbf{E}(t),\qquad
 ///     U \mathrel{+}= -q_i\,\texttt{qe2f}\,\mathbf{E}(t)\cdot
@@ -36,7 +37,7 @@ namespace md {
 ///
 /// Field amplitudes, period, timestep, charge, force and energy follow the
 /// run's unit profile; the phase \(\varphi\) is in rad. `qe2f` is the run's
-/// `units.electric_field` conversion, prepared in `build()`. Unwrapped
+/// `units.electric_field` conversion at each force evaluation. Unwrapped
 /// coordinates use orthorhombic image flags (triclinic throws).
 ///
 /// Instantaneous energy uses the constant-path formula with \(\mathbf{E}\)
@@ -44,6 +45,8 @@ namespace md {
 /// a timestep; pin energy via `potential` atom-style variable matching
 /// \(\phi=-\mathbf{E}\cdot\mathbf{r}\)).
 ///
+/// Setup samples the current completed step. A Verlet force evaluation
+/// after drift samples the next step, including across continued runs.
 /// Bound by default at `md::Phase::post_force` (LAMMPS POST_FORCE mask).
 ///
 /// ── Not in scope (see spec `oscillating-efield-md`) ───────────────────
@@ -88,8 +91,13 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
 
-    void build(const BuildContext& ctx) override {
-        field_units_ = ctx.runtime.units.electric_field;
+    /// @brief Track schedule edits after the integrator publishes its timestep.
+    /// @return Generation of the force at the completed step.
+    std::uint64_t force_revision() const override {
+        // Reject invalid edits before setup clears the completed-step forces.
+        ATV::md::internal::validate_oscillating_field(*this);
+        return amplitude_revision_.observe(Ex0, Ey0, Ez0)
+               + clock_revision_.observe(period, dt, phase);
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
@@ -116,7 +124,8 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer {
     double last_Ez() const noexcept { return last_Ez_; }
 
   private:
-    units::Conversion field_units_;
+    mutable ATV::internal::ForceArgumentRevision amplitude_revision_;
+    mutable ATV::internal::ForceArgumentRevision clock_revision_;
     /// \(2\pi t/T + \varphi\) with \(t = n\cdot\Delta t\).
     double omega_t(BigInt step) const noexcept {
         const double t = static_cast<double>(step) * dt;

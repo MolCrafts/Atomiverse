@@ -20,9 +20,7 @@
 #include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {

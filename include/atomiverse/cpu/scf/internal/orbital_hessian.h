@@ -42,12 +42,8 @@ namespace internal {
 ///        (RHF→UHF, external / spin-symmetry-breaking stability).
 enum class Channel { singlet, triplet };
 
-/// @brief Result of the shared direct random-phase-approximation (dRPA) /
-///        Casida (linear-response) Hermitian reduction
-///        \((A-B)^{1/2}(A+B)(A-B)^{1/2}\) — the single solve behind both
-///        `DirectRPA<RHF>::run` (reads `omega` + `e_c`) and `G0W0<RHF>::run` (reads
-///        `omega` + the `X`/`Y` amplitude matrices its screened Coulomb
-///        consumes). Lightweight value object; \(T,T^{-1}\) stay method-private.
+/// @brief Casida spectrum and amplitudes for the screened interaction in G0W0.
+/// DirectRPA computes the spectrum without forming the amplitude matrices.
 struct DirectRpaResult {
     /// @brief Positive dRPA excitation energies \(\Omega_s\) [Hartree],
     ///        ascending, length n_ov (= √eigenvalues of the reduced matrix).
@@ -64,6 +60,8 @@ struct DirectRpaResult {
     RealMatrix Y;
 };
 
+class ExactJK;
+
 /// @brief The closed-shell MO orbital Hessian A/B kernel: constructor does
 ///        the occ-virt MO-ERI transform once; members provide matrix-free
 ///        σ± products and explicit dense (A ± B) builds per channel.
@@ -76,12 +74,14 @@ class OrbitalHessian {
     /// @param eri_ao Dense AO two-electron tensor (μν|λσ) [Hartree] in the
     ///               determinant's working AO dimension (spherical count for
     ///               spherical-convention bases — same dimension as C rows).
+    /// @param cache Optional bare working-basis cache in place of eri_ao.
     /// @throws std::invalid_argument on an unrestricted determinant,
     ///         fractional occupations, an AO-dimension mismatch between C
     ///         and `eri_ao`, or n_virt = 0 (no orbital rotations exist —
     ///         e.g. He/STO-3G; no fallback).
     OrbitalHessian(const SlaterDeterminant& det,
-                   const xt::xtensor<double, 4>& eri_ao);
+                   const xt::xtensor<double, 4>& eri_ao,
+                   const ExactJK* cache = nullptr);
 
     /// @brief Number of occupied spatial orbitals (f_i = 1 columns).
     /// @return n_occ (dimensionless count).
@@ -92,6 +92,16 @@ class OrbitalHessian {
     /// @brief Dimension of the occ-virt rotation space.
     /// @return n_occ · n_virt (dimensionless count).
     int n_ov() const { return no_ * nv_; }
+
+    /// @brief Matrix-free TDA products without the XC kernel.
+    /// @param V Trial columns with dimensionless amplitudes at a·n_occ + i.
+    /// @param W Separate output panel for A·V [Hartree].
+    /// @param first First trial column to contract (zero based).
+    /// @param end Exclusive column bound.
+    /// @param ch Excitation channel (singlet or triplet).
+    /// @param alpha_hf Exact-exchange fraction in [0, 1].
+    void sigma_A(const RealMatrix& V, RealMatrix& W, int first, int end,
+                 Channel ch, double alpha_hf) const;
 
     /// @brief Matrix-free product σ = (A + B)_ch · v.
     /// @param v  Trial vector, length n_ov(), composite index a·n_occ + i
@@ -173,8 +183,7 @@ class OrbitalHessian {
     ///        eigendecomposition \(M=Z\,\omega^2\,Z^\top\). Returns the positive
     ///        excitation energies \(\Omega_s=\sqrt{\omega_s^2}\), the plasmon
     ///        correlation energy \(E_c=\tfrac12(\sum_s\Omega_s-\mathrm{Tr}\,A)\),
-    ///        and the RPA \(X,Y\) amplitudes. The one solve shared by
-    ///        `DirectRPA<RHF>::run` (dRPA correlation) and `G0W0<RHF>::run` (screened W).
+    ///        and the RPA \(X,Y\) amplitudes used for screening in G0W0.
     ///
     /// The \((A-B)^{\pm1/2}\) factors use `linalg::sym_power`; a positive-
     /// definiteness guard on \(\lambda_{\min}(A-B)\le\)`kAmBFloor` and the

@@ -33,6 +33,7 @@ class ClassicalNonbonded {
                   bool forces_requested, double qqrd2e,
                   double force_sign = 1.0) const;
 
+    bool with_coulomb() const { return with_coulomb_; }
     double cutoff() const { return cutoff_; }
 
   private:

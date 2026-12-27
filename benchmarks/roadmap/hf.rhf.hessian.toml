@@ -1,0 +1,9 @@
+chapter = "hartree-fock.md"
+label = "RHF analytic Hessian"
+scope = "Cartesian all-electron RHF nuclear response in 6-31G* and STO-3G."
+rows = ["rhf.631gs.hessian", "rhf.631gs.hessian.minao", "rhf.sto3g.hessian"]
+cpu_rows = ["rhf.631gs.hessian", "rhf.631gs.hessian.minao", "rhf.sto3g.hessian"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Compare every returned matrix entry with PySCF RHF CPHF within 1e-6 Ha/Bohr² and check symmetry and translations."

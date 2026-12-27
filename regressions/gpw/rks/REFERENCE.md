@@ -585,6 +585,15 @@ Key log line (CP2K 2026.1): `ENERGY| Total FORCE_EVAL ( QS ) energy
 ≈ 3.3 s (1 rank × OMP 4). ATV first green −15.8023941333 Ha sits 2.2e-5 Ha
 from the CP2K number.
 
+Independent rerun of the same deck with CP2K 2026.2, one rank and four
+OpenMP threads, using that installation's BASIS_MOLOPT and GTH_POTENTIALS:
+
+```text
+CP2K| version string:                                       CP2K version 2026.2
+*** SCF run converged in    13 steps ***
+ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]            -15.802416412655166
+```
+
 Supporting internal identities (unchanged):
 
 1. **Internal exactness identities** — the decisive k-point correctness

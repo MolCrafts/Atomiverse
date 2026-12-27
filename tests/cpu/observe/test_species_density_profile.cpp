@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -41,6 +42,11 @@ cpu::Frame three_ion_slab() {
 
 TEST(SpeciesDensityProfile,
      ConstructorRejectsNoSpeciesNonPositiveBinsOrEmptyWindow) {
+    EXPECT_THROW(SpeciesDensityProfile({1, 2, 1}, 10, 0, 10),
+                 std::invalid_argument);
+    EXPECT_THROW(SpeciesDensityProfile({1}, 10, 0,
+                                       std::numeric_limits<double>::infinity()),
+                 std::invalid_argument);
     EXPECT_THROW(SpeciesDensityProfile({}, 10, 0.0, 10.0),
                  std::invalid_argument);
     EXPECT_THROW(SpeciesDensityProfile({1}, 0, 0.0, 10.0),
@@ -103,20 +109,22 @@ TEST(SpeciesDensityProfile, LaunchAccumulatesRunMeanDensity) {
     cpu::Context ctx;
     cpu::LaunchContext lc{ctx, f, 0, 0};
 
+    EXPECT_EQ(obs.binned_count(0), 0);
     EXPECT_EQ(obs.n_samples(), 0);
     EXPECT_NEAR(obs.mean_density(0, 1), 0.0, 1e-15); // pre-launch: zero
 
     obs.launch(lc);
     // Move the z=1.5 cation to bin 2 and launch again.
+    f.box = cpu::Box::orthorhombic(20, 10, 10);
     f.span(kAtom_z)[0] = 2.5;
     obs.launch(lc);
 
     EXPECT_EQ(obs.n_samples(), 2);
     // Bin 1 held one cation in launch 1 only → mean 0.005 Å⁻³.
     EXPECT_NEAR(obs.mean_density(0, 1), 0.005, 1e-15);
-    EXPECT_NEAR(obs.mean_density(0, 2), 0.005, 1e-15);
-    // Bin 5 held one cation both launches → mean 0.01 Å⁻³.
-    EXPECT_NEAR(obs.mean_density(0, 5), 0.01, 1e-15);
+    EXPECT_NEAR(obs.mean_density(0, 2), 0.0025, 1e-15);
+    // Bin 5 held one cation both launches at different volumes → mean 0.0075 Å⁻³.
+    EXPECT_NEAR(obs.mean_density(0, 5), 0.0075, 1e-15);
 }
 
 // Reset clears the run mean; the instantaneous profile of the last launch
@@ -132,6 +140,7 @@ TEST(SpeciesDensityProfile, ResetClearsRunMeanButKeepsInstantaneousDensity) {
     obs.launch(lc);
 
     obs.reset();
+    EXPECT_EQ(obs.binned_count(0), 2);
     EXPECT_EQ(obs.n_samples(), 0);
     EXPECT_NEAR(obs.mean_density(0, 5), 0.0, 1e-15);
     // Instantaneous survives reset.
@@ -154,4 +163,18 @@ TEST(SpeciesDensityProfile, LaunchNormalizesDensityToBinnedCountOverVolume) {
         EXPECT_NEAR(n_from_profile, static_cast<double>(obs.binned_count(s)),
                     1e-12);
     }
+}
+
+TEST(SpeciesDensityProfile, LaunchRejectsMissingBoxWithoutChangingSample) {
+    auto f = three_ion_slab();
+    SpeciesDensityProfile obs({1}, 10, 0, 10);
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, f, 0, 0};
+    obs.launch(lc);
+    f.box = cpu::Box{};
+    EXPECT_THROW(obs.launch(lc), std::invalid_argument);
+    EXPECT_EQ(obs.n_samples(), 1);
+    EXPECT_EQ(obs.binned_count(0), 2);
+    EXPECT_DOUBLE_EQ(obs.density(0)[1], 0.01);
+    EXPECT_DOUBLE_EQ(obs.mean_density(0, 1), 0.01);
 }

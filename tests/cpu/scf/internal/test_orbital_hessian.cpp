@@ -16,13 +16,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 #include <gtest/gtest.h>
 #include <xtensor/containers/xtensor.hpp>
+#include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -175,6 +178,18 @@ RealVector dense_times(const RealMatrix& M, const RealVector& v) {
 
 } // namespace
 
+TEST(OrbitalHessian, ConstructorTransformsPackedPairsLikeDenseEri) {
+    auto ref = make_h2_reference(0.735);
+    IntegralWorkspace pack{make_h2(0.735), cpu::scf::BasisSet::STO3G, 0, false};
+    cpu::scf::internal::ExactJK cache;
+    cache.prepare(pack.view());
+    const OrbitalHessian packed{ref.det, pack.ERI, &cache};
+    const OrbitalHessian dense{ref.det, ref.eri};
+    for (auto ch : {Channel::singlet, Channel::triplet})
+        EXPECT_NEAR(packed.dense_plus(ch)(0, 0), dense.dense_plus(ch)(0, 0),
+                    1e-12);
+}
+
 TEST(OrbitalHessian, NOvCountsOneOccupiedVirtualPairOfH2) {
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri};
@@ -244,6 +259,38 @@ TEST(OrbitalHessian, DensePlusAndMinusGiveTripletABFormulaOnH2) {
         - ref.det.orbital_energy(SlaterDeterminant::Spin::alpha, 0);
     EXPECT_NEAR(A3(0, 0), de - v_ijab, 1e-12);
     EXPECT_NEAR(B3(0, 0), -v_ajbi, 1e-12);
+}
+
+TEST(OrbitalHessian, SigmaAMatchesDenseA) {
+    auto syn = make_synthetic(13, 5, 7);
+    OrbitalHessian h{syn.det, syn.eri};
+    RealMatrix V = xt::zeros<double>({h.n_ov(), 5}), W = V;
+    for (int j = 1; j < 5; ++j)
+        xt::view(V, xt::all(), j) = random_vector(h.n_ov(), 42 + j);
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+        for (double alpha : {0.0, 0.25, 1.0}) {
+            const RealMatrix A = h.dense_A(ch, alpha);
+            for (int end : {2, 5}) {
+                W.fill(3.);
+                h.sigma_A(V, W, 1, end, ch, alpha);
+                for (int j = 1; j < end; ++j)
+                    EXPECT_LE(
+                        max_abs_diff(dense_times(A, xt::view(V, xt::all(), j)),
+                                     xt::view(W, xt::all(), j)),
+                        1e-12);
+                EXPECT_EQ(W(0, 0), 3.);
+                if (end < 5)
+                    EXPECT_EQ(W(0, end), 3.);
+            }
+        }
+}
+
+TEST(OrbitalHessian, SigmaARejectsWrongSize) {
+    auto syn = make_synthetic(8, 3, 7);
+    OrbitalHessian h{syn.det, syn.eri};
+    RealMatrix V = xt::zeros<double>({h.n_ov() - 1, 1}), W = V;
+    EXPECT_THROW(h.sigma_A(V, W, 0, 1, Channel::singlet, 1.),
+                 std::invalid_argument);
 }
 
 // H2/STO-3G (n_ov = 1) and a synthetic n_ov = 3 × 5 = 15 system (non-trivial
@@ -374,4 +421,39 @@ TEST(OrbitalHessian, SigmaMinusRejectsVectorOfWrongLength) {
     OrbitalHessian h{ref.det, ref.eri};
     RealVector v2 = xt::zeros<double>({2});
     EXPECT_THROW(h.sigma_minus(v2, Channel::triplet), std::invalid_argument);
+}
+
+TEST(OrbitalHessian, DirectRpaMatchesCoulombOnlyScalarIdentity) {
+    const auto ref = make_h2_reference(0.74);
+    const OrbitalHessian h{ref.det, ref.eri};
+    const auto direct = h.direct_rpa(Channel::singlet, 0.0);
+    const auto exchange = h.direct_rpa(Channel::singlet, 1.0);
+    const auto& eps = ref.det.orbital_energies(SlaterDeterminant::Spin::alpha);
+    const double gap = eps(1) - eps(0);
+    const double k = h.dense_B(Channel::singlet, 0.0)(0, 0) / 2;
+    const double omega = std::sqrt(gap * (gap + 4 * k));
+    ASSERT_EQ(direct.omega.size(), 1u);
+    EXPECT_NEAR(direct.omega(0), omega, 1e-12);
+    EXPECT_NEAR(direct.tr_A, gap + 2 * k, 1e-12);
+    EXPECT_NEAR(direct.e_c, (omega - gap) / 2 - k, 1e-12);
+    EXPECT_GT(std::abs(exchange.omega(0) - omega), 1e-3);
+}
+
+TEST(OrbitalHessian, DirectRpaRejectsUnstableOrNonfiniteResponse) {
+    const RealMatrix c = {{1., 0.}, {0., 1.}};
+    const RealVector occ = {1., 0.};
+    auto response = [&](double gap, double k) {
+        const SlaterDeterminant det{c, RealVector{0., gap}, occ, 1};
+        xt::xtensor<double, 4> eri = xt::zeros<double>({2, 2, 2, 2});
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j)
+                eri(i, 1 - i, j, 1 - j) = k;
+        return OrbitalHessian{det, eri}.direct_rpa(Channel::singlet, 0.0);
+    };
+    for (double gap : {-1., 0., 1e-10})
+        EXPECT_THROW(response(gap, 0.25), std::runtime_error);
+    EXPECT_THROW(response(1., -0.5), std::runtime_error);
+    EXPECT_THROW(response(1., -0.25 + 1e-12), std::runtime_error);
+    EXPECT_THROW(response(1., std::numeric_limits<double>::quiet_NaN()),
+                 std::runtime_error);
 }

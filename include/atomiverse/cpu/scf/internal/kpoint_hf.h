@@ -23,6 +23,7 @@
 #include <array>
 #include <complex>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -74,15 +75,30 @@ void monkhorst_kpts(const int nmesh[3], const double L_bohr[3],
 
 /// @brief In-place 3D FFT, NumPy `fftn` / `ifftn` normalization and
 ///        C-order index `iz + nz*(iy + ny*ix)`.
-void fft3(std::vector<std::complex<double>>& data, int nx, int ny, int nz,
-          bool inverse);
+class KpointFft {
+  public:
+    /// @brief Prepare both transform directions and one scratch grid.
+    /// @param mesh Grid dimensions in x, y, z order.
+    explicit KpointFft(std::array<int, 3> mesh);
+    /// @brief Transform a grid in place using the prepared scratch space.
+    /// @param data Complex grid in C order.
+    /// @param inverse Apply the normalized inverse when true.
+    void transform(std::span<std::complex<double>> data, bool inverse);
 
-/// @brief Converged KRHF total energy [Hartree] for an orthorhombic Frame.
-///
-/// Writes nothing. Throws if the cell is not orthorhombic, the basis has
-/// l > 0, the electron count across the mesh is odd, or the SCF does not
-/// reach `tol` in `max_iter`.
-/// @brief Density-independent KRHF quantities (geometry, basis, Hcore, AO).
+    /// @brief Transform between two disjoint grids, overwriting the input.
+    /// @param input Source grid, reused as intermediate storage.
+    /// @param output Destination grid in C order.
+    /// @param inverse Apply the normalized inverse when true.
+    void transform(std::span<std::complex<double>> input,
+                   std::span<std::complex<double>> output, bool inverse) const;
+
+  private:
+    std::array<int, 3> mesh_;
+    std::vector<std::complex<double>> scratch_;
+    std::vector<std::complex<double>> phase_[3][2];
+};
+
+/// @brief Density-independent k-point HF quantities (geometry, basis, Hcore, AO).
 ///        The SCF step consumes these; it does not rebuild them.
 struct KrhfStatic {
     int mesh[3]{};
@@ -105,9 +121,34 @@ struct KrhfStatic {
     std::vector<int> nmo;
 };
 
+/// @brief Device setup descriptors. When requested, KrhfStatic omits the
+/// grids, overlap ranks and matrices that the device computes.
+struct KrhfGrid {
+    std::vector<std::array<double, 3>> images, centers;
+    std::vector<int> offsets;
+    std::vector<double> alpha, coeff;
+    std::array<double, 3> lengths;
+    std::vector<std::array<double, 3>> positions;
+    std::vector<double> charges;
+    double madelung;
+};
+
 /// @brief Build the density-independent KRHF workspace (no SCF).
 KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
-                         const int k_mesh[3], int charge);
+                         const int k_mesh[3], int charge,
+                         KrhfGrid* grid = nullptr);
+
+/// @brief Pack the same static arrays for mesh-wide unrestricted populations.
+/// @param frame Orthorhombic geometry [Å].
+/// @param basis Gaussian basis (s functions).
+/// @param k_mesh Monkhorst–Pack divisions.
+/// @param n_alpha Alpha electron count across the mesh.
+/// @param n_beta Beta electron count across the mesh.
+/// @param charge Cell charge [e].
+/// @return Density-independent arrays. Restricted nocc is unused.
+KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis,
+                         const int k_mesh[3], int n_alpha, int n_beta,
+                         int charge);
 
 /// @brief One restricted k-point SCF state. The driver walks it; this type
 ///        does not decide convergence.
@@ -116,6 +157,7 @@ KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis,
 /// `KSCF.get_fock`, `energy_elec`, `eig`, `make_rdm1`) and
 /// `pyscf/scf/hf.py` `kernel`, with DIIS left off (`get_fock` `diis=None`).
 struct KrhfCycle;
+struct KrhfFilling;
 
 /// @brief Destroy a cycle allocated by `krhf_cycle_open`.
 void krhf_cycle_delete(KrhfCycle* cycle);
@@ -129,8 +171,16 @@ using KrhfCycleOwner = std::unique_ptr<KrhfCycle, void (*)(KrhfCycle*)>;
 /// @param basis Gaussian basis (s functions).
 /// @param k_mesh Monkhorst–Pack divisions.
 /// @param charge Cell charge [e].
+/// @param sigma Fermi width [Ha], zero for integer filling.
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis,
-                               const int k_mesh[3], int charge);
+                               const int k_mesh[3], int charge,
+                               double sigma = 0);
+
+/// Occupations used for the most recent energy trace.
+const KrhfFilling& krhf_cycle_filling(const KrhfCycle& cycle);
+
+/// Largest change in spin-summed occupations, zero for integer filling.
+double krhf_cycle_residual(const KrhfCycle& cycle);
 
 /// @brief `KSCF.get_fock` + `energy_elec` for the current density.
 ///        vhf = J − ½K. Stores the total energy [Hartree] including E_nn.
@@ -145,7 +195,7 @@ void krhf_cycle_density(KrhfCycle& cycle);
 /// @brief Last total energy [Hartree], nuclear repulsion included.
 double krhf_cycle_energy(const KrhfCycle& cycle);
 
-/// @brief |ΔE| [Hartree] against the previous fock energy, or +∞ on the
+/// @brief |ΔA| [Hartree] against the previous fock energy, or +∞ on the
 ///        first call. Records the current energy as the next baseline.
 ///        Does not decide convergence.
 double krhf_cycle_delta(KrhfCycle& cycle);
@@ -195,6 +245,13 @@ void kuhf_cycle_density(KuhfCycle& cycle);
 
 /// @brief Last total energy [Hartree], nuclear repulsion included.
 double kuhf_cycle_energy(const KuhfCycle& cycle);
+
+/// @brief Electronic trace [Ha] of the last Fock build.
+double kuhf_cycle_electronic_energy(const KuhfCycle& cycle);
+
+/// @brief Occupations [spin][k][retained orbital] of the last Fock build.
+using KuhfOccupations = std::array<std::vector<std::vector<double>>, 2>;
+const KuhfOccupations& kuhf_cycle_occupations(const KuhfCycle& cycle);
 
 /// @brief |ΔE| [Hartree] against the previous fock energy, or +∞ on the
 ///        first call. Records the current energy as the next baseline.

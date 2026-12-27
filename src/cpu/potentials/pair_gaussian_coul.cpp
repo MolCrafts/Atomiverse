@@ -21,6 +21,10 @@ PairGaussianCoul::PairGaussianCoul(double cutoff,
       include_self_(include_self) {
     if (!(cutoff > 0.0))
         throw std::invalid_argument("PairGaussianCoul: cutoff must be > 0 [Å]");
+    for (double eta : eta_by_type_)
+        if (!std::isfinite(eta))
+            throw std::invalid_argument(
+                "PairGaussianCoul: Gaussian widths must be finite [Å^-1]");
     cutoff_sq_ = cutoff * cutoff;
 }
 

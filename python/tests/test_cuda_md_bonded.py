@@ -82,13 +82,14 @@ def _chains() -> molpy.Frame:
     return frame
 
 
-def _molecular_md(device: str, *, charmm: bool) -> MD:
+def _molecular_md(device: str, *, charmm: bool, inner: float = 0.0) -> MD:
     """metal units: eV, Å, ps. Entry 0 of every bonded table is a decoy."""
     alpha = 3.5 / _CUTOFF
     sim = MD(device=device, units="metal")
     sim.set_neighbor(NeighborList(_CUTOFF, _SKIN))
     sim.set_evaluator(
         av.PairLJCutCoulLong([av.LJTypeCoeff(1, 1, 0.0045, 3.5)], alpha, _CUTOFF)
+        .set_force_switch(inner)
     )
     sim.set_evaluator(av.KSpacePPPM(alpha, 1.0, 5))
     sim.set_evaluator(av.BondHarmonic([1e3, 13.0], [9.0, 1.53]))
@@ -119,12 +120,12 @@ def _cols(frame: molpy.Frame, keys) -> np.ndarray:
 @needs_cuda
 @needs_kspace
 class TestCudaMolecularParity:
-    @pytest.mark.parametrize("charmm", [False, True])
-    def test_one_step_matches_cpu(self, charmm: bool) -> None:
+    @pytest.mark.parametrize(("charmm", "inner"), [(False, 0.0), (True, 0.0), (False, 4.0)])
+    def test_one_step_matches_cpu(self, charmm: bool, inner: float) -> None:
         frames = {}
         for device in ("cpu", "cuda"):
             frame = _chains()
-            _molecular_md(device, charmm=charmm).run(frame, 1)
+            _molecular_md(device, charmm=charmm, inner=inner).run(frame, 1)
             frames[device] = frame
         start = _chains()
         cpu, gpu = frames["cpu"], frames["cuda"]
@@ -250,6 +251,10 @@ def test_torsion_registration(bonded_frame, device, driver, style, sign):
 @pytest.mark.parametrize(
     "potential, message",
     [
+        (
+            av.DihedralCharmm([1.0], [1], [0.0], [math.nan], [av.LJTypeCoeff(0, 0, 1, 1)]),
+            "weight outside",
+        ),
         (av.DihedralCharmm([1.0], [0], [0.0]), "multiplicity n must be >= 1"),
         (
             av.DihedralFourier([[], [av.TorsionTerm(0.25, 7, 0.0)]]),
@@ -263,3 +268,51 @@ def test_torsion_rejects_invalid_coefficients(device, potential, message):
     sim = av.Evaluate(device=device, units="lj")
     with pytest.raises(ValueError, match=message):
         sim.set_evaluator(potential)
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
+@pytest.mark.parametrize("driver", ["Evaluate", "MD"])
+@pytest.mark.parametrize("epsilon", [0.0, 0.25])
+def test_weighted_charmm(bonded_frame, device, driver, epsilon):
+    atoms = bonded_frame["atoms"]
+    atoms.insert("type_id", np.zeros(4, dtype=np.uint32))
+    atoms.insert("charge", np.array([1.0, 0.0, 0.0, -1.0]))
+    bonded_frame["atoms"] = atoms
+    bonds = molpy.Block()
+    bonds.insert("atomi", np.arange(3, dtype=np.uint32))
+    bonds.insert("atomj", np.arange(1, 4, dtype=np.uint32))
+    bonds.insert("type_id", np.zeros(3, dtype=np.uint32))
+    bonded_frame["bonds"] = bonds
+    sim = (
+        av.Evaluate(device=device, units="lj")
+        if driver == "Evaluate"
+        else MD(device=device, units="lj", dt=0.001)
+    )
+    sim.set_evaluator(
+        av.DihedralCharmm([0.0], [1], [0.0], [0.5], [av.LJTypeCoeff(0, 0, epsilon, 1.0)])
+    )
+    if driver == "Evaluate":
+        sim.run(bonded_frame)
+    else:
+        sim.run(bonded_frame, 0)
+    lj = 4 * epsilon * (3**-6 - 3**-3)
+    assert bonded_frame.meta["energy_pair"] == pytest.approx(0.5 * (lj - 1 / math.sqrt(3)))
+    assert bonded_frame.meta["energy_dihedral"] == 0
+
+
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=needs_cuda)])
+@pytest.mark.parametrize("driver", ["Evaluate", "MD"])
+def test_weighted_charmm_requires_charges(bonded_frame, device, driver):
+    sim = (
+        av.Evaluate(device=device, units="lj")
+        if driver == "Evaluate"
+        else MD(device=device, units="lj", dt=0.001)
+    )
+    sim.set_evaluator(
+        av.DihedralCharmm([0.0], [1], [0.0], [1.0], [av.LJTypeCoeff(0, 0, 1, 1)])
+    )
+    with pytest.raises(RuntimeError, match="requires.*charge"):
+        if driver == "Evaluate":
+            sim.run(bonded_frame)
+        else:
+            sim.run(bonded_frame, 0)

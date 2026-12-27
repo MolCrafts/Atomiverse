@@ -132,6 +132,10 @@ void run_eval(cpu::Frame& f, cpu::PairLJCutTip4pCut pair) {
 
 } // namespace
 
+TEST(PairLJCutTip4pCut, RequiresTagIndexForHydrogenPartners) {
+    EXPECT_TRUE(make_tip4p().requires_tag_index());
+}
+
 TEST(PairLJCutTip4pCut, AlphaIsQdistOverProjectedBond) {
     auto p = make_tip4p();
     // α = qdist / (cos(θ/2) r_OH)
@@ -399,4 +403,14 @@ TEST(PairLJCutTip4pCut, LaunchVirialTraceIsMinusThreeVdEdV) {
     pot_test::expect_virial_trace_is_minus_three_v_dedv(
         [] { return make_virial_tip4p(); },
         [](double l) { return water_cluster(l); }, 0.01);
+}
+
+TEST(PairLJCutTip4pCut, NeighborCutoffCoversBothSiteOffsetsAndLJ) {
+    EXPECT_DOUBLE_EQ(make_tip4p().neighbor_cutoff(), kCut + 2 * kQDist);
+    const cpu::PairLJCutTip4pCut longer_lj{
+        0, 1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, kCut, 5};
+    EXPECT_DOUBLE_EQ(longer_lj.neighbor_cutoff(), kCut);
+    const cpu::PairLJCutTip4pCut default_coul{
+        0, 1, kQDist, kROH, theta_rad(), eps_ev(), kSigma, 5};
+    EXPECT_DOUBLE_EQ(default_coul.neighbor_cutoff(), 5 + 2 * kQDist);
 }

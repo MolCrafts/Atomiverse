@@ -79,6 +79,51 @@ TEST(DeviceBandSolver, FillFermiSharesChemicalPotentialAcrossSpinChannels) {
                 1e-13);
 }
 
+TEST(DeviceBandSolver, FillFermiSpansBlocksAndClearsEntropyForEmptyBeta) {
+    constexpr int bands = 513;
+    Resources r;
+    auto* levels = r.allocate<double>(2 * bands);
+    auto* occupations = r.allocate<double>(2 * bands);
+    auto* state = r.allocate<dev::FermiState>(1);
+    ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(*state), r.stream));
+    std::array<double, 2 * bands> data;
+    data.fill(-2);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(levels, data.data(), sizeof(data),
+                                   cudaMemcpyHostToDevice, r.stream));
+    for (int alpha : {-1, bands}) {
+        dev::DeviceBandSolver::fill_fermi(levels, occupations, state, bands, 2,
+                                          bands, 1., r.stream, alpha);
+        dev::FermiState result{};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result),
+                                       cudaMemcpyDeviceToHost, r.stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(data.data(), occupations, sizeof(data),
+                                       cudaMemcpyDeviceToHost, r.stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(r.stream));
+        ASSERT_EQ(result.failure, 0);
+        EXPECT_NEAR(result.charge, bands, 1e-10);
+        EXPECT_NEAR(result.band, -2 * bands, 1e-10);
+        EXPECT_NEAR(result.magnetization, alpha < 0 ? 0 : bands, 1e-10);
+        if (alpha < 0)
+            EXPECT_NEAR(result.entropy_energy, -2 * bands * std::log(2.),
+                        1e-10);
+        else
+            EXPECT_EQ(result.entropy_energy, 0);
+        for (int i = 0; i < 2 * bands; ++i)
+            EXPECT_NEAR(data[i], alpha < 0 ? .5 : double(i < bands), 1e-13);
+    }
+}
+
+TEST(DeviceBandSolver, FillFermiRejectsImpossiblePopulations) {
+    for (int alpha : {-2, 0, 3})
+        EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr,
+                                                       nullptr, 2, 2, 3, 1.,
+                                                       nullptr, alpha),
+                     std::invalid_argument);
+    EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2,
+                                                   1, 2, 0., nullptr),
+                 std::invalid_argument);
+}
+
 TEST(DeviceBandSolver, FillFermiLatchesNonfiniteSpectrum) {
     Resources resources;
     auto* level = resources.allocate<double>(1);
@@ -186,6 +231,28 @@ TEST(DeviceBandSolver, EnqueueFinalBandsCertifiesFreeElectronSpectrum) {
     EXPECT_LT(result.max_normalization_error, 1e-12);
 }
 
+TEST(DeviceBandSolver, SolveFinalBandsResolvesSubThresholdFourierCoupling) {
+    FinalDensityCase fixture;
+    auto& gpu = fixture.gpu;
+    // A point potential gives every Fourier pair an 8e-15 Ha coupling.
+    // Ignoring entries below 1e-14 Ha cannot certify either Ritz vector.
+    fixture.actual[0] = kNr * 8e-15;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(fixture.veff, fixture.actual.data(),
+                                   kNr * sizeof(double), cudaMemcpyHostToDevice,
+                                   gpu.stream));
+    std::vector<double> norms(4);
+    dev::FinalBandDestination output{3,
+                                     2,
+                                     gpu.allocate<cuDoubleComplex>(6),
+                                     gpu.allocate<cuDoubleComplex>(6),
+                                     gpu.allocate<double>(4),
+                                     norms};
+    const auto result = fixture.solver.solve_final_bands(fixture.eigenvalues,
+                                                         output, 5e-15, 40);
+    ASSERT_TRUE(result.complete);
+    EXPECT_LE(result.max_residual_ha, 5e-15);
+}
+
 struct DeviceGrids {
     cudaStream_t stream;
     AccReal* rho = nullptr;
@@ -214,7 +281,7 @@ TEST(DeviceBandSolver, ConstructorBorrowsGivenStreamOrCreatesNonDefaultOne) {
 }
 
 static void compare_fourier_bands(int count, int extent, double amplitude,
-                                  int bands = 1) {
+                                  int bands = 1, int harmonic = 1) {
     host::PWKMesh mesh;
     mesh.gv_k.resize(1);
     mesh.kb_proj_k.resize(1);
@@ -238,7 +305,7 @@ static void compare_fourier_bands(int count, int extent, double amplitude,
     workspace.fft = std::make_unique<host::FFTPlan3D>(extent, 1, 1);
     workspace.V_eff_r.resize({static_cast<std::size_t>(extent)});
     for (int point = 0; point < extent; ++point) {
-        const double angle = 2 * M_PI * point / extent;
+        const double angle = 2 * M_PI * harmonic * point / extent;
         workspace.V_eff_r[point] =
             amplitude * (.3 * std::cos(angle) + .4 * std::sin(angle));
     }
@@ -282,6 +349,11 @@ TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuAfterRitzRestart) {
 
 TEST(DeviceBandSolver, SolveFinalBandsMatchesCpuForBatchedExpansion) {
     compare_fourier_bands(32, 64, 6, 3);
+}
+
+TEST(DeviceBandSolver, SolveFinalBandsRotatesOddPanelAcrossBlocks) {
+    // Couple each of the seven lowest modes beyond the 28 seed columns.
+    compare_fourier_bands(65, 256, 6, 7, 29);
 }
 
 TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector) {

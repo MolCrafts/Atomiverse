@@ -20,13 +20,16 @@ struct PWDensityView;
 ///
 /// Admitted settings are those with QE 7.6 evidence: first order, for LSDA
 /// and the four pure PBE variants, restricted or collinear, at actual Gamma
-/// and on general k meshes (regressions/pw/mp1-stress). Signed occupations
+/// and on general k meshes (regressions/pw/mp1-stress). An empty minority
+/// seed is qualified only for LSDA (regressions/pw/empty-spin). Signed occupations
 /// and the signed LSDA minority density (`electronic/vwn5_endpoint.h`,
 /// regressions/pw/mp-density-boundary) are kept unchanged.
 /// @param functional Exchange-correlation functional.
 /// @param order Methfessel–Paxton order.
+/// @param empty_seed Whether the nominal minority electron count is zero.
 /// @return True when the closed-form tensor applies.
-bool qualifies_mp_tensor(cpu::xc::XCType functional, int order);
+bool qualifies_mp_tensor(cpu::xc::XCType functional, int order,
+                         bool empty_seed);
 
 /// @brief Frozen-density NSCF strain-FD stress σ [eV/Å³], Voigt xx,yy,zz,xy,xz,yz.
 ///
@@ -44,7 +47,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
                                              PWDensityView density,
                                              const PWResult& result);
 
-/// @brief Strain finite-difference stress oracle [eV/Å³] (12 SCF solves).
+/// @brief Strain finite-difference stress oracle [eV/Å³] (12 strained SCFs, plus a central seed for spin PBE-family MP1).
 ///
 /// Central differences of SCF energy under symmetric strain at fixed
 /// fractional coordinates. Used only for dual-gate tests against the

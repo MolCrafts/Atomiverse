@@ -83,10 +83,13 @@ class ReptationMove : public Mover {
     double bond_sigma_;
 };
 
-/// Transfer a terminal bead between two linear homopolymers with identical
-/// bead and bond parameters. The ensemble allows chain lengths to fluctuate.
+/// @brief Transfer a terminal bead between equivalent linear homopolymers.
+/// Each chain retains at least two beads. Optional uniform bending angles
+/// must cover every interior bead. Dihedrals and impropers are unsupported.
 class GeneralizedReptationMove : public Mover {
   public:
+    /// @brief Construct an isotropic Cartesian transfer proposal.
+    /// @param bond_sigma Positive standard deviation per axis [run length].
     explicit GeneralizedReptationMove(double bond_sigma);
     std::string name() const override { return "generalized_reptation"; }
     std::vector<DefaultBinding> default_bindings() const override;
@@ -97,6 +100,7 @@ class GeneralizedReptationMove : public Mover {
     void launch(const LaunchContext& ctx) override;
 
   private:
+    std::vector<int> endpoints_;
     double bond_sigma_;
 };
 
@@ -134,10 +138,13 @@ class ParallelRotationMove : public PolymerClosureMove {
                          double max_angle);
 };
 
-/// Exchange the spatial sites of two selected, unbonded atoms. Their tag,
-/// force-field type, charge and mass travel together; composition is fixed.
+/// @brief Swap positions and periodic images while preserving identity and topology.
+/// Both atoms must be unbonded or each have one bond of the same type to a
+/// common third atom. Neither may occur in an angle, dihedral or improper.
 class AtomIdentityExchangeMove : public Mover {
   public:
+    /// @brief Draw uniformly from a fixed list on each trial.
+    /// @param pairs Pairs of distinct owned atom tags (dimensionless).
     explicit AtomIdentityExchangeMove(std::vector<std::array<TagInt, 2>> pairs);
     std::string name() const override { return "atom_identity_exchange"; }
     std::vector<DefaultBinding> default_bindings() const override;
@@ -145,12 +152,20 @@ class AtomIdentityExchangeMove : public Mover {
     void launch(const LaunchContext& ctx) override;
 
   private:
+    bool requires_tag_index() const override { return true; }
+    void build(const BuildContext& ctx) override;
     std::vector<std::array<TagInt, 2>> pairs_;
 };
 
-/// Grow a terminal segment, one bead at a time, with configurational bias.
+/// @brief Grow a bonded path from its first tag, leaving side branches fixed.
+/// Only consecutive path tags may share a bond. Each bond must be unique.
 class CBMCMove : public Mover {
   public:
+    /// @brief Configure one randomly selected path per attempt.
+    /// @param paths Alternative ordered paths of distinct bonded atom tags.
+    /// @param trials Candidate count per moving bead.
+    /// @param bond_sigma Cartesian Gaussian width in run length units.
+    /// @param bias_beta Selection bias in inverse run energy units.
     CBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
              double bond_sigma, double bias_beta);
     std::string name() const override;
@@ -170,10 +185,15 @@ class CBMCMove : public Mover {
     bool fixed_endpoint_;
 };
 
-/// Regrow the interior of a flexible path between two fixed endpoint beads.
+/// @brief Regrow a bonded path interior with fixed endpoints and side branches.
 /// Conditional Gaussian trials account for the fixed endpoint at every step.
 class ExtendedCBMCMove : public CBMCMove {
   public:
+    /// @brief Configure one randomly selected path per attempt.
+    /// @param paths Alternative ordered paths of distinct bonded atom tags.
+    /// @param trials Candidate count per moving bead.
+    /// @param bond_sigma Cartesian Gaussian width in run length units.
+    /// @param bias_beta Selection bias in inverse run energy units.
     ExtendedCBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
                      double bond_sigma, double bias_beta);
 };

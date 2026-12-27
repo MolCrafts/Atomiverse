@@ -20,6 +20,7 @@
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include "python_cg.h"
 #include "units_binding.h"
 
 #include <nanobind/stl/optional.h>
@@ -40,9 +41,11 @@
 // constructor arguments; FIRE, the four cell relaxers and the three criteria
 // come from `task/internal/minimize_builders.h`, and the eighteen force
 // sources from `evaluator_setters.h` — each header owns what it builds.
+#include "atomiverse/cpu/minimize/basin_hopping.h"
 #include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/task/internal/minimize_builders.h"
@@ -88,6 +91,8 @@ struct is_variant_alternative<P, std::variant<Ts...>>
 template <typename P>
 inline constexpr bool wire_carries_v =
     is_variant_alternative<P, MinimizeComponentParams>::value;
+
+using ATV::python::PythonCG;
 
 /// Bound Minimize driver + TaskSpec mirror of its registrations.
 struct MinimizeHandle {
@@ -141,6 +146,12 @@ struct MinimizeHandle {
         driver.set_evaluator(std::move(comp));
     }
 
+    void set_optimizer(cpu::minimizer::SteepestDescent sd) {
+        require_configurable_("set_optimizer");
+        driver.set_optimizer(std::move(sd));
+        unmirrored_.push_back("SteepestDescent");
+    }
+
     template <typename Params, typename Component>
     void set_categorical(const char* setter, const Params& p,
                          Component component) {
@@ -148,7 +159,7 @@ struct MinimizeHandle {
         using P = std::decay_t<Params>;
         // Named BEFORE the move, and only for the types the wire cannot
         // carry — `if constexpr` keeps the common path free of the string.
-        if constexpr (!wire_carries_v<P>) {
+        if constexpr (!wire_carries_v<P> && !std::is_same_v<P, PythonCG>) {
             unmirrored_.push_back(component.name());
             // The mirror is the charge guard's evidence, and an unmirrored
             // registration leaves none behind — so an electrostatic one is
@@ -207,15 +218,25 @@ struct MinimizeHandle {
         else if constexpr (
             std::is_same_v<P, cpu::task::LBFGSParams>
             || std::is_same_v<P, cpu::task::CGParams>
+            || std::is_same_v<P, PythonCG>
             || std::is_same_v<P, cpu::task::FIREParams>
             || std::is_same_v<P, cpu::task::IsotropicCellRelaxParams>
             || std::is_same_v<P, cpu::task::AnisotropicCellRelaxParams>
             || std::is_same_v<P, cpu::task::TriclinicCellRelaxParams>
-            || std::is_same_v<P, cpu::task::JointIsotropicRelaxParams>)
+            || std::is_same_v<P, cpu::task::JointIsotropicRelaxParams>) {
             // The optimizer slot is singular: LBFGS, CG, FIRE and the four
             // variable-cell relaxers are alternatives, never a stack.
             driver.set_optimizer(std::move(component));
-        else
+            // Only a same-name replacement can succeed. Preserve explicit
+            // phase registrations and leave the mirror intact on rejection.
+            using WireParams = std::conditional_t<std::is_same_v<P, PythonCG>,
+                                                  cpu::task::CGParams, P>;
+            std::erase_if(mirror, [](const MinimizeComponentEntry& entry) {
+                return !entry.binding
+                       && std::holds_alternative<WireParams>(entry.params);
+            });
+            fixed_cg_ = std::is_same_v<P, PythonCG>;
+        } else
             static_assert(cpu::task::detail::unsupported_component_v<P>);
 
         if constexpr (wire_carries_v<P>)
@@ -258,9 +279,9 @@ struct MinimizeHandle {
     ///
     /// @throws std::runtime_error when a registered component has no mirror.
     void require_wire_representable_() const {
-        if (unmirrored_.empty())
+        if (!fixed_cg_ && unmirrored_.empty())
             return;
-        std::string names;
+        std::string names = fixed_cg_ ? "fixed-step Fletcher-Reeves CG" : "";
         for (const std::string& name : unmirrored_) {
             if (!names.empty())
                 names += ", ";
@@ -268,8 +289,7 @@ struct MinimizeHandle {
         }
         throw std::runtime_error(
             "Minimize.run: the MPI launcher task payload cannot carry " + names
-            + " — run this configuration without the launcher, or use a "
-              "force source the Minimize payload mirrors (PairLJCut).");
+            + " — run this configuration without the launcher.");
     }
 
     /// @brief Reject a chargeless frame before an electrostatic run starts.
@@ -356,7 +376,9 @@ struct MinimizeHandle {
     }
 
   private:
-    /// `Component::name()` of every registration the Minimize wire cannot
+    friend struct BasinHandle;
+    bool fixed_cg_ = false;
+    /// Names of registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
     std::vector<std::string> unmirrored_;
     /// True once an unmirrored registration was electrostatic; see
@@ -364,6 +386,33 @@ struct MinimizeHandle {
     bool unmirrored_coulomb_ = false;
     /// True once a `run()` has completed; see `require_configurable_`.
     bool ran_ = false;
+};
+
+struct BasinHandle {
+    MinimizeHandle& local;
+    cpu::minimizer::BasinHopping search;
+
+    BasinHandle(MinimizeHandle& local, double temperature, double displacement,
+                std::uint64_t seed, BigInt max_iter)
+        : local(local),
+          search(local.driver, temperature, displacement, seed, max_iter) {}
+
+    BigInt run(nb::object frame_obj, BigInt hops) {
+        if (cpu::task::LauncherGate{}.active())
+            throw std::runtime_error("BasinHopping requires a single rank");
+        auto frame = borrow_molpy_frame(frame_obj);
+        local.require_charge_column(*frame);
+        auto work =
+            cpu::from_molpy_for_run(*frame, local.driver.units().name());
+        BigInt accepted;
+        {
+            nb::gil_scoped_release release;
+            accepted = search.run(work, hops);
+        }
+        local.ran_ = true;
+        cpu::to_molpy(work, *frame);
+        return accepted;
+    }
 };
 
 struct MinimizePhaseBuilder {
@@ -384,6 +433,13 @@ void bind_minimizer(nb::module_& m) {
 
     // ── Optimizers (the singular set_optimizer slot) ──
 
+    nb::class_<cpu::minimizer::SteepestDescent>(
+        m, "_CpuSteepestDescent",
+        "Mass-weighted fixed step in squared time units with an optional "
+        "per-atom displacement limit in length units.")
+        .def(nb::init<double, std::optional<double>>(), nb::arg("alpha"),
+             nb::arg("max_step") = nb::none());
+
     nb::class_<cpu::task::LBFGSParams>(
         m, "LBFGS",
         "Limited-memory BFGS optimizer — the usual first choice for a "
@@ -393,12 +449,15 @@ void bind_minimizer(nb::module_& m) {
         "matrix's action on the gradient from how the gradient has changed "
         "over the last few steps. The limited-memory variant keeps only the "
         "last `memory` such pairs, then backtracks along the resulting "
-        "direction until the energy has dropped enough (the Armijo "
-        "condition). Fastest of the three fixed-cell optimizers near a "
-        "minimum, where that curvature estimate is meaningful.\n\n"
-        "Convergence tolerances are NOT this component's business: they live "
-        "on the criterion (ForceConverged), which is what makes LBFGS, CG and "
-        "FIRE interchangeable under one stop policy.")
+        "direction. CPU uses strong Wolfe by default. CUDA uses Armijo "
+        "backtracking starting at alpha0 with at most max_ls trials.\n\n"
+        "At a stationary starting geometry, roundoff can leave a tiny "
+        "force. LBFGS may measure the unchanged geometry twice to obtain "
+        "an energy change. ForceConverged applies your tolerances. If the "
+        "criterion continues, a nonzero descent direction goes through "
+        "the usual search. Exhaustion after retry on CPU returns "
+        "lbfgs_line_search_failed. CUDA restores the origin and raises "
+        "RuntimeError on exhaustion.")
         .def(
             "__init__",
             [](cpu::task::LBFGSParams* p, int memory, double alpha0,
@@ -415,35 +474,23 @@ void bind_minimizer(nb::module_& m) {
             "  max_ls   cap on backtracking attempts within one step "
             "[count].");
 
-    nb::class_<cpu::task::CGParams>(
+    nb::class_<PythonCG>(
         m, "CG",
-        "Polak-Ribiere+ conjugate-gradient optimizer (LAMMPS `min_style "
-        "cg`).\n\n"
-        "The search direction is steepest descent plus a beta-weighted memory "
-        "of the previous direction, with beta clamped at zero so an "
-        "ill-conditioned region restarts into plain steepest descent.\n\n"
-        "Lower memory than LBFGS, and the better choice when L-BFGS keeps "
-        "discarding its curvature history.\n\n"
-        "Convergence tolerances are NOT this component's business: they live "
-        "on the criterion (ForceConverged), which is exactly what makes "
-        "LBFGS, CG and FIRE interchangeable under one stop policy.\n\n"
-        "The C++ line-search selector (`CG::line_search`) is deliberately not "
-        "mirrored here: it is a post-construction setter rather than a "
-        "constructor argument, so this binding — which carries constructor "
-        "arguments only — leaves it at its C++ default (strong Wolfe, "
-        "c1 = 1e-4, c2 = 0.1, max_step = 0.2 A, min_alpha = 1e-8). A line "
-        "search is the 1-D search for how far to move along the chosen "
-        "direction; the Wolfe conditions are the standard pair of tests "
-        "(enough energy drop, and enough flattening of the slope) that decide "
-        "when a trial step is good enough.")
+        "Conjugate gradient with Polak-Ribiere+ and strong Wolfe by default. "
+        "ForceConverged controls stopping.\n\n"
+        "Set fixed_fletcher_reeves=True for local CPU or CUDA runs with "
+        "Fletcher-Reeves "
+        "directions and a fixed step. There is no line search or displacement "
+        "cap, so a large step can raise the energy. Each run starts fresh.")
         .def(
             "__init__",
-            [](cpu::task::CGParams* p, double alpha0) {
-                new (p) cpu::task::CGParams{alpha0};
+            [](PythonCG* p, double alpha0, bool fixed_fletcher_reeves) {
+                new (p) PythonCG{{alpha0}, fixed_fletcher_reeves};
             },
-            nb::arg("alpha0") = 0.01,
-            "Construct with the trial step size alpha0 [A^2/eV] taken along "
-            "the conjugate direction before the line search refines it.");
+            nb::arg("alpha0") = 0.01, nb::kw_only(),
+            nb::arg("fixed_fletcher_reeves") = false,
+            "alpha0 is the trial or fixed step in length squared per energy "
+            "(A^2/eV in metal units).");
 
     nb::class_<cpu::task::FIREParams>(
         m, "FIRE",
@@ -473,8 +520,8 @@ void bind_minimizer(nb::module_& m) {
             "Construct with the FIRE 1.0 knobs, all defaulted to the C++ "
             "(ASE-aligned) values. Note alpha0 here is a mixing FRACTION, not "
             "the step size LBFGS and CG call alpha0:\n"
-            "  dt0       initial pseudo-timestep [time].\n"
-            "  dt_max    ceiling on the pseudo-timestep [time].\n"
+            "  dt0       initial pseudo-timestep (dt²: length/force).\n"
+            "  dt_max    ceiling on the pseudo-timestep (dt²: length/force).\n"
             "  n_min     accelerating steps before dt grows [count].\n"
             "  f_inc     dt growth factor while accelerating "
             "(dimensionless, > 1).\n"
@@ -501,14 +548,8 @@ void bind_minimizer(nb::module_& m) {
         "MECHANICS (shared by all four relaxers). One iteration computes the "
         "scale factor s = 1 + alpha0 (P - P_target) / bulk_mod, clamped to "
         "|s - 1| <= max_scale, then applies it to the box and to every "
-        "coordinate. The pressure it uses is the one left on the frame by the "
-        "PREVIOUS iteration's force phase, because the minimizer phase order "
-        "is search_direction -> line_search -> force -> convergence_check. "
-        "Iteration 0 has had no force phase of its own, so it reads whatever "
-        "virial the frame arrived with — zero on a freshly built frame, which "
-        "with the default P_target = 0 makes that first scale exactly 1, so "
-        "the cell starts moving on iteration 1. Budget one extra iteration "
-        "accordingly.\n\n"
+        "coordinate. Minimize computes the initial virial before the first "
+        "step and evaluates the new geometry after each update.\n\n"
         "STRESS SOURCE (the honest gate). A relaxer can only follow a virial "
         "something actually wrote. The classical evaluators — PairLJCut, "
         "PairCoulCut, CoulLong/KSpacePME and the bonded styles — write it by "
@@ -517,11 +558,9 @@ void bind_minimizer(nb::module_& m) {
         "method with no cell), so it cannot drive a cell step: the virial "
         "stays zero, the scale stays 1, and a PressureConverged at "
         "P_target = 0 reports success on an untouched cell.\n\n"
-        "A variable-cell run does not terminate on forces: add "
-        "PressureConverged (or StressConverged), not ForceConverged. The "
-        "relaxer publishes its pressure residual [pressure] into the metric "
-        "slot ForceConverged reads as a force [force], so that pairing does "
-        "not fail loudly — it silently compares the wrong quantity.")
+        "Use PressureConverged or StressConverged to judge the cell. "
+        "ForceConverged measures atomic forces and displacements "
+        "independently.")
         .def(
             "__init__",
             [](cpu::task::IsotropicCellRelaxParams* p, double P_target,
@@ -549,8 +588,8 @@ void bind_minimizer(nb::module_& m) {
         "The three box edges scale independently from their own diagonal "
         "stress components W_dd / V, so the cell changes shape as well as "
         "volume. The tilt factors stay put — shear is TriclinicCellRelax. "
-        "Step mechanics, the iteration-0 zero-virial read and the stress-"
-        "source gate are IsotropicCellRelax's; read those first.\n\n"
+        "The initial virial and stress source follow "
+        "IsotropicCellRelax.\n\n"
         "The per-axis mask is the CP2K `CELL_OPT` / `CONSTRAINT` twin: a "
         "False axis is never scaled and never enters the residual. Mask the "
         "same axes on a StressConverged criterion, or a constrained "
@@ -585,8 +624,8 @@ void bind_minimizer(nb::module_& m) {
         "is the dimensionless relative deformation of the cell, so the cap is "
         "max_strain rather than the cubic relaxers' max_scale: the capped "
         "quantity is a strain component, not a length ratio. Step mechanics, "
-        "the iteration-0 zero-virial read and the stress-source gate are "
-        "IsotropicCellRelax's.\n\n"
+        "including the initial virial evaluation, follow "
+        "IsotropicCellRelax.\n\n"
         "There is no P_target — this relaxer drives the cell towards ZERO "
         "stress (the 0 K geometry), so its matching criterion is "
         "StressConverged.")
@@ -607,14 +646,11 @@ void bind_minimizer(nb::module_& m) {
         m, "JointIsotropicRelax",
         "Joint atom + isotropic cell steepest-descent optimizer.\n\n"
         "Each iteration does both halves of a variable-cell optimization: a "
-        "steepest-descent atom step along the unit force, then an isotropic "
-        "cell scale from the virial pressure. `atom_step` is what makes it "
-        "joint; the other four knobs — and the step mechanics, the "
-        "iteration-0 zero-virial read and the stress-source gate — are "
-        "IsotropicCellRelax's.\n\n"
-        "Terminating it honestly wants both a force and a pressure test, and "
-        "add_criterion is plural — the driver stops on the first criterion "
-        "that fires (severity Stop > Converged > Continue).")
+        "steepest-descent atom step normalized by the largest force norm, "
+        "then an isotropic cell scale from the virial pressure. The scale "
+        "applies to the displaced coordinates.\n\n"
+        "Add ForceConverged and PressureConverged to require both atomic "
+        "and cell convergence.")
         .def(
             "__init__",
             [](cpu::task::JointIsotropicRelaxParams* p, double P_target,
@@ -628,7 +664,7 @@ void bind_minimizer(nb::module_& m) {
             nb::arg("alpha0") = 0.05, nb::arg("max_scale") = 0.05,
             nb::arg("bulk_mod") = nb::none(),
             "Construct with the target pressure P_target [pressure], the atom "
-            "displacement atom_step [length] taken along the unit force each "
+            "step bound atom_step [length] before scaling on each "
             "iteration, the relative cell-scale gain alpha0, the per-step cap "
             "max_scale on |s-1| and the soft bulk modulus bulk_mod "
             "[pressure].");
@@ -639,15 +675,10 @@ void bind_minimizer(nb::module_& m) {
         m, "ForceConverged",
         "Five-tolerance stop policy for a FIXED-cell minimization (the "
         "build-time default).\n\n"
-        "All five tests must hold at once: a geometry is converged when the "
-        "forces are small, when the last step moved almost nothing, and when "
-        "the energy stopped changing. The displacement pair is skipped on an "
-        "iteration that has no previous geometry to difference against.\n\n"
-        "It judges the metrics the optimizer publishes, which is why the same "
-        "criterion serves LBFGS, CG and FIRE. It is the WRONG policy for a "
-        "variable-cell relaxer — that moves the box, not the atoms, and can "
-        "sit at zero force while far from the target pressure; use "
-        "PressureConverged or StressConverged there.")
+        "Each available metric must be below its tolerance. SteepestDescent "
+        "reports maximum and RMS mobile forces and energy change. LBFGS, CG "
+        "and FIRE also test displacement when available. For a variable-cell "
+        "relaxer, use PressureConverged or StressConverged to test the cell.")
         .def(
             "__init__",
             [](ForceConvergedParams* p, double ftol, double rms_ftol,
@@ -765,6 +796,7 @@ void bind_minimizer(nb::module_& m) {
         .def(nb::init<>(),
              "Default construct; ForceConverged is auto-installed at build "
              "unless add_criterion is called.")
+        .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(
             "set_optimizer",
             [](MinimizeHandle& self, const cpu::task::LBFGSParams& p) {
@@ -775,9 +807,16 @@ void bind_minimizer(nb::module_& m) {
             nb::arg("comp"), "LAMMPS-style set_optimizer (LBFGS).")
         .def(
             "set_optimizer",
-            [](MinimizeHandle& self, const cpu::task::CGParams& p) {
-                self.set_categorical("set_optimizer", p,
-                                     cpu::minimizer::CG{p.alpha0});
+            [](MinimizeHandle& self, const PythonCG& p) {
+                if (!p.fixed_fletcher_reeves) {
+                    self.set_categorical("set_optimizer", p.params,
+                                         cpu::minimizer::CG{p.params.alpha0});
+                    return;
+                }
+                cpu::minimizer::CG cg{
+                    p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves};
+                cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
+                self.set_categorical("set_optimizer", p, std::move(cg));
             },
             nb::arg("comp"), "LAMMPS-style set_optimizer (CG).")
         .def(
@@ -914,11 +953,10 @@ void bind_minimizer(nb::module_& m) {
              "interpreter) the configuration is re-sent to the worker ranks "
              "as a task payload every run, and that payload's component "
              "vocabulary is narrower than what this handle accepts: it "
-             "carries PairLJCut, the NeighborList and the seven optimizers, "
-             "and nothing else. A run configured with any other force source "
-             "raises RuntimeError naming the components it cannot carry, "
-             "rather than silently optimizing without them. Outside the "
-             "launcher every bound force source runs normally.")
+             "carries PairLJCut, NeighborList, cell relaxers, LBFGS, FIRE and "
+             "CG. "
+             "CG requires its default formula and line search. "
+             "Unsupported registrations raise RuntimeError.")
         .def(
             "converged",
             [](const MinimizeHandle& self) { return self.driver.converged(); },
@@ -932,6 +970,30 @@ void bind_minimizer(nb::module_& m) {
             "Name of the criterion that ended the last run (e.g. "
             "'force_converged', 'pressure_converged'); empty when the "
             "iteration budget ended it.");
+
+    nb::class_<BasinHandle>(m, "BasinHopping")
+        .def(nb::init<MinimizeHandle&, double, double, std::uint64_t, BigInt>(),
+             nb::arg("local"), nb::arg("temperature"), nb::arg("displacement"),
+             nb::arg("seed"), nb::arg("max_iter"), nb::keep_alive<1, 2>())
+        .def("run", &BasinHandle::run, nb::arg("frame"), nb::arg("hops"),
+             "Quench, attempt hops, write the best minimum to frame and return "
+             "the accepted count.")
+        .def_prop_ro(
+            "current_energy",
+            [](const BasinHandle& h) { return h.search.current_energy(); })
+        .def_prop_ro(
+            "best_energy",
+            [](const BasinHandle& h) { return h.search.best_energy(); })
+        .def_prop_ro("attempts",
+                     [](const BasinHandle& h) { return h.search.attempts(); })
+        .def_prop_ro("accepted",
+                     [](const BasinHandle& h) { return h.search.accepted(); })
+        .def_prop_ro(
+            "last_probability",
+            [](const BasinHandle& h) { return h.search.last_probability(); })
+        .def_prop_ro("last_accepted", [](const BasinHandle& h) {
+            return h.search.last_accepted();
+        });
 
     nb::class_<MinimizePhaseBuilder>(
         m, "MinimizePhaseBuilder",

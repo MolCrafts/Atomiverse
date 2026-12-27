@@ -29,16 +29,59 @@
 #include "atomiverse/cuda/device/log_callback.h"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/driver/backend_traits.cuh"
+#include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "atomiverse/cuda/potentials/periodic_torsion.cuh"
+#endif
 namespace ATV {
 namespace cuda {
 
+namespace {
+template <class Policy>
+__global__ void vote_kernel(Policy policy, const ConvergenceMetrics* metrics,
+                            const int* enabled, Verdict* result) {
+    if (*enabled)
+        *result = policy(*metrics);
+}
+
+struct FiniteEnergy {
+    __device__ Verdict operator()(const ConvergenceMetrics& metrics) const {
+        return isfinite(metrics.energy) ? Verdict::Continue : Verdict::Stop;
+    }
+};
+} // namespace
+
+Criterion::DevicePolicy ForceConverged::device_policy() const {
+    // A derived class can override verdict without replacing this method.
+    if (typeid(*this) != typeid(ForceConverged))
+        return {};
+    return [thresholds = thresholds_](const ConvergenceMetrics* metrics, BigInt,
+                                      const int* enabled, Verdict* result,
+                                      void* stream) {
+        vote_kernel<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+            thresholds, metrics, enabled, result);
+    };
+}
+
+Criterion::DevicePolicy StopOnNaN::device_policy() const {
+    if (typeid(*this) != typeid(StopOnNaN))
+        return {};
+    return [](const ConvergenceMetrics* metrics, BigInt, const int* enabled,
+              Verdict* result, void* stream) {
+        vote_kernel<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
+            FiniteEnergy{}, metrics, enabled, result);
+    };
+}
+
 // ── Backend ────────────────────────────────────────────────────────
 
-void Backend::init() {
+void Backend::init_pass_() {
     cuda::register_log_callback();
     cudaStream_t main, defer;
     ATV_CUDA_CHECK(cudaStreamCreate(&main));
@@ -57,12 +100,16 @@ void Backend::init() {
     context_.capture = &capture_;
     capture_.reset_stats();
     release_fault_ring_();
-    ATV_CUDA_CHECK(cudaMallocHost(&fault_ring_, kFaultRing * sizeof(unsigned)));
     if (!device_step_)
         ATV_CUDA_CHECK(
             ATV::cuda::device_malloc(&device_step_, sizeof(long long)));
     context_.device_step = device_step_;
     device_step_next_ = -1;
+}
+
+void Backend::init() {
+    init_pass_();
+    ATV_CUDA_CHECK(cudaMallocHost(&fault_ring_, kFaultRing * sizeof(unsigned)));
     for (int i = 0; i < kFaultRing; ++i)
         ATV_CUDA_CHECK(
             cudaEventCreateWithFlags(&fault_ready_[i], cudaEventDisableTiming));
@@ -158,7 +205,18 @@ bool device_input(std::string_view block, const cpu::ColumnRef& column) {
 
 __global__ void set_step_k(long long* step, long long value) { *step = value; }
 
-__global__ void advance_step_k(long long* step) { ++*step; }
+// Setup and the final rRESPA sum can fault without another integrator
+// launch. Preserve any earlier refusal and stamp a late fault before the
+// device counter advances, including on graph replay.
+__global__ void finish_step_k(ForceFault* fault, const std::int64_t* tag,
+                              long long* step, long long setup_step,
+                              const int* enabled = nullptr) {
+    if (enabled && !*enabled)
+        return;
+    forces_consumable(fault, tag, step, setup_step);
+    if (step)
+        ++*step;
+}
 
 __global__ void publish_cell(const geom_t* cell, Box seed, Box* cache) {
     const Box previous = *cache;
@@ -322,6 +380,13 @@ void Backend::build_components() {
 }
 
 void Backend::build_plan(const Plan<Component>& plan) {
+#ifdef ATV_HAS_POTENTIALS
+    ATV::internal::Charmm14::check_plan<DihedralCharmm, Pair, PairLJCut,
+                                        PairCoulCut>(
+        plan, frame_, context_.units, [](const PairCoulCut& pair) {
+            return std::pair{pair.excludes_14(), pair.constant_};
+        });
+#endif
     evaluation_.reserve(plan.components().size());
     BuildContext build{context_, frame_};
     DestroyContext destroy{context_, frame_};
@@ -425,6 +490,9 @@ void Backend::prepare_run(BigInt step_idx) {
         run_builtin_(Builtin::respa_sum, -1, stream);
         setup_phase(P::end_of_step, -1);
     }
+    finish_step_k<<<1, 1, 0, static_cast<cudaStream_t>(context_.stream)>>>(
+        frame_.force_fault, frame_.atoms.tag, nullptr, step_idx);
+    ATV_CUDA_CHECK(cudaGetLastError());
     forces_ready_ = true;
 }
 
@@ -444,6 +512,10 @@ void Backend::final_output(BigInt step_idx) {
     // Corporation. GPL-2.0-only. A minimization that stops before MAXITER
     // sets next_dump / next_thermo to the current timestep and calls
     // output->write: the final state is written once (never twice).
+    if (context_.opt.batch) {
+        // Speculative slots after a terminal vote did not advance the device.
+        loop_steps_ = device_step_next_ = step_idx;
+    }
     output_pass_(step_idx, /*final=*/true);
 }
 
@@ -626,7 +698,8 @@ void Backend::step(BigInt step_idx) {
         sync();
         throw_if_force_fault(frame_);
     }
-    observe_fault_(step_idx);
+    if (!context_.opt.batch && plan_->kind != PhaseKind::SCF)
+        observe_fault_(step_idx);
     ++loop_steps_;
     evaluation.accept();
 }
@@ -645,8 +718,7 @@ void Backend::sync_device_step_(BigInt step_idx) {
 void Backend::advance_device_step_(cudaStream_t stream) {
     if (!device_step_)
         return;
-    advance_step_k<<<1, 1, 0, stream>>>(device_step_);
-    ATV_CUDA_CHECK(cudaGetLastError());
+    run_builtin_(Builtin::advance_step, -1, stream);
     ++device_step_next_;
 }
 
@@ -958,9 +1030,11 @@ __global__ void respa_sum_forces_k(fixed_t* f, const fixed_t* in,
         return;
     fixed_t total = in[i];
     for (int k = 1; k < levels; ++k)
-        if (!force_codec::sum_fixed(total, in[k * rows + i], total))
+        if (!force_codec::sum_fixed(total, in[k * rows + i], total)) {
             raise_force_fault(fault, ForceFault::kAccumulation,
                               static_cast<int>(i % (rows / 3)));
+            return; // Never publish a wrapped sum over the last level.
+        }
     f[i] = total;
 }
 
@@ -1005,7 +1079,9 @@ void Backend::run_builtin_(Builtin builtin, int level, cudaStream_t stream) {
     case Builtin::none:
         return;
     case Builtin::advance_step:
-        advance_step_k<<<1, 1, 0, stream>>>(device_step_);
+        finish_step_k<<<1, 1, 0, stream>>>(frame_.force_fault, frame_.atoms.tag,
+                                           device_step_, 0,
+                                           context_.opt.enabled);
         break;
     case Builtin::respa_load:
         ATV_CUDA_CHECK(cudaMemcpyAsync(f, respa_f_ + level * respa_rows_, bytes,
@@ -1124,6 +1200,9 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
             std::rethrow_exception(failed);
         return;
     }
+    // Resident children stage history on the stream. Accept it only after
+    // all retrieval checks pass, borrowing Evaluate's outer scope if present.
+    EvaluationTransaction::Scope evaluation(evaluation_);
     for (auto* component : plan_->components()) {
         try {
             component->on_retrieve({context_, frame_});
@@ -1134,6 +1213,7 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
     }
     if (failed)
         std::rethrow_exception(failed);
+    evaluation.accept();
 }
 
 InputChange Backend::validate_inputs(const cpu::Frame& frame) const {
@@ -1286,7 +1366,16 @@ void Backend::shutdown() {
 template class Driver<md::Phase, cuda::device_tag>;
 template class Driver<minimizer::Phase, cuda::device_tag>;
 template class Driver<evaluate::Phase, cuda::device_tag>;
+#if defined(ATV_HAS_PATH) && !defined(ATV_GPU_HIP)
+template class Driver<path::Phase, cuda::device_tag>;
+#endif
+#ifdef ATV_HAS_VIB
+template class Driver<vib::Phase, cuda::device_tag>;
+#endif
 template class Driver<scf::Phase, cuda::device_tag>;
+#ifdef ATV_HAS_HF
+template class Driver<cc::Phase, cuda::device_tag>;
+#endif
 #ifdef ATV_HAS_PW
 template class Driver<pw::Phase, cuda::device_tag>;
 #endif
@@ -1295,6 +1384,7 @@ template class Driver<gpw::Phase, cuda::device_tag>;
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 template class Driver<nddo::Phase, cuda::device_tag>;
+template class Driver<scc::Phase, cuda::device_tag>;
 #endif
 
 } // namespace ATV

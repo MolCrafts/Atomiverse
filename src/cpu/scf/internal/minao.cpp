@@ -1,27 +1,30 @@
 /// @file cpu/scf/internal/minao.cpp
 /// @brief MINAO projector implementation.
 ///
-/// Algorithm (matches pyscf.scf.hf.init_guess_by_minao exactly):
+/// Algorithm (full-rank pyscf.scf.hf.init_guess_by_minao):
 ///   1. For each atom, emit the MINAO basis shells at that atom's center.
 ///      Each contraction is renormalized so <phi|phi>=1 in the target
 ///      conventions (physical-normalization primitives).
 ///   2. Compute cross-overlap S_cross[i, j] = <target_i | minao_j>.
-///   3. Solve the overdetermined-looking projection:
+///   3. Solve the square projection:
 ///        mo = solve(S_target, S_cross)
 ///      (S_target is square [n_t, n_t], S_cross is [n_t, n_m]).
-///      Equivalent to PySCF's `lib.cho_solve(s22, s21)`.
+///      Equivalent to PySCF's metric projection when no directions are dropped.
 ///   4. Assemble density:
 ///        P = mo * diag(occ) * mo^T
 ///      where occ is the per-atom fractional-occupation vector appended
 ///      in AO order.
 #include "atomiverse/cpu/scf/internal/minao.h"
 
+#include <algorithm>
 #include <cmath>
+#include <utility>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
 
-#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/minao_data.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
@@ -31,21 +34,19 @@ namespace scf {
 
 namespace {
 
-// Per-AO storage: exponents concatenated with normalized-coeffs,
-// plus the native::Shell view pointing into this storage.
+// Component zero owns the normalized radial data shared by a contraction.
 struct MinaoAO {
     std::vector<double> data; // [n_prim alpha] + [n_prim coeff (normalized)]
     native::Shell shell;
     double occupation;
 };
 
-// Build all MINAO AOs for the molecule. `storage` holds the per-AO exponent
-// and coefficient data; `shell` views into the owned vectors, so `storage`
-// must outlive any use of the shell pointers.
 static void build_minao_ao_list(const internal::IntegralView& integrals,
                                 std::vector<MinaoAO>& out) {
     out.clear();
     for (const auto& atom : integrals.atoms) {
+        if (atom.Z == 0) // Ghost basis functions remain in the target.
+            continue;
         const auto* basis = minao::element_basis(atom.Z);
         if (basis == nullptr)
             throw std::runtime_error("MINAO: unsupported element Z="
@@ -90,14 +91,9 @@ static void build_minao_ao_list(const internal::IntegralView& integrals,
                 const int degen = 2 * mshell.l + 1; // l=0 -> 1, l=1 -> 3
                 for (int cart = 0; cart < degen; ++cart) {
                     MinaoAO ao;
-                    ao.data = base; // one copy per AO so pointers are stable
-                    ao.shell.n_prim = np;
-                    ao.shell.alpha = ao.data.data();
-                    ao.shell.coeff = ao.data.data() + np;
-                    ao.shell.center[0] = atom.pos[0];
-                    ao.shell.center[1] = atom.pos[1];
-                    ao.shell.center[2] = atom.pos[2];
-                    ao.shell.l = mshell.l;
+                    if (cart == 0)
+                        ao.data = std::move(base); // Keeps probe pointers.
+                    ao.shell = probe;
                     ao.shell.cart = cart;
                     ao.occupation = basis->occupations[ao_in_elem];
                     out.push_back(std::move(ao));
@@ -110,21 +106,23 @@ static void build_minao_ao_list(const internal::IntegralView& integrals,
 
 } // namespace
 
-bool minao_supported(const internal::IntegralView& integrals) {
-    // Spherical-convention packs: the MINAO cross-overlap machinery is
-    // Cartesian; the MINAO→spherical projection is deferred. Falling back to
-    // the Hcore guess keeps the converged energy identical — the guess only
-    // affects the iteration count.
-    if (integrals.spherical())
+bool minao_supported(const internal::IntegralView& integrals, int* missing_z,
+                     bool allow_spherical) {
+    if (missing_z)
+        *missing_z = 0;
+    // Preserve the HF starting density, which can select the SCF root.
+    if (integrals.spherical() && !allow_spherical)
         return false;
     // ECP packs: the MINAO reference densities are all-electron; projecting
     // them onto a valence-only pack would over-count the (removed) core.
-    // Falling back to the Hcore guess keeps the converged energy identical.
     if (integrals.has_ecp)
         return false;
     for (const auto& atom : integrals.atoms) {
-        if (minao::element_basis(atom.Z) == nullptr)
+        if (atom.Z != 0 && !minao::has_minao(atom.Z)) {
+            if (missing_z)
+                *missing_z = atom.Z;
             return false;
+        }
     }
     return true;
 }
@@ -136,30 +134,50 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
 
     const int n_target = integrals.n_basis;
     const int n_minao = static_cast<int>(minao_aos.size());
+    if (n_minao == 0) // All centers are ghosts.
+        return xt::zeros<double>({n_target, n_target});
 
-    // ── 2. Target-basis shells already normalized by build_integrals
-    //        — just borrow the pointers.
-    //        Reconstruct native::Shell views from the internal::IntegralWorkspace to avoid
-    //        depending on its internal shell_data layout past its lifetime.
-    //        Use the already-stored `shells` vector directly.
+    // The engine stores Cartesian target shells even for spherical AOs.
+    const int n_cart = integrals.n_ao_cart();
     const auto& target_shells = integrals.shells;
-    if (static_cast<int>(target_shells.size()) != n_target)
-        throw std::runtime_error(
-            "MINAO: target shell count != n_basis (expected one Shell per AO)");
+    if (static_cast<int>(target_shells.size()) != n_cart)
+        throw std::runtime_error("MINAO: target shell count != n_ao_cart "
+                                 "(expected one Shell per AO)");
 
     // ── 3. Cross-overlap S_cross[i, j] = <target_i | minao_j> ──────────
-    RealMatrix S_cross = xt::zeros<double>({n_target, n_minao});
-    for (int i = 0; i < n_target; ++i) {
-        for (int j = 0; j < n_minao; ++j) {
-            S_cross(i, j) =
-                native::overlap(target_shells[i], minao_aos[j].shell);
+    // Share primitive recurrences across all Cartesian components of a
+    // contraction. Each auxiliary block owns complete columns of S_cross.
+    const auto target = blocks_from_shells(target_shells);
+    std::vector<native::Shell> auxiliary;
+    auxiliary.reserve(minao_aos.size());
+    for (const auto& ao : minao_aos)
+        auxiliary.push_back(ao.shell);
+    const auto blocks = blocks_from_shells(auxiliary);
+    RealMatrix S_cross = xt::empty<double>({n_cart, n_minao});
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+    for (int j = 0; j < static_cast<int>(blocks.size()); ++j) {
+        const auto& b = blocks[j];
+        double buf[kMaxNCart * kMaxNCart];
+        for (const auto& a : target) {
+            std::fill_n(buf, a.n_cart * b.n_cart, 0.0);
+            native::overlap_block(a, b, buf);
+            for (int ib = 0; ib < b.n_cart; ++ib)
+                for (int ia = 0; ia < a.n_cart; ++ia)
+                    S_cross(a.ao_start + ia, b.ao_start + ib) =
+                        buf[ia * b.n_cart + ib];
         }
     }
 
-    // ── 4. Solve S_target * mo = S_cross   (PySCF's cho_solve) ─────────
+    // Only the target index transforms. The metric below is already
+    // spherical, so project the overlap before solving in that metric.
+    if (integrals.spherical())
+        S_cross = xt::linalg::dot(xt::transpose(integrals.c2s), S_cross);
+
+    // ── 4. Solve S_target * mo = S_cross ───────────────────────────────
     //       xt::linalg::solve dispatches to LAPACK dgesv.
-    RealMatrix S_target = integrals.S; // copy (dgesv overwrites A)
-    RealMatrix mo = xt::linalg::solve(S_target, S_cross);
+    RealMatrix mo = xt::linalg::solve(integrals.S, S_cross);
 
     // ── 5. Assemble P = mo * diag(occ) * mo^T ──────────────────────────
     //        Rewrite as (mo * occ) · mo^T for a single DGEMM.

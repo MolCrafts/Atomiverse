@@ -35,6 +35,10 @@ class RHF : public MeanFieldMethod<RHF> {
     ///        Gaussian pair reach has only T = 0 and recovers molecular RHF.
     bool periodic = false;
 
+    /// @brief Optional Frobenius norm limit on the change in the total AO
+    /// density matrix [electrons]. Zero disables this additional test.
+    double conv_tol_dm = 0.;
+
   protected:
     /// @brief Closed-shell occupation: n_alpha = n_beta = n_electrons / 2
     ///        (every occupied spatial orbital holds one α and one β electron).

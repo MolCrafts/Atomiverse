@@ -133,6 +133,15 @@ void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
                          const NcPotentialData& upf,
                          const std::vector<Vec3>& pos_bohr, AccReal omega);
 
+/// Transport a converged spin density at fixed fractional coordinates to
+/// the strained SCF basis, preserving charge and both spin populations.
+void seed_strained_spin_density(const PWSetup& reference, PWDensityView density,
+                                const PWSetup& strained, PWWorkspace& ws);
+
+/// Add nonuniform GTH atomic Fourier modes to the initial charge density.
+void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
+                           PWWorkspace& ws);
+
 /// @brief Assemble the complete SCF problem from a Frame: Ewald energy,
 ///        G-vectors, k-mesh, FFT grids, V_loc, KB projectors,
 ///        atomic wavefunctions and the initial density.
@@ -180,6 +189,14 @@ void setup_pw_problem_fixed_basis(const cpu::Frame& frame,
 std::array<int, 3> compact_band_grid(const GVectorList& density,
                                      std::span<const GVectorList> spheres,
                                      std::array<int, 3> full);
+
+/// @brief Select the FFT workspace for band products on all k-spheres.
+/// @param full Workspace bound to the density sphere.
+/// @param compact Fresh scratch borrowing the same geometry.
+/// @param spheres Wavefunction bases for the current geometry.
+/// @return The smaller workspace, or full when no axis can shrink.
+PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact,
+                                    std::span<const GVectorList> spheres);
 
 /// Assemble a separate wavefunction mesh for frozen-density calculations.
 PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry,

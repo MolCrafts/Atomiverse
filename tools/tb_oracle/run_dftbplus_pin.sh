@@ -13,7 +13,7 @@ if [[ "$SK_KIND" == "3ob" ]]; then
 else
   SK="$ATV_DFTBPLUS_SK_MIO"
 fi
-WORKDIR=$(mktemp -d /tmp/atv-dftbplus-XXXX)
+WORKDIR=$(mktemp -d "${TMPDIR:-/tmp}/atv-dftbplus-XXXXXX")
 trap 'rm -rf "$WORKDIR"' EXIT
 cp -a "$CASE_DIR/." "$WORKDIR/"
 cd "$WORKDIR"
@@ -22,11 +22,14 @@ if [[ -f dftb_in.hsd ]]; then
   # inject absolute Prefix — cases often use Prefix = "./"
   sed -i "s|Prefix = \".*\"|Prefix = \"${SK}/\"|g" dftb_in.hsd
 fi
+# Never report output copied from an earlier run. The program banner
+# identifies the executable version and its summary names the solver.
+rm -f detailed.out results.tag
 dftb+
-echo "---- results (workdir was $WORKDIR before trap) ----"
 if [[ -f results.tag ]]; then
-  grep -E 'total_energy|mermin_energy|forces' results.tag | head -20
+  grep -Eq 'total_energy|mermin_energy|forces' results.tag
+  cat results.tag
 fi
 if [[ -f detailed.out ]]; then
-  grep -E 'Total Energy|Force related' detailed.out | head -10
+  cat detailed.out
 fi

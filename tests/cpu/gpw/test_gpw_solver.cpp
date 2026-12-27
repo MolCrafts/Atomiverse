@@ -38,6 +38,21 @@ using ATV::cpu::linalg::RealMatrix;
 
 namespace {
 
+TEST(GpwResult, FixedRksColumnsUsesAORowsAfterRankReduction) {
+    GpwResult result;
+    result.eps_k = {{-1, 0}};
+    result.C_k.emplace_back(CplxMatrix::from_shape({3, 2}));
+    result.C_occ_k.resize(1);
+    result.C_occ_k.front().resize(3);
+    EXPECT_EQ(result.fixed_rks_columns(), std::vector<std::size_t>{1});
+    result.C_occ_k.front().resize(4);
+    EXPECT_THROW(result.fixed_rks_columns(), std::logic_error);
+    result.C_occ_k.front().resize(9);
+    EXPECT_THROW(result.fixed_rks_columns(), std::logic_error);
+    result.f_k = {{1.5, 0.5}};
+    EXPECT_TRUE(result.fixed_rks_columns().empty());
+}
+
 // ── Frames for the admission guards ───────────────────────────────────────
 
 ATV::cpu::Frame stress_guard_frame() {
@@ -149,6 +164,58 @@ TEST(GpwDft, ConstructorWithoutCutoffUsesCp2kMultigridDefaults) {
 }
 
 // ── build ─────────────────────────────────────────────────────────────────
+
+TEST(GpwDft, BuildRejectsUnsupportedNetMullikenSelections) {
+    auto method = fixed_density_cfg();
+    const auto atoms = h2_atoms();
+    const PlusU net{molrs::Element::H, 0, 1.0, PlusUProjector::NetMulliken};
+    method.plus_u = {net};
+    EXPECT_NO_THROW(GpwDftAccess::build(method, atoms));
+    method.k_mesh[0] = 2;
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+    method.k_mesh[0] = 1;
+    method.plus_u.push_back(net);
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+    method.plus_u = {net};
+    method.plus_u.front().l = 1;
+    EXPECT_THROW(GpwDftAccess::build(method, atoms), std::invalid_argument);
+}
+
+TEST(GpwDft, RunPublishesNetMullikenBlocksAfterOneUnconvergedStep) {
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}},
+        100.0,
+        ATV::cpu::xc::XCType::PADE};
+    method.n_alpha = method.n_beta = 1;
+    method.max_iter = 1;
+    method.plus_u.emplace_back(h, 0, 1.0, PlusUProjector::NetMulliken);
+    method.build(frame);
+    const auto& result = method.run(frame);
+    EXPECT_FALSE(result.converged);
+    ASSERT_EQ(result.plus_u_occupations.size(), 2u);
+    for (const auto& q : result.plus_u_occupations) {
+        // Two s contractions per H in DZV.
+        for (int a = 0; a < 2; ++a)
+            for (int b = 0; b < 2; ++b) {
+                const int i = 2 * q.atom + a, j = 2 * q.atom + b;
+                EXPECT_DOUBLE_EQ(q.alpha(a, b),
+                                 result.P(i, j) * result.S(i, j));
+                EXPECT_DOUBLE_EQ(q.beta(a, b),
+                                 result.P_beta(i, j) * result.S(i, j));
+            }
+    }
+}
+
+TEST(GpwDft, StressRejectsNetMullikenBeforeChangingFrame) {
+    auto method = fixed_density_cfg();
+    method.plus_u.emplace_back(molrs::Element::H, 0, 1.0,
+                               PlusUProjector::NetMulliken);
+    auto frame = stress_guard_frame();
+    EXPECT_THROW(method.stress(frame), std::invalid_argument);
+    expect_stress_frame_preserved(frame);
+}
 
 TEST(GpwDft, BuildRejectsNonfiniteRelCutoff) {
     using namespace ATV;
@@ -305,4 +372,22 @@ TEST(GpwDft, BuildRejectsIsolatedKPointMesh) {
     EXPECT_NO_THROW(method.build(frame));
     method.k_mesh[0] = 2;
     EXPECT_THROW(method.build(frame), std::invalid_argument);
+}
+
+TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy) {
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}},
+        100.0,
+        ATV::cpu::xc::XCType::PADE};
+    method.max_iter = 1;
+    method.k_mesh[0] = 2;
+    method.smearing = ATV::electronic::Smearing::fermi_dirac;
+    method.degauss = 0.5;
+    method.extra_bands = 2;
+    method.build(frame);
+    const auto& r = method.run(frame);
+    EXPECT_FALSE(r.converged);
+    EXPECT_LT(r.e_total, r.e_kinetic + r.e_loc_sr + r.e_es + r.e_xc);
 }

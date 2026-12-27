@@ -52,9 +52,8 @@ class PoissonFftDevice {
     cudaStream_t stream_ = nullptr;
     cufftDoubleComplex* d_cbuf_ =
         nullptr;                    ///< half-complex work (r2c out / c2r in)
-    double* d_mt_ = nullptr;        ///< isolated multiplier, including G=0
-    double* d_partials_ = nullptr;  ///< fixed-order block energies
-    double* d_e_scratch_ = nullptr; ///< single-slot Hartree energy
+    double* d_e_scratch_ = nullptr; ///< Hartree partials, result at index 0
+    double* d_mt_ = nullptr; ///< packed isolated multiplier including G=0
 
   public:
     /// @brief Build cuFFT plans + scratch for grid shape / cell.

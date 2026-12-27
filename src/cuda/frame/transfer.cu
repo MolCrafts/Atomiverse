@@ -170,6 +170,7 @@ SystemScalars gather_scalars(const cpu::Frame& f) {
     sc.energy_angle = meta_or_zero(f, kEnergyAngle);
     sc.energy_dihedral = meta_or_zero(f, kEnergyDihedral);
     sc.energy_improper = meta_or_zero(f, kEnergyImproper);
+    sc.energy_charging_work = meta_or_zero(f, kEnergyChargingWork);
     sc.kinetic = meta_or_zero(f, kKinetic);
     sc.conserved = meta_or_zero(f, kConserved);
     sc.thermostat_energy = meta_or_zero(f, kThermostatEnergy);
@@ -194,6 +195,7 @@ void scatter_scalars(cpu::Frame& f, const SystemScalars& sc) {
     meta_put(f, kEnergyAngle, sc.energy_angle);
     meta_put(f, kEnergyDihedral, sc.energy_dihedral);
     meta_put(f, kEnergyImproper, sc.energy_improper);
+    meta_put(f, kEnergyChargingWork, sc.energy_charging_work);
     meta_put(f, kKinetic, sc.kinetic);
     meta_put(f, kConserved, sc.conserved);
     meta_put(f, kThermostatEnergy, sc.thermostat_energy);
@@ -460,7 +462,17 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
     // Whole-frame shells are built on the complete bond graph, including
     // 1-4 paths without a dihedral. Shell partners remain tags.
     if (frame.has_bonded()) {
-        const int MS = stride_or_zero(frame, kMaxSpecial);
+        int MS = stride_or_zero(frame, kMaxSpecial);
+        // reserve_topology can allocate shell storage before any graph walk.
+        // Do not publish those empty rows as a resolved special list.
+        if (MS > 0) {
+            const auto counts = frame.span(kAtom_nspecial);
+            for (int row : flat_bond_i)
+                if (counts(row, 0) == 0) {
+                    MS = 0;
+                    break;
+                }
+        }
         d.atoms.maxspecial = MS;
         if (MS > 0 && n > 0) {
             const std::size_t ns_n = static_cast<std::size_t>(cap) * 3;
@@ -525,6 +537,24 @@ void throw_if_force_fault(const Frame& d) {
                               cudaMemcpyDeviceToHost));
     if (fault.kinds == 0)
         return;
+    if (fault.kinds & ForceFault::kScc) {
+        switch (fault.scc_status) {
+        case -5:
+            throw std::runtime_error("GFN1: invalid SCC residual");
+        case -4:
+            throw std::runtime_error(
+                "GFN1: SCC did not converge in the iteration budget");
+        case -1:
+            throw std::runtime_error(
+                "GFN1: invalid geometry or changed species");
+        case -2:
+            throw std::runtime_error("GFN1: overlap is not positive definite");
+        default:
+            throw std::runtime_error(
+                "GFN1: invalid spectrum or density, status "
+                + std::to_string(fault.scc_status));
+        }
+    }
     long long tag = fault.tag;
     if (tag < 0 && fault.row >= 0 && d.atoms.tag != nullptr) {
         std::int64_t row_tag = -1;
@@ -539,6 +569,16 @@ void throw_if_force_fault(const Frame& d) {
     if (fault.kinds & ForceFault::kAccumulation)
         what += std::string(what.empty() ? "" : "; ")
                 + "a fixed-point force sum exceeded its range";
+    if (fault.kinds & ForceFault::kSoftOverlap)
+        what += std::string(what.empty() ? "" : "; ")
+                + "coincident interacting sites require positive softening";
+    if (fault.kinds & ForceFault::kMolecule)
+        what += std::string(what.empty() ? "" : "; ")
+                + "D3Zero requires Z=1..103, distinct finite positions and "
+                  "an isolated padded box";
+    if (fault.kinds & ForceFault::kNddoForce)
+        what += std::string(what.empty() ? "" : "; ")
+                + "CUDA NDDO analytic force assembly failed";
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ")
                 + "a FENE bond length reached R0";
@@ -653,7 +693,9 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
         copy_d2h(frame.span(kAtom_tag).data(), d.atoms.tag, n);
 
     // Per-atom partial charge (mutable: charge-equilibration methods)
-    if (d.atoms.charge)
+    if (d.atoms.charge_result)
+        copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge_result, n);
+    else if (d.atoms.charge)
         copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge, n);
 
     // Per-atom PBC image counts (mutable: updated as atoms cross box faces)

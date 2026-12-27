@@ -373,6 +373,17 @@ TEST(QmSubsystem, BuildDerivesLinkFromQmMmBond) {
     sub.set_engine(std::move(rhf));
     sub.build({ctx, f}, 1);
     EXPECT_EQ(sub.last_n_links(), 1);
+
+    // A stale or released index must not hide the cut or be rewritten.
+    auto& index = f.meta.get(cpu::kTagIndex);
+    index.at(2) = 0;
+    sub.build({ctx, f}, 1);
+    EXPECT_EQ(sub.last_n_links(), 1);
+    EXPECT_EQ(index.at(2), 0);
+    f.release_tag_index();
+    sub.build({ctx, f}, 1);
+    EXPECT_EQ(sub.last_n_links(), 1);
+    EXPECT_TRUE(index.empty());
 }
 
 // A bond with both ends QM is not a link.
@@ -403,3 +414,92 @@ TEST(QmSubsystem, BuildDerivesNoLinkFromQmQmBond) {
 }
 
 #endif // ATV_HAS_HF
+
+TEST(QmSubsystem, LaunchRejectsSameCountMaskSwapUntilRebuild) {
+    auto f = make_probe_frame();
+    f.span(kAtom_atomic_number)[1] = 8;
+    cpu::Context ctx;
+    ProbeEngine probe;
+    QmSubsystem sub;
+    sub.set_engine_ref(probe);
+    sub.build({ctx, f}, 1, false);
+    std::swap(f.span(cpu::kAtomQm)[0], f.span(cpu::kAtomQm)[1]);
+    double energy = 0;
+    EXPECT_THROW(sub.launch({ctx, f, 0, 0}, energy), std::runtime_error);
+    EXPECT_EQ(probe.evaluated, nullptr);
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        f.span(key)[1] = f.span(key)[0];
+    sub.build({ctx, f}, 1, false);
+    EXPECT_EQ(sub.qm_rows().front(), 1);
+}
+
+TEST(QmSubsystem, LaunchFollowsPreparedTagAfterReorder) {
+    auto f = make_probe_frame();
+    cpu::Context ctx;
+    ProbeEngine probe;
+    QmSubsystem sub;
+    sub.set_engine_ref(probe);
+    sub.build({ctx, f}, 1, false);
+    std::swap(f.span(cpu::kAtomQm)[0], f.span(cpu::kAtomQm)[1]);
+    std::swap(f.span(kAtom_atomic_number)[0], f.span(kAtom_atomic_number)[1]);
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.rebuild_tag_index(0, 2);
+    double energy = 0;
+    sub.launch({ctx, f, 0, 0}, energy);
+    EXPECT_EQ(sub.qm_rows().front(), 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 3);
+}
+
+TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
+    struct EmbeddedProbe : ProbeEngine, cpu::EmbeddingEngine {
+        std::vector<cpu::EmbeddingSite> sites{cpu::EmbeddingSite{}};
+        cpu::EmbeddingEngine* as_embedding() override { return this; }
+        std::vector<cpu::EmbeddingSite>& embedding_sites(std::size_t) override {
+            return sites;
+        }
+        void set_site_self_energy(bool) override { ADD_FAILURE(); }
+        const std::vector<cpu::EmbeddingForce>&
+        embedding_site_forces() const override {
+            ADD_FAILURE();
+            static const std::vector<cpu::EmbeddingForce> empty;
+            return empty;
+        }
+    } engine;
+    auto frame = make_probe_frame();
+    frame.span(kAtom_charge)[1] = .5;
+    cpu::Context context;
+    QmSubsystem sub;
+    sub.set_engine_ref(engine);
+    sub.build({context, frame}, 1, false);
+    double energy = 0;
+    sub.launch({context, frame, 0, 0, true, false}, energy);
+    EXPECT_TRUE(engine.sites.empty());
+    EXPECT_EQ(frame.span(kAtom_fx)[1], 0);
+}
+
+TEST(QmSubsystem, LaunchSubtractsIntermediateRowsByTag) {
+    auto f = make_probe_frame();
+    f.block("atoms").insert("qm_intermediate",
+                            cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                            kColNone, kDynamicFieldId});
+    auto mask = f.span(cpu::kAtomQmIntermediate);
+    mask[0] = 1;
+    mask[1] = 0;
+    cpu::Context ctx;
+    ProbeEngine probe;
+    QmSubsystem sub(cpu::kAtomQmIntermediate, true);
+    sub.set_engine_ref(probe);
+    EXPECT_THROW(sub.build({ctx, f}, 1, true), std::invalid_argument);
+    sub.build({ctx, f}, 1, false);
+    std::swap(mask[0], mask[1]);
+    std::swap(f.span(kAtom_atomic_number)[0], f.span(kAtom_atomic_number)[1]);
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.rebuild_tag_index(0, 2);
+    double raw = 0;
+    sub.launch({ctx, f, 0, 0, true}, raw);
+    EXPECT_DOUBLE_EQ(raw, 2);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergyElectronic), -2);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -3);
+    std::swap(mask[0], mask[1]);
+    EXPECT_THROW(sub.launch({ctx, f, 0, 1, true}, raw), std::runtime_error);
+}

@@ -1,14 +1,23 @@
 /// @file cuda/semiempirical/internal/nddo_workspace.cuh
-/// @brief Method-owned NDDO storage and physical steps. No iteration runner.
+/// @brief Method-owned NDDO storage and physical steps. Shared graph execution for the concrete NDDO drivers.
 #pragma once
 
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include <array>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
+#include <cmath>
+#include <condition_variable>
 #include <cstddef>
+#include <exception>
+#include <mutex>
+#include <utility>
 #include <vector>
 
+#include "atomiverse/core/plan.h"
 #include "atomiverse/cuda/component/criterion.cuh"
+#include "atomiverse/cuda/driver/internal/device_verdict.cuh"
+#include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 #include "atomiverse/semiempirical/nddo_result.h"
 
@@ -18,9 +27,41 @@ namespace ATV::cuda::semiempirical::internal {
 struct NddoMetrics {
     double energy = 0, previous_energy = 0, energy_delta = 0;
     double density_delta = 0, nuclear_energy = 0;
+    // Independent primitive outputs. The criterion owns the convergence flag.
+    double trial_delta, spectral_bound[2];
+    int spin_info[2], failed, converged;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
+    int iterations = 0;
+    int rotations = 0;
+    bool use_rotation = false, rotation_error = false;
+    double rotation_delta = 0, previous_rotation = 0;
+    Verdict verdict = Verdict::Continue;
+    bool valid = false;
+    int cap = 0;
+    double dtol = 0, etol = 0;
+    driver::internal::DeviceVerdict decision;
+    ConvergenceMetrics values;
+    Verdict vote = Verdict::Continue;
+    int enabled = 1;
+    bool external = false, core_error = false;
+
+    __host__ __device__ void measure() {
+        ++iterations;
+        valid = !pair_error && !eigen_info && std::isfinite(energy)
+                && std::isfinite(density_delta)
+                && (iterations == 1 ? energy_delta == HUGE_VAL
+                                    : std::isfinite(energy_delta));
+    }
+
+    __host__ __device__ void publish(ConvergenceMetrics& values) const {
+        values.energy = energy;
+        values.energy_change = energy_delta;
+        values.residual = density_delta;
+    }
 };
 
+void check_solver(cusolverStatus_t status);
+void check_blas(cublasStatus_t status);
 std::size_t density_residual_workspace_bytes(int n);
 /// Maximum absolute full-matrix density change. Nonfinite input yields infinity.
 void density_residual(int n, const double* current, const double* next,
@@ -48,49 +89,201 @@ class NddoConverged final : public cuda::Criterion {
     explicit NddoConverged(NddoWorkspace& work) : work_(work) {}
     std::string name() const override { return "nddo_converged"; }
     bool contributes_to_convergence() const override { return true; }
+    void judge_spins(cudaStream_t stream) const;
     Verdict verdict(const cuda::LoopState& state) override;
+    // Fused into the graph decision so a device WHILE needs no host index.
+    __host__ __device__ static Verdict
+    judge(double density_delta, double energy_delta, double dtol, double etol) {
+        return density_delta <= dtol && energy_delta <= etol
+                   ? Verdict::Converged
+                   : Verdict::Continue;
+    }
     double density_tol = 1e-8, energy_tol = 1e-10;
 
   private:
     NddoWorkspace& work_;
 };
 
+// The graph owns fault precedence and the iteration budget.
+__host__ __device__ inline void begin_vote(NddoMetrics& m) {
+    m.measure();
+    m.decision = {};
+    m.verdict = m.valid ? NddoConverged::judge(m.density_delta, m.energy_delta,
+                                               m.dtol, m.etol)
+                        : Verdict::Stop;
+    if (m.verdict == Verdict::Continue && m.iterations >= m.cap)
+        m.verdict = Verdict::Stop;
+    m.decision.add(0, m.verdict, true);
+}
+
 /// Only persistent data, parameter preparation and physical single-step bodies.
 /// AM1 / RM1 own their Driver plans, loops, budgets and publication decisions.
 struct NddoWorkspace {
-    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method);
+    // Larger batches can trigger host norm reads inside cuSOLVER.
+    static constexpr int kMaxUhfOrbitals = 32;
+
+    explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod method,
+                           int charge = 0);
     ~NddoWorkspace();
     NddoWorkspace(const NddoWorkspace&) = delete;
     NddoWorkspace& operator=(const NddoWorkspace&) = delete;
 
     void ensure(const cuda::Frame& frame, cudaStream_t stream,
                 bool trial_evaluation = false);
-    void prepare(const cuda::Frame& frame, cudaStream_t stream);
+    void prepare(const cuda::Frame& frame, cudaStream_t stream, int cap);
     void diagonalize(cudaStream_t stream);
+    void form_spin_projectors(cudaStream_t stream);
     void density(cudaStream_t stream);
-    void fock(const cuda::Frame& frame, cudaStream_t stream);
+    void fock(const cuda::Frame& frame, cudaStream_t stream,
+              const double* projector = nullptr);
     void check(cudaStream_t stream);
     void compute_forces(const cuda::Frame& frame, cudaStream_t stream);
-    void stage() noexcept;
+    void retrieve_metrics(const cuda::Context& ctx);
+    void record_energy(double energy);
+    void stage(cudaStream_t stream);
+#ifndef ATV_GPU_HIP
+    void setup_solver();
+    void diagonalize_restricted(cudaStream_t stream);
+    void setup_observers(const Plan<cuda::Component>& plan, int cap);
+    // A completed submission exposes its mapped record to Check components.
+    NddoMetrics *checks = nullptr, *device_checks = nullptr;
+    int check_capacity = 0;
+    void setup(const cuda::Frame& frame, cudaStream_t stream,
+               const Plan<cuda::Component>& plan, int cap,
+               const std::vector<cuda::Criterion*>& criteria);
+    void capture(const cuda::Frame& frame, cudaStream_t stream);
+    bool awaiting_retrieval = false;
+    void launch(cuda::Context& ctx, cuda::Frame& frame, int cap);
+    std::vector<Operation<cuda::Component>> observers;
+    cuda::Frame observed_frame{};
+    std::exception_ptr observer_error;
+    template <class Method>
+    void finish(Method& method, cuda::Context& ctx, bool publish_energy) {
+        retrieve_metrics(ctx);
+        awaiting_retrieval = false;
+        if (observer_error)
+            std::rethrow_exception(std::exchange(observer_error, {}));
+        result.iterations = host_metrics->iterations;
+        host_metrics->publish(method.metrics_);
+        if (publish_energy && host_metrics->valid)
+            record_energy(host_metrics->energy);
+        method.publish_verdict_(host_metrics->decision);
+    }
+    template <class Method>
+    void retrieve(Method& method, cuda::Context& ctx, bool accepted_by_parent) {
+        if (!awaiting_retrieval)
+            return;
+        if (accepted_by_parent)
+            ctx.exec.evaluation_transaction->enlist(method);
+        else
+            discard();
+        finish(method, ctx, accepted_by_parent);
+        // A trailing component or the force assembly can fail after a
+        // successful SCF. Keep only diagnostics from a rejected evaluation.
+        if (!accepted_by_parent)
+            method.status_.converged = false;
+        result.converged = method.converged();
+    }
+    template <class Method>
+    int solve(Method& method, cuda::Context& ctx, cuda::Frame& frame, int cap,
+              bool nested) {
+        auto stream = static_cast<cudaStream_t>(ctx.stream);
+        launch(ctx, frame, cap);
+        if (!nested) {
+            finish(method, ctx, true);
+            if (!method.converged())
+                throw std::runtime_error(
+                    "CUDA NDDO SCF failed or exhausted its iteration budget");
+        }
+        if (ctx.exec.forces_requested)
+            compute_forces(frame, stream);
+        publish(frame, stream, nested,
+                nested && ctx.profile ? ctx.profile->counter(Metric::iterations)
+                                      : nullptr);
+        if (nested) {
+            awaiting_retrieval = true;
+            if (!ctx.exec.initializing_forces && !ctx.exec.trial_evaluation)
+                stage(stream);
+            return 0; // The exact count is device-owned until parent retrieval.
+        }
+        if (ctx.exec.forces_requested)
+            cuda::throw_if_force_fault(frame);
+        result.converged = true;
+        return result.iterations;
+    }
+    struct Policy {
+        Criterion::DevicePolicy enqueue;
+        bool required;
+    };
+    std::vector<Policy> policies;
+    std::mutex mutex;
+    std::condition_variable completed;
+    std::size_t submitted = 0, retired = 0, terminal = 0;
+    void invalidate_graph() noexcept;
+    cudaGraphExec_t graph = nullptr, response_graph = nullptr;
+    void rotate(const cuda::Frame& frame, cudaStream_t stream,
+                cudaGraphConditionalHandle loop);
+    cusolverDnParams_t solver_params = nullptr;
+    syevjInfo_t pivot_params = nullptr;
+    std::size_t eigen_bytes = 0;
+    const void *x = nullptr, *y = nullptr, *z = nullptr;
+
+#endif
+    template <class Method>
+    void attach(Method& method, cuda::Context& ctx, cuda::Frame& frame) {
+        const auto stream = static_cast<cudaStream_t>(ctx.stream);
+        ensure(frame, stream, ctx.exec.trial_evaluation);
+        method.build_borrowed_(ctx, frame);
+#ifndef ATV_GPU_HIP
+        try {
+            setup(frame, stream, method.plan(), method.max_iter,
+                  method.criteria_);
+        } catch (...) {
+            method.destroy_borrowed_(ctx, frame);
+            throw;
+        }
+#endif
+        method.attached_ = &ctx;
+    }
     void commit() noexcept;
-    void discard() noexcept { pending = false; }
-    void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate);
+    void discard() noexcept {
+        pending = forces_valid = result.converged = false;
+        result.forces_ev_a.clear();
+#ifndef ATV_GPU_HIP
+        awaiting_retrieval = false;
+#endif
+    }
+    void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate,
+                 unsigned long long* iterations = nullptr);
     void download(cudaStream_t stream);
-    void release() noexcept;
+    void release(bool keep_observers = false) noexcept;
 
     ATV::semiempirical::NDDOResult result;
     std::array<NddoStep, 4> stages;
     NddoConverged criterion;
     const ATV::semiempirical::SemiEmpiricalMethod method;
+    const int charge;
+    bool projectors_ready = false;
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
+    int unpaired = 0, beta_occupied = 0;
+#ifdef ATV_GPU_HIP
+    syevjInfo_t jacobi = nullptr;
+#else
+    cusolverDnParams_t spin_params = nullptr;
+    std::size_t spin_bytes = 0;
+#endif
+    double* spin_history = nullptr;
+    double* host_output = nullptr;
     int n_atoms = 0, n = 0, occupied = 0;
     double sum_eisol = 0, sum_atomic_heat = 0;
-    // Seven dense matrices: H, F, C, P, Pnext, Paccepted, Ppending.
+    // UHF doubles F/C/next and keeps total, alpha, beta together in
+    // each current, accepted and pending density allocation.
     double* matrices = nullptr;
+    double* pair_tiles = nullptr; // UHF only, stored in matrices.
     double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
     double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
-    double* pending_p = nullptr;
+    double *pending_p = nullptr, *force_p = nullptr;
     double* charges = nullptr;
     double* forces =
         nullptr; // Interleaved 3*N FP64 force scratch, eV/Angstrom.
@@ -101,6 +294,8 @@ struct NddoWorkspace {
     cublasHandle_t blas = nullptr;
     cusolverDnHandle_t solver = nullptr;
     double* eigen_work = nullptr;
+#ifdef ATV_GPU_HIP
     int eigen_work_size = 0;
+#endif
 };
 } // namespace ATV::cuda::semiempirical::internal

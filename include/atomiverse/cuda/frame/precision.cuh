@@ -64,7 +64,7 @@ store_position(pos_t* primary, pos_t* correction, int i, mixed_t value) {
 
 /// @brief Record a fault; the first recorded row wins.
 /// @param fault Frame fault record (null: no record available).
-/// @param kind `ForceFault::kConversion` or `kAccumulation`.
+/// @param kind Fault kind from `ForceFault`.
 /// @param row Local row of the offending force.
 __device__ __forceinline__ void raise_force_fault(ForceFault* fault,
                                                   unsigned kind, int row) {
@@ -110,7 +110,7 @@ __device__ __forceinline__ void check_fixed_sum(long long old, long long added,
 /// The returned values of independent atomics are not a coherent pair. Near
 /// either limit, acquire the release sequence of coarse RMWs before reading
 /// the residual. The last coarse writer thus sees every residual deposit.
-template <class Word>
+template <force_codec::Storage Word>
 __device__ __forceinline__ long long
 deposit_fixed(Word* force, int i, Word encoded, ForceFault* fault,
               long long& added) {

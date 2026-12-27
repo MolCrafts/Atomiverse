@@ -623,6 +623,71 @@ Kernel identity verified against LAMMPS source `src/QEQ/fix_qeq_point.cpp`:
 off-diagonal bare `1/r` (no qqrd2e), diagonal η, RHS −χ, constraint
 `q = s − (Σs/Σt)t`.
 
+### LAMMPS 22 Jul 2025 point-charge replay
+
+Run `python tools/lammps_oracle/pin_qeq.py` with the 20250722 Python
+library and QEQ package. The script uses the same `in.qeq_point` and
+`param.qeq` above, replaces the thermo output and retains the run-0
+geometry. It then gives atom 3 velocity (300000, −200000, 100000) Å/ps
+and advances two NVE steps of 1e−7 ps. The 2 Å skin exceeds twice the
+maximum displacement. A forced rebuild every second step separates
+charge updates on reused and rebuilt lists.
+
+Compile `qeq_replay.cpp` as a standalone C++20 client linked to
+`atomiverse`. Run with `ATV_LOG_LEVEL=off`. Match records by step and
+atoms by ID. The 40 Å cube leaves every minimum image unchanged.
+The client counts the initial build, so its build count is `nbuild + 1`.
+Arrays are atom-major xyz and the virial order is xx, yy, zz, xy, xz, yz
+in eV (pair pressure multiplied by volume divided by nktv2p).
+
+In LAMMPS stable_22Jul2025, `FixQEqPoint::compute_H` in
+`src/QEQ/fix_qeq_point.cpp` stores half-weights on the full list.
+`FixQEq::sparse_matvec` in `src/QEQ/fix_qeq.cpp` adds both endpoints,
+giving 1/r within the inclusive cutoff. For the replay multiply χ and η
+by the run constant K = 14.399645478487876 to scale the entire matrix
+and RHS consistently. Compare charges directly. The CPU solver uses paired Jacobi-PCG
+(`FixQEq::CG`) for Hs = −χ and Ht = −1 on a covering half list with unique
+periodic images. Shifted ghost coordinates supply distances, and tags map
+the second endpoint to its owner. Each half edge contributes K/r to both
+rows, independent of force exclusions. Each launch refreshes the weights.
+A bounded O(N) cache streams overflow lists directly from the CSR, so
+each iteration costs O(N + M) for M list entries. The residual limits
+below apply to both solvers. Without a usable half list at build, dense
+Cholesky costs O(N³) time and O(N²) storage.
+As in `FixQEq::calculate_Q`, setting u = (Σs − Q)/Σt gives q = s − ut
+with Σq = Q. Since Hq = −χ + u1, the objective is (χᵀq + uQ)/2.
+Divide this diagnostic by K for comparison to the neutral LAMMPS
+half-χq reduction. Keep it separate from the pair energy.
+
+Compile the same replay as CUDA C++20 with `QEQ_CUDA` defined. The
+device solves the same two equations simultaneously by Jacobi-preconditioned
+CG. One warp owns a cluster of rows. Each directed CSR entry contributes
+K/r once per row, irrespective of the pair exclusions applied later to
+interaction masks. The Krylov vectors use Frame indices, so a reordered
+cluster reads the current row mapping. For M directed cluster tiles,
+each iteration takes O(N + 32²M) work with O(N) extra solver storage
+for a fixed set of types. Both PCG solvers allow up to 500 iterations.
+Each right-hand side stops independently when its inverse-hardness-weighted
+relative residual reaches 1e−13. Reapplying H must give a relative residual
+of at most 1e−12 for each solution.
+
+Both replays use `PairCoulCut` and read the unshifted energy from the Frame.
+A 0.1 Å skin gives the same second-step rebuild. Compare FP64 to the CPU
+at 1e−9 relative per nonzero component and 1e−12 absolute on symmetry zeros.
+
+Multiply raw `PairCoulCut::compute` energy, force and virial by
+K / 14.399645 (metal constant from `src/update.cpp`). FP64 limits are
+1e−6 e absolute per charge, 1e−12 e total, 1e−8 relative on nonzero
+energies, forces and virials componentwise, and 1e−12 absolute on
+analytical zeros in eV or eV/Å. Step 0 has zero transverse forces on C
+and O, zero y forces and zero shear by symmetry.
+
+```jsonl
+{"version": 20250722, "K": 14.399645, "step": 0, "nbuild": 0, "x": [20.0, 20.0, 20.0, 20.0, 20.0, 21.205, 20.943, 20.0, 19.412, 19.057, 20.0, 19.412], "q": [0.04627997081991986, -0.23079557174278414, 0.09225780046143223, 0.09225780046143223], "objective": -0.46731178376705707, "ecoul": -0.2546993119554354, "epair": -0.2546993119554354, "f": [0.0, 0.0, 0.1586064921816367, 0.0, 0.0, -0.23816592194247474, 0.04192554012970256, 0.0, 0.03977971488041902, -0.04192554012970256, 0.0, 0.03977971488041902], "virial": [0.07907156868461918, 0.0, -0.3337708806400537, 0.0, 8.881784197001252e-16, 8.881784197001252e-16]}
+{"version": 20250722, "K": 14.399645, "step": 1, "nbuild": 0, "x": [20.0, 20.0, 20.000000000000636, 20.0, 20.0, 21.20499999999928, 20.973000000002006, 19.98, 19.4220000000019, 19.05699999999799, 20.0, 19.412000000001903], "q": [0.04634111923267714, -0.23086092139017417, 0.0922768517211981, 0.09224295043629877], "objective": -0.46742452482108643, "ecoul": -0.25646919674567825, "epair": -0.25646919674567825, "f": [0.000979307668829657, 0.0008491981976217425, 0.1570080912949185, 0.0008313490866175555, -0.0007319757962002712, -0.23747913871501408, 0.03908376737294247, -0.0004656660083495021, 0.04088803612340848, -0.04089442412838969, 0.0003484436069280308, 0.03958301129668711], "virial": [0.0765919476071048, 9.313320166992253e-06, -0.3330704576729504, -0.0007816753474588317, 0.0024572794953030557, -0.0008177607224686412]}
+{"version": 20250722, "K": 14.399645, "step": 2, "nbuild": 1, "x": [20.000000000000007, 20.000000000000007, 20.000000000002533, 20.000000000000004, 19.999999999999996, 21.20499999999713, 21.003000000007752, 19.959999999999955, 19.43200000000772, 19.05699999999207, 20.000000000000032, 19.412000000007595], "q": [0.046403956577311056, -0.23092440505661538, 0.09229292574750031, 0.09222752273180423], "objective": -0.4675326469465054, "ecoul": -0.2581699646088076, "epair": -0.2581699646088076, "f": [0.0020264028310520493, 0.0016078429506130678, 0.15550205170935716, 0.0016118542524352155, -0.0014514405992617208, -0.23673879861984082, 0.036262615330291834, -0.0008211675388115483, 0.04183611725715936, -0.0399008724137791, 0.0006647651874602011, 0.03940062965332426], "virial": [0.07399792586307395, 3.2846701552537855e-05, -0.3322007371734346, -0.001450504613214585, 0.004806831845857396, -0.0016734446902857414]}
+```
+
 ### Fair perf twin
 
 `in.qeq_perf`: 1000 repeated `fix qeq/point` solves (dt = 0), LAMMPS
@@ -901,3 +966,118 @@ k-mesh is forced very fine (the 6 Å lateral cell caps the real-space cutoff at
 evaluates 45 minimum-image pairs and no reciprocal space at all. The cost gap
 is the model gap documented above, so this case carries **`perf_exempt` with a
 technical reason**, not "no binary".
+
+### Public PIM dimer replay with optional Tang–Toennies damping
+
+Compile `pim-scf.cpp` as a C++20 client linked to `atomiverse` with double
+storage and work precision. From the repository root, run
+
+```sh
+python3 -B tools/metalwalls_oracle/inputs/metalwalls/pim-induced-dipole-bulk/closed_form_check.py | ./verify_pim
+```
+
+The client builds `cpu::Evaluate` with `set_evaluator_ref` and metal units.
+The 50 Å cubic cell contains charges +1 and −1 e at (10,10,10) Å and
+that point plus the listed displacement. The cutoff is 20 Å. Only induction
+contributes. Use 500 Jacobi steps at most, with strict maximum component
+change below 1e−12 e·Å (1e−14 for the bare pair). Check the final axial
+fixed-point residual against the same threshold. Check each moment, both
+energy channels, both forces and all six virials at 1e−9 relative, with
+1e−12 absolute for zeros and exact zero for an inactive system.
+
+Gate A above still uses the archived MetalWalls c8ad175d isolated limit,
+with its original relative tolerances. Gate B still uses its absolute
+tolerances after rescaling energy and forces to its archived Coulomb
+constant of 14.399645 eV·Å/e². The additional raw metal checks below use
+the SI conversion 8.9875517923e9 × 1.602176634e−19 / 1e−10.
+MetalWalls provides the bare comparison only.
+
+For the analytical pin, use the exponential Thole convention in Gate B
+(B. T. Thole, Chemical Physics 59, 341–350, 1981,
+[DOI](https://doi.org/10.1016/0301-0104(81)85176-2)). With zero damping
+or a zero polarizability use unit Thole factors. Set
+\(S_n=\lambda_n f_n\) with
+\(f_n=1-e^{-bR}\sum_{j=0}^n (bR)^j/j!\), or unity for \(b=0\).
+For equal and opposite unit charges, both axial fields are \(E=S_3/R^2\)
+and the mutual coupling is \(C=(3S_5-S_3)/R^3\).
+Inverting the two-site system gives
+\(m_i=\alpha_i E(1+C\alpha_j)/D\) with
+\(D=1-P C^2\) and \(P=\alpha_0\alpha_1\).
+Differentiate the scalar energy \(U=-k E^2\chi/2\), where
+\(\chi=(\alpha_0+\alpha_1+2PC)/D\) and
+\(\chi'=2P C'(1+C\chi)/D\).
+Then \(F_0=U' d/R=-F_1\) and \(W=-d\otimes F_0\).
+This constant-cost derivative is independent of the engine's pair gradient.
+
+The CPU reference applies the all-pairs operator matrix-free, reusing
+the permanent field across iterations. This costs O(N²) per step of
+Jacobi and O(N) workspace. In the fixed-dipole gradient the coefficients
+\(A=S_3/R^3\) and \(B=3S_5/R^5\) require
+\(A'/R=-3\lambda_5 f_3/R^5+\lambda_3 f'_3/R^4\) and
+\(B'/R=-15\lambda_7 f_5/R^7+3\lambda_5 f'_5/R^6\).
+Here \(f'_n=b e^{-bR}(bR)^n/n!\).
+
+Printed analytical output follows. Units are Å³ for α, inverse Å for b,
+Å for d, e·Å for axial m, eV for U and W, eV/Å for force, e/Å² for E
+and inverse Å³ for C. The Thole coefficient a is dimensionless.
+
+```text
+# Python 3.12.16 Applequist/Thole K=14.399645478487878 R=3.0 q=+1,-1
+# case alpha0 alpha1 a b dx dy dz m0 m1 U F0x F0y F0z Wxx Wyy Wzz Wxy Wxz Wyz E C
+bare 1 1.5 0 0 3 0 0 0.12448132780082986 0.18049792531120326 -0.24397739572818325 0.3492691337609886 0.0 0.0 -1.047807401282966 0.0 0.0 -0.0 -0.0 0.0 0.1111111111111111 0.07407407407407407
+thole 1 1.5 0.39 0 3 0 0 0.08288254521570944 0.12342697961661496 -0.12040946814818056 0.040341074209072465 0.0 0.0 -0.1210232226272174 0.0 0.0 -0.0 -0.0 0.0 0.08106241819171449 0.014746589681190962
+rotated 1 1.5 0.39 0 1 -2 2 0.08288254521570944 0.12342697961661496 -0.12040946814818056 0.013447024736357489 -0.026894049472714978 0.026894049472714978 -0.013447024736357489 -0.053788098945429956 -0.053788098945429956 0.026894049472714978 -0.026894049472714978 0.053788098945429956 0.08106241819171449 0.014746589681190962
+tt 1 1.5 0 1.5 1 -2 2 0.07403453896248656 0.11057775231651516 -0.0971338090119826 0.017842666060144712 -0.035685332120289424 0.035685332120289424 -0.017842666060144712 -0.07137066424057885 -0.07137066424057885 0.035685332120289424 -0.035685332120289424 0.07137066424057885 0.07307822712948989 0.008648320416744772
+combined 1 1.5 0.39 1.5 1 -2 2 0.05288839991580743 0.07954709055347511 -0.05083657179576067 -0.007196185555899458 0.014392371111798917 -0.014392371111798917 0.007196185555899458 0.028784742223597833 0.028784742223597833 -0.014392371111798917 0.014392371111798917 -0.028784742223597833 0.05331508027451823 -0.005363871333848076
+mixed 1 0 0.39 1.5 1 -2 2 0.07307822712948989 0.0 -0.03845012977062563 0.007225506271898152 -0.014451012543796304 0.014451012543796304 -0.007225506271898152 -0.028902025087592608 -0.028902025087592608 0.014451012543796304 -0.014451012543796304 0.028902025087592608 0.07307822712948989 0.008648320416744772
+inactive 0 0 0.39 0 1 -2 2 0.0 0.0 -0.0 0.0 -0.0 0.0 -0.0 -0.0 -0.0 0.0 -0.0 0.0 0.1111111111111111 0.07407407407407407
+```
+
+For the single-device replay, compile the same client as CUDA C++20 with
+`PIM_CUDA` defined. It installs a cluster list with 0.5 Å skin.
+Each warp computes one directed cluster row, broadcasting neighbors to
+all owners including padding lanes. The permanent field and each Jacobi
+update use the same damped tensor as the CPU calculation. A block maximum
+followed by a device maximum selects the first converged iterate. The
+last walk evaluates the fixed-moment derivative and counts each directed
+virial with weight ½. For N atoms and M candidate directed pairs the
+work is O((N + M)(2 + converged iterations)). One cooperative grid
+runs the entire Jacobi loop. Grid barriers publish the block maxima and
+then the stop decision before the next update can read the new moments.
+Temporary storage beyond the list is O(N).
+
+After the seven dimers the client reads the required bulk pin below.
+It first runs two successive four-step velocity Verlet trajectories of
+an asymmetric three-ion system (1e−5 ps per step). Compare the JSON
+`values` arrays across builds at 1e−9 relative with exact CPU zeros.
+Each contains total and polarization energies, six virials, then the
+moment and force triples in increasing tag order. Iteration counts must
+agree. The two bulk evaluations report first and repeat wall times
+including driver setup and retrieval, and check every axial moment and
+the energy against the pin at 1e−9 relative to the active moment and
+total energy respectively.
+
+### Periodic PIM energy at liquid density
+
+The same Python command also prints a bulk energy pin. Repeat a 4 Å cubic
+cell 40 × 25 × 25 times with a +1 e cation at the origin and a −1 e anion
+at (1.5, 2, 2) Å. Only the anion polarizes (α = 1.5 Å³). Use a strict
+10 Å cutoff, a = 0.39, b = 1.5 Å⁻¹ and the metal constant above. Compare
+the double precision polarization energy at an SCC tolerance of 1e−12 e·Å
+to 1e−9 relative accuracy.
+
+Translations make all anions equivalent. Reflection in y and z leaves
+only the x component. Anion charges cancel by inversion, so sum the
+cation field E and the anion tensor component C = Σ Txx at one anion.
+The scalar equation m = α(E + Cm) gives m = αE/(1 − αC) and
+U = −25,000 K m E/2. The largest coordinate offset is 2 Å, so cell
+indices −3 through 3 cover the sphere. The oracle costs one cutoff
+neighborhood regardless of the number of repetitions. It predicts the
+energy of this periodic lattice only. Both public drivers evaluate
+every site without symmetry reduction.
+
+Python 3.12.16 printed the neighbor count, anion moment (e·Å) and energy (eV).
+
+```text
+# bulk N=50000 neighbors mx U 140 0.021469148748256266 -59.10969799468256
+```

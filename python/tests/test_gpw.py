@@ -1,0 +1,412 @@
+"""Frame and result ownership at the periodic GPW boundary."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import molpy
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_GPW")
+
+from atomiverse.gpw import GpwDft, Kind
+
+BASIS = "DZV-GTH-PADE"
+PP = "GTH-PBE-q1"
+
+
+def hydrogen(numbers=(1, 1), box=True, shift=0.0):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.meta["energy"] = 42.0
+    atoms = molpy.Block()
+    n = len(numbers)
+    for axis, pos in zip("xyz", ([2.8 + shift, 3.5], [2.7, 3.0], [2.3, 2.6])):
+        atoms.insert(axis, np.array(pos[:n]))
+        atoms.insert("f" + axis, np.full(n, 7.0))
+    atoms.insert("mass", np.full(n, 1.008))
+    if numbers[0] is not None:
+        atoms.insert("atomic_number", np.array(numbers, dtype=np.uint32))
+    frame["atoms"] = atoms
+    if box:
+        frame.box = molpy.Box.cube(6.0)
+    return frame
+
+
+@pytest.fixture
+def h():
+    return Kind(1, BASIS, PP)
+
+
+def test_constructor(h):
+    assert h.atomic_number == 1
+    assert GpwDft([h], 80, "PBEsol").xc == "PBEsol"
+    for z, basis, pp in [
+        (0, BASIS, PP),
+        (257, BASIS, PP),
+        (1, "bad", PP),
+        (1, BASIS, "bad"),
+    ]:
+        with pytest.raises((ValueError, RuntimeError)):
+            Kind(z, basis, pp)
+    for kinds, cutoff, xc in [
+        ([], 80, "PBE"),
+        ([h, h], 80, "PBE"),
+        ([h], 0, "PBE"),
+        ([h], 80, "PBE0"),
+    ]:
+        with pytest.raises(ValueError):
+            GpwDft(kinds, cutoff, xc)
+    for options in (
+        dict(tol=np.nan),
+        dict(max_iter=0),
+        dict(diis_depth=-1),
+        dict(eps_default=1),
+    ):
+        with pytest.raises(ValueError):
+            GpwDft([h], 80, "PBE", **options)
+
+
+def test_build_requires_cell_and_mapped_species(h):
+    method = GpwDft([h], 80, "PBE")
+    skew = hydrogen()
+    skew.box = molpy.Box(
+        molpy.core.Cell.matrix([[6.0, 0.1, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]])
+    )
+    for frame, reason in [
+        (hydrogen(box=False), "box"),
+        (skew, "orthorhombic"),
+        (hydrogen((None, None)), "atomic_number"),
+        (hydrogen((8, 1)), "Kind"),
+    ]:
+        with pytest.raises((RuntimeError, ValueError, IndexError), match=reason):
+            method.build(frame)
+        assert frame.meta["energy"] == 42.0
+
+
+def test_rebuild_infers_occupations(h):
+    method = GpwDft([h], 80, "PBE")
+    frame = hydrogen()
+    for call in (method.run, method.forces, method.stress):
+        with pytest.raises(RuntimeError, match="build"):
+            call(frame)
+    method.build(frame)
+    odd = hydrogen((1,))
+    with pytest.raises(ValueError, match="changed"):
+        method.run(odd)
+    with pytest.raises(ValueError, match="even"):
+        method.build(odd)
+    with pytest.raises(RuntimeError, match="build"):
+        method.forces(frame)
+
+
+def test_build_validates_neutral_spin_counts_before_caching(h):
+    method = GpwDft([h], 80, "PBE", n_alpha=1)
+    atom = hydrogen((1,))
+    method.build(atom)
+    assert method.run(atom).mulliken_spin == pytest.approx([1], abs=1e-8)
+    with pytest.raises(ValueError, match=r"n_alpha .* n_beta .*valence.*2"):
+        method.build(hydrogen())
+    with pytest.raises(RuntimeError, match="build"):
+        method.run(atom)
+
+
+@pytest.mark.parametrize(("alpha", "beta"), [(2, 1), (1, 2)])
+def test_run_signed_spin_snapshot(h, alpha, beta):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.ortho([6.35012653104, 5.82094932012, 5.2917721092])
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+    atoms.insert("mass", np.full(3, 1.008))
+    for axis, values in zip(
+        "xyz", ([1.2, 2.1, 1.6], [1.1, 1.6, 2.25], [1.0, 1.3, 1.8])
+    ):
+        atoms.insert(axis, np.array(values))
+    frame["atoms"] = atoms
+    method = GpwDft(
+        [h], 80, "PBE", n_alpha=alpha, n_beta=beta, tol=1e-10, eps_default=1e-10
+    )
+    method.build(frame)
+    snapshot = method.run(frame)
+    spin = snapshot.mulliken_spin
+    assert snapshot.converged and len(spin) == 3
+    assert sum(spin) == pytest.approx(alpha - beta, abs=1e-8)
+    with pytest.raises(AttributeError):
+        snapshot.mulliken_spin = []
+    frame["atoms"]["x"][0] += 0.01
+    assert method.run(frame).mulliken_spin != spin
+    assert snapshot.mulliken_spin == spin
+
+
+def test_run_preserves_forces_and_returns_snapshot(h):
+    method = GpwDft([h], 80, "PBEsol")
+    frame = hydrogen()
+    method.build(frame)
+    result = method.run(frame)
+    assert result.mulliken_spin == []
+    energy = result.e_total
+    assert result.converged and result.iters > 0
+    assert frame.meta["energy"] == pytest.approx(energy * 27.211386245988)
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
+    assert method.run(hydrogen(shift=0.1)).e_total != energy
+    assert result.e_total == energy
+    with pytest.raises(AttributeError):
+        result.e_total = 0
+
+
+def test_forces_publishes_and_owns_array(h):
+    method = GpwDft([h], 80, "PBEsol")
+    frame = hydrogen()
+    method.build(frame)
+    forces = method.forces(frame)
+    saved = forces.copy()
+    assert forces.shape == (2, 3)
+    assert frame.meta["energy"] == pytest.approx(
+        method.last_result.e_total * 27.211386245988
+    )
+    for i, axis in enumerate("xyz"):
+        np.testing.assert_allclose(frame["atoms"]["f" + axis], forces[:, i])
+    np.testing.assert_allclose(frame["atoms"]["x"], [2.8, 3.5])
+    np.testing.assert_array_equal(frame["atoms"]["mass"], [1.008, 1.008])
+    assert not np.allclose(method.forces(hydrogen(shift=0.1)), saved)
+    np.testing.assert_array_equal(forces, saved)
+
+
+def test_stress_publishes_virial_and_owns_array(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBEsol")
+    method.build(frame)
+    sigma = method.stress(frame)
+    assert sigma.shape == (6,) and sigma.dtype == np.float64
+    assert np.isfinite(sigma).all() and np.any(sigma[:3])
+    np.testing.assert_array_equal(sigma[3:], 0)
+    saved = sigma.copy()
+    frame.meta["stress"] = [42.0] * 6
+    frame.meta["energy"] = 42.0
+    repeated = method.stress(frame)
+    np.testing.assert_allclose(repeated, saved)
+    np.testing.assert_allclose(frame.meta["stress"], repeated * frame.box.volume())
+    assert frame.meta["energy"] == pytest.approx(
+        method.last_result.e_total * 27.211386245988
+    )
+    real = hydrogen()
+    real.meta["units_style"] = "real"
+    np.testing.assert_allclose(method.stress(real), saved)
+    kcal_per_mol_per_ev = 23.060547830619
+    assert real.meta["energy"] == pytest.approx(frame.meta["energy"] * kcal_per_mol_per_ev)
+    np.testing.assert_allclose(
+        real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev
+    )
+    assert not np.allclose(method.stress(hydrogen(shift=0.1)), saved)
+    np.testing.assert_array_equal(sigma, saved)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        dict(n_alpha=1, n_beta=1),
+        dict(k_mesh=(1, 2, 1)),
+        dict(k_points=[(0, 0, 0)], k_point_weights=[1]),
+        dict(degauss_ry=0.01),
+    ],
+)
+def test_stress_rejects_other_scf_paths(h, options):
+    method = GpwDft([h], 80, "PBE", **options)
+    frame = hydrogen()
+    method.build(frame)
+    with pytest.raises(ValueError, match="fixed-occupation Gamma RKS"):
+        method.stress(frame)
+    assert frame.meta["energy"] == 42.0
+
+
+def test_stress_invalid_cell_and_nonconvergence_do_not_publish(h):
+    method = GpwDft([h], 80, "PBE", max_iter=1)
+    frame = hydrogen()
+    method.build(frame)
+    with pytest.raises(ValueError, match="box"):
+        method.stress(hydrogen(box=False))
+    frame.meta["stress"] = [42.0] * 6
+    with pytest.raises(RuntimeError, match="did not converge"):
+        method.stress(frame)
+    assert frame.meta["energy"] == 42.0
+    np.testing.assert_array_equal(frame.meta["stress"], [42.0] * 6)
+
+
+def test_forces_nonconvergence_does_not_publish(h):
+    method = GpwDft([h], 80, "PBE", max_iter=1)
+    frame = hydrogen()
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        method.forces(frame)
+    assert frame.meta["energy"] == 42.0
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
+
+
+@pytest.mark.parametrize("options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}])
+def test_concurrent_run_and_forces_match_serial(h, options):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE", max_iter=20, **options)
+    method.build(frame)
+    expected = method.forces(frame)
+    energy = method.last_result.e_total
+    start = Barrier(6, timeout=5)
+
+    def solve(with_forces):
+        frame = hydrogen()
+        method = GpwDft([h], 80, "PBE", max_iter=20, **options)
+        method.build(frame)
+        start.wait()
+        if with_forces:
+            forces = method.forces(frame)
+            np.testing.assert_allclose(forces, expected, rtol=1e-12, atol=1e-12)
+            result = method.last_result
+        else:
+            result = method.run(frame)
+        assert result.converged
+        assert result.e_total == pytest.approx(energy, abs=1e-12)
+
+    with ThreadPoolExecutor(max_workers=start.parties) as pool:
+        list(pool.map(solve, [False, True] * 9))
+
+
+def test_spectral_inputs(h):
+    from atomiverse.gpw import Bands, Dos, integrate_dos_to
+
+    for options in (
+        dict(k_mesh=(2, 0, 2)),
+        dict(k_mesh=(1, 1, -2)),
+        dict(k_points=[(0, 0, 0)]),
+        dict(n_beta=-1),
+        dict(n_alpha=-1),
+        dict(n_alpha=2**31 - 1, n_beta=1),
+        dict(degauss_ry=np.nan),
+        dict(residual_tol=0),
+    ):
+        with pytest.raises(ValueError):
+            GpwDft([h], 80, "PBE", **options)
+    method = GpwDft([h], 80, "PBE")
+    for spectrum in (Bands(), Dos()):
+        with pytest.raises(RuntimeError, match="build"):
+            spectrum.compute(method, hydrogen())
+    with pytest.raises(ValueError, match="size mismatch"):
+        integrate_dos_to([0.0, 1.0], [1.0], 0.5)
+
+
+def test_mesh_input_conflicts(h):
+    with pytest.raises(TypeError):
+        GpwDft([h], 80, "PBE", k_mesh=(1, 2))
+    method = GpwDft(
+        [h], 80, "PBE", k_gamma_centered=True, k_points=[(0, 0, 0)], k_point_weights=[1]
+    )
+    with pytest.raises(ValueError, match="requires a generated k_mesh"):
+        method.build(hydrogen())
+
+
+@pytest.mark.parametrize(
+    "options, z",
+    [
+        ({}, [-0.25]),
+        (dict(k_time_reversal=False), [-0.25, 0.25]),
+        (dict(k_gamma_centered=True), [0, 0.5]),
+        (dict(k_gamma_centered=True, k_time_reversal=False), [0, 0.5]),
+        (
+            dict(k_points=[(0, 0, -0.125), (0, 0, 0.125)], k_point_weights=[2, 2]),
+            [-0.125, 0.125],
+        ),
+    ],
+)
+def test_mesh_snapshot(h, options, z):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE", k_mesh=(1, 1, 2), **options)
+    method.build(frame)
+    mesh = method.run(frame)
+    np.testing.assert_array_equal(mesh.k_frac, [[0, 0, k] for k in z])
+    assert mesh.k_weights == [1 / len(z)] * len(z)
+
+
+@pytest.mark.parametrize("grid_local", [True, False])
+def test_spectral_mesh_snapshot(h, grid_local):
+    from atomiverse.gpw import Bands, Dos
+
+    frame = hydrogen()
+    method = GpwDft(
+        [h],
+        80,
+        "PBE",
+        local_pp_on_grid=grid_local,
+        tol=1e-12,
+        residual_tol=1e-9,
+        k_points=[(0, 0, 0), (0.25, 0, 0)],
+        k_point_weights=[1.0, 3.0],
+    )
+    method.build(frame)
+    dos = Dos()
+    dos.use_method_k_list = True
+    result = dos.compute(method, frame)
+    mesh = method.last_result
+    assert result.scf_converged and result.n_kpts == 2
+    assert mesh.k_weights == [0.25, 0.75]
+    assert mesh.fixed_rks_columns == [1, 1]
+    assert len(mesh.eps_k) == 2 and not mesh.eps_k_beta
+    with pytest.raises(AttributeError):
+        mesh.k_weights = []
+    bands = Bands()
+    bands.n_bands = 2
+    bands.kfrac = [(0, 0, 0)]
+    path = bands.compute(method, frame)
+    assert path.scf_converged and len(path.eigenvalues_ha[0]) == 2
+    assert path.eigenvalues_ha[0] == pytest.approx(mesh.eps_k[0][:2], abs=1e-6)
+    dos.use_method_k_list = False
+    dos.compute(method, frame)
+    assert len(method.last_result.k_weights) == 4
+    assert mesh.k_weights == [0.25, 0.75]
+
+
+def test_integrate_dos_to_uneven_grid():
+    from atomiverse.gpw import integrate_dos_to
+
+    assert integrate_dos_to([0, 1, 3], [0, 2, 6], 3) == 9
+    assert integrate_dos_to([0, 1, 3], [0, 2, 6], 2) == 4
+    for end in (1, 0, np.nan, np.inf):
+        with pytest.raises(ValueError, match="strictly increasing"):
+            integrate_dos_to([0, 1, end], [0, 2, 6], 0.5)
+
+
+@pytest.mark.parametrize("spin", [{}, {"n_alpha": 2, "n_beta": 2}])
+def test_occupied_only_spectral_edges(h, spin):
+    from atomiverse.gpw import Bands, Dos
+
+    frame = hydrogen()
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(4, dtype=np.uint32))
+    atoms.insert("mass", np.full(4, 1.008))
+    for axis, values in zip("xyz", ([1, 1.75, 4, 4.75], [1, 1, 4, 4], [2, 2, 2, 2])):
+        atoms.insert(axis, np.array(values, dtype=float))
+    frame["atoms"] = atoms
+    points = [(0, 0, 0), (0.25, 0, 0)]
+    method = GpwDft([h], 80, "PBE", k_points=points, k_point_weights=[1, 1], **spin)
+    method.build(frame)
+    bands = Bands()
+    bands.kfrac = points
+    bands.n_bands = 2
+    path = bands.compute(method, frame)
+    assert path.scf_converged
+    rows = path.eigenvalues_ha + path.eigenvalues_beta_ha
+    index = max(range(len(rows)), key=lambda i: rows[i][1])
+    assert path.e_vbm_ha == rows[index][1]
+    assert (path.vbm_k, path.vbm_band) == (index % len(points), 1)
+    assert (path.cbm_k, path.cbm_band) == (-1, -1)
+    dos = Dos()
+    dos.use_method_k_list = True
+    dos.n_bands = 2
+    mesh = dos.compute(method, frame)
+    assert mesh.scf_converged
+    levels = method.last_result.eps_k + method.last_result.eps_k_beta
+    assert mesh.e_vbm_ha == max(row[1] for row in levels)
+    for result in (path, mesh):
+        assert result.e_cbm_ha == result.e_vbm_ha
+        assert result.gap_ha == 0

@@ -42,8 +42,8 @@ TEST(FixMove, LaunchFollowsTagsAcrossRowPermutation) {
     frame.copy_row_from(original, 0, 1);
     frame.copy_row_from(original, 1, 0);
     move.launch({context, frame, slot_of(md::Phase::initial_integrate), 3});
-    EXPECT_EQ(frame.span(kAtom_x)[0], 5.5);
-    EXPECT_EQ(frame.span(kAtom_x)[1], 3.5);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 6);
+    EXPECT_EQ(frame.span(kAtom_x)[1], 4);
     frame.span(kAtom_fx)[0] = frame.span(kAtom_fx)[1] = 99;
     move.launch(
         {context, frame, slot_of(md::Phase::post_force), 3, false, false});
@@ -54,4 +54,46 @@ TEST(FixMove, LaunchFollowsTagsAcrossRowPermutation) {
         move.launch({context, frame, slot_of(md::Phase::initial_integrate), 4}),
         std::runtime_error);
     move.destroy({context, frame});
+}
+
+TEST(FixMove, BuildRejectsEmptyDuplicateOrMissingSelectionData) {
+    cpu::Frame f(2);
+    cpu::Context ctx;
+    cpu::md::FixMove move(1, 2, 3, 7, .5);
+    EXPECT_THROW(move.build({ctx, f}), std::runtime_error);
+    f.span(kAtom_type)[0] = f.span(kAtom_type)[1] = 7;
+    f.span(kAtom_tag)[0] = f.span(kAtom_tag)[1] = 11;
+    EXPECT_THROW(move.build({ctx, f}), std::invalid_argument);
+    f.block("atoms").erase(kAtom_type.key);
+    EXPECT_THROW(move.build({ctx, f}), cpu::column_error);
+}
+
+TEST(FixMove, InitializeForcesProjectsSelectionAndKeepsFirstStepOrigin) {
+    cpu::Frame f(2);
+    cpu::Context ctx;
+    f.box = cpu::Box::cubic(10);
+    f.span(kAtom_type)[0] = 7;
+    f.span(kAtom_tag)[0] = 11;
+    f.span(kAtom_z)[0] = 9.75;
+    f.span(kAtom_image)(0, 2) = -1;
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        f.span(key)[0] = f.span(key)[1] = 9;
+    cpu::md::FixMove move(0, 0, 1, 7, .5);
+    move.build({ctx, f});
+    const auto post = slot_of(md::Phase::post_force);
+    const auto drift = slot_of(md::Phase::initial_integrate);
+    move.initialize_forces({ctx, f, post, 12});
+    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+        EXPECT_EQ(f.span(key)[0], 0);
+        EXPECT_EQ(f.span(key)[1], 9);
+    }
+    move.launch({ctx, f, drift, 12});
+    EXPECT_EQ(f.span(kAtom_z)[0], 10.25);
+    EXPECT_EQ(move.last_z(), .25);
+    f.span(kAtom_z)[0] = .25;
+    f.span(kAtom_image)(0, 2) = 0;
+    move.initialize_forces({ctx, f, post, 13});
+    move.launch({ctx, f, drift, 13});
+    EXPECT_EQ(f.span(kAtom_z)[0], .75);
+    EXPECT_EQ(move.last_z(), .75);
 }

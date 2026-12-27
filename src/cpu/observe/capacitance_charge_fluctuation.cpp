@@ -38,18 +38,17 @@ void CapacitanceChargeFluctuation::launch(const LaunchContext& ctx) {
 #ifdef ATV_HAS_MPI
     if (ctx.runtime.md.dd && ctx.runtime.mpi_size > 1
         && ctx.runtime.md.dd->cart_comm != MPI_COMM_NULL) {
-        std::vector<double> global(ne, 0.0);
-        MPI_Allreduce(last_totals_.data(), global.data(), static_cast<int>(ne),
+        MPI_Allreduce(MPI_IN_PLACE, last_totals_.data(), static_cast<int>(ne),
                       MPI_DOUBLE, MPI_SUM, ctx.runtime.md.dd->cart_comm);
-        last_totals_.swap(global);
     }
 #endif
 
-    // Primary electrode (index 0) drives capacitance moments.
+    // Welford update avoids cancellation when the primary charge barely changes.
     const double Q = last_totals_[0];
     ++n_samples_;
-    sum_q_ += Q;
-    sum_q2_ += Q * Q;
+    const double delta = Q - mean_q_;
+    mean_q_ += delta / static_cast<double>(n_samples_);
+    m2_q_ += delta * (Q - mean_q_);
 
     const double kT = ctx.runtime.units.boltzmann_constant()
                       * temperature_K_; // eV; 1 e·V = 1 eV

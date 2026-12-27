@@ -13,6 +13,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/component/qm_engine.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/multiscale/qm_mask.h"
 namespace ATV {
 namespace cpu {
 namespace multiscale {
@@ -20,8 +21,9 @@ namespace internal {
 
 /// @brief Resolved link bond (user-frame rows + private-frame H index).
 struct ResolvedLink {
-    int qm_row = -1;    ///< User-frame row of QM host.
-    int mm_row = -1;    ///< User-frame row of MM partner.
+    int qm_row = -1; ///< User-frame row of QM host.
+    int mm_row = -1; ///< User-frame row of MM partner.
+    TagInt qm_tag, mm_tag;
     int fqm_h_row = -1; ///< Private QM frame row of link H.
 };
 
@@ -32,6 +34,8 @@ struct ResolvedLink {
 class QmSubsystem {
   public:
     QmSubsystem() = default;
+    explicit QmSubsystem(ColKey<int> mask, bool subtract = false)
+        : mask_(mask), sign_(subtract ? -1.0 : 1.0) {}
 
     /// @brief Own an embedding-capable engine (heap-stable address).
     template <typename E,
@@ -55,6 +59,9 @@ class QmSubsystem {
     /// @brief Link-H scale g ∈ (0,1). Parameter, not a region list.
     double link_scale = 0.709;
 
+    /// @brief Reconstruct a compact mechanical QM region across cell faces.
+    bool image_molecule = false;
+
     double& embed_cutoff() { return embed_cutoff_; }
     double embed_cutoff() const { return embed_cutoff_; }
 
@@ -77,7 +84,8 @@ class QmSubsystem {
     /// @brief Per-launch: refresh geometry, collect sites, evaluate, scatter.
     /// @param ctx Parent launch context; only the Frame is replaced for QM.
     /// @param[out] e_qm QM energy written this step [eV] (before scatter).
-    void launch(const LaunchContext& ctx, double& e_qm);
+    /// @param accumulate False for a diagnostic energy that cancels exactly.
+    void launch(const LaunchContext& ctx, double& e_qm, bool accumulate = true);
 
     int last_n_links() const {
         return static_cast<int>(resolved_links_.size());
@@ -102,6 +110,8 @@ class QmSubsystem {
     }
 
   private:
+    ColKey<int> mask_ = kAtomQm;
+    double sign_ = 1.0;
     void resolve_mask_(const Frame& frame);
     void allocate_private_frame_();
     void refresh_(Frame& frame);
@@ -122,10 +132,10 @@ class QmSubsystem {
 
     int n_qm_real_ = 0;
     int n_fqm_ = 0;
-    int built_n_qm_ = -1; ///< Frozen QM count after first build.
+    std::vector<TagInt>
+        qm_tags_; ///< Prepared model order, stable across row moves.
 
     std::unique_ptr<Frame> qm_frame_;
-    std::vector<EmbeddingSite> sites_;
     std::vector<int> site_user_rows_; ///< User-frame row per collected site.
 
     std::array<double, 3> force_residual_{{0, 0, 0}};

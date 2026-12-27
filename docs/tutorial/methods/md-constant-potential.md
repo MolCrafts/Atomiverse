@@ -9,12 +9,31 @@ electrode atom sits at its target potential in the field of the electrolyte and
 of the other electrode charges. This is the classical electrochemical MD model
 of MetalWalls and of the LAMMPS ELECTRODE package (`fix electrode/conp`).
 
+Register each electrode type **once** with either `add_electrode` or
+`add_electrode_charge`. Each type must occur in `kAtom_type` among the
+Frame’s owned atoms. Build rejects missing types, duplicate registrations
+and a type assigned both modes. All sites of the same type form one group.
+A prescribed charge is the group total and takes precedence over neutrality.
+Pass only applied-potential groups to `ChargingWork`.
+
+Build fixes membership by `kAtom_tag`. Rows may reorder while the same sites
+remain owned. With the one-argument constructor the solver reuses the original geometry. Set
+`rebuild_matrix_every_step = true` before building for moving walls or a
+changing cell. This refreshes the numerical factors without changing groups.
+
+Use `cuda::md::ConstPotBO` on one GPU with all atoms local, no ghosts and
+populated `kAtom_type`, `kAtom_tag` and `kAtom_charge` columns. Each tag must
+be unique. The CUDA solver uses dense FP64 Cholesky factors and reserves
+the workspace at build time. See the [electrode roadmap](../../roadmap/electrodes.md)
+for solver and predictor availability by backend.
+After a row reorder, `charges()` remains in increasing tag order and the
+Frame charge column follows the current rows.
+
 The public surface is a set of **Components** on `cpu::md::MD`, never a Driver
 category and never a charge solve inside `KSpace*`:
 
 - `cpu::md::ConstPotBO` — dense (or, with `use_cg`, CG) BO solve, mounted with
-  `sim.set_observer_ref(conp)` / `sim.set_observer(std::move(conp))` and bound
-  by default at `md::Phase::pre_force`, order −50, so pair and k-space forces
+  `sim.on(md::Phase::pre_force).add_ref(conp, -50)` so pair and k-space forces
   see the updated charges. Parameters are the constructor argument \(\eta\)
   [1/Å] and public members (`add_electrode(type, Psi[, eta])`,
   `electroneutrality`, `xy_image_range`, `rebuild_matrix_every_step`, `use_cg`,
@@ -75,12 +94,70 @@ so \(\sum_i Q_i = 0\). The dense path uses a Cholesky / SPD inverse
 (`src/cpu/dynamics/const_pot_bo.cpp`); residual and group totals are
 diagnostics on the component.
 
-**Lattice treatment.** \(A\) and \(b\) use **real-space 2D \(xy\) Gaussian
+**One-argument constructor.** \(A\) and \(b\) use **real-space 2D \(xy\) Gaussian
 lattice images** with half-range `xy_image_range` (0 = primary cell /
-min-image). There is no reciprocal-space electrode matrix
-(`ewald/electrode`) and no 2D Ewald electrode kernel: the truncated image sum
+min-image). The truncated image sum
 converges to the 2D-periodic elastance only as \(O(1/R)\), so each section
 states the image range it runs and how far that sits from the oracle.
+
+## Open-z Ewald cell
+
+Use `ConstPotBO(eta, alpha, cutoff, accuracy)` for an orthorhombic
+cell periodic in x and y. The solver reconstructs physical z from the
+wrapped position and image counter. Changing the empty height has no
+effect if the physical coordinates stay fixed.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, ConstPotBO
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.from_lengths_tilts([6, 7, 18], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2, 3], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2, 3], dtype=np.uint32))
+atoms.insert("mass", np.array([197., 197., 23.]))
+atoms.insert("charge", np.array([0., 0., 0.3]))
+atoms.insert("x", np.array([1., 1., 2.]))
+atoms.insert("y", np.array([2., 2., 3.]))
+atoms.insert("z", np.array([2., 6., 4.]))
+frame["atoms"] = atoms
+
+bo = ConstPotBO(eta=1.4, alpha=0.5, cutoff=10, accuracy=1e-20)
+bo.add_electrode(1, -0.35).add_electrode(2, 0.6, 1.9)
+sim = MD(units="metal").set_integrator(VelocityVerlet(0.0001))
+sim.set_observer(bo)
+sim.run(frame, 0)
+print(frame["atoms"]["charge"], frame.meta["energy"])
+print(bo.potential_offset, bo.constrained_residual)
+```
+
+Here eta and alpha are inverse Å. The real sum includes at least
+`cutoff` Å and expands to cover the broadest Gaussian. The dimensionless
+`accuracy` between zero and one controls the Gaussian tails in both sums.
+Use a complete Frame and fixed planar lengths. Moving electrode sites
+automatically refresh the matrix. This dense solver requires applied
+potentials (V) and global neutrality. Leave finite-image, partial-force,
+external-field, Thomas–Fermi, CG and predictor options disabled.
+
+The slab already supplies **all** Coulomb forces, virials and energy U,
+including ion images and self corrections. Do not attach another Coulomb
+or Ewald evaluator. To obtain the fixed-voltage energy Ω, subtract
+the sum of applied voltages times group charges in metal units, or use
+`ChargingWork` once. The one-argument constructor keeps its original
+charge-update behavior.
+
+The gauge is the finite part of Parry’s zero mode, without a background.
+In ascending site-tag order, reshape `bo.last_matrix` to a square matrix A
+and read b from `bo.ion_potentials`. In metal units A is in eV/e² and
+AQ + b is in volts. Each site reaches its applied voltage plus
+`bo.potential_offset`. The raw `solve_residual` includes this common
+shift, while `constrained_residual` removes it. `ElastanceObserver`
+reports the spectral condition on neutral charge variations (one for
+a single site). `matrix_condition` remains the diagonal diagnostic.
 
 ## Oracles
 
@@ -108,7 +185,59 @@ No oracle binary is ever launched from ctest.
   \(O(N_{\mathrm{elec}}^2 R^2)\) matrix build; CG and ASPC serve larger walls.
 - **Frozen-wall default.** `rebuild_matrix_every_step = false` unless the
   caller sets it.
-- **CPU MD only**; no CUDA electrode path.
+- For moving electrodes or a changing cell, set `rebuild_matrix_every_step = true`.
+  Otherwise the solver reuses factors for the original geometry.
+
+## Mixed control
+
+This C++ program sets type 1 to 0.6 V and fixes type 2 at −0.17 e.
+Prescribed totals override neutrality. Only type 1 contributes to charging
+work. The Gaussian pair evaluator supplies forces, so leave
+`write_electrode_forces` off to avoid counting electrode–ion forces twice.
+The zero-step run evaluates the initial geometry.
+
+```cpp
+#include "atomiverse/cpu/dynamics/const_pot_bo.h"
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/electrodes/charging_work.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(32);
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_tag)[i] = i;
+        f.span(kAtom_type)[i] = i + 1;
+        f.span(kAtom_mass)[i] = i == 2 ? 35 : 197;
+        f.span(kAtom_charge)[i] = i == 2 ? 0.25 : 0;
+        f.span(kAtom_x)[i] = i == 2 ? 11 : 10;
+        f.span(kAtom_y)[i] = i == 2 ? 11.5 : 10;
+        f.span(kAtom_z)[i] = i == 2 ? 11.25 : 10 + 4 * i;
+        f.span(kAtom_vx)[i] = f.span(kAtom_vy)[i] = f.span(kAtom_vz)[i] = 0;
+    }
+    cpu::md::ConstPotBO bo(1.4);
+    bo.add_electrode(1, 0.6, 0.8).add_electrode_charge(2, -0.17);
+    cpu::md::MD sim;
+    sim.set_units("metal");
+    sim.set_integrator(cpu::md::VelocityVerlet{0.001});
+    sim.on(md::Phase::pre_force).add_ref(bo, -50);
+    sim.set_neighbor(cpu::md::NeighborList<>{6.0, 0.5});
+    sim.set_evaluator(cpu::PairGaussianCoul{6.0, {0, 0.8, 1.4, 0}, true});
+    sim.set_evaluator(cpu::electrodes::ChargingWork{{1}, {0.6}});
+    sim.build();
+    sim.run(f, 0);
+    std::cout << bo.electrode_potential(1) << " V" << std::endl;
+}
+```
+
+See the [electrode roadmap](../../roadmap/electrodes.md) for backend
+coverage. The public replay in
+`regressions/md/constant-potential/const-pot-bo-constrained.cpp` shows both
+namespace choices and checks the resulting charges and energy.
 
 ## References
 
@@ -147,6 +276,10 @@ and with the component bound on MD.
 
 ### Code
 
+Select `metal` units so the box lengths are in Å, charges in e and potentials
+in volts. The default Lennard-Jones units are reduced. In metal units,
+0.1 fs is 0.0001 ps.
+
 ```cpp
 cpu::Frame frame(4);
 const double z[4]  = {8.0, 12.0, 9.0, 11.0};
@@ -169,10 +302,11 @@ conp.xy_image_range = 250;
 conp.rebuild_matrix_every_step = true;  // optional if geometry moves
 
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/12.0});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
-sim.set_observer_ref(conp);   // default binding: pre_force @ -50
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
+sim.on(md::Phase::pre_force).add_ref(conp, -50);   // default binding: pre_force @ -50
 sim.build();
 sim.run(frame, /*nsteps=*/1);
 
@@ -387,10 +521,17 @@ Pipeline (all defaults): `VelocityVerlet{0.1 fs}` + `NeighborList{3.0, 0.3}` +
 `PairCoulCut{3.0}` + `ConstPotBO{η = 2 Å⁻¹}` (electroneutrality on, matrix
 rebuilt per step, `xy_image_range = 0`). 5 MD steps. An out-of-library
 `GhostChargeChecker` Component — the user-extension path, defined in the
-regression file — runs at the force phase and compares every ghost row's
+MPI regression file (`const-pot-charge-halo-mpi.cpp`)
+— runs at the force phase and compares every ghost row's
 charge against its owner's current value (tag-matched via allgather). The same
 pipeline under a forced 2×1×1 spatial decomposition (`ATV_FORCE_DIMS=2,1,1`)
 is attempted first and must be rejected at frame binding.
+
+In `GhostChargeChecker::declare_ghosts()`, request stable `kAtom_tag` and
+`kAtom_type` fields and a current `kAtom_charge` with
+`GhostField::read_each_step`. The tag identifies the owner and the type
+distinguishes electrodes from ions. Without the type declaration the charge
+comparison can pass while the checker counts no charged electrodes.
 
 The regression is one binary in two modes: the parent re-launches itself
 through the configured `mpiexec` (compile-time pin `ATV_MPIEXEC`) at np = 2;
@@ -412,7 +553,7 @@ sim.set_serial_on_replica();
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
 sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff [Å]=*/3.0, /*skin=*/0.3});
 sim.set_evaluator(cpu::PairCoulCut{3.0});
-sim.set_observer_ref(conp);                          // pre_force @ -50
+sim.on(md::Phase::pre_force).add_ref(conp, -50);                          // pre_force @ -50
 sim.on(ATV::md::Phase::force).add_ref(checker, +500);
 sim.build();
 sim.run(frame, /*nsteps=*/5);
@@ -870,13 +1011,14 @@ kernel, the \(\sqrt{2}\,\eta_i\) self term, and the same RHS).
 | Electroneutrality | on (\(Q_2=-Q_1\)); default `xy_image_range = 0` (image-free) |
 
 \[
-Q = \frac{\Delta\Psi}{A_{11}+A_{22}-2A_{12}} = \mathbf{0.037722100829787}\ e,
+Q = \frac{\Delta\Psi}{A_{11}+A_{22}-2A_{12}} = \mathbf{0.037722099576314}\ e,
 \]
 
-with \(A_{11}=22.737234510126967\), \(A_{22}=10.972237977347778\),
-\(A_{12}=3.599907138217925\), \(\eta_{12}=0.860091344088193\) Å⁻¹. Shared-η
+using the metal Coulomb constant \(k_e=14.3996454784878811182\) eV·Å/e²,
+with \(A_{11}=22.737235265665812\), \(A_{22}=10.972238341945857\),
+\(A_{12}=3.599907257839759\), \(\eta_{12}=0.860091344088193\) Å⁻¹. Shared-η
 twins of the same geometry bracket it:
-\(Q(\eta{=}1.979\ \text{shared}) = 0.026126955854989\ e <
+\(Q(\eta{=}1.979\ \text{shared}) = 0.026126954986813\ e <
 Q_{\mathrm{mixed}} < Q(\eta{=}0.955\ \text{shared}) \approx 0.0678\ e\).
 
 **MetalWalls `c8ad175d` confirmation.** MetalWalls is always periodic, so its
@@ -884,9 +1026,8 @@ twin carries the 2D image lattice (\(L_z = 20\,L_{xy}\)) and the pin is the
 \(L\to\infty\) limit after removing the absolutely convergent dipole-lattice
 term. At \(L_{xy} = 320\) Å MetalWalls prints
 \(Q_{\mathrm{top}} = 0.037722009201931\) e, image-corrected
-\(Q_{\mathrm{iso}} = 0.037722099576710\) e, which equals the closed form with
-the exact \(k_e = 14.399645478456184\) eV·Å/e² to +8.3e-12; the −3.322e-08
-offset from the pin is entirely the 8-digit `units::coulomb` literal. Both
+\(Q_{\mathrm{iso}} = 0.037722099576710\) e, within 1.1e-11 relative of the metal
+closed form. Both
 shared-η twins close the same way (MetalWalls 0.026126954987021 and
 0.067816772335944 e), so the per-electrode \(\eta_{ij}\) mixing rule itself is
 confirmed.
@@ -921,9 +1062,17 @@ cpu::md::ConstPotBO conp(/*shared eta [1/Å]=*/2.0);
 conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0, /*eta [1/Å]=*/1.979);
 conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0, /*eta [1/Å]=*/0.955);
 conp.electroneutrality = true;
-// ... bind with sim.set_observer_ref(conp) and run one step ...
 
-const double q_top = conp.total_charge(1);        // [e] → 0.037722100829787
+cpu::md::MD sim;
+sim.set_units("metal");
+sim.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
+sim.set_evaluator(cpu::PairCoulCut{12.0});
+sim.set_integrator(cpu::md::VelocityVerlet{0.0});
+sim.on(md::Phase::pre_force).add_ref(conp, -50);
+sim.build();
+sim.run(frame, 1);
+
+const double q_top = conp.total_charge(1);        // [e] → 0.037722099576314
 const double resid = conp.neutrality_residual();  // ≤ 1e-12
 ```
 
@@ -931,7 +1080,7 @@ const double resid = conp.neutrality_residual();  // ≤ 1e-12
 
 | Quantity | Atomiverse gate | Pin | Tol | Notes |
 | -------- | --------------: | --: | --- | ----- |
-| Case 1 \(Q_{\mathrm{top}}\) [e] | within rel 1e-9 of pin | **+0.037722100829787** | rel ≤ **1e-9** | \(\eta_1=1.979\), \(\eta_2=0.955\) Å⁻¹, \(d=4\) Å, \(\Delta\Psi=1\) V |
+| Case 1 \(Q_{\mathrm{top}}\) [e] | within rel 1e-9 of pin | **+0.037722099576314** | rel ≤ **1e-9** | \(\eta_1=1.979\), \(\eta_2=0.955\) Å⁻¹, \(d=4\) Å, \(\Delta\Psi=1\) V |
 | Case 1 \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-12}\) | 0 (electroneutral) | **1e-12** | projector on |
 | Case 2 \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-10}\) | 0 (electroneutral) | **1e-10** | 2×2 walls, `xy_image_range = 100` |
 | Case 2 \(\mathrm{sign}(Q_{\mathrm{top}})\) | \(+1\) at \(\Delta\Psi=+1\) V | \(+\) | exact | capacitive polarity |
@@ -967,6 +1116,13 @@ header-only math `cpu::GaussianChargeKernel` (`gaussian_charge.h`) behind the
 BO matrix \(A\). `PairGaussianCoul` takes a hard cutoff, a per-`kAtom_type`
 \(\eta\) table (\(\eta\le 0\) ⇒ point ion) and a self-energy flag (default
 **on**); it is a `NeighborConsumer`, so the driver requires a neighbor list.
+
+The [Python example](../../user-guide/python.md#fixed-gaussian-charges)
+uses `av.PairGaussianCoul(3.0, [0.0, 0.8])` for a point ion and a Gaussian
+site. Supply fixed charges on the frame. To isolate the interaction term,
+pass `include_self=False` and rerun with the same neighbor list settings.
+The difference in energy is the diagonal below. Forces and virials stay
+unchanged. Use the BO solve above when charges must respond to potential.
 
 ### Method
 
@@ -1172,7 +1328,7 @@ cpu::md::MD sim;
 sim.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
 sim.set_evaluator(cpu::PairCoulCut{12.0});
 sim.set_integrator(cpu::md::VelocityVerlet{0.0});
-sim.set_observer_ref(conp);
+sim.on(md::Phase::pre_force).add_ref(conp, -50);
 sim.build();
 for (int s = 0; s < 16; ++s) {
     // ... shift electrolyte z on the Frame ...

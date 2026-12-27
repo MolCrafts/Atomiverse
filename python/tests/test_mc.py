@@ -70,6 +70,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MC", "ATV_BUILD_POTENTIALS")
 
+from atomiverse._binding import _cpp
 from atomiverse.montecarlo import (
     GCMC,
     KMC,
@@ -236,6 +237,22 @@ def _lj(cutoff: float) -> "LJCut":
     return LJCut(_EPS_EV, _SIGMA_A, cutoff)
 
 
+def test_kmc_device_selection(monkeypatch):
+    assert issubclass(KMC, MC)
+    assert isinstance(KMC(17, "real", device="cpu"), KMC)
+    with pytest.raises(ValueError, match="Unknown device"):
+        KMC(device="invalid")
+    monkeypatch.delattr(_cpp, "_CudaKMC", raising=False)
+    with pytest.raises(ValueError, match="CUDA binding _CudaKMC is unavailable"):
+        KMC(device="cuda")
+
+
+@pytest.mark.parametrize("rate", [-1.0, math.inf, math.nan])
+def test_kmc_rejects_invalid_rates(rate):
+    with pytest.raises(ValueError, match="finite, nonnegative rates"):
+        StateTransitions([(0, 1, rate)])
+
+
 def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 0
@@ -268,7 +285,7 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     full_frame = _cubic_lattice_frame(1, 20.0)
     full_frame.meta["kmc_state"] = 0
     full_frame.meta["units_style"] = "real"
-    full = KMC(seed=17)
+    full = KMC(seed=17, device="cpu")
     full.set_units("real")
     full.set_event(StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
     full.set_solver(LinearKineticSolver())
@@ -276,10 +293,51 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     assert full_frame.meta["kmc_time_ps"] == final_time
 
 
-def test_kmc_distinguishes_unknown_labels_from_isolated_states():
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaKMC") else ["cpu"])
+def kmc_device(request):
+    return request.param
+
+
+def test_kmc_continues_competing_clocks_across_run_boundaries(kmc_device):
+    edges = [(x, (x + i) % 4, k) for x in range(4) for i, k in enumerate((1, 0, 3), 1)]
+    keys = ("kmc_state", "kmc_event_id", "kmc_waiting_time_ps", "kmc_time_ps")
+
+    def history(budgets):
+        frame = _cubic_lattice_frame(1, 20.0)
+        frame.meta["kmc_state"] = 0
+        driver = KMC(seed=17011, device=kmc_device)
+        driver.set_event(StateTransitions(edges))
+        driver.set_solver(LinearKineticSolver())
+        assert sum(driver.run(frame, n_events=n) for n in budgets) == 257
+        last = tuple(frame.meta[key] for key in keys)
+        assert driver.run(frame, n_events=1) == 1
+        return last, tuple(frame.meta[key] for key in keys)
+
+    whole = history([257])
+    assert history([13, 71, 173]) == whole
+    assert history([1] * 257) == whole
+
+
+@pytest.mark.parametrize("initial", [0, 1])
+def test_kmc_stops_at_explicit_zero_rates(initial, kmc_device):
+    frame = _cubic_lattice_frame(1, 20.0)
+    frame.meta["kmc_state"] = initial
+    driver = KMC(seed=17, device=kmc_device)
+    driver.set_event(StateTransitions([(0, 1, 2.0), (1, 0, 0.0), (1, 2, 0.0)]))
+    driver.set_solver(LinearKineticSolver())
+    assert driver.run(frame, n_events=10) == 1 - initial
+    assert frame.meta["kmc_state"] == 1
+    clock = frame.meta["kmc_time_ps"]
+    assert clock == 0.0 if initial == 1 else clock > 0.0
+    assert driver.run(frame, n_events=10) == 0
+    assert frame.meta["kmc_state"] == 1
+    assert frame.meta["kmc_time_ps"] == clock
+
+
+def test_kmc_distinguishes_unknown_labels_from_isolated_states(kmc_device):
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 99
-    driver = KMC(seed=17)
+    driver = KMC(seed=17, device=kmc_device)
     driver.set_event(StateTransitions([(0, 1, 2.0)], states=[2]))
     driver.set_solver(LinearKineticSolver())
     with pytest.raises(ValueError, match="unknown kmc_state"):
@@ -287,7 +345,7 @@ def test_kmc_distinguishes_unknown_labels_from_isolated_states():
 
     frame.meta["kmc_state"] = 2
     frame.meta["kmc_time"] = 1.5
-    isolated = KMC(seed=17)
+    isolated = KMC(seed=17, device=kmc_device)
     isolated.set_event(StateTransitions([], states=[2]))
     isolated.set_solver(LinearKineticSolver())
     assert isolated.run(frame, n_events=1) == 0
@@ -480,6 +538,16 @@ class TestChainContinuation:
     def n_atoms(self) -> int:
         return _NVT_N_ATOMS
 
+    def test_zero_trials_republish_chain_after_frame_edit(self, argon_frame: "molpy.Frame") -> None:
+        sim = _nvt_handle()
+        sim.run(argon_frame, 0)
+        original = np.array(argon_frame["atoms"]["x"], copy=True)
+        argon_frame["atoms"].insert("x", original + 0.25)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], original + 0.25)
+        sim.run(argon_frame, 0)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], original)
+        assert sim.attempts() == sim.accepts() == 0
+
     def test_attempts_accumulate_across_runs(self, argon_frame: "molpy.Frame") -> None:
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS // 2)
@@ -582,6 +650,29 @@ class TestNptMc:
             "an accepted volume move must change the molpy Frame box"
         )
         assert volume_after == pytest.approx(sim.current_volume(), rel=1.0e-10)
+
+    def test_run_continues_accepted_box_and_counts(
+        self, npt_frame: "molpy.Frame"
+    ) -> None:
+        split = _npt_handle()
+        whole = _npt_handle()
+        reference = _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
+        assert whole.run(reference, 100) == 100
+        assert split.run(npt_frame, 40) == 40
+        assert split.attempts() == 40
+        assert split.accepts("box") > 0
+        assert npt_frame.box.volume() == pytest.approx(
+            split.current_volume(), rel=1e-10
+        )
+        assert split.run(npt_frame, 60) == 60
+        assert split.attempts() == 100
+        for verb in ("displace", "box"):
+            assert split.attempts(verb) == whole.attempts(verb)
+            assert split.accepts(verb) == whole.accepts(verb)
+        assert split.current_energy() == whole.current_energy()
+        assert npt_frame.box.volume() == pytest.approx(
+            reference.box.volume(), rel=1e-10
+        )
 
     def test_no_grand_canonical_verbs(self, npt_frame: "molpy.Frame") -> None:
         """Insert/delete belong to μVT — NPT never proposes them."""
@@ -793,7 +884,7 @@ class TestMcErrors:
             sim.attempts("wiggle")
 
 
-def _linear_polymer_frame(chains):
+def _linear_polymer_frame(chains, extra_bonds=()):
     import molpy
 
     points = np.asarray([point for chain in chains for point in chain], dtype=np.float64)
@@ -807,6 +898,7 @@ def _linear_polymer_frame(chains):
     for chain in chains:
         edges.extend((i, i + 1) for i in range(base, base + len(chain) - 1))
         base += len(chain)
+    edges.extend(extra_bonds)
     topology = np.asarray(edges, dtype=np.uint32)
     bonds = molpy.Block()
     bonds.insert("atomi", topology[:, 0].copy())
@@ -818,6 +910,81 @@ def _linear_polymer_frame(chains):
     frame["bonds"] = bonds
     frame.box = molpy.Box.cube(30.0)
     return frame
+
+
+@pytest.mark.parametrize("stiffness, accepted", [(0.0, True), (1e6, False)])
+def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
+    from atomiverse import AngleCosine, PivotMove
+    import molpy
+
+    frame = _linear_polymer_frame([[(28, 5, 5), (29, 5, 5), (0, 5, 5), (1, 5, 5)]])
+    atoms = frame["atoms"]
+    atoms.insert("tag", np.array([77, 42, 18, 7], dtype=np.int32))
+    atoms.insert("ix", np.array([0, 0, 1, 1], dtype=np.int32))
+    angle = molpy.Block()
+    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+        angle.insert(key, np.array([value], dtype=np.uint32))
+    frame["angles"] = angle
+    mc = MC(1.0, 191, units="lj")
+    mc.set_evaluator(AngleCosine([stiffness]))
+    mc.set_mover(PivotMove(paths=[(42, 18)], max_angle=np.pi))
+    mc.run(frame, 0)
+    keys = ("x", "y", "z", "ix", "iy", "iz")
+    before = np.column_stack([frame["atoms"][key] for key in keys])
+    assert mc.run(frame, 1) == mc.attempts("displace") == 1
+    assert mc.accepts("displace") == accepted
+    after = np.column_stack([frame["atoms"][key] for key in keys])
+    np.testing.assert_array_equal(after[:2], before[:2])
+    if accepted:
+        assert np.all(np.any(after[2:] != before[2:], axis=1))
+    else:
+        np.testing.assert_array_equal(after, before)
+    assert mc.current_energy() == frame.meta["energy"] == 0.0
+
+
+# draws.cpp in regressions/mc/metropolis/local_closure replays the path,
+# driver and Metropolis draws. Seeds 2 and 72 exceed 55/71 and 7/9.
+@pytest.mark.parametrize(
+    "parallel, s, seed, limit, accepted",
+    [
+        (False, -0.125, 2, 0.3550604306493742, False),
+        (False, 0.125, 1, 0.34201705474148597, True),
+        (True, 0.125, 72, 1.2761517621132585, False),
+        (True, -0.125, 7, 0.27677423017377223, True),
+        (False, None, 1, 0.2, False),
+        (True, None, 1, 0.2, False),
+    ],
+)
+def test_local_closure_transaction(parallel, s, seed, limit, accepted):
+    from atomiverse import BondHarmonic, ConRotMove, ParallelRotationMove
+
+    x, y, z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    if s is None:
+        bonds = ([x, y] * 4)[: 6 if parallel else 7]
+    elif parallel:
+        bonds = [x, (0, 1, s), x, (0, 1, 1), z, x]
+    else:
+        bonds = [x, (0, 1, s), (1, 0, -s), y, z, x, y]
+    points = np.cumsum([(4.0, 4.0, 4.0), *bonds], axis=0)
+    frame = _linear_polymer_frame([points])
+    mc = MC(1.0, seed, units="lj")
+    mc.set_evaluator(BondHarmonic([0.75], [1.0]))
+    mover = ParallelRotationMove if parallel else ConRotMove
+    # Avoid a library-dependent draw for a one-element distribution.
+    path = list(range(6 if parallel else 8))
+    mc.set_mover(mover([path, path], limit))
+    assert mc.run(frame, 1) == mc.attempts() == 1
+    assert mc.attempts("displace") == int(s is not None)
+    assert mc.accepts() == mc.accepts("displace") == accepted
+    if accepted:
+        points[2 : None if parallel else 3, 2] -= 2 * s
+    actual = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+    np.testing.assert_allclose(actual, points, rtol=0, atol=1e-8 if accepted else 0)
+    for key, start in (("atomi", 0), ("atomj", 1)):
+        np.testing.assert_array_equal(frame["bonds"][key], np.arange(len(bonds)) + start)
+    energy = 0.75 * np.sum((np.linalg.norm(bonds, axis=1) - 1) ** 2)
+    assert mc.current_energy() == pytest.approx(energy, abs=1e-10)
+    assert frame.meta["energy"] == pytest.approx(energy, abs=1e-10)
 
 
 def test_python_polymer_movers_compose_with_bonded_evaluator():
@@ -893,6 +1060,43 @@ def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(fix
         assert frame["atoms"]["x"][2] == 6.0
 
 
+@pytest.mark.parametrize("bridge", [False, True])
+@pytest.mark.parametrize("accept", [False, True])
+def test_cbmc_moves_only_the_selected_backbone(bridge, accept):
+    from atomiverse import BondHarmonic, CBMCMove, ExtendedCBMCMove
+
+    backbone = [(29.8, 5, 5), (0.4, 5, 5), (1, 5, 5), (1.6, 5, 5)]
+    frame = _linear_polymer_frame(
+        [backbone, [(0.4, 5.6, 5), (0.4, 6.2, 5)], [(1, 4.4, 5)]],
+        extra_bonds=[(1, 4), (2, 6)],
+    )
+    tags = [7, 42, 18, 25, 12, 77, 94]
+    atoms = frame["atoms"]
+    atoms.insert("tag", np.array(tags, dtype=np.int32))
+    atoms.insert("type_id", np.zeros(7, dtype=np.uint32))
+    for axis in ("ix", "iy", "iz"):
+        atoms.insert(axis, np.arange(7, dtype=np.int32))
+    before = {key: np.array(atoms[key]).copy() for key in ("x", "y", "z", "ix", "iy", "iz")}
+    driver = MC(100.0 if accept else 0.001, 191, units="lj")
+    driver.set_evaluator(BondHarmonic([2.0], [0.6]))
+    driver.set_evaluator(LJCut(0.015, 0.24, 2.5))
+    driver.set_neighbor(NeighborList(2.5, 0.4))
+    mover = ExtendedCBMCMove if bridge else CBMCMove
+    driver.set_mover(mover([tags[:4 if bridge else 3]], 2, 0.6, 0.1))
+    driver.run(frame, 0)
+    initial = driver.current_energy()
+    assert driver.run(frame, 1) == driver.attempts() == 1
+    assert driver.accepts() == int(accept)
+    fixed = [0, 3, 4, 5, 6] if accept else list(range(7))
+    for key, values in before.items():
+        np.testing.assert_array_equal(np.asarray(frame["atoms"][key])[fixed], values[fixed])
+    if accept:
+        assert driver.current_energy() > initial
+        assert all(frame["atoms"]["x"][i] != before["x"][i] for i in (1, 2))
+    else:
+        assert driver.current_energy() == initial
+
+
 def test_mc_constructors_use_explicit_or_current_unit_style():
     import atomiverse as av
 
@@ -906,3 +1110,129 @@ def test_mc_constructors_use_explicit_or_current_unit_style():
         assert KMC(seed=1, units="real").units_style == "real"
     finally:
         av.set_units(previous_style)
+
+
+def test_identity_exchange_swaps_terminal_sites_and_restores_rejected_trial():
+    from atomiverse import AtomIdentityExchangeMove, BondHarmonic, FixEfield
+
+    for uphill in (False, True):
+        frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
+        frame.meta["units_style"] = "metal"
+        atoms = frame["atoms"]
+        atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
+        atoms.insert("charge", np.array([1.0, 0.0, -1.0]))
+        atoms.insert("type_id", np.array([0, 1, 2], dtype=np.uint32))
+        for key in ("ix", "iy", "iz"):
+            atoms.insert(key, np.array([-1, 0, 1], dtype=np.int32))
+        frame["atoms"] = atoms
+        mc = MC(300.0, 42, units="metal")
+        mc.set_mover(AtomIdentityExchangeMove(pairs=[(17, 83)]))
+        mc.set_evaluator(BondHarmonic([2.0], [1.0]))
+        if uphill:
+            mc.set_evaluator(FixEfield(-1.0, 0.0, 0.0))
+        mc.run(frame, 0)
+        initial = mc.current_energy()
+        for trial in (1, 2):
+            assert mc.run(frame, 1) == 1
+            assert mc.accepts() == (0 if uphill else trial)
+            assert mc.current_energy() == frame.meta["energy"] == initial
+            swapped = not uphill and trial == 1
+            atoms = frame["atoms"]
+            assert list(atoms["x"]) == ([5, 4, 2] if swapped else [2, 4, 5])
+            for key in ("ix", "iy", "iz"):
+                assert list(atoms[key]) == ([1, 0, -1] if swapped else [-1, 0, 1])
+            assert list(atoms["tag"]) == [17, 41, 83]
+            assert list(atoms["type_id"]) == [0, 1, 2]
+            assert list(atoms["charge"]) == [1, 0, -1]
+            assert list(frame["bonds"]["atomi"]) == [0, 1]
+            assert list(frame["bonds"]["atomj"]) == [1, 2]
+
+
+def test_identity_exchange_rejects_invalid_tag_pairs():
+    from atomiverse import AtomIdentityExchangeMove, BondHarmonic
+
+    with pytest.raises(ValueError, match="distinct tags"):
+        AtomIdentityExchangeMove(pairs=[(0, 0)])
+    for pair, message in [((0, 3), "unknown atom tag"), ((0, 1), "terminal")]:
+        frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
+        mc = MC(1.0, 42, units="lj")
+        mc.set_evaluator(BondHarmonic([2.0], [1.0]))
+        mc.set_mover(AtomIdentityExchangeMove(pairs=[pair]))
+        with pytest.raises(ValueError, match=message):
+            mc.run(frame, 1)
+        assert list(frame["atoms"]["x"]) == [2, 4, 5]
+
+
+@pytest.mark.parametrize("stiff", [True, False])
+def test_generalized_reptation_roundtrips_centered_angles(stiff):
+    import molpy
+    from atomiverse import AngleHarmonic, BondHarmonic, GeneralizedReptationMove
+
+    frame = _linear_polymer_frame(
+        [[(29, 5, 6), (0, 5, 6), (0, 6, 6)], [(4, 8, 6), (5, 8, 6)]]
+    )
+    tags = np.array([71, 5, 11, 49, 2], dtype=np.int32)
+    atoms = frame["atoms"].copy()
+    atoms.insert("tag", tags)
+    frame["atoms"] = atoms
+    angles = molpy.Block()
+    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+        angles.insert(key, np.array([value], dtype=np.uint32))
+    frame["angles"] = angles
+    stiffness = 1e9 if stiff else 0.1
+    accepts = 0
+    for seed in range(24):
+        driver = MC(1.0, seed)
+        driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+        driver.set_evaluator(AngleHarmonic([stiffness], [np.pi / 2]))
+        driver.set_mover(GeneralizedReptationMove(1.0))
+        old = {
+            (name, key): frame[name][key].copy()
+            for name in ("atoms", "bonds", "angles")
+            for key in frame[name].keys()
+        }
+        driver.run(frame, 1)
+        accepts += driver.accepts()
+        if not driver.accepts():
+            for (name, key), value in old.items():
+                np.testing.assert_array_equal(frame[name][key], value)
+        np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+        a, b, c = [int(frame["angles"]["atom" + key][0]) for key in "ijk"]
+        i, j = [frame["bonds"]["atom" + key] for key in "ij"]
+        edges = {frozenset(pair) for pair in zip(i, j)}
+        assert {frozenset((a, b)), frozenset((b, c))} <= edges
+        xyz = np.stack([frame["atoms"][key] for key in "xyz"], axis=1)
+
+        def delta(i, j):
+            v = xyz[i] - xyz[j]
+            return v - 30 * np.rint(v / 30)
+
+        u, v = delta(a, b), delta(c, b)
+        theta = np.arccos(u @ v / (np.linalg.norm(u) * np.linalg.norm(v)))
+        expected = 0.5 * np.sum(delta(i, j) ** 2) + stiffness * (theta - np.pi / 2) ** 2
+        assert driver.current_energy() == pytest.approx(expected, rel=1e-12)
+    assert accepts == 0 if stiff else accepts > 1
+
+
+def test_generalized_reptation_rejects_nonuniform_angle_annotations():
+    import molpy
+    from atomiverse import BondHarmonic, GeneralizedReptationMove
+
+    frame = _linear_polymer_frame(
+        [[(1, 2, 3), (2, 2, 3), (3, 3, 3)], [(1, 5, 3), (2, 5, 3), (3, 6, 3)]]
+    )
+    angles = molpy.Block()
+    for key, values in {
+        "atomi": [0, 3],
+        "atomj": [1, 4],
+        "atomk": [2, 5],
+        "type_id": [0, 0],
+        "label": [8, 9],
+    }.items():
+        angles.insert(key, np.array(values, dtype=np.uint32))
+    frame["angles"] = angles
+    driver = MC(1.0, 4)
+    driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+    driver.set_mover(GeneralizedReptationMove(1.0))
+    with pytest.raises(ValueError, match="uniform topology annotations"):
+        driver.run(frame, 1)

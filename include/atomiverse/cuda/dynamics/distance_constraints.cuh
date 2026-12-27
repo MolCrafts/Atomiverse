@@ -1,6 +1,5 @@
 /// @file cuda/dynamics/distance_constraints.cuh
-/// @brief SHAKE/RATTLE distance constraints on the GPU, one thread per
-///        constraint cluster; the device twin of `cpu::md::DistanceConstraints`.
+/// @brief SHAKE, RATTLE and LINCS distance constraints on the GPU.
 #pragma once
 
 #include "atomiverse/cuda/component/constraint.cuh"
@@ -10,17 +9,28 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/shake_chain.h"
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 namespace ATV {
 namespace cuda {
 namespace md {
 
-/// @brief Clustered force-level SHAKE and position/velocity RATTLE.
+namespace internal {
+// Device-resident P6 state shared by SHAKE and position propagation.
+struct NhDrift {
+    double strain[3], step[3];
+    Box next_box;
+};
+} // namespace internal
+
+/// @brief Clustered force-level SHAKE and position/velocity RATTLE or LINCS.
 ///
 /// The constraint table comes from the frame's bonded topology, exactly as
 /// `cpu::md::DistanceConstraints` builds it: every bond whose type was passed to
@@ -28,9 +38,9 @@ namespace md {
 /// `constrain_angle()` (its 1–3 distance), in the CPU table order (per owner
 /// atom: its bonds, then the angles it centres). Constraints that share an
 /// atom form one cluster (an X–H₃ group is three bonds, plus three 1–3
-/// distances when its H–X–H angles are rigid); one thread solves one cluster
-/// by Gauss–Seidel sweeps in table order, so every cluster takes the CPU's
-/// iterations and arrives at the CPU's answer.
+/// distances when its H–X–H angles are rigid). LINCS and RATTLE use cooperative grids for large
+/// clusters. RATTLE colors disjoint bonds above 32 constraints and uses one
+/// thread per smaller cluster. SHAKE uses one thread per cluster.
 ///
 /// SHAKE predicts constraint forces at post_force, as in LAMMPS
 /// src/RIGID/fix_shake.cpp (FixShake::setmask, e8c4c278a8).
@@ -73,6 +83,8 @@ class DistanceConstraints : public cuda::Constraint,
     void constrain_angle(int angle_type, double distance_13);
 
     std::string name() const override {
+        if (expansion_order_)
+            return "lincs";
         return velocity_projection_ ? "rattle" : "shake";
     }
     bool graph_capturable() const override { return true; }
@@ -80,10 +92,10 @@ class DistanceConstraints : public cuda::Constraint,
     std::vector<DefaultBinding> default_bindings() const override {
         if (!velocity_projection_)
             return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
-                    ATV::make_binding(ATV::md::Phase::post_force, 100)};
+                    ATV::make_binding(ATV::md::Phase::post_force, 120)};
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::post_force, 100),
+                ATV::make_binding(ATV::md::Phase::post_force, 120),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 200)};
     }
     void initialize_forces(const LaunchContext& ctx) override;
@@ -110,7 +122,17 @@ class DistanceConstraints : public cuda::Constraint,
     int n_clusters() const;
 
   private:
-    void solve_shake_(const LaunchContext& ctx, bool full_step_velocity);
+    friend class FixLincs;
+    int expansion_order_ = 0; ///< Positive only for LINCS.
+
+    friend class NoseHooverNH;
+    using ShakeChain = ATV::md::internal::ShakeChain<DistanceConstraints>;
+    friend ShakeChain;
+    DistanceConstraints* next_shake_ = nullptr;
+    using Velocity = ATV::md::internal::ShakeVelocity;
+    using Prediction = std::variant<Velocity, const internal::NhDrift*>;
+    void project_(const LaunchContext& ctx, double inv_dt);
+    void solve_shake_(const LaunchContext& ctx, const Prediction& prediction);
     struct Rule {
         int type = 0;
         double distance = 0.0;

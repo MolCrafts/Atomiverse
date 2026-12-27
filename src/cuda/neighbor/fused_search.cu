@@ -105,8 +105,9 @@ template <bool Ortho, typename T>
 __global__ __launch_bounds__(128) void compute_csr_masks_k(
     const pos_t* __restrict__ cluster_x, const pos_t* __restrict__ cluster_y,
     const pos_t* __restrict__ cluster_z, const int* __restrict__ row_ptr,
-    const int* __restrict__ col_idx, int num_clusters, T search_sq,
-    cuda::Box box_arg, uint64_t* __restrict__ masks ATV_REBUILD_GATE_PARAM) {
+    const int* __restrict__ col_idx, const int* __restrict__ original_index,
+    int num_clusters, T search_sq, cuda::Box box_arg,
+    uint64_t* __restrict__ masks ATV_REBUILD_GATE_PARAM) {
     ATV_REBUILD_GATE_RETURN;
     const auto box = box_arg.current().as<T>();
     const int warps_per_block = blockDim.x / kClusterSize;
@@ -146,11 +147,13 @@ __global__ __launch_bounds__(128) void compute_csr_masks_k(
                 box.min_image(dx, dy, dz);
             }
             const T r2 = dx * dx + dy * dy + dz * dz;
-            if (r2 < search_sq && r2 > T(0))
+            if (r2 < search_sq)
                 bits |= (warp::lane_bit(j));
         }
-        // Exclude the same atom on diagonal tiles exactly as the row kernel
-        // did.
+        // Coincident sites can interact. Reject padding by slot identity.
+        bits &= warp::ballot(original_index[cj * kClusterSize + lane] >= 0);
+        if (original_index[ci * kClusterSize + lane] < 0)
+            bits = 0;
         if (ci == cj)
             bits &= ~(warp::lane_bit(lane));
         mask_set_jbits(masks, p, lane, bits);
@@ -160,9 +163,9 @@ __global__ __launch_bounds__(128) void compute_csr_masks_k(
 template <typename T>
 void launch_compute_csr_masks(const pos_t* cluster_x, const pos_t* cluster_y,
                               const pos_t* cluster_z, const int* row_ptr,
-                              const int* col_idx, int num_clusters,
-                              int pair_capacity, T search_sq, cuda::Box box,
-                              uint64_t* masks,
+                              const int* col_idx, const int* original_index,
+                              int num_clusters, int pair_capacity, T search_sq,
+                              cuda::Box box, uint64_t* masks,
                               cudaStream_t stream ATV_REBUILD_GATE_PARAM) {
     if (num_clusters <= 0 || pair_capacity <= 0)
         return;
@@ -181,12 +184,12 @@ void launch_compute_csr_masks(const pos_t* cluster_x, const pos_t* cluster_y,
 #endif
     if (box.ortho) {
         compute_csr_masks_k<true, T><<<grid, threads, 0, stream>>>(
-            cluster_x, cluster_y, cluster_z, row_ptr, col_idx, num_clusters,
-            search_sq, box, masks ATV_REBUILD_GATE_ARG);
+            cluster_x, cluster_y, cluster_z, row_ptr, col_idx, original_index,
+            num_clusters, search_sq, box, masks ATV_REBUILD_GATE_ARG);
     } else {
         compute_csr_masks_k<false, T><<<grid, threads, 0, stream>>>(
-            cluster_x, cluster_y, cluster_z, row_ptr, col_idx, num_clusters,
-            search_sq, box, masks ATV_REBUILD_GATE_ARG);
+            cluster_x, cluster_y, cluster_z, row_ptr, col_idx, original_index,
+            num_clusters, search_sq, box, masks ATV_REBUILD_GATE_ARG);
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -272,7 +275,20 @@ skin_gate_k(const int* __restrict__ orig_index, int num_slots,
             pos_t* __restrict__ cl_x, pos_t* __restrict__ cl_y,
             pos_t* __restrict__ cl_z, ClusterImage* __restrict__ images,
             T image_cut, double skin, Box box_arg, const Box* reference_box,
-            Control* control, SkinGateHandle handle ATV_REBUILD_GATE_PARAM) {
+            Control* control, SkinGateHandle handle,
+            const int* enabled ATV_REBUILD_GATE_PARAM) {
+    if constexpr (Gate) {
+        if (enabled && !*enabled) {
+            if (blockIdx.x == 0 && threadIdx.x == 0) {
+#ifdef ATV_GPU_HIP
+                control->rebuilt = 0;
+#else
+                cudaGraphSetConditional(handle, 0u);
+#endif
+            }
+            return;
+        }
+    }
 #ifdef ATV_GPU_HIP
     if constexpr (!Gate) {
         ATV_REBUILD_GATE_RETURN;
@@ -348,7 +364,7 @@ void launch_hip_skin_gate(const ClusterSlots& slots, const pos_t* x,
         slots.orig_index, slots.num_slots, x, y, z, slots.ref_x, slots.ref_y,
         slots.ref_z, slots.cl_x, slots.cl_y, slots.cl_z, slots.images,
         force_t(slots.image_cut), skin, box, reference_box, control, {},
-        nullptr);
+        slots.enabled, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 #endif
@@ -364,7 +380,7 @@ void launch_skin_gate(const ClusterSlots& slots, const pos_t* pos_x,
         slots.orig_index, slots.num_slots, pos_x, pos_y, pos_z, slots.ref_x,
         slots.ref_y, slots.ref_z, slots.cl_x, slots.cl_y, slots.cl_z,
         slots.images, T(slots.image_cut), skin, box, reference_box, control,
-        handle ATV_REBUILD_GATE_ARG);
+        handle, slots.enabled ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 #endif
@@ -379,8 +395,8 @@ void launch_refresh_clusters(const ClusterSlots& slots, const pos_t* pos_x,
     skin_gate_k<T, false><<<grid, 256, 0, stream>>>(
         slots.orig_index, slots.num_slots, pos_x, pos_y, pos_z, nullptr,
         nullptr, nullptr, slots.cl_x, slots.cl_y, slots.cl_z, slots.images,
-        T(slots.image_cut), 0.0, box, nullptr, nullptr,
-        {} ATV_REBUILD_GATE_ARG);
+        T(slots.image_cut), 0.0, box, nullptr, nullptr, {},
+        nullptr ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

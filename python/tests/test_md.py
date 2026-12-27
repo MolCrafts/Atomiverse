@@ -90,6 +90,13 @@ class TestComponentConstruction:
 
 
 class TestMDDriverBuild:
+    def test_set_evaluator_lists_supported_types(self):
+        with pytest.raises(TypeError, match="PairLJCut") as exc:
+            MD(units="lj").set_evaluator(object())
+        supported = str(exc.value).split("Supported: ")[1].split(", ")
+        assert {"PairLJSoft", "PairCoulSoft", "ChargingWork", "FixOscillatingEfield"} <= set(supported)
+        assert supported.count("PairLJPME") == int(_HAS_KSPACE)
+
     def test_dt_shorthand_builds(self, full_lj_md):
         full_lj_md.build()
 
@@ -100,6 +107,12 @@ class TestMDDriverBuild:
         sim.set_evaluator(LJCut(0.0104, 3.4, 8.5))
         sim.set_thermo(100)
         sim.build()
+
+    def test_set_thermo_rejects_custom_cpu_columns(self):
+        sim = MD(device="cpu")
+        with pytest.raises(ValueError, match="local CUDA"):
+            sim.set_thermo(1, keywords=["press"])
+        assert sim.set_thermo(1, keywords=[]) is sim
 
     def test_phase_escape_hatch(self):
         sim = MD(dt=0.001)
@@ -168,7 +181,15 @@ class TestMDRunOnMolpyFrame:
         full_lj_md.run(argon_frame, 1)
 
     def test_run_zero_steps(self, argon_frame, full_lj_md):
+        atoms = argon_frame["atoms"]
+        x = atoms["x"].copy()
+        atoms.insert("fx", np.full(len(x), 1e6))
+        argon_frame["atoms"] = atoms
+        argon_frame.meta["energy"] = 1e6
         full_lj_md.run(argon_frame, 0)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], x)
+        assert np.all(np.abs(argon_frame["atoms"]["fx"]) < 1e6)
+        assert argon_frame.meta["energy"] < 0
 
     def test_missing_required_field_raises(self):
         """A molpy.Frame without atom positions fails loud."""
@@ -522,6 +543,22 @@ class TestThermostatsAndNpt:
         sim.set_evaluator(LJCut(0.0104, 3.4, cutoff))
         return sim
 
+    def test_langevin_continues_noise_with_integrator_timestep(self, argon_frame):
+        def trajectory(chunks, thermostat_dt):
+            frame = _independent_argon_frame(argon_frame)
+            sim = MD(device="cpu", units="metal")
+            sim.set_integrator(VelocityVerlet(_FS))
+            sim.set_thermostat(Langevin(80, 80, 0.1, thermostat_dt, 42))
+            for steps in chunks:
+                sim.run(frame, steps)
+            return np.stack([frame["atoms"][k] for k in ("vx", "vy", "vz", "fx", "fy", "fz")])
+
+        expected = trajectory([7], _FS)
+        assert np.any(expected)
+        np.testing.assert_allclose(
+            trajectory([0, 3, 4], 2 * _FS), expected, rtol=1e-9, atol=0, equal_nan=False
+        )
+
     def test_langevin_nvt_smoke(self, argon_frame):
         sim = self._lj_nvt(Langevin(10.0, 10.0, 100.0 * _FS, 0.001 * _FS, 7))
         sim.run(argon_frame, 5)
@@ -610,6 +647,30 @@ class TestThermostatsAndNpt:
             "Berendsen barostat ran but frame.box is unchanged"
         )
 
+    def test_berendsen_stationary_continuation(self):
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "lj"
+        frame.box = molpy.Box.cube(10)
+        atoms = molpy.Block()
+        atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+        atoms.insert("mass", np.ones(2))
+        for axis in "xyz":
+            atoms.insert(axis, np.array([1.0, 6.0]))
+            atoms.insert("v" + axis, np.zeros(2))
+        frame["atoms"] = atoms
+        sim = MD(device="cpu", units="lj")
+        sim.set_integrator(VelocityVerlet(0.002))
+        sim.set_neighbor(NeighborList(2.5, 0.3))
+        sim.set_evaluator(LJCut(1.0, 1.0, 2.5))
+        sim.set_barostat(BerendsenBarostat(0.0, 1.0, 0.002))
+        for steps in (1, 2):
+            sim.run(frame, steps)
+            np.testing.assert_array_equal(frame.box.lengths, [10.0] * 3)
+            for axis in "xyz":
+                np.testing.assert_array_equal(frame["atoms"][axis], [1.0, 6.0])
+                for prefix in ("v", "f"):
+                    np.testing.assert_array_equal(frame["atoms"][prefix + axis], 0.0)
+
     def test_set_barostat_rejects_unknown_type(self):
         sim = MD(units="metal")
         with pytest.raises(TypeError, match="BerendsenBarostat"):
@@ -686,6 +747,24 @@ class TestThermostatsAndNpt:
             f"T_stop ramp did not heat the system: "
             f"ramped={kinetic_ramped!r} vs flat={kinetic_flat!r}"
         )
+
+    def test_npt_chain_lengths_and_continuation(self, argon_frame):
+        def volume(mt, mp, chunks):
+            frame = _independent_argon_frame(argon_frame)
+            sim = self._lj_no_integrator()
+            sim.set_integrator(
+                NoseHooverNH(
+                    20.0, 60 * _FS, 0.0, 500 * _FS, self._DT, mtchain=mt, mpchain=mp
+                )
+            )
+            for steps in chunks:
+                sim.run(frame, steps)
+            return frame.box.volume()
+
+        both = volume(3, 3, [20])
+        assert volume(3, 3, [0, 1, 19]) == pytest.approx(both, rel=1e-12)
+        for mt, mp in [(1, 3), (3, 1)]:
+            assert abs(volume(mt, mp, [20]) - both) > 1e-8 * both
 
     def test_npt_knobs_accepted(self, argon_frame):
         """drag / mtchain / mpchain reach the C++ ctor and still integrate."""
@@ -1820,6 +1899,13 @@ class TestCudaThermo:
         out = capfd.readouterr()
         text = out.out + out.err
         assert "Step" in text or "step" in text, text
+
+    def test_set_thermo_pressure(self, capfd: pytest.CaptureFixture[str]) -> None:
+        sim = self._cuda_lj()
+        assert sim.set_thermo(1, keywords=["pe", "press"]) is sim
+        sim.run(_cuda_argon_frame(), 1)
+        out = capfd.readouterr()
+        assert "Press" in out.out + out.err
 
     def test_late_set_thermo_raises(self) -> None:
         sim = self._cuda_lj()

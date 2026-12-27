@@ -17,14 +17,18 @@ def replay(pair, lj, coul):
         if sim.version() != 20250722:
             raise RuntimeError(f"Expected LAMMPS 20250722, got {sim.version()}")
         sim.file(str(CASE / "screened_walk.in"))
-        # gather_atoms returns xyz triples in ascending atom ID order.
-        pressure = sim.extract_compute("p", 0, 1)
-        scale = sim.get_thermo("vol") / sim.extract_global("nktv2p")
-        return {
-            "energy": [sim.get_thermo(k) for k in ("evdwl", "ecoul", "elong", "pe")],
-            "force": list(sim.gather_atoms("f", 1, 3)),
-            "virial": [pressure[i] * scale for i in range(6)],
-        }
+        return gather(sim)
+
+
+def gather(sim):
+    # gather_atoms returns xyz triples in ascending atom ID order.
+    pressure = sim.extract_compute("p", 0, 1)
+    scale = sim.get_thermo("vol") / sim.extract_global("nktv2p")
+    return {
+        "energy": [sim.get_thermo(k) for k in ("evdwl", "ecoul", "elong", "pe")],
+        "force": list(sim.gather_atoms("f", 1, 3)),
+        "virial": [pressure[i] * scale for i in range(6)],
+    }
 
 
 if __name__ == "__main__":

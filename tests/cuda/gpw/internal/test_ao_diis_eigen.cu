@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/linalg/pulay.h"
+#include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/gpw/internal/ao_diis_eigen.cuh"
 
 #include <algorithm>
@@ -62,6 +63,54 @@ double max_abs_diff(const double* a, const double* b, int n) {
 }
 
 } // namespace
+
+#ifndef ATV_GPU_HIP
+__global__ void enable_residual(cudaGraphConditionalHandle handle) {
+    cudaGraphSetConditional(handle, 1);
+}
+
+TEST(AoDiisEigenDevice, ResidualDeviceCapturesDenseGemmInConditionalNode) {
+    constexpr int n = 864;
+    std::vector<double> identity(n * n);
+    for (int i = 0; i < n; ++i)
+        identity[i * (n + 1)] = 1;
+    cudaStream_t stream, side;
+    ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
+    ASSERT_EQ(cudaStreamCreate(&side), cudaSuccess);
+    AoDiisEigenDevice dev;
+    dev.build(side, n, n, 0, n / 2, 2.0, 0.0);
+    dev.upload_SX(identity.data(), identity.data());
+    dev.upload_P(identity.data());
+    ASSERT_EQ(cudaStreamSynchronize(side), cudaSuccess);
+    const double* residual = nullptr;
+    ASSERT_EQ(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal),
+              cudaSuccess);
+    ATV::cuda::graph_capture::splice_conditional(
+        stream, side, cudaGraphCondTypeIf,
+        [&](cudaGraphConditionalHandle handle) {
+            enable_residual<<<1, 1, 0, stream>>>(handle);
+        },
+        [&](cudaStream_t, cudaGraphConditionalHandle) {
+            residual = dev.residual_device(dev.d_P());
+        });
+    cudaGraph_t graph;
+    ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
+    cudaGraphExec_t exec;
+    ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+    ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    double value = -1;
+    ASSERT_EQ(
+        cudaMemcpy(&value, residual, sizeof(value), cudaMemcpyDeviceToHost),
+        cudaSuccess);
+    EXPECT_EQ(value, 0);
+    cudaGraphExecDestroy(exec);
+    cudaGraphDestroy(graph);
+    dev.destroy();
+    cudaStreamDestroy(side);
+    cudaStreamDestroy(stream);
+}
+#endif
 
 TEST(AoDiisEigenDevice, ErrorToHostMatchesHostDiisError) {
     RealMatrix S, H, P;
@@ -171,11 +220,10 @@ TEST(AoDiisEigenDevice, EigenFromDeviceMatchesHostDiagonalizeAndDensity) {
     const double dP = max_abs_diff(P_h.data(), P_d.data(), n * n);
     EXPECT_LE(dP, 1e-10) << "max|P_from_device-host|=" << dP;
 
-    // download_eig / download_C boundary helpers match eigen_from_device buffers.
+    // Repeated retrieval matches eigen_from_device buffers.
     std::vector<double> eig2(static_cast<size_t>(m));
     std::vector<double> C2(static_cast<size_t>(n * m));
-    dev.download_eig(eig2.data());
-    dev.download_C(C2.data());
+    dev.download_eigenpair(eig2.data(), C2.data());
     EXPECT_LE(max_abs_diff(eig_d.data(), eig2.data(), m), 0.0);
     EXPECT_LE(max_abs_diff(C_d.data(), C2.data(), n * m), 0.0);
 
@@ -227,16 +275,36 @@ TEST(AoDiisEigenDevice,
     device.upload_P(accepted.data());
     device.reserve_force_state();
     for (int repeat = 0; repeat < 2; ++repeat) {
+#ifndef ATV_GPU_HIP
+        // A host wait or pageable status copy invalidates stream capture.
+        ASSERT_EQ(cudaStreamBeginCapture(boundary.stream,
+                                         cudaStreamCaptureModeThreadLocal),
+                  cudaSuccess);
+#endif
         device.finalize_physical_force_state(boundary.H);
-        std::array<double, 9> got_P{}, got_W{};
+#ifndef ATV_GPU_HIP
+        cudaGraph_t graph;
+        cudaGraphExec_t exec;
+        ASSERT_EQ(cudaStreamEndCapture(boundary.stream, &graph), cudaSuccess);
+        ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, boundary.stream), cudaSuccess);
+        cudaGraphExecDestroy(exec);
+        cudaGraphDestroy(graph);
+#endif
+        std::array<double, 9> got_P{}, got_W{}, physical{};
         std::array<double, 3> got_eig{};
         device.download_P(got_P.data());
-        device.download_eig(got_eig.data());
+        device.download_eigenpair(got_eig.data(), nullptr);
+        ASSERT_EQ(cudaMemcpyAsync(physical.data(), device.d_physical_P(),
+                                  sizeof(physical), cudaMemcpyDeviceToHost,
+                                  boundary.stream),
+                  cudaSuccess);
         ASSERT_EQ(cudaMemcpyAsync(got_W.data(), device.d_W(), sizeof(got_W),
                                   cudaMemcpyDeviceToHost, boundary.stream),
                   cudaSuccess);
         ASSERT_EQ(cudaStreamSynchronize(boundary.stream), cudaSuccess);
         EXPECT_EQ(max_abs_diff(got_P.data(), accepted.data(), 9), 0);
+        EXPECT_LE(max_abs_diff(physical.data(), canonical.data(), 9), 1e-10);
         EXPECT_LE(max_abs_diff(got_W.data(), expected_W.data(), 9), 1e-10);
         EXPECT_LE(max_abs_diff(got_eig.data(), physical_eig.data(), 3), 1e-10);
     }
@@ -270,14 +338,20 @@ TEST(AoDiisEigenDevice,
                  std::logic_error);
     device.reserve_force_state();
     device.finalize_physical_force_state(boundary.H);
-    std::array<double, 9> got_W{}, got_P{};
+    device.download_eigenpair(nullptr, nullptr);
+    std::array<double, 9> got_W{}, got_P{}, physical{};
     device.download_P(got_P.data());
+    ASSERT_EQ(cudaMemcpyAsync(physical.data(), device.d_physical_P(),
+                              sizeof(physical), cudaMemcpyDeviceToHost,
+                              boundary.stream),
+              cudaSuccess);
     ASSERT_EQ(cudaMemcpyAsync(got_W.data(), device.d_W(), sizeof(got_W),
                               cudaMemcpyDeviceToHost, boundary.stream),
               cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(boundary.stream), cudaSuccess);
     for (int i = 0; i < 9; ++i) {
         EXPECT_EQ(got_P[i], 0);
+        EXPECT_EQ(physical[i], 0);
         EXPECT_EQ(got_W[i], 0);
     }
 }
@@ -425,6 +499,10 @@ TEST(AoDiisEigenDevice, StepGivesZeroDensityAndResidualForEmptyChannel) {
 
 namespace ATV::cuda::gpw::internal {
 struct PairedDiisProbe {
+    static const double* gram(const AoDiisEigenDevice& channel) {
+        return channel.d_c_;
+    }
+
     static std::array<int, 2> cursor(const AoDiisEigenDevice& channel) {
         return {channel.hist_count_, channel.hist_start_};
     }
@@ -446,6 +524,109 @@ struct PairedDiisProbe {
     }
 };
 } // namespace ATV::cuda::gpw::internal
+
+TEST(AoDiisEigenDevice,
+     AdvanceKeepsLatestOperatorForUnresolvedPointScatterPivot) {
+    using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
+    RealMatrix identity = xt::eye<double>(2);
+    RealMatrix p = {{2., 0.}, {0., 0.}};
+    RealMatrix h = {{-1., 0.}, {0., 1.}};
+    AoDiisEigenDevice device;
+    device.build(nullptr, 2, 2, 3, 1, 2., 0.);
+    device.upload_SX(identity.data(), identity.data());
+    device.reset();
+    // Three collinear commutators give a singular bordered system.
+    // Decimal couplings leave a nonzero pivot after FP64 elimination.
+    for (double v : {0.1, 0.2, 0.3}) {
+        h(0, 1) = h(1, 0) = v;
+        device.upload_P(p.data());
+        device.residual(h.data());
+        device.advance(nullptr, /*point_scatter=*/true);
+    }
+    const auto latest = Probe::H(device);
+    EXPECT_EQ(latest(0, 1), h(0, 1));
+    EXPECT_EQ(latest(1, 0), h(1, 0));
+}
+
+TEST(AoDiisEigenDevice, AdvanceRegularizesDependentResidualsByTheirOwnNorm) {
+    using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
+    RealMatrix identity = xt::eye<double>(2);
+    RealMatrix p = {{2., 0.}, {0., 0.}};
+    RealMatrix h = {{-1., 0.}, {0., 1.}};
+    AoDiisEigenDevice device;
+    device.build(nullptr, 2, 2, 3, 1, 2., 0.);
+    device.upload_SX(identity.data(), identity.data());
+    device.reset();
+    for (double v : {0.125, 0.25}) {
+        h(0, 1) = h(1, 0) = v;
+        device.upload_P(p.data());
+        device.residual(h.data());
+        device.advance(nullptr, false, 0.25);
+    }
+    // B proportional to [[1,2],[2,4]] gives weights (4/3,-1/3).
+    EXPECT_NEAR(Probe::H(device)(0, 1), 1. / 12., 1e-14);
+}
+
+TEST(AoDiisEigenDevice, StepMixesResolvedResidualsAtSmallScale) {
+    using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
+    RealMatrix identity = xt::eye<double>(2);
+    RealMatrix p = {{2., 0.}, {0., 0.}};
+    RealMatrix h = {{-1., 0.}, {0., 1.}};
+    AoDiisEigenDevice device;
+    device.build(nullptr, 2, 2, 2, 1, 2., 0.);
+    device.upload_SX(identity.data(), identity.data());
+    device.reset();
+    // Equal and opposite residuals have a unique half-and-half mix.
+    for (double v : {-0x1p-30, 0x1p-30}) {
+        h(0, 1) = h(1, 0) = v;
+        device.upload_P(p.data());
+        device.step(h.data());
+    }
+    const auto mixed = Probe::H(device);
+    EXPECT_EQ(mixed(0, 1), 0.);
+    EXPECT_EQ(mixed(1, 0), 0.);
+}
+
+TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals) {
+    using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
+    RealMatrix S, H, P;
+    int occupied = 0;
+    make_toy(S, H, P, occupied);
+    H(0, 0) += 0.1; // P commutes with the unperturbed generalized problem.
+    auto check = [&] {
+        CanonicalOrth orth(S, 1e-10);
+        const auto residual = ATV::cpu::linalg::diis_error(H, P, S, orth.X);
+        double expected = 0., peak = 0.;
+        for (double value : residual) {
+            expected += 2. * value * value;
+            peak = std::max(peak, std::abs(value));
+        }
+        ASSERT_GT(expected, 0.);
+        AoDiisEigenDevice device;
+        device.build(nullptr, S.shape(0), orth.X.shape(1), 4, occupied, 2., 0.);
+        device.upload_SX(S.data(), orth.X.data());
+        device.upload_P(P.data());
+        device.reset();
+        EXPECT_NEAR(device.step(H.data()), peak, 1e-12 * peak);
+        double gram = 0.;
+        ASSERT_EQ(cudaMemcpy(&gram, Probe::gram(device), sizeof(double),
+                             cudaMemcpyDeviceToHost),
+                  cudaSuccess);
+        EXPECT_NEAR(gram, expected, 1e-12 * expected);
+    };
+    check();
+    // Put the largest commutator entry in the final partial block, with
+    // nonzero contributions to the Gram diagonal in earlier blocks too.
+    constexpr int n = 33;
+    S = xt::eye<double>(n);
+    H = xt::zeros<double>({n, n});
+    P = xt::zeros<double>({n, n});
+    P(n - 1, n - 1) = 2.;
+    for (int j = 0; j < n - 1; ++j)
+        H(j, n - 1) = H(n - 1, j) = j + 1.;
+    check();
+}
+
 namespace {
 void paired_require(bool ok, const char* label) {
     if (!ok)

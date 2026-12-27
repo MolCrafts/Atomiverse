@@ -30,7 +30,7 @@ __global__ void deshift_virtuals_kernel(prec_t* __restrict__ eig, prec_t lambda,
 }
 
 // Free workspace device arrays (shared destroy epilogue).
-static void free_workspace_device(SCFWorkspace& workspace_) {
+void free_workspace_device(SCFWorkspace& workspace_) {
     cudaFree(workspace_.H0);
     cudaFree(workspace_.H);
     cudaFree(workspace_.P);
@@ -174,7 +174,10 @@ RhfScfCycle::RhfScfCycle(int n_shells, int n_ao, const double* alpha,
                                         level_shift_);
 }
 
-void RhfScfCycle::build(void* stream, cuda::Frame& frame) {
+void RhfScfCycle::build(void* stream, cuda::Frame& frame, EriPairOrder& order,
+                        const double* positions_bohr, bool response_reference,
+                        PolarResponse* response) {
+    workspace_.response_reference = response_reference;
     SolverContext ctx{stream, frame, 0};
     switch (path_) {
     case Path::RHFHostIntegrals:
@@ -185,7 +188,8 @@ void RhfScfCycle::build(void* stream, cuda::Frame& frame) {
         convergence_->build(ctx, workspace_);
         break;
     case Path::RHFDeviceIntegrals:
-        rhf_fock_device_->build(ctx, workspace_);
+        rhf_fock_device_->build(ctx, workspace_, order, positions_bohr,
+                                response);
         diis_->build(ctx, workspace_);
         eigen_->build(ctx, workspace_);
         rhf_density_->build(ctx, workspace_);
@@ -195,7 +199,7 @@ void RhfScfCycle::build(void* stream, cuda::Frame& frame) {
     built_ = true;
 }
 
-void RhfScfCycle::begin(void* stream) {
+void RhfScfCycle::begin(void* stream, double gradient_limit) {
     if (!built_) {
         throw std::runtime_error(
             "cuda::scf::RHF: RhfScfCycle::begin before build()");
@@ -213,7 +217,7 @@ void RhfScfCycle::begin(void* stream) {
                         cu_stream);
     if (diis_)
         diis_->reset();
-    convergence_->reset(stream);
+    convergence_->reset(stream, gradient_limit);
 }
 
 void RhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
@@ -289,6 +293,32 @@ void RhfScfCycle::finish(void* stream) {
         deshift_virtuals_kernel<<<blocks, cuda::kDefaultBlock, 0, cu_stream>>>(
             scf.eig, static_cast<cuda::prec_t>(level_shift_), scf.n_occ, scf.n);
     }
+}
+
+void RhfScfCycle::detach_reference(SCFWorkspace& reference) {
+    // TS consumes the converged density and shell-to-atom mapping together
+    // with the same orbitals and ERIs as TDA.
+    if (workspace_.device_sp_shells) {
+        reference.device_sp_shells = true;
+        reference.natm = workspace_.natm;
+        reference.n_prim = workspace_.n_prim;
+        std::swap(reference.P, workspace_.P);
+        std::swap(reference.d_atom_pos, workspace_.d_atom_pos);
+        std::swap(reference.d_atom_Z, workspace_.d_atom_Z);
+        std::swap(reference.d_shell_atom, workspace_.d_shell_atom);
+    }
+    reference.n = workspace_.n;
+    reference.n_occ = workspace_.n_occ;
+    reference.n_shells = workspace_.n_shells;
+    std::swap(reference.C, workspace_.C);
+    std::swap(reference.eig, workspace_.eig);
+    std::swap(reference.ERI, workspace_.ERI);
+    std::swap(reference.d_shell_alpha, workspace_.d_shell_alpha);
+    std::swap(reference.d_shell_coeff, workspace_.d_shell_coeff);
+    std::swap(reference.d_shell_center, workspace_.d_shell_center);
+    std::swap(reference.d_shell_L, workspace_.d_shell_L);
+    std::swap(reference.d_ao_shell, workspace_.d_ao_shell);
+    std::swap(reference.d_ao_cart, workspace_.d_ao_cart);
 }
 
 void RhfScfCycle::destroy(void* stream, cuda::Frame& frame) {

@@ -1,6 +1,8 @@
 # scf/tddft
 
-One case; every section below is run by `atv_regressions --case scf/tddft` and keeps its own oracle record.
+See [closed-shell CIS](cis/REFERENCE.md) for the separate PySCF 2.15.1 singlet and triplet pins.
+
+The sections below preserve the oracle records of the retired `scf/tddft` regression case.
 
 
 ## CH2O HF/6-31G* TDA + TDHF/RPA excitation energies — reference values
@@ -300,7 +302,7 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 
 ```bash
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py rks-tddft \
-  --geom h2 --basis sto-3g --xc b3lyp --nstates 3 --conv-tol 1e-12
+  --geom h2 --basis sto-3g --xc b3lyp --nstates 1 --conv-tol 1e-12
 ```
 
 (`rks-tddft` builds `dft.RKS(mol)` with `mf.xc = 'b3lyp'`, then
@@ -471,7 +473,7 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 
 ```bash
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py rks-tddft \
-  --geom h2 --basis sto-3g --xc pbe --nstates 3 --conv-tol 1e-12
+  --geom h2 --basis sto-3g --xc pbe --nstates 1 --conv-tol 1e-12
 ```
 
 (`rks-tddft` builds `dft.RKS(mol)` with `mf.xc = 'pbe'`, then
@@ -1244,3 +1246,414 @@ export OMP_NUM_THREADS=1 OMP_PROC_BIND=close
 | **ratio** \(T_{\mathrm{atv}}/T_{\mathrm{pyscf}}\) | **9.56** (≤ 10.0 ✓) |
 
 `within_10x = true`. Protocol: median of 5 runs; `OMP_NUM_THREADS=1`.
+
+## Spin-conserving UHF TDA on O₂ and H₂O⁺
+
+External oracle, PySCF 2.15.1. Run these commands from the repository root.
+The geometry presets in `tools/pyscf_oracle/pin_scf.py` use Å. The O₂ bond
+is 1.207500 along z. Water has O at (0, 0, 0.117300) and H at
+(0, ±0.757200, −0.469200).
+
+```bash
+python -B tools/pyscf_oracle/pin_scf.py uhf-tda --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --nstates 30 --conv-tol 1e-12
+python -B tools/pyscf_oracle/pin_scf.py uhf-tda --geom water --basis sto-3g --cart --charge 1 --spin 1 --nstates 22 --conv-tol 1e-12
+```
+
+The complete printed records are [O₂](uhf-tda-o2.json) and
+[H₂O⁺](uhf-tda-water.json). Both calculations use MINAO, an SCF gradient
+threshold of 1e-10, TDA tolerance 1e-10 and a 200-cycle limit. Request the
+entire trial space. PySCF `tdscf/uhf.py:TDA.kernel` returns these positive
+roots above 0.001 Ha. Its `transition_dipole` and length-gauge
+`oscillator_strength` supply the properties.
+
+| PySCF 2.15.1 | α, β | e_tot_ha | positive_roots | excitation_ha[0] |
+| --- | --- | ---: | ---: | ---: |
+| O₂ | 9, 7 | -147.6339467854503 | 30 | 0.1483832148153555 |
+| H₂O⁺ | 5, 4 | -74.65589871362087 | 22 | 0.08638101598126702 |
+
+The CPU builds each spin block from the last AO index first. With that
+index as the rows of T and column-major orbital coefficients C, each
+GEMM writes TᵀC directly in the next contraction's layout. Coulomb and
+exchange share the last virtual contraction. The β occupied–virtual
+half also supplies the right pair of the αβ block. This preserves the
+order of asymmetric input integrals and takes 16 contractions instead
+of 20 for two populated UHF singles spaces, with O(N⁵) work and O(N⁴)
+scratch for N basis functions. LSDA omits exchange.
+
+### H32⁺ full-spectrum benchmark
+
+The [PySCF 2.15.1 record](uhf-tda-h32.json) uses 16 pairs at
+(3i, 0, 0) and (3i, 0, d) Å for i = 0 through 15. The first bond is
+1.10 Å and the others are 0.74 Å. The doublet has 16 α and 15 β electrons
+in 32 Cartesian STO-3G orbitals. Requesting 16 × 16 + 15 × 17 = 511 roots
+spans the whole singles space in PySCF's `tdscf/uhf.py:TDA.get_init_guess`.
+All 511 roots converged above 0.001 Ha with TDA tolerance 1e-10.
+The record retains the determinant, ordered energies, transition dipoles
+and strengths. The default output omits the response vectors.
+
+```bash
+python -B tools/pyscf_oracle/pin_scf.py uhf-tda --geom h32 --basis sto-3g --cart --charge 1 --spin 1 --nstates 511 --conv-tol 1e-10
+```
+
+For principal angles and projectors, append `--amplitudes` to the command
+above and use the MO coefficients and amplitudes from that same run.
+As in the smaller cases, `amplitudes[root][spin][i][a]` holds the PySCF X
+blocks in occupied–virtual order, with α before β. Keep the expanded JSON
+separate from the compact pin.
+
+For timing, repeat the original command with
+`--conv-tol 1e-13` to match the registered H32⁺ energy threshold.
+A small orbital error can move strength between nearby roots while leaving
+the total strength nearly unchanged. In particular, compare the individual
+strength of root 77 and the projectors of roots 52 and 53 (one-based).
+
+All three runs start from MINAO and allow 200 SCF cycles. The CPU requires
+a combined orthogonalized commutator norm below 1e-13. Its two off-diagonal
+blocks are transposes up to sign, so PySCF uses an occupied–virtual gradient
+threshold of 1e-13/√2. Both omit a separate density test. PySCF's extra
+post-convergence cycle is off. CUDA additionally requires a density change
+below 1e-13 and uses an orbital bound of √(1e-13). These different stopping
+conditions prevent a matched CUDA timing comparison.
+
+PySCF reports −17.329263351082034 Ha, first and last excitation energies
+0.10829984283489257 and 1.724611932340799 Ha, and summed oscillator
+strength 17.20340541436371. The benchmark uses the energy and strength
+tolerances below. Full replay checks individual energies and grouped
+properties separately.
+
+### Public replay and method
+
+Link [uhf-tda.cpp](uhf-tda.cpp) against Atomiverse with HF enabled and
+run once with `o2` and once with `water`. The CPU client also accepts
+`h32` for all 511 roots. Use the `--amplitudes` export above for its subspace checks.
+The final ten lines give UHF energy
+in Ha, occupations and row-major MO coefficients for each spin (α first),
+energies in eV, strengths, dipoles in atomic units, Xα and Xβ. The client
+calls `UHF::run(frame)`, then `TDA<UHF>::run(n_states)` and `amplitudes()`.
+Only the separate spin-flip replays use an ROHF warm start.
+
+For real integer occupations, order singles by spin, occupied orbital i,
+then virtual orbital a. PySCF's `tdscf/uhf.py:get_ab/add_hf_` gives
+
+\[
+A_{iaσ,jbτ}=δ_{στ}δ_{ij}δ_{ab}(ε_{aσ}-ε_{iσ})
+ +(iσ aσ|jτ bτ)-δ_{στ}(iσ jσ|aσ bσ).
+\]
+
+The dense solver uses four successive rectangular contractions per ERI
+block, three Coulomb blocks and two same-spin exchange blocks. Symmetry
+supplies the other triangle. Diagonalizing A yields the same eigenproblem
+as PySCF's `gen_tda_operation` with Y zero. For N basis functions and
+D ≤ 512 singles the costs are O(N⁵ + D³) time and O(N⁴ + D²) storage.
+Normalize X across both spins, sum their contributions to
+\(μ=\sum_{σia} X_{iaσ}\langle iσ|r|aσ\rangle\), and use
+\(f=2ω|μ|^2/3\) with ω in Ha.
+
+### Checks
+
+Match occupations and determinants first (absolute energy error below
+1e-6 Ha). Convert the native pins with 27.211386245988 eV/Ha. Require
+every ordered energy error below 1e-4 eV. Group adjacent pinned energies
+within 1e-6 eV, retaining all members. Compare summed strengths within
+1e-3 and compare the dipole Gram matrix μᵀμ per group. Rotate each spin
+block into the oracle basis with the occupied and virtual submatrices
+of C_refᵀ S C_run. Compare principal angles between orthonormalized
+subspaces, projector differences and spin-block traces, each below 1e-4.
+This preserves arbitrary phases and rotations inside a multiplet.
+
+| Maximum absolute FP64 error against PySCF 2.15.1 across both backends | O₂ (21 groups) | H₂O⁺ (22 groups) |
+| --- | ---: | ---: |
+| UHF energy (Ha) | 5.69e-13 | 7.11e-14 |
+| Excitation (eV) | 1.24e-10 | 5.42e-11 |
+| Summed f | 1.40e-11 | 1.43e-12 |
+| Dipole Gram (Frobenius, a.u.²) | 1.68e-11 | 3.31e-12 |
+| Principal angle (rad) | 1.65e-10 | 2.62e-11 |
+| Projector (Frobenius) | 2.46e-10 | 3.71e-11 |
+| Spin trace | 4.83e-12 | 2.26e-11 |
+
+### CUDA replay
+
+Compile the same client as CUDA C++20 with HF and CUDA enabled. It runs
+both public methods on copies of one Frame and prints six lines before the
+CPU record. These contain UHF energy, excitation energies, strengths,
+dipoles, Xα and Xβ in the same units and order.
+The replay uses the coordinate precision of the CUDA Frame for both
+methods. Single mode rounds coordinates to float before either solve.
+The Gaussian kernels still use FP64 and the external pins are unchanged.
+
+The FP64 replay requires relative errors below 1e-9 for the UHF energy,
+each excitation and each bright group's summed strength. The signed
+multiplet sizes in the client encode the PySCF groups above. Negative
+sizes identify dipole-forbidden groups (pinned f below 5e-22, with all
+bright groups above 1e-3). For these zeros require both strengths and
+their difference below 1e-9 in absolute value. The dipole Gram difference
+in Frobenius norm and each spin trace difference must also be below 1e-9.
+
+The public client checks rotation-invariant observables. For each backend
+it also requires every entry of Xα Xαᵀ + Xβ Xβᵀ to agree with the identity
+within 1e-9. This catches a repeated eigenvector even when a degenerate
+group retains its total spin weights.
+A separate diagnostic replay retrieved converged CUDA orbitals after the solve,
+verified identical printed response data and applied the orbital alignment
+above with CPU as reference. Both the principal angle in radians and
+projector difference must be below 1e-9. Maxima below are rounded up.
+
+| FP64 CUDA vs CPU | O₂ | H₂O⁺ |
+| --- | ---: | ---: |
+| Excitation (relative) | 8.44e-13 | 7.13e-13 |
+| Bright summed f (relative) | 2.10e-11 | 8.70e-11 |
+| Forbidden summed f (absolute) | 4.01e-22 | 3.51e-30 |
+| Principal angle (rad) | 7.68e-11 | 9.28e-12 |
+| Projector (Frobenius) | 1.25e-10 | 1.32e-11 |
+
+Both UHF methods normalize the rounded STO-3G contractions. For the tight
+CPU reference the commutator tolerance is 1e-12 Ha. Transition moments
+depend on orbital errors to first order, so agreement in total energy
+alone cannot establish agreement in oscillator strength.
+
+The response reads the two converged column-major orbital sets and the
+AO ERIs on the UHF stream. Each contraction views its input as N rows
+and computes TᵀC, rotating the new orbital to the slowest index. Four such
+rotations yield (a,i,b,j) for Coulomb or (a,b,i,j) for exchange, fastest
+index first. Each lower-triangle element has one writer per contribution.
+The two scratch slabs are shared across all five blocks. Within each spin
+row the first virtual contraction is common to Coulomb and exchange.
+The two Coulomb blocks in the β row also share the second contraction.
+Keeping these prefixes reduces the five transforms from 20 to 16 GEMMs
+when both spins contribute. The replay checks the lowest root against
+the CPU before checking all roots from the same CUDA reference. The dense
+eigensolve uses the lower triangle. Only roots above 0.001 Ha enter the
+transition calculation. For each unique AO pair, raising the first
+Cartesian power gives the integral of r−A with unchanged primitive
+coefficients. Adding A times overlap recovers r. Three batched projections
+per spin form the stacked D×3 matrix for contraction with X. This retains
+the time and storage bounds above.
+
+### Python full RKS response against PySCF 2.15.1
+
+The independent records in [rks-tddft.jsonl](rks-tddft.jsonl) supplement
+the PySCF 2.14.0 records above. Generate them from the repository root
+with PySCF 2.15.1 and jq, then replay with the HF Python extension.
+
+```bash
+for xc in pbe b3lyp; do
+    for case in 'h2 1 singlet' 'h2 1 triplet' 'ch4 20 singlet'; do
+        set -- $case
+        python -B tools/pyscf_oracle/pin_scf.py rks-tddft \
+            --geom "$1" --basis sto-3g --cart --charge 0 --spin 0 --xc "$xc" \
+            --nstates "$2" --conv-tol 1e-12 --channel "$3" --td-conv-tol 1e-9
+    done
+done | jq -c . > regressions/scf/tddft/rks-tddft.jsonl
+python regressions/scf/tddft/rks-tddft.py
+```
+
+The input geometries are the H₂ and tetrahedral methane presets in
+`pin_scf.py`. Both use level 3, Treutler radial grids and radii adjustment,
+NWChem pruning and no additional density cutoff. PySCF's
+`tdscf/rks.py:tddft` selects Casida for PBE and the full
+`tdscf/rhf.py:TDHF.kernel` for B3LYP. The native solver diagonalizes
+`T(A+B)T` with `T = (A−B)^(1/2)` for these stable references.
+Its unit-normalized amplitudes carry a factor √2 in the dipole,
+equivalent to PySCF's half-normalized restricted amplitudes.
+
+Require ground energies within 1e-4 Ha, every ordered root within 1e-4 eV
+(27.211386245988 eV/Ha), and summed strengths within 0.15 per multiplet.
+Group adjacent oracle roots within 1e-7 eV. Compare the Cartesian dipole
+Gram matrix within 1e-4 (e·Bohr)² per element to allow rotations of
+degenerate eigenvectors. Check the length-gauge strength identity to 1e-12.
+H₂ transverse dipoles vanish by axial symmetry (1e-10 e·Bohr), longitudinal
+magnitudes agree within 1e-4 e·Bohr and triplets are exactly dark. The H₂
+singlets must stay at least 0.05 eV from the archived TDA roots.
+
+#### Dense restricted kernel
+
+As in PySCF's `tdscf/rhf.py:get_ab`, the semilocal contribution contracts
+orbital products with the spin-adapted XC kernel. For each grid point let
+\(u_s=(\rho_s,\nabla\rho_s)\) and \(v_\alpha=\partial f/\partial u_\alpha\).
+For a GGA its gradient component is
+\(2v_{\sigma_{aa}}\nabla\rho_\alpha+v_{\sigma_{ab}}\nabla\rho_\beta\).
+LDA uses only density. Atomiverse takes central differences of this local
+potential along \((e_d,\pm e_d)\) in the two spin channels to obtain column
+\(d\) of \(H\), with plus for singlets and minus for triplets. The step in
+atomic units is 1e-5 times the per-spin density above the vacuum threshold,
+so neither sample crosses the cutoff. Points at or below it contribute zero.
+
+A unit orbital rotation changes these fields by
+\(Q_{g,ai}=(\phi_i\phi_a,\nabla(\phi_i\phi_a))\). The chain rule gives
+\(K=\sum_g w_g Q_g^T\,\mathrm{sym}(H_g)\,Q_g\), ordered by
+\(a n_{\rm occ}+i\). Symmetrizing before contraction permits computing one
+triangle. After orbital projection, for G points and P pairs this costs
+O(G) local XC evaluations and O(G P²) contraction work. Each worker retains
+one P × P partial matrix and O(B P) pair data for a B-point grid block.
+The matrix-free solver still differences the integrated potential along
+the trial direction. The water unit test compares these independent ways
+of applying K in both spin channels.
+
+## Restricted TDA from Python
+
+PySCF 2.15.1 supplies the external reference. The seven lines of
+[`rks-tda.jsonl`](rks-tda.jsonl) record the coordinates in Å, Cartesian basis,
+spin channel, quadrature, convergence, energies in Ha and eV, transition
+dipoles in atomic units and dimensionless oscillator strengths. Regenerate
+from the repository root with PySCF installed.
+
+```bash
+export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+{
+  for xc in lda,vwn b3lyp; do
+    for spec in 'h2 1 singlet' 'ch4 20 singlet' 'ch4 20 triplet'; do
+      set -- $spec
+      python tools/pyscf_oracle/pin_scf.py rks-tda --geom "$1" --basis sto-3g \
+        --cart --charge 0 --spin 0 --xc "$xc" --nstates "$2" --channel "$3" \
+        --conv-tol 1e-12 --td-conv-tol 1e-9 --td-max-cycle 200
+    done
+  done
+  python tools/pyscf_oracle/pin_scf.py rks-tda --geom benzene --basis '6-31g*' \
+    --cart --charge 0 --spin 0 --xc lda,vwn --nstates 1 --channel singlet \
+    --conv-tol 1e-10 --td-conv-tol 1e-9 --td-max-cycle 300
+} | jq -c . > regressions/scf/tddft/rks-tda.jsonl
+```
+
+With Atomiverse and molpy installed, run
+`python regressions/scf/tddft/rks-tda.py`. PySCF uses level 3 with
+`small_rho_cutoff=0`. Map `lda,vwn` to LSDA. For H₂ at 0.74 Å, retain the
+SG0 checks against the archived PySCF 2.14.0 singlets (26.44300291 eV
+for LSDA and 25.928364822972 eV for B3LYP) and require absolute errors
+below 0.05 eV against both versions. Use MatchPySCF and less than 1e-4 eV
+absolute error per ordered root for methane (all 20 per spin and functional)
+and benzene (LSDA first singlet, 5.402168391636374 eV). Triplets are dark.
+
+PySCF `tdscf/rks.py:TDA` inherits `tdscf/rhf.py:TDA.kernel`. Its
+`gen_tda_operation` uses the spin-adapted response of
+`scf/_response_functions.py:_gen_rhf_response`. In the notation above,
+solve AX = ωX with Y = 0. For singlets A is the diagonal orbital gap
+plus 2(ia|jb) − α(ij|ab) and the sum of same- and opposite-spin XC
+kernels. Triplets omit the Coulomb term and subtract the opposite-spin
+kernel. Convert ω with 27.211386245988 eV/Ha.
+
+Benzene has 102 orbitals and 1701 occupied–virtual pairs. It exercises
+the matrix-free Davidson path above 512 pairs. Like PySCF's
+`TDA.get_init_guess`, start with all gaps within 0.001 Ha of or below
+the last requested gap. Also include the lowest interacting diagonal
+entries, one per requested root, because Coulomb repulsion can raise
+a frontier excitation above an uncoupled state outside that window.
+An isolated seed can converge to an excited
+symmetry sector while missing the lowest root. This changes only the
+starting subspace. The per-root residual threshold remains 1e-9 Ha.
+PySCF tests squared correction norms, so the pin uses a linear-dependence
+cutoff of 1e-24 to retain directions down to that residual.
+
+### Eight-water LSDA/STO-3G Davidson restart
+
+The [input](../../../benchmarks/scf/bench_rks_tda.py) takes the first 24 atoms
+of `water_chain16` from [hf.json](../../../benchmarks/systems/hf.json).
+Run the independent participant from the repository root to regenerate the
+reference. Compare each of the eight lowest energies per spin within 1e-4 eV
+and the ground-state total within 1e-8 Ha.
+
+```python
+import pyscf
+from benchmarks.scf.bench_rks_tda import SPEC
+from benchmarks.scf.dft import pyscf_adapter
+
+row = SPEC.rows[0]
+oracle = next(p for p in row.participants if p.id == row.reference)
+run = pyscf_adapter(row, row.systems[0], oracle, threads=8)
+print(pyscf.__version__, run()["observables"])
+```
+
+PySCF 2.15.1, Cartesian, level 3, no density pruning, both channels converged
+
+```text
+energy_hartree = -597.8471072633135
+singlet_energy_ev = [9.986709810816853, 9.986828082307989, 9.994114881008999, 9.994412581048643, 9.999343160121029, 9.999551576998064, 10.007657425760637, 10.008318363196478]
+triplet_energy_ev = [9.485857990151167, 9.487061145926864, 9.488251712096714, 9.488992394410737, 9.491597751099263, 9.491606245037723, 9.530610022122223, 9.53061002212264]
+```
+
+With 640 occupied–virtual pairs, the initial 13 trial vectors and 88
+corrections can fill the workspace before convergence. At capacity, retain
+the lowest (2k) Ritz vectors for (k) requested roots. For basis (V),
+cached products (W=AV) and retained projected eigenvectors (S), replace
+the pair by (VS,WS). Since (A(VS)=(AV)S), the restart preserves the
+retained response without new kernel evaluations. The two rotations cost
+(O(nmk)) for (n) pairs and (m) trial vectors. Continue with the same
+1e-9 Ha residual threshold and the original 300-iteration budget.
+
+For density-only XC, the Davidson product uses the same local derivative
+as the dense response. As in PySCF `dft/numint.py` (`nr_rks_fxc`), the
+reference density and kernel are fixed during the solve. On each grid
+block, let \(O,V\) be occupied and virtual orbital values and \(H_g\) the
+quadrature weight times the spin-adapted derivative of the alpha potential.
+For trial amplitudes \(X_{ia}\), compute
+
+\[
+r_g = \sum_a (OX)_{ga} V_{ga}, \qquad
+KX = O^T \operatorname{diag}(H_g r_g) V .
+\]
+
+Expanding both products gives the same orbital-pair integral as the dense
+matrix. The two contractions cost \(O(G n_o n_v)\) per direction for
+\(G\) points. Caching the orbitals and derivative takes
+\(O(G(n_o+n_v))\) storage and avoids evaluating two perturbed XC potentials
+per direction. Gradient-dependent functionals retain the directional
+finite difference in the matrix-free solver.
+
+## Python UKS TDA on O₂ and H₂O⁺
+
+The external pin [uks-tda.jsonl](uks-tda.jsonl) contains the two PySCF
+2.15.1 outputs in command order. Generate them from the repository root
+with one OpenMP and BLAS thread.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py uks-tda --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py uks-tda --geom water --basis sto-3g --cart --charge 1 --spin 1 --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+```
+
+PySCF's `tdscf/uks.py:TDA` inherits `tdscf/uhf.py:TDA.kernel`.
+For LDA,VWN the action in `_gen_tda_operation` adds the Coulomb response
+of the total transition density and the two-spin XC response to the
+orbital gaps. Atomiverse diagonalizes the corresponding dense matrix.
+The two calculations preserve spin and include both spin blocks together.
+
+Run `python regressions/scf/tddft/uks-tda.py` with the HF extension.
+The replay uses the same Cartesian geometries (Å), PySCF level 3 quadrature
+and SCF energy tolerance of 1e-12 Ha. Check SCF and all five oracle roots
+for convergence. For an independent check of PySCF's 0.001 Ha filter,
+repeat the commands with `--nstates 30` for oxygen and `--nstates 22` for
+water cation, the entire singles spaces. Require all roots to be returned.
+The replay requires the lowest unfiltered Atomiverse root to exceed that
+threshold before comparing by index, retaining repeated roots.
+
+The O₂ gate stays at 1e-4 eV per root against the five values above.
+For H₂O⁺ use 1e-6 Ha per root (27.211386245988 eV/Ha), the SCF residual
+scale. Both ground-state energies use the O₂ sanity window of 1e-4 Ha.
+
+Compare all five H₂O⁺ length-gauge oscillator strengths with PySCF to
+1e-5 absolute, including the dark second root. For the four bright roots,
+estimate first-order mixing from the 1e-6 Ha residual scale divided by
+the smallest spacing among these roots (0.0157 Ha). Since the dipole
+enters quadratically, twice this fraction times the largest pinned
+strength (0.059) gives about 7.5e-6. The energy factor contributes
+less than 8e-7 at the lowest excitation (0.078 Ha). Round this estimate
+up to 1e-5. An absolute comparison also works at zero.
+
+## Python UKS full response on triplet oxygen
+
+The two records in [uks-tddft.jsonl](uks-tddft.jsonl) are a PySCF 2.15.1
+replay of the 2.14.0 oxygen case above, in full-response and TDA order.
+Use neutral Cartesian STO-3G O₂ along z at 1.2075 Å, spin 2 (9α, 7β),
+LDA,VWN and the level-3 grid. From the repository root, run
+
+```sh
+for method in uks-tddft uks-tda; do
+  python tools/pyscf_oracle/pin_scf.py "$method" --geom o2 --basis sto-3g \
+    --spin 2 --charge 0 --cart --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+done
+python regressions/scf/tddft/uks-tddft.py
+```
+
+PySCF's `tdscf.TDDFT` selects `tdscf.uks.CasidaTDDFT` for pure LSDA.
+The Python replay uses MINAO and the same dense A/B solver as the C++
+case. Require a converged triplet, ground energy within 1e-4 Ha and each
+ordered root within 1e-4 eV (27.211386245988 eV/Ha). The fourth root
+must also differ from the TDA control by at least 0.005 eV.

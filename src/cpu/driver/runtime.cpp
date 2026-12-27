@@ -13,6 +13,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/communication/domain.h"
+#include "atomiverse/cpu/component/bias.h"
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/component/zero.h"
@@ -34,6 +35,11 @@
 #include <mpi.h>
 #endif
 
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/potentials/dihedral_charmm.h"
+#include "atomiverse/cpu/potentials/pair_coul_cut.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#endif
 namespace ATV {
 namespace cpu {
 
@@ -1159,10 +1165,27 @@ void Runtime::step_stage(int slot, BigInt step_idx) {
 // window stack to unwind — `ResolutionState` is three atomics).
 
 void Runtime::build_plan(const Plan<cpu::Component>& plan) {
+#ifdef ATV_HAS_POTENTIALS
+    ATV::internal::Charmm14::check_plan<DihedralCharmm, Pair, PairLJCut,
+                                        PairCoulCut>(
+        plan, *frame_, context_.units, [](const PairCoulCut& pair) {
+            return std::pair{pair.s14_ == 0, pair.coulomb_};
+        });
+#endif
     BuildContext ctx{context_, *frame_};
     std::vector<cpu::Component*> acquired;
     try {
         for (auto* c : plan.components()) {
+            // Only the root plan enters MD::run to reserve history. Nested
+            // plans run on the borrowed runtime with no trajectory budget.
+            if (&plan != plan_ || plan.kind != PhaseKind::MD) {
+                if (auto* bias = dynamic_cast<const Bias*>(c);
+                    bias && bias->requires_md_history())
+                    throw std::invalid_argument(
+                        c->name()
+                        + ": use MD as the top-level driver to reserve hill "
+                          "history");
+            }
             if (multi_rank_dd(context_) && c->requires_full_frame())
                 throw std::runtime_error(
                     c->name()

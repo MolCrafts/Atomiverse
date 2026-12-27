@@ -2,7 +2,9 @@
 /// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
 #pragma once
 
+#include <array>
 #include <string>
+#include <vector>
 
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -11,7 +13,10 @@ namespace ATV {
 namespace cpu {
 namespace semiempirical {
 
-/// @brief GFN0-xTB non-SCC energy and analytic nuclear forces for H/C/N/O.
+/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O.
+///
+/// Each evaluation replaces kAtom_charge with the Hamiltonian EEQ charges
+/// [e], including energy-only calls. D4 uses its own internal charges.
 ///
 /// Production GFN0 (Pracht, Caldeweyher, Ehlert, Grimme, ChemRxiv 2019,
 /// DOI 10.26434/chemrxiv.8326202.v1): erf coordination number, electronegativity
@@ -50,6 +55,10 @@ class GFN0 : public cpu::Semiempirical {
 
   private:
     double energy_ = 0;
+    std::vector<double> eeq_lu_;
+    std::vector<int> eeq_pivots_;
+    std::vector<std::array<double, 3>> residual_derivative_;
+    std::vector<double> extent_, gradient_, cn_gradient_, lambda_;
 };
 
 } // namespace semiempirical

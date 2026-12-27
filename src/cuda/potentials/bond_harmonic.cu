@@ -24,7 +24,10 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
     EnergyTerm energy, acc_t* __restrict__ stress, const int* __restrict__ bi,
     const int* __restrict__ bj, const int* __restrict__ bt,
     const force_t* __restrict__ K, const force_t* __restrict__ r0,
-    cuda::Box box_arg, int n_bonds, const int* __restrict__ live) {
+    cuda::Box box_arg, int n_bonds, const int* __restrict__ live,
+    const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     const auto box = box_arg.current().as<force_t>();
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
 
@@ -44,14 +47,18 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
         // Box — no per-topology division.
         box.min_image(dx, dy, dz);
 
-        force_t r = sqrt(dx * dx + dy * dy + dz * dz);
-        force_t dr = r - r0[t];
-
-        // V = K(r - r0)^2
-        v = acc_t(K[t] * dr * dr);
-
-        // F = -2K(r - r0) * r_hat  (on atom j; opposite on atom i)
-        force_t f_over_r = force_t(-2) * K[t] * dr / r;
+        const force_t rr = dx * dx + dy * dy + dz * dz;
+        force_t f_over_r = force_t(-2) * K[t];
+        if (r0[t] == 0) {
+            // The Cartesian quadratic has no radial singularity.
+            v = acc_t(K[t] * rr);
+        } else {
+            const force_t r = sqrt(rr);
+            const force_t dr = r - r0[t];
+            v = acc_t(K[t] * dr * dr);
+            // At coincidence LAMMPS keeps the energy but applies no force.
+            f_over_r = r > 0 ? f_over_r * dr / r : 0;
+        }
         force_t f_x = f_over_r * dx;
         force_t f_y = f_over_r * dy;
         force_t f_z = f_over_r * dz;
@@ -106,7 +113,6 @@ namespace cuda {
 struct BondHarmonic::State {
     force_t* d_K = nullptr;
     force_t* d_r0 = nullptr;
-    int n_types = 0;
 };
 
 BondHarmonic::BondHarmonic(std::vector<double> K, std::vector<double> r0)
@@ -117,10 +123,12 @@ BondHarmonic::BondHarmonic(BondHarmonic&&) noexcept = default;
 BondHarmonic& BondHarmonic::operator=(BondHarmonic&&) noexcept = default;
 
 void BondHarmonic::build(const BuildContext& ctx) {
+    if (K_.size() != r0_.size())
+        throw std::invalid_argument(
+            "BondHarmonic needs matching K and r0 tables");
     int nt = static_cast<int>(K_.size());
     internal::require_topology_types(name().c_str(), ctx.frame.bonds.type,
                                      ctx.frame.n_bonds(), nt);
-    state_->n_types = nt;
     const std::vector<force_t> device_K(K_.begin(), K_.end());
     const std::vector<force_t> device_r0(r0_.begin(), r0_.end());
     ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));
@@ -147,7 +155,7 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
         energy_term(f.scalars, EnergyKind::Bond, ctx.energy_requested),
         ctx.stress_requested ? &f.scalars->stress[0] : nullptr, f.bonds.atomi,
         f.bonds.atomj, f.bonds.type, state_->d_K, state_->d_r0,
-        ctx.runtime.host_box, nb, f.bonds.n_bonds);
+        ctx.runtime.host_box, nb, f.bonds.n_bonds, ctx.runtime.opt.enabled);
 }
 
 void BondHarmonic::destroy(const DestroyContext& /*ctx*/) {

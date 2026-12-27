@@ -12,10 +12,13 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/mat3.h"
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/shake_chain.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/comm.h"
 #include "atomiverse/cpu/component/constraint.h"
@@ -32,13 +35,16 @@ namespace md {
 /// velocities and physical forces, solves the coupled distance constraints,
 /// and adds the reaction forces in `post_force` before the final half-kick.
 /// Before Verlet, SHAKE repairs any residual drift after a velocity rescale.
+/// Nosé–Hoover rechecks the transformed bond after the initial kick.
 /// RATTLE corrects positions and half-step velocities in `post_integrate`,
 /// then projects velocities onto the constraint tangent space after the final
-/// half-kick. FixShake and FixRattle select these concrete algorithms.
+/// half-kick. On one rank an initial run(frame, 0) projects the input state
+/// before neighbor setup. Small coupled blocks use direct solves except for position
+/// sweeps on branched stars and ill-conditioned blocks.
 ///
 /// LINCS (FixLincs) runs RATTLE's two stages and shares its bindings, virial
-/// convention and initialization, but replaces the constraint-by-constraint
-/// Gauss–Seidel sweep with the matrix expansion of Hess et al., J. Comput.
+/// convention and initial virial, but replaces the projection sweeps
+/// with the matrix expansion of Hess et al., J. Comput.
 /// Chem. 18, 1463 (1997): with \(S = \mathrm{diag}(1/\sqrt{1/m_i + 1/m_j})\)
 /// and \(B\) the unit reference bond directions,
 /// \((S B M^{-1} B^T S)^{-1} = (I - A)^{-1} \approx \sum_{n \le
@@ -83,7 +89,7 @@ namespace md {
 /// |---|---|---|
 /// | `initial_integrate` | −500 | snapshot each local constraint's reference bond vector |
 /// | `post_integrate` | 0 | position stage |
-/// | `post_force` | +100 | publish constraint virial |
+/// | `post_force` | +120 | apply constraints after site redistribution and publish virial |
 /// | `final_integrate` | +200 | RATTLE velocity stage only |
 ///
 /// The snapshot is not optional. SHAKE/RATTLE corrects along the **reference** bond
@@ -214,20 +220,34 @@ class DistanceConstraints : public cpu::Constraint,
                                    const cpu::Frame& frame,
                                    std::vector<BigInt>& by_type) const override;
 
+    /// @brief Velocities read across a domain boundary during projection.
+    /// @return The three velocity columns. A forward pass refreshes them
+    ///         after the kick because the integrator changes the owners.
+    std::span<const GhostField> declare_ghosts() const override {
+        static constexpr std::array fields = {
+            GhostField::read_each_step(kAtom_vx, "DistanceConstraints"),
+            GhostField::read_each_step(kAtom_vy, "DistanceConstraints"),
+            GhostField::read_each_step(kAtom_vz, "DistanceConstraints")};
+        return fields;
+    }
+
     std::vector<DefaultBinding> default_bindings() const override {
         // Recheck the full-step velocity after end-of-step thermostats
         // and before VelocityVerlet fuses the next half-kick and drift.
         if (!velocity_projection_)
             return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
-                    ATV::make_binding(ATV::md::Phase::post_force, 100)};
+                    ATV::make_binding(ATV::md::Phase::post_force, 120)};
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::post_force, 100),
+                ATV::make_binding(ATV::md::Phase::post_force, 120),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 200)};
     }
     void initialize_forces(const cpu::LaunchContext& ctx) override;
 
     void build(const cpu::BuildContext& ctx) override;
+    /// @brief Unlink the solver from the integrator's drift stage.
+    /// @param ctx Runtime and Frame of the completed run.
+    void destroy(const cpu::DestroyContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Forward packer mode; F communicates accumulated physical forces.
@@ -264,6 +284,10 @@ class DistanceConstraints : public cpu::Constraint,
     int last_velocity_iters() const { return last_vel_iters_; }
 
   private:
+    friend class NoseHooverNH;
+    using ShakeChain = ATV::md::internal::ShakeChain<DistanceConstraints>;
+    friend ShakeChain;
+    DistanceConstraints* next_shake_ = nullptr;
     /// A constraint as discovered from the topology: two global TAGS and a distance.
     struct Spec {
         TagInt ti = 0;
@@ -303,8 +327,13 @@ class DistanceConstraints : public cpu::Constraint,
     /// @brief Snapshot each local constraint's reference bond vector.
     void snapshot_(const cpu::LaunchContext& ctx);
 
-    /// @brief SHAKE position stage, cluster by cluster.
-    void solve_positions_(const cpu::LaunchContext& ctx);
+    /// @brief Iterate a cluster and return the last measured residual.
+    template <class Equation, class Apply>
+    double project_cluster_(int begin, int end, bool position, int& iter,
+                            Equation equation, Apply apply) const;
+
+    /// @brief Project positions, with a half-step impulse only after drift.
+    void solve_positions_(const cpu::LaunchContext& ctx, bool drift);
 
     /// @brief RATTLE velocity stage, cluster by cluster.
     void solve_velocities_(const cpu::LaunchContext& ctx);
@@ -324,7 +353,20 @@ class DistanceConstraints : public cpu::Constraint,
     ///        side on entry and is consumed.
     void lincs_expand_(int k0, int k1);
 
-    void solve_shake_(const cpu::LaunchContext& ctx, bool full_step_velocity);
+    using Velocity = ATV::md::internal::ShakeVelocity;
+    struct DiagonalDrift {
+        const Mat3* cell; // null for a fixed box
+        const double (&strain)[3];
+        const double (&step)[3];
+    };
+    struct TriclinicDrift {
+        const Mat3& cell;
+        const Mat3& remap;
+        double dt;
+    };
+    using Prediction = std::variant<Velocity, DiagonalDrift, TriclinicDrift>;
+    void solve_shake_(const cpu::LaunchContext& ctx,
+                      const Prediction& prediction);
     void initial_virial_(const cpu::LaunchContext& ctx);
     std::array<double, 6> constraint_virial_{};
     Algorithm algorithm_;

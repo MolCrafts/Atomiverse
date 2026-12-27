@@ -116,10 +116,12 @@ __device__ void tally(acc_t e, const acc_t* v, acc_t* partial,
 // live tile chunks, then the extras, so each block sums the same partials in
 // the same order as a contiguous layout would.
 template <bool Energy, bool Virial, bool Derivative>
-__global__ void reduce_partials(const acc_t* partial, const int* tile_count,
-                                int tile_slots, int extra_slots, int stride,
-                                EnergyTerm energy, acc_t* stress,
-                                acc_t* derivative) {
+__global__ void
+reduce_partials(const acc_t* partial, const int* tile_count, int tile_slots,
+                int extra_slots, int stride, EnergyTerm energy, acc_t* stress,
+                acc_t* derivative, const int* enabled = nullptr) {
+    if (enabled && !*enabled)
+        return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const int chunks = (*tile_count + warp::subgroups_per_block(kTileBlock) - 1)
                        / warp::subgroups_per_block(kTileBlock);
@@ -158,18 +160,22 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count,
 // virial of a pair with an owned partner: the ghost's owner counts the other
 // half. One block per reserved chunk of `warps` tiles; a block past the live
 // (device) tile count exits before any barrier (a striding loop cost 17%).
-template <class Term, bool Ortho, bool Energy, bool Virial>
+template <class Term, bool Ortho, bool Energy, bool Virial, bool OpenZ>
 __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     Term term, const pos_t* __restrict__ cx, const pos_t* __restrict__ cy,
-    const pos_t* __restrict__ cz,
+    const pos_t* __restrict__ cz, const pos_t* open_z,
     const typename Term::Param* __restrict__ params,
     const int* __restrict__ index, const int* __restrict__ packed_ci,
     const int* __restrict__ packed_j, const std::uint32_t* __restrict__ masks,
     const int* __restrict__ tile_count, Box box_arg,
     const ClusterImage* __restrict__ images, force_t cut2, int owned_rows,
     const int* __restrict__ row_counts, fixed_t* fx, fixed_t* fy, fixed_t* fz,
-    ForceFault* fault, acc_t* partial, int partial_stride) {
+    ForceFault* fault, acc_t* partial, int partial_stride, const int* enabled) {
+    if (enabled && !*enabled)
+        return;
     using Param = typename Term::Param;
+    constexpr bool checks_overlap =
+        requires(Term t, Param p) { t.singular_at_zero(p, p); };
     const ForceBox box = box_arg.current().as<force_t>();
     // Device-decided owned count (multi-GPU), else the host count.
     const int n_owned = row_counts != nullptr ? row_counts[0] : owned_rows;
@@ -199,13 +205,28 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
             bz = cz[sj];
             pb = params[sj];
         }
+        const auto site = [&](Param id, int row) {
+            if constexpr (requires { term.live(id, row); })
+                return term.live(id, row);
+            else
+                return id;
+        };
+        const auto a = site(pa, ai), b = site(pb, bj);
+        if constexpr (OpenZ) {
+            // Open coordinates follow Frame rows, not sorted cluster slots.
+            if (ai >= 0)
+                az = open_z[ai];
+            if (bj >= 0)
+                bz = open_z[bj];
+        }
         const unsigned mask = masks[slot];
         force_t fi[3] = {}, fj[3] = {};
         if (warp::any(mask != 0)) {
             bool single_copy = false;
             if constexpr (Ortho) {
                 const ClusterImage image = images[ci];
-                single_copy = image.single;
+                // The slab needs the original z even in a compact cluster.
+                single_copy = !OpenZ && image.single;
                 if (single_copy) {
                     wrap_to(ax, ay, az, image, box);
                     if (bj >= 0)
@@ -218,22 +239,45 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 force_t dx = warp::shuffle_converged(bx, jlane) - ax;
                 force_t dy = warp::shuffle_converged(by, jlane) - ay;
                 force_t dz = warp::shuffle_converged(bz, jlane) - az;
-                const Param pj = Term::shfl(pb, jlane);
+                const auto pj = Term::shfl(b, jlane);
                 if constexpr (Ortho) {
                     if (!single_copy) {
                         dx -= box.cell[0] * nearbyint(dx * box.inv_l[0]);
                         dy -= box.cell[4] * nearbyint(dy * box.inv_l[1]);
-                        dz -= box.cell[8] * nearbyint(dz * box.inv_l[2]);
+                        if constexpr (!OpenZ)
+                            dz -= box.cell[8] * nearbyint(dz * box.inv_l[2]);
                     }
                 } else {
                     box.min_image(dx, dy, dz);
                 }
-                const force_t r2 = dx * dx + dy * dy + dz * dz;
+                force_t r2 = dx * dx + dy * dy + dz * dz;
                 force_t contribution[3] = {};
                 if (ai >= 0 && aj >= 0 && ai != aj
-                    && (mask & (warp::lane_bit(jlane))) && r2 > 0
-                    && r2 < cut2) {
-                    const auto c = term.pair(r2, pa, pj);
+                    && (mask & (warp::lane_bit(jlane)))
+                    && (r2 > 0 || checks_overlap) && r2 < cut2) {
+                    // Virtual sites keep the physical neighbor guard but
+                    // use their own separation for both force and virial.
+                    if constexpr (requires {
+                                      term.displace(a, pj, dx, dy, dz);
+                                  }) {
+                        term.displace(a, pj, dx, dy, dz);
+                        r2 = dx * dx + dy * dy + dz * dz;
+                    }
+                    const auto c = [&] {
+                        if constexpr (checks_overlap) {
+                            if (r2 == 0 && term.singular_at_zero(a, pj)) {
+                                raise_force_fault(fault,
+                                                  ForceFault::kSoftOverlap, ai);
+                                return decltype(term.pair(r2, a, pj)){};
+                            }
+                        }
+                        if constexpr (requires {
+                                          term.pair(r2, a, pj, dx, dy, dz);
+                                      })
+                            return term.pair(r2, a, pj, dx, dy, dz);
+                        else
+                            return term.pair(r2, a, pj);
+                    }();
                     const force_t fr = c.fpair;
                     contribution[0] = fr * dx;
                     contribution[1] = fr * dy;
@@ -249,12 +293,15 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                         if constexpr (soft_term<Term>)
                             derivative += w * acc_t(c.derivative);
                         if constexpr (Virial) {
-                            v[0] += w * acc_t(fr * dx * dx);
-                            v[1] += w * acc_t(fr * dy * dy);
-                            v[2] += w * acc_t(fr * dz * dz);
-                            v[3] += w * acc_t(fr * dx * dy);
-                            v[4] += w * acc_t(fr * dx * dz);
-                            v[5] += w * acc_t(fr * dy * dz);
+                            force_t fv = fr;
+                            if constexpr (requires { c.fvirial; })
+                                fv = c.fvirial;
+                            v[0] += w * acc_t(fv * dx * dx);
+                            v[1] += w * acc_t(fv * dy * dy);
+                            v[2] += w * acc_t(fv * dz * dz);
+                            v[3] += w * acc_t(fv * dx * dy);
+                            v[4] += w * acc_t(fv * dx * dz);
+                            v[5] += w * acc_t(fv * dy * dz);
                         }
                     }
                 }
@@ -405,7 +452,7 @@ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curvature(
 /// @brief Host side of the engine for one term: the packed tiles, the
 ///        slot-ordered parameters and the energy/virial partials of one
 ///        pair style, kept current by a hook in the neighbor rebuild.
-template <class Term>
+template <class Term, bool OpenZ = false>
 class ClusterTileEngine {
   public:
     ClusterTileEngine() = default;
@@ -503,8 +550,11 @@ class ClusterTileEngine {
     /// @brief Enqueue the tile force of the step.
     /// @param ctx Launch context (the list of build() is the published one).
     /// @param cut2 Outer squared cutoff of the term [Å²].
+    /// @param open_z Frame-order unwrapped coordinates for OpenZ tiles.
     template <bool Energy, bool Virial>
-    void tiles(const LaunchContext& ctx, force_t cut2) const {
+    void tiles(const LaunchContext& ctx, force_t cut2,
+               const Term* live = nullptr,
+               const pos_t* open_z = nullptr) const {
         const PairList* p = ctx.runtime.md.pair_list;
         if (p != list_ || p->hooks != hooks_)
             throw std::runtime_error("cuda pair tile engine: neighbor list "
@@ -515,17 +565,24 @@ class ClusterTileEngine {
         if (!tile_slots_ || p->num_clusters == 0)
             return;
         const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        // Rebuild hooks run before pre_force, even on a rebuild step.
+        if (ctx.runtime.md.dynamic_charges)
+            gather(stream);
         auto& f = ctx.frame;
         const int n_owned = f.n_local();
+        const auto& term = live ? *live : term_;
+        auto fx = f.atoms.fx, fy = f.atoms.fy, fz = f.atoms.fz;
+        if constexpr (requires { term.force_columns(fx, fy, fz); })
+            term.force_columns(fx, fy, fz);
         auto run = [&](auto ortho) {
             constexpr bool O = decltype(ortho)::value;
-            cluster_tile<Term, O, Energy, Virial>
+            cluster_tile<Term, O, Energy, Virial, OpenZ>
                 <<<tile_grid_, kTileBlock, 0, stream>>>(
-                    term_, p->cl_x, p->cl_y, p->cl_z, params_, p->cl_orig_index,
-                    packed_.ci, packed_.j, packed_.masks, tile_count_(),
-                    ctx.runtime.host_box, p->cl_image, cut2, n_owned,
-                    f.row_counts, f.atoms.fx, f.atoms.fy, f.atoms.fz,
-                    f.force_fault, partial_, partial_capacity_);
+                    term, p->cl_x, p->cl_y, p->cl_z, open_z, params_,
+                    p->cl_orig_index, packed_.ci, packed_.j, packed_.masks,
+                    tile_count_(), ctx.runtime.host_box, p->cl_image, cut2,
+                    n_owned, f.row_counts, fx, fy, fz, f.force_fault, partial_,
+                    partial_capacity_, ctx.runtime.opt.enabled);
         };
         if (ctx.runtime.host_box.ortho)
             run(std::true_type{});
@@ -583,7 +640,8 @@ class ClusterTileEngine {
                 <<<grid_size(partial_capacity_), kDefaultBlock, 0,
                    static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
                     partial_, tile_count_(), tile_slots_, extra_,
-                    partial_capacity_, energy, stress, derivative);
+                    partial_capacity_, energy, stress, derivative,
+                    ctx.runtime.opt.enabled);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
     }
@@ -600,9 +658,10 @@ class ClusterTileEngine {
     }
 
     /// @brief Enqueue an uncorrected pair pass with the requested tallies.
-    void compute(const LaunchContext& ctx, force_t cut2) const {
+    void compute(const LaunchContext& ctx, force_t cut2,
+                 const Term* live = nullptr) const {
         auto run = [&]<bool E, bool V>() {
-            tiles<E, V>(ctx, cut2);
+            tiles<E, V>(ctx, cut2, live);
             auto* scalars = ctx.frame.scalars;
             reduce<E, V>(ctx, energy_term(scalars, EnergyKind::Pair, E),
                          V ? &scalars->stress[0] : nullptr);

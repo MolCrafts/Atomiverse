@@ -177,7 +177,8 @@ UHFFockDevice::UHFFockDevice(int n_shells, int n_ao, int n_prim,
 }
 
 void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
-                          UhfBeta& beta) {
+                          UhfBeta& beta, EriPairOrder& order,
+                          const double* positions_bohr) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     const int natm = ctx.frame.n_atoms();
     const int n_shells = n_shells_;
@@ -293,12 +294,19 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                     static_cast<std::size_t>(natm) * sizeof(int),
                     cudaMemcpyDeviceToDevice, stream);
 
-    const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
-    uhf_pack_atom_pos_bohr_kernel<<<cuda::grid_size(natm, cuda::kDefaultBlock),
-                                    cuda::kDefaultBlock, 0, stream>>>(
-        ws.d_atom_pos, ctx.frame.atoms.x, ctx.frame.atoms.y, ctx.frame.atoms.z,
-        ctx.frame.atoms.x_corr, ctx.frame.atoms.y_corr, ctx.frame.atoms.z_corr,
-        natm, a2b);
+    if (positions_bohr) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.d_atom_pos, positions_bohr,
+                                       3 * natm * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+    } else {
+        const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
+        uhf_pack_atom_pos_bohr_kernel<<<cuda::grid_size(natm,
+                                                        cuda::kDefaultBlock),
+                                        cuda::kDefaultBlock, 0, stream>>>(
+            ws.d_atom_pos, ctx.frame.atoms.x, ctx.frame.atoms.y,
+            ctx.frame.atoms.z, ctx.frame.atoms.x_corr, ctx.frame.atoms.y_corr,
+            ctx.frame.atoms.z_corr, natm, a2b);
+    }
     uhf_expand_shell_centers_kernel<<<cuda::grid_size(n_shells,
                                                       cuda::kDefaultBlock),
                                       cuda::kDefaultBlock, 0, stream>>>(
@@ -333,16 +341,8 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     ATV::cuda::device_malloc(&d_V_, mat_bytes);
     ATV::cuda::device_malloc(&ws.d_residual, sizeof(prec_t));
     ATV::cuda::device_malloc(&ws.d_scalar_scratch, 2 * sizeof(prec_t));
-    {
-        int* h_map = nullptr;
-        cudaHostAlloc(reinterpret_cast<void**>(&h_map), sizeof(int),
-                      cudaHostAllocMapped);
-        ws.h_converged_mapped = h_map;
-        *ws.h_converged_mapped = 0;
-        void* d_ptr = nullptr;
-        cudaHostGetDevicePointer(&d_ptr, ws.h_converged_mapped, 0);
-        ws.d_converged = static_cast<int*>(d_ptr);
-    }
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&ws.d_converged, sizeof(int)));
+    ATV_CUDA_CHECK(cudaMemsetAsync(ws.d_converged, 0, sizeof(int), stream));
     ws.device_sp_shells = true;
     ATV::cuda::device_malloc(&ws.d_W, mat_bytes);
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(
@@ -355,9 +355,9 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                            ws.d_shell_center, ws.d_shell_L, d_ao_start,
                            ws.d_ao_shell, ws.d_ao_cart, ws.d_atom_Z,
                            ws.d_atom_pos, n_shells, n, n_prim_, natm, stream);
-    launch_eri_sp(ws.ERI, ws.d_shell_alpha, ws.d_shell_coeff, ws.d_shell_center,
-                  ws.d_shell_L, d_ao_start, ws.d_ao_shell, ws.d_ao_cart,
-                  n_shells, n, n_prim_, stream);
+    launch_eri_sp(order, ws.ERI, ws.d_shell_alpha, ws.d_shell_coeff,
+                  ws.d_shell_center, ws.d_shell_L, d_ao_start, ws.d_ao_shell,
+                  ws.d_ao_cart, n_shells, n, n_prim_, stream);
 
     cublasHandle_t handle;
     cublasCreate(&handle);
@@ -415,7 +415,7 @@ void UHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws,
         return;
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
-    cublasSetStream(handle, stream);
+    detail::bind_stream(handle, ctx);
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     const int n = ws.n;
     const int nn = n * n;

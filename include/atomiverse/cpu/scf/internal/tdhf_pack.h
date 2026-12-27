@@ -5,7 +5,8 @@
 ///
 /// TDA (Hirata & Head-Gordon 1999, DOI 10.1016/S0009-2614(99)01149-5):
 /// drop B and solve the Hermitian A X = ω X (CIS on an HF reference), with
-/// A·v = ½(σ₊(v) + σ₋(v)) assembled from the kernel's two σ products.
+/// A·V contracted directly on each block of new trial vectors. Thick
+/// restart rotates the retained Ritz vectors and cached products together.
 ///
 /// TDHF/RPA (Dreuw & Head-Gordon 2005, DOI 10.1021/cr0505627; Szabo &
 /// Ostlund §7): [[A,B],[−B,−A]](X;Y) = ω(X;Y), solved for real orbitals via
@@ -14,8 +15,8 @@
 /// negative ω² is exactly the link-08 instability of the channel's (A+B)
 /// block (triplet instability ⇒ imaginary ω) and throws — no fallback.
 ///
-/// Small rotation spaces solve densely; above `dense_threshold` both solvers
-/// run a deterministic matrix-free Davidson over σ± products only (the RPA
+/// Small rotation spaces and full RPA spectra solve densely. Other requests
+/// run a deterministic matrix-free Davidson (the RPA
 /// path is the reduced-subspace scheme of Stratmann, Scuseria & Frisch,
 /// J. Chem. Phys. 109, 8218 (1998), DOI 10.1063/1.477483: (A−B) is
 /// eigen-decomposed only in the m-dimensional subspace).
@@ -29,6 +30,13 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 namespace internal {
+
+// Host diagnostics shared by direct and matrix-free RPA solves.
+// Inputs are the metric and squared norms accumulated by either backend.
+struct TdhfResidual {
+    double metric, plus_squared, minus_squared, norm_squared;
+    bool converged(bool singlet, int root, int count) const;
+};
 
 /// @brief Lowest-roots excitation solver bound to one channel of a borrowed
 ///        OrbitalHessian. Construction is wiring only; each call solves.
@@ -49,7 +57,7 @@ class TDHFPack {
         : hessian_(hessian), ch_(ch), alpha_hf_(alpha_hf), fxc_(fxc) {}
 
     /// @brief Rotation-space size at or below which the solvers build the
-    ///        dense matrices; above it, the matrix-free Davidson path
+    ///        dense matrices. Full RPA spectra always use dense matrices.
     ///        (dimensionless; member, not a config bag —
     ///        `StabilityAnalysis::dense_threshold` precedent).
     int dense_threshold = 512;

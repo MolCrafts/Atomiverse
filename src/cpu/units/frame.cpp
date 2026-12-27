@@ -1,6 +1,9 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/core/field_units.h"
 #include "atomiverse/cpu/frame/frame.h"
+#ifdef ATV_HAS_HF
+#include "atomiverse/cpu/scf/npa_columns.h"
+#endif
 #include <algorithm>
 #include <type_traits>
 #include <utility>
@@ -108,11 +111,23 @@ cpu::Frame convert(cpu::Frame frame, std::string_view target,
         for (const auto& col : block.resolve_columns()) {
             if (col.dtype != ColDType::Storage && col.dtype != ColDType::Acc)
                 continue;
-            if (block_name != "atoms" || col.wire_id == kDynamicFieldId)
+            auto wire_id = col.wire_id;
+#ifdef ATV_HAS_HF
+            // NPA counts are dimensionless. Only the net charge scales.
+            if (block_name == "atoms" && col.wire_id == kDynamicFieldId
+                && col.dtype == ColDType::Acc && col.cols == 1) {
+                if (col.key == cpu::scf::kNpaPopulation.key
+                    || col.key == cpu::scf::kNpaSpin.key)
+                    continue;
+                if (col.key == cpu::scf::kNpaCharge.key)
+                    wire_id = kAtom_charge.wire_id;
+            }
+#endif
+            if (block_name != "atoms" || wire_id == kDynamicFieldId)
                 throw std::invalid_argument(
                     "Frame unit conversion: no units for floating column '"
                     + block_name + "." + std::string(col.key) + "'");
-            const auto field = static_cast<AtomFieldId>(col.wire_id);
+            const auto field = static_cast<AtomFieldId>(wire_id);
             const double ratio =
                 units::convert(1., units::field_unit(field, from),
                                units::field_unit(field, to));

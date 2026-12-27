@@ -18,10 +18,14 @@
 #pragma once
 
 #include "atomiverse/cuda/frame/types.cuh"
+#include <memory>
 
 namespace ATV {
 namespace cuda {
 namespace scf {
+namespace internal {
+class HermiteIntegrals;
+}
 
 /// @brief SCF electronic-structure workspace -- all arrays on device.
 ///
@@ -52,7 +56,8 @@ struct SCFWorkspace {
     prec_t* Hcore = nullptr; ///< Core Hamiltonian T+V [device, n*n].
     prec_t* S =
         nullptr; ///< Overlap matrix [device, n*n] (DIIS error e=Xᵀ[F,P]_S X).
-    prec_t* X = nullptr; ///< Orthogonalization matrix S^{-1/2} [device, n*n].
+    prec_t* X =
+        nullptr; ///< Orthogonalizer X, X^T S X = I on retained modes [device, n*n].
     prec_t* F_prime = nullptr; ///< Transformed Fock X^T*F*X [device, n*n].
     prec_t* ERI = nullptr;     ///< Two-electron integrals [device, n^4].
     /// Nuclear repulsion [Hartree] — host mirror of `d_V_nuc` (filled only
@@ -85,6 +90,11 @@ struct SCFWorkspace {
     int* d_ao_cart = nullptr;  ///< Cart component within shell [device, n_ao].
     int* d_atom_Z = nullptr;   ///< Nuclear charges [device, natm].
     prec_t* d_atom_pos = nullptr; ///< Atom positions [device, natm * 3] (Bohr).
+    int* d_nprim = nullptr;       ///< Ragged counts or null for fixed stride.
+    int* d_prim_off = nullptr;    ///< Ragged primitive offsets.
+    double* d_c2s = nullptr;      ///< Normalized Cartesian-to-spherical matrix.
+    int n_cart = 0;               ///< Cartesian density dimension.
+    int max_l = 0;                ///< Highest shell angular momentum.
     int n_prim = 0;               ///< Primitives per shell (host-cached).
     int n_shells = 0;             ///< Number of shells (host-cached).
     int natm = 0;                 ///< Number of atoms (host-cached).
@@ -92,6 +102,14 @@ struct SCFWorkspace {
     bool pure_s_shells = false;
     /// True when device s/p integral path owns shell SoA + AO maps.
     bool device_sp_shells = false;
+    bool polar_response = false; ///< Static response needs precise orbitals.
+    std::shared_ptr<internal::HermiteIntegrals> hermite;
+    bool response_reference = false; ///< Tight-gradient RHF for propagation.
+
+    /// @brief Mix the transformed Fock and retain the physical AO Fock.
+    bool orthonormal_diis() const {
+        return hermite || response_reference || polar_response;
+    }
 };
 
 } // namespace scf

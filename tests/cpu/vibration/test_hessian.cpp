@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,9 +25,15 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_accumulator.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
+#include "atomiverse/cpu/vibration/nist_constants.h"
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/gfn0.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
@@ -55,11 +62,14 @@ class AccumulatingHarmonic : public ATV::cpu::Potential {
     /// @brief Construct with a spring constant.
     /// @param k Spring constant [eV/Angstrom^2].
     explicit AccumulatingHarmonic(double k) : k_(k) {}
+    bool fail = false;
+    double final_x = 0;
 
     std::string name() const override { return "accumulating_harmonic"; }
 
     void launch(const ATV::cpu::LaunchContext& ctx) override {
         auto& f = ctx.frame;
+        final_x = f.span(ATV::kAtom_x)[0];
         const int n = f.nlocal();
         double e = 0.0;
         for (int i = 0; i < n; ++i) {
@@ -72,6 +82,8 @@ class AccumulatingHarmonic : public ATV::cpu::Potential {
             f.span(ATV::kAtom_fz)[i] += -k_ * dz;
         }
         f.meta.get(ATV::kEnergy) += e;
+        if (fail)
+            throw std::runtime_error("force evaluation failed");
     }
 
   private:
@@ -226,4 +238,145 @@ TEST(Hessian, RunYieldsAnalyticCurvatureForAccumulatingSource) {
             if (i != j)
                 EXPECT_NEAR(res.hessian(i, j), 0.0, tol)
                     << "off-diagonal H(" << i << "," << j << ")";
+}
+
+TEST(Hessian, RunPreservesInputAcrossFailureAndRetry) {
+    using namespace ATV;
+    auto frame = atom_at_origin();
+    frame.span(kAtom_fx)[0] = 7;
+    frame.span(kAtom_vy)[0] = 3;
+    frame.meta.get(kEnergy) = 42;
+    AccumulatingHarmonic force(kSpring);
+    cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    driver.on(vib::Phase::force).add_ref(force);
+    driver.build();
+
+    force.fail = true;
+    EXPECT_THROW(driver.run(frame), std::runtime_error);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 0);
+    EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
+    EXPECT_EQ(frame.meta.get(kEnergy), 42);
+    EXPECT_FALSE(units::has_frame_units(frame));
+
+    force.fail = false;
+    frame.span(kAtom_atomic_number)[0] = 0;
+    EXPECT_THROW(driver.run(frame), std::invalid_argument);
+    EXPECT_EQ(frame.meta.get(kEnergy), 42);
+    frame.span(kAtom_atomic_number)[0] = 6;
+
+    for (const auto profile : {"metal", "real"}) {
+        units::annotate(frame, profile);
+        frame.span(kAtom_x)[0] += 1;
+        const auto x = frame.span(kAtom_x)[0];
+        const auto result = driver.run(frame);
+        EXPECT_EQ(result.frequencies.size(), 0u);
+        EXPECT_EQ(result.normal_modes.shape(1), 0u);
+        EXPECT_NEAR(result.hessian(0, 0), kSpring, 1e-10);
+        EXPECT_EQ(frame.span(kAtom_x)[0], x);
+        EXPECT_EQ(force.final_x, x);
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
+        EXPECT_EQ(frame.span(kAtom_vy)[0], 3);
+        EXPECT_EQ(frame.meta.get(kEnergy), 42);
+        EXPECT_EQ(units::frame_profile(frame), profile);
+    }
+}
+
+TEST(Hessian, RunRejectsEmptyFrame) {
+    ATV::cpu::Frame frame(0);
+    ATV::cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    driver.on(ATV::vib::Phase::force).add(AccumulatingHarmonic{kSpring});
+    driver.build();
+    EXPECT_THROW(driver.run(frame), std::invalid_argument);
+}
+
+TEST(Hessian, RunFromCartesianResolvesSoftModesBesideStiffStretch) {
+    using namespace ATV;
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(50);
+    for (int i = 0; i < 3; ++i)
+        frame.span(kAtom_atomic_number)[i] = 6;
+    frame.span(kAtom_x)[1] = 1;
+    frame.span(kAtom_y)[2] = 1;
+    // The rank-one bond along x leaves two internal modes with curvature k.
+    // Also resolve a split pair near machine precision. An extra y spring
+    // on atom 2 is orthogonal to the stiff x bond. Projection removes 1/3
+    // for translation and (1/3)^2/(4/3) for rotation, leaving 7/12.
+    for (auto [k, extra] : {std::pair{0x1p-32, 0.0}, std::pair{0x1p-51, 1.0}}) {
+        xt::xtensor<double, 2> h = xt::zeros<double>({9, 9});
+        for (int i = 0; i < 9; ++i)
+            h(i, i) = k;
+        h(0, 0) += 1;
+        h(3, 3) += 1;
+        h(0, 3) = h(3, 0) = -1;
+        h(7, 7) += extra * k;
+        cpu::vib::Hessian driver;
+        const auto result = driver.run_from_cartesian(frame, std::move(h));
+        ASSERT_EQ(result.frequencies.size(), 3u);
+        namespace nist = cpu::vib::nist;
+        const double soft =
+            nist::au2wavenumber()
+            * std::sqrt(k * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2 / 12.011);
+        EXPECT_NEAR(result.frequencies(0), soft, soft * 1e-9);
+        EXPECT_NEAR(result.frequencies(1), soft * std::sqrt(1 + extra * 7 / 12),
+                    soft * 1e-9);
+    }
+}
+
+TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch) {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.span(kAtom_atomic_number)[0] = 8;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_x)[0] = 1;
+    frame.span(kAtom_y)[0] = 2;
+    frame.span(kAtom_z)[0] = 2;
+    frame.span(kAtom_x)[1] = 0;
+    frame.span(kAtom_y)[1] = 0;
+    frame.span(kAtom_z)[1] = 0;
+    frame.box = cpu::Box::cubic(50);
+    xt::xtensor<double, 2> spring = xt::zeros<double>({6, 6});
+    for (int i = 0; i < 3; ++i) {
+        spring(i, i) = spring(i + 3, i + 3) = kSpring;
+        spring(i, i + 3) = spring(i + 3, i) = -kSpring;
+    }
+    cpu::vib::Hessian driver;
+    const auto result = driver.run_from_cartesian(frame, std::move(spring));
+    EXPECT_TRUE(result.is_linear);
+    ASSERT_EQ(result.frequencies.size(), 1u);
+    EXPECT_GT(result.frequencies(0), 0);
+}
+
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_NEIGHBOR)
+TEST(Hessian, BuildDisablesNeighborSortingForCartesianColumns) {
+    using namespace ATV;
+    cpu::md::NeighborList<> neighbors{6.0, 0.0005};
+    neighbors.set_atom_sort(1);
+    cpu::vib::Hessian driver;
+    driver.set_neighbor_ref(neighbors);
+    driver.set_evaluator(cpu::PairLJCut{0.02, 2.0, 6.0});
+    driver.build();
+
+    cpu::Context ctx;
+    neighbors.activate(ctx);
+    ASSERT_NE(ctx.md.atom_sort, nullptr);
+    EXPECT_FALSE(ctx.md.atom_sort->enabled);
+}
+#endif
+
+TEST(Hessian, RunFromCartesianCachesEmptySpectrumForIsolatedAtom) {
+    using namespace ATV;
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 6;
+    frame.box = cpu::Box::cubic(50);
+    cpu::vib::Hessian driver;
+    const auto result =
+        driver.run_from_cartesian(frame, xt::zeros<double>({3, 3}));
+    EXPECT_EQ(result.frequencies.size(), 0u);
+    EXPECT_EQ(result.normal_modes.shape(0), 3u);
+    EXPECT_EQ(result.normal_modes.shape(1), 0u);
+    EXPECT_EQ(result.n_imaginary, 0);
+    EXPECT_FALSE(result.is_linear);
+    EXPECT_EQ(driver.last_result().n_atoms, 1);
+    EXPECT_EQ(driver.last_result().normal_modes.shape(),
+              result.normal_modes.shape());
 }

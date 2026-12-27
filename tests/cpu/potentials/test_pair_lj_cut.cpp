@@ -278,6 +278,39 @@ TEST(PairLJCut, LaunchThrowsWhenRebuildIntroducesUnknownType) {
     pair.destroy({context, f});
 }
 
+TEST(PairLJCut, SetEnergyShiftSelectsUnshiftedEnergyOnTemporary) {
+    using namespace typed_lj_cases;
+    constexpr double r = 4.5;
+    auto got = pot_test::evaluate_typed(
+        pot_test::typed_dimer(0, 1, r),
+        typed_lj(diagonal_rows()).set_energy_shift(false));
+    pot_test::expect_pair(got, lj(kEps01, kSig01, r),
+                          lj_force(kEps01, kSig01, kCut01, r), r);
+}
+
+TEST(PairLJCut, BuildRecomputesEnergyShiftAfterToggle) {
+    using namespace typed_lj_cases;
+    constexpr double r = 4.5;
+    auto check = [&](cpu::PairLJCut pair) {
+        for (bool shift : {true, false, true}) {
+            auto f = pot_test::typed_dimer(0, 1, r);
+            EXPECT_EQ(&pair.set_energy_shift(shift), &pair);
+            cpu::Evaluate eval;
+            eval.set_neighbor(cpu::md::NeighborList<>{kNeighbor, 0.5});
+            eval.set_evaluator_ref(pair);
+            eval.enable_profiling(ProfileLevel::off);
+            eval.build();
+            eval.run(f);
+            const double expected = shift
+                                        ? lj_shifted(kEps01, kSig01, kCut01, r)
+                                        : lj(kEps01, kSig01, r);
+            EXPECT_NEAR(f.meta.get(kEnergy), expected, kEnergyTolerance);
+        }
+    };
+    check(cpu::PairLJCut{kEps01, kSig01, kCut01});
+    check(typed_lj(diagonal_rows()));
+}
+
 /// set_type_coeff edits ONE cell of an existing table — a mutator, not a
 /// builder step.
 TEST(PairLJCut, SetTypeCoeffOverwritesEntry) {
@@ -340,6 +373,18 @@ TEST(PairLJCut, LaunchExtendsDiagonalBeyondGlobalCutoff) {
 TEST(PairLJCut, LaunchUsesExplicitCrossRowOverMix) {
     pot_test::expect_explicit_cross_row_overrides_mix(typed_lj,
                                                       pot_test::NoExtra{});
+}
+
+TEST(PairLJCut, LaunchKeepsCrossOnlyTypesWithFractionalWeight) {
+    using namespace typed_lj_cases;
+    const double r = 4.0;
+    pot_test::expect_pair(
+        pot_test::evaluate_typed(
+            pot_test::typed_dimer(0, 1, r, true),
+            cpu::PairLJCut{{{0, 1, kEps01, kSig01}}, kCut01}.set_special_bonds(
+                0.5, 1.0, 1.0)),
+        0.5 * lj_shifted(kEps01, kSig01, kCut01, r),
+        0.5 * lj_force(kEps01, kSig01, kCut01, r), r);
 }
 
 TEST(PairLJCut, SetR4AttractionAddsToLJ) {
@@ -421,6 +466,29 @@ TEST(PairLJCut, SetSpecialBondsScalesSingleTypePair) {
         0.5 * lj_force(kEps0, kSig0, kCut0, r), r);
 }
 
+TEST(PairLJCut, MemoryBytesOmitsUnitWeightsAfterFiltering) {
+    auto frame = pot_test::four_atom_chain();
+    auto pairs = pot_test::only_14();
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    cpu::PairLJCut pair(1, 1, 6);
+    pair.set_special_bonds(1, 0, 0.5);
+    pair.build({ctx, frame});
+    pair.launch({ctx, frame, 0, 0});
+    const auto weighted = pair.memory_bytes();
+    // Keep the topology and row length fixed, but replace the half-weight
+    // 1–4 with a unit-weight 1–2. Only the scale entry disappears.
+    pairs.neighbors[0] = 1;
+    ++pairs.version;
+    pair.launch({ctx, frame, 0, 0});
+    EXPECT_EQ(weighted, pair.memory_bytes() + sizeof(double));
+    pair.destroy({ctx, frame});
+}
+
+TEST(PairLJCut, LaunchRefreshesFilteredRowsOnSourceChange) {
+    pot_test::expect_filtered_source_change(cpu::PairLJCut{1, 1, 4});
+}
+
 TEST(PairLJCut, SetSpecialBondsHalvesOneFourPair) {
     const double eps = 0.01, sig = 3.0, cut = 20.0;
     pot_test::expect_half_one_four_weight_halves_energy_and_force(
@@ -457,6 +525,46 @@ TEST(PairLJCut, SetSpecialBondsZeroExcludesBondedPairsOfChain) {
     EXPECT_LT(std::abs(E_with_excl), 1.0)
         << "with full bonded exclusions, only 1-5+ LJ contributes";
     EXPECT_LT(E_with_excl, E_no_excl);
+}
+
+TEST(PairLJCut, LaunchRefreshesShortPartnersBesideFullRowsOnRebuild) {
+    cpu::Frame frame(11);
+    frame.box = cpu::Box::cubic(40);
+    for (int i = 0; i < 11; ++i) {
+        frame.span(kAtom_x)[i] = 1.25 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    cpu::md::PairList pairs;
+    pairs.inum = 2;
+    pairs.n_rows = 11;
+    pairs.ilist = {10, 0};
+    pairs.numneigh.assign(11, 0);
+    pairs.numneigh[10] = 1;
+    pairs.numneigh[0] = 9;
+    pairs.firstneigh.assign(11, 0);
+    pairs.firstneigh[10] = 9;
+    pairs.neighbors = {1, 2, 3, 4, 5, 6, 7, 8, 9, 9};
+    pairs.total_pairs = 10;
+    cpu::Context context;
+    context.md.pair_list = &pairs;
+    cpu::PairLJCut lj(1, 1, 12);
+    lj.build({context, frame});
+    double full = 0;
+    for (int j = 1; j <= 9; ++j)
+        full += lj_ref(1, 1, 1.25 * j, 12);
+    for (int partner : {9, 8}) {
+        pairs.neighbors.back() = partner;
+        ++pairs.version;
+        frame.meta.get(kEnergy) = 0;
+        frame.span(kAtom_fx)[10] = 0;
+        lj.launch({context, frame, 0, 0, true, false});
+        const double r = 1.25 * (10 - partner);
+        const double r6 = std::pow(1 / r, 6);
+        EXPECT_NEAR(frame.meta.get(kEnergy), full + lj_ref(1, 1, r, 12), 1e-12);
+        EXPECT_NEAR(frame.span(kAtom_fx)[10], 24 * (2 * r6 * r6 - r6) / r,
+                    1e-12);
+    }
+    lj.destroy({context, frame});
 }
 
 TEST(PairLJCut, LaunchKeepsExplicitCentreRowsOfFilteredSubset) {
@@ -518,16 +626,25 @@ TEST(PairLJCut, SetTailCorrectionCountsEveryAtomForSingleType) {
 // ── Virial and requests ──────────────────────────────────────────────────
 
 TEST(PairLJCut, LaunchVirialMatchesPairSumInSimdKetLoop) {
-    cpu::Frame f = pot_test::cluster(1.0);
-    cpu::PairLJCut lj{kVirialEps, kVirialSig, pot_test::kVirialCutoff};
-    const double sig6 = std::pow(kVirialSig, 6.0);
-    pot_test::expect_virial_matches_pair_sum(
-        lj, f, pot_test::kVirialCutoff,
-        [&](int, int, double r2) {
-            const double r6inv = sig6 / (r2 * r2 * r2);
-            return 24.0 * kVirialEps / r2 * (2.0 * r6inv * r6inv - r6inv);
-        },
-        1.0);
+    for (double first_weight : {1.0, 1.5}) {
+        auto f = pot_test::cluster(1.0);
+        // Pair (0, 1) occupies the first SIMD lane.
+        f.rebuild_tag_index(0, f.nlocal());
+        f.add_bond(1, 2, 0);
+        f.build_special_list();
+        cpu::PairLJCut lj{kVirialEps, kVirialSig, pot_test::kVirialCutoff};
+        lj.set_special_bonds(first_weight, 1, 1);
+        const double sig6 = std::pow(kVirialSig, 6.0);
+        pot_test::expect_virial_matches_pair_sum(
+            lj, f, pot_test::kVirialCutoff,
+            [&](int i, int j, double r2) {
+                const double weight = i == 0 && j == 1 ? first_weight : 1;
+                const double r6inv = sig6 / (r2 * r2 * r2);
+                return weight * 24.0 * kVirialEps / r2
+                       * (2.0 * r6inv * r6inv - r6inv);
+            },
+            1.0);
+    }
 }
 
 TEST(PairLJCut, LaunchVirialTraceIsMinusThreeVdEdV) {

@@ -8,11 +8,12 @@ from pathlib import Path
 
 from benchmarks.framework.provenance import file_hash
 from benchmarks.framework.specification import Check, Method, Participant, Row, System
-from benchmarks.scf.hf import BOHR_IN_ANGSTROM
+from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
 ROOT = Path(__file__).resolve().parents[2]
+QE_LOCAL_XC = {"PZ81": "PZ", "LSDA": "SLA+VWN+NOGX+NOGC"}
 PBE_VARIANTS = ("PBEsol", "RevPBE", "RPBE")
-ATOMIC_NUMBERS = {"H": 1, "O": 8, "Si": 14}
+ATOMIC_NUMBERS = {"H": 1, "O": 8, "Al": 13, "Si": 14}
 
 # PW rows beyond the PBE-family archive: deck, pseudopotential directory and
 # control overrides live here instead of as fixture-id branches below.
@@ -21,6 +22,28 @@ ATOMIC_NUMBERS = {"H": 1, "O": 8, "Si": 14}
 #   controls      overrides of the shared PW controls
 #   deck_fft_grid run Atomiverse on the deck's nr1/nr2/nr3 (PW.fft_grid)
 PW_FIXTURE_DATA = {
+    "si2-rks-blyp": {
+        "asset_dir": "regressions/pw/pbe-family/qe-inputs/si2-rks-pbe",
+        "deck_fft_grid": True,
+    },
+    "h3-uks-blyp": {
+        "asset_dir": "regressions/pw/pbe-family/qe-inputs/h3-uks-pbe",
+        "deck_fft_grid": True,
+    },
+    "al2-rks-local": {
+        "asset_dir": "tests/data/pw",
+        "controls": {"cutoff_ry": 16.0, "tol": 1e-12, "expected_electrons": 6, "extra_bands": 5, "mix_beta": 0.35},
+        "deck_fft_grid": True,
+    },
+    "h3-uks-local": {
+        "asset_dir": "regressions/pw/pbe-family/qe-inputs/h3-uks-pbe",
+        "deck_fft_grid": True,
+    },
+    "h2-empty": {
+        "asset_dir": "regressions/pw/pbe-family/qe-inputs/h3-uks-pbe",
+        "controls": {"expected_electrons": 2, "fermi_dirac": False, "extra_bands": 0},
+        "deck_fft_grid": True,
+    },
     "nc-upf-kb-force": {
         "deck": "regressions/pw/nc-upf-kb-force/input.in",
         "asset_dir": "tests/data/pw",
@@ -48,7 +71,7 @@ def _fixture(
     deck = path.read_text()
     grid_controls = {}
     if method == "pw":
-        data = PW_FIXTURE_DATA.get(fixture_id, {})
+        data = PW_FIXTURE_DATA.get(path.parent.name, PW_FIXTURE_DATA.get(fixture_id, {}))
         grid_controls["fft_grid"] = (
             _deck_fft_grid(deck, path) if data.get("deck_fft_grid") else [0, 0, 0]
         )
@@ -166,7 +189,12 @@ def _fixture(
     system = System(
         id=fixture_id,
         label={
+            "al2-rks-local": "Displaced Al₂ RKS Γ, skew",
+            "h3-uks-local": "Magnetic H₃ UKS Γ, skew",
+            "h2-empty": "Fully polarized H₂ UKS Γ, skew",
             "si2-rks": "Si₂ RKS Γ",
+            "si32-rks": "Displaced diamond Si₃₂ RKS Γ",
+            "si16-rks": "Displaced diamond Si₁₆ RKS Γ",
             "nc-upf-kb-force": "Displaced Si₂ RKS Γ, NC-UPF KB forces",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
             "h3-uks-skew": "H₃ UKS Γ, skew",
@@ -208,15 +236,20 @@ def method_spec(method: str) -> Method:
     rows = []
     fixtures = (
         [
-            ("si2-rks", 0, (*PBE_VARIANTS, "PW86PBE", "PBE")),
-            ("h3-uks-skew", 1, (*PBE_VARIANTS, "PW86PBE", "PBE")),
+            ("si2-rks", 0, (*PBE_VARIANTS, "PW86PBE", "PBE", "BLYP")),
+            ("h3-uks-skew", 1, (*PBE_VARIANTS, "PW86PBE", "PBE", "BLYP")),
             ("h2o-rks-skew", 0, ("PBE",)),
+            ("al2-rks-local", 0, tuple(QE_LOCAL_XC)),
+            ("h3-uks-local", 1, tuple(QE_LOCAL_XC)),
+            ("h2-empty", 2, ("PZ81",)),
             ("nc-upf-kb-force", 0, ("PBE",)),
         ]
         if pw
         else [
             ("h2-rks-ortho", 0, PBE_VARIANTS),
             ("h3-uks-ortho", 1, ("PBE", *PBE_VARIANTS)),
+            ("h3-uks-u-szv", 1, ("PBE",)),
+            ("h3-uks-u-dzv", 1, ("PBE",)),
             ("h2-rks-boundary", 0, ("PBEsol",)),
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
@@ -248,8 +281,10 @@ def method_spec(method: str) -> Method:
         multigrid = fixture_id.endswith("-multigrid")
         kpoints = "-kpoints" in fixture_id
         silicon = fixture_id.startswith("si4-")
-        cpu_only = not pw and spin and kpoints and multigrid
+        plus_u = fixture_id.startswith("h3-uks-u-")
+        cpu_only = plus_u or (not pw and spin and kpoints and multigrid)
         for xc in functionals:
+            local_pw = pw and xc in QE_LOCAL_XC
             folder = f"{archive_id}-{xc.lower()}"
             if pw:
                 path = (
@@ -268,6 +303,12 @@ def method_spec(method: str) -> Method:
                     "mix_beta": 0.35 if spin else (0.3 if mixed else 0.2),
                 }
                 data = PW_FIXTURE_DATA.get(fixture_id, {})
+                if xc == "BLYP":
+                    path = ROOT / "regressions/pw/blyp/qe-inputs" / folder / "input.in"
+                if local_pw:
+                    suffix = "pz" if xc == "PZ81" else "vwn"
+                    case = f"{fixture_id.removesuffix('-local')}-{suffix}"
+                    path = ROOT / "regressions/pw/pz81/qe-inputs" / case / "input.in"
                 if "deck" in data:
                     path = ROOT / data["deck"]
                 controls.update(data.get("controls", {}))
@@ -296,6 +337,17 @@ def method_spec(method: str) -> Method:
             # All cutoff ladders sample the same H2 multigrid system.
             system_id = re.sub(r"-(default|manual|implicit|small-relative|zero-relative|negative-relative)-multigrid$", "-multigrid", fixture_id)
             system_id = re.sub(r"-(zero|signed)-weighted-kpoints$", "-weighted-kpoints", system_id)
+            if plus_u:
+                system_id = "h3-uks-ortho"
+                basis = fixture_id[-3:].upper()
+                path = ROOT / "tools/cp2k_oracle/inputs/gpw-u" / f"{basis}.inp"
+                # Match CP2K's printed 2006 CODATA [a.u.] -> [eV] conversion.
+                controls.update(
+                    basis=f"{basis}-GTH-PADE",
+                    plus_u_shells=1 if basis == "SZV" else 2,
+                    u_minus_j_ev=HARTREE_IN_EV / 27.2113838565563,
+                    stress_components=[],
+                )
             system, geometry = _fixture(method, system_id, path, spin)
             if fixture_id == "h2-rks-small-relative-multigrid":
                 # CP2K assigns all 557 H₂ products to the coarsest grid at 10⁻⁶ Ry.
@@ -322,6 +374,39 @@ def method_spec(method: str) -> Method:
                     justification="Original PBE-family gate on all six PW components or the three supported GPW diagonal components.",
                 ),
             ]
+            if local_pw:
+                checks.append(Check(
+                    observable="electrons", unit="electrons", atol=1e-8,
+                    justification="Sum the occupied bands against the printed QE population.",
+                ))
+                if controls["fermi_dirac"]:
+                    checks.append(Check(
+                        observable="entropy_energy_ry", unit="Ry", atol=1e-5,
+                        justification="Resolve the FD contribution within the total energy budget.",
+                    ))
+                if spin:
+                    checks.append(Check(
+                        observable="magnetization", unit="electrons", atol=0.005,
+                        justification="Half the last printed QE magnetization digit.",
+                    ))
+            if plus_u:
+                checks = [check for check in checks if check.observable != "stress"]
+                checks.extend(
+                    [
+                        Check(
+                            observable="eu_ha",
+                            unit="Ha",
+                            atol=1e-8,
+                            justification="100 times the SCF threshold, checked at tighter convergence.",
+                        ),
+                        Check(
+                            observable="occupations",
+                            unit="electrons",
+                            atol=0.00050001,
+                            justification="CP2K F8.3 diagonals and traces plus 1e-8 absolute allowance.",
+                        ),
+                    ]
+                )
             if boundary:
                 checks += [
                     check.model_copy(update={"observable": f"translated_{check.observable}"})
@@ -339,12 +424,19 @@ def method_spec(method: str) -> Method:
                 grid_label += f", REL_CUTOFF {geometry['rel_cutoff']:g} Ry"
             if fixture_id == "h2-rks-implicit-multigrid":
                 grid_label = " / CP2K MGRID defaults"
+            if plus_u:
+                grid_label = f" / net Mulliken +U {basis}"
             rows.append(
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
                     label=f"{method.upper()} {system.label} / {xc}{weight_label}{grid_label}",
-                    capability=f"dft.{method}.periodic",
-                    task="energy_forces_stress",
+                    capability=(
+                        "dft.pw.blyp" if xc == "BLYP"
+                        else "dft.gpw.plus-u" if plus_u
+                        else "dft.pw.pz81" if local_pw
+                        else f"dft.{method}.periodic"
+                    ),
+                    task="energy_forces" if plus_u else "energy_forces_stress",
                     model={
                         "method": method,
                         "xc": xc,
@@ -369,7 +461,7 @@ def method_spec(method: str) -> Method:
                         ),
                         *(
                             []
-                            if cpu_only
+                            if cpu_only or xc == "BLYP"
                             else [
                                 Participant(
                                     id="atv.cuda",

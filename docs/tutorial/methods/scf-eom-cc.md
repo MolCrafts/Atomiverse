@@ -8,11 +8,13 @@ Hamiltonian \(\bar{H} = e^{-T} H e^{T}\) of a converged ground-state coupled
 cluster wavefunction. Each channel is a method on the concrete ground-state
 cluster type, which drives the SCF reference itself:
 `cpu::scf::CCSD<RHF>::eom_ee_ccsd` / `eom_ip_ccsd` / `eom_ea_ccsd` (closed-shell
-excitation, ionization, attachment), `cpu::scf::CCSD<UHF>::eom_sf_ccsd`
+excitation, ionization, attachment), `cvs_eom_ip_ccsd` (core ionization),
+`cpu::scf::CCSD<UHF>::eom_sf_ccsd`
 (open-shell spin-flip) and `cpu::scf::CC2<RHF>::eom_cc2` (EOM-EE at CC2
 amplitudes). Every call forces ERI construction, runs SCF and the ground-state
 amplitudes, refuses a non-converged reference (no silent fallback), then
-diagonalizes the dense EOM Jacobian.
+solves the EOM eigenproblem. CVS-IP restricts the space to configurations
+with a core hole.
 
 The sections cover CPU only and pin energies only: H₂, H₂O and triplet O₂ in
 STO-3G, each gating the ground-state CC energy and the lowest EOM root(s).
@@ -32,7 +34,7 @@ Ground state: cluster operator \(T = T_1 + T_2\) on a reference determinant
 \]
 
 EOM: target states solve \(\bar{H} R_k = \omega_k R_k\) with a channel-specific
-right operator \(R_k = R_1 + R_2\) in spin orbitals. ATV builds the full
+right operator \(R_k = R_1 + R_2\) in spin orbitals. Except for CVS-IP, ATV builds the full
 non-symmetric spin-orbital Jacobian (Gauss–Stanton / PySCF `gintermediates`
 intermediates) and diagonalizes it densely with `dgeev`; \(\omega\) is reported
 in eV via the \(E_{\mathrm{h}}\rightarrow\mathrm{eV}\) conversion in
@@ -102,10 +104,10 @@ large-\(N\) predictor.
 - **Energies only** — no left eigenvectors, transition moments / oscillator
   strengths, Dyson orbitals, \(\Lambda\), densities, or analytic EOM
   gradients/Hessians.
-- **Dense Jacobian** diagonalization; no large-system iterative Davidson
-  \(\sigma\) product path.
-- **Canonical MO integrals** — no DF/CD/F12/local CC, CVS-EOM or STEOM; full
-  MO \(O(N^6)\) ground state + dense EOM space.
+- **EOM space** — ordinary channels diagonalize the full dense Jacobian.
+  CVS-IP uses a restricted spatial-orbital basis and block Davidson.
+- **Canonical MO integrals** — no DF/CD/F12/local CC or STEOM; full
+  MO \(O(N^6)\) ground state.
 - No DIP/DEA channels, no EOM-MP2.
 - **CUDA / Kokkos:** ○ (CPU only).
 
@@ -165,7 +167,7 @@ sections.
 ## eom-ip-ccsd — EOM-IP-CCSD, H₂O / STO-3G lowest IP {#eom-ip-ccsd}
 
 `CCSD<RHF>::eom_ip_ccsd(frame, n_states)` returns unique ionization roots
-\(\omega_k = E_{\mathrm{CCSD}}(N) - E_k(N-1)\) [eV]. The right operator spans
+\(\omega_k = E_k(N-1) - E_{\mathrm{CCSD}}(N)\) [eV]. The right operator spans
 the spin-orbital 1h + 2h–1p space (Stanton & Bartlett; Nooijen & Snijders;
 Tu–Wang–Li); \(\sigma\) equations follow Tu–Wang–Li Eqs. (8)–(9) as coded in
 PySCF `eom_gccsd.ipccsd_matvec`. Spin-degenerate ionization partners are
@@ -207,6 +209,53 @@ Startup-dominated; ATV slightly faster than PySCF (\(r < 1\)).
   ionized states…*, *J. Chem. Phys.* **136**, 174102 (2012).
   DOI [10.1063/1.4704893](https://doi.org/10.1063/1.4704893)
 - PySCF `eom_gccsd.ipccsd_matvec` (Tu–Wang–Li Eqs. (8)–(9) σ equations).
+
+## Core ionization with CVS-EOM-IP-CCSD
+
+Choose the lowest `n_core` occupied spatial orbitals to define the core.
+The ground state still correlates every electron. Each ionized configuration
+must have at least one hole in that core. For water, one orbital selects
+the oxygen 1s shell.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([16., 1., 1.]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0., .7572, -.7572]))
+atoms.insert("z", np.array([.1173, -.4692, -.4692]))
+frame["atoms"] = atoms
+
+rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=300)
+rhf.conv_tol_grad = 1e-10
+ip = scf.CCSD(rhf).cvs_eom_ip_ccsd(frame, n_core=1, n_states=2)
+print(ip.energy_ev, ip.residual_norm_ha)
+```
+
+The C++ call is `CCSD<RHF>{rhf}.cvs_eom_ip_ccsd(frame, 1, 2)`.
+Both calls publish the CCSD total to the Frame. The result reports
+`e_ccsd_ha`, `e_corr_ha`, `ccsd_iterations` and `converged`. Ionization
+energies retain spatial multiplicities. Selecting all occupied orbitals
+restores the complete restricted IP space.
+
+The solver caches Jacobian–vector products and diagonalizes the Jacobian
+projected onto the Davidson basis. If the core-hole space fits within
+`max(48, 8 * n_states)` vectors, the initial basis spans it in full.
+For larger spaces, the solver expands the basis with residual corrections
+and restarts when the next expansion would exceed that limit.
+
+Use molecular all-electron RHF with exact integrals and at least one
+virtual orbital. A core boundary within 1e-9 Ha of the next occupied
+orbital is ambiguous and raises an error. Request one or more roots
+(default one). The projected solver raises if it cannot obtain enough
+real roots with normalized right residuals at most 1e-9 Ha.
 
 ## eom-ea-ccsd — EOM-EA-CCSD, H₂ / STO-3G lowest attachment {#eom-ea-ccsd}
 
@@ -259,6 +308,13 @@ density guess), unrestricted spin-orbital CCSD, then EOM spin-flip with
 \lvert\Psi_{\mathrm{UCCSD}}\rangle = e^{T}\lvert\Phi_{\mathrm{UHF}}\rangle,\qquad
 \bar{H} R_k = \omega_k R_k\quad\text{(singles + doubles; SF-selected)}.
 \]
+
+The UCCSD step uses the same DIIS setting, amplitude tolerance, energy
+criterion and iteration limit as `CCSD<UHF>::run`. A fully polarized
+reference can have zero correlation energy and still admit spin flips.
+For example, a hydrogen atom in STO-3G has one spin-flip root at zero eV.
+Requesting more roots than the spin-flip space contains raises
+`std::invalid_argument`.
 
 ATV builds the dense non-symmetric spin-orbital Jacobian, selects the
 **majority SF subspace** (α-occupied → β-virtual channel weight) and reports

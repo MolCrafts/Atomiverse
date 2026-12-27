@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "Steered dynamics (LAMMPS fix smd cvel tether)"
+scope = "Single-rank Verlet with one moving radial COM target, projected axes and optional type selection."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD replay against LAMMPS 20250722 in regressions/md/smd-cvel checks the fix vector, energy, forces and virial through continued runs."

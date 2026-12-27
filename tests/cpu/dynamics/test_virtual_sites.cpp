@@ -10,6 +10,15 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/fix_addforce.h"
+#include "atomiverse/cpu/dynamics/fix_dfield.h"
+#include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_langevin.h"
+#include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
+#include "atomiverse/cpu/dynamics/fix_rattle.h"
+#include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/virtual_sites.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -212,4 +221,200 @@ TEST(VirtualSites, RedistributeFollowsTagsAfterRowReorder) {
     EXPECT_NEAR(g.span(kAtom_fx)[3], (1.0 - alpha) * 1.0, 1e-12); // O
     EXPECT_NEAR(g.span(kAtom_fx)[2], 0.5 * alpha, 1e-12);         // H1
     EXPECT_NEAR(g.span(kAtom_fx)[1], 0.5 * alpha, 1e-12);         // H2
+}
+
+TEST(VirtualSites, PlaceRejectsInvalidDefinitionsBeforeWriting) {
+    auto f = water_parents(2);
+    for (int parent : {4, 5}) {
+        cpu::md::VirtualSites sites;
+        sites.add_weighted3(4, 1, 2, parent, .3);
+        sites.add_out_of_plane3(5, 1, 2, 3, 0, 0, 1);
+        EXPECT_THROW(sites.place(f), std::invalid_argument);
+    }
+    cpu::md::VirtualSites missing;
+    missing.add_weighted3(4, 1, 2, 3, .3);
+    missing.add_weighted3(5, 1, 2, 99, .3);
+    f.span(kAtom_z)[3] = 8;
+    EXPECT_THROW(missing.place(f), std::runtime_error);
+    EXPECT_EQ(f.span(kAtom_z)[3], 8);
+    cpu::md::VirtualSites duplicate;
+    duplicate.add_weighted3(4, 1, 2, 3, .3);
+    duplicate.add_out_of_plane3(4, 1, 2, 3, 0, 0, 1);
+    EXPECT_THROW(duplicate.place(f), std::invalid_argument);
+}
+
+TEST(Place, BuildUsesParentImageAndValidatesMassRoles) {
+    auto f = water_parents(1);
+    cpu::Context context;
+    cpu::md::VirtualSites sites;
+    sites.add_weighted3(4, 1, 2, 3, .8);
+    cpu::md::VirtualSites::Place place(sites);
+    const auto* provider = place.as_constraint();
+    ASSERT_NE(provider, nullptr);
+    EXPECT_EQ(provider->n_constraints(context, f), 3);
+    std::vector<BigInt> counts;
+    provider->count_constraints_by_type(context, f, counts);
+    EXPECT_EQ(counts, (std::vector<BigInt>{0, 0, 3}));
+    f.span(kAtom_x)[0] = 19.9;
+    f.span(kAtom_x)[1] = .9;
+    f.span(kAtom_x)[2] = 19.9;
+    f.span(kAtom_image)(0, 0) = 2;
+    place.build({context, f});
+    EXPECT_NEAR(f.span(kAtom_x)[3], 20.3, 1e-12);
+    EXPECT_EQ(f.span(kAtom_image)(3, 0), 2);
+    f.span(kAtom_mass)[0] = 0;
+    f.span(kAtom_x)[3] = 7;
+    f.span(kAtom_image)(3, 0) = -1;
+    EXPECT_THROW(place.build({context, f}), std::invalid_argument);
+    EXPECT_EQ(f.span(kAtom_x)[3], 7);
+    EXPECT_EQ(f.span(kAtom_image)(3, 0), -1);
+}
+
+TEST(Place, InvalidateInputsResolvesReplacementRowsBeforeNeighbors) {
+    auto f = water_parents(1);
+    cpu::Context context;
+    cpu::md::VirtualSites sites;
+    sites.add_weighted3(4, 1, 2, 3, .4);
+    cpu::md::VirtualSites::Place place(sites);
+    place.build({context, f});
+    auto replacement = f;
+    for (int i = 0; i < 4; ++i)
+        replacement.copy_row_from(f, 3 - i, i);
+    replacement.span(kAtom_z)[0] = 9;
+    replacement.clear_tag_index();
+    replacement.rebuild_tag_index(0, 4);
+    place.invalidate_inputs(InputChange::Identity, {context, replacement});
+    EXPECT_DOUBLE_EQ(replacement.span(kAtom_z)[0], f.span(kAtom_z)[3]);
+}
+
+TEST(Place, LaunchKeepsNeighborImageAcrossTiltedFace) {
+    auto f = water_parents(1);
+    auto cell = Mat3::diagonal(20, 20, 20);
+    cell(0, 1) = 2;
+    f.box = cpu::Box(cell);
+    cpu::Context context;
+    cpu::md::VirtualSites sites;
+    sites.add_weighted3(4, 1, 2, 3, .8);
+    cpu::md::VirtualSites::Place place(sites);
+    f.span(kAtom_x)[0] = f.span(kAtom_x)[2] = 5;
+    f.span(kAtom_x)[1] = 3;
+    f.span(kAtom_y)[0] = f.span(kAtom_y)[2] = 19.9;
+    f.span(kAtom_y)[1] = .9;
+    place.build({context, f});
+    f.span(kAtom_image)(3, 1) = 1;
+    place.launch({context, f, slot_of(md::Phase::pre_force), 0});
+    EXPECT_NEAR(f.span(kAtom_x)[3], 3, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_y)[3], .3, 1e-12);
+    EXPECT_EQ(f.span(kAtom_image)(3, 1), 1);
+}
+
+TEST(Redistribute, LaunchAddsOnlyRequestedNonlinearMoment) {
+    cpu::Context context;
+    cpu::md::VirtualSites sites;
+    sites.add_out_of_plane3(4, 1, 2, 3, .2, .3, 1);
+    sites.add_weighted3(5, 1, 2, 3, .4);
+    cpu::md::VirtualSites::Redistribute distribute(sites);
+    for (bool stress : {false, true}) {
+        auto f = water_parents(2);
+        f.span(kAtom_x)[1] = 1;
+        f.span(kAtom_x)[2] = 0;
+        f.span(kAtom_y)[2] = 1;
+        f.span(kAtom_z)[1] = f.span(kAtom_z)[2] = 0;
+        sites.place(f);
+        f.span(kAtom_fx)[0] = 4;
+        f.span(kAtom_fx)[3] = 1;
+        f.span(kAtom_fy)[3] = 2;
+        f.span(kAtom_fz)[3] = 3;
+        f.span(kAtom_fx)[4] = 5;
+        auto& vir = f.meta.get(kStress);
+        for (int i = 0; i < 6; ++i)
+            vir[i] = 7;
+        distribute.launch(
+            {context, f, slot_of(md::Phase::post_force), 0, true, stress});
+        // u=e_x, v=e_y. The two nonlinear contributions are (3,0,-1)
+        // and (0,3,-2), replacing the site moment e_z x F (outer product).
+        const double delta[] = {3, 3, -3, 0, -1, -2};
+        for (int i = 0; i < 6; ++i)
+            EXPECT_NEAR(vir[i], 7 + (stress ? delta[i] : 0), 1e-14);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 4.5);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 4.2);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 1.3);
+        // Parent torque about the origin equals the sum of the two site torques.
+        EXPECT_NEAR(f.span(kAtom_fz)[2], -1.1, 1e-14);
+        EXPECT_NEAR(-f.span(kAtom_fz)[1], .4, 1e-14);
+        EXPECT_NEAR(f.span(kAtom_fy)[1] - f.span(kAtom_fx)[2], -.9, 1e-14);
+        for (int i : {3, 4}) {
+            EXPECT_EQ(f.span(kAtom_fx)[i], 0);
+            EXPECT_EQ(f.span(kAtom_fy)[i], 0);
+            EXPECT_EQ(f.span(kAtom_fz)[i], 0);
+        }
+    }
+}
+
+TEST(Redistribute, LaunchPreservesZeroPlanarShear) {
+    auto f = water_parents(1);
+    f.span(kAtom_x)[1] = f.span(kAtom_x)[2] = .58;
+    f.span(kAtom_y)[1] = .76;
+    f.span(kAtom_y)[2] = -.76;
+    f.span(kAtom_z)[1] = f.span(kAtom_z)[2] = 0;
+    cpu::md::VirtualSites sites;
+    sites.add_out_of_plane3(4, 1, 2, 3, .1, .1, -.3);
+    sites.place(f);
+    f.span(kAtom_fz)[3] = -.052;
+    cpu::Context context;
+    cpu::md::VirtualSites::Redistribute(sites).launch(
+        {context, f, slot_of(md::Phase::post_force), 0, true, true});
+    EXPECT_EQ(f.meta.get(kStress)[3], 0);
+}
+
+TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraintsAndLangevin) {
+    using namespace cpu::md;
+    VirtualSites sites;
+    const auto bindings = VirtualSites::Redistribute(sites).default_bindings();
+    ASSERT_EQ(bindings.size(), 1u);
+    EXPECT_EQ(bindings.front().phase, slot_of(ATV::md::Phase::post_force));
+    const auto check = [&](const cpu::Component& component, bool before) {
+        for (const auto& b : component.default_bindings()) {
+            if (b.phase == bindings.front().phase) {
+                if (before) {
+                    EXPECT_LT(b.order, bindings.front().order)
+                        << component.name();
+                } else {
+                    EXPECT_GT(b.order, bindings.front().order)
+                        << component.name();
+                }
+                return;
+            }
+        }
+        FAIL() << component.name();
+    };
+    check(FixEfield{1, 0, 0}, true);
+    check(FixOscillatingEfield{1, 0, 0, 1, .001}, true);
+    check(FixDfield{1, 0, 0}, true);
+    check(FixAddForce{1, 0, 0, 0}, true);
+    check(FixWallLJ93{0, -1, 0, 1, 1, 3}, true);
+    check(FixWallLJ126{0, -1, 0, 1, 1, 3}, true);
+    check(FixWallLJ1043{0, -1, 0, 1, 1, 3}, true);
+    check(FixShake{.001}, false);
+    check(FixRattle{.001}, false);
+    check(FixLangevin{300, 300, 1, .001, 42}, false);
+}
+
+TEST(VirtualSites, RedistributeAddsAccumulatedLoadsToSharedParentsOnce) {
+    auto frame = water_parents(2);
+    cpu::md::VirtualSites sites;
+    sites.add_weighted3(4, 1, 2, 3, .5);
+    sites.add_weighted3(5, 1, 2, 3, .25);
+    auto fx = frame.span(kAtom_fx);
+    fx[0] = 1;
+    fx[1] = -2;
+    fx[3] = 5;
+    fx[3] += 3;
+    fx[4] = -4;
+    sites.redistribute(frame);
+    EXPECT_DOUBLE_EQ(fx[0], 2);
+    EXPECT_DOUBLE_EQ(fx[1], -.5);
+    EXPECT_DOUBLE_EQ(fx[2], 1.5);
+    EXPECT_DOUBLE_EQ(fx[3], 0);
+    EXPECT_DOUBLE_EQ(fx[4], 0);
 }

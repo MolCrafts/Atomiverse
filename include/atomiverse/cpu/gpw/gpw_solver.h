@@ -66,6 +66,17 @@ namespace internal {
 struct GpwGeometry;
 } // namespace internal
 
+/// @brief Gross symmetrized PS or CP2K atom-local elementwise PS.
+enum class PlusUProjector { GrossMulliken, NetMulliken };
+
+/// @brief Final unscaled net occupations in contracted AO order.
+struct PlusUOccupation {
+    int atom;                 ///< Zero-based Frame row.
+    int l;                    ///< Shell angular momentum.
+    linalg::RealMatrix alpha; ///< Alpha occupations [electrons].
+    linalg::RealMatrix beta;  ///< Beta occupations [electrons].
+};
+
 /// @brief Dudarev DFT+U (CP2K PLUS_U) on one element / angular-momentum shell.
 ///
 /// Parameters are constructor args / members — no `PlusUConfig` bag.
@@ -75,9 +86,19 @@ struct PlusU {
     int l = 2; ///< Angular momentum of the correlated shell (d → 2).
     double u_minus_j_ev = 0.0; ///< Effective U−J [eV]; converted to Ha inside.
 
+    PlusUProjector projector =
+        PlusUProjector::GrossMulliken; ///< One convention per solve.
+
     PlusU() = default;
-    PlusU(molrs::Element element, int l, double u_minus_j_ev)
-        : element(element), l(l), u_minus_j_ev(u_minus_j_ev) {}
+    /// @brief Select a correlated shell.
+    /// @param element Correlated species.
+    /// @param l Angular momentum.
+    /// @param u_minus_j_ev Effective interaction [eV].
+    /// @param projector Net requires Γ UKS without OT or smearing.
+    PlusU(molrs::Element element, int l, double u_minus_j_ev,
+          PlusUProjector projector = PlusUProjector::GrossMulliken)
+        : element(element), l(l), u_minus_j_ev(u_minus_j_ev),
+          projector(projector) {}
 };
 
 /// @brief Per-element GPW inputs: contracted Gaussian basis + GTH potential.
@@ -123,6 +144,11 @@ inline void require_gpw_xc(xc::XCType xc) {
 
 /// @brief GPW SCF result with an energy decomposition.
 struct GpwResult {
+    /// @brief Count doubly occupied Bloch orbitals from fixed RKS coefficients.
+    /// @return Column counts in mesh order, empty for Γ-only, UKS or smearing.
+    /// @throws std::logic_error if the orbital dimensions disagree.
+    std::vector<std::size_t> fixed_rks_columns() const;
+
     double e_total =
         0.0; ///< total energy [Hartree] (free energy \(F\) when smearing).
     double e_kinetic = 0.0;  ///< Tr(P T)  (RKS: closed P; UKS: Tr((Pα+Pβ)T)).
@@ -143,6 +169,8 @@ struct GpwResult {
     std::vector<double> volume_ratios;
     double e_dftu =
         0.0; ///< Dudarev DFT+U energy [Hartree] (0 when plus_u empty).
+    /// @brief Net blocks for active shells in atom then input order.
+    std::vector<PlusUOccupation> plus_u_occupations;
     /// @name k-point sampling payload (populated by multi-k RKS or multi-k UKS;
     /// empty for pure Γ runs). One entry per sampled k.
     /// @{
@@ -321,7 +349,11 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     double lindep_threshold = 1e-8; ///< S-eigenvalue keep threshold.
     double level_shift = 0.0;       ///< virtual level shift [Hartree].
     bool nonperiodic = false;       ///< isolated (MT) Poisson solver.
-    bool local_pp_on_grid = true;   ///< collocate GTH local SR PP on grid.
+    /// @brief Collocate the local short-range GTH term on the density grid.
+    /// Set false to integrate it analytically. With k-points this also
+    /// screens primitive pairs at sqrt(eps_default) and uses shared Gaussian
+    /// product windows for density, potential and frozen bands.
+    bool local_pp_on_grid = true;
     bool d3 =
         false; ///< Grimme DFT-D3 zero damping (PBE). Exclusive vs d3bj/d4/ts/mbd/xdm.
     /// @brief Grimme DFT-D3 Becke–Johnson damping (PBE params, CP2K CN form).
@@ -402,13 +434,12 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @brief Monkhorst–Pack k mesh (CP2K `&KPOINTS SCHEME MONKHORST-PACK`
     ///        convention: κ_d = (2r − N_d − 1)/(2N_d), so even N is a
     ///        Γ-avoiding shifted mesh). `{1,1,1}` keeps the Γ-point path.
-    ///        The k-point path is periodic, single-grid, `local_pp_on_grid`
-    ///        only — RKS (`n_occ`) or collinear UKS (`n_alpha`/`n_beta`);
+    ///        The k-point path supports periodic RKS (`n_occ`) or collinear UKS (`n_alpha`/`n_beta`);
     ///        multi-k Dudarev DFT+U (`plus_u`) is supported for SCF energy
     ///        (DIIS and OT, RKS and UKS; with or without metallic smear).
     ///        Multi-k RKS/UKS OT (`use_ot`) is product including all
     ///        OT+DFT+U and OT+DFT+U+smear combos; Γ-UKS OT+DFT+U is
-    ///        product on the Γ path. Multigrid / nonperiodic throw at `build()`.
+    ///        product on the Γ path. Nonperiodic k-point calculations throw at `build()`.
     int k_mesh[3] = {1, 1, 1};
     /// @brief Fold ±k pairs by time reversal (exact for collinear RKS/UKS
     ///        without SOC; weights doubled on the retained partner).
@@ -803,9 +834,6 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
         std::function<void(const linalg::RealMatrix& P, linalg::RealMatrix& H,
                            double& e_total)>
             build_H,
-        std::function<std::pair<linalg::RealVector, linalg::RealMatrix>(
-            const linalg::RealMatrix& H_ext, const linalg::RealMatrix& C_prev)>
-            diag,
         GpwResult& res);
 
     /// @brief Γ UKS DIIS: wire dual-spin Ops, drive stages.

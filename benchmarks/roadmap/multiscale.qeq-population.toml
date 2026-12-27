@@ -1,0 +1,7 @@
+chapter = "multiscale.md"
+label = "QEq (population analysis)"
+scope = "Fixed-geometry point charges and full constrained energy with explicit force-field types."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic charged and neutral pairs and LAMMPS step-zero replay in regressions/multiscale/qeq_population."

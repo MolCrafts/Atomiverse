@@ -5,9 +5,11 @@ separation ``r``; the total is the sum over all pairs. Every style here is
 *truncated* at a cutoff ``r_c`` [length] — pairs farther apart are skipped — which
 is what keeps the sum affordable at scale and is defensible because these
 interactions are short-ranged. ``r_c`` is an explicit constructor argument
-everywhere except :data:`WCA`, which derives it from σ.
+except for :data:`Table`, which defaults to the last radius, :data:`WCA`, which derives it from σ, and :data:`LJExpand`,
+which adds delta to the nominal cutoff.
 
-**"Shifted at the cutoff" means this and only this:** the style subtracts the
+Except for :data:`LJExpand`, whose LAMMPS shift can leave a jump,
+a style shifted at the cutoff subtracts the
 constant ``U(r_c)`` from the energy of every pair it does count, so the energy
 reaches zero *continuously* at ``r_c`` instead of stepping there. A constant
 has zero derivative, so the force is untouched — which means the *force* still
@@ -53,7 +55,7 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 #: ``s12``, ``s13``, ``s14`` are the 1-2 / 1-3 / 1-4 weights (fractional
 #: weights such as Amber 0/0/½ on both backends; on CUDA a fractional weight
 #: needs a single GPU). ``energy_shift`` is LAMMPS ``pair_modify shift``
-#: (``False`` is CPU-only). Chainable setters (each returns the object):
+#: (default on). Chainable setters (each returns the object):
 #: ``.set_r4_attraction([R4TypeCoeff, ...])`` (per-type form only) adds the
 #: r⁻⁴ term in the same pair walk, scaled by the same weight;
 #: ``.set_type_coeff(LJTypeCoeff)`` (per-type form only) adds or overrides
@@ -81,6 +83,16 @@ LJCut = _cpp.PairLJCut
 #: inside the Coulomb cutoff).
 LJCutCoulLong = _cpp.PairLJCutCoulLong
 
+#: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
+LJCutTip4pCut = _cpp.PairLJCutTip4pCut
+#: LJ at r − delta, with physical cutoff cutoff + delta.
+LJExpand = _cpp.PairLJExpand
+
+#: Damped shifted force Coulomb with polynomial screening and self energy.
+CoulDSF = _cpp.PairCoulDSF
+#: Wolf Coulomb with independent energy and force shifts and self energy.
+CoulWolf = _cpp.PairCoulWolf
+
 #: Truncated Coulomb — ``cpu::PairCoulCut(cutoff [length], s12=1, s13=1, s14=1,
 #: coulomb=None)``; ``None`` is the run's LAMMPS qqrd2e (real 332.06371,
 #: metal 14.399645, lj 1), and an explicit value is the Coulomb constant a
@@ -94,6 +106,15 @@ LJCutCoulLong = _cpp.PairLJCutCoulLong
 #: electrostatics, at the cost of a matched pair of components — live in
 #: :mod:`atomiverse.longrange`.
 CoulCut = _cpp.PairCoulCut
+
+#: Fixed Gaussian and point charges for Evaluate, with optional self energy.
+GaussianCoul = _cpp.PairGaussianCoul
+
+#: Normalized Mie well. Use MieCut(epsilon, sigma, n, m, cutoff) or
+#: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
+MieCut = _cpp.PairMieCut
+#: Linear energy and force over radius on a squared-distance grid.
+Table = _cpp.PairTable
 
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
@@ -137,28 +158,17 @@ Yukawa = _cpp.PairYukawa
 WCA = _cpp.PairWCA
 
 #: One-leg Beutler LJ. Supply epsilon [energy], sigma and cutoff [length],
-#: then dimensionless alpha=0.5, p=1 and lambda_=1. Local MD and Evaluate.
+#: then dimensionless alpha=0.5, p=1 and lambda_=1. Change lambda_ between
+#: local MD or Evaluate runs. dU_dlambda() returns the last successful run's
+#: extensive derivative in run energy units. For p < 1, lambda_ must be < 1.
 LJSoft = _cpp.PairLJSoft
 
 #: One-leg Beutler Coulomb. Supply cutoff and sigma_c [length], then
 #: dimensionless alpha=0.5, p=1 and lambda_=1. Requires atoms.charge.
+#: The live lambda_ and dU_dlambda() follow the same rules as LJSoft.
 CoulSoft = _cpp.PairCoulSoft
 
-#: Groot-Warren dissipative particle dynamics (DPD) —
-#: ``cpu::PairDpd(a [energy/length], gamma [energy·time/length²], temperature [temperature], cutoff [length],
-#: dt [time], seed)``. Coarse-grained: a particle is a blob of fluid, not an
-#: atom, so the conservative force is soft — ``F^C = a·w(r)·r̂`` with
-#: ``w = 1 − r/r_c``, reported energy ``U^C = ½·a·r_c·w²`` [energy] — and the
-#: coarsened-away motion returns as a pairwise dissipative/random thermostat
-#: with ``σ² = 2·gamma·k_B·T``. It is therefore a THERMOSTAT as well as a
-#: potential: install it instead of, not beside, a thermostat (it does *not*
-#: replace the integrator), and pass the integrator's own ``dt`` — the random
-#: force scales as ``1/√dt``. The reported stress carries the conservative
-#: virial only, and the random force is redrawn every step from a stream keyed
-#: on atom indices, so a run repeats for a given seed, step budget and atom
-#: ordering; ``gamma=0`` switches both thermostat terms off and is the only
-#: reproducible *single point*. Only the single-``a`` constructor is bound;
-#: the C++ multi-component ``a_matrix`` one is not.
+#: Single-amplitude pair evaluator. See ``PairDpd`` for units and thermostat semantics.
 Dpd = _cpp.PairDpd
 
 __all__ = [
@@ -166,11 +176,18 @@ __all__ = [
     "R4TypeCoeff",
     "LJCut",
     "LJCutCoulLong",
+    "LJCutTip4pCut",
+    "LJExpand",
+    "CoulDSF",
+    "CoulWolf",
     "CoulCut",
+    "GaussianCoul",
+    "MieCut",
     "Morse",
     "Buck",
     "Born",
     "Yukawa",
+    "Table",
     "WCA",
     "LJSoft",
     "CoulSoft",

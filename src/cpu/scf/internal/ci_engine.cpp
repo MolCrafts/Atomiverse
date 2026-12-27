@@ -24,6 +24,10 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
+extern "C" void dsyevd_(const char*, const char*, const int*, double*,
+                        const int*, double*, double*, const int*, int*,
+                        const int*, int*);
+
 namespace ATV {
 namespace cpu {
 namespace scf {
@@ -49,8 +53,8 @@ std::vector<std::uint64_t> enumerate_strings(int n_mo, int n_elec) {
     return out;
 }
 
-std::vector<int> occ_list(std::uint64_t s) {
-    std::vector<int> v;
+xt::svector<int, 64> occ_list(std::uint64_t s) {
+    xt::svector<int, 64> v;
     while (s) {
         v.push_back(__builtin_ctzll(s));
         s &= s - 1;
@@ -70,8 +74,8 @@ int jw_single_sign(std::uint64_t s, int p, int q) {
 double diagonal_element(std::uint64_t a, std::uint64_t b,
                         const xt::xtensor<double, 2>& h,
                         const xt::xtensor<double, 4>& g, double v_nuc) {
-    const std::vector<int> occ_a = occ_list(a);
-    const std::vector<int> occ_b = occ_list(b);
+    const auto occ_a = occ_list(a);
+    const auto occ_b = occ_list(b);
 
     double e = v_nuc;
     for (int i : occ_a)
@@ -120,8 +124,8 @@ double single_element(std::uint64_t same_i, std::uint64_t same_j,
 double same_spin_double_element(std::uint64_t s_from, std::uint64_t hole_mask,
                                 std::uint64_t part_mask,
                                 const xt::xtensor<double, 4>& g) {
-    const std::vector<int> holes = occ_list(hole_mask); // [p, q], p < q
-    const std::vector<int> parts = occ_list(part_mask); // [r, t], r < t
+    const auto holes = occ_list(hole_mask); // [p, q], p < q
+    const auto parts = occ_list(part_mask); // [r, t], r < t
     const int p = holes[0], q = holes[1];
     const int r = parts[0], t = parts[1];
 
@@ -170,10 +174,11 @@ double ci_element(std::uint64_t a_i, std::uint64_t b_i, std::uint64_t a_j,
     return 0.0; // Case D (differ by >= 3 spin-orbitals)
 }
 
-CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
-                          const xt::xtensor<double, 4>& g, double v_shift,
-                          int n_alpha, int n_beta) {
-    const int n_mo = static_cast<int>(h.shape(0));
+long long ci_dimension(int n_mo, int n_alpha, int n_beta) {
+    if (n_mo <= 0 || n_alpha < 0 || n_alpha > n_mo || n_beta < 0
+        || n_beta > n_mo)
+        throw std::invalid_argument(
+            "CI: invalid orbital or spin population count");
     if (n_mo > 14) {
         throw std::invalid_argument("dense_ci_solve: ncas="
                                     + std::to_string(n_mo)
@@ -185,51 +190,128 @@ CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
                                     + std::to_string(n_det)
                                     + " exceeds the TINY cap (N_det <= 2000)");
     }
-    CiSolution sol;
+    return n_det;
+}
+
+static void fill_ci_matrix(xt::xtensor<double, 2>& matrix,
+                           const std::vector<std::uint64_t>& alphas,
+                           const std::vector<std::uint64_t>& betas,
+                           const xt::xtensor<double, 2>& h,
+                           const xt::xtensor<double, 4>& g, double v_shift) {
+    const auto nb = betas.size();
+    const auto nd = alphas.size() * nb;
+    for (std::size_t i = 0; i < nd; ++i) {
+        for (std::size_t j = i; j < nd; ++j) {
+            const double value =
+                ci_element(alphas[i / nb], betas[i % nb], alphas[j / nb],
+                           betas[j % nb], h, g, v_shift);
+            matrix(i, j) = matrix(j, i) = value;
+        }
+    }
+}
+
+xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas,
+                                 const std::vector<std::uint64_t>& betas,
+                                 const xt::xtensor<double, 2>& h,
+                                 const xt::xtensor<double, 4>& g,
+                                 double v_shift) {
+    const auto nd = alphas.size() * betas.size();
+    auto matrix = xt::xtensor<double, 2>::from_shape({nd, nd});
+    fill_ci_matrix(matrix, alphas, betas, h, g, v_shift);
+    return matrix;
+}
+
+void internal::DenseCiWorkspace::prepare(int n_mo, int n_alpha, int n_beta) {
+    const auto expected = ci_dimension(n_mo, n_alpha, n_beta);
+    auto& sol = ground;
     sol.alphas = enumerate_strings(n_mo, n_alpha);
-    sol.betas = enumerate_strings(n_mo, n_beta);
+    sol.betas =
+        n_alpha == n_beta ? sol.alphas : enumerate_strings(n_mo, n_beta);
     const std::size_t n_a = sol.alphas.size();
     const std::size_t n_b = sol.betas.size();
     const std::size_t nd = n_a * n_b;
-    sol.c = xt::zeros<double>({nd});
+    if (nd != static_cast<std::size_t>(expected))
+        throw std::logic_error("CI: incomplete determinant sector");
+    sol.c.resize({nd});
+    matrix.resize({nd, nd});
+    eigenvalues.resize(nd);
+    // DSYEVD with eigenvectors, documented minimum workspace (nd <= 2000).
+    work.resize(1 + 6 * nd + 2 * nd * nd);
+    iwork.resize(3 + 5 * nd);
+}
 
-    if (nd == 1) {
-        sol.energy =
-            diagonal_element(sol.alphas[0], sol.betas[0], h, g, v_shift);
-        sol.c(0) = 1.0;
-        return sol;
+void internal::DenseCiWorkspace::assemble(const xt::xtensor<double, 2>& h,
+                                          const xt::xtensor<double, 4>& g,
+                                          double shift) {
+    fill_ci_matrix(matrix, ground.alphas, ground.betas, h, g, shift);
+}
+
+void internal::DenseCiWorkspace::diagonalize() {
+    const int n = static_cast<int>(ground.c.size());
+    if (n == 1) {
+        ground.energy = matrix(0, 0);
+        ground.c(0) = 1;
+        return;
     }
+    // Symmetric input. LAPACK returns the lowest eigenvector in column
+    // zero, contiguous in the overwritten matrix.
+    const int lw = static_cast<int>(work.size()),
+              liw = static_cast<int>(iwork.size());
+    int info = 0;
+    dsyevd_("V", "L", &n, matrix.data(), &n, eigenvalues.data(), work.data(),
+            &lw, iwork.data(), &liw, &info);
+    if (info != 0)
+        throw std::runtime_error("CI: dsyevd failed, info="
+                                 + std::to_string(info));
+    ground.energy = eigenvalues.front();
+    std::copy_n(matrix.data(), n, ground.c.data());
+}
 
-    xt::xtensor<double, 2> hci = xt::zeros<double>({nd, nd});
-    for (std::size_t ia = 0; ia < n_a; ++ia) {
-        for (std::size_t ib = 0; ib < n_b; ++ib) {
-            const std::size_t idx_i = ia * n_b + ib;
-            for (std::size_t ja = 0; ja < n_a; ++ja) {
-                for (std::size_t jb = 0; jb < n_b; ++jb) {
-                    const std::size_t idx_j = ja * n_b + jb;
-                    if (idx_j < idx_i)
-                        continue;
-                    const double e = ci_element(sol.alphas[ia], sol.betas[ib],
-                                                sol.alphas[ja], sol.betas[jb],
-                                                h, g, v_shift);
-                    hci(idx_i, idx_j) = e;
-                    hci(idx_j, idx_i) = e;
-                }
-            }
+CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
+                          const xt::xtensor<double, 4>& g, double v_shift,
+                          int n_alpha, int n_beta, CiDiagnostics* diagnostics) {
+    const int n_mo = static_cast<int>(h.shape(0));
+    internal::DenseCiWorkspace workspace;
+    workspace.prepare(n_mo, n_alpha, n_beta);
+    workspace.assemble(h, g, v_shift);
+    // DSYEVD destroys H. Retain it only for the single-shot FCI residual.
+    xt::xtensor<double, 2> hci;
+    if (diagnostics)
+        hci = workspace.matrix;
+    workspace.diagonalize();
+    auto& sol = workspace.ground;
+    if (diagnostics) {
+        const auto nd = sol.c.size();
+        const auto n_b = sol.betas.size();
+        const auto hc = xt::linalg::dot(hci, sol.c);
+        double norm2 = 0, residual2 = 0, alpha = 0, beta = 0;
+        for (std::size_t i = 0; i < nd; ++i) {
+            const int a = __builtin_popcountll(sol.alphas[i / n_b]);
+            const int b = __builtin_popcountll(sol.betas[i % n_b]);
+            if (a != n_alpha || b != n_beta)
+                throw std::logic_error("CI: invalid determinant population");
+            const double weight = sol.c(i) * sol.c(i);
+            const double r = hc(i) - sol.energy * sol.c(i);
+            norm2 += weight;
+            residual2 += r * r;
+            alpha += weight * a;
+            beta += weight * b;
         }
+        if (!(std::abs(norm2 - 1) <= 1e-10))
+            throw std::runtime_error("CI: ground state is not normalized");
+        *diagnostics = {std::sqrt(residual2 / norm2), alpha / norm2,
+                        beta / norm2};
     }
-    auto [w, U] = xt::linalg::eigh(hci);
-    sol.energy = w(0);
-    for (std::size_t i = 0; i < nd; ++i)
-        sol.c(i) = U(i, 0);
-    return sol;
+    return std::move(workspace.ground);
 }
 
 void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                 xt::xtensor<double, 4>& rdm2) {
     const std::size_t na = static_cast<std::size_t>(ncas);
-    rdm1 = xt::zeros<double>({na, na});
-    rdm2 = xt::zeros<double>({na, na, na, na});
+    rdm1.resize({na, na});
+    rdm2.resize({na, na, na, na});
+    rdm1.fill(0.0);
+    rdm2.fill(0.0);
     const std::size_t n_a = sol.alphas.size();
     const std::size_t n_b = sol.betas.size();
 
@@ -250,8 +332,8 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                 continue;
             const std::uint64_t Aa = sol.alphas[ia];
             const std::uint64_t Bb = sol.betas[ib];
-            const std::vector<int> oa = occ_list(Aa);
-            const std::vector<int> ob = occ_list(Bb);
+            const auto oa = occ_list(Aa);
+            const auto ob = occ_list(Bb);
 
             // Diagonal 1-RDM contributions.
             for (int p : oa)
@@ -332,6 +414,15 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
         }
     }
 
+    // Same-spin pairs are antisymmetric in both creation and annihilation
+    // indices. For a single excitation the spectator has s == r.
+    const auto add_same_spin = [&](int q, int p, int s, int r, double w) {
+        rdm2(q, p, s, r) += w;
+        rdm2(q, r, s, p) -= w;
+        rdm2(s, p, q, r) -= w;
+        rdm2(s, r, q, p) += w;
+    };
+
     // Off-diagonal 2-RDM: for each I, apply two-electron operators to reach J.
     // Compact route: for every pair of dets differing by 0–2 spin-orbitals per
     // channel, add the corresponding Γ contributions. Already handled I=I above
@@ -345,10 +436,12 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
             const std::uint64_t Aa = sol.alphas[ia];
             const std::uint64_t Bb = sol.betas[ib];
 
+            const auto oa = occ_list(Aa);
+            const auto ob = occ_list(Bb);
+
             // αα double: p,r occupied → q,s virtual (p < r, q < s for unique).
             {
-                const std::vector<int> oa = occ_list(Aa);
-                std::vector<int> va;
+                xt::svector<int, 64> va;
                 for (int q = 0; q < ncas; ++q)
                     if (!(Aa & (std::uint64_t(1) << q)))
                         va.push_back(q);
@@ -382,10 +475,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                                 // a†_q a†_s a_r a_p |I⟩ ~ |J⟩  (order: annihilate
                                 // p,r create q,s). Operator a†_qα a†_sα a_rα a_pα
                                 // contributes to Γ_q p s r.
-                                rdm2(q, p, s, r) += w;
-                                rdm2(q, r, s, p) -= w;
-                                rdm2(s, p, q, r) -= w;
-                                rdm2(s, r, q, p) += w;
+                                add_same_spin(q, p, s, r, w);
                             }
                         }
                     }
@@ -393,8 +483,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
             }
             // ββ double (same structure).
             {
-                const std::vector<int> ob = occ_list(Bb);
-                std::vector<int> vb;
+                xt::svector<int, 64> vb;
                 for (int q = 0; q < ncas; ++q)
                     if (!(Bb & (std::uint64_t(1) << q)))
                         vb.push_back(q);
@@ -423,10 +512,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                                 const double cj = sol.c(
                                     ia * n_b + static_cast<std::size_t>(jb));
                                 const double w = double(s1 * s2) * ci * cj;
-                                rdm2(q, p, s, r) += w;
-                                rdm2(q, r, s, p) -= w;
-                                rdm2(s, p, q, r) -= w;
-                                rdm2(s, r, q, p) += w;
+                                add_same_spin(q, p, s, r, w);
                             }
                         }
                     }
@@ -434,8 +520,6 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
             }
             // αβ double: p→q (α) and r→s (β).
             {
-                const std::vector<int> oa = occ_list(Aa);
-                const std::vector<int> ob = occ_list(Bb);
                 for (int p : oa) {
                     for (int q = 0; q < ncas; ++q) {
                         if (Aa & (std::uint64_t(1) << q))
@@ -471,11 +555,22 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                 }
             }
 
-            // α single × β identity for 2-RDM mixed with remaining occupations
-            // is already partially covered by I=J diagonal; off-diagonal singles
-            // contribute when one spin matches:
-            // ⟨J| a†_qα a†_tτ a_uτ a_pα |I⟩ with J = α(p→q) from I.
-            for (int p : occ_list(Aa)) {
+            // A single excitation couples to each spectator in both
+            // electron orders. Only same-spin spectators contribute exchange.
+            const auto add_single = [&](int p, int q, double w,
+                                        const auto& same,
+                                        const auto& opposite) {
+                for (int r : same) {
+                    if (r == p)
+                        continue;
+                    add_same_spin(q, p, r, r, w);
+                }
+                for (int r : opposite) {
+                    rdm2(q, p, r, r) += w;
+                    rdm2(r, r, q, p) += w;
+                }
+            };
+            for (int p : oa) {
                 for (int q = 0; q < ncas; ++q) {
                     if (Aa & (std::uint64_t(1) << q))
                         continue;
@@ -487,26 +582,10 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                         continue;
                     const double cj =
                         sol.c(static_cast<std::size_t>(ja) * n_b + ib);
-                    const double w = double(sgn) * ci * cj;
-                    // Remaining α occupied (after annihilating p): couple as
-                    // a†_q a†_r a_r a_p
-                    std::uint64_t rem = Aa & ~(std::uint64_t(1) << p);
-                    while (rem) {
-                        const int r = __builtin_ctzll(rem);
-                        rem &= rem - 1;
-                        rdm2(q, p, r, r) += w;
-                        rdm2(q, r, r, p) -= w;
-                        rdm2(r, p, q, r) -= w; // careful — may overcount; use
-                        // only the two standard spin-summed slots:
-                    }
-                    // Opposite spin occupied in β.
-                    for (int r : occ_list(Bb)) {
-                        rdm2(q, p, r, r) += w;
-                        rdm2(r, r, q, p) += w;
-                    }
+                    add_single(p, q, sgn * ci * cj, oa, ob);
                 }
             }
-            for (int p : occ_list(Bb)) {
+            for (int p : ob) {
                 for (int q = 0; q < ncas; ++q) {
                     if (Bb & (std::uint64_t(1) << q))
                         continue;
@@ -518,18 +597,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                         continue;
                     const double cj =
                         sol.c(ia * n_b + static_cast<std::size_t>(jb));
-                    const double w = double(sgn) * ci * cj;
-                    std::uint64_t rem = Bb & ~(std::uint64_t(1) << p);
-                    while (rem) {
-                        const int r = __builtin_ctzll(rem);
-                        rem &= rem - 1;
-                        rdm2(q, p, r, r) += w;
-                        rdm2(q, r, r, p) -= w;
-                    }
-                    for (int r : occ_list(Aa)) {
-                        rdm2(q, p, r, r) += w;
-                        rdm2(r, r, q, p) += w;
-                    }
+                    add_single(p, q, sgn * ci * cj, ob, oa);
                 }
             }
         }

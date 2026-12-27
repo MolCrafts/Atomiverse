@@ -31,3 +31,86 @@ TEST(PwSubspace, ComputeYlmGivesNormalizedCubicHarmonicsThroughF) {
         EXPECT_NEAR(got[m], want[m], 1e-15) << "m=" << m;
     EXPECT_THROW(compute_ylm(x, y, z, r, 4, got.data()), std::invalid_argument);
 }
+
+TEST(PwSubspace, InitSubspaceCompletesKineticPairsAcrossSeedCutoff) {
+    GVectorList modes{};
+    modes.g.resize(5);
+    modes.ekin = {0, 1, 1, 2, 2};
+    constexpr std::array partner{0, 2, 1, 4, 3};
+    std::vector<std::complex<ATV::AccReal>> seeds;
+    ASSERT_EQ(init_subspace(modes, {}, {}, {}, 1, seeds, nullptr, partner), 5);
+    for (int j = 0; j < 5; ++j) {
+        for (int i = 0; i < 5; ++i)
+            EXPECT_EQ(seeds[5 * j + i], std::conj(seeds[5 * j + partner[i]]));
+        for (int k = 0; k <= j; ++k) {
+            std::complex<ATV::AccReal> dot{};
+            for (int i = 0; i < 5; ++i)
+                dot += std::conj(seeds[5 * j + i]) * seeds[5 * k + i];
+            EXPECT_NEAR(std::abs(dot - double(j == k)), 0, 1e-14);
+        }
+    }
+}
+
+TEST(PwSubspace, InitSubspaceCompletesReflectedKineticPairs) {
+    GVectorList modes{};
+    modes.g.resize(7);
+    modes.ekin = {0, 1, 1, 2, 2, 3, 3};
+    const std::array partner{0, 2, 1, 4, 3, 6, 5};
+    using Complex = std::complex<ATV::AccReal>;
+    std::vector<Complex> basis;
+    // Four lowest modes split the second pair. Both directions must survive.
+    ASSERT_EQ(init_subspace(modes, {}, {}, {}, 1, basis, nullptr, partner), 5);
+    for (int a = 0; a < 5; ++a) {
+        const auto* v = basis.data() + 7 * a;
+        for (int i = 0; i < 7; ++i)
+            EXPECT_EQ(v[i], std::conj(v[partner[i]]));
+        for (int b = 0; b < 5; ++b) {
+            Complex overlap{};
+            for (int i = 0; i < 7; ++i)
+                overlap += std::conj(v[i]) * basis[7 * b + i];
+            EXPECT_LT(std::abs(overlap - Complex(a == b)), 1e-14);
+        }
+    }
+}
+
+TEST(PwSubspace, InitSubspacePadsKineticSphereBySurfaceArea) {
+    GVectorList modes{};
+    modes.g.resize(32);
+    for (int i = 0; i < 32; ++i)
+        modes.ekin.push_back(31 - i);
+    std::vector<std::complex<ATV::AccReal>> basis, seeds;
+    // Eight roots plus three shells of four directions each.
+    ASSERT_EQ(init_subspace(modes, {}, {}, {}, 8, basis, &seeds), 20);
+    ASSERT_EQ(seeds.size(), 20 * 32);
+    for (int b = 0; b < 20; ++b)
+        EXPECT_EQ(seeds[b * 32 + 31 - b], std::complex<ATV::AccReal>(1));
+}
+
+TEST(PwSubspace, OrthonormalizeCompactsDependentColumnsAcrossPanels) {
+    using Complex = std::complex<ATV::AccReal>;
+    const Complex i{0, 1};
+    std::vector<double> overlaps(12);
+    const auto* storage = overlaps.data();
+    for (bool reflected : {false, true}) {
+        // Reflection exchanges modes 1 and 2. Columns 2 and 4 lie in
+        // the span of earlier columns, including the retained prefix.
+        std::vector<Complex> basis{1,       0, 0,      2,      i, -i, 3, 2. * i,
+                                   -2. * i, 1, 1. + i, 1. - i, 0, 1,  1};
+        if (!reflected)
+            for (int j = 3; j < 15; ++j)
+                basis[j] *= i;
+        std::vector<int> dropped;
+        ASSERT_EQ(orthonormalize(basis, 3, 1, 5, overlaps, reflected, 1e-24,
+                                 &dropped),
+                  3);
+        EXPECT_EQ(storage, overlaps.data());
+        EXPECT_EQ(dropped, (std::vector<int>{2, 4}));
+        for (int a = 0; a < 3; ++a)
+            for (int b = 0; b < 3; ++b) {
+                Complex dot{};
+                for (int k = 0; k < 3; ++k)
+                    dot += std::conj(basis[3 * a + k]) * basis[3 * b + k];
+                EXPECT_NEAR(std::abs(dot - double(a == b)), 0, 1e-14);
+            }
+    }
+}

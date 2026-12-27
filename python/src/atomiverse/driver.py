@@ -6,7 +6,7 @@ Canonical deep path: ``atomiverse.driver.single_point``; top-level
 runs one pass of the ``Evaluate`` driver preset.
 """
 
-from atomiverse._binding import _cpp, has_domain, require_cpp, backend_type
+from atomiverse._binding import _cpp, backend_type, has_domain, require_cpp
 from atomiverse._units import resolve as _resolve_units
 
 
@@ -55,8 +55,10 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     method_device = getattr(evaluator, "device", "cpu")
     if method_device != device:
         raise ValueError(f"Method device={method_device!r} does not match requested device={device!r}")
-    if device == "cuda":
-        evaluation = Evaluate(device="cuda", units=_cpp._frame_run_style(frame))
+    if device == "cuda" or (
+        has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2))
+    ):
+        evaluation = Evaluate(device=device, units=_cpp._frame_run_style(frame))
         evaluation.set_evaluator(evaluator)
         evaluation.run(frame)
         return
@@ -89,7 +91,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
 
 
 class Evaluate:
-    """One native energy/force evaluation with owned classical terms or borrowed methods.
+    """One native energy, force or charge evaluation with owned terms or borrowed methods.
 
     ``units`` is the run's LAMMPS ``units`` style (see
     :class:`atomiverse.MD`); default :func:`atomiverse.units_style`.
@@ -97,7 +99,17 @@ class Evaluate:
 
     def __init__(self, device: str = "cpu", units: str | None = None) -> None:
         self.device = device
+        self._gasteiger = None
+        self._qeq = None
+        self._has_terms = False
+        self._multipole_source = None
+        self._has_sw = False
+        self._harmonic_only = False
+        self._work_cache = None
         self._charge_source: str | None = None
+        self._oniom = None
+        self._has_lj = False
+        self._has_coul_cut = False
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
@@ -114,18 +126,99 @@ class Evaluate:
         """LAMMPS ``units`` style of this run."""
         return self._cpp.units_style
 
-    def set_evaluator(self, method: object):
+    def set_evaluator(self, method: object, *, multipoles: bool = False):
+        """Mount a method and optionally measure its RHF moments after convergence.
+
+        One all-electron RHF may publish dipole (x, y, z), traceless quadrupole
+        (xx, xy, xz, yy, yz, zz) and multipole_origin in Frame metadata.
+        The origin is the nuclear charge centre. All values use run units.
+
+        Mount QEq alone to replace only atoms.charge using the driver units.
+        Read the constrained objective from the method's qeq_energy.
+
+        Register QmmmOniom at most once. Combining it with PairLJCut or
+        PairLJCutCoulLong raises ValueError in either order. A separate
+        PairCoulCut is allowed only when QmmmOniom has Coulomb disabled.
+        """
         # A classical parameter mirror has no device. A borrowed electronic
         # method does, and it has to match this driver.
         method_device = getattr(method, "device", None)
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
-        self._cpp.set_evaluator(method)
+        if self._gasteiger is not None:
+            raise ValueError("Gasteiger requires a separate Evaluate pass")
+        if self._qeq is not None:
+            raise ValueError("QEq requires a separate Evaluate pass")
+        if multipoles:
+            if self._multipole_source is not None:
+                raise ValueError("Only one multipole source is allowed")
+            if self.device != "cpu" or not has_domain("hf") or not isinstance(method, _cpp.RHF):
+                raise ValueError("Multipoles require a CPU RHF evaluator")
+            self._cpp.set_rhf_multipoles(method)
+            self._multipole_source = method
+        elif has_domain("md") and isinstance(
+            method, backend_type(self.device, "QEq", "_CudaQEq")
+        ):
+            if self._has_terms:
+                raise ValueError("QEq requires a separate Evaluate pass")
+            self._qeq = method
+            self._built = False
+            return self
+        elif has_domain("am1"):
+            from atomiverse.semiempirical.gasteiger import GasteigerCharges
+
+            if isinstance(method, GasteigerCharges):
+                if self._has_terms:
+                    raise ValueError("Gasteiger requires a separate Evaluate pass")
+                self._cpp.set_gasteiger()
+                self._gasteiger = method
+                self._built = False
+                return self
+        check_low = self.device == "cpu" and hasattr(_cpp, "QmmmOniom")
+        if check_low:
+            oniom = isinstance(method, _cpp.QmmmOniom)
+            lj = isinstance(method, (_cpp.PairLJCut, _cpp.PairLJCutCoulLong))
+            coul = isinstance(method, _cpp.PairCoulCut)
+            if oniom and self._oniom is not None:
+                raise ValueError("Register QmmmOniom only once")
+            if (oniom and (self._has_lj or (method.with_coulomb and self._has_coul_cut))) or (
+                self._oniom is not None and (lj or (coul and self._oniom.with_coulomb))
+            ):
+                raise ValueError("QmmmOniom already owns this low interaction")
+        if not multipoles:
+            self._cpp.set_evaluator(method)
+        if check_low:
+            self._has_lj |= lj
+            self._has_coul_cut |= coul
+            if oniom:
+                self._oniom = method
+                if method.with_coulomb:
+                    self._charge_source = "QmmmOniom"
+        self._harmonic_only = (
+            has_domain("potentials")
+            and isinstance(method, _cpp.BondHarmonic)
+            and (not self._has_terms or self._harmonic_only)
+        )
+        if self._harmonic_only:
+            self._spring_revision = object()
+        self._work_cache = None
+        self._has_terms = True
+        if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
+            self._has_sw = True
         if self.device == "cpu" and self._charge_source is None:
-            if has_domain("potentials") and isinstance(method, _cpp.PairCoulSoft):
-                self._charge_source = "CoulSoft"
-            elif (
-                (has_domain("potentials") and isinstance(method, _cpp.PairLJCutCoulLong))
+            if (
+                (
+                    has_domain("potentials")
+                    and isinstance(
+                        method,
+                        (
+                            _cpp.PairLJCutCoulLong,
+                            _cpp.PairLJCutTip4pCut,
+                            _cpp.PairCoulCut,
+                            _cpp.CoulLong,
+                        ),
+                    )
+                )
                 or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
             ):
@@ -134,23 +227,54 @@ class Evaluate:
         return self
 
     def set_neighbor(self, component: object):
-        """Install the neighbor list. Coulomb and Lennard-Jones read it."""
+        """Install the neighbor list for short-range interactions.
+
+        For StillingerWeber, use the table's neighbor_cutoff in angstrom
+        and specify the skin separately. Evaluate keeps input row order
+        so that forces stay aligned with species and topology.
+        """
         self._cpp.set_neighbor(component)
         self._built = False
         return self
 
     def build(self) -> None:
-        self._cpp.build()
+        if self._has_sw and self.units_style != "metal":
+            raise ValueError('StillingerWeber requires metal units. Set units="metal" on Evaluate.')
+        if self._qeq is None:
+            self._cpp.build()
         self._built = True
 
     def run(self, frame: object) -> None:
+        """Evaluate the mounted methods on *frame*.
+
+        On CPU the returned rows keep their input order across neighbor
+        sorting. Tags, forces and charges stay aligned with input types,
+        species, masses and topology when the frame is reused.
+
+        A local soft pair belongs to one driver at a time. Change its
+        ``lambda_`` between runs without registering it again. Read
+        ``dU_dlambda()`` after a successful run, before changing the
+        coupling, starting another run or releasing the driver.
+        """
+        if self._multipole_source is not None:
+            # A failed solve or a not-ready observer must leave no stale result.
+            for key in ("dipole", "quadrupole", "multipole_origin"):
+                if key in frame.meta:
+                    del frame.meta[key]
+            if self._multipole_source.ecp:
+                raise ValueError("Multipoles require all-electron RHF without ECPs")
         if not self._built:
             self.build()
         if self._charge_source and "charge" not in frame["atoms"]:
             raise RuntimeError(
                 f"{self._charge_source} requires a charge column in frame['atoms']"
             )
-        self._cpp.run(frame)
+        if self._qeq is not None:
+            self._qeq.run(frame, units=self.units_style)
+        elif self._gasteiger is not None:
+            self._gasteiger._evaluate(self._cpp, frame)
+        else:
+            self._cpp.run(frame)
 
 
-__all__ = ["single_point", "Evaluate"]
+__all__ = ["Evaluate", "single_point"]

@@ -16,7 +16,7 @@
 /// membership only: a QM atom's species is its `kAtom_atomic_number` (Z,
 /// must be > 0), and the force-field `type` column keeps its ordinary
 /// meaning for the MM terms. The mask is runtime-only (`kDynamicFieldId`)
-/// and does not cross the molpy boundary in v1.
+/// and is imported from molpy for mechanical and electrostatic evaluation.
 ///
 /// **Covalent QM/MM links** are not a separate user list: at
 /// `Qmmm*::build`, cuts are derived from this mask × existing
@@ -36,6 +36,10 @@ namespace cpu {
 /// 0 / 1 throws with a how-to. Species come from `kAtom_atomic_number`.
 inline constexpr ColKey<int> kAtomQm{"atoms", "qm", kDynamicFieldId,
                                      ColDType::Int};
+
+/// @brief Binary intermediate membership for three-layer ONIOM, including all QM rows.
+inline constexpr ColKey<int> kAtomQmIntermediate{
+    "atoms", "qm_intermediate", kDynamicFieldId, ColDType::Int};
 
 } // namespace cpu
 } // namespace ATV

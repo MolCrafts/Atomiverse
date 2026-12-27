@@ -1,16 +1,16 @@
 /// @file cpu/dynamics/const_pot_bo.h
 /// @brief Constant-potential Born–Oppenheimer electrode charge solve (E1/E2).
 ///
-/// Gaussian elastance matrix \(A\), dense inverse **or** CG, optional
+/// Gaussian elastance matrix \(A\), dense Cholesky **or** CG, optional
 /// electroneutrality (LAMMPS ELECTRODE `symm on` / MetalWalls BO), and
 /// optional Kolafa ASPC charge predictor for CG warm-start (MetalWalls E2).
 /// Component on `cpu::md::MD` at `pre_force`; writes electrode charges to
 /// `kAtom_charge`. Not a Driver category and not part of `KSpace*`.
 #pragma once
 
+#include <array>
 #include <cstddef>
-#include <memory>
-#include <string>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -19,9 +19,11 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/dynamics/electrode_rows.h"
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
+#include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 
 namespace ATV {
 namespace cpu {
+class ElastanceObserver;
 namespace md {
 
 /// @brief One electrode group: all atoms of a given type, controlled either
@@ -36,7 +38,7 @@ struct ElectrodeGroup {
     double q_target = 0.0;     ///< Prescribed total charge [e] (const-Q only).
 };
 
-/// @brief Constant-potential BO charge solver (dense inverse or CG + ASPC).
+/// @brief Constant-potential BO charge solver (dense Cholesky or CG + ASPC).
 ///
 /// Parameters are constructor arguments and public members — no Config bag.
 /// Optional Thomas–Fermi metallicity (map E7 / Scalfi et al. 2020): set
@@ -64,7 +66,7 @@ struct ElectrodeGroup {
 /// cpu::md::ConstPotBO conq(2.0);
 /// conq.add_electrode_charge(/*type=*/1, /*Q [e]=*/-0.5);
 /// conq.add_electrode_charge(/*type=*/2, /*Q [e]=*/+0.5);
-/// sim.set_observer(std::move(conq));
+/// sim.on(md::Phase::pre_force).add_ref(conq, -50);
 /// // after a step: conq.electrode_potential(1) − conq.electrode_potential(0)
 /// @endcode
 ///
@@ -76,9 +78,13 @@ struct ElectrodeGroup {
 /// conp.add_electrode(1, 0.0);
 /// conp.Ez = 0.1;                 // [V/Å]
 /// conp.electroneutrality = false;
-/// sim.set_evaluator(std::move(conp));
+/// sim.on(md::Phase::pre_force).add_ref(conp, -50);
 /// sim.set_evaluator(cpu::md::FixEfield{0.0, 0.0, 0.1});
 /// @endcode
+/// Register each owned kAtom_type once across both control modes. All sites
+/// of that type form one group. Duplicate or absent types fail at build.
+/// Prescribed totals override neutrality. Site tags fix membership at build.
+/// Set rebuild_matrix_every_step for moving electrodes or a changing cell.
 class ConstPotBO : public cpu::Component {
   public:
     /// @brief A LAMMPS fix-like step reports under Modify.
@@ -90,6 +96,24 @@ class ConstPotBO : public cpu::Component {
     /// @param eta Gaussian charge width \(\eta\) [1/Å] (shared default for
     ///            every electrode group registered without its own width).
     explicit ConstPotBO(double eta);
+    /// @brief Globally neutral, dense xy-periodic constant-potential solve with open z.
+    /// @param eta Default electrode width [1/Å].
+    /// @param alpha Ewald split [1/Å].
+    /// @param cutoff Minimum image-sum radius [Å].
+    /// @param accuracy Dimensionless Gaussian tail threshold.
+    ConstPotBO(double eta, double alpha, double cutoff, double accuracy);
+    /// @brief Inspect the last slab elastance in ascending tag order.
+    /// @return Row-major matrix in run energy per charge squared.
+    const std::vector<double>& last_matrix() const { return A_; }
+    /// @brief Inspect the common neutrality shift.
+    /// @return Mean AQ+b-Psi in run energy per charge.
+    double potential_offset() const { return offset_; }
+    /// @brief Inspect the projected slab solve error.
+    /// @return Maximum absolute potential error after removing the shift.
+    double constrained_residual() const { return projected_error_; }
+    /// @brief Inspect the ionic contribution in electrode tag order.
+    /// @return Slab potentials in run energy per charge.
+    const std::vector<double>& ion_potentials() const { return b_; }
 
     /// @brief Register one electrode group (type + applied potential) using
     ///        the shared Gaussian width `eta`.
@@ -118,11 +142,18 @@ class ConstPotBO : public cpu::Component {
     ///        targets summing to \(-q_{\mathrm{elyt}}\) for global
     ///        neutrality).
     /// @param type Atom type of electrode sites.
-    /// @param q_total Prescribed total charge on the group [e].
+    /// @param q_total Finite total charge on the group [e].
     ConstPotBO& add_electrode_charge(int type, double q_total) &;
     ConstPotBO add_electrode_charge(int type, double q_total) &&;
 
     std::string name() const override { return "const_pot_bo"; }
+
+    /// @brief The slab contributes all Coulomb forces.
+    /// @return True for the four-argument constructor.
+    bool provides_force() const override { return alpha_ > 0; }
+    /// @brief The slab contributes electrostatic energy.
+    /// @return True for the four-argument constructor.
+    bool provides_energy() const override { return alpha_ > 0; }
 
     /// @brief Declares the mid-step charge rewrite; `launch` posts
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
@@ -160,7 +191,7 @@ class ConstPotBO : public cpu::Component {
     ///        for a two-electrode capacitor (uses first/last electrode groups).
     double capacitance() const;
 
-    /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over all electrode sites.
+    /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over all electrode sites, including ion charge in slab mode.
     double neutrality_residual() const;
 
     /// @brief \(\lVert AQ-(\Psi-b+\mathbf{E}\cdot\mathbf{r})\rVert_\infty\) after last
@@ -182,9 +213,8 @@ class ConstPotBO : public cpu::Component {
     ///        (`0` for electrode-only; \(-\sum q_{\mathrm{elyt}}\) for global).
     double neutrality_target() const { return neutrality_target_; }
 
-    /// @brief Frobenius condition number proxy \(\kappa_2(A)\approx
-    ///        \lambda_{\max}/\lambda_{\min}\) from power iteration (empty-cell
-    ///        elastance debug / MetalWalls matrix-condition tool).
+    /// @brief Diagonal scale ratio of the current elastance matrix.
+    /// @return Largest diagonal divided by smallest, or zero without a matrix.
     double matrix_condition() const;
 
     /// @brief Copy of last electrode charges [e] (length `n_electrode()`).
@@ -264,6 +294,27 @@ class ConstPotBO : public cpu::Component {
     std::vector<double> site_volume;
 
   private:
+    friend class cpu::ElastanceObserver;
+    double alpha_ = 0, cutoff_ = 0, accuracy_ = 0, offset_ = 0,
+           projected_error_ = 0;
+    using Kernel = electrodes::internal::GaussianEwald2D;
+    std::optional<Kernel> slab_;
+    std::vector<Kernel::Position> positions_, cached_sites_;
+    std::vector<double> widths_;
+    std::vector<electrodes::internal::SlabPair> site_pairs_;
+    struct SlabPartial {
+        double energy;
+        std::array<double, 6> virial;
+        std::vector<Kernel::Position> forces;
+    };
+    std::vector<SlabPartial> partials_;
+    double lx_ = 0, ly_ = 0;
+    void prepare_slab_(const Frame&);
+    void refresh_slab_(const Frame&);
+    void project_slab_(double* matrix, double* scratch) const;
+    void launch_slab_(const LaunchContext&);
+    void reflect_(double* x) const;
+    std::size_t matrix_generation_ = 0;
     units::Conversion potential_units_;
     units::Conversion field_units_;
     double qqrd2e_ = 1.0; ///< The run's qqrd2e, cached at build().
@@ -279,20 +330,28 @@ class ConstPotBO : public cpu::Component {
     std::vector<int> elec_group_;
     std::vector<double> psi_vec_; ///< \(\Psi_i\) per electrode atom [V].
     std::vector<double> eta_vec_; ///< \(\eta_i\) per electrode atom [1/Å].
-    /// Per-group potentials after the last solve [V]: applied for const-Ψ,
+    /// Per-group potentials after the last solve [run energy/charge]: applied for const-Ψ,
     /// solved response for const-Q. Empty before the first solve.
     std::vector<double> solved_psi_;
-    std::vector<double> Q_;       ///< Solved charges [e].
-    std::vector<double> b_;       ///< Electrolyte potential [V].
-    std::vector<double> A_;       ///< Row-major elastance [V/e].
-    std::vector<double> A_work_;  ///< Factorization workspace.
-    std::vector<double> total_Q_; ///< Per-group totals [e].
+    std::vector<double> Q_;        ///< Solved charges [e].
+    std::vector<double> b_;        ///< Electrolyte potential [V].
+    std::vector<double> A_;        ///< Row-major elastance [V/e].
+    std::vector<double> A_work_;   ///< Factorization workspace.
+    std::vector<double> total_Q_;  ///< Per-group totals [e].
+    std::vector<int> constrained_; ///< Prescribed groups in registration order.
+    std::vector<int> column_; ///< Constraint per site, -1 if unconstrained.
+    std::vector<std::vector<double>> responses_; ///< Columns of A^-1 D.
+    std::vector<double> schur_; ///< Cholesky factor of D^T A^-1 D.
+    std::vector<double> multipliers_;
+    std::vector<char> is_elec_; ///< Current row mask after tag refresh.
+    std::vector<std::array<double, 3>> ion_field_; ///< Point-ion field by site.
     bool matrix_ready_ = false;
     double residual_ = 0.0;
     int last_iters_ = 0;
     bool last_used_predictor_ = false;
 
-    std::unique_ptr<electrodes::ChargeASPC> aspc_;
+    electrodes::ChargeASPC aspc_{0};
+    std::vector<double> cg_r_, cg_p_, cg_product_, cg_guess_;
     /// Unconstrained \(A Q = \Psi-b\) solution recorded for ASPC (before
     /// electroneutrality projection). Empty when ASPC is off.
     std::vector<double> aspc_record_;
@@ -300,29 +359,13 @@ class ConstPotBO : public cpu::Component {
     void collect_electrodes_(const cpu::Frame& frame);
     void build_matrix_(const cpu::Frame& frame);
     void build_rhs_(const cpu::Frame& frame);
-    void solve_(bool use_history = true);
-    void solve_dense_();
-    void solve_cg_(bool use_history);
-    /// @brief True if any registered group is constant-charge (conq).
-    bool has_const_charge_() const;
-    /// @brief One \(y = A^{-1} v\) application on the active path
-    ///        (dense Cholesky when `use_cg` is false, CG otherwise).
-    void apply_inverse_(const std::vector<double>& v, std::vector<double>& y);
-    /// @brief Enforce \(\sum_{i\in e} Q_i = Q_e\) for const-Q groups on the
-    ///        unconstrained solution `Q0` (in/out); records the solved group
-    ///        potentials into `solved_psi_` and updates `psi_vec_`.
-    void constrain_const_q_(std::vector<double>& Q0);
+    void solve_(bool use_history);
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).
     /// @return Iteration count.
     int cg_solve_(const std::vector<double>& A, int n,
-                  const std::vector<double>& b, std::vector<double>& x) const;
+                  const std::vector<double>& b, std::vector<double>& x);
     void write_charges_(cpu::Frame& frame) const;
     void write_electrode_forces_(cpu::Frame& frame) const;
-    double electrolyte_charge_(const cpu::Frame& frame) const;
-    double pair_A_(double r, double eta_i, double eta_j) const;
-    double pair_b_(double r, double q, double eta_i) const;
-    void ensure_aspc_();
-    void record_aspc_();
 
     double neutrality_target_ = 0.0;
 };

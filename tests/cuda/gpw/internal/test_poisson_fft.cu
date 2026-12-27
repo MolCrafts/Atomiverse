@@ -131,33 +131,36 @@ TEST(PoissonFftDevice, SolveResolvesHighestSineModeOnOddGrid) {
 // Superposition of two plane waves on different axes, V=cos(G·r) and
 // ρ=(|G|²/4π)V per wave → CUDA matches CPU V and e_H, and e_H is positive.
 TEST(PoissonFftDevice, SolveMatchesCpuForPlaneWaveSuperposition) {
-    UniformGrid grid = cubic_grid(20, 12.0);
-    const int k1[3] = {1, 0, 0};
-    const int k2[3] = {0, 2, 0};
-    const Gvec G1 = gvec(grid, k1);
-    const Gvec G2 = gvec(grid, k2);
-    const long ng = grid.npts();
-    std::vector<double> rho(static_cast<std::size_t>(ng));
-    for (long i = 0; i < ng; ++i) {
-        double r[3];
-        grid.point(i, r);
-        const double p1 = G1.g[0] * r[0] + G1.g[1] * r[1] + G1.g[2] * r[2];
-        const double p2 = G2.g[0] * r[0] + G2.g[1] * r[1] + G2.g[2] * r[2];
-        rho[static_cast<std::size_t>(i)] =
-            (G1.g2 / (4.0 * M_PI)) * std::cos(p1)
-            + 0.5 * (G2.g2 / (4.0 * M_PI)) * std::cos(p2);
+    // The larger grid needs multiple blocks to combine the energy partials.
+    for (int side : {20, 45}) {
+        UniformGrid grid = cubic_grid(side, 12.0);
+        const int k1[3] = {1, 0, 0};
+        const int k2[3] = {0, 2, 0};
+        const Gvec G1 = gvec(grid, k1);
+        const Gvec G2 = gvec(grid, k2);
+        const long ng = grid.npts();
+        std::vector<double> rho(static_cast<std::size_t>(ng));
+        for (long i = 0; i < ng; ++i) {
+            double r[3];
+            grid.point(i, r);
+            const double p1 = G1.g[0] * r[0] + G1.g[1] * r[1] + G1.g[2] * r[2];
+            const double p2 = G2.g[0] * r[0] + G2.g[1] * r[1] + G2.g[2] * r[2];
+            rho[static_cast<std::size_t>(i)] =
+                (G1.g2 / (4.0 * M_PI)) * std::cos(p1)
+                + 0.5 * (G2.g2 / (4.0 * M_PI)) * std::cos(p2);
+        }
+        PoissonResult cpu = solve_poisson(grid, rho);
+        DeviceSolve dev = run_device(grid, rho);
+        double max_dv = 0.0;
+        for (long i = 0; i < ng; ++i)
+            max_dv = std::max(max_dv,
+                              std::abs(dev.v[static_cast<std::size_t>(i)]
+                                       - cpu.v_r[static_cast<std::size_t>(i)]));
+        EXPECT_LT(max_dv, 1e-10) << "max |V_cuda - V_cpu|";
+        EXPECT_NEAR(dev.e_hartree, cpu.e_hartree,
+                    1e-12 * std::max(1.0, std::abs(cpu.e_hartree)));
+        EXPECT_GT(dev.e_hartree, 0.0);
     }
-    PoissonResult cpu = solve_poisson(grid, rho);
-    DeviceSolve dev = run_device(grid, rho);
-    double max_dv = 0.0;
-    for (long i = 0; i < ng; ++i)
-        max_dv =
-            std::max(max_dv, std::abs(dev.v[static_cast<std::size_t>(i)]
-                                      - cpu.v_r[static_cast<std::size_t>(i)]));
-    EXPECT_LT(max_dv, 1e-10) << "max |V_cuda - V_cpu|";
-    EXPECT_NEAR(dev.e_hartree, cpu.e_hartree,
-                1e-12 * std::max(1.0, std::abs(cpu.e_hartree)));
-    EXPECT_GT(dev.e_hartree, 0.0);
 }
 
 // Constant density is pure G=0 → V==0, e_H==0 on both backends.

@@ -3,10 +3,12 @@
 ///        (internal::IntegralWorkspace private static members) + nuclear repulsion energy.
 
 #include "atomiverse/cpu/scf/internal/one_electron.h"
+#include "nuclear_recurrence.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
@@ -22,8 +24,7 @@ namespace scf {
 
 namespace {
 
-/// Max buffer needed for a Cartesian (AB) block of 1e integrals: the
-/// orbital f shells need 10×10; kMaxNCart also accommodates auxiliary g.
+/// Largest Cartesian (AB) block for orbital and auxiliary shells.
 constexpr int kBlockBuf1e = kMaxNCart * kMaxNCart;
 
 /// @brief Scatter a block's result into a symmetric matrix.
@@ -62,18 +63,30 @@ void for_each_canonical_block_pair(
     xt::xtensor<double, 2>& M, const std::vector<native::ShellBlock>& blocks,
     Kernel&& kernel) {
     const int nb = static_cast<int>(blocks.size());
-    double buf[kBlockBuf1e];
+    // Each canonical pair owns both matrix blocks. As in PySCF
+    // lib/gto/fill_int2c.c GTOint2c, distribute shell rows dynamically.
+    std::exception_ptr failure;
+#pragma omp parallel for schedule(dynamic, 1)
     for (int i = 0; i < nb; ++i) {
-        for (int j = 0; j <= i; ++j) {
-            const auto& A = blocks[static_cast<std::size_t>(i)];
-            const auto& B = blocks[static_cast<std::size_t>(j)];
-            const int nab = A.n_cart * B.n_cart;
-            for (int k = 0; k < nab; ++k)
-                buf[k] = 0.0;
-            kernel(A, B, buf);
-            scatter_block(M, A, B, buf, /*diag=*/(i == j));
+        double buf[kBlockBuf1e];
+        try {
+            for (int j = 0; j <= i; ++j) {
+                const auto& A = blocks[static_cast<std::size_t>(i)];
+                const auto& B = blocks[static_cast<std::size_t>(j)];
+                const int nab = A.n_cart * B.n_cart;
+                for (int k = 0; k < nab; ++k)
+                    buf[k] = 0.0;
+                kernel(A, B, buf);
+                scatter_block(M, A, B, buf, /*diag=*/(i == j));
+            }
+        } catch (...) {
+#pragma omp critical(one_electron_failure)
+            if (!failure)
+                failure = std::current_exception();
         }
     }
+    if (failure)
+        std::rethrow_exception(failure);
 }
 
 // Transplanted from libcint v6.2.0 src/cart2sph.c, s/p/d/f_bra_cart2spheric
@@ -269,50 +282,6 @@ internal::IntegralWorkspace::nuclear_attraction(const ShellList& shells,
 
 namespace {
 
-/// @brief ⟨∂g_a/∂x_d | 1/r_C | ∂g_b/∂x_d⟩ for one Cartesian direction via
-///        the Gaussian derivative identity (without −Z).
-///
-/// ∂_d g(a,α) = 2α g(a+e_d) − a_d g(a−e_d). Expanding the product yields
-/// four nuclear-attraction primitives of raised/lowered angular momenta.
-inline double pvp_prim_dir(const int a_ang[3], const int b_ang[3], double aa,
-                           double ab, double gamma, const double PA[3],
-                           const double PB[3], const double PC[3], double K_AB,
-                           int d) {
-    int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-    int b_plus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-    a_plus[d] += 1;
-    b_plus[d] += 1;
-
-    // (2α_a)(2α_b) ⟨a+e|1/r|b+e⟩
-    double acc =
-        4.0 * aa * ab
-        * native::nuclear_prim(a_plus, b_plus, gamma, PA, PB, PC, K_AB);
-
-    if (b_ang[d] > 0) {
-        int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-        b_minus[d] -= 1;
-        // − (2α_a) b_d ⟨a+e|1/r|b−e⟩
-        acc -= 2.0 * aa * static_cast<double>(b_ang[d])
-               * native::nuclear_prim(a_plus, b_minus, gamma, PA, PB, PC, K_AB);
-    }
-    if (a_ang[d] > 0) {
-        int a_minus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-        a_minus[d] -= 1;
-        // − a_d (2α_b) ⟨a−e|1/r|b+e⟩
-        acc -= static_cast<double>(a_ang[d]) * 2.0 * ab
-               * native::nuclear_prim(a_minus, b_plus, gamma, PA, PB, PC, K_AB);
-        if (b_ang[d] > 0) {
-            int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-            b_minus[d] -= 1;
-            // + a_d b_d ⟨a−e|1/r|b−e⟩
-            acc += static_cast<double>(a_ang[d] * b_ang[d])
-                   * native::nuclear_prim(a_minus, b_minus, gamma, PA, PB, PC,
-                                          K_AB);
-        }
-    }
-    return acc;
-}
-
 /// @brief Cartesian pVp shell-block: Σ_d ⟨∂A|V|∂B⟩ with V = −Σ Z/r.
 void pvp_block(const native::ShellBlock& A, const native::ShellBlock& B,
                const native::Atom* atoms, int natm, double* out) {
@@ -333,30 +302,30 @@ void pvp_block(const native::ShellBlock& A, const native::ShellBlock& B,
             const double K_AB = std::exp(-mu * R2_AB);
             const double cpq = A.coeff[p] * B.coeff[q];
 
-            double P_c[3], PA[3], PB[3];
-            for (int d = 0; d < 3; ++d) {
+            double P_c[3];
+            for (int d = 0; d < 3; ++d)
                 P_c[d] = (aa * A.center[d] + ab * B.center[d]) / gamma;
-                PA[d] = P_c[d] - A.center[d];
-                PB[d] = P_c[d] - B.center[d];
-            }
-
+            using namespace internal::nuclear;
             for (int c = 0; c < natm; ++c) {
-                if (atoms[c].Z == 0)
+                if (!atoms[c].Z)
                     continue;
-                double PC[3];
-                for (int d = 0; d < 3; ++d)
-                    PC[d] = P_c[d] - atoms[c].pos[d];
-                const double mz = -static_cast<double>(atoms[c].Z);
-
-                for (int ia = 0; ia < A.n_cart; ++ia) {
-                    for (int ib = 0; ib < B.n_cart; ++ib) {
-                        double w_ab = 0.0;
-                        for (int d = 0; d < 3; ++d)
-                            w_ab += pvp_prim_dir(a_ang[ia], b_ang[ib], aa, ab,
-                                                 gamma, PA, PB, PC, K_AB, d);
-                        out[ia * B.n_cart + ib] += cpq * mz * w_ab;
-                    }
-                }
+                const double factor =
+                    -atoms[c].Z * 2.0 * units::pi / gamma * K_AB * cpq;
+                integrate(
+                    B.l + 1, A.l + B.l + 2, gamma, P_c, A.center, B.center,
+                    atoms[c].pos, factor, [&](const Recurrence& root) {
+                        for (int ia = 0; ia < A.n_cart; ++ia) {
+                            for (int ib = 0; ib < B.n_cart; ++ib) {
+                                const auto* i = a_ang[ia];
+                                const auto* j = b_ang[ib];
+                                const auto v = root.moments(i, j);
+                                for (int t = 0; t < 3; ++t)
+                                    out[ia * B.n_cart + ib] +=
+                                        didj(root.g[t], i[t], j[t], aa, ab)
+                                        * v[(t + 1) % 3] * v[(t + 2) % 3];
+                            }
+                        }
+                    });
             }
         }
     }
@@ -529,12 +498,12 @@ MultipoleIntegrals::MultipoleIntegrals(const native::Shell* shells, int n_ao,
 
 namespace ATV::cpu::scf::internal {
 namespace {
-constexpr int kResponseCart = 10; // orbital s/p/d/f
+constexpr int kResponseCart = kMaxNCartOrbital;
 struct ResponseShell {
     int l, owner, cart, sph;
     double center[3];
     std::vector<double> alpha, coeff;
-    std::array<double, 70> c2s{}; // 10 Cartesian x 7 spherical
+    std::array<double, kResponseCart * (2 * kMaxLOrbital + 1)> c2s{};
 };
 struct ResponsePair {
     int a, b;
@@ -547,8 +516,8 @@ struct ResponseLayout {
         fill_cart_comps(lb, angular_b);
     }
 };
-// One leg's moments: up to f+1 on each center (the +1 derivative spaces).
-constexpr int kResponseLeg = 5;
+// One leg's moments: up to g+1 on each center (the +1 derivative spaces).
+constexpr int kResponseLeg = kMaxLOrbital + 2;
 struct ResponseWorker {
     double g[3][kResponseLeg][kResponseLeg];
     double ket[kResponseCart * kResponseCart];
@@ -562,11 +531,9 @@ struct ResponseWorker {
 // x87 extended precision, which long double does not provide on arm64.)
 void response_leg(double pa, double pb, double inv2, double m0, int na, int nb,
                   double (*g)[kResponseLeg]) {
-    constexpr double binomial[kResponseLeg][kResponseLeg] = {{1, 0, 0, 0, 0},
-                                                             {1, 1, 0, 0, 0},
-                                                             {1, 2, 1, 0, 0},
-                                                             {1, 3, 3, 1, 0},
-                                                             {1, 4, 6, 4, 1}};
+    constexpr double binomial[kResponseLeg][kResponseLeg] = {
+        {1, 0, 0, 0, 0}, {1, 1, 0, 0, 0}, {1, 2, 1, 0, 0},
+        {1, 3, 3, 1, 0}, {1, 4, 6, 4, 1}, {1, 5, 10, 10, 5, 1}};
     double moment[2 * kResponseLeg - 1] = {}, powa[kResponseLeg],
                                      powb[kResponseLeg];
     moment[0] = m0;
@@ -687,10 +654,10 @@ void OverlapDerivatives::build(const std::vector<native::Atom>& atoms,
     int sloc = 0;
     for (int i = 0; i < p->nc;) {
         const auto& s = input[i];
-        if (s.l < 0 || s.l > 3 || s.cart != 0 || s.n_prim < 1 || !s.alpha
-            || !s.coeff)
+        if (s.l < 0 || s.l > kMaxLOrbital || s.cart != 0 || s.n_prim < 1
+            || !s.alpha || !s.coeff)
             throw std::invalid_argument(
-                "OverlapDerivatives requires complete s/p/d/f shells");
+                "OverlapDerivatives requires complete s/p/d/f/g shells");
         const int nc = n_cart_of(s.l), ns = 2 * s.l + 1, owner = owners[i];
         if (i + nc > p->nc || owner < 0 || owner >= p->natm
             || (p->spherical && sloc + ns > nout))
@@ -765,9 +732,9 @@ void OverlapDerivatives::build(const std::vector<native::Atom>& atoms,
                 sph_size +=
                     6 * (2 * p->shells[a].l + 1) * (2 * p->shells[b].l + 1);
         }
-    p->layouts.reserve(16);
-    for (int a = 0; a < 4; ++a)
-        for (int b = 0; b < 4; ++b)
+    p->layouts.reserve((kMaxLOrbital + 1) * (kMaxLOrbital + 1));
+    for (int a = 0; a <= kMaxLOrbital; ++a)
+        for (int b = 0; b <= kMaxLOrbital; ++b)
             p->layouts.emplace_back(a, b);
     // Account capacity, not just logical output lengths. No per-call allocation.
     p->bytes = sizeof(Impl) + p->shells.capacity() * sizeof(ResponseShell)
@@ -878,7 +845,8 @@ void OverlapDerivatives::compute(const double* w, const double* beta) {
             const auto& B = p.shells[ab.b];
             const int ca = n_cart_of(A.l), cb = n_cart_of(B.l), count = ca * cb;
             double* out = p.cart.data() + ab.cart;
-            response_pair(A, B, p.layouts[4 * A.l + B.l], scratch, out);
+            response_pair(A, B, p.layouts[(kMaxLOrbital + 1) * A.l + B.l],
+                          scratch, out);
             double* partial = p.partial.data() + 6 * pair;
             std::fill_n(partial, 6, 0.0);
             for (int i = 0; i < ca; ++i)
