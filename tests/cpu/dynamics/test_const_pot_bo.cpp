@@ -334,7 +334,15 @@ TEST(ConstPotBO, MatrixConditionIsRatioOfGroupEtas) {
     EXPECT_NEAR(conp.matrix_condition(), 1.979 / 0.955, 1e-12);
 }
 
-// ── build(): Thomas–Fermi inputs ──────────────────────────────────────────
+// ── build(): group and Thomas–Fermi inputs ──────────────────────────────────────────
+
+TEST(ConstPotBO, BuildRejectsUnmatchedGroupAmongMatchingTypes) {
+    auto f = madelung_primary();
+    cpu::md::ConstPotBO conp(2.0);
+    conp.add_electrode(1, 0.0).add_electrode(9, 1.0);
+    cpu::Context ctx;
+    EXPECT_THROW(conp.build({ctx, f}), std::runtime_error);
+}
 
 TEST(ConstPotBO, BuildRejectsThomasFermiWithoutDensityOrVolume) {
     {

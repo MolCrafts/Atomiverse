@@ -61,7 +61,7 @@ E_{\mathrm{MBD}} = \frac{1}{2N_k}\sum_{\mathbf{k}}\sum_{p}
 | Frequency grid | \(n=15\), \(L=0.6\) | libMBD `freq_grid` |
 
 **Free-atom parameters** (libMBD `ts_vdw_params`, in-tree
-`basis_data/ts_tables.h`):
+`core/dispersion/internal/ts_tables.h`):
 
 | Z | \(\alpha_0\) [Bohr³] | \(C_6\) [Ha·Bohr⁶] | \(R_{\mathrm{vdW}}\) [Bohr] |
 | - | -------------------: | -----------------: | --------------------------: |

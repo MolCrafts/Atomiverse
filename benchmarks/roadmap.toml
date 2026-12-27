@@ -1,6 +1,16 @@
 schema = "atomiverse.benchmark-catalog/1"
 
 [[capabilities]]
+id = "optimization.distance"
+chapter = "optimization.md"
+label = "Fixed-cell distance-constrained minimization"
+scope = "Single-rank public C++ ProjectedGradient with optional fixed atoms. Coupled graphs above 24 active bonds require trees with at most one anchor."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic KKT and OpenMM Reference cases in regressions/minimizer/distance-constraints-opt. Native timing uses minimize.distance-cpu and minimize.distance-cuda with lj and tree variants."
+
+[[capabilities]]
 id = "forcefield.lj-pme"
 chapter = "force-fields.md"
 label = "LJ-PME dispersion"
@@ -14,7 +24,7 @@ reason = "Archived LAMMPS dispersion PPPM comparisons in regressions/longrange/l
 id = "forcefield.wall.lj93"
 chapter = "force-fields.md"
 label = "Fixed LJ 9-3 wall"
-scope = "Single-rank C++ Evaluate and MD with one or more fixed planar faces in run units."
+scope = "Single-rank C++ and CPU Python Evaluate and MD with fixed planar faces in run units and signed per-face reactions."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
@@ -24,7 +34,7 @@ reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live bench
 id = "forcefield.wall.lj126"
 chapter = "force-fields.md"
 label = "Fixed LJ 12-6 wall"
-scope = "Single-rank C++ Evaluate and MD with one or more fixed planar faces in run units."
+scope = "Single-rank C++ and CPU Python Evaluate and MD with fixed planar faces in run units and signed per-face reactions."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
@@ -553,11 +563,11 @@ reason = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF 
 id = "hf.ecp"
 chapter = "hartree-fock.md"
 label = "Effective core potentials"
-scope = "ECP model and semi-numerical force scope not migrated."
+scope = "Python RHF with explicit def2-ECP, spherical def2-SVP, total energy and valence electron count."
 rows = []
-cpu = "pending_migration"
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "ECP model and semi-numerical force scope not migrated."
+reason = "Public CPU RHF energies and electron counts for I₂ and AuH checked against PySCF 2.15.1 in regressions/scf/relativistic. Live campaign and force qualification remain pending."
 
 [[capabilities]]
 id = "hf.x2c"
@@ -668,6 +678,16 @@ cuda_rows = ["d3zero.pbe.forces"]
 cpu = "implemented"
 cuda = "implemented"
 reason = "The public Evaluate client and s-dftd3 must be on PATH."
+
+[[capabilities]]
+id = "dft.ts.forces"
+chapter = "dft.md"
+label = "Molecular Tkatchenko–Scheffler dispersion"
+scope = "Isolated H, C, O with RHF/STO-3G densities, neutral Hirshfeld volumes and analytic relaxed forces."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public C++ replay in regressions/scf/dispersion/molecular-ts against archived PySCF, HORTON and libMBD pins. Native timing via scf.ts-cpu and scf.ts-cuda."
 
 [[capabilities]]
 id = "dft.d3bj.forces"
@@ -852,6 +872,16 @@ cuda = "implemented"
 reason = "Tagged harmonic bands match the analytic pin in regressions/path/replica-storage. Native timing cases are path.replica-cpu and path.replica-cuda."
 
 [[capabilities]]
+id = "optimization.path.ci-neb"
+chapter = "optimization.md"
+label = "CI-NEB"
+scope = "Python NEB with tagged harmonic or Class2 bonds, Cartesian interpolation and band L-BFGS."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic projection, climbing barrier and budget controls in regressions/path/chain-of-states."
+
+[[capabilities]]
 id = "excited-states.ip-adc2"
 chapter = "excited-states.md"
 label = "Closed-shell IP-ADC(2)"
@@ -1020,10 +1050,20 @@ cuda = "implemented"
 reason = "Archived analytical dimer and isolated MetalWalls checks in regressions/md/polarizable. No live benchmark row exists."
 
 [[capabilities]]
+id = "longrange.ewald"
+chapter = "force-fields.md"
+label = "Periodic direct Ewald"
+scope = "Single-rank Python Evaluate with CoulLong and KSpaceEwald in neutral and charged orthogonal and triclinic cells."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "CPU energy, forces and six virials against LAMMPS 20250722 in regressions/longrange/ewald. CUDA implementation exists, with the corresponding public replay pending. No live catalog row."
+
+[[capabilities]]
 id = "longrange.ewald-2d"
 chapter = "force-fields.md"
 label = "Open-z point-charge Ewald"
-scope = "Neutral orthorhombic slabs, periodic in xy, single-rank C++ Evaluate. Energy, forces and six extensive virials against Parry."
+scope = "Neutral orthorhombic slabs, periodic in xy. Evaluate and fixed-cell velocity-Verlet MD support C++ on CPU and CUDA (one rank or one GPU) and Python on CPU only (one rank). Energy, forces and six extensive virials against Parry."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
@@ -1100,6 +1140,16 @@ cuda = "not_implemented"
 reason = "Four xtb 6.8.0 full-vector pins in regressions/semiempirical/gfn2-xtb/public.py. No live benchmark row."
 
 [[capabilities]]
+id = "semiempirical.ipea"
+chapter = "semiempirical.md"
+label = "IPEA-xTB polar molecular energies and analytic forces"
+scope = "FP64 single points on isolated closed-shell H/C/N/O molecules, with optional vertical IP and EA."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Python comparisons with xtb 6.8.0 and methane controls in regressions/semiempirical/ipea-xtb. Native timing case only."
+
+[[capabilities]]
 id = "optimization.fr-cg-python"
 chapter = "optimization.md"
 label = "Fixed-step Fletcher–Reeves CG in Python"
@@ -1138,3 +1188,23 @@ rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Archived analytic free-volume pin and Python replay in regressions/mc/metropolis. No live benchmark row."
+
+[[capabilities]]
+id = "electrodes.response"
+chapter = "electrodes.md"
+label = "Electrode charge covariance and elastance"
+scope = "Local Python MD with ConstPotBO, group-zero finite charge history, spectral condition and integral capacitance."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Two-site closed forms with and without a moving ion in regressions/md/electrode-observables. No live benchmark row."
+
+[[capabilities]]
+id = "sampling.remd-python"
+chapter = "sampling.md"
+label = "Temperature replica exchange in Python"
+scope = "Single-rank Remd with BondHarmonic, alternating adjacent exchanges, per-run counters and cold-slot geometry."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Canonical harmonic dimer and controlled decisions in regressions/path/replica-exchange. No live benchmark row."

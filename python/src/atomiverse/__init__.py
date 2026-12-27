@@ -61,6 +61,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.pair.WCA``               ``PairWCA``                 ``cpu::PairWCA``
 ``potentials.pair.Dpd``               ``PairDpd``                 ``cpu::PairDpd``
 ``longrange.CoulLong``                ``CoulLong``                ``cpu::CoulLong``
+``longrange.Ewald2D``                 ``Ewald2D``                 ``cpu::Ewald2D``
 ``longrange.KSpaceEwald``             ``KSpaceEwald``             ``cpu::KSpaceEwald``
 ``longrange.KSpacePME``               ``KSpacePME``               ``cpu::KSpacePME``
 ``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
@@ -264,6 +265,7 @@ __version__ = "0.1.0"
 # import time (avoids stale editable maps and circular loads).
 _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MD": ("atomiverse.md", "MD"),
+    "Remd": ("atomiverse.md", "Remd"),
     "set_units": ("atomiverse.md", "set_units"),
     "units_style": ("atomiverse.md", "units_style"),
     "InitVelocity": ("atomiverse.md", "InitVelocity"),
@@ -283,6 +285,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     ),
     "BerendsenBarostat": ("atomiverse.md.barostat", "BerendsenBarostat"),
     "Minimize": ("atomiverse.minimizer", "Minimize"),
+    "NEB": ("atomiverse.path", "NEB"),
     "SteepestDescent": ("atomiverse.minimizer", "SteepestDescent"),
     "LBFGS": ("atomiverse.minimizer", "LBFGS"),
     "CG": ("atomiverse.minimizer", "CG"),
@@ -320,6 +323,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PairWCA": ("atomiverse.potentials.pair", "WCA"),
     "PairDpd": ("atomiverse.potentials.pair", "Dpd"),
     "CoulLong": ("atomiverse.longrange", "CoulLong"),
+    "Ewald2D": ("atomiverse.longrange", "Ewald2D"),
     "KSpaceEwald": ("atomiverse.longrange", "KSpaceEwald"),
     "KSpacePME": ("atomiverse.longrange", "KSpacePME"),
     "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
@@ -332,6 +336,9 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "ChargingWork": ("atomiverse.md", "ChargingWork"),
     "QEq": ("atomiverse.md", "QEq"),
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
+    "ConstPotBO": ("atomiverse.md", "ConstPotBO"),
+    "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr"),
+    "ElastanceObserver": ("atomiverse.md", "ElastanceObserver"),
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic"),
     "DihedralCharmm": ("atomiverse.potentials.dihedral", "Charmm"),
     "DihedralFourier": ("atomiverse.potentials.dihedral", "Fourier"),
@@ -375,6 +382,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "RM1Result": ("atomiverse.semiempirical", "RM1Result"),
     "MNDOResult": ("atomiverse.semiempirical", "MNDOResult"),
     "PM3Result": ("atomiverse.semiempirical", "PM3Result"),
+    "IPEA": ("atomiverse.semiempirical", "IPEA"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
     "GFN2": ("atomiverse.semiempirical", "GFN2"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2"),
@@ -441,6 +449,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
 # reciprocal solver lives in `longrange` (a `potentials` module) but is built
 # by `kspace`, which pulls `potentials` in.
 _NAME_DOMAINS: dict[str, str] = {
+    "Remd": "path",
     "BondClass2": "class2",
     "BondClass2Coeff": "class2",
     "AngleClass2": "class2",
@@ -458,6 +467,7 @@ _NAME_DOMAINS: dict[str, str] = {
 # carries, computed on first access in `__getattr__`.
 _PUBLIC: tuple[str, ...] = (
     "MD",
+    "Remd",
     "set_units",
     "units_style",
     "VelocityVerlet",
@@ -474,6 +484,7 @@ _PUBLIC: tuple[str, ...] = (
     "ConfigurationalThermostat",
     "BerendsenBarostat",
     "Minimize",
+    "NEB",
     "SteepestDescent",
     "LBFGS",
     "CG",
@@ -510,6 +521,7 @@ _PUBLIC: tuple[str, ...] = (
     "PairWCA",
     "PairDpd",
     "CoulLong",
+    "Ewald2D",
     "KSpaceEwald",
     "NeighborList",
     "BondHarmonic",
@@ -521,6 +533,9 @@ _PUBLIC: tuple[str, ...] = (
     "ChargingWork",
     "QEq",
     "ConfigurationalTemperature",
+    "ConstPotBO",
+    "ChargeChargeAutocorr",
+    "ElastanceObserver",
     "DihedralMultiHarmonic",
     "DihedralCharmm",
     "DihedralFourier",
@@ -563,6 +578,7 @@ _PUBLIC: tuple[str, ...] = (
     "RM1Result",
     "MNDOResult",
     "PM3Result",
+    "IPEA",
     "DFTB0",
     "DFTB2",
     "GFN2",
