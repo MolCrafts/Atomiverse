@@ -181,7 +181,6 @@ void freq_grid(std::vector<double>& freq, std::vector<double>& freq_w) {
 RealMatrix screening_matrix(const std::vector<double>& alpha_0,
                             const RealMatrix& dip) {
     const int n = static_cast<int>(alpha_0.size());
-    const int n3 = 3 * n;
     RealMatrix A = dip;
     for (int i = 0; i < n; ++i) {
         const double inv_a = 1.0 / alpha_0[static_cast<std::size_t>(i)];

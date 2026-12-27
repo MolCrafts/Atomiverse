@@ -44,8 +44,7 @@ def test_cpu_backend_info_reports_compiler_and_observed_team():
     assert info["compiler"] and info["compiler_id"] and info["compiler_version"]
     assert info["compiler_executable"]
     assert 1 <= info["openmp_threads"] <= info["openmp_max_threads"]
-    if not info["openmp"]:
-        assert info["openmp_threads"] == info["openmp_max_threads"] == 1
+    assert info["openmp"] and info["openmp_version"] > 0
 
 
 @pytest.mark.parametrize("name,args", [("RHF", {}), ("UHF", {"n_alpha": 1, "n_beta": 1}),

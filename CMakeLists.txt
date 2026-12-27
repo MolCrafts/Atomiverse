@@ -646,15 +646,13 @@ if(ATV_BUILD_GPU)
         src/cuda/component/zero.cu
         src/cuda/observe/classical_polarization.cu
     )
-    if(ATV_BUILD_GPU)
-        list(APPEND ATOMIVERSE_SRCS
-            src/cuda/scf/hamiltonian.cu
-            src/cuda/scf/eigen_solver.cu
-            src/cuda/scf/density_builder.cu
-            src/cuda/scf/convergence_check.cu
-            src/cuda/scf/synthetic_scf_cycle.cu
-            src/cuda/scf/scf_evaluator.cu)
-    endif()
+    list(APPEND ATOMIVERSE_SRCS
+        src/cuda/scf/hamiltonian.cu
+        src/cuda/scf/eigen_solver.cu
+        src/cuda/scf/density_builder.cu
+        src/cuda/scf/convergence_check.cu
+        src/cuda/scf/synthetic_scf_cycle.cu
+        src/cuda/scf/scf_evaluator.cu)
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
     if(ATV_BUILD_MC)
         list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
@@ -1033,66 +1031,63 @@ if(ATV_BUILD_GPW)
         # DFT-D3 engine sources are compiled under ATV_BUILD_HF (shared
         # with molecular D3BJ); GPW zero-damping calls the same symbols.
     )
-    # FFT Poisson needs FFTW, supplied by the ATV_BUILD_PW block (fftw3_stub
-    # is linked into atomiverse there, so the fftw3.h include propagates).
-    if(ATV_BUILD_PW)
+    # PW supplies FFTW through fftw3_stub.
+    target_sources(atomiverse PRIVATE
+        src/cpu/gpw/internal/fft_cache.cpp
+        # Nonlocal grid correlation uses GPW FFTs and compressed kernels,
+        # not the molecular dispersion path shared with Gaussian SCF.
+        src/cpu/gpw/internal/vdw_df.cpp
+        src/cpu/gpw/internal/vdw_df_kernel_data.cpp
+        src/cpu/gpw/internal/rvv10.cpp
+        src/cpu/gpw/internal/rvv10_kernel_data.cpp
+        src/cpu/gpw/internal/poisson_fft.cpp
+        src/cpu/gpw/internal/hartree_grid.cpp
+        src/cpu/gpw/internal/grid_fft.cpp
+        src/cpu/gpw/internal/xc_grid_gga.cpp
+        src/cpu/gpw/internal/mt_poisson.cpp
+        src/cpu/gpw/internal/kpoints.cpp
+        src/cpu/gpw/internal/ks_grid_build.cpp
+        src/cpu/gpw/internal/product_collint.cpp
+        src/cpu/gpw/gpw_solver.cpp
+        src/cpu/gpw/bands_dos.cpp
+        src/cpu/gpw/periodic_wannier.cpp
+        src/cpu/gpw/berry_polarization.cpp
+        src/cpu/gpw/internal/gpw_forces.cpp
+        src/cpu/gpw/internal/gpw_stress.cpp
+        src/cpu/gpw/internal/mp2_kernels.cpp
+        src/cpu/gpw/mp2.cpp
+        src/cpu/gpw/rpa.cpp
+        src/cpu/gpw/g0w0.cpp
+        src/cpu/gpw/gpw_evaluator.cpp
+    )
+    # CUDA GPW foothold: Γ-point device Poisson/FFT + Padé LDA XC grid
+    # + product ρ collocate / V·shape integrate + composed KS chain
+    # stage with closed-shell PBE-GGA (spectral ∇ρ / −∇·flux) +
+    # multi-grid product collocate/integrate (spectral prolong/restrict;
+    # not full method product).
+    # Gated on CUDA so OFF builds exclude sources entirely (iron law 8).
+    if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
-            src/cpu/gpw/internal/fft_cache.cpp
-            # Nonlocal grid correlation uses GPW FFTs and compressed kernels,
-            # not the molecular dispersion path shared with Gaussian SCF.
-            src/cpu/gpw/internal/vdw_df.cpp
-            src/cpu/gpw/internal/vdw_df_kernel_data.cpp
-            src/cpu/gpw/internal/rvv10.cpp
-            src/cpu/gpw/internal/rvv10_kernel_data.cpp
-            src/cpu/gpw/internal/poisson_fft.cpp
-            src/cpu/gpw/internal/hartree_grid.cpp
-            src/cpu/gpw/internal/grid_fft.cpp
-            src/cpu/gpw/internal/xc_grid_gga.cpp
-            src/cpu/gpw/internal/mt_poisson.cpp
-            src/cpu/gpw/internal/kpoints.cpp
-            src/cpu/gpw/internal/ks_grid_build.cpp
-            src/cpu/gpw/internal/product_collint.cpp
-            src/cpu/gpw/gpw_solver.cpp
-            src/cpu/gpw/bands_dos.cpp
-            src/cpu/gpw/periodic_wannier.cpp
-            src/cpu/gpw/berry_polarization.cpp
-            src/cpu/gpw/internal/gpw_forces.cpp
-            src/cpu/gpw/internal/gpw_stress.cpp
-            src/cpu/gpw/internal/mp2_kernels.cpp
-            src/cpu/gpw/mp2.cpp
-            src/cpu/gpw/rpa.cpp
-            src/cpu/gpw/g0w0.cpp
-            src/cpu/gpw/gpw_evaluator.cpp
+            src/cuda/gpw/internal/poisson_fft.cu
+            src/cuda/xc/xc_pade.cu
+            src/cuda/gpw/internal/product_collocate.cu
+            src/cuda/gpw/internal/product_integrate.cu
+            src/cuda/gpw/internal/spectral_fft.cu
+            src/cuda/gpw/internal/multigrid_transfer.cu
+            src/cuda/gpw/internal/ks_chain.cu
+            src/cuda/gpw/internal/gpw_forces.cu
+            src/cuda/gpw/internal/ao_diis_eigen.cu
+            src/cuda/gpw/internal/product_weight_pack.cu
+            src/cuda/gpw/internal/kpoint_collocate.cu
+            src/cuda/gpw/internal/kpoint_integrate.cu
+            src/cuda/gpw/internal/kpoint_diis_eigen.cu
+            src/cuda/gpw/internal/kpoint_stvnl.cu
+            src/cuda/gpw/gpw_solver.cu
         )
-        # CUDA GPW foothold: Γ-point device Poisson/FFT + Padé LDA XC grid
-        # + product ρ collocate / V·shape integrate + composed KS chain
-        # stage with closed-shell PBE-GGA (spectral ∇ρ / −∇·flux) +
-        # multi-grid product collocate/integrate (spectral prolong/restrict;
-        # not full method product).
-        # Gated on CUDA so OFF builds exclude sources entirely (iron law 8).
-        if(ATV_BUILD_GPU)
-            target_sources(atomiverse PRIVATE
-                src/cuda/gpw/internal/poisson_fft.cu
-                src/cuda/xc/xc_pade.cu
-                src/cuda/gpw/internal/product_collocate.cu
-                src/cuda/gpw/internal/product_integrate.cu
-                src/cuda/gpw/internal/spectral_fft.cu
-                src/cuda/gpw/internal/multigrid_transfer.cu
-                src/cuda/gpw/internal/ks_chain.cu
-                src/cuda/gpw/internal/gpw_forces.cu
-                src/cuda/gpw/internal/ao_diis_eigen.cu
-                src/cuda/gpw/internal/product_weight_pack.cu
-                src/cuda/gpw/internal/kpoint_collocate.cu
-                src/cuda/gpw/internal/kpoint_integrate.cu
-                src/cuda/gpw/internal/kpoint_diis_eigen.cu
-                src/cuda/gpw/internal/kpoint_stvnl.cu
-                src/cuda/gpw/gpw_solver.cu
-            )
-            if(ATV_BUILD_CUDA)
-                target_link_libraries(atomiverse PUBLIC CUDA::cufft)
-            endif()
-            message(STATUS "GPW: CUDA Γ Poisson + Padé/PBE KS chain + multigrid + public GpwDft product enabled")
+        if(ATV_BUILD_CUDA)
+            target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
+        message(STATUS "GPW: CUDA Γ Poisson + Padé/PBE KS chain + multigrid + public GpwDft product enabled")
     endif()
     # vdW-DF kernel tables ship zlib-compressed (float32); inflate at first use.
     find_package(ZLIB REQUIRED)

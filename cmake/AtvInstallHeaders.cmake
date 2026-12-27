@@ -102,7 +102,7 @@ function(atv_install_headers target)
     # Driver template names CUDA-free contracts even in CPU-only builds;
     # OutcomePolicy uses MC's transaction record independently of the MC driver.
     set(shared
-        "^cuda/(component/(component|context)\\.cuh|device/timer\\.h|driver/driver_node\\.h|frame/(frame|box|types)\\.cuh)$"
+        "^cuda/(component/(component|context)\\.cuh|driver/driver_node\\.h|frame/(frame|box|types)\\.cuh)$"
         "^cpu/montecarlo/transaction\\.h$"
         "^cpu/neighbor/pair_list\\.h$"
         "^cpu/potentials/force_scratch\\.h$"

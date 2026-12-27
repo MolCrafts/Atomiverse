@@ -84,9 +84,7 @@
 #include "atomiverse/cpu/observe/multipole.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace {
 
@@ -1701,7 +1699,6 @@ void bind_scf(nb::module_& m) {
             info["compiler"] =
                 ATV_HF_CXX_COMPILER_ID " " ATV_HF_CXX_COMPILER_VERSION;
 #endif
-#ifdef _OPENMP
             int observed = 1;
             {
                 nb::gil_scoped_release release;
@@ -1715,12 +1712,6 @@ void bind_scf(nb::module_& m) {
             info["openmp_version"] = _OPENMP;
             info["openmp_threads"] = observed;
             info["openmp_max_threads"] = omp_get_max_threads();
-#else
-            info["openmp"] = false;
-            info["openmp_version"] = 0;
-            info["openmp_threads"] = 1;
-            info["openmp_max_threads"] = 1;
-#endif
             return info;
         },
         "Actual CPU HF compiler and OpenMP runtime configuration.");
