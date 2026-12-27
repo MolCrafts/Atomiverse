@@ -74,14 +74,14 @@ TEST(DihedralMultiHarmonic,
     term.build({ctx, f});
     f.meta.get(kEnergy) = 7;
     f.meta.get(kEnergyDihedral) = 3;
-    f.span(kAtom_fx)[0] = 11;
+    f.span(kAtom_fz)[0] = 11;
     f.span(kAtom_z)[0] += 0.2;
     for (int bad : {-1, 1}) {
         f.span(kAtom_dihedral_type)(2, 0) = bad;
         EXPECT_THROW(term.launch(launch), std::invalid_argument);
         EXPECT_EQ(f.meta.get(kEnergy), 7);
         EXPECT_EQ(f.meta.get(kEnergyDihedral), 3);
-        EXPECT_EQ(f.span(kAtom_fx)[0], 11);
+        EXPECT_EQ(f.span(kAtom_fz)[0], 11);
     }
     f.span(kAtom_dihedral_type)(2, 0) = 0;
     term.launch(launch);
@@ -104,5 +104,17 @@ TEST(DihedralMultiHarmonic, LaunchAcceptsZeroAndEmptyRowsWithActiveRows) {
     f.meta.get(kEnergy) = 0;
     term.launch({ctx, f, 0, 0});
     EXPECT_EQ(f.meta.get(kEnergy), 2);
+    term.destroy({ctx, f});
+}
+
+TEST(DihedralMultiHarmonic, LaunchChecksPartnersEvenForInactiveRows) {
+    auto f = pot_test::make_all_trans_alkane(4, 20);
+    f.span(kAtom_dihedral_atom)(1, 0) = 99;
+    cpu::Context ctx;
+    cpu::DihedralMultiHarmonic term({{0., 0.}});
+    term.build({ctx, f});
+    EXPECT_THROW(term.launch({ctx, f, 0, 0}), std::runtime_error);
+    f.span(kAtom_dihedral_atom)(1, 0) = 0;
+    EXPECT_NO_THROW(term.launch({ctx, f, 0, 0}));
     term.destroy({ctx, f});
 }

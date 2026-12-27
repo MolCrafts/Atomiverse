@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -96,16 +97,12 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
                 "check topology tags and increase the communication halo");
         }
         invalid = errors[1];
-    } else
-#endif
-        if (cache_.dropped_at_build) {
-        try {
-            cache_.require_complete(ctx, "DihedralMultiHarmonic");
-        } catch (...) {
-            cache_.clear();
-            throw;
-        }
     }
+#endif
+    // On a single rank, retire the failed cache before reporting the drop.
+    if (cache_.dropped_at_build)
+        std::exchange(cache_, {})
+            .require_complete(ctx, "DihedralMultiHarmonic");
     if (invalid != valid) {
         cache_.clear();
         throw std::invalid_argument(
