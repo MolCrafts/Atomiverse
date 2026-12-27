@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/vibration/hessian_diagonalizer.h"
 
 #include "atomiverse/cpu/vibration/internal/rigid_basis.h"
+#include "atomiverse/cpu/vibration/internal/soft_modes.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -208,26 +209,45 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
         dim * std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
     // The displacement pass is complete. Reuse its force scratch.
     auto& displacement = ws_->f_plus;
-    for (int i = 0; i < n_modes; ++i) {
-        double lambda = force_const_au(i);
-        if (std::abs(lambda) < soft) {
-            long double norm = 0;
-            for (int j = 0; j < dim; ++j) {
-                const long double q = mode(j, i);
-                displacement[j] = mode(j, i) / std::sqrt(mass[j / 3]);
-                norm += q * q;
-            }
-            long double curvature = 0;
-            for (int j = 0; j < dim; ++j) {
-                long double row = 0;
-                for (int k = 0; k < dim; ++k)
-                    row += static_cast<long double>(ws_->hessian(j, k))
-                           * displacement[k];
-                curvature += displacement[j] * row;
-            }
-            lambda = static_cast<double>(
-                curvature / norm * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2);
+    auto curvature = [&](int left, int right) {
+        for (int j = 0; j < dim; ++j)
+            displacement[j] = mode(j, right) / std::sqrt(mass[j / 3]);
+        internal::Curvature sum{};
+        for (int j = 0; j < dim; ++j) {
+            internal::Curvature row{};
+            for (int k = 0; k < dim; ++k)
+                row = row
+                      + internal::Curvature{ws_->hessian(j, k), 0, 0}.scaled(
+                          displacement[k]);
+            double q = mode(j, left);
+            row.norm = q * q;
+            sum = sum + row.scaled(q / std::sqrt(mass[j / 3]));
         }
+        return sum;
+    };
+    // Preserve the original spectral gaps until all pair choices are made.
+    for (int i = 0; i < n_modes; ++i) {
+        ws_->frequencies(i) = force_const_au(i);
+        if (std::abs(force_const_au(i)) >= soft)
+            continue;
+        auto a = curvature(i, i);
+        if (!internal::soft_pair(force_const_au.data(), n_modes, i, soft)) {
+            ws_->frequencies(i) = a.value();
+            continue;
+        }
+        internal::SoftRotation rot(a, curvature(i, i + 1),
+                                   curvature(i + 1, i + 1));
+        ws_->frequencies(i) = rot.first;
+        ws_->frequencies(i + 1) = rot.second;
+        for (int j = 0; j < dim; ++j) {
+            double x = mode(j, i), y = mode(j, i + 1);
+            mode(j, i) = rot.c * x - rot.s * y;
+            mode(j, i + 1) = rot.s * x + rot.c * y;
+        }
+        ++i;
+    }
+    for (int i = 0; i < n_modes; ++i) {
+        const double lambda = ws_->frequencies(i);
         // A refined near-degenerate pair can exchange order.
         int pos = i;
         while (pos > 0 && lambda < force_const_au(pos - 1)) {

@@ -10,9 +10,9 @@ import gc
 import json
 from pathlib import Path
 
-import numpy as np
-import molpy
 import atomiverse as av
+import molpy
+import numpy as np
 from atomiverse._binding import _cpp
 
 Z = {"H": 1, "C": 6, "N": 7, "O": 8}
@@ -21,6 +21,8 @@ MASS = {"H": 1.008, "C": 12.011, "N": 14.007, "O": 15.999}
 
 def frame_for(pin):
     frame, atoms = molpy.Frame(), molpy.Block()
+    # Metal preserves the pins in eV and Å. The MD timestep is 0.01 fs in ps.
+    frame.meta["units_style"] = "metal"
     xyz = np.asarray(pin["coordinates_angstrom"], dtype=np.float64)
     for axis, key in enumerate(("x", "y", "z")):
         atoms.insert(key, np.ascontiguousarray(xyz[:, axis]))
@@ -59,10 +61,87 @@ def check_pin(method, frame, pin, force=True):
         near(np.asarray(result.forces_ev_a).reshape(-1, 3), pin["forces_ev_angstrom"], 1e-5)
 
 
+def exhaust_budget(method, frame, budget):
+    method.max_iter = budget
+    before = columns(frame, ("fx", "fy", "fz")).copy()
+    try:
+        method.forces(frame)
+    except (RuntimeError, ValueError) as error:
+        assert "budget" in str(error).lower() or "iteration" in str(error).lower()
+    else:
+        raise AssertionError(f"unexpected convergence with budget {budget}")
+    near(columns(frame, ("fx", "fy", "fz")), before, 0)
+    if budget > 0:  # Zero is rejected during control validation, before SCF.
+        result = method.last_result()
+        assert not result.converged and result.iterations == budget
+        assert len(result.forces_ev_a) == 0
+
+
 def boundaries(pin, device):
     method, frame = method_for(pin, device), frame_for(pin)
     force = method.forces(frame)
     check_pin(method, frame, pin)
+    # Each backend determines its own first converged iteration from a cold start.
+    k = method.last_result().iterations
+    assert k > 1
+    cold = method_for(pin, device)
+    exhaust_budget(cold, frame_for(pin), k - 1)
+    assert not cold.has_density()
+    # At k - 1 these fixtures already meet the energy pin despite the SCF failure.
+    near(cold.last_result().total_energy_ev, pin["total_energy_ev"], 1e-6)
+    if device == "cuda":
+        near(cold.last_result().heat_of_formation_kcal_mol, pin["heat_of_formation_kcal_mol"], 1e-6)
+    for budget in (k, k + 1):
+        cold, fresh = method_for(pin, device), frame_for(pin)
+        cold.max_iter = budget
+        cold.forces(fresh)
+        assert cold.last_result().iterations == k
+        check_pin(cold, fresh, pin)
+    print(f"PASS {device} {pin['method']} {pin['elements']} cold convergence k={k}")
+    if device == "cuda":
+        # Same absolute limits as the C++ NDDO CPU twin.
+        cpu = method_for(pin, "cpu")
+        cpu.forces(frame_for(pin))
+        twin, result = cpu.last_result(), method.last_result()
+        near(result.total_energy_ev, twin.total_energy_ev, 1e-8)
+        near(result.heat_of_formation_kcal_mol, twin.heat_of_formation_kcal_mol, 1e-6)
+        near(result.mulliken_charges, twin.mulliken_charges, 1e-8)
+        near(result.forces_ev_a, twin.forces_ev_a, 1e-7)
+        print(json.dumps({
+            "method": pin["method"], "elements": pin["elements"],
+            "density_tol": 1e-10,
+            "heat_difference": result.heat_of_formation_kcal_mol - twin.heat_of_formation_kcal_mol,
+            "charge_difference": (np.asarray(result.mulliken_charges) - twin.mulliken_charges).tolist(),
+            "energy_difference": result.total_energy_ev - twin.total_energy_ev,
+            "force_difference": (np.asarray(result.forces_ev_a) - twin.forces_ev_a).tolist(),
+        }))
+        np.testing.assert_allclose(result.total_energy_ev, twin.total_energy_ev,
+                                   rtol=1e-9, atol=0, equal_nan=False)
+
+        np.testing.assert_allclose(result.forces_ev_a, twin.forces_ev_a,
+                                   rtol=1e-9, atol=0, equal_nan=False)
+
+        # Forces are first order in the remaining density error. Use fresh
+        # solves so neither backend inherits the earlier stopping density.
+        precise = []
+        for backend in ("cpu", "cuda"):
+            solver = method_for(pin, backend)
+            solver.density_tol = 1e-14
+            fresh = frame_for(pin)
+            solver.forces(fresh)
+            check_pin(solver, fresh, pin)
+            precise.append(solver.last_result())
+        reference, actual = precise
+        print(json.dumps({
+            "method": pin["method"], "elements": pin["elements"],
+            "density_tol": 1e-14,
+            "energy_difference": actual.total_energy_ev - reference.total_energy_ev,
+            "force_difference": (np.asarray(actual.forces_ev_a) - reference.forces_ev_a).tolist(),
+        }))
+        np.testing.assert_allclose(actual.total_energy_ev, reference.total_energy_ev,
+                                   rtol=1e-9, atol=0, equal_nan=False)
+        np.testing.assert_allclose(actual.forces_ev_a, reference.forces_ev_a,
+                                   rtol=1e-9, atol=0, equal_nan=False)
     preserved = np.array(force, copy=True)
     assert method.run(frame) is None
     check_pin(method, frame, pin, force=False)
@@ -77,17 +156,13 @@ def boundaries(pin, device):
     gc.collect()
     method.forces(frame)
     check_pin(method, frame, pin)
-    # Explicit finite-budget failure leaves the public object retryable.
-    method.max_iter = 0
-    try:
+    # Even an accepted density cannot bypass the first infinite energy change.
+    for budget in (1, 0):
+        exhaust_budget(method, frame, budget)
+        assert method.has_density()
+        method.max_iter = 1000
         method.forces(frame)
-    except (RuntimeError, ValueError) as error:
-        assert "budget" in str(error).lower() or "iteration" in str(error).lower()
-    else:
-        raise AssertionError("zero iteration budget unexpectedly succeeded")
-    method.max_iter = 1000
-    method.forces(frame)
-    check_pin(method, frame, pin)
+        check_pin(method, frame, pin)
     av.single_point(frame, method, device=device)
     check_pin(method, frame, pin)
 
@@ -95,6 +170,7 @@ def boundaries(pin, device):
 def copy_state(frame):
     """Independent Frame storage, including the old force passed to a restart."""
     copied, atoms = molpy.Frame(), molpy.Block()
+    copied.meta["units_style"] = frame.meta["units_style"]
     for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz", "mass", "atomic_number"):
         atoms.insert(key, np.array(frame["atoms"][key], copy=True))
     copied["atoms"] = atoms
@@ -200,9 +276,11 @@ def composition(pin, device, pins):
         print(f"SKIP {device} MD binding not built")
     if hasattr(_cpp, "Minimize") and (device == "cpu" or hasattr(_cpp, "_CudaMinimize")):
         frame, method = frame_for(pin), method_for(pin, device)
+        # CUDA SD scales acceleration, so 0.01 fs² becomes 1e-8 ps² in metal.
+        # LBFGS uses Å²/eV and has no time factor.
         optimizer = (av.LBFGS(alpha0=.01) if device == "cpu" else
-                     av.SteepestDescent(alpha=.01, device=device))
-        minimize = av.Minimize(device=device, units="metal")
+                     av.SteepestDescent(alpha=1e-8, device=device))
+        minimize = av.Minimize(units="metal", device=device)
         minimize.set_optimizer(optimizer)
         minimize.set_evaluator(method)
         minimize.add_criterion(av.ForceConverged(1e-10))

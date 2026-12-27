@@ -4,8 +4,9 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_diis_eigen.cuh"
 
-#include "atomiverse/cpu/linalg/pulay_coefficients.h"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "eigen_commit.cuh"
+#include "pulay.cuh"
 
 #include <atomiverse/cuda/device/compat/cuComplex.h>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
@@ -39,43 +40,10 @@ void check_cublas(cublasStatus_t s, const char* what) {
 }
 
 void check_cusolver(cusolverStatus_t s, const char* what) {
-    if (s != CUBLAS_STATUS_SUCCESS)
+    if (s != CUSOLVER_STATUS_SUCCESS)
         throw std::runtime_error(std::string("KpointDiisEigenDevice: ") + what
                                  + " cusolver status="
                                  + std::to_string(int(s)));
-}
-
-/// Host solve of the real Pulay system (same coefficients as AoDiisEigenDevice).
-bool solve_pulay_host(const std::vector<double>& Bmm, int m,
-                      std::vector<double>& c_out) {
-    if (m < 1 || static_cast<int>(Bmm.size()) < m * m)
-        return false;
-    c_out.resize(static_cast<std::size_t>(m));
-    return cpu::linalg::try_pulay_coefficients(Bmm.data(), m, c_out.data());
-}
-
-/// y = Σ_i c_i hist[slot_i] for complex circular history (one thread / element).
-__global__ void
-weighted_sum_cplx_hist_kernel(cuDoubleComplex* __restrict__ y,
-                              const cuDoubleComplex* __restrict__ hist,
-                              const double* __restrict__ c, int nn, int m,
-                              int hist_start, int max_vectors, int nk, int ik) {
-    const int idx = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-    if (idx >= nn)
-        return;
-    double re = 0.0, im = 0.0;
-    for (int i = 0; i < m; ++i) {
-        const int slot = (hist_start + i) % max_vectors;
-        // hist layout: [slot][ik][nn]
-        const size_t base = (static_cast<size_t>(slot) * static_cast<size_t>(nk)
-                             + static_cast<size_t>(ik))
-                            * static_cast<size_t>(nn);
-        const cuDoubleComplex v = hist[base + static_cast<size_t>(idx)];
-        const double ci = c[i];
-        re += ci * cuCreal(v);
-        im += ci * cuCimag(v);
-    }
-    y[idx] = make_cuDoubleComplex(re, im);
 }
 
 /// Device row-major → column-major transpose for n×n (or rows×cols) complex.
@@ -180,8 +148,6 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
     occ_factor_ = occ_factor;
     weights_ = weights;
     m_k_.assign(static_cast<size_t>(nk), 0);
-    hist_count_ = 0;
-    hist_start_ = 0;
 
     const size_t nn = static_cast<size_t>(n) * n;
     const size_t nm = static_cast<size_t>(n) * max_m;
@@ -239,10 +205,10 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
                    "malloc H_hist");
         check_cuda(ATV::cuda::device_malloc(&d_e_hist_, e_bytes),
                    "malloc e_hist");
-        check_cuda(
-            ATV::cuda::device_malloc(&d_c_, static_cast<size_t>(max_vectors_)
-                                                * sizeof(double)),
-            "malloc c");
+        check_cuda(ATV::cuda::device_malloc(&d_c_, pulay_bytes(max_vectors_)),
+                   "allocate Pulay workspace");
+        check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_),
+                   "initialize Pulay history");
         check_cuda(cudaMemsetAsync(d_H_hist_, 0, h_bytes, stream_),
                    "zero H_hist");
         check_cuda(cudaMemsetAsync(d_e_hist_, 0, e_bytes, stream_),
@@ -255,6 +221,15 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
     check_cublas(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST),
                  "cublasSetPointerMode");
     cublas_ = blas;
+#ifndef ATV_GPU_HIP
+    // Large GEMMs can otherwise capture pool allocations, which are
+    // forbidden inside a CUDA conditional node. Bind after setting the stream.
+    constexpr size_t bytes = 4 * 1024 * 1024;
+    check_cuda(ATV::cuda::device_malloc(&d_blas_work_, bytes),
+               "allocate cuBLAS workspace");
+    check_cublas(cublasSetWorkspace(blas, d_blas_work_, bytes),
+                 "bind cuBLAS workspace");
+#endif
 
     cusolverDnHandle_t sol;
     check_cusolver(cusolverDnCreate(&sol), "cusolverDnCreate");
@@ -262,6 +237,7 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
     cusolver_ = sol;
 
     // Workspace for largest possible m (max_m).
+#ifdef ATV_GPU_HIP
     int lwork = 0;
     check_cusolver(cusolverDnZheevd_bufferSize(
                        sol, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
@@ -272,6 +248,7 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
                    &d_sy_work_, static_cast<size_t>(sy_lwork_) * sizeof(Cplx)),
                "malloc zheevd work");
 
+#endif
     built_ = true;
 }
 
@@ -279,7 +256,16 @@ void KpointDiisEigenDevice::destroy() {
     if (cublas_) {
         cublasDestroy(static_cast<cublasHandle_t>(cublas_));
         cublas_ = nullptr;
+        cudaFree(d_blas_work_);
+        d_blas_work_ = nullptr;
     }
+#ifndef ATV_GPU_HIP
+    if (solver_params_) {
+        cusolverDnDestroyParams(
+            static_cast<cusolverDnParams_t>(solver_params_));
+        solver_params_ = nullptr;
+    }
+#endif
     if (cusolver_) {
         cusolverDnDestroy(static_cast<cusolverDnHandle_t>(cusolver_));
         cusolver_ = nullptr;
@@ -325,7 +311,6 @@ void KpointDiisEigenDevice::destroy() {
     }
     stream_ = nullptr;
     nk_ = n_ = max_m_ = max_vectors_ = n_occ_ = 0;
-    hist_count_ = hist_start_ = 0;
     sy_lwork_ = 0;
     use_diis_ = false;
     built_ = false;
@@ -341,6 +326,11 @@ void KpointDiisEigenDevice::upload_SX_k(int ik, const Cplx* S_host,
     if (m_k < 1 || m_k > max_m_)
         throw std::invalid_argument(
             "KpointDiisEigenDevice::upload_SX_k: m_k out of range");
+#ifndef ATV_GPU_HIP
+    reserve_eigen<thrust::complex<double>>(
+        static_cast<cusolverDnHandle_t>(cusolver_), solver_params_, CUDA_C_64F,
+        m_k, d_Cp_[ik], d_eig_[ik], d_sy_work_, sy_lwork_, jacobi_blocks_);
+#endif
     m_k_[static_cast<size_t>(ik)] = m_k;
     host_rm_to_dev_cm_(S_host, d_S_[static_cast<size_t>(ik)], n_, n_);
     host_rm_to_dev_cm_(X_host, d_X_[static_cast<size_t>(ik)], n_, m_k);
@@ -359,8 +349,9 @@ void KpointDiisEigenDevice::download_P_k(int ik, Cplx* P_host) const {
 }
 
 void KpointDiisEigenDevice::reset() {
-    hist_count_ = 0;
-    hist_start_ = 0;
+    if (d_c_)
+        check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_),
+                   "reset Pulay history");
 }
 
 void KpointDiisEigenDevice::form_error_k_(int ik) {
@@ -412,24 +403,6 @@ void KpointDiisEigenDevice::form_error_k_(int ik) {
                  "zgemm X†CX");
 }
 
-double KpointDiisEigenDevice::err_norm_from_device_() const {
-    double nrm = 0.0;
-    for (int ik = 0; ik < nk_; ++ik) {
-        const int m = m_k_[static_cast<size_t>(ik)];
-        const int mm = m * m;
-        stage_.resize(static_cast<size_t>(mm));
-        check_cuda(cudaMemcpyAsync(stage_.data(),
-                                   d_err_[static_cast<size_t>(ik)],
-                                   static_cast<size_t>(mm) * sizeof(Cplx),
-                                   cudaMemcpyDeviceToHost, stream_),
-                   "D2H err");
-        check_cuda(cudaStreamSynchronize(stream_), "sync err");
-        for (const Cplx& v : stage_)
-            nrm = std::max(nrm, std::abs(v));
-    }
-    return nrm;
-}
-
 double
 KpointDiisEigenDevice::residual(const std::vector<const Cplx*>& H_hosts) {
     ensure_built_();
@@ -442,9 +415,14 @@ KpointDiisEigenDevice::residual(const std::vector<const Cplx*>& H_hosts) {
                 "KpointDiisEigenDevice::residual: null H_hosts[ik]");
         host_rm_to_dev_cm_(H_hosts[static_cast<size_t>(ik)],
                            d_H_[static_cast<size_t>(ik)], n_, n_);
-        form_error_k_(ik);
     }
-    return err_norm_from_device_();
+    const double* residual = residual_from_device();
+    double host;
+    check_cuda(cudaMemcpyAsync(&host, residual, sizeof(double),
+                               cudaMemcpyDeviceToHost, stream_),
+               "retrieve residual");
+    check_cuda(cudaStreamSynchronize(stream_), "sync residual");
+    return host;
 }
 
 void KpointDiisEigenDevice::ingest_H_k_device_rm(int ik, const void* d_H_rm) {
@@ -460,108 +438,40 @@ void KpointDiisEigenDevice::ingest_H_k_device_rm(int ik, const void* d_H_rm) {
     check_cuda(cudaGetLastError(), "cplx_rm_to_cm_kernel");
 }
 
-double KpointDiisEigenDevice::residual_from_device() {
+const double* KpointDiisEigenDevice::residual_from_device() {
     ensure_built_();
     for (int ik = 0; ik < nk_; ++ik)
         form_error_k_(ik);
-    return err_norm_from_device_();
+    auto* result = static_cast<double*>(d_t1_);
+    ATV_CUDA_CHECK(cudaMemsetAsync(result, 0, sizeof(double), stream_));
+    for (int k = 0; k < nk_; ++k) {
+        const int length = m_k_[k] * m_k_[k];
+        residual_max<<<grid_size(length), kDefaultBlock, 0, stream_>>>(
+            as_z(d_err_[k]), length, result);
+    }
+    check_cuda(cudaGetLastError(), "max complex residual");
+    return result;
 }
 
-void KpointDiisEigenDevice::diis_extrapolate_() {
+void KpointDiisEigenDevice::diis_extrapolate_(ScfControl* control) {
     if (!use_diis_)
         return;
-    auto handle = static_cast<cublasHandle_t>(cublas_);
-    const int nn = n_ * n_;
-    const int mm_pad = max_m_ * max_m_;
-
-    int slot;
-    if (hist_count_ < max_vectors_) {
-        slot = (hist_start_ + hist_count_) % max_vectors_;
-        ++hist_count_;
-    } else {
-        slot = hist_start_;
-        hist_start_ = (hist_start_ + 1) % max_vectors_;
-    }
-
-    // Push (H_k, e_k) for every k into circular history.
-    for (int ik = 0; ik < nk_; ++ik) {
-        const size_t h_base =
-            (static_cast<size_t>(slot) * static_cast<size_t>(nk_)
-             + static_cast<size_t>(ik))
-            * static_cast<size_t>(nn);
-        const size_t e_base =
-            (static_cast<size_t>(slot) * static_cast<size_t>(nk_)
-             + static_cast<size_t>(ik))
-            * static_cast<size_t>(mm_pad);
-        check_cuda(cudaMemcpyAsync(as_z(d_H_hist_) + h_base,
-                                   d_H_[static_cast<size_t>(ik)],
-                                   static_cast<size_t>(nn) * sizeof(Cplx),
-                                   cudaMemcpyDeviceToDevice, stream_),
-                   "push H hist");
-        const int m = m_k_[static_cast<size_t>(ik)];
-        const int mm = m * m;
-        // Zero pad then copy m×m residual (col-major lda=m into mm_pad slot).
-        check_cuda(cudaMemsetAsync(as_z(d_e_hist_) + e_base, 0,
-                                   static_cast<size_t>(mm_pad) * sizeof(Cplx),
-                                   stream_),
-                   "zero e slot");
-        check_cuda(cudaMemcpyAsync(as_z(d_e_hist_) + e_base,
-                                   d_err_[static_cast<size_t>(ik)],
-                                   static_cast<size_t>(mm) * sizeof(Cplx),
-                                   cudaMemcpyDeviceToDevice, stream_),
-                   "push e hist");
-    }
-
-    const int mh = hist_count_;
-    if (mh < 2)
-        return; // warm-up: keep latest H
-
-    // B_ij = Σ_k |w_k| Re Tr(e_i† e_j), including signed quadratures.
-    std::vector<double> Bmm(static_cast<size_t>(mh * mh), 0.0);
-    for (int i = 0; i < mh; ++i) {
-        const int si = (hist_start_ + i) % max_vectors_;
-        for (int j = 0; j <= i; ++j) {
-            const int sj = (hist_start_ + j) % max_vectors_;
-            double val = 0.0;
-            for (int ik = 0; ik < nk_; ++ik) {
-                const int m = m_k_[static_cast<size_t>(ik)];
-                const int mm = m * m;
-                const size_t bi =
-                    (static_cast<size_t>(si) * static_cast<size_t>(nk_)
-                     + static_cast<size_t>(ik))
-                    * static_cast<size_t>(mm_pad);
-                const size_t bj =
-                    (static_cast<size_t>(sj) * static_cast<size_t>(nk_)
-                     + static_cast<size_t>(ik))
-                    * static_cast<size_t>(mm_pad);
-                cuDoubleComplex zdot = make_cuDoubleComplex(0.0, 0.0);
-                check_cublas(cublasZdotc(handle, mm, as_z(d_e_hist_) + bi, 1,
-                                         as_z(d_e_hist_) + bj, 1, &zdot),
-                             "zdotc e_i e_j");
-                val +=
-                    std::abs(weights_[static_cast<size_t>(ik)]) * cuCreal(zdot);
-            }
-            Bmm[static_cast<size_t>(i * mh + j)] = val;
-            Bmm[static_cast<size_t>(j * mh + i)] = val;
-        }
-    }
-    std::vector<double> c_host;
-    if (!solve_pulay_host(Bmm, mh, c_host))
-        return; // singular → keep latest H
-    check_cuda(cudaMemcpyAsync(d_c_, c_host.data(),
-                               static_cast<size_t>(mh) * sizeof(double),
-                               cudaMemcpyHostToDevice, stream_),
-               "H2D c");
-    for (int ik = 0; ik < nk_; ++ik) {
-        const int blocks = grid_size(nn, kDefaultBlock);
-        weighted_sum_cplx_hist_kernel<<<blocks, kDefaultBlock, 0, stream_>>>(
-            as_z(d_H_[static_cast<size_t>(ik)]), as_z(d_H_hist_), d_c_, nn, mh,
-            hist_start_, max_vectors_, nk_, ik);
-        check_cuda(cudaGetLastError(), "weighted_sum_cplx_hist");
-    }
+    Pulay mixer(stream_, max_vectors_, control, d_c_);
+    const size_t nn = 2ull * n_ * n_, pad = 2ull * max_m_ * max_m_;
+    auto* hh = static_cast<double*>(d_H_hist_);
+    auto* eh = static_cast<double*>(d_e_hist_);
+    for (int k = 0; k < nk_; ++k)
+        mixer.push(static_cast<double*>(d_H_[k]), hh + k * nn, nn, nk_ * nn,
+                   static_cast<double*>(d_err_[k]), eh + k * pad,
+                   2 * m_k_[k] * m_k_[k], nk_ * pad, std::abs(weights_[k]));
+    // KDiis::step rejects near-dependent histories before extrapolation.
+    mixer.solve(1e-14);
+    for (int k = 0; k < nk_; ++k)
+        mixer.mix(static_cast<double*>(d_H_[k]), hh + k * nn, nn, nk_ * nn);
 }
 
-void KpointDiisEigenDevice::diagonalize_and_density_k_(int ik) {
+void KpointDiisEigenDevice::diagonalize_and_density_k_(int ik,
+                                                       ScfControl* control) {
     auto handle = static_cast<cublasHandle_t>(cublas_);
     auto sol = static_cast<cusolverDnHandle_t>(cusolver_);
     const int n = n_;
@@ -586,45 +496,67 @@ void KpointDiisEigenDevice::diagonalize_and_density_k_(int ik) {
                              d_X, n, t1, n, &zero, d_Cp, m),
                  "zgemm X†HX");
 
+    auto* levels = static_cast<double*>(d_t3_);
+#ifdef ATV_GPU_HIP
     check_cusolver(cusolverDnZheevd(sol, CUSOLVER_EIG_MODE_VECTOR,
-                                    CUBLAS_FILL_MODE_LOWER, m, d_Cp, m, d_eig,
+                                    CUBLAS_FILL_MODE_LOWER, m, d_Cp, m, levels,
                                     as_z(d_sy_work_), sy_lwork_, d_info_),
                    "zheevd");
-    int info = 0;
-    check_cuda(cudaMemcpyAsync(&info, d_info_, sizeof(int),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H zheevd info");
-    check_cuda(cudaStreamSynchronize(stream_), "sync zheevd info");
-    if (info != 0)
-        throw std::runtime_error("KpointDiisEigenDevice: zheevd info="
-                                 + std::to_string(info)
-                                 + " at k=" + std::to_string(ik));
-
+#else
+    if (m > batched_rank_limit)
+        solve_jacobi<thrust::complex<double>>(m, d_Cp, d_sy_work_, levels,
+                                              d_info_, control, jacobi_blocks_,
+                                              stream_);
+    else
+        check_cusolver(cusolverDnXsyevBatched(
+                           sol, static_cast<cusolverDnParams_t>(solver_params_),
+                           CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
+                           CUDA_C_64F, d_Cp, m, CUDA_R_64F, levels, CUDA_C_64F,
+                           d_sy_work_, sy_lwork_, nullptr, 0, d_info_, 1),
+                       "XsyevBatched");
+#endif
+    if (control) {
+        latch_info<<<1, 1, 0, stream_>>>(control, d_info_);
+        check_cuda(cudaGetLastError(), "latch eigen status");
+    } else {
+        int info = 0;
+        check_cuda(cudaMemcpyAsync(&info, d_info_, sizeof(int),
+                                   cudaMemcpyDeviceToHost, stream_),
+                   "D2H zheevd info");
+        check_cuda(cudaStreamSynchronize(stream_), "sync zheevd info");
+        if (info != 0)
+            throw std::runtime_error("KpointDiisEigenDevice: zheevd info="
+                                     + std::to_string(info)
+                                     + " at k=" + std::to_string(ik));
+    }
     // C = X Cp  (n×m)
     check_cublas(cublasZgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, m, &one,
-                             d_X, n, d_Cp, m, &zero, d_C, n),
+                             d_X, n, d_Cp, m, &zero, t1, n),
                  "zgemm X Cp");
 
     // P = occ * C_occ * C_occ†
     if (n_occ_ <= 0) {
-        check_cuda(cudaMemsetAsync(d_P, 0,
+        check_cuda(cudaMemsetAsync(as_z(d_t2_), 0,
                                    static_cast<size_t>(n) * n * sizeof(Cplx),
                                    stream_),
                    "zero P");
-        return;
+    } else {
+        const int nfill = std::min(n_occ_, m);
+        const cuDoubleComplex fac = make_cuDoubleComplex(occ_factor_, 0.0);
+        check_cublas(cublasZgemm(handle, CUBLAS_OP_N, CUBLAS_OP_C, n, n, nfill,
+                                 &fac, t1, n, t1, n, &zero, as_z(d_t2_), n),
+                     "zgemm P=Cocc Cocc†");
     }
-    const int nfill = std::min(n_occ_, m);
-    const cuDoubleComplex fac = make_cuDoubleComplex(occ_factor_, 0.0);
-    check_cublas(cublasZgemm(handle, CUBLAS_OP_N, CUBLAS_OP_C, n, n, nfill,
-                             &fac, d_C, n, d_C, n, &zero, d_P, n),
-                 "zgemm P=Cocc Cocc†");
+    commit_eigen<<<(n * n + 255) / 256, 256, 0, stream_>>>(
+        control, n, m, as_z(d_t2_), t1, levels, d_P, d_C, d_eig);
+    check_cuda(cudaGetLastError(), "commit eigenspace");
 }
 
-void KpointDiisEigenDevice::advance() {
+void KpointDiisEigenDevice::advance(ScfControl* control) {
     ensure_built_();
-    diis_extrapolate_();
+    diis_extrapolate_(control);
     for (int ik = 0; ik < nk_; ++ik)
-        diagonalize_and_density_k_(ik);
+        diagonalize_and_density_k_(ik, control);
 }
 
 double KpointDiisEigenDevice::step(const std::vector<const Cplx*>& H_hosts) {

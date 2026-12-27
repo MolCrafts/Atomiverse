@@ -101,11 +101,51 @@ def test_rebuild_infers_occupations(h):
         method.forces(frame)
 
 
+def test_build_validates_neutral_spin_counts_before_caching(h):
+    method = GpwDft([h], 80, "PBE", n_alpha=1)
+    atom = hydrogen((1,))
+    method.build(atom)
+    assert method.run(atom).mulliken_spin == pytest.approx([1], abs=1e-8)
+    with pytest.raises(ValueError, match=r"n_alpha .* n_beta .*valence.*2"):
+        method.build(hydrogen())
+    with pytest.raises(RuntimeError, match="build"):
+        method.run(atom)
+
+
+@pytest.mark.parametrize(("alpha", "beta"), [(2, 1), (1, 2)])
+def test_run_signed_spin_snapshot(h, alpha, beta):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.ortho([6.35012653104, 5.82094932012, 5.2917721092])
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+    atoms.insert("mass", np.full(3, 1.008))
+    for axis, values in zip(
+        "xyz", ([1.2, 2.1, 1.6], [1.1, 1.6, 2.25], [1.0, 1.3, 1.8])
+    ):
+        atoms.insert(axis, np.array(values))
+    frame["atoms"] = atoms
+    method = GpwDft(
+        [h], 80, "PBE", n_alpha=alpha, n_beta=beta, tol=1e-10, eps_default=1e-10
+    )
+    method.build(frame)
+    snapshot = method.run(frame)
+    spin = snapshot.mulliken_spin
+    assert snapshot.converged and len(spin) == 3
+    assert sum(spin) == pytest.approx(alpha - beta, abs=1e-8)
+    with pytest.raises(AttributeError):
+        snapshot.mulliken_spin = []
+    frame["atoms"]["x"][0] += 0.01
+    assert method.run(frame).mulliken_spin != spin
+    assert snapshot.mulliken_spin == spin
+
+
 def test_run_preserves_forces_and_returns_snapshot(h):
     method = GpwDft([h], 80, "PBEsol")
     frame = hydrogen()
     method.build(frame)
     result = method.run(frame)
+    assert result.mulliken_spin == []
     energy = result.e_total
     assert result.converged and result.iters > 0
     assert frame.meta["energy"] == pytest.approx(energy * 27.211386245988)
@@ -241,6 +281,8 @@ def test_spectral_inputs(h):
         dict(k_mesh=(1, 1, -2)),
         dict(k_points=[(0, 0, 0)]),
         dict(n_beta=-1),
+        dict(n_alpha=-1),
+        dict(n_alpha=2**31 - 1, n_beta=1),
         dict(degauss_ry=np.nan),
         dict(residual_tol=0),
     ):

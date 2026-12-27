@@ -12,15 +12,17 @@ from ._sites import VirtualSites as VirtualSites
 
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
-ClassicalPolarization = _cpp.ClassicalPolarization
 ConstPotBO = _cpp.ConstPotBO
 ElastanceObserver = _cpp.ElastanceObserver
 FixGravity = _cpp.FixGravity
 FixLincs = _cpp.FixLincs
+FixLineForce = _cpp.FixLineForce
 FixOscillatingEfield = _cpp.FixOscillatingEfield
+FixPlaneForce = _cpp.FixPlaneForce
 FixRattle = _cpp.FixRattle
 FixSettle = _cpp.FixSettle
 FixShake = _cpp.FixShake
+FixSMD = _cpp.FixSMD
 FixSpringSelf = _cpp.FixSpringSelf
 FixViscous = _cpp.FixViscous
 FixWallLJ1043 = _cpp.FixWallLJ1043

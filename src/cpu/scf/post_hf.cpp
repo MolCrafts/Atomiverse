@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/scf/internal/ccsd_gradient.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
+#include "atomiverse/cpu/scf/internal/cvs_eom_ip.h"
 #include "atomiverse/cpu/scf/internal/dispersion.h"
 #include "atomiverse/cpu/scf/internal/eom_cc2_pack.h"
 #include "atomiverse/cpu/scf/internal/eom_ea_ccsd_pack.h"
@@ -251,6 +252,8 @@ class OrbitalGradientConverged : public cpu::Criterion {
     void launch(const cpu::LaunchContext&) override {}
 
     ATV::Verdict verdict(const cpu::LoopState& state) override {
+        if (cycle_->rejected)
+            return ATV::Verdict::Continue;
         if (cycle_->bfgs && !cycle_->pairs.empty()) {
             const auto& bfgs = *cycle_->bfgs;
             if (!(bfgs.energy_change < bfgs.energy_tol
@@ -646,15 +649,18 @@ CASSCFResult CASSCF<Method>::finish(Frame& frame, int executed, int cap,
             + std::to_string(cap)
             + " macro iterations (orb_tol=" + std::to_string(orb_tol) + ").");
     }
-    const CasscfCycle& cycle = *loop_->cycle;
+    CasscfCycle& cycle = *loop_->cycle;
     executed_ = executed;
-    last_ = CASSCFResult{cycle.e_cas, cycle.e_cas - cycle.e_scf,
-                         ncas,        nelecas,
-                         cycle.ncore, executed,
-                         true};
+    CASSCFResult result{cycle.e_cas, cycle.e_cas - cycle.e_scf,
+                        ncas,        nelecas,
+                        cycle.ncore, executed,
+                        true,        {}};
+    if (!cycle.bfgs && write != Write::Accumulate)
+        result.density = cycle.ao_density();
     if (write != Write::None)
-        store_energy(frame, last_.e_casscf * units::kHartreeInEv, write, prior);
-    return last_;
+        store_energy(frame, result.e_casscf * units::kHartreeInEv, write,
+                     prior);
+    return result;
 }
 
 template <typename Method>
@@ -724,7 +730,7 @@ CASSCFResult CASSCF<Method>::iterate(Frame& frame, Write write, int cap,
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
-        const CASSCFResult result = finish(frame, executed, cap, write, prior);
+        CASSCFResult result = finish(frame, executed, cap, write, prior);
         this->teardown_pass();
         return result;
     } catch (...) {
@@ -1099,6 +1105,46 @@ EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states) {
     mf.materialize_eri_();
     return eom_ee_ccsd_energies(mf.integral_view_(), mf.determinant(),
                                 mf.energy(), n_states);
+}
+
+template <typename Method>
+EOMIPCCSDResult CCSD<Method>::cvs_eom_ip_ccsd(Frame& frame, int n_core,
+                                              int n_states)
+    requires std::is_same_v<Method, RHF>
+{
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return cvs_eom_ip_ccsd(native, n_core, n_states);
+        });
+    if (n_core < 1 || n_states < 1 || frozen != 0 || !std::isfinite(tol)
+        || tol <= 0 || max_iter < 1)
+        throw std::invalid_argument("CVS-IP requires positive counts and "
+                                    "tolerance and all-electron CCSD");
+    auto& mf = *mf_;
+    if (mf.periodic || mf.ri != RI::None || mf.coulomb != Coulomb::Direct
+        || !mf.ecp.empty())
+        throw std::invalid_argument(
+            "CVS-IP requires molecular all-electron RHF with exact integrals");
+    const auto prior = capture(frame);
+    drive_converged(mf, frame, nullptr, "CCSD::cvs_eom_ip_ccsd");
+    mf.materialize_eri_();
+    typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                             mf.energy(), diis);
+    const auto& cycle = *loop_->cycle;
+    const ATV::scf::internal::IpAdcSpace space(cycle.no, cycle.nv, n_core);
+    if (n_states > space.dimension())
+        throw std::invalid_argument("Too many CVS-IP states");
+    const auto ground =
+        walk_amplitudes(frame, Write::Overwrite, prior, max_iter);
+    auto result = internal::CvsEomIp(cycle.eri, cycle.t1, cycle.t2,
+                                     mf.determinant().orbital_energies(
+                                         SlaterDeterminant::Spin::alpha),
+                                     n_core)
+                      .solve(n_states);
+    result.e_corr_ha = cycle.e_corr;
+    result.e_ccsd_ha = ground.e_tot;
+    result.ccsd_iterations = ground.iterations;
+    return result;
 }
 
 template <typename Method>

@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Linear tabulated pair (table linear)"
+scope = "Local MD and Evaluate with uniform or typed numeric tables, squared-distance interpolation and bonded shell weights."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 energy, forces and virials in regressions/forcefield/pair-table. Public replay and binary liquid comparison in benchmarks/compare/pair-table."

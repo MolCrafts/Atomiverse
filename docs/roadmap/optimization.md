@@ -11,7 +11,7 @@ flag. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way · CPU L-BFGS can measure a stationary origin twice without moving it. [evidence](../../regressions/minimizer/lbfgs-stationary-roundoff) |
+| L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way · CPU L-BFGS can measure a stationary origin twice without moving it. [evidence](../../regressions/minimizer/lbfgs-stationary-roundoff) CUDA Armijo supports the same stationary check through Python Minimize with PairLJCut and harmonic bonds. Exhaustion restores the origin and raises RuntimeError. |
 | Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear CG default |
 | Fletcher–Reeves CG | ✓ | ✓ | Fixed-step C++ `CGFormula::FletcherReeves`, analytic steps and OpenMM energies and forces in `regressions/minimizer/fr-cg/` including the local CPU Python replay with `CG(fixed_fletcher_reeves=True)`. The same Python call supports local CUDA with harmonic bonds. Use `replay.py --device cuda` for paired FP64 checks including virials. |
 | FIRE | ✓ | ✓ | FIRE 1.0 trajectory and global mixing checked against closed-form harmonic bonds (`regressions/minimizer/fire-quadratic`) · Python Minimize on CPU and CUDA checks drift clipping and early stopping, with OpenMM pins for energy and forces. |

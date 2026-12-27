@@ -10,6 +10,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_MD")
 
 import atomiverse as av
+from atomiverse._binding import _cpp
 from atomiverse.md import MD, ClassicalPolarization
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -31,9 +32,9 @@ def frame():
     return frame
 
 
-@pytest.fixture
-def sim():
-    sim = MD(units="metal")
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
+def sim(request):
+    sim = MD(units="metal", device=request.param)
     sim.set_integrator(VelocityVerlet(1.0))
     sim.set_neighbor(av.NeighborList(2.0, 0.3))
     sim.set_evaluator(av.PairLJCut(0.0, 1.0, 2.0))
@@ -44,7 +45,7 @@ def sim():
 def test_run_tracks_unwrapped_charge_moment(frame, sim, split):
     assert av.ClassicalPolarization is ClassicalPolarization
     frame["atoms"].insert("charge", np.array([1.0, -1.0]))
-    pol = ClassicalPolarization()
+    pol = ClassicalPolarization(device=sim.device)
     sim.set_observer(pol)
     if split:
         sim.run(frame, 1)
@@ -69,7 +70,7 @@ def test_run_tracks_unwrapped_charge_moment(frame, sim, split):
 
 
 def test_run_requires_explicit_charges(frame, sim):
-    pol = ClassicalPolarization()
+    pol = ClassicalPolarization(device=sim.device)
     sim.set_observer(pol)
     with pytest.raises(RuntimeError, match="charge"):
         sim.run(frame, 1)
@@ -78,10 +79,42 @@ def test_run_requires_explicit_charges(frame, sim):
     assert list(pol.dipole) == list(pol.polarization) == [0.0] * 3
 
 
-def test_run_retains_observer_and_rejects_tilt(frame, sim):
-    frame.box = molpy.Box(molpy.core.Cell.matrix([[8, 1, 0], [0, 10, 0], [0, 0, 12]]))
+def test_run_retains_observer(frame, sim):
     frame["atoms"].insert("charge", np.array([1.0, -1.0]))
-    sim.set_observer(ClassicalPolarization())
+    sim.set_observer(ClassicalPolarization(device=sim.device))
     gc.collect()
-    with pytest.raises(RuntimeError, match="ClassicalPolarization.*triclinic"):
-        sim.run(frame, 1)
+    sim.run(frame, 1)
+    np.testing.assert_array_equal(np.sort(frame["atoms"]["ix"]), [-1, 1])
+
+
+def test_run_unwraps_tilted_cell(frame, sim):
+    frame.box = molpy.Box.from_lengths_tilts([8, 10, 12], [2, -1, 2])
+    atoms = frame["atoms"]
+    atoms.insert("charge", np.array([1.0, -1.0]))
+    for axis, a, b, v in zip(
+        "xyz", (107 / 16, 2.5, 11.25), (4.5, 6, 6), (5 / 8, -1, 1.5)
+    ):
+        atoms.insert(axis, np.array([a, b]))
+        atoms.insert("v" + axis, np.array([v, 0.0]))
+    pol = ClassicalPolarization(device=sim.device)
+    sim.set_observer(pol)
+    sim.run(frame, 1)
+    atoms = frame["atoms"]
+    order = np.argsort(atoms["tag"])
+    for axis, sign in zip("xyz", (1, -1, 1)):
+        np.testing.assert_array_equal(atoms["i" + axis][order], [sign, -sign])
+    assert pol.dipole == pytest.approx([125 / 16, -12.5, 18.75], abs=1e-14, rel=0)
+    assert pol.polarization == pytest.approx(
+        [25 / 3072, -5 / 384, 5 / 256], abs=1e-14, rel=0
+    )
+
+
+def test_set_observer_checks_device(sim):
+    assert isinstance(ClassicalPolarization(), _cpp.ClassicalPolarization)
+    other = "cuda" if sim.device == "cpu" else "cpu"
+    if hasattr(_cpp, "_CudaMD"):
+        with pytest.raises(ValueError, match="ClassicalPolarization.*constructed"):
+            sim.set_observer(ClassicalPolarization(device=other))
+    else:
+        with pytest.raises(ValueError, match="unavailable"):
+            ClassicalPolarization(device=other)
