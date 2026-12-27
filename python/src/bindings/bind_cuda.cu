@@ -823,7 +823,8 @@ struct CudaMinimizeHandle {
     static void require_compatible(bool conflict) {
         if (conflict)
             throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
-                                  "only, as does AnisotropicCellRelax. LBFGS "
+                                  "only, as do AnisotropicCellRelax and "
+                                  "JointIsotropicRelax. LBFGS "
                                   "requires classical forces. Use "
                                   "SteepestDescent for electronic evaluators.");
     }
@@ -1501,6 +1502,22 @@ void bind_cuda(nb::module_& m) {
         .def(
             "set_optimizer",
             [](CudaMinimizeHandle& self,
+               const cpu::task::JointIsotropicRelaxParams& p) {
+                self.require_configurable();
+                self.require_compatible(self.has_electronic);
+                self.require_no_pair();
+                cuda::minimizer::JointIsotropicRelax cell{p.P_target,
+                                                          p.atom_step};
+                cell.alpha0 = p.alpha0;
+                cell.max_scale = p.max_scale;
+                cell.bulk_mod = p.bulk_mod;
+                self.driver.set_optimizer(std::move(cell));
+                self.plan = CudaMinimizeHandle::Plan::Harmonic;
+            },
+            nb::arg("optimizer"))
+        .def(
+            "set_optimizer",
+            [](CudaMinimizeHandle& self,
                const cpu::task::AnisotropicCellRelaxParams& p) {
                 self.require_configurable();
                 self.require_compatible(self.has_electronic);
@@ -1577,6 +1594,15 @@ void bind_cuda(nb::module_& m) {
                 self.require_configurable();
                 self.driver.add_criterion(cuda::ForceConverged{
                     p.ftol, p.rms_ftol, p.max_dtol, p.rms_dtol, p.etol});
+            },
+            nb::arg("criterion"))
+        .def(
+            "add_criterion",
+            [](CudaMinimizeHandle& self,
+               const cpu::task::PressureConvergedParams& p) {
+                self.require_configurable();
+                self.driver.add_criterion(
+                    cuda::PressureConverged{p.P_target, p.ptol});
             },
             nb::arg("criterion"))
         .def(

@@ -1805,6 +1805,22 @@ result = opt.run(frame, 8)
 print(result.iterations, frame.box.lengths)  # One step to 18, 16, 16 Å
 ```
 
+To move both atoms and the cell, continue with the periodic frame above.
+The new spring has a longer rest length. The largest atomic displacement
+before scaling is 0.01 Å. Each edge changes by at most 2% per step.
+On CUDA use local periodic harmonic bonds without fixed atoms.
+A zero gain (`alpha0=0`) holds the cell constant during the atomic step.
+
+```python
+opt = av.Minimize(device="cuda", units="metal")
+opt.set_optimizer(av.JointIsotropicRelax(P_target=0, atom_step=0.01, max_scale=0.02))
+opt.set_evaluator(Harmonic([2.0], [2.5]))
+opt.add_criterion(av.PressureConverged(P_target=0, ptol=1e-12))
+opt.add_criterion(av.ForceConverged())
+result = opt.run(frame, 8)
+print(result.iterations, result.converged)
+```
+
 For a shear step, choose an evaluator that supports triclinic cells.
 `TriclinicCellRelax` drives all six stress components toward zero.
 It halves the off-diagonal strain entries before applying the component
