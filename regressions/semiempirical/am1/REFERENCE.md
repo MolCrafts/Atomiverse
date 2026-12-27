@@ -523,8 +523,9 @@ and 1. Within 1e-12 of the target trace the polynomials alternate to
 control roundoff. Empty and full spins give zero and identity directly.
 
 Each warp reduces one lower-triangle entry and writes both symmetric positions.
-Diagonal entries also go into contiguous vectors in the idle eigensolver
-buffer so each warp reads adjacent values for the trace. Up to forty dependent
+The seed and each square accumulate their updated diagonal entries atomically
+into separate spin traces in the idle eigensolver buffer. The next kernel
+reads the completed traces to choose the polynomial or check occupations. Up to forty dependent
 polynomial steps reuse the orbital and trial planes in O(n³) work and O(n²)
 storage. After thirty steps a device conditional skips the remaining ten
 only when both spins pass the same checks used at step forty.

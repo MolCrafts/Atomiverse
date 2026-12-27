@@ -103,10 +103,18 @@ __global__ void safe_planes(int n, const double* src, double* dst,
             (m->failed || m->converged) ? double(i % n == (i / n) % n) : src[i];
 }
 
+constexpr int purification_steps = 40;
+constexpr int trace_slots = 2 * (purification_steps + 1);
+
 #ifndef ATV_GPU_HIP
 // Bound both spectra by the maximum absolute column sum. The spin trace
 // slots are idle until the projectors have been formed.
-__global__ void spectral_radius_bound(int n, const double* f, double* bounds) {
+__global__ void spectral_radius_bound(int n, const double* f, double* bounds,
+                                      double* traces) {
+    // Clear one pair per polynomial and the seed before any diagonal writes.
+    for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < trace_slots;
+         i += gridDim.x * blockDim.x)
+        traces[i] = 0.;
     const int lane = threadIdx.x;
     using Reduce = cub::WarpReduce<double>;
     __shared__ Reduce::TempStorage temp;
@@ -117,7 +125,7 @@ __global__ void spectral_radius_bound(int n, const double* f, double* bounds) {
 }
 
 __global__ void seed_projectors(int n, const double* f, const double* bounds,
-                                double* x, double* diagonal) {
+                                double* x, double* traces) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < 2 * n * n) {
         const double bound = bounds[i / (n * n)];
@@ -125,7 +133,7 @@ __global__ void seed_projectors(int n, const double* f, const double* bounds,
             0.5
             * (double(i % n == (i / n) % n) - (bound > 0 ? f[i] / bound : 0.));
         if (i % n == (i / n) % n)
-            diagonal[i / n] = x[i];
+            atomicAdd(traces + i / (n * n), x[i]);
     }
 }
 
@@ -133,8 +141,7 @@ __global__ void seed_projectors(int n, const double* f, const double* bounds,
 // Alternate signs near the target trace to avoid amplifying roundoff.
 template <bool check>
 __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
-                       int step, int* retry, const double* diagonal,
-                       double* next_diagonal) {
+                       int step, int* retry, double* traces) {
     const int lane = threadIdx.x;
     const int row = blockIdx.y, col = blockIdx.x * blockDim.y + threadIdx.y;
     if (col > row)
@@ -144,12 +151,11 @@ __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
     const double* plane = x + offset;
     const int i = offset + row * n + col;
     using Reduce = cub::WarpReduce<double>;
-    __shared__ Reduce::TempStorage dot[4], trace[4];
+    __shared__ Reduce::TempStorage dot[4];
     const double square =
         Reduce(dot[threadIdx.y])
             .Sum(lane < n ? plane[col * n + lane] * plane[row * n + lane] : 0.);
-    const double count = Reduce(trace[threadIdx.y])
-                             .Sum(lane < n ? diagonal[spin * n + lane] : 0.);
+    const double count = traces[spin];
     if (!lane) {
         const int k = spin ? beta : alpha;
         const double error = count - k;
@@ -166,7 +172,7 @@ __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
             if (row != col)
                 out[offset + col * n + row] = value;
             else
-                next_diagonal[spin * n + row] = value;
+                atomicAdd(traces + 2 + spin, value);
         }
     }
 }
@@ -611,8 +617,9 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream,
             const std::size_t tiles =
                 unpaired ? 100 * n_atoms * (n_atoms - 1) / 2 : 0;
             // The solver and purification never overlap. Reuse the solver
-            // spectrum buffer for two alternating pairs of compact diagonals.
-            const std::size_t spectrum = unpaired ? 4 * n : n;
+            // spectrum buffer for the seed and all subsequent spin traces.
+            const std::size_t spectrum =
+                unpaired ? std::max(2 * n, trace_slots) : n;
             const std::size_t outputs = 4 * static_cast<std::size_t>(n_atoms);
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(
                 &matrices,
@@ -774,8 +781,8 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
                 cudaMemsetAsync(metrics->trace, 0, 2 * sizeof(double), stream));
             ATV_CUDA_CHECK(cudaMemsetAsync(metrics->spin_info, 0,
                                            2 * sizeof(int), stream));
-            spectral_radius_bound<<<2 * n, 32, 0, stream>>>(n, f,
-                                                            metrics->trace);
+            spectral_radius_bound<<<2 * n, 32, 0, stream>>>(
+                n, f, metrics->trace, eigenvalues);
             seed_projectors<<<grid_size(2 * nn), kDefaultBlock, 0, stream>>>(
                 n, f, metrics->trace, next, eigenvalues);
             const dim3 threads(32, 4);
@@ -787,11 +794,10 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
                     purify<false><<<blocks, threads, 0, stream>>>(
                         n, occupied, beta_occupied, step % 2 ? c : next,
                         step % 2 ? next : c, step, nullptr,
-                        eigenvalues + (step % 2) * 2 * n,
-                        eigenvalues + (1 - step % 2) * 2 * n);
+                        eigenvalues + 2 * step);
                 purify<true><<<blocks, threads, 0, stream>>>(
                     n, occupied, beta_occupied, next, nullptr, 0,
-                    metrics->spin_info, eigenvalues, nullptr);
+                    metrics->spin_info, eigenvalues + 2 * end);
             };
             auto begin_retry = [&] {
                 cudaGraphNode_t retry;
@@ -822,7 +828,7 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
             };
             advance(0, 30);
             const auto remaining = begin_retry();
-            advance(30, 40);
+            advance(30, purification_steps);
             cudaGraph_t captured;
             ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
             ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
