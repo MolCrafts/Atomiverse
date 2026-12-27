@@ -41,6 +41,7 @@ def pin(case, parameters, acc, vipea=False, hessian=False):
             spectrum = (Path(tmp) / "vibspectrum").read_text().splitlines()
         elif not vipea:
             grad = (Path(tmp) / "gradient").read_text().splitlines()
+            charges = (Path(tmp) / "charges").read_text().split()
 
     version = re.search(r"xtb version (\S+)", out)
     banner = "I P E A - x T B"
@@ -109,6 +110,9 @@ def pin(case, parameters, acc, vipea=False, hessian=False):
             or [r[3] for r in rows] != [r.split()[0] for r in xyz[2:]]
         ):
             raise ValueError(f"{case}: invalid gradient")
+        if len(charges) != n:
+            raise ValueError(f"{case}: incomplete atomic charges")
+        record["charges_e"] = list(map(float, charges))
         record["gradient_Eh_bohr"] = g
         record["forces_eV_A"] = [
             [-x * 27.211386245988 * 1.8897261245650618 for x in v] for v in g
