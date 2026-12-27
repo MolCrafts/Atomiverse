@@ -81,7 +81,8 @@ void bind_potentials(nb::module_& m) {
         "sigma and cutoff in run length units. Supply scalar parameters or "
         "{(i,j): [epsilon, sigma, n, m, optional cutoff]} with diagonals "
         "from type_id 0. Mix geometric, arithmetic or sixthpower. Shift "
-        "changes energy only. Special weights apply to 1-2, 1-3 and 1-4.")
+        "changes energy only. Special weights scale the shifted energy, "
+        "force and virial of 1-2, 1-3 and 1-4 pairs from frame bonds.")
         .def(nb::init<double, double, double, double, double, bool, Weights>(),
              nb::arg("epsilon"), nb::arg("sigma"), nb::arg("n"), nb::arg("m"),
              nb::arg("cutoff"), nb::arg("shift") = false,

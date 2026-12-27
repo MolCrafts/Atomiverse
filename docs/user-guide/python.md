@@ -2572,10 +2572,14 @@ atoms.insert("x", np.array([4.0, 5.2]))
 atoms.insert("y", np.array([4.0, 4.0]))
 atoms.insert("z", np.array([4.0, 4.0]))
 frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
 
 pair = av.PairMieCut(
     {(0, 0): [1.2, 0.93, 13.5, 5.25, 2.5], (1, 1): [0.7, 1.1, 10.2, 6.3]},
-    cutoff=3.0, mix="geometric", shift=True,
+    cutoff=3.0, mix="geometric", shift=True, special=(0.25, 0.5, 0.75),
 )
 driver = av.Evaluate(device="cpu", units="lj")
 driver.set_neighbor(NeighborList(pair.cutoff, 0.3))
@@ -2593,7 +2597,11 @@ sixth root of the mean sixth power for those four quantities and multiplies
 the geometric epsilon by 2 σᵢ³ σⱼ³ / (σᵢ⁶ + σⱼ⁶).
 For very different sizes, the rule scales the well depth one factor at a
 time so that underflow of the cubed size ratio cannot erase the interaction.
-Use `special=(s12, s13, s14)` for bonded shell weights, all one by default.
+The three `special` weights apply to atoms separated by one, two or three
+bonds. They default to one. The example uses zero-based atom rows in
+`frame["bonds"]`, so the two sites receive a quarter of the shifted pair
+energy, force and virial. Set a weight to zero to exclude that shell.
+The bonds define connectivity here and contribute no bond energy.
 Local `MD` accepts the same evaluator and requires a neighbor list covering
 `pair.cutoff`, the largest interaction radius. Launcher serialization is
 unsupported.
