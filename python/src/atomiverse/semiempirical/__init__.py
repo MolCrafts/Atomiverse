@@ -51,6 +51,21 @@ from .gasteiger import GasteigerCharges
 
 require_domain(__name__, "am1")
 
+def GFN1(
+    charge: int = 0, multiplicity: int = 1, electronic_temperature: float = 0,
+    *, device: str = "cpu",
+):
+    """GFN1-xTB for isolated closed-shell H/C/N/O molecules on CPU or CUDA.
+
+    Set electronic_temperature in kelvin (integer pairs through 0.1 K).
+    run(frame) writes free energy. forces(frame) also returns analytic forces.
+    CUDA needs dense matrices that fit device memory and 32-bit indexing.
+    """
+    return backend_type(device, "GFN1", "_CudaGFN1")(
+        charge, multiplicity, electronic_temperature
+    )
+
+
 #: Concrete AM1 method — parameters assigned in the constructor
 #: (``charge``, ``multiplicity``, ``max_iter``, ``density_tol``, ``energy_tol``).
 def AM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
@@ -175,6 +190,7 @@ __all__ = [
     "IPEA",
     "DFTB0",
     "DFTB2",
+    "GFN1",
     "DftbBoundary",
     "DftbSkSet",
     "DftbSpinConstant",

@@ -17,6 +17,30 @@ for an isolated closed-shell H/C/N/O molecule. The defaults are 0, 1 and
 lowest orbitals hold integer pairs. Above that threshold the chemical
 potential adjusts at every SCC iteration to conserve electron count.
 
+In Python, choose `device="cuda"` for the CUDA solver or omit the device
+argument for CPU. This water example uses Å and eV. The occupation and
+charge arrays are independent copies.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0., 0.96, -0.24]))
+atoms.insert("y", np.array([0., 0., 0.93]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(30.)
+method = av.GFN1(electronic_temperature=10000, device="cuda")
+forces = method.forces(frame)
+print(frame.meta["energy"], forces, method.last_occupations())
+```
+
 This example stretches hydrogen to 2.35 Å. At 10000 K the lowest two
 orbitals contain about 1.348 and 0.652 electrons.
 

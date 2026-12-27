@@ -44,6 +44,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
@@ -53,6 +54,7 @@
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/semiempirical/am1_bcc_charges.h"
+#include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #endif
 
 #ifdef ATV_HAS_MPI
@@ -111,6 +113,48 @@ ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
     }
     cpu::to_molpy(work, *fref);
     return to_force_array(flat);
+}
+
+template <class Method>
+void bind_gfn1(nb::module_& m, const char* name) {
+    nb::class_<Method>(m, name, "Closed-shell molecular GFN1-xTB for H/C/N/O.")
+        .def(nb::init<int, int, double>(), nb::arg("charge") = 0,
+             nb::arg("multiplicity") = 1,
+             nb::arg("electronic_temperature") = 0.)
+        .def_ro("charge", &Method::charge)
+        .def_ro("multiplicity", &Method::multiplicity)
+        .def_ro("electronic_temperature", &Method::electronic_temperature,
+                "Electronic temperature in kelvin.")
+        .def_rw("scc_tol", &Method::scc_tol,
+                "Maximum shell residual in electrons.")
+        .def_rw("max_scc", &Method::max_scc, "SCC iteration limit.")
+        .def_rw("mix_beta", &Method::mix_beta,
+                "Charge mixing fraction in (0, 1].")
+        .def("run", &dftb_run<Method>, nb::arg("frame"),
+             "Write Helmholtz free energy and preserve existing forces.")
+        .def("forces", &dftb_forces<Method>, nb::arg("frame"),
+             "Write free energy and forces and return the (N, 3) forces.")
+        .def("last_energy", &Method::last_energy, "Free energy in eV.")
+        .def("last_internal_energy", &Method::last_internal_energy,
+             "Internal energy in eV.")
+        .def("last_entropy", &Method::last_entropy,
+             "Electronic entropy in k_B.")
+        .def("last_electron_count", &Method::last_electron_count,
+             "Density trace.")
+        .def("last_scc_iterations", &Method::last_scc_iterations)
+        .def("last_scc_residual", &Method::last_scc_residual)
+        .def(
+            "last_occupations",
+            [](const Method& method) {
+                return to_vector_array(method.last_occupations());
+            },
+            "Orbital occupations in electrons, copied in energy order.")
+        .def(
+            "last_charges",
+            [](const Method& method) {
+                return to_vector_array(method.last_charges());
+            },
+            "Mulliken charges in e, copied in Frame order.");
 }
 
 template <class AM1BCCCharges>
@@ -208,6 +252,10 @@ void bind_semiempirical(nb::module_& m) {
     using cpu::semiempirical::DftbSkSet;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
+    bind_gfn1<cpu::semiempirical::GFN1>(m, "GFN1");
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    bind_gfn1<cuda::semiempirical::GFN1>(m, "_CudaGFN1");
+#endif
     bind_nddo_method<AM1>(m, "AM1", "cpu", true);
     bind_nddo_method<cpu::semiempirical::RM1>(m, "RM1", "cpu", true);
     bind_nddo_method<cpu::semiempirical::MNDO>(m, "MNDO", "cpu");
