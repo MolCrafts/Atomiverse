@@ -855,6 +855,27 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool restricted_ = false;    ///< spin_ == Restricted (per-run cache).
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
+    // Both promotion paths borrow the solver and publish only an accepted root.
+    struct PromotionScope {
+        MeanFieldMethod& method;
+        MomStyle style;
+        RealMatrix alpha, beta;
+        Frame& frame;
+        double energy = frame.meta.get(kEnergy);
+        double electronic = frame.meta.get(kEnergyElectronic);
+        bool accepted = false;
+        ~PromotionScope() {
+            if (!accepted) {
+                *method.has_result_sp_ = false;
+                frame.meta.get(kEnergy) = energy;
+                frame.meta.get(kEnergyElectronic) = electronic;
+            }
+            method.mom = style;
+            method.mom_ref_C_alpha_ = std::move(alpha);
+            method.mom_ref_C_beta_ = std::move(beta);
+        }
+    };
+
     friend class UKS;
     friend class UHF; // Scope temporary reference columns to delta_scf.
     /// MOM/IMOM reference occupied MO columns (n × n_σ). Empty when

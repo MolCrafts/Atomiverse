@@ -1978,12 +1978,12 @@ void bind_scf(nb::module_& m) {
     uks.def(
         "delta_scf",
         [](MethodHandle<UKS>& self, nb::object frame, int from, int to) {
+            self.completed = false;
             auto fref = borrow_molpy_frame(frame);
             auto work = ATV::cpu::from_molpy(*fref);
             DeltaScfResult result;
             {
                 nb::gil_scoped_release release;
-                self.completed = false;
                 result = self.method.delta_scf(work, from, to);
             }
             self.mark_completed();

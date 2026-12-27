@@ -1,4 +1,4 @@
-"""Replay both water promotions through the public UKS interface."""
+"""Replay water and acetone promotions through the public UKS interface."""
 
 import json
 from pathlib import Path
@@ -13,14 +13,14 @@ def solve(pin):
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(40.0)
     atoms = molpy.Block()
-    atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+    atoms.insert("atomic_number", np.array(pin["numbers"], dtype=np.uint32))
     for i, name in enumerate("xyz"):
         atoms.insert(name, np.array(pin["xyz"])[:, i].copy())
     frame["atoms"] = atoms
     method = UKS(
         basis=pin["basis"].upper(),
-        n_alpha=5,
-        n_beta=5,
+        n_alpha=pin["counts"][0],
+        n_beta=pin["counts"][1],
         xc="LSDA",
         tol=1e-12,
         max_iter=200,
@@ -53,6 +53,16 @@ def solve(pin):
         atol=1e-7,
         rtol=0,
     )
+    np.testing.assert_allclose(
+        frame.meta["energy"], result.e_excited * 27.211386245988, atol=1e-10, rtol=0
+    )
+    np.testing.assert_allclose(
+        [result.hole_character, result.particle_character],
+        pin["projections"],
+        atol=1e-6,
+        rtol=0,
+    )
+    np.testing.assert_allclose(method.spin_square(), pin["s2"], atol=1e-6, rtol=0)
     masks = np.array([method.occupations_alpha, method.occupations_beta])
     np.testing.assert_array_equal(masks, pin["masks"])
     np.testing.assert_array_equal(masks.sum(axis=1), pin["counts"])

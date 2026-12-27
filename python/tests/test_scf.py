@@ -1476,3 +1476,24 @@ class TestD4:
         for method in (d4.energy, d4.forces):
             with pytest.raises(RuntimeError, match=f"D4: element Z={z} "):
                 method(frame)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+def test_uks_delta_scf_recovers_after_invalid_target():
+    frame = _h2o_pyscf_frame()
+    method = UKS("STO-3G", 5, 5, "LSDA", tol=1e-12, max_iter=200)
+    method.grid = "MatchPySCF"
+    method.init_guess = "minao"
+    method.damping = 0.0
+    first = method.delta_scf(frame, from_mo=4, to_mo=5)
+    snapshot = method.occupations_alpha
+    energy = frame.meta["energy"]
+    with pytest.raises((ValueError, IndexError), match="index out of range"):
+        method.delta_scf(frame, 4, 99)
+    assert frame.meta["energy"] == energy
+    with pytest.raises(RuntimeError, match="converged"):
+        _ = method.occupations_alpha
+    repeat = method.delta_scf(frame, 4, 5)
+    assert repeat.delta_e_ev == pytest.approx(first.delta_e_ev, abs=1e-9)
+    np.testing.assert_array_equal(snapshot, method.occupations_alpha)
+    assert method.occupations_beta.sum() == 5

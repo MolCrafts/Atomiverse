@@ -78,26 +78,8 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
             + ")");
 
     using Spin = SlaterDeterminant::Spin;
-    struct RestoreState {
-        UHF& method;
-        MomStyle style;
-        RealMatrix alpha, beta;
-        Frame& frame;
-        double energy = frame.meta.get(kEnergy);
-        double electronic = frame.meta.get(kEnergyElectronic);
-        bool accepted = false;
-        ~RestoreState() {
-            if (!accepted) {
-                *method.has_result_sp_ = false;
-                frame.meta.get(kEnergy) = energy;
-                frame.meta.get(kEnergyElectronic) = electronic;
-            }
-            method.mom = style;
-            method.mom_ref_C_alpha_ = std::move(alpha);
-            method.mom_ref_C_beta_ = std::move(beta);
-        }
-    } restore{*this, mom, std::move(mom_ref_C_alpha_),
-              std::move(mom_ref_C_beta_), frame};
+    PromotionScope restore{*this, mom, std::move(mom_ref_C_alpha_),
+                           std::move(mom_ref_C_beta_), frame};
     mom = MomStyle::Off;
 
     // Closed-shell counts: warm-start UHF from a fresh RHF density so the

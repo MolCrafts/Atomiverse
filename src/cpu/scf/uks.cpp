@@ -57,26 +57,8 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to) {
             "UKS::delta_scf requires an occupied to virtual alpha promotion");
 
     using Spin = SlaterDeterminant::Spin;
-    struct RestoreState {
-        UKS& method;
-        MomStyle style;
-        RealMatrix alpha, beta;
-        Frame& frame;
-        double energy = frame.meta.get(kEnergy);
-        double electronic = frame.meta.get(kEnergyElectronic);
-        bool accepted = false;
-        ~RestoreState() {
-            if (!accepted) {
-                *method.has_result_sp_ = false;
-                frame.meta.get(kEnergy) = energy;
-                frame.meta.get(kEnergyElectronic) = electronic;
-            }
-            method.mom = style;
-            method.mom_ref_C_alpha_ = std::move(alpha);
-            method.mom_ref_C_beta_ = std::move(beta);
-        }
-    } restore{*this, mom, std::move(mom_ref_C_alpha_),
-              std::move(mom_ref_C_beta_), frame};
+    PromotionScope restore{*this, mom, std::move(mom_ref_C_alpha_),
+                           std::move(mom_ref_C_beta_), frame};
     mom = MomStyle::Off;
 
     SCFInitialGuess ground_seed;
@@ -102,7 +84,7 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to) {
     run(frame, &seed);
     if (!converged())
         throw std::runtime_error(
-            "UKS::delta_scf: excited-state MOM/IMOM SCF did not converge ("
+            "UKS::delta_scf: excited-state IMOM SCF did not converge ("
             + stop_reason() + ")");
 
     DeltaScfResult out;
@@ -118,11 +100,17 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to) {
         || final_det.n_electrons(Spin::beta) != n_beta)
         throw std::runtime_error("UKS::delta_scf: changed spin populations");
     // q(v) = (S v)^T P_alpha (S v) in the original ground MO basis.
-    const auto density = final_det.density(Spin::alpha);
+    const auto& coefficients = final_det.coefficients(Spin::alpha);
+    const auto& occupations = final_det.occupations(Spin::alpha);
     const auto projection = [&](int index) {
         const RealVector v = xt::linalg::dot(
             S_, xt::view(det_ex.coefficients(Spin::alpha), xt::all(), index));
-        return xt::linalg::dot(v, xt::linalg::dot(density, v))();
+        const RealVector overlaps =
+            xt::linalg::dot(xt::transpose(coefficients), v);
+        double q = 0;
+        for (std::size_t i = 0; i < occupations.size(); ++i)
+            q += occupations(i) * overlaps(i) * overlaps(i);
+        return q;
     };
     out.particle_character = projection(to);
     out.hole_character = projection(from);
