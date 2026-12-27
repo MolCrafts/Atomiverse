@@ -56,16 +56,17 @@ print(result.e_fci, result.e_corr, cuda_rhf.energy())  # Hartree
 ```
 
 The CI object borrows the reference and keeps it alive. Each call solves
-RHF afresh at the supplied geometry and preserves the force columns. Read the total from `FCIResult.e_fci` and
-the difference from RHF from `FCIResult.e_corr`. Both are read-only and
+RHF afresh at the supplied geometry and preserves the force columns.
+Read the total from `FCIResult.e_fci` and the difference from RHF from `FCIResult.e_corr`. Both are read-only and
 in Hartree. The Frame retains the RHF energy in the Frame's units.
 
 FCI uses every orbital and electron of a closed-shell RHF reference.
 For M spatial orbitals and a electrons of each spin, there are
-`comb(M, a) ** 2` determinants. H₂ here has four. A failed SCF, more
-than 14 spatial orbitals or more than 2,000 determinants raises
-`ValueError` before any result is written to the Frame. For a smaller
-active space see CASCI below.
+`comb(M, a) ** 2` determinants. H₂ here has four. More than 14 spatial orbitals or
+2,000 determinants raises `ValueError`. If RHF fails to converge,
+`FCI` raises `ValueError` and `CudaFCI` raises `RuntimeError`. Neither
+publishes a failed solve to the Frame. For a smaller active space see
+CASCI below.
 
 ### Call
 

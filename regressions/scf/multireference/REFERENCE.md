@@ -544,8 +544,9 @@ for system in row.systems:
 The row calls `scf.FCI(rhf).run(frame)`, `scf.CudaFCI(cuda_rhf).run(frame)`
 and PySCF's
 `fci.FCI(mf, singlet=False)`, which selects `direct_spin1` without symmetry.
-Both start from the core Hamiltonian and use RHF thresholds of 1e-12 Ha
-and 1e-8 for the orbital gradient. PySCF uses all D determinants in
+All start from the core Hamiltonian. CPU and PySCF use RHF thresholds
+of 1e-12 Ha and 1e-8 for the orbital gradient. CudaRHF takes `tol=1e-12`
+for energy and density and uses its native 1e-6 orbital residual threshold. PySCF uses all D determinants in
 `pspace`. Compare RHF, total and correlation energies at **1e-8 Ha**
 absolute tolerance and verify the Frame energy against RHF in eV.
 The separate pin above checks normalization within 1e-10 and also
