@@ -250,6 +250,20 @@ sim.set_evaluator(std::move(qmmm));     // QM + cross (+ auto links)
 See sections `qmmm_es_h2o_pyscf`, `qmmm_link_ch3oh` and `qmmm_md_conservation`
 of case `multiscale/qmmm`.
 
+### Geometry checks for other QM/MM couplings
+
+For `QmmmElectrostatic`, `QmmmPolarizable` and `QmmmOniom`, supply each
+cut bond with its endpoints in the intended images. These couplings place
+the link hydrogen using the coordinates as stored in the frame. They
+reject a bond whose endpoints have identical coordinates. Only
+`QmmmMechanical` reconstructs the molecule and checks the minimum-image
+bond length.
+
+`QmmmElectrostatic` and `QmmmPolarizable` also reject a QM–MM pair with
+positive Lennard–Jones well depth if the sites coincide after minimum
+imaging. Both geometry checks report the zero-based QM and MM row numbers
+in a `std::invalid_argument` exception.
+
 ## Further reading
 
 - Barone & Cossi, *J. Phys. Chem. A* **102**, 1995 (1998).

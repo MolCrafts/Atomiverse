@@ -227,6 +227,10 @@ from atomiverse._scf_names import *  # noqa: F403
 
 __all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
 
+if hasattr(_cpp, "QmmmMechanical"):
+    QmmmMechanical = _cpp.QmmmMechanical
+    __all__.append("QmmmMechanical")
+
 if hasattr(_cpp, "CudaRHF"):
 
     class MP2(_cpp.MP2):

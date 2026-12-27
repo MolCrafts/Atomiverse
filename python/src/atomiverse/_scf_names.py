@@ -20,8 +20,6 @@ MP2 = _cpp.MP2
 MP2Result = _cpp.MP2Result
 MP3 = _cpp.MP3
 MP3Result = _cpp.MP3Result
-if hasattr(_cpp, "QmmmMechanical"):
-    QmmmMechanical = _cpp.QmmmMechanical
 RESPCharges = _cpp.RESPCharges
 RHF = _cpp.RHF
 RKS = _cpp.RKS
