@@ -52,6 +52,43 @@ the latter evaluates (Nα − Nβ)²/4 + (Nα + Nβ)/2 − ‖Cαᵀ S Cβ‖²_
 The MINAO seed uses `breaksym=0` even for open shells. The O₂ Hcore
 control occupies the two spin channels separately.
 
+### CUDA ground-state replay
+
+Run `python regressions/scf/uhf/minao.py --cuda` with CUDA 12.4 or later.
+This checks the same PySCF limits on both public calls for the twelve
+balanced MINAO cases. The polarized Hcore control remains CPU-only.
+The dense STO-3G s/p path accepts H through O and at most 215 orbitals.
+It requires the built-in convergence criterion. For example, after preparing
+the OH Frame as in the replay, use
+
+```python
+from atomiverse import CudaUHF
+
+solver = CudaUHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
+solver.conv_tol_grad = 1e-8
+forces = solver.forces(frame)
+print(solver.energy(), solver.spin_square(), solver.iterations())
+```
+
+The CUDA graph checks both spin channels together. Density change and
+energy change in Ha must each fall below `tol`. The orthonormal commutator
+has two opposite off-diagonal blocks per spin, so its combined norm must
+fall below both √tol and √2 times a positive occupied-virtual
+`conv_tol_grad` (zero disables that extra bound). A candidate must pass
+again without extrapolation or shift. This step counts against the budget
+and leaves the eight-vector history unchanged. Failure resumes ordinary
+mixing unless the budget is exhausted or either eigensolver failed.
+
+The graph captures the initial step and all startup and ring positions
+once. It selects one mixer on each pass. Batched cuBLAS LU solves the
+same bordered Pulay system with preallocated scratch. Above 32 orbitals
+the cooperative Jacobi solver diagonalizes QᵀF′Q in the previous
+orthonormal orbital basis Q after step zero. Back-rotation and a polar
+refinement U(3I − UᵀU)/2 prevent accumulated orthogonality drift.
+These dense products cost O(n³) per spin with O(n²) scratch. Because
+C = XC′ and XᵀSX = I, the occupied overlap for spin squared is simply
+C′αᵀC′β, computed on demand in O(n Nα Nβ).
+
 ### Initial energies for F, Ne and Na through Cl
 
 Generate the twelve records with PySCF 2.15.1 and one BLAS thread. Run

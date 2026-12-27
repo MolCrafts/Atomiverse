@@ -233,10 +233,41 @@ void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
 void UhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step) {
     SolverContext ctx{stream, frame, step, blas_workspace_};
     auto solve = [&](int offset) {
-        if (delta)
-            delta->diagonalize(*eigen_, ctx, workspace_);
-        else
-            eigen_->launch(ctx, workspace_, progress_->info + offset);
+        auto& ws = workspace_;
+        if (delta) {
+            delta->diagonalize(*eigen_, ctx, ws);
+            return;
+        }
+        const int n = ws.n;
+        auto* status = progress_->info + offset;
+        if (step == 0 || n <= EigenSolver::library_limit) {
+            eigen_->launch(ctx, ws, status);
+            return;
+        }
+
+        // Jacobi needs fewer sweeps in the preceding orbital basis Q.
+        // P_old is dead between the convergence check and density rebuild.
+        auto handle = static_cast<cublasHandle_t>(density_->handle());
+        detail::bind_stream(handle, ctx);
+        auto product = [&](cublasOperation_t op, const double* left,
+                           const double* right, double* out, double scale = 1.,
+                           double accumulate = 0.) {
+            if (cublasDgemm(handle, op, CUBLAS_OP_N, n, n, n, &scale, left, n,
+                            right, n, &accumulate, out, n)
+                != CUBLAS_STATUS_SUCCESS)
+                throw std::runtime_error("CUDA UHF orbital rotation failed");
+        };
+        product(CUBLAS_OP_N, ws.H, ws.C_prime, ws.F_prime);
+        product(CUBLAS_OP_T, ws.C_prime, ws.F_prime, ws.H);
+        eigen_->launch(ctx, ws, status);
+        product(CUBLAS_OP_N, ws.C_prime, ws.C, ws.P_old);
+        // One polar refinement U <- U(3I-U^T U)/2 removes first-order
+        // loss of orthogonality from repeated changes of basis.
+        product(CUBLAS_OP_T, ws.P_old, ws.P_old, ws.F_prime);
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.C, ws.P_old, n * n * sizeof(double),
+                                       cudaMemcpyDeviceToDevice,
+                                       static_cast<cudaStream_t>(stream)));
+        product(CUBLAS_OP_N, ws.P_old, ws.F_prime, ws.C, -0.5, 1.5);
     };
     solve(0);
     BetaGuard guard(workspace_, beta_);

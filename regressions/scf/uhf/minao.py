@@ -1,5 +1,6 @@
 """Replay balanced UHF and the polarized O2 control through public Python."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import molpy
 import numpy as np
 
 
-def replay(pin, forces):
+def replay(pin, forces, cuda):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
@@ -19,12 +20,14 @@ def replay(pin, forces):
     atoms.insert("atomic_number", np.array(pin["atomic_numbers"], dtype=np.uint32))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(20.0)
-    method = av.UHF("STO-3G", *pin["nelec"], pin["charge"], tol=1e-12, max_iter=200)
-    method.init_guess = "hcore" if pin["name"].endswith("-Hcore") else "minao"
-    method.damping = 0.0
+    cls = av.CudaUHF if cuda else av.UHF
+    method = cls("STO-3G", *pin["nelec"], pin["charge"], tol=1e-12, max_iter=200)
     method.conv_tol_grad = 1e-8
-    method.diis_space = 8
-    method.diis_start_cycle = 1
+    if not cuda:
+        method.init_guess = "hcore" if pin["name"].endswith("-Hcore") else "minao"
+        method.damping = 0.0
+        method.diis_space = 8
+        method.diis_start_cycle = 1
     errors = {}
     if forces:
         gradient = -np.asarray(method.forces(frame)) / (
@@ -48,6 +51,7 @@ def replay(pin, forces):
         json.dumps(
             {
                 "name": pin["name"],
+                "backend": "cuda" if cuda else "cpu",
                 "pyscf": pin["version"],
                 "forces": forces,
                 "iterations": method.iterations(),
@@ -58,9 +62,14 @@ def replay(pin, forces):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cuda", action="store_true", help="Replay the MINAO cases on CUDA")
+    args = parser.parse_args()
     for line in (
         Path(__file__).with_name("minao-pyscf-2.15.1.jsonl").read_text().splitlines()
     ):
         case = json.loads(line)
-        replay(case, False)
-        replay(case, True)
+        if args.cuda and case["name"].endswith("-Hcore"):
+            continue
+        replay(case, False, args.cuda)
+        replay(case, True, args.cuda)

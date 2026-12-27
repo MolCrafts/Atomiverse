@@ -954,6 +954,9 @@ def test_cuda_hf_run_preserves_forces_and_explicit_force_array_is_owned(name, ar
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
 def test_cuda_uhf_polish_matches_cpu_and_budget_is_exact():
     frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    # Rotate the bond so all six components have a nonzero relative scale.
+    for axis, direction in zip("xyz", (1, 2, 2), strict=True):
+        frame["atoms"][axis][1] = 1.2075 * direction / 3
     cpu = scf.UHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
     cpu.init_guess = "minao"
     cpu.damping = 0.0
