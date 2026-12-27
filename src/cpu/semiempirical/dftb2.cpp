@@ -1314,13 +1314,17 @@ struct DFTB2::Workspace {
     linalg::RealMatrix half_w;
     int pairs = -1;
     void prepare_filling(int n, int occupied) {
-        pairs = occupied;
-        if (owner->electronic_temperature > 0) {
+        if (owner->electronic_temperature > 0
+            && (!filling || pairs != occupied
+                || filling->occ.size() != static_cast<std::size_t>(n))) {
+            if (owner->sk_set == DftbSkSet::MioSketch)
+                half_w.resize(H.shape());
             filling.emplace(n, occupied,
                             internal::Gfn1Filling::HartreeWidth{
                                 owner->electronic_temperature
                                 * units::kB_ev_per_k / kHa2eV});
         }
+        pairs = occupied;
     }
     void restricted_density(int n, int occupied, double to_ha) {
         if (filling) {
@@ -2789,7 +2793,6 @@ void DFTB2::forces(Frame& frame) {
                            [&](Frame& native) { forces(native); });
         return;
     }
-    workspace_->prepare_force_3ob(frame);
     compute(frame, true, false, true, nullptr);
     publish(frame, true, false, false);
 }
@@ -2885,7 +2888,6 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         compute(native, want_forces, want_stress, history_step, host);
         return;
     }
-    workspace_->pairs = -1;
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     bool success = false;
@@ -3037,6 +3039,8 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         if (multiplicity != 1 || charge != 0)
             throw std::runtime_error(
                 "DFTB2(ThreeOb): open-shell/charge not supported on this path");
+        if (want_forces && !host)
+            w.prepare_force_3ob(f);
         energy_ = workspace_->launch_3ob(
             f, scc_tol, max_scc, mix_beta, scc_forces, want_stress, last_dq_,
             last_stress_, scc_residual_, scc_iterations_, terms, host);
@@ -3252,7 +3256,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         entropy_ = w.filling->entropy;
         energy_ -= w.filling->ts_eh() * kHa2eV;
         occupations_ = w.filling->occ;
-    } else if (w.pairs >= 0) {
+    } else if (!multi_k && multiplicity == 1) {
         occupations_.assign(w.eps.size(), 0.);
         std::fill_n(occupations_.begin(), w.pairs, 2.);
     }

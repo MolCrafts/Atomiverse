@@ -431,7 +431,7 @@ class DFTB2 : public cpu::Semiempirical,
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
     // as_embedding() default nullptr
 
-    /// @brief Last total energy E_elec+rep+disp [eV].
+    /// @brief Last Mermin free energy including repulsion and dispersion [eV].
     double last_energy() const { return energy_; }
 
     /// @brief Last D3(BJ) dispersion energy [eV] (0 when `d3` is false).
@@ -453,7 +453,7 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Last pair repulsive energy [eV] — DFTB+ `Repulsive energy`.
     ///
-    /// `last_energy() - last_e_rep()` is DFTB+'s `Total Electronic energy`
+    /// `internal_energy() - last_e_rep()` is DFTB+'s `Total Electronic energy`
     /// (before any D3 / +U add-on).
     double last_e_rep() const { return e_rep_; }
 

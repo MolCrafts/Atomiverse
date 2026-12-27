@@ -589,7 +589,7 @@ void bind_semiempirical(nb::module_& m) {
         "integrals, with the atomic charges relaxed self-consistently. Costs "
         "roughly a thousandth of a Gaussian-basis DFT solve and reproduces "
         "DFTB+ on the same parameter set.\n\n"
-        "The SK set, charge and multiplicity are constructor arguments; the "
+        "SK set, charge, multiplicity and temperature are fixed. The "
         "other settings are plain writable members, not a config object. "
         "Drives single_point(frame, method) for one solve and forces(frame) "
         "for the gradient; the same object is a force source for MD and "
@@ -600,7 +600,7 @@ void bind_semiempirical(nb::module_& m) {
             nb::arg("electronic_temperature") = 0.,
             "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
             "or DftbSkSet.threeob), net molecular charge [e] and spin "
-            "multiplicity 2S+1. and electronic_temperature [K] are fixed. "
+            "multiplicity 2S+1 and electronic_temperature [K]. "
             "Positive temperatures require restricted cluster Gamma SCC. Other "
             "settings are writable members defaulting to boundary=lattice, "
             "Gamma point, forces on, stress off, scc_tol 1e-8.")
@@ -751,7 +751,7 @@ void bind_semiempirical(nb::module_& m) {
              "Second-order charge-fluctuation energy [eV] — the DFTB+ "
              "'Energy SCC' line.")
         .def("last_e_rep", &DFTB2::last_e_rep,
-             "Pair repulsive energy [eV]. last_energy() - last_e_rep() is "
+             "Pair repulsive energy [eV]. internal_energy() - last_e_rep() is "
              "DFTB+'s 'Total Electronic energy'.")
         .def("last_e_disp", &DFTB2::last_e_disp,
              "D3(BJ) dispersion energy [eV]; 0 when d3 is off.")

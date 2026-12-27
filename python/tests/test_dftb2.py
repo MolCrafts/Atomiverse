@@ -58,3 +58,34 @@ def test_gamma_tensor_shear(hydrogen):
         rtol=0,
     )
     np.testing.assert_array_equal(stress, method.last_stress())
+
+
+def test_thermal_restrictions_and_failed_solve(hydrogen):
+    d = av.DFTB2(av.DftbSkSet.mio, electronic_temperature=30000)
+    with pytest.raises(AttributeError):
+        d.electronic_temperature = 0
+    with pytest.raises(ValueError, match="Fermi filling"):
+        d.run(hydrogen)
+    d.boundary = av.DftbBoundary.cluster
+    with pytest.raises(ValueError, match="zero electronic temperature"):
+        d.td_casida(hydrogen, 1)
+    d.run(hydrogen)
+    assert d.internal_energy > d.last_energy()
+    assert d.entropy > 0
+    assert d.electron_count == pytest.approx(2)
+    assert all(0 < n < 2 for n in d.occupations)
+    d.k_mesh = (2, 1, 1)
+    with pytest.raises(ValueError, match="Fermi filling"):
+        d.run(hydrogen)
+    assert not d.occupations
+    assert d.entropy == d.internal_energy == 0
+
+
+@pytest.mark.parametrize("charge", [-2, 2])
+def test_saturated_fermi_spectrum(hydrogen, charge):
+    d = av.DFTB2(av.DftbSkSet.mio, charge=charge, electronic_temperature=5000)
+    d.boundary = av.DftbBoundary.cluster
+    assert np.isfinite(d.forces(hydrogen)).all()
+    assert d.occupations == [1 - charge / 2] * 2
+    assert d.entropy == 0
+    assert d.internal_energy == d.last_energy()
