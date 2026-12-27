@@ -37,6 +37,7 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         if any(system.id == "water_chain16" for system in item.systems)
     } == {
         "rks.pbe0.def2svp.energy": ["water", "water_chain16"],
+        "rks.pbesol.def2svp.energy": ["water", "water_chain12", "water_chain16"],
         "rks.pw92.def2svp.energy": ["water", "water_chain16"],
     }
     for item in rows:
@@ -179,8 +180,17 @@ def test_spherical_gga_family(spec, task, xc, ingredients):
             assert chain.positions_angstrom == parent.positions_angstrom[:23]
     elif task == "forces":
         expected.append(("water_asymmetric", 0, 0))
+    elif xc == "PBEsol":
+        parent = systems("water_chain16")[0]
+        for waters, chain in zip((12, 16), item.systems[1:], strict=True):
+            expected.append((f"water_chain{waters}", 0, 0))
+            assert chain.atomic_numbers == [8, 1, 1] * waters
+            assert chain.positions_angstrom == parent.positions_angstrom[: 3 * waters]
+            assert chain.tiers == ["performance"]
     assert [(s.id, s.charge, s.spin) for s in item.systems] == expected
-    assert all("acceptance" in s.tiers and "smoke" not in s.tiers for s in item.systems)
+    for system in item.systems:
+        if not system.id.startswith("water_chain"):
+            assert "acceptance" in system.tiers and "smoke" not in system.tiers
     assert all(check.rtol == 0 for check in item.checks)
     cpu = next(p for p in item.participants if p.id == "atv.cpu")
     assert cpu.required and cpu.available and cpu.backend == "cpu"
