@@ -17,8 +17,10 @@ struct HessianHandle {
     bool requires_charge = false;
 
     template <class... Args>
-    explicit HessianHandle(Args&&... args)
-        : driver(std::forward<Args>(args)...) {}
+    HessianHandle(double temperature, double pressure, int multiplicity,
+                  int symmetry, Args&&... paths)
+        : driver(temperature, pressure, multiplicity, symmetry,
+                 std::forward<Args>(paths)...) {}
     HessianHandle(const HessianHandle&) = delete;
     HessianHandle& operator=(const HessianHandle&) = delete;
 
