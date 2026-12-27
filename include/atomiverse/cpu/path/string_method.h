@@ -71,7 +71,7 @@ class StringMethod {
 
   private:
     friend class ATV::cuda::path::StringMethod;
-    void prepare_images_(const cpu::Frame&, const cpu::Frame&);
+    void validate_endpoints_(const cpu::Frame&, const cpu::Frame&);
     void validate_() const;
     void evaluate_();
     void reparameterize_();

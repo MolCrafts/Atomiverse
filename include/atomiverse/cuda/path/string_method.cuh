@@ -5,16 +5,16 @@ namespace ATV::cuda::path {
 class StringMethod final : private cpu::path::StringMethod {
     using Base = cpu::path::StringMethod;
 
+    // Keep the retrieved planes intact. Only image() copies the topology.
+    std::vector<double> band_;
+    int count_ = 0;
+
   public:
     using Base::Base;
     using Base::converged;
-    using Base::energy;
     using Base::f_tol;
-    using Base::image;
-    using Base::max_energy;
     using Base::max_iter;
     using Base::n_images;
-    using Base::projected_force;
     using Base::step;
     using Base::use_double_well;
     using Base::use_muller_brown;
@@ -23,5 +23,20 @@ class StringMethod final : private cpu::path::StringMethod {
     /// @param end Fixed last image in matching atom order and units.
     /// @return Number of completed updates.
     int run(const cpu::Frame& start, const cpu::Frame& end);
+    /// @brief Inspect one final energy.
+    /// @param i Zero-based image index.
+    /// @return Physical energy in model units.
+    double energy(int i) const;
+    /// @brief Find the highest final energy.
+    /// @return Maximum physical energy in model units.
+    double max_energy() const;
+    /// @brief Copy one snapshot from the retrieved band.
+    /// @param i Zero-based image index.
+    /// @param out Destination Frame with physical forces and energy.
+    void image(int i, cpu::Frame& out) const;
+    /// @brief Read the projection before the last redistribution.
+    /// @param i Interior image index starting at one.
+    /// @return Atom-major xyz force components in model units.
+    std::vector<double> projected_force(int i) const;
 };
 } // namespace ATV::cuda::path

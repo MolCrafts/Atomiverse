@@ -191,7 +191,7 @@ int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
     const int n = start.nlocal(), m = n_images;
     if (n > 0 && m > INT_MAX / 3 / n)
         throw std::invalid_argument("StringMethod: band too large");
-    prepare_images_(start, end);
+    validate_endpoints_(start, end);
     if (!double_well_ && n != 1)
         throw std::invalid_argument("Müller–Brown requires one particle");
     Workspace w;
@@ -233,11 +233,15 @@ int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
     ATV_CUDA_CHECK(
         cub::DeviceScan::InclusiveSum(nullptr, scan, b.arc, b.arc, m, stream));
     ATV_CUDA_CHECK(device_malloc(&w.scratch, std::max(reduce, scan)));
-    std::vector<double> host(3 * plane + m + 1);
+    images_ = {start, end};
+    count_ = m;
+    auto& host = band_;
+    host.resize(3 * plane + m + 1);
     for (int i : {0, m - 1}) {
         int offset = i * n;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-            std::copy_n(images_[i].span(key).data(), n, host.data() + offset);
+            std::copy_n(images_[i != 0].span(key).data(), n,
+                        host.data() + offset);
             ATV_CUDA_CHECK(cudaMemcpyAsync(
                 b.trial + offset, host.data() + offset, n * sizeof(double),
                 cudaMemcpyHostToDevice, stream));
@@ -294,28 +298,48 @@ int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
                               cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpy(&host.back(), b.maximum, sizeof(double),
                               cudaMemcpyDeviceToHost));
-    projections_.resize(m - 2);
-    for (int i = 0; i < m; ++i) {
-        auto& frame = images_[i];
-        size_t offset = i * n;
-        for (auto key :
-             {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
-            std::copy_n(host.data() + offset, n, frame.span(key).data());
-            offset += size;
-        }
-        frame.meta.get(kEnergy) = host[3 * plane + i];
+    for (int i = 0; i < m; ++i)
         if (!std::isfinite(host[3 * plane + i]))
             throw std::runtime_error("StringMethod: nonfinite energy");
-        if (i && i < m - 1) {
-            auto& p = projections_[i - 1];
-            p.resize(3 * n);
-            for (int a = 0; a < n; ++a)
-                for (int d = 0; d < 3; ++d)
-                    p[3 * a + d] = host[offset + d * size + a];
-        }
-    }
     converged_ = std::sqrt(host.back()) < f_tol;
     ready_ = true;
     return control.completed;
+}
+
+double StringMethod::energy(int i) const {
+    if (!ready_)
+        throw std::runtime_error("StringMethod: run first");
+    if (i < 0 || i >= count_)
+        throw std::out_of_range("StringMethod: image index");
+    return band_[band_.size() - 1 - count_ + i];
+}
+double StringMethod::max_energy() const {
+    if (!ready_)
+        throw std::runtime_error("StringMethod: run first");
+    return *std::max_element(band_.end() - 1 - count_, band_.end() - 1);
+}
+void StringMethod::image(int i, cpu::Frame& out) const {
+    const double value = energy(i);
+    out = images_[i == count_ - 1];
+    const int n = out.nlocal();
+    size_t offset = i * n;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
+        std::copy_n(band_.data() + offset, n, out.span(key).data());
+        offset += count_ * n;
+    }
+    out.meta.get(kEnergy) = value;
+}
+std::vector<double> StringMethod::projected_force(int i) const {
+    if (!ready_)
+        throw std::runtime_error("StringMethod: run first");
+    if (i < 1 || i >= count_ - 1)
+        throw std::out_of_range("StringMethod: expected interior image");
+    const int n = images_.front().nlocal();
+    const size_t size = count_ * n;
+    std::vector<double> result(3 * n);
+    for (int a = 0; a < n; ++a)
+        for (int d = 0; d < 3; ++d)
+            result[3 * a + d] = band_[(6 + d) * size + i * n + a];
+    return result;
 }
 } // namespace ATV::cuda::path

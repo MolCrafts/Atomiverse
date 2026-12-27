@@ -271,8 +271,8 @@ void StringMethod::evolve_once_() {
     converged_ = (max_fperp < f_tol);
 }
 
-void StringMethod::prepare_images_(const cpu::Frame& start,
-                                   const cpu::Frame& end) {
+void StringMethod::validate_endpoints_(const cpu::Frame& start,
+                                       const cpu::Frame& end) {
     ready_ = false;
     validate_();
     if (!force_ && !double_well_)
@@ -289,11 +289,11 @@ void StringMethod::prepare_images_(const cpu::Frame& start,
                     throw std::invalid_argument(
                         "StringMethod requires finite coordinates");
         }
-    images_.assign(n_images, start);
-    images_.back() = end;
 }
 int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
-    prepare_images_(start, end);
+    validate_endpoints_(start, end);
+    images_.assign(n_images, start);
+    images_.back() = end;
     const int n = start.nlocal();
     for (int i = 1; i < n_images - 1; ++i)
         interpolate(images_[i], start, end,
