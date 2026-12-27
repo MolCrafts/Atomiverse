@@ -4,12 +4,16 @@
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector
+::: ATV::cpu::pw::Bands
+::: ATV::cpu::pw::BandsResult
 ::: ATV::cpu::lowdin_charge
 ::: ATV::cpu::lowdin_spin
 ::: ATV::cpu::pw::BerryPolarization
 ::: ATV::cpu::pw::BerryPolarizationResult
 ::: ATV::cpu::pw::DfptPhonon
 ::: ATV::cpu::pw::DfptPhononResult
+::: ATV::cpu::pw::Dos
+::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
