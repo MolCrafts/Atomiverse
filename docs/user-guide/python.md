@@ -1540,7 +1540,7 @@ np.testing.assert_array_equal(frame["atoms"]["x"], [2., 3.75])
 assert result.iterations == 1 and not result.converged
 ```
 
-For **fixed-step Fletcher–Reeves**, choose a local CPU run. Each call to
+For **fixed-step Fletcher–Reeves**, run locally without the MPI launcher. Each call to
 `run` starts along the force. Later directions add the previous direction
 weighted by the ratio of successive squared force norms. An uphill or
 flat direction restarts along the force. The update uses `alpha0` directly
@@ -1549,7 +1549,13 @@ it if the energy rises. Omitting the keyword keeps Polak–Ribière⁺ with a
 strong Wolfe line search and a default trial step of 0.01.
 
 This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
-toward the other on the first step.
+toward the other on the first step. To run the same exact check on a double-precision GPU build,
+change the driver to `av.Minimize(device="cuda", units="metal")`. Keep the
+same harmonic bond coefficients and pass `fixed_fletcher_reeves=True`.
+CUDA CG accepts only harmonic bond evaluators and rejects the default line
+search. Use `SteepestDescent` with AM1, RM1, MNDO or PM3. Combining any
+of these electronic evaluators with CUDA CG raises `ValueError` at the
+second setter, whichever component you register first.
 
 ```python
 import molpy

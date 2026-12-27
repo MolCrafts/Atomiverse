@@ -104,6 +104,21 @@ TEST(MolpyExchange, MaterializeChecksDonatedIndexAgainstCurrentRows) {
                  std::runtime_error);
 }
 
+TEST(MolpyExchange, MaterializeOmitsOnlySpecialShellsForBondedForces) {
+    using namespace ATV;
+    auto fr = tagged_chain();
+    column(*fr, "bonds", "atomi", {0});
+    column(*fr, "bonds", "atomj", {2});
+    column(*fr, "bonds", "type_id", {5});
+    const auto f = cpu::internal::materialize(
+        *fr, cpu::internal::EmptyHost::reject, {}, "real", {},
+        cpu::internal::FixedAtoms::reject, cpu::internal::SpecialList::omit);
+    EXPECT_EQ(f.meta.get(kMaxSpecial), 0);
+    ASSERT_EQ(f.span(kAtom_num_bond)[0], 1);
+    EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 91);
+    EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
+}
+
 TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
     using namespace ATV;
     auto fr = tagged_chain();
