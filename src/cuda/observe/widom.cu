@@ -9,41 +9,20 @@
 #include <thrust/device_vector.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/observe/internal/widom_grid.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 
 namespace ATV::cuda {
 namespace {
-struct Axis {
-    double length, inverse;
-    int cells;
-
-    __device__ int bin(double x) const {
-        const double f = x * inverse;
-        return min(cells - 1, int((f - floor(f)) * cells));
-    }
-    __device__ int neighbor(int i, int offset) const {
-        const int j = i + offset - 1;
-        return j < 0 ? cells - 1 : (j == cells ? 0 : j);
-    }
-    __device__ double image(double d) const {
-        return d - length * nearbyint(d * inverse);
-    }
-};
-
-struct Grid {
-    Axis x, y, z;
-    __device__ int index(int i, int j, int k) const {
-        return (k * y.cells + j) * x.cells + i;
-    }
-};
+using observe::internal::WidomGrid;
 
 struct Coordinates {
     StorageReal *x, *y, *z;
 };
 
-__global__ void assign_cells(Grid grid, Coordinates r, int n, int* keys,
+__global__ void assign_cells(WidomGrid grid, Coordinates r, int n, int* keys,
                              int* rows) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
@@ -92,7 +71,7 @@ struct Merge {
 // Split the distinct periodic bins across a warp in dense cells. In
 // dilute snapshots one thread can visit the entire neighborhood cheaply.
 template <bool hard, int lanes>
-__global__ void insert(Grid grid, Coordinates r, const int2* ranges,
+__global__ void insert(WidomGrid grid, Coordinates r, const int2* ranges,
                        const double3* trials, int size, double rc2, double sig6,
                        double epsilon, double shift, Weights* weights,
                        int* successes) {
@@ -167,7 +146,7 @@ struct Widom::Workspace {
     double3* sites{};
     std::mt19937_64 rng;
     int remaining{};
-    Grid grid{};
+    WidomGrid grid{};
 
     void init(int capacity) {
         ATV_CUDA_CHECK(
@@ -228,15 +207,8 @@ void Widom::sample(const cpu::Frame& frame) try {
     auto& w = state_;
     w.validate_snapshot_(frame);
     const int n = frame.nlocal();
-    // Limit the range table to O(N) even for a dilute snapshot.
-    const int limit = std::clamp(int(std::ceil(std::cbrt(double(n)))), 1, 1290);
-    auto axis = [&](int d) {
-        const double length = frame.box.length(d);
-        return Axis{
-            length, 1 / length,
-            std::max(1, int(std::min(double(limit), length / w.cutoff)))};
-    };
-    const Grid grid{axis(0), axis(1), axis(2)};
+    const WidomGrid grid(n, w.cutoff, frame.box.length(0), frame.box.length(1),
+                         frame.box.length(2));
     const int capacity = std::min(batch_size, w.n_trials);
     if (!workspace_) {
         workspace_ = std::make_unique<Workspace>();

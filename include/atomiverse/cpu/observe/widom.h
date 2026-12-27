@@ -116,8 +116,7 @@ class Widom : public Observer {
     double boltz_ = 1.0; ///< The run's boltz, cached at build().
     void validate_params_() const;
     void validate_snapshot_(const Frame& frame) const;
-    double delta_u_(const Frame& frame, double x, double y, double z) const;
-    void accumulate_frame_(const Frame& frame);
+    void accumulate_frame_(const Frame& frame, bool snapshot);
 
     double v_shift_ = 0; ///< Hard LJ at cutoff [energy].
     std::mt19937_64 rng_{1};

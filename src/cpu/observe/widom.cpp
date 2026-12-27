@@ -3,11 +3,14 @@
 
 #include "atomiverse/cpu/observe/widom.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/observe/internal/widom_grid.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -87,7 +90,9 @@ void Widom::build(const BuildContext& ctx) {
     reset();
 }
 
-void Widom::launch(const LaunchContext& ctx) { accumulate_frame_(ctx.frame); }
+void Widom::launch(const LaunchContext& ctx) {
+    accumulate_frame_(ctx.frame, false);
+}
 
 void Widom::validate_snapshot_(const Frame& frame) const {
     validate_params_();
@@ -115,46 +120,10 @@ void Widom::validate_snapshot_(const Frame& frame) const {
 
 void Widom::sample(const Frame& frame) {
     validate_snapshot_(frame);
-    accumulate_frame_(frame);
+    accumulate_frame_(frame, true);
 }
 
-double Widom::delta_u_(const Frame& frame, double tx, double ty,
-                       double tz) const {
-    const int n = frame.nlocal();
-    const auto x = frame.span(kAtom_x);
-    const auto y = frame.span(kAtom_y);
-    const auto z = frame.span(kAtom_z);
-    const Box& box = frame.box;
-
-    if (potential == WidomPotential::hard_sphere) {
-        const double sig2 = sigma * sigma;
-        for (int i = 0; i < n; ++i) {
-            double dx = tx - x[i];
-            double dy = ty - y[i];
-            double dz = tz - z[i];
-            box.min_image(dx, dy, dz);
-            if (dx * dx + dy * dy + dz * dz < sig2)
-                return std::numeric_limits<double>::infinity();
-        }
-        return 0.0;
-    }
-
-    // lj_cut
-    const double sig6 = sigma * sigma * sigma * sigma * sigma * sigma;
-    const double rc_sq = cutoff * cutoff;
-    double du = 0.0;
-    for (int i = 0; i < n; ++i) {
-        double dx = tx - x[i];
-        double dy = ty - y[i];
-        double dz = tz - z[i];
-        box.min_image(dx, dy, dz);
-        const double r2 = dx * dx + dy * dy + dz * dz;
-        du += lj_pair(r2, epsilon, sig6, v_shift_, rc_sq);
-    }
-    return du;
-}
-
-void Widom::accumulate_frame_(const Frame& frame) {
+void Widom::accumulate_frame_(const Frame& frame, bool snapshot) {
     const double Lx = frame.box.length(0);
     const double Ly = frame.box.length(1);
     const double Lz = frame.box.length(2);
@@ -164,15 +133,72 @@ void Widom::accumulate_frame_(const Frame& frame) {
     const double kT = boltz_ * temperature;
     std::uniform_real_distribution<double> U01(0.0, 1.0);
 
-    // Origin of the orthorhombic cell for fractional → Cartesian (min corner).
-    // Box stores edge lengths; positions are typically in [0, L) for cubic.
-    // Use absolute coordinates consistent with host atoms (same lab frame):
-    // sample uniformly in [0, L) along each axis (cubic / orthorhombic).
+    const int n = frame.nlocal();
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const bool hard = potential == WidomPotential::hard_sphere;
+    const double reach = hard ? sigma : cutoff;
+    const double rc_sq = reach * reach;
+    const double sig6 = sigma * sigma * sigma * sigma * sigma * sigma;
+
+    // The driver launch must stay allocation-free. A direct scan also wins
+    // when the stencil covers the entire box or there is only one trial.
+    const observe::internal::WidomGrid grid(snapshot ? n : 0, reach, Lx, Ly,
+                                            Lz);
+    const auto& [gx, gy, gz] = grid;
+    const int nx = std::min(3, gx.cells), ny = std::min(3, gy.cells),
+              nz = std::min(3, gz.cells);
+    const int cells = gx.cells * gy.cells * gz.cells;
+    std::vector<int> head, next;
+    if (n_trials > 1 && cells > nx * ny * nz) {
+        head.assign(cells, -1);
+        next.resize(n);
+        for (int i = n - 1; i >= 0; --i) {
+            const int cell =
+                grid.index(gx.bin(x[i]), gy.bin(y[i]), gz.bin(z[i]));
+            next[i] = head[cell];
+            head[cell] = i;
+        }
+    }
+
+    auto delta_u = [&](double tx, double ty, double tz) {
+        double du = 0;
+        auto visit = [&](int i) {
+            double dx = tx - x[i], dy = ty - y[i], dz = tz - z[i];
+            frame.box.min_image(dx, dy, dz);
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            if (hard)
+                return r2 < rc_sq;
+            du += lj_pair(r2, epsilon, sig6, v_shift_, rc_sq);
+            return false;
+        };
+        constexpr double excluded = std::numeric_limits<double>::infinity();
+        if (head.empty()) {
+            for (int i = 0; i < n; ++i)
+                if (visit(i))
+                    return excluded;
+            return du;
+        }
+        const int bx = gx.bin(tx), by = gy.bin(ty), bz = gz.bin(tz);
+        for (int k = 0; k < nz; ++k)
+            for (int j = 0; j < ny; ++j)
+                for (int l = 0; l < nx; ++l) {
+                    const int cell =
+                        grid.index(gx.neighbor(bx, l), gy.neighbor(by, j),
+                                   gz.neighbor(bz, k));
+                    for (int i = head[cell]; i >= 0; i = next[i])
+                        if (visit(i))
+                            return excluded;
+                }
+        return du;
+    };
+
     for (int t = 0; t < n_trials; ++t) {
         const double tx = U01(rng_) * Lx;
         const double ty = U01(rng_) * Ly;
         const double tz = U01(rng_) * Lz;
-        const double du = delta_u_(frame, tx, ty, tz);
+        const double du = delta_u(tx, ty, tz);
         ++n_insertions_;
         if (!std::isfinite(du))
             continue;

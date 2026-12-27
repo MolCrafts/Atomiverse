@@ -289,6 +289,13 @@ energy must fail the same comparison inside the cutoff. Compare the mean
 weight with $\exp(-\Delta U/T)$ and both outputs between devices within
 1e-9 relative. The replay also checks the analytic hard-sphere pin above.
 
+For batched CPU snapshots, link host rows by periodic cell once and visit
+only the neighboring cells for each site. Any pair inside the cutoff lies
+in the same or an adjacent cell along each axis, including across a face.
+For $N$ hosts, $M$ trials and mean neighborhood population $k$, this takes
+$O(N + Mk)$ work and $O(N)$ extra space. Single trials, boxes where every
+cell is a neighbor and allocation-free observer launches scan rows directly.
+
 The CUDA snapshot uses the CPU seed stream and sorts private coordinates
 by periodic cell on the device. The bin width is at least the interaction
 range unless the entire axis fits in one bin. Each trial visits up to 27 distinct
