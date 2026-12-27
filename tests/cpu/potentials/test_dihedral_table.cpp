@@ -48,6 +48,19 @@ TEST_F(DihedralTable, ConstructorRejectsInvalidSamples) {
                  std::invalid_argument);
 }
 
+TEST_F(DihedralTable, ConstructorPreservesKnotsStraddlingZero) {
+    frame.span(kAtom_x)[3] = 0;
+    frame.span(kAtom_z)[3] = 0;
+    for (double h : {1e-6, 1e-9, 1e-12, 1e-16}) {
+        cpu::DihedralTable narrow({{-h, h, pi}}, {{0, 2, 1}}, {{}}, 360);
+        narrow.build({ctx, frame});
+        frame.meta.get(kEnergyDihedral) = 0;
+        narrow.launch({ctx, frame, 0, 0});
+        EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyDihedral), 1) << h;
+        narrow.destroy({ctx, frame});
+    }
+}
+
 TEST_F(DihedralTable,
        LaunchAccumulatesIndependentTorqueAndCenteredDifferences) {
     // At pi/2 the second type has torque (2-0)/pi. Reversal preserves phi.

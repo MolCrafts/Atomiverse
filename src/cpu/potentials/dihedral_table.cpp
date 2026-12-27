@@ -42,13 +42,10 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
                     "DihedralTable: supply finite samples at increasing angles "
                     "spanning less than one turn");
 
-        // Keep all three columns aligned by walking cyclic indices from
-        // the smallest reduced knot. The cursor crosses each knot once.
-        for (auto& a : x) {
-            a = std::fmod(a, turn);
-            if (a < 0)
-                a += turn;
-        }
+        // Center knots and grid on zero. Shifting a tiny negative knot
+        // by a full turn can round it to the same value as zero.
+        for (auto& a : x)
+            a = std::remainder(a, turn);
         const std::size_t first =
             std::min_element(x.begin(), x.end()) - x.begin();
         std::size_t bad = 0;
@@ -74,21 +71,20 @@ DihedralTable::DihedralTable(Samples angles, const Samples& energies,
         const auto base = grid_.size();
         grid_.resize(base + points_);
         Entry* row = grid_.data() + base;
-        std::size_t hi = first;
-        bool wrapped = false;
-        for (std::size_t j = 0; j < points_; ++j) {
+        // Walk the sorted knots once, retaining the original column indices.
+        std::size_t cursor = first;
+        for (int j = -points / 2; j < points - points / 2; ++j) {
             const double phi = j / inv_step_;
-            while (!wrapped && x[hi] <= phi) {
-                hi = (hi + 1) % n;
-                wrapped = hi == first;
-            }
-            const auto lo = (hi + n - 1) % n;
-            const double a = x[lo] - (hi == first && !wrapped ? turn : 0);
-            const double b = x[hi] + (wrapped ? turn : 0);
+            while (cursor < first + n && x[cursor % n] <= phi)
+                ++cursor;
+            const auto hi = cursor % n, lo = (hi + n - 1) % n;
+            const double a = x[lo] - (cursor == first ? turn : 0);
+            const double b = x[hi] + (cursor == first + n ? turn : 0);
             const double fraction = (phi - a) / (b - a);
-            row[j].energy = std::lerp(e[lo], e[hi], fraction);
+            auto& entry = row[j < 0 ? j + points : j];
+            entry.energy = std::lerp(e[lo], e[hi], fraction);
             if (!f.empty())
-                row[j].torque = std::lerp(f[lo], f[hi], fraction);
+                entry.torque = std::lerp(f[lo], f[hi], fraction);
         }
         if (f.empty())
             for (std::size_t j = 0; j < points_; ++j)
