@@ -48,8 +48,7 @@ struct Screening {
 };
 const Screening screening;
 } // namespace
-PairZBL::PairZBL(double inner, double outer)
-    : PairPotential(outer), inner_(inner) {
+PairZBL::PairZBL(double inner, double outer) : inner_(inner), cutoff_(outer) {
     if (!(inner > 0 && inner < outer && std::isfinite(outer * outer)))
         throw std::invalid_argument(
             "zbl requires finite radii 0 < inner < outer");
@@ -68,12 +67,13 @@ void PairZBL::build(const BuildContext& ctx) {
     const double r = cutoff_, h = r - inner_;
     // Include every possible incoming species after domain migration.
     table_.resize(stride * stride);
-    double radii[stride];
+    double inverse_lengths[stride];
     for (int i = 1; i < stride; ++i)
-        radii[i] = std::pow(i, 0.23) / (0.46850 * angstrom);
+        inverse_lengths[i] = std::pow(i, 0.23) / (0.46850 * angstrom);
     for (int i = 1; i < stride; ++i)
         for (int j = 1; j <= i; ++j) {
-            const double k = bare * i * j, inv = radii[i] + radii[j];
+            const double k = bare * i * j,
+                         inv = inverse_lengths[i] + inverse_lengths[j];
             double s0 = 0, s1 = 0, s2 = 0;
             for (int m = 0; m < 4; ++m) {
                 double lambda = decay[m] * inv;
@@ -94,7 +94,7 @@ void PairZBL::build(const BuildContext& ctx) {
             table_[i * stride + j] = table_[j * stride + i] = e;
         }
 }
-void PairZBL::compute(const LaunchContext& ctx) {
+void PairZBL::launch(const LaunchContext& ctx) {
     const auto& f = ctx.frame;
     const auto z = f.span(kAtom_atomic_number);
     for (int i = 0; i < f.n_total(); ++i)

@@ -1,12 +1,13 @@
 #pragma once
-#include "atomiverse/cpu/potentials/pair.h"
+#include "atomiverse/cpu/component/neighbor_protocol.h"
+#include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include <array>
 #include <vector>
 
 namespace ATV::cpu {
 /// @brief Screened nuclear repulsion using atoms.atomic_number (1–118).
-class PairZBL final : public PairPotential {
+class PairZBL final : public Potential, public NeighborConsumer {
   public:
     /// @brief Switch ZBL smoothly to zero in physical or referenced units.
     /// @param inner Positive switch onset [run length].
@@ -22,14 +23,33 @@ class PairZBL final : public PairPotential {
     /// @param ctx Runtime units and workspace.
     void build(const BuildContext& ctx) override;
 
+    /// @brief Expose the switching endpoint.
+    /// @return Outer radius [run length].
+    AccReal pair_cutoff() const { return cutoff_; }
+    /// @brief Require coverage through the switch.
+    /// @return Neighbor radius [run length].
+    AccReal neighbor_cutoff() const override { return cutoff_; }
+    /// @brief Advertise the half-list requirement.
+    /// @return This consumer.
+    const NeighborConsumer* as_neighbor_consumer() const override {
+        return this;
+    }
+    /// @brief Place nuclear forces on the pair level.
+    /// @return Pair term for rRESPA.
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::pair;
+    }
+    /// @brief Accumulate energy, force and virial contributions.
+    /// @param ctx Current frame and neighbor list.
+    void launch(const LaunchContext& ctx) override;
+
   private:
     struct Entry {
         double scale, inverse_length, a, b, c;
     };
     static constexpr int stride = 119;
-    double inner_;
+    double inner_, cutoff_;
     std::vector<Entry> table_;
     md::PairLoop loop_;
-    void compute(const LaunchContext& ctx) override;
 };
 } // namespace ATV::cpu
