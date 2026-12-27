@@ -80,6 +80,15 @@ geometry and checks conservation at both geometries. Switching off
 change only the total on line 2 of a scratch copy of the methanol pin
 to −7.5 Eh and pass the copied case directory to the client.
 
+For a molecule with a common coordinate on any Cartesian axis, reflection
+in that plane preserves the Hamiltonian and overlap. In the s,p basis
+only the p orbital along that axis changes sign. The occupied density and
+energy-weighted density are block diagonal in reflection parity, so the
+CPU gradient omits opposite-parity orbital pairs. Finding the planes takes
+a linear scan. The pair test is constant time and uses exact coordinate
+equality. In particular, all three water z forces vanish for both in-plane
+geometries, without a force threshold.
+
 For CPU overlap screening, a primitive pair with exponents \(a,b\)
 has a common factor \(\exp[-abR^2/(a+b)]\) in both its overlap and
 gradient. Beyond exponent 80 this factor is below \(2\times10^{-35}\).

@@ -521,6 +521,16 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
     linalg::internal::syrk_lower('N', nao, n_occ, 2.0, C.data(), nao, 0.0,
                                  P.data(), nao);
 
+    // Reflection through a common Cartesian plane leaves H and S invariant.
+    // Only the normal p orbital is odd. P and W therefore have no elements
+    // between opposite parities, even if the eigensolver mixes in roundoff.
+    std::array<int, 4> parity{};
+    for (int axis = 0; axis < 3; ++axis)
+        if (std::all_of(xyz.begin(), xyz.end(), [&](const Grad3& r) {
+                return r[axis] == xyz.front()[axis];
+            }))
+            parity[axis + 1] = axis + 1;
+
     // Each pair contributes to both atoms. Reduce the Cartesian, CN and
     // charge derivatives together before the single EEQ adjoint solve.
     const auto n = static_cast<std::size_t>(n_at);
@@ -551,7 +561,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el,
         for (int nu = 0; nu < mu; ++nu) {
             const auto& v = aos[static_cast<std::size_t>(nu)];
             const int jat = v.atom;
-            if (jat == iat)
+            if (jat == iat || parity[u.L] != parity[v.L])
                 continue;
             const auto& ei = *el[static_cast<std::size_t>(iat)];
             const auto& ej = *el[static_cast<std::size_t>(jat)];

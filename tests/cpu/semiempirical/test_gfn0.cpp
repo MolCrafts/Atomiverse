@@ -53,6 +53,21 @@ TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap) {
     EXPECT_LT(f.span(kAtom_fx)[1], 0);
 }
 
+TEST(GFN0, LaunchPreservesReflectionSymmetry) {
+    auto f = qm::make_water();
+    cpu::Context ctx;
+    GFN0 method;
+    method.with_forces = true;
+    method.build({ctx, f});
+    method.launch({ctx, f, 0, 0});
+    for (int i = 0; i < f.nlocal(); ++i)
+        EXPECT_EQ(f.span(kAtom_fz)[i], 0.0);
+
+    f.span(kAtom_z)[1] = 1e-6;
+    method.launch({ctx, f, 0, 1});
+    EXPECT_NE(f.span(kAtom_fz)[1], 0.0);
+}
+
 TEST(GFN0, LaunchForceSumsToZero) {
     qm::expect_net_force_zero<GFN0>(qm::make_water);
 }
