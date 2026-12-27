@@ -91,9 +91,7 @@ _SITE_AND_WALL_TYPES = {
     **_device_types("FixWallLJ126", "_CudaFixWallLJ126"),
 }
 
-_ELECTRODE_TYPES = _device_types(
-    "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver"
-)
+_ELECTRODE_TYPES = _device_types("ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")
 
 # Escape-hatch phase builder dispatch
 _PHASE_DISPATCH: dict[type, str] = {
@@ -105,6 +103,7 @@ _PHASE_DISPATCH: dict[type, str] = {
     _cpp.Thermo: "add_thermo",
     _cpp.FixEfield: "add_efield",
 }
+
 
 
 class PhaseBuilder:
@@ -307,9 +306,7 @@ class MD:
         # takes an outside barostat.
         nh = type(component) is _cpp.NoseHooverNH
         pr = type(component) is _cpp.ParrinelloRahmanNPT
-        thermostats = (
-            type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
-        )
+        thermostats = type(component) is _cpp.Brownian or pr or (nh and component.tau_T > 0)
         barostats = pr or (nh and component.tau_P > 0)
         sllod = type(component) is _cpp.NvtSllod
         if self._deforming and (barostats or sllod):
@@ -418,9 +415,7 @@ class MD:
         The first ``run`` rejects unsupported fixes such as standalone
         ``NoseHoover``.
         """
-        self._cpp.set_respa(
-            [int(n) for n in loop], {k: int(v) for k, v in (levels or {}).items()}
-        )
+        self._cpp.set_respa([int(n) for n in loop], {k: int(v) for k, v in (levels or {}).items()})
         self._built = False
         return self
 
@@ -564,9 +559,7 @@ class MD:
             local = True
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
         if type(component) in _ELECTRODE_TYPES:
-            self._require_same_device(
-                "ElectrodeChargeObserver", _ELECTRODE_TYPES[type(component)]
-            )
+            self._require_same_device("ElectrodeChargeObserver", _ELECTRODE_TYPES[type(component)])
         elif type(component) in (
             _cpp.CapacitanceChargeFluctuation,
             _cpp.ChargeChargeAutocorr,
@@ -574,18 +567,13 @@ class MD:
             _cpp.ElastanceObserver,
         ):
             self._require_same_device(type(component).__name__, "cpu")
-        elif (
-            not local
-            and not configurational
-            and type(component)
-            not in (
-                _cpp.InitVelocity,
-                _cpp.ZeroMomentum,
-                _cpp.FixShake,
-                _cpp.FixRattle,
-                _cpp.FixLincs,
-                *_SOLID_TYPES,
-            )
+        elif not local and not configurational and type(component) not in (
+            _cpp.InitVelocity,
+            _cpp.ZeroMomentum,
+            _cpp.FixShake,
+            _cpp.FixRattle,
+            _cpp.FixLincs,
+            *_SOLID_TYPES,
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
@@ -711,9 +699,7 @@ class MD:
         """
         if self.device != "cuda":
             raise ValueError("pressure series is recorded on the CUDA driver")
-        self._cpp.set_pressure_series(
-            str(path), int(every), float(epsilon_ev), int(direction)
-        )
+        self._cpp.set_pressure_series(str(path), int(every), float(epsilon_ev), int(direction))
         self._built = False
         return self
 
@@ -932,16 +918,15 @@ _MD_EVALUATORS = (
 if has_domain("kspace"):
     _MD_EVALUATORS += (_cpp.PairLJPME,)
 
-
 def ElectrodeChargeObserver(electrode_types, *, device: str = "cpu"):
     """Sum charges for distinct type IDs at the end of each local MD step.
 
     Match the MD device. Read total_charges in run units after run returns.
     CUDA Python MD supports fixed charges on one GPU.
     """
-    return backend_type(
-        device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver"
-    )(electrode_types)
+    return backend_type(device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")(
+        electrode_types
+    )
 
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
@@ -959,13 +944,7 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     )(every)
 
 
-__all__ = [
-    "ConfigurationalTemperature",
-    "ElectrodeChargeObserver",
-    "FixEfield",
-    "MD",
-    "PhaseBuilder",
-]
+__all__ = ["ConfigurationalTemperature", "ElectrodeChargeObserver", "FixEfield", "MD", "PhaseBuilder"]
 __all__ += [name for name in vars(_names) if not name.startswith("_")]
 
 if hasattr(_cpp, "Remd"):
