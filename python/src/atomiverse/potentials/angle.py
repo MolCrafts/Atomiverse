@@ -14,8 +14,9 @@ Cosine = _cpp.AngleCosine
 CosineSquared = _cpp.AngleCosineSquared
 
 Charmm = _cpp.AngleCharmm
+Fourier = _cpp.AngleFourier
 
-__all__ = ["Harmonic", "Cosine", "CosineSquared", "Charmm"]
+__all__ = ["Harmonic", "Cosine", "CosineSquared", "Charmm", "Fourier"]
 
 if hasattr(_cpp, "AngleClass2"):
     Class2 = _cpp.AngleClass2

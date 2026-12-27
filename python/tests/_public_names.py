@@ -17,6 +17,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "AngleClass2Coeff": ("atomiverse.potentials.angle", "Class2Coeff", "ATV_BUILD_CLASS2"),
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
     "AngleCosineSquared": ("atomiverse.potentials.angle", "CosineSquared"),
+    "AngleFourier": ("atomiverse.potentials.angle", "Fourier"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
     "AnisotropicCellRelax": ("atomiverse.minimizer", "AnisotropicCellRelax"),
     "AtomIdentityExchangeMove": ("atomiverse.montecarlo", "AtomIdentityExchangeMove"),

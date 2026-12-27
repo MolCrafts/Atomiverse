@@ -15,6 +15,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "AngleClass2Coeff": ("atomiverse.potentials.angle", "Class2Coeff", "ATV::AngleClass2Coeff", "class2"),
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine", "cpu::AngleCosine"),
     "AngleCosineSquared": ("atomiverse.potentials.angle", "CosineSquared", "cpu::AngleCosineSquared"),
+    "AngleFourier": ("atomiverse.potentials.angle", "Fourier", "cpu::AngleFourier"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic", "cpu::AngleHarmonic"),
     "AnisotropicCellRelax": ("atomiverse.minimizer", "AnisotropicCellRelax", "cpu::minimizer::AnisotropicCellRelax"),
     "AtomIdentityExchangeMove": ("atomiverse.montecarlo", "AtomIdentityExchangeMove", "cpu::mc::AtomIdentityExchangeMove"),
