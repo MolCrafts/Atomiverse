@@ -32,7 +32,6 @@ namespace internal {
 namespace {
 
 constexpr int kMaxL = 12;
-constexpr int kMaxCmax = 128;
 constexpr int kMaxLpOpt = 9; // match CP2K GRID_MAX_LP_OPTIMIZED
 
 // Grow-only thread_local scratch.
@@ -1232,7 +1231,7 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, const double pc[3],
     for (int d = 0; d < 3; ++d)
         ub_cube[d] = 1 - lb_cube[d];
     const int cmax = imax(imax(ub_cube[0], ub_cube[1]), ub_cube[2]);
-    if (cmax <= 0 || cmax > kMaxCmax)
+    if (cmax <= 0)
         return;
 
     const int lp_x = lpx, lp_y = lpy, lp_z = lpz;
