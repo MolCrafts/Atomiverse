@@ -26,12 +26,14 @@ def pin(path, executable):
         )
         elapsed = perf_counter() - start
         output = (cwd / "out").read_text()
-    system = SimpleNamespace(atomic_numbers=[8, 1, 1], spin=0)
+    coords = path.read_text().split("&COORD")[1].split("&END")[0].strip().splitlines()
+    species = {"O": 8, "H": 1}
+    system = SimpleNamespace(atomic_numbers=[species[row.split()[0]] for row in coords], spin=0)
     version, obs = cp2k_observables(output, system, stress_kind=None)
     (revision,) = re.findall(r"source code revision number:\s+(\S+)", output)
     lines = [
         line.strip() for line in output.splitlines()
-        if re.match(r"\s*(ENERGY\||FORCES\| +[123] |PW_GRID\|.*grid points|QS\|.*(?:cutoff|grid levels)|.*SCF run converged)", line)
+        if re.match(r"\s*(ENERGY\||FORCES\| +\d+ |PW_GRID\|.*Bounds|QS\|.*(?:cutoff|grid levels)|.*SCF run converged)", line)
     ]
     return dict(deck=path.name, version=version, revision=revision, converged=True,
                 lines=lines, seconds=elapsed, **obs)
