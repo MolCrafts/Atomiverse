@@ -94,7 +94,7 @@ def run(start, budget=100, reverse=False, fixed=False, special=None):
     return search, q, updates
 
 
-if __name__ == "__main__":
+def main():
     for start, fixed, target, energy in [
         ([0] * 6, False, [0.75, 0.75, 0, 0.75, 0, 0], 9 / 4),
         ([2, -1, 1, 0, 1, -1], False, [0.75, 0.75, 0, 0.75, 0, 0], 9 / 4),
@@ -125,3 +125,7 @@ if __name__ == "__main__":
     )
     assert search.stop_reason == "line_search_failed" and updates == 0
     np.testing.assert_array_equal(q, [0] * 3)
+
+
+if __name__ == "__main__":
+    main()

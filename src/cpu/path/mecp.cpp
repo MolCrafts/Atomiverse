@@ -39,7 +39,8 @@ void evaluate(Frame& surface, const Frame& point,
                                   point.span(key).data() + point.nlocal(),
                                   surface.span(key).data()));
     };
-    if (surface.nlocal() != point.nlocal() || changed(kAtom_tag)
+    if (surface.nlocal() != point.nlocal()
+        || surface.box.periodic() != point.box.periodic() || changed(kAtom_tag)
         || changed(kAtom_type) || changed(kAtom_atomic_number)
         || changed(kAtom_x) || changed(kAtom_y) || changed(kAtom_z)
         || units::has_frame_units(surface) != units::has_frame_units(point)
