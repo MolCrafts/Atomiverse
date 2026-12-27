@@ -162,7 +162,9 @@ void measure(Method& method, cpu::Frame& frame, Energy energy,
     constexpr bool is_pw =
         std::is_same_v<std::remove_cvref_t<decltype(method.last_result())>,
                        cpu::pw::PWResult>;
-    const bool local_pw = is_pw && cpu::xc::internal::is_slater_lsda(method.xc);
+    const bool local_pw = is_pw
+                          && (cpu::xc::internal::is_slater_lsda(method.xc)
+                              || method.xc == cpu::xc::XCType::SlaterPW92);
     const bool separate_stress = !is_pw || local_pw;
     if (separate_stress)
         method.forces(frame);
