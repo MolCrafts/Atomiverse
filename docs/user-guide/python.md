@@ -2207,13 +2207,27 @@ column.
 
 ### Kinetic Monte Carlo
 
-Construct `KMC`, which inherits the `MC` run interface, and attach an event component and a
+Construct `KMC` and attach an event component and a
 solver. `StateTransitions` takes
 `(source, destination, rate)` tuples with rates in ps⁻¹.
 
+The default is `device="cpu"`. An unavailable device raises `ValueError`.
+This example uses one spectator atom and stores the discrete state in Frame metadata.
+
 ```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+frame["atoms"] = atoms
+frame.meta["units_style"] = "lj"
 frame.meta["kmc_state"] = 0
-kmc = av.KMC(seed=17)
+kmc = av.KMC(seed=17, device="cpu")
 kmc.set_event(av.StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
 kmc.set_solver(av.LinearKineticSolver())
 events = kmc.run(frame, n_events=100)  # 2 events, then state 2 is absorbing
@@ -2229,8 +2243,34 @@ waiting time belongs to the pre-event state. A custom `Event` can report
 `kmc_has_displacement` set to true. Observe every event to retain the full
 history. Rates stay in ps⁻¹ across Frame unit styles.
 
-The driver enumerates all rates again after each event. The solver operates
-on this full vector. Kinetic runs have no trial acceptance ratio.
+Keep the same driver and Frame to resume the random stream and clock.
+Event IDs are zero-based row numbers in the original edge list, including
+disabled rows with zero rate. An absorbing state consumes no random draws.
+Use `states=[...]` on `StateTransitions` to declare labels absent from the edges.
+
+For CUDA, pass `device="cuda"` to the same constructor. Only fixed
+`StateTransitions` with `LinearKineticSolver` are supported. CUDA uses a
+prefix search and Philox, so seeded paths differ from CPU paths. The clock
+and rates use double precision in every mode. Kinetic runs have no trial
+acceptance ratio. Custom events and end-of-step observers require CPU.
+
+For example, after the example above, restart the chain and collect
+`(event_id, destination, waiting_time_ps, time_ps)` for every executed event.
+
+```python
+frame.meta["kmc_state"] = 0
+frame.meta["kmc_time_ps"] = 0.0
+gpu = av.KMC(seed=17, device="cuda")
+gpu.set_event(av.StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
+gpu.set_solver(av.LinearKineticSolver())
+print(gpu.run_history(frame, n_events=100))
+```
+
+For throughput use `gpu.run_ensemble(frames, n_events=100)` on a fresh
+configured CUDA driver with a list of distinct Frames. It returns one count
+per Frame. Keep the same size and order on later calls because each lane
+owns its random stream. A single trajectory is sequential. History storage
+scales with the requested event count and is available for one chain only.
 
 Monte Carlo is single-rank by design — no MC task exists in the MPI
 launcher protocol — so `run()` raises `RuntimeError` under
