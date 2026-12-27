@@ -474,7 +474,13 @@ class MD:
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
         Register each observer instance once. Each electrode type must
-        occur in the Frame. These live components require a charge
+        occur in the Frame and be registered once. Use
+        ``add_electrode_charge(type, q_total)`` for a prescribed total [e].
+        This disables neutrality projection even with mixed controls.
+        After ``run(frame, 0)`` or a step, read site charges from
+        ``frame["atoms"]["charge"]`` and floating potentials [V] from
+        ``electrode_potential(group)`` in zero-based registration order.
+        These live components require a charge
         column and cannot be serialized into an MPI task.
         """
         local = isinstance(

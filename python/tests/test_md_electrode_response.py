@@ -87,11 +87,17 @@ def test_registration_releases_solver_with_driver():
     second.set_observer(bo)
 
 
-def test_run_requires_every_electrode_type():
+@pytest.mark.parametrize("fixed_charge", [False, True])
+def test_run_requires_every_electrode_type(fixed_charge):
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
-    sim.set_observer(ConstPotBO(1).add_electrode(1, 0).add_electrode(9, 1))
+    bo = ConstPotBO(1).add_electrode(1, 0)
+    if fixed_charge:
+        bo.add_electrode_charge(9, 1)
+    else:
+        bo.add_electrode(9, 1)
+    sim.set_observer(bo)
     with pytest.raises(RuntimeError, match="electrode type 9"):
         sim.run(cell(), 1)
 
@@ -112,3 +118,46 @@ def test_registration_rejects_other_device():
     for component in (bo, ChargeChargeAutocorr(bo), ElastanceObserver(bo)):
         with pytest.raises(ValueError, match="device"):
             sim.set_observer(component)
+
+
+def test_add_electrode_charge_with_fixed_potential():
+    bo = ConstPotBO(2)
+    assert bo.add_electrode_charge(type=2, q_total=0.25) is bo
+    bo.add_electrode(1, -1)
+    assert bo.electrode_potential(0) == 0
+    assert bo.delta_psi == -1
+    with pytest.raises(IndexError):
+        bo.electrode_potential(2)
+    with pytest.raises(AttributeError):
+        bo.delta_psi = 1
+    with pytest.raises(AttributeError):
+        bo.solve_residual = 0
+
+    frame = cell()
+    sim = MD(units="metal")
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    sim.set_observer(bo)
+    for steps in (0, 1):
+        sim.run(frame, steps)
+        assert bo.total_charge(0) == pytest.approx(0.25, abs=1e-13)
+        assert frame["atoms"]["charge"][1] == pytest.approx(0.25, abs=1e-13)
+        assert bo.electrode_potential(group=0) > 0
+        assert bo.electrode_potential(1) == pytest.approx(-1, abs=1e-12)
+        assert bo.delta_psi == pytest.approx(-1 - bo.electrode_potential(0), abs=1e-12)
+        assert 0 <= bo.solve_residual <= 1e-10
+
+
+@pytest.mark.parametrize("charge_first", [True, False])
+def test_run_rejects_conflicting_electrode_controls(charge_first):
+    bo = ConstPotBO(2)
+    if charge_first:
+        bo.add_electrode_charge(1, 0.25).add_electrode(1, 1)
+    else:
+        bo.add_electrode(1, 1).add_electrode_charge(1, 0.25)
+    sim = MD(units="metal")
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    sim.set_observer(bo)
+    with pytest.raises(RuntimeError, match="register each type once"):
+        sim.run(cell(), 0)
