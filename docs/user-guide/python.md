@@ -216,7 +216,7 @@ n = len(positions)
 xs, ys, zs = (np.array(c, dtype=np.float64) for c in zip(*positions))
 
 frame = molpy.Frame()
-frame.meta["units_style"] = "lj"
+frame.meta["units_style"] = "metal"
 atoms = molpy.Block()
 atoms.insert("x", xs)
 atoms.insert("y", ys)
@@ -229,8 +229,8 @@ frame.box = molpy.Box.cube(n_cells * a0)
 # 2. Configure the MD driver (categorical setters — same as C++)
 epsilon, sigma, cutoff = 0.0104, 3.4, 8.5   # LJ-Ar [eV, Å, Å]
 
-sim = av.MD()
-sim.set_integrator(av.VelocityVerlet(0.001))   # timestep [fs]
+sim = av.MD(units="metal")                     # Å, eV, ps, g/mol, K
+sim.set_integrator(av.VelocityVerlet(0.001))   # timestep [ps] (1 fs)
 sim.set_observer(av.InitVelocity(temperature=10.0, seed=42))
 sim.set_neighbor(av.NeighborList(cutoff))
 sim.set_evaluator(av.PairLJCut(epsilon, sigma, cutoff))
@@ -344,7 +344,7 @@ names (`av.PairLJCut is av.potentials.pair.LJCut`). The quickstart above
 uses the convenience names; the same driver in canonical style:
 
 ```python
-sim = av.md.MD()
+sim = av.md.MD(units="metal")
 sim.set_integrator(av.md.integrator.VelocityVerlet(0.001))
 sim.set_observer(av.md.InitVelocity(temperature=10.0, seed=42))
 sim.set_neighbor(av.neighbor.NeighborList(cutoff))
@@ -897,9 +897,9 @@ did not: a per-atom `mass` [amu], which the integrator divides by.
 # one f64 mass per atom [amu] — a water frame shown
 frame["atoms"].insert("mass", np.array([15.999, 1.008, 1.008]))
 
-sim = av.MD()
-sim.set_integrator(av.VelocityVerlet(0.25))    # [fs] — light atoms, short dt
-sim.set_observer(av.InitVelocity(300.0, 42))   # [K], seed
+sim = av.MD(units="metal")                       # Å, eV, ps, g/mol, K
+sim.set_integrator(av.VelocityVerlet(0.00025))   # [ps] (0.25 fs) — light atoms
+sim.set_observer(av.InitVelocity(300.0, 42))     # [K], seed
 sim.set_evaluator(av.AM1(charge=0))
 sim.run(frame, 100)
 
@@ -1242,8 +1242,10 @@ longer raises. Only an evaluator error during a trial is an exception.
 
 `memory` and `max_ls` are counts; `alpha0` is a step size in Å²/eV for `LBFGS`
 and `CG` — the trial displacement per unit force — but a dimensionless
-velocity-mixing fraction for `FIRE`, whose own step scale is `dt0` / `dt_max`
-in fs.
+velocity-mixing fraction for `FIRE`, whose own step scale is the
+pseudo-timestep `dt0` / `dt_max`. `FIRE` integrates with unit mass and no unit
+factor (`v += dt·F`, `Δx = dt·v`), so `dt²` is likewise a displacement per
+unit force; it is not a time in the run's units.
 
 Tolerances are **not** an optimizer argument. An optimizer publishes force /
 displacement / energy metrics and a *criterion* judges them, which is what
@@ -1873,7 +1875,7 @@ own.
 | `set_evaluator` | `PairBorn(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
 | `set_evaluator` | `PairYukawa(A, kappa, cutoff)` | Screened Coulomb `A e^{−κr}/r` — reads no `charge` column; `A` [eV·Å] is the whole strength. `kappa` [1/Å], `cutoff` [Å] |
 | `set_evaluator` | `PairWCA(epsilon, sigma)` | Purely repulsive LJ, cut and shifted at `2^(1/6)·σ` — the cutoff is **derived**, not an argument. `epsilon` [eV], `sigma` [Å] |
-| `set_evaluator` | `PairDpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD — a *thermostat* as well as a potential, so install it instead of one; stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·fs/Å²], `temperature` [K], `cutoff` [Å], `dt` [fs] and must equal the integrator's |
+| `set_evaluator` | `PairDpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD — a *thermostat* as well as a potential, so install it instead of one; stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·ps/Å²], `temperature` [K], `cutoff` [Å], `dt` [ps] and must equal the integrator's |
 | `set_evaluator` | `BondHarmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
 | `set_evaluator` | `BondFene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `AngleHarmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
@@ -2110,25 +2112,27 @@ from pathlib import Path
 import atomiverse as av
 from molpy.io.mrec import MrecReader
 
-sim = av.MD(device="cuda")                  # or "cpu"
-sim.set_integrator(av.VelocityVerlet(1.0))
+sim = av.MD(device="cuda", units="metal")   # or "cpu"
+sim.set_integrator(av.VelocityVerlet(0.001))   # dt [ps] (1 fs)
 sim.set_neighbor(av.NeighborList(8.5, 0.5))
 sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
 sim.set_record(av.MrecRecorder("traj.mrec", every=100))
 sim.run(frame, 10_000)
 
 with MrecReader(Path("traj.mrec")) as traj:
-    print(traj.step[:3], traj.time[:3])     # [0, 100, 200] [0.0, 100.0, 200.0]
+    print(traj.step[:3], traj.time[:3])     # [0, 100, 200] [0.0, 0.1, 0.2]
     first = traj[0]                          # a molpy.Frame
     x_unwrapped = first["atoms"]["x"] + first["atoms"]["ix"] * first.box.matrix[0, 0]
 ```
 
+The units below are those of `metal`, the style of this example.
+
 | Stored | Content |
 | ------ | ------- |
-| `atoms` columns | `x y z` [Å], `vx vy vz` [Å/fs], `fx fy fz` [eV/Å], `charge` [e], `ix iy iz` (int32 image counts), `tag`, `atomic_number`, `mass` [amu] — rows in ascending tag order |
+| `atoms` columns | `x y z` [Å], `vx vy vz` [Å/ps], `fx fy fz` [eV/Å], `charge` [e], `ix iy iz` (int32 image counts), `tag`, `atomic_number`, `mass` [amu] — rows in ascending tag order |
 | box | the cell of that step (a barostat or deform moves it) |
 | meta | `energy`, `energy_pair`/`_bond`/`_angle`/`_dihedral`/`_improper` (CPU only so far: CUDA styles fill just the total `energy`, the terms read 0), `kinetic`, `conserved`, `stress` (the step's virial), `stress_kinetic` [eV] |
-| axes | `step` — completed MD steps, the frame being the state after that many (LAMMPS `dump`; a run of `n` steps at `every=k` records `0, k, …, n`) — and `time = step · dt` [fs] when an integrator is set |
+| axes | `step` — completed MD steps, the frame being the state after that many (LAMMPS `dump`; a run of `n` steps at `every=k` records `0, k, …, n`) — and `time = step · dt` [ps] when an integrator is set |
 
 - **After `run()` returns, the store holds every frame of that run** on both
   devices; open it with `MrecReader(Path(path))` (a plain `str` is refused
@@ -2261,12 +2265,17 @@ argument optional and already at its C++ default:
 
 ### Units
 
-| Quantity | Unit |
-|----------|------|
+A driver built without `units=` runs in `lj`, reduced units in which the
+Boltzmann constant is 1. Parameters in K, ps or bar need a style:
+`av.MD(units="metal")`, or `av.set_units("metal")` for every driver built
+afterwards.
+
+| Quantity | Unit in `metal` |
+|----------|-----------------|
 | Distance | Å (Angstrom) |
 | Energy | eV |
-| Time | fs |
-| Mass | amu |
+| Time | ps (1 fs = 0.001) |
+| Mass | g/mol (amu) |
 | Temperature | K |
 | Force | eV/Å |
 
@@ -2412,8 +2421,8 @@ pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=8.0, k_mesh=1
 pw.tol = 1e-4
 pw.max_iter = 12            # one step is one whole SCF — budget it
 
-sim = MD()
-sim.set_integrator(VelocityVerlet(0.5))    # dt [fs]
+sim = MD(units="metal")                       # Å, eV, ps, g/mol, K
+sim.set_integrator(VelocityVerlet(0.0005))    # dt [ps] (0.5 fs)
 sim.set_evaluator(pw)
 sim.run(frame, 3)
 print(frame.meta["energy"])  # [eV]

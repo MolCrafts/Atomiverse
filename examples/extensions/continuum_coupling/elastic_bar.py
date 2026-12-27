@@ -29,7 +29,7 @@ def setup(dt, steps):
 def coupled(exe, dt):
     steps = round(4 / dt)
     x, v = [0., 0., 0.], [.1, 0., 0.]
-    face = velocity = work = drift = 0.
+    face = velocity = work = drift = prev = last_face = last_b = 0.
     with subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as md:
         print(setup(dt, steps), file=md.stdin, flush=True)
