@@ -119,3 +119,87 @@ with CPU Evaluate at A using exact tags, positions and images, 1e-9 relative
 for FP64 forces and scalar results (2e-5 for FP32 force arithmetic), and
 1e-12 absolute for zero. A reader with period 10 that requests the last
 step must see steps 0 and 2, then step 5 on continuation.
+
+## Python translation replay
+
+Run `python regressions/mc/metropolis/nvt_transaction/nvt_python.py` with
+the FP64 extension. Start from A with tags 7 and 31, zero images, skin
+0.3 and translation half-width 2. A standalone libstdc++ search over
+positive seeds used only the formula above and the following draw order.
+Distribution mappings can differ across standard libraries.
+
+```cpp
+std::mt19937_64 rng(290417);
+std::uniform_int_distribution<int> row(0, 1);
+std::uniform_real_distribution<double> shift(-2, 2), uniform(0, 1);
+for (int i = 0; i < 3; ++i) {
+    int atom = row(rng);
+    double dx = shift(rng), dy = shift(rng), dz = shift(rng);
+    double u = uniform(rng); // All three fixed trials are uphill.
+    std::printf("%d %.17g %.17g %.17g %.17g\n", atom, dx, dy, dz, u);
+}
+```
+
+The raw rows, displacements and uniforms are in trial order.
+
+```text
+1 -0.2887124838388877 -0.82567380667071144 0.75572460829362331 0.10500632922196933
+1 1.5734644948168079 -1.5128781214704703 1.8184051137911399 0.94556359603924955
+1 0.86100818963466441 -0.35706026801155932 1.3559743407626348 0.6523364689754414
+```
+
+| Trial | Wrapped candidate for tag 31 | Proposed ix | Acceptance probability | Resolved ix |
+|---|---|---:|---:|---:|
+| cross | (11.961287516161113, 3.6743261933292883, 5.0057246082936233) | −1 | 0.1983508222 | −1 |
+| reject | (1.53475201097792, 2.161448071858818, 6.824129722084763) | 0 | 0.7084506889 | −1 |
+| continue | (0.8222957057957778, 3.317265925317729, 6.361698949056258) | 0 | 0.7242393114 | 0 |
+
+Both of the first two displacements exceed half the skin. The second
+takes the squared pair distance from 2.77832528 to 11.43706559, beyond
+the list radius squared (10.89). Rejection must restore the first
+crossing exactly. The third proposal starts there. The client checks
+both counters, both energy outputs and fresh Evaluate results on copies
+at each boundary. It also checks split runs and distinguishes a new
+output Frame from a new chain. The toggle frequency bound applies only
+to the two-state mover in the C++ client.
+
+Repeat the draw loop with seed 1792066 for two uphill trials from A.
+Both select tag 31. The first proposal (depart) puts the pair beyond
+the 3.3 list radius and is rejected. The second (reuse) moves just
+0.119 from A, below half the skin (0.15). It must commit with nonzero
+pair energy. Run both trials in one call so that a stale empty list
+can be detected without an intervening run boundary.
+
+```text
+1 -1.68267675392567 -0.44908871927331084 1.974481554836625 0.61359200499733291
+1 -0.092585791654192784 -0.075138170434235541 0.0067121046967320019 0.011088721581948482
+```
+
+Run `python tools/lammps_oracle/pin_mc_nvt_translation.py` for the trial
+pins in the same order and units as the mechanical reference above.
+
+```jsonl
+{"LAMMPS": 20250722, "state": "cross", "values": [-0.17233741079220533, -0.4706729058301101, -0.11894494610763845, 0.3673180246072548, 0.4706729058301101, 0.11894494610763845, -0.3673180246072548, -0.6065620495479882, -0.03873725338311729, -0.36942077641731874, -0.15328583693845732, 0.47336732385040925, 0.1196258593326107]}
+{"LAMMPS": 20250722, "state": "reject", "values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+{"LAMMPS": 20250722, "state": "continue", "values": [-0.011020710514602551, -0.0067719878980410896, -0.01080996135409617, 0.03739358458297063, 0.0067719878980410896, 0.01080996135409617, -0.03739358458297063, -0.0028964083042911995, -0.007380328962439959, -0.088312389411048, -0.004623466891328619, 0.01599339670182533, 0.025529874369307686]}
+{"LAMMPS": 20250722, "state": "depart", "values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
+{"LAMMPS": 20250722, "state": "reuse", "values": [-0.8853453960828774, -2.0141643919846093, 0.783225971966183, 0.4732446497302, 2.0141643919846093, -0.783225971966183, -0.4732446497302, -2.2006473967381903, -0.3327628194129768, -0.12148763006870711, 0.8557415686247966, 0.5170603802715816, -0.20106358771658203]}
+```
+
+## Bulk translation replay
+
+From the repository root with the MC Python bindings installed, run
+
+```sh
+OMP_NUM_THREADS=32 python regressions/mc/metropolis/nvt_transaction/replay.py --atoms 32768 --trials 200000 --repeat 5
+```
+
+Each repeat runs concurrently in a separate process with its own OpenMP
+team. Set the thread count per process to fit the available cores.
+Each starts from the same simple cubic lattice (the atom count must be a
+perfect cube) at reduced density 0.8. The chain uses seed 290417, reduced
+temperature 0.5, translation amplitude 0.08, shifted LJ cutoff 3 and skin
+0.3. After a zero-trial setup call, each JSON record reports wall seconds
+(`t_s`) for one complete `MC.run`, attempts, accepts and their ratio.
+The bulk ratio describes this workload only. The mechanical and two-state
+checks above have their own reference values.

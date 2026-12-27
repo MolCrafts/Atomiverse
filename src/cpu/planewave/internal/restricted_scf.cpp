@@ -32,6 +32,7 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
 
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
                      prob, ws, method.fft_grid);
+    require_closed_shell(prob.ions.n_elec, "run_restricted_scf");
 
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const int n_bands_occ = prob.n_bands;

@@ -202,6 +202,73 @@ changes alter the finite plane-wave space, so stress may need tighter
 convergence than energy. Historical suggestions for a production cutoff are
 not a substitute for this study.
 
+## Selecting Perdew–Zunger correlation
+
+Choose `xc="PZ81"` in Python or `cpu::xc::XCType::PZ81` in C++ for Slater
+exchange with the original Perdew–Zunger fit. The `LSDA` name selects VWN5.
+The potential filename does not select the functional.
+
+This isolated hydrogen example uses fixed occupations. A doublet has one
+alpha electron, an empty beta channel and zero smearing entropy.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import GthPseudopotential, PW
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in ("x", "y", "z"):
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("mass", np.array([1.008]))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(6.0)
+
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
+        ecut_ry=5.0, k_mesh=1, xc="PZ81")
+pw.spin_polarized = True
+pw.multiplicity = 2
+pw.mix_beta = 0.5
+pw.max_iter = 60
+pw.build(frame)
+result = pw.run(frame)
+assert result.converged
+print(result.energy_ha, result.magnetization)
+```
+
+For a metal, set `pw.smearing = "fermi_dirac"`, `pw.degauss = 0.02` (Ry)
+and add empty bands with `pw.extra_bands` before building. Both spin channels
+share a chemical potential. The reported energy includes the entropy term.
+The resident Γ plan requires Fermi–Dirac filling or fixed collinear spin.
+See the [DFT roadmap](../roadmap/dft.md) for backend coverage.
+
+### Adding periodic dispersion
+
+To include Grimme D2, pass the model when constructing the method.
+For example, reuse the hydrogen frame above with PBE. There is just one
+atom, so its periodic images contribute energy and stress without a net
+D2 force on the atom.
+
+```python
+from atomiverse.pw import D2, GthPseudopotential, PW
+
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
+        ecut_ry=5.0, k_mesh=1, xc="PBE", dispersion=D2())
+pw.spin_polarized = True
+pw.multiplicity = 2
+pw.mix_beta = 0.5
+pw.max_iter = 60
+forces = pw.forces(frame)
+assert pw.last_result.converged
+print(pw.last_result.energy_ha, forces, pw.stress(frame))
+```
+
+`D2()` uses the PBE scale of 0.75 and a 200 Bohr image cutoff.
+For a shorter cutoff and custom C6 (Ry Bohr⁶) and radius (Bohr), see the
+[SiC example](../user-guide/python.md#periodic-grimme-d2).
+
 ## Silicon example
 
 The user-facing entry point is the concrete method `cpu::pw::PW` itself — a
