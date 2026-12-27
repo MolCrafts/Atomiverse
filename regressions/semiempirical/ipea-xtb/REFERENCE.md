@@ -79,7 +79,7 @@ To regenerate the records and time distorted water clusters, use the same
 environment and the xtb installation described above.
 
 ```bash
-python "$case_dir/bomd.py" --pin --parameters "$XTB_SHARE/param_ipea-xtb.txt" --acc 0.01 > bomd-xtb-6.8.0.jsonl
+python "$case_dir/bomd.py" --pin --parameters "$XTB_SHARE/param_ipea-xtb.txt" > bomd-xtb-6.8.0.jsonl
 python benchmarks/compare/ipea-bomd-xtb/time_md.py "$XTB_SHARE/../.."
 ```
 
@@ -88,7 +88,9 @@ the static CLI pins before alternating five runs per program. Each run
 uses five cold energy-gradient evaluations for four steps. Both solvers
 require an energy change below 1e-8 Eh. At accuracy 0.01 xtb uses an RMS
 charge residual below 2e-7 e. Atomiverse keeps its stricter maximum shell
-residual below 1e-8 e. The client reports iteration counts for both paths.
+residual below 1e-8 e. The [comparison](../../../benchmarks/compare/ipea-bomd-xtb/README.md)
+reports iteration counts and raw durations only. The two charge criteria
+differ, so these samples cannot qualify a speed comparison.
 
 For step length \(h\) in ps and masses in u, let
 \(a=h\kappa/(2m)\), where \(\kappa=10^{-4}e_{\rm SI}N_A/10^{-3}\).

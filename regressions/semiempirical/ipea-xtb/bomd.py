@@ -1,11 +1,10 @@
 """Pin or replay isolated IPEA trajectories. Run with the repository on PYTHONPATH."""
 
 import argparse
-import io
 import json
 import os
 import tempfile
-from contextlib import nullcontext, redirect_stdout
+from contextlib import nullcontext
 from pathlib import Path
 
 import atomiverse as av
@@ -41,6 +40,9 @@ class Trajectory:
 
     def advance(self, steps):
         self.md.run(self.frame, steps)
+        return self.state()
+
+    def state(self):
         if not 0 <= self.method.last_scc_residual() < self.method.scc_tol:
             raise ValueError("unconverged IPEA")
         a = self.frame["atoms"]
@@ -53,9 +55,7 @@ def gradient(directory, name, symbols, r):
         case.mkdir()
         lines = [f"{s} {x:.17g} {y:.17g} {z:.17g}" for s, (x, y, z) in zip(symbols, r)]
         (case / "mol.xyz").write_text("\n".join([str(len(r)), name, *lines, ""]))
-        with redirect_stdout(io.StringIO()) as capture:
-            pin(case, directory, 0.01)
-        return json.loads(capture.getvalue())
+        return pin(case, directory, 0.01)
 
 
 def check_geometry(record, name, symbols, r):
@@ -178,7 +178,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pin", action="store_true")
     parser.add_argument("--parameters", type=Path)
-    parser.add_argument("--acc", type=float, choices=[0.01], default=0.01)
     args = parser.parse_args()
     if args.pin != bool(args.parameters):
         parser.error("use --pin and --parameters together")

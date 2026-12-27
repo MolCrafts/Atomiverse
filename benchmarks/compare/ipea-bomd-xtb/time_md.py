@@ -77,6 +77,14 @@ class Xtb:
         return energy, f
 
 
+def check_endpoint(path, force, energy, reference_force):
+    delta = path.frame.meta["energy"] - energy
+    errors = force - reference_force
+    if not abs(delta) <= 0.05 or not np.all(abs(errors) <= 0.001):
+        raise ValueError(f"energy error {delta}, signed force errors {errors}")
+    return {"energy_eV": delta, "max_abs_force_eV_A": float(abs(errors).max())}
+
+
 def benchmark(lib, parameters, waters, output):
     grid = np.arange(waters)
     shifts = 10 + 4 * np.column_stack((grid % 4, (grid // 4) % 4, grid // 16))
@@ -104,8 +112,7 @@ def benchmark(lib, parameters, waters, output):
         for step in range(DECK["steps"] + 1):
             _, _, f = path.advance(int(step > 0))
             iterations.append(path.method.last_scc_iterations())
-        np.testing.assert_allclose(f, force, atol=0.001, rtol=0)
-        np.testing.assert_allclose(path.frame.meta["energy"], energy, atol=0.05, rtol=0)
+        check_endpoint(path, f, energy, force)
         report = {
             "xtb": "6.8.0",
             "atoms": len(r),
@@ -118,6 +125,9 @@ def benchmark(lib, parameters, waters, output):
             "energy_tol_Eh": 1e-8,
             "cpu_max_shell_e": path.method.scc_tol,
             "xtb_rms_e": 2e-7,
+            "speed_comparison_eligible": False,
+            "reason": "xtb 6.8.0 cannot select a maximum shell charge residual",
+            "endpoint_errors": [],
             "cpu_s": [],
             "xtb_s": [],
         }
@@ -125,15 +135,15 @@ def benchmark(lib, parameters, waters, output):
             path = Trajectory(symbols, r, v, DT)
             start = perf_counter()
             path.md.run(path.frame, DECK["steps"])
-            report["cpu_s"].append(perf_counter() - start)
+            cpu_s = perf_counter() - start
+            _, _, f = path.state()
             start = perf_counter()
-            oracle.run(r, v, kick)
-            report["xtb_s"].append(perf_counter() - start)
-        report.update(
-            load_after=os.getloadavg(),
-            t_s=min(report["cpu_s"]),
-            t_oracle_s=min(report["xtb_s"]),
-        )
+            energy, force = oracle.run(r, v, kick)
+            xtb_s = perf_counter() - start
+            report["endpoint_errors"].append(check_endpoint(path, f, energy, force))
+            report["cpu_s"].append(cpu_s)
+            report["xtb_s"].append(xtb_s)
+        report["load_after"] = os.getloadavg()
         print(json.dumps(report, allow_nan=False), file=output, flush=True)
     finally:
         oracle.close()

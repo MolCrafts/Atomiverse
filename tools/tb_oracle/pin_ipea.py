@@ -71,7 +71,7 @@ def pin(case, parameters, acc, vipea=False):
             "dispersion energy",
         ):
             record[label + "_Eh"] = float(out.split(label)[1].split()[0])
-    print(json.dumps(record, allow_nan=False))
+    return record
 
 
 @contextmanager
@@ -106,6 +106,8 @@ if __name__ == "__main__":
         cases += ["ch4_ipea", "ch4_ipea_offeq_grad"]
     with staged_ipea(args.parameters) as directory:
         for name in cases:
-            pin(args.inputs / name, directory, args.acc)
+            record = pin(args.inputs / name, directory, args.acc)
+            print(json.dumps(record, allow_nan=False))
         if args.include_vipea:
-            pin(args.inputs / "ch4_ipea_vip", directory, args.acc, True)
+            record = pin(args.inputs / "ch4_ipea_vip", directory, args.acc, True)
+            print(json.dumps(record, allow_nan=False))
