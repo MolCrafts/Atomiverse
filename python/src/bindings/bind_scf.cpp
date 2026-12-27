@@ -1846,6 +1846,7 @@ void bind_scf(nb::module_& m) {
         "'Restricted' means closed shell: alpha and beta electrons share one "
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
         "reference energy. Use b2plyp(frame) for the correlated total. "
+        "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97M excludes VV10 and dispersion corrections.");
     rks.def(
            "__init__",
@@ -1981,6 +1982,7 @@ void bind_scf(nb::module_& m) {
         "(radicals, triplet ground states such as O2). With B2PLYP, this "
         "method computes the hybrid KS reference, without the separate "
         "scaled MP2 correlation correction. "
+        "PW92 selects LDA_C_PW correlation alone without exchange. "
         "WB97M excludes VV10 and dispersion corrections.");
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
 
