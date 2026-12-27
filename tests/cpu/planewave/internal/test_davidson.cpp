@@ -403,6 +403,9 @@ TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance) {
     EXPECT_GT(predicted, 1e-11);
     solver.step(ws, &seeds);
     EXPECT_LE(residual(), 1e-11);
+    ws.wfc(0, 10) += 1e-3;
+    solver.step(ws, &seeds, true, nullptr, /*converge_trial=*/true);
+    EXPECT_LE(residual(), 1e-11);
 }
 
 TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual) {

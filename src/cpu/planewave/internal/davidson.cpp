@@ -343,7 +343,8 @@ void DavidsonSolver::prepare_seeds(const PWWorkspace& ws,
 
 void DavidsonSolver::step(PWWorkspace& ws,
                           std::vector<std::complex<AccReal>>* seeds,
-                          bool predict, ProjectorPanel* panel) {
+                          bool predict, ProjectorPanel* panel,
+                          bool converge_trial) {
     int ng = ws.n_g;
     int nb = n_bands_;
     int nr = ws.nr;
@@ -516,7 +517,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
         // use the full solver with independent seeds.
         if (warm && idavid == 0)
             initial_worst = worst;
-        if (warm && idavid == 2 && worst < initial_worst)
+        if (!converge_trial && warm && idavid == 2 && worst < initial_worst)
             return;
 
         // Capacity restart: replace the basis by the Ritz block. Its images

@@ -1005,7 +1005,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     auto& orbitals = ws.wfc_k[ik];
                     std::swap(band_ws.wfc, orbitals);
                     davidson_->step(band_ws, &seeds[ik], trial_only,
-                                    &panels[ik]);
+                                    &panels[ik], /*converge_trial=*/true);
                     // Accumulate density on the requested grid.
                     if (compact.fft) {
                         std::swap(compact.wfc, ws.wfc);
