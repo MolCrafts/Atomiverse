@@ -286,7 +286,7 @@ void validate_compact_grid(const cpu::gpw::CompactBasisGrid& grid, int nfunc) {
 }
 
 // Share a screened point across a warp as in the spin contraction.
-// Density lanes own rows, projection lanes own adjacent column indices.
+// Density and projection lanes own adjacent screened basis rows.
 constexpr int grid_warps = kBlock / 32;
 __global__ void compact_density_kernel(DeviceCbgView cbg, int nb,
                                        const double* P, double* rho) {
@@ -321,10 +321,19 @@ __global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
         return;
     const double vw = weight * veff[cbg.gidx[a]];
     const auto end = cbg.off[a + 1];
-    for (auto i = cbg.off[a]; i < end; ++i) {
+    // Broadcast one column to the warp. For sorted compact grids the
+    // destination rows now vary across lanes instead of striding by nb.
+    for (auto first = cbg.off[a]; first < end; first += 32) {
+        const auto i = first + threadIdx.x;
+        if (i >= end)
+            break;
+        const int u = cbg.fu[i];
         const double vi = vw * cbg.fv[i];
-        for (auto j = i + threadIdx.x; j < end; j += 32) {
-            const int u = cbg.fu[i], v = cbg.fu[j];
+#pragma unroll 4
+        for (auto j = first; j < end; ++j) {
+            if (j < i)
+                continue;
+            const int v = cbg.fu[j];
             V.add(min(u, v) + nb * max(u, v), vi * cbg.fv[j]);
         }
     }
