@@ -83,3 +83,39 @@ Use one observation from each of S=4096 independent initializations per
 case (seeds 62537 through 66632). Require the mean squared radius within
 \(\mu\pm5\sqrt{\operatorname{Var}(R_g^2)/S}\). Subsequent observations
 of the first seed serve only the phase check.
+
+## Local PILE
+
+Use Ceriotti et al., JCP 133, 124104 (2010), [section II.C, equations
+26–36](https://arxiv.org/pdf/1009.1045), with the finite-P Hamiltonian
+above. Write θ = kBT, Ωj² = (aj − K)/M and wj² = aj/M. The centroid
+friction is 1/τ and the internal friction is γj = 2Ωj even in a trap.
+Each velocity half-step maps V to A V + B ξ with independent unit normal
+ξ, A = exp(−γ dt/2), B² = θ(1 − A²)/M. Two such steps surround one exact
+rotation. The persistent orthonormal modes need O(PN) work per step.
+Use relative error 1e-12 for coefficients and prescribed draws, or 64
+machine epsilons times the input scale for zeros. Split runs must agree
+exactly in the same build. The harmonic checks above remain unchanged.
+
+For c = cos(w0 dt), d = sin(w0 dt)/w0 (dt when free), the one-step
+centroid position has mean c x + d A0 v and variance d² B0²/P.
+Internal modes stay canonical. Two rotations separated by damping A²
+give position correlation ρj = cos²(wj dt) − Aj² sin²(wj dt).
+Gaussian fourth moments give the covariance of squared radii two steps
+apart as 6(θ/P)² Σj>0 ρj²/aj² per atom. For N independent atoms divide
+both radius variance and covariance by N.
+
+Use 4096 independent seeds per original case, including a three-atom
+repeat. Also use 65536 seeds at P=2 with dt=0.075 so the internal phase
+is about one radian. Doubling friction shifts the normalized covariance
+by about 0.04, compared with a sampling error near 0.004. Use one pair
+(steps 1 and 3) per seed. Accept five standard errors for means
+(σ/√S), centroid variances (σ²√(2/(S−1))) and covariance (sample deviation
+of products centered on the analytic mean divided by √S).
+
+From the repository root, regenerate and replay with
+
+```sh
+python3 -B regressions/path/pimd/pin_harmonic.py regressions/path/pimd/harmonic.json | python3 -B regressions/path/pimd/pin_pile.py regressions/path/pimd/pile.json > regressions/path/pimd/pile.jsonl
+python3 -B regressions/path/pimd/check_pile.py
+```

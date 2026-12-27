@@ -209,6 +209,38 @@ Hartree/e and Å) and `fit` (RHF result handle) to the printed vectors.
 Each charge must be finite and within 1e-3 e, the absolute total within
 1e-10 e and the hydrogen difference at most 2e-3 e.
 
+### CPU molecular potential
+
+For a spherical basis the CPU transforms the density once as Pcart = C P Cᵀ.
+For each primitive pair with exponents α, β, let γ = α + β and
+U = (αA + βB)/γ. The CPU contracts the same Hermite coefficients as
+`nuclear_block` before visiting probes. For normalized contraction
+coefficients cα and cβ the stored weights are
+
+    w = −2π cα cβ exp(−αβ |A−B|² / γ) / γ
+    H[t,u,v] = w Σ(i≥j) P̃[i,j] Ex[i,j,t] Ey[i,j,u] Ez[i,j,v]
+
+Here P̃ is Pcart on the diagonal and Pcart[i,j] + Pcart[j,i] elsewhere.
+At each probe r the electronic term is the sum of H[t,u,v] R⁰[t,u,v]
+over all pairs and indices. The recurrence starts at
+Rᵐ[0,0,0] = (−2γ)ᵐ Fm(γ |U−r|²). Interchanging these finite sums preserves
+the unit-probe attraction and needs only t+u+v ≤ lA+lB. The CPU evaluates
+independent probe tiles with SIMD lanes across probes. For bounded shells
+and contraction lengths, setup and stored weights cost O(N²) for N Cartesian
+AOs. Evaluating G probes costs O(G N²) with O(G) output and fixed scratch
+per worker. The spherical transform adds O(N³) work.
+
+### Python molecular replay
+
+With the HF extension installed, run
+`python regressions/scf/properties/h2o_esp.py` from the repository root.
+It uses one Cartesian RHF/6-31G* solve with the tight thresholds above.
+For each estimator it compares all ordered probe coordinates to the tight
+`.dat` file and the fitted charges to the corresponding `.residual` header
+using the bounds above. It also checks that both fits leave the RHF
+energy and iteration count unchanged. The C++ replay separately checks
+the supplied potentials and residuals.
+
 ### CUDA replay and density convergence
 
 For this replay only, define `ATV_ESP_REPLAY` on the CPU and CUDA
@@ -306,6 +338,19 @@ OH uses O at the origin and H (0, 0, 0.96966).
 | H₂O RHF/6-31+G* | (5, 5) | −76.01744136076428 | −0.8407657822038175, 0.4203828911019002, 0.42038289110189997 | 0, 0, 0 |
 | OH UHF/STO-3G | (5, 4) | −74.3626332768421 | −0.10959714722699765, 0.1095971472270092 | 1.055914870209958, −0.05591487020995972 |
 
+The Python ECP case uses spherical RHF/def2-SVP on neutral AuH with Au
+at the origin and H at (0, 0, 1.524) Å. The same script selects the
+def2 potential via PySCF's `ecp={"Au": "def2-svp"}`. PySCF 2.15.1
+converged with (10, 10) electrons at −135.34256700791695 Ha and printed
+charges (0.13554696225967433, −0.1355469622596963) e and spin (0, 0).
+The charge uses 79 − 60 = 19 for Au and 1 for H.
+
+With the HF-enabled Python package installed, replay all six cases with
+`python -m pytest python/tests/test_scf.py -k TestLowdin`. The Python
+methods `lowdin_charge(frame)` and `lowdin_spin(frame)` read the converged
+RHF or UHF result with `tol=1e-12` and `max_iter=200`. The five Cartesian
+cases also set `conv_tol_grad=1e-12`.
+
 Compile `lowdin.cpp` as a standalone C++20 client linked to `atomiverse`
 with HF enabled. The absolute limits are 1e-6 e per charge, 1e-6 electrons
 per spin population and 1e-10 for each sum in the same units. Charge sums
@@ -378,3 +423,40 @@ results in electronic units (rounded to 12 decimal places).
 | Water RHF/6-31G* | −0.728401529200, 0.364200764600, 0.364200764600 | 0, 0, 0 |
 | Water RHF/STO-3G | −0.253021726339, 0.126510863169, 0.126510863169 | 0, 0, 0 |
 | OH UHF/STO-3G | −0.109597147000, 0.109597147000 | 1.055914866335, −0.055914866335 |
+
+## RHF dipole and quadrupole reference protocol
+
+Generate the reference from the repository root with PySCF 2.15.1.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_rhf_multipoles.py > regressions/scf/properties/rhf_multipoles.jsonl
+```
+
+The input deck in the script uses the water geometry above, its rigid rotation
+and translation, asymmetric H₃O⁺ and its translation. Each JSON line includes
+the geometry, Cartesian basis, convergence settings and PySCF version.
+The ion also uses a fixed origin of (0.4, −0.3, 0.2) Bohr as a control.
+
+PySCF's `scf/hf.py` functions `make_rdm1`, `dip_moment` and `quad_moment`
+use the spin-summed density. Relative to the nuclear charge centre, subtract
+the electronic first and second moments from the nuclear moments to obtain
+the dipole and second moment matrix M. Compare (3M − I tr M)/2 in the order
+xx, xy, xz, yy, yz, zz. The absolute tolerance for every dipole and quadrupole
+component, including zeros, is 1e-6 in atomic units.
+
+The observer shifts shell centres to the nuclear charge centre before calling
+`scf::internal::moment_block`. For each shell pair A,B it forms only the tile
+P_AB = Σᵢ fᵢ (C_A u_Ai)(C_B u_Bi)ᵀ. Here u is the MO coefficient vector,
+f includes spin occupancy and C is the shell's spherical-to-Cartesian map
+(identity for Cartesian bases). This is the AB block of C P Cᵀ by linearity.
+The same tile contracts all nine operators. Symmetry doubles off-diagonal
+shell pairs. For bounded shell size and contraction length this costs
+O(n² n_occ) work for n Cartesian AOs and constant scratch space.
+
+Run `python regressions/scf/properties/rhf_multipoles.py` from the repository
+root with the HF extension installed. The replay converts metal units to
+atomic units, checks the archived water dipole and compares all components
+with the new pins. For an origin displacement d and total charge q it adds
+ΔM = qddᵀ − dμᵀ − μdᵀ before traceless projection and subtracts qd from μ.
+The fixed-origin ion comparison must fail without this shift. Interchanging
+xy and xz must also fail for the rotated water.

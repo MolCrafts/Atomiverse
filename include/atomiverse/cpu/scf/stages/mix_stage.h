@@ -140,16 +140,30 @@ class MixStage : public cpu::Component {
 
     /// @brief Clear every mixer history + the escalation latch (called once
     ///        per run start).
-    void reset() {
-        diis_ = linalg::internal::DIISMixer(diis_max_vectors_, 0, 0);
+    void reset() { reset(use_diis_, diis_start_iter_, diis_max_vectors_); }
+
+  private:
+    template <typename Derived>
+    friend class MeanFieldMethod;
+
+    // The driver keeps registered stages across runs, but controls are mutable.
+    void reset(bool enabled, int start, int depth) {
+        diis_ = linalg::internal::DIISMixer(depth, 0, 0);
+        use_diis_ = enabled;
+        diis_start_iter_ = start;
         if (S_.size() && X_.size())
             diis_.prepare(S_.shape(0), X_.shape(1));
-        ediis_.reset();
-        adiis_.reset();
+        if (depth != diis_max_vectors_) {
+            ediis_ = internal::EDIISMixer(depth);
+            adiis_ = internal::ADIISMixer(depth);
+            diis_max_vectors_ = depth;
+        } else {
+            ediis_.reset();
+            adiis_.reset();
+        }
         switched_ = false;
     }
 
-  private:
     bool restricted_;
     bool use_diis_;
     int diis_start_iter_;

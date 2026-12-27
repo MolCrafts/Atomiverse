@@ -16,6 +16,7 @@ from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
 from benchmarks.scf.bench_rohf import SPEC as ROHF
 from benchmarks.scf.bench_uhf import SPEC as UHF
+from benchmarks.scf.bench_x2c import SPEC as X2C
 
 METHODS = (RHF, UHF, ROHF, GHF)
 ROWS = [row for method in METHODS for row in method.rows]
@@ -42,6 +43,7 @@ def test_correlation_totals_require_finite_consistent_energies():
 @pytest.mark.parametrize("components", [
     {"opposite_spin_energy_hartree": -0.2, "same_spin_energy_hartree": -0.05},
     {"second_order_energy_hartree": -0.3, "third_order_energy_hartree": 0.05},
+    {"casscf_correlation_hartree": -0.15, "pt2_hartree": -0.10},
 ])
 def test_correlation_observables_require_complete_consistent_components(components):
     values = hf._correlation_observables(-1, -1.25, -0.25, **components)
@@ -70,9 +72,9 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
         [tmp_path / name for name in native] + [nested / "libgvhf.dylib"])
 
 
-def test_hf_matrix_has_four_methods_and_twenty_eight_distinct_scientific_rows():
-    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 11, "uhf": 8, "rohf": 4, "ghf": 5}
-    assert len({r.id for r in ROWS}) == 28
+def test_hf_matrix_has_distinct_scientific_rows():
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 13, "uhf": 8, "rohf": 4, "ghf": 5}
+    assert len({r.id for r in ROWS}) == len(ROWS)
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)
         assert {r.model["method"] for r in method.rows} == {method.id.upper()}
@@ -88,7 +90,20 @@ def test_each_row_names_required_independent_live_reference(row):
     assert reference.entrypoint == "benchmarks.scf.hf:pyscf_adapter"
     assert all(p.engine != reference.engine for p in row.participants if p.role == "atv")
     assert row.checks and all(c.justification for c in row.checks)
-    assert row.cuda_only
+    assert row.cuda_only == (row.capability != "hf.damping")
+
+
+def test_rhf_damping_controls_allow_fock_mixing_before_diis():
+    rows = [r for r in RHF.rows if r.capability == "hf.damping"]
+    assert {r.id: r.model["damping"] for r in rows} == {
+        "rhf.sto3g.damping.zero": 0.0,
+        "rhf.sto3g.damping.nonzero": 0.4,
+    }
+    for row in rows:
+        assert [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
+        assert [s.id for s in row.systems] == ["water", "water_chain16"]
+        assert row.model["diis_start_cycle"] == 5
+        assert checks(row)["energy_hartree"].atol <= 1e-8
 
 
 def test_cpu_hf_has_one_automatic_exact_strategy():
@@ -117,6 +132,20 @@ def test_spin_square_checks_broken_branch_and_absolute_error():
         hf._checked_spin_square(broken, -0.9108735546, 0.0)
 
 
+@pytest.mark.parametrize("capability", ["hf.rohf.energy", "hf.rohf.gradient"])
+def test_rohf_acceptance_covers_open_shell_cases(capability):
+    cases = {
+        (row.model["basis"], row.model["cartesian"], system.id)
+        for row in ROHF.rows if row.capability == capability
+        for system in row.systems if "acceptance" in system.tiers
+    }
+    assert cases == {
+        ("STO-3G", True, "h2_plus"),
+        ("STO-3G", True, "o2_triplet"),
+        ("def2-SVP", False, "o2_triplet"),
+    }
+
+
 def test_triplet_o2_minao_and_hcore_remain_distinct_rows():
     branches = [r for r in UHF.rows if r.model["basis"] == "STO-3G" and r.task != "spin_square"]
     assert {(r.task, r.model["init_guess"]) for r in branches} == {
@@ -130,7 +159,7 @@ def test_triplet_o2_minao_and_hcore_remain_distinct_rows():
 
 
 def test_device_rhf_includes_cartesian_and_spherical_g_energy_and_forces():
-    assert all(participant(row, "atv.cuda").available for row in RHF.rows)
+    assert all(participant(row, "atv.cuda").available for row in RHF.rows if row.cuda_only)
     zinc = [row for row in RHF.rows if row.model["basis"] == "def2-TZVPPD"]
     assert len(zinc) == 4
     assert {(r.task, r.model["cartesian"]) for r in zinc} == {
@@ -332,6 +361,23 @@ def test_declared_unavailable_ghf_cuda_has_explicit_status_before_engine_import(
     with pytest.raises(hf.CapabilityUnavailable) as failure:
         hf.atv_adapter(row, row.systems[0], participant(row, "atv.cuda"), threads=1)
     assert failure.value.benchmark_status == "not_implemented"
+
+
+def test_x2c_rows_only_request_contracted_cpu_rhf(lightweight_public_engines):
+    assert {(r.model["basis"], r.task) for r in X2C.rows} == {
+        ("STO-3G", "energy"), ("STO-3G", "forces"), ("6-31G", "energy"),
+        ("6-31G", "forces"), ("def2-TZVP", "energy")}
+    for row in X2C.rows:
+        assert row.capability == "hf.x2c" and row.model["x2c"] is True
+        assert not row.cuda_only and [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
+        assert checks(row)["energy_hartree"].atol == 1e-8
+        if row.task == "forces":
+            assert checks(row)["forces_hartree_per_bohr"].atol == 1e-6
+        else:
+            for system in row.systems:
+                run = hf.atv_adapter(row, system, participant(row, "atv.cpu"), threads=1)
+                actual = run()["metadata"]["resolved_settings"]
+                assert actual["x2c"] is True and actual["xuncontract"] is False
 
 
 def test_cis_tiers_keep_only_methane_in_smoke():

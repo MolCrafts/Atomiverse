@@ -279,6 +279,19 @@ is a CC-BY-SA 4.0 transcription of the DFTB.org `.skf`
 (`tools/gen_dftb_3ob_tables.py`, `Dftb3obSkPoint` stored as `double` at 17
 significant digits).
 
+**ThreeOb Hamiltonian and overlap.** Each element pair has its own SK
+cutoff. DFTB2 uses eight-point Lagrange interpolation on the pair's radial
+grid, then a quintic polynomial that brings the integrals smoothly to zero
+one bohr beyond the last grid point. Forces and stress use the analytic
+derivatives of both polynomials.
+
+For unlike heavy atoms, the two orbital orders use distinct tables. For
+example, \(s_\mathrm{C}\)–\(p_\mathrm{O}\) uses C–O, while
+\(p_\mathrm{C}\)–\(s_\mathrm{O}\) uses O–C with the bond direction reversed.
+These changes can shift molecular ThreeOb energies, forces and stress from
+earlier releases, especially for C–N, C–O and N–O bonds and for pairs near
+the cutoff.
+
 | Item | Setting |
 | ---- | ------- |
 | Spin | Closed shell (`multiplicity = 1`), charge 0 |
@@ -317,11 +330,13 @@ DFTB+ 24.1 total energy −3.2291103259 Ha. Decomposition (documentation):
 | \(E_{\mathrm{tot}}\) | **−87.86856831 eV** | **−87.86856831 eV** (−3.2291103259 Ha) | **0.05 eV** | `\|E − pin\| ≤ 0.05` |
 | Finite energy | required | — | finite | |
 
-The **50 meV** band covers linear SK interpolation and Elstner \(\gamma\) vs
-DFTB+ poly-interp / \(\gamma\) implementation differences; it fails gross
-SK-set / geometry / method mistakes. Offline re-pin (human only): DFTB+ 24.1,
-`SCC = Yes`, no ThirdOrder, 3ob-3-1 SK, CH₄ \(r_{\mathrm{CH}}=1.09\) Å; record
-Total Energy [H] and convert via 27.211386245988.
+The methane check retains the **50 meV** absolute energy tolerance. Methane
+contains only C–H and H–H pairs, so this check cannot detect errors in the
+ordered channels for unlike heavy atoms.
+
+To reproduce the pin, run DFTB+ 24.1 with `SCC = Yes`, ThirdOrder off and
+3ob-3-1 SK tables at \(r_{\mathrm{CH}}=1.09\) Å. Multiply the total energy
+in hartree by 27.211386245988 to obtain eV.
 
 ### Performance
 
@@ -588,11 +603,43 @@ DFTB+ 24.1 comparison (archived `dftb.out.txt`, not gated): total energy
 \(\gamma\) gradient; the NO doublet in `dftb2-spin-analytic-stress` does.
 `perf_exempt: true`.
 
-## dftb2-kpoints — Multi-k SCC-DFTB2 — 1-D carbon chain (4×1×1 Monkhorst–Pack) {#dftb2-kpoints}
+## dftb2-kpoints — Periodic polar water on a 3×1×1 mesh {#dftb2-kpoints}
 
-*No section of the case runs this variant.*
+Use a lattice boundary and the mio tables. The restricted solver fills
+the same number of bands at every point, so choose an insulator with a
+common gap. This example uses eight water molecules in a 7 Å cube.
+Run it from the repository root with Atomiverse and molpy installed.
 
-Roadmap: multi-k periodic DFTB2 ◐ (reachable; no external pin).
+```python
+from pathlib import Path
+import atomiverse as av
+import molpy
+import numpy as np
+
+geo = Path("tools/tb_oracle/inputs/dftbplus/dftb2-ewald-gamma/geo.gen")
+data = np.loadtxt(geo, skiprows=2, max_rows=24)
+atoms = dict(zip("xyz", data[:, 2:].T.copy()))
+atoms["atomic_number"] = np.where(data[:, 1] == 1, 8, 1).astype(np.uint32)
+frame = molpy.Frame({"atoms": atoms})
+frame.box = molpy.Box.cube(7.0)
+frame.meta["units_style"] = "electronic"
+
+d = av.DFTB2(av.DftbSkSet.mio)
+d.boundary = av.DftbBoundary.lattice
+d.k_mesh = (3, 1, 1)
+d.k_time_reversal = True
+d.scc_tol = d.ewald_accuracy = 1e-11
+d.max_scc = 200
+forces = d.forces(frame)
+stress = d.stress(frame)
+print(d.last_energy(), d.last_scc_residual(), forces[0], stress)
+```
+
+Each call solves the SCC problem. Expect about −888.066508 eV and a
+residual below 1e-11 e. Forces have shape (24, 3) in eV/Å. The returned
+stress contains xx, yy, zz, xy, xz, yz in eV/Å³. Use the shear values
+directly as tensor entries. The virial on the Frame includes the cell
+volume. Set `k_time_reversal = False` to evaluate all three points.
 
 ### Method
 
@@ -629,36 +676,12 @@ with the Γ-path shell enumeration (`monkhorst_pack_mesh`,
 \(1/(N_0 N_1 N_2)\) before folding. `k_time_reversal = true` (default) folds
 \(\pm\mathbf{k}\) pairs with doubled weight — exact for real-Hamiltonian
 closed-shell densities. Default `k_mesh = {1,1,1}` keeps the real Γ solver.
-DFTB+ twin: `KPointsAndWeights = SupercellFolding { 4 0 0  0 1 0  0 0 1  0.0 0.0 0.0 }`.
-
-Multi-k MioSketch also carries analytic nuclear forces and pair-virial cell
-stress (Bloch-sum gradient contracting the image-resolved densities) and
-collinear open shell; ThreeOb throws on `k_mesh ≠ {1,1,1}`.
-
-### Recorded check
-
-Two C atoms at (0, 0, 0) and (1.40, 0, 0) Å, orthorhombic cell
-\(L_x=2.8\) Å, \(L_y=L_z=12.0\) Å (masses 12.011), `k_mesh = {4, 1, 1}`,
-`scc_tol` \(1\times10^{-10}\), `max_scc = 50`, energy only.
-
-```cpp
-cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
-dftb.scc_tol = 1e-10;
-dftb.k_mesh = {4, 1, 1};        // Monkhorst–Pack along chain
-dftb.k_time_reversal = true;
-// frame.box = cpu::Box::orthorhombic(2.8, 12.0, 12.0); boundary = lattice (default)
-```
-
-| Quantity | Recorded value | Tol | Notes |
-| -------- | -------------: | --- | ----- |
-| Total energy \(E\) (4×1×1) [eV] | **−98.9944775364** | ±0.05 eV | ATV Hamiltonian twin (oracle `literature`, family dftb+) |
-| \(\lvert E - E_\Gamma\rvert\) [eV] | \(> 0.01\) | — | multi-k must separate from Γ |
-| \(E_\Gamma\) (1×1×1 control) [eV] | **−113.5976598145** | ±0.05 eV | equals [dftb2-periodic-gamma](#dftb2-periodic-gamma) |
-
-These values come from the removed end-to-end case and were recorded on
-exponential-sketch C–C tables; they are not reproduced on the current mio-1-1
-C–C tables and are not a DFTB+ digit match. `perf_exempt: true` (no DFTB+
-wall).
+For this example Γ carries weight 1/3 and the folded pair at ±1/3
+carries 2/3. The DFTB+ 26.1 reference uses all three points explicitly.
+Run `python regressions/semiempirical/dftb2/dftb2_k.py` to check both
+meshes, every force and stress component and the real-space Ewald cutoff.
+The multi-k method also accepts collinear spin with spin constants.
+ThreeOb and DFTB2+U require the Γ mesh.
 
 ## dftb2-periodic-forces — Γ-PBC SCC-DFTB2 analytic forces — off-eq 1-D C chain {#dftb2-periodic-forces}
 

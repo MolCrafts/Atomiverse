@@ -1,3 +1,4 @@
+#include "atomiverse/core/scf/rt_td.h"
 #include "atomiverse/cpu/units/frame.h"
 /// @file cuda/scf/rhf.cu
 /// @brief cuda::scf::RHF — concrete restricted HF on the CUDA backend.
@@ -326,7 +327,8 @@ void RHF::release_engine_() {
     loop_->slot.frame = nullptr;
 }
 
-void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
+void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
+                    bool response_reference) {
     const int natm = frame.n_atoms();
     if (natm <= 0) {
         throw std::invalid_argument(
@@ -383,7 +385,8 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
     loop_->slot.cycle->build(ctx.stream, frame,
                              host_current && !loop_->positions_bohr.empty()
                                  ? loop_->positions_bohr.data()
-                                 : nullptr);
+                                 : nullptr,
+                             response_reference);
 }
 
 void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame) {
@@ -455,7 +458,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool nuclear_forces, bool host_current,
                      Correlation* correlation, bool accumulate,
                      SelectedCI* selected, internal::IpRequest* ip,
-                     internal::EspFit* esp) {
+                     internal::EspFit* esp, const AfterSCF& after) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -488,7 +491,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             "Point charges require standalone CUDA RHF");
     if (loop_->reference.C)
         internal::free_workspace_device(loop_->reference);
-    assemble_(ctx, frame, host_current);
+    assemble_(ctx, frame, host_current, static_cast<bool>(after));
     if (!point_charges.empty()) {
         const auto& ws = loop_->slot.cycle->workspace();
         if (!ws.device_sp_shells)
@@ -515,7 +518,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ip)
         adc.emplace(loop_->slot.cycle->workspace(), *ip,
                     internal::SolverContext{ctx.stream, frame, 0});
-    loop_->slot.cycle->begin(ctx.stream, esp ? 1e-11 : 0.);
+    loop_->slot.cycle->begin(
+        ctx.stream, after ? ATV::scf::internal::RTImpulse::gradient_limit
+                          : (esp ? 1e-11 : 0.));
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
@@ -557,7 +562,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             analysis.enqueue();
         if (nuclear_forces && loop_->embedding)
             loop_->embedding->retrieve(site_forces_, ctx.stream);
+        if (after)
+            after(loop_->slot.cycle->workspace());
         pull_energy_(ctx, frame);
+
         if (loop_->analyze)
             loop_->populations = analysis.result();
 #ifndef ATV_GPU_HIP
@@ -581,15 +589,16 @@ const SCFWorkspace& RHF::reference_() const {
 
 template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
                                    bool, MP2*, bool, SelectedCI*,
-                                   internal::IpRequest*, internal::EspFit*);
+                                   internal::IpRequest*, internal::EspFit*,
+                                   const AfterSCF&);
 #ifndef ATV_GPU_HIP
 template int RHF::drive_loop_<CCSD<RHF>>(cuda::Context&, cuda::Frame&, int,
                                          bool, bool, CCSD<RHF>*, bool,
                                          SelectedCI*, internal::IpRequest*,
-                                         internal::EspFit*);
+                                         internal::EspFit*, const AfterSCF&);
 template int RHF::drive_loop_<internal::FCIDevice>(
     cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*, bool,
-    SelectedCI*, internal::IpRequest*, internal::EspFit*);
+    SelectedCI*, internal::IpRequest*, internal::EspFit*, const AfterSCF&);
 #endif
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
@@ -636,11 +645,17 @@ void RHF::run(cpu::Frame& frame) {
                                 [&](cpu::Frame& native) { run(native); });
         return;
     }
+    run_(frame, {});
+}
+
+void RHF::run_(cpu::Frame& frame, const AfterSCF& after) {
+    energy_available_ = false;
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
-        drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, compute_force, /*host_current=*/true);
+        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(),
+                         max_iter, compute_force, /*host_current=*/true,
+                         nullptr, false, nullptr, nullptr, nullptr, after);
         this->teardown_pass(frame, compute_force);
     } catch (...) {
         energy_available_ = false;

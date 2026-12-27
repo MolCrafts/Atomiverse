@@ -11,7 +11,9 @@
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/esp_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
+#include <xtensor-blas/xlinalg.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -804,32 +806,30 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
 
     // Build R^0_{t,u,v} by recurrence. Table up to (Lx, Ly, Lz).
     //   R^m_{t+1,u,v} = t*R^{m+1}_{t-1,u,v} + PC_x*R^{m+1}_{t,u,v}
-    // Each pass writes its entries with t+u+v <= Ltot-m before use.
-    // Its inputs at m+1 have degree at least one lower, so the seeded
-    // origins suffice. Avoid clearing the full buffer for every primitive.
-    double R_tab[kRDim][kRDim][kRDim][kRDim];
-
-    // Initialize: R^m_{0,0,0}
-    for (int m = 0; m <= Ltot; ++m)
-        R_tab[m][0][0][0] = R000[m];
-
-    // Build R^m for m = Ltot-1 down to 0.
+    // Each order reads only the next order. The three passes assign every
+    // entry with t+u+v <= Ltot-m inside the axis bounds before it is read,
+    // so the two alternating layers need no clearing between primitives.
+    double R_tab[2][kRDim][kRDim][kRDim];
+    R_tab[Ltot % 2][0][0][0] = R000[Ltot];
     for (int m = Ltot - 1; m >= 0; --m) {
+        auto& current = R_tab[m % 2];
+        const auto& next = R_tab[(m + 1) % 2];
+        current[0][0][0] = R000[m];
         const int max_tuv = Ltot - m;
 
         // x-pass
         for (int t = 1; t <= Lx && t <= max_tuv; ++t) {
-            R_tab[m][t][0][0] = PC[0] * R_tab[m + 1][t - 1][0][0];
+            current[t][0][0] = PC[0] * next[t - 1][0][0];
             if (t >= 2)
-                R_tab[m][t][0][0] += (t - 1) * R_tab[m + 1][t - 2][0][0];
+                current[t][0][0] += (t - 1) * next[t - 2][0][0];
         }
 
         // y-pass
         for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
             for (int u = 1; u <= Ly && t + u <= max_tuv; ++u) {
-                R_tab[m][t][u][0] = PC[1] * R_tab[m + 1][t][u - 1][0];
+                current[t][u][0] = PC[1] * next[t][u - 1][0];
                 if (u >= 2)
-                    R_tab[m][t][u][0] += (u - 1) * R_tab[m + 1][t][u - 2][0];
+                    current[t][u][0] += (u - 1) * next[t][u - 2][0];
             }
         }
 
@@ -837,10 +837,9 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
         for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
             for (int u = 0; u <= Ly && t + u <= max_tuv; ++u) {
                 for (int v = 1; v <= Lz && t + u + v <= max_tuv; ++v) {
-                    R_tab[m][t][u][v] = PC[2] * R_tab[m + 1][t][u][v - 1];
+                    current[t][u][v] = PC[2] * next[t][u][v - 1];
                     if (v >= 2)
-                        R_tab[m][t][u][v] +=
-                            (v - 1) * R_tab[m + 1][t][u][v - 2];
+                        current[t][u][v] += (v - 1) * next[t][u][v - 2];
                 }
             }
         }
@@ -1330,6 +1329,210 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
 static inline void boys_fn_vec(double T, int n_max, double Fm[]) {
     ATV::boys_sequence(n_max, T, Fm);
 }
+
+} // namespace native
+
+namespace internal {
+namespace {
+constexpr int max_order = 2 * kMaxLOrbital;
+
+// Pack the tetrahedron t+u+v <= L by degree, then t+u, then t.
+constexpr int offset(int degree) {
+    return degree * (degree + 1) * (degree + 2) / 6;
+}
+
+constexpr int hermite_index(int t, int u, int v) {
+    return offset(t + u + v) + (t + u) * (t + u + 1) / 2 + t;
+}
+
+// For each derivative choose a nonzero axis and locate the two lower
+// derivatives in the packed array once, outside the probe loop.
+struct Raise {
+    int axis, lower, lower2, factor;
+};
+constexpr auto raises = [] {
+    std::array<Raise, offset(max_order + 1)> table{};
+    for (int t = 0; t <= max_order; ++t)
+        for (int u = 0; u <= max_order - t; ++u)
+            for (int v = 0; v <= max_order - t - u; ++v) {
+                if (!t && !u && !v)
+                    continue;
+                const int axis = v ? 2 : (u ? 1 : 0);
+                int powers[] = {t, u, v};
+                const int factor = --powers[axis];
+                const int lower =
+                    hermite_index(powers[0], powers[1], powers[2]);
+                if (factor)
+                    --powers[axis];
+                table[hermite_index(t, u, v)] = {
+                    axis, lower, hermite_index(powers[0], powers[1], powers[2]),
+                    factor};
+            }
+    return table;
+}();
+
+struct EspPair {
+    double center[3];
+    double gamma;
+    int order;
+    std::size_t first;
+};
+
+using Batch = xsimd::batch<double>;
+
+// Ascending Boys recurrence is stable only above the same boundary as
+// boys_sequence. Use its small-argument path for batches crossing the boundary.
+void probe_boys(int order, Batch x, Batch* f) {
+    if (xsimd::all(x >= Batch(order + 0.5))) {
+        const Batch inv = Batch(0.5) / x;
+        // Extending the Boys integral to infinity omits a relative tail
+        // Q(m + 1/2, x) <= Q(8.5, 64) < 5e-19 for every supported order.
+        static_assert(max_order <= 8);
+        const bool far = xsimd::all(x >= Batch(64.0));
+        f[0] = Batch(0.5) * xsimd::sqrt(Batch(units::pi) / x);
+        if (!far)
+            f[0] *= xsimd::erf(xsimd::sqrt(x));
+        if (order) {
+            const Batch ex = far ? Batch(0.0) : xsimd::exp(-x);
+            for (int m = 0; m < order; ++m)
+                f[m + 1] = (Batch(2 * m + 1) * f[m] - ex) * inv;
+        }
+        return;
+    }
+    double args[Batch::size], values[max_order + 1][Batch::size];
+    x.store_unaligned(args);
+    for (std::size_t i = 0; i < Batch::size; ++i) {
+        double lane[max_order + 1];
+        ATV::boys_sequence(order, args[i], lane);
+        for (int m = 0; m <= order; ++m)
+            values[m][i] = lane[m];
+    }
+    for (int m = 0; m <= order; ++m)
+        f[m] = Batch::load_unaligned(values[m]);
+}
+} // namespace
+
+std::vector<double>
+electronic_potential(std::span<const native::ShellBlock> blocks,
+                     RealMatrix density, const xt::xtensor<double, 2>* c2s,
+                     std::span<const std::array<double, 3>> probes) {
+    if (c2s && c2s->size()) {
+        const RealMatrix cp = xt::linalg::dot(*c2s, density);
+        density = xt::linalg::dot(cp, xt::transpose(*c2s));
+    }
+    std::vector<EspPair> pairs;
+    std::vector<double> weights;
+    for (const auto& a : blocks) {
+        int ac[kMaxNCart][3];
+        fill_cart_comps(a.l, ac);
+        for (const auto& b : blocks) {
+            if (b.ao_start > a.ao_start)
+                continue;
+            int bc[kMaxNCart][3];
+            fill_cart_comps(b.l, bc);
+            const int order = a.l + b.l;
+            for (int p = 0; p < a.n_prim; ++p) {
+                for (int q = 0; q < b.n_prim; ++q) {
+                    const double alpha = a.alpha[p], beta = b.alpha[q],
+                                 gamma = alpha + beta;
+                    auto& pair = pairs.emplace_back(
+                        EspPair{{}, gamma, order, weights.size()});
+                    weights.resize(pair.first + offset(order + 1));
+                    const double prefactor =
+                        -2 * units::pi / gamma * a.coeff[p] * b.coeff[q]
+                        * std::exp(-alpha * beta / gamma
+                                   * native::dist2(a.center, b.center));
+                    double e[3][kMaxLOrbital + 1][kMaxLOrbital + 1]
+                            [native::kMDEDim];
+                    for (int d = 0; d < 3; ++d) {
+                        const double center = pair.center[d] =
+                            (alpha * a.center[d] + beta * b.center[d]) / gamma;
+                        for (int i = 0; i <= a.l; ++i)
+                            for (int j = 0; j <= b.l; ++j)
+                                native::md_e_coeffs(i, j, center - a.center[d],
+                                                    center - b.center[d],
+                                                    0.5 / gamma, e[d][i][j]);
+                    }
+                    for (int i = 0; i < a.n_cart; ++i) {
+                        for (int j = 0; j < b.n_cart; ++j) {
+                            const int row = a.ao_start + i,
+                                      col = b.ao_start + j;
+                            if (row < col)
+                                continue;
+                            const double w =
+                                prefactor
+                                * (density(row, col)
+                                   + (row == col ? 0. : density(col, row)));
+                            for (int t = 0; t <= ac[i][0] + bc[j][0]; ++t)
+                                for (int u = 0; u <= ac[i][1] + bc[j][1]; ++u)
+                                    for (int v = 0; v <= ac[i][2] + bc[j][2];
+                                         ++v) {
+                                        const int index =
+                                            hermite_index(t, u, v);
+                                        weights[pair.first + index] +=
+                                            w * e[0][ac[i][0]][bc[j][0]][t]
+                                            * e[1][ac[i][1]][bc[j][1]][u]
+                                            * e[2][ac[i][2]][bc[j][2]][v];
+                                    }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    std::vector<double> result(probes.size());
+    constexpr std::size_t tile = 16 * Batch::size;
+#pragma omp parallel for schedule(static)
+    for (std::size_t start = 0; start < probes.size(); start += tile) {
+        const auto count = std::min(tile, probes.size() - start);
+        double xyz[3][tile] = {}, potential[tile] = {};
+        for (std::size_t i = 0; i < count; ++i)
+            for (int d = 0; d < 3; ++d)
+                xyz[d][i] = probes[start + i][d] * units::kAngstromInBohr;
+        for (const auto& pair : pairs) {
+            for (std::size_t i = 0; i < count; i += Batch::size) {
+                const Batch x =
+                    Batch(pair.center[0]) - Batch::load_unaligned(xyz[0] + i);
+                const Batch y =
+                    Batch(pair.center[1]) - Batch::load_unaligned(xyz[1] + i);
+                const Batch z =
+                    Batch(pair.center[2]) - Batch::load_unaligned(xyz[2] + i);
+                Batch f[max_order + 1];
+                probe_boys(pair.order,
+                           Batch(pair.gamma) * (x * x + y * y + z * z), f);
+                double scale = 1;
+                for (int m = 1; m <= pair.order; ++m) {
+                    scale *= -2 * pair.gamma;
+                    f[m] *= Batch(scale);
+                }
+                // R^m overwrites R^(m+1) in descending degree. Every dependency
+                // is one or two degrees lower and is still live at the read.
+                Batch r[offset(max_order + 1)];
+                r[0] = f[pair.order];
+                for (int m = pair.order - 1; m >= 0; --m) {
+                    const Batch delta[] = {x, y, z};
+                    for (int j = offset(pair.order - m + 1) - 1; j > 0; --j) {
+                        const auto& step = raises[j];
+                        r[j] = delta[step.axis] * r[step.lower];
+                        if (step.factor)
+                            r[j] += Batch(step.factor) * r[step.lower2];
+                    }
+                    r[0] = f[m];
+                }
+                Batch sum = Batch::load_unaligned(potential + i);
+                for (int j = 0; j < offset(pair.order + 1); ++j)
+                    sum += Batch(weights[pair.first + j]) * r[j];
+                sum.store_unaligned(potential + i);
+            }
+        }
+        std::copy_n(potential, count, result.data() + start);
+    }
+    return result;
+}
+} // namespace internal
+
+namespace native {
 
 // 2 * π^2.5 — precomputed constant shared by all eri_blk_* functions.
 static constexpr double TWO_PI_2_5 = 34.98683665524972497; // 2 * pi^2.5
