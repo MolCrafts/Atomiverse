@@ -36,10 +36,10 @@
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
 #include "atomiverse/cpu/planewave/internal/pw_forces.h"
-#include "atomiverse/cpu/planewave/internal/pw_mp1.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/solve_key.h"
@@ -529,8 +529,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
         AccReal n_up = AccReal(0);
         AccReal n_dn = AccReal(0);
         AccReal entropy_sum = AccReal(0);
-        std::vector<std::vector<AccReal>> occ_sk(
-            static_cast<std::size_t>(2 * n_kpts));
         int iter_log = 0;
         // Keep the last local trial for the independent frozen sweep.
         xt::xarray<std::complex<AccReal>>* last_trial = nullptr;
@@ -625,35 +623,21 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     all_evals, all_weights, AccReal(prob.ions.n_elec),
                     degauss_ha, smear_kind, mp_order, AccReal(1));
 
-                n_occ = AccReal(0);
-                n_up = AccReal(0);
-                n_dn = AccReal(0);
-                entropy_sum = AccReal(0);
-                const bool mp1 =
-                    smear_kind == electronic::Smearing::methfessel_paxton
-                    && mp_order == 1;
-
-                for (int s = 0; s < 2; ++s) {
-                    for (int ik = 0; ik < n_kpts; ++ik) {
-                        const AccReal w =
-                            prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        const auto& ev =
-                            evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
-                        std::vector<AccReal> w_one(ev.size(), w);
-                        auto fill = mp1 ? internal::fill_mp1(ev, w_one, mu_ha,
-                                                             degauss_ha)
-                                        : ATV::electronic::fill_occupations(
-                                              ev, w_one, mu_ha, degauss_ha,
-                                              smear_kind, mp_order, AccReal(1));
-                        occ_sk[static_cast<std::size_t>(s * n_kpts + ik)] =
-                            std::move(fill.occ);
-                        n_occ += fill.n_occ;
-                        entropy_sum += fill.entropy;
-                        (s == 0 ? n_up : n_dn) += fill.n_occ;
-                    }
+                if (all_evals.size()
+                    != static_cast<std::size_t>(2 * n_kpts * n_bs))
+                    throw std::runtime_error(
+                        "PW spin filling: incomplete spectrum");
+                auto fill = internal::fill_pw_spectrum(
+                    all_evals, all_weights, mu_ha, degauss_ha, smear_kind,
+                    mp_order, AccReal(1), n_elec);
+                n_occ = fill.n_occ;
+                entropy_sum = fill.entropy;
+                n_up = n_dn = 0;
+                const auto split = fill.occ.size() / 2;
+                for (std::size_t i = 0; i < split; ++i) {
+                    n_up += all_weights[i] * fill.occ[i];
+                    n_dn += all_weights[i + split] * fill.occ[i + split];
                 }
-                if (mp1 && !(std::abs(n_occ - prob.ions.n_elec) <= 1e-10))
-                    throw std::runtime_error("PW MP1 electron count mismatch");
 
                 e_band = 0;
                 for (int s = 0; s < 2; ++s) {
@@ -670,14 +654,14 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
                         const AccReal weight =
                             prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        const auto& occ = occ_sk[sk];
-                        const int nb = static_cast<int>(occ.size());
+                        const auto* occ = fill.occ.data() + sk * n_bs;
+                        const int nb = n_bs;
                         for (int b = 0; b < nb; ++b)
                             e_band += weight * band_ws.eigenvalues[b]
                                       * occ[static_cast<std::size_t>(b)];
 
                         spin_density.accumulate_kpoint(band_ws, weight, nb,
-                                                       occ.data());
+                                                       occ);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
                         last_trial = &wfc_sk[sk];
                     }
@@ -709,6 +693,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 trial_only =
                     can_predict && !converged && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
+                result_.scf_occupations = std::move(fill.occ);
+                result_.n_dn = n_dn;
                 result_.magnetization = static_cast<double>(n_up - n_dn);
                 result_.n_elec_occ = static_cast<double>(n_occ);
                 result_.e_fermi =
@@ -725,11 +711,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
             });
 
         const bool conv = drive_stage_loop_(max_iter, result_, frame);
-        result_.n_dn = n_dn;
-        result_.scf_occupations.reserve(2 * n_kpts * n_bs);
-        for (const auto& block : occ_sk)
-            result_.scf_occupations.insert(result_.scf_occupations.end(),
-                                           block.begin(), block.end());
         if (last_trial)
             ws.wfc = std::move(*last_trial);
         if (conv) {

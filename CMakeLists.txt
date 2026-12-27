@@ -1144,7 +1144,6 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/frozen_operator_virial.cpp
         src/cpu/planewave/internal/frozen_functional_virial.cpp
         src/cpu/planewave/internal/pw_final_state.cpp
-        src/cpu/planewave/internal/pw_mp1.cpp
         src/cpu/planewave/internal/scf_loop.cpp
         src/cpu/planewave/internal/pw_forces.cpp
         src/cpu/planewave/internal/pw_stress.cpp
