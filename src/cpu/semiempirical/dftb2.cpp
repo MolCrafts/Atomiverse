@@ -39,6 +39,7 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
@@ -1344,7 +1345,8 @@ struct DFTB2::Workspace {
     // the scratch matrices and solvers matter when atoms change order.
     int gamma_atoms = 0;
     linalg::RealMatrix H0, S, H, Hb, P, Pb;
-    std::unique_ptr<linalg::GeneralizedEigenSolver> eigen, eigen_beta;
+    std::optional<internal::FactoredOrbitals> eigen;
+    linalg::RealVector eps, eps_beta;
     std::vector<double> ps_diag, ps_diag_beta, shift_a, shift_b;
     std::vector<double> mix_in, mix_out;
 
@@ -1438,16 +1440,15 @@ struct DFTB2::Workspace {
         const bool same = mix_in.size() == n_at + spins && eigen
                           && gamma_atoms == n_at
                           && H0.shape(0) == static_cast<std::size_t>(n_ao)
-                          && static_cast<bool>(eigen_beta) == unrestricted;
+                          && (eps_beta.size() != 0) == unrestricted;
         if (same)
             return;
         // Publish the identity last so an allocation failure is retryable.
         gamma_atoms = 0;
-        eigen = std::make_unique<linalg::GeneralizedEigenSolver>(n_ao);
-        eigen_beta.reset();
-        if (unrestricted)
-            eigen_beta = std::make_unique<linalg::GeneralizedEigenSolver>(n_ao);
+        eigen.emplace(n_ao);
         const auto nao = static_cast<std::size_t>(n_ao);
+        eps.resize({nao});
+        eps_beta.resize({unrestricted ? nao : 0});
         for (auto* matrix : {&H0, &S, &H, &P})
             matrix->resize({nao, nao});
         if (unrestricted) {
@@ -1609,8 +1610,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
     if (dq_guess)
         std::copy(dq_guess, dq_guess + n, dq.begin());
     std::vector<double> dq_out(n, 0.0);
-    const auto& C = eigen->eigenvectors();
-    const auto& eps = eigen->eigenvalues();
+    eigen->factor(S);
+    const auto& C = H;
     double residual = 0;
     int iterations = 0;
     mixer.reset(n, mix_beta);
@@ -1629,7 +1630,9 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
             apply_shift(H0, S, shift_a, H);
         },
         [&] {
-            eigen->solve(H, S);
+            eigen->diagonalize(H, eps);
+            // TD-DFTB also consumes the virtual orbitals.
+            eigen->backtransform(H, n_ao);
             build_density(C, n_ao, n_occ, 2.0, P);
         },
         [&] {
@@ -1867,10 +1870,9 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
     mixer.reset(n + ns, mix_beta);
     auto& Pa = P;
     auto& Ha = H;
-    const auto& CA = eigen->eigenvectors();
-    const auto& CB = eigen_beta->eigenvectors();
-    const auto& epsA = eigen->eigenvalues();
-    const auto& epsB = eigen_beta->eigenvalues();
+    // Both spins share S throughout SCC. Their Hamiltonians are rebuilt
+    // each iteration, so retain the occupied orbitals in place for forces.
+    eigen->factor(S);
     const SccOutcome outcome = solve(
         host, max_scc, scc_tol,
         [&] {
@@ -1892,10 +1894,12 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
             apply_shift(H0, S, shift_b, Hb);
         },
         [&] {
-            eigen->solve(Ha, S);
-            eigen_beta->solve(Hb, S);
-            build_density(CA, n_ao, n_alpha, 1.0, Pa);
-            build_density(CB, n_ao, n_beta, 1.0, Pb);
+            eigen->diagonalize(Ha, eps);
+            eigen->backtransform(Ha, n_alpha);
+            eigen->diagonalize(Hb, eps_beta);
+            eigen->backtransform(Hb, n_beta);
+            build_density(Ha, n_ao, n_alpha, 1.0, Pa);
+            build_density(Hb, n_ao, n_beta, 1.0, Pb);
         },
         [&] {
             ps_diagonal(Pa, S, n_ao, ps_diag);
@@ -1963,9 +1967,9 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
         repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
     double e_band = 0;
     for (int o = 0; o < n_alpha; ++o)
-        e_band += epsA(o);
+        e_band += eps(o);
     for (int o = 0; o < n_beta; ++o)
-        e_band += epsB(o);
+        e_band += eps_beta(o);
 
     SccResult out;
     // E = Tr(ρH⁰) + E² + E_spin + E_rep (same convention as the restricted
@@ -1980,10 +1984,10 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
     out.dq = std::move(dq);
     if (!shells)
         out.spin = std::move(mspin);
-    out.Ca = &CA;
-    out.Cb = &CB;
-    out.eps_a = &epsA;
-    out.eps_b = &epsB;
+    out.Ca = &Ha;
+    out.Cb = &Hb;
+    out.eps_a = &eps;
+    out.eps_b = &eps_beta;
     out.n_alpha = n_alpha;
     out.n_beta = n_beta;
     out.unrestricted = true;
@@ -2453,8 +2457,8 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
     const std::size_t n = static_cast<std::size_t>(n_at);
     std::vector<double> dq(n, 0.0);
     std::vector<double> dq_out(n, 0.0);
-    const auto& C = eigen->eigenvectors();
-    const auto& eps = eigen->eigenvalues();
+    eigen->factor(S);
+    const auto& C = H;
     double e_scc = 0;
     double residual = 0;
     int iterations = 0;
@@ -2483,7 +2487,8 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
             apply_shift(H0, S, shift_a, H);
         },
         [&] {
-            eigen->solve(H, S);
+            eigen->diagonalize(H, eps);
+            eigen->backtransform(H, n_ao);
             build_density(C, n_ao, n_occ, 2.0, P);
         },
         [&] {
