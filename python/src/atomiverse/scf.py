@@ -207,7 +207,9 @@ Constructors
     Each ``run(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
     with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.
     The Frame receives the total in its own units. No gradients are computed.
-    Set ``diis=False`` for Jacobi. Failure to converge raises ``ValueError``.
+    Set ``diis=False`` for Jacobi. Use a finite, positive ``tol``.
+    If RHF or CC2 fails to converge, the call raises ``ValueError`` and
+    ``converged()`` returns false even after a successful earlier run.
 
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs

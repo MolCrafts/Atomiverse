@@ -582,6 +582,20 @@ def test_cpu_cc2_failed_run_preserves_frame(controls, reason):
     assert frame.meta["energy"] == -314.15
 
 
+def test_cpu_cc2_failed_reference_clears_previous_convergence():
+    method = scf.CC2(scf.RHF("STO-3G", tol=1e-12, max_iter=3))
+    first = method.run(h2_frame())
+    assert method.converged()
+    frame = water_frame()
+    frame.meta["energy"] = -314.15
+    with pytest.raises(ValueError, match="SCF reference did not converge"):
+        method.run(frame)
+    assert not method.converged()
+    assert first.converged
+    assert frame.meta["energy"] == -314.15
+    assert method.run(h2_frame()).converged
+
+
 def test_cpu_cc2_divergent_jacobi_preserves_frame():
     frame = water_frame()
     frame.meta["energy"] = -314.15

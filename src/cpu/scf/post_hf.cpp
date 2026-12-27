@@ -1357,9 +1357,9 @@ CC2Result CC2<Method>::solve(Frame& frame, Write write, int cap,
             return solve(native, write, cap, nested);
         });
     require_reference("CC2::run");
-    if (!(tol > 0.0) || cap < 1)
+    if (!std::isfinite(tol) || tol <= 0.0 || cap < 1)
         throw std::invalid_argument(
-            "CC2: tol must be positive and max_iter >= 1");
+            "CC2: tol must be finite and positive and max_iter >= 1");
     const PriorEnergy prior = capture(frame);
     Method& mf = *mf_;
     drive_converged(mf, frame, nullptr, "CC2::run");
@@ -1392,6 +1392,8 @@ CC2Result CC2<Method>::solve(Frame& frame, Write write, int cap,
 
 template <typename Method>
 CC2Result CC2<Method>::run(Frame& frame) {
+    // The reference can fail before the first amplitude step resets status.
+    this->mutable_outer_status().reset();
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic",
                                   [&](Frame& native) { return run(native); });
@@ -1407,6 +1409,7 @@ CC2Result CC2<Method>::run(const Frame& frame) {
 template <typename Method>
 int CC2<Method>::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
                                    int budget) {
+    this->mutable_outer_status().reset();
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::CC2: nested run has no Runtime");
     if (ctx.exec.forces_requested)

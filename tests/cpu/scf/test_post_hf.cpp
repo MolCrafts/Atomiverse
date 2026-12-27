@@ -244,6 +244,18 @@ TEST(CC2, ConstructorStoresDiisToleranceAndIterationCap) {
     EXPECT_EQ(cc2.max_iter, 40);
 }
 
+TEST(CC2, RunRejectsInfiniteToleranceBeforeReferenceSolve) {
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    Cc2 cc2{rhf, true, INFINITY};
+    cpu::Frame frame;
+    try {
+        cc2.run(frame);
+        FAIL() << "an infinite threshold would accept any finite update";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find("tol"), std::string::npos);
+    }
+}
+
 TEST(CC2, ProvidesEnergyIsTrue) {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     Cc2 cc2{rhf, /*diis=*/false, /*tol=*/1e-8, /*max_iter=*/40};

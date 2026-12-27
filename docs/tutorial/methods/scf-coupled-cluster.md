@@ -498,7 +498,9 @@ print(frame.meta["energy"])  # correlated total in eV
 The default amplitude tolerance is 1e-10 on the largest absolute update.
 Set `diis=False` for Jacobi iteration. Invalid controls, nonfinite amplitude
 updates or energies, and exhaustion of the iteration limit raise `ValueError`.
-The Python call leaves the input Frame unchanged on failure.
+Use a finite, positive tolerance. If the new RHF solve fails, the Python
+call leaves the input Frame unchanged and `method.converged()` returns
+`False`. A previously returned `CC2Result` retains its original status.
 CC2 accepts closed-shell RHF references and provides energies only.
 It leaves existing force columns unchanged.
 

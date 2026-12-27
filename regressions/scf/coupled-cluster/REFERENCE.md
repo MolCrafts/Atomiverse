@@ -485,6 +485,35 @@ correlation of -0.03554565164691782 Ha by more than 1e-6 Ha. The Python
 case also checks the sum to 1e-12 Ha, the Frame total to 1e-8 eV and the
 failure of a one-cycle water solve.
 
+### Water chains with the same CC2 controls
+
+Use the same single-thread environment and the registered Cartesian
+STO-3G geometries. The adapter runs fresh RHF for each row. Atomiverse
+tests the largest absolute amplitude increment against 1e-12. PySCF
+tests both the energy change and packed increment norm against 1e-12.
+Compare each energy independently within 1e-6 Ha.
+
+```python
+import pyscf
+from benchmarks.scf.bench_cc2 import SPEC
+from benchmarks.scf.hf import pyscf_adapter
+
+for row in SPEC.rows:
+    oracle = next(p for p in row.participants if p.engine == "pyscf")
+    for system in row.systems:
+        result = pyscf_adapter(row, system, oracle, 1)()
+        settings = result["metadata"]["resolved_settings"]
+        print(pyscf.__version__, row.id, system.id, settings["iterations"],
+              settings["cc2_iterations"], result["observables"])
+```
+
+| PySCF 2.15.1 input | Update | RHF cycles | CC2 cycles | RHF (Ha) | Correlation (Ha) | Total (Ha) |
+|---|---|---:|---:|---:|---:|---:|
+| water_chain8 | DIIS | 10 | 89 | -599.6949297548853 | -0.2861305762340914 | -599.9810603311194 |
+| water_chain8 | Jacobi | 10 | 31 | -599.6949297548853 | -0.2861305762340565 | -599.9810603311194 |
+| water_chain16 | DIIS | 12 | 89 | -1199.388118981794 | -0.5724051994204961 | -1199.9605241812144 |
+| water_chain16 | Jacobi | 12 | 32 | -1199.388118981794 | -0.5724051994204665 | -1199.9605241812144 |
+
 ### Doubles contraction
 
 For canonical RHF, PySCF 2.15.1 `cc/rccsd.py:update_amps` has zero
