@@ -544,10 +544,32 @@ Evaluate+DFTB2 is ~0.02 s. Not a fair kernel-vs-kernel wall.
 - **MioSketch only for spin.** ThreeOb open shell throws.
 - **`spin_w_ha` is required.** There is no silent \(W\) default, and \(W\)
   does not live in the SK tables.
-- **HOAO collapse only.** `shell_resolved_spin = true` throws.
+- Periodic spin calculations and triplet TD require the default HOAO collapse.
 - **No noncollinear / SOC.**
 - Multiplet reference: Herzberg, *Molecular Spectra and Molecular Structure*
   I (O₂ \(^3\Sigma_g^-\) ground multiplet).
+
+### Resolve s and p spin separately
+
+For an isolated open-shell mio molecule, set `shell_resolved_spin = True`
+to use the full symmetric spin matrix of each element. This example uses
+neutral doublet NO with six alpha and five beta electrons.
+
+```python
+{"cluster_id":"016b477f-b726-4047-84cc-4c3719997ecd","incarnation":"763478:Sun Dec 27 15:14:31 2026:llm-devbox-mpn7n2k6-5969b9fb8d-p9jh4","native_id":"2d0092f8d5a346e1a43a2ebb0e5f9d1a","project_root":"/mdata/lijichen/molcrafts/Atomiverse/.tack","registry_id":"2f1ec82d-7446-4abc-a560-316c0b0e230a","run_id":"2d0092f8d5a346e1a43a2ebb0e5f9d1a"}
+```
+
+The coordinates are in Å. The first call returns forces in eV/Å. The next
+line prints energy in eV, one spin per atom in electrons (about 0.68118 on
+N and 0.31882 on O), and the maximum SCC residual in electrons.
+
+Supply `spin_w_ha` in Hartree. Hydrogen needs one s shell. C, N and O
+need an s shell and one p shell shared by all three p orbitals. For shell
+spin \(m_{Al}=\sum_{\mu\in Al}[(P^\alpha-P^\beta)S]_{\mu\mu}\),
+the spin shift is \(u_A=W_A m_A\) and the energy contribution is
+\(\tfrac12\sum_A m_A^T u_A\) after conversion to eV. SCC checks every
+shell spin and every atomic charge against `scc_tol`. The reported atomic
+spin sums the shell spins. Closed shells ignore the flag.
 
 ## dftb2-spin-analytic-forces — Collinear spin-DFTB2 analytic forces — O₂ {#dftb2-spin-analytic-forces}
 
