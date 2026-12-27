@@ -45,9 +45,23 @@ w(nAR − mBS)q times the image displacement, where w is the special-bond
 weight. The half-list walk accumulates the displacement-force outer product
 in the same traversal, linear in the number of neighbor entries.
 
+For close exponents or powers outside the normal floating-point range,
+the direct calculation uses x = σ/r, d = n−m and
+P = ε n exp((m/d) log1p(d/m)). For x ≤ 1, U = P x^m expm1(d log x)/d
+and −r U′ = P x^m + n U. For x > 1 factor out x^n instead, giving
+U = −P x^n expm1(−d log x)/d and −r U′ = P x^n + m U. This avoids
+subtracting nearly equal powers and forming large reciprocal powers.
+Cutoff shifts and uncached special pairs use the same calculation.
+
 For the bulk comparison install both packages in one environment and run
-`OMP_NUM_THREADS=1 python benchmarks/compare/mie-cut/compare.py`. The
-script alternates five runs per engine with the same seeded positions,
+
+```sh
+OMP_NUM_THREADS=1 python -m benchmarks.compare.mie_cut --atoms 46656 --steps 100 --repeats 5
+```
+
+The defaults reproduce this binary liquid at reduced number density 0.8.
+Use a perfect cube for the atom count to fill the cubic lattice. The script
+warms both engines once, then alternates runs with the same seeded positions,
 velocities and types, a displacement check each step, skin 0.3 and cutoff
-2.5. It times 40 NVE steps including initial evaluation, excluding input
-generation, and checks final potential energies.
+2.5. It times NVE steps including initial evaluation, excludes input
+generation and checks final potential energies after every pair of runs.

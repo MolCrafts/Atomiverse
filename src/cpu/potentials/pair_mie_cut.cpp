@@ -8,6 +8,21 @@
 
 namespace ATV::cpu {
 
+// Factor out the larger power. The remaining exponential has a nonpositive
+// argument, and expm1 retains the difference even for adjacent exponents.
+// prefactor = C epsilon (n-m), so no large normalization enters the subtraction.
+md::PairTerm PairMieCut::Entry::radial(double r, double weight) const {
+    if (prefactor == 0)
+        return {};
+    const double x = sigma / r, gap = n - m;
+    const bool repulsive = x > 1;
+    const double base = prefactor * std::pow(x, repulsive ? n : m);
+    const double delta = std::expm1(-gap * std::abs(std::log(x)));
+    const double energy = base * ((repulsive ? -delta : delta) / gap);
+    const double force = base + (repulsive ? m : n) * energy;
+    return {weight * force / (r * r), weight * (energy - offset)};
+}
+
 PairMieCut::PairMieCut(double epsilon, double sigma, double n, double m,
                        double cutoff, bool shift, std::array<double, 3> special)
     : PairMieCut({{{0, 0}, {epsilon, sigma, n, m}}}, cutoff, "geometric", shift,
@@ -85,22 +100,33 @@ PairMieCut::PairMieCut(
                 m = distance(x[3], y[3]);
                 rc = distance(radius(x), radius(y));
             }
-            const double scale =
-                n / (n - m) * std::pow(n / m, m / (n - m)) * eps;
+            const double gap = n - m;
+            const double prefactor =
+                eps * n * std::exp((m / gap) * std::log1p(gap / m));
+            const double scale = prefactor / gap;
             const double a = scale * std::pow(sigma, n),
                          b = scale * std::pow(sigma, m);
-            const double offset =
-                shift
-                    ? scale
-                          * (std::pow(sigma / rc, n) - std::pow(sigma / rc, m))
-                    : 0;
-            if (!(n > m && m > 0 && sigma > 0 && rc * rc > 0)
-                || !std::isfinite(n * a) || !std::isfinite(m * b)
-                || !std::isfinite(rc * rc) || !std::isfinite(offset))
+            // Use separate powers only when their coefficients are normal
+            // and subtraction loses at most a few digits to the exponent gap.
+            Entry e{n,
+                    m,
+                    sigma,
+                    prefactor,
+                    rc * rc,
+                    0,
+                    a,
+                    b,
+                    n * a,
+                    m * b,
+                    gap >= 0.01 * n && std::isnormal(a) && std::isnormal(b)};
+            if (shift)
+                e.offset = e.radial(rc, 1).energy;
+            if (!(n > m && m > 0 && sigma > 0 && e.rc2 > 0)
+                || !std::isfinite(e.na) || !std::isfinite(e.mb)
+                || !std::isfinite(e.rc2) || !std::isfinite(e.offset))
                 throw std::invalid_argument(
                     "mie/cut cannot represent derived coefficients");
-            table_[i * width_ + j] = table_[j * width_ + i] = {
-                n / 2, m / 2, a, b, n * a, m * b, rc * rc, offset};
+            table_[i * width_ + j] = table_[j * width_ + i] = e;
             cutoff_ = std::max(cutoff_, rc);
             lj_ &= n == 12 && m == 6;
         }
@@ -161,8 +187,9 @@ void PairMieCut::compute(const LaunchContext& ctx) {
                 constexpr int W = static_cast<int>(B::size);
                 for (int k = 0; k < count; ++k) {
                     const auto& e = coeff(row, j[k]);
-                    c.a[k] = r2[k] < e.rc2 ? e.n2 : 0;
-                    c.b[k] = r2[k] < e.rc2 ? e.m2 : 0;
+                    const bool active = e.separated && r2[k] < e.rc2;
+                    c.a[k] = active ? e.n / 2 : 0;
+                    c.b[k] = active ? e.m / 2 : 0;
                 }
                 for (int k = count; k % W; ++k)
                     c.a[k] = c.b[k] = 0;
@@ -183,6 +210,8 @@ void PairMieCut::compute(const LaunchContext& ctx) {
                 const double s = LJ ? q * q * q : c.b[p.k],
                              r = LJ ? s * s : c.a[p.k];
                 const double w = scales ? scales[p.entry] : 1;
+                if (!e.separated || !std::isnormal(r) || !std::isnormal(s))
+                    return e.radial(std::sqrt(p.r2), w);
                 return {w * (e.na * r - e.mb * s) * q,
                         w * (e.a * r - e.b * s - e.offset)};
             }
@@ -192,10 +221,7 @@ void PairMieCut::compute(const LaunchContext& ctx) {
                 const auto& e = coeff(row, j);
                 if (r2 >= e.rc2)
                     return {};
-                const double q = 1 / r2, r = std::pow(q, e.n2),
-                             s = std::pow(q, e.m2);
-                return {w * (e.na * r - e.mb * s) * q,
-                        w * (e.a * r - e.b * s - e.offset)};
+                return e.radial(std::sqrt(r2), w);
             }
         };
         const Kernel kernel{table_.data(), width_, types, rc2, view.scales};

@@ -51,6 +51,35 @@ TEST(PairMieCut, LaunchNormalizesFractionalWellAndShiftsOnlyEnergy) {
     }
 }
 
+TEST(PairMieCut, LaunchPreservesWellForAdjacentExponents) {
+    const double n = std::nextafter(6., 7.);
+    for (bool shift : {false, true}) {
+        cpu::Frame f(2);
+        f.box = cpu::Box::cubic(12);
+        f.span(kAtom_x)[1] = std::exp(1. / 6);
+        PairMieCut pair(1, 1, n, 6, 3, shift);
+        double energy;
+        pt::Voigt stress;
+        pt::run_style(pair, f, energy, stress);
+        // As n approaches m, U(r) tends to -m e log(r) / r^m.
+        const double offset = -6 * std::exp(1.) * std::log(3.) / 729;
+        EXPECT_NEAR(energy, -1 - (shift ? offset : 0), 1e-13);
+        EXPECT_NEAR(f.span(kAtom_fx)[0], 0, 1e-12);
+    }
+}
+
+TEST(PairMieCut, LaunchKeepsSteepZeroCrossingFinite) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    f.span(kAtom_x)[1] = 0.125;
+    PairMieCut pair(1, 0.125, 360, 6, 3);
+    double energy;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    EXPECT_DOUBLE_EQ(energy, 0);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -2880 * std::pow(60., 1. / 59), 1e-11);
+}
+
 TEST(PairMieCut, LaunchMatchesLennardJonesForceAndVirial) {
     auto f = pt::cluster(1);
     PairMieCut pair(1, 1, 12, 6, pt::kVirialCutoff);

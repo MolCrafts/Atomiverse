@@ -48,7 +48,10 @@ class PairMieCut final : public PairPotential {
 
   private:
     struct Entry {
-        double n2, m2, a, b, na, mb, rc2, offset;
+        double n, m, sigma, prefactor, rc2, offset;
+        double a, b, na, mb;
+        bool separated;
+        md::PairTerm radial(double r, double weight) const;
     };
     void compute(const LaunchContext& ctx) override;
     std::vector<Entry> table_;
