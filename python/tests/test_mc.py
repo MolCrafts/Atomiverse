@@ -583,6 +583,29 @@ class TestNptMc:
         )
         assert volume_after == pytest.approx(sim.current_volume(), rel=1.0e-10)
 
+    def test_run_continues_accepted_box_and_counts(
+        self, npt_frame: "molpy.Frame"
+    ) -> None:
+        split = _npt_handle()
+        whole = _npt_handle()
+        reference = _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
+        assert whole.run(reference, 100) == 100
+        assert split.run(npt_frame, 40) == 40
+        assert split.attempts() == 40
+        assert split.accepts("box") > 0
+        assert npt_frame.box.volume() == pytest.approx(
+            split.current_volume(), rel=1e-10
+        )
+        assert split.run(npt_frame, 60) == 60
+        assert split.attempts() == 100
+        for verb in ("displace", "box"):
+            assert split.attempts(verb) == whole.attempts(verb)
+            assert split.accepts(verb) == whole.accepts(verb)
+        assert split.current_energy() == whole.current_energy()
+        assert npt_frame.box.volume() == pytest.approx(
+            reference.box.volume(), rel=1e-10
+        )
+
     def test_no_grand_canonical_verbs(self, npt_frame: "molpy.Frame") -> None:
         """Insert/delete belong to μVT — NPT never proposes them."""
         sim = _npt_handle()
@@ -796,7 +819,9 @@ class TestMcErrors:
 def _linear_polymer_frame(chains):
     import molpy
 
-    points = np.asarray([point for chain in chains for point in chain], dtype=np.float64)
+    points = np.asarray(
+        [point for chain in chains for point in chain], dtype=np.float64
+    )
     atoms = molpy.Block()
     for d, name in enumerate(("x", "y", "z")):
         atoms.insert(name, points[:, d].copy())
@@ -823,9 +848,7 @@ def _linear_polymer_frame(chains):
 def test_python_polymer_movers_compose_with_bonded_evaluator():
     from atomiverse import BondHarmonic, CBMCMove, TorsionMove
 
-    frame = _linear_polymer_frame(
-        [[(4, 5, 6), (5, 5, 6), (5, 6, 6), (6, 6, 7)]]
-    )
+    frame = _linear_polymer_frame([[(4, 5, 6), (5, 5, 6), (5, 6, 6), (6, 6, 7)]])
     mc = MC(1.0, 6203)
     mc.set_evaluator(BondHarmonic([0.75], [1.0]))
     mc.set_mover(
@@ -878,7 +901,9 @@ def test_generalized_reptation_writes_accepted_bonds_back():
 
 
 @pytest.mark.parametrize("fixed_endpoint", [False, True])
-def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(fixed_endpoint):
+def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(
+    fixed_endpoint,
+):
     from atomiverse import BondHarmonic, CBMCMove, ExtendedCBMCMove
 
     frame = _linear_polymer_frame([[(4, 5, 6), (5, 5, 6), (6, 5, 6)]])
