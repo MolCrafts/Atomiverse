@@ -705,26 +705,24 @@ cp "$B"/_atomiverse*.so "$OUT/python/src/atomiverse/"
 export PYTHONPATH="$OUT/python/src:${PYTHONPATH:-}"
 python - "$OUT" <<'PY'
 import sys
-import tomllib
 from pathlib import Path
 
+from benchmarks.__main__ import catalog_check, methods
 from benchmarks.framework.execution import run_campaign
 from benchmarks.framework.reporting import report, roadmap_status
 from benchmarks.scf.bench_rks import SPEC as RKS
 from benchmarks.scf.bench_uks import SPEC as UKS
 
 out = Path(sys.argv[1])
-methods = [RKS, UKS]
-catalog = tomllib.loads(Path("benchmarks/roadmap.toml").read_text())
-ids = {row.capability for method in methods for row in method.rows}
+catalog = catalog_check(methods())
+selected = [RKS, UKS]
+ids = {row.capability for method in selected for row in method.rows}
 catalog["capabilities"] = [c for c in catalog["capabilities"] if c["id"] in ids]
-assert len(catalog["capabilities"]) == 4
 for cap in catalog["capabilities"]:
-    rows = [r.id for m in methods for r in m.rows if r.capability == cap["id"]]
-    assert sorted(rows) == sorted(cap["rows"]) == sorted(cap["cpu_rows"])
+    assert sorted(cap["rows"]) == sorted(cap["cpu_rows"])
 
 bundle = run_campaign(
-    methods, tier="acceptance", threads=8, repeats=1, warmup=1, timeout=600,
+    selected, tier="acceptance", threads=8, repeats=1, warmup=1, timeout=600,
     build_receipt=out / "receipt.json", out=out / "acceptance",
     root=Path.cwd(), catalog=catalog,
 )
@@ -747,6 +745,7 @@ PySCF 2.15.1 output, restricted to the identifiers and observables for this meth
 {"row": "rks.pbesol.sto3g.energy", "system": "water", "energy_hartree": -74.96521729694445}
 {"row": "rks.revpbe.sto3g.energy", "system": "water", "energy_hartree": -75.29411437973256}
 {"row": "rks.rpbe.sto3g.energy", "system": "water", "energy_hartree": -75.31429668996138}
+{"row": "rks.pw86pbe.sto3g.energy", "system": "water", "energy_hartree": -75.34113157357292}
 {"row": "rks.blyp.sto3g.energy", "system": "water", "energy_hartree": -75.27744748266494}
 {"row": "rks.b3lyp.sto3g.energy", "system": "water", "energy_hartree": -75.31252188646765}
 {"row": "rks.pbe0.sto3g.energy", "system": "water", "energy_hartree": -75.24570061440456}
@@ -760,6 +759,7 @@ PySCF 2.15.1 output, restricted to the identifiers and observables for this meth
 {"row": "rks.pbesol.sto3g.forces", "system": "water_asymmetric", "energy_hartree": -74.95612841908854, "forces_hartree_per_bohr": [[-0.052890327671473836, 0.05059528818975689, -0.045415696761442526], [0.07222110137770121, -0.0053807591032351, 0.003386466934255039], [-0.019330773706229376, -0.045214529086525346, 0.042029229827184045]]}
 {"row": "rks.revpbe.sto3g.forces", "system": "water_asymmetric", "energy_hartree": -75.28696309012899, "forces_hartree_per_bohr": [[-0.05353884103943385, 0.04606076458884267, -0.04122880299717435], [0.07498644436155666, -0.003804357797803304, 0.0018761726817539959], [-0.02144760332212603, -0.04225640679103959, 0.03935263031542169]]}
 {"row": "rks.rpbe.sto3g.forces", "system": "water_asymmetric", "energy_hartree": -75.30738757910967, "forces_hartree_per_bohr": [[-0.053673767582399834, 0.04558372405719169, -0.04078678163750116], [0.07529186253106324, -0.0036030907317479155, 0.0016842054712349341], [-0.02161809494866329, -0.04198063332544244, 0.039102576166266]]}
+{"row": "rks.pw86pbe.sto3g.forces", "system": "water_asymmetric", "energy_hartree": -75.33383026620511, "forces_hartree_per_bohr": [[-0.05306983391564468, 0.045715670586129686, -0.04092566055393476], [0.07516238826648469, -0.003978140072207648, 0.0020358064076868576], [-0.022092554350842564, -0.04173753051392337, 0.038889854146249236]]}
 {"row": "rks.pbe.def2svp.energy", "system": "water", "energy_hartree": -76.27200096169615}
 {"row": "rks.pbe.def2svp.forces", "system": "water", "energy_hartree": -76.27200096169632, "forces_hartree_per_bohr": [[1.8690916078769237e-16, 2.087110943330244e-15, 0.022932255068022656], [-2.1153833993821266e-17, 0.010650141689516612, -0.011466127534013326], [-1.5967413977581363e-16, -0.010650141689517945, -0.011466127534012216]]}
 {"row": "rks.pbe.def2svp.forces", "system": "water_asymmetric", "energy_hartree": -76.24668376597091, "forces_hartree_per_bohr": [[-0.021318577671144756, 0.0793487075959014, -0.07256236184709719], [0.018109734744767403, -0.02325258142984965, 0.021005610286820908], [0.0032088429263745777, -0.056096126166055305, 0.051556751560272174]]}

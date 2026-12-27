@@ -1,10 +1,10 @@
 """KS benchmark contracts; no electronic-structure solves in unit tests."""
 
 import importlib
-from collections import Counter
 
 import pytest
 
+from benchmarks.__main__ import capabilities
 from benchmarks.scf.bench_rks import SPEC as RKS
 from benchmarks.scf.bench_uks import SPEC as UKS
 from benchmarks.scf.dft import PYSCF_XC, atv_adapter, row, systems
@@ -118,29 +118,25 @@ def test_standard_cam_uses_the_independent_full_functional():
         assert all(item.model["pyscf_xc"] == "HYB_GGA_XC_CAM_B3LYP" for item in cam)
 
 
-@pytest.mark.parametrize(
-    "spec, task, rows, systems",
-    [
-        (RKS, "energy", 13, {"water": 12, "wb97m_water": 1}),
-        (
-            RKS,
-            "forces",
-            10,
-            {"water": 6, "water_asymmetric": 6, "h2_stretched": 3, "wb97m_water": 1},
-        ),
-        *[
-            (UKS, task, 11, {"h2_plus": 10, "o2_triplet": 10, "wb97m_water_cation": 1})
-            for task in ("energy", "forces")
-        ],
-    ],
-)
-def test_ks_acceptance_system_coverage(spec, task, rows, systems):
+@pytest.mark.parametrize("spec", [RKS, UKS])
+@pytest.mark.parametrize("task, suffix", [("energy", "energy"), ("forces", "gradient")])
+def test_ks_acceptance_system_coverage(spec, task, suffix):
+    capability = f"dft.{spec.id}.{suffix}"
+    entry = next(c for c in capabilities() if c["id"] == capability)
     selected = [row for row in spec.rows if row.task == task]
-    assert len(selected) == rows
-    pairs = {
-        (row.id, system.id)
-        for row in selected
-        for system in row.systems
-        if "acceptance" in system.tiers
-    }
-    assert Counter(system for _, system in pairs) == systems
+    assert sorted(row.id for row in selected) == sorted(entry["cpu_rows"])
+    for item in selected:
+        assert item.capability == capability
+        if item.model["xc"] == "WB97M":
+            expected = {"wb97m_water" if spec is RKS else "wb97m_water_cation"}
+        elif spec is UKS:
+            expected = {"h2_plus", "o2_triplet"}
+        elif task == "energy":
+            expected = {"water"}
+        elif item.model["basis"] == "def2-SVP":
+            expected = {"water", "water_asymmetric"}
+        elif item.model["xc"] in {"PBE", "PBE0", "CAMB3LYP"}:
+            expected = {"h2_stretched", "water"}
+        else:
+            expected = {"water_asymmetric"}
+        assert {s.id for s in item.systems if "acceptance" in s.tiers} == expected, item.id

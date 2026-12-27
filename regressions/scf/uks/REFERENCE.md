@@ -201,8 +201,12 @@ PySCF 2.15.1 output, restricted to the identifiers and observables for this meth
 {"row": "uks.revpbe.sto3g.forces", "system": "o2_triplet", "energy_hartree": -148.260496395508, "forces_hartree_per_bohr": [[-7.624393028875943e-16, 7.980072491876486e-16, -0.18724266495017794], [7.62439302887601e-16, -7.980072491876587e-16, 0.1872426649501886]]}
 {"row": "uks.rpbe.sto3g.energy", "system": "h2_plus", "energy_hartree": -0.587076716438977}
 {"row": "uks.rpbe.sto3g.energy", "system": "o2_triplet", "energy_hartree": -148.29878603224893}
+{"row": "uks.pw86pbe.sto3g.energy", "system": "o2_triplet", "energy_hartree": -148.35032185067078}
+{"row": "uks.pw86pbe.sto3g.energy", "system": "h2_plus", "energy_hartree": -0.586473227115863}
 {"row": "uks.rpbe.sto3g.forces", "system": "h2_plus", "energy_hartree": -0.587076716438977, "forces_hartree_per_bohr": [[3.005579299284722e-19, 6.740864381771699e-19, -0.0791724894452897], [-3.00557929928472e-19, -6.740864381771698e-19, 0.07917248944528965]]}
 {"row": "uks.rpbe.sto3g.forces", "system": "o2_triplet", "energy_hartree": -148.29878603224893, "forces_hartree_per_bohr": [[1.4761686921697878e-16, 8.659741963165649e-17, -0.18837363287016728], [-1.476168692169812e-16, -8.659741963166324e-17, 0.1883736328701655]]}
+{"row": "uks.pw86pbe.sto3g.forces", "system": "o2_triplet", "energy_hartree": -148.3503218506707, "forces_hartree_per_bohr": [[3.3293080370695617e-16, -1.349263786003939e-15, -0.18812579351006065], [-3.329308037069632e-16, 1.3492637860039297e-15, 0.18812579351006598]]}
+{"row": "uks.pw86pbe.sto3g.forces", "system": "h2_plus", "energy_hartree": -0.586473227115863, "forces_hartree_per_bohr": [[3.238315388244764e-19, -1.8888550181830394e-19, -0.07926025303334816], [-3.238315388244764e-19, 1.8888550181830384e-19, 0.0792602530333481]]}
 {"row": "uks.pbe0.sto3g.energy", "system": "h2_plus", "energy_hartree": -0.5808966546511358}
 {"row": "uks.pbe0.sto3g.energy", "system": "o2_triplet", "energy_hartree": -148.15250376379575}
 {"row": "uks.pbe0.sto3g.forces", "system": "h2_plus", "energy_hartree": -0.5808966546511358, "forces_hartree_per_bohr": [[-3.2088493385395606e-19, 8.90926271101582e-19, -0.07478754005711008], [3.208849338539558e-19, -8.90926271101582e-19, 0.07478754005711008]]}
