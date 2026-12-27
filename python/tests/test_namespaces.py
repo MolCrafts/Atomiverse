@@ -233,6 +233,7 @@ _DOMAIN_NAMES: dict[str, str] = {
     "MD": "ATV_BUILD_MD",
     "Minimize": "ATV_BUILD_MINIMIZER",
     "NEB": "ATV_BUILD_PATH",
+    "StringMethod": "ATV_BUILD_PATH",
     "MC": "ATV_BUILD_MC",
     "Hessian": "ATV_BUILD_VIB",
     "StaticProblem": "ATV_BUILD_FEM",
