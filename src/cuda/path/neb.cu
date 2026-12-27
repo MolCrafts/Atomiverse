@@ -1,11 +1,11 @@
 #include "../potentials/internal/topology_types.cuh"
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/path/internal/neb.h"
 #include "atomiverse/cuda/path/path_driver.cuh"
-#include "atomiverse/cuda/potentials/bond.cuh"
 #include "atomiverse/potentials/class2/terms.h"
 #include <cub/device/device_reduce.cuh>
 #include <thrust/device_vector.h>
@@ -322,7 +322,10 @@ __global__ void verdict(ReplicaBand band, Work w, double tolerance,
                 && sqrt(__longlong_as_double(w.images[j].max2)) < tolerance);
 }
 
-struct BandBonds final : Bond, BandOperation {
+struct BandBonds final : Potential, BandOperation {
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::bond;
+    }
     Work w{};
     thrust::device_vector<BondClass2Coeff> rows;
     bool harmonic;
@@ -332,7 +335,7 @@ struct BandBonds final : Bond, BandOperation {
         require_topology_types("NEB", ctx.frame.bonds.type, ctx.frame.n_bonds(),
                                rows.size());
     }
-    void compute(const LaunchContext& ctx) override {
+    void launch(const LaunchContext& ctx) override {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         auto band = *ctx.runtime.replicas;
         clear_band<<<dim3((w.n - 1) / block + 1, band.size), block, 0,

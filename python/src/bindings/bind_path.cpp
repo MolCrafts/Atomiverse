@@ -243,7 +243,7 @@ struct NEB {
 #endif
         )
             throw std::invalid_argument("NEB device unavailable: " + device);
-        if (n < 3 || after < 0 || m < 1
+        if ((gpu && n > 65535) || n < 3 || after < 0 || m < 1
             || n > std::numeric_limits<int>::max() / 3 / final.nlocal())
             throw std::invalid_argument(
                 "NEB requires n_images >= 3 within band capacity, climb_after "
