@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/fft.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/pw_mp1.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/restricted_scf.h"
@@ -268,8 +269,12 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method,
         const AccReal mu =
             find_fermi_level(spectrum, weights, AccReal(prob.ions.n_elec),
                              width, kind, method.mp_order, AccReal(1));
-        const auto fill = fill_occupations(spectrum, weights, mu, width, kind,
-                                           method.mp_order, AccReal(1));
+        const auto fill =
+            kind == electronic::Smearing::methfessel_paxton
+                    && method.mp_order == 1
+                ? fill_mp1(spectrum, weights, mu, width)
+                : fill_occupations(spectrum, weights, mu, width, kind,
+                                   method.mp_order, AccReal(1));
         // All ranks now have the same full spectrum and free-energy sum.
         // A second allreduce here would multiply it by the rank count.
         for (std::size_t i = 0; i < spectrum.size(); ++i)

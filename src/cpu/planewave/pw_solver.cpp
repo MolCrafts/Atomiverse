@@ -36,6 +36,7 @@
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
 #include "atomiverse/cpu/planewave/internal/pw_forces.h"
+#include "atomiverse/cpu/planewave/internal/pw_mp1.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
@@ -528,6 +529,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
         AccReal n_up = AccReal(0);
         AccReal n_dn = AccReal(0);
         AccReal entropy_sum = AccReal(0);
+        std::vector<std::vector<AccReal>> occ_sk(
+            static_cast<std::size_t>(2 * n_kpts));
         int iter_log = 0;
         // Keep the last local trial for the independent frozen sweep.
         xt::xarray<std::complex<AccReal>>* last_trial = nullptr;
@@ -626,8 +629,9 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 n_up = AccReal(0);
                 n_dn = AccReal(0);
                 entropy_sum = AccReal(0);
-                std::vector<std::vector<AccReal>> occ_sk(
-                    static_cast<std::size_t>(2 * n_kpts));
+                const bool mp1 =
+                    smear_kind == electronic::Smearing::methfessel_paxton
+                    && mp_order == 1;
 
                 for (int s = 0; s < 2; ++s) {
                     for (int ik = 0; ik < n_kpts; ++ik) {
@@ -636,22 +640,20 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         const auto& ev =
                             evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
                         std::vector<AccReal> w_one(ev.size(), w);
-                        auto fill = ATV::electronic::fill_occupations(
-                            ev, w_one, mu_ha, degauss_ha, smear_kind, mp_order,
-                            AccReal(1));
+                        auto fill = mp1 ? internal::fill_mp1(ev, w_one, mu_ha,
+                                                             degauss_ha)
+                                        : ATV::electronic::fill_occupations(
+                                              ev, w_one, mu_ha, degauss_ha,
+                                              smear_kind, mp_order, AccReal(1));
                         occ_sk[static_cast<std::size_t>(s * n_kpts + ik)] =
-                            fill.occ;
+                            std::move(fill.occ);
                         n_occ += fill.n_occ;
                         entropy_sum += fill.entropy;
-                        AccReal n_s = AccReal(0);
-                        for (std::size_t b = 0; b < fill.occ.size(); ++b)
-                            n_s += w * fill.occ[b];
-                        if (s == 0)
-                            n_up += n_s;
-                        else
-                            n_dn += n_s;
+                        (s == 0 ? n_up : n_dn) += fill.n_occ;
                     }
                 }
+                if (mp1 && !(std::abs(n_occ - prob.ions.n_elec) <= 1e-10))
+                    throw std::runtime_error("PW MP1 electron count mismatch");
 
                 e_band = 0;
                 for (int s = 0; s < 2; ++s) {
@@ -723,6 +725,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
             });
 
         const bool conv = drive_stage_loop_(max_iter, result_, frame);
+        result_.n_dn = n_dn;
+        result_.scf_occupations.reserve(2 * n_kpts * n_bs);
+        for (const auto& block : occ_sk)
+            result_.scf_occupations.insert(result_.scf_occupations.end(),
+                                           block.begin(), block.end());
         if (last_trial)
             ws.wfc = std::move(*last_trial);
         if (conv) {
@@ -1073,6 +1080,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
+    if (!spin_polarized)
+        result_.n_dn = result_.n_elec_occ / 2;
+    else if (!use_smear)
+        result_.n_dn = n_beta;
     // Geometry-only: the dispersion term joins the converged SCF energy; its
     // forces and virial are added by every derivative of this solve.
     if (const auto* d3 = std::get_if<ATV::pw::D3>(&dispersion))
