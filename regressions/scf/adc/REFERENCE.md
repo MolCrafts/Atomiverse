@@ -63,8 +63,10 @@ PySCF 2.15.1 are 14.458243684 eV and 12.352655992 eV. Check every
 prefix through eight and twelve roots respectively. The eight-root
 PySCF ADC(2)-x search missed S8 and returned 17.178881300 eV.
 Its twelve-root search resolves both S8 (17.146656126 eV) and S9
-(17.178882514 eV). The last record covers the 1.21 Å geometry with
-32 ADC(2)-x roots. Compare both 16 and 32 states against this spectrum,
+(17.178882514 eV).
+
+For the 1.21 Å formaldehyde geometry, select the record with `geom=h2co`,
+`method=adc2x` and `nstates=32`. Compare both 16 and 32 states against this spectrum,
 including S16 (19.968631899 eV) and S32 (26.100886920 eV). The extended
 searches use a smaller linear dependence cutoff because PySCF reported
 unconverged roots at its default. All energy and residual tolerances stand.
