@@ -175,31 +175,10 @@ the final values are checked against the same independent PySCF vector.
 
 ## Molecular KS acceptance matrix
 
-From the repository root with PySCF 2.15.1 and the benchmark dependencies installed, run
-
-```sh
-OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python -m tools.pyscf_oracle.pin_ks
-```
-
-Each row and system identify the inputs in `benchmarks/scf/bench_uks.py`
-and `benchmarks/systems/{dft,hf}.json`. The adapter in `benchmarks/scf/dft.py`
-uses MINAO, level 3 quadrature without density removal, energy tolerance
-1e-12 Ha and orbital gradient tolerance 1e-8. WB97M omits VV10 and dispersion.
-The force vectors are the negative PySCF gradients with full grid response,
-in input order. Compare every component within 1e-6 Ha/Bohr and every total
-energy within 1e-8 Ha, including force calls. The LSDA water grid diagnostics
-use absolute tolerances of 1e-8 electrons and 1e-8 Ha.
-
-To check both spin modes against live PySCF using a clean build, put the Python
-package containing the attested extension on the import path and run
-
-```sh
-python -m benchmarks attest-build --build-dir "$B" --out "$OUT/receipt.json"
-python -m benchmarks run --method rks --method uks --tier acceptance --threads 8 \
-  --repeats 1 --warmup 1 --timeout 600 --build-receipt "$OUT/receipt.json" \
-  --no-snapshot --out "$OUT/acceptance"
-python -m benchmarks validate --input "$OUT/acceptance/results.json"
-```
+Use the [shared RKS and UKS replay](../rks/REFERENCE.md#molecular-ks-acceptance-matrix)
+for the PySCF command, grid and SCF settings, units, tolerances and build check.
+The UKS declarations in `benchmarks/scf/bench_uks.py` include fully polarized
+H₂⁺, triplet O₂ and the WB97M water cation.
 
 PySCF 2.15.1 output, restricted to the identifiers and observables for this method
 

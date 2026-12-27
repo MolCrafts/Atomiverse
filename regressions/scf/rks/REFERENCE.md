@@ -684,7 +684,8 @@ From the repository root with PySCF 2.15.1 and the benchmark dependencies instal
 OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python -m tools.pyscf_oracle.pin_ks
 ```
 
-Each row and system identify the inputs in `benchmarks/scf/bench_rks.py`
+Each row and system identify the inputs in `benchmarks/scf/bench_rks.py`,
+`benchmarks/scf/bench_uks.py`
 and `benchmarks/systems/{dft,hf}.json`. The adapter in `benchmarks/scf/dft.py`
 uses MINAO, level 3 quadrature without density removal, energy tolerance
 1e-12 Ha and orbital gradient tolerance 1e-8. WB97M omits VV10 and dispersion.
@@ -693,14 +694,46 @@ in input order. Compare every component within 1e-6 Ha/Bohr and every total
 energy within 1e-8 Ha, including force calls. The LSDA water grid diagnostics
 use absolute tolerances of 1e-8 electrons and 1e-8 Ha.
 
-To check both spin modes against live PySCF using a clean build, put the Python
-package containing the attested extension on the import path and run
+To check both spin modes, start in a clean checkout with an HF-enabled Python
+build at `$B`. Set `$OUT` to a new absolute directory outside the checkout.
+Attestation can relink the extension, so copy it afterwards.
 
 ```sh
 python -m benchmarks attest-build --build-dir "$B" --out "$OUT/receipt.json"
-python -m benchmarks run --method rks --method uks --tier acceptance --threads 8 \
-  --repeats 1 --warmup 1 --timeout 600 --build-receipt "$OUT/receipt.json" \
-  --no-snapshot --out "$OUT/acceptance"
+cp -R python "$OUT/python"
+cp "$B"/_atomiverse*.so "$OUT/python/src/atomiverse/"
+export PYTHONPATH="$OUT/python/src:${PYTHONPATH:-}"
+python - "$OUT" <<'PY'
+import sys
+import tomllib
+from pathlib import Path
+
+from benchmarks.framework.execution import run_campaign
+from benchmarks.framework.reporting import report, roadmap_status
+from benchmarks.scf.bench_rks import SPEC as RKS
+from benchmarks.scf.bench_uks import SPEC as UKS
+
+out = Path(sys.argv[1])
+methods = [RKS, UKS]
+catalog = tomllib.loads(Path("benchmarks/roadmap.toml").read_text())
+ids = {row.capability for method in methods for row in method.rows}
+catalog["capabilities"] = [c for c in catalog["capabilities"] if c["id"] in ids]
+assert len(catalog["capabilities"]) == 4
+for cap in catalog["capabilities"]:
+    rows = [r.id for m in methods for r in m.rows if r.capability == cap["id"]]
+    assert sorted(rows) == sorted(cap["rows"]) == sorted(cap["cpu_rows"])
+
+bundle = run_campaign(
+    methods, tier="acceptance", threads=8, repeats=1, warmup=1, timeout=600,
+    build_receipt=out / "receipt.json", out=out / "acceptance",
+    root=Path.cwd(), catalog=catalog,
+)
+report(bundle, out / "acceptance", snapshot=False)
+for status in roadmap_status(bundle):
+    if status["backend"] == "cpu":
+        print(status["capability_id"], status["mark"], status["reason"])
+        assert status["mark"] == "✓"
+PY
 python -m benchmarks validate --input "$OUT/acceptance/results.json"
 ```
 
