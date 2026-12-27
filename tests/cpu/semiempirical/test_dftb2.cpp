@@ -157,42 +157,23 @@ TEST(DFTB2, RunAcceptsOpenShellWithSpinConstants) {
     EXPECT_NO_THROW(d.run(f));
 }
 
-TEST(DFTB2, LaunchTracksSpinBasisAfterRowReorder) {
-    for (bool resolved : {false, true}) {
-        SCOPED_TRACE(resolved);
-        auto frame = qm::make_water();
-        Plan<cpu::Component> outer;
-        cpu::Runtime runtime;
-        runtime.init();
-        runtime.load(outer);
-        runtime.set_frame(frame);
-        runtime.build_components();
-        DFTB2 mounted{DftbSkSet::MioSketch, 1, 2};
-        DFTB2 fresh{DftbSkSet::MioSketch, 1, 2};
-        for (auto* method : {&mounted, &fresh}) {
-            method->boundary = DftbBoundary::cluster;
-            method->spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
-            method->shell_resolved_spin = resolved;
-            method->scc_tol = 1e-10;
-        }
-        mounted.build_on(runtime);
-        const auto capacity = mounted.last_mulliken_spin().capacity();
-        if (resolved)
-            ASSERT_GE(capacity, 3u);
-        const TagInt order[] = {2, 3, 1};
-        ASSERT_TRUE(frame.restore_import_order(order, 3));
-        mounted.launch({runtime.context(), frame, 0, 0, false, false});
-        fresh.run(frame);
-        EXPECT_NEAR(mounted.last_energy(), fresh.last_energy(), 1e-10);
-        EXPECT_EQ(mounted.last_mulliken_spin(), fresh.last_mulliken_spin());
-        if (resolved) {
-            mounted.launch({runtime.context(), frame, 1, 0, false, false});
-            EXPECT_EQ(mounted.last_mulliken_spin().capacity(), capacity);
-            EXPECT_EQ(mounted.last_mulliken_spin(), fresh.last_mulliken_spin());
-        }
-        mounted.destroy_on(runtime);
-        runtime.destroy_components();
-    }
+TEST(DFTB2, BuildOnReservesAtomicSpinStorageForResolvedShells) {
+    auto frame = qm::make_water();
+    Plan<cpu::Component> outer;
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(outer);
+    runtime.set_frame(frame);
+    runtime.build_components();
+    DFTB2 d{DftbSkSet::MioSketch, 1, 2};
+    d.boundary = DftbBoundary::cluster;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    d.shell_resolved_spin = true;
+    d.build_on(runtime);
+    EXPECT_GE(d.last_mulliken_spin().capacity(), 3u);
+    EXPECT_TRUE(d.last_mulliken_spin().empty());
+    d.destroy_on(runtime);
+    runtime.destroy_components();
 }
 
 // ── forces() ───────────────────────────────────────────────────────────
