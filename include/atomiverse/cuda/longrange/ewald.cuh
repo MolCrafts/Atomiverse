@@ -75,7 +75,7 @@ class KSpaceEwald : public KSpace, public CurvatureSource {
     double* d_kx_ = nullptr;
     double* d_ky_ = nullptr;
     double* d_kz_ = nullptr;
-    double* d_kw_ = nullptr; ///< exp(-k²/4α²)/k².
+    double* d_kw_ = nullptr; ///< 2 exp(-k²/4α²)/k².
     double* d_sr_ = nullptr; ///< Re S(k).
     double* d_si_ = nullptr; ///< Im S(k).
     double* d_tr_ = nullptr; ///< Re T(k) = Σ q_j (k·u_j) cos(k·r_j).

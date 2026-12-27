@@ -76,3 +76,17 @@ one warm-up each followed by five alternating pairs. There is no iteration
 or convergence loop. Check energy and the final forces and virial outside
 the timers. The real-space cutoff is shared, so the checks establish
 agreement for this split, not convergence to an infinite real-space sum.
+
+## Reciprocal modes on CUDA
+
+For reciprocal vector G and cell column aᵢ, the integer index satisfies
+|mᵢ| = |G·aᵢ|/(2π) ≤ Gcut |aᵢ|/(2π). Test the sphere inside those bounds
+and keep the member of each ±G pair whose last nonzero index is positive.
+Since S(−G) is the complex conjugate of S(G), doubling the Gaussian weight
+accounts for both modes in energy, forces, virial and curvature. Self and
+background terms occur once even if the sphere contains no nonzero mode.
+
+For N atoms and M retained modes, a block reduces the complex structure
+factor for each mode. Blocks over atoms and disjoint mode subsets deposit
+partial forces through the atomic force codec. This costs O(NM) work and
+O(M) reciprocal storage without materializing the atom-by-mode matrix.

@@ -477,25 +477,29 @@ def test_dpd_moving_pair(driver, gamma):
             np.testing.assert_allclose(forces, reference, rtol=1e-9, atol=0)
 
 
-def test_ewald_charged_cell_background_stress():
+@pytest.mark.parametrize("device", DEVICES)
+def test_ewald_charged_cell_background_stress(device):
     # Below the first reciprocal shell only the uniform background has stress.
     frame = _frame([(0, 0, 0)], [0], [0.375])
     alpha = 0.01
-    sim = Evaluate(device="cpu", units="lj")
+    sim = Evaluate(device=device, units="lj")
     sim.set_neighbor(NeighborList(CUTOFF, 0.5))
     sim.set_evaluator(CoulLong(alpha, CUTOFF))
     sim.set_evaluator(KSpaceEwald(alpha, 1e-8))
     sim.run(frame)
     bg = -math.pi * 0.375**2 / (2 * alpha**2 * 40**3)
+    expected = bg - alpha * 0.375**2 / math.sqrt(math.pi)
+    np.testing.assert_allclose(frame.meta["energy"], expected, rtol=1e-12, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], [bg] * 3 + [0] * 3, rtol=1e-12)
 
 
-def test_ewald_cubic_jellium_energy_and_virial():
+@pytest.mark.parametrize("device", DEVICES)
+def test_ewald_cubic_jellium_energy_and_virial(device):
     # Cubic Madelung constant from tests/cpu/planewave/internal/test_ewald.cpp.
     # E scales as 1/L, so cubic symmetry gives W_ii = E/3.
     frame = _frame([(0, 0, 0)], [0], [0.375])
     alpha = 0.15
-    sim = Evaluate(device="cpu", units="lj")
+    sim = Evaluate(device=device, units="lj")
     sim.set_neighbor(NeighborList(CUTOFF, 0.5))
     sim.set_evaluator(CoulLong(alpha, CUTOFF))
     sim.set_evaluator(KSpaceEwald(alpha, 1e-14))
@@ -505,3 +509,24 @@ def test_ewald_cubic_jellium_energy_and_virial():
     stress = frame.meta["stress"]
     np.testing.assert_allclose(stress[:3], energy / 3, rtol=1e-10, atol=0)
     np.testing.assert_allclose(stress[3:], 0, atol=1e-15)
+
+
+def test_ewald_tilted_cell_retains_cancelling_modes():
+    # (12, 5, 0) is inside the 12.05 shell, although 12 times the
+    # first reciprocal basis vector alone is outside the shell.
+    alpha = 0.4
+    accuracy = math.exp(-((math.pi * 12.05 / (40 * alpha)) ** 2))
+    results = []
+    for device in DEVICES:
+        frame = _frame([(0, 0, 0), (4, 2, 3)], [0, 0], [1.0, -0.75])
+        frame.box = molpy.Box(molpy.core.Cell.matrix([[40, 18, 0], [0, 40, 0], [0, 0, 40]]))
+        sim = Evaluate(device=device, units="lj")
+        sim.set_neighbor(NeighborList(CUTOFF, 0.5))
+        sim.set_evaluator(CoulLong(alpha, CUTOFF))
+        sim.set_evaluator(KSpaceEwald(alpha, accuracy))
+        sim.run(frame)
+        atoms = frame["atoms"]
+        order = np.argsort(atoms["charge"])
+        forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])
+        results.append(np.r_[frame.meta["energy"], forces[order].ravel(), frame.meta["stress"]])
+    np.testing.assert_allclose(results[-1], results[0], rtol=1e-9, atol=0)

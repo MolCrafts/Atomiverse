@@ -53,6 +53,10 @@ LAMMPS Ewald virial for a charged box.
 To check both charged and neutral cells against the archived LAMMPS values,
 run `python regressions/longrange/ewald/replay.py` from the source root.
 The output pairs the raw virial with the background-adjusted tensor.
+Append `--cuda` to compare both devices in double precision. To run the
+example on one GPU, use `Evaluate(device="cuda", units="lj")`. Keep the
+atom set and charges fixed. When the cell changes, the wave vectors and
+weights follow it, but the integer modes stay fixed until the next build.
 
 ## Archived slab calculation
 
