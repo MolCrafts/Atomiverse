@@ -3,6 +3,9 @@
 #include "atomiverse/cpu/component/owned_range.h"
 
 #include "atomiverse/core/frame_schema.h"
+#ifdef ATV_HAS_HF
+#include "atomiverse/cpu/scf/rhf.h"
+#endif
 
 namespace ATV {
 namespace cpu {
@@ -10,6 +13,27 @@ namespace cpu {
 QmmmOniom::QmmmOniom(std::vector<LJTypeCoeff> low_lj, double cutoff,
                      bool with_coulomb)
     : low_(std::move(low_lj), cutoff, with_coulomb) {}
+
+bool QmmmOniom::Middle::same_method() const {
+#ifdef ATV_HAS_HF
+    if (auto* i = dynamic_cast<const scf::RHF*>(intermediate.engine())) {
+        const auto* s = dynamic_cast<const scf::RHF*>(model.engine());
+        if (!s || i->basis != s->basis || i->ecp != s->ecp || i->x2c != s->x2c
+            || i->ri != s->ri || i->aux_basis != s->aux_basis
+            || i->coulomb != s->coulomb || i->periodic || s->periodic
+            || !s->ghost_atoms.empty() || !i->ghost_atoms.empty()
+            || i->external_field != s->external_field || i->mom != s->mom)
+            throw std::invalid_argument("ONIOM requires matching molecular "
+                                        "middle Hamiltonians without ghosts");
+        return i->charge == s->charge && i->tol == s->tol
+               && i->conv_tol_grad == s->conv_tol_grad
+               && i->conv_tol_dm == s->conv_tol_dm && i->max_iter == s->max_iter
+               && i->init_guess == s->init_guess
+               && i->mom == scf::MomStyle::Off;
+    }
+#endif
+    return false;
+}
 
 void QmmmOniom::build(const BuildContext& ctx) {
     const auto& atoms = ctx.frame.blocks.at("atoms");
@@ -22,7 +46,7 @@ void QmmmOniom::build(const BuildContext& ctx) {
             || sub_.engine() == m.intermediate.engine())
             throw std::invalid_argument(
                 "Call set_engine with a distinct high engine");
-        m.validate();
+        m.cancel = m.same_method();
         if (!atoms.contains(kAtomQm.key))
             throw std::invalid_argument(
                 "Supply binary atoms.qm (column missing)");
@@ -35,6 +59,7 @@ void QmmmOniom::build(const BuildContext& ctx) {
                 throw std::invalid_argument("Use binary masks with atoms.qm "
                                             "nested in atoms.qm_intermediate");
             any |= s[i] == 1;
+            m.cancel &= s[i] == region[i];
         }
         if (!any)
             throw std::invalid_argument(
@@ -44,6 +69,8 @@ void QmmmOniom::build(const BuildContext& ctx) {
                /*require_embedding=*/false);
     if (middle_) {
         for (auto* layer : {&middle_->model, &middle_->intermediate}) {
+            if (middle_->cancel && layer == &middle_->model)
+                continue;
             layer->link_scale = sub_.link_scale;
             layer->reset_history_each_launch() =
                 sub_.reset_history_each_launch();
@@ -56,7 +83,11 @@ void QmmmOniom::launch(const LaunchContext& ctx) {
     // E_high(model): QmSubsystem accumulates e_high into kEnergy / electronic.
     sub_.launch(ctx, e_high_);
 
-    if (middle_) {
+    if (middle_ && middle_->cancel) {
+        // Both capped geometries coincide. Keep the raw energy for diagnostics.
+        middle_->intermediate.launch(ctx, middle_->mi, false);
+        middle_->ms = middle_->mi;
+    } else if (middle_) {
         middle_->model.launch(ctx, middle_->ms);
         middle_->intermediate.launch(ctx, middle_->mi);
     }

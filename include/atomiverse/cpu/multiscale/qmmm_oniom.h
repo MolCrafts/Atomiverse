@@ -2,7 +2,7 @@
 /// @brief Two- or three-layer subtractive ONIOM connection evaluator.
 #pragma once
 
-#include <functional>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -30,6 +30,10 @@ namespace cpu {
 /// - **high** — any vacuum `QmEngine` (`set_engine`).
 /// - **low** — classical nonbonded (LJ table + optional Coulomb) on the full
 ///   Frame and on the model atom set.
+///
+/// With middle engines, the binary mask atoms.qm_intermediate must contain
+/// the model. Each boundary gets its own link hydrogens. L uses real atoms
+/// only. The electronic subtotal is H(S) - M(S) + M(I).
 ///
 /// Compose under `MD` / `Minimize` / `Evaluate` like other QM/MM evaluators.
 /// Do **not** also bind the same classical low table via a second evaluator
@@ -81,24 +85,7 @@ class QmmmOniom : public Potential {
         auto middle = std::make_unique<Middle>();
         middle->intermediate.set_engine_ref(intermediate);
         middle->model.set_engine_ref(model);
-        middle->validate = [&intermediate, &model] {
-            if constexpr (requires {
-                              model.basis;
-                              model.ghost_atoms;
-                              model.external_field;
-                          }) {
-                if (intermediate.basis != model.basis
-                    || intermediate.ecp != model.ecp
-                    || intermediate.x2c != model.x2c
-                    || !model.ghost_atoms.empty()
-                    || !intermediate.ghost_atoms.empty()
-                    || intermediate.external_field != model.external_field)
-                    throw std::invalid_argument(
-                        "ONIOM requires matching middle Hamiltonians without "
-                        "ghosts");
-            }
-        };
-        middle->validate();
+        middle->same_method();
         middle_ = std::move(middle);
         return *this;
     }
@@ -146,7 +133,9 @@ class QmmmOniom : public Potential {
     struct Middle {
         multiscale::internal::QmSubsystem intermediate{kAtomQmIntermediate};
         multiscale::internal::QmSubsystem model{kAtomQm, true};
-        std::function<void()> validate;
+        // Validate matching Hamiltonians. Only known equivalent solves may cancel.
+        bool same_method() const;
+        bool cancel = false;
         double ms = 0, mi = 0;
     };
     std::unique_ptr<Middle> middle_;

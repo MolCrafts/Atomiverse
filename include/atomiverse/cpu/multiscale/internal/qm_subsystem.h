@@ -84,7 +84,8 @@ class QmSubsystem {
     /// @brief Per-launch: refresh geometry, collect sites, evaluate, scatter.
     /// @param ctx Parent launch context; only the Frame is replaced for QM.
     /// @param[out] e_qm QM energy written this step [eV] (before scatter).
-    void launch(const LaunchContext& ctx, double& e_qm);
+    /// @param accumulate False for a diagnostic energy that cancels exactly.
+    void launch(const LaunchContext& ctx, double& e_qm, bool accumulate = true);
 
     int last_n_links() const {
         return static_cast<int>(resolved_links_.size());

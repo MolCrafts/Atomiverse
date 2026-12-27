@@ -470,10 +470,11 @@ void QmSubsystem::scatter_(Frame& frame, bool forces_requested, double e_qm) {
     }
 }
 
-void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm) {
+void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm,
+                         bool accumulate) {
     auto& frame = ctx.frame;
     const bool forces_requested =
-        ctx.forces_requested && ctx.runtime.exec.forces_requested;
+        accumulate && ctx.forces_requested && ctx.runtime.exec.forces_requested;
     if (!built_)
         throw std::runtime_error("QmSubsystem::launch before build()");
     require_finite_inputs(frame);
@@ -493,7 +494,8 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm) {
         ctx.stress_requested && ctx.runtime.exec.stress_requested};
     engine_->evaluate(lctx);
     e_qm = energy_from_qm_(qm_frame_->meta.get(kEnergy));
-    scatter_(frame, forces_requested, e_qm);
+    if (accumulate)
+        scatter_(frame, forces_requested, e_qm);
 }
 
 } // namespace internal
