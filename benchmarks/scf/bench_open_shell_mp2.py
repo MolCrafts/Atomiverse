@@ -11,6 +11,20 @@ for reference, method in (("UHF", "ump2"), ("ROHF", "romp2")):
         system = systems(molecule)[0]
         if molecule == "o2_triplet":
             system.tiers = ["smoke", "acceptance"]
+        checks = [
+            Check(observable=name, unit="Ha", atol=1e-8 if name == "hf_energy_hartree" else 1e-6,
+                  justification="Live PySCF open-shell reference and doubles at the archived MP2 tolerances.")
+            for name in ("hf_energy_hartree", "energy_hartree", "correlation_energy_hartree",
+                         "opposite_spin_energy_hartree", "same_spin_energy_hartree")
+        ]
+        if reference == "UHF" and molecule == "o2_triplet":
+            # All five tight oxygen pins are nonzero. Check adds atol and rtol,
+            # so enforce the relative bound independently of the absolute caps.
+            checks += [
+                Check(observable=c.observable, unit=c.unit, atol=0, rtol=1e-9,
+                      justification="Tight UHF orbital gradients in regressions/scf/mp2/REFERENCE.md.")
+                for c in checks
+            ]
         _rows.append(Row(
             id=f"{method}.{slug}.energy",
             label=f"{method.upper()}/{basis} energy",
@@ -20,12 +34,7 @@ for reference, method in (("UHF", "ump2"), ("ROHF", "romp2")):
             systems=[system],
             participants=[p for p in hf.participants if p.backend == "cpu"],
             reference=hf.reference,
-            checks=[
-                Check(observable=name, unit="Ha", atol=1e-8 if name == "hf_energy_hartree" else 1e-6,
-                      justification="Live PySCF open-shell reference and doubles at the archived MP2 tolerances.")
-                for name in ("hf_energy_hartree", "energy_hartree", "correlation_energy_hartree",
-                             "opposite_spin_energy_hartree", "same_spin_energy_hartree")
-            ],
+            checks=checks,
         ))
 
 SPEC = Method(id="open_shell_mp2", rows=_rows)
