@@ -145,6 +145,8 @@ struct CudaEvaluateHandle {
         ran = true;
     }
 };
+struct CudaMinimizeHandle;
+
 // Keep concrete types at the mount boundary: CUDA output capabilities must
 // survive registration (the erased CUDA DriverNode does not expose them).
 template <class Handle, class Method>
@@ -153,7 +155,11 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls) {
         "set_evaluator",
         [](Handle& self, Method& method) {
             self.require_configurable();
+            if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
+                self.require_compatible(self.has_cg);
             self.driver.set_evaluator_ref(method);
+            if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
+                self.has_electronic = true;
         },
         nb::arg("method"), nb::keep_alive<1, 2>());
 }
@@ -554,6 +560,15 @@ void bind_cuda_nemd(nb::module_& m) {
 #ifdef ATV_HAS_MINIMIZER
 struct CudaMinimizeHandle {
     cuda::minimizer::Minimize driver;
+    bool has_cg = false;
+    bool has_electronic = false;
+
+    // Nested electronic forces cannot predicate work after device convergence.
+    static void require_compatible(bool conflict) {
+        if (conflict)
+            throw nb::value_error("CUDA CG requires harmonic bonds only. Use "
+                                  "SteepestDescent for electronic evaluators.");
+    }
     bool ran = false;
     void require_configurable() const {
         if (ran)
@@ -998,9 +1013,11 @@ void bind_cuda(nb::module_& m) {
                     throw nb::type_error(
                         "CUDA CG requires fixed_fletcher_reeves=True. "
                         "The CPU line search is unavailable.");
+                self.require_compatible(self.has_electronic);
                 self.driver.set_optimizer(cuda::minimizer::CG{
                     p.params.alpha0,
                     ATV::minimizer::CGFormula::FletcherReeves});
+                self.has_cg = true;
             },
             nb::arg("optimizer"))
         .def(

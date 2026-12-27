@@ -1309,7 +1309,10 @@ This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
 toward the other on the first step. To run the same exact check on a double-precision GPU build,
 change the driver to `av.Minimize(device="cuda", units="metal")`. Keep the
 same harmonic bond coefficients and pass `fixed_fletcher_reeves=True`.
-CUDA rejects the default CG line search.
+CUDA CG accepts only harmonic bond evaluators and rejects the default line
+search. Use `SteepestDescent` with AM1, RM1, MNDO or PM3. Combining any
+of these electronic evaluators with CUDA CG raises `ValueError` at the
+second setter, whichever component you register first.
 
 ```python
 import molpy

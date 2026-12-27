@@ -218,7 +218,8 @@ Both formulas restart along the force if the direction fails to descend.
 In Python, `atomiverse.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
 this formula together with `LineSearchMode::Fixed`. Use it locally without
 the MPI launcher. With `Minimize(device="cuda")` this flag is required for
-CG. Pass `atomiverse.potentials.bond.Harmonic(K, r0)` directly to
+CG and only harmonic bonds are supported as force sources for this optimizer.
+Pass `atomiverse.potentials.bond.Harmonic(K, r0)` directly to
 `set_evaluator` on either device. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
 shows the fixed displacement per unit force in metal units.
 

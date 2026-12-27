@@ -93,7 +93,7 @@ Three details matter when configuring a run:
 
 Evaluators, and running under the MPI launcher
 ----------------------------------------------
-Every force source the MD facade accepts is accepted here — both read one
+On CPU, every force source the MD facade accepts is accepted here — both read one
 dispatch table (``atomiverse._dispatch``), exposed on each as
 ``_EVALUATOR_DISPATCH``. One exception applies only when this interpreter is
 hosted by the multi-rank MPI launcher: the configuration is re-sent to the
@@ -185,8 +185,9 @@ class Minimize:
         default :func:`atomiverse.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        AM1/RM1/MNDO/PM3, harmonic bonds, native SteepestDescent, fixed-step
-        Fletcher–Reeves CG and ForceConverged. CPU optimizers
+        harmonic bonds with SteepestDescent or fixed-step Fletcher–Reeves
+        CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
+        Combining them with CUDA CG raises ValueError in either order. CPU optimizers
         are never silently converted to a different CUDA line-search policy.
     """
 
