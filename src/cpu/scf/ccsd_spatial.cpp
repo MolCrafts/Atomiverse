@@ -260,7 +260,7 @@ void CcsdSpatialCycle::update_cc2_doubles() {
             gemm('N', 'N', nv, n, no, -1., t1.data(), nv, &eri(p, q, 0, 0), n,
                  1., rb, nv);
             std::copy_n(rb, ov, qjb + q * ov);
-            gemm('N', 'T', nv, no, nv, 1., rb + ov, nv, t1.data(), nv, 1.,
+            gemm('N', 'N', nv, no, nv, 1., rb + ov, nv, t1.data(), nv, 1.,
                  qjb + q * ov, nv);
         }
         auto* ajb = &pajb(p, 0, 0, 0);
@@ -269,7 +269,7 @@ void CcsdSpatialCycle::update_cc2_doubles() {
     }
     const int width = nv * ov;
     std::copy_n(pajb.data(), iajb.size(), iajb.data());
-    gemm('N', 'T', width, no, nv, 1., &pajb(no, 0, 0, 0), width, t1.data(), nv,
+    gemm('N', 'N', width, no, nv, 1., &pajb(no, 0, 0, 0), width, t1.data(), nv,
          1., iajb.data(), width);
 #pragma omp parallel for
     for (int i = 0; i < no; ++i)
