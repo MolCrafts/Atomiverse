@@ -79,18 +79,28 @@ void SteepestDescent::launch(const LaunchContext& ctx) {
     for (int i = 0; i < n; ++i) {
         if (fixed && fixed[i])
             continue;
-        const double scale = impulse / mass[i];
-        double dx = scale * fx[i], dy = scale * fy[i], dz = scale * fz[i];
+        double scale = impulse / mass[i];
+        double dx = fx[i], dy = fy[i], dz = fz[i];
         if (limit > 0) {
-            const double length = std::hypot(dx, dy, dz);
-            if (length > limit) {
-                const double ratio = limit / length;
-                dx *= ratio;
-                dy *= ratio;
-                dz *= ratio;
+            // Bound the largest component before forming the displacement.
+            // Even finite components can have an unrepresentable norm.
+            const double peak =
+                std::max({std::abs(dx), std::abs(dy), std::abs(dz)});
+            if (peak > 0) {
+                const double u = dx / peak, v = dy / peak, w = dz / peak;
+                const double cap = limit / std::sqrt(u * u + v * v + w * w);
+                if (scale > cap / peak) {
+                    dx = u;
+                    dy = v;
+                    dz = w;
+                    scale = cap;
+                }
+            } else {
+                scale = 0;
             }
         }
-        double px = x[i] + dx, py = y[i] + dy, pz = z[i] + dz;
+        double px = x[i] + scale * dx, py = y[i] + scale * dy,
+               pz = z[i] + scale * dz;
         f.box.wrap_into(px, py, pz, image + 3 * i);
         x[i] = px;
         y[i] = py;

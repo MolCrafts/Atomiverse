@@ -175,7 +175,8 @@ RhfScfCycle::RhfScfCycle(int n_shells, int n_ao, const double* alpha,
 }
 
 void RhfScfCycle::build(void* stream, cuda::Frame& frame,
-                        const double* positions_bohr) {
+                        const double* positions_bohr, bool response_reference) {
+    workspace_.response_reference = response_reference;
     SolverContext ctx{stream, frame, 0};
     switch (path_) {
     case Path::RHFHostIntegrals:

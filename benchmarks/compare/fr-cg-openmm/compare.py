@@ -8,9 +8,7 @@ from time import perf_counter
 import atomiverse as av
 import molpy
 import numpy as np
-import openmm as mm
 from atomiverse.potentials.bond import Harmonic
-from openmm import unit
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
@@ -18,7 +16,11 @@ parser.add_argument(
     action="store_true",
     help="use a connected 32³ lattice instead of dimers",
 )
-network = parser.parse_args().network
+parser.add_argument(
+    "--cuda", action="store_true", help="pair CPU with CUDA instead of OpenMM"
+)
+args = parser.parse_args()
+network = args.network
 
 conversion = 96.48533212331002
 threads = int(os.environ["OMP_NUM_THREADS"])
@@ -49,15 +51,9 @@ settings = {
     "iterations": steps,
     "stopping": "fixed budget, all thresholds zero",
     "atomiverse": av.__version__,
-    "openmm": mm.version.full_version,
 }
 
 start = perf_counter()
-opt = av.Minimize(
-    device="cpu", units="metal", convergence=av.ForceConverged(0, 0, 0, 0, 0)
-)
-opt.set_optimizer(av.CG(alpha, fixed_fletcher_reeves=True))
-opt.set_evaluator(Harmonic(k.tolist(), [8.0] * len(k)))
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(512)
@@ -72,46 +68,60 @@ bonds.insert("atomi", atomi.astype(np.uint32))
 bonds.insert("atomj", atomj.astype(np.uint32))
 bonds.insert("type_id", kinds.astype(np.uint32))
 frame["bonds"] = bonds
-opt.build()
-cpu_setup = perf_counter() - start
 
+
+def optimizer(device):
+    opt = av.Minimize(
+        device=device, units="metal", convergence=av.ForceConverged(0, 0, 0, 0, 0)
+    )
+    opt.set_optimizer(av.CG(alpha, fixed_fletcher_reeves=True))
+    opt.set_evaluator(Harmonic(k.tolist(), [8.0] * len(k)))
+    opt.build()
+    return opt
+
+
+cpu_opt = optimizer("cpu")
+settings["cpu_setup_s"] = perf_counter() - start
 start = perf_counter()
-system = mm.System()
-for _ in xyz:
-    system.addParticle(1)
-bond = mm.HarmonicBondForce()
-for i, j, stiffness in zip(atomi, atomj, 2 * k[kinds] * 100 * conversion, strict=True):
-    bond.addBond(int(i), int(j), 0.8, stiffness)
-system.addForce(bond)
-integrator = mm.CustomIntegrator(alpha / (100 * conversion))
-for name in ("n", "p", "s", "beta", "potential"):
-    integrator.addGlobalVariable(name, 0)
-integrator.addPerDofVariable("d", 0)
-integrator.addComputeGlobal("potential", "energy")
-integrator.addComputeSum("n", "f*f")
-integrator.addComputeSum("s", "-f*d")
-integrator.addComputeGlobal("beta", "n*(1-step(s-p))/(p+delta(p))")
-integrator.addComputePerDof("d", "f+beta*d")
-integrator.addComputeGlobal("p", "n")
-integrator.addComputePerDof("x", "x+dt*d")
-context = mm.Context(
-    system, integrator, mm.Platform.getPlatformByName("CPU"), {"Threads": str(threads)}
-)
-oracle_setup = perf_counter() - start
-print(
-    json.dumps(
-        dict(
-            settings,
-            cpu_setup_s=cpu_setup,
-            oracle_setup_s=oracle_setup,
-            load_before=os.getloadavg(),
-        )
-    ),
-    flush=True,
-)
+if args.cuda:
+    cuda_opt = optimizer("cuda")
+    settings["cuda_setup_s"] = perf_counter() - start
+else:
+    import openmm as mm
+    from openmm import unit
 
-times = []
-for run in range(6):  # untimed comparison first
+    settings["openmm"] = mm.version.full_version
+    system = mm.System()
+    for _ in xyz:
+        system.addParticle(1)
+    bond = mm.HarmonicBondForce()
+    for i, j, stiffness in zip(
+        atomi, atomj, 2 * k[kinds] * 100 * conversion, strict=True
+    ):
+        bond.addBond(int(i), int(j), 0.8, stiffness)
+    system.addForce(bond)
+    integrator = mm.CustomIntegrator(alpha / (100 * conversion))
+    for name in ("n", "p", "s", "beta", "potential"):
+        integrator.addGlobalVariable(name, 0)
+    integrator.addPerDofVariable("d", 0)
+    integrator.addComputeGlobal("potential", "energy")
+    integrator.addComputeSum("n", "f*f")
+    integrator.addComputeSum("s", "-f*d")
+    integrator.addComputeGlobal("beta", "n*(1-step(s-p))/(p+delta(p))")
+    integrator.addComputePerDof("d", "f+beta*d")
+    integrator.addComputeGlobal("p", "n")
+    integrator.addComputePerDof("x", "x+dt*d")
+    context = mm.Context(
+        system,
+        integrator,
+        mm.Platform.getPlatformByName("CPU"),
+        {"Threads": str(threads)},
+    )
+    settings["oracle_setup_s"] = perf_counter() - start
+print(json.dumps(dict(settings, load_before=os.getloadavg())), flush=True)
+
+
+def measure(opt):
     for axis, column in zip("xyz", xyz.T, strict=True):
         np.asarray(frame["atoms"][axis])[:] = column
     start = perf_counter()
@@ -119,48 +129,50 @@ for run in range(6):  # untimed comparison first
     coords = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
     forces = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
     energy = frame.meta["energy"]
-    cpu = perf_counter() - start
+    elapsed = perf_counter() - start
     assert result.iterations == steps
 
-    context.setPositions(xyz * unit.angstrom)
-    integrator.setGlobalVariableByName("p", 0)
-    integrator.setPerDofVariableByName("d", np.zeros_like(xyz))
-    before = context.getStepCount()
-    start = perf_counter()
-    integrator.step(steps)
-    state = context.getState(positions=True, forces=True, energy=True)
-    target = state.getPositions(asNumpy=True).value_in_unit(unit.angstrom)
-    force = (
-        state.getForces(asNumpy=True).value_in_unit(
-            unit.kilojoule_per_mole / unit.angstrom
+    return elapsed, coords, forces, energy
+
+
+times = []
+for run in range(6):  # untimed comparison first
+    cpu, coords, forces, energy = measure(cpu_opt)
+    if args.cuda:
+        cuda, target, force, potential = measure(cuda_opt)
+        pair = {"t_cuda_s": cuda, "cuda_eV": potential}
+    else:
+        context.setPositions(xyz * unit.angstrom)
+        integrator.setGlobalVariableByName("p", 0)
+        integrator.setPerDofVariableByName("d", np.zeros_like(xyz))
+        before = context.getStepCount()
+        start = perf_counter()
+        integrator.step(steps)
+        state = context.getState(positions=True, forces=True, energy=True)
+        target = state.getPositions(asNumpy=True).value_in_unit(unit.angstrom)
+        force = (
+            state.getForces(asNumpy=True).value_in_unit(
+                unit.kilojoule_per_mole / unit.angstrom
+            )
+            / conversion
         )
-        / conversion
-    )
-    potential = (
-        state.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole) / conversion
-    )
-    oracle = perf_counter() - start
-    assert context.getStepCount() - before == steps
-    for actual, reference in ((coords, target), (forces, force), (energy, potential)):
-        np.testing.assert_allclose(actual, reference, rtol=1e-9, atol=0)
+        potential = (
+            state.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+            / conversion
+        )
+        oracle = perf_counter() - start
+        assert context.getStepCount() - before == steps
+        pair = {"t_oracle_s": oracle, "oracle_eV": potential}
     if run:
-        times.append((cpu, oracle))
+        times.append((cpu, cuda if args.cuda else oracle))
         print(
-            json.dumps(
-                dict(
-                    settings,
-                    run=run,
-                    t_s=cpu,
-                    t_oracle_s=oracle,
-                    energy_eV=energy,
-                    oracle_eV=potential,
-                )
-            ),
+            json.dumps(dict(settings, run=run, t_s=cpu, energy_eV=energy, **pair)),
             flush=True,
         )
+    for actual, reference in ((coords, target), (forces, force), (energy, potential)):
+        np.testing.assert_allclose(actual, reference, rtol=1e-9, atol=0)
 best, reference = np.min(times, axis=0)
+key = "t_cuda_s" if args.cuda else "t_oracle_s"
 print(
-    json.dumps(
-        dict(settings, t_s=best, t_oracle_s=reference, load_after=os.getloadavg())
-    )
+    json.dumps(dict(settings, t_s=best, load_after=os.getloadavg(), **{key: reference}))
 )

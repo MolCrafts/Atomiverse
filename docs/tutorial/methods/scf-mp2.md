@@ -24,6 +24,50 @@ double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
 
+## Cartesian MP2 Hessian
+
+Use `scf.MP2Hessian` for the curvature of the total closed-shell MP2
+energy, including nuclear repulsion. This example computes the stretch
+curvature of H₂ with the first atom held fixed.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-10
+mp2 = scf.MP2(rhf)
+h = scf.MP2Hessian(mp2).run(frame)
+print(h[5, 5])  # d²E/dz₂² in eV/Å²
+```
+
+The symmetric matrix has shape `(3*N, 3*N)` in atom order (x, y, z per
+atom), without mass weighting. Its units are always eV/Å². The Frame
+keeps the original coordinates and force columns. Its energy is the
+undisplaced correlated total in Frame units. The C++ equivalent is
+`ATV::cpu::scf::Hessian{mp2}.run(frame).hessian`.
+
+Use a Cartesian basis and ordinary molecular RHF with all electrons
+correlated. Frozen cores, spin scaling, density fitting, external fields,
+embedding, ghost centres, ECPs, X2C, D4 and periodic references are excluded.
+The displaced calculations run in vacuum, so the Hessian rejects active
+continuum solvation (`WithSolvent<RHF>::mf` with `eps > 0`) before SCF.
+Allow for one reference solve and 6N fresh analytic force calculations
+at displacements of ±0.0001 Bohr. Tight SCF tolerances limit noise in
+the difference. Failure to converge raises an exception.
+
 ## Density-fitted closed-shell MP2
 
 Set `rhf.ri = "JK"` to fit both Coulomb and exchange in RHF. Use `"J"`
@@ -59,6 +103,29 @@ result = scf.MP2(rhf, frozen=1).run(frame)
 print(rhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)  # Ha
 print(result.ri, result.frozen, frame.meta["energy"])  # True, 1, total in eV
 ```
+
+## Spin scaling with a restricted reference
+
+Reuse the water Frame above with a fresh STO-3G reference. Each call runs
+RHF and computes both spin channels once.
+
+```python
+rhf = scf.RHF("STO-3G", tol=1e-12)
+rhf.conv_tol_grad = 1e-8
+scs = scf.MP2(rhf, os_scale=1.2, ss_scale=1 / 3).run(frame)
+sos = scf.MP2(rhf, os_scale=1.3, ss_scale=0).run(frame)
+print(scs.e_corr, sos.e_corr)  # about -0.040896 and -0.043571 Ha
+print(sos.e_corr_os, sos.e_corr_ss, sos.e_tot)  # Ha
+print(frame.meta["energy"])  # SOS total in eV
+```
+
+The keyword-only coefficients are finite, dimensionless and read-only.
+Both default to 1 for ordinary MP2. Combine them with `frozen=N` to exclude
+the N lowest occupied orbitals. The raw channels remain available even
+when a coefficient is zero. Grimme SCS and Jung SOS use the same formula,
+`e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss`. The total adds
+`rhf.energy()` to this correlation. The Frame stores the latest total in
+its own units.
 
 ## Scale the spin channels of closed-shell MP2 {#cuda-closed-shell-mp2}
 

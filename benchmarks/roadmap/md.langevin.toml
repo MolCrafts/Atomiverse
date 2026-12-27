@@ -1,6 +1,6 @@
 chapter = "molecular-dynamics.md"
-label = "Constant-temperature translational Langevin dynamics"
-scope = "Public MD.run with velocity Verlet, additive drag, independent kick statistics, continued trajectories and free diffusion."
+label = "Translational Langevin dynamics"
+scope = "Public MD.run with velocity Verlet, constant and ramped targets, additive drag, independent kick statistics, continued trajectories and free diffusion."
 rows = []
 cpu = "implemented"
 cuda = "implemented"

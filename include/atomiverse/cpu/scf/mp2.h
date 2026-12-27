@@ -17,7 +17,7 @@ namespace scf {
 /// Spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
 /// opposite-spin and same-spin pieces of the doubles sum (PySCF
 /// `e_corr_os` / `e_corr_ss`).  The reported `e_corr` applies optional
-/// Grimme scales from the method members `mp2_os_scale` / `mp2_ss_scale`:
+/// Grimme scales from the method members `os_scale` / `ss_scale`:
 ///
 /// \f[
 ///   E_{\mathrm{corr}} = c_{\mathrm{OS}}\,E_{\mathrm{OS}}
@@ -46,7 +46,6 @@ struct MP2Result {
 //
 // Pack-based entry is private implementation — declared in
 // internal/mp2_pack.h if needed by unit tests.
-// Public: RHF::mp2(frame) / UHF::mp2(frame) / ROHF::mp2(frame).
 
 } // namespace scf
 } // namespace cpu
