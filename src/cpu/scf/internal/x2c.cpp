@@ -158,10 +158,7 @@ RealMatrix get_r1(const RealVector& w_sqrt, const RealMatrix& v_s,
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
             R1_mid(i, j) *= w_invsqrt(j);
-    {
-        const RealMatrix sym = R1_mid + xt::transpose(R1_mid);
-        R1_mid = sym;
-    }
+    R1_mid = R1_mid + xt::transpose(R1_mid);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
             R1_mid(i, j) += w_invsqrt(i) * sn1(i, j) * w_invsqrt(j);
@@ -494,14 +491,10 @@ xt::xtensor<double, 4> x2c_hcore_gradient(
                 }
 
                 RealMatrix s_nesc1 = product(x1, t0x0, 'T');
-                {
-                    const RealMatrix sym = s_nesc1 + xt::transpose(s_nesc1);
-                    s_nesc1 = sym;
-                }
+                s_nesc1 = s_nesc1 + xt::transpose(s_nesc1);
                 const RealMatrix m1_ss =
                     xt::view(m1, xt::range(n, n2), xt::range(n, n2));
-                s_nesc1 = s_nesc1 + product(X, product(m1_ss, X), 'T');
-                s_nesc1 = s_nesc1 + s1;
+                s_nesc1 = s_nesc1 + product(X, product(m1_ss, X), 'T') + s1;
 
                 const RealMatrix R1 = get_r1(w_sqrt, v_s, s_nesc0_vbas, s1,
                                              s_nesc1, wr0_sqrt, vr0);
@@ -512,13 +505,10 @@ xt::xtensor<double, 4> x2c_hcore_gradient(
 
                 // hfw¹ = c_fw¹† h c_fw⁰ + h.c. + c_fw⁰† h¹ c_fw⁰.
                 RealMatrix hfw = product(c_fw1, h0_fw_half, 'T');
-                {
-                    const RealMatrix sym = hfw + xt::transpose(hfw);
-                    hfw = sym;
-                }
+                hfw = hfw + xt::transpose(hfw);
                 hfw = hfw + product(c_fw0, product(h1, c_fw0), 'T');
-                hfw = 0.5 * (hfw + xt::transpose(hfw));
-                xt::view(out, a, d, xt::all(), xt::all()) = hfw;
+                xt::view(out, a, d, xt::all(), xt::all()) =
+                    0.5 * (hfw + xt::transpose(hfw));
             } catch (...) {
 #pragma omp critical(x2c_gradient_failure)
                 if (!failure)
