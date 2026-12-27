@@ -93,8 +93,9 @@ def replay(case, ref, witness):
         options["alpha"] = case["alpha"]
     if any(case["mesh"]):
         options["mesh"] = case["mesh"]
+    frame = frame_for(case)
     p = KSpacePPPM.from_accuracy(
-        frame_for(case),
+        frame,
         case["accuracy"],
         cutoff,
         order=case["order"],
@@ -110,7 +111,6 @@ def replay(case, ref, witness):
         raise AssertionError((name, p.alpha, case["alpha"]))
     if "mesh" in options:
         p = KSpacePPPM(order=case["order"], **options)
-    frame = frame_for(case)
     evaluator = Evaluate(device="cpu", units="lj")
     install(evaluator, p, cutoff)
     evaluator.run(frame)

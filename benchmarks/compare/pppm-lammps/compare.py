@@ -9,14 +9,14 @@ import molpy
 import numpy as np
 from lammps import lammps
 
-from benchmarks.compare.berendsen.compare import liquid
+from benchmarks.compare.berendsen.compare import ARGS, liquid
 
 DT, WARM, STEPS = 0.001, 3, 20
 ALPHA, CUTOFF, SKIN = 0.8, 3.4, 0.3
 ORDER, MESH = 5, (64, 64, 54)
 
 
-def cpu(lengths, xyz, v, charges, rate):
+def atomiverse(lengths, xyz, v, charges, rate, device):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.ortho(lengths)
@@ -32,7 +32,7 @@ def cpu(lengths, xyz, v, charges, rate):
         frame, 1e-4, CUTOFF, order=ORDER, alpha=ALPHA, mesh=MESH, units="lj"
     )
     np.testing.assert_array_equal(p.mesh, MESH)
-    md = av.MD(dt=DT, units="lj", device="cpu")
+    md = av.MD(dt=DT, units="lj", device=device)
     md.set_neighbor(av.NeighborList(CUTOFF, SKIN))
     md.set_evaluator(av.CoulLong(p.alpha, CUTOFF))
     md.set_evaluator(p)
@@ -108,14 +108,14 @@ def main():
     charges = np.random.default_rng(812).permutation(
         np.tile([1.0, -1.0], len(xyz) // 2)
     )
-    with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
+    with lammps(cmdargs=ARGS) as sim:
         for rate in (0.0, 1.0):
             expected = np.diag(lengths)
             expected[0, 0] *= 1 + rate * DT * (WARM + STEPS)
             before = os.getloadavg()
             trials = []
             for _ in range(5):
-                setup, t, cell, pe = cpu(lengths, xyz, v, charges, rate)
+                setup, t, cell, pe = atomiverse(lengths, xyz, v, charges, rate, "cpu")
                 init, ref, h, energy, refreshed = oracle(
                     sim, lengths, xyz, v, charges, rate
                 )
