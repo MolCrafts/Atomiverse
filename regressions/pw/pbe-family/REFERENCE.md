@@ -716,8 +716,10 @@ The same absolute energy limit of 1e-5 Ha applies to the entire cell.
 Use `PW(..., qe_pw92=True)` for these comparisons. In QE 7.6,
 `XClib/qe_funct_corr_lda_lsda.f90` uses 0.031091, 0.015545 and 0.016887
 for the PW92 unpolarized, polarized and spin-stiffness coefficients.
-The native defaults are 0.0310907, 0.01554535 and 0.0168869. The difference
-in correlation energy accumulates over the cell. The option selects the
+The native defaults are 0.0310907, 0.01554535 and 0.0168869. Spin-polarized
+first-order Methfessel–Paxton (MP1) calculations with PBE, PBEsol,
+RevPBE or RPBE always use the QE values, even with `qe_pw92=False`.
+The difference in correlation energy accumulates over the cell. The option selects the
 coefficients in the existing PW92 expression and its derivatives, so
 energy, potential and stress use the same convention. Displaced and
 strained finite-difference solves preserve the parent solver's selection.

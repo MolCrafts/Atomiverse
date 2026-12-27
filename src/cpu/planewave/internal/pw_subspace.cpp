@@ -198,7 +198,8 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
 // The prefix has already passed both projection sweeps. Compact only
 // independent new directions into the same column storage.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
-                   int kept, int n_sub, bool real_bloch, AccReal min_norm2,
+                   int kept, int n_sub, std::vector<double>& overlaps,
+                   bool real_bloch, AccReal min_norm2,
                    std::vector<int>* dropped) {
     // Split each panel in two. Once the left half is orthonormal, project
     // all remaining columns twice with X -= Q (Q† X). For reflected Bloch
@@ -206,7 +207,7 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
     const int rows = real_bloch ? 2 * ng : ng;
     const auto gemm = real_bloch ? dgemm_ : zgemm_;
     constexpr double one[] = {1, 0}, zero[] = {0, 0}, minus_one[] = {-1, 0};
-    std::vector<double> overlaps;
+
     auto column = [&](int i) {
         return sub_vectors.data() + static_cast<std::size_t>(i) * ng;
     };
@@ -215,8 +216,10 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
         if (rank > 0) {
             const auto* q = reinterpret_cast<const double*>(column(prefix));
             auto* x = reinterpret_cast<double*>(column(first));
-            overlaps.resize(static_cast<std::size_t>(rank) * count
-                            * (real_bloch ? 1 : 2));
+            const auto size =
+                static_cast<std::size_t>(rank) * count * (real_bloch ? 1 : 2);
+            if (overlaps.size() < size)
+                overlaps.resize(size);
             for (int pass = 0; pass < 2; ++pass) {
                 gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, q,
                      &rows, x, &rows, zero, overlaps.data(), &rank);
@@ -254,7 +257,9 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                   const xt::xarray<std::complex<AccReal>>& trial, int n_bands,
                   std::vector<std::complex<AccReal>>& sub_vectors,
                   std::vector<std::complex<AccReal>>* seeds,
-                  std::span<const int> partner) {
+                  std::span<const int> partner, std::vector<double>* scratch) {
+    std::vector<double> local;
+    auto& overlaps = scratch ? *scratch : local;
     int ng = modes.count();
     int nb = n_bands;
     const bool have_wavefunctions =
@@ -269,7 +274,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
             return kept;
         sub_vectors.insert(sub_vectors.end(), trial.begin(),
                            trial.begin() + static_cast<std::size_t>(nb) * ng);
-        return orthonormalize(sub_vectors, ng, kept, kept + nb);
+        return orthonormalize(sub_vectors, ng, kept, kept + nb, overlaps);
     }
 
     // ── Initialize subspace: lowest T(G) plane waves ──
@@ -366,7 +371,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                 }
             }
         }
-        n_sub = orthonormalize(sub_vectors, ng, 0, j);
+        n_sub = orthonormalize(sub_vectors, ng, 0, j, overlaps);
     } else if (partner.empty()) {
         for (int j = 0; j < n_sub; ++j)
             sub_vectors[static_cast<std::size_t>(j) * ng + diag[j].idx] = 1;
@@ -407,7 +412,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
             for (int ig = 0; ig < ng; ++ig)
                 sub_vectors[static_cast<std::size_t>(n_sub + band) * ng + ig] =
                     trial(band, ig);
-        n_sub = orthonormalize(sub_vectors, ng, kept, kept + nb);
+        n_sub = orthonormalize(sub_vectors, ng, kept, kept + nb, overlaps);
     }
 
     // Top up with lowest-T(G) plane waves if drops left fewer than nb.

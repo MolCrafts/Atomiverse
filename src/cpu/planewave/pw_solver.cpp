@@ -459,7 +459,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
 #endif
             spin_density.extract(band_ws, rho);
         };
-    davidson_->prepare(band_ws);
+    davidson_->prepare(band_ws, &prob.mesh);
     internal::ConvergenceCheck convergence{AccReal(tol), 2};
     // Publish the actual accepted-iteration energy and mixing residual before
     // user mix stages/criteria run, with the same eV metric convention as CUDA.

@@ -48,13 +48,14 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
 /// @param ng Number of modes per column.
 /// @param kept Number of independent prefix columns.
 /// @param n_sub Total number of input columns.
+/// @param overlaps Reusable real or interleaved complex projection storage.
 /// @param real_bloch All columns obey the same conjugate reflection.
 /// @param min_norm2 Drop projected columns below this squared norm.
 /// @param dropped If supplied, append the original indices of rejected columns.
 /// @return Rank after compacting independent directions in place.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
-                   int kept, int n_sub, bool real_bloch = false,
-                   AccReal min_norm2 = 1e-12,
+                   int kept, int n_sub, std::vector<double>& overlaps,
+                   bool real_bloch = false, AccReal min_norm2 = 1e-12,
                    std::vector<int>* dropped = nullptr);
 
 /// @brief Build the initial Davidson subspace for the current k-point.
@@ -65,6 +66,7 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
 /// joint pool is orthogonalized so a warm occupied subspace cannot hide
 /// lower roots. `sub_vectors` is resized to n_sub × ws.n_g (row-major).
 ///
+/// @param scratch Reusable projection storage for iterative solves.
 /// @param partner Optional conjugate indices for real Bloch seed noise.
 /// @return n_sub, the number of initial subspace vectors.
 int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
@@ -72,7 +74,8 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                   const xt::xarray<std::complex<AccReal>>& trial, int n_bands,
                   std::vector<std::complex<AccReal>>& sub_vectors,
                   std::vector<std::complex<AccReal>>* seeds = nullptr,
-                  std::span<const int> partner = {});
+                  std::span<const int> partner = {},
+                  std::vector<double>* scratch = nullptr);
 
 } // namespace internal
 } // namespace pw

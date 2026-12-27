@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
+#include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include <algorithm>
 #include <array>
@@ -121,44 +122,37 @@ fftw_complex* worker_grid(fftw_complex* work_buf, int nr) {
 #endif
 }
 
+} // namespace
+
 // The k-sphere and its projectors are fixed throughout a Davidson solve.
 // Pack the active beta columns once, in the same order as the couplings.
-struct ProjectorPanel {
-    std::vector<Complex> beta;
-    std::vector<double> coupling;
-    std::vector<double> overlaps;
-
-    explicit ProjectorPanel(const PWWorkspace& ws, int columns) {
-        const int ng = ws.n_g;
-        for (const auto& atom_proj : ws.kb_proj) {
-            for (const auto& projector : atom_proj) {
-                const int nm = n_m_for_l(projector.l);
-                if (projector.l < 0 || projector.l > kMaxProjectorAngular
-                    || projector.beta_G.dimension() != 2
-                    || projector.beta_G.shape()[0]
-                           != static_cast<std::size_t>(nm)
-                    || projector.beta_G.shape()[1]
-                           != static_cast<std::size_t>(ng))
-                    throw std::invalid_argument(
-                        "PW Hamiltonian: KB columns must be prepared for the "
-                        "current k-sphere");
-                const AccReal D = projector.d;
-                if (D == AccReal(0))
-                    continue;
-                if (columns)
-                    coupling.insert(coupling.end(), nm, D);
+void ProjectorPanel::bind(const PWWorkspace& ws, int columns) {
+    coupling.clear();
+    beta.clear();
+    const int ng = ws.n_g;
+    for (const auto& atom_proj : ws.kb_proj) {
+        for (const auto& projector : atom_proj) {
+            const int nm = n_m_for_l(projector.l);
+            if (projector.l < 0 || projector.l > kMaxProjectorAngular
+                || projector.beta_G.dimension() != 2
+                || projector.beta_G.shape()[0] != static_cast<std::size_t>(nm)
+                || projector.beta_G.shape()[1] != static_cast<std::size_t>(ng))
+                throw std::invalid_argument(
+                    "PW Hamiltonian: KB columns must be prepared for the "
+                    "current k-sphere");
+            if (columns && projector.d != 0) {
+                coupling.insert(coupling.end(), nm, projector.d);
+                beta.insert(beta.end(), projector.beta_G.begin(),
+                            projector.beta_G.end());
             }
         }
-        overlaps.resize(2 * coupling.size() * columns);
-        beta.reserve(coupling.size() * ng);
-        if (columns)
-            for (const auto& atom : ws.kb_proj)
-                for (const auto& projector : atom)
-                    if (projector.d != 0)
-                        beta.insert(beta.end(), projector.beta_G.begin(),
-                                    projector.beta_G.end());
     }
-};
+    const auto size = 2 * coupling.size() * columns;
+    if (overlaps.size() < size)
+        overlaps.resize(size);
+}
+
+namespace {
 
 void apply_hamiltonian(const PWWorkspace& ws,
                        const std::complex<AccReal>* psi_g,
@@ -266,7 +260,8 @@ void apply_hamiltonian(const PWWorkspace& ws,
 
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g, fftw_complex* work_buf) {
-    ProjectorPanel panel(ws, 0);
+    ProjectorPanel panel;
+    panel.bind(ws, 0);
     apply_hamiltonian(ws, psi_g, hpsi_g, work_buf, 1, WaveFFT{}, panel);
 }
 
@@ -278,7 +273,43 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 
 // ── Public interface ──
 
-void DavidsonSolver::prepare(const PWWorkspace& ws) {
+void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh) {
+    const auto reserve_point = [&](PWKPointView point) {
+        const std::size_t ng = point.modes.count();
+        std::size_t projectors = 0, atomic = 0;
+        for (const auto& atom : point.projectors)
+            for (const auto& p : atom)
+                if (p.d != 0)
+                    projectors += n_m_for_l(p.l);
+        for (const auto& atom : point.orbitals)
+            for (const auto& orbital : atom)
+                atomic += 2 * orbital.l + 1;
+
+        // Reflection can double the four-band kinetic pool. A warm
+        // start appends one Ritz block before rank compaction.
+        const std::size_t nb = n_bands_;
+        const auto seeds = atomic >= nb ? atomic : std::min(ng, 8 * nb);
+        const auto columns = seeds + nb;
+        const auto capacity = std::max(columns, std::min(ng, 8 * nb));
+        basis_.reserve(capacity * ng);
+        applied_.reserve(capacity * ng);
+        residuals_.reserve(nb * ng);
+        panel_.coupling.reserve(projectors);
+        panel_.beta.reserve(projectors * ng);
+        // B†X and Q†X never coexist. Recursive Q†X panels have
+        // rank + width <= capacity, hence at most capacity²/4 entries.
+        panel_.overlaps.reserve(
+            2 * std::max(projectors * columns, capacity * capacity / 4));
+    };
+    if (mesh) {
+        for (std::size_t i = 0; i < mesh->gv_k.size(); ++i)
+            reserve_point(mesh->point(i));
+    } else if (ws.gvec) {
+        reserve_point(ws.point());
+    }
+    bands_.reserve(n_bands_);
+    dropped_.reserve(n_bands_);
+    residual_norm2_.reserve(n_bands_);
     if (ws.nr > 0) {
         work_buf_.resize(static_cast<std::size_t>(ws.nr)
                          * fft_workers(n_bands_, ws.nr));
@@ -309,7 +340,8 @@ void DavidsonSolver::step(PWWorkspace& ws,
     wave_fft_.bind(ws);
 
     // ── Initialize subspace (atomic wavefunctions or lowest-T(G) PWs) ──
-    std::vector<std::complex<AccReal>> sub_vectors;
+    auto& sub_vectors = basis_;
+    sub_vectors.clear();
     auto partner = conjugate_indices(ws);
     // Only a fixed-geometry SCF predictor may omit the independent pool.
     // Reorthogonalize the retained Ritz block and always recompute H(V).
@@ -318,13 +350,13 @@ void DavidsonSolver::step(PWWorkspace& ws,
         && ws.wfc.shape()[0] == static_cast<std::size_t>(nb)
         && ws.wfc.shape()[1] == static_cast<std::size_t>(ng)) {
         sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
-        n_sub = orthonormalize(sub_vectors, ng, 0, nb);
+        n_sub = orthonormalize(sub_vectors, ng, 0, nb, panel_.overlaps);
     }
     const bool warm = n_sub > 0 && n_sub == nb;
     if (!warm)
-        n_sub =
-            internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
-                                    ws.wfc, nb, sub_vectors, seeds, partner);
+        n_sub = internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr,
+                                        ws.wfc, nb, sub_vectors, seeds, partner,
+                                        &panel_.overlaps);
     // Arbitrary complex warm starts and unpaired kinetic seeds stay general.
     for (int b = 0; b < n_sub && !partner.empty(); ++b)
         if (!real_bloch(sub_vectors.data() + b * ng, partner))
@@ -337,14 +369,16 @@ void DavidsonSolver::step(PWWorkspace& ws,
     // columns, restart from the current Ritz block and its cached images.
     const int capacity = std::min(ng, std::max(n_sub, 8 * nb));
     sub_vectors.reserve(static_cast<std::size_t>(capacity) * ng);
-    std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
+    auto& H_sub_vectors = applied_;
+    H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
     H_sub_vectors.reserve(sub_vectors.capacity());
     int computed = 0;
     linalg::CplxMatrix projected;
     linalg::RealMatrix real_projected;
-    std::vector<Complex> residuals(static_cast<std::size_t>(nb) * ng);
+    auto& residuals = residuals_;
+    residuals.resize(static_cast<std::size_t>(nb) * ng);
 
-    ProjectorPanel panel(ws, std::max(n_sub, nb));
+    panel_.bind(ws, std::max(n_sub, nb));
     // ── Davidson iteration ──
     const int max_david = max_iter_;
     const AccReal tolerance2 = tol_ * tol_;
@@ -352,9 +386,9 @@ void DavidsonSolver::step(PWWorkspace& ws,
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
         const auto offset = static_cast<std::size_t>(computed) * ng;
-        apply_hamiltonian(ws, sub_vectors.data() + offset,
-                          H_sub_vectors.data() + offset, work_buf,
-                          n_sub - computed, wave_fft_, panel, partner, workers);
+        apply_hamiltonian(
+            ws, sub_vectors.data() + offset, H_sub_vectors.data() + offset,
+            work_buf, n_sub - computed, wave_fft_, panel_, partner, workers);
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
@@ -425,7 +459,8 @@ void DavidsonSolver::step(PWWorkspace& ws,
 
         // Compute residuals and check convergence
         rotate(applied, residuals.data());
-        std::vector<AccReal> residual_norm2(nb, 0);
+        auto& residual_norm2 = residual_norm2_;
+        residual_norm2.assign(nb, 0);
         for (int b = 0; b < nb; ++b) {
             // R = H·ψ - ε·ψ
             for (int ig = 0; ig < ng; ++ig) {
@@ -477,14 +512,16 @@ void DavidsonSolver::step(PWWorkspace& ws,
 
         // Add preconditioned residuals for unconverged bands
         if (idavid < max_david - 1 && n_sub < capacity) {
-            std::vector<int> bands;
+            auto& bands = bands_;
+            bands.clear();
             for (int b = 0;
                  b < nb && n_sub + static_cast<int>(bands.size()) < capacity;
                  ++b)
                 if (residual_norm2[b] > tolerance2)
                     bands.push_back(b);
             const int start = n_sub;
-            std::vector<int> dropped;
+            auto& dropped = dropped_;
+            dropped.clear();
             // A diagonal H can send the correction back into the Ritz
             // space. Retry just the rejected columns with raw residuals.
             for (bool precondition : {true, false}) {
@@ -524,9 +561,10 @@ void DavidsonSolver::step(PWWorkspace& ws,
                     }
                 }
                 const int first = n_sub;
-                n_sub = orthonormalize(sub_vectors, ng, first, end,
-                                       !partner.empty(), kNullCorrection2,
-                                       precondition ? &dropped : nullptr);
+                n_sub =
+                    orthonormalize(sub_vectors, ng, first, end, panel_.overlaps,
+                                   !partner.empty(), kNullCorrection2,
+                                   precondition ? &dropped : nullptr);
                 if (!precondition || dropped.empty())
                     break;
                 for (int& j : dropped)

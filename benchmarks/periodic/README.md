@@ -156,7 +156,9 @@ including the PBE and PW86PBE controls for Si₂ and H₃ and the displaced
 NC-UPF Si₂ case. The second measures a separate 16-atom displaced diamond cell with 40 bands.
 The third repeats that cell along y with 80 bands. The client passes
 `qe_pw92=True` to `PW` to match QE 7.6's rounding of the PW92 correlation
-coefficients. Ordinary calls keep the native LibXC-compatible values.
+coefficients. The default uses native LibXC-compatible values except for
+spin-polarized first-order Methfessel–Paxton (MP1) with PBE, PBEsol,
+RevPBE or RPBE, which uses QE rounding regardless of `qe_pw92`.
 The client stops before timing if the independent energy check fails.
 All three commands use the explicit QE grids. For collinear spin calculations, QE uses
 two channels (`nspin=2`). The initial electron imbalance sets the PW

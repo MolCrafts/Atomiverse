@@ -372,7 +372,8 @@ void bind_pw(nb::module_& m) {
             "The immutable NC potentials shared by this method.")
         .def_ro("qe_pw92", &PW::qe_pw92,
                 "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
-                "False).")
+                "False). Spin-polarized MP1 with PBE, PBEsol, RevPBE or RPBE "
+                "always uses QE rounding.")
         .def_ro("ecut_ry", &PW::ecut_ry,
                 "Wavefunction cutoff [Ry] fixed at construction (read-only).")
         .def_ro("k_mesh", &PW::k_mesh,
