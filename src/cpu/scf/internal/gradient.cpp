@@ -177,6 +177,9 @@ static void accumulate_xc_gradient(
     const bool is_gga = (mask & 2u) != 0;
     const bool needs_tau = (mask & 4u) != 0;
     const bool needs_hessian = is_gga || needs_tau;
+    // Equal spin densities give identical Phi P and (d_i Phi) P. Check
+    // once for the whole grid, keeping spin-dependent XC outputs separate.
+    const bool shared_density = Pa == Pb;
     const int N = n;
     const size_t Ns = static_cast<size_t>(N);
 
@@ -260,7 +263,10 @@ static void accumulate_xc_gradient(
         // density and doubles drho/dR — the ~4-orders-of-magnitude defect the
         // per-spin convention prevents.
         auto T_a = xt::linalg::dot(Phi, Pa); // [G × N]
-        auto T_b = xt::linalg::dot(Phi, Pb);
+        decltype(T_a) beta_product;
+        if (!shared_density)
+            beta_product = xt::linalg::dot(Phi, Pb);
+        const auto& T_b = shared_density ? T_a : beta_product;
 
         xt::xtensor<double, 1> rho_a_arr =
             xt::maximum(xt::sum(T_a * Phi, {1}), 0.0);
@@ -288,20 +294,23 @@ static void accumulate_xc_gradient(
         // D_i = (d_i Phi) P, reused by sigma and tau response.  For symmetric
         // P, d tau = sum_i (d_i Phi P) d(d_i Phi): the two product-rule
         // contributions cancel tau's 1/2, independently in each spin channel.
-        xt::xtensor<double, 3> Da, Db;
+        xt::xtensor<double, 3> Da, beta_derivatives;
         xt::xtensor<double, 1> tau_a, tau_b, vtau_a, vtau_b;
         if (needs_hessian) {
             Da = xt::zeros<double>({Gs, Ns, size_t(3)});
-            Db = xt::zeros<double>({Gs, Ns, size_t(3)});
+            if (!shared_density)
+                beta_derivatives = xt::zeros<double>({Gs, Ns, size_t(3)});
             for (int i = 0; i < 3; ++i) {
                 xt::xtensor<double, 2> dpi =
                     xt::view(dPhi, xt::all(), xt::all(), i);
                 xt::view(Da, xt::all(), xt::all(), i) =
                     xt::linalg::dot(dpi, Pa);
-                xt::view(Db, xt::all(), xt::all(), i) =
-                    xt::linalg::dot(dpi, Pb);
+                if (!shared_density)
+                    xt::view(beta_derivatives, xt::all(), xt::all(), i) =
+                        xt::linalg::dot(dpi, Pb);
             }
         }
+        const auto& Db = shared_density ? Da : beta_derivatives;
         if (needs_tau) {
             tau_a = xt::zeros<double>({Gs});
             tau_b = xt::zeros<double>({Gs});
