@@ -105,8 +105,27 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints,
                 for (int b = 0; b < nv; ++b)
                     t2(i, j, a, b) = OVOV(i, a, j, b) / eijab(i, j, a, b);
 
+    // Pack spin-adapted ERIs once. The free MO p covers both the
+    // Fock correction and the three-index terms of the T1 residual.
+    const auto n = No + Nv;
+    direct_exchange_kcd.resize({n, No, Nv, Nv});
+    direct_exchange_kld.resize({n, No, No, Nv});
+    occupied_product.resize({No, n});
+    virtual_product.resize({Nv, n});
+#pragma omp parallel for
+    for (int p = 0; p < no + nv; ++p)
+        for (int k = 0; k < no; ++k) {
+            for (int c = 0; c < nv; ++c)
+                for (int d = 0; d < nv; ++d)
+                    direct_exchange_kcd(p, k, c, d) =
+                        2. * eri(k, no + d, p, no + c)
+                        - eri(k, no + c, p, no + d);
+            for (int l = 0; l < no; ++l)
+                for (int d = 0; d < nv; ++d)
+                    direct_exchange_kld(p, k, l, d) =
+                        2. * eri(l, no + d, k, p) - eri(k, no + d, l, p);
+        }
     if (cc2) {
-        const auto n = No + Nv;
         const auto workers =
             std::min(n, static_cast<std::size_t>(omp_get_max_threads()));
         virtual_panel.resize({workers, n, Nv});
@@ -130,38 +149,30 @@ void CcsdSpatialCycle::update() {
     xt::xtensor<double, 2> Fvv = xt::zeros<double>({Nv, Nv}); // Fvv_bar
     xt::xtensor<double, 2> Foo = xt::zeros<double>({No, No}); // Foo_bar
     xt::xtensor<double, 2> Fov = xt::zeros<double>({No, Nv});
+    // Before packing the increment, amp and err are free for the two
+    // unfoldings of tau: (i,kcd) and (c,ikd), respectively.
+    const int n = no + nv, ov = no * nv;
+    const int kcd = ov * nv, kld = ov * no;
 #pragma omp parallel for
+    for (int i = 0; i < no; ++i)
+        for (int k = 0; k < no; ++k)
+            for (int c = 0; c < nv; ++c)
+                for (int d = 0; d < nv; ++d) {
+                    const double tau = t2(i, k, c, d) + t1(i, c) * t1(k, d);
+                    amp[((i * No + k) * Nv + c) * Nv + d] = tau;
+                    err[((c * No + i) * No + k) * Nv + d] = tau;
+                }
+    using linalg::internal::gemm;
+    gemm('T', 'N', n, no, kcd, 1., direct_exchange_kcd.data(), kcd, amp.data(),
+         kcd, 0., occupied_product.data(), n);
+    gemm('T', 'N', n, nv, kld, -1., direct_exchange_kld.data(), kld, err.data(),
+         kld, 0., virtual_product.data(), n);
     for (int a = 0; a < nv; ++a)
-        for (int c = 0; c < nv; ++c) {
-            double s = 0.0;
-            for (int k = 0; k < no; ++k)
-                for (int l = 0; l < no; ++l)
-                    for (int d = 0; d < nv; ++d) {
-                        const double t2klad = t2(k, l, a, d);
-                        const double tt = t1(k, a) * t1(l, d);
-                        s += -2.0 * OVOV(k, c, l, d) * t2klad
-                             + OVOV(k, d, l, c) * t2klad
-                             + -2.0 * OVOV(k, c, l, d) * tt
-                             + OVOV(k, d, l, c) * tt;
-                    }
-            Fvv(a, c) = s;
-        }
-#pragma omp parallel for
+        for (int c = 0; c < nv; ++c)
+            Fvv(a, c) = virtual_product(a, no + c);
     for (int k = 0; k < no; ++k)
-        for (int i = 0; i < no; ++i) {
-            double s = 0.0;
-            for (int l = 0; l < no; ++l)
-                for (int c = 0; c < nv; ++c)
-                    for (int d = 0; d < nv; ++d) {
-                        const double t2ilcd = t2(i, l, c, d);
-                        const double tt = t1(i, c) * t1(l, d);
-                        s += 2.0 * OVOV(k, c, l, d) * t2ilcd
-                             - OVOV(k, d, l, c) * t2ilcd
-                             + 2.0 * OVOV(k, c, l, d) * tt
-                             - OVOV(k, d, l, c) * tt;
-                    }
-            Foo(k, i) = s;
-        }
+        for (int i = 0; i < no; ++i)
+            Foo(k, i) = occupied_product(i, k);
     for (int k = 0; k < no; ++k)
         for (int c = 0; c < nv; ++c) {
             double s = 0.0;
@@ -177,7 +188,7 @@ void CcsdSpatialCycle::update() {
 #pragma omp parallel for
     for (int i = 0; i < no; ++i)
         for (int a = 0; a < nv; ++a) {
-            double s = 0.0;
+            double s = occupied_product(i, no + a) + virtual_product(a, i);
             for (int c = 0; c < nv; ++c)
                 s += Fvv(a, c) * t1(i, c);
             for (int k = 0; k < no; ++k)
@@ -191,24 +202,6 @@ void CcsdSpatialCycle::update() {
                 for (int c = 0; c < nv; ++c)
                     s += 2.0 * OVVO(k, c, a, i) * t1(k, c)
                          - OOVV(k, i, a, c) * t1(k, c);
-            for (int k = 0; k < no; ++k)
-                for (int c = 0; c < nv; ++c)
-                    for (int d = 0; d < nv; ++d) {
-                        const double t2ikcd = t2(i, k, c, d);
-                        s += 2.0 * OVVV(k, d, a, c) * t2ikcd
-                             - OVVV(k, c, a, d) * t2ikcd;
-                        s += 2.0 * OVVV(k, d, a, c) * t1(k, d) * t1(i, c)
-                             - OVVV(k, c, a, d) * t1(k, d) * t1(i, c);
-                    }
-            for (int k = 0; k < no; ++k)
-                for (int l = 0; l < no; ++l)
-                    for (int c = 0; c < nv; ++c) {
-                        const double t2klac = t2(k, l, a, c);
-                        s += -2.0 * OVOO(l, c, k, i) * t2klac
-                             + OVOO(k, c, l, i) * t2klac;
-                        s += -2.0 * OVOO(l, c, k, i) * t1(l, c) * t1(k, a)
-                             + OVOO(k, c, l, i) * t1(l, c) * t1(k, a);
-                    }
             t1new(i, a) = s / eia(i, a);
         }
 

@@ -484,7 +484,22 @@ dressed occupied ladder. Those with two virtual substitutions give the
 virtual ladder, counting the quartic term only in the occupied ladder.
 Applying these substitutions in order \(b,j,a,i\) uses four one-index
 contractions, each at most \(O(N^5)\), with \(O(N^4)\) storage.
-The singles residual, denominators and energy are unchanged.
+
+### Singles contraction
+
+With \(\tau_{ikcd}=t_{ikcd}+t_{ic}t_{kd}\), form two matrix products
+over all orbitals \(p\) using the spin combinations in PySCF
+`cc/rintermediates.py` and `cc/rccsd.py:update_amps`.
+
+- \(A_{ip}=\sum_{kcd}\tau_{ikcd}[2(kd|pc)-(kc|pd)]\)
+- \(B_{ap}=-\sum_{kld}\tau_{klad}[2(ld|kp)-(kd|lp)]\)
+
+The occupied columns of A give the transposed occupied Fock correction.
+The virtual columns of B give the virtual correction. By ERI symmetry
+the other columns supply the two three-index contractions in the singles
+numerator as \(A_{ia}+B_{ai}\). Both CC2 and CCSD reuse the packed
+integrals across iterations. Storage is fourth order and work per
+iteration for these terms is fifth order.
 
 ## H2 CC2/STO-3G — correlation + total energy pin
 

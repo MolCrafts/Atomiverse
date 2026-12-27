@@ -8,7 +8,7 @@
 namespace {
 using namespace ATV::cpu::scf;
 
-TEST(CcsdSpatialCycle, UpdateTransformsAllFourCC2DoublesIndices) {
+TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles) {
     internal::IntegralWorkspace ints;
     // Separable ERIs (pq|rs) = M_pq M_rs give a closed-form numerator
     // X_ia X_jb. Unequal orbital counts expose incorrect panel strides.
@@ -37,5 +37,12 @@ TEST(CcsdSpatialCycle, UpdateTransformsAllFourCC2DoublesIndices) {
                     EXPECT_DOUBLE_EQ(cycle.t2new(i, j, a, b),
                                      x(i, a) * x(j, b)
                                          / cycle.eijab(i, j, a, b));
+    // Only tau_0000 survives. The two Fock terms contribute -2,
+    // Fov adds 1, OVVO and OOVV cancel, OVVV and OVOO give 1 - 2.
+    cycle.t2.fill(0.);
+    cycle.t1.fill(0.);
+    cycle.t1(0, 0) = 1.;
+    cycle.update();
+    EXPECT_DOUBLE_EQ(cycle.t1new(0, 0), -2. / cycle.eia(0, 0));
 }
 } // namespace
