@@ -250,9 +250,9 @@ TEST(CiEngine, MakeRdm12IncludesBothOrdersOfSameSpinSpectator) {
         EXPECT_EQ(one_data, one.data());
         EXPECT_EQ(two_data, two.data());
         EXPECT_NEAR(one(2, 1), 0.48, 1e-14);
-        EXPECT_NEAR(two(2, 1, 0, 0), 0.48, 1e-14);
-        EXPECT_NEAR(two(0, 0, 2, 1), 0.48, 1e-14);
-        EXPECT_NEAR(two(2, 0, 0, 1), -0.48, 1e-14);
-        EXPECT_NEAR(two(0, 1, 2, 0), -0.48, 1e-14);
+        EXPECT_DOUBLE_EQ(two(2, 1, 0, 0), 0.48);
+        EXPECT_DOUBLE_EQ(two(0, 0, 2, 1), 0.48);
+        EXPECT_DOUBLE_EQ(two(2, 0, 0, 1), -0.48);
+        EXPECT_DOUBLE_EQ(two(0, 1, 2, 0), -0.48);
     }
 }

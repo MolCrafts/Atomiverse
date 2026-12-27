@@ -79,7 +79,8 @@ TEST(DensityCubeWriter, FinalOutputWritesEarlyStopState) {
     // 1e-6 precision.
     cube_test::expect_oracle_separates_iterations();
 
-    auto tmp = std::filesystem::temp_directory_path() / "atv_rho_steps.cube";
+    auto tmp = std::filesystem::temp_directory_path()
+               / ("atv_rho_steps_" + std::to_string(::getpid()) + ".cube");
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
     cpu::scf::RHF scf{cpu::scf::BasisSet::STO3G};

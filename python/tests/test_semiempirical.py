@@ -65,7 +65,7 @@ import numpy as np
 import pytest
 import molpy
 
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -816,6 +816,79 @@ class TestAM1BCCCharges:
             av.AM1BCCCharges(method=av.AM1(charge=-1)).assign(molecule)
 
 
+def test_gfn2_single_point_converges_on_water():
+    xyz = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]])
+    method = av.GFN2()
+    method.scc_tol = 1e-8
+    frame = _make_water_frame(xyz, _BOX_FORCE)
+    av.single_point(frame, method)
+    energy = frame.meta["energy"]
+    assert np.isfinite(energy) and abs(energy) > 1
+    assert 0 < method.last_scc_iterations <= method.max_scc
+    assert 0 <= method.last_scc_residual < method.scc_tol
+    assert len(method.last_mulliken_dq) == 3
+
+
+def test_gfn2_single_point_forces_on_stretched_water():
+    xyz = np.array([[0.0, 0.0, 0.0], [1.10, 0.0, 0.0], [-0.24, 0.93, 0.0]])
+    method = av.GFN2()
+    method.with_forces = True
+    frame = _make_water_frame(xyz, _BOX_FORCE)
+    av.single_point(frame, method)
+    force = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+    np.testing.assert_allclose(force.sum(axis=0), 0.0, atol=1e-10, rtol=0)
+    assert abs(force[0, 0]) + abs(force[1, 1]) > 1e-3
+
+    h = 1e-4  # Å
+    for atom, axis in ((0, 0), (1, 1)):
+        step = np.zeros_like(xyz)
+        step[atom, axis] = h
+        minus = _make_water_frame(xyz - step, _BOX_FORCE)
+        plus = _make_water_frame(xyz + step, _BOX_FORCE)
+        av.single_point(minus, av.GFN2())
+        av.single_point(plus, av.GFN2())
+        fd = (minus.meta["energy"] - plus.meta["energy"]) / (2 * h)
+        assert abs(force[atom, axis] - fd) <= 1e-4  # eV/Å
+
+
+def test_gfn2_single_point_publishes_in_frame_order():
+    xyz = np.array([[0.0, 0.0, 0.0], [1.10, 0.0, 0.0], [-0.24, 0.93, 0.0]])
+    method = av.GFN2(charge=0)
+    assert not method.with_forces
+    frame = _make_water_frame(xyz, _BOX_FORCE)
+    av.single_point(frame, method)
+    assert frame.meta["energy"] == pytest.approx(method.last_energy)
+    assert 0 < method.last_scc_iterations <= method.max_scc
+    assert 0 <= method.last_scc_residual < method.scc_tol
+    charges = method.last_mulliken_dq
+    np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-7)
+    for axis in "xyz":
+        assert not np.any(frame["atoms"]["f" + axis])
+    method.with_forces = True
+    frame = _make_water_frame(xyz[[0, 2, 1]], _BOX_FORCE)
+    av.single_point(frame, method)
+    np.testing.assert_allclose(
+        frame["atoms"]["charge"], np.array(charges)[[0, 2, 1]], atol=1e-7
+    )
+    assert frame["atoms"]["fx"][2] < -1
+    with pytest.raises(AttributeError):
+        method.last_energy = 0
+
+
+def test_gfn2_single_point_rejects_invalid_occupations(ch4_frame):
+    with pytest.raises(RuntimeError, match="odd"):
+        av.single_point(ch4_frame, av.GFN2(charge=1))
+    with pytest.raises(ValueError, match="orbital capacity"):
+        av.single_point(ch4_frame, av.GFN2(charge=-10))
+
+
+def test_gfn2_single_point_reports_exhausted_scc(ch4_frame):
+    method = av.GFN2()
+    method.max_scc = 1
+    with pytest.raises(RuntimeError, match="SCC did not converge"):
+        av.single_point(ch4_frame, method)
+
+
 class TestGFN0:
     def test_constructor(self):
         from atomiverse.semiempirical import GFN0
@@ -868,6 +941,58 @@ class TestGFN0:
 
 
 class TestIPEA:
+    @needs("ATV_BUILD_VIB")
+    def test_hessian_owns_force_settings(self, ch4_frame):
+        method = av.IPEA()
+        av.single_point(ch4_frame, method)
+        previous = method.last_energy(), method.last_scc_iterations()
+        method.compute_vip = method.compute_vea = True
+        driver = av.Hessian()
+        driver.set_evaluator(method)
+        method.max_scc = 1
+        xyz = [np.array(ch4_frame["atoms"][key]) for key in "xyz"]
+        result = driver.run(ch4_frame)
+        matrix, modes = result.hessian, result.frequencies
+        assert matrix.shape == (15, 15)
+        assert np.isfinite(matrix).all()
+        np.testing.assert_allclose(matrix, matrix.T, atol=1e-8, rtol=0)
+        assert not result.is_linear and result.n_imaginary == 0
+        assert modes.shape == (9,)
+        assert np.isfinite(modes).all() and (modes > 0).all()
+        np.testing.assert_allclose(driver.run(ch4_frame).hessian, matrix)
+        for key, values in zip("xyz", xyz):
+            np.testing.assert_allclose(ch4_frame["atoms"][key], values, atol=1e-12, rtol=0)
+        # A new geometry must get its own equilibrium populations.
+        ch4_frame["atoms"]["x"] = xyz[0] * 1.05
+        fresh = av.Hessian()
+        fresh.set_evaluator(av.IPEA())
+        np.testing.assert_allclose(
+            driver.run(ch4_frame).hessian,
+            fresh.run(ch4_frame).hessian,
+            atol=1e-10,
+            rtol=0,
+        )
+        assert not method.with_forces and method.compute_vip and method.compute_vea
+        assert previous == (method.last_energy(), method.last_scc_iterations())
+        with pytest.raises(RuntimeError, match="already run"):
+            driver.set_evaluator(method)
+
+    @needs("ATV_BUILD_VIB")
+    def test_hessian_rejects_open_shell(self, ch4_frame):
+        driver = av.Hessian()
+        driver.set_evaluator(av.IPEA(multiplicity=3))
+        with pytest.raises(RuntimeError, match="open shell"):
+            driver.run(ch4_frame)
+
+    @needs("ATV_BUILD_VIB")
+    def test_hessian_respects_scc_limit(self, ch4_frame):
+        driver = av.Hessian()
+        method = av.IPEA()
+        method.max_scc = 1
+        driver.set_evaluator(method)
+        with pytest.raises(RuntimeError, match="SCC did not converge in 1"):
+            driver.run(ch4_frame)
+
     def test_constructor_and_controls(self):
         from atomiverse.semiempirical import IPEA
 

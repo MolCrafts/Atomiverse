@@ -22,7 +22,6 @@
 #include <cstdint>
 #include <vector>
 
-#include <xtensor/containers/xstorage.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV {
@@ -140,14 +139,6 @@ xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas,
                                  const xt::xtensor<double, 4>& g,
                                  double v_shift);
 
-namespace internal {
-/// Fill a preallocated determinant matrix in the same ordering.
-void ci_matrix(const std::vector<std::uint64_t>& alphas,
-               const std::vector<std::uint64_t>& betas,
-               const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g,
-               double v_shift, xt::xtensor<double, 2>& matrix);
-} // namespace internal
-
 struct CiDiagnostics {
     double residual;    // ||Hc - Ec|| / ||c|| [Ha]
     double alpha, beta; // spin populations [electrons]
@@ -157,6 +148,20 @@ struct CiDiagnostics {
                                  long long dimension, int occupied,
                                  double energy, double reference) const;
 };
+
+namespace internal {
+/// Fixed determinant sector and LAPACK storage for repeated CI solves.
+struct DenseCiWorkspace {
+    void prepare(int orbitals, int alpha, int beta);
+    void assemble(const xt::xtensor<double, 2>& h,
+                  const xt::xtensor<double, 4>& g, double shift);
+    void diagonalize();
+    CiSolution ground;
+    xt::xtensor<double, 2> matrix;
+    std::vector<double> eigenvalues, work;
+    std::vector<int> iwork;
+};
+} // namespace internal
 
 /// @brief Build the dense CI matrix from active-space h, g and a constant shift
 ///        (V_nuc + frozen-core energy) and diagonalize for the ground state.

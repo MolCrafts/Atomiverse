@@ -6,7 +6,7 @@ Census of `src/cpu/observe/`. Observers **compute**; Recorders write I/O —
 never both. Trajectory math lives in **molpy**; C++ streams frames in.
 Legend: [Roadmap index](index.md).
 
-CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELPG, RDF and stress.
+CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELPG, RDF, stress and configurational temperature.
 
 | Observable | Where | Anchoring |
 | ---------- | ----- | --------- |
@@ -27,7 +27,7 @@ CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELP
 | Electrode Q(t) | `ElectrodeChargeObserver` | LAMMPS |
 | Capacitance ⟨δQ²⟩ | `CapacitanceChargeFluctuation` | Limmer closed form |
 | C_QQ(τ) / elastance | electrode observers | **No standing regression** — owe external pin |
-| Classical polarization P | `ClassicalPolarization` | MetalWalls finite-field |
+| Classical polarization P | `cpu::md::ClassicalPolarization` and `cuda::md::ClassicalPolarization` | Cox–Sprik itinerant dipole and polarization across periodic boundaries (see `md/electric-fields/dfield.cpp`) |
 
 ## Recorders
 

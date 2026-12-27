@@ -19,7 +19,8 @@
 ///     These are distinct papers; the author lists must not be merged.
 ///   * Units: Hartree (atomic units), matching DFTB+ `HubbardDerivs`.
 ///   * ζ = 4.00 (DFTB+ `DampXHExponent`, the γ^h X–H damping exponent) is
-///     **not implemented** (`dftb-gamma-h-damping`).
+///     applied by molecular ThreeOb to all pairs containing H, including
+///     H–H. MioSketch uses undamped interactions.
 ///   * No published mio-1-1 \(U^{\mathrm d}\) set exists; 3ob supersedes MIO
 ///     and ships its own derivatives.
 ///
@@ -42,9 +43,7 @@ namespace basis_data {
 ///
 /// Only \(Z = 1, 6, 7, 8\) are nonzero (H −0.1857, C −0.1492, N −0.1535,
 /// O −0.1575). All other entries are 0.0 = unset. Assign explicitly onto
-/// `DFTB3::hubbard_du_ha`; never applied by default. These are **not** eV
-/// — Hubbard \(U\) in the SK tables is eV; \(U^{\mathrm d}\) matches DFTB+
-/// `HubbardDerivs` (Hartree).
+/// `DFTB3::hubbard_du_ha`; never applied by default.
 inline constexpr std::array<double, 96> k3obHubbardDerivsHa = [] {
     std::array<double, 96> u{};
     u[1] = -0.1857;

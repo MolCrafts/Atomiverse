@@ -28,6 +28,12 @@ struct Gaussian {
     __device__ Param param(int row) const {
         return {charge[row], widths ? widths[type[row]] : force_t(0)};
     }
+    // Slot parameters survive neighbor reuse, BO charges change each step.
+    __device__ Param live(Param p, int row) const {
+        if (row >= 0)
+            p.q = charge[row];
+        return p;
+    }
     __device__ static Param shfl(Param p, int lane) {
         return {warp::shuffle_converged(p.q, lane),
                 warp::shuffle_converged(p.eta, lane)};

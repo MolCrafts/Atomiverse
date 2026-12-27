@@ -1,4 +1,4 @@
-"""Print isolated IPEA-xTB gradient and optional methane ΔSCC pins as JSON Lines."""
+"""Print isolated IPEA-xTB gradient, Hessian or ΔSCC pins as JSON Lines."""
 
 import argparse
 import hashlib
@@ -11,11 +11,21 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+HESSIAN_ATOMS = {"ch4_ipea_hess": 5, "gly10_ipea_hess": 73}
 
-def pin(case, parameters, acc, vipea=False):
+
+def pin(case, parameters, acc, vipea=False, hessian=False):
     cmd = ["xtb", "mol.xyz", "--gfn", "1", "--chrg", "0", "--uhf", "0"]
-    cmd += ["--vipea"] if vipea else ["--acc", str(acc), "--grad"]
+    if hessian and case.name == "gly10_ipea_hess":
+        cmd += ["--etemp", "0", "--iterations", "250"]
+    if vipea:
+        cmd.append("--vipea")
+    else:
+        cmd += ["--acc", str(acc)]
+        cmd += ["--hess", "--input", "xcontrol"] if hessian else ["--grad"]
     with tempfile.TemporaryDirectory() as tmp:
+        if hessian:
+            shutil.copy(case.parent / "ch4_ipea_hess" / "xcontrol", tmp)
         xyz = Path(shutil.copy(case / "mol.xyz", tmp)).read_text().splitlines()
         out = subprocess.run(
             cmd,
@@ -25,7 +35,11 @@ def pin(case, parameters, acc, vipea=False):
             text=True,
             env=dict(os.environ, XTBPATH=parameters),
         ).stdout
-        if not vipea:
+        if hessian:
+            raw = (Path(tmp) / "hessian.out").read_text().split()
+            projected = (Path(tmp) / "hessian").read_text().split()
+            spectrum = (Path(tmp) / "vibspectrum").read_text().splitlines()
+        elif not vipea:
             grad = (Path(tmp) / "gradient").read_text().splitlines()
 
     version = re.search(r"xtb version (\S+)", out)
@@ -43,7 +57,42 @@ def pin(case, parameters, acc, vipea=False):
         "xyz_angstrom": xyz[2:],
         "iterations": int(converged[1]),
     }
-    if vipea:
+    if hessian:
+        # xtb writes each Cartesian column in consecutive Fortran records.
+        n = 3 * int(xyz[0])
+        atoms = HESSIAN_ATOMS[case.name]
+        if projected[0] != "$hessian" or n != 3 * atoms or len(xyz) != atoms + 2:
+            raise ValueError(f"{case}: unexpected geometry or projected Hessian")
+        if projected[-1] == "$end":
+            projected.pop()
+        for key, values in (("raw", raw), ("projected", projected[1:])):
+            if len(values) != n * n:
+                raise ValueError(f"invalid {key} Hessian length {len(values)}")
+            record[key + "_Eh_bohr2"] = [
+                list(map(float, values[i::n])) for i in range(n)
+            ]
+        modes = [line.split() for line in spectrum if line.strip()[:1].isdigit()]
+        if [int(row[0]) for row in modes] != list(range(1, n + 1)):
+            raise ValueError("incomplete vibrational spectrum")
+        record["frequencies_cm1"] = [float(row[2]) for row in modes[6:]]
+        for key, label in (
+            ("step_bohr", "step length"),
+            ("scc_accuracy", "SCC accuracy"),
+            ("scf_Eh", "-> SCF convergence"),
+            ("wf_e", "-> wf. convergence"),
+            ("energy_Eh", "TOTAL ENERGY"),
+        ):
+            record[key] = float(out.split(label)[1].lstrip(" :").split()[0])
+        if (
+            "Numerical Hessian" not in out
+            or record["step_bohr"] != 0.00189  # printed to five places
+            or record["scc_accuracy"] != 0.01
+            or record["scf_Eh"] != 1e-8
+            or record["wf_e"] != 2e-7
+            or "NOT CONVERGED" in out.upper()
+        ):
+            raise ValueError(f"{case}: check Hessian step and SCC convergence")
+    elif vipea:
         for key in ("IP", "EA"):
             record[key + "_eV"] = float(
                 out.split(f"delta SCC {key} (eV):")[1].split()[0]
@@ -94,6 +143,12 @@ if __name__ == "__main__":
     parser.add_argument("--acc", type=float, default=0.01)
     parser.add_argument("--include-methane", action="store_true")
     parser.add_argument("--include-vipea", action="store_true")
+    parser.add_argument(
+        "--hessian-only",
+        nargs="?",
+        const="ch4_ipea_hess",
+        choices=HESSIAN_ATOMS,
+    )
     args = parser.parse_args()
     cases = [
         "h2o_gfn1_offeq_grad",
@@ -105,9 +160,13 @@ if __name__ == "__main__":
     if args.include_methane:
         cases += ["ch4_ipea", "ch4_ipea_offeq_grad"]
     with staged_ipea(args.parameters) as directory:
-        for name in cases:
-            record = pin(args.inputs / name, directory, args.acc)
+        if args.hessian_only:
+            record = pin(args.inputs / args.hessian_only, directory, args.acc, hessian=True)
             print(json.dumps(record, allow_nan=False))
-        if args.include_vipea:
-            record = pin(args.inputs / "ch4_ipea_vip", directory, args.acc, True)
-            print(json.dumps(record, allow_nan=False))
+        else:
+            for name in cases:
+                record = pin(args.inputs / name, directory, args.acc)
+                print(json.dumps(record, allow_nan=False))
+            if args.include_vipea:
+                record = pin(args.inputs / "ch4_ipea_vip", directory, args.acc, True)
+                print(json.dumps(record, allow_nan=False))
