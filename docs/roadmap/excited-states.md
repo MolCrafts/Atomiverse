@@ -19,7 +19,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Full LR-TDDFT (RKS) | ✓ | ○ | `TDDFT<RKS>::run` (`pyscf.tdscf.rks.TDDFT`). Casida A/B, singlet + triplet; range-separated hybrids throw a ValueError in Python. `TDDFT(mf).run` reproduces PySCF PBE and B3LYP spectra. [evidence](../../regressions/scf/tddft/rks-tddft.jsonl) |
 | Full LR-TDDFT (UKS) | ✓ | ○ | `TDDFT<UKS>::run` (`pyscf.tdscf.uks.TDDFT`). Pure LSDA |
 | Spin-flip TDA / TDDFT | ✓ | ○ | `SfTDA<UHF>::run` / `SfTDHF<UHF>::run` |
-| CIS/TDA analytic forces | ✓ | ○ | `TDA<RHF>::forces`. Default analytic; FD fallback. No external pin; self-pinned cases removed Total forces on isolated RHF singlets through TDA.forces. First two roots of Cartesian water/STO-3G and formaldehyde/6-31G* against PySCF 2.15.1 within 1e-5 Ha/Bohr per component. [evidence](../../regressions/scf/tddft/cis-grad) |
+| CIS/TDA analytic forces | ✓ | ○ | `TDA<RHF>::forces`. Analytic by default with optional central differences. Total forces on isolated RHF singlets through TDA.forces. First two roots of Cartesian water/STO-3G and formaldehyde/6-31G* against PySCF 2.15.1 within 1e-5 Ha/Bohr per component. [evidence](../../regressions/scf/tddft/cis-grad) |
 | TDA NAC vectors | ◐ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. No external pin; self-pinned cases removed |
 | Real-time / CVS / REW TDDFT | ○ | ○ | |
 
