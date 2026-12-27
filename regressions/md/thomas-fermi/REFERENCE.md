@@ -305,7 +305,17 @@ From the repository root with the MD extension installed, reproduce the
 pins and replay `atomiverse.VoronoiVolume().volumes(frame)` with
 
 ```sh
-{"cluster_id":"016b477f-b726-4047-84cc-4c3719997ecd","incarnation":"1743063:Sun Dec 27 08:36:45 2026:llm-devbox-mpn7n2k6-5969b9fb8d-p9jh4","native_id":"237be7be800047d397e2e6aed1a1d0a2","project_root":"/mdata/lijichen/molcrafts/Atomiverse/.tack","registry_id":"2f1ec82d-7446-4abc-a560-316c0b0e230a","run_id":"237be7be800047d397e2e6aed1a1d0a2"}
+python3 - <<'PY'
+from decimal import Decimal
+from platform import python_version
+
+a = Decimal("4.07")
+gaps = (2, 3, 5)
+volumes = [(gaps[i - 1] + gap) * (16 // 2) for i, gap in enumerate(gaps)]
+print("Python", python_version(), "closed-form geometry")
+print("FCC sites", 4 * 2**3, "site_A3", a**3 / 4, "box_A3", (2 * a)**3)
+print("unequal_A3", *volumes, "box_A3", sum(gaps) * 16)
+PY
 python3 -m pytest -q python/tests/test_voronoi_volume.py
 ```
 
