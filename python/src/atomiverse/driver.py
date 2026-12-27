@@ -55,8 +55,10 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     method_device = getattr(evaluator, "device", "cpu")
     if method_device != device:
         raise ValueError(f"Method device={method_device!r} does not match requested device={device!r}")
-    if device == "cuda":
-        evaluation = Evaluate(device="cuda", units=_cpp._frame_run_style(frame))
+    if device == "cuda" or (
+        has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2))
+    ):
+        evaluation = Evaluate(device=device, units=_cpp._frame_run_style(frame))
         evaluation.set_evaluator(evaluator)
         evaluation.run(frame)
         return
@@ -138,7 +140,18 @@ class Evaluate:
         self._has_terms = True
         if self.device == "cpu" and self._charge_source is None:
             if (
-                (has_domain("potentials") and isinstance(method, (_cpp.PairLJCutCoulLong, _cpp.PairCoulCut, _cpp.CoulLong)))
+                (
+                    has_domain("potentials")
+                    and isinstance(
+                        method,
+                        (
+                            _cpp.PairLJCutCoulLong,
+                            _cpp.PairLJCutTip4pCut,
+                            _cpp.PairCoulCut,
+                            _cpp.CoulLong,
+                        ),
+                    )
+                )
                 or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
             ):
@@ -158,6 +171,10 @@ class Evaluate:
 
     def run(self, frame: object) -> None:
         """Evaluate the mounted methods on *frame*.
+
+        On CPU the returned rows keep their input order across neighbor
+        sorting. Tags, forces and charges stay aligned with input types,
+        species, masses and topology when the frame is reused.
 
         A local soft pair belongs to one driver at a time. Change its
         ``lambda_`` between runs without registering it again. Read

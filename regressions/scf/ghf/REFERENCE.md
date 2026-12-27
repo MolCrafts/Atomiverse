@@ -1,6 +1,58 @@
 # scf/ghf
 
-One case; every section below is run by `atv_regressions --case scf/ghf` and keeps its own oracle record.
+## Native real GHF gradient, PySCF 2.15.1
+
+From the repository root run
+`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m tools.pyscf_oracle.pin_ghf`.
+The input decks in `benchmarks/scf/bench_ghf.py` and `benchmarks/systems/hf.json`
+use neutral molecules in Å. Cartesian STO-3G H₃ has spin 1 and coordinates
+(0,0,0), (1,0,0), (0.5,0.8660254037844386,0). Each occupied local spinor
+has components cos(θ/2), sin(θ/2) with θ = 0°, 120°, 240°. H₂ has spin 0
+and a core guess, with nuclei at the origin and (0,0,0.90) for forces
+or (0,0,0.74) for the two energy controls. Both use damping 0.7, DIIS
+space 6 from cycle 5, 4000 MiB, 200 cycles, energy tolerance 1e-12 Ha
+and orbital gradient tolerance 1e-8.
+
+PySCF `scf/ghf.py` supplies `get_jk`, `get_occ` and `nuc_grad_method`.
+The adapter takes the negative of `grad/ghf.py`'s native `Gradients.kernel()`
+with the converged spinor density. These are forces in Ha/Bohr, in input order.
+
+```text
+H3  E = -1.340440343541195 Ha   ||Pab|| = 0.9780587917712066   cycles = 14
+-0.09473114123419996   -0.05469304989220716   -0.0
+ 0.09473114123420007   -0.05469304989220758   -0.0
+-2.411265631607762e-16  0.10938609978441488   -0.0
+
+H2  E = -1.0919140410200565 Ha   cycles = 1
+-0.0  -0.0   0.1219105892308826
+-0.0  -0.0  -0.12191058923088272
+
+H2 0.74 STO-3G   E = -1.116759307396426 Ha   cycles = 1
+H2 0.74 def2-SVP E = -1.1288936193512427 Ha  cycles = 10
+```
+
+Compare energy to 1e-8 Ha and each force component to 1e-6 Ha/Bohr,
+including zeros. The net force per axis must be within 1e-8 Ha/Bohr.
+Both H₃ mixing norms must exceed 0.1 and agree within 1e-4.
+
+### Spinor contraction
+
+Let \(P_{ij}\) denote a real 2×2 spin matrix, \(D_{ij}=\mathrm{tr}(P_{ij})\)
+and \(A:B=\mathrm{tr}(A^T B)\). The ordered derivative weight is
+\((D_{ij}D_{kl}-\mathrm{tr}(P_{jk}P_{li}))/2\). Since \(P_{li}=P_{il}^T\),
+averaging over the eight ERI permutations replaces the exchange trace by
+\((P_{jk}:P_{il}+P_{ik}:P_{jl})/2\). The implementation visits each
+canonical shell quartet once and multiplies by its number of distinct
+block permutations. All AO tuples within a block are retained, so the
+average also holds for coincident blocks. The pair cutoff is 1e-15 divided
+by the squared maximum magnitude across charge and all four spin densities
+(with a floor of one). Rys quadrature yields three center derivatives
+together and translation gives the fourth. Worst-case work remains quartic
+in the spatial basis, with derivative scratch for one quartet per thread.
+
+## Historical PySCF 2.14.0 records
+
+The archived cases below retain the earlier energy and integral-based gradient.
 
 
 ## H3 GHF/STO-3G — pinned reference values
@@ -168,7 +220,7 @@ e = mf.kernel(dm0=rot(dm0, 2*np.pi/3))   # -1.34044034354119 Ha
 ## Analytic pin: dE/dR = Tr[Pc dH] - Tr[Wc dS] + ½ Pc:dERI:Pc
 ##              - ½ Σ_{σσ'} P^{σσ'}:dERI:P^{σ'σ} + dV_nn
 ## at fixed converged spinor density (dAO via central FD of PySCF integrals).
-## Helper: tools/pyscf_oracle/pin_scf.py ghf --geom h3 --basis sto-3g --grad
+## Historical integral construction, superseded by the native gradient above.
 ```
 
 ### Pinned analytic gradient dE/dR [Ha/Bohr]

@@ -1,0 +1,30 @@
+chapter = "hartree-fock.md"
+label = "RHF molecular energy"
+scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP and def2-TZVPPD (ZnH+, ZnH2), and Cartesian def2-TZVPPD (ZnH2)."
+rows = [
+    "rhf.sto3g.energy",
+    "rhf.631gs.energy",
+    "rhf.def2svp.energy",
+    "rhf.def2tzvppd.energy",
+    "rhf.def2tzvppd.cartesian.energy",
+    "rhf.sto3g.water_chain16.energy",
+]
+cpu_rows = [
+    "rhf.sto3g.energy",
+    "rhf.631gs.energy",
+    "rhf.def2svp.energy",
+    "rhf.def2tzvppd.energy",
+    "rhf.def2tzvppd.cartesian.energy",
+    "rhf.sto3g.water_chain16.energy",
+]
+cuda_rows = [
+    "rhf.sto3g.energy",
+    "rhf.631gs.energy",
+    "rhf.def2svp.energy",
+    "rhf.def2tzvppd.energy",
+    "rhf.def2tzvppd.cartesian.energy",
+    "rhf.sto3g.water_chain16.energy",
+]
+cpu = "implemented"
+cuda = "implemented"
+reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."
