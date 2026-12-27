@@ -897,7 +897,7 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
         || tables == GpwGridTables::compact_and_products)
         cbg = build_compact_basis_grid(grid, ao.basis, periodic, eps);
     else if (tables == GpwGridTables::panels)
-        cbg = periodic_basis_panels(grid, ao.basis, eps);
+        cbg = basis_panels(grid, ao.basis, periodic, eps);
 }
 
 void internal::GpwGeometry::assemble_bloch_grid(std::vector<KPoint> sampled,
@@ -5715,7 +5715,9 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     auto tables = GpwGridTables::none;
     if (kpath && !local_pp_on_grid)
         tables = GpwGridTables::screened_products;
-    else if (multigrid || nonperiodic)
+    // Product windows wrap lattice indices even with no image pairs.
+    // A single isolated grid must clip both orbitals and derivatives.
+    else if (multigrid)
         tables = GpwGridTables::products;
     else if (!kpath)
         tables = is_uks() ? GpwGridTables::compact : GpwGridTables::panels;

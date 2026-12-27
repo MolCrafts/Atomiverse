@@ -578,7 +578,7 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                     ga[atom][axis] + (uks ? gb[atom][axis] : 0);
     } else if (!cbg.tiles.empty()) {
         const auto ao_forces =
-            panel_forces(grid, cbg, dphi, Ptot_vec, veff, eps);
+            panel_forces(grid, cbg, dphi, Ptot_vec, veff, periodic, eps);
         for (int u = 0; u < nb; ++u)
             for (int d = 0; d < 3; ++d)
                 forces[owner[u]][d] += ao_forces[u][d];

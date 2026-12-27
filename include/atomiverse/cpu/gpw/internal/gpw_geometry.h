@@ -33,7 +33,7 @@ struct GpwGeometry {
     std::array<double, 3> cell;
     GpwAoBasis ao;
     UniformGrid grid;
-    CompactBasisGrid cbg; ///< Only the periodic Γ single-grid path uses CBG.
+    CompactBasisGrid cbg; ///< Single-grid Γ basis values.
     MultiGrid product_grid;
     ProductSet products;
     double product_rel_cutoff = 0; ///< Exponent-to-level calibration [Ry].

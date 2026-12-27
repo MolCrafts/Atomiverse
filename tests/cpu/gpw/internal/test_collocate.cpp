@@ -298,24 +298,26 @@ TEST(Collocate, IntegratePotentialIsThreadIndependent) {
     thr::set_width(1);
 }
 
-TEST(Collocate, PeriodicBasisPanelsPreserveDensityAndAdjointOnPartialTiles) {
+TEST(Collocate, BasisPanelsPreserveDensityAndAdjointOnPartialTiles) {
     const UniformGrid grid{{7, 5, 11}, {6, 4, 8}};
     const std::vector<GridBasisFunction> basis{
         {{0.4, {-1, 2, 3}, {1, 0, 0}, 0.8}, {0.7, {-1, 2, 3}, {1, 0, 0}, -0.3}},
         {{6, {5, 1, 7}, {0, 1, 1}, 1}},
         {{4, {2, 0, 1}, {0, 0, 0}, 1}}};
     const std::vector<double> P{1, 0.2, -0.4, 0.2, 0.8, 0.3, -0.4, 0.3, 1.2};
-    const auto csr = build_compact_basis_grid(grid, basis, true, 1e-10);
-    const auto panels =
-        ATV::cpu::gpw::internal::periodic_basis_panels(grid, basis, 1e-10);
-    const auto ref = collocate_density(csr, 3, P);
-    const auto rho = collocate_density(panels, 3, P);
-    for (long i = 0; i < grid.npts(); ++i)
-        EXPECT_NEAR(rho[i], ref[i], 1e-13);
-    const auto V = integrate_potential(panels, 3, ref);
-    const auto expected = integrate_potential(csr, 3, ref);
-    for (int i = 0; i < 9; ++i)
-        EXPECT_NEAR(V[i], expected[i], 1e-13);
+    for (bool periodic : {true, false}) {
+        const auto csr = build_compact_basis_grid(grid, basis, periodic, 1e-10);
+        const auto panels =
+            ATV::cpu::gpw::internal::basis_panels(grid, basis, periodic, 1e-10);
+        const auto ref = collocate_density(csr, 3, P);
+        const auto rho = collocate_density(panels, 3, P);
+        for (long i = 0; i < grid.npts(); ++i)
+            EXPECT_NEAR(rho[i], ref[i], 1e-13);
+        const auto V = integrate_potential(panels, 3, ref);
+        const auto expected = integrate_potential(csr, 3, ref);
+        for (int i = 0; i < 9; ++i)
+            EXPECT_NEAR(V[i], expected[i], 1e-13);
+    }
 }
 
 TEST(Collocate, IntegratePotentialMatchesSignedGridAcrossColumnBlocks) {
@@ -329,7 +331,7 @@ TEST(Collocate, IntegratePotentialMatchesSignedGridAcrossColumnBlocks) {
         potential[i] = (i % 5) - 1.5;
     const auto csr = build_compact_basis_grid(grid, basis, true, 1e-10);
     const auto panels =
-        ATV::cpu::gpw::internal::periodic_basis_panels(grid, basis, 1e-10);
+        ATV::cpu::gpw::internal::basis_panels(grid, basis, true, 1e-10);
     const auto expected = integrate_potential(csr, n, potential);
     const auto actual = integrate_potential(panels, n, potential);
     for (int i = 0; i < n * n; ++i)
@@ -343,7 +345,7 @@ TEST(Collocate, PanelForcesRetainDerivativeOutsideScreenedOrbital) {
                                                {{1, {4, 0, 0}, {0, 0, 0}, 1}}};
     constexpr double eps = 5e-7;
     const auto panels =
-        ATV::cpu::gpw::internal::periodic_basis_panels(grid, basis, eps);
+        ATV::cpu::gpw::internal::basis_panels(grid, basis, true, eps);
     std::vector<std::array<GridBasisFunction, 3>> derivatives(2);
     for (int u = 0; u < 2; ++u)
         for (int d = 0; d < 3; ++d) {
@@ -355,7 +357,7 @@ TEST(Collocate, PanelForcesRetainDerivativeOutsideScreenedOrbital) {
     std::vector<double> potential(grid.npts());
     potential[4] = 1;
     const auto forces = ATV::cpu::gpw::internal::panel_forces(
-        grid, panels, derivatives, {1, 0.5, 0.5, 1}, potential, eps);
+        grid, panels, derivatives, {1, 0.5, 0.5, 1}, potential, true, eps);
     EXPECT_NEAR(forces[0][0], -8 * grid.weight() * std::exp(-16.), 1e-15);
     EXPECT_DOUBLE_EQ(forces[0][1], 0.);
     EXPECT_DOUBLE_EQ(forces[0][2], 0.);

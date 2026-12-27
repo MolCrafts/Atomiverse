@@ -86,15 +86,15 @@ struct CompactBasisGrid {
 };
 
 namespace internal {
-CompactBasisGrid
-periodic_basis_panels(const UniformGrid& grid,
-                      const std::vector<GridBasisFunction>& basis, double eps);
+CompactBasisGrid basis_panels(const UniformGrid& grid,
+                              const std::vector<GridBasisFunction>& basis,
+                              bool periodic, double eps);
 
 std::vector<std::array<double, 3>>
 panel_forces(const UniformGrid& grid, const CompactBasisGrid& cbg,
              const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
              const std::vector<double>& density,
-             const std::vector<double>& potential, double eps);
+             const std::vector<double>& potential, bool periodic, double eps);
 } // namespace internal
 
 /// @brief Radius [Bohr] beyond which a contracted Gaussian basis function is

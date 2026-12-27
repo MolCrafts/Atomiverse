@@ -408,7 +408,8 @@ struct PanelTasks {
     std::vector<std::vector<Image>> jobs;
     int counts[3];
 
-    PanelTasks(const UniformGrid& g, int nb, Basis get, double threshold)
+    PanelTasks(const UniformGrid& g, int nb, Basis get, bool periodic,
+               double threshold)
         : grid(g), basis(get), eps(threshold) {
         for (int d = 0; d < 3; ++d)
             counts[d] = (grid.n[d] - 1) / extent[d] + 1;
@@ -416,7 +417,8 @@ struct PanelTasks {
                     * counts[2]);
         windows.reserve(nb);
         for (int u = 0; u < nb; ++u) {
-            const auto& win = windows.emplace_back(grid, basis(u), true, eps);
+            const auto& win =
+                windows.emplace_back(grid, basis(u), periodic, eps);
             std::array<std::vector<Segment>, 3> segments;
             for (int d = 0; d < 3; ++d) {
                 const long n = grid.n[d];
@@ -529,11 +531,11 @@ struct PanelProjection {
 } // namespace
 
 CompactBasisGrid
-internal::periodic_basis_panels(const UniformGrid& grid,
-                                const std::vector<GridBasisFunction>& basis,
-                                double eps) {
+internal::basis_panels(const UniformGrid& grid,
+                       const std::vector<GridBasisFunction>& basis,
+                       bool periodic, double eps) {
     auto get = [&](int u) -> const auto& { return basis[u]; };
-    const PanelTasks tasks(grid, basis.size(), get, eps);
+    const PanelTasks tasks(grid, basis.size(), get, periodic, eps);
     CompactBasisGrid result;
     result.npts = grid.npts();
     result.weight = grid.weight();
@@ -548,14 +550,14 @@ std::vector<std::array<double, 3>> internal::panel_forces(
     const UniformGrid& grid, const CompactBasisGrid& cbg,
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
     const std::vector<double>& density, const std::vector<double>& potential,
-    double eps) {
+    bool periodic, double eps) {
     const int nb = derivatives.size();
     std::vector<std::array<double, 3>> result(nb);
     const device::ChunkedRange range(
         cbg.tiles.size(), device::block_reduce_chunks(nb * sizeof(double)));
     for (int d = 0; d < 3; ++d) {
         auto get = [&](int u) -> const auto& { return derivatives[u][d]; };
-        const PanelTasks tasks(grid, nb, get, eps);
+        const PanelTasks tasks(grid, nb, get, periodic, eps);
         std::vector<double> partial(range.chunks() * nb);
 #pragma omp parallel for schedule(dynamic, 1)
         for (long c = 0; c < range.chunks(); ++c) {
