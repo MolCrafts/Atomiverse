@@ -129,6 +129,22 @@ for coordination numbers. Set the net molecular charge for EEQ in units
 of the elementary charge (default zero, `charge=1` for ammonium).
 The default `s9=0` omits ATM. Setting `s9=1` retains the same pair fit.
 
+For CUDA, use the same water Frame and select the device method explicitly.
+
+```python
+from atomiverse.scf import CudaD4
+
+gpu = CudaD4(charge=0, s9=1)
+print(gpu.energy(frame))  # Ha
+print(gpu.forces(frame))  # Ha/Bohr
+```
+
+`atomiverse.CudaD4` names the same class as `atomiverse.scf.CudaD4`.
+Both D4 methods take the same keyword-only controls, including the BJ
+parameters `s6`, `s8`, `a1` and `a2` (Bohr for `a2`). Reuse the CUDA
+instance across geometries to retain its device workspace. Each call
+returns a completed result and leaves the input Frame unchanged.
+
 Supply a nonempty Frame with declared units, distinct atomic positions and unsigned
 `atomic_number` values with D4 reference states (Z = 1–94). The box is
 ignored. Forces are analytic negative energy gradients, returned as an

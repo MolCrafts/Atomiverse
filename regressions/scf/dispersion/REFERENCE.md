@@ -253,7 +253,22 @@ checks from the repository root with
 `atomiverse.scf.D4(charge=charge, s9=s9)` on the XYZ geometry and prints
 the energy and forces for each pin. As a negative control, forcing
 `s9=0` for both cluster evaluations must fail the ATM energy check by
-about 2.70 × 10⁻⁵ Ha.
+about 2.70 × 10⁻⁵ Ha. Neutralizing ammonium and returning the gradient
+instead of its negative must also fail the pin checks independently.
+
+Run `python regressions/scf/dispersion/d4-molecular.py --backend cuda`
+to evaluate the same records with `atomiverse.scf.CudaD4`. The replay
+checks the same external bounds for both settings and their difference,
+then compares each device result with the CPU at the FP64 bounds below.
+All water x forces vanish by reflection through the yz plane. Only those
+components and the oxygen y force use the absolute zero check.
+
+For warm timings run
+`python benchmarks/compare/d4_molecular.py --oracle /path/to/libdftd4.so`
+with dftd4 4.3.1 or use `--cuda` for paired CPU and CUDA calls. The
+isolated chain has `--waters` parallel monomers spaced 4 Å apart.
+Run zero warms the models. Each sample sums separate energy and analytic
+force evaluations at fixed geometry, with no self-consistency iterations.
 
 The reference follows dftd4 `disp.f90:get_dispersion`,
 `model/d4.f90:get_atomic_c6`, `damping/rational.f90:get_dispersion_derivs`
