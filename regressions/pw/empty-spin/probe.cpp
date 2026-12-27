@@ -50,10 +50,11 @@ struct StressProbe {
 
 int main(int argc, char** argv) try {
     using namespace ATV;
-    int atoms, mesh, bands;
+    int atoms, mesh, bands, depth;
     double cutoff, width;
     std::string model, filling;
-    std::cin >> atoms >> mesh >> bands >> cutoff >> width >> model >> filling;
+    std::cin >> atoms >> mesh >> bands >> cutoff >> width >> model >> filling
+        >> depth;
     cpu::Frame frame(atoms);
     Mat3 cell;
     for (int column = 0; column < 3; ++column)
@@ -82,6 +83,7 @@ int main(int argc, char** argv) try {
     method.multiplicity = atoms + 1;
     method.tol = 1e-9;
     method.mix_beta = .35;
+    method.pulay_depth = depth;
     method.max_iter = 250;
     method.fft_grid = {72, 72, 72};
     method.extra_bands = bands - (atoms + 1) / 2;

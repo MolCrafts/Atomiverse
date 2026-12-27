@@ -24,17 +24,19 @@ def read_pin(source):
     width = re.search(r'degauss=([\d.]+)', deck)[1] if filling else 0
     cell, positions = deck.split('CELL_PARAMETERS angstrom\n')[1].split('ATOMIC_POSITIONS angstrom\n')
     geometry = cell + positions.split('K_POINTS')[0].replace('H ', '')
-    controls = f'{atoms} {mesh} {bands} {cutoff} {width} {name.split("-")[0]} {kind}\n'
+    # A longer history on this metastable triplet collapses the spin.
+    depth = 3 if name == 'pbe-mp-pair-mesh-0.04' else 5
+    controls = (mesh, bands, float(cutoff), float(width), name.split('-')[0], kind, depth)
     if pin['fft'] != [72, 72, 72] or pin['populations'][0] <= pin['populations'][1] + 1e-4:
         raise ValueError('unexpected FFT grid or collapsed spin')
-    return pin, controls + geometry, 'K_POINTS gamma' in deck
+    return pin, controls, geometry, 'K_POINTS gamma' in deck
 
 
 def compare(binary, source):
-    pin, data, gamma = read_pin(source)
+    pin, controls, geometry, gamma = read_pin(source)
     name = pin['case']
-    _, mesh, bands, _, _, model, kind = data.splitlines()[0].split()
-    mesh, bands = int(mesh), int(bands)
+    mesh, bands, _, _, model, kind, depth = controls
+    data = ' '.join(map(str, (len(pin['forces_ha_bohr']), *controls))) + '\n' + geometry
     numerical = model != 'lsda' and kind == 'mp'
     witness = 'NUMERICAL' if numerical else 'ANALYTIC'
     runs = []
@@ -44,7 +46,8 @@ def compare(binary, source):
         if run.returncode:
             break
     stdout = ''.join(runs)
-    result = {'case': name, 'passed': False, 'exit': run.returncode}
+    result = {'case': name, 'engine': pin['engine'], 'depth': depth,
+              'passed': False, 'exit': run.returncode}
     if run.returncode:
         result['error'] = run.stderr[-250:]
         return result
@@ -116,7 +119,9 @@ def compare(binary, source):
     result['passed'] = (all(map(math.isfinite, values)) and result['energy_ha'] <= 1e-5
                         and result['force_ha_bohr'] <= 1e-4 and result['stress_ev_ang3'] <= 2e-3
                         and max(result['fd_ev_ang3']) <= 2e-3 and result['spin_error'] <= 1e-4
-                        and residual <= 1e-10 and population_ok and occupation_error <= 1e-4 and bool(empty) == qe_empty)
+                        and residual <= 1e-10 and population_ok and occupation_error <= 1e-4
+                        and bool(empty) == qe_empty and result['positive'] == result['qe_positive']
+                        and result['negative'] == result['qe_negative'])
     return result
 
 

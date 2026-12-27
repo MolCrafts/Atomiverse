@@ -11,7 +11,7 @@ from atomiverse.pw import GthPseudopotential, PW
 from check import read_pin
 
 
-def hydrogen_cell(cell, positions, mesh, bands, cutoff, width, model, kind):
+def hydrogen_cell(cell, positions, mesh, bands, cutoff, width, model, kind, depth):
     count = len(positions)
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -35,17 +35,15 @@ def hydrogen_cell(cell, positions, mesh, bands, cutoff, width, model, kind):
     pw.fft_grid = (72, 72, 72)
     pw.tol = 1e-9
     pw.mix_beta = .35
+    pw.pulay_depth = depth
     pw.max_iter = 250
     return pw, frame
 
 
 if __name__ == "__main__":
-    pin, data, _ = read_pin(Path(sys.argv[1]))
-    controls, geometry = data.split("\n", 1)
-    _, mesh, bands, cutoff, width, model, kind = controls.split()
+    pin, controls, geometry, _ = read_pin(Path(sys.argv[1]))
     rows = np.fromstring(geometry, sep=" ").reshape(-1, 3)
-    pw, frame = hydrogen_cell(rows[:3], rows[3:], int(mesh), int(bands), float(cutoff),
-                              float(width), model, kind)
+    pw, frame = hydrogen_cell(rows[:3], rows[3:], *controls)
     result = pw.run(frame)
     forces = np.asarray(pw.forces(frame)) / (27.211386245988 * 1.8897261245650618)
     stress = np.asarray(pw.stress(frame))
