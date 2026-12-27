@@ -21,6 +21,16 @@ TEST(Stability, RunRejectsReferenceThatHasNotRun) {
     EXPECT_THROW(Stab{rhf}.run(), std::runtime_error);
 }
 
+TEST(Hessian, RunRejectsDensityFittedRHFBeforeSCF) {
+    using namespace cpu::scf;
+    cpu::Frame frame(1);
+    RHF rhf{BasisSet::STO3G};
+    for (auto fit : {RI::J, RI::JK}) {
+        rhf.ri = fit;
+        EXPECT_THROW(Hessian{rhf}.run(frame), std::runtime_error);
+    }
+}
+
 TEST(Hessian, RunRejectsUnsupportedMP2ReferencesBeforeSCF) {
     using namespace cpu::scf;
     cpu::Frame frame(1);

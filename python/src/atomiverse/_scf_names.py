@@ -37,6 +37,7 @@ NEVPT2 = _cpp.NEVPT2
 NEVPT2Result = _cpp.NEVPT2Result
 RESPCharges = _cpp.RESPCharges
 RHF = _cpp.RHF
+RHFHessian = _cpp.RHFHessian
 RKS = _cpp.RKS
 RKSTDA = _cpp.RKSTDA
 ROHF = _cpp.ROHF
