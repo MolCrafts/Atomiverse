@@ -1878,7 +1878,7 @@ def main() -> int:
             rhf_cycles=mf.cycles, ccsd_cycles=mycc.cycles,
             eom_converged=len(roots) == args.nstates and max(norms) <= 1e-9,
             nstates=args.nstates, actual_count=len(roots), residual_norm_ha=norms,
-            dense=size <= 512, angstrom=mol.atom,
+            dense=bool(size <= 512), angstrom="; ".join(mol.atom.strip().splitlines()),
         )
         for key in (channel, "omega"):
             out[key + "_ha"] = roots.tolist()
