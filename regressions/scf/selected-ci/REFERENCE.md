@@ -159,13 +159,26 @@ With the HF extension and molpy installed, use the same native output as above.
 python regressions/scf/selected-ci/replay.py < selected-ci.out
 ```
 
-The replay runs a fresh public `SelectedCI(RHF(...)).run(frame)` for each
+For CUDA 12.4 or later, use the output from the CUDA build of the client
+so that orbital diagnostics and Python results come from the same backend.
+
+```sh
+check_selected < selected-ci.in > selected-ci-cuda.out
+python regressions/scf/selected-ci/replay.py --backend cuda < selected-ci-cuda.out
+```
+
+The CUDA replay passes a fresh `CudaRHF` to `SelectedCI` and compares each
+total to the public CPU result at 1e-9 relative tolerance. Both replays
+require rejection of a corrupted alpha mask and a zeroed amplitude on H₂.
+They also swap the H₈ selection and pruning thresholds (0.008, 0.0001)
+and require the resulting state to fail comparison.
+
+By default the replay runs a fresh public `SelectedCI(RHF(...)).run(frame)` for each
 deck entry. It checks the correlation identity and the Frame energy in eV.
 Before using the native orbital and integral diagnostics it requires identical
 ordered masks, the same total within 1e-12 Ha and amplitudes within 1e-6
 after aligning the global sign. The coefficient overlap must be finite and
-nonzero. For single-determinant H₂ the replay also zeros the sole native
-amplitude and requires that comparison to fail.
+nonzero.
 The archived comparison then uses the Python
 energies, residuals, masks and coefficients with the bounds above. Changing
 either the first mask or one amplitude in the native output must fail this

@@ -294,6 +294,25 @@ For this geometry the total is about −1.1372838345 Ha.
 independent copies. Entry `coefficients[i, j]` multiplies the determinant
 with masks `alpha[i]` and `beta[j]`. Bit zero represents the lowest MO.
 
+To use the same H₂ frame with CUDA 12.4 or later, pass a `CudaRHF`
+reference. The common constructor selects `CudaSelectedCI`. You can also
+call `CudaSelectedCI(reference, **controls)` directly. Both constructors
+retain the reference. On CUDA, choose `max_space` from 2 through 32.
+
+```python
+from atomiverse.scf import CudaRHF, CudaSelectedCI
+
+reference = CudaRHF("STO-3G", tol=1e-12)
+device_ci = SelectedCI(reference, max_space=12)
+assert isinstance(device_ci, CudaSelectedCI)
+device_state = device_ci.run(frame)
+print(device_state.e_tot, device_state.workspace_bytes)  # Hartree, bytes
+```
+
+If RHF fails to converge or Davidson exhausts its iteration budget,
+`run` raises an exception and leaves the Python frame's energy unchanged.
+Successful runs preserve the input force columns.
+
 Selection compares weighted integrals to `select_cutoff` in Hartree.
 Pruning compares the row or column norm to `ci_coeff_cutoff`. Lowering
 both can enlarge the space. The limit is 56 spatial orbitals and
