@@ -1,6 +1,6 @@
 # path/chain-of-states
 
-One case; every section below is run by `atv_regressions --case path/chain-of-states` and keeps its own oracle record.
+Archived cases with independent oracle records.
 
 
 ## Reference — CI-NEB on the Müller-Brown surface
@@ -92,3 +92,39 @@ band — that belongs in `benchmarks/`, against an external engine.
 
 Saddle energy ≈ −40.665 (same constants as `reg_neb_muller_brown`).
 Skeleton gate: |E_max − E_saddle| < 15 on a fixed-N string between the two wells.
+
+## Tagged quartic bond
+
+Run from the repository root with a matching molpy and an extension built
+with PATH and CLASS2.
+
+```sh
+cd regressions/path/chain-of-states
+python3 -B pin_double_well.py double_well.json > double_well.jsonl
+OMP_NUM_THREADS=1 python3 -B replay_double_well.py
+```
+
+The pin uses Python fractions and the input deck alone. In metal units the
+Class2 bond between tags 41 and 7 has $q=r/\mathrm{Å}-2$,
+$V=(q^4-2q^2)$ eV and slope $4q(q^2-1)$ eV/Å. The minima at 1 and 3 Å
+have energy −1 eV. At 2 Å the energy is zero, giving a 1 eV barrier.
+Fixed-center stretching has no transverse force. Six equally spaced images
+start off the saddle, so ordinary NEB underestimates the barrier. One
+iteration during warmup must also leave climbing inactive and unconverged.
+
+For the three-image pin only the second atom moves along x. At 1.75 Å the
+physical x forces are (+15/16, −15/16) eV/Å. Equal spacing cancels the
+spring. Removing the tangent component gives (+15/16, 0), reflecting it
+gives (+15/16, +15/16). Check each nonzero component to 1e−9 relative and
+each zero to 16 double epsilons in eV/Å. Require frozen endpoints, an
+active climber, every interior atomic projected force norm below 1e−8 eV/Å
+and barrier error at most 1e−6 eV.
+
+The replay uses the improved tangent and climbing rule cited above. For
+unit tangent $t$, adjacent Cartesian distances $d_+,d_-$ and physical force
+$F$, ordinary images use $F+[k(d_+-d_-)-F\cdot t]t$ and the climber uses
+$F-2(F\cdot t)t$. The L-BFGS recursion uses the negative projected force
+and caps the largest displacement by scaling the entire direction. The
+coupled force need not be conservative, so there is no energy line search.
+For M images, N atoms and history length m, projection costs O(MN) and
+the two-loop update costs O(mMN) time and storage.
