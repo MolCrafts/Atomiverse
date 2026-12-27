@@ -21,6 +21,7 @@
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
@@ -1100,6 +1101,15 @@ void bind_potentials(nb::module_& m) {
         .def(nb::init<std::vector<double>, std::vector<double>,
                       std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("theta0"), nb::arg("Kub"), nb::arg("r0"));
+
+    nb::class_<cpu::AngleFourier, cpu::Component>(
+        m, "AngleFourier",
+        "Local Fourier angle K(C0 + C1 cos(theta) + C2 cos(2 theta)). "
+        "Supply equal nonempty finite lists per zero-based angle type. "
+        "K has energy units and C0, C1, C2 are dimensionless.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>>(),
+             nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",

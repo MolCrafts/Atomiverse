@@ -160,6 +160,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "BondHarmonic",
         "AngleHarmonic",
         "AngleCharmm",
+        "AngleFourier",
         "DihedralMultiHarmonic",
         "Thermo",
         "XYZ",

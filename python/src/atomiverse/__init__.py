@@ -73,6 +73,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.angle.Harmonic``         ``AngleHarmonic``           ``cpu::AngleHarmonic``
 ``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
 ``potentials.angle.Charmm``           ``AngleCharmm``             ``cpu::AngleCharmm``
+``potentials.angle.Fourier``          ``AngleFourier``            ``cpu::AngleFourier``
 ``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
 ``potentials.dihedral.Charmm``        ``DihedralCharmm``          ``cpu::DihedralCharmm``
 ``potentials.dihedral.Fourier``       ``DihedralFourier``         ``cpu::DihedralFourier``
@@ -341,6 +342,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
     "AngleCharmm": ("atomiverse.potentials.angle", "Charmm"),
+    "AngleFourier": ("atomiverse.potentials.angle", "Fourier"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
     "ChargingWork": ("atomiverse.md", "ChargingWork"),
     "QEq": ("atomiverse.md", "QEq"),
@@ -545,6 +547,7 @@ _PUBLIC: tuple[str, ...] = (
     "AngleHarmonic",
     "AngleCosine",
     "AngleCharmm",
+    "AngleFourier",
     "FixEfield",
     "ChargingWork",
     "QEq",
