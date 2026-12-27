@@ -126,8 +126,6 @@ def test_check_requires_every_crossing_and_normalized_scf_weights():
         )
     assert not check("na-tight-path", records, pin)["failures"]
     freeze = -92.126330608378
-    assert "analytic_local" in deck("na-path", pin)
-    assert "analytic_local" not in deck("na-path-grid", pin)
     assert not check("na-path", records, pin, freeze)["failures"]
     for grid_energy in (None, -95, freeze + 0.0011):
         report = check("na-path", records, pin, grid_energy)
@@ -207,4 +205,8 @@ def test_classify_failures_keeps_historical_na_errors_fatal():
 
 
 def test_deck_serializes_smeared_scf_settings():
-    assert deck("na-path", {"weight_kfrac": []}).split()[-3:] == ["0.02", "4", "0.4"]
+    pin = {"weight_kfrac": [[1, 0, 0, 0]]}
+    analytic = deck("na-path", pin)
+    assert analytic.split()[-3:] == ["0.02", "4", "0.4"]
+    assert "analytic_local" in analytic
+    assert deck("na-path-grid", pin) == analytic.replace("analytic_local ", "")
