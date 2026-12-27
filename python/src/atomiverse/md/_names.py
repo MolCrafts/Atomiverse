@@ -5,6 +5,7 @@
 
 from atomiverse._binding import _cpp
 from ._dfield import FixDfield as FixDfield
+from ._qeq import QEq as QEq
 from ._sites import FixWallLJ126 as FixWallLJ126
 from ._sites import FixWallLJ93 as FixWallLJ93
 from ._sites import VirtualSites as VirtualSites
@@ -27,7 +28,6 @@ FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallReflect = _cpp.FixWallReflect
 InitVelocity = _cpp.InitVelocity
 PotentialProfile = _cpp.PotentialProfile
-QEq = _cpp.QEq
 SpeciesDensityProfile = _cpp.SpeciesDensityProfile
 VoronoiVolume = _cpp.VoronoiVolume
 ZeroMomentum = _cpp.ZeroMomentum

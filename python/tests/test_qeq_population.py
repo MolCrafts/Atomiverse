@@ -9,6 +9,12 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_MD")
 
 import atomiverse as av
+from atomiverse._binding import _cpp
+
+
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaQEq") else ["cpu"])
+def device(request):
+    return request.param
 
 
 def _pair(types=True, x=1.0):
@@ -25,11 +31,11 @@ def _pair(types=True, x=1.0):
     return frame
 
 
-def test_run_publishes_only_charge_in_original_row_order():
+def test_run_publishes_only_charge_in_original_row_order(device):
     frame = _pair()
     keys = set(frame["atoms"].keys())
     k = 14.399645478487882
-    model = av.QEq(cutoff=2.0, qtot=0.25)
+    model = av.QEq(cutoff=2.0, qtot=0.25, device=device)
     assert model.set_type(1, 4 * k, 12 * k).set_type(2, 7 * k, 14 * k) is model
     model.run(frame, units="metal")
     assert model.charges == pytest.approx([-0.005, 0.255], abs=1e-12)
@@ -41,7 +47,11 @@ def test_run_publishes_only_charge_in_original_row_order():
 
     # Solve in SI and restore the Frame's charge unit (e).
     e = 1.602176634e-19
-    si = av.QEq(3.0e-10).set_type(1, 4 * k, 12 * k / e).set_type(2, 7 * k, 14 * k / e)
+    si = (
+        av.QEq(3.0e-10, device=device)
+        .set_type(1, 4 * k, 12 * k / e)
+        .set_type(2, 7 * k, 14 * k / e)
+    )
     si.run(frame, units="si")
     np.testing.assert_allclose(
         si.charges, np.array([-0.12, 0.12]) * e, rtol=1e-12, atol=0
@@ -51,10 +61,12 @@ def test_run_publishes_only_charge_in_original_row_order():
 
 
 @pytest.mark.parametrize("x", range(6))
-def test_run_includes_translated_cutoff_pair_in_si(x):
+def test_run_includes_translated_cutoff_pair_in_si(device, x):
     frame = _pair(x=x)
     e = 1.602176634e-19
-    model = av.QEq(2e-10).set_type(2, 50, 120 / e).set_type(1, 70, 140 / e)
+    model = (
+        av.QEq(2e-10, device=device).set_type(2, 50, 120 / e).set_type(1, 70, 140 / e)
+    )
     model.run(frame, units="si")
     # Neutral pair at 2 Å, q = (chi2 - chi1) / (eta1 + eta2 - 2 k / r).
     q = 20 / (260 - 14.399645478487882)
@@ -62,8 +74,8 @@ def test_run_includes_translated_cutoff_pair_in_si(x):
     np.testing.assert_allclose(frame["atoms"]["charge"], [q, -q], rtol=1e-12)
 
 
-def test_run_requires_registered_force_field_types():
-    model = av.QEq(2.0).set_type(1, 4.0, 12.0)
+def test_run_requires_registered_force_field_types(device):
+    model = av.QEq(2.0, device=device).set_type(1, 4.0, 12.0)
     with pytest.raises(RuntimeError, match="type_id"):
         model.run(_pair(types=False), units="metal")
     frame = _pair()
@@ -72,10 +84,10 @@ def test_run_requires_registered_force_field_types():
     assert "charge" not in frame["atoms"].keys()
 
 
-def test_run_refreshes_periodic_geometry_and_preserves_charge_on_failure():
+def test_run_refreshes_periodic_geometry_and_preserves_charge_on_failure(device):
     frame = _pair()
     frame.box = molpy.Box.cube(10.0)
-    model = av.QEq(2.0).set_type(1, 4, 12).set_type(2, 7, 14)
+    model = av.QEq(2.0, device=device).set_type(1, 4, 12).set_type(2, 7, 14)
     frame.meta["units_style"] = "lj"
     for distance, expected in [(8, 3 / 25), (7, 3 / 26)]:
         frame["atoms"].insert("x", np.array([1.0, 1.0 + distance]))
@@ -92,8 +104,8 @@ def test_run_refreshes_periodic_geometry_and_preserves_charge_on_failure():
     np.testing.assert_array_equal(frame["atoms"]["charge"], before)
 
 
-def test_run_clears_previous_population_on_empty_neutral_frame():
-    model = av.QEq(2.0).set_type(1, 4, 12).set_type(2, 7, 14)
+def test_run_clears_previous_population_on_empty_neutral_frame(device):
+    model = av.QEq(2.0, device=device).set_type(1, 4, 12).set_type(2, 7, 14)
     model.run(_pair(), units="metal")
     empty = molpy.Frame()
     empty.meta["units_style"] = "metal"
@@ -106,4 +118,4 @@ def test_run_clears_previous_population_on_empty_neutral_frame():
     assert len(model.charges) == len(empty["atoms"]["charge"]) == 0
     assert model.net_charge == model.qeq_energy == 0
     with pytest.raises(ValueError, match="nonzero target"):
-        av.QEq(2, 0.25).run(empty, units="metal")
+        av.QEq(2, 0.25, device=device).run(empty, units="metal")

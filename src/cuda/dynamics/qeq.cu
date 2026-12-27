@@ -7,6 +7,14 @@
 #include "atomiverse/cuda/dynamics/qeq.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/device/graph_ring.cuh"
+#include <cub/device/device_scan.cuh>
+#include <cusolverDn.h>
+#include <thrust/device_vector.h>
+#endif
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -24,7 +32,7 @@ struct Param {
 struct Control {
     Vec initial, rho, alpha, beta;
     bool active[2];
-    int failed;
+    int failed, iterations[2];
     double u, energy;
 };
 struct Work {
@@ -76,6 +84,7 @@ __global__ void finish(Work w, int blocks, Stage stage, double total) {
             c.failed = 1;
         switch (stage) {
         case Stage::initial:
+            c.iterations[d] = 0;
             c.initial[d] = c.rho[d] = a;
             c.active[d] = a > 0;
             break;
@@ -90,6 +99,7 @@ __global__ void finish(Work w, int blocks, Stage stage, double total) {
             break;
         case Stage::residual:
             if (c.active[d]) {
+                ++c.iterations[d];
                 c.beta[d] = a / c.rho[d];
                 c.rho[d] = a;
                 c.active[d] = a > pcg::residual_tol_sq * c.initial[d];
@@ -224,13 +234,13 @@ __global__ void sums(Work w) {
     partial(i < w.n ? w.x[i] : Vec{}, w.partial);
 }
 
-__global__ void objective(Work w, double* solution) {
+__global__ void objective(Work w, double* solution, bool md) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     Vec value{};
     if (i < w.n && !w.c->failed) {
         double q = w.x[i][0] - w.c->u * w.x[i][1];
         solution[i] = q;
-        if (!isfinite(static_cast<force_t>(q)))
+        if (!isfinite(q) || (md && !isfinite(static_cast<force_t>(q))))
             value[1] = 1;
         value[0] = q * w.coeff[i][0];
     }
@@ -251,6 +261,22 @@ struct QEq::State {
     Work w{};
     double* solution = nullptr;
     int blocks = 0;
+    void allocate(const std::vector<Param>& parameters, size_t cap) {
+        ATV_CUDA_CHECK(
+            device_malloc(&types, parameters.size() * sizeof(Param)));
+        ATV_CUDA_CHECK(cudaMemcpy(types, parameters.data(),
+                                  parameters.size() * sizeof(Param),
+                                  cudaMemcpyHostToDevice));
+        ATV_CUDA_CHECK(device_malloc(&w.c, sizeof(Control)));
+        ATV_CUDA_CHECK(cudaMemset(w.c, 0, sizeof(Control)));
+        ATV_CUDA_CHECK(device_malloc(&solution, cap * sizeof(double)));
+        ATV_CUDA_CHECK(device_malloc(&w.x, (5 * cap + blocks) * sizeof(Vec)));
+        w.r = w.x + cap;
+        w.p = w.r + cap;
+        w.hp = w.p + cap;
+        w.coeff = w.hp + cap;
+        w.partial = w.coeff + cap;
+    }
     void release() {
         if (types)
             cudaFree(types);
@@ -267,11 +293,416 @@ struct QEq::State {
     ~State() { release(); }
 };
 
-QEq::QEq(double radius) : cutoff(radius), state_(std::make_unique<State>()) {
+QEq::QEq(double radius, double target)
+    : cutoff(radius), qtot(target), state_(std::make_unique<State>()) {
+    if (!std::isfinite(target))
+        throw std::invalid_argument("QEq: invalid total charge");
     if (!(cutoff > 0) || !std::isfinite(cutoff))
         throw std::invalid_argument("QEq: invalid cutoff");
 }
 QEq::~QEq() = default;
+#ifndef ATV_GPU_HIP
+namespace {
+constexpr int B = kDefaultBlock;
+using Offset = unsigned long long;
+struct Geometry {
+    const double *x, *y, *z;
+    Box box;
+    double scale, rc2, k;
+    __device__ double weight(int i, int j, int* failure) const {
+        double a[3] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
+        if (box.ortho) {
+            for (int d = 0; d < 3; ++d)
+                if (box.periodic[d])
+                    a[d] -= box.cell[4 * d] * nearbyint(a[d] * box.inv_l[d]);
+        } else {
+            // A closer lattice shift differs from the fractional displacement
+            // by at most the current distance times each inverse row norm.
+            double best = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+            double s[3], center[3], bound[3];
+            for (int d = 0; d < 3; ++d) {
+                const double* r = box.inv_cell + 3 * d;
+                s[d] = r[0] * a[0] + r[1] * a[1] + r[2] * a[2];
+                center[d] = nearbyint(s[d]);
+                bound[d] = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+            }
+            double seed[3];
+            for (int d = 0; d < 3; ++d) {
+                const double* h = box.cell + 3 * d;
+                seed[d] = a[d] - h[0] * center[0] - h[1] * center[1]
+                          - h[2] * center[2];
+            }
+            double radius =
+                sqrt(seed[0] * seed[0] + seed[1] * seed[1] + seed[2] * seed[2]);
+            int span[3];
+            for (int d = 0; d < 3; ++d) {
+                double reach = radius * bound[d] + fabs(s[d] - center[d]);
+                if (!(reach < INT_MAX)) {
+                    atomicExch(failure, 1);
+                    return 0;
+                }
+                span[d] = int(reach + 1e-10);
+            }
+            for (int u = -span[0]; u <= span[0]; ++u)
+                for (int v = -span[1]; v <= span[1]; ++v)
+                    for (int w = -span[2]; w <= span[2]; ++w) {
+                        double b[3];
+                        for (int d = 0; d < 3; ++d) {
+                            const double* h = box.cell + 3 * d;
+                            b[d] = seed[d] - h[0] * u - h[1] * v - h[2] * w;
+                        }
+                        double r = b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
+                        if (r < best) {
+                            best = r;
+                            for (int d = 0; d < 3; ++d)
+                                a[d] = b[d];
+                        }
+                    }
+        }
+        for (double& v : a)
+            v *= scale;
+        double r2 = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+        if (!(r2 > 0) || !isfinite(r2)) {
+            atomicExch(failure, 1);
+            return 0;
+        }
+        return r2 <= rc2 ? k / sqrt(r2) : 0;
+    }
+};
+
+__global__ void wrap_sites(Geometry g, Frame::Atoms atoms, int n, int* failed) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    double a = g.x[i], b = g.y[i], c = g.z[i];
+    if (!isfinite(a) || !isfinite(b) || !isfinite(c)) {
+        atomicExch(failed, 1);
+        a = b = c = 0;
+    }
+    atoms.x[i] = a - floor(a * g.box.inv_l[0]) * g.box.cell[0];
+    atoms.y[i] = b - floor(b * g.box.inv_l[1]) * g.box.cell[4];
+    atoms.z[i] = c - floor(c * g.box.inv_l[2]) * g.box.cell[8];
+}
+
+struct Edges {
+    Offset* row;
+    int* col;
+    double* weight;
+};
+
+// One warp owns one tile row. The second pass repeats the exact cutoff
+// predicate and writes a contiguous segment for each ballot.
+template <bool fill>
+__global__ void compact(Geometry g, PairList list, Work w, Edges edges,
+                        int* dense) {
+    auto group = warp::subgroup();
+    int lane = group.thread_rank();
+    int slot = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    int ci = slot / 32;
+    if (ci >= list.num_clusters)
+        return;
+    int i = list.cl_orig_index[slot];
+    if (i < 0)
+        return;
+    Offset cursor = fill ? edges.row[i] : 0;
+    double sum = 0;
+    for (int e = list.cl_row_ptr[ci]; e < list.cl_row_ptr[ci + 1]; ++e) {
+        int j = list.cl_orig_index[list.cl_col_idx[e] * 32 + lane];
+        double h = (j < 0 || j == i) ? 0 : g.weight(i, j, &w.c->failed);
+        unsigned mask = group.ballot(h != 0);
+        if constexpr (fill) {
+            if (h != 0) {
+                Offset p = cursor + __popc(mask & ((1u << lane) - 1));
+                edges.col[p] = j;
+                edges.weight[p] = h;
+            }
+        } else
+            sum += h;
+        cursor += __popc(mask);
+    }
+    if constexpr (!fill) {
+        sum = warp::reduce(group, sum, cooperative_groups::plus<double>());
+        if (!lane) {
+            edges.row[i] = cursor;
+            if (sum > .9 * w.coeff[i][1])
+                atomicExch(dense, 1);
+        }
+    }
+}
+
+__global__ void product(Work w, Edges edges, bool check) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    Vec dot{};
+    if (i < w.n) {
+        auto v = check ? w.x : w.p;
+        Vec hv{w.coeff[i][1] * v[i][0], w.coeff[i][1] * v[i][1]};
+        for (Offset e = edges.row[i]; e < edges.row[i + 1]; ++e) {
+            auto b = v[edges.col[e]];
+            for (int d = 0; d < 2; ++d)
+                hv[d] += edges.weight[e] * b[d];
+        }
+        w.hp[i] = hv;
+        for (int d = 0; d < 2; ++d) {
+            double r = hv[d] + (d == 0 ? w.coeff[i][0] : 1.);
+            dot[d] = check ? r * r / w.coeff[i][1] : hv[d] * v[i][d];
+        }
+    }
+    partial(dot, w.partial);
+}
+
+__global__ void gate(Control* c, cudaGraphConditionalHandle handle) {
+    cudaGraphSetConditional(handle,
+                            !c->failed && (c->active[0] || c->active[1])
+                                && max(c->iterations[0], c->iterations[1])
+                                       < pcg::max_iterations);
+}
+
+__global__ void assemble(Work w, Geometry g, double* matrix, double* rhs) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    int j = blockIdx.y * blockDim.y + threadIdx.y;
+    if (i >= w.n || j > i)
+        return;
+    matrix[size_t(j) * w.n + i] =
+        i == j ? w.coeff[i][1] : g.weight(i, j, &w.c->failed);
+    if (i == j) {
+        rhs[i] = -w.coeff[i][0];
+        rhs[i + w.n] = -1;
+    }
+}
+__global__ void unpack(Work w, const double* rhs) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < w.n)
+        w.x[i] = {rhs[i], rhs[i + w.n]};
+}
+
+struct IterationGraph {
+    cudaStream_t stream{}, side{};
+    cudaGraph_t graph{};
+    cudaGraphExec_t exec{};
+    ~IterationGraph() {
+        if (exec)
+            cudaGraphExecDestroy(exec);
+        if (graph)
+            cudaGraphDestroy(graph);
+        if (side)
+            cudaStreamDestroy(side);
+        if (stream)
+            cudaStreamDestroy(stream);
+    }
+};
+void solver_check(cusolverStatus_t status) {
+    if (status != CUSOLVER_STATUS_SUCCESS)
+        throw std::runtime_error("QEq: cuSOLVER status "
+                                 + std::to_string(status));
+}
+void direct(Work w, Geometry g) {
+    int n = w.n;
+    cusolverDnHandle_t handle;
+    solver_check(cusolverDnCreate(&handle));
+    std::unique_ptr<std::remove_pointer_t<cusolverDnHandle_t>,
+                    decltype(&cusolverDnDestroy)>
+        owner(handle, cusolverDnDestroy);
+    thrust::device_vector<double> matrix(size_t(n) * n), rhs(2 * n);
+    thrust::device_vector<int> info(1);
+    auto a = matrix.data().get(), b = rhs.data().get();
+    int size;
+    solver_check(cusolverDnDpotrf_bufferSize(handle, CUBLAS_FILL_MODE_LOWER, n,
+                                             a, n, &size));
+    thrust::device_vector<double> scratch(size);
+    assemble<<<dim3(grid_size(n, 32), grid_size(n, 8)), dim3(32, 8)>>>(w, g, a,
+                                                                       b);
+    solver_check(cusolverDnDpotrf(handle, CUBLAS_FILL_MODE_LOWER, n, a, n,
+                                  scratch.data().get(), size,
+                                  info.data().get()));
+    if (info[0] != 0)
+        throw std::runtime_error(
+            "QEq: hardness matrix is not positive definite");
+    solver_check(cusolverDnDpotrs(handle, CUBLAS_FILL_MODE_LOWER, n, 2, a, n, b,
+                                  n, info.data().get()));
+    if (info[0] != 0)
+        throw std::runtime_error("QEq: Cholesky solve failed");
+    unpack<<<grid_size(n), B>>>(w, b);
+}
+
+__global__ void combine(const Vec* input, int n, Vec* output) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    partial(i < n ? input[i] : Vec{}, output);
+}
+} // namespace
+void QEq::run(cpu::Frame& frame, std::string_view style) {
+    auto run_units = units::from_style(style);
+    units::Conversion length, restore;
+    if (units::needs_conversion(frame, style)) {
+        auto source = units::PhysicalUnits::from_style(
+            units::frame_profile(frame), units::reduced_reference(frame));
+        auto target = units::PhysicalUnits::from_style(style);
+        length = units::Conversion(source.length(), target.length());
+        restore = units::Conversion(target.charge(), source.charge());
+    }
+    double k = units::for_frame(run_units, frame).coulomb_constant();
+    if (!(cutoff > 0) || !std::isfinite(cutoff) || !std::isfinite(qtot))
+        throw std::invalid_argument("QEq: invalid cutoff or total charge");
+    int n = frame.nlocal();
+    if (!n) {
+        if (qtot != 0)
+            throw std::invalid_argument(
+                "QEq: nonzero target on an empty frame");
+        charges_.clear();
+        energy_ = 0;
+        iterations_ = {};
+        return;
+    }
+    auto types = frame.span(kAtom_type);
+    auto& params = state_->params;
+    for (int t : types.first(n))
+        if (std::none_of(params.begin(), params.end(),
+                         [&](Param p) { return p.type == t; }))
+            throw std::runtime_error(
+                "QEq: no set_type parameters for atom type "
+                + std::to_string(t));
+    State work;
+    int blocks = work.blocks = grid_size(n);
+    work.w.n = n;
+    work.allocate(params, n);
+    Work w = work.w;
+    thrust::device_vector<int> ids(types.data(), types.data() + n);
+    auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
+         z = frame.span(kAtom_z);
+    thrust::device_vector<double> dx(x.data(), x.data() + n),
+        dy(y.data(), y.data() + n), dz(z.data(), z.data() + n);
+    Box box{};
+    double cell[9];
+    for (int i = 0; i < 9; ++i)
+        cell[i] = frame.box.cell()(i / 3, i % 3);
+    box.assign_cell(cell);
+    box.ortho = frame.box.is_orthorhombic();
+    bool periodic = box.ortho;
+    double span = 0;
+    for (int d = 0; d < 3; ++d) {
+        box.periodic[d] = frame.box.periodic()[d];
+        periodic = periodic && box.periodic[d] && box.length(d) > 0;
+        span = std::max(span, box.length(d));
+    }
+    Geometry geometry{dx.data().get(),
+                      dy.data().get(),
+                      dz.data().get(),
+                      box,
+                      length.scale(),
+                      cutoff * cutoff,
+                      k};
+    thrust::device_vector<Vec> scratch(grid_size(blocks));
+    auto reduce = [&](Stage stage, cudaStream_t stream = nullptr) {
+        Work current = w;
+        int count = blocks;
+        Vec* output = scratch.data().get();
+        while (count > B) {
+            combine<<<grid_size(count), B, 0, stream>>>(current.partial, count,
+                                                        output);
+            std::swap(current.partial, output);
+            count = grid_size(count);
+        }
+        finish<<<1, B, 0, stream>>>(current, count, stage, qtot);
+    };
+    initialize<<<blocks, B>>>(w, work.types, params.size(), ids.data().get());
+    reduce(Stage::initial);
+    bool sparse = false;
+    if (periodic && n >= 16 && length(span) * (1. - 1e-10) >= 4 * cutoff) {
+        // Inflate the geometric search for rounded cluster copies. Only
+        // unrounded displacements in Frame units enter the hardness matrix.
+        double radius = length.inverse(cutoff)
+                        + 32 * std::numeric_limits<pos_t>::epsilon() * span;
+        NeighborList list(radius, 0);
+        Context ctx{};
+        ctx.host_box = box;
+        Frame sites{};
+        sites.n_atoms_ = sites.n_local_ = sites.capacity_ = n;
+        thrust::device_vector<pos_t> xyz(3 * n);
+        sites.atoms.x = xyz.data().get();
+        sites.atoms.y = sites.atoms.x + n;
+        sites.atoms.z = sites.atoms.y + n;
+        thrust::device_vector<double> lattice(cell, cell + 9);
+        sites.box = lattice.data().get();
+        thrust::device_vector<ForceFault> fault(1);
+        sites.force_fault = fault.data().get();
+        wrap_sites<<<blocks, B>>>(geometry, sites.atoms, n, &w.c->failed);
+        list.build({ctx, sites});
+        list.rebuild_issue({ctx, sites, 0, 0});
+        const auto pairs = *ctx.md.pair_list;
+        int tiles = grid_size(pairs.num_clusters * 32, B / 32);
+        thrust::device_vector<int> dense(1);
+        thrust::device_vector<Offset> offsets(n + 1);
+        Edges edges{offsets.data().get(), nullptr, nullptr};
+        compact<false>
+            <<<tiles, B>>>(geometry, pairs, w, edges, dense.data().get());
+        ForceFault verdict = fault[0];
+        if (verdict.kinds)
+            throw std::runtime_error("QEq: neighbor construction failed");
+        if (!dense[0]) {
+            sparse = true;
+            size_t bytes = 0;
+            ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(
+                nullptr, bytes, edges.row, edges.row, n + 1));
+            thrust::device_vector<char> temp(bytes);
+            ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(
+                temp.data().get(), bytes, edges.row, edges.row, n + 1));
+            Offset count = offsets[n];
+            thrust::device_vector<int> col(count);
+            thrust::device_vector<double> weights(count);
+            edges.col = col.data().get();
+            edges.weight = weights.data().get();
+            compact<true><<<tiles, B>>>(geometry, pairs, w, edges, nullptr);
+            IterationGraph graph;
+            // Blocking streams preserve ordering with default-stream setup
+            // and final projection, without a host wait between phases.
+            ATV_CUDA_CHECK(cudaStreamCreate(&graph.stream));
+            ATV_CUDA_CHECK(cudaStreamCreate(&graph.side));
+            auto stream = graph.stream;
+            ATV_CUDA_CHECK(cudaStreamBeginCapture(
+                stream, cudaStreamCaptureModeThreadLocal));
+            graph_capture::splice_conditional(
+                stream, graph.side, cudaGraphCondTypeWhile,
+                [&](auto handle) { gate<<<1, 1, 0, stream>>>(w.c, handle); },
+                [&](cudaStream_t side, auto handle) {
+                    product<<<blocks, B, 0, side>>>(w, edges, false);
+                    reduce(Stage::curvature, side);
+                    advance<<<blocks, B, 0, side>>>(w);
+                    reduce(Stage::residual, side);
+                    direction<<<blocks, B, 0, side>>>(w);
+                    gate<<<1, 1, 0, side>>>(w.c, handle);
+                });
+            product<<<blocks, B, 0, stream>>>(w, edges, true);
+            reduce(Stage::check, stream);
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph.graph));
+            ATV_CUDA_CHECK(cudaGraphInstantiate(&graph.exec, graph.graph, 0));
+            ATV_CUDA_CHECK(cudaGraphLaunch(graph.exec, stream));
+        }
+    }
+    if (!sparse)
+        direct(w, geometry);
+    sums<<<blocks, B>>>(w);
+    reduce(Stage::constraint);
+    objective<<<blocks, B>>>(w, work.solution, false);
+    reduce(Stage::objective);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    Control result{};
+    ATV_CUDA_CHECK(
+        cudaMemcpy(&result, w.c, sizeof(result), cudaMemcpyDeviceToHost));
+    if (result.failed == 2)
+        throw std::runtime_error("QEq: iteration limit exceeded");
+    if (result.failed)
+        throw std::runtime_error(
+            "QEq: coincident sites, nonfinite result or failed residual check");
+    std::vector<double> solution(n);
+    ATV_CUDA_CHECK(cudaMemcpy(solution.data(), work.solution,
+                              n * sizeof(double), cudaMemcpyDeviceToHost));
+    auto charge = frame.span(kAtom_charge);
+    for (int i = 0; i < n; ++i)
+        charge[i] = restore(solution[i]);
+    charges_ = std::move(solution);
+    energy_ = result.energy;
+    iterations_ = {result.iterations[0], result.iterations[1]};
+}
+#endif
 QEq::QEq(QEq&&) noexcept = default;
 QEq& QEq::operator=(QEq&&) noexcept = default;
 
@@ -330,19 +761,7 @@ void QEq::build(const BuildContext& ctx) {
     w.n = n;
     const size_t cap = ctx.frame.capacity();
     s.blocks = grid_size(md.pair_list->num_clusters * kOpenmmClusterSize);
-    ATV_CUDA_CHECK(device_malloc(&s.types, s.params.size() * sizeof(Param)));
-    ATV_CUDA_CHECK(cudaMemcpy(s.types, s.params.data(),
-                              s.params.size() * sizeof(Param),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(device_malloc(&w.c, sizeof(Control)));
-    ATV_CUDA_CHECK(cudaMemset(w.c, 0, sizeof(Control)));
-    ATV_CUDA_CHECK(device_malloc(&s.solution, cap * sizeof(double)));
-    ATV_CUDA_CHECK(device_malloc(&w.x, (5 * cap + s.blocks) * sizeof(Vec)));
-    w.r = w.x + cap;
-    w.p = w.r + cap;
-    w.hp = w.p + cap;
-    w.coeff = w.hp + cap;
-    w.partial = w.coeff + cap;
+    s.allocate(s.params, cap);
     md.dynamic_charges = true;
 }
 
@@ -378,7 +797,7 @@ void QEq::launch(const LaunchContext& ctx) {
     reduce(Stage::check);
     sums<<<s.blocks, kDefaultBlock, 0, stream>>>(w);
     reduce(Stage::constraint);
-    objective<<<s.blocks, kDefaultBlock, 0, stream>>>(w, s.solution);
+    objective<<<s.blocks, kDefaultBlock, 0, stream>>>(w, s.solution, true);
     reduce(Stage::objective);
     publish<<<s.blocks, kDefaultBlock, 0, stream>>>(w, ctx.frame.atoms.charge,
                                                     s.solution);
@@ -400,6 +819,7 @@ void QEq::on_retrieve(const BuildContext&) {
                                      "curvature or failed residual check");
         }
     }
+    iterations_ = {result.iterations[0], result.iterations[1]};
     energy_ = result.energy;
     charges_.resize(s.w.n);
     if (s.w.n)
