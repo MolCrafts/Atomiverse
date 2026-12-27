@@ -24,8 +24,8 @@ def read_pin(source):
     width = re.search(r'degauss=([\d.]+)', deck)[1] if filling else 0
     cell, positions = deck.split('CELL_PARAMETERS angstrom\n')[1].split('ATOMIC_POSITIONS angstrom\n')
     geometry = cell + positions.split('K_POINTS')[0].replace('H ', '')
-    # A longer history on this metastable triplet collapses the spin.
-    depth = 3 if name == 'pbe-mp-pair-mesh-0.04' else 5
+    # Five vectors collapse the triplet or change the revPBE state on strain.
+    depth = 3 if name in ('pbe-mp-pair-mesh-0.04', 'revpbe-mp-atom-mesh-0.025') else 5
     controls = (mesh, bands, float(cutoff), float(width), name.split('-')[0], kind, depth)
     if pin['fft'] != [72, 72, 72] or pin['populations'][0] <= pin['populations'][1] + 1e-4:
         raise ValueError('unexpected FFT grid or collapsed spin')

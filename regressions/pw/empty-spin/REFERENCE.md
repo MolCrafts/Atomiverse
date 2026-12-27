@@ -69,9 +69,9 @@ For species s the initial Fourier coefficient is
 Zₛ exp(−ℓₛ²|G|²/2) Σⱼ exp(−iG·Rⱼ)/Ω, with j over atoms of that species.
 This analytic transform costs one structure factor per mode and species.
 The normalizer at G = 0 is unchanged. A uniform initial density gave
-different magnetic states under small strains. The H₂ .04 Ry control
-uses three Pulay vectors, with mixing .35 as in all other cases. Five
-vectors converged to zero magnetization in that trial. The remaining
+different magnetic states under small strains. The H₂ .04 Ry and revPBE H .025 Ry controls
+use three Pulay vectors, with mixing .35 as in all other cases. Five
+vectors collapsed the H₂ magnetization and switched the revPBE H state under strain. The remaining
 native controls use five vectors.
 
 The point evaluation follows QE 7.6 XClib. Local exchange and PW92
