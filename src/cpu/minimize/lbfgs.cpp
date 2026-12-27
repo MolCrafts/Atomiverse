@@ -247,17 +247,19 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         if (!(ls_gd0_ < 0))
             return;
 
-        // With no curvature pairs, p = -g. A cancellation residual can
-        // point downhill even when the unit step cannot resolve a drop.
-        // Bound components separately so an energy offset cannot hide a
-        // real force. See regressions/minimizer/lbfgs-stationary-roundoff.
-        // Allow two measurements for delta E, then search if still running.
+        // Allow two measurements at the origin for the criterion's ΔE.
+        // If it continues, resume the search even at roundoff.
+        const bool at_start = (step_ == 1 && trace_.empty())
+                              || (step_ == 2 && trace_.size() == 1
+                                  && trace_.front().max_displacement == 0);
+
+        // For p = -g, bound both the largest force and the predicted
+        // unit-step drop so a large energy offset cannot hide a real force.
+        // See regressions/minimizer/lbfgs-stationary-roundoff.
         constexpr double eps = std::numeric_limits<double>::epsilon();
-        if (steepest_ && ls_dir_max_ <= 128 * eps && std::isfinite(ls_phi0_)
-            && -ls_gd0_ <= 4 * eps * std::abs(ls_phi0_)
-            && ((step_ == 1 && trace_.empty())
-                || (step_ == 2 && trace_.size() == 1
-                    && trace_.front().max_displacement == 0)))
+        if (at_start && steepest_ && ls_dir_max_ <= 128 * eps
+            && std::isfinite(ls_phi0_)
+            && -ls_gd0_ <= 4 * eps * std::abs(ls_phi0_))
             return;
 
         // phi(alpha) writes the trial geometry, replays the force phase via

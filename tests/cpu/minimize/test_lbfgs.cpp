@@ -80,18 +80,17 @@ TEST(LBFGS, LaunchSearchesForResolvableDecreaseOrLargerForce) {
         frame.span(kAtom_x)[0] = x;
         cpu::Context context;
         opt_test::HarmonicWell well{frame};
-        int trials = 0;
+        int evaluations = 0;
         context.opt.reeval_forces = [&](bool) {
-            ++trials;
+            ++evaluations;
             well.evaluate();
             frame.meta.get(kEnergy) += offset;
         };
         cpu::minimizer::LBFGS lbfgs;
         lbfgs.build({context, frame});
-        well.evaluate();
-        frame.meta.get(kEnergy) += offset;
+        context.opt.reeval_forces(true); // Initial energy and forces.
         opt_test::optimizer_step(lbfgs, context, frame, well);
-        EXPECT_GT(trials, 0);
+        EXPECT_GT(evaluations, 1);
     }
 }
 
