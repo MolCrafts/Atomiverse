@@ -93,3 +93,8 @@ are Tr(HP) and Tr(J[P]P)/2, with the grid term evaluated on P. Inserting
 the next density into the traces alone introduces a first-order error
 near convergence. Using the input density keeps both traces quadratic
 in the number of orbitals and requires no additional Fock build.
+
+For direct molecular KS builds the Coulomb engine updates J by contracting
+the density change. A screened increment is absent from later accumulated
+matrices too. The per-quartet screening threshold is 1e-16 to retain small
+updates near convergence. The 1e-12 Ha energy test is unchanged.

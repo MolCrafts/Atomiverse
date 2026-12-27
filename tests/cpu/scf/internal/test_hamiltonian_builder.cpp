@@ -166,6 +166,21 @@ TEST(HamiltonianBuilder, StepBuildsPureKsFockFromLiteralJAndGridVxc) {
     }
 }
 
+TEST(HamiltonianBuilder, StepRetainsSmallKsCoulombIncrements) {
+    const Fixture& fx = fixture();
+    const auto view = fx.ints.view();
+    auto hb = prepared(false, 0.0);
+    const int n = fx.ints.n_basis;
+    RealMatrix P = xt::zeros<double>({n, n});
+    // Seed the direct engine, then change only the first s occupation.
+    hb.step(view, true, false, XCType::PBE, -1.0, P, P);
+    P(0, 0) = 2e-15;
+    const auto r = hb.step(view, true, false, XCType::PBE, -1.0, P, P);
+    const double expected = fx.eri(0, 0, 0, 0) * P(0, 0);
+    ASSERT_GT(expected, 1e-16);
+    EXPECT_NEAR(r.J(0, 0), expected, expected * 1e-10);
+}
+
 TEST(HamiltonianBuilder, StepScalesExactExchangeOfHybrid) {
     const Fixture& fx = fixture();
     const auto view = fx.ints.view();
