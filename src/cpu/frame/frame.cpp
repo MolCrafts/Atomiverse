@@ -583,13 +583,39 @@ Frame::Frame(int n_atoms) {
     meta.insert(kStressKinetic, MetaF64x6{});
     meta.insert(kTagIndex, TagIndex{});
 
-    auto [it, inserted] = blocks.emplace("atoms", Block(n_atoms));
+    // Register the schema serially. For large Frames, let independent
+    // workers allocate and first-touch the column buffers. No map entries
+    // are inserted or erased while the workers hold pointers into it.
+    const int team = device::team_for(n_atoms, 4096);
+    auto [it, inserted] =
+        blocks.emplace("atoms", Block(team > 1 ? 0 : n_atoms));
     (void)inserted;
     for (const FieldSpec& field : kAtomFieldSpecs) {
         it->second.insert(field.key,
                           ColumnSpec{field.dtype, cols_for_(field, meta),
                                      field.group, field.epi, field.flags,
                                      field.wire_id});
+    }
+    if (team > 1) {
+        auto& atoms = it->second;
+        std::array<Column*, kAtomFieldCount> columns;
+        int count = 0;
+        for (auto& [key, column] : atoms.columns_)
+            if (column.cols())
+                columns[count++] = &column;
+        std::array<std::exception_ptr, kAtomFieldCount> errors;
+#pragma omp parallel for schedule(static, 1) num_threads(team)
+        for (int i = 0; i < count; ++i) {
+            try {
+                *columns[i] = Column(columns[i]->spec(), n_atoms);
+            } catch (...) {
+                errors[i] = std::current_exception();
+            }
+        }
+        for (const auto& error : errors)
+            if (error)
+                std::rethrow_exception(error);
+        atoms.rows_ = n_atoms;
     }
     bind_resolution_state_();
 }

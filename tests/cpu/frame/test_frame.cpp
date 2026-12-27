@@ -94,7 +94,7 @@ GhostContract folded(std::span<const GhostField> fields) {
 // ── Constructor: schema binding and defaults ───────────────────────────────
 
 TEST(Frame, ConstructorBindsEverySchemaColumnOnce) {
-    cpu::Frame frame(4);
+    cpu::Frame frame(16385);
     frame.reserve_topology(2, 1, 1, 6);
     std::set<std::string> keys;
     for (const auto& [key, column] : frame.block("atoms").columns()) {
@@ -122,7 +122,7 @@ TEST(Frame, ConstructorAllocatesDistinctTypeAndSpeciesColumns) {
 }
 
 TEST(Frame, ConstructorSeedsIdentityTags) {
-    constexpr int n = 100;
+    constexpr int n = 16385;
     cpu::Frame frame(n);
     for (int i = 0; i < n; ++i) {
         EXPECT_EQ(frame.span(ATV::kAtom_tag)[i], static_cast<std::int64_t>(i))
@@ -131,7 +131,7 @@ TEST(Frame, ConstructorSeedsIdentityTags) {
 }
 
 TEST(Frame, ConstructorZerosImage) {
-    constexpr int n = 100;
+    constexpr int n = 16385;
     cpu::Frame frame(n);
     for (int i = 0; i < n; ++i) {
         for (int d = 0; d < 3; ++d) {
