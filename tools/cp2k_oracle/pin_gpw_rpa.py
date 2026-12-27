@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
@@ -11,6 +12,22 @@ from tempfile import TemporaryDirectory
 
 def run(deck, cp2k):
     with TemporaryDirectory() as work:
+        if "RI_63_F" in deck:
+            # Extend the local CP2K data in scratch only, with four f shells.
+            source = Path(os.environ["CP2K_DATA_DIR"], "BASIS_RI_MOLOPT")
+            lines = source.read_text().splitlines()
+            start = next(
+                i
+                for i, line in enumerate(lines)
+                if line.split() == ["H", "RI_63_7_7_7_0_0_0_0_4.6e-07"]
+            )
+            shells = lines[start + 2 : start + 44]
+            for i, exponent in enumerate((0.15, 0.4, 1.1, 3.0), 22):
+                shells.extend([f" {i} 3 3 1 1", f" {exponent} 1.0"])
+            Path(work, "extended").write_text(
+                "H RI_63_F\n 25\n" + "\n".join(shells) + "\n"
+            )
+            deck = deck.replace("BASIS_RI_MOLOPT", "extended")
         Path(work, "input.inp").write_text(deck)
         result = subprocess.run(
             [cp2k, "-i", "input.inp"],
@@ -110,6 +127,8 @@ def main():
             (160, 1e-10, 32, "F", large),
             (320, 1e-10, 32, "F", large),
             (320, 1e-11, 32, "F", large),
+            (480, 1e-11, 32, "F", large),
+            (320, 1e-11, 32, "F", "RI_63_F"),
             (320, 1e-11, 64, "F", large),
             (320, 1e-11, 16, "F", large),
             (320, 1e-11, 16, "T", large),
