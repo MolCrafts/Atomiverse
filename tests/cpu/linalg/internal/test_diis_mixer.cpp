@@ -28,9 +28,14 @@ TEST(DIISMixer, StepUsesOneCoefficientVectorForCoupledSpins) {
 TEST(DIISMixer, StepRegularizesDependentResidualsByTheirOwnNorm) {
     DIISMixer mixer(2, 0.25);
     RealMatrix a = {{0.125}}, b = {{0.25}};
-    mixer.step(a, a);
-    // B proportional to [[1,2],[2,4]] gives weights (4/3,-1/3).
-    EXPECT_NEAR(mixer.step(b, b)(0, 0), 1. / 12., 1e-14);
+    for (bool reset : {false, true}) {
+        SCOPED_TRACE(reset);
+        if (reset)
+            mixer.reset();
+        mixer.step(a, a);
+        // With the shift, the dependent residuals give weights (4/3,-1/3).
+        EXPECT_NEAR(mixer.step(b, b)(0, 0), 1. / 12., 1e-14);
+    }
 }
 
 TEST(DIISMixer, RejectsNonpositiveHistoryDepth) {

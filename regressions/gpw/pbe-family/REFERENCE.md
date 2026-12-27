@@ -344,7 +344,8 @@ At Γ the spin channels share Pulay coefficients minimizing the sum of the
 squared residual norms under Σc = 1. At multiple k-points each spin has
 its own history with Gram entries Σₖ |wₖ| Re Tr(Rᵢₖ†Rⱼₖ). Only the metric
 uses absolute weights. Densities and energies retain signed weights.
-A singular system keeps the most recent physical Hamiltonian. Synthetic
+If the solve remains singular after any regularization, DIIS keeps the
+most recent physical Hamiltonian. Synthetic
 unit checks cover these control decisions independently of SCF step counts.
 
 ### CUDA control and replay
@@ -405,8 +406,9 @@ Blocks reduce tiles of each dot product and atomically accumulate the
 weighted results into that row. The solve mirrors the row once all
 contributions are in. The residual norm is the maximum of the block
 maxima over the same unpadded entries. Partial
-pivoting solves the unscaled bordered equations Bc − λ1 = 0, 1ᵀc = 1
-in O(d³). At Γ the restricted Gram matrix counts both identical spin
+pivoting solves the bordered equations Gc − λ1 = 0, 1ᵀc = 1 in O(d³).
+G = B except for multigrid Γ RKS, where G = B + 2⁻²⁶ diag(B)
+(see [Numerical dependence of Γ residuals](#numerical-dependence-of-γ-residuals)). At Γ the restricted Gram matrix counts both identical spin
 residuals, as in CPU `DIISMixer`. The unrestricted solve sums the two
 distinct contributions. Mixing costs O(d Σₖ n²). The eigenproblem uses X†HX and
 reconstructs the occupied projector in the AO basis. Solver information
@@ -477,8 +479,10 @@ unresolved pivot retains the latest physical Hamiltonian. Compact UKS retains th
 
 For multigrid Γ RKS, nearly dependent commutators can amplify roundoff
 in the accepted density and hence the fixed-density stress. CPU and CUDA
-solve with B + √ε diag(B) in place of B, where ε is FP64 machine epsilon.
-This adds a penalty √ε Σᵢ cᵢ² ‖eᵢ‖² to the squared mixed residual while
+multiply each Gram diagonal entry by 1 + √ε, where √ε = 2⁻²⁶ for FP64.
+This can make a dependent history solvable. If the shifted solve fails,
+both keep the latest physical Hamiltonian.
+The shift adds a penalty √ε Σᵢ cᵢ² ‖eᵢ‖² to the squared mixed residual while
 preserving the unit-sum constraint. Scaling by each residual's own norm
 keeps small independent directions usable. Only the solve copy changes,
 at O(d) additional cost for d history entries.

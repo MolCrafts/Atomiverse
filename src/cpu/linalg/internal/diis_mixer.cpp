@@ -337,8 +337,7 @@ DIISMixer::update(const RealMatrix& f, const RealMatrix& e, const RealMatrix* b,
 
 void DIISMixer::reset() {
     // Swap with a new owner to release capacities, including all physical slots.
-    const bool source = source_;
-    *this = DIISMixer(max_vectors_, rollback_, damp_);
-    source_ = source;
+    *this = source_ ? DIISMixer(max_vectors_, rollback_, damp_)
+                    : DIISMixer(max_vectors_, relative_shift_);
 }
 } // namespace ATV::cpu::linalg::internal
