@@ -831,6 +831,38 @@ a `cases["spin-fd/1d-12"]` record. Exchanging 0.005 of the weight
 between the first two inequivalent mesh points must fail the weight
 check even though the sum is unchanged.
 
+### Si₁₆ Davidson convergence replay
+
+For a separate check of the folded bands, repeat the diamond primitive
+cell twice along each lattice vector. Double the cell entries and use
+fractional positions `(i + r) / 2` for each binary triple `i` and each
+original diamond site `r`. Keep the UPF, cutoffs and functional above.
+Use a 48³ FFT grid for both densities and orbitals, Γ alone for SCF,
+`bands.k` for the path and `scf.k` for the eight-point DOS mesh.
+Use 64 spectral bands per spin and the same `dos.in`.
+
+In the QE 7.6 `pw.in` template set `nat=16`, `nspin=2`,
+`diagonalization='david'`, `diago_full_acc=.true.` and both
+`conv_thr` and `diago_thr_init` to `1d-12`. Set the Davidson workspace
+in every PWSCF stage as follows.
+
+| Occupations | SCF bands per spin | `diago_david_ndim` |
+| --- | ---: | ---: |
+| Fixed, `tot_magnetization=0` | 32 | 8 |
+| FD, 0.02 Ry, `starting_magnetization(1)=0.0` | 64 | 12 |
+
+Require SCF convergence and check every stage for `JOB DONE.` and the
+absence of `not converged`. With a workspace multiplier of 8 the FD
+SCF reported two unconverged eigenvalues even though it reached the
+density threshold. Increasing the subspace preserves the requested
+state count and energy tolerances.
+
+For the corresponding collinear PW calculation use `k_mesh=1`,
+`fft_grid=[48]*3`, `mix_beta=0.5`, `tol=1e-8`, `max_iter=250` and
+`extra_bands=32`. Set `n_bands=64` on both consumers, call
+`Bands.set_diamond_path(4)` and set `Dos.k_mesh=2`. Check
+`scf_converged` on both results. The Si₂ pin captures above retain CG.
+
 ### Frozen absolute thresholds
 
 The maximum spectral change over both path and mesh from tightening
