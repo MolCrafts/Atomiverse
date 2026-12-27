@@ -7,3 +7,6 @@ Kind = _cpp.Kind
 GpwDft = _cpp.GpwDft
 GpwResult = _cpp.GpwResult
 __all__ = ["Kind", "GpwDft", "GpwResult"]
+if hasattr(_cpp, "CudaGpwDft"):
+    CudaGpwDft = _cpp.CudaGpwDft
+    __all__.append("CudaGpwDft")

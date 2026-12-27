@@ -11,6 +11,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_GPW")
 
+from atomiverse import gpw
 from atomiverse.gpw import GpwDft, Kind
 
 BASIS = "DZV-GTH-PADE"
@@ -171,3 +172,39 @@ def test_concurrent_run_and_forces_match_serial(h):
 
     with ThreadPoolExecutor(max_workers=start.parties) as pool:
         list(pool.map(solve, [False, True] * 9))
+
+
+@pytest.mark.parametrize(
+    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
+)
+def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
+    """CP2K 2026.2, regressions/gpw/d2 on and off, in atomic units."""
+    from atomiverse.pw import D2
+
+    frame = hydrogen()
+    bohr = 1 / 1.8897261245650618
+    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
+    for axis, positions in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.4, 4.8])):
+        frame["atoms"][axis][:] = np.array(positions) * bohr
+    opts = dict(tol=1e-10, eps_default=1e-10, max_iter=200)
+    bare = method_type([h], 80, "PBEsol", **opts)
+    bare.build(frame)
+    off = bare.run(frame)
+    assert off.converged and off.e_disp == 0
+    model = D2(scale=0.75, cutoff_bohr=16, elements={1: (5, 1.9)})
+    method = method_type(
+        [h], 80, "PBEsol", dispersion=model, stress_axes=(True, False, False), **opts
+    )
+    method.build(frame)
+    result = method.run(frame)
+    assert result.converged
+    assert result.e_total == pytest.approx(-1.158402818256711, abs=5e-6)
+    assert result.e_disp == pytest.approx(-0.00001771699841, abs=1e-9)
+    assert result.e_total - off.e_total == pytest.approx(result.e_disp, abs=1e-9)
+    hartree = 27.211386
+    forces = method.forces(frame)
+    assert forces[0, 0] * bohr / hartree == pytest.approx(0.201425144514393, abs=5e-5)
+    xx, *masked = method.stress(frame)
+    assert xx * bohr**3 / hartree == pytest.approx(0.00017636871887680928, abs=5e-5)
+    assert masked == [0.0] * 5
+    assert method.last_result.e_disp == result.e_disp

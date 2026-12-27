@@ -2802,6 +2802,46 @@ print(result.energy)      # [Ry]
 print(result.converged, result.iterations)
 ```
 
+### Periodic GPW with Grimme D2
+
+For a neutral closed-shell Γ calculation, pass a `pw.D2` to
+`gpw.GpwDft` or use `gpw.CudaGpwDft` in a CUDA build. Omitting
+`dispersion` leaves the electronic calculation uncorrected. This standalone
+method requires an orthorhombic cell. Rebuild when the species change.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import gpw
+from atomiverse.pw import D2
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(6.0)  # Å
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+for axis, values in zip("xyz", ([2.8, 3.5], [2.7, 3.0], [2.3, 2.6])):
+    atoms.insert(axis, np.array(values))
+    atoms.insert("f" + axis, np.zeros(2))
+frame["atoms"] = atoms
+h = gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+model = D2(scale=0.75, cutoff_bohr=16, elements={1: (5, 1.9)})
+method = gpw.GpwDft([h], 80, "PBEsol", dispersion=model, tol=1e-10)
+method.build(frame)
+result = method.run(frame)
+if result.converged:
+    print(result.e_total, result.e_disp)  # Ha, total includes dispersion
+    print(method.forces(frame))  # eV/Å
+    print(method.stress(frame))  # eV/Å³
+```
+
+The element override is (C6 in Ry Bohr⁶, radius in Bohr). Double both
+CP2K's C6 in Ha Bohr⁶ and its D2 `R_CUTOFF` in Bohr for this API.
+Forces and stress each run a fresh SCF. Stress returns xx, yy, zz, xy,
+xz, yz with zero shear. Pass `stress_axes=(True, False, False)` at
+construction to compute only xx and return zeros for the other entries.
+
 ### Periodic Grimme D2
 
 Pass `dispersion=D2()` to add the periodic correction to the total energy,
