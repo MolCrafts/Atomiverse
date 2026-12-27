@@ -4,6 +4,7 @@
 ::: ATV::cpu::BondMorse
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ElastanceObserver
+::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
 ::: ATV::cpu::Ewald2D
 ::: ATV::cpu::GbObc1
@@ -51,6 +52,8 @@
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
 ::: ATV::cuda::Ewald2D
 ::: ATV::cuda::GbObc2
+::: ATV::cuda::electrodes::ChargingWork
+::: ATV::cuda::md::ConstPotBO
 ::: ATV::cuda::md::FixAddForce
 ::: ATV::cuda::md::FixEfield
 ::: ATV::cuda::md::FixFreeze

@@ -491,7 +491,7 @@ class MD:
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
         Register each observer instance once. Each type selected by the
-        solver must occur in the Frame and be registered once. Use
+        solver must occur among owned atoms and be registered once. Use
         ``add_electrode_charge(type, q_total)`` for a prescribed total [e].
         This disables neutrality projection even with mixed controls.
         After ``run(frame, 0)`` or a step, read site charges from
@@ -503,8 +503,9 @@ class MD:
         The observer returns totals in the driver's run units. The first
         three totals in ``frame.meta["electrode_charge"]`` use the Frame's
         source units.
-        These live components require a charge column and cannot be serialized
-        into an MPI task.
+        These components require a local CPU driver and a charge column.
+        They cannot be serialized into an MPI task. For CUDA, use the C++
+        ``ATV::cuda::md::ConstPotBO`` component.
         """
         local = isinstance(
             component,
