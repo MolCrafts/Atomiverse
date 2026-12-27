@@ -77,6 +77,16 @@ canonical all-electron vacuum RHF. The analytic calculation requires a
 packed Coulomb cache within the RHF memory budget. See the
 [example](../tutorial/electronic-excitations.md#forces-on-an-excited-state).
 
+For two distinct zero-based excited singlets, use
+`av.TDA(rhf).nac_vectors(frame, state_i=0, state_j=1)` or
+`nac_strength` with the same arguments. The vector is an owned float64
+array of shape `(N, 3)`. The strength is its Euclidean norm. Both use
+inverse Frame length (Å⁻¹ for `electronic`). The C++ vector is flattened
+in atom order. Both calls solve fresh molecular RHF at each geometry,
+leaving the Frame and retained reference unchanged. See the
+[water example](../tutorial/electronic-excitations.md#singlet-derivative-couplings)
+for phase and root tracking.
+
 For [open-shell LSDA](../user-guide/python.md#spin-conserving-uks-excitations),
 Python `atomiverse.scf.UKSTDA(mf)` retains the UKS reference.
 After convergence, `run(n_states)` returns an owned `ExcitedStatesResult`.

@@ -20,7 +20,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Full LR-TDDFT (UKS) | ✓ | ○ | `TDDFT<UKS>::run` (`pyscf.tdscf.uks.TDDFT`). Pure LSDA via Python `TDDFT(mf).run`. The PySCF pin uses `tdscf.TDDFT`, which selects `CasidaTDDFT` for LSDA. [evidence](../../regressions/scf/tddft/uks-tddft.jsonl) |
 | Spin-flip TDA / TDDFT | ✓ | ○ | `SfTDA<UHF>::run` / `SfTDHF<UHF>::run` |
 | CIS/TDA analytic forces | ✓ | ○ | `TDA<RHF>::forces`. Analytic by default with optional central differences. Total forces on isolated RHF singlets through TDA.forces. First two roots of Cartesian water/STO-3G and formaldehyde/6-31G* against PySCF 2.15.1 within 1e-5 Ha/Bohr per component. [evidence](../../regressions/scf/tddft/cis-grad) |
-| TDA NAC vectors | ◐ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. No external pin; self-pinned cases removed |
+| TDA NAC vectors | ✓ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. RHF singlet vectors and norms through TDA.nac_vectors and TDA.nac_strength. PySCF 2.15.1 spin determinant overlaps for water and formaldehyde. [evidence](../../regressions/scf/tddft/tda-nac) |
 | Real-time / CVS / REW TDDFT | ○ | ○ | |
 
 ## 2. ADC
