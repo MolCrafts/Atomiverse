@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "SDK 9-6 (lj/spica lj9_6)"
+scope = "Local MD and Evaluate with explicit SDK 9-6 pair coefficients, cutoffs, shifts and special weights."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 energy, forces and virials in regressions/forcefield/sdk-pair. Replay in benchmarks/compare/sdk-pair and binary liquid timing in benchmarks/compare/sdk_pair.py."

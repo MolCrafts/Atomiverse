@@ -3,11 +3,14 @@
 #include "cpu/potentials/special_bonds_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
+
 namespace {
 using namespace ATV;
 using cpu::PairSDK;
 namespace pt = atv_test::potentials;
+
 TEST(PairSDK, ConstructorRejectsInvalidCoefficients) {
+    EXPECT_THROW(PairSDK(1, 1, 3, false, {0, 0, 1.1}), std::invalid_argument);
     EXPECT_THROW(PairSDK(-1, 1, 3), std::invalid_argument);
     EXPECT_THROW(PairSDK(1, 0, 3), std::invalid_argument);
     EXPECT_THROW(PairSDK(1, 1, 0), std::invalid_argument);
@@ -17,6 +20,7 @@ TEST(PairSDK, ConstructorRejectsInvalidCoefficients) {
         PairSDK({{{0, 0}, {1, 1}}, {{1, 0}, {2, 1}}, {{0, 1}, {2, 1}}}, 3),
         std::invalid_argument);
 }
+
 TEST(PairSDK, LaunchSelectsCrossWellAndTruncatesAtPairRadius) {
     for (bool shift : {false, true}) {
         for (double r : {1., std::cbrt(1.5), 2.}) {
@@ -38,6 +42,7 @@ TEST(PairSDK, LaunchSelectsCrossWellAndTruncatesAtPairRadius) {
         }
     }
 }
+
 TEST(PairSDK, LaunchScalesOneFour) {
     auto f = pt::four_atom_chain();
     PairSDK pair(1, 1, 5, false, {0, 0, 0.5});
@@ -47,6 +52,7 @@ TEST(PairSDK, LaunchScalesOneFour) {
     EXPECT_NEAR(energy, 3.375 * (std::pow(4.5, -9) - std::pow(4.5, -6)), 1e-16);
     EXPECT_EQ(f.span(kAtom_fx)[1], 0);
 }
+
 TEST(PairSDK, LaunchRejectsUnknownType) {
     auto f = pt::four_atom_chain();
     f.span(kAtom_type)[3] = 1;
@@ -54,5 +60,16 @@ TEST(PairSDK, LaunchRejectsUnknownType) {
     double energy;
     pt::Voigt stress;
     EXPECT_THROW(pt::run_style(pair, f, energy, stress), std::invalid_argument);
+}
+
+TEST(PairSDK, LaunchVirialMatchesEnergyDerivative) {
+    pt::expect_virial_trace_is_minus_three_v_dedv(
+        [] { return PairSDK{1, 1, pt::kVirialCutoff, true}; },
+        [](double scale) { return pt::cluster(scale); }, 0.01);
+}
+
+TEST(PairSDK, LaunchHonorsIndependentForceAndStressRequests) {
+    pt::expect_force_and_stress_requests_independent(
+        PairSDK{1, 1, pt::kVirialCutoff});
 }
 } // namespace

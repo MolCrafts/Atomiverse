@@ -2394,6 +2394,7 @@ own.
 | `set_evaluator` | `CoulLong(alpha, cutoff)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
 | `set_evaluator` | `PairMieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
+| `set_evaluator` | `PairSDK(epsilon, sigma, cutoff)` | [SDK 9–6](#sdk-pairs) with explicit cross coefficients for mixtures |
 | `set_evaluator` | `PairTable(radii, energy, force, length)` | [Linear pair tables](#linear-pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `PairMorse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
 | `set_evaluator` | `PairBuck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
@@ -2716,6 +2717,53 @@ Use `special=(s12, s13, s14)` for bonded shell weights, all one by default.
 Local `MD` accepts the same evaluator and requires a neighbor list covering
 `pair.cutoff`, the largest interaction radius. Launcher serialization is
 unsupported.
+
+#### SDK pairs
+
+Use `atomiverse.PairSDK(epsilon, sigma, cutoff)` or
+`atomiverse.potentials.pair.SDK` for the SPICA `lj9_6` interaction.
+The unshifted energy is 6.75 ε [(σ/r)⁹ − (σ/r)⁶]. The well depth ε is
+nonnegative in run energy units. The zero crossing σ and cutoff are
+positive lengths in run units. At or beyond the cutoff the pair contributes
+zero. Set `shift=True` to subtract the cutoff energy without changing forces.
+The default is unshifted. There is no tail correction or coupled angle term.
+
+For local MD or Evaluate, give every unordered pair of zero-based
+`atoms.type_id` values once, including the diagonals. There is no mixing.
+Each entry holds `[epsilon, sigma]` and an optional third value overriding
+the cutoff. Cover the largest radius with the neighbor list. For bonded
+systems, `special=(0, 0.25, 0.75)` excludes 1–2 neighbors and scales
+1–3 and 1–4 interactions. Each weight ranges from zero to one and defaults
+to one. Supply the frame's `bonds` block for these relationships.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.neighbor import NeighborList
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 5.2]))
+atoms.insert("y", np.array([4.0, 4.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+frame["atoms"] = atoms
+
+pair = av.PairSDK(
+    {(0, 0): [1, 1], (0, 1): [1.2, 0.95, 2.5], (1, 1): [0.8, 1.1]},
+    cutoff=3.0, shift=True,
+)
+driver = av.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
 
 #### Morse bonds
 
