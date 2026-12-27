@@ -1088,7 +1088,9 @@ and evaluates opposite strains along each cell axis at fixed density matrix.
 Compression is positive. The independent float64 array has shape `(6,)`
 in order xx, yy, zz, xy, xz, yz. The three shear entries are zero
 placeholders. Use only the first three values for physical comparisons.
-In electronic units the return value is in eV/Å³ and the Frame stores the
-extensive virial in eV. Each successful call replaces the virial and energy
-and preserves forces. If the SCF fails to converge, `stress` raises
-`RuntimeError` and leaves the Frame unchanged.
+The returned stress is always in eV/Å³. Each successful call writes the
+energy to `frame.meta["energy"]` and the extensive virial (stress times
+volume) to `frame.meta["stress"]`, preserving forces. Both metadata values
+use the Frame's energy units (eV for `electronic`, kcal/mol for `real`).
+If the SCF fails to converge, `stress` raises `RuntimeError` and leaves
+the Frame unchanged.

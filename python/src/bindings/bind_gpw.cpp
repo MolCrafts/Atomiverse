@@ -270,9 +270,10 @@ void bind_gpw(nb::module_& m) {
             nb::arg("frame"),
             "Run fixed-occupation Gamma RKS and return compression-positive "
             "stress (xx, yy, zz, xy, xz, yz) in eV/Å³ as an independent array. "
-            "Shear entries are zero placeholders. Publish energy and virial "
-            "(stress times volume) in eV. Raises RuntimeError on "
-            "nonconvergence.");
+            "Shear entries are zero placeholders. Publish energy and the "
+            "extensive virial (stress times volume) in the Frame's energy "
+            "units (eV for electronic, kcal/mol for real). Raises RuntimeError "
+            "on nonconvergence.");
     nb::class_<BandsResult>(m, "GpwBandsResult",
                             "Frozen levels in Hartree, ordered by path point "
                             "then band. The beta channel is empty for RKS.")

@@ -152,6 +152,14 @@ def test_stress_publishes_virial_and_owns_array(h):
     assert frame.meta["energy"] == pytest.approx(
         method.last_result.e_total * 27.211386245988
     )
+    real = hydrogen()
+    real.meta["units_style"] = "real"
+    np.testing.assert_allclose(method.stress(real), saved)
+    kcal_per_mol_per_ev = 23.060547830619
+    assert real.meta["energy"] == pytest.approx(frame.meta["energy"] * kcal_per_mol_per_ev)
+    np.testing.assert_allclose(
+        real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev
+    )
     assert not np.allclose(method.stress(hydrogen(shift=0.1)), saved)
     np.testing.assert_array_equal(sigma, saved)
 
