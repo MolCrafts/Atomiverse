@@ -62,6 +62,7 @@
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/ipea.h"
 #endif
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cpu/task/task_spec.h"
@@ -137,6 +138,18 @@ struct VibHandle {
         driver.set_evaluator(cpu::semiempirical::AM1{
             method.charge, method.multiplicity, method.max_iter,
             method.density_tol, method.energy_tol});
+    }
+
+    /// @brief Mount an independent ground-state IPEA force evaluator.
+    /// @param method Source of charge, multiplicity and SCC controls.
+    void set_evaluator_ipea(const cpu::semiempirical::IPEA& method) {
+        require_configurable_("set_evaluator");
+        cpu::semiempirical::IPEA evaluator{method.charge, method.multiplicity};
+        evaluator.scc_tol = method.scc_tol;
+        evaluator.max_scc = method.max_scc;
+        evaluator.mix_beta = method.mix_beta;
+        evaluator.with_forces = true;
+        driver.set_evaluator(std::move(evaluator));
     }
 #endif
 
@@ -416,7 +429,7 @@ void bind_vib(nb::module_& m) {
         "electronic-structure evaluator on a large molecule is expensive by "
         "construction.\n\n"
         "The force slot takes ANY bound energy/force source: a pair style "
-        "(with a NeighborList), or the AM1 semiempirical evaluator. There is "
+        "(with a NeighborList), AM1 or IPEA. There is "
         "no default — a run with nothing registered raises RuntimeError, "
         "because a Hessian of no potential is not a physical zero.\n\n"
         "MASSES COME FROM THE ATOMIC NUMBER, not from the frame's `mass` "
@@ -496,6 +509,12 @@ void bind_vib(nb::module_& m) {
                 "The driver installs a FRESH gradient-enabled copy of the "
                 "five SCF settings: the object you pass keeps its own state, "
                 "so its last_result() is NOT populated by this run.");
+    hessian.def("set_evaluator", &VibHandle::set_evaluator_ipea,
+                nb::arg("comp"),
+                "Differentiate analytic IPEA forces for closed-shell H/C/N/O "
+                "molecules. Copies charge, multiplicity and SCC controls into "
+                "a fresh evaluator with forces enabled and VIP/VEA disabled. "
+                "Leaves the supplied method and its results unchanged.");
 #endif
 
 #ifdef ATV_HAS_NEIGHBOR
