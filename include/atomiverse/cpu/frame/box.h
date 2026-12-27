@@ -137,7 +137,8 @@ class Box {
                                            const Vec3& hi) const noexcept;
 
     /// @brief Nearest periodic Cartesian displacement, for any lattice image.
-    /// Ties retain the initial nearest-plane image. An absent cell leaves d unchanged.
+    /// At a geometric tie, rounding can affect which image is returned.
+    /// An absent cell leaves d unchanged.
     [[gnu::always_inline]] inline void min_image(double& dx, double& dy,
                                                  double& dz) const noexcept {
         if (ortho_ && inv_lx_ > 0.0) {

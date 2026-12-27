@@ -392,8 +392,10 @@ this single class.
 
 For a triclinic cell with lattice vectors in the columns of $H$,
 `Box::min_image` returns $d-Hn$ of minimum length for $d=r_i-r_j$.
-A tie retains the nearest-plane seed when it is a minimizer. If the
-winning translation is zero, every Cartesian component stays exactly as
+The search starts with the nearest-plane image and replaces the current
+image only when it computes a positive reduction in squared length.
+Rounding in the QR basis can favor either image at an exact geometric tie.
+If the winning translation is zero, every Cartesian component stays exactly as
 supplied, including small nonzero components. This avoids introducing a
 normal force in a planar bond during reconstruction from the QR basis.
 For example, the fully tilted dimer can be checked through public Python
