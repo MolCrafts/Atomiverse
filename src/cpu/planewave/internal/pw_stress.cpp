@@ -602,10 +602,10 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
                                         omega0, poisson, xc, veff, davidson,
                                         n_bands, n_alpha, n_beta);
         } else {
-            ep_ry = nscf_energy_ry(fp, reference, rho0, omega0, poisson, xc,
-                                   veff, davidson, n_bands);
-            em_ry = nscf_energy_ry(fm, reference, rho0, omega0, poisson, xc,
-                                   veff, davidson, n_bands);
+            ep_ry = nscf_energy_ry(fp, method, reference, rho0, omega0, poisson,
+                                   xc, veff, davidson, n_bands);
+            em_ry = nscf_energy_ry(fm, method, reference, rho0, omega0, poisson,
+                                   xc, veff, davidson, n_bands);
         }
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
         // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax).
