@@ -464,6 +464,8 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_settle.cpp
         src/cpu/dynamics/virtual_sites.cpp
         src/cpu/dynamics/const_pot_bo.cpp
+        src/cpu/dynamics/const_pot_bo_2d.cpp
+        src/cpu/electrodes/gaussian_ewald_2d.cpp
         src/cpu/dynamics/const_pot_cg.cpp
         src/cpu/dynamics/qeq.cpp
         src/cpu/dynamics/const_pot_maze.cpp

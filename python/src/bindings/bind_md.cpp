@@ -1208,6 +1208,21 @@ void bind_md(nb::module_& m) {
         "occur among owned atoms in the Frame. "
         "A solver can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
+        .def(nb::init<double, double, double, double>(), nb::arg("eta"),
+             nb::arg("alpha"), nb::arg("cutoff"), nb::arg("accuracy"),
+             "Neutral xy-periodic slab with open z. Width and split in inverse "
+             "Å, minimum real radius in Å, dimensionless Gaussian tail. "
+             "Includes all electrostatics.")
+        .def_prop_ro("last_matrix", &BO::last_matrix,
+                     "Row-major slab elastance in ascending tag order, run "
+                     "energy/charge².")
+        .def_prop_ro("ion_potentials", &BO::ion_potentials,
+                     "Ionic site potentials in tag order, run energy/charge.")
+        .def_prop_ro("potential_offset", &BO::potential_offset,
+                     "Common slab potential shift in run energy/charge.")
+        .def_prop_ro(
+            "constrained_residual", &BO::constrained_residual,
+            "Maximum slab error after removing the shift, run energy/charge.")
         .def(
             "add_electrode",
             [](BO& bo, int type, double psi) -> BO& {
@@ -1247,8 +1262,9 @@ void bind_md(nb::module_& m) {
                 "Include the electrolyte in the neutrality target.")
         .def("total_charge", &BO::total_charge, nb::arg("group"),
              "Charge [e] by zero-based registration order.")
-        .def_prop_ro("neutrality_residual", &BO::neutrality_residual,
-                     "Absolute net electrode charge [e].")
+        .def_prop_ro(
+            "neutrality_residual", &BO::neutrality_residual,
+            "Absolute electrode charge sum (including ions for slabs) [e].")
         .def_prop_ro("matrix_condition", &BO::matrix_condition,
                      "Diagonal ratio, ignoring mutual coupling.")
         .def_prop_ro("capacitance", &BO::capacitance,
@@ -1341,7 +1357,8 @@ void bind_md(nb::module_& m) {
         "End-of-step diagnostics of the registered constant-potential solver.")
         .def(nb::init<BO*>(), nb::arg("solver"), nb::keep_alive<1, 2>())
         .def_prop_ro("last_condition", &Elastance::last_condition,
-                     "Spectral condition of the SPD elastance matrix.")
+                     "Spectral condition of elastance, restricted to neutral "
+                     "modes for slabs.")
         .def_prop_ro("last_capacitance", &Elastance::last_capacitance,
                      "Last integral capacitance [e/V].");
 
