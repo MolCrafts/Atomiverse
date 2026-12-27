@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 #include <xsimd/xsimd.hpp>
 
@@ -14,12 +15,15 @@ namespace ATV::cpu {
 md::PairTerm PairMieCut::Entry::radial(double r, double weight) const {
     if (prefactor == 0)
         return {};
-    const double x = sigma / r, gap = n - m;
+    const double x = sigma / r;
     const bool repulsive = x > 1;
     const double base = prefactor * std::pow(x, repulsive ? n : m);
-    const double delta = std::expm1(-gap * std::abs(std::log(x)));
+    const double arg = -gap * std::abs(std::log(x));
+    const double delta = std::expm1(arg);
     const double energy = base * ((repulsive ? -delta : delta) / gap);
-    const double force = base + (repulsive ? m : n) * energy;
+    // r F = prefactor x^n + m U. On the attractive side compute x^(n-m)
+    // directly: adding one to expm1 can erase the repulsive term.
+    const double force = (repulsive ? base : base * std::exp(arg)) + m * energy;
     return {weight * force / (r * r), weight * (energy - offset)};
 }
 
@@ -65,12 +69,15 @@ PairMieCut::PairMieCut(
             throw std::invalid_argument(
                 "mie/cut needs a diagonal for every type starting at 0");
     table_.resize(width_ * width_);
+    const auto geometric = [](double x, double y) {
+        return x == y ? x : std::sqrt(x) * std::sqrt(y);
+    };
     const auto distance = [&](double x, double y) {
         if (mix == "arithmetic")
-            return 0.5 * (x + y);
+            return std::midpoint(x, y);
         if (mix == "sixthpower")
             return std::pow(0.5 * (std::pow(x, 6) + std::pow(y, 6)), 1.0 / 6);
-        return std::sqrt(x * y);
+        return geometric(x, y);
     };
     const auto radius = [cutoff](const auto& v) {
         return v.size() == 5 ? v[4] : cutoff;
@@ -81,26 +88,30 @@ PairMieCut::PairMieCut(
             auto it = coeffs.find({i, j});
             if (it == coeffs.end())
                 it = coeffs.find({j, i});
-            double eps, sigma, n, m, rc;
+            double eps, sigma, n, m, gap, rc;
             if (it != coeffs.end()) {
                 const auto& v = it->second;
                 eps = v[0];
                 sigma = v[1];
                 n = v[2];
                 m = v[3];
+                gap = n - m;
                 rc = radius(v);
             } else {
                 const auto& y = coeffs.at({j, j});
-                eps = std::sqrt(x[0] * y[0]);
+                eps = geometric(x[0], y[0]);
                 if (mix == "sixthpower")
                     eps *= 2 * std::pow(x[1] * y[1], 3)
                            / (std::pow(x[1], 6) + std::pow(y[1], 6));
                 sigma = distance(x[1], y[1]);
                 n = distance(x[2], y[2]);
                 m = distance(x[3], y[3]);
+                // Adjacent exponents can round to the same midpoint.
+                gap = mix == "arithmetic"
+                          ? std::midpoint(x[2] - x[3], y[2] - y[3])
+                          : n - m;
                 rc = distance(radius(x), radius(y));
             }
-            const double gap = n - m;
             const double prefactor =
                 eps * n * std::exp((m / gap) * std::log1p(gap / m));
             const double scale = prefactor / gap;
@@ -110,6 +121,7 @@ PairMieCut::PairMieCut(
             // and subtraction loses at most a few digits to the exponent gap.
             Entry e{n,
                     m,
+                    gap,
                     sigma,
                     prefactor,
                     rc * rc,
@@ -118,11 +130,12 @@ PairMieCut::PairMieCut(
                     b,
                     n * a,
                     m * b,
-                    gap >= 0.01 * n && std::isnormal(a) && std::isnormal(b)};
+                    gap >= 0.01 * n && std::isnormal(a) && std::isnormal(b)
+                        && std::isnormal(n * a) && std::isnormal(m * b)};
             if (shift)
                 e.offset = e.radial(rc, 1).energy;
-            if (!(n > m && m > 0 && sigma > 0 && e.rc2 > 0)
-                || !std::isfinite(e.na) || !std::isfinite(e.mb)
+            if (!(gap > 0 && m > 0 && sigma > 0 && e.rc2 > 0)
+                || !std::isfinite(prefactor) || !std::isfinite(sigma)
                 || !std::isfinite(e.rc2) || !std::isfinite(e.offset))
                 throw std::invalid_argument(
                     "mie/cut cannot represent derived coefficients");

@@ -20,7 +20,8 @@ TEST(PairMieCut, ConstructorRejectsInvalidCoefficients) {
     EXPECT_THROW(
         PairMieCut(1, 1, 12, 6, std::numeric_limits<double>::infinity()),
         std::invalid_argument);
-    EXPECT_THROW(PairMieCut(1, 10, 500, 6, 3), std::invalid_argument);
+    // A requested shift must be representable even on the radial path.
+    EXPECT_THROW(PairMieCut(1, 10, 500, 6, 2, true), std::invalid_argument);
     EXPECT_THROW(PairMieCut({{{1, 1}, {1, 1, 12, 6}}}, 3),
                  std::invalid_argument);
     EXPECT_THROW(PairMieCut({{{-1, 0}, {1, 1, 12, 6}}}, 3),
@@ -78,6 +79,68 @@ TEST(PairMieCut, LaunchKeepsSteepZeroCrossingFinite) {
     pt::run_style(pair, f, energy, stress);
     EXPECT_DOUBLE_EQ(energy, 0);
     EXPECT_NEAR(f.span(kAtom_fx)[0], -2880 * std::pow(60., 1. / 59), 1e-11);
+}
+
+TEST(PairMieCut, LaunchUsesRatiosWhenCachedPowersOverflow) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    f.span(kAtom_x)[1] = 4;
+    PairMieCut pair(1, 4, 520, 6, 5);
+    double energy;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    EXPECT_DOUBLE_EQ(energy, 0);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -130 * std::pow(520. / 6, 6. / 514),
+                1e-12);
+
+    PairMieCut steep(1, 10, 500, 6, 3);
+    f.span(kAtom_x)[1] = 2.5;
+    pt::run_style(steep, f, energy, stress);
+    const double scale = 500. / 494 * std::pow(500. / 6, 6. / 494);
+    EXPECT_NEAR(energy / std::pow(4., 500), scale, 1e-14);
+}
+
+TEST(PairMieCut, LaunchRetainsAttractionForLargeExponentRatios) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    f.span(kAtom_x)[1] = 2;
+    PairMieCut pair(1, 1, 1e18, 6, 3);
+    double energy;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    EXPECT_DOUBLE_EQ(energy, -1. / 64);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 3. / 64);
+}
+
+TEST(PairMieCut, LaunchPreservesTinyMixedWellDepth) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    f.span(kAtom_type)[1] = 1;
+    f.span(kAtom_x)[1] = 0.5;
+    const std::vector<double> row{1e-170, 1, 570, 6};
+    PairMieCut pair({{{0, 0}, row}, {{1, 1}, row}}, 3);
+    double energy;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    const double expected =
+        std::ldexp(1e-170, 570) * 570 / 564 * std::pow(95., 1. / 94);
+    EXPECT_NEAR(energy, expected, 1e-11);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -1140 * expected, 1e-8);
+}
+
+TEST(PairMieCut, LaunchPreservesArithmeticExponentGap) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    f.span(kAtom_type)[1] = 1;
+    f.span(kAtom_x)[1] = std::exp(1. / 6);
+    PairMieCut pair({{{0, 0}, {1, 1, 6, std::nextafter(6., 5.)}},
+                     {{1, 1}, {1, 1, std::nextafter(6., 7.), 6}}},
+                    3, "arithmetic");
+    double energy;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    EXPECT_NEAR(energy, -1, 1e-13);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], 0, 1e-12);
 }
 
 TEST(PairMieCut, LaunchMatchesLennardJonesForceAndVirial) {

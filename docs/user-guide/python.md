@@ -2132,6 +2132,9 @@ positive lengths and dimensionless exponents `n > m > 0`. The 12–6 choice
 gives Lennard-Jones. Pairs at or beyond their cutoff contribute zero.
 The default is unshifted. Set `shift=True` to subtract the cutoff energy
 without changing forces. There is no tail correction.
+For steep interactions such as `PairMieCut(1, 4, 520, 6, 5)`, the evaluator
+can use powers of `sigma / r` even when `sigma**n` overflows. The normalization
+and any requested cutoff shift must remain finite.
 
 For mixtures, key the coefficients by pairs of `atoms.type_id`. Supply
 every diagonal from zero through the largest type. Each row takes
@@ -2169,7 +2172,9 @@ print(frame.meta["energy"], frame["atoms"]["fx"])
 
 The default `geometric` rule uses geometric means throughout.
 `arithmetic` keeps the geometric mean for epsilon and averages sigma,
-both exponents and the cutoff arithmetically. `sixthpower` takes the
+both exponents and the cutoff arithmetically. It averages the exponent
+gaps separately so adjacent exponents retain the well depth.
+`sixthpower` takes the
 sixth root of the mean sixth power for those four quantities and multiplies
 the geometric epsilon by 2 σᵢ³ σⱼ³ / (σᵢ⁶ + σⱼ⁶).
 Use `special=(s12, s13, s14)` for bonded shell weights, all one by default.
