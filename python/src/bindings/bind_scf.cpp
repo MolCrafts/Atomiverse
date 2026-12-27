@@ -70,6 +70,8 @@
 #include "atomiverse/cpu/observe/resp_charges.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/ecp_potential.h"
+#include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/post_hf.h"
@@ -198,7 +200,7 @@ void bind_single_point(
             "dispatched to worker ranks. Raises RuntimeError when the frame "
             "lacks a required column (atoms.x/y/z/atomic_number) and, for "
             "UHF/UKS, ValueError when n_alpha + n_beta does not equal the "
-            "electron count N_e = sum(Z) - charge.")
+            "electron count N_e = sum(Z - N_core) - charge.")
         .def("forces", &Handle::forces, nb::arg("frame"),
              "Run one SCF and return the analytic nuclear forces "
              "F = -dE/dR — the negative gradient of the total energy with "
@@ -264,6 +266,23 @@ void bind_single_point(
             [](Handle& self, bool enabled) { self.method.mpi = enabled; },
             "Collective HF J/K on initialized MPI_COMM_WORLD; all ranks must "
             "participate.")
+        .def_prop_rw(
+            "ecp", [](const Handle& self) { return self.method.ecp; },
+            [](Handle& self, const std::string& family) {
+                if (!family.empty())
+                    ATV::cpu::scf::EcpPotential::family_table(family);
+                self.method.ecp = family;
+            },
+            "Effective core potential family for the next solve. Set "
+            "'def2-ECP' or use the empty string for the orbital basis "
+            "default. Atoms without a family entry retain all electrons.")
+        .def_prop_ro(
+            "electron_count",
+            [](const Handle& self) {
+                return self.method.determinant().n_electrons_total();
+            },
+            "Electron count of the last determinant after core removal "
+            "and molecular charge, zero before the first solve.")
         .def_prop_rw(
             "init_guess",
             [](const Handle& self) {
@@ -401,9 +420,12 @@ auto run_ci(Method& method, nb::object frame) {
 void bind_scf(nb::module_& m) {
 
 #ifdef ATV_HAS_HF
+    using ATV::cpu::scf::aux_basis_name;
+    using ATV::cpu::scf::AuxBasis;
     using ATV::cpu::scf::MP2Result;
     using ATV::cpu::scf::MP3Result;
     using ATV::cpu::scf::RHF;
+    using ATV::cpu::scf::RI;
     using ATV::cpu::scf::RKS;
     using ATV::cpu::scf::UHF;
     using ATV::cpu::scf::UKS;
@@ -456,6 +478,37 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
+    rhf.def_prop_rw(
+        "ri",
+        [](const MethodHandle<RHF>& self) {
+            const auto mode = self.method.ri;
+            return mode == RI::None ? "none" : mode == RI::J ? "J" : "JK";
+        },
+        [](MethodHandle<RHF>& self, const std::string& mode) {
+            if (mode == "none")
+                self.method.ri = RI::None;
+            else if (mode == "J")
+                self.method.ri = RI::J;
+            else if (mode == "JK")
+                self.method.ri = RI::JK;
+            else
+                throw std::invalid_argument("ri must be 'none', 'J' or 'JK'");
+        },
+        "Use exact RHF ('none', default), fit Coulomb ('J') or fit Coulomb and "
+        "exchange ('JK'). Both fits enable RI-MP2 energies.");
+    rhf.def_prop_rw(
+        "aux_basis",
+        [](const MethodHandle<RHF>& self) {
+            return aux_basis_name(self.method.aux_basis);
+        },
+        [](MethodHandle<RHF>& self, const std::string& name) {
+            if (name != aux_basis_name(AuxBasis::Def2JKFIT))
+                throw std::invalid_argument(
+                    std::string("aux_basis must be ")
+                    + aux_basis_name(AuxBasis::Def2JKFIT));
+            self.method.aux_basis = AuxBasis::Def2JKFIT;
+        },
+        "Auxiliary basis for fitted RHF and RI-MP2 (def2-universal-jkfit).");
 
     using ATV::cpu::scf::ExcitationChannel;
     using ATV::cpu::scf::ExcitedStatesResult;
@@ -468,7 +521,9 @@ void bind_scf(nb::module_& m) {
         m, "ExcitedStatesResult",
         "Excitations in ascending energy order. Array properties return "
         "independent float64 copies.")
-        .def_ro("channel", &ExcitedStatesResult::channel)
+        .def_ro("channel", &ExcitedStatesResult::channel,
+                "Closed-shell spin channel. For unrestricted response, singlet "
+                "is a placeholder and does not imply spin purity.")
         .def_ro("tda", &ExcitedStatesResult::tda,
                 "Whether the Tamm-Dancoff approximation was used.")
         .def_ro("alda", &ExcitedStatesResult::alda,
@@ -564,7 +619,8 @@ void bind_scf(nb::module_& m) {
              "Analyze the most recent converged determinant without rerunning "
              "RHF.");
 
-    nb::class_<MP2Result>(m, "MP2Result", "Canonical RMP2 energies in Hartree.")
+    nb::class_<MP2Result>(m, "MP2Result",
+                          "Canonical or fitted RMP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
         .def_ro("e_corr", &MP2Result::e_corr)
         .def_ro("e_corr_os", &MP2Result::e_corr_os)
@@ -572,7 +628,9 @@ void bind_scf(nb::module_& m) {
         .def_ro("frozen", &MP2Result::frozen)
         .def_ro("ri", &MP2Result::ri);
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
-        m, "MP2", "Canonical MP2 on a CPU RHF reference.");
+        m, "MP2",
+        "Closed-shell MP2. Set rhf.ri to 'J' or 'JK' for RI-MP2 with the RHF "
+        "fit.");
 
     using Adc = ATV::cpu::scf::ADC<RHF>;
     using ATV::cpu::scf::IPADC2Result;
@@ -708,6 +766,32 @@ void bind_scf(nb::module_& m) {
              "Run fresh RHF and adaptive CI. Return a SelectedCIResult and "
              "publish the total in Frame units.");
 
+    using SpectralGW = ATV::cpu::scf::G0W0<RHF>;
+    using ATV::cpu::scf::G0W0Result;
+    nb::class_<G0W0Result>(
+        m, "G0W0Result",
+        "RHF and quasiparticle spectra in MO order (Hartree). Gap, IP "
+        "(-HOMO) and EA (+LUMO) are in eV. Check converged before use.")
+        .def_ro("qp_energy_ha", &G0W0Result::qp_energy_ha)
+        .def_ro("mf_energy_ha", &G0W0Result::mf_energy_ha)
+        .def_ro("n_occ", &G0W0Result::n_occ)
+        .def_ro("converged", &G0W0Result::converged)
+        .def_ro("gap_ev", &G0W0Result::gap_ev)
+        .def_ro("ip_ev", &G0W0Result::ip_ev)
+        .def_ro("ea_ev", &G0W0Result::ea_ev);
+    nb::class_<SpectralGW>(m, "G0W0",
+                           "Spectral G0W0 with direct-RPA screening on RHF.")
+        .def(
+            "__init__",
+            [](SpectralGW* self, MethodHandle<RHF>& rhf) {
+                new (self) SpectralGW(rhf.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("run", &SpectralGW::run, nb::call_guard<nb::gil_scoped_release>(),
+             "Reuse the converged RHF determinant without changing the Frame. "
+             "Return G0W0Result with converged true only if every nonlinear "
+             "root has residual below 1e-8 Hartree.");
+
     nb::class_<MethodHandle<UHF>, ATV::cpu::DriverNode> uhf(
         m, "UHF",
         "Unrestricted Hartree-Fock (UHF): the same exact-exchange mean-field "
@@ -731,7 +815,7 @@ void bind_scf(nb::module_& m) {
            "the energy change per iteration [Hartree] and the iteration cap. "
            "n_alpha - n_beta = M - 1 for spin multiplicity M = 2S + 1 "
            "(1 singlet, 2 doublet, 3 triplet), and n_alpha + n_beta must "
-           "equal the electron count N_e = sum(Z) - charge of the frame — a "
+           "equal N_e = sum(Z - N_core) - charge. An occupation "
            "mismatch raises ValueError at run() / forces(), when the frame "
            "fixes N_e. An unknown basis name raises ValueError here.")
         .def_prop_ro(
@@ -962,7 +1046,7 @@ void bind_scf(nb::module_& m) {
            "(beta) electron counts, exchange-correlation functional name, "
            "molecular charge [e], SCF tolerance on the energy change per "
            "iteration [Hartree] and the iteration cap. As for UHF, "
-           "n_alpha + n_beta must equal N_e = sum(Z) - charge, checked at "
+           "n_alpha + n_beta must equal N_e = sum(Z - N_core) - charge at "
            "run() / forces().")
         .def_prop_ro(
             "n_alpha",
@@ -981,6 +1065,23 @@ void bind_scf(nb::module_& m) {
             "(read-only).");
     bind_single_point(uks);
     bind_ks_grid(uks);
+
+    using UKSTDA = ATV::cpu::scf::TDA<UKS>;
+    nb::class_<UKSTDA>(
+        m, "UKSTDA",
+        "Spin-conserving Tamm-Dancoff response of a UKS/LSDA reference.")
+        .def(
+            "__init__",
+            [](UKSTDA* self, const MethodHandle<UKS>& mf) {
+                new (self) UKSTDA(mf.method);
+            },
+            nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](const UKSTDA& self, int n_states) { return self.run(n_states); },
+            nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
+            "Return the lowest n_states roots after UKS convergence. Dense "
+            "limit of 512 singles.");
 #else
     (void)m;
 #endif

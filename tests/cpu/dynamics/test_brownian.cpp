@@ -88,3 +88,18 @@ TEST(Brownian, ConstructorRejectsInfiniteParameters) {
     EXPECT_THROW((cpu::md::Brownian{0.5, inf}), std::invalid_argument);
     EXPECT_THROW((cpu::md::Brownian{0.5, 0.01, inf}), std::invalid_argument);
 }
+
+TEST(Brownian, LaunchAddsForceDriftOnlyDuringInitialIntegration) {
+    cpu::md::Brownian bd(0.01, 0.125, 1.25);
+    cpu::Context ctx;
+    cpu::Frame free(1), forced(1);
+    forced.span(kAtom_tag)[0] = free.span(kAtom_tag)[0] = 17;
+    forced.span(kAtom_fx)[0] = 0.5;
+    for (auto* frame : {&free, &forced})
+        bd.launch({ctx, *frame, slot_of(md::Phase::initial_integrate), 1});
+    const double x = forced.span(kAtom_x)[0];
+    EXPECT_NEAR(x - free.span(kAtom_x)[0],
+                0.0005 / ctx.units.boltzmann_constant(), 1e-12);
+    bd.launch({ctx, forced, slot_of(md::Phase::final_integrate), 1});
+    EXPECT_DOUBLE_EQ(forced.span(kAtom_x)[0], x);
+}

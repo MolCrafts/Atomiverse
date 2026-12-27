@@ -9,6 +9,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::RHF
 
+::: ATV::cpu::scf::MP2
+
+::: ATV::cpu::scf::MP2Result
+
 ::: ATV::cpu::RESPCharges
 
 ::: ATV::cpu::scf::DirectRPA
@@ -18,6 +22,10 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cpu::scf::FCI
 
 ::: ATV::cpu::scf::FCIResult
+
+::: ATV::cpu::scf::G0W0
+
+::: ATV::cpu::scf::G0W0Result
 
 After `rhf.run(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
@@ -59,6 +67,15 @@ fresh RHF without publishing probe results. The reference must describe
 canonical all-electron vacuum RHF. The analytic calculation requires a
 packed Coulomb cache within the RHF memory budget. See the
 [example](../tutorial/electronic-excitations.md#forces-on-an-excited-state).
+
+For [open-shell LSDA](../user-guide/python.md#spin-conserving-uks-excitations),
+Python `atomiverse.scf.UKSTDA(mf)` retains the UKS reference.
+After convergence, `run(n_states)` returns an owned `ExcitedStatesResult`.
+Its array properties return independent NumPy copies of the energies in eV
+(`energy_ev`), dimensionless `oscillator_strength`, and length-gauge dipoles
+(`transition_dipole_au`, shape `(n_states, 3)`, in e·Bohr).
+The `channel` value `ExcitationChannel.singlet` is a placeholder for UKS.
+Both `tda` and `alda` are true. Dipole signs depend on the eigenvector phase.
 
 ::: ATV::cpu::scf::TDDFT
 
