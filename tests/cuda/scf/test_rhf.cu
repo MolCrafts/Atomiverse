@@ -49,6 +49,14 @@ cpu::Frame make_h2o() {
 } // anonymous namespace
 
 #ifndef ATV_GPU_HIP
+TEST(RHF, RunRejectsMultipolesWithPointCharges) {
+    auto frame = make_h2o();
+    cuda::scf::RHF method{cpu::scf::BasisSet::STO3G};
+    method.point_charges.push_back({3.0, 0.0, 0.0, 1.0});
+    EXPECT_THROW(method.with_multipoles().run(frame), std::invalid_argument);
+    EXPECT_THROW(method.energy(), std::logic_error);
+}
+
 TEST(RHF, PolarizabilityRejectsEmptyVirtualSpace) {
     auto frame = make_h2o();
     cuda::scf::RHF method{cpu::scf::BasisSet::STO3G, -4};

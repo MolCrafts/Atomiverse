@@ -8,7 +8,7 @@ _row.systems.append(hf.eight_water_chain())
 _row.capability = "hf.rhf.multipoles"
 _row.cuda_only = False
 _row.participants = [p for p in _row.participants if p.backend == "cpu" or p.id == "atv.cuda"]
-_row.model.update(conv_tol_grad=1e-6, conv_tol_dm=1e-8)
+_row.model.update(conv_tol_grad=1e-6, conv_tol_dm=_row.model["conv_tol"])
 for observable, unit in (("dipole", "e Bohr"), ("quadrupole", "e Bohr^2")):
     _row.checks.append(
         Check(

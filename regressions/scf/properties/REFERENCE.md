@@ -641,10 +641,11 @@ The replay also checks the rotated vector and tensor against Rμ and RΘRᵀ.
 It requests no analytic forces and adds a 1e-6 density-change threshold.
 
 The live `rhf.multipoles` benchmark uses fresh core guesses for Cartesian
-6-31G* water and an eight-water chain (152 AOs). Both engines require
+6-31G* water and an eight-water chain (152 AOs). CPU RHF, CUDA RHF and PySCF require
 energy change below 1e-12 Ha, orbital residual below 1e-6 and Frobenius
-density change below 1e-8 within 200 cycles. The last condition uses
-PySCF’s `check_convergence` callback and RHF’s `conv_tol_dm`. Each timed
+density change below 1e-12 within 200 cycles. CUDA uses `tol` for both
+energy and density and its square root for the orbital residual. CPU RHF
+uses `conv_tol_dm` and PySCF uses a `check_convergence` callback. Each timed
 call includes the solve and both moments, without analytic forces.
 
 Run `python regressions/scf/properties/rhf_multipoles.py --cuda` to replay

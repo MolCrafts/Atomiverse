@@ -83,15 +83,36 @@ def test_with_gradient_controls_nested_forces_without_changing_moments():
     np.testing.assert_allclose(moments[1:], [moments[0]] * 2, atol=1e-12, rtol=0)
 
 
-@pytest.mark.parametrize("basis", ["STO-3G", "6-31G*", "def2-SVP"])
-def test_cuda_run_matches_cpu_moments(basis):
+@pytest.fixture
+def cuda_rhf():
     from atomiverse import scf
-    from test_scf import _make_frame
 
     if "CudaRHF" not in scf.__all__:
         pytest.skip("requires CUDA HF")
+    return scf.CudaRHF
+
+
+def test_cuda_run_refreshes_moments_and_can_disable_publication(cuda_rhf):
+    method = cuda_rhf("STO-3G").with_multipoles()
+    frame = h2_frame()
+    frame.meta["units_style"] = "metal"
+    for distance in (0.74, 1.0):
+        np.asarray(frame["atoms"]["z"])[1] = distance
+        method.run(frame)
+        np.testing.assert_allclose(frame.meta["multipole_origin"], [0, 0, distance / 2])
+        assert all(key in frame.meta for key in KEYS)
+    fresh = h2_frame()
+    fresh.meta["units_style"] = "metal"
+    method.with_multipoles(False).run(fresh)
+    assert all(key not in fresh.meta for key in KEYS)
+
+
+@pytest.mark.parametrize("basis", ["STO-3G", "6-31G*", "def2-SVP"])
+def test_cuda_run_matches_cpu_moments(basis, cuda_rhf):
+    from test_scf import _make_frame
+
     results = []
-    for cls in (av.RHF, scf.CudaRHF):
+    for cls in (av.RHF, cuda_rhf):
         frame = _make_frame(
             [8, 1, 1], [16, 1, 1], [(1, 2, 3), (1.4, 2.8, 3.4), (0.1, 2.1, 3.3)]
         )
