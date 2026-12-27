@@ -84,6 +84,11 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     const double cutoff_ry; ///< density grid cutoff [Ry].
     /// @brief RKS/UKS: PADE or PBE/PBEsol/RevPBE/RPBE.
     const cpu::xc::XCType xc;
+    /// @brief Geometry-only periodic D2 for standalone solves.
+    /// Use a periodic orthorhombic cell. Each solve evaluates the image sum
+    /// once on the solver stream. Stress includes diagonal entries only.
+    /// Bin and image tile counts must each fit a signed 32-bit index.
+    std::optional<ATV::pw::D2> d2;
 
     // ── Knobs ──────────────────────────────────────────────────────────
     int ngrids = 1; ///< multigrid levels (≥1).
@@ -136,8 +141,10 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     /// @param cutoff_ry Density grid cutoff [Ry].
     /// @param xc PADE or PBE/PBEsol/RevPBE/RPBE for either spin mode.
     /// @param subgrid_cutoffs_ry Optional descending list of coarser cutoffs [Ry].
+    /// @param dispersion Optional D2 with effective cutoff in Bohr.
     GpwDft(std::vector<cpu::gpw::Kind> kinds, double cutoff_ry,
-           cpu::xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {});
+           cpu::xc::XCType xc, std::vector<double> subgrid_cutoffs_ry = {},
+           std::optional<ATV::pw::D2> dispersion = std::nullopt);
     ~GpwDft() override;
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;

@@ -22,6 +22,7 @@
 
 #include <omp.h>
 
+#include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
@@ -210,6 +211,39 @@ TEST(Kpoints, AddNonlocalKbKForcesMatchesNormalizedGaussianGradientAtGamma) {
     EXPECT_DOUBLE_EQ(force[1][1], 0);
     EXPECT_DOUBLE_EQ(force[1][2], 0);
     EXPECT_DOUBLE_EQ(force[0][0], -force[1][0]);
+}
+
+TEST(Kpoints, GammaProjectorForceTermsDifferentiateBothPeriodicImageSums) {
+    namespace gpw = ATV::cpu::gpw::internal;
+    gpw::GpwAtom a, b;
+    a.nonlocal.push_back({0, 1 / std::sqrt(2.0), 1, {1.0}});
+    b.pos[0] = 1;
+    GridPrimitive s{1, {1, 0, 0}, {0, 0, 0}, std::pow(2 / M_PI, 0.75)};
+    b.basis = {{s}};
+    const gpw::GpwGeometry geometry({a, b}, {4, 20, 20}, 5, 1e-10, true,
+                                    gpw::GpwGridTables::none);
+    std::vector<std::array<GridBasisFunction, 3>> derivatives(1);
+    for (int axis = 0; axis < 3; ++axis)
+        derivatives[0][axis] = gpw::deriv_bf(b.basis[0], axis);
+    std::array<std::array<double, 3>, 2> force{};
+    gpw::gamma_projector_force_terms(
+        geometry, derivatives, std::array{1}, 1e-12,
+        [&](int atom, int axis, int mu, int nu, double value) {
+            EXPECT_EQ(mu, 0);
+            EXPECT_EQ(nu, 0);
+            force.at(atom).at(axis) += value;
+        });
+    // E = (Σ_T exp(−(1+T)²/2))². Transverse images are below 1e−80.
+    double overlap = 0, moment = 0;
+    for (int i = -3; i <= 3; ++i) {
+        const double x = 1 + 4 * i;
+        overlap += std::exp(-x * x / 2);
+        moment += x * std::exp(-x * x / 2);
+    }
+    EXPECT_NEAR(force[1][0], 2 * overlap * moment, 1e-13);
+    EXPECT_DOUBLE_EQ(force[0][0], -force[1][0]);
+    EXPECT_DOUBLE_EQ(force[1][1], 0);
+    EXPECT_DOUBLE_EQ(force[1][2], 0);
 }
 
 // ── sample_kpoints ────────────────────────────────────────────────────────
