@@ -28,7 +28,7 @@ NEVPT2Result nevpt2_energy(CasscfCycle& cycle) {
     if (cycle.ncore + ncas < cycle.n_mo)
         cycle.g_mo = ao2mo_full(ints.ERI, cycle.C, cycle.n_mo);
     const double correction =
-        internal::nevpt2_correction(cycle.h_mo, cycle.g_mo, cycle.ci,
+        internal::nevpt2_correction(cycle.h_mo, cycle.g_mo, cycle.ci.ground,
                                     cycle.ncore, ncas, ints.V_nuc, cycle.C);
     return {cycle.e_cas + correction,
             correction,

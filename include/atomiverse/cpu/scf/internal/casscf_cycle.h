@@ -72,8 +72,10 @@ struct CasscfCycle {
     xt::xtensor<double, 4> ijkp;
     xt::xtensor<double, 2> h_eff;
     xt::xtensor<double, 4> g_act;
-    std::optional<CasscfBfgs> bfgs;
-    CiSolution ci;
+    std::optional<internal::CasscfBfgs> bfgs;
+    internal::DenseCiWorkspace ci;
+    xt::xtensor<double, 2> density, fock;
+    xt::xtensor<double, 4> active_pair_density, pair_density;
     xt::xtensor<double, 2>
         active_density; ///< Spin-summed active 1-RDM from gradient().
     std::vector<std::pair<int, int>> pairs;

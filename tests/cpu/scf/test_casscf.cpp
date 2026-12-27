@@ -39,4 +39,38 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
                     EXPECT_NEAR(cycle.g_mo(p, q, r, s), full(p, q, r, s),
                                 1e-14);
 }
+
+TEST(CasscfCycle, GradientReusesDensityAndCiStorage) {
+    internal::IntegralWorkspace ints;
+    ints.Hcore = {{-2., 0., 0.1}, {0., -1., 0.}, {0.1, 0., 1.}};
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    RealMatrix c = xt::eye<double>(3);
+    SlaterDeterminant det(c, {-2, -1, 1}, {1, 0, 0}, 1);
+    CasscfCycle cycle(ints.view(), det, 0, 2, 2);
+    cycle.bfgs.emplace(cycle.pairs.size(), 2, 1e-12);
+    const auto storage = [&] {
+        return std::array{cycle.C.data(),
+                          cycle.ci.matrix.data(),
+                          cycle.ci.ground.c.data(),
+                          cycle.ci.work.data(),
+                          cycle.ci.eigenvalues.data(),
+                          cycle.active_density.data(),
+                          cycle.active_pair_density.data(),
+                          cycle.density.data(),
+                          cycle.pair_density.data(),
+                          cycle.fock.data()};
+    };
+    const auto initial = storage();
+    for (auto ptr : initial)
+        ASSERT_NE(ptr, nullptr);
+    for (int step = 0; step < 2; ++step) {
+        cycle.rotate();
+        cycle.casci();
+        cycle.gradient();
+        EXPECT_EQ(storage(), initial);
+        EXPECT_NEAR(cycle.density(0, 0), 2., 1e-14);
+        EXPECT_NEAR(cycle.pair_density(0, 0, 0, 0), 2., 1e-14);
+    }
+    EXPECT_LT(cycle.e_cas, -4.);
+}
 } // namespace

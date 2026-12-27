@@ -9,6 +9,7 @@
 namespace ATV::cpu::scf {
 struct CasscfCycle;
 
+namespace internal {
 struct CasscfBfgs {
     explicit CasscfBfgs(std::size_t m, std::size_t active, double tolerance)
         : inverse(xt::zeros<double>({m, m})), previous(m), step(m), y(m), hy(m),
@@ -27,4 +28,5 @@ struct CasscfBfgs {
     double last_energy = 0;
     bool have_previous = false;
 };
+} // namespace internal
 } // namespace ATV::cpu::scf

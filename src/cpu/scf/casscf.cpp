@@ -17,7 +17,6 @@
 /// - `rotate_mo` applies the stored rotation
 /// CASSCF drives both diagonal Newton and the BFGS reference for NEVPT2.
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 
@@ -31,7 +30,6 @@
 #include <utility>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV {
@@ -41,14 +39,11 @@ namespace scf {
 namespace {
 
 /// @brief Embed active RDMs into full MO space with closed-shell frozen core.
-void embed_rdms(int n_mo, int ncore, int ncas,
-                const xt::xtensor<double, 2>& act1,
+void embed_rdms(int ncore, int ncas, const xt::xtensor<double, 2>& act1,
                 const xt::xtensor<double, 4>& act2, xt::xtensor<double, 2>& g1,
                 xt::xtensor<double, 4>& g2) {
-    const std::size_t n = static_cast<std::size_t>(n_mo);
-    g1 = xt::zeros<double>({n, n});
-    const auto m = static_cast<std::size_t>(ncore + ncas);
-    g2 = xt::zeros<double>({m, m, m, m});
+    g1.fill(0);
+    g2.fill(0);
 
     // Core: γ_ii = 2.
     for (int i = 0; i < ncore; ++i)
@@ -88,13 +83,13 @@ void embed_rdms(int n_mo, int ncore, int ncas,
                         act2(u, v, x, y);
 }
 
-xt::xtensor<double, 2> generalized_fock(const xt::xtensor<double, 2>& h,
-                                        const xt::xtensor<double, 4>& g,
-                                        const xt::xtensor<double, 2>& rdm1,
-                                        const xt::xtensor<double, 4>& rdm2) {
+void generalized_fock(const xt::xtensor<double, 2>& h,
+                      const xt::xtensor<double, 4>& g,
+                      const xt::xtensor<double, 2>& rdm1,
+                      const xt::xtensor<double, 4>& rdm2,
+                      xt::xtensor<double, 2>& F) {
     const int n = static_cast<int>(h.shape(0));
-    xt::xtensor<double, 2> F = xt::zeros<double>(
-        {static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+    F.fill(0);
     const int m = static_cast<int>(rdm2.shape(0));
     for (int p = 0; p < n; ++p) {
         for (int q = 0; q < m; ++q) {
@@ -108,39 +103,6 @@ xt::xtensor<double, 2> generalized_fock(const xt::xtensor<double, 2>& h,
             F(p, q) = f;
         }
     }
-    return F;
-}
-
-/// @brief exp(K) for antisymmetric K via scaled Taylor (same as SOSCF).
-xt::xtensor<double, 2> exp_antisymmetric(const xt::xtensor<double, 2>& K) {
-    const std::size_t m = K.shape(0);
-    double fro = 0.0;
-    for (std::size_t r = 0; r < m; ++r)
-        for (std::size_t c = 0; c < m; ++c)
-            fro += K(r, c) * K(r, c);
-    fro = std::sqrt(fro);
-    int s = 0;
-    double scaled = fro;
-    while (scaled > 0.25 && s < 60) {
-        scaled *= 0.5;
-        ++s;
-    }
-    xt::xtensor<double, 2> A = K / std::pow(2.0, s);
-    xt::xtensor<double, 2> U = xt::eye<double>(m);
-    xt::xtensor<double, 2> term = U;
-    for (int k = 1; k <= 30; ++k) {
-        term = xt::linalg::dot(term, A) / static_cast<double>(k);
-        U = U + term;
-        double t_max = 0.0;
-        for (std::size_t r = 0; r < m; ++r)
-            for (std::size_t c = 0; c < m; ++c)
-                t_max = std::max(t_max, std::abs(term(r, c)));
-        if (t_max < 1e-17)
-            break;
-    }
-    for (int k = 0; k < s; ++k)
-        U = xt::linalg::dot(U, U);
-    return U;
 }
 
 /// @brief Approximate diagonal orbital Hessian for pair (p<q).
@@ -212,7 +174,7 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
             + " exceeds n_mo=" + std::to_string(n_mo));
     }
 
-    ci_dimension(ncas, n_act, n_act);
+    ci.prepare(ncas, n_act, n_act);
 
     // Non-redundant orbital pairs: core–active, active–virtual, core–virtual.
     pairs.reserve(
@@ -246,17 +208,59 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
     g_mo.resize({n, m, m, m});
     h_eff.resize({na, na});
     g_act.resize({na, na, na, na});
+    if (!pairs.empty()) {
+        active_density.resize({na, na});
+        active_pair_density.resize({na, na, na, na});
+        density.resize({n, n});
+        pair_density.resize({m, m, m, m});
+        fock.resize({n, n});
+    }
 }
 
 void CasscfCycle::rotate() {
     if (!have_step)
         return;
-    C = xt::linalg::dot(C, exp_antisymmetric(K));
+    // Scaled Taylor series for exp(K). CASCI overwrites these buffers
+    // next. Both ERI intermediates fit at least ao x n_mo (ao >= n_mo).
+    using linalg::internal::gemm;
+    const int n = n_mo, ao = static_cast<int>(C.shape(0));
+    const auto size = K.size();
+    double norm2 = 0;
+    for (double x : K)
+        norm2 += x * x;
+    int scale = 0;
+    for (double norm = std::sqrt(norm2); norm > 0.25 && scale < 60; norm *= 0.5)
+        ++scale;
+    double* term = first.data();
+    double* next = second.data();
+    double* rotation = h_mo.data();
+    h_mo.fill(0);
+    for (int i = 0; i < n; ++i)
+        h_mo(i, i) = 1;
+    std::copy_n(rotation, size, term);
+    for (int k = 1; k <= 30; ++k) {
+        gemm('N', 'N', n, n, n, std::ldexp(1.0, -scale), K.data(), n, term, n,
+             0, next, n);
+        double largest = 0;
+        for (std::size_t i = 0; i < size; ++i) {
+            next[i] /= k;
+            rotation[i] += next[i];
+            largest = std::max(largest, std::abs(next[i]));
+        }
+        std::swap(term, next);
+        if (largest < 1e-17)
+            break;
+    }
+    for (int k = 0; k < scale; ++k) {
+        gemm('N', 'N', n, n, n, 1, rotation, n, rotation, n, 0, next, n);
+        std::swap(rotation, next);
+    }
+    gemm('N', 'N', n, ao, n, 1, rotation, n, C.data(), n, 0, term, n);
+    std::copy_n(term, C.size(), C.data());
     have_step = false;
 }
 
 void CasscfCycle::casci() {
-    const auto start = LogClock::now();
     // The CI and generalized Fock use (pk|ij) with only p unrestricted.
     // Contract three leading AO indices into the core + active block,
     // then leave the full MO index contiguous for the last product.
@@ -284,7 +288,6 @@ void CasscfCycle::casci() {
     gemm('N', 'N', n_mo, m * m * m, n, 1, C.data(), n_mo, third.data(), n, 0,
          ijkp.data(), n_mo);
     g_mo.assign(xt::transpose(ijkp, {3, 2, 0, 1}));
-    const auto transformed = LogClock::now();
 
     // Frozen-core energy (closed-shell).
     double e_core = ints.V_nuc;
@@ -313,11 +316,8 @@ void CasscfCycle::casci() {
         }
     }
 
-    const auto solve = LogClock::now();
-    ci = dense_ci_solve(h_eff, g_act, e_core, n_act, n_act);
-    e_cas = ci.energy;
-    ATV_DEBUG("[casci] transform_ms={:.4f} ci_ms={:.4f}",
-              elapsed_ms(start, transformed), elapsed_ms(solve));
+    ci.solve(h_eff, g_act, e_core);
+    e_cas = ci.ground.energy;
 }
 
 void CasscfCycle::gradient() {
@@ -329,20 +329,17 @@ void CasscfCycle::gradient() {
         return;
     }
 
-    xt::xtensor<double, 4> act2;
-    make_rdm12(ci, ncas, active_density, act2);
-
-    xt::xtensor<double, 2> g1;
-    xt::xtensor<double, 4> g2;
-    embed_rdms(n_mo, ncore, ncas, active_density, act2, g1, g2);
-    const xt::xtensor<double, 2> F = generalized_fock(h_mo, g_mo, g1, g2);
+    make_rdm12(ci.ground, ncas, active_density, active_pair_density);
+    embed_rdms(ncore, ncas, active_density, active_pair_density, density,
+               pair_density);
+    generalized_fock(h_mo, g_mo, density, pair_density, fock);
 
     gmax = 0.0;
     for (std::size_t k = 0; k < pairs.size(); ++k) {
         const int p = pairs[k].first;
         const int q = pairs[k].second;
         // grad = 2(F_pq − F_qp). dE/dκ = −grad for κ = K_qp.
-        grad[k] = 2.0 * (F(p, q) - F(q, p));
+        grad[k] = 2.0 * (fock(p, q) - fock(q, p));
         if (!std::isfinite(grad[k]))
             throw std::runtime_error("CASSCF: nonfinite orbital gradient");
         gmax = std::max(gmax, std::abs(grad[k]));
@@ -356,12 +353,11 @@ void CasscfCycle::gradient() {
 
     // Diagonal Newton, applied on the next rotate. A converged gradient
     // is published before the step is taken.
-    const auto n = static_cast<std::size_t>(n_mo);
-    K = xt::zeros<double>({n, n});
+    K.fill(0);
     for (std::size_t k = 0; k < pairs.size(); ++k) {
         const int p = pairs[k].first;
         const int q = pairs[k].second;
-        const double H = approx_hess(F, g1, p, q);
+        const double H = approx_hess(fock, density, p, q);
         // κ = K_qp. dE/dκ = −grad, so κ = −(dE/dκ)/H = grad/H.
         double kap = grad[k] / H;
         // Trust: |κ| ≤ 0.5.
@@ -376,7 +372,7 @@ void CasscfCycle::gradient() {
     have_step = true;
 }
 
-void CasscfBfgs::update(CasscfCycle& cycle) {
+void internal::CasscfBfgs::update(CasscfCycle& cycle) {
     const auto m = cycle.pairs.size();
     double norm2 = 0;
     for (double x : cycle.grad)

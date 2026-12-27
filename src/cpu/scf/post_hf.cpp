@@ -774,15 +774,11 @@ NEVPT2Result NEVPT2<Method>::run(Frame& frame, int ncas, int nelecas) {
         throw std::invalid_argument(
             "NEVPT2: determinant strings support at most 64 spatial orbitals");
     cycle.bfgs.emplace(cycle.pairs.size(), ncas, mf.tol);
-    const auto start = LogClock::now();
     const auto cas = reference.iterate(frame, Reference::Write::None,
                                        reference.max_macro, nullptr, {});
-    const auto pt2 = LogClock::now();
-    auto result = nevpt2_energy(cycle);
-    ATV_INFO("[nevpt2] macro={} gradient={:.3e} casscf_ms={:.3f} pt2_ms={:.3f}",
-             cas.iterations, cycle.residual(), elapsed_ms(start, pt2),
-             elapsed_ms(pt2));
-    return result;
+    ATV_INFO("[nevpt2] macro={} gradient={:.3e}", cas.iterations,
+             cycle.residual());
+    return nevpt2_energy(cycle);
 }
 
 template <typename Method>
