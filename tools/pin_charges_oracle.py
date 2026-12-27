@@ -142,13 +142,9 @@ def fit_esp(pts_ang, v, coords_ang, q_tot):
     return sol[:natm], rinv @ sol[:natm] - v
 
 
-def pin_lowdin(mf):
-    """Print ordinary Löwdin populations in the unit-normalized AO basis."""
+def lowdin_populations(mf):
+    """Return normalized Löwdin atomic charges, spins and AO diagnostics."""
     mol = mf.mol
-    print(f"PySCF {pyscf.__version__} {type(mf).__name__} {mol.basis} "
-          f"cart={mol.cart} nelec={mol.nelec} guess={mf.init_guess} "
-          f"tol={mf.conv_tol} converged={mf.converged} E={float(mf.e_tot)!r} Ha")
-    print("Geometry [Angstrom]", mol.atom)
     if not mf.converged:
         raise RuntimeError("SCF did not converge")
     s = mf.get_ovlp()
@@ -166,9 +162,22 @@ def pin_lowdin(mf):
         spin = np.zeros_like(q)
         ao_spin = np.zeros_like(pop)
     else:
-        (alpha, beta), q = scf.uhf.mulliken_pop(mol, dm, identity, verbose=0)
-        pop = alpha + beta
+        pop, q = scf.uhf.mulliken_pop(mol, dm, identity, verbose=0)
         ao_spin, spin = scf.uhf.mulliken_spin_pop(mol, dm, identity, verbose=0)
+    return q, spin, dm, pop, ao_spin
+
+
+def pin_lowdin(mf):
+    """Print ordinary Löwdin populations in the unit-normalized AO basis."""
+    mol = mf.mol
+    print(f"PySCF {pyscf.__version__} {type(mf).__name__} {mol.basis} "
+          f"cart={mol.cart} nelec={mol.nelec} guess={mf.init_guess} "
+          f"tol={mf.conv_tol} converged={mf.converged} E={float(mf.e_tot)!r} Ha")
+    print("Geometry [Angstrom]", mol.atom)
+    q, spin, dm, pop, ao_spin = lowdin_populations(mf)
+    if dm.ndim == 3:
+        alpha, beta = pop
+        pop = alpha + beta
         print("AO alpha, beta", alpha.tolist(), beta.tolist())
         # OH has a degenerate pi pair. Keep its coherence for axis alignment.
         px, py = mol.search_ao_label(r"2p[xy]")

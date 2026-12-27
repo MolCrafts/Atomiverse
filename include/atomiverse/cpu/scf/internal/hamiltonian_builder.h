@@ -72,14 +72,13 @@ class HamiltonianBuilder {
     ///                   `ri != RI::None` throws (J route is exclusive).
     /// @param cfmm_order Multipole truncation order p for CFMM (default 10).
     /// @param cfmm_threshold Extent threshold ε_thr for CFMM (default 1e-9).
-    /// @param restricted Use tighter screening for restricted KS energy differences.
     void prepare(const internal::IntegralView& integrals, bool is_hf,
                  GridLevel grid_level, int n_radial, int n_angular,
                  const MolecularGrid* fixed_grid, RI ri = RI::None,
                  AuxBasis aux_basis = AuxBasis::Def2JKFIT,
                  Coulomb coulomb = Coulomb::Direct, int cfmm_order = 10,
                  double cfmm_threshold = 1e-9, double max_memory_mb = 4000.0,
-                 bool mpi = false, bool restricted = false);
+                 bool mpi = false);
 
     /// Exact J/K in the working AO basis for several densities in one
     /// integral pass, also for nonsymmetric spin blocks (incremental per

@@ -41,7 +41,12 @@ BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
+Bands = _cpp.Bands
+BandsResult = _cpp.BandsResult
+Dos = _cpp.Dos
+DosResult = _cpp.DosResult
 __all__ = [
+    "Bands", "BandsResult", "Dos", "DosResult",
     "D2", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
     "BerryPolarization", "BerryPolarizationResult",
     "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
