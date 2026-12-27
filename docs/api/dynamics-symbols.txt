@@ -24,6 +24,8 @@
 ::: ATV::cpu::md::FixFreeze
 ::: ATV::cpu::md::FixGravity
 ::: ATV::cpu::md::FixLincs
+::: ATV::cpu::md::FixLineForce
+::: ATV::cpu::md::FixPlaneForce
 ::: ATV::cpu::md::FixSettle
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
@@ -53,6 +55,7 @@
 ::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairMieCut
+::: ATV::cpu::PairTable
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::HRemd
 ::: ATV::cpu::path::Pimd

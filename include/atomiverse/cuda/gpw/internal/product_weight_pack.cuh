@@ -145,7 +145,7 @@ class ProductWeightPackDevice {
     const DevicePrimRef* d_prims_ = nullptr;
     const DevicePrimContrib* d_contribs_ = nullptr;
     double* d_V_ = nullptr;      ///< One column-major matrix per cell.
-    double* d_reduce_ = nullptr; ///< Frobenius block sums and result.
+    double* d_reduce_ = nullptr; ///< single double for frobenius reduction.
 };
 
 /// @brief Host→device geometry conversion (one product).

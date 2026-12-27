@@ -73,6 +73,19 @@ TEST(PwSubspace, InitSubspaceCompletesReflectedKineticPairs) {
     }
 }
 
+TEST(PwSubspace, InitSubspacePadsKineticSphereBySurfaceArea) {
+    GVectorList modes{};
+    modes.g.resize(32);
+    for (int i = 0; i < 32; ++i)
+        modes.ekin.push_back(31 - i);
+    std::vector<std::complex<ATV::AccReal>> basis, seeds;
+    // Eight roots plus three shells of four directions each.
+    ASSERT_EQ(init_subspace(modes, {}, {}, {}, 8, basis, &seeds), 20);
+    ASSERT_EQ(seeds.size(), 20 * 32);
+    for (int b = 0; b < 20; ++b)
+        EXPECT_EQ(seeds[b * 32 + 31 - b], std::complex<ATV::AccReal>(1));
+}
+
 TEST(PwSubspace, OrthonormalizeCompactsDependentColumnsAcrossPanels) {
     using Complex = std::complex<ATV::AccReal>;
     const Complex i{0, 1};

@@ -4,7 +4,6 @@
 ::: ATV::cuda::ChelpgCharges::fit
 ::: ATV::cuda::ElectrodeChargeObserver
 ::: ATV::cuda::Evaluate
-::: ATV::cuda::gpw::GpwDft
 ::: ATV::cuda::lowdin_charge
 ::: ATV::cuda::lowdin_spin
 ::: ATV::cuda::LowdinOutputs
@@ -12,6 +11,7 @@
 ::: ATV::cuda::mc::TranslateMove
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit
+::: ATV::cuda::path::Pimd
 ::: ATV::cuda::PathDriver
 ::: ATV::cuda::scf::CCSD< RHF >
 ::: ATV::cuda::scf::D3BJ

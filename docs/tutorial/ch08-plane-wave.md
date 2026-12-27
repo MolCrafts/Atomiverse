@@ -209,6 +209,58 @@ exposes `mix_beta` and `pulay_depth`.
 **6. Convergence.** Measured by the RMS change in density; a short warmup
 suppresses false convergence from the initial guess.
 
+### Forces with an initially empty spin channel
+
+A multiplicity of two starts one H atom with an empty minority channel.
+With first-order Methfessel–Paxton (MP1) smearing, both spin spectra share
+a chemical potential and the final moment can change. MP1 permits negative
+occupations. Request three extra bands to solve four per spin, including
+the nominally empty states.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import GthPseudopotential, PW
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
+))
+atoms = molpy.Block()
+for key, value in zip("xyz", (1.2, 1.1, 1.0)):
+    atoms.insert(key, np.array([value]))
+atoms.insert("mass", np.array([1.008]))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+frame["atoms"] = atoms
+
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
+        ecut_ry=6.0, k_mesh=1, xc="PBE")
+pw.spin_polarized = True
+pw.multiplicity = 2
+pw.smearing = "methfessel_paxton"
+pw.mp_order = 1
+pw.degauss = 0.04  # Ry
+pw.extra_bands = 3
+pw.fft_grid = [72, 72, 72]
+pw.mix_beta = 0.35
+pw.max_iter = 250
+pw.tol = 1e-9
+forces = pw.forces(frame)  # eV/Å
+result = pw.last_result
+print(result.converged, result.energy_ha, result.magnetization, forces)
+```
+
+The force calculation starts each spin and k point from its own SCF
+orbitals and independent trial vectors. It checks every requested orbital
+against the final Hamiltonian. Check `result.converged` separately.
+
+For collinear MP1 the far tails follow Quantum ESPRESSO 7.6. Even a
+minority population too small to change the printed magnetization can
+contain negative weights. A fully polarized starting guess does not fix
+the final spin. See the [periodic DFT roadmap](../roadmap/dft.md) for the
+validated cases and stress limits.
+
 ## Ewald summation and the total energy
 
 The ion-ion Coulomb sum is only conditionally convergent. The **3D Ewald

@@ -1,27 +1,24 @@
 /// @file Periodic GPW on a borrowed molpy Frame.
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
+#include "result_array.h"
 #include "xc_names.h"
 
 #include <nanobind/stl/array.h>
-#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 #include <stdexcept>
-#include <type_traits>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/gpw/bands_dos.h"
 #include "atomiverse/cpu/gpw/gpw_solver.h"
-
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-#include "atomiverse/cuda/gpw/gpw_solver.cuh"
-#endif
+#include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 
 namespace {
 using namespace ATV::cpu::gpw;
@@ -29,9 +26,9 @@ using namespace ATV::cpu::gpw;
 // Keep Python results independent of the next solve without copying AO matrices.
 struct Summary {
     double e_total;
-    double e_disp;
     bool converged;
     int iters;
+    std::vector<double> mulliken_spin;
 
     decltype(GpwResult::k_frac) k_frac;
     decltype(GpwResult::k_weights) k_weights;
@@ -42,29 +39,27 @@ struct Summary {
     std::vector<std::size_t> fixed_rks_columns;
 
     explicit Summary(const GpwResult& r)
-        : e_total(r.e_total), e_disp(r.e_disp), converged(r.converged),
-          iters(r.iters), k_frac(r.k_frac), k_weights(r.k_weights),
-          eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k),
-          f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns()) {}
+        : e_total(r.e_total), converged(r.converged), iters(r.iters),
+          mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
+          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta),
+          f_k(r.f_k), f_k_beta(r.f_k_beta),
+          fixed_rks_columns(r.fixed_rks_columns()) {}
 };
 
 // A native build infers n_occ only once. Track the species used for that
 // inference and invalidate it before every rebuild, including failed ones.
-template <class Method>
 struct PeriodicGpw {
-    Method solver;
+    GpwDft solver;
     std::vector<int> species;
 
     PeriodicGpw(std::vector<Kind> kinds, double cutoff, const std::string& xc,
                 double tol, int max_iter, int depth, double eps,
-                std::optional<ATV::pw::D2> dispersion, std::array<bool, 3> axes,
-                std::array<int, 3> mesh = {1, 1, 1},
-                std::vector<std::array<double, 3>> points = {},
-                std::vector<double> weights = {}, int alpha = 0, int beta = 0,
-                double width = 0, int extra = 0, double mix = 0.5,
-                double residual = 1e-5, bool grid_local = true)
-        : solver(std::move(kinds), cutoff, xc_from_name(xc), {},
-                 std::move(dispersion)) {
+                std::array<int, 3> mesh,
+                std::vector<std::array<double, 3>> points,
+                std::vector<double> weights, int alpha, int beta, double width,
+                int extra, double mix, double residual, bool grid_local,
+                bool gamma_centered, bool time_reversal)
+        : solver(std::move(kinds), cutoff, xc_from_name(xc)) {
         require_gpw_xc(solver.xc);
         if (solver.kinds.empty())
             throw std::invalid_argument("Supply at least one Kind");
@@ -78,34 +73,34 @@ struct PeriodicGpw {
             throw std::invalid_argument(
                 "Require positive finite cutoff_ry, tol and max_iter, "
                 "diis_depth >= 0 and 0 < eps_default < 1");
-        solver.stress_axes = axes;
-        if constexpr (std::is_same_v<Method, GpwDft>) {
-            if (std::any_of(mesh.begin(), mesh.end(),
-                            [](int n) { return n < 1; })
-                || points.size() != weights.size() || alpha < 0 || beta < 0
-                || !std::isfinite(width) || width < 0 || extra < 0
-                || !(mix > 0 && mix <= 1))
-                throw std::invalid_argument(
-                    "Require positive mesh dimensions, one weight per point, "
-                    "nonnegative occupations, smearing and extra bands, and 0 "
-                    "< "
-                    "mix <= 1");
-            std::copy(mesh.begin(), mesh.end(), solver.k_mesh);
-            if (!std::isfinite(residual) || residual <= 0)
-                throw std::invalid_argument(
-                    "Require positive finite residual_tol");
-            solver.residual_tol = residual;
-            solver.k_points = std::move(points);
-            solver.k_point_weights = std::move(weights);
-            solver.n_alpha = alpha;
-            solver.n_beta = beta;
-            solver.extra_bands = extra;
-            solver.mix = mix;
-            solver.local_pp_on_grid = grid_local;
-            if (width > 0) {
-                solver.smearing = ATV::electronic::Smearing::fermi_dirac;
-                solver.degauss = width;
-            }
+        if (std::any_of(mesh.begin(), mesh.end(), [](int n) { return n < 1; })
+            || points.size() != weights.size() || alpha < 0 || beta < 0
+            || !std::isfinite(width) || width < 0 || extra < 0
+            || !(mix > 0 && mix <= 1))
+            throw std::invalid_argument(
+                "Require positive mesh dimensions, one weight per point, "
+                "nonnegative occupations, smearing and extra bands, and 0 < "
+                "mix <= 1");
+        if (static_cast<long long>(alpha) + beta
+            > std::numeric_limits<int>::max())
+            throw std::invalid_argument(
+                "n_alpha + n_beta exceeds the supported electron count");
+        std::copy(mesh.begin(), mesh.end(), solver.k_mesh);
+        if (!std::isfinite(residual) || residual <= 0)
+            throw std::invalid_argument("Require positive finite residual_tol");
+        solver.residual_tol = residual;
+        solver.k_gamma_centered = gamma_centered;
+        solver.k_time_reversal = time_reversal;
+        solver.k_points = std::move(points);
+        solver.k_point_weights = std::move(weights);
+        solver.n_alpha = alpha;
+        solver.n_beta = beta;
+        solver.extra_bands = extra;
+        solver.mix = mix;
+        solver.local_pp_on_grid = grid_local;
+        if (width > 0) {
+            solver.smearing = ATV::electronic::Smearing::fermi_dirac;
+            solver.degauss = width;
         }
         solver.tol = tol;
         solver.max_iter = max_iter;
@@ -123,7 +118,7 @@ struct PeriodicGpw {
             const int* z = work.span(ATV::kAtom_atomic_number);
             if (species.empty())
                 throw std::logic_error(
-                    "Call build(frame) before run or forces");
+                    "Call build(frame) before run, forces or stress");
             if (!std::equal(species.begin(), species.end(), z,
                             z + work.nlocal()))
                 throw std::invalid_argument(
@@ -133,152 +128,12 @@ struct PeriodicGpw {
     }
 };
 template <class Spectrum>
-auto compute_spectrum(const Spectrum& spectrum, PeriodicGpw<GpwDft>& method,
+auto compute_spectrum(const Spectrum& spectrum, PeriodicGpw& method,
                       nb::object frame) {
     auto ref = borrow_molpy_frame(frame);
     auto work = method.import_frame(*ref);
     nb::gil_scoped_release release;
     return spectrum.compute(method.solver, work);
-}
-template <class Method>
-void bind_method(nb::module_& m, const char* name) {
-    using Handle = PeriodicGpw<Method>;
-    nb::class_<Handle> method(
-        m, name,
-        std::is_same_v<Method, GpwDft>
-            ? "Periodic GPW with one "
-              "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is "
-              "the "
-              "Gaussian screening threshold. k_points and k_point_weights "
-              "override "
-              "the symmetry-reduced k_mesh. Set n_alpha and n_beta for UKS and "
-              "degauss_ry > 0 for Fermi-Dirac smearing. residual_tol bounds "
-              "the "
-              "SCF "
-              "commutator residual. Set local_pp_on_grid=False for analytic "
-              "short-range GTH integration. With k-points this selects "
-              "screened "
-              "Gaussian products for density and potential integration. "
-              "dispersion accepts atomiverse.pw.D2 with an inclusive cutoff in "
-              "Bohr. stress_axes selects x, y and z."
-            : "Neutral closed-shell periodic Γ GPW with fixed occupations and "
-              "one "
-              "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is "
-              "the "
-              "Gaussian screening threshold. dispersion accepts "
-              "atomiverse.pw.D2 "
-              "with an inclusive cutoff in Bohr. stress_axes selects x, y and "
-              "z.");
-
-    if constexpr (std::is_same_v<Method, GpwDft>) {
-        method.def(
-            nb::init<std::vector<Kind>, double, const std::string&, double, int,
-                     int, double, std::optional<ATV::pw::D2>,
-                     std::array<bool, 3>, std::array<int, 3>,
-                     std::vector<std::array<double, 3>>, std::vector<double>,
-                     int, int, double, int, double, double, bool>(),
-            nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
-            nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
-            nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
-            nb::arg("dispersion") = nb::none(),
-            nb::arg("stress_axes") = std::array<bool, 3>{true, true, true},
-            nb::arg("k_mesh") = std::array<int, 3>{1, 1, 1},
-            nb::arg("k_points") = std::vector<std::array<double, 3>>{},
-            nb::arg("k_point_weights") = std::vector<double>{},
-            nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
-            nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
-            nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5,
-            nb::arg("local_pp_on_grid") = true);
-    } else {
-        method.def(
-            nb::init<std::vector<Kind>, double, const std::string&, double, int,
-                     int, double, std::optional<ATV::pw::D2>,
-                     std::array<bool, 3>>(),
-            nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
-            nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
-            nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
-            nb::arg("dispersion") = nb::none(),
-            nb::arg("stress_axes") = std::array<bool, 3>{true, true, true});
-    }
-    method
-        .def_prop_ro("xc",
-                     [](const Handle& self) { return xc_name(self.solver.xc); })
-        .def_prop_ro(
-            "last_result",
-            [](const Handle& self) {
-                return Summary(self.solver.last_result());
-            },
-            "Spectrum and energy snapshot of the most recent SCF.")
-        .def(
-            "build",
-            [](Handle& self, nb::object frame) {
-                auto ref = borrow_molpy_frame(frame);
-                self.species.clear();
-                auto work = self.import_frame(*ref, true);
-                const int* z = work.span(ATV::kAtom_atomic_number);
-                self.solver.n_occ = 0;
-                nb::gil_scoped_release release;
-                self.solver.build(work);
-                self.species.assign(z, z + work.nlocal());
-            },
-            nb::arg("frame"),
-            "Validate the periodic orthorhombic cell and infer unset "
-            "restricted "
-            "occupations. Rebuild if atomic numbers change.")
-        .def(
-            "run",
-            [](Handle& self, nb::object frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = self.import_frame(*ref);
-                {
-                    nb::gil_scoped_release release;
-                    self.solver.run(work);
-                }
-                ATV::cpu::to_molpy(work, *ref);
-                return Summary(self.solver.last_result());
-            },
-            nb::arg("frame"),
-            "Return a GpwResult and publish energy in Frame units. Check "
-            "converged before using the energy.")
-        .def(
-            "stress",
-            [](Handle& self, nb::object frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = self.import_frame(*ref);
-                std::array<double, 6> sigma;
-                {
-                    nb::gil_scoped_release release;
-                    sigma = self.solver.stress(work);
-                }
-                ATV::cpu::to_molpy(work, *ref);
-                return sigma;
-            },
-            nb::arg("frame"),
-            "Return mechanical stress (xx, yy, zz, xy, xz, yz) in eV/Å³. "
-            "Shear and disabled axes are zero.")
-        .def(
-            "forces",
-            [](Handle& self, nb::object frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = self.import_frame(*ref);
-                std::vector<double> flat;
-                {
-                    nb::gil_scoped_release release;
-                    self.solver.forces(work);
-                    const auto x = work.span(ATV::kAtom_fx);
-                    const auto y = work.span(ATV::kAtom_fy);
-                    const auto z = work.span(ATV::kAtom_fz);
-                    flat.reserve(3 * work.nlocal());
-                    for (int i = 0; i < work.nlocal(); ++i)
-                        flat.insert(flat.end(), {x[i], y[i], z[i]});
-                }
-                ATV::cpu::to_molpy(work, *ref);
-                return to_force_array(flat);
-            },
-            nb::arg("frame"),
-            "Run one SCF, publish energy and forces in Frame units and return "
-            "an independent (N, 3) array in eV/Å. Raises RuntimeError on "
-            "nonconvergence.");
 }
 } // namespace
 
@@ -304,9 +159,10 @@ void bind_gpw(nb::module_& m) {
         "Independent SCF snapshot. Multi-k eps_k and eps_k_beta are in Ha. f_k "
         "and f_k_beta are empty for fixed occupations.")
         .def_ro("e_total", &Summary::e_total, "Total energy in Hartree.")
-        .def_ro("e_disp", &Summary::e_disp,
-                "Dispersion contribution included in e_total, in Hartree.")
         .def_ro("converged", &Summary::converged, "Whether the SCF converged.")
+        .def_ro("mulliken_spin", &Summary::mulliken_spin,
+                "Alpha minus beta Mulliken populations in electrons, in atom "
+                "order. Empty for RKS.")
         .def_ro("k_frac", &Summary::k_frac)
         .def_ro("k_weights", &Summary::k_weights)
         .def_ro("eps_k", &Summary::eps_k)
@@ -317,10 +173,146 @@ void bind_gpw(nb::module_& m) {
                 "Doubly occupied columns per fixed RKS mesh point. Empty for "
                 "Gamma-only, UKS or smeared calculations.")
         .def_ro("iters", &Summary::iters, "SCF iteration count.");
-    bind_method<GpwDft>(m, "GpwDft");
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
-    bind_method<ATV::cuda::gpw::GpwDft>(m, "CudaGpwDft");
-#endif
+    nb::class_<PeriodicGpw>(
+        m, "GpwDft",
+        "Periodic GPW with one "
+        "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is the "
+        "Gaussian screening threshold. Set k_gamma_centered=True to include "
+        "Gamma on even mesh axes and k_time_reversal=False to retain the full "
+        "mesh instead of combining inversion pairs. Explicit k_points and "
+        "k_point_weights override k_mesh without folding and require "
+        "k_gamma_centered=False. Set n_alpha and n_beta to the spin electron "
+        "counts for UKS. "
+        "At fixed Gamma occupations their sum must equal the neutral valence "
+        "count. "
+        "Two zeros infer restricted occupations. Set "
+        "degauss_ry > 0 for Fermi-Dirac smearing. residual_tol bounds the SCF "
+        "commutator residual. Set local_pp_on_grid=False for analytic "
+        "short-range GTH integration. With k-points this selects screened "
+        "Gaussian products for density and potential integration.")
+        .def(
+            nb::init<std::vector<Kind>, double, const std::string&, double, int,
+                     int, double, std::array<int, 3>,
+                     std::vector<std::array<double, 3>>, std::vector<double>,
+                     int, int, double, int, double, double, bool, bool, bool>(),
+            nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
+            nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
+            nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
+            nb::arg("k_mesh") = std::array<int, 3>{1, 1, 1},
+            nb::arg("k_points") = std::vector<std::array<double, 3>>{},
+            nb::arg("k_point_weights") = std::vector<double>{},
+            nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
+            nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
+            nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5,
+            nb::arg("local_pp_on_grid") = true,
+            nb::arg("k_gamma_centered") = false,
+            nb::arg("k_time_reversal") = true)
+        .def_prop_ro(
+            "xc",
+            [](const PeriodicGpw& self) { return xc_name(self.solver.xc); })
+        .def_prop_ro(
+            "last_result",
+            [](const PeriodicGpw& self) {
+                return Summary(self.solver.last_result());
+            },
+            "Spectrum and energy snapshot of the most recent SCF.")
+        .def(
+            "build",
+            [](PeriodicGpw& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                self.species.clear();
+                auto work = self.import_frame(*ref, true);
+                const int* z = work.span(ATV::kAtom_atomic_number);
+                self.solver.n_occ = 0;
+                nb::gil_scoped_release release;
+                const auto& m = self.solver;
+                if (m.is_uks() && m.smearing == ATV::electronic::Smearing::none
+                    && m.k_points.empty() && m.k_mesh[0] == 1
+                    && m.k_mesh[1] == 1 && m.k_mesh[2] == 1) {
+                    long long electrons = 0;
+                    for (const auto& atom :
+                         internal::GpwDftAccess::atoms_from_frame(m, work))
+                        electrons += static_cast<long long>(atom.z_val);
+                    if (static_cast<long long>(m.n_alpha) + m.n_beta
+                        != electrons)
+                        throw std::invalid_argument(
+                            "Set n_alpha + n_beta to the neutral valence "
+                            "electron count ("
+                            + std::to_string(electrons) + ")");
+                }
+                self.solver.build(work);
+                self.species.assign(z, z + work.nlocal());
+            },
+            nb::arg("frame"),
+            "Validate the periodic orthorhombic cell and infer unset "
+            "restricted "
+            "occupations. Rebuild if atomic numbers change.")
+        .def(
+            "run",
+            [](PeriodicGpw& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = self.import_frame(*ref);
+                {
+                    nb::gil_scoped_release release;
+                    self.solver.run(work);
+                }
+                ATV::cpu::to_molpy(work, *ref);
+                return Summary(self.solver.last_result());
+            },
+            nb::arg("frame"),
+            "Return a GpwResult and publish energy in Frame units. Check "
+            "converged before using the energy.")
+        .def(
+            "forces",
+            [](PeriodicGpw& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = self.import_frame(*ref);
+                std::vector<double> flat;
+                {
+                    nb::gil_scoped_release release;
+                    self.solver.forces(work);
+                    const auto x = work.span(ATV::kAtom_fx);
+                    const auto y = work.span(ATV::kAtom_fy);
+                    const auto z = work.span(ATV::kAtom_fz);
+                    flat.reserve(3 * work.nlocal());
+                    for (int i = 0; i < work.nlocal(); ++i)
+                        flat.insert(flat.end(), {x[i], y[i], z[i]});
+                }
+                ATV::cpu::to_molpy(work, *ref);
+                return to_force_array(flat);
+            },
+            nb::arg("frame"),
+            "Run one SCF, publish energy and forces in Frame units and return "
+            "an independent (N, 3) array in eV/Å. Raises RuntimeError on "
+            "nonconvergence.")
+        .def(
+            "stress",
+            [](PeriodicGpw& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = self.import_frame(*ref);
+                auto& solver = self.solver;
+                if (solver.is_uks() || !solver.k_points.empty()
+                    || solver.k_mesh[0] != 1 || solver.k_mesh[1] != 1
+                    || solver.k_mesh[2] != 1
+                    || solver.smearing != ATV::electronic::Smearing::none)
+                    throw std::invalid_argument(
+                        "GPW stress requires fixed-occupation Gamma RKS "
+                        "with the default k mesh and no explicit k points");
+                std::array<double, 6> sigma;
+                {
+                    nb::gil_scoped_release release;
+                    sigma = solver.stress(work);
+                }
+                ATV::cpu::to_molpy(work, *ref);
+                return to_vector_array(sigma);
+            },
+            nb::arg("frame"),
+            "Run fixed-occupation Gamma RKS and return compression-positive "
+            "stress (xx, yy, zz, xy, xz, yz) in eV/Å³ as an independent array. "
+            "Shear entries are zero placeholders. Publish energy and the "
+            "extensive virial (stress times volume) in the Frame's energy "
+            "units (eV for electronic, kcal/mol for real). Raises RuntimeError "
+            "on nonconvergence.");
     nb::class_<BandsResult>(m, "GpwBandsResult",
                             "Frozen levels in Hartree, ordered by path point "
                             "then band. The beta channel is empty for RKS.")

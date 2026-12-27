@@ -82,7 +82,19 @@ TEST(BondFeneExpand,
         ATV_CUDA_CHECK(cudaMemcpy(&fault, in.frame.force_fault, sizeof(fault),
                                   cudaMemcpyDeviceToHost));
         EXPECT_EQ(fault.kinds, kind);
-        EXPECT_THROW(ATV::cuda::to_cpu(in.frame, host), std::runtime_error);
+        try {
+            ATV::cuda::to_cpu(in.frame, host);
+            FAIL() << "Expected a bond fault";
+        } catch (const std::runtime_error& error) {
+            const std::string message = error.what();
+            EXPECT_EQ(message.find("GFN1"), std::string::npos);
+            EXPECT_EQ(message.find("BondFeneExpand: invalid")
+                          != std::string::npos,
+                      kind == Fault::kFeneExpandInvalid);
+            EXPECT_EQ(message.find("BondFeneExpand: overstretched")
+                          != std::string::npos,
+                      kind == Fault::kFeneExpandStretch);
+        }
         bond.destroy({in.context, in.frame});
     };
     for (double shift : {-1.5, 4.5})
