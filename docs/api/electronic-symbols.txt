@@ -1,6 +1,11 @@
 ::: ATV::cpu::ChelpgCharges
+::: ATV::cpu::gpw::Bands
+::: ATV::cpu::gpw::BandsResult
+::: ATV::cpu::gpw::Dos
+::: ATV::cpu::gpw::DosResult
 ::: ATV::cpu::gpw::GpwDft
 ::: ATV::cpu::gpw::GpwResult
+::: ATV::cpu::gpw::GpwResult::fixed_rks_columns
 ::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
@@ -18,7 +23,10 @@
 ::: ATV::cpu::pw::Dos
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
+::: ATV::cpu::NuclearSiteEngine
+::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
+::: ATV::cpu::QmmmOniom
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::BasisSet
@@ -26,6 +34,8 @@
 ::: ATV::cpu::scf::CC2Result
 ::: ATV::cpu::scf::CASCI
 ::: ATV::cpu::scf::CASCIResult
+::: ATV::cpu::scf::CASSCF
+::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
 ::: ATV::cpu::scf::CCSDResult
 ::: ATV::cpu::scf::D3BJ
@@ -100,6 +110,7 @@
 ::: ATV::pw::D3
 ::: ATV::pw::D3Damping
 ::: ATV::pw::Dispersion
+::: ATV::pw::TS
 ::: ATV::pw::kD2PbeScale
 ::: ATV::pw::kD2QeCutoffBohr
 ::: ATV::scf::RTSample

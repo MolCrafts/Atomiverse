@@ -161,7 +161,7 @@ def _shared_libraries(root: Path, *, recursive: bool = False) -> list[Path]:
                    for file in discover(pattern) if file.is_file()})
 
 
-def _correlation_totals(hf, total, correlation):
+def _correlation_totals(hf, total, correlation, *, accounting_atol=1e-10):
     values = {
         "hf_energy_hartree": float(hf),
         "energy_hartree": float(total),
@@ -169,7 +169,7 @@ def _correlation_totals(hf, total, correlation):
     }
     if (not all(math.isfinite(value) for value in values.values())
             or abs(values["energy_hartree"] - values["hf_energy_hartree"]
-                   - values["correlation_energy_hartree"]) > 1e-10):
+                   - values["correlation_energy_hartree"]) > accounting_atol):
         raise ScientificFailure("Post-HF energies are nonfinite or inconsistent")
     return values
 
@@ -342,6 +342,14 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 result = correlation.run(frame, row.model["ncas"], row.model["nelecas"])
                 if not result.converged:
                     raise NotConverged("CASSCF orbital optimization failed")
+            elif correlation_method == "CASSCF":
+                ncas, nelecas = row.model["ncas"], row.model["nelecas"]
+                correlation = post_hf_cls(solver, ncas, nelecas, row.model["orb_tol"], row.model["max_macro"])
+                result = correlation.run(frame)
+                if not result.converged or not 1 <= result.iterations <= row.model["max_macro"]:
+                    raise NotConverged("CASSCF did not converge within its macroiteration budget")
+                if (result.ncas, result.nelecas, result.ncore) != (ncas, nelecas, (ne - nelecas) // 2):
+                    raise ScientificFailure("CASSCF returned a different active space")
             elif correlation_method == "CCSD":
                 correlation = post_hf_cls(solver, **row.model["ccsd"])
                 result = correlation.run(frame)
@@ -384,7 +392,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not solver.converged() or not np.isfinite(hf_energy):
                 raise NotConverged(f"{name} did not return a finite converged SCF")
             # Full CI and NEVPT2 leave the reference energy on the Frame.
-            energy = hf_energy if correlation_method in (None, "FCI", "NEVPT2") else float(result.e_tot)
+            if correlation_method == "CASSCF":
+                energy = float(result.e_casscf)
+            else:
+                energy = hf_energy if correlation_method in (None, "FCI", "NEVPT2") else float(result.e_tot)
             frame_energy = float(frame.meta["energy"])
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
@@ -395,7 +406,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables["dipole_response"] = (directions @ alpha.T).tolist()
             if row.task == "spin_square":
                 observables["spin_square"] = _checked_spin_square(system, energy, solver.spin_square())
-            if correlation_method == "NEVPT2":
+            if correlation_method == "CASSCF":
+                observables = _correlation_totals(hf_energy, energy, result.e_corr, accounting_atol=1e-12)
+            elif correlation_method == "NEVPT2":
                 observables = _correlation_observables(
                     hf_energy, result.e_nevpt2, result.e_nevpt2 - hf_energy,
                     casscf_correlation_hartree=result.e_casscf - hf_energy,
@@ -465,7 +478,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
             if row.model.get("x2c"):
                 observed.update(x2c=solver.x2c, xuncontract=False)
-            if correlation_method == "NEVPT2":
+            if correlation_method == "CASSCF":
+                observed.update(correlation="CASSCF", ncore=result.ncore, ncas=result.ncas, nelecas=result.nelecas,
+                                macroiterations=result.iterations, orb_tol=row.model["orb_tol"])
+            elif correlation_method == "NEVPT2":
                 observed.update(correlation="NEVPT2", ncas=result.ncas, nelecas=result.nelecas,
                                 ncore=result.ncore, nvirt=result.nvirt, orbital_tol=max(solver.tol, 1e-8),
                                 casscf_energy_tol=solver.tol, active_density_tol=3 * max(solver.tol, 1e-8))
@@ -541,6 +557,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
     cc = importlib.import_module("pyscf.cc") if correlation_method == "CCSD" else None
     fci = importlib.import_module("pyscf.fci") if correlation_method == "FCI" else None
+    mcscf = importlib.import_module("pyscf.mcscf") if correlation_method in ("CASSCF", "NEVPT2") else None
     sci = importlib.import_module("pyscf.fci.selected_ci") if correlation_method == "SelectedCI" else None
     if sci is not None:
         ao2mo = importlib.import_module("pyscf.ao2mo")
@@ -561,9 +578,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     meta["comparison_class"] = "matched_accuracy"
     meta["entrypoint_path"] = getattr(engine_scf, "__file__", None)
     mrpt = importlib.import_module("pyscf.mrpt") if correlation_method == "NEVPT2" else None
-    if mrpt is not None:
-        mcscf = importlib.import_module("pyscf.mcscf")
-    post_hf = mp2 or mp3 or cc or fci or cc2 or uccsd or sci or mrpt
+    post_hf = mp2 or mp3 or cc or fci or cc2 or uccsd or sci or mrpt or mcscf
     if post_hf is not None:
         path = Path(post_hf.__file__).resolve()
         meta["binaries_sha256"][str(path)] = file_hash(path)
@@ -698,6 +713,22 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 observables = _correlation_observables(
                     energy, total, total - energy,
                     casscf_correlation_hartree=mc.e_tot - energy, pt2_hartree=pt2)
+            elif mcscf is not None:
+                correlation = mcscf.CASSCF(mf, row.model["ncas"], row.model["nelecas"])
+                correlation.conv_tol = row.model["conv_tol"]
+                correlation.conv_tol_grad = row.model["orb_tol"]
+                correlation.max_cycle_macro = row.model["max_macro"]
+                macroiterations = 0
+
+                def record_macro(env):
+                    nonlocal macroiterations
+                    macroiterations = env["imacro"]
+
+                correlation.callback = record_macro
+                total = float(correlation.kernel()[0])
+                if not correlation.converged:
+                    raise NotConverged("PySCF CASSCF failed to converge")
+                observables = _correlation_totals(energy, total, total - energy)
             elif cc is not None:
                 controls = row.model["ccsd"]
                 if mol.nao == mol.nelec[0]:
@@ -830,6 +861,11 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                                 ncore=mc.ncore, nvirt=mol.nao - mc.ncore - mc.ncas,
                                 orbital_tol=mc.conv_tol_grad, macrocycles=max(macros, default=0),
                                 casscf_energy_tol=mc.conv_tol, active_density_tol=3 * mc.conv_tol_grad,
+                                checkpoint=False)
+            elif mcscf is not None:
+                settings.update(correlation="pyscf.mcscf.CASSCF", ncore=correlation.ncore,
+                                ncas=correlation.ncas, nelecas=sum(correlation.nelecas),
+                                macroiterations=macroiterations, orb_tol=correlation.conv_tol_grad,
                                 checkpoint=False)
             elif cc is not None:
                 settings.update(correlation="pyscf.cc.CCSD", frozen=0, checkpoint=False)

@@ -6,6 +6,11 @@
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/dynamics/virtual_sites.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cuda/dynamics/fix_efield.cuh"
+#include "atomiverse/cuda/dynamics/fix_lincs.cuh"
+#include "atomiverse/cuda/dynamics/fix_rattle.cuh"
+#include "atomiverse/cuda/dynamics/fix_shake.cuh"
+#include "atomiverse/cuda/dynamics/fix_wall_lj.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/dynamics/virtual_sites.cuh"
@@ -55,10 +60,29 @@ cpu::Frame snapshot() {
         sim.on(md::Phase::post_force).add(cuda_parity::VirialDemand{}, -50);
     sim.on(md::Phase::post_integrate).add_ref(place, 100);
     sim.on(md::Phase::pre_force).add_ref(place, 50);
-    sim.on(md::Phase::post_force).add(typename Sites::Redistribute(sites), 50);
+    sim.set_observer(typename Sites::Redistribute(sites));
     sim.build();
     sim.run(f, 1);
     return f;
+}
+
+TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraints) {
+    using namespace cuda::md;
+    VirtualSites sites;
+    const auto order = [](const cuda::Component& component) {
+        for (const auto& b : component.default_bindings())
+            if (b.phase == slot_of(ATV::md::Phase::post_force))
+                return b.order;
+        ADD_FAILURE() << component.name();
+        return 0;
+    };
+    const int scatter = order(VirtualSites::Redistribute{sites});
+    EXPECT_LT(order(FixEfield{1, 0, 0}), scatter);
+    EXPECT_LT(order(FixWallLJ93{0, -1, 0, 1, 1, 3}), scatter);
+    EXPECT_LT(order(FixWallLJ126{0, -1, 0, 1, 1, 3}), scatter);
+    EXPECT_GT(order(FixLincs{.001}), scatter);
+    EXPECT_GT(order(FixShake{.001}), scatter);
+    EXPECT_GT(order(FixRattle{.001}), scatter);
 }
 
 TEST(VirtualSites, LaunchMatchesCpuWithSharedParentsAcrossPeriodicFace) {

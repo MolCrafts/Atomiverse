@@ -56,6 +56,8 @@ QmMmVdw::PairParam QmMmVdw::lookup_(int ti, int tj) const {
 
 double QmMmVdw::launch(Frame& frame, const std::vector<int>& qm_rows,
                        bool forces_requested) const {
+    if (table_.empty())
+        return 0;
     return cross(frame, qm_rows, forces_requested, 0).first;
 }
 

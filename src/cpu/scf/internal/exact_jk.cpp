@@ -15,9 +15,7 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
@@ -249,9 +247,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     if (cache) {
         eri_.assign(count, 0.0);
         if (from_dense) {
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
             for (int a = 0; a < n_; ++a)
                 for (int b = 0; b <= a; ++b) {
                     const auto ab = pair_index(a, b);
@@ -316,9 +312,7 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold) {
             return false;
         return true;
     };
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int left = 0; left < static_cast<int>(pairs_.pairs.size()); ++left)
         visit_quartets(
             pairs_, left,
@@ -359,9 +353,7 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri,
     const auto n = static_cast<std::size_t>(n_);
     const auto pairs = n * (n + 1) / 2;
     eri.resize({n, n, pairs});
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int i = 0; i < n_; ++i)
         for (int j = 0; j <= i; ++j) {
             auto* row = &eri(i, j, 0);
@@ -389,9 +381,7 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri,
         return a.schwarz == 0 || b.schwarz == 0
                || a.schwarz * b.schwarz < pairs_.threshold;
     };
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int left = 0; left < static_cast<int>(all.pairs.size()); ++left)
         visit_quartets(
             all, left,
@@ -487,9 +477,7 @@ void ExactJK::compute(std::span<const JKRequest> requests,
         return;
     }
     int nt = 1;
-#ifdef _OPENMP
     nt = omp_get_max_threads();
-#endif
     const std::size_t nn = static_cast<std::size_t>(n_) * n_;
     // Interleaved J and K densities (element-major) and their requests.
     std::vector<std::size_t> jr, kr;
@@ -517,14 +505,10 @@ void ExactJK::compute(std::span<const JKRequest> requests,
     if (!exact_jk_detail::try_contract_cached(
             pairs_, n_, rank_, ranks_, eri_, mj, mk, dj_in.data(), dk_in.data(),
             scale.data(), js, ks)) {
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
         {
             int tid = 0;
-#ifdef _OPENMP
             tid = omp_get_thread_num();
-#endif
             js[tid].assign(nn * mj, 0.0);
             ks[tid].assign(nn * mk, 0.0);
             double* jt = js[tid].data();
@@ -544,9 +528,7 @@ void ExactJK::compute(std::span<const JKRequest> requests,
 
             // As in PySCF nr_incore, schedule canonical AO-pair rows in
             // small dynamic chunks, keeping heavy rows balanced across threads.
-#ifdef _OPENMP
 #pragma omp for schedule(dynamic, 4)
-#endif
             for (std::int64_t ab = rank_;
                  ab < static_cast<std::int64_t>(n_) * (n_ + 1) / 2;
                  ab += ranks_) {

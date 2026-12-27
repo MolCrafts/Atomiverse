@@ -12,9 +12,7 @@
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {
@@ -56,9 +54,7 @@ internal::IntegralWorkspace::eri_dense(const ShellList& shells) {
     // reduction (unlike a J/K build, which ACCUMULATES and so needs one). Within
     // a single diagonal (left == right) quartet the 8-fold scatter may re-write
     // a cell, but with the identical value on the same thread — benign.
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int left = 0; left < n_bp; ++left) {
         const native::ShellBlock& A = blocks[block_pairs[left][0]];
         const native::ShellBlock& B = blocks[block_pairs[left][1]];

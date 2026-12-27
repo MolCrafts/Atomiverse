@@ -309,9 +309,9 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                 xt::xtensor<double, 4>& rdm2) {
     const std::size_t na = static_cast<std::size_t>(ncas);
     rdm1.resize({na, na});
-    rdm1.fill(0);
     rdm2.resize({na, na, na, na});
-    rdm2.fill(0);
+    rdm1.fill(0.0);
+    rdm2.fill(0.0);
     const std::size_t n_a = sol.alphas.size();
     const std::size_t n_b = sol.betas.size();
 
@@ -436,9 +436,11 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
             const std::uint64_t Aa = sol.alphas[ia];
             const std::uint64_t Bb = sol.betas[ib];
 
+            const auto oa = occ_list(Aa);
+            const auto ob = occ_list(Bb);
+
             // αα double: p,r occupied → q,s virtual (p < r, q < s for unique).
             {
-                const auto oa = occ_list(Aa);
                 xt::svector<int, 64> va;
                 for (int q = 0; q < ncas; ++q)
                     if (!(Aa & (std::uint64_t(1) << q)))
@@ -481,7 +483,6 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
             }
             // ββ double (same structure).
             {
-                const auto ob = occ_list(Bb);
                 xt::svector<int, 64> vb;
                 for (int q = 0; q < ncas; ++q)
                     if (!(Bb & (std::uint64_t(1) << q)))
@@ -519,8 +520,6 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
             }
             // αβ double: p→q (α) and r→s (β).
             {
-                const auto oa = occ_list(Aa);
-                const auto ob = occ_list(Bb);
                 for (int p : oa) {
                     for (int q = 0; q < ncas; ++q) {
                         if (Aa & (std::uint64_t(1) << q))
@@ -556,11 +555,22 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                 }
             }
 
-            // α single × β identity for 2-RDM mixed with remaining occupations
-            // is already partially covered by I=J diagonal; off-diagonal singles
-            // contribute when one spin matches:
-            // ⟨J| a†_qα a†_tτ a_uτ a_pα |I⟩ with J = α(p→q) from I.
-            for (int p : occ_list(Aa)) {
+            // A single excitation couples to each spectator in both
+            // electron orders. Only same-spin spectators contribute exchange.
+            const auto add_single = [&](int p, int q, double w,
+                                        const auto& same,
+                                        const auto& opposite) {
+                for (int r : same) {
+                    if (r == p)
+                        continue;
+                    add_same_spin(q, p, r, r, w);
+                }
+                for (int r : opposite) {
+                    rdm2(q, p, r, r) += w;
+                    rdm2(r, r, q, p) += w;
+                }
+            };
+            for (int p : oa) {
                 for (int q = 0; q < ncas; ++q) {
                     if (Aa & (std::uint64_t(1) << q))
                         continue;
@@ -572,23 +582,10 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                         continue;
                     const double cj =
                         sol.c(static_cast<std::size_t>(ja) * n_b + ib);
-                    const double w = double(sgn) * ci * cj;
-                    // Remaining α occupied (after annihilating p): couple as
-                    // a†_q a†_r a_r a_p
-                    std::uint64_t rem = Aa & ~(std::uint64_t(1) << p);
-                    while (rem) {
-                        const int r = __builtin_ctzll(rem);
-                        rem &= rem - 1;
-                        add_same_spin(q, p, r, r, w);
-                    }
-                    // Opposite spin occupied in β.
-                    for (int r : occ_list(Bb)) {
-                        rdm2(q, p, r, r) += w;
-                        rdm2(r, r, q, p) += w;
-                    }
+                    add_single(p, q, sgn * ci * cj, oa, ob);
                 }
             }
-            for (int p : occ_list(Bb)) {
+            for (int p : ob) {
                 for (int q = 0; q < ncas; ++q) {
                     if (Bb & (std::uint64_t(1) << q))
                         continue;
@@ -600,17 +597,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1,
                         continue;
                     const double cj =
                         sol.c(ia * n_b + static_cast<std::size_t>(jb));
-                    const double w = double(sgn) * ci * cj;
-                    std::uint64_t rem = Bb & ~(std::uint64_t(1) << p);
-                    while (rem) {
-                        const int r = __builtin_ctzll(rem);
-                        rem &= rem - 1;
-                        add_same_spin(q, p, r, r, w);
-                    }
-                    for (int r : occ_list(Aa)) {
-                        rdm2(q, p, r, r) += w;
-                        rdm2(r, r, q, p) += w;
-                    }
+                    add_single(p, q, sgn * ci * cj, ob, oa);
                 }
             }
         }

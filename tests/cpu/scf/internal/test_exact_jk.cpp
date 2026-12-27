@@ -20,13 +20,11 @@
 #include <gtest/gtest.h>
 #include <iterator>
 #include <numbers>
+#include <omp.h>
 #include <span>
 #include <stdexcept>
 #include <vector>
 #include <xtensor/generators/xbuilder.hpp>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -528,7 +526,6 @@ namespace {
 // the process OMP default during initialization. Honor the explicit environment
 // for these scoped qualifications and record an actual team witness.
 struct DirectThreads {
-#ifdef _OPENMP
     int previous = omp_get_max_threads(), dynamic = omp_get_dynamic();
     DirectThreads() {
         const char* value = std::getenv("OMP_NUM_THREADS");
@@ -550,7 +547,6 @@ struct DirectThreads {
         omp_set_num_threads(previous);
         omp_set_dynamic(dynamic);
     }
-#endif
 };
 void expect_spin_pin(const RealMatrix& matrix, const std::vector<double>& pin,
                      double scale = 1.0) {

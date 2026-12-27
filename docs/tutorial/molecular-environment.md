@@ -265,6 +265,55 @@ explicit or mixable coefficient contributes no LJ.
 
 ## QM/MM electrostatic embedding
 
+### Python single-point evaluation
+
+This example embeds a helium atom in the field of a positive point charge.
+The two rows use the same species and type. Only the unsigned `qm` column
+selects the region. Supply finite coordinates and explicit charges in e
+on every row, with zero classical charge on each QM atom.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 2.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("atomic_number", np.array([2, 2], np.uint64))
+atoms.insert("type_id", np.ones(2, np.uint64))
+atoms.insert("qm", np.array([1, 0], np.uint64))
+atoms.insert("charge", np.array([0.0, 0.5]))
+frame["atoms"] = atoms
+
+term = av.QmmmElectrostatic([], lj_cutoff=5.0, embed_cutoff=3.0)
+term.set_engine(av.RHF("STO-3G"))
+av.Evaluate(units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+print(term.last_qm_energy(), term.last_vdw_energy())
+print(term.last_n_links(), term.last_force_residual())
+```
+
+Use a dedicated `RHF` or `RKS` method for the relaxed calculation.
+The coupling retains it and replaces its point charges each evaluation.
+For just the bare interaction of nuclear charges with the selected sites,
+use `term.set_engine(av.NuclearSiteEngine())` instead. This diagnostic
+omits electrons and internal QM energy. All three choices return reciprocal
+forces on the selected sites and omit MM self-energy.
+
+Run on one rank with the molecule and sites in a common image. Both cutoffs
+must be positive. A non-link MM site at or within `embed_cutoff` of any
+real QM atom interacts with the entire capped region. Supply a list of
+`av.LJTypeCoeff` entries for shifted cross LJ or leave it empty as above.
+With metal units distances are in Å, energies in eV and forces in eV/Å.
+The residual sums all Frame forces immediately after embedding scatter,
+before the cross LJ term. Use the coupling alone to check force balance.
+
+### C++ composition
+
 Same shape as AIMD: one outer `MD` (or `Evaluate` / `Minimize`) and plural
 `set_evaluator`. Declare the QM region with the **`kAtomQm`** mask (0 = MM,
 1 = QM); a QM atom's element is its species `kAtom_atomic_number`, and the MM

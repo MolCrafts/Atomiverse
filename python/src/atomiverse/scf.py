@@ -15,6 +15,11 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
+After a converged molecular ``RHF`` or ``UHF`` call to ``run(frame)`` or
+``forces(frame)``, ``charges, spins = method.mulliken()`` returns independent
+float64 arrays in Frame order. Charges are in e and spins count alpha
+minus beta electrons. An unavailable result raises ``RuntimeError``.
+
 By default CPU HF uses automatic exact J/K with eightfold integral caching
 within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
@@ -195,6 +200,12 @@ Constructors
     total correlation energy and its second- and third-order contributions
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
+
+``CASSCF(rhf, ncas, nelecas[, orb_tol, max_macro])``
+    Optimize closed-shell orbitals and active-space CI coefficients.
+    The method keeps the RHF reference alive and solves it afresh on each
+    call. The read-only result reports ``e_casscf`` and ``e_corr`` in Hartree.
+    The Frame receives the optimized total in its own units. Energy only.
 
 ``DirectRPA(rhf)``
     Retains a closed-shell RHF reference. After a converged ``rhf.run(frame)``,

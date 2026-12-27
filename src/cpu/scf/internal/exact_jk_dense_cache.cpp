@@ -7,9 +7,7 @@
 #include "exact_jk_contraction.h"
 #include <xsimd/xsimd.hpp>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV::cpu::scf::internal::exact_jk_detail {
 
@@ -31,24 +29,18 @@ void contract_dense(int n, int rank, int ranks, const std::vector<double>& eri,
         p[index++] = pj[a + a * n];
     }
 
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
         int tid = 0;
-#ifdef _OPENMP
         tid = omp_get_thread_num();
-#endif
         js[tid].assign(nn, 0.0);
         double* const j = js[tid].data();
         ks[tid].assign(nn * stride, 0.0);
         double* const k = ks[tid].data();
-#ifdef _OPENMP
         // Keep the same AO rows in each partial J/K on every SCF iteration.
         // Cyclic chunks balance the triangular rows without letting worker
         // timing change the summation order of small Fock contributions.
 #pragma omp for schedule(static, 4) nowait
-#endif
         for (std::int64_t ab = rank; ab < static_cast<std::int64_t>(np);
              ab += ranks) {
             const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);

@@ -35,7 +35,7 @@ Run `python3 -B pin.py input.json` in this directory. The fixed products
 use rational arithmetic up to the radical. The offline output was
 
 ```text
-Python 3.12.16 {'units': 'metal', 'r0': 4, 'q0': 1, 'K': [1, 4], 'dt0': '1/4', 'dt_max': '3/8', 'n_min': 1, 'f_inc': '3/2', 'f_dec': '1/2', 'alpha0': '1/2', 'f_alpha': '1/2', 'caps': ['0', '1/8', '15/16']}
+Python 3.12.16 {'units': 'metal', 'r0': 4, 'q0': 1, 'K': [1, 4], 'dt0': '1/4', 'dt_max': '3/8', 'n_min': 1, 'f_inc': '3/2', 'f_dec': '1/2', 'alpha0': '1/2', 'f_alpha': '1/2', 'cg_alpha': '1/128', 'cg_stops': [31, 32, 33, 35, 63, 64, 65], 'caps': ['0', '1/8', '15/16']}
 free 0 q 1 E 4 Fx_right -4
 free 1 q 3/4 E 9/4 Fx_right -3
 free 2 q 5/16 E 25/64 Fx_right -5/4
@@ -151,6 +151,28 @@ the wrapped position from x. On failure the optimizer restores the saved
 images, coordinates, force words and scalar bundle. The snapshot costs O(N)
 work and storage. The pair ring and cluster tile traversal are unchanged.
 
+The FIRE sampler counts every submitted index on the host separately
+from enabled device polls. For a stop at move two, budget four submits
+four moves and budget 2^40 submits 32 or 64. Both require two polls.
+As a negative control, add 64 to the observed submission count in
+`replay.cpp`. The submission check must fail even with the correct energy.
+
+### OpenMM force and energy pins
+
+From the repository root, regenerate the prescribed geometries' results with
+
+```sh
+python3 -B tools/openmm_oracle/pin_cell_relax.py tools/openmm_oracle/inputs/fire_quadratic.json > regressions/minimizer/fire-quadratic/openmm.jsonl
+```
+
+OpenMM Reference evaluates each bond separately at the archived offsets
+without stepping the integrator. Its harmonic coefficient is
+200 K × 96.48533212331002 kJ/mol/nm² for the half-spring convention.
+The replay sums bond energies and concatenates forces in atom order.
+It checks these pins against the analytic states before running either
+driver. OpenMM checks the force law. The transfer matrices determine the
+trajectory.
+
 ### Public Python replay
 
 With molpy and a Python build including MINIMIZER, run these commands in
@@ -160,6 +182,11 @@ this directory.
 python3 -B pin.py input.json
 python3 -B replay.py
 ```
+
+Add `--cuda` to `replay.py` on a double-precision CUDA build to check
+the same prefixes against CPU and both references. Each JSON record names
+the device. In a scratch build set `fire.max_step = 0` in `bind_cuda.cu`
+to check that small move one fails after the free path passes.
 
 Checkpoint order, counts and termination checks also run under `python -O`.
 Compare the ten free, small and mixed lines with the first output block

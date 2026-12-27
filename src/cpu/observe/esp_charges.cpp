@@ -1,7 +1,7 @@
 #ifdef ATV_ESP_REPLAY
 #include "esp_samples.h"
 #endif
-#include "atomiverse/cpu/observe/internal/esp_units.h"
+#include "atomiverse/cpu/observe/internal/esp_grid.h"
 /// @file cpu/observe/esp_charges.cpp
 /// @brief MK / CHELPG ESP-fitted charges implementation. @see esp_charges.h
 
@@ -21,77 +21,23 @@
 namespace ATV {
 namespace cpu {
 
+internal::MkDirection internal::mk_direction(int k, int n) {
+    const double golden = kPi * (3.0 - std::sqrt(5.0));
+    const double z = 1.0 - 2.0 * (k + 0.5) / n;
+    const double phi = k * golden;
+    return {std::sqrt(std::max(0.0, std::fma(-z, z, 1.0))), std::cos(phi),
+            std::sin(phi), z};
+}
+
 namespace {
 
 using scf::MeanFieldOutputs;
 using scf::RealMatrix;
 using scf::RealVector;
 
-constexpr double kPi = 3.14159265358979323846;
-
-/// @brief Bondi vdW radius [Å] (Bondi, J. Phys. Chem. 68, 441 (1964)).
-/// @param Z Atomic number. @return Radius [Å].
-/// @throws std::invalid_argument for elements outside the table (no
-///         fallback values).
-double bondi_radius(int Z) {
-    switch (Z) {
-    case 1:
-        return 1.20;
-    case 2:
-        return 1.40;
-    case 6:
-        return 1.70;
-    case 7:
-        return 1.55;
-    case 8:
-        return 1.52;
-    case 9:
-        return 1.47;
-    case 10:
-        return 1.54;
-    case 15:
-        return 1.80;
-    case 16:
-        return 1.80;
-    case 17:
-        return 1.75;
-    case 35:
-        return 1.85;
-    default:
-        throw std::invalid_argument(
-            "esp_charges: no Bondi vdW radius tabulated for Z="
-            + std::to_string(Z));
-    }
-}
-
+using internal::bondi_radius;
 using internal::esp_data_units;
-
-struct Sites {
-    std::vector<std::array<double, 3>> pos_ang;
-    std::vector<int> z;
-
-    explicit Sites(const Frame& frame) {
-        const auto source = esp_data_units(frame);
-        const auto native = units::PhysicalUnits::from_style("electronic");
-        const units::Conversion length(source.length(), native.length());
-        const int natm = frame.nlocal();
-        const auto x = frame.span(kAtom_x);
-        const auto y = frame.span(kAtom_y);
-        const auto zc = frame.span(kAtom_z);
-        const auto type = frame.span(kAtom_atomic_number);
-        pos_ang.resize(static_cast<std::size_t>(natm));
-        z.resize(static_cast<std::size_t>(natm));
-        for (int i = 0; i < natm; ++i) {
-            auto& position = pos_ang[static_cast<std::size_t>(i)];
-            position = {length(x[i]), length(y[i]), length(zc[i])};
-            for (double coordinate : position)
-                if (!std::isfinite(coordinate))
-                    throw std::invalid_argument(
-                        "esp_charges: coordinates must be finite");
-            z[static_cast<std::size_t>(i)] = static_cast<int>(type[i]);
-        }
-    }
-};
+using internal::EspSites;
 
 double dist(const std::array<double, 3>& a, const std::array<double, 3>& b) {
     const double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
@@ -99,7 +45,8 @@ double dist(const std::array<double, 3>& a, const std::array<double, 3>& b) {
 }
 
 /// @brief QM ESP V_k = Σ_A Z_A/|R_A−r_k| − Tr(P·⟨1/|r−r_k|⟩) [Hartree/e]
-std::vector<double> qm_esp(const MeanFieldOutputs& outputs, const Sites& sites,
+std::vector<double> qm_esp(const MeanFieldOutputs& outputs,
+                           const EspSites& sites,
                            const std::vector<std::array<double, 3>>& grid_ang) {
     const auto blocks = scf::blocks_from_shells(*outputs.shells);
     auto V = scf::internal::electronic_potential(
@@ -121,7 +68,7 @@ std::vector<double> qm_esp(const MeanFieldOutputs& outputs, const Sites& sites,
 std::vector<double>
 constrained_fit(const std::vector<double>& V,
                 const std::vector<std::array<double, 3>>& grid_ang,
-                const Sites& sites, double q_tot) {
+                const EspSites& sites, double q_tot) {
     if (V.size() != grid_ang.size())
         throw std::invalid_argument(
             "esp_charges: potential samples (" + std::to_string(V.size())
@@ -133,9 +80,11 @@ constrained_fit(const std::vector<double>& V,
     ATV::internal::esp_samples = V;
 #endif
     // Design matrix column A: 1/|r_k − R_A| [1/Bohr].
-    RealMatrix rinv = xt::zeros<double>({static_cast<int>(npts), natm});
-    for (std::size_t k = 0; k < npts; ++k)
-        for (int A = 0; A < natm; ++A)
+    RealMatrix rinv =
+        RealMatrix::from_shape({npts, static_cast<std::size_t>(natm)});
+#pragma omp parallel for
+    for (int A = 0; A < natm; ++A)
+        for (std::size_t k = 0; k < npts; ++k)
             rinv(k, A) =
                 1.0
                 / (dist(grid_ang[k], sites.pos_ang[static_cast<std::size_t>(A)])
@@ -145,18 +94,31 @@ constrained_fit(const std::vector<double>& V,
     const int n = natm + 1;
     RealMatrix K = xt::zeros<double>({n, n});
     RealVector rhs = xt::zeros<double>({n});
-    // Small residuals are sensitive to rounding in long probe sums.
+    // RealMatrix is column-major. Pair adjacent columns to reuse the
+    // read of x, keeping each extended-precision sum in probe order.
+#pragma omp parallel for schedule(dynamic, 1)
     for (int a = 0; a < natm; ++a) {
-        for (int b = 0; b <= a; ++b) {
-            long double sum = 0;
-            for (std::size_t k = 0; k < npts; ++k)
-                sum += rinv(k, a) * rinv(k, b);
-            K(a, b) = K(b, a) = static_cast<double>(sum);
+        const double* x = rinv.data() + a * npts;
+        for (int b = 0; b < a; b += 2) {
+            const double* y = rinv.data() + b * npts;
+            long double first = 0, second = 0;
+            for (std::size_t k = 0; k < npts; ++k) {
+                first += x[k] * y[k];
+                second += x[k] * y[npts + k];
+            }
+            K(a, b) = K(b, a) = static_cast<double>(first);
+            K(a, b + 1) = K(b + 1, a) = static_cast<double>(second);
         }
         long double sum = 0;
         for (std::size_t k = 0; k < npts; ++k)
-            sum += rinv(k, a) * V[k];
+            sum += x[k] * V[k];
         rhs(a) = static_cast<double>(sum);
+        if (a % 2 == 0) {
+            long double diagonal = 0;
+            for (std::size_t k = 0; k < npts; ++k)
+                diagonal += x[k] * x[k];
+            K(a, a) = static_cast<double>(diagonal);
+        }
         K(a, natm) = 1.0;
         K(natm, a) = 1.0;
     }
@@ -190,7 +152,8 @@ constrained_fit(const std::vector<double>& V,
 }
 
 /// @brief Handle guard + total charge q_tot = Σ Z − N_el for the fit entries.
-double check_handle_q_tot(const MeanFieldOutputs& outputs, const Sites& sites) {
+double check_handle_q_tot(const MeanFieldOutputs& outputs,
+                          const EspSites& sites) {
     if (!outputs.result || !outputs.shells || !outputs.ready)
         throw std::invalid_argument(
             "esp_charges: null MeanFieldOutputs (did you forget "
@@ -220,7 +183,7 @@ std::vector<double> fit_molecular(const Model& model,
             value = charge(value);
         return result;
     }
-    const Sites sites{frame};
+    const EspSites sites{frame};
     const double q_tot = check_handle_q_tot(outputs, sites);
     const auto g = model.grid(frame);
     const auto V = qm_esp(outputs, sites, g);
@@ -241,7 +204,8 @@ std::vector<double> fit_supplied(std::vector<double> values,
     for (auto& point : points)
         for (auto& value : point)
             value = length(value);
-    auto result = constrained_fit(values, points, Sites{frame}, charge(q_tot));
+    auto result =
+        constrained_fit(values, points, EspSites{frame}, charge(q_tot));
     for (auto& value : result)
         value = charge.inverse(value);
     return result;
@@ -250,32 +214,27 @@ std::vector<double> fit_supplied(std::vector<double> values,
 } // namespace
 
 std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
-    const Sites sites{frame};
+    const EspSites sites{frame};
     const int natm = static_cast<int>(sites.z.size());
-    const double golden = kPi * (3.0 - std::sqrt(5.0));
 
     std::vector<std::array<double, 3>> pts;
     for (int a = 0; a < natm; ++a) {
         for (const double s : shell_scales) {
             const double r =
                 s * bondi_radius(sites.z[static_cast<std::size_t>(a)]);
-            const int n = static_cast<int>(
-                std::ceil(density_per_ang2 * 4.0 * kPi * r * r));
+            const int n = internal::mk_count(density_per_ang2, r);
             for (int k = 0; k < n; ++k) {
-                const double z = 1.0 - 2.0 * (k + 0.5) / n;
-                const double phi = k * golden;
-                const double rho = std::sqrt(std::max(0.0, 1.0 - z * z));
-                const auto& c = sites.pos_ang[static_cast<std::size_t>(a)];
-                const std::array<double, 3> p = {c[0] + r * rho * std::cos(phi),
-                                                 c[1] + r * rho * std::sin(phi),
-                                                 c[2] + r * z};
+                const auto dir = internal::mk_direction(k, n);
+                std::array<double, 3> p;
+                dir.project(r, sites.pos_ang[a].data(), p.data());
                 bool keep = true;
                 for (int b = 0; b < natm && keep; ++b) {
                     if (b == a)
                         continue;
                     const double rb =
                         s * bondi_radius(sites.z[static_cast<std::size_t>(b)]);
-                    if (dist(p, sites.pos_ang[static_cast<std::size_t>(b)])
+                    if (internal::exclusion_distance(p.data(),
+                                                     sites.pos_ang[b].data())
                         < rb)
                         keep = false;
                 }
@@ -284,12 +243,7 @@ std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const {
             }
         }
     }
-    const auto source = esp_data_units(frame);
-    const auto native = units::PhysicalUnits::from_style("electronic");
-    const units::Conversion length(native.length(), source.length());
-    for (auto& point : pts)
-        for (auto& value : point)
-            value = length(value);
+    internal::grid_to_frame_units(pts, frame);
     return pts;
 }
 
@@ -309,17 +263,10 @@ MKCharges::fit_potential(const std::vector<double>& V,
 
 std::vector<std::array<double, 3>>
 ChelpgCharges::grid(const Frame& frame) const {
-    const Sites sites{frame};
+    const EspSites sites{frame};
     const int natm = static_cast<int>(sites.z.size());
 
-    if (sites.pos_ang.empty())
-        throw std::invalid_argument("CHELPG grid requires at least one atom");
-    if (!std::isfinite(spacing_ang) || spacing_ang <= 0.0
-        || !std::isfinite(band_ang) || band_ang < 0.0)
-        throw std::invalid_argument(
-            "CHELPG grid requires finite positive spacing and finite "
-            "nonnegative padding");
-
+    internal::check_chelpg(natm, spacing_ang, band_ang);
     std::array<double, 3> lo = sites.pos_ang[0];
     std::array<double, 3> hi = sites.pos_ang[0];
     for (int a = 1; a < natm; ++a)
@@ -345,7 +292,7 @@ ChelpgCharges::grid(const Frame& frame) const {
         const double start = lo[static_cast<std::size_t>(d)] - band_ang;
         const double stop = hi[static_cast<std::size_t>(d)] + band_ang;
         for (int i = 0;; ++i) {
-            const double c = start + i * spacing_ang;
+            const double c = std::fma(double(i), spacing_ang, start);
             if (c > stop + 1e-9)
                 break;
             axes[static_cast<std::size_t>(d)].push_back(c);
@@ -360,8 +307,8 @@ ChelpgCharges::grid(const Frame& frame) const {
                 bool outside_all = true;
                 bool near_one = false;
                 for (int a = 0; a < natm; ++a) {
-                    const double d =
-                        dist(p, sites.pos_ang[static_cast<std::size_t>(a)]);
+                    const double d = internal::exclusion_distance(
+                        p.data(), sites.pos_ang[a].data());
                     if (d < rvdw[static_cast<std::size_t>(a)]) {
                         outside_all = false;
                         break;
@@ -372,12 +319,7 @@ ChelpgCharges::grid(const Frame& frame) const {
                 if (outside_all && near_one)
                     pts.push_back(p);
             }
-    const auto source = esp_data_units(frame);
-    const auto native = units::PhysicalUnits::from_style("electronic");
-    const units::Conversion length(native.length(), source.length());
-    for (auto& point : pts)
-        for (auto& value : point)
-            value = length(value);
+    internal::grid_to_frame_units(pts, frame);
     return pts;
 }
 

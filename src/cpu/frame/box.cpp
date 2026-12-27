@@ -85,6 +85,7 @@ Box& Box::operator=(const Box& other) noexcept {
     mic_q_ = other.mic_q_;
     mic_r_ = other.mic_r_;
     ortho_ = other.ortho_;
+    periodic_ = other.periodic_;
     bump_revision_();
     return *this;
 }
@@ -134,8 +135,14 @@ void Box::set_cell(const Mat3& cell) {
             }
         }
     }
-    if (!zero && !positive_diagonal)
+    if (!zero && !positive_diagonal) {
+        if (volume() > 0 && periodic_ != std::array<bool, 3>{true, true, true})
+            throw std::invalid_argument(
+                "Box: open axes require an orthorhombic cell");
         internal::mic_reduce(cell, mic_q, mic_r);
+    }
+    if (zero || volume() == 0)
+        periodic_.fill(!zero);
     cell_ = cell;
     inv_cell_ = inverse;
     face_heights_ = heights;

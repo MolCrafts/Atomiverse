@@ -14,6 +14,8 @@ void bind_rhf_polarizability(nb::class_<Handle, Options...>& rhf, Solve solve) {
         [solve](Handle& self, nb::object obj) {
             if constexpr (Check != nullptr)
                 Check();
+            if constexpr (requires { self.mark_completed(); })
+                self.completed = false;
             auto frame = borrow_molpy_frame(obj);
             auto work = ATV::cpu::from_molpy(*frame);
             const auto alpha = [&] {
@@ -22,6 +24,8 @@ void bind_rhf_polarizability(nb::class_<Handle, Options...>& rhf, Solve solve) {
             }();
             auto result = to_matrix_array({alpha.data(), alpha.size()}, 3, 3);
             ATV::cpu::to_molpy(work, *frame);
+            if constexpr (requires { self.mark_completed(); })
+                self.mark_completed();
             return result;
         },
         nb::arg("frame"),
