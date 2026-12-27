@@ -181,6 +181,7 @@ def test_spherical_gga_family(spec, task, xc, ingredients):
     elif task == "forces":
         expected.append(("water_asymmetric", 0, 0))
     elif xc == "PBEsol":
+        assert item.systems[1:] == systems("water_chain12", "water_chain16")
         parent = systems("water_chain16")[0]
         for waters, chain in zip((12, 16), item.systems[1:], strict=True):
             expected.append((f"water_chain{waters}", 0, 0))

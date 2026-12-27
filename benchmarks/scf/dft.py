@@ -55,6 +55,15 @@ def systems(*names: str) -> list[System]:
     canonical = json.loads(
         (Path(__file__).resolve().parents[1] / "systems/dft.json").read_text()
     )
+    if "water_chain12" in names:
+        chain = hf_systems("water_chain16")[0]
+        canonical["water_chain12"] = {
+            "id": "water_chain12",
+            "label": "12 parallel waters at 4 Angstrom intervals",
+            "tiers": ["performance"],
+            "atomic_numbers": chain.atomic_numbers[:36],
+            "positions_angstrom": chain.positions_angstrom[:36],
+        }
     return [
         System.model_validate(canonical[name])
         if name in canonical

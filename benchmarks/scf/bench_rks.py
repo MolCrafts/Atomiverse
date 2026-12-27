@@ -1,7 +1,7 @@
 """Closed-shell KS energies and complete analytic molecular forces."""
 
-from benchmarks.framework.specification import Method, System
-from benchmarks.scf.dft import row, systems
+from benchmarks.framework.specification import Method
+from benchmarks.scf.dft import row
 
 SPEC = Method(
     id="rks",
@@ -45,28 +45,16 @@ SPEC = Method(
                 task,
                 ["water", "water_asymmetric"]
                 if task == "forces"
-                else (["water", "water_chain16"] if xc == "PBE0" else ["water"]),
+                else {
+                    "PBEsol": ["water", "water_chain12", "water_chain16"],
+                    "PBE0": ["water", "water_chain16"],
+                }.get(xc, ["water"]),
                 basis="def2-SVP",
             )
             for xc in ["PBE", "PBEsol", "RevPBE", "RPBE", "PBE0", "CAMB3LYP"]
             for task in ["energy", "forces"]
         ],
     ],
-)
-
-_chain = systems("water_chain16")[0]
-_pbesol = next(r for r in SPEC.rows if r.id == "rks.pbesol.def2svp.energy")
-_pbesol.systems.extend(
-    [
-        System(
-            id="water_chain12",
-            label="12 parallel waters at 4 Angstrom intervals",
-            tiers=["performance"],
-            atomic_numbers=_chain.atomic_numbers[:36],
-            positions_angstrom=_chain.positions_angstrom[:36],
-        ),
-        _chain,
-    ]
 )
 
 if __name__ == "__main__":
