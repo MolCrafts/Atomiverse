@@ -1,0 +1,22 @@
+&CONTROL
+ calculation='{calc}', prefix='berry', pseudo_dir='{pseudo_dir}',
+ outdir='./', verbosity='high', {berry}
+/
+&SYSTEM
+ ibrav=0, nat={nat}, ntyp=1, ecutwfc=15, ecutrho=60,
+ nr1={grid}, nr2={grid}, nr3={grid}, nr1s={grid}, nr2s={grid}, nr3s={grid},
+ input_dft='SLA VWN', occupations='fixed', nspin={spin}, nbnd={bands},
+ nosym=.true., noinv=.true., {mag}
+/
+&ELECTRONS
+ conv_thr=1.d-10, electron_maxstep=100, mixing_beta=0.3,
+ diagonalization='david', diago_thr_init=1.d-12
+/
+ATOMIC_SPECIES
+{species}
+CELL_PARAMETERS angstrom
+{cell}
+ATOMIC_POSITIONS crystal
+{positions}
+K_POINTS automatic
+2 2 2 0 0 0

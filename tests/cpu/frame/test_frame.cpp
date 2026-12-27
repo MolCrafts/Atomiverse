@@ -688,6 +688,31 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
             EXPECT_EQ(partners(0, i), expected[i]);
         EXPECT_EQ(counts(7, 2), 0);
     }
+    {
+        cpu::Frame frame(8);
+        for (int i = 0; i < 8; ++i)
+            frame.span(kAtom_tag)[i] = 80 - 10 * i;
+        frame.rebuild_tag_index(0, 8);
+        // Two paths to 50, a fourth shell at 20 and an isolated atom at 10.
+        frame.add_bond(80, 60, 0);
+        frame.add_bond(80, 70, 0);
+        frame.add_bond(70, 40, 0);
+        frame.add_bond(70, 50, 0);
+        frame.add_bond(60, 50, 0);
+        frame.add_bond(50, 30, 0);
+        frame.add_bond(30, 20, 0);
+        frame.build_special_list();
+
+        const auto counts = frame.span(kAtom_nspecial);
+        const auto values = frame.span(kAtom_special);
+        EXPECT_EQ(counts(0, 0), 2);
+        EXPECT_EQ(counts(0, 1), 4);
+        EXPECT_EQ(counts(0, 2), 5);
+        for (int i = 0; i < 5; ++i)
+            EXPECT_EQ(values(0, i), 70 - 10 * i);
+        EXPECT_EQ(counts(6, 2), 4);
+        EXPECT_EQ(counts(7, 2), 0);
+    }
 }
 
 TEST(Frame, AddAngleRejectsUnknownEndpoint) {
