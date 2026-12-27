@@ -30,6 +30,6 @@ if __name__ == "__main__":
                           energy_hartree=energy)
             for name in ("cartesian", "initial_guess", "diis_space", "diis_start_cycle",
                          "damping", "level_shift", "max_cycle", "conv_tol", "conv_tol_grad",
-                         "iterations", "converged"):
+                         "iterations", "converged", "pyscf_diis_driver"):
                 record[name] = settings[name]
             print(json.dumps(record, allow_nan=False), flush=True)

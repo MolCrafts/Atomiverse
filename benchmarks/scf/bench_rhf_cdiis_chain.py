@@ -6,7 +6,7 @@ _chain = row("RHF", "sto3g.cdiis.chain", "energy", "STO-3G", ["water_chain16"], 
 _chain.capability = "hf.diis"
 _chain.cuda_only = False
 _chain.participants = [p for p in _chain.participants if p.backend == "cpu"]
-_chain.model.update(conv_tol_grad=1e-10, level_shift=0.0)
+_chain.model.update(conv_tol_grad=1e-10, level_shift=0.0, pyscf_diis_driver="evd")
 
 _twelve = _chain.systems[0].model_copy(deep=True)
 _twelve.id = "water_chain12"
