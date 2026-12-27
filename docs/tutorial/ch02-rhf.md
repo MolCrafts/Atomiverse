@@ -213,8 +213,10 @@ those orbitals and acts as $\lambda S$ on their virtual complement.
 this leave occupied eigenvalues unchanged and raise every virtual eigenvalue
 by exactly $\lambda$. Earlier in SCF it can change which orbitals are occupied.
 
-Atomiverse applies damping and DIIS to the physical Fock, then shifts it
-before diagonalization. RHF skips shifts with $|\lambda| \le 10^{-4}$ Ha.
+When DIIS is active, it extrapolates the unshifted Fock matrix. Atomiverse
+then applies the level shift before diagonalization. While DIIS is inactive,
+damping mixes the density obtained from diagonalization with the previous
+density. RHF skips shifts with $|\lambda| \le 10^{-4}$ Ha.
 A positive shift can suppress oscillations but can also slow convergence.
 Try 0.5 Ha on water with a core Hamiltonian guess.
 

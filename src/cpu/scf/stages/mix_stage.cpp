@@ -6,7 +6,6 @@
 #include "atomiverse/cpu/linalg/pulay.h"
 
 #include <algorithm>
-#include <cmath>
 #include <utility>
 
 #include <xtensor/core/xmath.hpp>
@@ -105,9 +104,7 @@ void MixStage::launch(const cpu::LaunchContext& ctx) {
     // its error and extrapolated the unshifted Fock) and strictly before
     // diagonalization (scf_solver.cpp:270-282). Restricted D_occ = 0.5*P
     // (occupancy-1 convention); unrestricted P_sigma is already S-idempotent.
-    const bool shift_active = std::abs(level_shift_) * (restricted_ ? 1.0 : 2.0)
-                              > internal::kLevelShiftSkipThreshold;
-    if (shift_active) {
+    if (internal::level_shift_active(level_shift_, !restricted_)) {
         auto shift = [&](RealMatrix& fock, const RealMatrix& density) {
             internal::apply_level_shift(fock, S_, density, level_shift_,
                                         !restricted_, &shift_product_,

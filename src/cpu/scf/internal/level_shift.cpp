@@ -5,8 +5,6 @@
 
 #include "atomiverse/cpu/scf/internal/level_shift.h"
 
-#include <cmath>
-
 #include "atomiverse/cpu/linalg/internal/cdiis_product.h"
 #include <limits>
 #include <stdexcept>
@@ -30,8 +28,7 @@ void apply_level_shift(const RealMatrix& F, const RealMatrix& S,
                        RealMatrix& out) {
     if (&out == &F || &out == &S || &out == &D_occ || &out == scratch)
         throw std::invalid_argument("level shift: output must be independent");
-    if (std::abs(lambda) * (coupled_spins ? 2.0 : 1.0)
-        <= kLevelShiftSkipThreshold) {
+    if (!level_shift_active(lambda, coupled_spins)) {
         out = F;
         return;
     }

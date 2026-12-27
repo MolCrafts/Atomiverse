@@ -19,7 +19,6 @@
 /// Level shift: Saunders & Hillier, Int. J. Quantum Chem. 7, 699 (1973).
 #pragma once
 
-#include <cmath>
 #include <string>
 #include <vector>
 
@@ -127,8 +126,7 @@ class MixStage : public cpu::Component {
         err_alpha_.resize({X_.shape(1), X_.shape(1)});
         if (!restricted_)
             err_beta_.resize(err_alpha_.shape());
-        if (std::abs(level_shift_) * (restricted_ ? 1. : 2.)
-            > internal::kLevelShiftSkipThreshold) {
+        if (internal::level_shift_active(level_shift_, !restricted_)) {
             shift_output_.resize(S_.shape());
             shift_product_.resize(S_.shape());
             if (restricted_)

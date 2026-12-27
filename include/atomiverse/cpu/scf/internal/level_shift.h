@@ -13,12 +13,14 @@
 /// HOMO–LUMO gap and damping occupied/virtual oscillation.
 ///
 /// Reference: V. R. Saunders & I. H. Hillier, Int. J. Quantum Chem. 7, 699
-/// (1973), DOI 10.1002/qua.560070407. Ordering parity with PySCF
-/// (scf/hf.py get_fock): damping → DIIS on the UNSHIFTED Fock → level
-/// shift → diagonalize; skipped when |λ| <= 1e-4.
+/// (1973), DOI 10.1002/qua.560070407. As in PySCF, DIIS extrapolates
+/// the unshifted Fock before the level shift and diagonalization. Atomiverse
+/// damps the resulting density only while DIIS is inactive.
 /// PySCF 2.15.1 scf/hf.py:805-825 and scf/uhf.py:get_fock, Apache-2.0.
 /// Copyright 2014-2020 The PySCF Developers. All Rights Reserved.
 #pragma once
+
+#include <cmath>
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
@@ -27,9 +29,17 @@ namespace cpu {
 namespace scf {
 namespace internal {
 
-/// @brief PySCF get_fock threshold [Hartree]: compare |lambda| for RKS,
-///        or the sum of both spin magnitudes for UKS.
+/// @brief PySCF get_fock threshold [Hartree].
 constexpr double kLevelShiftSkipThreshold = 1e-4;
+
+/// @brief Test the shift magnitude summed over the spin channels.
+/// @param lambda Shared level shift [Hartree].
+/// @param coupled_spins Count both spin channels for unrestricted methods.
+/// @return Whether the shift exceeds the PySCF threshold.
+inline bool level_shift_active(double lambda, bool coupled_spins) {
+    return std::abs(lambda) * (coupled_spins ? 2.0 : 1.0)
+           > kLevelShiftSkipThreshold;
+}
 
 /// @brief Apply the virtual-orbital level shift F + λ(S − S·D_occ·S).
 /// @param F      Fock matrix [Hartree], n × n.
