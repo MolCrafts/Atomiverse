@@ -565,15 +565,10 @@ M × M³ unfolding times C. Four contractions rotate the transformed axes
 back into chemists' order in O(M⁵) work with two M⁴ buffers. Each thread
 assembles one determinant pair using joined spin masks. The parity of
 occupied bits crossed by each successive substitution gives its sign.
-The lower triangle is mirrored for Jacobi and retained for the residual.
-
-Through D = 215 the RHF eigensolver runs on private CI matrices. For larger
-orders each round pairs disjoint columns using a rotating ring with one
-fixed index and an idle partner for odd D. For pivot b and half diagonal
-difference δ, use t = b / (δ + copysign(hypot(δ,b),δ)), c = 1/√(1+t²)
-and s = tc. Separate kernels apply A ← AJ and A ← JᵀA, accumulating
-V ← VJ. This orthogonal similarity preserves the spectrum. One sweep
-visits every pair once in O(D³) work. A sweep without a pivot exceeding
-1e-14 Ha ends rotation on device. Exhausting 32 sweeps is an error.
-The minimum diagonal selects the column of V for the independent residual
+The original Hamiltonian is retained for the residual. Through D = 215
+the RHF eigensolver runs on private CI matrices. For larger orders,
+cuSOLVER DSYEVDX diagonalizes a copy with index range [1, 1] at final
+retrieval because the library returns the eigenpair count on the host.
+Reduction to tridiagonal form still costs O(D³) with O(D²) storage, but
+only the lowest eigenvector is needed for the independent ‖Hc − Ec‖₂
 and population checks above. No determinant is discarded.
