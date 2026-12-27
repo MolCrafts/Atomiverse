@@ -473,9 +473,10 @@ class MD:
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
-        Register each observer instance once. Each electrode type must
-        occur in the Frame. These live components require a charge
-        column and cannot be serialized into an MPI task.
+        Register each observer instance once. Each solver type must occur in the Frame.
+        ``ElectrodeChargeObserver`` sums current charges by distinct ``type_id``
+        at step end, with or without a solver. Absent types give zero.
+        These live components require a charge column and cannot be serialized into an MPI task.
         """
         local = isinstance(
             component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043)
@@ -483,7 +484,9 @@ class MD:
         if local and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
-        if type(component) in (ConstPotBO, ChargeChargeAutocorr, ElastanceObserver):
+        if type(component) in (
+            ConstPotBO, ChargeChargeAutocorr, ElastanceObserver, ElectrodeChargeObserver,
+        ):
             self._require_same_device(type(component).__name__, "cpu")
         elif not local and not configurational and type(component) not in (
             _cpp.InitVelocity,
@@ -496,7 +499,7 @@ class MD:
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, a fixed LJ wall, "
                 "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
-                "ChargeChargeAutocorr or ElastanceObserver, got "
+                "ChargeChargeAutocorr, ElastanceObserver or ElectrodeChargeObserver, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
@@ -795,6 +798,7 @@ class MD:
 ConstPotBO = _cpp.ConstPotBO
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ElastanceObserver = _cpp.ElastanceObserver
+ElectrodeChargeObserver = _cpp.ElectrodeChargeObserver
 InitVelocity = _cpp.InitVelocity
 FixShake = _cpp.FixShake
 FixRattle = _cpp.FixRattle
@@ -853,6 +857,7 @@ __all__ = [
     "ConstPotBO",
     "ChargeChargeAutocorr",
     "ElastanceObserver",
+    "ElectrodeChargeObserver",
     "PhaseBuilder",
     "FixShake",
     "FixRattle",

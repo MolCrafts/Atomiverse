@@ -275,6 +275,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "ConstPotBO",
         "ChargeChargeAutocorr",
         "ElastanceObserver",
+        "ElectrodeChargeObserver",
         "Ewald2D",
         "KSpaceEwald",
     }

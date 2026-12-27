@@ -28,6 +28,7 @@ attach the component at `pre_force` to refresh charges as atoms move.
 ::: ATV::cpu::ChargeChargeAutocorr
 
 ::: ATV::cpu::ElastanceObserver
+::: ATV::cpu::ElectrodeChargeObserver
 
 ::: ATV::cpu::md::QEq
 

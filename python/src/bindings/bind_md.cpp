@@ -80,6 +80,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/observe/charge_autocorr.h"
 #include "atomiverse/cpu/observe/elastance_observer.h"
+#include "atomiverse/cpu/observe/electrode_charge.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
 // `evaluator_setters.h`, which owns their build gates. The four headers below
@@ -264,10 +265,16 @@ struct MdHandle {
                     "ConstPotBO already attached to another MD driver");
             electrode_solver_ = &observer;
             unmirrored_coulomb_ = true;
-        } else if constexpr (std::is_same_v<Observer, cpu::ChargeChargeAutocorr>
+        } else if constexpr (std::is_same_v<Observer,
+                                            cpu::ElectrodeChargeObserver>
+                             || std::is_same_v<Observer,
+                                               cpu::ChargeChargeAutocorr>
                              || std::is_same_v<Observer,
                                                cpu::ElastanceObserver>) {
-            if (observer.solver() != electrode_solver_)
+            if constexpr (std::is_same_v<Observer,
+                                         cpu::ElectrodeChargeObserver>) {
+                observe_charge_ = true;
+            } else if (observer.solver() != electrode_solver_)
                 throw std::invalid_argument(
                     "register the same ConstPotBO with MD.set_observer first");
             if (!electrode_observers_.insert(&observer).second)
@@ -411,9 +418,20 @@ struct MdHandle {
     /// column and the check passes.
     ///
     /// @param frame Borrowed molpy Frame about to be advanced.
-    /// @throws std::runtime_error when a Coulomb evaluator is registered and
-    ///         the frame's `atoms` block has no `charge` column.
+    /// @throws std::runtime_error for missing charge or electrode type inputs.
     void require_charge_column(const molrs::FrameRef& frame) const {
+        if (observe_charge_) {
+            if (!has_molpy_column(frame, "atoms", "type_id"))
+                throw std::runtime_error("ElectrodeChargeObserver requires "
+                                         "atoms.type_id. Add a UInt "
+                                         "column of atom types before run().");
+            if (!has_molpy_column(frame, "atoms", "charge"))
+                throw std::runtime_error(
+                    "ElectrodeChargeObserver requires atoms.charge. Add "
+                    "charges "
+                    "[e] before run(), including explicit zeros.");
+            return;
+        }
         const bool coulomb = unmirrored_coulomb_
                              || std::any_of(mirror.begin(), mirror.end(),
                                             is_coulomb_entry<MDComponentEntry>);
@@ -573,6 +591,7 @@ struct MdHandle {
     /// True once `set_unmirrored_evaluator` registered an electrostatic
     /// source. `require_charge_column` ORs this with the mirror scan.
     bool unmirrored_coulomb_ = false;
+    bool observe_charge_ = false;
 };
 
 struct MdPhaseBuilder {
@@ -962,6 +981,32 @@ void bind_md(nb::module_& m) {
         .def_prop_ro("C0", &Corr::C0, "Population variance [e²].")
         .def("C_lag", &Corr::C_lag, nb::arg("lag"),
              "Covariance [e²] at lag in samples, zero if unavailable.");
+
+    using Charge = cpu::ElectrodeChargeObserver;
+    nb::class_<Charge, cpu::Component>(
+        m, "ElectrodeChargeObserver",
+        "Sum atoms.charge [e] at each step end for distinct atoms.type_id "
+        "values in request order. Missing types contribute zero. No solver "
+        "required.")
+        .def(
+            "__init__",
+            [](Charge* self, std::vector<int> types) {
+                if (std::set<int>(types.begin(), types.end()).size()
+                    != types.size())
+                    throw std::invalid_argument(
+                        "ElectrodeChargeObserver requires distinct electrode "
+                        "types");
+                new (self) Charge(std::move(types));
+            },
+            nb::arg("electrode_types"))
+        .def_prop_ro("n_electrodes", &Charge::n_electrodes,
+                     "Number of requested types.")
+        .def_prop_ro("total_charges", &Charge::total_charges,
+                     "Snapshot of the latest totals [e] in request order.")
+        .def("electrode_type", &Charge::electrode_type, nb::arg("e"),
+             "Atom type at zero-based electrode index e.")
+        .def("total_charge", &Charge::total_charge, nb::arg("e"),
+             "Latest total [e] at zero-based electrode index e.");
 
     using Elastance = cpu::ElastanceObserver;
     nb::class_<Elastance, cpu::Component>(
@@ -1538,6 +1583,8 @@ void bind_md(nb::module_& m) {
         .def("set_observer", &MdHandle::set_local_observer_<BO>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Corr>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<Charge>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Elastance>,
              nb::arg("comp"), nb::keep_alive<1, 2>())

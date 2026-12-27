@@ -52,7 +52,7 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Electrode Q(t) | ✓ | ○ | |
+| Electrode Q(t) | ✓ | ○ | [evidence](../../regressions/md/electrode-observables) |
 | Capacitance from ⟨δQ²⟩ | ✓ | ○ | Limmer closed form |
 | Potential profile Ψ(z) | ✓ | ○ | |
 | Voronoi volume / classical P | ✓ | ○ | |
