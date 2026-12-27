@@ -255,6 +255,9 @@ The first three terms give `frame.meta["energy_electronic"]`.
 Pass two distinct RHF engines to `set_middle_engines(intermediate, model)`
 in that order. Use the same molecular Hamiltonian and basis for both.
 Set each charge for its own capped molecule, with an even electron count.
+When the masks coincide, equivalent RHF engines share one middle solve.
+Different orbital cutoffs, CFMM parameters or SCF settings keep both solves.
+Mask errors identify the affected column, `atoms.qm` or `atoms.qm_intermediate`.
 The high engine must be a third instance. In C++, keep both borrowed engines
 alive for the duration of the run after calling `set_middle_engines_ref`.
 

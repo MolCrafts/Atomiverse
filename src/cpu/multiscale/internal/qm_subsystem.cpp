@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 
 #include "atomiverse/core/frame_schema.h"
@@ -49,17 +50,22 @@ void QmSubsystem::resolve_mask_(const Frame& frame) {
     qm_rows_.clear();
     qm_z_.clear();
     const int n = static_cast<int>(frame.nlocal());
+    const auto howto =
+        std::string_view(mask_.key) == kAtomQm.key
+            ? kMaskHowto
+            : "Insert and fill atoms.qm_intermediate (kAtomQmIntermediate) "
+              "before build(): select every QM row and any additional "
+              "intermediate rows with 1, all others with 0.";
     const Block* atoms = nullptr;
     try {
         atoms = &frame.blocks.at("atoms");
     } catch (...) {
         throw std::runtime_error(
-            std::string("QmSubsystem: atoms block missing. ") + kMaskHowto);
+            std::string("QmSubsystem: atoms block missing. ") + howto);
     }
     if (!atoms->contains(mask_.key)) {
-        throw std::runtime_error(
-            std::string("QmSubsystem: kAtomQm (atoms.qm) column missing. ")
-            + kMaskHowto);
+        throw std::runtime_error("QmSubsystem: atoms." + std::string(mask_.key)
+                                 + " column missing. " + howto);
     }
     const auto qm = frame.span(mask_);
     for (int i = 0; i < n; ++i) {
@@ -67,13 +73,13 @@ void QmSubsystem::resolve_mask_(const Frame& frame) {
             qm_rows_.push_back(i);
         else if (qm[i] != 0)
             throw std::invalid_argument(
-                "QmSubsystem: kAtomQm values must be 0 (MM) or 1 (QM); row "
-                + std::to_string(i) + " is " + std::to_string(qm[i]));
+                "QmSubsystem: atoms." + std::string(mask_.key)
+                + " values must be 0 (MM) or 1 (QM); row " + std::to_string(i)
+                + " is " + std::to_string(qm[i]));
     }
     if (qm_rows_.empty()) {
-        throw std::runtime_error(
-            std::string("QmSubsystem: kAtomQm is all-zero (no QM atoms). ")
-            + kMaskHowto);
+        throw std::runtime_error("QmSubsystem: atoms." + std::string(mask_.key)
+                                 + " is all-zero (no QM atoms). " + howto);
     }
     // The QM engine keys basis / parameters on species, which is the
     // Frame's species column — never the force-field type.
@@ -252,12 +258,14 @@ void QmSubsystem::refresh_(Frame& frame) {
     int count = 0;
     for (int i = 0; i < n; ++i) {
         if (mask[i] != 0 && mask[i] != 1)
-            throw std::invalid_argument(
-                "QmSubsystem: atoms.qm must contain 0 or 1");
+            throw std::invalid_argument("QmSubsystem: atoms."
+                                        + std::string(mask_.key)
+                                        + " must contain 0 or 1");
         count += mask[i];
     }
     if (count != n_qm_real_)
-        throw std::runtime_error("QmSubsystem: QM atom count changed mid-run");
+        throw std::runtime_error("QmSubsystem: atoms." + std::string(mask_.key)
+                                 + " atom count changed mid-run");
     const auto resolve = [&](int row, TagInt tag) {
         if (row < n && tags[row] == tag)
             return row;
@@ -273,7 +281,8 @@ void QmSubsystem::refresh_(Frame& frame) {
         const int row = resolve(qm_rows_[k], qm_tags_[k]);
         if (!mask[row] || species[row] != qm_z_[k])
             throw std::runtime_error(
-                "QmSubsystem: QM membership or species changed mid-run");
+                "QmSubsystem: atoms." + std::string(mask_.key)
+                + " membership or species changed mid-run");
         qm_rows_[k] = row;
     }
     for (auto& link : resolved_links_) {

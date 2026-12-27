@@ -24,6 +24,7 @@
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
 ::: ATV::cpu::NuclearSiteEngine
+::: ATV::cpu::kAtomQmIntermediate
 ::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
 ::: ATV::cpu::QmmmOniom

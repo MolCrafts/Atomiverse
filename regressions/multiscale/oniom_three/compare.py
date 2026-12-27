@@ -13,7 +13,9 @@ EV = 96.48533212331002
 SIGNS = np.array([1, -1, 1, -1, 1])
 
 
-def evaluate(deck, model, region, basis, bonds, charged, three=True):
+def evaluate(
+    deck, model, region, basis, bonds, charged, three=True, *, model_damping=0.0
+):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
@@ -45,6 +47,7 @@ def evaluate(deck, model, region, basis, bonds, charged, three=True):
     term.set_engine(engines[0])
     if three:
         engines.extend(av.RHF("STO-3G", tol=deck["tol_Ha"]) for _ in range(2))
+        engines[1].damping = model_damping
         term.set_middle_engines(engines[2], engines[1])
     for engine in engines:
         engine.conv_tol_grad = deck["grad_tol"]
@@ -143,6 +146,13 @@ def check(pin):
     if model == region:
         assert cycles[1] == 0 and cycles[2] > 0
         assert terms[1] == terms[2]
+        # Coincident masks alone do not establish equivalent SCF solves.
+        other_e, other_f, _, other_cycles = evaluate(
+            deck, model, region, high, pin["bonds"], charged, model_damping=0.1
+        )
+        assert other_cycles[1] > 0 and other_cycles[2] > 0
+        assert abs(other_e - ref_e) <= bound
+        assert np.all(abs(other_f - ref_f) <= budget)
     if pin["case"] == "cut":
         # Zero classical coefficients isolate each projected quantum force,
         # including exact zeros on nonparticipants. No cap may reach L.

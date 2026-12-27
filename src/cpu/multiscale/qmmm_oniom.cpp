@@ -5,6 +5,8 @@
 #include "atomiverse/core/frame_schema.h"
 #ifdef ATV_HAS_HF
 #include "atomiverse/cpu/scf/rhf.h"
+#include <tuple>
+#include <typeinfo>
 #endif
 
 namespace ATV {
@@ -25,11 +27,20 @@ bool QmmmOniom::Middle::same_method() const {
             || i->external_field != s->external_field || i->mom != s->mom)
             throw std::invalid_argument("ONIOM requires matching molecular "
                                         "middle Hamiltonians without ghosts");
-        return i->charge == s->charge && i->tol == s->tol
-               && i->conv_tol_grad == s->conv_tol_grad
-               && i->conv_tol_dm == s->conv_tol_dm && i->max_iter == s->max_iter
-               && i->init_guess == s->init_guess
-               && i->mom == scf::MomStyle::Off;
+        // Only plain, history-independent RHF has a known cancellation rule.
+        const auto settings = [](const scf::RHF& r) {
+            return std::tie(
+                r.charge, r.lindep_threshold, r.cfmm_order, r.cfmm_threshold,
+                r.tol, r.conv_tol_grad, r.conv_tol_dm, r.max_iter, r.init_guess,
+                r.use_diis, r.diis_max_vectors, r.diis_start_iter,
+                r.damping_factor, r.mixer, r.mixer_switch_tol, r.level_shift,
+                r.soscf, r.soscf_start, r.soscf_max_micro, r.soscf_trust,
+                r.max_memory_mb, r.mpi, r.compute_force, r.d4);
+        };
+        return typeid(*i) == typeid(scf::RHF) && typeid(*s) == typeid(scf::RHF)
+               && i->trial_invariant() && s->trial_invariant()
+               && i->point_charges.empty() && s->point_charges.empty()
+               && i->mom == scf::MomStyle::Off && settings(*i) == settings(*s);
     }
 #endif
     return false;
