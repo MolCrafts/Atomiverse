@@ -225,3 +225,49 @@ def test_spectral_mesh_snapshot(h):
     dos.compute(method, frame)
     assert len(method.last_result.k_weights) == 4
     assert mesh.k_weights == [0.25, 0.75]
+
+
+def test_integrate_dos_to_uneven_grid():
+    from atomiverse.gpw import integrate_dos_to
+
+    assert integrate_dos_to([0, 1, 3], [0, 2, 6], 3) == 9
+    assert integrate_dos_to([0, 1, 3], [0, 2, 6], 2) == 4
+    for end in (1, 0, np.nan, np.inf):
+        with pytest.raises(ValueError, match="strictly increasing"):
+            integrate_dos_to([0, 1, end], [0, 2, 6], 0.5)
+
+
+@pytest.mark.parametrize("spin", [{}, {"n_alpha": 2, "n_beta": 2}])
+def test_occupied_only_spectral_edges(h, spin):
+    from atomiverse.gpw import Bands, Dos
+
+    frame = hydrogen()
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.ones(4, dtype=np.uint32))
+    atoms.insert("mass", np.full(4, 1.008))
+    for axis, values in zip("xyz", ([1, 1.75, 4, 4.75], [1, 1, 4, 4], [2, 2, 2, 2])):
+        atoms.insert(axis, np.array(values, dtype=float))
+    frame["atoms"] = atoms
+    points = [(0, 0, 0), (0.25, 0, 0)]
+    method = GpwDft([h], 80, "PBE", k_points=points, k_point_weights=[1, 1], **spin)
+    method.build(frame)
+    bands = Bands()
+    bands.kfrac = points
+    bands.n_bands = 2
+    path = bands.compute(method, frame)
+    assert path.scf_converged
+    rows = path.eigenvalues_ha + path.eigenvalues_beta_ha
+    index = max(range(len(rows)), key=lambda i: rows[i][1])
+    assert path.e_vbm_ha == rows[index][1]
+    assert (path.vbm_k, path.vbm_band) == (index % len(points), 1)
+    assert (path.cbm_k, path.cbm_band) == (-1, -1)
+    dos = Dos()
+    dos.use_method_k_list = True
+    dos.n_bands = 2
+    mesh = dos.compute(method, frame)
+    assert mesh.scf_converged
+    levels = method.last_result.eps_k + method.last_result.eps_k_beta
+    assert mesh.e_vbm_ha == max(row[1] for row in levels)
+    for result in (path, mesh):
+        assert result.e_cbm_ha == result.e_vbm_ha
+        assert result.gap_ha == 0

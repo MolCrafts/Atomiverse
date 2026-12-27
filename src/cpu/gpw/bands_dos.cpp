@@ -173,50 +173,57 @@ XcOnGridSpin eval_xc_spin(xc::XCType xc, const UniformGrid& grid,
     }
 }
 
+struct Edge {
+    double energy = 0;
+    int k = -1;
+    int band = -1;
+};
+
+struct SpectralEdges {
+    Edge valence, conduction;
+
+    void scan(const std::vector<std::vector<double>>& evals, int n_occ) {
+        if (evals.empty() || n_occ < 1)
+            throw std::invalid_argument(
+                "GPW spectrum requires occupied states");
+        const auto occ = static_cast<std::size_t>(n_occ);
+        for (std::size_t i = 0; i < evals.size(); ++i) {
+            const auto& row = evals[i];
+            if (row.size() < occ)
+                throw std::invalid_argument(
+                    "GPW spectrum: band count < n_occ at a k-point");
+            if (valence.k < 0 || row[occ - 1] > valence.energy)
+                valence = {row[occ - 1], static_cast<int>(i), n_occ - 1};
+            if (row.size() > occ
+                && (conduction.k < 0 || row[occ] < conduction.energy))
+                conduction = {row[occ], static_cast<int>(i), n_occ};
+        }
+    }
+
+    void publish(auto& out) const {
+        out.e_vbm_ha = valence.energy;
+        out.e_cbm_ha = conduction.k < 0 ? valence.energy : conduction.energy;
+        out.gap_ha = out.e_cbm_ha - out.e_vbm_ha;
+    }
+};
+
 } // namespace
 
 double gap_from_spectrum(const std::vector<std::vector<double>>& evals,
                          int n_occ, double& e_vbm, double& e_cbm, int& vbm_k,
                          int& cbm_k, int& vbm_b, int& cbm_b) {
-    if (evals.empty())
-        throw std::invalid_argument("gpw::gap_from_spectrum: empty spectrum");
-    if (n_occ < 1)
-        throw std::invalid_argument(
-            "gpw::gap_from_spectrum: n_occ must be >= 1");
-
-    e_vbm = -1e300;
-    e_cbm = 1e300;
-    vbm_k = cbm_k = 0;
-    vbm_b = cbm_b = 0;
-    bool have_vbm = false;
-    bool have_cbm = false;
-
-    for (std::size_t ik = 0; ik < evals.size(); ++ik) {
-        const int nb = static_cast<int>(evals[ik].size());
-        if (nb < n_occ)
-            throw std::invalid_argument(
-                "gpw::gap_from_spectrum: band count < n_occ at a k-point");
-        const double v = evals[ik][static_cast<std::size_t>(n_occ - 1)];
-        if (!have_vbm || v > e_vbm) {
-            e_vbm = v;
-            vbm_k = static_cast<int>(ik);
-            vbm_b = n_occ - 1;
-            have_vbm = true;
-        }
-        if (nb > n_occ) {
-            const double c = evals[ik][static_cast<std::size_t>(n_occ)];
-            if (!have_cbm || c < e_cbm) {
-                e_cbm = c;
-                cbm_k = static_cast<int>(ik);
-                cbm_b = n_occ;
-                have_cbm = true;
-            }
-        }
-    }
-    if (!have_vbm || !have_cbm)
+    SpectralEdges edges;
+    edges.scan(evals, n_occ);
+    if (edges.conduction.k < 0)
         throw std::invalid_argument(
             "gpw::gap_from_spectrum: need occupied and empty states "
             "(raise n_bands above n_occ)");
+    e_vbm = edges.valence.energy;
+    e_cbm = edges.conduction.energy;
+    vbm_k = edges.valence.k;
+    cbm_k = edges.conduction.k;
+    vbm_b = edges.valence.band;
+    cbm_b = edges.conduction.band;
     return e_cbm - e_vbm;
 }
 
@@ -451,54 +458,15 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
 
     // Gap character for fixed-occupation paths only (metallic: E_F is the pin).
     if (!use_smear) {
-        if (!uks && n_bands > method.n_occ) {
-            out.gap_ha = gap_from_spectrum(
-                out.eigenvalues_ha, method.n_occ, out.e_vbm_ha, out.e_cbm_ha,
-                out.vbm_k, out.cbm_k, out.vbm_band, out.cbm_band);
-        } else if (uks) {
-            // Joint α/β VBM–CBM (integer-fill seed), same policy as Dos.
-            double e_vbm = -1e300;
-            double e_cbm = 1e300;
-            bool have_vbm = false;
-            bool have_cbm = false;
-            int vk = 0, ck = 0, vb = 0, cb = 0;
-            auto scan = [&](const std::vector<std::vector<double>>& ev,
-                            int n_occ) {
-                for (std::size_t ik = 0; ik < ev.size(); ++ik) {
-                    const auto& row = ev[ik];
-                    if (n_occ > 0 && static_cast<int>(row.size()) >= n_occ) {
-                        const double v =
-                            row[static_cast<std::size_t>(n_occ - 1)];
-                        if (!have_vbm || v > e_vbm) {
-                            e_vbm = v;
-                            vk = static_cast<int>(ik);
-                            vb = n_occ - 1;
-                            have_vbm = true;
-                        }
-                    }
-                    if (static_cast<int>(row.size()) > n_occ) {
-                        const double c = row[static_cast<std::size_t>(n_occ)];
-                        if (!have_cbm || c < e_cbm) {
-                            e_cbm = c;
-                            ck = static_cast<int>(ik);
-                            cb = n_occ;
-                            have_cbm = true;
-                        }
-                    }
-                }
-            };
-            scan(out.eigenvalues_ha, method.n_alpha);
-            scan(out.eigenvalues_beta_ha, method.n_beta);
-            if (have_vbm && have_cbm) {
-                out.e_vbm_ha = e_vbm;
-                out.e_cbm_ha = e_cbm;
-                out.gap_ha = e_cbm - e_vbm;
-                out.vbm_k = vk;
-                out.cbm_k = ck;
-                out.vbm_band = vb;
-                out.cbm_band = cb;
-            }
-        }
+        SpectralEdges edges;
+        edges.scan(out.eigenvalues_ha, uks ? method.n_alpha : method.n_occ);
+        if (uks)
+            edges.scan(out.eigenvalues_beta_ha, method.n_beta);
+        edges.publish(out);
+        out.vbm_k = edges.valence.k;
+        out.vbm_band = edges.valence.band;
+        out.cbm_k = edges.conduction.k;
+        out.cbm_band = edges.conduction.band;
     }
     return out;
 }
@@ -551,9 +519,16 @@ double integrate_dos_to(const std::vector<double>& energy,
     if (energy.size() < 2)
         throw std::invalid_argument("integrate_dos_to: need >= 2 bins");
 
-    const double de =
-        (energy.back() - energy.front())
-        / static_cast<double>(static_cast<int>(energy.size()) - 1);
+    if (std::isnan(e_cut))
+        throw std::invalid_argument("integrate_dos_to: NaN cutoff");
+    for (std::size_t i = 0; i < energy.size(); ++i) {
+        if (!std::isfinite(energy[i]) || (i && energy[i] <= energy[i - 1]))
+            throw std::invalid_argument("integrate_dos_to: expected finite, "
+                                        "strictly increasing energies");
+        if (!std::isfinite(dos[i]))
+            throw std::invalid_argument(
+                "integrate_dos_to: expected finite DOS");
+    }
     double integ = 0;
     for (std::size_t i = 0; i + 1 < energy.size(); ++i) {
         if (energy[i] > e_cut)
@@ -563,7 +538,7 @@ double integrate_dos_to(const std::vector<double>& energy,
         const double d1 = dos[i];
         const double d2 = dos[i + 1];
         if (e2 <= e_cut) {
-            integ += 0.5 * (d1 + d2) * de;
+            integ += 0.5 * (d1 + d2) * (e2 - e1);
         } else {
             const double t = (e_cut - e1) / (e2 - e1);
             const double d_c = d1 + t * (d2 - d1);
@@ -690,22 +665,9 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
                                         + std::to_string(n_use) + ") < n_occ ("
                                         + std::to_string(method.n_occ) + ")");
 
-        if (n_use > method.n_occ) {
-            int vk = 0, ck = 0, vb = 0, cb = 0;
-            out.gap_ha = gap_from_spectrum(evals, method.n_occ, out.e_vbm_ha,
-                                           out.e_cbm_ha, vk, ck, vb, cb);
-        } else {
-            // Only occupied spectrum: VBM = max of band n_occ-1; no CBM.
-            out.e_vbm_ha = -1e300;
-            for (const auto& row : evals) {
-                const double v =
-                    row[static_cast<std::size_t>(method.n_occ - 1)];
-                if (v > out.e_vbm_ha)
-                    out.e_vbm_ha = v;
-            }
-            out.e_cbm_ha = out.e_vbm_ha;
-            out.gap_ha = 0;
-        }
+        SpectralEdges edges;
+        edges.scan(evals, method.n_occ);
+        edges.publish(out);
 
         std::vector<double> flat_e, flat_w;
         flatten_spectrum(evals, scf.k_weights, n_use, flat_e, flat_w);
@@ -743,40 +705,10 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
         throw std::invalid_argument(
             "Dos::compute: n_bands must cover max(n_alpha, n_beta)");
 
-    // Joint VBM / CBM over α+β (integer-fill seed).
-    {
-        double e_vbm = -1e300;
-        double e_cbm = 1e300;
-        bool have_vbm = false;
-        bool have_cbm = false;
-        const auto scan = [&](const std::vector<std::vector<double>>& ev,
-                              int n_occ) {
-            for (const auto& row : ev) {
-                if (n_occ > 0 && static_cast<int>(row.size()) >= n_occ) {
-                    const double v = row[static_cast<std::size_t>(n_occ - 1)];
-                    if (!have_vbm || v > e_vbm) {
-                        e_vbm = v;
-                        have_vbm = true;
-                    }
-                }
-                if (static_cast<int>(row.size()) > n_occ) {
-                    const double c = row[static_cast<std::size_t>(n_occ)];
-                    if (!have_cbm || c < e_cbm) {
-                        e_cbm = c;
-                        have_cbm = true;
-                    }
-                }
-            }
-        };
-        scan(evals, method.n_alpha);
-        scan(evals_b, method.n_beta);
-        if (have_vbm)
-            out.e_vbm_ha = e_vbm;
-        if (have_cbm && have_vbm) {
-            out.e_cbm_ha = e_cbm;
-            out.gap_ha = e_cbm - e_vbm;
-        }
-    }
+    SpectralEdges edges;
+    edges.scan(evals, method.n_alpha);
+    edges.scan(evals_b, method.n_beta);
+    edges.publish(out);
 
     std::vector<double> flat_a, flat_b, flat_w, flat_all, flat_w_all;
     flatten_spectrum(evals, scf.k_weights, n_use, flat_a, flat_w);

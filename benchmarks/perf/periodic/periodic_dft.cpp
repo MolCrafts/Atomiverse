@@ -448,7 +448,8 @@ int main() {
             std::vector<double> weights;
             bool spectra = false;
             int samples = 0, spectral_levels = 0, alpha = 2, beta = 1;
-            double degauss = 0;
+            double degauss = 0, mix = 0;
+            int extra_bands = 0;
             std::string projector;
             double u_ev = 0;
             bool gamma_centered = false, inversion = false, levels = false;
@@ -461,13 +462,14 @@ int main() {
                 std::cin >> option;
                 if (option == "spectra") {
                     std::cin >> samples >> spectral_levels >> alpha >> beta
-                        >> degauss;
+                        >> degauss >> extra_bands >> mix;
                     if (representation == "gpw.cuda")
                         throw std::invalid_argument(
                             "CUDA GPW spectra require resident SCF and "
                             "occupations");
                     if (!std::cin || spectra || samples < 0 || samples == 1
-                        || spectral_levels < 0 || degauss < 0
+                        || spectral_levels < 0 || degauss < 0 || extra_bands < 0
+                        || !(mix > 0 && mix <= 1)
                         || alpha + beta != expected_electrons
                         || (!spin && alpha != beta) || seed_shift_bohr != 0)
                         throw std::invalid_argument(
@@ -576,11 +578,11 @@ int main() {
                     if (spectra) {
                         if (!spin)
                             method.n_occ = alpha;
+                        method.extra_bands = extra_bands;
+                        method.mix = mix;
                         if (degauss > 0) {
                             method.smearing = electronic::Smearing::fermi_dirac;
                             method.degauss = degauss;
-                            method.extra_bands = 4;
-                            method.mix = 0.4;
                         }
                         method.build(frame);
                         measure_spectrum<cpu::gpw::Bands, cpu::gpw::Dos>(

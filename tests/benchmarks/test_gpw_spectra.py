@@ -5,7 +5,13 @@ from copy import deepcopy
 import numpy as np
 import pytest
 
-from benchmarks.periodic.gpw_spectra import check, deck, gaussian_window, parity
+from benchmarks.periodic.gpw_spectra import (
+    check,
+    classify_failures,
+    deck,
+    gaussian_window,
+    parity,
+)
 from benchmarks.scf.hf import HARTREE_IN_EV
 from tools.cp2k_oracle.pin_gpw_bands_dos import parse_bands
 
@@ -146,3 +152,19 @@ def test_gaussian_window_counts_half_a_peak_at_the_cutoff():
     assert gaussian_window(levels, [0.75, 0.25], grid[::2], 0)[1] == pytest.approx(
         4 * bound
     )
+
+
+def test_classify_failures_keeps_historical_na_errors_fatal():
+    for case in ("na-mesh", "na-path", "na-long-path", "na-fine-path"):
+        report = {"failures": ["energy", "levels"]}
+        classify_failures(case, report)
+        assert "levels" in report["historical_failures"]
+        assert report["matched_failures"] == report["failures"]
+    report = {"failures": ["integral", "finite_window", "weighted_electrons"]}
+    classify_failures("si-changed", report)
+    assert report["historical_failures"] == ["integral"]
+    assert report["matched_failures"] == ["finite_window", "weighted_electrons"]
+
+
+def test_deck_serializes_smeared_scf_settings():
+    assert deck("na-path", {"weight_kfrac": []}).split()[-3:] == ["0.02", "4", "0.4"]

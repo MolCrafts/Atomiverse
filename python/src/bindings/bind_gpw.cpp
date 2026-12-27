@@ -296,5 +296,6 @@ void bind_gpw(nb::module_& m) {
              "Run SCF on a built method and return an independent DosResult.");
     m.def("integrate_gpw_dos_to", &integrate_dos_to, nb::arg("energy_ha"),
           nb::arg("dos"), nb::arg("cutoff_ha"),
-          "Integrate the piecewise linear DOS up to cutoff_ha.");
+          "Integrate finite DOS samples on strictly increasing finite energies "
+          "up to cutoff_ha by linear interpolation.");
 }

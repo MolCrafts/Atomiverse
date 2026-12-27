@@ -118,7 +118,18 @@ def deck(case, pin, backend="cpu"):
         fields.extend(["general", len(points)])
         for point, w in zip(points, settings["k_point_weights"], strict=True):
             fields.extend([*point, w])
-    fields.extend(["spectra", samples, levels, occ, occ, settings["degauss_ry"]])
+    fields.extend(
+        [
+            "spectra",
+            samples,
+            levels,
+            settings["n_alpha"] or occ,
+            settings["n_beta"] or occ,
+            settings["degauss_ry"],
+            settings["extra_bands"],
+            settings["mix"],
+        ]
+    )
     return " ".join(map(str, fields)) + "\n"
 
 
@@ -329,6 +340,22 @@ def check(case, records, pin):
     }
 
 
+def classify_failures(case, report):
+    """Label historical misses and apply the finite-window Si policy."""
+    historical = {
+        "na-mesh": {"energy", "levels"},
+        "na-path": {"energy", "levels"},
+        "na-long-path": {"energy", "levels"},
+        "na-fine-path": {"levels"},
+        "si-changed": {"integral"},
+    }
+    failures = set(report["failures"])
+    report["historical_failures"] = sorted(historical.get(case, set()) & failures)
+    if case == "si-changed":
+        failures.discard("integral")
+    report["matched_failures"] = sorted(failures)
+
+
 if __name__ == "__main__":
     pins = json.loads(PINS.read_text())
     cases = {
@@ -376,13 +403,6 @@ if __name__ == "__main__":
             parser.error(f"Missing CPU cases: {sorted(missing)}")
     if unknown := set(args.cases) - cases.keys():
         parser.error(f"Unknown spectral cases: {sorted(unknown)}")
-    historical = {
-        "na-mesh": {"energy", "levels"},
-        "na-path": {"energy", "levels"},
-        "na-long-path": {"energy", "levels"},
-        "na-fine-path": {"levels"},
-        "si-changed": {"integral"},
-    }
     failed = False
     with ThreadPoolExecutor(max_workers=1 if args.backend == "cuda" else 8) as pool:
         jobs = {
@@ -404,13 +424,7 @@ if __name__ == "__main__":
                     or "levels" not in wrong["failures"]
                 ):
                     report["failures"].append("negative_control")
-            # Keep the raw verdict, including every known miss. A new
-            # discrepancy in a historical case still fails the matched gates.
-            known = historical.get(case, set())
-            report["historical_failures"] = sorted(
-                known.intersection(report["failures"])
-            )
-            report["matched_failures"] = sorted(set(report["failures"]) - known)
+            classify_failures(case, report)
             failed |= bool(report["matched_failures"])
             print(
                 json.dumps(dict(**result, **report, cp2k=pin["cp2k"]), allow_nan=False)

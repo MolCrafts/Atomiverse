@@ -420,6 +420,16 @@ DOS needs a multi-point mesh or an explicit point list. Tighten
 `residual_tol` along with the SCF energy tolerance `tol` when comparing
 frozen levels to SCF eigenvalues.
 
+With fixed occupations, requesting only occupied bands still gives the
+highest occupied energy across both spins. If no empty state is available,
+bands and DOS set `e_cbm_ha` equal to `e_vbm_ha` and report zero gap.
+The path marks both missing conduction indices with −1. A zero gap in
+this case says nothing about metallicity.
+
+`gpw.integrate_dos_to` accepts finite samples on any strictly increasing
+energy grid. It integrates each linear segment through the cutoff.
+For example, `gpw.integrate_dos_to([0, 1, 3], [0, 2, 6], 3)` returns 9.
+
 ## Questions for reflection
 
 Why are basis size and density cutoff independent convergence variables? What can a rigid-translation test expose that a single energy comparison cannot?

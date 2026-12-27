@@ -547,7 +547,7 @@ python3 -m benchmarks.periodic.gpw_spectra python --cpu-records native.jsonl
 Build `atv_periodic_dft` with benchmarks, HF, PW and GPW enabled. With the matching Python extension and molpy installed, the third command
 runs `atomiverse.gpw` on the same inputs and checks every output against
 the native client. Both clients emit one JSON record per case. The raw
-`failures` include the historical misses. Any additional failure in
+`failures` include the historical misses. Any failure in
 `matched_failures` makes the command exit nonzero. Append case names to select a subset. The complete comparison includes
 the discrepancies below. `si-archive-*` and `uks-archive-*` retain the archived
 transverse length of 5.43/√2 Å. Matched Si cases use exactly 3.83959 Å.
@@ -636,8 +636,10 @@ path edge indices must match exactly.
 Every JSON line lists all `failures`. The subset `historical_failures`
 contains only the original 150 Ry Na energy and levels, ordinary-screening
 600 Ry path levels and 3:1 Si integral when those checks fail. The process
-exit code reflects `matched_failures`, including any additional failure
-on those same cases. Inspect both lists when comparing runs.
+exit code reflects `matched_failures`. All Na energy and level failures
+count, so the complete comparison exits nonzero while these misses persist.
+Only the raw 3:1 Si integral is diagnostic. Its weighted electron count and
+analytic finite-window checks remain mandatory.
 
 
 | CP2K 2026.2 input | Printed energy (Ha) | Printed μ (Ha) |
