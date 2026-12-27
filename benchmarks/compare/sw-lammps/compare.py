@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from time import perf_counter
 
 import atomiverse as av
@@ -15,7 +16,7 @@ SKIN = 0.3
 POTENTIALS = Path(lammps.__file__).parent / "share/lammps/potentials"
 
 
-def compare(sim, name, angular):
+def compare(sim, name, angular, potential):
     # Displaced FCC at liquid Si number density or zinc blende GaN.
     basis = np.array([[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]])
     if name == "Si":
@@ -62,7 +63,7 @@ mass * 1
         raise ValueError("Incomplete SW cell")
     sim.commands_string(f"""
 pair_style sw threebody {"on" if angular else "off"}
-pair_coeff * * "{POTENTIALS / (name + ".sw")}" {mapping}
+pair_coeff * * "{potential}" {mapping}
 neighbor {SKIN} bin
 compute pv all pressure NULL virial
 thermo_style custom step pe vol c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
@@ -128,6 +129,15 @@ if __name__ == "__main__":
     with lammps.lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
         if sim.version() != 20250722 or sim.extract_setting("world_size") != 1:
             raise RuntimeError("Use LAMMPS 20250722 on one rank")
-        for material in ("Si", "GaN"):
-            for angular in (True, False):
-                compare(sim, material, angular)
+        # Match the published tetrahedral cosine used by the Si lookup.
+        # The separate pin replay keeps the distributed files untouched.
+        with TemporaryDirectory() as tmp:
+            silicon = Path(tmp) / "Si.sw"
+            source = (POTENTIALS / "Si.sw").read_text()
+            silicon.write_text(source.replace("-0.333333333333", str(-1 / 3)))
+            for material, potential in (
+                ("Si", silicon),
+                ("GaN", POTENTIALS / "GaN.sw"),
+            ):
+                for angular in (True, False):
+                    compare(sim, material, angular, potential)
