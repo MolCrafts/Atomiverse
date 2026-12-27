@@ -91,7 +91,7 @@ void dftb_run(Method& dftb, nb::object frame_obj) {
     cpu::to_molpy(work, *fref);
 }
 
-/// @brief Solve and also return the forces as an (n_atoms, 3) array [eV/Å].
+/// @brief Solve and also return the forces as an (n_atoms, 3) array in Frame units.
 template <class Method>
 ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
     if (cpu::task::LauncherGate{}.active())

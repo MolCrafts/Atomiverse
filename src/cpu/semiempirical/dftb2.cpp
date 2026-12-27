@@ -1317,6 +1317,24 @@ struct DFTB2::Workspace {
     std::vector<double> ps_diag, ps_diag_beta, dV, dVs, shift_a, shift_b;
     std::vector<double> mix_in, mix_out;
 
+    std::optional<internal::ForceScratch3ob> force_3ob;
+
+    void prepare_force_3ob(const Frame& frame) {
+        if (owner->sk_set != DftbSkSet::ThreeOb || frame.nlocal() == 0)
+            return;
+        const auto species = frame.span(kAtom_atomic_number);
+        int orbitals = 0;
+        double electrons = 0;
+        for (int a = 0; a < frame.nlocal(); ++a) {
+            const auto& element = element_3ob(species[a]);
+            orbitals += element.n_ao;
+            electrons += element.n_val;
+        }
+        const int occupied = static_cast<int>(std::lround(electrons)) / 2;
+        if (!force_3ob || !force_3ob->fits(orbitals, occupied))
+            force_3ob.emplace(orbitals, occupied);
+    }
+
     void prepare_gamma(int n_at, int n_ao, const int* type, bool unrestricted) {
         const bool same =
             eigen && gamma_species.size() == static_cast<std::size_t>(n_at)
@@ -2508,9 +2526,11 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
     // same bond terms as the gradient (no multi-SCC strain-FD product path).
     if (with_forces || with_stress) {
         double stress_buf[6] = {0, 0, 0, 0, 0, 0};
-        internal::ForceScratch3ob scratch(n_ao, res.n_occ);
-        analytic_forces_3ob(scratch, n_at, n_ao, res.n_occ, el, ao0, Z, xb, yb,
-                            zb, out_dq, *res.C, *res.eps, fx, fy, fz,
+        if (!force_3ob || !force_3ob->fits(n_ao, res.n_occ))
+            throw std::invalid_argument("DFTB2(ThreeOb): rebuild after "
+                                        "changing the basis or occupation");
+        analytic_forces_3ob(*force_3ob, n_at, n_ao, res.n_occ, el, ao0, Z, xb,
+                            yb, zb, out_dq, *res.C, *res.eps, fx, fy, fz,
                             with_forces, with_stress ? stress_buf : nullptr,
                             f.box.volume(), nullptr, dV, P);
         if (with_stress) {
@@ -2587,6 +2607,7 @@ int DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
 }
 
 void DFTB2::build(const BuildContext& ctx) {
+    workspace_->prepare_force_3ob(ctx.frame);
     if (ctx.runtime.exec.runtime)
         build_on(*ctx.runtime.exec.runtime);
     else
@@ -2618,6 +2639,7 @@ void DFTB2::forces(Frame& frame) {
                            [&](Frame& native) { forces(native); });
         return;
     }
+    workspace_->prepare_force_3ob(frame);
     compute(frame, true, false, true, nullptr);
     publish(frame, true, false, false);
 }
@@ -2637,6 +2659,7 @@ std::array<double, 6> DFTB2::stress(Frame& frame) {
             value = scale(value);
         return result;
     }
+    workspace_->prepare_force_3ob(frame);
     compute(frame, false, true, true, nullptr);
     publish(frame, false, true, false);
     auto result = last_stress_;

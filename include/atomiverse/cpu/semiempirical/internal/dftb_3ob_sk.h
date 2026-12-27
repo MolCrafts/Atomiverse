@@ -37,6 +37,11 @@ struct ForceScratch3ob {
     linalg::RealMatrix W, dH0[3], dS[3];
     std::vector<double> scaled;
     ForceScratch3ob(int orbitals, int occupied);
+
+    bool fits(int orbitals, int occupied) const {
+        const auto m = static_cast<std::size_t>(orbitals);
+        return W.shape(0) == m && scaled.size() == m * occupied;
+    }
 };
 
 void analytic_forces_3ob(

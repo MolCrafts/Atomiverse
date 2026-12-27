@@ -34,7 +34,8 @@ print(method.forces(frame))
 print(method.last_scc_iterations(), method.last_scc_residual())
 ```
 
-Here energy is in eV, gross Mulliken charges in elementary charges and
+Frame values follow the run unit style. The diagnostics `last_energy()`,
+`last_e2()` and `last_e3()` always report eV. In this example energy is in eV, gross Mulliken charges in elementary charges and
 forces in eV/Å. A positive charge denotes electron loss. Both calls
 replace energy and charges. Only `forces` replaces the three force columns
 and returns an array of shape `(N, 3)`. A driver launch adds energy and
@@ -101,8 +102,8 @@ named reasons:
    (3ob-3-1 README, CC-BY-SA-4.0, Elstner/KIT; 3ob "supersedes the MIO
    parameter set"). The engine `ATV_WARN`s. This is a user-declared pairing,
    not a DFTB+-reproducible Hamiltonian.
-2. **Missing \(\gamma^h\) X–H damping (\(\zeta = 4.00\), DFTB+
-   `DampXHExponent`).** DFTB3/3ob is undefined without it.
+2. **MioSketch omits \(\gamma^h\) X–H damping (\(\zeta = 4.00\), DFTB+
+   `DampXHExponent`).** Select `threeob` for the damped molecular Hamiltonian.
 
 The real gates are the homonuclear reduction to the DFTB+ 24.1 / mio-1-1 H–H
 pin of [`dftb2-dftbplus-energy-pin`](semiempirical-dftb2.md#dftb2-dftbplus-energy-pin)

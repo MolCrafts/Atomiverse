@@ -39,3 +39,10 @@ TEST(Dftb3obSk, SkCutoff3obIncludesHeteronuclearTaper) {
     EXPECT_DOUBLE_EQ(sk_cutoff_3ob(7, 1), pair.n_grid * pair.grid + 1.);
     EXPECT_GT(sk_cutoff_3ob(7, 1), sk_cutoff_3ob(1, 1));
 }
+
+TEST(ForceScratch3ob, FitsRequiresBothBasisAndOccupation) {
+    const ForceScratch3ob scratch(8, 3);
+    EXPECT_TRUE(scratch.fits(8, 3));
+    EXPECT_FALSE(scratch.fits(8, 4));
+    EXPECT_FALSE(scratch.fits(6, 4));
+}

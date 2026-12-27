@@ -52,7 +52,8 @@ namespace semiempirical {
 /// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
 /// no cell stress, no dispersion.
 ///
-/// Units on the public surface: energy [eV], positions [Å], forces [eV/Å].
+/// Frame positions, energies, charges and forces follow the run unit style.
+/// The last_energy(), last_e2() and last_e3() diagnostics always use eV.
 ///
 /// @code
 ///   cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
@@ -70,7 +71,7 @@ class DFTB3 : public cpu::Semiempirical {
     ///
     /// ThreeOb starts at 0.65 and MioSketch at 0.3.
     double mix_beta;
-    /// @brief When true, write forces F=−∇E [eV/Å] on launch (closed form).
+    /// @brief When true, write forces F=−∇E in Frame units on launch (closed form).
     bool with_forces = true;
 
     /// @brief Whether the configured evaluator supplies nuclear forces.
@@ -88,8 +89,7 @@ class DFTB3 : public cpu::Semiempirical {
     ///
     /// Index = atomic number \(Z\) (dimensionless). Zero / non-finite = unset.
     /// Required on `launch()` for every \(Z\) present in the Frame; missing
-    /// \(Z\) throws `std::invalid_argument`. `launch()` converts Ha→eV with
-    /// `units::kHartreeInEv` before building \(E^{(3)}\) (public energy [eV]).
+    /// \(Z\) throws `std::invalid_argument`.
     /// The published 3ob-3-1 table is `basis_data::k3obHubbardDerivsHa`.
     std::array<double, 96> hubbard_du_ha{};
 
@@ -118,9 +118,9 @@ class DFTB3 : public cpu::Semiempirical {
     /// @param ctx Driver teardown context.
     void destroy(const DestroyContext& ctx) override;
 
-    /// @brief One SCC-DFTB3 evaluation; writes `kEnergy` [eV] to `frame`.
+    /// @brief One SCC-DFTB3 evaluation; adds `kEnergy` in Frame units.
     ///
-    /// Optional: `with_forces` writes \(F=-\nabla E\) [eV/Å] (closed form).
+    /// Optional: `with_forces` writes \(F=-\nabla E\) in Frame units.
     ///
     /// @param ctx Driver launch context (non-owning `frame` + services).
     /// @throws std::invalid_argument when `sk_set` is `Unset`, when
