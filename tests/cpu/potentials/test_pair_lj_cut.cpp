@@ -850,6 +850,8 @@ TEST(PairLJCut, LaunchRestoresPrunedGhostWithoutNeighborRebuild) {
     frame.set_nlocal(2);
     frame.set_nghost(pot_test::kSkinCount - 2);
     frame.span(kAtom_x)[0] = 0;
+    for (int i = 2; i < pot_test::kSkinCount; ++i)
+        frame.span(kAtom_x)[i] = -4.0;
     cpu::Context context;
     context.md.pair_list = &pairs;
     cpu::PairLJCut lj(1, 1, pot_test::kSkinCutoff);

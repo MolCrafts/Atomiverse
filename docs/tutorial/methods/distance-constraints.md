@@ -58,13 +58,10 @@ every other constraint is within tolerance.
 
 For an open chain, register each bond type once. Bonds may appear in any
 order and either orientation. Choose `max_iter` for both projection stages.
-Position corrections use iterative sweeps on both backends.
-
-On CPU, the direct solver projects velocities together for an open chain
-of four or more bonds. Allow at least two iterations for one correction
-and a check of every bond against `tolerance`. A branch or closing bond
-rules out this solve. On CUDA, long chains use iterative velocity sweeps
-and may need more iterations. See the [SHAKE / RATTLE roadmap entry](../../roadmap/molecular-dynamics.md#3-constraints-and-virtual-sites).
+Allow at least two iterations for a correction and a check of every bond
+against `tolerance`. Long chains may need more iterations. See the
+[SHAKE / RATTLE roadmap entry](../../roadmap/molecular-dynamics.md#3-constraints-and-virtual-sites)
+for solver details.
 
 This example starts an unequal-mass dimer with a slightly stretched bond
 and a radial velocity. With a complete frame on one CPU rank or one GPU, the first
