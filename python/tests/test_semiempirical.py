@@ -1041,3 +1041,79 @@ class TestIPEA:
         frame["atoms"] = atoms
         with pytest.raises(RuntimeError, match="unsupported element Z=9"):
             av.single_point(frame, av.IPEA())
+
+
+def test_gfn1_thermal_water():
+    """Compare both public paths on the 10000 K xtb 6.8.0 water pin."""
+    from atomiverse._binding import _cpp
+
+    xyz = np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
+    frame = _make_water_frame(xyz, 30)
+    cpu = av.GFN1(electronic_temperature=10000)
+    cpu.scc_tol = 1e-11
+    cpu.forces(frame)
+    # regressions/semiempirical/gfn1-xtb/thermal-pins.jsonl
+    assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988,
+                                                 abs=1e-4)
+    assert cpu.last_electron_count() == pytest.approx(8, abs=1e-10)
+    assert cpu.last_entropy() > 0
+    assert cpu.last_internal_energy() > cpu.last_energy()
+    assert cpu.last_occupations()[4] == pytest.approx(0.009681395678579039, abs=1e-5)
+    assert cpu.last_charges()[0] == pytest.approx(-0.6628498584879172, abs=1e-5)
+
+    if not hasattr(_cpp, "_CudaGFN1"):
+        with pytest.raises(ValueError, match="CUDA"):
+            av.GFN1(device="cuda")
+        return
+    gpu = av.GFN1(electronic_temperature=10000, device="cuda")
+    gpu.scc_tol = cpu.scc_tol
+    frame = _make_water_frame(xyz, 30)
+    forces = cpu.forces(frame)
+    other = _make_water_frame(xyz, 30)
+    np.testing.assert_allclose(gpu.forces(other), forces, rtol=1e-9, atol=0)
+    assert other.meta["energy"] == pytest.approx(frame.meta["energy"], rel=1e-9)
+    np.testing.assert_allclose(gpu.last_occupations(), cpu.last_occupations(), atol=1e-10, rtol=0)
+    np.testing.assert_allclose(gpu.last_charges(), cpu.last_charges(), atol=1e-10, rtol=0)
+    gpu.run(other)
+    assert gpu.last_energy() == pytest.approx(cpu.last_energy(), rel=1e-9)
+
+
+def test_gfn1_borrowed_evaluate_retry():
+    """A rejected SCC trial must leave the last accepted result intact."""
+    from atomiverse._binding import _cpp
+
+    xyz = np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
+    for device in (["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]):
+        frame = _make_water_frame(xyz, 30)
+        frame.meta["units_style"] = "metal"
+        method = av.GFN1(electronic_temperature=10000, device=device)
+        driver = av.Evaluate(device=device, units="metal").set_evaluator(method)
+        method.with_forces = True
+        method.scc_tol = 1e-11
+        driver.run(frame)
+        assert method.last_energy() == pytest.approx(frame.meta["energy"])
+        assert method.last_scc_residual() <= method.scc_tol
+        assert method.last_electron_count() == pytest.approx(8)
+        charges = method.last_charges()
+        assert charges[0] == pytest.approx(-0.6628498584879172, abs=1e-5)
+        assert np.any(frame["atoms"]["fx"])
+        if device == "cuda":
+            method.max_scc = 1
+            frame.meta["energy"] = 42.0
+            frame["atoms"]["fx"] = np.full(3, 17.0)
+            with pytest.raises(RuntimeError, match="SCC did not converge"):
+                driver.run(frame)
+            assert frame.meta["energy"] == 42.0
+            np.testing.assert_array_equal(frame["atoms"]["fx"], np.full(3, 17.0))
+            np.testing.assert_array_equal(method.last_charges(), charges)
+            method.max_scc = 250
+        else:
+            method.max_scc = 1
+            with pytest.raises(RuntimeError, match=r"SCC did not converge.*scc_tol 1\.0+e-11"):
+                method.run(frame)
+            method.max_scc = 250
+        del method
+        driver.run(frame)
+        assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988,
+                                                     abs=1e-4)
+        np.testing.assert_array_equal(frame["atoms"]["x"], xyz[:, 0])
