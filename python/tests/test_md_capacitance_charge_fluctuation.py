@@ -87,3 +87,26 @@ def test_reset_clears_history_and_preserves_registration():
     sim.run(frame, 1)
     assert obs.n_samples == 1
     assert obs.mean_charge == -0.25
+
+
+def test_run_resolves_small_fluctuations_and_constant_charge_after_reset():
+    delta = 2.0**-28
+    frame = cell([1], [16.0 - delta])
+    obs = CapacitanceChargeFluctuation([1], 300)
+    sim = MD(units="metal").set_observer(obs)
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    sim.run(frame, 1)
+    frame["atoms"].insert("charge", np.array([16.0 + delta]))
+    sim.run(frame, 1)
+    assert obs.mean_charge == 16.0
+    assert obs.charge_variance == delta**2
+    assert frame.meta["capacitance_diff"] == obs.differential_capacitance > 0
+
+    obs.reset()
+    frame["atoms"].insert("charge", np.array([10.1]))
+    sim.run(frame, 10000)
+    assert obs.n_samples == 10000
+    assert obs.mean_charge == 10.1
+    assert obs.charge_variance == 0
+    assert frame.meta["capacitance_diff"] == obs.differential_capacitance == 0

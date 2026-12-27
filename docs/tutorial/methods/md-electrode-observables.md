@@ -195,11 +195,12 @@ k_{\mathrm{B}} = \frac{1.380649\times 10^{-23}}{1.602176634\times 10^{-19}}\,\ma
 \]
 
 (CODATA 2018, `units::kB_ev_per_k`), so \(k_{\mathrm{B}}T\) is in eV.
-Population variance uses the running moments \(\sum Q\), \(\sum Q^2\) over \(N\)
-samples:
+The observer updates the mean and sum of squared deviations with Welford’s
+algorithm. This preserves small fluctuations and gives exactly zero differential
+capacitance for constant charge. For \(N\) samples the population variance is
 
 \[
-\mathrm{Var}(Q) = \frac{1}{N}\sum_s Q_s^2 - \Bigl(\frac{1}{N}\sum_s Q_s\Bigr)^2.
+\mathrm{Var}(Q) = \frac{1}{N}\sum_s (Q_s-\langle Q\rangle)^2.
 \]
 
 When a fixed potential difference \(\Delta\Psi\) [V] is known and nonzero, the
