@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/observe/electrode_charge.h"
 
+#include "atomiverse/core/observe/internal/electrode_history.h"
 #include <algorithm>
 #include <utility>
 
@@ -38,29 +39,8 @@ ElectrodeChargeObserver::ElectrodeChargeObserver(std::vector<int> types,
 }
 
 void ElectrodeChargeObserver::prepare(BigInt steps, bool continued) {
-    if (!every_)
-        return;
-    if (steps < 0)
-        throw std::invalid_argument("negative MD step budget");
-    const auto retained = continued ? steps_.size() : 0;
-    const auto limit =
-        std::min(steps_.max_size(), charges_.max_size() / totals_.size());
-    const auto extra = steps / every_ + (steps % every_ != 0);
-    if (std::cmp_greater(extra, limit - retained))
-        throw std::length_error("electrode history exceeds storage limit");
-    const auto rows = retained + extra;
-    if (rows > steps_.capacity()
-        || rows > charges_.capacity() / totals_.size()) {
-        const auto capacity =
-            std::max(rows, retained + std::min(retained, limit - retained));
-        steps_.reserve(capacity);
-        charges_.reserve(capacity * totals_.size());
-    }
-    if (!continued) {
-        steps_.clear();
-        charges_.clear();
-    }
-    row_limit_ = rows;
+    row_limit_ = ATV::internal::reserve_electrode_history(
+        steps_, charges_, totals_.size(), every_, steps, continued);
 }
 
 void ElectrodeChargeObserver::launch(const LaunchContext& ctx) {

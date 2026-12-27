@@ -821,8 +821,8 @@ Frame starts a new history. Read the snapshots after the run.
 ```python
 from molpy.compute import Correlator
 
-history = ElectrodeChargeObserver([5, 9, 7, 2], capture_every=2)
-run = MD(units="metal").set_observer(history)
+history = ElectrodeChargeObserver([5, 9, 7, 2], capture_every=2, device=device)
+run = MD(units="metal", device=device).set_observer(history)
 run.set_integrator(VelocityVerlet(0.1))
 run.set_evaluator(FixEfield(0, 0, 0))
 run.run(frame, 3)
@@ -850,7 +850,9 @@ before each run, passing false for a fresh trajectory. Native
 
 Use a local driver because this observer cannot be serialized into an MPI task.
 
-CUDA Python MD measures fixed charges on one GPU. It refreshes the charge
+CUDA Python MD captures fixed charges on one GPU. Each run needs device
+space for up to `ceil(steps / capture_every)` rows of double-precision
+totals and 64-bit step labels. Only completed rows return to the host. It refreshes the charge
 input between runs and preserves double precision for these sums even in
 mixed and single precision. Native CUDA MD with a charge solver samples
 the current device charges at their stored precision. Read the observer

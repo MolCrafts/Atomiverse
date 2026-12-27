@@ -561,6 +561,8 @@ struct CudaMdHandle {
                 *work = std::move(incoming);
         }
         cpu::Frame& target = fresh ? *fresh : *work;
+        for (auto* observer : electrodes)
+            observer->prepare(steps, !fresh);
         if (!electrodes.empty())
             python::ElectrodeBoundary::prepare(*electrodes.front(), target);
         {
@@ -663,7 +665,22 @@ void bind_cuda_nemd(nb::module_& m) {
     nb::class_<Charge, cuda::Component>(m, "_CudaElectrodeChargeObserver",
                                         "Local end-of-step charge sums in "
                                         "driver units, published on retrieval.")
-        .def(nb::init<std::vector<int>>(), nb::arg("electrode_types"))
+        .def(nb::init<std::vector<int>, BigInt>(), nb::arg("electrode_types"),
+             nb::arg("capture_every") = 0)
+        .def_prop_ro("sample_steps", &Charge::sample_steps,
+                     "Snapshot of zero-based sampled MD steps.")
+        .def_prop_ro(
+            "sample_charges",
+            [](const Charge& obs) {
+                const auto& data = obs.sample_charges();
+                std::vector<std::vector<double>> rows;
+                rows.reserve(obs.sample_steps().size());
+                for (auto it = data.begin(); it != data.end();
+                     it += obs.n_electrodes())
+                    rows.emplace_back(it, it + obs.n_electrodes());
+                return rows;
+            },
+            "Charge snapshots in run units, indexed by sample then electrode.")
         .def_prop_ro("n_electrodes", &Charge::n_electrodes)
         .def_prop_ro("total_charges", &Charge::total_charges)
         .def("electrode_type", &Charge::electrode_type, nb::arg("e"))

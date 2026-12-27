@@ -131,10 +131,11 @@ def test_run_keeps_independent_totals_and_writes_last_prefix_in_source_units(dev
     )
 
 
-def test_run_keeps_history_on_same_frame_only():
-    first = ElectrodeChargeObserver([2, 7, 1, 3], capture_every=2)
-    second = ElectrodeChargeObserver([1, 2], capture_every=7)
-    sim = MD(units="metal").set_observer(first).set_observer(second)
+@devices
+def test_run_keeps_history_on_same_frame_only(device):
+    first = ElectrodeChargeObserver([2, 7, 1, 3], device=device, capture_every=2)
+    second = ElectrodeChargeObserver([1, 2], device=device, capture_every=7)
+    sim = MD(device=device, units="metal").set_observer(first).set_observer(second)
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     frame = cell([1, 2], [0.5, -0.25])
