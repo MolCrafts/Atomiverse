@@ -59,7 +59,8 @@ Python 3.12.16 printed the following exact values in (+,−) order.
 Use 16,384 independent one-step replicas per mover. Sample starting
 signs from the exact weights using Python Random seeds 20261227 and
 20261228 respectively. Split mt19937_64 seeds 1 through 100000 by
-parity (even ConRot, odd parallel). Consume the single path draw, then
+parity (even ConRot, odd parallel). Choose between two identical
+paths so selection consumes a nondegenerate draw, then sample
 a signed uniform driver d in [−1,1]. Queue each eligible seed in order
 by driver sign, requiring max_angle = |2 atan(s)/d| ≤ π.
 Take the next seed for the required direction without selecting on

@@ -57,7 +57,7 @@ def replay(parallel, draws):
         frame["atoms"], frame["bonds"] = atoms, links
         mc = av.MC(1.0, seed, units="lj")
         mc.set_evaluator(av.BondHarmonic([0.75], [1.0]))
-        mc.set_mover(mover([path], limit))
+        mc.set_mover(mover([path, path], limit))
         steps = mc.run(frame, 1)
         assert steps == mc.attempts("displace") == 1
         accepted = mc.accepts("displace")
