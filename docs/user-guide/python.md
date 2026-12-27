@@ -2458,7 +2458,9 @@ Set Kub to zero for bending alone. The angular force uses a minimum sine
 of 0.001. Coincident endpoints give zero spring force.
 
 This right angle has a 5 Å endpoint separation and stores 2.5 eV in
-the endpoint spring.
+the endpoint spring. To run the example on a GPU, set `device="cuda"` in
+`Evaluate`. With `MD(device="cuda")`, register just one angle style and put
+all angle types in its four coefficient tables.
 
 ```python
 import molpy

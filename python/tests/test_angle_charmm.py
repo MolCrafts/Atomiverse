@@ -8,8 +8,15 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 from atomiverse import AngleCharmm
+from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
-from atomiverse.potentials.angle import Charmm
+from atomiverse.md import MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.potentials.angle import Charmm, Harmonic
+
+needs_cuda = pytest.mark.skipif(
+    not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA"
+)
 
 
 def test_constructor_checks_table_lengths():
@@ -18,7 +25,15 @@ def test_constructor_checks_table_lengths():
         Charmm([1], [2], [3, 4], [5])
 
 
-def test_evaluate_endpoint_spring():
+@pytest.mark.parametrize(
+    "device,driver_type",
+    [
+        ("cpu", Evaluate),
+        pytest.param("cuda", Evaluate, marks=needs_cuda),
+        pytest.param("cuda", MD, marks=needs_cuda),
+    ],
+)
+def test_evaluate_endpoint_spring(device, driver_type):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(20.0)
     frame.meta["units_style"] = "metal"
@@ -34,8 +49,20 @@ def test_evaluate_endpoint_spring():
         angles.insert(key, np.array([i], dtype=np.uint64))
     angles.insert("type_id", np.array([0], dtype=np.uint64))
     frame["angles"] = angles
-    driver = Evaluate(device="cpu", units="metal")
+    driver = driver_type(device=device, units="metal")
     driver.set_evaluator(Charmm([2], [np.pi / 2], [2.5], [4]))
-    driver.run(frame)
+    if driver_type is MD:
+        driver.set_integrator(VelocityVerlet(0.001))
+        driver.run(frame, 0)
+    else:
+        driver.run(frame)
     assert frame.meta["energy"] == pytest.approx(2.5)
     np.testing.assert_allclose(frame["atoms"]["fx"], [-3, 0, 3])
+
+
+@needs_cuda
+def test_md_rejects_second_angle_style():
+    driver = MD(device="cuda", units="metal")
+    driver.set_evaluator(Charmm([2], [1], [3], [1]))
+    with pytest.raises(ValueError, match="set_angle already configured"):
+        driver.set_evaluator(Harmonic([1], [2]))
