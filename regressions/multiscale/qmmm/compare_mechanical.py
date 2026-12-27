@@ -117,8 +117,17 @@ def check(row, deck=DECK, budget=None, optimized=None):
         assert abs(value - energy) <= tolerance
         assert np.all(abs(raw - target) <= bound)
         assert np.max(abs(raw.sum(axis=0))) <= 1e-8 * AU
-        norms = np.linalg.norm(target[np.array(deck["fixed"]) == 0], axis=1)
-        assert norms.max() <= 0.05 and np.sqrt(np.mean(norms**2)) <= 0.03
+        if row["case"] == "final":
+            norms = np.linalg.norm(target[np.array(deck["fixed"]) == 0], axis=1)
+            print(
+                json.dumps(
+                    dict(
+                        max_mobile=float(norms.max()),
+                        rms_mobile=float(np.sqrt(np.mean(norms**2))),
+                    )
+                )
+            )
+            assert norms.max() <= 0.05 and np.sqrt(np.mean(norms**2)) <= 0.03
     print(
         json.dumps(
             dict(

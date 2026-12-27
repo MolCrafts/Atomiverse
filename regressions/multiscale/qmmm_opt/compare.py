@@ -27,7 +27,15 @@ def optimize(budget):
 
 if __name__ == "__main__":
     raw, status, xyz = optimize(100)
-    print(status.iterations, status.stop_reason, xyz.tolist(), raw[3])
+    print(
+        json.dumps(
+            dict(
+                iterations=status.iterations,
+                stop=status.stop_reason,
+                optimization_s=raw[3],
+            )
+        )
+    )
     assert status.converged and status.stop_reason == "force_converged"
     assert np.linalg.norm(xyz - start["xyz_A"]) > 0
     rows = (HERE / "observations.jsonl").read_text().splitlines()
@@ -35,12 +43,14 @@ if __name__ == "__main__":
         row = json.loads(line)
         assert row["case"] == snapshot["case"]
         final = row["case"] == "final"
-        if final or "budget" in snapshot:
-            actual = xyz if final else optimize(snapshot["budget"])[2]
+        assert row["scale"] == snapshot["scale"] and row["conv_tol"] == 1e-12
+        np.testing.assert_array_equal(row["xyz_A"], snapshot["xyz_A"])
+        accepted = None
+        if "budget" in snapshot:
+            accepted, stop, actual = (
+                (raw, status, xyz) if final else optimize(snapshot["budget"])
+            )
+            if not final:
+                assert stop.iterations == snapshot["budget"] and not stop.stop_reason
             np.testing.assert_allclose(actual, row["xyz_A"], atol=1e-10, rtol=0)
-        check(
-            row,
-            params if final or "budget" in snapshot else deck | snapshot,
-            0,
-            raw if final else None,
-        )
+        check(row, deck | snapshot, budget=0, optimized=accepted)
