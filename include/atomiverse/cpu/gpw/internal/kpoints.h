@@ -183,6 +183,13 @@ void add_local_k(std::vector<CplxMatrix>& matrices,
                  const std::vector<GpwAtom>& atoms, const double L[3],
                  const std::vector<KPoint>& kpts, double eps);
 
+/// Differentiate the screened local operator using translation invariance.
+void add_local_k_forces(
+    const GpwGeometry& geometry,
+    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+    std::span<const int> owner, std::span<const CplxMatrix> density, double eps,
+    std::vector<std::array<double, 3>>& force);
+
 /// @brief Phased Kleinman-Bylander GTH nonlocal matrices V_nl^k (adds onto
 ///        `V_k`, which must be pre-sized nb × nb per k).
 ///

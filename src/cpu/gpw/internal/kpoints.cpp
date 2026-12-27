@@ -754,11 +754,8 @@ std::vector<Cplx> couple_projectors(const GpwAtom& at,
 
 } // namespace
 
-void add_local_k(std::vector<CplxMatrix>& matrices,
-                 const std::vector<GridBasisFunction>& basis,
-                 const std::vector<GpwAtom>& atoms, const double L[3],
-                 const std::vector<KPoint>& kpts, double eps) {
-    const OrbitalSupport support(basis, eps);
+namespace {
+struct LocalImages {
     // Fix the operator in the home cell. Both AOs may have several
     // images overlapping it, including in a small primitive cell.
     struct Image {
@@ -766,14 +763,19 @@ void add_local_k(std::vector<CplxMatrix>& matrices,
         double coeff;
         std::array<int, 3> cell;
     };
-    for (const auto& atom : atoms) {
-        if (atom.cloc.empty())
-            continue;
-        std::vector<std::vector<Image>> images(basis.size());
+    std::vector<std::vector<Image>> images;
+    LocalImages(const GpwAtom& atom,
+                const std::vector<GridBasisFunction>& basis,
+                const OrbitalSupport& support, const double L[3], double eps,
+                const std::vector<std::array<GridBasisFunction, 3>>*
+                    derivatives = nullptr,
+                int axis = 0)
+        : images(basis.size()) {
         const double tail = std::sqrt(-2 * std::log(eps)) * atom.rloc;
 #pragma omp parallel for schedule(dynamic)
-        for (size_t i = 0; i < basis.size(); ++i) {
-            for (const auto& p : basis[i]) {
+        for (size_t i = 0; i < images.size(); ++i) {
+            for (const auto& p :
+                 (derivatives ? (*derivatives)[i][axis] : basis[i])) {
                 const double radius = support.radius(p) + tail;
                 int lo[3], hi[3];
                 for (int d = 0; d < 3; ++d) {
@@ -800,26 +802,95 @@ void add_local_k(std::vector<CplxMatrix>& matrices,
                         }
             }
         }
+    }
+    static void integrate(const GpwAtom& atom, const std::vector<Image>& bra,
+                          const std::vector<Image>& ket,
+                          const std::vector<KPoint>& kpts,
+                          std::vector<Cplx>& values) {
+        std::fill(values.begin(), values.end(), Cplx{});
+        for (const auto& a : bra)
+            for (const auto& b : ket) {
+                const double v = a.coeff * b.coeff
+                                 * gth_local_sr(a.gaussian, b.gaussian,
+                                                atom.pos, atom.rloc, atom.cloc);
+                for (std::size_t k = 0; k < kpts.size(); ++k) {
+                    double phase = 0;
+                    for (int d = 0; d < 3; ++d)
+                        phase += kpts[k].frac[d] * (b.cell[d] - a.cell[d]);
+                    values[k] += v * std::polar(1., kTwoPi * phase);
+                }
+            }
+    }
+};
+} // namespace
+
+void add_local_k(std::vector<CplxMatrix>& matrices,
+                 const std::vector<GridBasisFunction>& basis,
+                 const std::vector<GpwAtom>& atoms, const double L[3],
+                 const std::vector<KPoint>& kpts, double eps) {
+    const OrbitalSupport support(basis, eps);
+    for (const auto& atom : atoms) {
+        if (atom.cloc.empty())
+            continue;
+        const LocalImages local(atom, basis, support, L, eps);
 #pragma omp parallel for schedule(dynamic)
-        for (size_t i = 0; i < basis.size(); ++i) {
-            for (size_t j = i; j < basis.size(); ++j) {
-                for (const auto& a : images[i])
-                    for (const auto& b : images[j]) {
-                        double v =
-                            a.coeff * b.coeff
-                            * gth_local_sr(a.gaussian, b.gaussian, atom.pos,
-                                           atom.rloc, atom.cloc);
-                        for (size_t k = 0; k < kpts.size(); ++k) {
-                            double phase = 0;
-                            for (int d = 0; d < 3; ++d)
-                                phase +=
-                                    kpts[k].frac[d] * (b.cell[d] - a.cell[d]);
-                            matrices[k](i, j) +=
-                                v * std::polar(1., kTwoPi * phase);
-                        }
-                    }
-                for (auto& v : matrices)
-                    v(j, i) = std::conj(v(i, j));
+        for (std::size_t i = 0; i < basis.size(); ++i) {
+            if (local.images[i].empty())
+                continue;
+            std::vector<Cplx> values(kpts.size());
+            for (std::size_t j = i; j < basis.size(); ++j) {
+                if (local.images[j].empty())
+                    continue;
+                LocalImages::integrate(atom, local.images[i], local.images[j],
+                                       kpts, values);
+                for (std::size_t k = 0; k < kpts.size(); ++k) {
+                    matrices[k](i, j) += values[k];
+                    if (i != j)
+                        matrices[k](j, i) += std::conj(values[k]);
+                }
+            }
+        }
+    }
+}
+
+void add_local_k_forces(
+    const GpwGeometry& geometry,
+    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+    std::span<const int> owner, std::span<const CplxMatrix> density, double eps,
+    std::vector<std::array<double, 3>>& force) {
+    const auto& basis = geometry.ao.basis;
+    const auto& kpts = geometry.kpoints;
+    const auto* L = geometry.cell.data();
+    const OrbitalSupport support(basis, eps);
+    for (std::size_t a = 0; a < geometry.atoms.size(); ++a) {
+        const auto& atom = geometry.atoms[a];
+        if (atom.cloc.empty())
+            continue;
+        const LocalImages local(atom, basis, support, L, eps);
+        for (int axis = 0; axis < 3; ++axis) {
+            const LocalImages deriv(atom, basis, support, L, eps, &derivatives,
+                                    axis);
+            std::vector<double> gradient(basis.size());
+#pragma omp parallel for schedule(dynamic)
+            for (std::size_t i = 0; i < basis.size(); ++i) {
+                if (deriv.images[i].empty()
+                    || static_cast<std::size_t>(owner[i]) == a)
+                    continue;
+                std::vector<Cplx> values(kpts.size());
+                for (std::size_t j = 0; j < basis.size(); ++j) {
+                    if (local.images[j].empty())
+                        continue;
+                    LocalImages::integrate(atom, deriv.images[i],
+                                           local.images[j], kpts, values);
+                    for (std::size_t k = 0; k < kpts.size(); ++k)
+                        gradient[i] += 2 * kpts[k].weight
+                                       * std::real(std::conj(density[k](i, j))
+                                                   * values[k]);
+                }
+            }
+            for (std::size_t i = 0; i < basis.size(); ++i) {
+                force[owner[i]][axis] -= gradient[i];
+                force[a][axis] += gradient[i];
             }
         }
     }

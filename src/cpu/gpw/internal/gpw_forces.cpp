@@ -772,7 +772,7 @@ constexpr double kTwoPiF = 6.283185307179586476925286766559;
 void pair_ST_k(const GridBasisFunction& a, const GridBasisFunction& b,
                const double L[3], const int m[3], double reach,
                const std::vector<KPoint>& kpts, std::vector<Cplx>& s_out,
-               std::vector<Cplx>& t_out) {
+               std::vector<Cplx>& t_out, const OrbitalSupport& support) {
     const int nk = static_cast<int>(kpts.size());
     s_out.assign(static_cast<std::size_t>(nk), Cplx(0, 0));
     t_out.assign(static_cast<std::size_t>(nk), Cplx(0, 0));
@@ -793,6 +793,12 @@ void pair_ST_k(const GridBasisFunction& a, const GridBasisFunction& b,
                 double s_im = 0.0, t_im = 0.0;
                 for (const auto& pa : a)
                     for (const auto& pb : b) {
+                        if (!support.radii.empty()) {
+                            const double r =
+                                support.radius(pa) + support.radius(pb);
+                            if (dx * dx + dy * dy + dz * dz > r * r)
+                                continue;
+                        }
                         GridPrimitive q = pb;
                         q.center[0] += T[0];
                         q.center[1] += T[1];
@@ -909,9 +915,6 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
     if (cfg.nonperiodic)
         throw std::runtime_error(
             "gpw_forces kpoints: nonperiodic not supported on k-path");
-    if (!cfg.local_pp_on_grid)
-        throw std::runtime_error(
-            "gpw_forces kpoints: requires local_pp_on_grid (energy foothold)");
     if (uks && cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE
         && cfg.xc != xc::XCType::PBEsol && cfg.xc != xc::XCType::RevPBE
         && cfg.xc != xc::XCType::RPBE && cfg.xc != xc::XCType::BLYP
@@ -1064,9 +1067,9 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                                z_keys)) {
             constexpr double kBuildScreen = 1e-12; // matches the SCF S_k build
             std::vector<CplxMatrix> S_k, T_k;
-            internal::build_overlap_kinetic_k(basis, radii,
-                                              geometry.cell.data(), mimg,
-                                              kBuildScreen, kpts, S_k, T_k);
+            internal::build_overlap_kinetic_k(
+                basis, radii, geometry.cell.data(), mimg, kBuildScreen, kpts,
+                S_k, T_k, cfg.local_pp_on_grid ? 0 : eps);
             std::vector<double> weights(static_cast<std::size_t>(nk));
             for (int ik = 0; ik < nk; ++ik)
                 weights[static_cast<std::size_t>(ik)] =
@@ -1219,8 +1222,12 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
 
     // Overlap and kinetic Pulay terms. Nonlocal force uses the same
     // separable Bloch projector overlaps as the SCF operator.
+    const double orbital_eps = cfg.local_pp_on_grid ? 0 : eps;
+    const OrbitalSupport support(basis, orbital_eps);
+    if (!cfg.local_pp_on_grid)
+        add_local_k_forces(geometry, dphi, owner, P_k, eps, forces);
     internal::add_nonlocal_kb_k_forces(geometry, dphi, owner, std::span(P_k),
-                                       /*screen=*/1e-12, forces);
+                                       /*screen=*/1e-12, forces, orbital_eps);
     for (int k = 0; k < 3; ++k) {
 #pragma omp parallel
         {
@@ -1231,13 +1238,14 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
             for (int mu = 0; mu < nb; ++mu) {
                 const int A = owner[static_cast<std::size_t>(mu)];
                 const GridBasisFunction& dmu = dphi[mu][k];
-                const double rdmu = drad[mu][k];
+                const double rdmu =
+                    cfg.local_pp_on_grid ? drad[mu][k] : radii[mu];
                 double f = 0.0;
                 for (int nu = 0; nu < nb; ++nu) {
                     const double reach =
                         rdmu + radii[static_cast<std::size_t>(nu)];
                     pair_ST_k(dmu, basis[nu], geometry.cell.data(), mimg, reach,
-                              kpts, s_k, t_k);
+                              kpts, s_k, t_k, support);
                     for (int ik = 0; ik < nk; ++ik) {
                         const double wk =
                             kpts[static_cast<std::size_t>(ik)].weight;
@@ -1381,7 +1389,8 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
         }
     }
 
-    add_ionic_grid_forces(grid, atoms, true, v_es, &rho, forces);
+    add_ionic_grid_forces(grid, atoms, true, v_es,
+                          cfg.local_pp_on_grid ? &rho : nullptr, forces);
 
     const auto core_overlap =
         make_core_overlap_model(atoms, geometry.cell.data(), true);
