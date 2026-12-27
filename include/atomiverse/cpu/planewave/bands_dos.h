@@ -37,8 +37,7 @@
 ///   // total D = Dα + Dβ (spin-orbital weight 1); integral to joint VBM.
 ///
 ///   // Collinear spin + metallic smear: spin_polarized + smearing → shared
-///   // μ over α+β; integral to E_F (dr.e_fermi_ry). Bands still rejects
-///   // spin+smear (see bands-spin-metallic-si).
+///   // μ over α+β; integral to E_F (dr.e_fermi_ry).
 /// @endcode
 #pragma once
 
@@ -63,15 +62,15 @@ struct BandsResult {
     std::vector<std::vector<double>> eigenvalues_beta_ry;
     /// 1 = restricted (closed-shell); 2 = collinear spin-polarized.
     int nspin = 1;
-    /// \(N_\uparrow - N_\downarrow\) (fixed occupations; 0 when restricted).
+    /// \(N_\uparrow - N_\downarrow\) (SCF value; 0 when restricted).
     double magnetization = 0;
     double e_vbm_ry = 0; ///< Valence-band maximum [Ry].
     double e_cbm_ry = 0; ///< Conduction-band minimum [Ry].
     double gap_ry = 0;   ///< \(E_\mathrm{cbm}-E_\mathrm{vbm}\) [Ry].
     int vbm_k = 0;       ///< k-index of VBM.
     int cbm_k = 0;       ///< k-index of CBM.
-    int vbm_band = 0;    ///< Band index of VBM (0-based).
-    int cbm_band = 0;    ///< Band index of CBM (0-based).
+    int vbm_band = -1;   ///< Zero-based VBM band or -1 if no gap was evaluated.
+    int cbm_band = -1;   ///< Zero-based CBM band or -1 if no gap was evaluated.
     /// Spin channel of VBM/CBM (0=α, 1=β); 0 when restricted.
     int vbm_spin = 0;
     int cbm_spin = 0;
@@ -96,7 +95,7 @@ struct DosResult {
     std::vector<double> dos_beta;
     /// 1 = restricted; 2 = collinear spin-polarized.
     int nspin = 1;
-    /// \(N_\uparrow - N_\downarrow\) (fixed occupations; 0 when restricted).
+    /// \(N_\uparrow - N_\downarrow\) (SCF value; 0 when restricted).
     double magnetization = 0;
     /// Occupied DOS integral \(\int_{-\infty}^{E_\ast} D(E)\,dE\)
     /// (target \(\approx n_e\)). For fixed occupations \(E_\ast=E_\mathrm{vbm}\);
@@ -166,19 +165,17 @@ class Bands {
 /// frozen \(V_{\mathrm{eff},\sigma}\). Occupied integral is to joint VBM.
 ///
 /// **Collinear spin + metallic smear** (`spin_polarized` and
-/// `smearing != none`): fixed \(N_\uparrow,N_\downarrow\) collinear SCF for
-/// the density (multiplicity seed; same GS policy as DFPT spin+smear), freeze
-/// \(V_{\mathrm{eff},\sigma}\), denser-mesh NSCF, recompute shared \(\mu\) on
-/// the DOS mesh over \(\alpha+\beta\) (`spin_degen=1`), and integrate total
-/// \(D\) to \(E_F\). Self-consistent Mermin spin-density for open metals is
-/// `PW::run` (spin+smear); this post-processor enables the product DOS path.
+/// `smearing != none`): converge both spin densities with a shared
+/// chemical potential and free magnetization. Freeze each spin potential,
+/// recompute the shared \(\mu\) on the DOS mesh and integrate the total
+/// \(D\) to this mesh Fermi level.
 class Dos {
   public:
     /// @brief DOS k-mesh per dimension (MP \(k_\mathrm{mesh}^3\)).
     int k_mesh = 4;
     /// @brief Bands per k-point (must cover valence + some conduction).
     int n_bands = 8;
-    /// @brief Gaussian broadening width [Ry].
+    /// @brief Finite, positive Gaussian broadening width [Ry].
     double sigma_ry = 0.05;
     /// @brief Number of energy bins for \(D(E)\).
     int n_bins = 200;

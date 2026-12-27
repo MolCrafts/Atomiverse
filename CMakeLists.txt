@@ -441,6 +441,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_addforce.cpp
         src/cpu/dynamics/fix_spring_self.cpp
+        src/cpu/dynamics/fix_viscous.cpp
         src/cpu/dynamics/fix_move.cpp
         src/cpu/dynamics/fix_dfield.cpp
         src/cpu/dynamics/fix_gravity.cpp
@@ -556,6 +557,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
+        src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp

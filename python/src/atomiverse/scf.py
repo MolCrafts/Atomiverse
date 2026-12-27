@@ -35,7 +35,8 @@ After a converged ``run(frame)`` or ``forces(frame)``, ``UHF.spin_square()`` and
 ``UKS.spin_square()`` return the determinant expectation ⟨S²⟩ in units of ℏ²
 as a single float. Both classes provide ``spin_contamination()`` for
 ⟨S²⟩ − S(S + 1), where S = |Nα − Nβ|/2.
-A failed or unconverged solve invalidates the previous
+After a successful ``UHF.delta_scf()``, both diagnostics describe the excited
+determinant. A failed or unconverged solve invalidates the previous
 result. Calling before a valid result is available raises ``RuntimeError``.
 
 Two letters name each method. ``R`` (restricted) means the spin-up (alpha)
@@ -123,6 +124,11 @@ Constructors
     State zero is the first excitation. The owned (N, 3) array uses Frame
     force units. No Frame fields change. With analytic=False the central
     difference step h uses Frame length units.
+
+``TDHF(rhf).run(n_states, channel=ExcitationChannel.singlet)``
+    Full response including de-excitations on the retained RHF reference.
+    Request 1 through the number of occupied–virtual pairs. The result uses
+    the same units as CIS. An unstable channel raises ``RuntimeError``.
 
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``

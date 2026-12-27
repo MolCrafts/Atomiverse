@@ -120,11 +120,6 @@ self-interaction correction.
 
 ## Hybrid energies and forces
 
-For all-electron molecules with real centers from H through F, `RKS`
-projects the MINAO guess into the working basis, including spherical
-def2-SVP. With an effective core potential or missing atomic MINAO data,
-the initial guess uses the core Hamiltonian.
-
 Constructing `RKS` with a hybrid `XCType` presets a production-grade
 closed-shell configuration — restricted KS, the PySCF-matching
 `GridLevel::MatchPySCF` integration grid, MINAO initial guess, `tol = 1e-9`,
