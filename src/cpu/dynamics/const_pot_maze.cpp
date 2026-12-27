@@ -198,14 +198,13 @@ int ConstPotMaZe::shake_cg_(std::vector<double>& Q,
 }
 
 void ConstPotMaZe::launch_symplectic_(const LaunchContext& ctx) {
+    bo_.sites_.refresh(ctx, bo_.elec_atoms_, "ConstPotMaZe");
     if (!bo_.matrix_ready_ || bo_.rebuild_matrix_every_step) {
-        bo_.collect_electrodes_(ctx.frame);
         bo_.build_matrix_(ctx.frame);
         bo_.matrix_ready_ = true;
         have_u_ = false;
-        clear_history(); // electrode set / elastance changed
+        clear_history(); // elastance changed
     }
-    bo_.sites_.refresh(ctx, bo_.elec_atoms_, "ConstPotMaZe");
     bo_.build_rhs_(ctx.frame); // fills b_ and neutrality_target_
 
     const int m = static_cast<int>(bo_.elec_atoms_.size());

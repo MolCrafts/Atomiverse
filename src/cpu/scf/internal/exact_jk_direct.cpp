@@ -8,8 +8,8 @@
 // Adaptation: ATV column-major outputs; conservative maximum bounds at both
 // block and shell levels; interleaved channels and 16 bounded 32-AO tiles.
 // Value integrals, Rys roots and attenuation remain in the existing evaluator.
+#include "ao_transform.h"
 #include "atomiverse/core/log.h"
-#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "exact_jk_contraction.h"
@@ -18,6 +18,7 @@
 #include <limits>
 #include <omp.h>
 #include <type_traits>
+
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
@@ -352,6 +353,11 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     const int mj = pj.size(), mk = pk.size();
     if (!mj && !mk)
         return;
+    // A density update contributes along every AO row of the energy
+    // trace. Budget the density-weighted Schwarz cutoff per row so small
+    // omitted updates do not accumulate an extensive drift in direct SCF.
+    // The geometry-only shell pair list retains its original threshold.
+    const double cutoff = pairs_.threshold / n_;
     std::vector<double> scales;
     for (const auto& q : requests)
         if (q.K)
@@ -432,7 +438,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
             const auto& ket = pair_buckets_[b];
             if (!(bra.schwarz * ket.schwarz
                       * bound(bra, ket, block_dj_, block_dk_, nb)
-                  < pairs_.threshold))
+                  < cutoff))
                 direct_tasks_.push_back({a, b});
         }
     if (profile) {
@@ -513,8 +519,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                     ids[0] == ids[1] ? left + 1 : ket_bucket.pairs.size();
                 for (std::size_t right = 0; right < end; ++right) {
                     const auto& ket = pairs_.pairs[ket_bucket.pairs[right]];
-                    if (bra.schwarz * ket.schwarz * block_density
-                        < pairs_.threshold)
+                    if (bra.schwarz * ket.schwarz * block_density < cutoff)
                         break;
                     if (stats)
                         ++stats->candidates;
@@ -523,7 +528,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                     } b{bra.si, bra.sj}, k{ket.si, ket.sj};
                     if (bra.schwarz * ket.schwarz
                             * bound(b, k, shell_dj_, shell_dk_, ns)
-                        < pairs_.threshold)
+                        < cutoff)
                         continue;
                     if (stats)
                         ++stats->accepted;
@@ -654,19 +659,9 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
         if (profile)
             profile->reduction_s += elapsed_ms(reduction_start) * .001;
         const auto output_start = LogClock::now();
-        if (c2s_.size()) {
-            // Dual of the density transform: M_sph = C^T (M_cart C).
-            const int nao = c2s_.shape(1);
-            RealMatrix mc =
-                RealMatrix::from_shape({std::size_t(n_), std::size_t(nao)});
-            output->resize({nao, nao});
-            linalg::internal::gemm('N', 'N', n_, nao, n_, 1., matrix.data(), n_,
-                                   c2s_.data(), n_, 0., mc.data(), n_);
-            linalg::internal::gemm('T', 'N', nao, nao, n_, 1., c2s_.data(), n_,
-                                   mc.data(), n_, 0., output->data(), nao);
-        } else {
-            *output = std::move(matrix);
-        }
+        if (c2s_.size())
+            matrix = transform_ao_matrix(matrix, xt::transpose(c2s_));
+        *output = std::move(matrix);
         if (profile)
             profile->output_s += elapsed_ms(output_start) * .001;
     };

@@ -1373,6 +1373,6 @@ integrals.
 
 With $C$ the Cartesian-to-spherical transform, the input is $C P C^T$
 and each output is $C^T M C$ for $M$ equal to Cartesian J or K. Two
-column-major matrix products per transform take cubic work and quadratic
-scratch. Reusing integrals saves their evaluation cost on subsequent
+column-major products skip exact zeros in the shell-local map, taking
+$O((n_{cart}+n_{sph})\,\mathrm{nnz}(C))$ work and quadratic scratch. Reusing integrals saves their evaluation cost on subsequent
 steps without changing the contraction or its worst-case quartic work.

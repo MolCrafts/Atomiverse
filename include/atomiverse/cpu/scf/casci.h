@@ -28,6 +28,8 @@ struct CASCIResult {
     int nelecas = 0;
     /// @brief Number of frozen doubly-occupied core spatial orbitals.
     int ncore = 0;
+    /// @brief Active energy e_casci minus nuclear repulsion and frozen-core energy [Hartree].
+    double e_cas = 0.0;
 };
 
 // Pack-based entry is private — see internal/casci_pack.h.
