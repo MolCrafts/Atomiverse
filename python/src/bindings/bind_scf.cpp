@@ -53,10 +53,10 @@
 #ifdef ATV_HAS_HF
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
-#include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
 #include "bind_uccsd.h"
+#include "scf_headers.h"
 #include "xc_names.h"
 
 #include <cmath>
@@ -69,20 +69,6 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
-#include "atomiverse/cpu/scf/adc.h"
-#include "atomiverse/cpu/scf/basis_set.h"
-#include "atomiverse/cpu/scf/ecp_potential.h"
-#include "atomiverse/cpu/scf/g0w0.h"
-#include "atomiverse/cpu/scf/ghf.h"
-#include "atomiverse/cpu/scf/gradient_result.h"
-#include "atomiverse/cpu/scf/post_hf.h"
-#include "atomiverse/cpu/scf/response.h"
-#include "atomiverse/cpu/scf/rhf.h"
-#include "atomiverse/cpu/scf/rks.h"
-#include "atomiverse/cpu/scf/rohf.h"
-#include "atomiverse/cpu/scf/tdhf.h"
-#include "atomiverse/cpu/scf/uhf.h"
-#include "atomiverse/cpu/scf/uks.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #ifdef _OPENMP
 #include <omp.h>

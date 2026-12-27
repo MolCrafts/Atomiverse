@@ -163,6 +163,8 @@ arithmatex = { generic = true }
 emoji = { emoji_generator = "zensical.extensions.emoji.to_svg", emoji_index = "zensical.extensions.emoji.twemoji" }
 highlight = { anchor_linenums = true, line_spans = "__span", pygments_lang_class = true }
 tabbed = { alternate_style = true, combine_header_slug = true }
+# `--8<-- "<page>-symbols.txt"`: the symbol lists of docs/api/.
+snippets = { base_path = ["docs/api"], check_paths = true }
 tasklist = { custom_checkbox = true }
 
 [project.markdown_extensions.pymdownx.superfences]

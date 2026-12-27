@@ -18,14 +18,12 @@
 /// real C++ components on each setter and records the mirror entry.
 
 #include "atomiverse/cpu/electrodes/charging_work.h"
-#include "atomiverse/cpu/potentials/ewald_2d.h"
-#include "atomiverse/cpu/potentials/pair_coul_soft.h"
-#include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
 #include "deform_setter.h"
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include "potential_headers.h"
 #include "radial_setters.h"
 #include "respa_schedule.h"
 
@@ -84,13 +82,9 @@
 #include "atomiverse/cpu/observe/potential_profile.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
-// `evaluator_setters.h`, which owns their build gates. The four headers below
-// are still included HERE because the `PhaseBuilder` escape hatch at the
-// bottom of this file constructs those same four components directly.
-#include "atomiverse/cpu/potentials/angle_harmonic.h"
-#include "atomiverse/cpu/potentials/bond_harmonic.h"
-#include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
-#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+// `evaluator_setters.h`, which owns their build gates. `potential_headers.h`
+// is still included HERE because the `PhaseBuilder` escape hatch at the
+// bottom of this file constructs four of those components directly.
 #include "atomiverse/cpu/record/thermo.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cpu/record/xyz_recorder.h"

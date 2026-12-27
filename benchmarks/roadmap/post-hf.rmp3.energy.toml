@@ -1,0 +1,13 @@
+chapter = "post-hf.md"
+label = "Canonical molecular RMP3 energy"
+scope = "Fresh RHF and all-electron canonical MP3 on water and eight waters in Cartesian STO-3G. Compares RHF, second-order and third-order corrections, correlation and total energies with live PySCF RHF and NumPy spatial MP3 diagrams."
+rows = [
+    "rmp3.sto3g.energy",
+]
+cpu_rows = [
+    "rmp3.sto3g.energy",
+]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "The independent CPU oracle combines PySCF orbitals and integrals with the spatial MP3 diagram sum."

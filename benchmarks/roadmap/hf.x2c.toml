@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "X2C one-electron"
+scope = "Relativistic Hamiltonian/gradient rows not migrated."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Relativistic Hamiltonian/gradient rows not migrated."

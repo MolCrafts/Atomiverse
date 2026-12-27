@@ -220,72 +220,21 @@ from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "hf")
 
-RHF = _cpp.RHF
-TDA = _cpp.TDA
-ExcitationChannel = _cpp.ExcitationChannel
-ExcitedStatesResult = _cpp.ExcitedStatesResult
-Stability = _cpp.Stability
-StabilityResult = _cpp.StabilityResult
-RESPCharges = _cpp.RESPCharges
-UHF = _cpp.UHF
-UCCSD = _cpp.UCCSD
-CCSDResult = _cpp.CCSDResult
-RKS = _cpp.RKS
-TDDFT = _cpp.TDDFT
-UKS = _cpp.UKS
-UKSTDA = _cpp.UKSTDA
-ROHF = _cpp.ROHF
-GHF = _cpp.GHF
-backend_info = _cpp.hf_backend_info
-__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
-__all__ += ["UCCSD", "CCSDResult"]
-__all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
-__all__ += ["Stability", "StabilityResult"]
-__all__ += ["TDDFT", "UKSTDA"]
-__all__ += ["RESPCharges"]
+from atomiverse import _scf_names
+from atomiverse._scf_names import *  # noqa: F403
 
-if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
-    if hasattr(_cpp, "CudaRHF"):
-
-        class MP2(_cpp.MP2):
-            """MP2 on the supplied RHF reference, including fitted CPU references."""
-
-            def __new__(cls, rhf, frozen=0):
-                if isinstance(rhf, CudaRHF):
-                    return CudaMP2(rhf, frozen=frozen)
-                return super().__new__(cls)
-    else:
-        MP2 = _cpp.MP2
-
-    MP2Result = _cpp.MP2Result
-    __all__ += ["MP2", "MP2Result"]
-
-if hasattr(_cpp, "SelectedCI") and hasattr(_cpp, "SelectedCIResult"):
-    SelectedCI = _cpp.SelectedCI
-    SelectedCIResult = _cpp.SelectedCIResult
-    __all__ += ["SelectedCI", "SelectedCIResult"]
-
-if hasattr(_cpp, "ADC") and hasattr(_cpp, "IPADC2Result"):
-    ADC = _cpp.ADC
-    IPADC2Result = _cpp.IPADC2Result
-    __all__ += ["ADC", "IPADC2Result"]
-
-if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
-    MP3 = _cpp.MP3
-    MP3Result = _cpp.MP3Result
-    __all__ += ["MP3", "MP3Result"]
-
-if hasattr(_cpp, "G0W0") and hasattr(_cpp, "G0W0Result"):
-    G0W0 = _cpp.G0W0
-    G0W0Result = _cpp.G0W0Result
-    __all__ += ["G0W0", "G0W0Result"]
-
-if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
-    FCI = _cpp.FCI
-    FCIResult = _cpp.FCIResult
-    __all__ += ["FCI", "FCIResult"]
+__all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
 
 if hasattr(_cpp, "CudaRHF"):
+
+    class MP2(_cpp.MP2):
+        """MP2 on the supplied RHF reference, including fitted CPU references."""
+
+        def __new__(cls, rhf, frozen=0):
+            if isinstance(rhf, CudaRHF):
+                return CudaMP2(rhf, frozen=frozen)
+            return super().__new__(cls)
+
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
