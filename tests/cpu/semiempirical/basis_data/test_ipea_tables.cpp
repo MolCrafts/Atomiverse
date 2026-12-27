@@ -25,6 +25,7 @@ TEST(IpeaTables, ElementsCoverHcnoWithExtraDiffuseShell) {
     EXPECT_EQ(kIpeaElements[2].n_shell, 3);
     EXPECT_EQ(kIpeaElements[3].n_shell, 3);
     EXPECT_FALSE(kIpeaElements[1].valence[2]);
+    EXPECT_DOUBLE_EQ(kIpeaElements[3].rad, 0.64); // xtb atomicRad(8) [Å]
 }
 
 TEST(IpeaTables, ShiftAndElectronicTemperatureMatchXtbPrint) {
