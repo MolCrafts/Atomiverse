@@ -55,6 +55,7 @@
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
+#include "bind_rccsd.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -1627,39 +1628,16 @@ void bind_scf(nb::module_& m) {
         .def_ro("converged", &EOMIPCCSDResult::converged);
     using RestrictedCCSD =
         ReferenceRun<ATV::cpu::scf::CCSD<RHF>, MethodHandle<RHF>>;
-    nb::class_<RestrictedCCSD>(
-        m, "CCSD",
-        "All-electron closed-shell CCSD. Disable DIIS for Jacobi updates.")
-        .def(
-            "__init__",
-            [](RestrictedCCSD* self, MethodHandle<RHF>& rhf, bool diis,
-               double tol, int max_iter) {
-                new (self) RestrictedCCSD(rhf, diis, 0, tol, max_iter);
-            },
-            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
-            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
-        .def_prop_ro(
-            "diis", [](const RestrictedCCSD& self) { return self.solver.diis; })
-        .def_prop_ro("tol",
-                     [](const RestrictedCCSD& self) { return self.solver.tol; })
-        .def_prop_ro(
-            "max_iter",
-            [](const RestrictedCCSD& self) { return self.solver.max_iter; })
-        .def("converged",
-             [](const RestrictedCCSD& self) { return self.solver.converged(); })
-        .def(
-            "cvs_eom_ip_ccsd",
-            [](RestrictedCCSD& self, nb::object frame, int core, int states) {
-                return self.invoke(frame, [&](auto& work) {
-                    return self.solver.cvs_eom_ip_ccsd(work, core, states);
-                });
-            },
-            nb::arg("frame"), nb::arg("n_core"), nb::arg("n_states") = 1,
-            "Ionize from the lowest n_core occupied orbitals. Return spatial "
-            "roots in eV and projected right residuals in Hartree.")
-        .def("run", &RestrictedCCSD::run<>, nb::arg("frame"),
-             "Run fresh RHF and CCSD. Return CCSDResult in Hartree and publish "
-             "the total in Frame units.");
+    bind_rccsd<ATV::cpu::scf::CCSD<RHF>, MethodHandle<RHF>>(m, "CCSD").def(
+        "cvs_eom_ip_ccsd",
+        [](RestrictedCCSD& self, nb::object frame, int core, int states) {
+            return self.invoke(frame, [&](auto& work) {
+                return self.solver.cvs_eom_ip_ccsd(work, core, states);
+            });
+        },
+        nb::arg("frame"), nb::arg("n_core"), nb::arg("n_states") = 1,
+        "Ionize from the lowest n_core occupied orbitals. Return spatial "
+        "roots in eV and projected right residuals in Hartree.");
     bind_uccsd<Uccsd, MethodHandle<UHF>>(m, "UCCSD");
 
     using ATV::cpu::scf::DeltaScfResult;

@@ -381,6 +381,7 @@ if hasattr(_cpp, "CudaRHF"):
                 return CudaFCI(rhf)
             return super().__new__(cls)
 
+    CudaCCSD = _cpp.CudaCCSD
     CudaFCI = _cpp.CudaFCI
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
@@ -391,6 +392,7 @@ if hasattr(_cpp, "CudaRHF"):
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
     __all__ += [
+        "CudaCCSD",
         "CudaFCI",
         "CudaMP2",
         "CudaRHF",

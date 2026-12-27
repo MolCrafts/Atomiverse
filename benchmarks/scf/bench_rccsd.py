@@ -3,6 +3,7 @@ from benchmarks.framework.specification import Check, Method, Row
 from benchmarks.scf.hf import row
 
 _rhf = row("RHF", "sto3g.energy", "energy", "STO-3G", ["he", "h2", "water", "water_chain16"])
+_cpu, _cuda, _oracle, _ = _rhf.participants
 SPEC = Method(id="rccsd", rows=[
     Row(
         id=f"rccsd.sto3g.{mode}.energy",
@@ -12,7 +13,7 @@ SPEC = Method(id="rccsd", rows=[
         model={**_rhf.model, "correlation": "CCSD",
                "ccsd": {"diis": mode == "diis", "tol": 1e-10, "max_iter": 100}},
         systems=_rhf.systems,
-        participants=[p for p in _rhf.participants if p.backend == "cpu"],
+        participants=[_cpu, _cuda, _oracle],
         reference=_rhf.reference,
         checks=[
             Check(observable=name, unit="Ha", atol=1e-6,

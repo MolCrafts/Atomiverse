@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/scf/npa.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
+#include "bind_rccsd.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -171,6 +172,9 @@ void bind_cuda_scf(nb::module_& m) {
     bind_restricted_mp<MP2, CudaHfHandle<RHF>,
                        CudaHfHandle<RHF>::require_local>(
         m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
+
+    bind_rccsd<ATV::cuda::scf::CCSD<RHF>, CudaHfHandle<RHF>,
+               CudaHfHandle<RHF>::require_local>(m, "CudaCCSD");
 
     using FullCI = ATV::cuda::scf::FCI<RHF>;
     nb::class_<FullCI>(m, "CudaFCI",
