@@ -40,6 +40,8 @@
 ::: ATV::cpu::scf::MeanFieldType
 ::: ATV::cpu::scf::MP2
 ::: ATV::cpu::scf::MP2Result
+::: ATV::cpu::scf::NEVPT2
+::: ATV::cpu::scf::NEVPT2Result
 ::: ATV::cpu::scf::RHF
 ::: ATV::cpu::scf::RKS
 ::: ATV::cpu::scf::RKS::grid_electrons

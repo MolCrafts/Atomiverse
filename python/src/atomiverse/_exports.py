@@ -148,6 +148,8 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "MrecRecorder": ("atomiverse.recorder", "MrecRecorder", "cpu::MrecRecorder"),
     "NEB": ("atomiverse.path", "NEB", "cpu::path::NebCoupling + BandLBFGS"),
     "NeighborList": ("atomiverse.neighbor", "NeighborList", "cpu::md::NeighborList<>"),
+    "NEVPT2": ("atomiverse.scf", "NEVPT2", "cpu::scf::NEVPT2<RHF>"),
+    "NEVPT2Result": ("atomiverse.scf", "NEVPT2Result", "cpu::scf::NEVPT2Result"),
     "NormConservingPotential": ("atomiverse.pw", "NormConservingPotential", "electronic::NormConservingPotential"),
     "NoseHoover": ("atomiverse.md.thermostat", "NoseHoover", "cpu::md::NoseHoover"),
     "NoseHooverNH": ("atomiverse.md.integrator", "NoseHooverNH", "cpu::md::NoseHooverNH"),

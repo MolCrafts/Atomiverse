@@ -146,6 +146,8 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "MP3Result": ("atomiverse.scf", "MP3Result"),
     "NEB": ("atomiverse.path", "NEB"),
     "NeighborList": ("atomiverse.neighbor", "NeighborList"),
+    "NEVPT2": ("atomiverse.scf", "NEVPT2"),
+    "NEVPT2Result": ("atomiverse.scf", "NEVPT2Result"),
     "NoseHoover": ("atomiverse.md.thermostat", "NoseHoover"),
     "NoseHooverNH": ("atomiverse.md.integrator", "NoseHooverNH"),
     "NptMC": ("atomiverse.montecarlo", "NptMC"),

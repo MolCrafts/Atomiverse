@@ -234,40 +234,30 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI,
     const int first_mos = static_cast<int>(no);
     const int second_mos = static_cast<int>(nv);
 
-    // BLAS sees a row-major buffer as its column-major transpose. Thus
-    // (C^T X)^T = X^T C contracts a leading index without repacking X.
+    // Contract the leading AO index and append the MO index. In column-major
+    // BLAS the row-major buffers give C^T X^T, so each product already puts
+    // the next AO index first. Four rotations restore (i,a,j,b) order.
     using linalg::internal::gemm;
-    xt::xtensor<double, 4> work;
-    {
-        // mu -> i, then bring nu to the front for the next contraction.
-        const int width = static_cast<int>(n * n * n);
-        auto quarter = xt::xtensor<double, 4>::from_shape({no, n, n, n});
-        gemm('N', 'T', width, first_mos, nao, 1.0, ERI.data(), width,
-             first.data(), first_mos, 0.0, quarter.data(), width);
-        work = xt::transpose(quarter, {1, 0, 2, 3}); // (nu,i,lam,sig)
-    }
-    {
-        // nu -> a, then bring lambda to the front in (lam,i,a,sig) order.
-        const int width = static_cast<int>(no * n * n);
-        auto quarter = xt::xtensor<double, 4>::from_shape({nv, no, n, n});
-        gemm('N', 'T', width, second_mos, nao, 1.0, work.data(), width,
-             second.data(), second_mos, 0.0, quarter.data(), width);
-        work = xt::transpose(quarter, {2, 1, 0, 3}); // (lam,i,a,sig)
-    }
-    {
-        // lambda -> j, then leave sigma as the trailing index.
-        const int width = static_cast<int>(no * nv * n);
-        auto quarter = xt::xtensor<double, 4>::from_shape({no, no, nv, n});
-        gemm('N', 'T', width, first_mos, nao, 1.0, work.data(), width,
-             first.data(), first_mos, 0.0, quarter.data(), width);
-        work = xt::transpose(quarter, {1, 2, 0, 3}); // (i,a,j,sig)
-    }
+    auto work = xt::xtensor<double, 4>::from_shape({n, n, n, no});
+    const int cube = static_cast<int>(n * n * n);
+    gemm('N', 'T', first_mos, cube, nao, 1.0, first.data(), first_mos,
+         ERI.data(), cube, 0.0, work.data(), first_mos);
 
-    // sigma -> b. The transposed product is Cv^T X^T.
-    const int rows = static_cast<int>(no * nv * no);
+    {
+        auto half = xt::xtensor<double, 4>::from_shape({n, n, no, nv});
+        const int pairs = static_cast<int>(n * n * no);
+        gemm('N', 'T', second_mos, pairs, nao, 1.0, second.data(), second_mos,
+             work.data(), pairs, 0.0, half.data(), second_mos);
+
+        work.resize({n, no, nv, no});
+        const int triples = static_cast<int>(n * no * nv);
+        gemm('N', 'T', first_mos, triples, nao, 1.0, first.data(), first_mos,
+             half.data(), triples, 0.0, work.data(), first_mos);
+    }
     auto result = xt::xtensor<double, 4>::from_shape({no, nv, no, nv});
-    gemm('N', 'N', second_mos, rows, nao, 1.0, second.data(), second_mos,
-         work.data(), nao, 0.0, result.data(), second_mos);
+    const int rows = static_cast<int>(no * nv * no);
+    gemm('N', 'T', second_mos, rows, nao, 1.0, second.data(), second_mos,
+         work.data(), rows, 0.0, result.data(), second_mos);
     return result;
 }
 
