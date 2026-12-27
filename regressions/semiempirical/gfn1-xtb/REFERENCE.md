@@ -1,6 +1,8 @@
 # semiempirical/gfn1-xtb
 
-One case; every section below is run by `atv_regressions --case semiempirical/gfn1-xtb` and keeps its own oracle record.
+The [thermal pins](#native-xtb-680-thermal-pins) cover CPU and CUDA energies,
+forces, occupations and charges. The separate [water Hessian case](../gfn2-xtb/gfn-xtb-analytic-hessian.cpp)
+compares the CPU finite-difference Hessian with xtb 6.7.1.
 
 
 ## Reference — CH4 GFN1-xTB energy

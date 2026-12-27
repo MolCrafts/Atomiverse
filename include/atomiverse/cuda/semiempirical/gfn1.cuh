@@ -71,9 +71,11 @@ class GFN1 final : public Component {
     /// @brief Last Helmholtz free energy.
     /// @return U − TS [eV].
     double last_energy() const { return energy_; }
-    /// @brief Last SCC residual max|Δq_shell| [e].
+    /// @brief Shell charge residual of the last accepted SCC solve.
+    /// @return Maximum absolute shell charge change [electrons].
     double last_scc_residual() const { return scc_residual_; }
-    /// @brief SCC iterations of the last solve.
+    /// @brief Iteration count of the last accepted SCC solve.
+    /// @return Number of SCC iterations through convergence.
     int last_scc_iterations() const { return scc_iterations_; }
 
   private:
