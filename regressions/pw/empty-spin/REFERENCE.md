@@ -222,6 +222,10 @@ do
 done
 ```
 
+After `PW.forces(frame)`, compare `last_result.scf_occupations` and
+`last_result.n_dn` directly with the QE XML. Require minority signs to
+match even below the 1e−4 absolute occupation and population limits.
+The separate frozen solve checks the recomputed bands independently.
 The public Python forces and energy must agree with the independent
 `bands` invocation within 1e−9 in atomic units. All ten polarized pins
 pass the limits above, including every occupation sign and the weighted

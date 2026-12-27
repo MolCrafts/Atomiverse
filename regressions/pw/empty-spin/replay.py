@@ -40,22 +40,28 @@ def hydrogen_cell(cell, positions, mesh, bands, cutoff, width, model, kind, dept
     return pw, frame
 
 
+def check_occupations(result, pin, bands, kind):
+    """Compare public spin-major SCF occupations with QE's k-major XML rows."""
+    population_ok = np.sign(result.n_dn) == np.sign(pin['populations'][1])
+    occupation_error = 0.
+    if kind != "fixed":
+        expected = np.array([state["occupations"] for state in pin["states"]])
+        expected = expected.reshape(-1, 2, bands).transpose(1, 0, 2)
+        actual = np.asarray(result.scf_occupations).reshape(expected.shape)
+        occupation_error = float(np.max(abs(actual - expected)))
+        population_ok &= np.array_equal(np.sign(actual[1]), np.sign(expected[1]))
+    else:
+        population_ok &= not result.scf_occupations
+    return bool(population_ok), occupation_error
+
+
 if __name__ == "__main__":
     pin, controls, geometry, _ = read_pin(Path(sys.argv[1]))
     rows = np.fromstring(geometry, sep=" ").reshape(-1, 3)
     pw, frame = hydrogen_cell(rows[:3], rows[3:], *controls)
     result = pw.run(frame)
     alpha, beta = pin["populations"]
-    population_ok = np.sign(result.n_dn) == np.sign(beta)
-    occupation_error = 0.
-    if controls[5] != "fixed":
-        expected = np.array([state["occupations"] for state in pin["states"]])
-        expected = expected.reshape(-1, 2, controls[1]).transpose(1, 0, 2)
-        actual = np.asarray(result.scf_occupations).reshape(expected.shape)
-        occupation_error = float(np.max(abs(actual - expected)))
-        population_ok &= np.array_equal(np.sign(actual[1]), np.sign(expected[1]))
-    else:
-        population_ok &= not result.scf_occupations
+    population_ok, occupation_error = check_occupations(result, pin, controls[1], controls[5])
     entropy = pin["entropy_energy_ry"] if controls[5] != "fixed" else 0.
     forces = np.asarray(pw.forces(frame)) / (27.211386245988 * 1.8897261245650618)
     stress = np.asarray(pw.stress(frame))

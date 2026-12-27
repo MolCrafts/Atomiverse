@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from replay import hydrogen_cell
+from replay import check_occupations, hydrogen_cell
 
 from check import check_blocks, error, read_pin
 
@@ -22,6 +22,7 @@ def compare(binary, source):
     # core/unit_constants.h, eV/Å to Ha/Bohr
     forces = np.asarray(pw.forces(frame)).flatten() / 27.211386245988 / 1.8897261245650618
     result = pw.last_result
+    scf_signs, scf_error = check_occupations(result, pin, controls[1], controls[5])
     run = subprocess.run([binary, 'bands'], input=data, text=True,
                          stdout=subprocess.PIPE, check=True)
     lines = run.stdout.splitlines()
@@ -39,6 +40,7 @@ def compare(binary, source):
     force_error = error(forces, np.ravel(pin['forces_ha_bohr']))
     passed = (result.converged and abs(result.n_elec_occ - n) <= 1e-7
               and energy_error <= 1e-5 and force_error <= 1e-4 and spin_error <= 1e-4
+              and scf_signs and scf_error <= 1e-4 and abs(result.n_dn - beta_qe) <= 1e-4
               and occ_error <= 1e-4 and signs and bool(empty) == qe_empty
               and population_ok and residual <= 1e-10)
     return dict(case=pin['case'], engine=pin['engine'], passed=bool(passed),
@@ -47,6 +49,7 @@ def compare(binary, source):
                 electrons=result.n_elec_occ, magnetization=result.magnetization,
                 energy_error_ha=energy_error, force_error_ha_bohr=force_error,
                 spin_error=spin_error, occupation_error=occ_error, signs=signs,
+                scf_beta=result.n_dn, scf_occupation_error=scf_error, scf_signs=scf_signs,
                 residual_ha=residual, beta=beta, qe_beta=beta_qe)
 
 
