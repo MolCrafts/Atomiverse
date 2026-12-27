@@ -87,6 +87,12 @@ def main():
     calibration = observe(deck, ion, [1], 0, platform)["energy"]
     k = 2 * calibration * (deck["types"][ion["atoms"][0][0]][0] - 0.009)
     for case in deck["cases"]:
+        if args.model == "obc1":
+            metadata["method"] = "NoCutoff"
+            if "cutoff" in case:
+                metadata["method"] = (
+                    "CutoffPeriodic" if "box" in case else "CutoffNonPeriodic"
+                )
         charges = [atom[1] for atom in case["atoms"]]
         probes = [
             observe(deck, case, q, 0, platform)["energy"] for q in np.eye(len(charges))
@@ -95,17 +101,6 @@ def main():
             json.dumps(
                 {
                     **metadata,
-                    **(
-                        {
-                            "method": "CutoffPeriodic"
-                            if "box" in case
-                            else "CutoffNonPeriodic"
-                            if "cutoff" in case
-                            else "NoCutoff"
-                        }
-                        if metadata
-                        else {}
-                    ),
                     "version": mm.version.full_version,
                     "revision": mm.version.git_revision,
                     "platform": platform.getName(),

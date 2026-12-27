@@ -12,9 +12,9 @@ namespace ATV::cpu::internal {
 struct ObcWalk {
     // OpenMM customgbforces.py GBSAOBC1Force (b399af4). Unlike OBC-II,
     // the integral omits 1/a-l under containment, so -dI/dr loses l².
-    template <bool first_model, bool derivative>
+    template <bool obc1, bool derivative>
     static double screen(double a, double b, double r) {
-        if constexpr (!first_model)
+        if constexpr (!obc1)
             return potentials::internal::obc_screen<derivative>(a, b, r);
         if (a >= r + b)
             return 0;
@@ -26,10 +26,10 @@ struct ObcWalk {
         return (l - u) / 2 + ((b * b - r * r) * diff + 2 * log_ratio) / (8 * r);
     }
 
-    template <bool first_model>
+    template <bool obc1>
     static potentials::internal::ObcRadius radius(double R, double a,
                                                   double sum) {
-        if constexpr (!first_model)
+        if constexpr (!obc1)
             return potentials::internal::obc_radius(R, a, sum);
         const double psi = a * sum, square = psi * psi;
         const double t = std::tanh(psi * (0.8 + 2.909125 * square));
@@ -58,11 +58,11 @@ struct ObcWalk {
         self.partials_.resize(static_cast<size_t>(threads) * n);
     }
 
-    template <bool first_model>
+    template <bool obc1>
     static void launch(auto& self, const LaunchContext& ctx) {
         using namespace potentials::internal;
         using Mode = ObcModel::Mode;
-        constexpr auto name = first_model ? "GbObc1" : "GbObc2";
+        constexpr auto name = obc1 ? "GbObc1" : "GbObc2";
         auto& f = ctx.frame;
         const int n = f.nlocal();
         const auto* list =
@@ -79,7 +79,7 @@ struct ObcWalk {
         // The list excludes its outer radius. Only OBC-II includes the boundary.
         if (list) {
             const double outer = list->cutoff + ctx.runtime.md.neighbor_skin;
-            if constexpr (first_model) {
+            if constexpr (obc1) {
                 if (!(outer >= self.model_.cutoff))
                     throw std::invalid_argument(
                         "GbObc1: neighbor list must cover the cutoff");
@@ -166,14 +166,14 @@ struct ObcWalk {
                         }
                         const double rc2 =
                             self.model_.cutoff * self.model_.cutoff;
-                        if (list && (first_model ? r2 >= rc2 : r2 > rc2))
+                        if (list && (obc1 ? r2 >= rc2 : r2 > rc2))
                             continue;
                         const int j =
                             image < n ? image : owners->resolve(tag[image]);
                         // At half a cell both opposite images can be in the
                         // list. Keep the one selected from the owned rows, as
                         // in the CUDA walk, regardless of half-list orientation.
-                        if (!first_model && owners && r2 == rc2) {
+                        if (!obc1 && owners && r2 == rc2) {
                             double mx = x[i] - x[j], my = y[i] - y[j],
                                    mz = z[i] - z[j];
                             f.box.min_image(mx, my, mz);
@@ -205,14 +205,13 @@ struct ObcWalk {
                 const auto& a = self.types_[type[i]];
                 const auto& b = self.types_[type[j]];
                 const double r = std::sqrt(r2);
-                sums[i] += screen<first_model, false>(a.offset, b.scaled, r);
-                sums[j] += screen<first_model, false>(b.offset, a.scaled, r);
+                sums[i] += screen<obc1, false>(a.offset, b.scaled, r);
+                sums[j] += screen<obc1, false>(b.offset, a.scaled, r);
             });
 #pragma omp for schedule(static)
             for (int i = 0; i < n; ++i) {
                 const auto& a = self.types_[type[i]];
-                const auto result =
-                    radius<first_model>(a.radius, a.offset, reduce(i));
+                const auto result = radius<obc1>(a.radius, a.offset, reduce(i));
                 self.born_[i] = result.radius;
                 self.chain_[i] = result.chain;
             }
@@ -247,10 +246,9 @@ struct ObcWalk {
                     const double r = std::sqrt(r2);
                     add(i, j, dx, dy, dz,
                         (self.chain_[i]
-                             * screen<first_model, true>(a.offset, b.scaled, r)
+                             * screen<obc1, true>(a.offset, b.scaled, r)
                          + self.chain_[j]
-                               * screen<first_model, true>(b.offset, a.scaled,
-                                                           r))
+                               * screen<obc1, true>(b.offset, a.scaled, r))
                             / r);
                 });
             pass.store(tid, polar, virial, ace);

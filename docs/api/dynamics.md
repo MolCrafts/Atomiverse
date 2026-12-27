@@ -114,6 +114,8 @@ all three periodic orthorhombic lengths above twice the cutoff.
 
 ::: ATV::cuda::PairLJCutCoulLong
 
+::: ATV::cpu::GbObc1
+
 ::: ATV::cpu::GbObc2
 
 ::: ATV::cuda::GbObc2

@@ -558,9 +558,10 @@ leaves charges fixed and performs no reciprocal sum. Each driver copies
 the parameters at registration, so you can reuse the same
 `PairGaussianCoul` object across drivers.
 
-## OBC-II implicit solvent
+## OBC-I and OBC-II implicit solvent
 
-Use `GbObc2` with `Evaluate` for the solvent contribution to energy and
+Use `GbObc1` (Amber `igb=2`, zero salt) or `GbObc2` with `Evaluate`
+for the solvent contribution to energy and
 forces. Each atom needs a charge (zero is valid) and a zero-based
 `type_id` indexing both the intrinsic radii and dimensionless screening
 scales. Neutral and bonded atoms also screen their neighbors.
@@ -582,7 +583,10 @@ for axis in "yz":
     atoms.insert(axis, np.array([10.0, 10.0]))
 frame["atoms"] = atoms
 
-gb = av.GbObc2([1.5, 1.7], [0.8, 0.9], av.GbObc2.Mode.CutoffPeriodic, 10.0)
+gb = av.GbObc1(
+    [1.5, 1.7], [0.8, 0.9], av.GbObc1.Mode.CutoffPeriodic, 10.0,
+    solute=1.0, solvent=78.3,
+)
 driver = av.Evaluate(units="real").set_neighbor(av.NeighborList(10.0, 0.5))
 driver.set_evaluator(gb).run(frame)
 print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
@@ -591,7 +595,9 @@ print(dict(zip(gb.radius_tags, gb.born_radii)))
 
 The default `Mode.NoCutoff` uses all pairs without images and needs no
 neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
-need a positive cutoff and a half list covering it. OBC-II includes pairs
+need a positive cutoff and a half list covering it. OBC-I excludes pairs
+exactly at the cutoff. For OBC-II, replace both occurrences of `GbObc1`
+with `GbObc2` in the example. OBC-II includes pairs
 exactly at the cutoff. If the list cutoff equals the OBC-II cutoff, use
 a positive skin as above. With zero skin, set the list cutoff higher.
 Only the periodic mode uses minimum images. Supply unique tags and a cell
@@ -600,8 +606,10 @@ the box and use distinct positions.
 
 Radii and cutoff use run lengths (Å here). Intrinsic radii must exceed
 0.009 nm. The relative permittivities default to `solute=1` and
-`solvent=78.3`. The ACE surface coefficient `gamma=2.25936` always uses
-kJ/mol/nm². Set it to zero for polar energy alone.
+`solvent=78.3`. The ACE surface coefficient `gamma` always uses
+kJ/mol/nm². It defaults to 28.3919551 divided by 4π for OBC-I and
+2.25936 for OBC-II. Set it to zero for polar energy alone. Both models
+require a single rank.
 
 Read the energies in run units (kcal/mol here) after a successful run.
 The next evaluation replaces the results. Each read of `born_radii` and

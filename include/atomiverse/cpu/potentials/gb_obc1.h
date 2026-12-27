@@ -47,15 +47,27 @@ class GbObc1 final : public Potential, public NeighborConsumer {
     /// @brief Last nonpolar contribution.
     /// @return Energy in run units.
     double ace_energy() const { return ace_; }
+    /// @brief Identify this potential.
+    /// @return The style name gb/obc1.
     std::string name() const override { return "gb/obc1"; }
+    /// @brief Report the required neighbor range.
+    /// @return Cutoff in run lengths, zero for all pairs.
     AccReal neighbor_cutoff() const override { return model_.cutoff; }
+    /// @brief Expose the neighbor requirement.
+    /// @return This consumer for finite cutoffs, otherwise null.
     const NeighborConsumer* as_neighbor_consumer() const override {
         return model_.cutoff > 0 ? this : nullptr;
     }
+    /// @brief Require all owned particles on one rank.
+    /// @return Always true.
     bool requires_full_frame() const override { return true; }
+    /// @brief Resolve periodic images by tag.
+    /// @return True for periodic cutoffs.
     bool requires_tag_index() const override {
         return model_.mode == Mode::CutoffPeriodic;
     }
+    /// @brief Declare image data.
+    /// @return Stable charge, type and tag fields.
     std::span<const GhostField> declare_ghosts() const override {
         static constexpr std::array fields = {
             GhostField::read_stable(kAtom_charge, "GbObc1"),
@@ -63,8 +75,12 @@ class GbObc1 final : public Potential, public NeighborConsumer {
             GhostField::read_stable(kAtom_tag, "GbObc1")};
         return fields;
     }
-    void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
+    /// @brief Allocate per-thread storage and convert type parameters.
+    /// @param ctx Driver setup context.
+    void build(const BuildContext& ctx) override;
+    /// @brief Accumulate solvent contributions for the current frame.
+    /// @param ctx Driver evaluation context.
+    void launch(const LaunchContext& ctx) override;
 
   private:
     friend struct internal::ObcWalk;
