@@ -152,7 +152,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "PW": ("atomiverse.pw", "PW", "cpu::pw::PW"),
     "PWResult": ("atomiverse.pw", "PWResult", "cpu::pw::PWResult"),
     "QEq": ("atomiverse.md", "QEq", "cpu::md::QEq"),
-    "QmmmMechanical": ("atomiverse.scf", "QmmmMechanical", "cpu::QmmmMechanical", "semiempirical"),
+    "QmmmMechanical": ("atomiverse.scf", "QmmmMechanical", "cpu::QmmmMechanical", "am1"),
     "QuadraticTetrahedron": ("atomiverse.finite_element", "QuadraticTetrahedron", "cpu::fem::QuadraticTetrahedron"),
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff", "ATV::R4TypeCoeff"),
     "Remd": ("atomiverse.md", "Remd", "cpu::path::Remd", "path"),
