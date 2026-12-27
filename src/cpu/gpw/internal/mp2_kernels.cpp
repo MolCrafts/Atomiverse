@@ -80,9 +80,7 @@ std::vector<double> mo_eri_ovov(const UniformGrid& grid,
         const PoissonResult pr = nonperiodic ? solve_poisson_mt(grid, rho)
                                              : solve_poisson(grid, rho);
         // (ia|jb) = (jb|ia): fill the upper triangle jb >= ia and mirror.
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static)
-#endif
         for (int jb = ia; jb < nov; ++jb) {
             const double* pj = psi_occ.data()
                                + static_cast<std::size_t>(jb / n_virt)
@@ -150,9 +148,7 @@ mo_eri_ovov_ri(const UniformGrid& grid, const std::vector<double>& psi_occ,
 
     std::vector<double> v(static_cast<std::size_t>(nov)
                           * static_cast<std::size_t>(nov));
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static)
-#endif
     for (int ia = 0; ia < nov; ++ia) {
         const double* Via =
             V.data()
@@ -253,9 +249,7 @@ mo_eri_ovov_ab(const UniformGrid& grid, const std::vector<double>& psi_occ_a,
             rho[static_cast<std::size_t>(g)] = pi[g] * pa[g];
         const PoissonResult pr = nonperiodic ? solve_poisson_mt(grid, rho)
                                              : solve_poisson(grid, rho);
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static)
-#endif
         for (int jb = 0; jb < nov_b; ++jb) {
             const double* pj = psi_occ_b.data()
                                + static_cast<std::size_t>(jb / n_virt_b)
@@ -325,9 +319,7 @@ mo_eri_ovov_ab_ri(const UniformGrid& grid, const std::vector<double>& psi_occ_a,
 
     std::vector<double> v(static_cast<std::size_t>(nov_a)
                           * static_cast<std::size_t>(nov_b));
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static)
-#endif
     for (int ia = 0; ia < nov_a; ++ia) {
         const double* Via =
             V.data()

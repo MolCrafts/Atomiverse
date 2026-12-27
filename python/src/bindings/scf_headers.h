@@ -5,6 +5,7 @@
 // clang-format off
 #include "atomiverse/cpu/multiscale/nuclear_site_engine.h"
 #include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/internal/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"

@@ -1271,10 +1271,62 @@ roots above 0.001 Ha. Its `transition_dipole` and length-gauge
 | O₂ | 9, 7 | -147.6339467854503 | 30 | 0.1483832148153555 |
 | H₂O⁺ | 5, 4 | -74.65589871362087 | 22 | 0.08638101598126702 |
 
+The CPU builds each spin block from the last AO index first. With that
+index as the rows of T and column-major orbital coefficients C, each
+GEMM writes TᵀC directly in the next contraction's layout. Coulomb and
+exchange share the last virtual contraction. The β occupied–virtual
+half also supplies the right pair of the αβ block. This preserves the
+order of asymmetric input integrals and takes 16 contractions instead
+of 20 for two populated UHF singles spaces, with O(N⁵) work and O(N⁴)
+scratch for N basis functions. LSDA omits exchange.
+
+### H32⁺ full-spectrum benchmark
+
+The [PySCF 2.15.1 record](uhf-tda-h32.json) uses 16 pairs at
+(3i, 0, 0) and (3i, 0, d) Å for i = 0 through 15. The first bond is
+1.10 Å and the others are 0.74 Å. The doublet has 16 α and 15 β electrons
+in 32 Cartesian STO-3G orbitals. Requesting 16 × 16 + 15 × 17 = 511 roots
+spans the whole singles space in PySCF's `tdscf/uhf.py:TDA.get_init_guess`.
+All 511 roots converged above 0.001 Ha with TDA tolerance 1e-10.
+The record retains the determinant, ordered energies, transition dipoles
+and strengths. The default output omits the response vectors.
+
+```bash
+python -B tools/pyscf_oracle/pin_scf.py uhf-tda --geom h32 --basis sto-3g --cart --charge 1 --spin 1 --nstates 511 --conv-tol 1e-10
+```
+
+For principal angles and projectors, append `--amplitudes` to the command
+above and use the MO coefficients and amplitudes from that same run.
+As in the smaller cases, `amplitudes[root][spin][i][a]` holds the PySCF X
+blocks in occupied–virtual order, with α before β. Keep the expanded JSON
+separate from the compact pin.
+
+For timing, repeat the original command with
+`--conv-tol 1e-13` to match the registered H32⁺ energy threshold.
+A small orbital error can move strength between nearby roots while leaving
+the total strength nearly unchanged. In particular, compare the individual
+strength of root 77 and the projectors of roots 52 and 53 (one-based).
+
+All three runs start from MINAO and allow 200 SCF cycles. The CPU requires
+a combined orthogonalized commutator norm below 1e-13. Its two off-diagonal
+blocks are transposes up to sign, so PySCF uses an occupied–virtual gradient
+threshold of 1e-13/√2. Both omit a separate density test. PySCF's extra
+post-convergence cycle is off. CUDA additionally requires a density change
+below 1e-13 and uses an orbital bound of √(1e-13). These different stopping
+conditions prevent a matched CUDA timing comparison.
+
+PySCF reports −17.329263351082034 Ha, first and last excitation energies
+0.10829984283489257 and 1.724611932340799 Ha, and summed oscillator
+strength 17.20340541436371. The benchmark uses the energy and strength
+tolerances below. Full replay checks individual energies and grouped
+properties separately.
+
 ### Public replay and method
 
 Link [uhf-tda.cpp](uhf-tda.cpp) against Atomiverse with HF enabled and
-run once with `o2` and once with `water`. The final ten lines give UHF energy
+run once with `o2` and once with `water`. The CPU client also accepts
+`h32` for all 511 roots. Use the `--amplitudes` export above for its subspace checks.
+The final ten lines give UHF energy
 in Ha, occupations and row-major MO coefficients for each spin (α first),
 energies in eV, strengths, dipoles in atomic units, Xα and Xβ. The client
 calls `UHF::run(frame)`, then `TDA<UHF>::run(n_states)` and `amplitudes()`.
@@ -1364,7 +1416,12 @@ AO ERIs on the UHF stream. Each contraction views its input as N rows
 and computes TᵀC, rotating the new orbital to the slowest index. Four such
 rotations yield (a,i,b,j) for Coulomb or (a,b,i,j) for exchange, fastest
 index first. Each lower-triangle element has one writer per contribution.
-The two scratch slabs are shared across all five blocks. The dense
+The two scratch slabs are shared across all five blocks. Within each spin
+row the first virtual contraction is common to Coulomb and exchange.
+The two Coulomb blocks in the β row also share the second contraction.
+Keeping these prefixes reduces the five transforms from 20 to 16 GEMMs
+when both spins contribute. The replay checks the lowest root against
+the CPU before checking all roots from the same CUDA reference. The dense
 eigensolve uses the lower triangle. Only roots above 0.001 Ha enter the
 transition calculation. For each unique AO pair, raising the first
 Cartesian power gives the integral of r−A with unchanged primitive

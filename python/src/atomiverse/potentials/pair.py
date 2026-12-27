@@ -110,6 +110,10 @@ CoulCut = _cpp.PairCoulCut
 #: Fixed Gaussian and point charges for Evaluate, with optional self energy.
 GaussianCoul = _cpp.PairGaussianCoul
 
+#: Normalized Mie well. Use MieCut(epsilon, sigma, n, m, cutoff) or
+#: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
+MieCut = _cpp.PairMieCut
+
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
 #: list covering the cutoff for bulk systems.
@@ -176,6 +180,7 @@ __all__ = [
     "CoulWolf",
     "CoulCut",
     "GaussianCoul",
+    "MieCut",
     "Morse",
     "Buck",
     "Born",

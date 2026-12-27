@@ -183,12 +183,24 @@ Constructors
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
+``CC2(rhf, diis=True, tol=1e-10, max_iter=100)``
+    Each ``run(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
+    with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.
+    The Frame receives the total in its own units. No gradients are computed.
+    Set ``diis=False`` for Jacobi. Failure to converge raises ``ValueError``.
+
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
     fresh RHF followed by MP3. It returns an ``MP3Result`` with total energy,
     total correlation energy and its second- and third-order contributions
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
+
+``CASSCF(rhf, ncas, nelecas[, orb_tol, max_macro])``
+    Optimize closed-shell orbitals and active-space CI coefficients.
+    The method keeps the RHF reference alive and solves it afresh on each
+    call. The read-only result reports ``e_casscf`` and ``e_corr`` in Hartree.
+    The Frame receives the optimized total in its own units. Energy only.
 
 ``DirectRPA(rhf)``
     Retains a closed-shell RHF reference. After a converged ``rhf.run(frame)``,
@@ -208,7 +220,9 @@ Constructors
     orbitals and an even electron count. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
 
-``FCI(rhf)``
+``FCI(rhf)`` / ``CudaFCI(rhf)``
+    ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
+    ``CudaFCI`` requires ``CudaRHF``. Both keep the reference alive.
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
     determinants). The returned ``FCIResult`` has read-only attributes
@@ -322,6 +336,14 @@ class TDA(_cpp.TDA):
 
 if hasattr(_cpp, "CudaRHF"):
 
+    class FCI(_cpp.FCI):
+        """Full configuration interaction on the supplied RHF reference's backend."""
+
+        def __new__(cls, rhf):
+            if isinstance(rhf, CudaRHF):
+                return CudaFCI(rhf)
+            return super().__new__(cls)
+
     class MP2(_cpp.MP2):
         """MP2 on the supplied RHF reference, including fitted CPU references."""
 
@@ -332,6 +354,7 @@ if hasattr(_cpp, "CudaRHF"):
                 return CudaMP2(rhf, frozen=frozen)
             return super().__new__(cls)
 
+    CudaFCI = _cpp.CudaFCI
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
@@ -341,6 +364,7 @@ if hasattr(_cpp, "CudaRHF"):
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
     __all__ += [
+        "CudaFCI",
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",

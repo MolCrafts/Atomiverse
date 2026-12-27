@@ -534,10 +534,10 @@ struct CASSCF<Method>::Loop {
 
         Hold(Loop& loop_in, const internal::IntegralView& ints,
              const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-             int nelecas_in, std::span<const double> packed = {})
+             int nelecas_in, CasscfCycle::Source source)
             : loop(&loop_in) {
             loop->cycle = std::make_unique<CasscfCycle>(
-                ints, det, e_scf_ha, ncas_in, nelecas_in, packed);
+                ints, det, e_scf_ha, ncas_in, nelecas_in, source);
         }
 
         ~Hold() {
@@ -695,9 +695,13 @@ CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
     const PriorEnergy prior = capture(frame);
     Method& mf = *mf_;
     drive_converged(mf, frame, nullptr, "CASSCF::run");
-    mf.materialize_eri_();
+    const auto* cache = mf.post_hf_coulomb_cache_();
+    if (!cache || !cache->coulomb_cache_screening_bound()) {
+        mf.materialize_eri_();
+        cache = nullptr;
+    }
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
-                             mf.energy(), ncas, nelecas);
+                             mf.energy(), ncas, nelecas, cache);
     return iterate(frame, write, cap, nested, prior);
 }
 
@@ -789,14 +793,13 @@ NEVPT2Result NEVPT2<Method>::run(Frame& frame, int ncas, int nelecas) {
         mf.materialize_eri_();
     using Reference = CASSCF<Method>;
     Reference reference(mf, ncas, nelecas, std::max(mf.tol, 1e-8), 50);
-    typename Reference::Loop::Hold hold(*reference.loop_, mf.integral_view_(),
-                                        mf.determinant(), mf.energy(), ncas,
-                                        nelecas, packed.storage());
+    typename Reference::Loop::Hold hold(
+        *reference.loop_, mf.integral_view_(), mf.determinant(), mf.energy(),
+        ncas, nelecas, CasscfCycle::Nevpt2Reference{packed.storage(), mf.tol});
     auto& cycle = *reference.loop_->cycle;
     if (cycle.n_mo > 64)
         throw std::invalid_argument(
             "NEVPT2: determinant strings support at most 64 spatial orbitals");
-    cycle.bfgs.emplace(cycle.pairs.size(), ncas, mf.tol);
     const auto cas = reference.iterate(frame, Reference::Write::None,
                                        reference.max_macro, nullptr, {});
     ATV_INFO("[nevpt2] macro={} gradient={:.3e}", cas.iterations,

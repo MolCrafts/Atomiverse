@@ -217,7 +217,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
                 if (!seen_pairs.insert(key).second)
                     continue;
                 link_mm_tags_.insert(tm);
-                resolved_links_.push_back({qm_row, mm_row, -1});
+                resolved_links_.push_back({qm_row, mm_row, tq, tm, -1});
             }
         }
     }
@@ -226,7 +226,9 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
     for (std::size_t li = 0; li < resolved_links_.size(); ++li)
         resolved_links_[li].fqm_h_row = n_qm_real_ + static_cast<int>(li);
 
-    built_n_qm_ = n_qm_real_;
+    qm_tags_.clear();
+    for (int row : qm_rows_)
+        qm_tags_.push_back(tags[row]);
     refresh_(frame);
     cpu::BuildContext bctx{ctx.runtime, *qm_frame_};
     if (embedding_) {
@@ -239,10 +241,42 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
 }
 
 void QmSubsystem::refresh_(Frame& frame) {
-    resolve_mask_(frame);
-    if (n_qm_real_ != built_n_qm_)
-        throw std::runtime_error("QmSubsystem: QM atom count changed mid-run "
-                                 "(kAtomQm is per-run static in v1)");
+    // The prepared basis and cap slots follow the original tag order.
+    const auto tags = frame.span(kAtom_tag);
+    const auto mask = frame.span(kAtomQm);
+    const auto species = frame.span(kAtom_atomic_number);
+    const int n = static_cast<int>(frame.nlocal());
+    int count = 0;
+    for (int i = 0; i < n; ++i) {
+        if (mask[i] != 0 && mask[i] != 1)
+            throw std::invalid_argument(
+                "QmSubsystem: atoms.qm must contain 0 or 1");
+        count += mask[i];
+    }
+    if (count != n_qm_real_)
+        throw std::runtime_error("QmSubsystem: QM atom count changed mid-run");
+    const auto resolve = [&](int row, TagInt tag) {
+        if (row < n && tags[row] == tag)
+            return row;
+        const auto& index = frame.meta.get(kTagIndex);
+        const auto it = index.find(tag);
+        if (it == index.end() || it->second < 0 || it->second >= n
+            || tags[it->second] != tag)
+            throw std::runtime_error(
+                "QmSubsystem: model or link tag missing mid-run");
+        return it->second;
+    };
+    for (std::size_t k = 0; k < qm_rows_.size(); ++k) {
+        const int row = resolve(qm_rows_[k], qm_tags_[k]);
+        if (!mask[row] || species[row] != qm_z_[k])
+            throw std::runtime_error(
+                "QmSubsystem: QM membership or species changed mid-run");
+        qm_rows_[k] = row;
+    }
+    for (auto& link : resolved_links_) {
+        link.qm_row = resolve(link.qm_row, link.qm_tag);
+        link.mm_row = resolve(link.mm_row, link.mm_tag);
+    }
 
     const StorageReal* x = frame.span(kAtom_x);
     const StorageReal* y = frame.span(kAtom_y);

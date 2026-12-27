@@ -415,6 +415,41 @@ TEST(QmSubsystem, BuildDerivesNoLinkFromQmQmBond) {
 
 #endif // ATV_HAS_HF
 
+TEST(QmSubsystem, LaunchRejectsSameCountMaskSwapUntilRebuild) {
+    auto f = make_probe_frame();
+    f.span(kAtom_atomic_number)[1] = 8;
+    cpu::Context ctx;
+    ProbeEngine probe;
+    QmSubsystem sub;
+    sub.set_engine_ref(probe);
+    sub.build({ctx, f}, 1, false);
+    std::swap(f.span(cpu::kAtomQm)[0], f.span(cpu::kAtomQm)[1]);
+    double energy = 0;
+    EXPECT_THROW(sub.launch({ctx, f, 0, 0}, energy), std::runtime_error);
+    EXPECT_EQ(probe.evaluated, nullptr);
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        f.span(key)[1] = f.span(key)[0];
+    sub.build({ctx, f}, 1, false);
+    EXPECT_EQ(sub.qm_rows().front(), 1);
+}
+
+TEST(QmSubsystem, LaunchFollowsPreparedTagAfterReorder) {
+    auto f = make_probe_frame();
+    cpu::Context ctx;
+    ProbeEngine probe;
+    QmSubsystem sub;
+    sub.set_engine_ref(probe);
+    sub.build({ctx, f}, 1, false);
+    std::swap(f.span(cpu::kAtomQm)[0], f.span(cpu::kAtomQm)[1]);
+    std::swap(f.span(kAtom_atomic_number)[0], f.span(kAtom_atomic_number)[1]);
+    std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[1]);
+    f.rebuild_tag_index(0, 2);
+    double energy = 0;
+    sub.launch({ctx, f, 0, 0}, energy);
+    EXPECT_EQ(sub.qm_rows().front(), 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 3);
+}
+
 TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum) {
     struct EmbeddedProbe : ProbeEngine, cpu::EmbeddingEngine {
         std::vector<cpu::EmbeddingSite> sites{cpu::EmbeddingSite{}};

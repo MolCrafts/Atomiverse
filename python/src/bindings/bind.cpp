@@ -19,6 +19,9 @@
     && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
 #endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#endif
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
@@ -37,6 +40,7 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "damped_coulomb_setters.h"
+#include "endpoint_energies.h"
 #include "potential_headers.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -230,6 +234,8 @@ NB_MODULE(_atomiverse, m) {
     struct EvaluateHandle {
         bool qm_mask = false;
 #ifdef ATV_HAS_POTENTIALS
+        using EndpointWork = ATV::cpu::internal::HarmonicEndpointWork;
+        std::vector<ATV::cpu::task::BondHarmonicParams> springs;
         double energy_a = 0;
         ATV::python::SoftTerms soft_terms;
         bool requires_charge = false;
@@ -349,6 +355,12 @@ NB_MODULE(_atomiverse, m) {
                     self.requires_charge = true;
                 }
 #endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+                if (auto* term = dynamic_cast<ATV::cpu::QmmmOniom*>(&method)) {
+                    self.qm_mask = true;
+                    self.requires_charge |= term->with_coulomb();
+                }
+#endif
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def("build", [](EvaluateHandle& self) { self.driver.build(); })
@@ -414,6 +426,8 @@ NB_MODULE(_atomiverse, m) {
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
+    ATV::python::bind_endpoint_energies(m, evaluate,
+                                        "_CpuHarmonicEndpointWork");
     // Local FEP only. Equal-order operations retain registration order, so
     // both pairs see the same neighbor rows and only B reaches the Frame.
     evaluate
@@ -451,6 +465,12 @@ NB_MODULE(_atomiverse, m) {
             self.driver.set_evaluator_ref(pair);
             self.requires_charge |= coulomb;
         });
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairMieCut& pair) {
+            self.driver.set_evaluator_ref(pair);
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pCut& pair) {
@@ -518,6 +538,7 @@ NB_MODULE(_atomiverse, m) {
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::BondHarmonicParams& p) {
             self.driver.set_evaluator(ATV::cpu::BondHarmonic{p.K, p.r0});
+            self.springs.push_back(p);
         },
         nb::arg("evaluator"));
     evaluate.def(
