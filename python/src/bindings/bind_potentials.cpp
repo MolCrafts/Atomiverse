@@ -1037,7 +1037,10 @@ void bind_potentials(nb::module_& m) {
             "cgs/micro/nano 0.1).");
 
     nb::class_<cpu::task::BondHarmonicParams>(
-        m, "BondHarmonic", "Harmonic bond potential V = K(r - r0)^2.")
+        m, "BondHarmonic",
+        "Harmonic bond potential V = K(r - r0)^2. For r0 = 0 the force on "
+        "i is -2K times the minimum-image displacement xi - xj. At coincidence "
+        "CPU evaluation gives zero force and virial and retains K*r0^2.")
         .def(
             "__init__",
             [](cpu::task::BondHarmonicParams* p, std::vector<double> K,

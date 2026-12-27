@@ -14,9 +14,9 @@
 #include "atomiverse/core/lj_type_coeff.h"
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
-#include "atomiverse/cpu/potentials/special_scale.h"
 
 namespace ATV::internal {
 struct Charmm14;
@@ -151,15 +151,8 @@ class PairLJCut : public Pair {
     /// The pair virial (6 Voigt components) feeds the pressure / barostat
     /// path only; a plain NVE run never consumes it. Disabling it when no
     /// stress consumer is active mirrors LAMMPS's per-step `vflag` gating and
-    /// skips the horizontal reduce per atom, the scalar-tail products and the
-    /// flush to `kStress`. Forces and energy are unaffected — bit-identical
-    /// either way. Default: enabled.
-    ///
-    /// The six **batch** products inside the xsimd ket loop are computed
-    /// regardless: the branch that used to skip them made GCC 14.3 at
-    /// `-O3 -march=native` drop most of the reduction (see the comment at that
-    /// site in `pair_lj_cut.cpp`). A 60 %-short stress is not a trade worth
-    /// six FMAs.
+    /// skips both SIMD and scalar virial products. Forces and energy are
+    /// unaffected. Enabled by default.
     PairLJCut& set_compute_stress(bool on) &;
     PairLJCut set_compute_stress(bool on) &&;
 
@@ -198,13 +191,6 @@ class PairLJCut : public Pair {
     /// @brief Report the largest per-pair cutoff as this style's cutoff.
     void refresh_cutoff_();
 
-    /// @brief Rebuild `filtered_{numneigh,firstneigh,neighbors}` from
-    /// `pairs` by walking each owner i's neighbors, resolving partner
-    /// tags, and dropping any pair (i,j) whose j_tag appears in i's
-    /// excluded set. Called from `compute()` only when `pairs.version`
-    /// has advanced past the last snapshot we filtered.
-    void rebuild_filtered_list(const Frame& frame, const md::PairList& pairs);
-
     double epsilon_, sigma_;
 
     /// Per-type coefficient table (LAMMPS `init_one`, `core/lj_type_table.h`).
@@ -233,21 +219,7 @@ class PairLJCut : public Pair {
     // unchanged. Default true to preserve behavior for pressure/NPT runs.
     bool compute_stress_ = true;
 
-    /// True when any of s12/s13/s14 != 1 — activates filtered CSR + scales.
-    bool any_special_ = false;
-    /// True when any scale is in (0,1) — forces scalar path (scale × E,F).
-    bool has_partial_special_ = false;
-    md::SpecialScaleTable special_;
-
-    // Special-filtered neighbor CSR (+ per-pair scale parallel to neighbors).
-    std::vector<int> filtered_neighbors_;
-    std::vector<int> filtered_numneigh_;
-    std::vector<int> filtered_firstneigh_;
-    std::vector<double> filtered_scale_;
-    int filtered_inum_ = 0;
-    // Null source denotes an unbuilt cache; version zero is a valid list.
-    const md::PairList* filtered_source_ = nullptr;
-    unsigned long long filtered_version_ = 0;
+    internal::SpecialPairRows special_;
     // Uniform rows shorter than a SIMD batch share one scalar walk.
     std::vector<std::array<int, 2>> short_pairs_;
     std::vector<std::pair<std::size_t, int>> offsets_;

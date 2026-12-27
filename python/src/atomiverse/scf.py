@@ -24,6 +24,13 @@ count by default; ``set_threads(n)`` overrides it. Other controls include
 combinations raise in the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
+For RHF, UHF, ROHF, GHF, RKS and UKS, set ``method.ecp = "def2-ECP"``
+before ``run(frame)`` to replace the tabulated cores. Atoms without an
+entry keep all electrons. The default empty string uses the orbital
+basis default (automatic def2-ECP for both def2-TZVPPD variants).
+``method.electron_count`` is zero before the first solve and reports
+the last determinant's electron count, including the effect of charge.
+
 After a converged ``run(frame)`` or ``forces(frame)``, ``UHF.spin_square()`` and
 ``UKS.spin_square()`` return the determinant expectation ⟨S²⟩ in units of ℏ²
 as a single float. Both classes provide ``spin_contamination()`` for
@@ -62,7 +69,7 @@ Constructors
     Open-shell Hartree-Fock with ``n_alpha`` spin-up and ``n_beta``
     spin-down electrons. For spin multiplicity M = 2S + 1 (S the total spin —
     1 singlet, 2 doublet, 3 triplet) and electron count
-    N_e = sum(Z) - charge: n_alpha = (N_e + M - 1)/2 and
+    N_e = sum(Z - N_core) - charge: n_alpha = (N_e + M - 1)/2 and
     n_beta = (N_e - M + 1)/2. ``n_alpha + n_beta`` must equal the frame's
     N_e; a mismatch raises ``ValueError`` at ``run`` / ``forces``, once the
     frame fixes N_e.
