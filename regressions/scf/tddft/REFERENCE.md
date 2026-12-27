@@ -1518,3 +1518,22 @@ the pair by (VS,WS). Since (A(VS)=(AV)S), the restart preserves the
 retained response without new kernel evaluations. The two rotations cost
 (O(nmk)) for (n) pairs and (m) trial vectors. Continue with the same
 1e-9 Ha residual threshold and the original 300-iteration budget.
+
+For density-only XC, the Davidson product uses the same local derivative
+as the dense response. As in PySCF `dft/numint.py` (`nr_rks_fxc`), the
+reference density and kernel are fixed during the solve. On each grid
+block, let \(O,V\) be occupied and virtual orbital values and \(H_g\) the
+quadrature weight times the spin-adapted derivative of the alpha potential.
+For trial amplitudes \(X_{ia}\), compute
+
+\[
+r_g = \sum_a (OX)_{ga} V_{ga}, \qquad
+KX = O^T \operatorname{diag}(H_g r_g) V .
+\]
+
+Expanding both products gives the same orbital-pair integral as the dense
+matrix. The two contractions cost \(O(G n_o n_v)\) per direction for
+\(G\) points. Caching the orbitals and derivative takes
+\(O(G(n_o+n_v))\) storage and avoids evaluating two perturbed XC potentials
+per direction. Gradient-dependent functionals retain the directional
+finite difference in the matrix-free solver.
