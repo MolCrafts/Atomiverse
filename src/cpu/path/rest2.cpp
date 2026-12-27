@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/path/rest2.h"
 #include "atomiverse/cpu/component/pair_evaluator.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/internal/hremd_exchange.h"
@@ -15,6 +16,22 @@ Channels weights(double l) {
         throw std::invalid_argument("Rest2 requires positive finite lambda");
     return {1, std::sqrt(l), l};
 }
+// PairLoop scatters the current slot. Accumulate the other slot in
+// thread-private rows so accepting never rebuilds either neighbor list.
+struct alignas(64) Trial {
+    std::vector<std::array<double, 3>> forces;
+    md::Voigt6 virial;
+    void add(int i, int j, double x, double y, double z, double factor) {
+        double fx = x * factor, fy = y * factor, fz = z * factor;
+        virial.add_pair(x, y, z, fx, fy, fz);
+        forces[i][0] += fx;
+        forces[i][1] += fy;
+        forces[i][2] += fz;
+        forces[j][0] -= fx;
+        forces[j][1] -= fy;
+        forces[j][2] -= fz;
+    }
+};
 } // namespace
 Rest2::Rest2(double t, double e, double s, double rc, double c, double k,
              double r)
@@ -33,8 +50,12 @@ struct Rest2::Pairs final : PairPotential {
     const Rest2& h;
     Channels w;
     std::vector<Channels>& sums;
-    Pairs(const Rest2& h, Channels w, std::vector<Channels>& sums)
-        : PairPotential(h.cutoff_), h(h), w(w), sums(sums) {}
+    Channels other;
+    std::vector<Trial>& trial;
+    Pairs(const Rest2& h, Channels w, std::vector<Channels>& sums,
+          Channels other, std::vector<Trial>& trial)
+        : PairPotential(h.cutoff_), h(h), w(w), sums(sums), other(other),
+          trial(trial) {}
     std::string name() const override { return "rest2"; }
     bool requires_system_stress() const override { return true; }
     std::span<const GhostField> declare_ghosts() const override {
@@ -51,9 +72,20 @@ struct Rest2::Pairs final : PairPotential {
         Span<const int> counts;
         Span<const TagInt> partners;
         double cutoff_sq() const { return p.h.cutoff_ * p.h.cutoff_; }
-        int row(int i) const { return i; }
-        md::PairTerm operator()(int i, const md::PairSite& site,
+        struct Row {
+            int i;
+            Trial* trial;
+        };
+        Row row(int i) const {
+            int rank = 0;
+#ifdef _OPENMP
+            rank = omp_get_thread_num();
+#endif
+            return {i, p.trial.empty() ? nullptr : &p.trial[rank]};
+        }
+        md::PairTerm operator()(Row row, const md::PairSite& site,
                                 const md::PairChunk&) const {
+            int i = row.i;
             for (int a = 0; a < counts(i, 0); ++a)
                 if (partners(i, a) == tags[site.j])
                     return {};
@@ -67,8 +99,11 @@ struct Rest2::Pairs final : PairPotential {
             const double u = lj * (s6 - 1) + coul;
             // A centre row belongs to one PairLoop chunk, even under dynamic scheduling.
             p.sums[i][channel] += u;
-            return {p.w[channel] * (6 * lj * (2 * s6 - 1) + coul) * inv,
-                    p.w[channel] * u};
+            const double factor = (6 * lj * (2 * s6 - 1) + coul) * inv;
+            if (row.trial)
+                row.trial->add(i, j, site.dx, site.dy, site.dz,
+                               p.other[channel] * factor);
+            return {p.w[channel] * factor, p.w[channel] * u};
         }
     };
     void compute(const LaunchContext& ctx) override {
@@ -94,6 +129,8 @@ struct Rest2::State {
     TagIndex rows;
     std::set<std::pair<TagInt, TagInt>> bonds;
     Channels energy{};
+    std::vector<Trial> trial;
+    double other_pair = 0;
     State(const Frame& source, const Rest2& h) : f(source) {
         if (!f.has("atoms", "solute") || f.span(kAtomSolute).cols() != 1)
             throw std::invalid_argument("Rest2 requires binary atoms.solute");
@@ -108,27 +145,39 @@ struct Rest2::State {
                 throw std::invalid_argument(
                     "Rest2 requires periodic lengths above twice cutoff");
         auto tags = f.span(kAtom_tag);
-        for (int i = 0; i < f.nlocal(); ++i) {
+        const int nlocal = f.nlocal();
+        rows.reserve(nlocal);
+        for (int i = 0; i < nlocal; ++i)
             if (!rows.emplace(tags[i], i).second)
                 throw std::invalid_argument("Rest2 requires unique tags");
-            auto m = f.span(kAtomSolute)[i];
-            if (m != 0 && m != 1)
+        auto mask = f.span(kAtomSolute);
+        auto masses = f.span(kAtom_mass);
+        for (int i = 0; i < nlocal; ++i) {
+            if (mask[i] != 0 && mask[i] != 1)
                 throw std::invalid_argument(
                     "Rest2 requires binary atoms.solute");
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy,
-                             kAtom_vz, kAtom_charge, kAtom_mass})
-                if (!std::isfinite(f.span(key)[i]))
+            if (!(masses[i] > 0))
+                throw std::invalid_argument("Rest2 requires positive masses");
+        }
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy,
+                         kAtom_vz, kAtom_charge, kAtom_mass}) {
+            auto v = f.span(key);
+            for (int i = 0; i < nlocal; ++i)
+                if (!std::isfinite(v[i]))
                     throw std::invalid_argument(
                         "Rest2 requires finite atom data");
-            if (!(f.span(kAtom_mass)[i] > 0))
-                throw std::invalid_argument("Rest2 requires positive masses");
-            if (f.span(kAtom_num_angle)[i] || f.span(kAtom_num_dihedral)[i]
-                || f.span(kAtom_num_improper)[i])
-                throw std::invalid_argument("Rest2 supports bonds only");
         }
+        for (auto key :
+             {kAtom_num_angle, kAtom_num_dihedral, kAtom_num_improper}) {
+            auto v = f.span(key);
+            for (int i = 0; i < nlocal; ++i)
+                if (v[i])
+                    throw std::invalid_argument("Rest2 supports bonds only");
+        }
+        auto counts = f.span(kAtom_num_bond);
         auto partners = f.span(kAtom_bond_atom);
         for (int i = 0; i < f.nlocal(); ++i) {
-            int n = f.span(kAtom_num_bond)[i];
+            int n = counts[i];
             if (n < 0 || n > partners.cols())
                 throw std::invalid_argument("Rest2 invalid bond count");
             for (int b = 0; b < n; ++b) {
@@ -140,7 +189,7 @@ struct Rest2::State {
                                                 "bonds between distinct tags");
             }
         }
-        f.rebuild_tag_index(0, f.nlocal());
+        f.meta.get(kTagIndex) = rows;
         f.build_special_list();
     }
     void match(const State& other) const {
@@ -149,15 +198,14 @@ struct Rest2::State {
                 throw std::invalid_argument("Rest2 boxes differ");
         if (rows.size() != other.rows.size() || bonds != other.bonds)
             throw std::invalid_argument("Rest2 topology differs");
+        const auto mask = f.span(kAtomSolute),
+                   omask = other.f.span(kAtomSolute);
+        const auto q = f.span(kAtom_charge), oq = other.f.span(kAtom_charge);
+        const auto m = f.span(kAtom_mass), om = other.f.span(kAtom_mass);
         for (auto [tag, i] : rows) {
             auto it = other.rows.find(tag);
-            if (it == other.rows.end()
-                || f.span(kAtomSolute)[i]
-                       != other.f.span(kAtomSolute)[it->second]
-                || f.span(kAtom_charge)[i]
-                       != other.f.span(kAtom_charge)[it->second]
-                || f.span(kAtom_mass)[i]
-                       != other.f.span(kAtom_mass)[it->second])
+            if (it == other.rows.end() || mask[i] != omask[it->second]
+                || q[i] != oq[it->second] || m[i] != om[it->second])
                 throw std::invalid_argument("Rest2 requires matching tags, "
                                             "membership, charge and mass");
         }
@@ -165,14 +213,19 @@ struct Rest2::State {
     double value(Channels w) const {
         return energy[0] + w[1] * energy[1] + w[2] * energy[2];
     }
-    void run(const Rest2& h, Channels w) {
+    void run(const Rest2& h, Channels w, Channels other = {}) {
+        if (other[0]) {
+            trial.resize(device::max_team());
+            for (auto& t : trial)
+                t.forces.resize(f.nlocal());
+        }
         std::vector<Channels> sums(f.nlocal());
         {
             md::MD md;
             md.set_units("metal");
             md.set_neighbor(cpu::md::NeighborList<>{h.cutoff_, 0}.set_atom_sort(
                 1, 0, false));
-            md.set_evaluator(Pairs(h, w, sums));
+            md.set_evaluator(Pairs(h, w, sums, other, trial));
             md.set_integrator(cpu::md::VelocityVerlet{0.001});
             md.enable_profiling(ProfileLevel::off);
             md.build();
@@ -183,6 +236,7 @@ struct Rest2::State {
             for (int c = 0; c < 3; ++c)
                 energy[c] += s[c];
         f.meta.get(kEnergyPair) = value(w);
+        other_pair = value(other);
         md::Voigt6 vir;
         for (auto [a, b] : bonds) {
             const int i = rows.at(a), j = rows.at(b);
@@ -196,7 +250,10 @@ struct Rest2::State {
             if (r == 0)
                 throw std::invalid_argument("Rest2 coincident bond endpoints");
             energy[channel] += 0.5 * h.spring_ * dr * dr;
-            double factor = -w[channel] * h.spring_ * dr / r;
+            double raw = -h.spring_ * dr / r;
+            if (!trial.empty())
+                trial[0].add(i, j, x, y, z, other[channel] * raw);
+            double factor = w[channel] * raw;
             vir.add_pair(x, y, z, x * factor, y * factor, z * factor);
             auto scatter = [&](auto key, double d) {
                 auto force = f.span(key);
@@ -213,6 +270,28 @@ struct Rest2::State {
             throw std::invalid_argument("Rest2 nonfinite energy");
         f.meta.get(kEnergy) = u;
         f.meta.get(kEnergyBond) = u - f.meta.get(kEnergyPair);
+    }
+    void receive(Frame& out, double u) const {
+        auto tags = out.span(kAtom_tag);
+        auto fx = out.span(kAtom_fx), fy = out.span(kAtom_fy),
+             fz = out.span(kAtom_fz);
+        for (int i = 0; i < out.nlocal(); ++i) {
+            int j = rows.at(tags[i]);
+            std::array<double, 3> v{};
+            for (const auto& t : trial)
+                for (int k = 0; k < 3; ++k)
+                    v[k] += t.forces[j][k];
+            fx[i] = v[0];
+            fy[i] = v[1];
+            fz[i] = v[2];
+        }
+        auto& stress = out.meta.get(kStress);
+        stress = {};
+        for (const auto& t : trial)
+            t.virial.flush_to(stress);
+        out.meta.get(kEnergy) = u;
+        out.meta.get(kEnergyPair) = other_pair;
+        out.meta.get(kEnergyBond) = u - other_pair;
     }
     void publish(Frame& out) const {
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
@@ -237,24 +316,28 @@ Rest2::Decision Rest2::attempt(Frame& x, Frame& y, double li, double lj,
     auto wi = weights(li), wj = weights(lj);
     State a(x, *this), b(y, *this);
     a.match(b);
-    a.run(*this, wi);
-    b.run(*this, wj);
+    a.run(*this, wi, wj);
+    b.run(*this, wj, wi);
     Decision d{a.value(wi), b.value(wj), b.value(wi), a.value(wj), 0, false};
+    if (!std::isfinite(d.ui_y) || !std::isfinite(d.uj_x))
+        throw std::invalid_argument("Rest2 nonfinite trial energy");
     d.probability =
         internal::exchange_probability(beta_, d.ui_x, d.uj_y, d.ui_y, d.uj_x);
     d.accepted = draw < d.probability;
     if (d.accepted) {
-        internal::swap_configurations(a.f, b.f);
-        a.run(*this, wi);
-        b.run(*this, wj);
         internal::swap_configurations(x, y);
-        for (auto [tag, i] : a.rows)
+        auto ix = x.span(kAtom_image), iy = y.span(kAtom_image);
+        for (auto [tag, i] : a.rows) {
+            int j = b.rows.at(tag);
             for (int k = 0; k < 3; ++k)
-                std::swap(x.span(kAtom_image)(i, k),
-                          y.span(kAtom_image)(b.rows.at(tag), k));
+                std::swap(ix(i, k), iy(j, k));
+        }
+        b.receive(x, d.ui_y);
+        a.receive(y, d.uj_x);
+    } else {
+        a.publish(x);
+        b.publish(y);
     }
-    a.publish(x);
-    b.publish(y);
     return d;
 }
 } // namespace ATV::cpu::path
