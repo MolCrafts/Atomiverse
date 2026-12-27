@@ -2,8 +2,10 @@
 /// @brief Unit tests of `cuda::md::FixCSVR` (cuda/dynamics/fix_csvr.cuh)
 ///        against cpu::md::FixCSVR: same randoms, same rescale, same group /
 ///        COM-bias semantics and bookkeeping; an empty group is refused.
+#include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <iterator>
 #include <type_traits>
 #include <vector>
 
@@ -18,6 +20,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/fix_csvr.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "core/csvr_helpers.h"
 #include "cuda/precision_helpers.h"
 
 using namespace ATV;
@@ -187,4 +190,28 @@ TEST(FixCSVR, BuildRejectsGroupThatSelectsNothing) {
     input.context.md.constraints_by_type_known = true;
     ATV::cuda::md::FixCSVR th(0.1, 0.5, 1.0, 3u, {8}, TemperatureBias::None);
     EXPECT_THROW(th.build({input.context, input.frame}), std::runtime_error);
+}
+
+namespace {
+__global__ void evaluate_draws(const atv_test::CsvrCase* draws,
+                               double* results) {
+    results[threadIdx.x] = draws[threadIdx.x].alpha2();
+}
+} // namespace
+
+TEST(Csvr, CsvrAlpha2MatchesHostAndShiftedGaussianNorm) {
+    constexpr auto count = std::size(atv_test::csvr_cases);
+    atv_test::CsvrCase* draws;
+    double* results;
+    ATV_CUDA_CHECK(cudaMallocManaged(&draws, sizeof(atv_test::csvr_cases)));
+    ATV_CUDA_CHECK(cudaMallocManaged(&results, count * sizeof(double)));
+    std::copy_n(atv_test::csvr_cases, count, draws);
+    evaluate_draws<<<1, count>>>(draws, results);
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    for (size_t i = 0; i < count; ++i) {
+        draws[i].check(results[i]);
+        EXPECT_NEAR(results[i], draws[i].alpha2(), 1e-9 * draws[i].alpha2());
+    }
+    ATV_CUDA_CHECK(cudaFree(results));
+    ATV_CUDA_CHECK(cudaFree(draws));
 }
