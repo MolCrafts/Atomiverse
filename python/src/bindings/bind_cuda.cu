@@ -43,6 +43,7 @@
 #endif
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <memory>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
@@ -911,6 +912,9 @@ void bind_cuda(nb::module_& m) {
     bind_cuda_nemd(m);
     ATV::python::bind_dfield<cuda::md::FixDfield>(m, "_CudaFixDfield", "cuda");
     nb::class_<CudaMdHandle> md(m, "_CudaMD");
+    md.attr("_integration_epsilon") =
+        std::numeric_limits<cuda::mixed_t>::epsilon();
+    md.attr("_force_epsilon") = std::numeric_limits<cuda::force_t>::epsilon();
     using Sites = cuda::md::VirtualSites;
     ATV::python::bind_virtual_sites<Sites>(m, "_CudaVirtualSites");
     md.def(
