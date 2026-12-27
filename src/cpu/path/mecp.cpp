@@ -180,6 +180,11 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
             const double length = std::sqrt(dot(step, step));
             if (!(length > 0 && std::isfinite(length)))
                 return false;
+            const double origin = current.merit(rho);
+            const double noise =
+                8 * std::numeric_limits<double>::epsilon()
+                * std::max({std::abs(current.ea), std::abs(current.eb),
+                            std::abs(origin)});
             auto phi = [&](double alpha, bool) {
                 for (int k = 0; k < 3; ++k) {
                     auto pos = trial.frame.span(positions[k]);
@@ -188,9 +193,27 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
                             current.x[3 * i + k] + alpha * step[3 * i + k];
                 }
                 sample(trial);
-                return minimizer::LsSample{trial.merit(rho)};
+                double change = trial.merit(rho) - origin;
+                // Below the resolution of the two absolute energies, integrate
+                // their directional derivatives instead. The trapezoid is
+                // exact for quadratics and second order for smooth gradients.
+                if (std::abs(change) <= noise
+                    && std::abs(alpha * slope) <= noise) {
+                    double mean_change = 0, gap_change = 0;
+                    for (int j = 0; j < dim; ++j) {
+                        const double dx = trial.x[j] - current.x[j];
+                        mean_change +=
+                            dx * std::midpoint(current.g[j], trial.g[j]);
+                        gap_change += dx * std::midpoint(n[j], trial.n[j]);
+                    }
+                    change = mean_change
+                             + rho
+                                   * (std::abs(current.gap() + gap_change)
+                                      - std::abs(current.gap()));
+                }
+                return minimizer::LsSample{change};
             };
-            return minimizer::armijo_backtrack(phi, current.merit(rho), slope,
+            return minimizer::armijo_backtrack(phi, 0., slope,
                                                std::min(1., max_step_ / length),
                                                1e-4, .5, 32, 0.)
                 .ok;
