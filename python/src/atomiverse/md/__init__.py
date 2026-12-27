@@ -503,6 +503,10 @@ class MD:
         The observer returns totals in the driver's run units. The first
         three totals in ``frame.meta["electrode_charge"]`` use the Frame's
         source units.
+        ``CapacitanceChargeFluctuation`` samples the first requested type's
+        total charge at each step end. Its mean and population variance
+        accumulate across runs until ``reset()``. Both observers read
+        ``atoms.type_id`` and ``atoms.charge`` directly.
         These components require a local CPU driver and a charge column.
         They cannot be serialized into an MPI task. For CUDA, use the C++
         ``ATV::cuda::md::ConstPotBO`` component.
@@ -521,6 +525,7 @@ class MD:
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
         if type(component) in (
+            _cpp.CapacitanceChargeFluctuation,
             _cpp.ChargeChargeAutocorr,
             _cpp.ConstPotBO,
             _cpp.ElastanceObserver,
@@ -539,7 +544,8 @@ class MD:
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, PotentialProfile, a fixed LJ wall, "
                 "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
-                "ChargeChargeAutocorr, ElastanceObserver, ElectrodeChargeObserver, "
+                "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
+                "ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid or ContinuumTie, got "
                 f"{type(component).__name__}"
             )
@@ -771,7 +777,8 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator, ``PotentialProfile`` or ``ElectrodeChargeObserver`` is registered
+        evaluator, ``PotentialProfile``, ``ElectrodeChargeObserver`` or
+        ``CapacitanceChargeFluctuation`` is registered
         and *frame* has no per-atom ``charge`` column. Supply charges in the
         Frame's source units. After import, a missing column is
         indistinguishable from deliberate zeros.

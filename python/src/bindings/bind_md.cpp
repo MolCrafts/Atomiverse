@@ -93,6 +93,7 @@
 #include "atomiverse/cpu/multiscale/elastic_solid.h"
 #include "atomiverse/cpu/multiscale/molpy_exchange.h"
 #endif
+#include "atomiverse/cpu/observe/capacitance_charge_fluctuation.h"
 #include "atomiverse/cpu/observe/charge_autocorr.h"
 #include "atomiverse/cpu/observe/elastance_observer.h"
 #include "atomiverse/cpu/observe/electrode_charge.h"
@@ -291,7 +292,8 @@ struct MdHandle {
     void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
         constexpr bool charge_observer =
-            std::is_same_v<Observer, cpu::ElectrodeChargeObserver>;
+            std::is_same_v<Observer, cpu::ElectrodeChargeObserver>
+            || std::is_same_v<Observer, cpu::CapacitanceChargeFluctuation>;
         if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO>) {
             if (electrode_solver_)
                 throw std::invalid_argument("MD already has a ConstPotBO");
@@ -306,7 +308,10 @@ struct MdHandle {
                              || std::is_same_v<Observer,
                                                cpu::ElastanceObserver>) {
             if constexpr (charge_observer) {
-                observe_charge_ = true;
+                charge_reader_ =
+                    std::is_same_v<Observer, cpu::ElectrodeChargeObserver>
+                        ? "ElectrodeChargeObserver"
+                        : "CapacitanceChargeFluctuation";
             } else if (observer.solver() != electrode_solver_)
                 throw std::invalid_argument(
                     "register the same ConstPotBO with MD.set_observer first");
@@ -493,21 +498,23 @@ struct MdHandle {
     /// @param frame Borrowed molpy Frame about to be advanced.
     /// @throws std::runtime_error for missing charge or electrode type inputs.
     void require_charge_column(const molrs::FrameRef& frame) const {
-        if (observe_charge_ && !has_molpy_column(frame, "atoms", "type_id"))
-            throw std::runtime_error("ElectrodeChargeObserver requires "
-                                     "atoms.type_id. Add a UInt "
-                                     "column of atom types before run().");
+        if (charge_reader_ && !has_molpy_column(frame, "atoms", "type_id"))
+            throw std::runtime_error(std::string(charge_reader_)
+                                     + " requires "
+                                       "atoms.type_id. Add a UInt "
+                                       "column of atom types before run().");
         const bool needs_charge =
-            observe_charge_ || unmirrored_coulomb_
+            charge_reader_ || unmirrored_coulomb_
             || std::any_of(mirror.begin(), mirror.end(),
                            is_coulomb_entry<MDComponentEntry>);
         if (!needs_charge || has_molpy_column(frame, "atoms", "charge"))
             return;
-        if (observe_charge_)
+        if (charge_reader_)
             throw std::runtime_error(
-                "ElectrodeChargeObserver requires atoms.charge. Add "
-                "charges in the Frame's source units before run(), "
-                "including explicit zeros.");
+                std::string(charge_reader_)
+                + " requires atoms.charge. Add "
+                  "charges in the Frame's source units before run(), "
+                  "including explicit zeros.");
         throw std::runtime_error(
             "this MD run requires charges but the molpy.Frame "
             "has no per-atom 'charge' column, so every charge would be taken "
@@ -692,7 +699,7 @@ struct MdHandle {
     bool unmirrored_coulomb_ = false;
     bool requires_mass_ = false;
     bool requires_velocity_ = false;
-    bool observe_charge_ = false;
+    const char* charge_reader_ = nullptr;
 };
 
 struct MdPhaseBuilder {
@@ -1178,6 +1185,12 @@ void bind_md(nb::module_& m) {
         .def("C_lag", &Corr::C_lag, nb::arg("lag"),
              "Covariance [e²] at lag in samples, zero if unavailable.");
 
+    const auto require_distinct_types = [](const std::vector<int>& types,
+                                           const char* reader) {
+        if (std::set<int>(types.begin(), types.end()).size() != types.size())
+            throw std::invalid_argument(std::string(reader)
+                                        + " requires distinct electrode types");
+    };
     using Charge = cpu::ElectrodeChargeObserver;
     nb::class_<Charge, cpu::Component>(
         m, "ElectrodeChargeObserver",
@@ -1187,12 +1200,8 @@ void bind_md(nb::module_& m) {
         "zero. No solver required.")
         .def(
             "__init__",
-            [](Charge* self, std::vector<int> types) {
-                if (std::set<int>(types.begin(), types.end()).size()
-                    != types.size())
-                    throw std::invalid_argument(
-                        "ElectrodeChargeObserver requires distinct electrode "
-                        "types");
+            [require_distinct_types](Charge* self, std::vector<int> types) {
+                require_distinct_types(types, "ElectrodeChargeObserver");
                 new (self) Charge(std::move(types));
             },
             nb::arg("electrode_types"))
@@ -1206,6 +1215,44 @@ void bind_md(nb::module_& m) {
         .def("total_charge", &Charge::total_charge, nb::arg("e"),
              "Latest total in the driver's run units at zero-based "
              "electrode index e.");
+
+    using Cap = cpu::CapacitanceChargeFluctuation;
+    nb::class_<Cap, cpu::Component>(
+        m, "CapacitanceChargeFluctuation",
+        "Sample atoms.charge by distinct atoms.type_id at step end. Only "
+        "the first requested type contributes to the running moments. "
+        "No charge solver required. Units below assume metal units.")
+        .def(
+            "__init__",
+            [require_distinct_types](Cap* self, std::vector<int> types,
+                                     double temperature, double delta) {
+                require_distinct_types(types, "CapacitanceChargeFluctuation");
+                new (self) Cap(std::move(types), temperature, delta);
+            },
+            nb::arg("electrode_types"), nb::arg("temperature_K"),
+            nb::arg("delta_psi_V") = 0.0)
+        .def_prop_ro("n_samples", &Cap::n_samples,
+                     "Completed steps since reset.")
+        .def_prop_ro("temperature", &Cap::temperature, "Temperature [K].")
+        .def_prop_ro("delta_psi", &Cap::delta_psi,
+                     "Applied potential difference [V].")
+        .def_prop_ro("n_electrodes", &Cap::n_electrodes,
+                     "Number of requested types.")
+        .def_prop_ro("mean_charge", &Cap::mean_charge,
+                     "Mean primary charge [e].")
+        .def_prop_ro("charge_variance", &Cap::charge_variance,
+                     "Population variance of primary charge [e²].")
+        .def_prop_ro("differential_capacitance", &Cap::differential_capacitance,
+                     "Charge variance divided by k_B T [e/V].")
+        .def_prop_ro("integral_capacitance", &Cap::integral_capacitance,
+                     "Mean charge divided by delta_psi [e/V]. NaN before "
+                     "sampling or at zero voltage.")
+        .def("electrode_type", &Cap::electrode_type, nb::arg("index"),
+             "Type at a zero-based index in request order.")
+        .def("total_charge", &Cap::total_charge, nb::arg("index"),
+             "Latest total [e] at a zero-based index in request order.")
+        .def("reset", &Cap::reset,
+             "Clear samples and totals, keeping the parameters.");
 
     using Elastance = cpu::ElastanceObserver;
     nb::class_<Elastance, cpu::Component>(
@@ -1817,6 +1864,8 @@ void bind_md(nb::module_& m) {
         .def("set_observer", &MdHandle::set_local_observer_<BO>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Corr>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<Cap>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Charge>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
