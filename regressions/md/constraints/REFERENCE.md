@@ -1,6 +1,6 @@
 # md/constraints
 
-One case; every section below is run by `atv_regressions --case md/constraints` and keeps its own oracle record.
+Each section archives its own reference data and reproduction instructions.
 
 
 ## Reference — RATTLE rigid water: rigidity and equipartition
@@ -366,3 +366,100 @@ vs LAMMPS `in.tip4p_dimer_metal` / `run 0` (both **serial** `OMP_NUM_THREADS=1`,
 
 Two waters with LJ + coul/cut + harmonic bond/angle and `special_bonds 0 0 0`.
 Energy finite, |E| < 50 eV.
+
+## Python SETTLE and LAMMPS RATTLE
+
+Reproduce the tag-ordered snapshots in `settle_lammps.jsonl` from the repository
+root with LAMMPS 22 Jul 2025 (20250722, RIGID and MOLECULE packages). Run the
+second command with Atomiverse and molpy installed.
+
+```sh
+mpiexec -n 2 python tools/lammps_oracle/pin_settle.py > regressions/md/constraints/settle_lammps.jsonl
+python regressions/md/constraints/settle_python.py
+```
+
+The deck in `tools/lammps_oracle/inputs/settle/in.water` uses real units,
+a 24 Å periodic cube and 1 fs velocity Verlet steps. The O–H distance is
+0.9572 Å and the angle is 104.52°. The replay uses the full
+$2d_{OH}\sin(104.52^\circ/2)$ for H–H. Oxygen and hydrogen masses are
+15.9994 and 1.008 Da. Only oxygens interact through shifted LJ with
+ε = 0.1521 kcal/mol, σ = 3.1507 Å and cutoff 8.5 Å. The zero-stiffness
+bonds and angle supply the RATTLE targets. Each initial velocity is a
+translation plus a rigid rotation about the oxygen.
+
+The two ranks split the box along x. In the single-rank periodic case the
+step-1 oxygen y velocity was 0.013995581487205007 Å/fs, inconsistent with
+the translated interior case (0.013997053849964114 Å/fs).
+In LAMMPS stable_22Jul2025, [FixShake::pre_neighbor](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/RIGID/fix_shake.cpp#L549)
+can list both local images of the cluster. [FixRattle::vrattle3angle](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/RIGID/fix_rattle.cpp#L231)
+maps tags back to the same owned atoms for both entries. Splitting the
+face across ranks gives each rank a single entry. The periodic and interior
+rotations then agree up to translation. The pin checks the 1e-14 multiplier
+tolerance against 1e-15 at 1e-9 relative and rejects constraint warnings.
+
+LAMMPS iterates three distance equations in `FixShake::shake3angle`.
+SETTLE solves them with the three analytic rotations above. Both preserve
+the predicted centre of mass. The minimum-image correction to each
+half-step velocity is $(r_{constrained}-r_{predicted})/\Delta t$.
+After the final kick the unit bond gradients $J$ give
+$(JM^{-1}J^T)\lambda=-Jv$ and $v'=v+M^{-1}J^T\lambda$.
+SETTLE evaluates this mass-weighted projection directly in the tangent
+space. With unit plane normal $n$, each site's normal velocity is already
+unconstrained. The only in-plane relative motion is rotation about $n$.
+For minimum-image differences $r_{ij}$ and velocity differences $v_{ij}$,
+conservation of angular momentum gives
+
+$$
+\omega = \frac{\sum_{i<j}m_i m_j n\cdot(r_{ij}\times v_{ij})}
+{\sum_{i<j}m_i m_j |r_{ij}|^2}.
+$$
+
+The two sums are the axial angular momentum and inertia about the centre
+of mass, each multiplied by total mass. The projected differences are
+$\omega n\times r_{ij} + n(n\cdot v_{ij})$. Conservation of linear momentum
+fixes the common translation. This costs constant work per water and avoids
+cancellation when a symmetric kick projects to pure translation.
+
+Both the reference bonds and the predicted centre of mass are formed
+relative to oxygen to avoid cancellation far from the box origin.
+The position impulse lies in the reference plane. Remove roundoff along
+its normal before dividing the displacement by the timestep. At the
+roundoff scale of this operation (16 double epsilons times the O–H length divided by the timestep), reconstruct coincident
+velocities together before adding the common translation. For an unresolved
+H–H difference the two equal masses share the normal component of the
+mean O–H projection, the only direction perpendicular to both bonds.
+Round its scalar speed using the velocity component with the largest
+absolute contribution to the oxygen velocity along the normal. Keep the
+original speed if that would change it by more than machine epsilon
+times the magnitude of that component.
+The relative bond-direction check uses the stored velocities of all three
+pairs and requires a ratio below 1e-8.
+
+For free rotation about the H–H axis $(1,2,2)/3$, the hydrogens have
+equal velocities. Project their difference directly because the O–H
+projections coincide. With no external torque, the relative oxygen speed
+remains the angular speed (0.003 rad/fs) times the triangle height. The
+ten-step replay checks this speed to 1e-8 relative and hydrogen velocity
+agreement to 1e-10 Å/fs alongside the distance and tangency checks.
+Repeat at offsets 5 and 70 Å in a 90 Å box with a uniform velocity
+(0.002, −0.001, 0.0015) Å/fs. Removing the translation must recover
+the same positions and velocities within 1e-10 Å and 1e-10 Å/fs.
+
+At 1e-11 rad/fs the ten-step check compares the relative velocity vector
+to the initial cross product with and without the same drift. The normal
+turns by only 1e-10 radians. Allow 1e-8 relative error plus one spacing of
+the largest drift component for storage rounding. The two stored hydrogen
+velocities must agree exactly.
+
+The aligned pair starts at rest with oxygens 3 or 4 Å apart along the two
+bisectors. The oxygen-only forces have zero torque about each centre of
+mass. After ten steps both waters must translate in opposite directions
+with site velocities equal within 1e-10 Å/fs for both H–H lengths.
+
+The replay starts each trajectory from its step-zero record. For translation,
+rotation, rotation across a periodic face and two interacting waters, it checks
+every Cartesian position in the reference image and every velocity component
+at steps 0, 1, 10 and 100 to 1e-8 relative. All reference components are
+nonzero. Maximum relative distance error and absolute bond-direction speed
+must stay below 1e-10 and 1e-10 Å/fs respectively. The separate 500-step
+free drift check retains the rounded H–H distance and the 1e-9 Å gate above.

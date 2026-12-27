@@ -179,3 +179,28 @@ TEST(ScfGradient, XcContributionMatchesPySCFWb97mRestricted) {
 TEST(ScfGradient, XcContributionMatchesPySCFWb97mUnrestricted) {
     wb97m_gradient_test::check(false);
 }
+
+// On each dimer the other pair is outside the AO radial screen. Inversion
+// maps the low-index density panel to the high-index one in reverse order.
+TEST(ScfGradient, XcContributionPreservesInversionAcrossScreenedBlocks) {
+    using namespace ATV::cpu::scf;
+    cpu::Frame frame(4);
+    frame.box = cpu::Box::cubic(80);
+    const double x[] = {-16., -15., 15., 16.};
+    for (int a = 0; a < 4; ++a) {
+        frame.span(kAtom_atomic_number)[a] = 1;
+        frame.span(kAtom_x)[a] = x[a];
+    }
+    IntegralWorkspace ints(frame, BasisSet::STO3G, 0);
+    xt::xtensor<double, 2> density = xt::zeros<double>({4, 4});
+    density(0, 0) = density(3, 3) = 0.7;
+    density(1, 1) = density(2, 2) = 0.3;
+    internal::ScfGradient engine(MeanFieldType::KS, SpinType::Restricted,
+                                 cpu::xc::XCType::PBE0, GridLevel::MatchPySCF,
+                                 0, 0, false, false);
+    const auto grad = engine.xc_contribution(ints.view(), density, density);
+    EXPECT_GT(std::abs(grad(0, 0)), 1e-5);
+    for (int a = 0; a < 2; ++a)
+        for (int d = 0; d < 3; ++d)
+            EXPECT_NEAR(grad(a, d), -grad(3 - a, d), 1e-10);
+}

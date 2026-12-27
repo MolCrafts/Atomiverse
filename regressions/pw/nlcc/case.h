@@ -22,6 +22,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace ATV;
@@ -153,6 +154,25 @@ int nlcc(const std::string& path) {
     for (int atom = 0; atom < 2; ++atom)
         forces.insert(forces.end(), {fx[atom] * factor, fy[atom] * factor,
                                      fz[atom] * factor});
+    if constexpr (!std::is_same_v<Method, cpu::pw::PW>) {
+        if (deck.name == "rks-on") {
+            const int iterations = result.iterations;
+            method.smearing = electronic::Smearing::gaussian;
+            try {
+                method.forces(deck.frame);
+                throw std::runtime_error("accepted Gaussian NLCC forces");
+            } catch (const std::invalid_argument& error) {
+                if (std::string(error.what()).find("NLCC forces")
+                    == std::string::npos)
+                    throw;
+            }
+            const auto& accepted = method.last_result();
+            if (!accepted.converged || accepted.iterations != iterations
+                || accepted.energy_ha != energy)
+                throw std::runtime_error("NLCC rejection lost the SCF result");
+            method.smearing = electronic::Smearing::fermi_dirac;
+        }
+    }
     // Before any output: a backend may log while it evaluates the tensor.
     const auto stress = method.stress(deck.frame);
     std::cout << std::setprecision(16) << "{\"case\":\"" << deck.name

@@ -53,6 +53,15 @@ void bind_pimd(nb::module_& m) {
              nb::arg("dt") = 0.5, nb::arg("steps_per_block") = 10,
              nb::arg("seed") = 1, nb::arg("k_external") = 0.,
              nb::arg("units") = nb::none())
+        .def(
+            "set_local_pile",
+            [](PimdHandle& h, double tau) { h.driver.set_local_pile(tau); },
+            nb::arg("tau_centroid"),
+            "Enable local PILE before the first run. Supply a finite positive "
+            "centroid relaxation time in run time units. Internal modes use "
+            "twice "
+            "their free frequency as friction. The random stream continues "
+            "across runs.")
         .def("run", &PimdHandle::run, nb::arg("frame"), nb::arg("n_blocks"),
              "Advance n_blocks and write centroid positions to the same molpy "
              "Frame. Continue with unchanged inputs.")

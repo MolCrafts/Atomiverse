@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read compare.py's stream and emit OpenMM units in original particle order."""
 
+import argparse
 import os
 import sys
 from itertools import islice
@@ -10,8 +11,22 @@ import molpy
 import numpy as np
 from atomiverse.units import from_style
 
+# Reserve the numeric stream for the comparator. Native driver diagnostics
+# use the process stdout descriptor independently of Python's print().
+results = os.fdopen(os.dup(sys.stdout.fileno()), "w")
+os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+
 tokens = iter(sys.stdin.read().split())
-mode = av.GbObc2.Mode
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
+parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+args = parser.parse_args()
+if args.device == "cuda":
+    from atomiverse.potentials import cuda as terms
+else:
+    terms = av
+model = terms.GbObc1 if args.model == "obc1" else terms.GbObc2
+mode = model.Mode
 for count in tokens:
     n = int(count)
     nt, bonded = map(int, islice(tokens, 2))
@@ -22,7 +37,7 @@ for count in tokens:
     factor = (
         from_style("real").coulomb_constant * 0.4184 * (1 / solvent - 1 / solute) / k
     )
-    gb = av.GbObc2(
+    gb = model(
         10 * types[:, 0],
         types[:, 1],
         mode.CutoffPeriodic
@@ -35,7 +50,7 @@ for count in tokens:
         solvent * factor,
         gamma,
     )
-    driver = av.Evaluate(units="real").set_evaluator(gb)
+    driver = av.Evaluate(device=args.device, units="real").set_evaluator(gb)
     if cutoff:
         driver.set_neighbor(av.NeighborList(cutoff, 0.5))
 
@@ -74,4 +89,7 @@ for count in tokens:
         *(0.1 * gb.born_radii[np.argsort(n - gb.radius_tags)]),
         *(41.84 * forces[np.argsort(order)].ravel()),
         *(4.184 * np.asarray(frame.meta["stress"])),
+        file=results,
+        flush=True,
     )
+    del driver

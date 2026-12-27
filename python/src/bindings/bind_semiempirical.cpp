@@ -44,6 +44,9 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/dftb3.h"
+#include "atomiverse/cpu/semiempirical/gfn0.h"
+#include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
@@ -90,7 +93,7 @@ void dftb_run(Method& dftb, nb::object frame_obj) {
     cpu::to_molpy(work, *fref);
 }
 
-/// @brief Solve and also return the forces as an (n_atoms, 3) array [eV/Å].
+/// @brief Solve and also return the forces as an (n_atoms, 3) array in Frame units.
 template <class Method>
 ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
     if (cpu::task::LauncherGate{}.active())
@@ -206,6 +209,9 @@ void bind_semiempirical(nb::module_& m) {
     using cpu::semiempirical::DFTB2;
     using cpu::semiempirical::DftbBoundary;
     using cpu::semiempirical::DftbSkSet;
+    using cpu::semiempirical::GFN0;
+    using cpu::semiempirical::TdDftbChannel;
+    using cpu::semiempirical::TdDftbResult;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
     bind_nddo_method<AM1>(m, "AM1", "cpu", true);
@@ -325,12 +331,30 @@ void bind_semiempirical(nb::module_& m) {
         "launcher the solve runs on the worker ranks and only the Frame "
         "comes back).");
 
+    nb::class_<GFN0, cpu::Component>(
+        m, "GFN0",
+        "Non-SCC GFN0-xTB for isolated closed-shell H/C/N/O molecules with "
+        "integer occupations. Pass the net charge in e. Evaluate in metal "
+        "units writes energy (eV) and replaces atom charges with Hamiltonian "
+        "EEQ charges (e) on every call.")
+        .def(nb::init<int>(), nb::arg("charge") = 0)
+        .def_ro("charge", &GFN0::charge, "Net molecular charge (e).")
+        .def_rw("with_forces", &GFN0::with_forces,
+                "Include analytic forces (eV/Å). Default is False.")
+        .def("last_energy", &GFN0::last_energy, "Last total energy (eV).");
+
     using cpu::semiempirical::IPEA;
     nb::class_<IPEA, cpu::Component>(
         m, "IPEA",
         "Closed-shell H/C/N/O IPEA-xTB. Use single_point(frame, method). "
+        "For isolated NVE dynamics, set with_forces=True before "
+        "MD.set_evaluator "
+        "and use metal units (ps, angstrom, eV). SCC failure raises "
+        "RuntimeError. "
         "Set with_forces for analytic forces, compute_vip or compute_vea "
-        "for vertical ionization energy or electron affinity (eV).")
+        "for vertical ionization energy or electron affinity (eV). "
+        "Hessian.set_evaluator(method) enables forces on a private copy "
+        "of the ground-state settings.")
         .def(nb::init<int, int>(), nb::arg("charge") = 0,
              nb::arg("multiplicity") = 1)
         .def_ro("charge", &IPEA::charge)
@@ -360,6 +384,29 @@ void bind_semiempirical(nb::module_& m) {
             const auto q = self.last_charges();
             return std::vector<double>(q.begin(), q.end());
         });
+
+    using cpu::semiempirical::GFN2;
+    nb::class_<GFN2, cpu::Component>(
+        m, "GFN2",
+        "Closed-shell molecular GFN2-xTB for H/C/N/O. Use single_point(frame, "
+        "method).")
+        .def(nb::init<int>(), nb::arg("charge") = 0)
+        .def_ro("charge", &GFN2::charge, "Net molecular charge [e].")
+        .def_rw("scc_tol", &GFN2::scc_tol,
+                "Maximum population and multipole change in atomic units.")
+        .def_rw("max_scc", &GFN2::max_scc,
+                "SCC iteration limit. Exhaustion raises RuntimeError.")
+        .def_rw("mix_beta", &GFN2::mix_beta,
+                "Anderson mixing factor in (0, 1].")
+        .def_rw("with_forces", &GFN2::with_forces,
+                "Request analytic forces in Frame units (default False).")
+        .def_prop_ro("last_energy", &GFN2::last_energy, "Total energy [eV].")
+        .def_prop_ro("last_scc_residual", &GFN2::last_scc_residual,
+                     "Final maximum SCC change in atomic units.")
+        .def_prop_ro("last_scc_iterations", &GFN2::last_scc_iterations,
+                     "SCC iterations in the last solve.")
+        .def_prop_ro("last_mulliken_dq", &GFN2::last_mulliken_dq,
+                     "Mulliken charges [e] in Frame order.");
 
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
     nb::enum_<DftbBoundary>(
@@ -428,6 +475,52 @@ void bind_semiempirical(nb::module_& m) {
     m.attr("kDftbSpinConstantsLdaHa") =
         nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsLdaHa);
 
+    nb::enum_<TdDftbChannel>(m, "TdDftbChannel",
+                             "Closed-shell TD-DFTB spin symmetry.")
+        .value("singlet", TdDftbChannel::singlet)
+        .value("triplet", TdDftbChannel::triplet);
+    nb::class_<TdDftbResult>(
+        m, "TdDftbResult",
+        "Vertical excitations in eV. Matrices are flat row-major lists.")
+        .def_ro("energy_ev", &TdDftbResult::energy_ev)
+        .def_ro("oscillator_strength", &TdDftbResult::oscillator_strength)
+        .def_ro("transition_dipole", &TdDftbResult::transition_dipole)
+        .def_ro("ks_gap_ev", &TdDftbResult::ks_gap_ev)
+        .def_ro("pair_occ", &TdDftbResult::pair_occ)
+        .def_ro("pair_virt", &TdDftbResult::pair_virt)
+        .def_ro("transition_charge", &TdDftbResult::transition_charge)
+        .def_ro("casida_ev2", &TdDftbResult::casida_ev2)
+        .def_ro("n_pair", &TdDftbResult::n_pair)
+        .def_ro("n_atoms", &TdDftbResult::n_atoms)
+        .def_ro("channel", &TdDftbResult::channel)
+        .def_ro("coupling_scale", &TdDftbResult::coupling_scale);
+
+    using cpu::semiempirical::DFTB3;
+    m.attr("k3obHubbardDerivsHa") =
+        nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
+    nb::class_<DFTB3>(m, "DFTB3",
+                      "Neutral closed-shell CHNO. Choose threeob for molecular "
+                      "DampXH and assign hubbard_du_ha explicitly. Pass the "
+                      "method to Evaluate.set_evaluator for a driver run.")
+        .def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
+        .def_rw("hubbard_du_ha", &DFTB3::hubbard_du_ha,
+                "Hubbard derivatives by atomic number [Ha].")
+        .def_rw("scc_tol", &DFTB3::scc_tol, "Maximum charge residual [e].")
+        .def_rw("max_scc", &DFTB3::max_scc, "Iteration budget.")
+        .def_rw("mix_beta", &DFTB3::mix_beta, "Anderson relaxation in (0,1].")
+        .def("run", &dftb_run<DFTB3>, nb::arg("frame"),
+             "Replace energy and gross charges, preserving forces.")
+        .def("forces", &dftb_forces<DFTB3>, nb::arg("frame"),
+             "Replace energy, charges and forces. Return (N,3) forces in Frame "
+             "units.")
+        .def("last_scc_iterations", &DFTB3::last_scc_iterations,
+             "Last SCC iteration count.")
+        .def("last_scc_residual", &DFTB3::last_scc_residual,
+             "Last maximum charge residual [e].")
+        .def("last_energy", &DFTB3::last_energy, "Total energy [eV].")
+        .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy [eV].")
+        .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy [eV].");
+
     // No Python base: DFTB2's cpu::Component base is not its first base
     // (Driver<scc::Phase> is), and nanobind's base cast applies no pointer
     // offset. Drivers take it through concrete DFTB2& setters instead.
@@ -469,7 +562,7 @@ void bind_semiempirical(nb::module_& m) {
         .def_rw("spin_w_ha", &DFTB2::spin_w_ha,
                 "Per-element collinear spin constants W^A_ll' [Hartree], as "
                 "in DFTB+ SpinConstants — NOT eV. Empty = unset. Required "
-                "when multiplicity != 1; ignored on a closed shell. Assign "
+                "for multiplicity != 1 or triplet td_casida. Assign "
                 "kDftbSpinConstantsPbeHa (mio / 3ob are PBE-parameterized). "
                 "launch() collapses each element's matrix to the HOAO "
                 "diagonal (H W_ss, C/N/O W_pp) and converts Ha→eV, which is "
@@ -551,7 +644,32 @@ void bind_semiempirical(nb::module_& m) {
             },
             nb::arg("frame"),
             "Overwrite energy, charges and extensive virial [eV]; return "
-            "intensive Voigt stress [eV/A^3].")
+            "intensive Voigt stress (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
+            "Multi-k shear components are tensor entries.")
+        .def(
+            "td_casida",
+            [](const DFTB2& self, nb::object frame_obj, int n_states,
+               TdDftbChannel channel, int n_occ_window, int n_virt_window,
+               double coupling_scale) {
+                if (cpu::task::LauncherGate{}.active())
+                    throw std::runtime_error(
+                        "DFTB has no MPI single-point task payload; "
+                        "run without the launcher");
+                auto fref = borrow_molpy_frame(frame_obj);
+                auto work = cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return self.td_casida(work, n_states, channel, n_occ_window,
+                                      n_virt_window, coupling_scale);
+            },
+            nb::arg("frame"), nb::arg("n_states"),
+            nb::arg("channel") = TdDftbChannel::singlet,
+            nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
+            nb::arg("coupling_scale") = 1.0,
+            "Return the lowest closed-shell mio Gamma excitations [eV] without "
+            "writing to frame. Geometry uses Frame units (Å if unspecified). "
+            "Windows count frontier orbitals (0 means all, "
+            "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
+            "spin_w_ha.")
         .def("last_energy", &DFTB2::last_energy,
              "Total energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,

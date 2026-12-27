@@ -266,10 +266,22 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
             n_atom_states += 2 * orbitals[ia][iw].l + 1;
 
     int n_sub;
+    std::vector<bool> selected;
     if (n_atom_states >= nb) {
         n_sub = n_atom_states; // QE: start from atomic wavefunctions
     } else {
         n_sub = std::min(ng, nb * 4);
+        if (!partner.empty()) {
+            // Close the kinetic pool under reflection even when the cutoff
+            // splits a degenerate shell. Keep every original direction.
+            selected.resize(ng);
+            for (int j = 0; j < n_sub; ++j) {
+                const int i = diag[j].idx;
+                selected[i] = selected[partner[i]] = true;
+            }
+            n_sub = static_cast<int>(
+                std::count(selected.begin(), selected.end(), true));
+        }
     }
     const int warm_states = have_wavefunctions ? nb : 0;
     sub_vectors.assign(static_cast<std::size_t>(n_sub + warm_states) * ng,
@@ -329,26 +341,38 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                 }
             }
         }
-        n_sub = j; // actual count
+        n_sub = orthonormalize(sub_vectors, ng, 0, j);
+    } else if (partner.empty()) {
+        for (int j = 0; j < n_sub; ++j)
+            sub_vectors[static_cast<std::size_t>(j) * ng + diag[j].idx] = 1;
     } else {
-        // Fallback: lowest T(G) plane waves
-        for (int j = 0; j < n_sub; ++j) {
-            int g_idx = diag[j].idx;
-            for (int ig = 0; ig < ng; ++ig)
-                sub_vectors[j * ng + ig] = (ig == g_idx)
-                                               ? std::complex<AccReal>(1, 0)
-                                               : std::complex<AccReal>(0, 0);
+        // Cosine and sine columns are orthonormal by construction and
+        // satisfy v(-q) = conj(v(q)), enabling real Davidson projections.
+        const AccReal scale = 1 / std::sqrt(AccReal(2));
+        auto* column = sub_vectors.data();
+        for (const auto& mode : diag) {
+            const int i = mode.idx, j = partner[i];
+            if (!selected[i] || j < i)
+                continue;
+            if (i == j) {
+                column[i] = 1;
+            } else {
+                column[i] = column[j] = scale;
+                column += ng;
+                column[i] = {0, scale};
+                column[j] = {0, -scale};
+            }
+            column += ng;
         }
     }
 
-    const int kept = orthonormalize(sub_vectors, ng, 0, n_sub);
+    const int kept = n_sub;
     // Rank-deficient pools still need the joint top-up below. Never cache
     // those extra directions, which depend on the incoming trial orbitals.
     if (seeds && kept >= nb)
         seeds->assign(sub_vectors.begin(),
                       sub_vectors.begin()
                           + static_cast<std::size_t>(kept) * ng);
-    n_sub = kept;
     if (have_wavefunctions) {
         // Keep the atomic/kinetic seed pool: after H changes, old occupied
         // vectors alone could be an exact excited invariant subspace with

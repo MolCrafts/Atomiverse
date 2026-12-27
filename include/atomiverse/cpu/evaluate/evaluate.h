@@ -89,8 +89,12 @@ namespace internal {
 // writeback together so both entry points preserve molpy's row-based topology.
 template <class Pass>
 void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
+                    bool qm_mask = false, const AtomViews& views = {},
                     TagIndex* previous_index = nullptr) {
-    auto work = materialize(frame, EmptyHost::reject, units, previous_index);
+    auto work = materialize(
+        frame, EmptyHost::reject,
+        previous_index ? std::move(*previous_index) : TagIndex{}, units, {},
+        FixedAtoms::reject, SpecialList::build, qm_mask, views);
     const int n = work.nlocal();
     std::vector<TagInt> tags(n);
     if (n)
