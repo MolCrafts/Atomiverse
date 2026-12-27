@@ -1,10 +1,9 @@
 """Qualify the molecular RHF/UHF CPU catalogue against live PySCF."""
 
 import argparse
-from pathlib import Path
-from collections import Counter
-
 import tomllib
+from collections import Counter
+from pathlib import Path
 
 from benchmarks.__main__ import ROOT
 from benchmarks.framework.build import verify_receipt
@@ -20,13 +19,20 @@ PARTICIPANTS = {"atv.cpu", "pyscf.cpu"}
 
 def selection():
     specs = (bench_rhf.SPEC, bench_uhf.SPEC)
-    catalog = tomllib.loads((ROOT / "benchmarks/roadmap.toml").read_text())
-    if catalog["schema"] != "atomiverse.benchmark-catalog/1":
+    # The CLI validates all domains together. This campaign qualifies only HF.
+    with (ROOT / "benchmarks/roadmap.toml").open("rb") as stream:
+        catalog = tomllib.load(stream)
+    if catalog.get("schema") != "atomiverse.benchmark-catalog/1":
         raise ValueError("Unsupported catalogue")
     catalog["capabilities"] = [
         c for c in catalog["capabilities"] if c["id"] in CAPABILITIES
     ]
-    ids = {rid: c["id"] for c in catalog["capabilities"] for rid in c["cpu_rows"]}
+    capabilities = catalog["capabilities"]
+    if Counter(c["id"] for c in capabilities) != Counter(CAPABILITIES):
+        raise ValueError("Missing or duplicate HF capability")
+    for capability in capabilities:
+        if not (ROOT / "docs/roadmap" / capability["chapter"]).is_file():
+            raise ValueError(f"Missing roadmap chapter for {capability['id']}")
     policy = {}
     selected = []
     for spec in specs:
@@ -34,8 +40,6 @@ def selection():
         for original in spec.rows:
             if original.capability not in CAPABILITIES:
                 continue
-            if original.capability != ids.get(original.id):
-                raise ValueError(f"Wrong CPU capability for {original.id}")
             policy[original.id] = {
                 "systems": [
                     s.model_dump(include={"id", "tiers"}) for s in original.systems
@@ -60,11 +64,13 @@ def selection():
             rows.append(row)
         if rows:
             selected.append(spec.model_copy(update={"rows": rows}))
-    if (
-        set(policy) != ids.keys()
-        or {c["id"] for c in catalog["capabilities"]} != CAPABILITIES
-    ):
-        raise ValueError("Incomplete HF catalogue")
+    expected = Counter((r.capability, r.id) for spec in selected for r in spec.rows)
+    for field in ("rows", "cpu_rows"):
+        if (
+            Counter((c["id"], rid) for c in capabilities for rid in c[field])
+            != expected
+        ):
+            raise ValueError(f"Incomplete or conflicting HF {field}")
     return selected, catalog, policy
 
 

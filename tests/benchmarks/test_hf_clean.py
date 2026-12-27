@@ -20,6 +20,23 @@ def test_selection_covers_cpu_catalogue_and_preserves_original_tiers():
     assert "performance" not in policy[zinc.id]["systems"][0]["tiers"]
 
 
+@pytest.mark.parametrize("fault", ["duplicate", "chapter", "orphan", "cpu_rows"])
+def test_selection_rejects_invalid_hf_catalogue(monkeypatch, fault):
+    _, catalog, _ = selection()
+    capabilities = catalog["capabilities"]
+    if fault == "duplicate":
+        capabilities.append(capabilities[0])
+    elif fault == "chapter":
+        capabilities[0]["chapter"] = "missing.md"
+    elif fault == "orphan":
+        capabilities[0]["rows"].append("unknown")
+    else:
+        capabilities[0]["cpu_rows"].pop()
+    monkeypatch.setattr("benchmarks.scf.hf_clean.tomllib.load", lambda stream: catalog)
+    with pytest.raises(ValueError, match="HF|chapter"):
+        selection()
+
+
 def test_check_build_requires_clean_source_and_cpu_receipt():
     receipt = dict(
         dirty=False,

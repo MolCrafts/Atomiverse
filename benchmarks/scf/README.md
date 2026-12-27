@@ -269,7 +269,9 @@ PYTHONPATH="$E/python/src:${PYTHONPATH:-}" python -m benchmarks.scf.hf_clean \
   --build-receipt "$E/receipt.json" --out "$E/results"
 ```
 
-The campaign checks the native commit, clean flag and binary digest, then
+The campaign validates the four molecular HF catalogue entries, their
+roadmap chapters and the full set of CPU rows. Catalogue gaps in other
+domains do not affect this scoped run. It checks the native commit, clean flag and binary digest, then
 requires live PySCF comparisons for all 23 energy and force workloads across
 17 RHF and UHF rows. Acceptance-only zinc cases join the performance run
 without changing the catalogue. Spin-square and other guess extensions
