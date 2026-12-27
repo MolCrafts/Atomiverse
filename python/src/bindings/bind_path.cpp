@@ -104,10 +104,38 @@ auto bonds(const cpu::Frame& f) {
     return rows;
 }
 
+// Both paths compare identities after establishing row correspondence.
+void check_endpoints(const cpu::Frame& initial, const cpu::Frame& end,
+                     const std::string& method) {
+    const auto style = units::frame_profile(initial);
+    if (style != units::frame_profile(end)
+        || (style == "lj"
+            && units::reduced_reference(initial)
+                   != units::reduced_reference(end)))
+        throw std::invalid_argument(method + " endpoint units differ");
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            if (initial.box.cell()(i, j) != end.box.cell()(i, j))
+                throw std::invalid_argument(method + " endpoint boxes differ");
+    auto check_identity = [&](auto key) {
+        const bool present = initial.has("atoms", key.key);
+        if (present != end.has("atoms", key.key)
+            || (present
+                && !std::equal(initial.span(key).data(),
+                               initial.span(key).data() + initial.nlocal(),
+                               end.span(key).data())))
+            throw std::invalid_argument(method
+                                        + " endpoint atom identities differ");
+    };
+    check_identity(kAtom_type);
+    check_identity(kAtom_atomic_number);
+}
+
 // Preserve input-only molpy fields when exporting native image snapshots.
 struct PythonString {
     cpu::path::StringMethod method;
     nb::object prototype;
+    std::vector<double> coordinates;
     bool running = false;
 
     PythonString(int count, double step, int budget, double tolerance)
@@ -118,30 +146,29 @@ struct PythonString {
             throw std::runtime_error("StringMethod already running");
     }
 
-    nb::object snapshot(const cpu::Frame& image) const {
-        auto copy = prototype.attr("copy")();
-        cpu::to_molpy(image, *borrow_molpy_frame(copy));
-        return copy;
-    }
-
     void set_force_fn(nb::callable fn) {
         require_idle();
         method.set_force_fn([this, fn = std::move(fn)](cpu::Frame& image) {
             nb::gil_scoped_acquire acquire;
-            auto copy = snapshot(image);
+            auto copy = prototype.attr("copy")();
+            auto ref = borrow_molpy_frame(copy);
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+                std::copy_n(image.span(key).data(), image.nlocal(),
+                            coordinates.begin());
+                molrs::frame_set_column_f64(
+                    *ref, key.block, key.key,
+                    ::rust::Slice<const double>(coordinates.data(),
+                                                coordinates.size()));
+            }
             fn(copy);
             image.meta.get(kEnergy) =
                 nb::cast<double>(copy.attr("meta")["energy"]);
-            auto ref = borrow_molpy_frame(copy);
-            constexpr std::array keys{kAtom_fx, kAtom_fy, kAtom_fz};
-            constexpr std::array names{"fx", "fy", "fz"};
-            for (int d = 0; d < 3; ++d) {
-                auto values = molrs::frame_column_f64(*ref, "atoms", names[d]);
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+                auto values = molrs::frame_column_f64(*ref, key.block, key.key);
                 if (values.size() != static_cast<size_t>(image.nlocal()))
                     throw std::invalid_argument(
                         "StringMethod requires forces fx, fy, fz");
-                std::copy(values.begin(), values.end(),
-                          image.span(keys[d]).data());
+                std::copy(values.begin(), values.end(), image.span(key).data());
             }
         });
     }
@@ -150,17 +177,24 @@ struct PythonString {
         require_idle();
         auto a = cpu::from_molpy(*borrow_molpy_frame(start));
         auto b = cpu::from_molpy(*borrow_molpy_frame(end));
-        if (units::frame_profile(a) != units::frame_profile(b)
-            || (units::frame_profile(a) == "lj"
-                && units::reduced_reference(a) != units::reduced_reference(b)))
-            throw std::invalid_argument("StringMethod endpoint units differ");
         if (a.nlocal() != b.nlocal()
             || !std::equal(a.span(kAtom_tag).data(),
                            a.span(kAtom_tag).data() + a.nlocal(),
                            b.span(kAtom_tag).data()))
             throw std::invalid_argument(
                 "StringMethod needs matching atom rows and tags");
+        check_endpoints(a, b, "StringMethod");
+        // Every copy starts with missing outputs, even for evaluated endpoints.
         prototype = start.attr("copy")();
+        const double missing = std::numeric_limits<double>::quiet_NaN();
+        prototype.attr("meta")["energy"] = missing;
+        coordinates.assign(a.nlocal(), missing);
+        auto ref = borrow_molpy_frame(prototype);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            molrs::frame_set_column_f64(
+                *ref, key.block, key.key,
+                ::rust::Slice<const double>(coordinates.data(),
+                                            coordinates.size()));
         running = true;
         struct Guard {
             bool& flag;
@@ -221,28 +255,7 @@ struct NEB {
         if (!end.restore_import_order(initial.span(kAtom_tag).data(), n))
             throw std::invalid_argument(
                 "NEB endpoints need matching unique tags");
-        const auto style = units::frame_profile(initial);
-        if (style != units::frame_profile(end)
-            || (style == "lj"
-                && units::reduced_reference(initial)
-                       != units::reduced_reference(end)))
-            throw std::invalid_argument("NEB endpoint units differ");
-        for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j)
-                if (initial.box.cell()(i, j) != end.box.cell()(i, j))
-                    throw std::invalid_argument("NEB endpoint boxes differ");
-        auto check_identity = [&](auto key) {
-            const bool present = initial.has("atoms", key.key);
-            if (present != end.has("atoms", key.key)
-                || (present
-                    && !std::equal(initial.span(key).data(),
-                                   initial.span(key).data() + n,
-                                   end.span(key).data())))
-                throw std::invalid_argument(
-                    "NEB endpoint atom identities differ");
-        };
-        check_identity(kAtom_type);
-        check_identity(kAtom_atomic_number);
+        check_endpoints(initial, end, "NEB");
         const auto topology = bonds(initial);
         if (topology != bonds(end))
             throw std::invalid_argument("NEB endpoint bonds differ");
@@ -321,14 +334,16 @@ void bind_path(nb::module_& m) {
         .def("run", &PythonString::run, nb::arg("start_frame"),
              nb::arg("end_frame"),
              "Return completed updates between fixed endpoints with matching "
-             "atom rows.")
+             "units, cells, atom rows, tags and optional types and species.")
         .def(
             "image",
             [](const PythonString& s, int i) {
                 s.require_idle();
                 cpu::Frame f;
                 s.method.image(i, f);
-                return s.snapshot(f);
+                auto copy = s.prototype.attr("copy")();
+                cpu::to_molpy(f, *borrow_molpy_frame(copy));
+                return copy;
             },
             nb::arg("i"),
             "Copy a final Frame with physical energy and forces (zero-based).")

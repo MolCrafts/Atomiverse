@@ -518,7 +518,11 @@ propagate to the caller.
 
 `run(start_frame, end_frame)` returns the completed update count.
 Supply nonempty Frames of the same system with matching units, row order
-and tags. The start Frame supplies the template for exported images.
+and tags. The cell matrices must agree. Each of `type_id` and `atomic_number`
+must match row by row or be absent from both Frames. Each callback gets a
+fresh copy of the start Frame with the current coordinates and with energy
+and forces reset to NaN. The start Frame also supplies the template for
+exported images.
 Read `converged` for the force criterion and `n_images` for the fixed count.
 After a successful run, `image(i)` copies a final Frame with physical forces,
 `energy(i)` reads its energy and `max_energy()` returns the largest energy

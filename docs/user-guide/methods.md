@@ -485,7 +485,8 @@ thermo). See [Chapter 13](../tutorial/ch13-observables.md).
 ## Following a fixed-image string
 
 Use `StringMethod` to relax a fixed number of Cartesian images between
-two endpoints. Choose corresponding atom rows and unwrap periodic
+two endpoints. Use the same cell, units and atom order at both ends.
+Match tags, species and force-field types when present. Unwrap periodic
 coordinates first. This example follows the dimensionless Müller–Brown
 surface between two wells. The Frame unit label serves only for exchange.
 The model uses x and y and sets the z force to zero.
