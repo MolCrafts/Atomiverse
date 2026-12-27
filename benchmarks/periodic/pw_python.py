@@ -97,7 +97,7 @@ def require_close(label, actual, expected, atol=0):
     return check["max_abs_error"]
 
 
-def solve(row, system, *, energy_only=False):
+def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=False, k_mesh=1):
     import molpy
     from atomiverse.pw import GthPseudopotential, PW, UpfPseudopotential
 
@@ -125,9 +125,11 @@ def solve(row, system, *, energy_only=False):
     ]
     qe_pw92 = model["xc"] != "BLYP"
     pw = PW(
-        potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=1,
-        xc=model["xc"], qe_pw92=qe_pw92,
+        potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=k_mesh,
+        xc=model["xc"], qe_pw92=qe_pw92, ecutrho_ry=ecutrho_ry,
     )
+    if automatic_grid:
+        settings["fft_grid"] = [0, 0, 0]
     pw.fft_grid = settings["fft_grid"]
     pw.tol = model["tol"]
     pw.max_iter = model["max_iter"]
@@ -153,13 +155,18 @@ def solve(row, system, *, energy_only=False):
     def validate(result):
         if (
             not result.converged
-            or result.n_kpts != 1
+            or result.n_kpts != k_mesh**3
             or pw.qe_pw92 != qe_pw92
             or pw.xc.lower() != model["xc"].lower()
         ):
             raise ScientificFailure(f"{row.id}: unexpected PW state {result}")
         require_close("grid", pw.fft_grid, settings["fft_grid"])
         require_close("cutoff", pw.ecut_ry, settings["ecutwfc"])
+        require_close(
+            "density cutoff",
+            pw.ecutrho_ry,
+            settings["ecutrho"] if ecutrho_ry is None else ecutrho_ry,
+        )
         require_close("electrons", result.n_elec_occ, model["expected_electrons"], 1e-8)
         require_close("energy", frame.meta["energy"], result.energy * 13.605693, 1e-9)
         require_close("cell", frame.box.matrix, cell)

@@ -106,8 +106,10 @@ PW::PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            pp,
        double ecut, int k, cpu::xc::XCType xc_in,
-       ATV::pw::Dispersion dispersion_in, bool qe_pw92_in)
-    : potentials(std::move(pp)), ecut_ry(ecut), k_mesh(k), xc(xc_in),
+       ATV::pw::Dispersion dispersion_in, bool qe_pw92_in,
+       std::optional<double> rho)
+    : potentials(std::move(pp)), ecut_ry(ecut),
+      ecutrho_ry(internal::resolve_ecutrho_ry(ecut, rho)), k_mesh(k), xc(xc_in),
       dispersion(dispersion_in), qe_pw92(qe_pw92_in) {
     if (qe_pw92 && !cpu::xc::has_pbe_correlation(xc))
         throw std::invalid_argument(
@@ -301,7 +303,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
     auto candidate = std::make_unique<internal::PWSetup>();
     auto scratch = std::make_unique<internal::PWWorkspace>();
     internal::setup_pw_problem(frame, potentials, ecut_ry, k_mesh, *candidate,
-                               *scratch, fft_grid);
+                               *scratch, fft_grid, ecutrho_ry);
     workspace_ = std::move(scratch);
     setup_ = std::move(candidate);
     result_ = PWResult{};
