@@ -30,6 +30,8 @@ TEST(TDA, ForcesRejectsInvalidArgumentsBeforeReference) {
     EXPECT_THROW(td.forces(frame, std::numeric_limits<int>::max()),
                  std::invalid_argument);
     EXPECT_THROW(td.forces(frame, 0, 0, false), std::invalid_argument);
+    rhf.periodic = true;
+    EXPECT_THROW(td.forces(frame), std::invalid_argument);
 }
 
 // The range-separated guard fires before the missing-reference check (an

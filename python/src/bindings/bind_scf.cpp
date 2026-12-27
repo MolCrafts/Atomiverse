@@ -497,7 +497,8 @@ void bind_scf(nb::module_& m) {
             nb::rv_policy::move,
             "Cartesian transition moments in e Bohr, shape (n_states, 3).");
     nb::class_<CIS>(
-        m, "TDA", "CIS on a retained RHF reference. Call rhf.run(frame) first.")
+        m, "TDA",
+        "CIS on a retained RHF reference. Call rhf.run(frame) before TDA.run.")
         .def(
             "__init__",
             [](CIS* self, MethodHandle<RHF>& ref) {

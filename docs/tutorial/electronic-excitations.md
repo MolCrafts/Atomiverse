@@ -114,6 +114,7 @@ singlet = cis.run(1)
 triplet = cis.run(1, av.ExcitationChannel.triplet)
 print(singlet.energy_ev, singlet.oscillator_strength, singlet.transition_dipole_au)
 print(triplet.energy_ev)
+print(cis.forces(frame, state=0))  # total singlet forces in eV/Å
 ```
 
 `TDA` keeps the reference alive and reads its latest solve. Request between
@@ -124,6 +125,24 @@ Each `ExcitedStatesResult` returns independent NumPy arrays of ascending energie
 row per root). Triplet strengths and dipoles vanish exactly. A dipole can
 change sign with the eigenvector. For degenerate roots compare the summed
 strength and `M.T @ M` for the group's dipole rows `M`.
+
+### Forces on an excited state
+
+For a stable, closed-shell molecule, `cis.forces(frame, state=0)` gives
+$-\nabla(E_{\rm RHF}+\omega_0)$ on the **first excited singlet**.
+Use `state=1` for the second singlet when there are at least two roots.
+Check the nearby excitation energies and transition character first.
+Root indices follow energy order, so they can switch at crossings.
+Use isolated roots only.
+
+The method runs fresh all-electron RHF in vacuum and returns an independent
+NumPy array of shape `(N, 3)`. It leaves Frame energy and force columns
+unchanged. The `electronic` style uses eV/Å and `electron` uses Ha/Bohr.
+The analytic path needs memory for packed integrals and the occupied–virtual
+response blocks. For a numerical check use
+`cis.forces(frame, analytic=False, h=1e-4)`. The displacement uses Frame
+length units. Tighten `rhf.conv_tol_grad` when small displacements amplify
+SCF error.
 
 ### Results
 

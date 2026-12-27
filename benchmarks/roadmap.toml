@@ -156,6 +156,16 @@ cuda = "pending_migration"
 reason = "Public Python RHF and TDA against live PySCF, with aligned dipole checks in regressions/scf/tddft/cis."
 
 [[capabilities]]
+id = "excited-states.rhf.cis-grad"
+chapter = "excited-states.md"
+label = "CIS/TDA analytic forces"
+scope = "Total molecular forces on isolated restricted singlets, with zero-based Python and C++ state indices."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Python water and formaldehyde gradients against PySCF 2.15.1 in regressions/scf/tddft/cis-grad."
+
+[[capabilities]]
 id = "post-hf.rmp2.energy"
 chapter = "post-hf.md"
 label = "Canonical molecular RMP2 energy"

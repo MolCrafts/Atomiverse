@@ -122,6 +122,7 @@ struct CisDerivative;
 /// @param method    HF or KS mean field (selects the exchange fraction).
 /// @param spin      Restricted or unrestricted spin treatment.
 /// @param xc_type   XC functional (KS hybrid exact-exchange fraction).
+/// @param cis Optional extra densities for the restricted singlet CIS gradient.
 /// @throws std::invalid_argument when `spin == SpinType::Generalized`.
 void accumulate_two_electron_gradient(
     xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,

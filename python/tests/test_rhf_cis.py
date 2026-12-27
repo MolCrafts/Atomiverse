@@ -96,3 +96,10 @@ def test_forces_nonfirst_root_retains_reference():
     np.testing.assert_allclose(
         second, td.forces(h2_frame(), state=1, analytic=False, h=1e-4), atol=1e-5, rtol=0
     )
+
+
+def test_forces_reports_insufficient_cache_budget():
+    rhf = av.RHF("STO-3G")
+    rhf.max_memory_mb = 0
+    with pytest.raises(RuntimeError, match="max_memory_mb"):
+        av.TDA(rhf).forces(h2_frame())

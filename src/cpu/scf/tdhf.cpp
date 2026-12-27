@@ -812,9 +812,10 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
     }
     const RHF& src = *mf_;
 
-    if (src.x2c || !src.ghost_atoms.empty() || !src.ecp.empty()
-        || src.ri != RI::None || src.coulomb != Coulomb::Direct
-        || src.mom != MomStyle::Off || !src.point_charges.empty() || src.d4
+    if (src.periodic || src.solvent_eps_ > 0 || src.x2c
+        || !src.ghost_atoms.empty() || !src.ecp.empty() || src.ri != RI::None
+        || src.coulomb != Coulomb::Direct || src.mom != MomStyle::Off
+        || !src.point_charges.empty() || src.d4
         || src.external_field != std::array<double, 3>{} || src.is_cpmd()
         || src.is_xl_bomd())
         throw std::invalid_argument(
@@ -822,6 +823,7 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
 
     auto converge = [&src](RHF& probe, const Frame& geometry) {
         probe.set_threads(src.requested_threads_);
+        probe.mpi = src.mpi;
         probe.max_memory_mb = src.max_memory_mb;
         probe.level_shift = src.level_shift;
         probe.lindep_threshold = src.lindep_threshold;
@@ -851,7 +853,11 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
         internal::ExactJK local;
         const auto* jk = probe.post_hf_coulomb_cache_();
         if (!jk) {
-            local.prepare(pack, std::numeric_limits<double>::max());
+            local.prepare(pack, src.max_memory_mb);
+            if (!local.cached())
+                throw std::runtime_error(
+                    "TDA::forces needs packed Coulomb integrals. Increase RHF "
+                    "max_memory_mb.");
             jk = &local;
         }
         return internal::tda_analytic_forces(
