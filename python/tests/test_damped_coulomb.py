@@ -1,5 +1,6 @@
 """Local driver ownership, validation and shell weights for screened charges."""
 
+import molpy
 import numpy as np
 import pytest
 from _domains import needs, skip_module_unless
@@ -116,7 +117,7 @@ def test_cuda_owns_shell_weights_and_refreshes_charges(
 ):
     sim, steps = cuda_driver
     # In the right-angled chain, site j is sqrt(j) from site zero.
-    bonds = type(bonded_frame["bonds"])()
+    bonds = molpy.Block()
     for key, start in (("atomi", 0), ("atomj", 1)):
         bonds.insert(key, np.arange(start, start + 3, dtype=np.uint64))
     bonds.insert("type_id", np.zeros(3, dtype=np.uint64))

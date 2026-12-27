@@ -51,6 +51,7 @@ def replay(pair, alpha, device="cpu", driver="evaluate"):
     for name, weights, xyz, bonds in cases():
         if driver == "md":
             sim = av.MD(device=device, units="lj")
+            sim.enable_profiling("off")
             sim.set_integrator(av.VelocityVerlet(0.001))
             if device == "cuda":
                 sim.set_pressure_series(
