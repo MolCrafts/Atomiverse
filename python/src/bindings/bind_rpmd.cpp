@@ -1,0 +1,85 @@
+#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/path/rpmd.h"
+#include "frame_guards.h"
+#include "molpy_frame_bridge.h"
+#include "units_binding.h"
+#include <nanobind/stl/string.h>
+using namespace ATV;
+namespace {
+struct RpmdHandle {
+    units::UnitSystem system;
+    cpu::path::Rpmd driver;
+    cpu::Frame work;
+    cpu::FrameInputSnapshot written;
+    nb::object owner;
+    RpmdHandle(int p, double temperature, double dt, double trap,
+               const std::optional<std::string>& style)
+        : system(units::from_style(python::resolve_units(style))),
+          driver(p, temperature, dt, trap, system) {}
+    void initialize(nb::iterable beads) {
+        std::vector<cpu::Frame> frames;
+        for (auto bead : beads)
+            frames.push_back(cpu::from_molpy_for_run(
+                *borrow_molpy_frame(nb::borrow<nb::object>(bead)),
+                system.name()));
+        driver.initialize(std::move(frames));
+    }
+    void run(nb::object frame, BigInt steps) {
+        auto ref = borrow_molpy_frame(frame);
+        auto incoming = cpu::from_molpy_for_run(*ref, system.name());
+        if (owner.is_valid()) {
+            if (!owner.is(frame)
+                || written.changes(incoming,
+                                   cpu::FrameInputSnapshot::state_input)
+                       != InputChange::None)
+                throw std::invalid_argument(
+                    "Rpmd: continue on the same unchanged Frame");
+        } else
+            work = std::move(incoming);
+        driver.run(work, steps);
+        cpu::to_molpy(work, *ref);
+        owner = frame;
+        written.capture(cpu::from_molpy_for_run(*ref, system.name()),
+                        cpu::FrameInputSnapshot::state_input);
+    }
+};
+} // namespace
+void bind_rpmd(nb::module_& m) {
+    using H = RpmdHandle;
+    nb::class_<H>(m, "Rpmd",
+                  "Physical-mass microcanonical dynamics of a nonperiodic "
+                  "ring. Temperature sets spring frequencies. k_external "
+                  "selects an exact isotropic trap.")
+        .def(nb::init<int, double, double, double,
+                      const std::optional<std::string>&>(),
+             nb::arg("n_beads"), nb::arg("temperature"), nb::arg("dt"),
+             nb::arg("k_external") = 0., nb::arg("units") = nb::none())
+        .def("initialize", &H::initialize, nb::arg("beads"),
+             "Copy independent initial bead Frames before the first run.")
+        .def(
+            "set_evaluator",
+            [](H& h, const cpu::task::BondHarmonicParams& p) {
+                h.driver.set_evaluator(p.K, p.r0);
+            },
+            nb::arg("evaluator"), "Select BondHarmonic instead of a free ring.")
+        .def("run", &H::run, nb::arg("frame"), nb::arg("steps"),
+             "Write centroid positions, velocities and mean forces. Continue "
+             "on the same unchanged Frame.")
+        .def(
+            "bead",
+            [](H& h, int index) {
+                auto& f = h.driver.bead(index);
+                auto copy = h.owner.attr("copy")();
+                cpu::to_molpy(f, *borrow_molpy_frame(copy));
+                return copy;
+            },
+            nb::arg("index"), "Return a detached copy of a zero-based bead.")
+        .def_prop_ro("steps", [](const H& h) { return h.driver.steps(); })
+        .def_prop_ro("potential",
+                     [](const H& h) { return h.driver.potential(); })
+        .def_prop_ro("kinetic", [](const H& h) { return h.driver.kinetic(); })
+        .def_prop_ro("spring", [](const H& h) { return h.driver.spring(); })
+        .def_prop_ro(
+            "total_energy", [](const H& h) { return h.driver.total_energy(); },
+            "Extensive Hamiltonian in run units.");
+}
