@@ -100,18 +100,14 @@ void StringMethod::reparameterize_() {
     const int N = n_images;
     auto& s = arc_;
     for (int i = 1; i < N; ++i) {
-        auto cur_x = images_[i].span(kAtom_x);
-        auto cur_y = images_[i].span(kAtom_y);
-        auto cur_z = images_[i].span(kAtom_z);
+        const auto& cur = evolved_[i];
+        const auto& prev = evolved_[i - 1];
         double d2 = 0;
         const int n = images_[0].nlocal();
-        auto prev_x = images_[i - 1].span(kAtom_x);
-        auto prev_y = images_[i - 1].span(kAtom_y);
-        auto prev_z = images_[i - 1].span(kAtom_z);
         for (int a = 0; a < n; ++a) {
-            const double dx = cur_x[a] - prev_x[a];
-            const double dy = cur_y[a] - prev_y[a];
-            const double dz = cur_z[a] - prev_z[a];
+            const double dx = cur[a] - prev[a];
+            const double dy = cur[n + a] - prev[n + a];
+            const double dz = cur[2 * n + a] - prev[2 * n + a];
             d2 += dx * dx + dy * dy + dz * dz;
         }
         s[static_cast<size_t>(i)] =
@@ -120,8 +116,7 @@ void StringMethod::reparameterize_() {
     const double L = s.back();
     if (!std::isfinite(L))
         throw std::runtime_error("StringMethod: nonfinite arc length");
-    if (!(L > 0.0))
-        return;
+    const int n = images_[0].nlocal();
     int j = 0;
     for (int i = 1; i < N - 1; ++i) {
         const double target = L * (static_cast<double>(i) / (N - 1));
@@ -130,9 +125,17 @@ void StringMethod::reparameterize_() {
         const double s0 = s[static_cast<size_t>(j)];
         const double s1 = s[static_cast<size_t>(j + 1)];
         const double t = (s1 > s0) ? (target - s0) / (s1 - s0) : 0.0;
-        interpolate(scratch_[i], images_[j], images_[j + 1], t);
+        // On a collapsed band keep the evolved positions.
+        const auto& left = evolved_[L > 0 ? j : i];
+        const auto& right = evolved_[j + 1];
+        int offset = 0;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            auto out = images_[i].span(key);
+            for (int a = 0; a < n; ++a)
+                out[a] = (1 - t) * left[offset + a] + t * right[offset + a];
+            offset += n;
+        }
     }
-    images_.swap(scratch_);
 }
 
 void StringMethod::evaluate_() {
@@ -227,9 +230,6 @@ void StringMethod::evolve_once_() {
         auto pos_x = im.span(kAtom_x);
         auto pos_y = im.span(kAtom_y);
         auto pos_z = im.span(kAtom_z);
-        auto dest_x = scratch_[i].span(kAtom_x);
-        auto dest_y = scratch_[i].span(kAtom_y);
-        auto dest_z = scratch_[i].span(kAtom_z);
         double fdot = 0;
         for (int a = 0; a < n; ++a) {
             fdot += force_fx[a] * tau[static_cast<size_t>(3 * a)]
@@ -257,14 +257,13 @@ void StringMethod::evolve_once_() {
         const double scale =
             norm > 0 && tnorm > 0 ? std::min(step, 0.25 * tnorm / norm) : step;
         for (int a = 0; a < n; ++a) {
-            dest_x[a] = pos_x[a] + scale * tau[3 * a];
-            dest_y[a] = pos_y[a] + scale * tau[3 * a + 1];
-            dest_z[a] = pos_z[a] + scale * tau[3 * a + 2];
+            evolved_[i][a] = pos_x[a] + scale * tau[3 * a];
+            evolved_[i][n + a] = pos_y[a] + scale * tau[3 * a + 1];
+            evolved_[i][2 * n + a] = pos_z[a] + scale * tau[3 * a + 2];
         }
     }
     if (invalid)
         throw std::runtime_error("StringMethod: nonfinite projected update");
-    images_.swap(scratch_);
     reparameterize_();
     converged_ = (max_fperp < f_tol);
 }
@@ -279,17 +278,28 @@ int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
         throw std::invalid_argument(
             "StringMethod needs matching nonempty endpoints");
     for (const auto* f : {&start, &end})
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            const auto values = f->span(key);
             for (int a = 0; a < n; ++a)
-                if (!std::isfinite(f->span(key)[a]))
+                if (!std::isfinite(values[a]))
                     throw std::invalid_argument(
                         "StringMethod requires finite coordinates");
+        }
     images_.assign(n_images, start);
     images_.back() = end;
     for (int i = 1; i < n_images - 1; ++i)
         interpolate(images_[i], start, end,
                     static_cast<double>(i) / (n_images - 1));
-    scratch_ = images_;
+    // Redistribution needs only the evolved coordinates, never a second
+    // copy of the topology and all other Frame columns.
+    evolved_.resize(n_images);
+    for (auto& xyz : evolved_)
+        xyz.resize(3 * n);
+    for (int i : {0, n_images - 1}) {
+        auto out = evolved_[i].begin();
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            out = std::copy_n(images_[i].span(key).data(), n, out);
+    }
     arc_.assign(n_images, 0.);
     projections_.resize(n_images - 2);
     for (auto& values : projections_)
