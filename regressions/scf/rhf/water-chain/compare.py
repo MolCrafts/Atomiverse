@@ -42,15 +42,31 @@ if __name__ == "__main__":
         failures = {str(k): v["error"] for k, v in runs.items() if "error" in v}
         summary["failures"] = failures
         valid = {k: v for k, v in runs.items() if "error" not in v}
+        fixed_density = []
         for (mode, threads), case in valid.items():
             if (
                 case["cached"] != (mode == "cached")
                 or case["group"] != ("C1" if "width" in case else "C2v")
                 or case["physical_commutator"] >= pin["commutator_tol"]
+                or case["alternate_jk_threads"] != (8 if threads == 1 else 1)
+                or len(case["history"]) > pin["max_cycle"]
+                or not case["history"][-1].get("canonical_check")
+                or any(
+                    step["delta"] >= pin["tol"]
+                    or step["density"] >= pin["density_tol"]
+                    or step["commutator"] >= pin["commutator_tol"]
+                    for step in case["history"][-2:]
+                )
             ):
                 raise ValueError(
                     f"Inconsistent diagnostics for {key}, {mode}, {threads}"
                 )
+            result = dict(mode=mode, threads=threads)
+            result["passed"] = bool(
+                check_forces(case, np.asarray(case["alternate_jk_au"]), result)
+            )
+            fixed_density.append(result)
+        summary["fixed_density"] = fixed_density
         pairs = [
             dict(left=a, right=b, **compare(valid[a], valid[b]))
             for a, b in permutations(valid, 2)
@@ -58,7 +74,9 @@ if __name__ == "__main__":
         summary["worst"] = max(
             pairs, key=lambda pair: pair["max_relative"], default=None
         )
-        summary["agreement"] = not failures and all(pair["passed"] for pair in pairs)
+        summary["agreement"] = not failures and all(
+            pair["passed"] for pair in pairs + fixed_density
+        )
         passed &= summary["agreement"]
         print(json.dumps(summary, allow_nan=False))
     sys.exit(int(not passed))
