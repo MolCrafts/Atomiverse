@@ -129,6 +129,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``semiempirical.GasteigerCharges``    ``GasteigerCharges``        molpy GasteigerModel
 ``semiempirical.AM1Result``           ``AM1Result``               ``cpu::semiempirical::AM1Result``
 ``semiempirical.DFTB2``               ``DFTB2``                   ``cpu::semiempirical::DFTB2``
+``semiempirical.GFN0``                ``GFN0``                    ``cpu::semiempirical::GFN0``
 ``semiempirical.DftbBoundary``        ``DftbBoundary``            ``cpu::semiempirical::DftbBoundary``
 ``semiempirical.DftbSkSet``           ``DftbSkSet``               ``cpu::semiempirical::DftbSkSet``
 ``semiempirical.DftbSpinConstant``    ``DftbSpinConstant``        ``cpu::semiempirical::basis_data::DftbSpinConstant``
@@ -393,6 +394,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PM3Result": ("atomiverse.semiempirical", "PM3Result"),
     "IPEA": ("atomiverse.semiempirical", "IPEA"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
+    "GFN0": ("atomiverse.semiempirical", "GFN0"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2"),
     "DftbBoundary": ("atomiverse.semiempirical", "DftbBoundary"),
     "DftbSkSet": ("atomiverse.semiempirical", "DftbSkSet"),
@@ -596,6 +598,7 @@ _PUBLIC: tuple[str, ...] = (
     "PM3Result",
     "IPEA",
     "DFTB0",
+    "GFN0",
     "DFTB2",
     "DftbBoundary",
     "DftbSkSet",

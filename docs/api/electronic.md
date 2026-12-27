@@ -159,6 +159,8 @@ See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestr
 
 ::: ATV::cpu::semiempirical::DFTB2
 
+::: ATV::cpu::semiempirical::GFN0
+
 ::: ATV::cuda::semiempirical::GFN0
 
 ::: ATV::cpu::semiempirical::GFN1

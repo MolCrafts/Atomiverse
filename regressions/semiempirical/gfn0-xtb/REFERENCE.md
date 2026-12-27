@@ -52,6 +52,44 @@ parameter a2 from 4.6 to 2.3 in a disposable build must break the methanol
 energy or force comparison.
 
 
+### Python replay
+
+With the semiempirical Python extension and matching molpy installed, run
+from the repository root against the checked-in pins.
+
+```bash
+cases=(tools/tb_oracle/inputs/xtb/{ch3oh_gfn0,h2o_gfn0_offeq_grad,nh3_gfn0_offeq_grad,formamide_gfn0_offeq_grad,nh4_gfn0_grad})
+python regressions/semiempirical/gfn0-xtb/public.py "${cases[@]}"
+```
+
+The client reuses one `Evaluate` per molecule, displaces the first atom by
+0.025 Å along x and restores it, and seeds every charge with 42 e before
+each call. It applies the same absolute limits above to the restored
+geometry and checks conservation at both geometries. Switching off
+`with_forces` must clear the previous forces. To check the energy gate,
+change only the total on line 2 of a scratch copy of the methanol pin
+to −7.5 Eh and pass the copied case directory to the client.
+
+For CPU overlap screening, a primitive pair with exponents \(a,b\)
+has a common factor \(\exp[-abR^2/(a+b)]\) in both its overlap and
+gradient. Beyond exponent 80 this factor is below \(2\times10^{-35}\).
+The fixed s and p basis contributes at most cubic powers of distance
+to the derivative. Both contractions omit these terms. Using the minimum
+exponent in each orbital gives a conservative check for the whole pair.
+This keeps the quadratic orbital pair traversal but avoids evaluating
+Gaussian products at long range. EEQ and dispersion retain their own
+distance dependence. The larger case below checks the resulting energy
+and gradient against the same xTB limits.
+
+The larger gradient input follows `benchmarks/perf/semiempirical/gfn0_water.h`.
+Repeat the pinned planar water at offsets
+`4 * (i % 4, (i // 4) % 4, i // 16)` Å for zero-based indices 0 through
+255, in O/H/H order. Use an isolated neutral singlet, the xTB command
+above with `--norestart`, and check that all occupations at 300 K are
+zero or two. Both calculations use one diagonalization without SCC.
+Compare the xTB internal SCF wall time with the public Python
+`driver.run(frame)` call including Frame exchange.
+
 ### CUDA comparison and algorithm
 
 Compile the same client as CUDA C++20 and link it with the CUDA build of
@@ -108,6 +146,15 @@ GFN0-xTB (non-self-consistent first-order xTB):
 Reference: Pracht, Caldeweyher, Ehlert, Grimme, ChemRxiv (2019),
 DOI 10.26434/chemrxiv.8326202.v1. **Not** DFTB+; **not** OpenMOPAC;
 **not** GFN2 (the on-disk `ch3oh_gfn2` transcript is a different Hamiltonian).
+
+For the CPU EHT force contribution, let \(Jz=x\) be the constrained
+EEQ solve, including the charge multiplier in \(z\). Solve
+\(J^T\lambda=(\partial E_{\rm EHT}/\partial q,0)\) with the same pivoted
+LU factors. Differentiating the charge equation gives the energy derivative
+\(-\lambda^T[(\partial J)z-\partial x]\) for each nuclear coordinate.
+After factorization this takes quadratic work for the solve and all
+contractions, avoiding the cubic product for the full charge Jacobian.
+The stationary electrostatic derivative and D4 charge model are separate.
 
 ### Offline oracle run
 
