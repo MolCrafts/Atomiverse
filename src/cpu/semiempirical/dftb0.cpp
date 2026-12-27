@@ -73,7 +73,10 @@ struct DFTB0::Workspace {
     void analytic_forces(const Frame& f);
 
     int n_at = 0, n_ao = 0, n_occ = 0;
+    // Interleave adjacent rows to expose independent FMA chains.
+    static constexpr int tile = 16;
     std::vector<int> species, ao0;
+    std::vector<int> active_columns, active_count;
     std::vector<const DftbElementRow*> el;
     linalg::RealMatrix H0, S, P, W;
     struct Derivatives {
@@ -120,6 +123,8 @@ DFTB0::Workspace::Workspace(const Frame& f) {
             block.dH0[k].resize({4, 4});
             block.dS[k].resize({4, 4});
         }
+    active_count.resize((n + tile - 1) / tile);
+    active_columns.resize(active_count.size() * n);
     scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
     charges.resize(n_at);
     fx.resize(n_at);
@@ -238,8 +243,6 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
             size * density.n / products_per_worker, 1, omp_get_max_threads()));
 #endif
         auto columns = [&](int count, auto apply) {
-            // Interleave enough rows to expose independent FMA chains.
-            constexpr int tile = 16;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static, 1)                                   \
     num_threads(workers) if (workers > 1)
@@ -253,8 +256,29 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
                     apply.template operator()<1>(offset + i);
             }
         };
+        // SK cutoffs leave exact zeros in both matrices. Scan each row
+        // tile once for all occupied orbitals, retaining the summation order.
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(workers) if (workers > 1)
+#endif
+        for (int i = 0; i < n_ao; i += tile) {
+            auto* active = active_columns.data() + (i / tile) * density.n;
+            int count = 0;
+            for (int k = 0; k < n_ao; ++k) {
+                for (int t = i; t < std::min(i + tile, n_ao); ++t) {
+                    if (H0(t, k) != 0 || S(t, k) != 0) {
+                        active[count++] = k;
+                        break;
+                    }
+                }
+            }
+            active_count[i / tile] = count;
+        }
         columns(n_occ, [&]<int width>(std::ptrdiff_t id) {
-            density.residual<width>(id, H0.data(), S.data(), sc, low, r);
+            const auto block = (id % density.n) / tile;
+            density.residual<width>(id, H0.data(), S.data(), sc, low, r,
+                                    active_columns.data() + block * density.n,
+                                    active_count[block]);
         });
         // H0 is dead after the residual. Reuse it for contiguous rows
         // of C transposed during the metric and residual projections.

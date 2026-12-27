@@ -11,6 +11,17 @@ TEST(Dftb0Density, ResidualRetainsCancellationBelowOneUlp) {
     EXPECT_DOUBLE_EQ(r, 1e-18);
 }
 
+TEST(Dftb0Density, ResidualUsesNoncontiguousColumnsForBothRows) {
+    const double c[]{2, 3, 5}, eps[]{-1};
+    const double h[]{1, 0, 0, 0, 0, 0, 0, 0, 0};
+    const double s[]{0, 0, 0, 0, 0, 0, 0, 4, 0};
+    const int columns[]{0, 2};
+    double sc[2], low[2], r[2];
+    Dftb0Density{3, 1, c, eps}.residual<2>(0, h, s, sc, low, r, columns, 2);
+    EXPECT_DOUBLE_EQ(r[0], 2);
+    EXPECT_DOUBLE_EQ(r[1], 20);
+}
+
 TEST(Dftb0Density, CorrectionSeparatesOccupiedMetricAndVirtualMixing) {
     const double c[]{1, 0, 0, 1}, eps[]{-2, 3};
     const double sc[]{1, 0}, low[]{2e-17, 0}, r[]{3e-17, 5e-17};
