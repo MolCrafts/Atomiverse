@@ -71,8 +71,10 @@
 #include <utility>
 #include <variant>
 
+#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/observe/multipole.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #ifdef _OPENMP
@@ -482,6 +484,18 @@ auto run_ci(Method& method, nb::object frame, Args... args) {
 }
 
 } // namespace
+
+void mount_rhf_multipoles(ATV::cpu::Evaluate& driver,
+                          ATV::cpu::DriverNode& node) {
+    auto& rhf = dynamic_cast<MethodHandle<ATV::cpu::scf::RHF>&>(node).method;
+    if (!rhf.ghost_atoms.empty() || !rhf.ecp.empty()
+        || !ATV::cpu::scf::internal::default_orbital_ecp(rhf.basis).empty())
+        throw std::invalid_argument("Multipoles require all-electron RHF "
+                                    "without ghosts or ECP defaults");
+    driver.set_evaluator_ref(node);
+    driver.on(ATV::evaluate::Phase::finalize)
+        .add(ATV::cpu::MultipoleObserver{rhf.result_handle()});
+}
 #endif // ATV_HAS_HF
 
 /// @brief Register the Gaussian SCF classes on the `_atomiverse` module.

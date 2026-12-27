@@ -4,6 +4,7 @@
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector
+::: ATV::cpu::MultipoleObserver
 ::: ATV::cpu::pw::Bands
 ::: ATV::cpu::pw::BandsResult
 ::: ATV::cpu::lowdin_charge
