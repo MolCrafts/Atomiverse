@@ -86,6 +86,21 @@ void restore_pair_row(std::size_t n, const double* packed, double* ao) {
 using Matrix = xt::xtensor<double, 2>;
 using Tensor = xt::xtensor<double, 4>;
 
+// Transpose contiguous pair axes in L1-sized tiles, including when each
+// axis represents two MO indices of a four-index tensor.
+void transpose_pairs(const double* src, double* dst, std::size_t rows,
+                     std::size_t cols) {
+    constexpr std::size_t tile = 32;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (cols >= 64)
+#endif
+    for (std::size_t col = 0; col < cols; col += tile)
+        for (std::size_t row = 0; row < rows; row += tile)
+            for (std::size_t i = col; i < std::min(col + tile, cols); ++i)
+                for (std::size_t j = row; j < std::min(row + tile, rows); ++j)
+                    dst[i * rows + j] = src[j * cols + i];
+}
+
 Matrix cached_half(const internal::ExactJK& cache, const Matrix& Co,
                    const Matrix& Cv) {
     const auto n = Co.shape(0), np = n * (n + 1) / 2;
@@ -94,19 +109,9 @@ Matrix cached_half(const internal::ExactJK& cache, const Matrix& Co,
                               [&](std::size_t pair, double* ao) {
                                   cache.unpack_coulomb_cache_row(pair, ao);
                               });
-    // Transpose tiles that fit in L1 instead of striding through an
-    // entire half transform for each occupied-virtual product.
     const auto nov = pair_ov.shape(1);
     auto half = Matrix::from_shape({nov, np});
-    constexpr std::size_t tile = 32;
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static) if (nov >= 64)
-#endif
-    for (std::size_t ov = 0; ov < nov; ov += tile)
-        for (std::size_t pair = 0; pair < np; pair += tile)
-            for (std::size_t i = ov; i < std::min(ov + tile, nov); ++i)
-                for (std::size_t j = pair; j < std::min(pair + tile, np); ++j)
-                    half(i, j) = pair_ov(j, i);
+    transpose_pairs(pair_ov.data(), half.data(), np, nov);
     return half;
 }
 
@@ -309,6 +314,19 @@ xt::xtensor<double, 4> ao2mo_cached_ov(const internal::ExactJK& cache,
                                        const xt::xtensor<double, 2>& Cv,
                                        const xt::xtensor<double, 2>& left,
                                        const xt::xtensor<double, 2>& right) {
+    // (ia|pq) = (pq|ia). Transform the smaller pair space first to
+    // minimize both the packed intermediate and the second pass row count.
+    const auto ia = Co.shape(1) * Cv.shape(1);
+    const auto pq = left.shape(1) * right.shape(1);
+    if (pq < ia) {
+        const auto reversed =
+            finish_ovov(cached_half(cache, left, right), left.shape(1),
+                        right.shape(1), Co, Cv, true);
+        auto result = Tensor::from_shape(
+            {Co.shape(1), Cv.shape(1), left.shape(1), right.shape(1)});
+        transpose_pairs(reversed.data(), result.data(), pq, ia);
+        return result;
+    }
     return finish_ovov(cached_half(cache, Co, Cv), Co.shape(1), Cv.shape(1),
                        left, right, true);
 }
