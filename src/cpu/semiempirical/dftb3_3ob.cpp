@@ -2,6 +2,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
@@ -18,6 +19,7 @@ struct DFTB3::Molecular {
     std::vector<double> u, du, x, y, bz, dist, q, next, diag, v, ao_shift;
     linalg::RealMatrix h0, s, h, p;
     internal::Dftb3Scc kernel;
+    std::optional<internal::Dftb3Lattice> lattice;
     internal::ChargeMixer mixer;
     std::optional<linalg::GeneralizedEigenSolver> eigen;
     std::optional<internal::ForceScratch3ob> force;
@@ -82,11 +84,13 @@ struct DFTB3::Molecular {
         return electrons / 2;
     }
 
-    Molecular(Frame& f, Runtime* parent, double beta)
+    Molecular(Frame& f, Runtime* parent, double beta, DftbBoundary boundary)
         : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n),
           y(n), bz(n), dist(static_cast<size_t>(n) * n), q(n), next(n), v(n),
           kernel(n), mixer(beta, 6), host(parent) {
         occ = bind_atoms(f);
+        if (boundary == DftbBoundary::lattice)
+            lattice.emplace(n);
         m = offset.back();
         eigen.emplace(m);
         force.emplace(m, occ);
@@ -152,6 +156,14 @@ struct DFTB3::Molecular {
                 h0(i, i) = i == offset[a] ? el[a]->e_s : el[a]->e_p;
                 s(i, i) = 1;
             }
+        }
+        if (lattice) {
+            const Box box(f.box.cell() * (to_angstrom * units::kAngstromInBohr),
+                          f.box.periodic());
+            return lattice->refresh(box, species, offset, u, du, x, y, bz, h0,
+                                    s, kernel);
+        }
+        for (int a = 0; a < n; ++a) {
             for (int b = a + 1; b < n; ++b) {
                 const double dx = x[b] - x[a], dy = y[b] - y[a],
                              dz = bz[b] - bz[a];
@@ -178,7 +190,7 @@ struct DFTB3::Molecular {
                 *force, n, m, occ, el, offset, species, x, y, bz, q,
                 eigen->eigenvectors(), eigen->eigenvalues(), forces[0].data(),
                 forces[1].data(), forces[2].data(), true, nullptr, 0, &kernel,
-                v, p);
+                v, p, lattice ? &*lattice : nullptr);
             int axis = 0;
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
                 auto col = f.span(key);
@@ -197,7 +209,9 @@ struct DFTB3::Molecular {
 void DFTB3::build(const BuildContext& ctx) {
     if (sk_set == DftbSkSet::ThreeOb)
         workspace_ = std::make_shared<Molecular>(
-            ctx.frame, ctx.runtime.exec.runtime, mix_beta);
+            ctx.frame, ctx.runtime.exec.runtime, mix_beta, boundary);
+    if (workspace_ && workspace_->lattice)
+        workspace_->prepare_geometry(ctx.frame, *this);
 }
 
 void DFTB3::destroy(const DestroyContext& ctx) {
@@ -209,7 +223,7 @@ void DFTB3::destroy(const DestroyContext& ctx) {
 double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate) {
     std::optional<Molecular> local;
     if (!accumulate)
-        local.emplace(f, nullptr, mix_beta);
+        local.emplace(f, nullptr, mix_beta, boundary);
     else if (!workspace_)
         throw std::logic_error("DFTB3: build before molecular launch");
     auto& w = local ? *local : *workspace_;

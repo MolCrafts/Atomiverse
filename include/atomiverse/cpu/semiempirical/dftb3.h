@@ -93,10 +93,29 @@ class DFTB3 : public cpu::Semiempirical {
     /// The published 3ob-3-1 table is `basis_data::k3obHubbardDerivsHa`.
     std::array<double, 96> hubbard_du_ha{};
 
+    /// @brief ThreeOb uses a cluster by default. MioSketch retains its image sum.
+    const DftbBoundary boundary;
+
     /// @brief DFTB3.
     /// @param sk_set Slater–Koster parameter set (`Unset` throws on evaluation).
     explicit DFTB3(DftbSkSet sk_set)
-        : mix_beta(sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set(sk_set) {}
+        : DFTB3(sk_set, sk_set == DftbSkSet::MioSketch
+                            ? DftbBoundary::lattice
+                            : DftbBoundary::cluster) {}
+
+    /// @brief Select a 3ob cluster or three-dimensional Γ lattice with Ewald SCC.
+    /// @param sk_set Slater–Koster set.
+    /// @param boundary Spatial boundary. MioSketch only accepts lattice.
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary)
+        : mix_beta(sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set(sk_set),
+          boundary(boundary) {
+        if ((boundary != DftbBoundary::cluster
+             && boundary != DftbBoundary::lattice)
+            || (sk_set == DftbSkSet::MioSketch
+                && boundary != DftbBoundary::lattice))
+            throw std::invalid_argument(
+                "DFTB3: unsupported boundary for SK set");
+    }
 
     /// @brief Component name token `"dftb3"` (dimensionless).
     std::string name() const override { return "dftb3"; }

@@ -119,11 +119,6 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x,
     }
 
     // ── Periodic: Ewald 1/R + real-space short range. ────────────────────
-    const double volume = box.volume();
-    if (!(volume > 0.0))
-        throw std::runtime_error(
-            "GammaLattice: periodic γ needs a cell of positive volume");
-
     double u_min = u_eV[0];
     for (std::size_t a = 1; a < n; ++a)
         u_min = std::min(u_min, u_eV[a]);
@@ -132,14 +127,42 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x,
             "GammaLattice: Hubbard U must be positive for every atom");
     short_cutoff_ = short_range_cutoff(u_min);
 
-    volume_ = volume;
-    cell_ = box.cell();
     alpha_ = longrange::EwaldSum::recommend_alpha(real_cutoff, accuracy);
     ewald_ = longrange::EwaldSum{alpha_, accuracy};
+    refresh_points(x, y, z, box);
+}
+
+GammaLattice::GammaLattice(int atoms, double cutoff_bohr, double accuracy)
+    : n_(atoms), periodic_(true), real_cutoff_(cutoff_bohr),
+      ewald_(longrange::EwaldSum::recommend_alpha(cutoff_bohr, accuracy),
+             accuracy) {
+    alpha_ = longrange::EwaldSum::recommend_alpha(cutoff_bohr, accuracy);
+}
+
+void GammaLattice::refresh_points(const double* x, const double* y,
+                                  const double* z, const Box& box) {
+    const int n_at = n_;
+    const auto n = static_cast<std::size_t>(n_);
+    const double real_cutoff = real_cutoff_;
+    const double* u_eV = u_.data();
+    x_.assign(x, x + n);
+    y_.assign(y, y + n);
+    z_.assign(z, z + n);
+    g_.assign(n * n, 0.);
+    auto at = [&](std::size_t a, std::size_t b) -> double& {
+        return g_[a * n + b];
+    };
+    const double volume = box.volume();
+    if (!(volume > 0.0))
+        throw std::runtime_error(
+            "GammaLattice: periodic γ needs a cell of positive volume");
+
+    volume_ = volume;
+    cell_ = box.cell();
     ewald_.rebuild(box.inv_cell());
     const longrange::EwaldSum& ewald = ewald_;
 
-    const double C = units::coulomb;
+    const double C = u_.empty() ? 1. : units::coulomb;
     const double walk_cutoff = std::max(short_cutoff_, real_cutoff);
     const Mat3& cell = cell_;
     image_extent(box, walk_cutoff, nmax_);
@@ -203,8 +226,8 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x,
         constexpr std::size_t kBlock = 256;
         const int ni = static_cast<int>(n);
         // Column-major (k-fastest) so the GEMM is Aᵀ·B on Kb×N operands.
-        std::vector<double> cs(kBlock * n), sn(kBlock * n);
-        std::vector<double> csw(kBlock * n), snw(kBlock * n);
+        for (auto* panel : {&cs, &sn, &csw, &snw})
+            panel->resize(kBlock * n);
         const double one = 1.0;
         for (std::size_t k0 = 0; k0 < nk; k0 += kBlock) {
             const std::size_t kb = std::min(kBlock, nk - k0);
@@ -239,7 +262,7 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x,
     for (std::size_t a = 0; a < n; ++a) {
         for (std::size_t b = 0; b < n; ++b)
             at(a, b) += background;
-        at(a, a) += self + u_eV[a];
+        at(a, a) += self + (u_.empty() ? 0. : u_eV[a]);
     }
 }
 
@@ -273,7 +296,7 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy,
     const bool want_f = fx != nullptr && fy != nullptr && fz != nullptr;
     if (!want_f && dE_de == nullptr)
         return;
-    const double C = units::coulomb;
+    const double C = u_.empty() ? 1. : units::coulomb;
 
     // One cluster bond (a,b): force on a, equal and opposite on b, plus the
     // pair's ∂E/∂ε. The lattice walk below does not use this — it accumulates
