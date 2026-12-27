@@ -37,15 +37,19 @@ TEST(WangLandau, OnStartSeedsHalfOpenBinWithoutVisit) {
         EXPECT_EQ(p.current_bin(), e >= 0);
         EXPECT_EQ(p.histogram(), (std::vector<BigInt>{0, 0}));
     }
-    for (int bins : {22, 44, 8198}) {
-        const double radius = bins == 8198 ? 5 * 0x1p50 : 25.;
-        WangLandau window{1 - radius, 1 + radius, bins};
+    const auto check_edge = [&](double lower, double upper, int bins,
+                                int edge) {
+        WangLandau window{lower, upper, bins};
         for (double e : {std::nextafter(1., 0.), 1., std::nextafter(1., 2.)}) {
             energy = e;
             window.on_start(h.state());
-            EXPECT_EQ(window.current_bin(), bins / 2 - (e < 1.));
+            EXPECT_EQ(window.current_bin(), edge - (e < 1.));
         }
-    }
+    };
+    check_edge(-24, 26, 22, 11);
+    check_edge(-24, 26, 44, 22);
+    check_edge(1 - 5 * 0x1p50, 1 + 5 * 0x1p50, 8198, 4099);
+    check_edge(1 - 0x1p51, 1 + 0x1p52, 12297, 4099);
     for (double e : {-2., 1., std::nan("")}) {
         energy = e;
         EXPECT_THROW(p.on_start(h.state()), std::invalid_argument);

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
+#include <limits>
 #include <random>
 #include <stdexcept>
 
@@ -52,21 +52,43 @@ int WangLandau::bin_(double energy) const {
                               : offset / width_;
     const int last = static_cast<int>(log_dos_.size()) - 1;
     int i = static_cast<int>(std::min(scaled, static_cast<double>(last)));
-    // Interpolate from the endpoints so a rounded width cannot shift an edge.
-    const auto edge = [&](int k) {
-        const int bins = last + 1;
-        // Equal weights cancel before multiplication. Scaling both endpoints
-        // first can lose the midpoint even in extended precision.
-        if (k == bins - k)
-            return std::midpoint(static_cast<long double>(lower_),
-                                 static_cast<long double>(upper_));
-        return ((bins - k) * static_cast<long double>(lower_)
-                + k * static_cast<long double>(upper_))
-               / bins;
+    // Compare (bins-k)*lower + k*upper - bins*energy with zero. Only
+    // resolve roundoff when cancellation could change the sign.
+    const auto below_edge = [&](int k) {
+        const long double bins = last + 1;
+        const long double a = (bins - k) * lower_;
+        const long double b = k * static_cast<long double>(upper_);
+        const long double c = -bins * energy;
+        const long double delta = a + b + c;
+        const auto scale = std::abs(a) + std::abs(b) + std::abs(c);
+        if (std::abs(delta)
+            > 4 * std::numeric_limits<long double>::epsilon() * scale)
+            return delta > 0;
+
+        // Sum the three products and their FMA residuals as a short
+        // expansion. TwoSum retains each addition's rounding error, so
+        // the leading nonzero term decides even at an exact edge.
+        long double terms[6]{a,
+                             b,
+                             c,
+                             std::fma(bins - k, lower_, -a),
+                             std::fma(static_cast<long double>(k), upper_, -b),
+                             std::fma(-bins, energy, -c)};
+        for (int n = 1; n < 6; ++n) {
+            long double sum = terms[n];
+            for (int j = 0; j < n; ++j) {
+                const auto next = sum + terms[j];
+                const auto v = next - sum;
+                terms[j] = (sum - (next - v)) + (terms[j] - v);
+                sum = next;
+            }
+            terms[n] = sum;
+        }
+        return terms[5] > 0;
     };
-    if (i > 0 && energy < edge(i))
+    if (i > 0 && below_edge(i))
         --i;
-    else if (i < last && energy >= edge(i + 1))
+    else if (i < last && !below_edge(i + 1))
         ++i;
     return i;
 }
