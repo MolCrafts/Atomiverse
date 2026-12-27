@@ -75,13 +75,13 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic", [this](Frame& native) { return run(native); });
-    if (reference_.periodic || reference_.ri != RI::None
-        || reference_.coulomb != Coulomb::Direct || reference_.x2c
-        || !reference_.ghost_atoms.empty()
+    if (reference_.level_shift != 0 || reference_.periodic
+        || reference_.ri != RI::None || reference_.coulomb != Coulomb::Direct
+        || reference_.x2c || !reference_.ghost_atoms.empty()
         || reference_.external_field != std::array<double, 3>{})
-        throw std::invalid_argument(
-            "RTTDHF requires field-free, nonrelativistic molecular RHF with "
-            "exact J/K and no ghost atoms");
+        throw std::invalid_argument("RTTDHF requires unshifted, field-free, "
+                                    "nonrelativistic molecular RHF with "
+                                    "exact J/K and no ghost atoms");
     reference_.run(frame);
     if (!reference_.has_result() || !reference_.converged())
         throw std::runtime_error("RTTDHF requires converged RHF");
@@ -102,28 +102,23 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
             throw std::invalid_argument(
                 "RTTDHF requires integral Aufbau occupations");
 
-    const double n = ints.n_basis, cart = ints.n_ao_cart();
+    const auto* cache =
+        impulse_.frozen ? nullptr : reference_.post_hf_coulomb_cache_();
+    const double cart = ints.n_ao_cart();
     const auto& snapshots = impulse_.snapshots;
     // eri_to_spherical retains the Cartesian input and several intermediate
     // tensors during the four-index transformation. Bound each by cart^4.
     const double eri_bytes =
         ints.ERI.size() ? ints.ERI.size() * sizeof(double)
-        : impulse_.frozen
+        : impulse_.frozen || cache
             ? 0.
             : (ints.spherical() ? 6. : 1.) * sizeof(double) * std::pow(cart, 4);
-    const double bytes =
-        double(snapshots.count()) * sizeof(ATV::scf::RTSample)
-        + (snapshots.size() + 24.) * n * n * sizeof(std::complex<double>)
-        + eri_bytes;
-    if (!(bytes <= reference_.max_memory_mb * 1e6))
-        throw std::length_error(
-            "RTTDHF workspace and snapshots exceed RHF max_memory_mb");
+    internal::RTPropagator::require_memory(ints.n_basis, snapshots, eri_bytes,
+                                           cache, reference_.max_memory_mb);
     ATV::scf::RTTrajectory trace{ints.n_basis, {}};
     snapshots.prepare(trace, impulse_.dt);
 
     xt::xtensor<double, 4> eri;
-    const auto* cache =
-        impulse_.frozen ? nullptr : reference_.post_hf_coulomb_cache_();
     if (!impulse_.frozen && !ints.ERI.size() && !cache)
         eri = ints.eri_working();
     internal::RTPropagator rt(c, no, ints.Hcore,

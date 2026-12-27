@@ -47,10 +47,8 @@ void check_solver(cusolverStatus_t status, const char* operation) {
 
 __global__ void pack_lower_kernel(const double* H, double* C, int n,
                                   int* status) {
-    if (threadIdx.x == 0)
-        status[0] = status[1] = 0;
-    __syncthreads();
-    for (int ij = threadIdx.x; ij < n * n; ij += kThreads) {
+    const int ij = blockIdx.x * blockDim.x + threadIdx.x;
+    if (ij < n * n) {
         const int i = ij % n, j = ij / n;
         const double value = H[i >= j ? ij : j + i * n];
         C[ij] = value;
@@ -372,7 +370,9 @@ void EigenSolver::launch(const SolverContext& ctx, SCFWorkspace& ws,
         auto handle = static_cast<cusolverDnHandle_t>(cusolver_handle_);
         check_solver(cusolverDnSetStream(handle, stream),
                      "cusolverDnSetStream");
-        pack_lower_kernel<<<1, kThreads, 0, stream>>>(ws.H, ws.C, n_, status);
+        ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, 2 * sizeof(int), stream));
+        pack_lower_kernel<<<(n_ * n_ + kThreads - 1) / kThreads, kThreads, 0,
+                            stream>>>(ws.H, ws.C, n_, status);
         ATV_CUDA_CHECK(cudaGetLastError());
         if (n_ <= kLibraryLimit) {
             auto params = static_cast<syevjInfo_t>(jacobi_params_);

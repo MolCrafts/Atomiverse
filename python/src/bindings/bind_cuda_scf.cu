@@ -1,7 +1,9 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA SCF methods.
+#include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_rt_td.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "xc_names.h"
@@ -153,6 +155,8 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("max_iter") = 100);
     bind_method(rhf);
 
+    bind_rt_td<ATV::cuda::scf::RTTDHF, CudaHfHandle<RHF>,
+               CudaHfHandle<RHF>::require_local>(m, "CudaRTTDHF");
     bind_restricted_mp<MP2, CudaHfHandle<RHF>,
                        CudaHfHandle<RHF>::require_local>(
         m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");

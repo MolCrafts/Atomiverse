@@ -559,9 +559,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             analysis.enqueue();
         if (nuclear_forces && loop_->embedding)
             loop_->embedding->retrieve(site_forces_, ctx.stream);
-        pull_energy_(ctx, frame);
         if (after)
             after(loop_->slot.cycle->workspace());
+        pull_energy_(ctx, frame);
 
         if (loop_->analyze)
             loop_->populations = analysis.result();

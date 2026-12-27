@@ -237,6 +237,11 @@ __all__ += ["Stability", "StabilityResult"]
 __all__ += ["TDDFT", "UKSTDA"]
 __all__ += ["RESPCharges"]
 
+RTTDHF = _cpp.RTTDHF
+RTSample = _cpp.RTSample
+RTTrajectory = _cpp.RTTrajectory
+__all__ += ["RTTDHF", "RTSample", "RTTrajectory"]
+
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
         class MP2(_cpp.MP2):
@@ -278,6 +283,8 @@ if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
     __all__ += ["FCI", "FCIResult"]
 
 if hasattr(_cpp, "CudaRHF"):
+    CudaRTTDHF = _cpp.CudaRTTDHF
+    __all__.append("CudaRTTDHF")
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS

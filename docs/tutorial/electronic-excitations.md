@@ -259,3 +259,43 @@ int main() {
 ## Questions for reflection
 
 Why is a neutral optical excitation not an ionization energy? What should be followed when two computed roots exchange their energy ordering?
+
+### Sampling the H₂ dipole in Python
+
+Use a molecular RHF reference with zero level shift and no embedding.
+The following example places the nuclei 0.74 Å apart and applies a z kick.
+For device propagation, replace both names in the last import with
+`CudaRHF as RHF, CudaRTTDHF as RTTDHF`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import RHF, RTTDHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in ("x", "y"):
+    atoms.insert(axis, np.zeros(2))
+atoms.insert("z", np.array([-0.37, 0.37]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = RHF("STO-3G", tol=1e-12, max_iter=200)
+rt = RTTDHF(rhf, timestep=0.01, steps=100, kick=[0, 0, 1e-4], stride=10)
+trace = rt.run(frame)
+samples = trace.samples
+print(samples[-1].time, samples[-1].dipole)
+density = np.asarray(samples[-1].density).reshape((trace.nao, trace.nao), order="F")
+```
+
+The method retains the reference and solves it anew on each call. The Frame
+keeps the ground-state energy. Set `frozen=True` to evolve with the initial
+Fock operator. The default rebuilds it at each midpoint. The time step and
+kick use atomic units. Each of the `steps + 2` samples reports time, the
+three dipole components in e Bohr, electron count, Hermiticity defect and
+idempotency defect. Both zero-time samples, stride boundaries and the final
+sample contain the complex AO density in column order. Other samples return
+an empty list. Increase the stride to reduce storage for long traces.

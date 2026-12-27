@@ -54,8 +54,10 @@
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
+#include "atomiverse/cpu/scf/rt_td.h"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_rt_td.h"
 #include "xc_names.h"
 
 #include <cmath>
@@ -605,6 +607,22 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_ss", &MP2Result::e_corr_ss)
         .def_ro("frozen", &MP2Result::frozen)
         .def_ro("ri", &MP2Result::ri);
+    using ATV::scf::RTSample;
+    using ATV::scf::RTTrajectory;
+    nb::class_<RTSample>(m, "RTSample",
+                         "A dipole and density diagnostics in atomic units.")
+        .def_ro("time", &RTSample::time)
+        .def_ro("dipole", &RTSample::dipole)
+        .def_ro("electrons", &RTSample::electrons)
+        .def_ro("hermiticity", &RTSample::hermiticity)
+        .def_ro("idempotency", &RTSample::idempotency)
+        .def_ro("density", &RTSample::density,
+                "Column-major complex AO density, empty between snapshots.");
+    nb::class_<RTTrajectory>(m, "RTTrajectory",
+                             "Pre-kick, post-kick and completed-step samples.")
+        .def_ro("nao", &RTTrajectory::nao)
+        .def_ro("samples", &RTTrajectory::samples);
+    bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>>(m, "RTTDHF");
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>>(
         m, "MP2",
         "Closed-shell MP2. Set rhf.ri to 'J' or 'JK' for RI-MP2 with the RHF "

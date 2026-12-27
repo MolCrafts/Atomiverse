@@ -16,6 +16,10 @@ class RTPropagator {
                  const xt::xtensor<double, 4>& eri,
                  const ExactJK* cache = nullptr);
     RTPropagator(const RTPropagator&) = delete;
+    static void require_memory(double n,
+                               const ATV::scf::internal::RTSnapshots& snapshots,
+                               double eri_bytes, const ExactJK* cache,
+                               double budget_mb);
     void fock();
     void action(const RTMatrix& generator, double time, RTMatrix& state);
     void midpoint(double dt);

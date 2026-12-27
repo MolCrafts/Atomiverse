@@ -43,6 +43,22 @@ TEST_F(RTPropagator, FockMatchesDenseForCachedSymmetricPairs) {
     EXPECT_EQ(cached.h, rt.h);
 }
 
+TEST_F(RTPropagator, RequireMemoryRejectsUnbudgetedPairRows) {
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 2;
+    ints.ERI = eri;
+    internal::ExactJK cache;
+    cache.prepare(ints.view());
+    const double budget =
+        (cache.cache_bytes() + 4 * sizeof(const double*)
+         + 3 * sizeof(ATV::scf::RTSample) + 27 * 4 * sizeof(Complex)
+         + 3 * 4 * sizeof(double) - 1)
+        / 1e6;
+    EXPECT_THROW(
+        internal::RTPropagator::require_memory(2, {1, 1}, 0., &cache, budget),
+        std::length_error);
+}
+
 TEST_F(RTPropagator, ActionMatchesHermitianEigenmodes) {
     // σ_y has eigenvalues ±1 and eigenvectors (1,±i)/sqrt(2).
     rt.h.fill(0.);

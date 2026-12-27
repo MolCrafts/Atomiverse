@@ -27,6 +27,24 @@ void product(RTMatrix& out, const RTMatrix& a, const RTMatrix& b,
 }
 } // namespace
 
+void RTPropagator::require_memory(
+    double n, const ATV::scf::internal::RTSnapshots& snapshots,
+    double eri_bytes, const ExactJK* cache, double budget_mb) {
+    // Both the packed RHF cache and one expanded n² row per unordered
+    // bra pair remain live throughout self-consistent propagation.
+    const double bytes =
+        eri_bytes
+        + (cache
+               ? cache->cache_bytes() + n * (n + 1) / 2 * n * n * sizeof(double)
+               : 0.)
+        + n * n * sizeof(const double*)
+        + double(snapshots.count()) * sizeof(ATV::scf::RTSample)
+        + (snapshots.size() + 24.) * n * n * sizeof(std::complex<double>);
+    if (!(bytes <= budget_mb * 1e6))
+        throw std::length_error(
+            "RTTDHF workspace and snapshots exceed RHF max_memory_mb");
+}
+
 RTPropagator::RTPropagator(const RealMatrix& c, int occupied,
                            const xt::xtensor<double, 2>& core,
                            const xt::xtensor<double, 4>& eri,

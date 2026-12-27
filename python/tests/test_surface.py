@@ -80,6 +80,7 @@ _HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 
 # The concrete Gaussian SCF methods (spec py-scf-single-point).
 _SCF_METHODS: tuple[str, ...] = (
+    "RTTDHF", "RTSample", "RTTrajectory",
     "Stability", "StabilityResult",
     "TDA", "TDDFT", "UKSTDA", "ExcitationChannel", "ExcitedStatesResult",
     "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
@@ -88,7 +89,7 @@ _SCF_METHODS: tuple[str, ...] = (
     "G0W0", "G0W0Result",
     "SelectedCI", "SelectedCIResult",
 )
-_CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2")
+_CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2", "CudaRTTDHF")
 
 # ── Shared surface definitions ──────────────────────────────────────
 
@@ -219,6 +220,9 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "UHF",
         "ROHF",
         "GHF",
+        "RTTDHF",
+        "RTSample",
+        "RTTrajectory",
         "MP2",
         "MP2Result",
         "MP3",
@@ -233,6 +237,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "SelectedCIResult",
         "RKS",
         "UKS",
+        "CudaRTTDHF",
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",
