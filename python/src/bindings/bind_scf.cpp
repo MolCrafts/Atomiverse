@@ -964,6 +964,36 @@ void bind_scf(nb::module_& m) {
              "Run fresh RHF and adaptive CI. Return a SelectedCIResult and "
              "publish the total in Frame units.");
 
+    using ATV::cpu::scf::DirectRPAResult;
+    nb::class_<DirectRPAResult>(
+        m, "DirectRPAResult",
+        "Read-only correlation energy, total energy, singlet A trace and "
+        "complete ascending singlet spectrum, all in Hartree.")
+        .def_ro("e_corr", &DirectRPAResult::e_corr)
+        .def_ro("e_tot", &DirectRPAResult::e_tot)
+        .def_ro("tr_A", &DirectRPAResult::tr_A)
+        .def_ro("omega_ha", &DirectRPAResult::omega_ha);
+
+    struct DirectResponse {
+        MethodHandle<RHF>& rhf;
+    };
+    nb::class_<DirectResponse>(
+        m, "DirectRPA",
+        "Retain a closed-shell RHF reference for exact Coulomb direct RPA.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"),
+             nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](const DirectResponse& self) {
+                if (!self.rhf.completed)
+                    throw std::runtime_error(
+                        "DirectRPA::run requires a completed RHF solve");
+                return ATV::cpu::scf::DirectRPA<RHF>{self.rhf.method}.run();
+            },
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Return DirectRPAResult without changing the Frame. The latest "
+            "rhf.run(frame) must have completed and converged.");
+
     using SpectralGW = ATV::cpu::scf::G0W0<RHF>;
     using ATV::cpu::scf::G0W0Result;
     nb::class_<G0W0Result>(
