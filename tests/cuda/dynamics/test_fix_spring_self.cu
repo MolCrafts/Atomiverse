@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/dynamics/fix_spring_self.cuh"
+#include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include <gtest/gtest.h>
 
@@ -47,8 +48,15 @@ TEST(FixSpringSelf, LaunchMatchesCpuAfterPermutationAndCrossing) {
     EXPECT_EQ(result.meta.get(kEnergy), host.meta.get(kEnergy));
     EXPECT_EQ(spring.last_energy(), ref.last_energy());
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-        for (int i = 0; i < n; ++i)
-            EXPECT_EQ(result.span(key)[i], host.span(key)[i]);
+        for (int i = 0; i < n; ++i) {
+            const double expected = host.span(key)[i];
+            ATV::cuda::fixed_t encoded;
+            ASSERT_TRUE(ATV::cuda::encode_force(expected, encoded));
+            EXPECT_EQ(result.span(key)[i],
+                      ATV::cuda::decode_force<double>(encoded));
+            EXPECT_NEAR(result.span(key)[i], expected,
+                        1e-9 * std::abs(expected));
+        }
     spring.destroy({runtime, device});
     ATV::cuda::destroy(device);
 }
