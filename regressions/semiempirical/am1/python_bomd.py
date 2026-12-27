@@ -1,4 +1,4 @@
-"""Replay distorted-water AM1 NVE and optionally check independent SQM pins."""
+"""Replay distorted-water AM1 NVE and optionally check OpenMOPAC or SQM pins."""
 
 import argparse
 import json
@@ -79,12 +79,30 @@ def trajectory(pin, device, dt_fs):
 
 def compare(rows, path):
     refs = [json.loads(line) for line in path.read_text().splitlines()]
+    mopac = "oracle_version" in refs[0]
+    if mopac:
+        sys.path.insert(0, str(ROOT / "tools/tb_oracle"))
+        from extract_mopac_pin import EV_TO_KCAL_MOL
+
+        for ref in refs:
+            if (ref["method"], ref["oracle_version"], ref["elements"]) != (
+                "AM1",
+                "23.2.5",
+                ["O", "H", "H"],
+            ):
+                raise ValueError("unexpected OpenMOPAC pin")
+            near(ref["xyz"], ref["coordinates_angstrom"], 1e-10)
+            ref["energy"] = ref["total_energy_kcal_mol_printed"] / EV_TO_KCAL_MOL
+            ref["forces"] = ref["forces_ev_angstrom"]
+        version = "OpenMOPAC 23.2.5"
+    else:
+        version = refs[0]["version"]
     du, df = [], []
     for row, ref in zip(rows, refs, strict=True):
         if (row["dt_fs"], row["time_fs"]) != (ref["dt_fs"], ref["time_fs"]):
-            raise ValueError("missing or out-of-order SQM sample")
+            raise ValueError("missing or out-of-order sample")
         if np.shape(ref["xyz"]) != (3, 3):
-            raise ValueError("incomplete SQM coordinates")
+            raise ValueError("incomplete oracle coordinates")
         near(row["xyz"], ref["xyz"], 1e-10)
         du.append(
             abs(
@@ -94,26 +112,31 @@ def compare(rows, path):
         )
         forces = np.asarray(ref["forces"])
         if forces.shape != (3, 3):
-            raise ValueError("incomplete SQM forces")
+            raise ValueError("incomplete oracle forces")
         # Check the sign independently of any differences between Hamiltonians.
-        gradients = np.array(
-            [line.split()[-3:] for line in ref["raw"][2:]], dtype=float
-        )
+        if mopac:
+            gradients = np.array(ref["gradient_kcal_mol_angstrom"])
+            conversion = EV_TO_KCAL_MOL
+        else:
+            gradients = np.array(
+                [line.split()[-3:] for line in ref["raw"][2:]], dtype=float
+            )
+            conversion = 23.061
         if gradients.shape != forces.shape or not np.allclose(
-            gradients, -23.061 * forces, atol=1e-13, rtol=0
+            gradients, -conversion * forces, atol=1e-13, rtol=0
         ):
-            raise ValueError("SQM gradient sign or conversion mismatch")
+            raise ValueError(f"{version} gradient sign or conversion mismatch")
         df.append(np.abs(forces - row["forces"]))
     energy, force = np.max(du), np.max(df)
     print(
-        refs[0]["version"],
+        version,
         "max |ΔU error| (eV)",
         energy,
         "max |force error| (eV/Å)",
         force,
     )
     if not (energy <= 1e-6 and force <= 1e-5):
-        raise ValueError("SQM trajectory comparison failed")
+        raise ValueError(f"{version} trajectory comparison failed")
 
 
 def main():
