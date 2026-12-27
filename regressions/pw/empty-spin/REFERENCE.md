@@ -186,9 +186,15 @@ the independent final eigenpair check and the frozen-density stress.
 
 Regenerate the original input without any generator options. The second
 deck changes only the initial polarization. Use `pbe-mesh-polarized`
-as the energy and force reference. In `PW::run` the initial atomic
-density is split according to the fixed electron counts. Here the beta
-fraction is zero, so QE must also start fully polarized to match it.
+as the energy and force reference.
+
+GTH supplies no atomic pseudocharge, so PW starts with a uniform total
+density (only G = 0). Fixed occupations bypass the Gaussian seed used
+for first-order Methfessel–Paxton smearing. Both electrons occupy the
+alpha channel, leaving the initial beta density zero. In QE 7.6,
+`starting_magnetization(1)=1.0` matches this initial spin polarization.
+The two programs can start with different spatial density profiles.
+
 Restarting QE from its own converged density gives the same energy as
 this polarized start. Keep `pbe-mesh` as the cold-start control.
 Both use two bands, the explicit eight points, 6/24 Ry and a 72³ grid.
