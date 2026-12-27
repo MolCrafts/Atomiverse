@@ -460,7 +460,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
     std::vector<internal::ProjectorPanel> panels(n_kpts);
     for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
         panels[ik].prepare(prob.mesh.point(ik), n_dav);
-    internal::ConvergenceCheck convergence{AccReal(tol), 2};
+    const auto density_target = !use_smear && !spin_polarized && fft_grid[0]
+                                    ? internal::fixed_grid_density_target(tol)
+                                    : AccReal(tol);
+    internal::ConvergenceCheck convergence{density_target, 2};
     // Publish the actual accepted-iteration energy and mixing residual before
     // user mix stages/criteria run, with the same eV metric convention as CUDA.
     const auto publish_metrics = [&](AccReal energy_ha, AccReal residual,
@@ -478,11 +481,15 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // iteration + PwConverged. Residual free `for (iter) { break; }` is gone.
     // Share independent Davidson seeds across smeared spins at each
     // k point, with fresh pools for each geometry. Ritz vectors stay separate.
-    std::vector<std::vector<std::complex<AccReal>>> seeds;
-    if (use_smear || !spin_polarized) {
-        seeds.resize(n_kpts);
-        reset_built_driver_();
+    std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
+    const auto initial_point = band_ws.point();
+    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
+        band_ws.bind(prob.mesh.point(ik));
+        davidson_->prepare_seeds(band_ws, seeds[ik]);
     }
+    band_ws.bind(initial_point);
+    if (use_smear || !spin_polarized)
+        reset_built_driver_();
     // After removing internal stages, any remaining user stage or criterion
     // can observe or accept an iterate, so it needs the full solve.
     const bool can_predict = criteria_.empty() && pending_.empty();
@@ -873,7 +880,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                          ik += layout.nprocs) {
                         band_ws.bind(prob.mesh.point(ik));
 
-                        davidson_->step(band_ws, nullptr, false, &panels[ik]);
+                        davidson_->step(band_ws, &seeds[ik], false,
+                                        &panels[ik]);
 
                         const AccReal weight = prob.mesh.kg.weights[ik];
                         for (int b = 0; b < n_occ[s]; ++b)

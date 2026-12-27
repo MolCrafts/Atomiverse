@@ -2405,6 +2405,11 @@ print(frame.meta["energy"])  # [eV] — the SCF that produced those forces
 stress = pw.stress(frame)   # Voigt xx, yy, zz, xy, xz, yz [eV/Å³]
 ```
 
+With an explicit `pw.fft_grid` and restricted fixed occupations, PW tightens
+the density stopping threshold to `min(tol, max(2e-14, 1e-4 * tol))`.
+Small force components can still change after the total energy stabilizes,
+so these calculations may need more SCF iterations.
+
 `forces` are analytic — local Hellmann-Feynman + Ewald ion-ion +
 Kleinman-Bylander nonlocal, evaluated at the converged density rather than
 by differencing energies — and are written back to the frame's `fx`/`fy`/`fz`

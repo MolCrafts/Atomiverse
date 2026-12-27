@@ -270,6 +270,22 @@ void DavidsonSolver::prepare(const PWWorkspace& ws) {
     }
 }
 
+void DavidsonSolver::prepare_seeds(const PWWorkspace& ws,
+                                   std::vector<Complex>& seeds) {
+    seeds.clear();
+    if (ws.n_g < n_bands_)
+        return; // step diagnoses an insufficient cutoff.
+    init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr, {}, n_bands_,
+                  sub_vectors_, &seeds, conjugate_indices(ws));
+    // A completed reflection pair can straddle the nominal kinetic cutoff.
+    // Leave room for the entire pool plus the previous Ritz block, even
+    // when orthogonalization will discard some of those columns.
+    const auto columns =
+        std::max(seeds.size() / ws.n_g + n_bands_,
+                 static_cast<std::size_t>(std::min(ws.n_g, 8 * n_bands_)));
+    sub_vectors_.reserve(columns * ws.n_g);
+}
+
 void DavidsonSolver::step(PWWorkspace& ws,
                           std::vector<std::complex<AccReal>>* seeds,
                           bool predict, ProjectorPanel* panel) {
@@ -293,7 +309,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
     wave_fft_.bind(ws);
 
     // ── Initialize subspace (atomic wavefunctions or lowest-T(G) PWs) ──
-    std::vector<std::complex<AccReal>> sub_vectors;
+    auto& sub_vectors = sub_vectors_;
     auto partner = conjugate_indices(ws);
     // Only a fixed-geometry SCF predictor may omit the independent pool.
     // Reorthogonalize the retained Ritz block and always recompute H(V).
@@ -322,7 +338,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
     const int capacity = std::min(ng, std::max(n_sub, 8 * nb));
     sub_vectors.reserve(static_cast<std::size_t>(capacity) * ng);
     std::vector<std::complex<AccReal>> H_sub_vectors(n_sub * ng);
-    H_sub_vectors.reserve(sub_vectors.capacity());
+    H_sub_vectors.reserve(static_cast<std::size_t>(capacity) * ng);
     int computed = 0;
     linalg::CplxMatrix projected;
     linalg::RealMatrix real_projected;

@@ -77,7 +77,11 @@ This limits the orbital error that Pulay extrapolation carries into small
 force and shear components. The SCF energy uses
 the input density that generated the potential. The stopping test measures
 ‖ρ_out − ρ_in‖₂ before Pulay mixing, so damping a step cannot by itself
-satisfy the tolerance. Compare the two FP64 replays at 1e-9 relative per
+satisfy the tolerance. For explicit grids and restricted fixed occupations,
+the working density threshold is min(tol, max(2e-14, 1e-4·tol)) Bohr⁻³.
+The local force integrates the density against an ionic potential gradient,
+so its error is linear in the density error even at stationary energy.
+Compare the two FP64 replays at 1e-9 relative per
 energy, force and stress component in addition to the QE limits above.
 
 The SCF and final band solves can use a smaller FFT for the local product Vψ.

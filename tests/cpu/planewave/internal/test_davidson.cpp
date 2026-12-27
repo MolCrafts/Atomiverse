@@ -62,6 +62,28 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes) {
 }
 } // namespace
 
+TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair) {
+    PWWorkspace ws;
+    GVectorList modes{};
+    ws.gvec = &modes;
+    ws.n_g = 5;
+    ws.nr = ws.fft_nx = 8;
+    ws.fft_ny = ws.fft_nz = 1;
+    for (int h = -2; h <= 2; ++h) {
+        modes.h.push_back(h);
+        modes.k.push_back(0);
+        modes.l.push_back(0);
+        modes.g.push_back({double(h), 0, 0});
+        modes.ekin.push_back(0.5 * h * h);
+    }
+    DavidsonSolver solver(1, 1e-10);
+    std::vector<Complex> seeds;
+    solver.prepare_seeds(ws, seeds);
+    ASSERT_EQ(seeds.size(), 25u);
+    for (int j = 0; j < 5; ++j)
+        EXPECT_EQ(seeds[5 * j], std::conj(seeds[5 * j + 4]));
+}
+
 TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     constexpr int ng = 16, bands = 2;
     GVectorList modes;

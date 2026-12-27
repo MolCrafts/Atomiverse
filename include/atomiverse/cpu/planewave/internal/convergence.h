@@ -45,6 +45,18 @@ inline AccReal fixed_band_solve_target(AccReal target) {
     return std::min(target, std::max(AccReal(1e-13), target * AccReal(1e-3)));
 }
 
+/// @brief Density stopping threshold for explicit-grid closed shells.
+/// @param tol Requested unmixed density residual norm [Bohr⁻³].
+/// @return Working norm [Bohr⁻³], never looser than the request.
+///
+/// The local force contracts density errors with the ionic potential
+/// gradient over the whole cell. Unlike the stationary total energy it
+/// is first order in those errors. Retain four guard digits down to the
+/// numerical noise of the Fourier density.
+inline AccReal fixed_grid_density_target(AccReal tol) {
+    return std::min(tol, std::max(AccReal(2e-14), tol * AccReal(1e-4)));
+}
+
 /// @brief Ratio of a final band solve's stopping residual to the residual it is
 ///        certified at (dimensionless).
 ///

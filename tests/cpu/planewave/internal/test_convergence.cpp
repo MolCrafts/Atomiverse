@@ -19,6 +19,13 @@ TEST(Convergence, FixedBandSolveTargetPreservesTighterRequests) {
     EXPECT_EQ(fixed_band_solve_target(AccReal(1e-14)), AccReal(1e-14));
 }
 
+TEST(Convergence, FixedGridDensityTargetPreservesTighterRequests) {
+    using ATV::cpu::pw::internal::fixed_grid_density_target;
+    EXPECT_EQ(fixed_grid_density_target(1e-9), 1e-9 * 1e-4);
+    EXPECT_EQ(fixed_grid_density_target(1e-10), 2e-14);
+    EXPECT_EQ(fixed_grid_density_target(1e-15), 1e-15);
+}
+
 TEST(Convergence, FinalBandSolveTargetIsHalfTheCertifiedResidual) {
     EXPECT_EQ(final_band_solve_target(AccReal(1e-12)),
               AccReal(1e-12) * AccReal(0.5));

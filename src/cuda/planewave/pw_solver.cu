@@ -549,7 +549,11 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
-    cpu::pw::internal::ConvergenceCheck conv{AccReal(tol), 2};
+    const auto density_target =
+        !use_smear && !spin_polarized && fft_grid[0]
+            ? cpu::pw::internal::fixed_grid_density_target(tol)
+            : AccReal(tol);
+    cpu::pw::internal::ConvergenceCheck conv{density_target, 2};
     // Fixed band residual threshold of every non-adaptive band solve; the
     // restricted smeared loop below schedules it with BandTolerance (CPU same).
     const double band_target = cpu::pw::internal::band_residual_target(tol);

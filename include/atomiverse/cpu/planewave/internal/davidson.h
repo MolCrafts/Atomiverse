@@ -53,6 +53,12 @@ class DavidsonSolver {
     /// @brief Size the FFT work buffer to the workspace grid (idempotent).
     void prepare(const PWWorkspace& ws);
 
+    /// @brief Prepare the independent starting pool before SCF launch.
+    /// @param ws Workspace bound to one local k point.
+    /// @param seeds Geometry-specific cache for this point.
+    void prepare_seeds(const PWWorkspace& ws,
+                       std::vector<std::complex<AccReal>>& seeds);
+
     /// @brief Refresh convergence control while retaining FFT scratch.
     /// @param tol Residual tolerance in the workspace's energy units.
     void set_tolerance(AccReal tol) noexcept { tol_ = tol; }
@@ -74,6 +80,7 @@ class DavidsonSolver {
     int max_iter_ = 50;
     FFTWBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;
+    std::vector<std::complex<AccReal>> sub_vectors_;
 };
 
 } // namespace internal
