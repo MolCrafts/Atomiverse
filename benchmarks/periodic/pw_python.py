@@ -14,7 +14,7 @@ from benchmarks.framework.comparison import compare_values
 from benchmarks.periodic.adapters import oracle_adapter
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV, ScientificFailure
 from benchmarks.periodic.bench_pw import SPEC
-from benchmarks.periodic.cases import ROOT, _deck_fft_grid, _fixture
+from benchmarks.periodic.cases import QE_LOCAL_XC, ROOT, _deck_fft_grid, _fixture
 
 
 def catalogue(blyp=False):
@@ -64,7 +64,7 @@ def deck_settings(row, system):
         electron_maxstep=model["max_iter"],
         mixing_beta=model["mix_beta"],
         diago_thr_init=1e-12,
-        conv_thr=1e-11 if set(system.atomic_numbers) == {14} else 1e-12,
+        conv_thr=1e-11 if set(system.atomic_numbers) == {14} and model["xc"] not in QE_LOCAL_XC else 1e-12,
     )
     if model["fermi_dirac"]:
         bands += model["extra_bands"]
@@ -83,7 +83,7 @@ def deck_settings(row, system):
     if (
         model["fft_grid"] not in ([0, 0, 0], grid)
         or grid != [int(fields[f"nr{i}s"]) for i in range(1, 4)]
-        or fields["input_dft"].lower() != model["xc"].lower()
+        or fields["input_dft"].lower() != QE_LOCAL_XC.get(model["xc"], model["xc"]).lower()
         or fields["occupations"] != ("smearing" if model["fermi_dirac"] else "fixed")
     ):
         raise ValueError(f"{path}: inconsistent grids, XC or occupations")
@@ -123,7 +123,7 @@ def solve(row, system, *, energy_only=False):
         else UpfPseudopotential(str(ROOT / name))
         for z, kind, name in model["nc_potentials"]
     ]
-    qe_pw92 = model["xc"] != "BLYP"
+    qe_pw92 = model["xc"] not in (*QE_LOCAL_XC, "BLYP")
     pw = PW(
         potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=1,
         xc=model["xc"], qe_pw92=qe_pw92,
@@ -204,6 +204,7 @@ def solve(row, system, *, energy_only=False):
             stress=stress.tolist(),
         ),
         iterations=result.iterations,
+        electrons=result.n_elec_occ,
         entropy_ry=result.e_entropy,
         magnetization=result.magnetization,
     )

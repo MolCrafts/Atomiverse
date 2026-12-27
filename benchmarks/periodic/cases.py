@@ -30,6 +30,7 @@ PW_FIXTURE_DATA = {
         "asset_dir": "regressions/pw/pbe-family/qe-inputs/h3-uks-pbe",
         "deck_fft_grid": True,
     },
+    "si32-rks-pw92": {"asset_dir": "tests/data/pw", "deck_fft_grid": True},
     "al2-rks-local": {
         "asset_dir": "tests/data/pw",
         "controls": {"cutoff_ry": 16.0, "tol": 1e-12, "expected_electrons": 6, "extra_bands": 5, "mix_beta": 0.35},
