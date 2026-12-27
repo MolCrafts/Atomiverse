@@ -53,9 +53,17 @@ shows the Python equivalent.
 
 ::: ATV::cpu::scf::DeltaScfResult
 
-After `uhf.delta_scf(frame, from, to)`, pass `uhf.result_handle()` and
-the same frame to each function for the excited-state populations.
-Python combines these calls with `lowdin=True`.
+For an all-electron calculation, call `uhf.delta_scf(frame, from, to)`,
+then pass `uhf.result_handle()` and the same frame to `cpu::lowdin_charge`
+and `cpu::lowdin_spin` for the excited-state populations.
+
+The two-argument C++ charge function uses the full atomic number. With
+an effective core potential (ECP), it overstates the net charge by the
+number of replaced core electrons. Python's `uhf.delta_scf(..., lowdin=True)`
+subtracts those electrons from the nuclear charge before computing the
+net charge. For neutral Rb with def2-ECP, Python therefore uses 9 instead
+of 37 and returns zero net charge. The spin population needs no core
+correction.
 
 ::: ATV::cpu::lowdin_charge
 
