@@ -449,7 +449,13 @@ void FixSettle::settle_velocities_(Frame& f) const {
                 if (normal.*axis != 0.0) {
                     const StorageReal h = static_cast<StorageReal>(
                         drift.*axis - speed * (normal.*axis));
-                    speed = (drift.*axis - h) / (normal.*axis);
+                    // A nearly vanishing normal component must not
+                    // amplify one storage ulp into a change of motion.
+                    const double rounded = (drift.*axis - h) / (normal.*axis);
+                    if (std::abs(rounded - speed)
+                        <= std::numeric_limits<StorageReal>::epsilon()
+                               * std::abs(drift.*axis))
+                        speed = rounded;
                 }
             }
             tangent[0] = tangent[1] = {speed * normal.x, speed * normal.y,
