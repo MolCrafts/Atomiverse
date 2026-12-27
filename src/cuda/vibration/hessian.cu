@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 #include "atomiverse/cpu/vibration/internal/rigid_basis.h"
 #include "atomiverse/cpu/vibration/internal/rrho.h"
+#include "atomiverse/cpu/vibration/internal/soft_modes.h"
 #include "atomiverse/cuda/component/observer.cuh"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -72,18 +73,8 @@ __global__ void weight(double* matrix, double* weighted, const double* inv,
         * inv[j / 3];
 }
 
-// TwoSum retains cancellation between the stiff Cartesian contributions
-// in either operand order of the CUB reduction tree.
-struct Curvature {
-    double hi, lo, norm;
-    __device__ Curvature operator+(Curvature b) const {
-        double sum = hi + b.hi;
-        double z = sum - hi;
-        double error = (hi - (sum - z)) + (b.hi - z);
-        return {sum, (lo + b.lo) + error, norm + b.norm};
-    }
-};
-
+using cpu::vib::internal::Curvature;
+using cpu::vib::internal::SoftRotation;
 using Reduction = cub::BlockReduce<Curvature, kDefaultBlock>;
 
 // Evaluate x^T H x, x = M^(-1/2) q, before conversion to atomic units.
@@ -95,8 +86,10 @@ __global__ void rayleigh_parts(const double* matrix, const double* modes,
     int mode = blockIdx.y;
     double scale = fmax(fabs(values[0]), fabs(values[m - 1]));
     double soft = n * sqrt(DBL_EPSILON) * scale;
-    auto& out = parts[mode * gridDim.x + blockIdx.x];
-    if (fabs(values[mode]) >= soft) {
+    const int cross = blockIdx.z;
+    auto& out = parts[(mode + cross * m) * gridDim.x + blockIdx.x];
+    if (fabs(values[mode]) >= soft
+        || (cross && !cpu::vib::internal::soft_pair(values, m, mode, soft))) {
         if (!threadIdx.x)
             out = {};
         return;
@@ -106,14 +99,11 @@ __global__ void rayleigh_parts(const double* matrix, const double* modes,
     if (i < n) {
         const double* q = modes + mode * n;
         for (int j = threadIdx.x / rows; j < n; j += kDefaultBlock / rows) {
-            double a = matrix[i + j * n], b = q[j] * inv[j / 3];
-            double product = a * b;
-            term = term + Curvature{product, fma(a, b, -product), 0};
+            double a = matrix[i + j * n], b = q[j + cross * n] * inv[j / 3];
+            term = term + Curvature{a, 0, 0}.scaled(b);
         }
-        double x = q[i] * inv[i / 3];
-        double product = term.hi * x;
-        term = {product, fma(term.hi, x, -product) + term.lo * x,
-                threadIdx.x < rows ? q[i] * q[i] : 0};
+        term = term.scaled(q[i] * inv[i / 3]);
+        term.norm = threadIdx.x < rows ? q[i] * q[i] : 0;
     }
     __shared__ Reduction::TempStorage storage;
     auto sum = Reduction(storage).Sum(term);
@@ -121,16 +111,41 @@ __global__ void rayleigh_parts(const double* matrix, const double* modes,
         out = sum;
 }
 
-__global__ void refine(const Curvature* parts, int count, double* values) {
+__global__ void reduce_parts(Curvature* parts, int count) {
     int mode = blockIdx.x;
     Curvature term{};
     for (int i = threadIdx.x; i < count; i += blockDim.x)
         term = term + parts[mode * count + i];
     __shared__ Reduction::TempStorage storage;
     auto sum = Reduction(storage).Sum(term);
-    if (!threadIdx.x && sum.norm > 0)
-        values[mode] = (sum.hi + sum.lo) / sum.norm
-                       * cpu::vib::nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
+    if (!threadIdx.x)
+        parts[mode * count] = sum;
+}
+
+__global__ void refine(const Curvature* parts, int count, double* values,
+                       double* modes, int n, int m) {
+    int mode = blockIdx.y;
+    auto a = parts[mode * count];
+    if (!a.norm || (mode && parts[(mode - 1 + m) * count].norm))
+        return;
+    auto b = parts[(mode + m) * count];
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (!b.norm) {
+        if (!i)
+            values[mode] = a.value();
+        return;
+    }
+    if (i >= n)
+        return;
+    SoftRotation rot(a, b, parts[(mode + 1) * count]);
+    double* q = modes + mode * n + i;
+    double x = q[0], y = q[n];
+    q[0] = rot.c * x - rot.s * y;
+    q[n] = rot.s * x + rot.c * y;
+    if (!i) {
+        values[mode] = rot.first;
+        values[mode + 1] = rot.second;
+    }
 }
 
 using cpu::vib::internal::Rrho;
@@ -365,16 +380,19 @@ struct Workspace {
 };
 } // namespace
 
-void internal::refine_soft_modes(const double* matrix, const double* modes,
+void internal::refine_soft_modes(const double* matrix, double* modes,
                                  const double* inv, double* values, int n,
                                  int m, double* scratch, cudaStream_t stream) {
-    // The n² projection buffer holds m ceil(n / rows) triples.
+    // The n² projection buffer holds 2m ceil(n / rows) triples (n ≥ 6).
     auto* parts = reinterpret_cast<Curvature*>(scratch);
     int blocks = grid_size(n, rows);
-    rayleigh_parts<<<dim3(blocks, m), kDefaultBlock, 0, stream>>>(
+    rayleigh_parts<<<dim3(blocks, m, 2), kDefaultBlock, 0, stream>>>(
         matrix, modes, inv, values, n, m, parts);
     ATV_CUDA_CHECK(cudaGetLastError());
-    refine<<<m, kDefaultBlock, 0, stream>>>(parts, blocks, values);
+    reduce_parts<<<2 * m, kDefaultBlock, 0, stream>>>(parts, blocks);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    refine<<<dim3(grid_size(n), m), kDefaultBlock, 0, stream>>>(
+        parts, blocks, values, modes, n, m);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
