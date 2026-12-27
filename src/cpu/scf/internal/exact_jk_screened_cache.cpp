@@ -66,18 +66,12 @@ bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
                         pair.schwarz);
         }
     }
-    // The symmetric worker skips both inactive rows and inactive columns.
-    // Its upper bound is the packed triangle of the surviving pairs, regardless
-    // of where the omitted pairs occurred in the original ordering.
-    if (mk == 1) {
-        const std::size_t active =
-            bounds.size() - std::count(bounds.begin(), bounds.end(), 0.);
-        if (active * (active + 1) / 2 <= eri.size() / 2
-            && try_contract_screened_symmetric_cache(n, rank, ranks, eri, pj,
-                                                     pk, sk, js, ks, bounds,
-                                                     pairs.threshold))
-            return true;
-    }
+    // The SIMD worker skips inactive rows and also whole ket runs
+    // rejected by the product bound. Row counts alone miss those savings.
+    if (mk == 1
+        && try_contract_screened_symmetric_cache(
+            n, rank, ranks, eri, pj, pk, sk, js, ks, bounds, pairs.threshold))
+        return true;
 
     // Other workers skip only whole rows.
     std::size_t skipped = 0;

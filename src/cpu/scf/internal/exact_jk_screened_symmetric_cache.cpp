@@ -47,6 +47,8 @@ bool try_contract_screened_symmetric_cache(
     // Share a ket traversal among bra bounds with the same exponent.
     // Rounding the bra bound up to the next power of two can only retain
     // extra zeros relative to visit_quartets, never discard a stored ERI.
+    using Vec = xsimd::batch<double>;
+    constexpr int width = Vec::size;
     std::map<int, std::vector<Run>> by_exponent;
     for (const auto& pair : active_pairs) {
         int exponent;
@@ -62,6 +64,26 @@ bool try_contract_screened_symmetric_cache(
             if (runs.empty() || runs.back().c != c || runs.back().last != d)
                 runs.push_back({c, d, d, cd - d});
             ++runs.back().last;
+        }
+        // A gap in this traversal is guaranteed zero in the S8 cache.
+        // Borrow just enough of a gap to replace a scalar tail with one
+        // SIMD batch. Never cross the diagonal or visit a slot twice.
+        int previous = -1, occupied = 0;
+        for (std::size_t i = 0; i < runs.size(); ++i) {
+            auto& run = runs[i];
+            const int limit = i + 1 < runs.size() && runs[i + 1].c == run.c
+                                  ? runs[i + 1].first
+                                  : run.c;
+            const int left = run.first - (previous == run.c ? occupied : 0);
+            const int end = std::min(run.last, run.c);
+            const int tail = (end - run.first) % width;
+            if (tail && width - tail <= limit - end + left) {
+                const int extra = std::min(width - tail, limit - end);
+                run.last += extra;
+                run.first -= width - tail - extra;
+            }
+            previous = run.c;
+            occupied = run.last;
         }
     }
 
@@ -110,8 +132,6 @@ bool try_contract_screened_symmetric_cache(
             // Lane reductions regroup sums within the literal J/K test's
             // 2e-10 absolute tolerance. Dispatch equal bra indices once.
             const auto contract = [&]<bool distinct>() {
-                using Vec = xsimd::batch<double>;
-                constexpr int width = Vec::size;
                 Vec vj(0.);
                 for (const auto& [c, first, last, base] : runs) {
                     if (base + first >= ab)
