@@ -334,6 +334,28 @@ void bind_method(nb::module_& m, const char* name) {
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
             nb::arg("dispersion") = nb::none(), init_doc);
     }
+    std::string stress_doc =
+        "Reuse a matching SCF or solve again. Return the compression-"
+        "positive cell stress "
+        "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
+        "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
+        "compressed cell gives a positive diagonal. Reports on the cell "
+        "without moving atoms: energy [eV] and the extensive virial "
+        "[eV] overwrite frame metadata; last_result holds that SCF.\n\n"
+        "Consecutive forces and stress calls with unchanged inputs "
+        "share one SCF. PBE-family Fermi-Dirac stress supports both "
+        "restricted and spin-polarized calculations.\n\n";
+    if constexpr (cpu)
+        stress_doc +=
+            "BLYP uses analytic stress only with Fermi-Dirac smearing "
+            "for restricted and spin-polarized calculations.\n\n";
+    stress_doc += "Collinear LSDA with first-order Methfessel-Paxton smearing "
+                  "uses the analytic tensor with signed occupations. Other "
+                  "settings may require strained diagonalizations.\n\n"
+                  "Raises RuntimeError on a frame with no box (or one of zero "
+                  "volume), and ValueError on an odd valence-electron count "
+                  "without spin_polarized or smearing, on incompatible spin "
+                  "multiplicity or on a frame with no atoms.";
     method
         .def_prop_ro(
             "dispersion",
@@ -479,23 +501,7 @@ void bind_method(nb::module_& m, const char* name) {
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")
         .def("stress", &pw_cell_stress<PW>, nb::arg("frame"),
-             "Reuse a matching SCF or solve again. Return the compression-"
-             "positive cell stress "
-             "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
-             "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
-             "compressed cell gives a positive diagonal. Reports on the cell "
-             "without moving atoms: energy [eV] and the extensive virial "
-             "[eV] overwrite frame metadata; last_result holds that SCF.\n\n"
-             "Consecutive forces and stress calls with unchanged inputs "
-             "share one SCF. PBE-family Fermi-Dirac stress supports both "
-             "restricted and spin-polarized calculations.\n\n"
-             "Collinear LSDA with first-order Methfessel-Paxton smearing "
-             "uses the analytic tensor with signed occupations. Other "
-             "settings may require strained diagonalizations.\n\n"
-             "Raises RuntimeError on a frame with no box (or one of zero "
-             "volume), and ValueError on an odd valence-electron count "
-             "without spin_polarized or smearing, on incompatible spin "
-             "multiplicity or on a frame with no atoms.")
+             stress_doc.c_str())
         .def_prop_ro(
             "last_result",
             [](const PW& solver) { return solver.last_result(); },
@@ -760,9 +766,9 @@ void bind_pw(nb::module_& m) {
         .def_ro("n_atoms", &DfptPhononResult::n_atoms)
         .def_ro("scf_converged", &DfptPhononResult::scf_converged)
         .def_ro("response_converged", &DfptPhononResult::response_converged,
-                "True if the outer response density converged for all 3N "
-                "perturbations. Inner CG failures produce separate warnings. "
-                "Resolve them before interpreting the spectrum.")
+                "All 3N response densities converged. Gaussian and MP1 also "
+                "require converged inner CG solves. Check CG warnings for "
+                "fixed occupations.")
         .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
                 "Maximum half-difference from the transpose before "
                 "symmetrization [eV/Å²].")
@@ -794,9 +800,9 @@ void bind_pw(nb::module_& m) {
             nb::rv_policy::move,
             "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
 
-    nb::class_<DfptPhonon>(
-        m, "DfptPhonon",
-        "Gamma Sternheimer response for fixed occupations and pure LDA or GGA.")
+    nb::class_<DfptPhonon>(m, "DfptPhonon",
+                           "Gamma Sternheimer response for fixed occupations "
+                           "or restricted Gaussian and MP1 smearing.")
         .def(nb::init<>())
         .def_rw("response_tol", &DfptPhonon::response_tol,
                 "Volume-weighted response density L2 tolerance.")
@@ -811,14 +817,12 @@ void bind_pw(nb::module_& m) {
             "compute",
             [](const DfptPhonon& phonon, const PW& method,
                nb::object frame_obj) {
-                if (method.smearing == Smearing::methfessel_paxton)
+                if (method.smearing == Smearing::fermi_dirac
+                    || (method.spin_polarized
+                        && method.smearing != Smearing::none))
                     throw std::invalid_argument(
-                        "Python Gamma DFPT does not support signed "
-                        "Methfessel-Paxton occupations. Use smearing='none'.");
-                if (method.smearing != Smearing::none)
-                    throw std::invalid_argument(
-                        "Python Gamma DFPT requires fixed occupations "
-                        "(smearing='none')");
+                        "Python Gamma DFPT requires fixed occupations or "
+                        "restricted Gaussian or Methfessel-Paxton order 1");
                 auto fref = borrow_molpy_frame(frame_obj);
                 const auto work = periodic_frame(*fref);
                 nb::gil_scoped_release release;
@@ -826,7 +830,8 @@ void bind_pw(nb::module_& m) {
             },
             nb::arg("method"), nb::arg("frame"),
             "Run ground-state SCF and all Gamma responses without modifying "
-            "the periodic Frame. "
+            "the periodic Frame. For restricted Gaussian or MP1 set "
+            "method.degauss in Ry and converge method.extra_bands. "
             "No acoustic sum rule is imposed. Check both convergence flags "
             "and the log for inner CG warnings.");
 #else

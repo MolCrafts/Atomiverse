@@ -30,10 +30,7 @@ struct CollocateGridDesc {
     /// Default true — CUDA GPW product rejects Martyna–Tuckerman.
     bool periodic = true;
     /// @brief Sphere window eps for product_radius.
-    /// Default mass-margin class (eps_default·1e-4) matches product-collocate-pbc
-    /// Si charge recovery; group-max `DeviceProduct.mag` carries collint window
-    /// mag (cuda-gpw-multigrid-device-ks). Do not use collint `eps·0.02` here —
-    /// that under-sizes monom continuous spheres vs collint cxyz refine.
+    /// Multigrid tasks use CPU collint screening on all levels.
     double eps_win = 1.0e-14;
 
     /// @brief Total real-space points.
@@ -65,6 +62,11 @@ struct DeviceProduct {
     /// Pack sets monom L; `apply_group_max_mag` lifts to group max (collint
     /// twin). Negative ⇒ collocate/integrate recompute monom L from la+lb.
     int L_win = -1;
+    double geom_mag =
+        -1; ///< Collint task prefactor, negative for independent products.
+    int integration_L = -1;     ///< Full task degree before density screening.
+    double coefficient_max = 0; ///< Largest shifted density coefficient.
+    double eps_drop = 0;        ///< Absolute product screening threshold.
 };
 
 /// @brief Collocate product Gaussians onto ρ (device path).

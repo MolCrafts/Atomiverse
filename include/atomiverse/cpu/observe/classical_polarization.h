@@ -6,7 +6,7 @@
 ///   \mathbf{P} = \frac{1}{V}\sum_i q_i\,\mathbf{r}_i^{\mathrm{u}}
 ///   \quad [e/\mathrm{Å}^2]
 /// \]
-/// with unwrapped orthorhombic coordinates. Frame-immutable Observer —
+/// with coordinates unwrapped by the current cell. Frame-immutable Observer —
 /// does not mutate charges or positions. No public Config bag.
 #pragma once
 
@@ -39,7 +39,7 @@ class ClassicalPolarization : public Observer {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +50)};
     }
 
-    /// @brief Compute \(\mathbf{P}\) from owned atoms (orthorhombic unwrap).
+    /// @brief Compute \(\mathbf{P}\) from owned atoms.
     /// @param ctx Launch context (frame + optional domain decomposition).
     void launch(const LaunchContext& ctx) override;
 

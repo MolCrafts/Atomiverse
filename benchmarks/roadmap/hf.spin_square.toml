@@ -4,10 +4,12 @@ scope = "Collinear UHF and UKS determinant spin squared. GHF spinors are outside
 rows = [
     "uhf.sto3g.minao.spin_square",
     "uhf.sto3g.broken.spin_square",
+    "uhf.def2svp.minao.spin_square",
 ]
 cpu_rows = [
     "uhf.sto3g.minao.spin_square",
     "uhf.sto3g.broken.spin_square",
+    "uhf.def2svp.minao.spin_square",
 ]
 cuda_rows = ["uhf.sto3g.minao.spin_square"]
 cpu = "implemented"

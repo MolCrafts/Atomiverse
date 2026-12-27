@@ -100,11 +100,16 @@ struct ForceFault {
     static constexpr unsigned kMolecule = 128u;
     /// Interacting sites coincide without softening.
     static constexpr unsigned kSoftOverlap = 256u;
+    /// A molecular self-consistent charge evaluation failed.
+    static constexpr unsigned kScc = 512u;
+    /// NDDO pair derivatives or orbital response failed.
+    static constexpr unsigned kNddoForce = 1024u;
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.
     long long tag = -1;  ///< Global tag of `row` at that step, -1 if unknown.
     long long required = -1; ///< Entries a `kCapacity` fault needed.
+    int scc_status = 0;      ///< First device SCC error, retained until retry.
 };
 
 /// @brief GPU-side system state -- device pointers + host-cached metadata.

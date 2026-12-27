@@ -6,6 +6,8 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/gpw/stages/density_stage.h"
 
 using ATV::cpu::gpw::DensityStage;
@@ -25,4 +27,18 @@ TEST(DensityStage, NameIsGpwDensityStage) {
     auto nop = []() {};
     DensityStage stage(nop, skip);
     EXPECT_EQ(stage.name(), "gpw_density_stage");
+}
+
+TEST(DensityStage, LaunchPreservesAcceptedDensityWhenGateHolds) {
+    bool skip = false;
+    int updates = 0;
+    DensityStage stage([&] { ++updates; }, skip);
+    ATV::cpu::Frame frame(1);
+    ATV::cpu::Context context;
+    const int phase = ATV::slot_of(ATV::gpw::Phase::density);
+    stage.launch({context, frame, phase, 0});
+    ASSERT_EQ(updates, 1);
+    skip = true;
+    stage.launch({context, frame, phase, 1});
+    EXPECT_EQ(updates, 1);
 }

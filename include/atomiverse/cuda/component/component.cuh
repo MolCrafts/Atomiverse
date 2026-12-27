@@ -44,6 +44,9 @@ class
 class CurvatureSource;  // opt-in curvature protocols (curvature_protocol.cuh)
 class ExternalDrive;
 class CurvatureConsumer;
+namespace driver::internal {
+struct InputGeometry;
+}
 
 /// @brief Context for one-time component build (after Runtime + DeviceFrame exist).
 ///
@@ -233,6 +236,12 @@ class Component {
     /// @brief Demand side of the timestep protocol (`cuda::MrecRecorder`).
     ///        Default: not a consumer.
     virtual TimestepConsumer* as_timestep_consumer() { return nullptr; }
+
+    /// @brief Opt in to receiving original single-point coordinates.
+    /// @return Geometry consumer or nullptr for resident coordinates.
+    virtual driver::internal::InputGeometry* as_input_geometry() {
+        return nullptr;
+    }
     /// @brief Constraint protocol: components that remove degrees of
     ///        freedom (`cuda::md::FixSettle`, `cuda::md::FixRattle`). The
     ///        backend sums their counts into `Ndof`. Default: none.

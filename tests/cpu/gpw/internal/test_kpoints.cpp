@@ -666,6 +666,25 @@ TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights) {
         EXPECT_NEAR(h(0, 0).real(), 1.0, 1e-14);
 }
 
+TEST(KDiis, StepDropsOldestHistoryAndKeepsLatestHamiltonianOnSingularity) {
+    const CplxMatrix one = xt::ones<Cplx>({1, 1});
+    const CplxMatrix two = 2.0 * one;
+    const CplxMatrix four = 4.0 * one;
+    const CplxMatrix zero = xt::zeros<Cplx>({2, 2});
+    KDiis diis(2, {1.0, 0.0});
+    diis.step({one, zero}, {one, zero});
+    const auto singular = diis.step({two, zero}, {one, zero});
+    EXPECT_EQ(singular[0](0, 0), Cplx(2));
+
+    // The active residuals are 1 and 2, giving coefficients (2, -1).
+    // The zero-weight point has a different retained rank and must not
+    // enter the metric, but its Hamiltonian uses the same coefficients.
+    const CplxMatrix identity = xt::eye<Cplx>(2);
+    const auto mixed = diis.step({four, identity}, {two, identity});
+    EXPECT_NEAR(std::abs(mixed[0](0, 0)), 0, 1e-14);
+    EXPECT_NEAR(std::abs(mixed[1](1, 1) + Cplx(1)), 0, 1e-14);
+}
+
 TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands) {
     CplxMatrix c = {{1., 5., 2.}, {0., 9., 1.}};
     c(1, 0) = Cplx(0, 1);

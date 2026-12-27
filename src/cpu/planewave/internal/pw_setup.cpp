@@ -626,6 +626,26 @@ bool is_gamma_only(const PWKMesh& mesh) {
     return mesh.gv_k.size() == 1 && mesh.gv_k.front().kvec.norm_squared() == 0;
 }
 
+void seed_strained_spin_density(const PWSetup& reference, PWDensityView density,
+                                const PWSetup& strained, PWWorkspace& ws) {
+    // Kinetic sorting can permute modes under infinitesimal shear. Match
+    // Miller indices and start any newly admitted mode at zero.
+    const auto& from = reference.gv0;
+    const auto& to = strained.gv0;
+    std::map<std::array<int, 3>, int> index;
+    for (int i = 0; i < from.count(); ++i)
+        index.emplace(std::array{from.h[i], from.k[i], from.l[i]}, i);
+    const AccReal scale = reference.ions.vol_bohr / strained.ions.vol_bohr;
+    for (int i = 0; i < to.count(); ++i) {
+        const auto it = index.find({to.h[i], to.k[i], to.l[i]});
+        for (int s = 0; s < 2; ++s)
+            ws.rho_spin_G[s][i] = it == index.end()
+                                      ? std::complex<AccReal>{}
+                                      : density.spin[s][it->second] * scale;
+        ws.rho_G[i] = ws.rho_spin_G[0][i] + ws.rho_spin_G[1][i];
+    }
+}
+
 // QE 7.6 upflib/gth.f90 gth_grid_for_rho, atmlength (ABINIT group,
 // DCA, XG, MT, copyright 2000-2010). Last entry of each row gives
 // the prescribed width for larger valences. Widths are in Bohr.
