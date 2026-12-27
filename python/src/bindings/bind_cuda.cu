@@ -1200,7 +1200,8 @@ void bind_cuda(nb::module_& m) {
             nb::arg("barostat"))
         .def(
             "set_thermo",
-            [](CudaMdHandle& self, int every) {
+            [](CudaMdHandle& self, int every,
+               std::vector<std::string> keywords) {
                 // Same surface and late-setter refusal as the CPU handle's
                 // set_thermo; cuda::Thermo prints from the shared capture
                 // buffer's worker, never a stepping-thread sync.
@@ -1208,9 +1209,9 @@ void bind_cuda(nb::module_& m) {
                     throw std::runtime_error(
                         "set_thermo: MD has already run; construct a new MD "
                         "to change the configuration.");
-                self.driver.set_thermo(every);
+                self.driver.set_thermo(every, std::move(keywords));
             },
-            nb::arg("every"),
+            nb::arg("every"), nb::arg("keywords") = std::vector<std::string>{},
             "LAMMPS-style set_thermo(N) print cadence: steps 0, N, 2N, ... "
             "and the last step of each run, the step column counting "
             "completed steps.")

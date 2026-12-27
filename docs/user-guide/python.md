@@ -2540,7 +2540,7 @@ For a local CUDA run, use `av.Evaluate(device="cuda", units="lj")` in the
 example below or pass the same evaluator to `av.MD(device="cuda", units="lj")`.
 Use one device and a neighbor list covering the largest pair cutoff.
 The typed form requires `atoms.type_id`. The uniform form ignores it.
-For CUDA MD, call `driver.set_thermo(1)` to request the pressure virial
+For CUDA MD, call `driver.set_thermo(1, keywords=["step", "pe", "press"])` to request the pressure virial
 at every step, including step zero.
 
 Use `PairMieCut(epsilon, sigma, n, m, cutoff)` for a uniform Mie potential.
