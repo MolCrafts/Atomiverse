@@ -166,6 +166,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "ReptationMove": ("atomiverse.montecarlo", "ReptationMove", "cpu::mc::ReptationMove"),
     "RHF": ("atomiverse.scf", "RHF", "cpu::scf::RHF"),
     "RKS": ("atomiverse.scf", "RKS", "cpu::scf::RKS"),
+    "RKSTDA": ("atomiverse.scf", "RKSTDA", "cpu::scf::TDA<RKS>"),
     "RM1": ("atomiverse.semiempirical", "RM1", "cpu::semiempirical::RM1"),
     "RM1Result": ("atomiverse.semiempirical", "RM1Result", "cpu::semiempirical::RM1Result"),
     "ROHF": ("atomiverse.scf", "ROHF", "cpu::scf::ROHF"),

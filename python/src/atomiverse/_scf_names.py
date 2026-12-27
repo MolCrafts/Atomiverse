@@ -25,6 +25,7 @@ MP3Result = _cpp.MP3Result
 RESPCharges = _cpp.RESPCharges
 RHF = _cpp.RHF
 RKS = _cpp.RKS
+RKSTDA = _cpp.RKSTDA
 ROHF = _cpp.ROHF
 SelectedCI = _cpp.SelectedCI
 SelectedCIResult = _cpp.SelectedCIResult

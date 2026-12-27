@@ -266,6 +266,20 @@ sum of strengths and the dipole product MᵀM. These quantities are unchanged
 by signs or orthogonal mixing within the group. The archived replay also
 checks the individual aligned vectors.
 
+## RKS Tamm–Dancoff spectra
+
+With the HF extension and PySCF on the Python path, run
+
+```bash
+python -m benchmarks.scf.bench_rks_tda --tier performance --threads 8 --repeats 5 --out /tmp/rks-tda
+```
+
+Each sample solves LSDA/STO-3G on the eight-water chain with level-3
+quadrature, then requests eight singlets and eight triplets from that
+reference. Both engines use SCF thresholds of 1e-10 Ha in energy and
+1e-5 in orbital gradient, with no separate density threshold. The TDA
+residual threshold is 1e-9 Ha. Each excitation must agree within 1e-4 eV.
+
 ## UKS full-response TDDFT
 
 Run `python -m benchmarks.scf.bench_uks_tddft` to compare five triplet

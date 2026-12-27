@@ -109,6 +109,10 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``TDA(mf).run(n_states, channel=ExcitationChannel.singlet)``
+    Tamm-Dancoff excitation energies (eV) on a converged RKS reference.
+    Triplets have zero transition dipoles and oscillator strengths.
+
 ``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``
     After ``rhf.run(frame)``, request the lowest CIS roots. The returned
     ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
@@ -242,6 +246,20 @@ from atomiverse import _scf_names
 from atomiverse._scf_names import *  # noqa: F403
 
 __all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
+
+
+class TDA(_cpp.TDA):
+    """Tamm-Dancoff response on a retained RHF (CIS) or RKS reference.
+
+    Call the reference's run(frame) before requesting roots. RKS uses
+    RKSTDA for local, GGA and global hybrid functionals.
+    """
+
+    def __new__(cls, rhf):
+        if isinstance(rhf, _cpp.RKS):
+            return _cpp.RKSTDA(rhf)
+        return super().__new__(cls)
+
 
 if hasattr(_cpp, "CudaRHF"):
 
