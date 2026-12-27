@@ -84,3 +84,45 @@ from the same equilibrated positions and velocities. A separate zero-step
 call measures setup. Compare the best complete 100-step call of five
 alternating pairs, including setup and Frame exchange. The CPU profile
 also reports loop time and component costs. No trajectories are written.
+
+## Temperature clock for Verlet and outer rRESPA
+
+LAMMPS stable_22Jul2025 sets the bounds in `src/run.cpp` (`Run::command`).
+`Verlet::setup` evaluates forces at the current step. `Verlet::run` and
+`Respa::run` increment the step before integration. In
+`src/fix_langevin.cpp`, `FixLangevin::compute_target` uses this step and
+`extract("t_target")` exposes the scalar directly. With the installed
+LAMMPS headers, library and MPI compiler on the search paths, run
+
+```bash
+export OMP_NUM_THREADS=1
+mpicxx -std=c++17 tools/lammps_oracle/pin_langevin_ramp.cpp -llammps -o "$scratch/pin"
+"$scratch/pin" tools/lammps_oracle/inputs/langevin/in.ramp > "$scratch/ramp.jsonl"
+diff regressions/md/langevin/ramp-20250722.jsonl "$scratch/ramp.jsonl"
+cmake -S . -B build -DATV_BUILD_CUDA=ON \
+  -DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/benchmarks/compare/langevin/clients.cmake"
+cmake --build build --target ramp_cpu ramp_cuda
+python benchmarks/compare/langevin/ramp.py build/ramp_cpu
+python benchmarks/compare/langevin/ramp.py build/ramp_cuda --device cuda
+```
+
+For CPU alone disable CUDA and omit the CUDA target and invocation.
+Require exact C++ `T_target()` equality at every prefix from 0 to 8 and
+after successive calls of lengths 0, 3, 0, 4, 0, 1, 0. The three targets
+at step $i$ are $1+i/4$, $2-i/4$ and 3. The old Verlet clock gives 1
+instead of 1.25 after one heating step and 0.25 instead of 0 after eight
+cooling steps. Restoring its rRESPA-only advance must fail both checks.
+
+For the Python force check, pair each free unit mass with the same tag,
+seed and step on the same backend at constant unit temperature. With unit
+damping, recover $F+v^*$ as above. A continued zero-step call retains the
+preceding force. Each recovered component must equal its control times
+$\sqrt{T_{\rm pin}}$ within 1e-9 relative, with 1e-12 absolute only for
+exact zeros, including pure drag at the cooling endpoint. Compare only
+deterministic trajectories between backends (1e-9 relative, same zero rule).
+The setpoint adjustment costs one bounded increment and leaves the random
+counter unchanged.
+
+The liquid benchmark ramps from 1 to 1.5 over each measured call.
+Use `bulk.py --save "$scratch/liquid.npz"` for the CPU and LAMMPS run,
+then `bulk.py --gpu "$scratch/liquid.npz"` for alternating CPU and CUDA calls.

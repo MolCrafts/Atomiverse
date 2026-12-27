@@ -14,14 +14,19 @@ def replay(device, client):
     pins = PINS.with_name("ramp-20250722.jsonl")
     commands = []
     worst = 0.0
-    for pin in map(json.loads, pins.read_text().splitlines()):
+    records = list(map(json.loads, pins.read_text().splitlines()))
+    if len(records) != 96:
+        raise ValueError("Expected 16 checkpoints per style and temperature pair")
+    x = np.indices((16, 16, 16)).reshape(3, -1).T + 0.5
+    for pin in records:
+        if pin["version"] != 20250722 or pin["span"] != [0, 8]:
+            raise ValueError("Unexpected Langevin ramp pin")
         steps = pin["steps"]
         if not pin["continued"] or pin["step"] == 0:
             style, start, stop = pin["style"], pin["start"], pin["stop"]
             commands.append(f"{style} {start} {stop}")
             systems = []
             for first, last in ((start, stop), (1, 1)):
-                x = np.indices((16, 16, 16)).reshape(3, -1).T + 0.5
                 md, frame = system(
                     x, np.zeros_like(x), np.ones(len(x)), 16.0, None, device=device
                 )

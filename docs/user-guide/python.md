@@ -2194,6 +2194,31 @@ the forces without adding potential energy. At positive temperature the
 Gaussian kicks match the variance of LAMMPS uniform kicks, so individual
 trajectories differ between engines.
 
+#### Langevin temperature ramps with Verlet
+
+Run this example from the repository root. Set the full span before the
+first call, even if you start with a zero-step force evaluation. Setup
+uses 100 K. The first step uses 97.5 K and the eighth uses 80 K.
+Continuing on the same Frame preserves the clock. These temperatures
+are thermostat targets, so the measured kinetic temperature can differ.
+
+```python
+import atomiverse as av
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = av.MD(units="metal")
+sim.set_integrator(av.VelocityVerlet(0.001))
+sim.set_neighbor(av.NeighborList(6.8, 0.5))
+sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 6.8))
+sim.set_thermostat(av.Langevin(100, 80, 0.1, 0.001, 42))
+sim.set_run_span(0, 8)
+sim.run(frame, 0)
+sim.run(frame, 3)
+sim.run(frame, 4)
+sim.run(frame, 1)
+```
+
 #### Langevin temperature ramps with rRESPA
 
 Run this example from the repository root to heat the argon lattice from
