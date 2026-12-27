@@ -269,6 +269,11 @@ void QmSubsystem::refresh_(Frame& frame) {
         double hx, hy, hz;
         const auto q = image(rl.qm_row, anchor);
         const auto m = image(rl.mm_row, q);
+        if (q == m)
+            throw std::invalid_argument(
+                "QmSubsystem: zero-length link bond at QM row "
+                + std::to_string(rl.qm_row) + " and MM row "
+                + std::to_string(rl.mm_row));
         place_link_hydrogen(q[0], q[1], q[2], m[0], m[1], m[2], link_scale, hx,
                             hy, hz);
         qx[h] = hx;

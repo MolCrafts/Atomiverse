@@ -73,25 +73,43 @@ def test_other_evaluations_keep_strict_schema():
         )
 
 
+def capped_frame(host, partner, charge):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([0.5, host, partner]))
+    atoms.insert("y", np.array([0.7, 0.0, 0.0]))
+    atoms.insert("z", np.zeros(3))
+    atoms.insert("charge", np.array([0.0, charge, -charge]))
+    atoms.insert("atomic_number", np.array([2, 1, 1], np.uint64))
+    atoms.insert("type_id", np.ones(3, np.uint64))
+    atoms.insert("qm", np.array([1, 1, 0], np.uint64))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in dict(atomi=1, atomj=2, type_id=1).items():
+        bonds.insert(key, np.array([value], np.uint64))
+    frame["bonds"] = bonds
+    return frame
+
+
+@pytest.mark.parametrize("partner", [1.5, 21.5])
+@pytest.mark.parametrize("lj", [False, True])
+def test_evaluate_rejects_zero_length_link_before_rhf(partner, lj):
+    frame = capped_frame(1.5, partner, 0.0)
+    coeffs = [av.LJTypeCoeff(1, 1, 0.001, 2.0)] if lj else []
+    coupling = av.QmmmMechanical(coeffs, 5.0)
+    coupling.set_engine(av.RHF("STO-3G"))
+    with pytest.raises(
+        ValueError, match="zero-length link bond at QM row 1 and MM row 2"
+    ):
+        av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+
+
 def test_evaluate_preserves_capped_geometry_across_periodic_images():
     # The QM hydrogen hosts the cap. Move each endpoint independently.
     for host, partner in [(1.5, 2.5), (-18.5, -17.5), (1.5, 22.5), (-18.5, 2.5)]:
-        frame = molpy.Frame()
-        frame.meta["units_style"] = "metal"
-        frame.box = molpy.Box.cube(20.0)
-        atoms = molpy.Block()
-        atoms.insert("x", np.array([0.5, host, partner]))
-        atoms.insert("y", np.array([0.7, 0.0, 0.0]))
-        atoms.insert("z", np.zeros(3))
-        atoms.insert("charge", np.array([0.0, 0.1, -0.1]))
-        atoms.insert("atomic_number", np.array([2, 1, 1], np.uint64))
-        atoms.insert("type_id", np.ones(3, np.uint64))
-        atoms.insert("qm", np.array([1, 1, 0], np.uint64))
-        frame["atoms"] = atoms
-        bonds = molpy.Block()
-        for key, value in dict(atomi=1, atomj=2, type_id=1).items():
-            bonds.insert(key, np.array([value], np.uint64))
-        frame["bonds"] = bonds
+        frame = capped_frame(host, partner, 0.1)
         # Start every image from the same SCF guess.
         coupling = av.QmmmMechanical([], 5.0)
         coupling.set_engine(av.RHF("STO-3G", tol=1e-12))

@@ -190,7 +190,10 @@ Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
 If a QM site and an MM site coincide, including after periodic wrapping,
 the evaluator reports their zero-based frame rows and rejects the pair
 when its LJ well depth is positive or both charges are nonzero. Sites
-with neither interaction may coincide.
+with neither interaction may coincide only if they are unbonded. A bond
+crossing the QM/MM boundary must have nonzero length after minimum imaging.
+Otherwise the evaluator reports both rows before preparing RHF, since the
+hydrogen cap would coincide with its QM host.
 
 For a periodic frame, choose a compact QM region. Each real QM atom must
 lie in its unique nearest image relative to the first QM row when the

@@ -20,6 +20,7 @@ namespace cpu {
 /// The QM region comes from `kAtomQm`. Any `QmEngine` can evaluate it.
 /// In periodic cells the QM region must fit in the nearest images around
 /// its first atom. Each link follows the minimum image from its QM host.
+/// A zero-length link after imaging is rejected before engine preparation.
 /// External charges on a borrowed engine are cleared before evaluation.
 /// Classical cross-Coulomb reads both sides' `kAtom_charge` (QM charges may
 /// be nonzero — unlike electrostatic embedding).
