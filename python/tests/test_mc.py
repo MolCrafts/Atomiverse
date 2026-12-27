@@ -486,6 +486,15 @@ class TestNvtMc:
         assert sim.attempts("displace") == sim.attempts()
         assert sim.accepts("displace") == sim.accepts()
 
+    def test_last_trial_energy_survives_zero_trials(self, argon_frame: "molpy.Frame") -> None:
+        sim = _nvt_handle()
+        assert sim.last_trial_energy() is None
+        sim.run(argon_frame, 1)
+        score = sim.last_trial_energy()
+        assert np.isfinite(score)
+        sim.run(argon_frame, 0)
+        assert sim.last_trial_energy() == score
+
     def test_current_energy_is_finite(self, argon_frame: "molpy.Frame") -> None:
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS)

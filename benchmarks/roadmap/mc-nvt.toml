@@ -4,4 +4,4 @@ scope = "Single-rank, single-device NVT sampling with symmetric single-atom tran
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public MC replay of 200000 decisions against Metropolis probabilities from LAMMPS 20250722 energies in regressions/mc/metropolis/nvt_transaction. No live benchmark row."
+reason = "Public MC replay of 200000 decisions against Metropolis probabilities from LAMMPS 20250722 energies in regressions/mc/metropolis/nvt_transaction. CPU candidate scores before rollback checked against OpenMM Reference in the same replay."

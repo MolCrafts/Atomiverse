@@ -203,3 +203,34 @@ temperature 0.5, translation amplitude 0.08, shifted LJ cutoff 3 and skin
 (`t_s`) for one complete `MC.run`, attempts, accepts and their ratio.
 The bulk ratio describes this workload only. The mechanical and two-state
 checks above have their own reference values.
+
+### Candidate energy at the Python boundary
+
+From the repository root, regenerate the independent mechanical scores and run
+the installed package against both sets of pins.
+
+```sh
+case_dir=regressions/mc/metropolis/nvt_transaction
+python tools/openmm_oracle/pin_mc_nvt.py tools/openmm_oracle/inputs/mc_nvt.json --platform Reference > "$case_dir/openmm.jsonl"
+python "$case_dir/nvt_python.py"
+```
+
+OpenMM 8.6.1.dev-b399af4 uses Context.setPositions and Context.getState
+with ReferenceCalcCustomNonbondedForceKernel::execute. Each unordered
+minimum-image pair inside 3 nm contributes
+$4(r^{-12}-r^{-6}-3^{-12}+3^{-6})$ kJ/mol with distances in nm.
+Switching and tail corrections are off. Compare energy and force components
+to the LAMMPS deck at relative tolerance 1e-8, absolute 1e-12 for zeros only.
+The candidate score is sampled before resolution and published after the
+trial completes. This adds constant storage and no extra evaluation.
+The depart probe runs separately so the two-trial neighbor reuse check
+still runs uninterrupted. For a negative control, preserve the proposed
+x image across rejection. Trial 2 must fail the exact ix comparison.
+
+For the bulk comparison set PYTHONPATH to the repository root and the case
+directory, set OMP_NUM_THREADS and OPENMM_CPU_THREADS identically and run
+`python benchmarks/compare/mc-nvt-openmm/compare.py`. Five alternating
+pairs start from the same 37 cubed lattice at density 0.8. The eight
+distinct proposals use the draw loop above with 50653 rows and half-width
+0.08. Each is uphill, so each consumes one uniform. Comparing every final
+coordinate checks every decision. Both timers exclude initialization.

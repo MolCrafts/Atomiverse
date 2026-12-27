@@ -208,8 +208,13 @@ mc.set_evaluator(av.PairLJCut(1, 1, 3, energy_shift=True))
 mc.set_mover(av.TranslateMove(2))
 for trials in (0, 1, 1):
     mc.run(frame, trials)
-    print(mc.attempts(), mc.accepts(), mc.current_energy(), frame["atoms"]["ix"])
+    print(mc.attempts(), mc.accepts(), mc.last_trial_energy(), mc.current_energy())
 ```
+
+`last_trial_energy()` returns the candidate energy in run units, including
+a rejected candidate. It returns `None` before the first completed trial
+(an empty `std::optional` in C++). A zero-trial call preserves the value.
+Use `current_energy()` for the accepted state.
 
 A rejected translation increments attempts and restores the coordinates
 and periodic images. To measure forces and virial, use Evaluate on a

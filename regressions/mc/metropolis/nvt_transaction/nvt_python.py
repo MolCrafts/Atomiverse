@@ -1,4 +1,4 @@
-"""Check public NVT translation decisions and resolved frames against LAMMPS."""
+"""Check public NVT translation decisions and resolved frames against OpenMM and LAMMPS."""
 
 import json
 from math import exp, isclose
@@ -99,13 +99,25 @@ def replay():
             assert record["LAMMPS"] == 20250722
             pins[record["state"]] = record["values"]
 
+    scores = {}
+    for line in Path(__file__).with_name("openmm.jsonl").read_text().splitlines():
+        record = json.loads(line)
+        name = record["case"]
+        assert record["platform"] == "Reference"
+        scores[name] = record["energy"]
+        values = [scores[name], *np.asarray(record["forces"]).flat]
+        for value, ref in zip(values, pins[name][:7], strict=True):
+            assert isclose(value, ref, rel_tol=1e-8, abs_tol=0 if ref else 1e-12)
+    assert scores.keys() == pins.keys()
+
     frame, mc = dimer(), chain()
     expected = snapshot(frame)
     mc.run(frame, 0)
+    assert mc.last_trial_energy() is None
     check_state(mc, frame, expected, 0, 0, pins["A"])
     start, accepts = "A", 0
     for trial, (name, delta, uniform) in enumerate(DRAWS, 1):
-        probability = exp((pins[start][0] - pins[name][0]) / 0.5)
+        probability = min(1, exp((scores[start] - scores[name]) / 0.5))
         commit = uniform < probability
         assert commit == (name != "reject")
         candidate = snapshot(frame)
@@ -125,6 +137,12 @@ def replay():
             assert q > 3.3**2 and candidate["ix"][1] == 0
             assert np.linalg.norm(delta) > 0.15
         mc.run(frame, 1)
+        assert isclose(
+            mc.last_trial_energy(),
+            scores[name],
+            rel_tol=1e-8,
+            abs_tol=0 if scores[name] else 1e-12,
+        )
         check_state(mc, frame, expected, trial, accepts, pins[start])
 
     other = dimer(5.0)
@@ -146,7 +164,12 @@ def replay():
     assert 0.011088721581948482 < exp((pins["A"][0] - pins["reuse"][0]) / 0.5)
     for axis, shift in zip("xyz", reuse):
         expected[axis][1] += shift
+    probe, separate = dimer(), chain(1792066)
+    separate.run(probe, 1)
+    assert abs(separate.last_trial_energy() - scores["depart"]) <= 1e-12
+    check_state(separate, probe, snapshot(frame), 1, 0, pins["A"])
     mc.run(frame, 2)
+    assert isclose(mc.last_trial_energy(), scores["reuse"], rel_tol=1e-8)
     check_state(mc, frame, expected, 2, 1, pins["reuse"])
 
     whole, split = chain(17, 0.35), chain(17, 0.35)
@@ -156,6 +179,7 @@ def replay():
     split.run(b, 41)
     for key, column in snapshot(a).items():
         np.testing.assert_array_equal(b["atoms"][key], column)
+    assert whole.last_trial_energy() == split.last_trial_energy()
     assert whole.attempts() == split.attempts() == 64
     assert 0 < whole.accepts() == split.accepts() < 64
     assert (
