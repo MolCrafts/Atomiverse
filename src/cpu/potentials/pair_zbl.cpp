@@ -3,6 +3,13 @@
 #include <cmath>
 #include <stdexcept>
 
+// Match the separate products and sums in LAMMPS cutoff cancellation.
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#elif defined(__GNUC__)
+#pragma GCC optimize("fp-contract=off")
+#endif
+
 namespace ATV::cpu {
 namespace {
 constexpr double weights[] = {0.02817, 0.28022, 0.50986, 0.18175};
