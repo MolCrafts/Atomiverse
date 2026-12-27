@@ -35,9 +35,14 @@ raises `ValueError`. The returned forces and `last_charges()` are independent
 copies that you can keep across calls.
 
 For CUDA, replace the constructor above with `method = av.DFTB0(device="cuda")`.
-The molecular and occupation limits are the same. The dense FP64 solve
-needs quadratic device storage and a GPU supporting cooperative launch
-above 32 orbitals. When attaching the method, use
+Both backends require neutral, closed-shell molecules containing only H, C,
+N and O. CUDA uses 32-bit matrix indices, so it accepts at most 46,340 atoms
+and at most 46,340 atomic orbitals in total. Available GPU memory can impose
+a lower limit because storage for the dense FP64 solve grows quadratically
+with the orbital count. Above 32 orbitals, the GPU must also support
+cooperative launch.
+
+When attaching the CUDA method, use
 `av.Evaluate(device="cuda", units="metal").set_evaluator(method).run(frame)`
 with a metal-unit Frame. Standalone calls convert Frame units automatically.
 
