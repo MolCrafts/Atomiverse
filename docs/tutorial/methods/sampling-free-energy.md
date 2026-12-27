@@ -184,3 +184,43 @@ type; OMP=1; same login node):
 
 - Roadmap: [`docs/roadmap/molecular-dynamics.md`](../../roadmap/molecular-dynamics.md) (`FixAddForce` / constant-force pull)
 - LAMMPS: <https://docs.lammps.org/fix_addforce.html>; source `src/fix_addforce.cpp` (constant force path)
+
+## Uniform gravity
+
+Use `FixGravity` to give atoms of different positive masses the same
+acceleration. Supply a signed magnitude in the run's force per mass units and
+a finite, nonzero direction. The evaluator normalizes the direction and adds
+\(m_i g \hat d\) before the first kick and after each drift. Velocity Verlet
+converts force per mass into acceleration. A zero-mass site feels no gravity.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import NeighborList
+from atomiverse.md import MD, FixGravity
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("mass", np.array([1.0, 4.0]))
+for axis in "xyz":
+    atoms.insert(axis, np.array([2.0, 4.0]))
+frame["atoms"] = atoms
+
+sim = MD(device="cpu", units="lj", dt=0.01)
+sim.set_neighbor(NeighborList(2.5, 0.3))
+gravity = FixGravity(0.25, 0, 0, -2)
+sim.set_evaluator(gravity)
+sim.run(frame, 0)
+print(gravity.last_energy)  # 4.5 in LJ energy units
+sim.run(frame, 10)
+print(frame["atoms"]["vz"])  # both velocities are -0.025
+```
+
+The local MD evaluator acts on all atoms without a charge column or MPI
+launcher. Its energy \(-\sum_i m_i g \hat d \cdot r_i\) is included in
+`frame.meta["energy"]`. It uses stored coordinates relative to the origin,
+so remapping a periodic coordinate along the field can cause an energy jump.
+Gravity adds no virial.
