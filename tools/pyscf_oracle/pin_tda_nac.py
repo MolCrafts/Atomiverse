@@ -150,10 +150,14 @@ def pins():
             assert np.all(
                 (errors[:-1] / errors[1:] > 3.5) & (errors[:-1] / errors[1:] < 4.5)
             )
+            # The independent central RHF/TDA solve has its own pair phase.
+            repeat = pair(tight)[0]
+            repeat *= np.sign(repeat[abs(repeat) > 1e-8][0]) * sign
+            assert info["max_gradient"] < 1e-10 and replay["max_gradient"] < 1e-11
             bound = 4 * (
                 abs(vectors[1] - ref)
                 + abs(rich[-1] - rich[-2]) / 15
-                + abs(pair(tight)[0] - vectors[-1])
+                + abs(repeat - vectors[-1])
                 + np.finfo(float).eps * len(z) * 100 / STEPS[-1]
             )
             print(
@@ -166,6 +170,7 @@ def pins():
                         j=j,
                         info=info,
                         tight=replay,
+                        tight_vector=(sign * repeat).tolist(),
                         raw_ij=raw[:, :, 0, j].tolist(),
                         raw_ji=raw[:, :, j, 0].tolist(),
                         symmetric_max=abs(raw[:, :, 0, j] + raw[:, :, j, 0])
