@@ -18,9 +18,11 @@
 #endif
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
 #include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_cut.h"
 #include "atomiverse/cuda/potentials/gb_obc1.cuh"
 #include "atomiverse/cuda/potentials/gb_obc2.cuh"
 #include "atomiverse/cuda/potentials/pair_gaussian_coul.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut_tip4p_cut.cuh"
 #include "obc_bindings.h"
 #endif
 #include "capture_stats.h"
@@ -156,6 +158,23 @@
 #include "atomiverse/cuda/minimize/sd.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "python_cg.h"
+#endif
+
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+namespace ATV::python {
+struct Tip4pBinding {
+    template <class Handle>
+    static void install(Handle& self, const cpu::PairLJCutTip4pCut& p) {
+        self.require_configurable();
+        cuda::PairLJCutTip4pCut pair{p.type_O_, p.type_H_,    p.qdist_,
+                                     p.r_oh_,   p.theta_hoh_, p.epsilon_,
+                                     p.sigma_,  p.cut_lj_,    p.cut_coul_};
+        pair.set_special_bonds(p.s12_, p.s13_, p.s14_);
+        self.driver.set_evaluator(std::move(pair));
+        self.requires_charge = self.requires_type = true;
+    }
+};
+} // namespace ATV::python
 #endif
 
 #ifdef ATV_HAS_MD
@@ -877,6 +896,9 @@ void bind_cuda(nb::module_& m) {
                         RequiredColumns::Charge>(eval);
 #endif
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+    eval.def("set_evaluator",
+             &python::Tip4pBinding::install<CudaEvaluateHandle>,
+             nb::arg("evaluator"));
     eval.def("set_evaluator", [](CudaEvaluateHandle& self,
                                  const cpu::PairGaussianCoul& term) {
         self.require_configurable();

@@ -446,7 +446,9 @@ void bind_potentials(nb::module_& m) {
         m, "PairLJCutTip4pCut",
         "Implicit TIP4P for local Evaluate. Use run-style lengths, energies "
         "and charges, and theta_hoh in radians. An oxygen with tag t needs "
-        "hydrogens tagged t+1 and t+2. A nonpositive cut_coul uses cut_lj.")
+        "hydrogens tagged t+1 and t+2. A nonpositive cut_coul uses cut_lj. "
+        "Set shell weights before set_evaluator. CUDA copies the parameters "
+        "at registration and requires a single GPU.")
         .def(nb::init<int, int, double, double, double, double, double, double,
                       double>(),
              nb::arg("type_O"), nb::arg("type_H"), nb::arg("qdist"),

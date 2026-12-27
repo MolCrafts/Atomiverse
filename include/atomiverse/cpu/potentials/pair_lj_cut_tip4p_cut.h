@@ -26,6 +26,9 @@
 #include "atomiverse/cpu/potentials/special_scale.h"
 
 namespace ATV {
+namespace python {
+struct Tip4pBinding;
+}
 namespace cpu {
 
 /// @brief Cutoff LJ + cut Coulomb with TIP4P virtual M-site on oxygen.
@@ -117,12 +120,15 @@ class PairLJCutTip4pCut : public cpu::PairPotential {
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend struct ATV::python::Tip4pBinding;
     void ensure_sites_(const Frame& f, const md::PairList& pairs);
     void rebuild_filtered_list_(const Frame& frame, const md::PairList& pairs);
 
     int type_O_ = 0;
     int type_H_ = 0;
     double qdist_ = 0.0;
+    double r_oh_;
+    double theta_hoh_;
     double alpha_ = 0.0;
     double epsilon_ = 0.0;
     double sigma_ = 0.0;

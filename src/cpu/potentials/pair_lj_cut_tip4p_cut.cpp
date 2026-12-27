@@ -27,8 +27,9 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist,
                                      double cut_lj, double cut_coul)
     : PairPotential(static_cast<AccReal>(std::max(
           cut_lj, (cut_coul > 0.0 ? cut_coul : cut_lj) + 2.0 * qdist))),
-      type_O_(type_O), type_H_(type_H), qdist_(qdist), epsilon_(epsilon_OO),
-      sigma_(sigma_OO), cut_lj_(cut_lj) {
+      type_O_(type_O), type_H_(type_H), qdist_(qdist), r_oh_(r_oh),
+      theta_hoh_(theta_hoh), epsilon_(epsilon_OO), sigma_(sigma_OO),
+      cut_lj_(cut_lj) {
     if (cut_lj <= 0.0)
         throw std::invalid_argument("PairLJCutTip4pCut: cut_lj must be > 0");
     if (qdist < 0.0)
