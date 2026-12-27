@@ -344,9 +344,8 @@ TEST(FrozenFunctionalVirial,
     EXPECT_NO_THROW(run(true, true));
 }
 
-TEST(
-    FrozenFunctionalVirial,
-    AssembleFrozenFunctionalVirialMatchesFrozenPrimalForRksFixedLocalCorrelation) {
+TEST(FrozenFunctionalVirial,
+     AssembleFrozenFunctionalVirialMatchesFixedLocalRks) {
     EXPECT_NO_THROW(run(false, false, false, cpu::xc::XCType::PZ81));
     EXPECT_NO_THROW(run(false, false, false, cpu::xc::XCType::SlaterPW92));
 }
