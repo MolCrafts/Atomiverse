@@ -189,7 +189,7 @@ TEST(PairMieCut, LaunchRejectsOnlyInteractingCoincidentSites) {
         auto f = pt::four_atom_chain();
         f.span(kAtom_x)[3] = 0;
         f.span(kAtom_type)[3] = 1;
-        auto pairs = pt::only_14();
+        auto pairs = pt::all_pairs_half(4);
         // Extra unused storage exceeds the cached special-row budget.
         if (direct)
             pairs.neighbors.resize(f.capacity() * cpu::md::kPairChunk + 1);
