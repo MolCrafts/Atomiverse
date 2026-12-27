@@ -481,9 +481,7 @@ int blocks(int n) { return (n + 255) / 256; }
 
 CCSD<UHF>::CCSD(UHF& mf, bool mix, int core, double tolerance, int cap)
     : diis(mix), frozen(core), tol(tolerance), max_iter(cap), mf_(mf) {
-    if (core || !(tol > 0) || !std::isfinite(tol) || cap < 1)
-        throw std::invalid_argument(
-            "UCCSD requires frozen=0, positive finite tol and max_iter >= 1");
+    cpu::scf::internal::validate_uccsd(frozen, tol, max_iter);
 }
 cpu::scf::CCSDResult CCSD<UHF>::run(const cpu::Frame& frame) {
     cpu::Frame copy(frame);

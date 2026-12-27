@@ -44,8 +44,9 @@ struct CCSDTResult {
     bool converged = false;
 };
 
-// Pack-based entries are private — see internal/ccsd_pack.h.
-// Public: MeanFieldMethod::ccsd(frame), MeanFieldMethod::ccsd_t(frame).
+namespace internal {
+void validate_uccsd(int frozen, double tol, int max_iter);
+} // namespace internal
 
 } // namespace scf
 } // namespace cpu

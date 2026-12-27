@@ -798,16 +798,19 @@ struct CCSD<Method>::Loop {
           criterion(tol_in, "ccsd_amplitude", std::is_same_v<Method, UHF>) {}
 };
 
+void internal::validate_uccsd(int frozen, double tol, int max_iter) {
+    if (frozen != 0 || !std::isfinite(tol) || tol <= 0 || max_iter < 1)
+        throw std::invalid_argument(
+            "UCCSD requires frozen=0, positive finite tol and max_iter >= 1");
+}
+
 template <typename Method>
 CCSD<Method>::CCSD(Method& mf, bool diis_in, int frozen_in, double tol_in,
                    int max_iter_in)
     : diis(diis_in), frozen(frozen_in), tol(tol_in), max_iter(max_iter_in),
       mf_(&mf), loop_(std::make_unique<Loop>(tol_in)) {
-    if constexpr (std::is_same_v<Method, UHF>) {
-        if (frozen != 0 || !std::isfinite(tol) || tol <= 0 || max_iter < 1)
-            throw std::invalid_argument("UCCSD requires frozen=0, positive "
-                                        "finite tol and max_iter >= 1");
-    }
+    if constexpr (std::is_same_v<Method, UHF>)
+        internal::validate_uccsd(frozen, tol, max_iter);
     this->on(ATV::cc::Phase::update).add_ref(loop_->update);
     this->on(ATV::cc::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::cc::Phase::energy).add_ref(loop_->energy);
@@ -867,7 +870,7 @@ CCSDResult CCSD<Method>::finish(Frame& frame, int executed, int cap,
     }
     auto& cycle = *loop_->cycle;
     if constexpr (std::is_same_v<Method, UHF>) {
-        l2_ = cycle.l2;
+        l2_ = cycle.residual();
         maximum_ = cycle.maximum;
     }
     const double e_corr = cycle.e_corr;
