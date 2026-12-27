@@ -32,7 +32,8 @@ Compute forces and stress for a periodic silicon pair at Gamma::
     print(pw.last_result.energy_ha, forces, stress)
 
 Set ``qe_pw92=True`` at construction to reproduce Quantum ESPRESSO 7.6
-rounding of PW92 correlation in the PBE family. The default keeps native
+rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
+The default keeps native
 LibXC-compatible coefficients. Other functionals reject this option.
 
 With unchanged geometry and settings these calls share one SCF. Use

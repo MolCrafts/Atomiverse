@@ -359,7 +359,7 @@ void bind_pw(nb::module_& m) {
                double ecut_ry, int k_mesh, const std::string& xc,
                bool qe_pw92) {
                 new (self) PW(std::move(potentials), ecut_ry, k_mesh,
-                              xc_from_name(xc), {}, qe_pw92);
+                              xc_from_name(xc, XCScope::CpuPw), {}, qe_pw92);
             },
             nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
@@ -379,7 +379,8 @@ void bind_pw(nb::module_& m) {
                 "Monkhorst-Pack mesh size per dimension fixed at construction "
                 "(read-only).")
         .def_prop_ro(
-            "xc", [](const PW& solver) { return xc_name(solver.xc); },
+            "xc",
+            [](const PW& solver) { return xc_name(solver.xc, XCScope::CpuPw); },
             "Exchange-correlation functional name fixed at construction "
             "(read-only).")
         .def_rw("fft_grid", &PW::fft_grid,

@@ -1,6 +1,10 @@
 """Unit checks of the public periodic client without running either solver."""
 
+import json
+
 import pytest
+
+from benchmarks.__main__ import capabilities
 
 from benchmarks.periodic import pw_python
 from benchmarks.scf.hf import ScientificFailure
@@ -8,9 +12,22 @@ from benchmarks.scf.hf import ScientificFailure
 
 def test_catalogue_selects_only_declared_rows_and_checks_decks():
     cases = list(pw_python.catalogue())
-    assert len(cases) == 7
-    for row, system in cases:
+    feature = next(f for f in capabilities() if f["id"] == "dft.pw.periodic")
+    assert [row.id for row, _ in cases] == feature["rows"]
+    pins = pw_python.ROOT / "regressions/pw/pbe-family/qe-periodic-python.jsonl"
+    records = [json.loads(line) for line in pins.read_text().splitlines()]
+    assert [pin["case"] for pin in records] == feature["rows"]
+    for (row, system), pin in zip(cases, records, strict=True):
         settings = pw_python.deck_settings(row, system)
+        assert pin["settings"] == settings
+        if system.id == "nc-upf-kb-force":
+            assert row.model["fft_grid"] == settings["fft_grid"] == [60] * 3
+            assert settings["bands"] == 6
+            assert settings["ecutwfc"] == 48
+            assert settings["conv_thr"] == 1e-11
+            assert row.model["tol"] == 1e-8
+            assert row.model["nc_potentials"][0][1] == "upf"
+            continue
         assert row.model["fft_grid"] == [0, 0, 0]
         if system.id == "si2-rks":
             assert settings["fft_grid"] == [40] * 3

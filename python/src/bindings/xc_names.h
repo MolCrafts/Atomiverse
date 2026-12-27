@@ -32,7 +32,7 @@
 #include <stdexcept>
 #include <string>
 
-enum class XCScope { Shared, CpuMolecular };
+enum class XCScope { Shared, CpuMolecular, CpuPw, CpuMolecularAndPw };
 
 struct XCName {
     const char* name;
@@ -40,7 +40,10 @@ struct XCName {
     XCScope scope = XCScope::Shared;
 
     constexpr bool available_in(XCScope requested) const {
-        return scope == XCScope::Shared || scope == requested;
+        return scope == XCScope::Shared || scope == requested
+               || (scope == XCScope::CpuMolecularAndPw
+                   && (requested == XCScope::CpuPw
+                       || requested == XCScope::CpuMolecular));
     }
 };
 
@@ -54,7 +57,7 @@ inline constexpr XCName kXCNames[] = {
     {"PBEsol", ATV::cpu::xc::XCType::PBEsol},
     {"RevPBE", ATV::cpu::xc::XCType::RevPBE},
     {"RPBE", ATV::cpu::xc::XCType::RPBE},
-    {"PW86PBE", ATV::cpu::xc::XCType::PW86PBE, XCScope::CpuMolecular},
+    {"PW86PBE", ATV::cpu::xc::XCType::PW86PBE, XCScope::CpuMolecularAndPw},
     {"BLYP", ATV::cpu::xc::XCType::BLYP},
     {"OptB88VdW", ATV::cpu::xc::XCType::OptB88VdW},
     {"B3LYP", ATV::cpu::xc::XCType::B3LYP},
