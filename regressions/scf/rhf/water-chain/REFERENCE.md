@@ -16,9 +16,11 @@ python -B "$d/check.py" cpu
 Each input selects a neutral singlet chain from
 `benchmarks/perf/scf/pin_pyscf.py::atoms`. The three atoms of each
 monomer share an x coordinate, increasing by 4 Å per monomer. The dimer
-exercises the convergence controls. The 24-water control and 25–30 water
-sweep use the same Cartesian basis and orientation. No compact geometry
-is inferred from this series.
+exercises the convergence controls. The 22–23 water failures, 24-water control and 25–30 water
+sweep use the same Cartesian basis and orientation. The compact 22-water control
+places monomer w (zero-based) at x = 3.2 (w mod 5) Å and adds
+3.2 floor(w / 5) Å to y. Its incomplete last row breaks both chain
+reflections, so every component receives the relative check.
 
 ## Pin and convergence
 
@@ -80,3 +82,14 @@ With a CUDA-enabled installation, run `python -B "$d/check.py" cuda`
 for the same coordinates and energy tolerance. The standalone CUDA
 constructor exposes no separate density or orbital threshold. The
 replay records exceptions for each operation and continues the sweep.
+
+### Repeatability on identical coordinates
+
+Repeating the pin command above with only the 30-water input gave
+−1.2638500538003986e−9 Ha/Bohr for atom 46 along x after 23 cycles.
+The archived 22-cycle solve gave −1.2638504610267345e−9 Ha/Bohr.
+Both PySCF 2.15.1 canonical checks passed, with density changes of
+5.6675e−13 and 6.1648e−13 respectively. Applying the triangle inequality
+to the difference of these two values gives a minimum relative error
+of 1.61105e−7 for any single answer compared with both runs. The replay
+continues to compare against the archived value at 1e−9.

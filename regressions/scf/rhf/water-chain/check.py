@@ -20,26 +20,32 @@ def check_forces(case, actual, results):
     # Reflection in y fixes every O. Reflection about the midpoint
     # fixes all atoms of the central monomer in an odd chain.
     zero = np.zeros_like(expected, dtype=bool)
-    zero[::3, 1] = True
-    if waters % 2:
-        center = 3 * (waters // 2)
-        zero[center : center + 3, 0] = True
+    if "width" not in case:
+        zero[::3, 1] = True
+        if waters % 2:
+            center = 3 * (waters // 2)
+            zero[center : center + 3, 0] = True
     diff = abs(actual - expected)
     relative = diff[~zero] / abs(expected[~zero])
     worst = tuple(np.argwhere(~zero)[relative.argmax()])
-    # A reflected pair must have opposite x forces. By the triangle
-    # inequality |a+b| <= r (|a|+|b|) for any such fit at relative error r.
-    # Exclude the central plane, where both the exact forces vanish.
-    left = expected.reshape(waters, 3, 3)[: waters // 2, :, 0]
-    right = expected.reshape(waters, 3, 3)[::-1][: waters // 2, :, 0]
-    bound = abs(left + right) / (abs(left) + abs(right))
-    pair = np.unravel_index(bound.argmax(), bound.shape)
+    if "width" in case:
+        results["width"] = case["width"]
+    else:
+        # A reflected pair must have opposite x forces. By the triangle
+        # inequality |a+b| <= r (|a|+|b|) for any such fit at relative error r.
+        # Exclude the central plane, where both the exact forces vanish.
+        left = expected.reshape(waters, 3, 3)[: waters // 2, :, 0]
+        right = expected.reshape(waters, 3, 3)[::-1][: waters // 2, :, 0]
+        bound = abs(left + right) / (abs(left) + abs(right))
+        pair = np.unravel_index(bound.argmax(), bound.shape)
+        results.update(
+            pin_reflection_bound=bound[pair],
+            pin_reflection_atoms=[
+                int(3 * pair[0] + pair[1]),
+                int(3 * (waters - 1 - pair[0]) + pair[1]),
+            ],
+        )
     results.update(
-        pin_reflection_bound=bound[pair],
-        pin_reflection_atoms=[
-            int(3 * pair[0] + pair[1]),
-            int(3 * (waters - 1 - pair[0]) + pair[1]),
-        ],
         worst_atom=int(worst[0]),
         axis="xyz"[worst[1]],
         actual_au=actual[worst],

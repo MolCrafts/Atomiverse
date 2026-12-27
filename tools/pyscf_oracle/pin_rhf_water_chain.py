@@ -13,9 +13,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from benchmarks.perf.scf.pin_pyscf import atoms
 
 
-def solve(waters, settings):
+def solve(settings, waters, width=None):
     """Apply the same strict checks in the SCF loop and after canonicalization."""
     geometry = atoms("water", waters)
+    if width is not None:
+        geometry = [
+            (number, (3.2 * (w % width), y + 3.2 * (w // width), z))
+            for i, (number, (_, y, z)) in enumerate(geometry)
+            for w in [i // 3]
+        ]
     mol = gto.M(
         atom=geometry,
         unit="Angstrom",
@@ -75,6 +81,7 @@ def solve(waters, settings):
     return {
         "pyscf": pyscf.__version__,
         "waters": waters,
+        **({"width": width} if width is not None else {}),
         "atoms_angstrom": geometry,
         "basis": mol.basis,
         "cart": mol.cart,
@@ -110,8 +117,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with args.out.open("w") as output:
         for line in args.inputs.read_text().splitlines():
-            record = json.dumps(
-                solve(json.loads(line)["waters"], args), allow_nan=False
-            )
+            record = json.dumps(solve(args, **json.loads(line)), allow_nan=False)
             print(record, file=output, flush=True)
             print(record, flush=True)
