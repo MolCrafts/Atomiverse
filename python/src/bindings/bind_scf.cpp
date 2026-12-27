@@ -631,6 +631,22 @@ void bind_scf(nb::module_& m) {
              nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states roots (1 to n_occ * n_virt) of the "
              "selected channel.");
+    using TDHF = ATV::cpu::scf::TDHF<RHF>;
+    nb::class_<TDHF>(
+        m, "TDHF",
+        "Full TDHF on a retained RHF reference. Call rhf.run(frame) first.")
+        .def(
+            "__init__",
+            [](TDHF* self, MethodHandle<RHF>& ref) {
+                new (self) TDHF(ref.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("run", &TDHF::run, nb::arg("n_states"),
+             nb::arg("channel") = ExcitationChannel::singlet,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states roots (1 to n_occ * n_virt) in eV, "
+             "transition dipoles in atomic units and dimensionless strengths. "
+             "An unstable channel raises RuntimeError.");
     using Stability = ATV::cpu::scf::Stability<RHF>;
     using ATV::cpu::scf::StabilityResult;
     nb::class_<StabilityResult>(

@@ -184,6 +184,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "StringMethod": ("atomiverse.path", "StringMethod", "cpu::path::StringMethod"),
     "TDA": ("atomiverse.scf", "TDA", "cpu::scf::TDA<RHF>"),
     "TDDFT": ("atomiverse.scf", "TDDFT", "cpu::scf::TDDFT"),
+    "TDHF": ("atomiverse.scf", "TDHF", "cpu::scf::TDHF<RHF>"),
     "Thermo": ("atomiverse.recorder", "Thermo", "cpu::Thermo"),
     "TorsionMove": ("atomiverse.montecarlo", "TorsionMove", "cpu::mc::TorsionMove"),
     "TorsionTerm": ("atomiverse.potentials.dihedral", "TorsionTerm", "ATV::TorsionTerm"),

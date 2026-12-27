@@ -33,6 +33,7 @@ Stability = _cpp.Stability
 StabilityResult = _cpp.StabilityResult
 TDA = _cpp.TDA
 TDDFT = _cpp.TDDFT
+TDHF = _cpp.TDHF
 UCCSD = _cpp.UCCSD
 UHF = _cpp.UHF
 UKS = _cpp.UKS
