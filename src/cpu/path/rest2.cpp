@@ -72,6 +72,12 @@ struct Rest2::Pairs final : PairPotential {
         Span<const int> counts;
         Span<const TagInt> partners;
         double cutoff_sq() const { return p.h.cutoff_ * p.h.cutoff_; }
+        bool singular_at_zero(int i, int j) const {
+            const auto& h = p.h;
+            return h.epsilon_ != 0
+                   || (h.coulomb_ != 0 && q[i] != 0
+                       && q[owner ? owner[j] : j] != 0);
+        }
         struct Row {
             int i;
             Trial* trial;
@@ -92,6 +98,8 @@ struct Rest2::Pairs final : PairPotential {
             const int j = owner ? owner[site.j] : site.j;
             const int channel = mask[i] + mask[j];
             const auto& h = p.h;
+            if (site.r2 == 0)
+                return {}; // Only noninteracting overlaps reach the kernel.
             const double inv = 1 / site.r2, s2 = h.sigma_ * h.sigma_ * inv,
                          s6 = s2 * s2 * s2;
             const double lj = 4 * h.epsilon_ * s6,
@@ -328,8 +336,10 @@ Rest2::Decision Rest2::attempt(Frame& x, Frame& y, double li, double lj,
     Decision d{a.value(wi), b.value(wj), b.value(wi), a.value(wj), 0, false};
     if (!std::isfinite(d.ui_y) || !std::isfinite(d.uj_x))
         throw std::invalid_argument("Rest2 nonfinite trial energy");
-    d.probability =
-        internal::exchange_probability(beta_, d.ui_x, d.uj_y, d.ui_y, d.uj_x);
+    // Cancel the solvent channel before rounding the exchange difference.
+    const double delta = (wi[1] - wj[1]) * (b.energy[1] - a.energy[1])
+                         + (wi[2] - wj[2]) * (b.energy[2] - a.energy[2]);
+    d.probability = internal::exchange_probability(beta_, delta);
     d.accepted = draw < d.probability;
     if (d.accepted) {
         internal::swap_configurations(x, y);

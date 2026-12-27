@@ -10,9 +10,8 @@ void swap_configurations(Frame& fi, Frame& fj);
 // keeping the live replica's MD row layout intact.
 std::vector<Replica> ordered_output(const ReplicaSet& band, const Frame& out);
 
-inline double exchange_probability(double beta, double ix, double jy, double iy,
-                                   double jx) {
-    const double arg = -beta * ((iy + jx) - (ix + jy));
+inline double exchange_probability(double beta, double delta) {
+    const double arg = -beta * delta;
     return arg >= 0 ? 1.0 : std::exp(arg);
 }
 
@@ -30,7 +29,7 @@ void hremd_exchange_round(ReplicaSet& band, double beta, bool even,
         const double Ui_xj = energy(fj, li, user);
         const double Uj_xi = energy(fi, lj, user);
         const double probability =
-            exchange_probability(beta, Ui_xi, Uj_xj, Ui_xj, Uj_xi);
+            exchange_probability(beta, (Ui_xj + Uj_xi) - (Ui_xi + Uj_xj));
         if (draw() < probability) {
             swap_configurations(fi, fj);
             // Re-evaluate each slot on its incoming coordinates and velocities.

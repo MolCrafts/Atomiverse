@@ -15,13 +15,14 @@ def replica(r, mask=(1, 0)):
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(20.0)
     atoms = molpy.Block()
-    atoms.insert("tag", np.array([7, 2], np.int32))
+    n = len(mask)
+    atoms.insert("tag", np.array([7, 2, 3, 4][:n], np.int32))
     atoms.insert("solute", np.array(mask, np.uint64))
-    atoms.insert("x", np.array([0.0, r]))
+    atoms.insert("x", np.array([0.0, r, 10.0, 10.02][:n]))
     for key in "yz":
-        atoms.insert(key, np.zeros(2))
+        atoms.insert(key, np.zeros(n))
     for key in ("mass", "charge"):
-        atoms.insert(key, np.ones(2))
+        atoms.insert(key, np.ones(n))
     frame["atoms"] = atoms
     return frame
 
@@ -60,3 +61,24 @@ def test_attempt_rejects_incompatible_solute_without_writing():
     with pytest.raises(ValueError, match="membership"):
         Rest2(300, 0, 1, 5, 1, 0, 0).attempt(x, replica(1.0, (0, 1)), 1, 0.25, 0)
     assert x["atoms"]["x"][1] == 2
+
+
+def test_singular_overlap_rejected_before_publication():
+    h = Rest2(300, 0.006, 3.1, 5, 0, 0, 0)
+    x, y = replica(4.0), replica(0.0)
+    x.meta["energy"] = 7.0
+    with pytest.raises(RuntimeError, match="singular pair"):
+        h.evaluate(y, 1)
+    with pytest.raises(RuntimeError, match="singular pair"):
+        h.attempt(x, y, 1, 0.25, 0)
+    assert x.meta["energy"] == 7.0
+
+
+def test_attempt_cancels_isolated_solvent_before_rounding():
+    h = Rest2(300, 0.006, 3.1, 5, 0, 0, 0)
+    bare = h.attempt(replica(4, (1, 1)), replica(2.8, (1, 1)), 1, 0.25, 0.9)
+    mask = (1, 1, 0, 0)
+    wet = h.attempt(replica(4, mask), replica(2.8, mask), 1, 0.25, 0.9)
+    assert wet.ui_x > 1e20
+    assert wet.probability == bare.probability
+    assert not wet.accepted and not bare.accepted

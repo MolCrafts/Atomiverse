@@ -82,7 +82,6 @@ TEST(HRemdExchange, OrderedOutputRejectsIncompatibleIdentity) {
 }
 
 TEST(HRemdExchange, ExchangeProbabilityUsesFourEnergiesAndCapsDownhillMoves) {
-    EXPECT_DOUBLE_EQ(exchange::exchange_probability(2, 1, 3, 2, 4),
-                     std::exp(-4.));
-    EXPECT_EQ(exchange::exchange_probability(2, 2, 4, 1, 3), 1.);
+    EXPECT_DOUBLE_EQ(exchange::exchange_probability(2, 2), std::exp(-4.));
+    EXPECT_EQ(exchange::exchange_probability(2, -2), 1.);
 }

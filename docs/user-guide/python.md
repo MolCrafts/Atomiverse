@@ -3159,6 +3159,9 @@ Use `atomiverse.path.Rest2` (also `atomiverse.Rest2`) to evaluate a configuratio
 or replay one exchange between two fixed-temperature slots. Supply the
 configurations, slot lambdas and uniform draw yourself. The operation does
 not propagate dynamics or change the bath parameters.
+Both operations reject singular nonbonded overlaps before publishing results.
+Exchange probabilities use only the solute and mixed energy differences. The
+four reported energies still include solvent contributions.
 
 ```python
 import molpy
