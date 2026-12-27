@@ -114,6 +114,12 @@ form is more elaborate, but the logic is identical: the current density
 determines the next Fock matrix, which determines the next occupied orbitals,
 which determine the next density.
 
+The `[exact_jk]` preparation log reports integral storage in `cache_bytes`.
+When the full eightfold tensor exceeds the memory budget, the direct solver
+can retain selected shell quartets. The reported size then includes their
+values, row descriptors and readiness flags. Zero means all quartets are
+evaluated on demand without retention.
+
 ## Overlap and conditioning
 
 **Concept.** The generalized eigenproblem $FC = SC\varepsilon$ exists because

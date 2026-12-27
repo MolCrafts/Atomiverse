@@ -680,6 +680,8 @@ TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator) {
     for (double omega : {0., .3}) {
         engine.prepare(ints.view(), 1024., false, omega);
         ASSERT_FALSE(engine.cached());
+        EXPECT_GT(engine.cache_bytes(), 0u);
+        EXPECT_LE(engine.cache_bytes(), .95 * 1024e6);
         streamed.prepare(ints.view(), 0., false, omega);
         RealMatrix p = xt::zeros<double>({n, n});
         p(0, 0) = 1.;
@@ -699,6 +701,8 @@ TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator) {
         streamed.compute(p, jref, kref);
         EXPECT_LT(xt::amax(xt::abs(j - jref))(), 2e-10);
         EXPECT_LT(xt::amax(xt::abs(k - kref))(), 2e-10);
+        engine.prepare(ints.view(), 0., false, omega);
+        EXPECT_EQ(engine.cache_bytes(), 0u);
     }
 }
 

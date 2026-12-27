@@ -303,9 +303,9 @@ void ExactJK::prepare_direct(double available_bytes) {
         const auto count = width * (prefix + width);
         const auto bytes =
             count * sizeof(double) + rows + 1 + sizeof(QuartetRow);
-        if (bytes > available_bytes)
+        if (direct_cache_bytes_ + bytes > available_bytes)
             break;
-        available_bytes -= bytes;
+        direct_cache_bytes_ += bytes;
         flags += ++rows;
         prefix += width;
     }

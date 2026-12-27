@@ -67,7 +67,11 @@ class ExactJK {
     void step(const RealMatrix& P, RealMatrix& J, RealMatrix& K,
               int channel = 0) const;
 
-    std::size_t cache_bytes() const { return eri_.size() * sizeof(double); }
+    /// Integral storage in bytes, including direct row descriptors and flags.
+    std::size_t cache_bytes() const {
+        return eri_.size() * sizeof(double) + direct_cache_bytes_;
+    }
+    /// Only the full eightfold tensor supports cached contraction.
     bool cached() const { return !eri_.empty(); }
     bool prepared() const { return n_ > 0; }
 
@@ -117,6 +121,7 @@ class ExactJK {
         std::size_t prefix, width;
         std::vector<double> values;
     };
+    std::size_t direct_cache_bytes_ = 0;
     mutable std::vector<QuartetRow> quartet_rows_;
     mutable std::vector<unsigned char> quartet_ready_;
     void prepare_direct(double available_bytes);

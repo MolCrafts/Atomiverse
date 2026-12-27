@@ -9,7 +9,7 @@
 #include <fstream>
 #include <limits>
 #include <stdexcept>
-#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -210,6 +210,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     block_dj_.clear();
     block_dk_.clear();
     direct_tasks_.clear();
+    direct_cache_bytes_ = 0;
     std::vector<QuartetRow>().swap(quartet_rows_);
     std::vector<unsigned char>().swap(quartet_ready_);
     // Release the previous geometry before deciding/allocating the next cache.
