@@ -26,8 +26,10 @@
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/semiempirical/dftb0.cuh"
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
+#include "dftb_bindings.h"
 #endif
 #include "atomiverse/cuda/semiempirical/am1_solver.cuh"
 #include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
@@ -209,6 +211,9 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls) {
 template <class Handle>
 void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
 #ifdef ATV_HAS_SEMIEMPIRICAL
+#ifndef ATV_GPU_HIP
+    bind_cuda_evaluator<Handle, cuda::semiempirical::DFTB0>(cls);
+#endif
     bind_cuda_evaluator<Handle, cuda::semiempirical::AM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::RM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::MNDO>(cls);
@@ -716,6 +721,8 @@ void bind_cuda(nb::module_& m) {
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
+    ATV::python::bind_dftb0<cuda::semiempirical::DFTB0, cuda::Component>(
+        m, "_CudaDFTB0", "cuda");
     m.def("_cuda_gasteiger", &cuda::semiempirical::internal::equalize);
 #endif
     bind_nddo_method<cuda::semiempirical::AM1>(m, "_CudaAM1", "cuda");

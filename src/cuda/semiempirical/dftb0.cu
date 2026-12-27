@@ -7,6 +7,7 @@
 #include "atomiverse/semiempirical/internal/dftb0_density.h"
 #include <algorithm>
 #include <cmath>
+#include <cooperative_groups.h>
 #include <cub/cub.cuh>
 #include <cusolverDn.h>
 #include <stdexcept>
@@ -210,86 +211,147 @@ __global__ void diagonal(Frame::Atoms atoms, int count, const Site* sites,
     }
 }
 
-// Above 32 orbitals cuSOLVER's Jacobi driver breaks stream capture.
-// One block rotates all disjoint column pairs, then their rows, per round.
-// The last index is a dummy for odd n. No host convergence decisions.
-__global__ void cyclic(double* a, double* vectors, double* sorted, double* eps,
-                       int n, double2* rotation, int* info) {
-    int tid = threadIdx.x;
-    int half = (n + 1) / 2, ring = 2 * half - 1;
-    for (int i = tid; i < n * n; i += blockDim.x)
-        vectors[i] = i % (n + 1) == 0;
-    __syncthreads();
-    for (int sweep = 0; sweep < 64; sweep++) {
-        bool active = false;
-        for (int round = 0; round < ring; round++) {
-            for (int k = tid; k < half; k += blockDim.x) {
-                int p = (round + k) % ring,
-                    q = k ? (round + ring - k) % ring : ring;
-                double c = 1, s = 0;
-                if (q < n) {
-                    double b = 0.5 * (a[p + n * q] + a[q + n * p]);
-                    if (fabs(b) > 1e-14) {
-                        active = true;
-                        double tau = (a[q + n * q] - a[p + n * p]) / (2 * b);
-                        double t =
-                            copysign(1., tau) / (fabs(tau) + hypot(1., tau));
-                        c = rsqrt(1 + t * t);
-                        s = t * c;
-                    }
-                }
-                rotation[k] = make_double2(c, s);
-            }
-            __syncthreads();
-            for (int side = 0; side < 2; side++) {
-                for (int i = tid; i < half * n; i += blockDim.x) {
-                    int k = i / n, l = i % n;
-                    int p = (round + k) % ring,
-                        q = k ? (round + ring - k) % ring : ring;
-                    if (q >= n)
-                        continue;
-                    auto [c, s] = rotation[k];
-                    if (s == 0)
-                        continue;
-                    int x = side ? p + n * l : l + n * p,
-                        y = side ? q + n * l : l + n * q;
-                    double u = a[x], v = a[y];
-                    a[x] = c * u - s * v;
-                    a[y] = s * u + c * v;
-                    if (!side) {
-                        u = vectors[x];
-                        v = vectors[y];
-                        vectors[x] = c * u - s * v;
-                        vectors[y] = s * u + c * v;
-                    }
-                }
-                __syncthreads();
-            }
-        }
-        if (!__syncthreads_or(active)) {
-            // NaNs compare unordered and would give several columns rank zero.
-            bool invalid = false;
-            for (int i = tid; i < n; i += blockDim.x)
-                invalid |= !isfinite(a[i * (n + 1)]);
-            if (__syncthreads_or(invalid))
-                break;
-            // Stable rank, including exact ties. Quadratic work beside cubic sweeps.
-            for (int i = tid; i < n; i += blockDim.x) {
-                double e = a[i * (n + 1)];
-                int rank = 0;
-                for (int j = 0; j < n; j++) {
-                    double other = a[j * (n + 1)];
-                    rank += other < e || (other == e && j < i);
-                }
-                eps[rank] = e;
-                for (int j = 0; j < n; j++)
-                    sorted[j + n * rank] = vectors[j + n * i];
-            }
-            return;
-        }
+// Pair four-column panels by round robin, as in the plane-wave projection
+// solver. Each warp builds a real 8x8 orthogonal factor in shared memory.
+// Missing columns in the final panel have identity rows and columns.
+struct Panel {
+    int first, second;
+    __device__ Panel(int pair, int round, int ring)
+        : first(4 * ((round + pair) % ring)),
+          second(4 * (pair ? (round + ring - pair) % ring : ring)) {}
+    __device__ int operator[](int k) const {
+        return (k < 4 ? first : second) + (k & 3);
     }
-    if (!tid)
+};
+
+constexpr int threads = 128;
+__global__ void blocked_jacobi(double* a, double* vectors, double* factors,
+                               int n, int* pending, int* info) {
+    auto grid = cooperative_groups::this_grid();
+    const int rank = grid.thread_rank(), stride = grid.size();
+    const int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
+    const int pairs = (n + 7) / 8, ring = 2 * pairs - 1;
+    const int strips = (n + 31) / 32;
+    __shared__ double local[threads / 32][2][8][8];
+    auto& b = local[warp][0];
+    auto& q = local[warp][1];
+    for (int i = rank; i < n * n; i += stride)
+        vectors[i] = double(i % (n + 1) == 0);
+    if (!rank) {
+        *pending = 0;
+        *info = 0;
+    }
+    grid.sync();
+    for (int sweep = 1; sweep <= 64; ++sweep) {
+        for (int round = 0; round < ring; ++round) {
+            for (int pair = rank / 32; pair < pairs; pair += stride / 32) {
+                Panel panel(pair, round, ring);
+                int row = lane / 4, k = lane % 4;
+                for (int col = k; col < 8; col += 4) {
+                    int i = panel[row], j = panel[col];
+                    b[row][col] = i < n && j < n ? a[i + n * j] : 0;
+                    q[row][col] = double(row == col);
+                }
+                __syncwarp();
+                // Seven matchings visit each local pivot once. Revisit
+                // within-panel entries as well as the cross-panel block.
+                for (int step = 0; step < 7; ++step) {
+                    int x = (step + k) % 7, y = k ? (step + 7 - k) % 7 : 7;
+                    double z = .5 * (b[x][y] + b[y][x]);
+                    double gap = .5 * (b[y][y] - b[x][x]);
+                    double t =
+                        fabs(z) > 1e-14
+                            ? z / (gap + copysign(sqrt(gap * gap + z * z), gap))
+                            : 0;
+                    double c = rsqrt(1 + t * t), s = c * t;
+                    __syncwarp();
+                    auto rotate = [=](double& u, double& v) {
+                        double tmp = c * u - s * v;
+                        v = s * u + c * v;
+                        u = tmp;
+                    };
+                    rotate(b[row][x], b[row][y]);
+                    rotate(q[row][x], q[row][y]);
+                    __syncwarp();
+                    rotate(b[x][row], b[y][row]);
+                    __syncwarp();
+                }
+                for (int col = k; col < 8; col += 4)
+                    factors[64 * pair + 8 * col + row] = q[row][col];
+                __syncwarp();
+            }
+            grid.sync();
+            // Batched strip products A Q, U Q, then Q^T (A Q).
+            // A lane owns its complete output strip, so all are in-place.
+            for (int left = 0; left < 2; ++left) {
+                for (int task = rank / 32; task < pairs * strips * (2 - left);
+                     task += stride / 32) {
+                    int pair = task % pairs, strip = task / pairs;
+                    int row = (strip % strips) * 32 + lane;
+                    if (row >= n)
+                        continue;
+                    Panel panel(pair, round, ring);
+                    double* data = strip < strips ? a : vectors;
+                    double v[8];
+#pragma unroll
+                    for (int i = 0; i < 8; ++i) {
+                        int j = panel[i];
+                        v[i] =
+                            j < n ? data[left ? j + n * row : row + n * j] : 0;
+                    }
+#pragma unroll
+                    for (int i = 0; i < 8; ++i) {
+                        int j = panel[i];
+                        if (j < n) {
+                            double value = 0;
+#pragma unroll
+                            for (int k = 0; k < 8; ++k)
+                                value += v[k] * factors[64 * pair + 8 * i + k];
+                            data[left ? j + n * row : row + n * j] = value;
+                        }
+                    }
+                }
+                grid.sync();
+            }
+        }
+        bool active = false;
+        for (int i = rank; i < n * n; i += stride) {
+            int r = i % n, c = i / n;
+            if (r < c)
+                active |= !(fabs(.5 * (a[i] + a[c + n * r])) <= 1e-14);
+        }
+        if (__syncthreads_or(active) && !threadIdx.x)
+            atomicExch(pending, sweep);
+        grid.sync();
+        if (*pending != sweep)
+            return;
+    }
+    if (!rank)
         *info = 1;
+}
+
+// One reduction per eigenpair. Original column breaks ties. Treat NaNs
+// as infinity for ranking so failed solves still have disjoint writes.
+__global__ void order_eigenpairs(int n, const double* a, const double* vectors,
+                                 double* eps, double* sorted) {
+    using Sum = cub::BlockReduce<int, threads>;
+    __shared__ Sum::TempStorage temp;
+    __shared__ int dest;
+    int i = blockIdx.x;
+    double e = fmin(a[i * (n + 1)], CUDART_INF);
+    int rank = 0;
+    for (int j = threadIdx.x; j < n; j += threads) {
+        double other = fmin(a[j * (n + 1)], CUDART_INF);
+        rank += other < e || (other == e && j < i);
+    }
+    int total = Sum(temp).Sum(rank);
+    if (!threadIdx.x) {
+        dest = total;
+        eps[dest] = e;
+    }
+    __syncthreads();
+    for (int j = threadIdx.x; j < n; j += threads)
+        sorted[j + n * dest] = vectors[j + n * i];
 }
 
 __global__ void check_solution(int n, int occ, const double* eps,
@@ -409,7 +471,7 @@ struct DFTB0::Workspace {
     thrust::device_vector<double*> factor;
     thrust::device_vector<int> status;
     thrust::device_vector<Bond> bonds, force;
-    thrust::device_vector<double2> rotations;
+    int jacobi_blocks = 0;
     thrust::device_vector<unsigned char> scratch, blas_work;
     double *h, *s, *l, *a, *c, *p, *w, *scaled, *eps, *terms, *energy, *q;
 
@@ -473,7 +535,7 @@ struct DFTB0::Workspace {
         }
         tables = index;
         data = packed;
-        status.resize(3);
+        status.resize(4);
         force.resize(count);
         bonds.resize(count * count);
         const size_t nn = size_t(n) * n;
@@ -506,8 +568,19 @@ struct DFTB0::Workspace {
                 solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, a,
                 n, eps, &lwork, params, 1));
             work.resize(lwork);
-        } else
-            rotations.resize((n + 1) / 2);
+        } else {
+            int device, per_sm, sms;
+            ATV_CUDA_CHECK(cudaGetDevice(&device));
+            ATV_CUDA_CHECK(cudaDeviceGetAttribute(
+                &sms, cudaDevAttrMultiProcessorCount, device));
+            ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+                &per_sm, blocked_jacobi, threads, 0));
+            int pairs = (n + 7) / 8;
+            work.resize(64 * pairs);
+            int warps = 2 * pairs * ((n + 31) / 32);
+            jacobi_blocks = std::min(per_sm * sms, (warps + threads / 32 - 1)
+                                                       / (threads / 32));
+        }
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, terms, energy,
                                               count * count + occ, stream));
         scratch.resize(bytes);
@@ -560,15 +633,20 @@ void DFTB0::launch(const LaunchContext& ctx) {
     };
     solve(d.a, CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
     solve(d.a, CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
-    double* c = d.c;
+    double* c = d.a;
     if (n <= 32) {
         DFTB_CHECK(cusolverDnDsyevjBatched(
             d.solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, d.a,
             n, d.eps, d.work.data().get(), d.lwork, status + 2, d.params, 1));
-        c = d.a;
     } else {
-        cyclic<<<1, 256, 0, stream>>>(d.a, d.p, c, d.eps, n,
-                                      d.rotations.data().get(), status + 2);
+        double* factors = d.work.data().get();
+        int *pending = status + 3, *info = status + 2;
+        void* args[] = {&d.c, &d.p, &factors, &n, &pending, &info};
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(d.c, d.a, bytes, cudaMemcpyDeviceToDevice, stream));
+        ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(
+            blocked_jacobi, d.jacobi_blocks, threads, args, 0, stream));
+        order_eigenpairs<<<n, threads, 0, stream>>>(n, d.c, d.p, d.eps, c);
     }
     solve(c, CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
     auto product = [&](cublasOperation_t left, cublasOperation_t right,
@@ -590,7 +668,7 @@ void DFTB0::launch(const LaunchContext& ctx) {
     } else {
         // Reuse the metric and the unused eigenvector buffer after validation.
         Dftb0Density density{n, d.occ, c, d.eps};
-        double* r = n <= 32 ? d.c : d.a;
+        double* r = d.c;
         int blocks = (n * d.occ + 127) / 128;
         residual<<<blocks, 128, 0, stream>>>(density, d.h, d.s, d.l, d.scaled,
                                              r);
