@@ -282,7 +282,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             atoms.insert(key, xyz[:, index].copy())
         atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
         # Mass is input completeness only; it does not enter molecular HF.
-        masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 30: 65.38}
+        masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 17: 35.45, 18: 39.948, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
@@ -297,6 +297,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             kwargs["charge"] = system.charge
             if method in {"UHF", "ROHF"}:
                 kwargs.update(n_alpha=(ne + system.spin) // 2, n_beta=(ne - system.spin) // 2)
+        if row.model.get("x2c"):
+            kwargs["x2c"] = True
         if row.task == "cpcm":
             kwargs.update(eps=row.model["eps"], radii_scale=row.model["radii_scale"])
         solver = cls(**kwargs)
@@ -408,6 +410,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             solver_type=type(solver).__name__, energy_only=row.task == "energy",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
+            if row.model.get("x2c"):
+                observed.update(x2c=solver.x2c, xuncontract=False)
             if correlation_method == "CCSD":
                 observed.update(correlation="CCSD", frozen=0, amplitude_iterations=result.iterations,
                                 diis=correlation.diis, amplitude_max_iter=correlation.max_iter,
@@ -510,6 +514,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mol = gto.M(atom=list(zip(system.atomic_numbers, system.positions_angstrom)), basis=row.model["basis"],
                     charge=system.charge, spin=system.spin, unit="Angstrom", cart=row.model["cartesian"], verbose=0)
         mf = cls(mol)
+        if row.model.get("x2c"):
+            mf = mf.x2c1e()
+            mf.with_x2c.xuncontract = False
+            mf.chkfile = None
         if row.task == "cpcm":
             mf = mf.PCM()
             mf.with_solvent.method = "C-PCM"
@@ -531,7 +539,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         if system.id == "h2_broken":
             mf.init_guess_breaksym = "mix"
         correlation = None
-        if correlation_method is not None or tdscf is not None or row.task == "stability":
+        if correlation_method is not None or tdscf is not None or row.task == "stability" or row.capability == "hf.damping":
             mf.chkfile = None
         try:
             dm0 = None
@@ -660,6 +668,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
+            if row.model.get("x2c"):
+                settings.update(x2c=mf.with_x2c is not None, xuncontract=mf.with_x2c.xuncontract)
             if row.task == "cpcm":
                 dg = float(mf.with_solvent.e)
                 if not np.isfinite(dg) or dg >= 0:

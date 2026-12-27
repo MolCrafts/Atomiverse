@@ -202,6 +202,15 @@ class TestAM1:
         assert m.density_tol == pytest.approx(1e-8)
         assert m.energy_tol == pytest.approx(1e-10)
 
+    def test_doublet_requires_odd_electron_count(self) -> None:
+        frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
+        with pytest.raises(RuntimeError, match="multiplicity"):
+            av.AM1(multiplicity=2).run(frame)
+        ion = av.AM1(charge=1, multiplicity=2)
+        ion.run(frame)
+        assert ion.has_density()
+        assert sum(ion.last_result().mulliken_charges) == pytest.approx(1.0)
+
     def test_kwargs_roundtrip(self) -> None:
         """Constructor kwargs land on the matching members."""
         m = av.AM1(

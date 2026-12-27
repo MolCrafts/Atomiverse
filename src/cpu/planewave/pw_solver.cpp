@@ -108,11 +108,7 @@ PW::PW(std::vector<
     : potentials(std::move(pp)), ecut_ry(ecut), k_mesh(k), xc(xc_in),
       dispersion(dispersion_in) {
     internal::validate_dispersion(dispersion, xc);
-    if (potentials.empty()
-        || std::any_of(potentials.begin(), potentials.end(),
-                       [](const auto& p) { return !p; }))
-        throw std::invalid_argument(
-            "PW: non-null norm-conserving potentials are required");
+    internal::validate_nc_providers(potentials, "PW");
 }
 
 namespace internal {
