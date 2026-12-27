@@ -918,3 +918,48 @@ class TestCPCM:
         assert gas.converged() and vacuum.converged()
         assert vacuum.e_solvent() == 0
         assert vacuum.energy() == pytest.approx(gas.energy(), abs=1e-9)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize("name,count", [("MKCharges", 364), ("ChelpgCharges", 8485)])
+def test_esp_grid_and_fit(name, count):
+    from atomiverse import scf
+
+    model = getattr(scf, name)()
+    water = _h2o_pyscf_frame()
+    assert np.shape(model.grid(water)) == (count, 3)
+    rhf = RHF("6-31G*", tol=1e-12, max_iter=200)
+    rhf.conv_tol_grad = 1e-11
+    with pytest.raises(RuntimeError, match="converged"):
+        model.fit(rhf, water)
+    rhf.run(water)
+    state = rhf.energy(), rhf.iterations(), water.meta["energy"]
+    oxygen, h1, h2 = model.fit(rhf, water)
+    assert oxygen < 0 < min(h1, h2)
+    assert abs(oxygen + h1 + h2) <= 1e-10
+    assert abs(h1 - h2) <= 2e-3
+    assert state == (rhf.energy(), rhf.iterations(), water.meta["energy"])
+    with pytest.raises(RuntimeError):
+        rhf.run(molpy.Frame())
+    with pytest.raises(RuntimeError, match="converged"):
+        model.fit(rhf, water)
+    short = RHF("STO-3G", max_iter=1)
+    short.run(water)
+    assert not short.converged()
+    with pytest.raises(RuntimeError, match="converged"):
+        model.fit(short, water)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize("name", ["MKCharges", "ChelpgCharges"])
+def test_esp_grid_rejects_invalid_sites(name):
+    from atomiverse import scf
+
+    model = getattr(scf, name)()
+    with pytest.raises(ValueError, match="Bondi"):
+        model.grid(_make_frame([3], [6.94], [(0, 0, 0)]))
+    with pytest.raises(RuntimeError):
+        model.grid(molpy.Frame())
+    if name == "ChelpgCharges":
+        with pytest.raises(ValueError, match="at least one atom"):
+            model.grid(_make_frame([], [], []))

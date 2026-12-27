@@ -352,6 +352,8 @@ class TestScfSurface:
         expected = {
             *_SCF_METHODS,
             "CCSDResult",
+            "ChelpgCharges",
+            "MKCharges",
             "RESPCharges",
             "UCCSD",
             "backend_info",
