@@ -6,5 +6,6 @@ namespace ATV::cpu::scf::internal {
 /// (including nuclear repulsion) and contiguous core/active/virtual blocks.
 double nevpt2_correction(const xt::xtensor<double, 2>& h,
                          const xt::xtensor<double, 4>& g, const CiSolution& ci,
-                         int core, int active, double nuclear);
+                         int core, int active, double nuclear,
+                         const xt::xtensor<double, 2>& coefficients);
 } // namespace ATV::cpu::scf::internal

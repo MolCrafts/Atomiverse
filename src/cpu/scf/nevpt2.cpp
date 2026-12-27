@@ -42,8 +42,9 @@ NEVPT2Result nevpt2_energy(const internal::IntegralView& ints,
     const auto pt2 = LogClock::now();
     if (cycle.ncore + ncas < cycle.n_mo)
         cycle.g_mo = ao2mo_full(ints.ERI, cycle.C, cycle.n_mo);
-    const double correction = internal::nevpt2_correction(
-        cycle.h_mo, cycle.g_mo, cycle.ci, cycle.ncore, ncas, ints.V_nuc);
+    const double correction =
+        internal::nevpt2_correction(cycle.h_mo, cycle.g_mo, cycle.ci,
+                                    cycle.ncore, ncas, ints.V_nuc, cycle.C);
     ATV_INFO("[nevpt2] macro={} gradient={:.3e} casscf_ms={:.3f} pt2_ms={:.3f}",
              cas.iterations, cycle.residual(), elapsed_ms(start, pt2),
              elapsed_ms(pt2));

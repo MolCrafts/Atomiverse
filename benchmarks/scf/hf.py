@@ -513,6 +513,25 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 if not mc.converged:
                     raise NotConverged("PySCF CASSCF orbital optimization failed")
                 correlation = mrpt.NEVPT(mc)
+                # Follow NEVPT.kernel's single-root canonicalization, fixing
+                # the free orientation of degenerate core/virtual orbitals
+                # before PySCF constructs its spatial projectors.
+                mo, ci, eps = correlation.canonicalize(
+                    correlation.mo_coeff, ci=correlation.load_ci(), cas_natorb=True)
+                for start, stop in ((0, mc.ncore), (mc.ncore + mc.ncas, len(eps))):
+                    while start < stop:
+                        end = start + 1
+                        while end < stop and eps[end] - eps[start] <= 1e-10:
+                            end += 1
+                        for k in range(start, end - 1):
+                            block = mo[:, k:end]
+                            norms = np.linalg.norm(block, axis=1)
+                            pivot = np.argmax(norms >= 0.5 * norms.max())
+                            rotation, _ = np.linalg.qr(block[pivot, :, None], mode="complete")
+                            block[:] = block @ rotation
+                        start = end
+                correlation.mo_coeff, correlation.ci, correlation.mo_energy = mo, ci, eps
+                correlation.canonicalized = True
                 pt2 = correlation.kernel()
                 if not correlation.converged:
                     raise NotConverged("PySCF NEVPT2 failed")

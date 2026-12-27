@@ -8,6 +8,8 @@
 #include <cmath>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/misc/xsort.hpp>
+#include <xtensor/views/xview.hpp>
 
 namespace ATV::cpu::scf::internal {
 namespace {
@@ -23,7 +25,7 @@ struct Pattern {
 
 double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
                          const CiSolution& ci, int core, int active,
-                         double nuclear) {
+                         double nuclear, const Matrix& coefficients) {
     const int n = static_cast<int>(h0.shape(0)), virt = core + active;
     if (!core && virt == n)
         return 0;
@@ -55,6 +57,31 @@ double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
                 f(p - start, q - start) = value;
             }
         auto [values, vectors] = xt::linalg::eigh(f);
+        // Strong contraction takes a quotient per spatial pattern, so an
+        // arbitrary rotation of degenerate eigenvectors can change the sum.
+        // Orient each remaining subspace along a well-resolved AO projection.
+        for (int first = 0; first < end - start;) {
+            int last = first + 1;
+            while (last < end - start && values(last) - values(first) <= 1e-10)
+                ++last;
+            for (int k = first; k + 1 < last; ++k) {
+                auto block = xt::view(vectors, xt::all(), xt::range(k, last));
+                const Matrix projected = xt::linalg::dot(
+                    xt::view(coefficients, xt::all(), xt::range(start, end)),
+                    block);
+                const auto norms =
+                    xt::eval(xt::sum(xt::square(projected), {1}));
+                const auto pivot =
+                    xt::argmax(norms >= 0.25 * xt::amax(norms)())();
+                // Householder reflection maps the pivot row to +/- e_1.
+                xt::xtensor<double, 1> v =
+                    xt::view(projected, pivot, xt::all());
+                v(0) += std::copysign(std::sqrt(norms(pivot)), v(0));
+                v /= xt::linalg::norm(v);
+                block -= 2.0 * xt::linalg::outer(xt::linalg::dot(block, v), v);
+            }
+            first = last;
+        }
         for (int p = start; p < end; ++p) {
             eps[p] = values(p - start);
             for (int q = start; q < end; ++q)
