@@ -259,6 +259,38 @@ TEST(ReptationMove, LaunchLogProposalRatioAccountsForBothEndpointDensities) {
                 (sum_squared - 3.0) / (2 * sigma * sigma), 1e-5);
 }
 
+TEST(AtomIdentityExchangeMove, BuildIndexesAllOwnedTags) {
+    cpu::Context context;
+    cpu::mc::AtomIdentityExchangeMove move({{17, 83}});
+    cpu::Component& component = move;
+    cpu::Frame frame(2);
+    frame.span(kAtom_tag)[0] = 17;
+    frame.span(kAtom_tag)[1] = 83;
+    for (int count : {0, 1, 2}) {
+        frame.clear_tag_index();
+        frame.rebuild_tag_index(0, count);
+        component.build({context, frame});
+        const auto& index = frame.meta.get(kTagIndex);
+        EXPECT_EQ(index.at(17), 0);
+        EXPECT_EQ(index.at(83), 1);
+    }
+}
+
+TEST(AtomIdentityExchangeMove,
+     BuildRejectsDuplicateOrMissingTagsDespiteStaleIndex) {
+    cpu::Context context;
+    cpu::mc::AtomIdentityExchangeMove move({{17, 83}});
+    cpu::Component& component = move;
+    cpu::Frame frame(2);
+    frame.span(kAtom_tag)[0] = 17;
+    frame.span(kAtom_tag)[1] = 83;
+    frame.rebuild_tag_index(0, 2);
+    frame.span(kAtom_tag)[1] = 17;
+    EXPECT_THROW(component.build({context, frame}), std::runtime_error);
+    frame.span(kAtom_tag)[1] = 42;
+    EXPECT_THROW(component.build({context, frame}), std::invalid_argument);
+}
+
 TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition) {
     cpu::Context context;
     std::mt19937_64 rng(33);

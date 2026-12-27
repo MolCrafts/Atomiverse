@@ -835,6 +835,9 @@ std::vector<DefaultBinding> AtomIdentityExchangeMove::default_bindings() const {
 
 void AtomIdentityExchangeMove::build(const BuildContext& ctx) {
     auto& frame = ctx.frame;
+    // An incoming index can cover only part of the owned rows.
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, frame.nlocal());
     const auto& index = frame.meta.get(kTagIndex);
     if (index.size() != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error(

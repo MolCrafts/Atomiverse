@@ -98,7 +98,9 @@ Combine it with components whose applicability survives the bond change.
 
 ## Exchange terminal sites
 
-Pass a fixed list of tag pairs. Each trial draws one entry uniformly and
+Pass a fixed list of tag pairs. Each tag must identify exactly one owned
+atom. The mover rebuilds the tag index from the frame at setup, so a
+partially populated index is valid. Each trial draws one entry uniformly and
 swaps the two positions and all three image flags. Tags, types, species,
 masses, charges and bonds stay on their original rows. Each terminal must
 have exactly one bond to the same third atom, with matching bond types.
