@@ -466,7 +466,7 @@ TEST_P(LammpsUnitsParity, NveTrajectoryMatchesLammps) {
     expect_trajectory(GetParam(), "nve", {5e-6, 1e-6, 1e-5, 0});
 }
 
-constexpr const char* parity_styles[] = {
+const std::string parity_styles[] = {
 #ifdef ATV_HAS_KSPACE
     "lj", "real", "metal",
 #endif
