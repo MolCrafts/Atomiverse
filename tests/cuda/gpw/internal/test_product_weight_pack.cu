@@ -212,11 +212,15 @@ TEST(ProductWeightPackDevice, ScatterAccMatchesHostScatter) {
 }
 
 TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct) {
-    const int nb = 2;
+    // 259 block sums require an intermediate reduction with a one-entry tail.
+    constexpr int nb = 257;
+    constexpr int count = nb * nb;
     std::vector<double> P = {1.0, 0.2, 0.3, 2.0};
     std::vector<double> M = {0.5, 0.1, 0.1, 0.4};
+    P.resize(count, 0.25);
+    M.resize(count, 0.125);
     double host = 0.0;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < count; ++i)
         host += P[static_cast<std::size_t>(i)] * M[static_cast<std::size_t>(i)];
 
     cudaStream_t stream;
@@ -225,14 +229,14 @@ TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct) {
     pack.build(stream, nb, nullptr, nullptr);
 
     double *d_P = nullptr, *d_M = nullptr;
-    check_cuda(cudaMalloc(&d_P, 4 * sizeof(double)), "P");
-    check_cuda(cudaMalloc(&d_M, 4 * sizeof(double)), "M");
-    check_cuda(
-        cudaMemcpy(d_P, P.data(), 4 * sizeof(double), cudaMemcpyHostToDevice),
-        "H2D P");
-    check_cuda(
-        cudaMemcpy(d_M, M.data(), 4 * sizeof(double), cudaMemcpyHostToDevice),
-        "H2D M");
+    check_cuda(cudaMalloc(&d_P, count * sizeof(double)), "P");
+    check_cuda(cudaMalloc(&d_M, count * sizeof(double)), "M");
+    check_cuda(cudaMemcpy(d_P, P.data(), count * sizeof(double),
+                          cudaMemcpyHostToDevice),
+               "H2D P");
+    check_cuda(cudaMemcpy(d_M, M.data(), count * sizeof(double),
+                          cudaMemcpyHostToDevice),
+               "H2D M");
 
     double* d_out = nullptr;
     check_cuda(cudaMalloc(&d_out, sizeof(double)), "energy");

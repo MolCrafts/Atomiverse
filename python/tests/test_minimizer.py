@@ -284,7 +284,10 @@ if hasattr(_cpp, "_CudaMinimize"):
             opt.set_optimizer(av.CG(fixed_fletcher_reeves=True))
 
     @pytest.mark.parametrize("optimizer_first", [True, False])
-    @pytest.mark.parametrize("optimizer", [av.CG(fixed_fletcher_reeves=True), av.FIRE()])
+    @pytest.mark.parametrize(
+        "optimizer",
+        [av.CG(fixed_fletcher_reeves=True), av.FIRE(), av.JointIsotropicRelax()],
+    )
     def test_cuda_lj_requires_lbfgs(optimizer_first, optimizer) -> None:
         opt = Minimize(device="cuda")
         pair = LJCut(1, 1, 3)
@@ -298,10 +301,27 @@ if hasattr(_cpp, "_CudaMinimize"):
                 opt.set_optimizer(optimizer)
             opt.set_optimizer(LBFGS())
 
+    def test_cuda_joint_rejection_preserves_state():
+        opt = Minimize(device="cuda", units="lj")
+        with pytest.raises(ValueError, match="positive finite step"):
+            opt.set_optimizer(av.JointIsotropicRelax(atom_step=0))
+        opt.set_optimizer(av.JointIsotropicRelax())
+        opt.set_evaluator(BondHarmonic([2], [2.25]))
+        frame = _periodic_bond()
+        frame["atoms"].insert("fixed", np.array([1, 0], dtype=np.int32))
+        with pytest.raises(RuntimeError, match="atoms.fixed"):
+            opt.run(frame, 1)
+        np.testing.assert_array_equal(frame["atoms"]["x"], [0, 14])
+        np.testing.assert_array_equal(frame.box.matrix, 16 * np.eye(3))
+
     def test_cuda_cell_registration() -> None:
         opt = Minimize(device="cuda")
-        with pytest.raises(TypeError, match="StressConverged"):
-            opt.add_criterion(av.PressureConverged())
+        opt.add_criterion(av.PressureConverged())
+        opt.set_optimizer(LBFGS())
+        opt.set_evaluator(BondHarmonic([2], [2.25]))
+        with pytest.raises(ValueError, match="cell optimizer"):
+            opt.run(_periodic_bond(), 1)
+        opt = Minimize(device="cuda")
         with pytest.raises(ValueError, match="at least one axis"):
             opt.add_criterion(
                 av.StressConverged(check_x=False, check_y=False, check_z=False)
@@ -360,9 +380,17 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
     @pytest.mark.parametrize("optimizer_first", [True, False])
     @pytest.mark.parametrize(
         "optimizer",
-        [av.CG(fixed_fletcher_reeves=True), av.FIRE(), av.AnisotropicCellRelax(), LBFGS()],
+        [
+            av.CG(fixed_fletcher_reeves=True),
+            av.FIRE(),
+            av.AnisotropicCellRelax(),
+            av.JointIsotropicRelax(),
+            LBFGS(),
+        ],
     )
-    def test_cuda_rejects_electronic_evaluators(method, optimizer_first, optimizer) -> None:
+    def test_cuda_rejects_electronic_evaluators(
+        method, optimizer_first, optimizer
+    ) -> None:
         from atomiverse.minimizer import SteepestDescent
 
         opt = Minimize(device="cuda")
@@ -711,7 +739,36 @@ def test_joint_isotropic_relax_is_accepted_as_an_optimizer() -> None:
     assert Minimize().set_optimizer(optimizer) is not None
 
 
-def test_joint_isotropic_relax_scales_the_atomic_step() -> None:
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
+)
+@pytest.mark.parametrize("gain,edge", [(0, 16), (384, 17), (1024, 18)])
+def test_joint_periodic_pressure_step(device, gain, edge):
+    # Wxx = 2. Subtracting the target leaves 1/(3V) before division by B.
+    opt = Minimize(device=device, units="lj")
+    opt.set_optimizer(
+        av.JointIsotropicRelax(
+            P_target=1 / 12288,
+            alpha0=gain,
+            atom_step=0.125,
+            bulk_mod=0.5,
+            max_scale=0.125,
+        )
+    )
+    opt.set_evaluator(BondHarmonic([2], [2.25]))
+    opt.add_criterion(av.PressureConverged(ptol=1e-12))
+    frame = _periodic_bond()
+    opt.run(frame, 1)
+    np.testing.assert_array_equal(frame.box.matrix, edge * np.eye(3))
+    np.testing.assert_array_equal(
+        frame["atoms"]["x"], np.array([0.125, 13.875]) * edge / 16
+    )
+
+
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
+)
+def test_joint_isotropic_relax_scales_the_atomic_step(device) -> None:
     """The affine map acts on both displaced endpoints, reaching exact rest."""
     from atomiverse.minimizer import JointIsotropicRelax
 
@@ -723,7 +780,7 @@ def test_joint_isotropic_relax_scales_the_atomic_step() -> None:
         bonds.insert(key, np.array([value], dtype=np.uint32))
     frame["bonds"] = bonds
 
-    opt = Minimize(device="cpu", units="lj")
+    opt = Minimize(device=device, units="lj")
     opt.set_optimizer(JointIsotropicRelax(atom_step=0.125, alpha0=384, max_scale=0.125))
     opt.set_evaluator(BondHarmonic([2], [2.53125]))
     result = opt.run(frame, 1)

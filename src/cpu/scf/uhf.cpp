@@ -78,26 +78,8 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
             + ")");
 
     using Spin = SlaterDeterminant::Spin;
-    struct RestoreState {
-        UHF& method;
-        MomStyle style;
-        RealMatrix alpha, beta;
-        Frame& frame;
-        double energy = frame.meta.get(kEnergy);
-        double electronic = frame.meta.get(kEnergyElectronic);
-        bool accepted = false;
-        ~RestoreState() {
-            if (!accepted) {
-                *method.has_result_sp_ = false;
-                frame.meta.get(kEnergy) = energy;
-                frame.meta.get(kEnergyElectronic) = electronic;
-            }
-            method.mom = style;
-            method.mom_ref_C_alpha_ = std::move(alpha);
-            method.mom_ref_C_beta_ = std::move(beta);
-        }
-    } restore{*this, mom, std::move(mom_ref_C_alpha_),
-              std::move(mom_ref_C_beta_), frame};
+    PromotionScope restore{*this, mom, std::move(mom_ref_C_alpha_),
+                           std::move(mom_ref_C_beta_), frame};
     mom = MomStyle::Off;
 
     // Closed-shell counts: warm-start UHF from a fresh RHF density so the
@@ -129,16 +111,9 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
             + stop_reason() + ")");
     }
     const double e_gs = energy();
-    SlaterDeterminant det_ex =
-        determinant().with_occupation(Spin::alpha, from, to);
-
-    // Non-Aufbau density seed + frozen (IMOM) / live (MOM) reference.
+    const int ground_iterations = iterations();
     SCFInitialGuess seed;
-    seed.P_alpha = det_ex.density(Spin::alpha);
-    seed.P_beta = det_ex.density(Spin::beta);
-    seed.has_alpha = true;
-    seed.has_beta = true;
-    set_mom_reference(det_ex);
+    prepare_promotion_(from, to, seed);
     mom = style;
     run(frame, &seed);
     if (!converged())
@@ -147,6 +122,7 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
             + stop_reason() + ")");
 
     DeltaScfResult out;
+    out.ground_iterations = ground_iterations;
     out.e_ground = e_gs;
     out.e_excited = energy();
     out.delta_e_ev = (out.e_excited - out.e_ground) * units::kHartreeInEv;

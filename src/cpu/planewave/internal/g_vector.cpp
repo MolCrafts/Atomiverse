@@ -5,6 +5,8 @@
 #include "atomiverse/core/units.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 
 namespace ATV {
 namespace cpu {
@@ -12,13 +14,22 @@ namespace pw {
 namespace internal {
 
 GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
-                                const Vec3& k) {
+                                const Vec3& k, int max_points) {
     auto recip = cell_bohr.recip_cell();
     Vec3 b0{recip(0, 0), recip(1, 0), recip(2, 0)};
     Vec3 b1{recip(0, 1), recip(1, 1), recip(2, 1)};
     Vec3 b2{recip(0, 2), recip(1, 2), recip(2, 2)};
 
     AccReal gmax = std::sqrt(AccReal(2) * ecut);
+    constexpr auto limit = std::numeric_limits<int>::max();
+    AccReal points = 1;
+    for (const auto& b : {b0, b1, b2}) {
+        const auto radius = gmax / b.norm();
+        points *= 2 * (std::floor(radius) + 2);
+        if (!std::isfinite(points) || points > max_points)
+            throw std::invalid_argument(
+                "PW reciprocal mesh exceeds integer range");
+    }
     int hmax = static_cast<int>(gmax / b0.norm()) + 1;
     int kmax = static_cast<int>(gmax / b1.norm()) + 1;
     int lmax = static_cast<int>(gmax / b2.norm()) + 1;
@@ -41,6 +52,9 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
         const AccReal fi =
             (A(0, i) * k[0] + A(1, i) * k[1] + A(2, i) * k[2]) / two_pi;
         const AccReal hw = gmax * an / two_pi;
+        if (!(std::abs(fi) + hw < limit / 2 - 4))
+            throw std::invalid_argument(
+                "PW reciprocal index exceeds integer range");
         lo[i] = static_cast<int>(std::floor(-fi - hw)) - 1;
         hi[i] = static_cast<int>(std::ceil(-fi + hw)) + 1;
     }
@@ -87,20 +101,12 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut,
         lmax = std::max(lmax, std::abs(t.li));
     }
 
+    if (2 * (hmax + 1) > max_points / (2 * (kmax + 1)) / (2 * (lmax + 1)))
+        throw std::invalid_argument("PW FFT mesh exceeds integer range");
     // FFT grid dimensions: must be even (FFTW requirement)
-    int nx = 2 * (hmax + 1);
-    int ny = 2 * (kmax + 1);
-    int nz = 2 * (lmax + 1);
-    if (nx % 2)
-        ++nx;
-    if (ny % 2)
-        ++ny;
-    if (nz % 2)
-        ++nz;
-    result.nx = nx;
-    result.ny = ny;
-    result.nz = nz;
-
+    result.nx = 2 * (hmax + 1);
+    result.ny = 2 * (kmax + 1);
+    result.nz = 2 * (lmax + 1);
     return result;
 }
 

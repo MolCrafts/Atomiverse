@@ -35,19 +35,27 @@ TEST(ElectrodeChargeObserver, LaunchMatchesOwnedCpuTotalsAfterChargeChange) {
     host.set_nlocal(513);
     frame.n_atoms_ = 513;
     const std::vector<int> types{4, 7, 1, 2};
-    cpu::ElectrodeChargeObserver cpu_obs(types);
-    ATV::cuda::ElectrodeChargeObserver obs(types);
+    cpu::ElectrodeChargeObserver cpu_obs(types, 1);
+    ATV::cuda::ElectrodeChargeObserver obs(types, 1);
     cpu::Context cpu_ctx;
     ATV::cuda::Context ctx;
     ctx.md.dynamic_charges = true;
+    thrust::device_vector<long long> clock(1);
+    ctx.device_step = clock.data().get();
     obs.build({ctx, frame});
     for (int step = 0; step < 2; ++step) {
+        cpu_obs.prepare(1, step != 0);
+        obs.prepare(1, step != 0);
+        clock[0] = step;
+        obs.setup_output({ctx, frame, 0, step});
         host.span(kAtom_charge)[0] = -0.5 * step;
         ATV::cuda::update_inputs(host, frame, InputChange::Charge);
         cpu_obs.launch({cpu_ctx, host, 0, step});
         obs.launch({ctx, frame, 0, step});
         obs.on_retrieve({ctx, frame});
         EXPECT_EQ(obs.total_charges(), cpu_obs.total_charges());
+        EXPECT_EQ(obs.sample_steps(), cpu_obs.sample_steps());
+        EXPECT_EQ(obs.sample_charges(), cpu_obs.sample_charges());
     }
     obs.destroy({ctx, frame});
     ATV::cuda::destroy(frame);

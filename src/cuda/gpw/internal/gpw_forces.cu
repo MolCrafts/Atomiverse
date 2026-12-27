@@ -42,7 +42,7 @@ __global__ void grid_veff_force_kernel(
     const int* __restrict__ cbg_fu, const double* __restrict__ cbg_fv,
     const int* __restrict__ g2a, const double* __restrict__ veff,
     const double* __restrict__ P, const int* __restrict__ owner,
-    double* __restrict__ forces) {
+    ScatterSum forces) {
     const int ad = static_cast<int>(blockIdx.x) * blockDim.x
                    + static_cast<int>(threadIdx.x);
     if (ad >= n_active_d)
@@ -67,7 +67,7 @@ __global__ void grid_veff_force_kernel(
         for (std::size_t ib = cs; ib < ce; ++ib)
             pchi += Pu[cbg_fu[ib]] * cbg_fv[ib];
         const double f = -scale * chi_dmu * pchi;
-        atomicAdd(forces + 3 * owner[u] + k, f);
+        forces.add(3 * owner[u] + k, f);
     }
 }
 
@@ -77,7 +77,7 @@ __global__ void ionic_hf_kernel(int n_atoms, long npts, double w, int n0,
                                 double o0, double o1, double o2, bool periodic,
                                 const DeviceForceAtom* __restrict__ atoms,
                                 const double* __restrict__ v_es,
-                                double* __restrict__ forces) {
+                                ScatterSum forces) {
     const long ntot = npts;
     for (int A = 0; A < n_atoms; ++A) {
         const DeviceForceAtom a = atoms[A];
@@ -120,9 +120,9 @@ __global__ void ionic_hf_kernel(int n_atoms, long npts, double w, int n0,
             __syncthreads();
         }
         if (threadIdx.x == 0) {
-            atomicAdd(forces + 3 * A + 0, w * s[0][0]);
-            atomicAdd(forces + 3 * A + 1, w * s[1][0]);
-            atomicAdd(forces + 3 * A + 2, w * s[2][0]);
+            forces.add(3 * A + 0, w * s[0][0]);
+            forces.add(3 * A + 1, w * s[1][0]);
+            forces.add(3 * A + 2, w * s[2][0]);
         }
         __syncthreads();
     }
@@ -135,7 +135,7 @@ __global__ void local_pp_hf_kernel(int n_atoms, long npts, double w, int n0,
                                    bool periodic,
                                    const DeviceForceAtom* __restrict__ atoms,
                                    const double* __restrict__ rho,
-                                   double* __restrict__ forces) {
+                                   ScatterSum forces) {
     for (int A = 0; A < n_atoms; ++A) {
         const DeviceForceAtom a = atoms[A];
         if (a.n_cloc <= 0 || !(a.rloc > 0.0))
@@ -179,9 +179,9 @@ __global__ void local_pp_hf_kernel(int n_atoms, long npts, double w, int n0,
             __syncthreads();
         }
         if (threadIdx.x == 0) {
-            atomicAdd(forces + 3 * A + 0, w * s[0][0]);
-            atomicAdd(forces + 3 * A + 1, w * s[1][0]);
-            atomicAdd(forces + 3 * A + 2, w * s[2][0]);
+            forces.add(3 * A + 0, w * s[0][0]);
+            forces.add(3 * A + 1, w * s[1][0]);
+            forces.add(3 * A + 2, w * s[2][0]);
         }
         __syncthreads();
     }
@@ -194,21 +194,24 @@ void accumulate_grid_veff_forces_device(const CollocateGridDesc& grid,
                                         const DeviceCbgView& cbgd,
                                         const double* d_veff, const double* d_P,
                                         int nb, const int* d_owner,
-                                        double* d_forces, cudaStream_t stream) {
+                                        double* d_forces, cudaStream_t stream,
+                                        unsigned long long* fraction) {
     if (cbgd.n_active <= 0 || nb <= 0)
         return;
     const double w = grid.weight();
     const int grid_dim = (cbgd.n_active + kBlock - 1) / kBlock;
     grid_veff_force_kernel<<<grid_dim, kBlock, 0, stream>>>(
         cbgd.n_active, w, nb, cbgd.gidx, cbgd.off, cbgd.fu, cbgd.fv, cbg.off,
-        cbg.fu, cbg.fv, cbg.g2a, d_veff, d_P, d_owner, d_forces);
+        cbg.fu, cbg.fv, cbg.g2a, d_veff, d_P, d_owner,
+        ScatterSum{d_forces, fraction});
 }
 
 void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid,
                                        const DeviceForceAtom* d_atoms,
                                        int n_atoms, const double* d_v_es,
                                        bool periodic, double* d_forces,
-                                       cudaStream_t stream) {
+                                       cudaStream_t stream,
+                                       unsigned long long* fraction) {
     if (n_atoms <= 0)
         return;
     const long npts = grid.npts();
@@ -223,14 +226,15 @@ void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid,
     ionic_hf_kernel<<<grid_dim, kBlock, 0, stream>>>(
         n_atoms, npts, w, grid.n[0], grid.n[1], grid.n[2], grid.L[0], grid.L[1],
         grid.L[2], grid.origin[0], grid.origin[1], grid.origin[2], periodic,
-        d_atoms, d_v_es, d_forces);
+        d_atoms, d_v_es, ScatterSum{d_forces, fraction});
 }
 
 void accumulate_local_pp_hf_forces_device(const CollocateGridDesc& grid,
                                           const DeviceForceAtom* d_atoms,
                                           int n_atoms, const double* d_rho,
                                           bool periodic, double* d_forces,
-                                          cudaStream_t stream) {
+                                          cudaStream_t stream,
+                                          unsigned long long* fraction) {
     if (n_atoms <= 0)
         return;
     const long npts = grid.npts();
@@ -244,7 +248,7 @@ void accumulate_local_pp_hf_forces_device(const CollocateGridDesc& grid,
     local_pp_hf_kernel<<<grid_dim, kBlock, 0, stream>>>(
         n_atoms, npts, w, grid.n[0], grid.n[1], grid.n[2], grid.L[0], grid.L[1],
         grid.L[2], grid.origin[0], grid.origin[1], grid.origin[2], periodic,
-        d_atoms, d_rho, d_forces);
+        d_atoms, d_rho, ScatterSum{d_forces, fraction});
 }
 
 } // namespace internal
@@ -281,25 +285,26 @@ void validate_compact_grid(const cpu::gpw::CompactBasisGrid& grid, int nfunc) {
 }
 
 // Independent immutable entries stream through contiguous memory. Each thread
-// contracts one entry with device P/W; atom-lane sums use native FP64 atomics.
+// contracts one entry with device P/W; each force lane keeps its fractional carry.
 // Grid stride covers long sparse lists with fixed launch dimensions and tails.
 __global__ void ao_force_entries_kernel(const AoForceEntry* entries,
                                         std::size_t count, const double* P,
-                                        const double* W, double* forces) {
+                                        const double* W, ScatterSum forces) {
     for (std::size_t i =
              static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
          i < count; i += static_cast<std::size_t>(blockDim.x) * gridDim.x) {
         const auto entry = entries[i];
-        atomicAdd(forces + entry.force_lane,
-                  entry.overlap * W[entry.matrix_index]
-                      + entry.one_body * P[entry.matrix_index]);
+        forces.add(entry.force_lane,
+                   entry.overlap * W[entry.matrix_index]
+                       + entry.one_body * P[entry.matrix_index]);
     }
 }
 // One thread owns a canonical pair and computes the radial force on device.
 // Self-image separations change with strain but not with an atom translation:
 // their energy/virial are retained by the shared model, their atomic force is 0.
 __global__ void core_overlap_force_kernel(const gaussian_core::Pair* pairs,
-                                          std::size_t count, double* forces) {
+                                          std::size_t count,
+                                          ScatterSum forces) {
     for (std::size_t i =
              static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
          i < count; i += static_cast<std::size_t>(blockDim.x) * gridDim.x) {
@@ -309,8 +314,8 @@ __global__ void core_overlap_force_kernel(const gaussian_core::Pair* pairs,
         const auto value = gaussian_core::evaluate_pair(pair);
         for (int k = 0; k < 3; ++k) {
             const double f = value.force_over_r * pair.displacement[k];
-            atomicAdd(forces + 3 * pair.atom_a + k, f);
-            atomicAdd(forces + 3 * pair.atom_b + k, -f);
+            forces.add(3 * pair.atom_a + k, f);
+            forces.add(3 * pair.atom_b + k, -f);
         }
     }
 }
@@ -328,6 +333,7 @@ struct GpwForceWorkspace::Impl {
     gaussian_core::Pair* core_pairs = nullptr;
     std::size_t core_count = 0;
     double* force = nullptr;
+    unsigned long long* fraction = nullptr;
     double* rho = nullptr;
     double weight = 0;
     std::array<void*, 20> allocations{};
@@ -379,6 +385,9 @@ struct GpwForceWorkspace::Impl {
         weight = input.weight;
         upload_basis(input, cbg);
         rho = allocate<double>(input.npts, true);
+        // Projection and force scatters run in sequence on this stream.
+        fraction =
+            allocate<unsigned long long>(std::max(nb * nb, 3 * na), true);
     }
 };
 GpwForceWorkspace::GpwForceWorkspace() = default;
@@ -420,9 +429,9 @@ void GpwForceWorkspace::build(
     for (std::size_t a = 0; a < cbg.gidx.size(); ++a)
         g2a[static_cast<std::size_t>(cbg.gidx[a])] = static_cast<int>(a);
     auto candidate = std::make_unique<Impl>();
+    candidate->na = static_cast<int>(atoms.size());
     candidate->prepare_density(cbg, nb, stream);
     candidate->grid = grid;
-    candidate->na = static_cast<int>(atoms.size());
     candidate->upload_basis(cbgd, candidate->cbgd);
     candidate->cbg.g2a = candidate->upload(g2a);
     candidate->owner = candidate->upload(owner);
@@ -471,10 +480,17 @@ void GpwForceWorkspace::integrate(const double* veff, double* V) const {
                 "zero compact potential");
     if (!state.cbg.n_active)
         return;
+    const ScatterSum sum{V, state.fraction};
+    force_check(cudaMemsetAsync(state.fraction, 0, nn * sizeof(*state.fraction),
+                                state.stream),
+                "zero compact potential residuals");
     compact_potential_kernel<<<(state.cbg.n_active - 1) / compact_warps + 1,
                                dim3(32, compact_warps), 0, state.stream>>>(
-        state.cbg, state.nb, state.weight, veff, V);
+        state.cbg, state.nb, state.weight, veff, sum);
     force_check(cudaGetLastError(), "compact potential projection");
+    finish_scatter<<<(nn + kBlock - 1) / kBlock, kBlock, 0, state.stream>>>(sum,
+                                                                            nn);
+    force_check(cudaGetLastError(), "finish compact potential");
     complete_symmetric_kernel<<<(nn + kBlock - 1) / kBlock, kBlock, 0,
                                 state.stream>>>(state.nb, V);
     force_check(cudaGetLastError(), "complete compact potential");
@@ -491,33 +507,41 @@ void GpwForceWorkspace::evaluate(const double* P, const double* W,
     force_check(cudaMemsetAsync(state.force, 0, 3 * state.na * sizeof(double),
                                 state.stream),
                 "initialize resident forces");
+    force_check(cudaMemsetAsync(state.fraction, 0,
+                                3 * state.na * sizeof(unsigned long long),
+                                state.stream),
+                "initialize force residuals");
+    const ScatterSum sum{state.force, state.fraction};
     if (state.ao_count) {
         const auto blocks = static_cast<unsigned>(
             std::min<std::size_t>((state.ao_count + 255) / 256, 65535));
         ao_force_entries_kernel<<<blocks, 256, 0, state.stream>>>(
-            state.ao, state.ao_count, P, W, state.force);
+            state.ao, state.ao_count, P, W, sum);
         force_check(cudaGetLastError(), "resident AO force contraction");
     }
     accumulate_grid_veff_forces_device(state.grid, state.cbg, state.cbgd, veff,
                                        P, state.nb, state.owner, state.force,
-                                       state.stream);
+                                       state.stream, state.fraction);
     accumulate_ionic_hf_forces_device(state.grid, state.atoms, state.na, v_es,
                                       state.grid.periodic, state.force,
-                                      state.stream);
+                                      state.stream, state.fraction);
     if (local_pp_on_grid) {
         collocate(P);
-        accumulate_local_pp_hf_forces_device(state.grid, state.atoms, state.na,
-                                             state.rho, state.grid.periodic,
-                                             state.force, state.stream);
+        accumulate_local_pp_hf_forces_device(
+            state.grid, state.atoms, state.na, state.rho, state.grid.periodic,
+            state.force, state.stream, state.fraction);
     }
     force_check(cudaGetLastError(), "resident grid-force launches");
     if (state.core_count) {
         const auto blocks = static_cast<unsigned>(
             std::min<std::size_t>((state.core_count + 255) / 256, 65535));
         core_overlap_force_kernel<<<blocks, 256, 0, state.stream>>>(
-            state.core_pairs, state.core_count, state.force);
+            state.core_pairs, state.core_count, sum);
         force_check(cudaGetLastError(), "resident Gaussian-core pair forces");
     }
+    finish_scatter<<<(3 * state.na + 255ULL) / 256, 256, 0, state.stream>>>(
+        sum, 3 * state.na);
+    force_check(cudaGetLastError(), "finish resident forces");
 }
 const double* GpwForceWorkspace::d_forces() const {
     return impl_ ? impl_->force : nullptr;

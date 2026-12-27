@@ -147,6 +147,9 @@ _OPTIMIZER_TYPES: tuple[type, ...] = (
     _cpp.JointIsotropicRelax,
 )
 
+if hasattr(_cpp, "EigenvectorFollowing"):
+    _OPTIMIZER_TYPES += (_cpp.EigenvectorFollowing,)
+
 # Criterion types accepted by add_criterion, likewise unconditional
 # (`cpu/driver/criteria.h` is part of the driver, not of a method domain).
 _CRITERION_TYPES: tuple[type, ...] = (
@@ -154,6 +157,9 @@ _CRITERION_TYPES: tuple[type, ...] = (
     _cpp.PressureConverged,
     _cpp.StressConverged,
 )
+
+if hasattr(_cpp, "SaddleConverged"):
+    _CRITERION_TYPES += (_cpp.SaddleConverged,)
 
 _PHASE_DISPATCH: dict[type, str] = {
     _cpp.PairLJCut: "add_pair_lj_cut",
@@ -195,8 +201,11 @@ class Minimize:
         harmonic bonds with LBFGS, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
         For orthorhombic harmonic bonds, use AnisotropicCellRelax with
-        StressConverged. The relax and check masks are independent. Combining
-        electronic evaluators with CUDA LBFGS, CG, FIRE or AnisotropicCellRelax
+        StressConverged. The relax and check masks are independent.
+        JointIsotropicRelax scales the displaced atoms and the box together.
+        Add PressureConverged and ForceConverged for simultaneous convergence.
+        Both cell optimizers require periodic harmonic bonds on CUDA. Combining
+        electronic evaluators with CUDA LBFGS, CG, FIRE or either cell optimizer
         raises ValueError in either registration order. For PairLJCut use
         LBFGS and install a NeighborList with set_neighbor.
     """
@@ -229,6 +238,10 @@ class Minimize:
     def set_optimizer(self, component: object) -> Minimize:
         """Install the optimizer (``Minimize::set_optimizer``).
 
+        For a saddle, install an EigenvectorFollowing search with its
+        set_force_fn callback and add SaddleConverged(search). Match the
+        Frame units and use no additional components.
+
         The slot is singular — ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
         variable-cell relaxers are alternatives. Pair a cell relaxer with
         ``PressureConverged`` or ``StressConverged``. For joint relaxation,
@@ -245,10 +258,11 @@ class Minimize:
                     _cpp.FIRE,
                     _cpp._CudaSteepestDescent,
                     _cpp.AnisotropicCellRelax,
+                    _cpp.JointIsotropicRelax,
                 ),
             ):
                 raise TypeError(
-                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG or AnisotropicCellRelax"
+                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG, AnisotropicCellRelax or JointIsotropicRelax"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
@@ -268,6 +282,12 @@ class Minimize:
         accepts — one shared dispatch table — so a bonded force field, an
         Ewald split, a semiempirical method or plane-wave DFT all drive a
         geometry optimization.
+
+        Local fixed-cell runs with ``QmmmMechanical`` read ``atoms.qm``,
+        ``type_id``, ``atomic_number`` and ``charge``. The optional int32
+        ``atoms.fixed`` mask independently freezes selected coordinates.
+        Cell optimizers and pressure or stress criteria raise ``RuntimeError``
+        at setup because this coupling provides no cell virial.
 
         Native Gaussian methods and ``DFTB2`` are borrowed and kept alive by
         the driver, with diagnostics on the original object. Their current
@@ -309,11 +329,6 @@ class Minimize:
         All convergence requirements must pass on the same step. A stop
         request takes precedence even when all requirements pass.
         """
-        if self.device == "cuda" and type(criterion) not in (
-            _cpp.ForceConverged,
-            _cpp.StressConverged,
-        ):
-            raise TypeError("CUDA Minimize supports ForceConverged or StressConverged")
         if type(criterion) not in _CRITERION_TYPES:
             supported = ", ".join(t.__name__ for t in _CRITERION_TYPES)
             raise TypeError(
@@ -444,3 +459,31 @@ __all__ = [
     "MinimizeResult",
     "PhaseBuilder",
 ]
+
+if hasattr(_cpp, "MinimaHopping"):
+    class MinimaHopping(_cpp.MinimaHopping):
+        """Search isolated systems by NVE escapes and fixed-cell quenches.
+
+        Use run(frame, attempts, directions=None) to write the best accepted
+        minimum and return the accepted count. Supply one velocity Frame per
+        attempt in unchanged tag order or omit directions for seeded draws.
+        Omit the box for isolated clusters, including those using NeighborList.
+        Time, energy and distance parameters use the local minimizer's units.
+        """
+
+        def __init__(
+            self, local: Minimize, timestep: float, escape_energy: float,
+            threshold: float, mdmin: int = 1, max_md_steps: int = 10000,
+            max_iter: int = 500, seed: int = 0, beta1: float = 1.1,
+            beta2: float = 1.1, beta3: float = 1 / 1.1, alpha1: float = 0.98,
+            alpha2: float = 1 / 0.98, energy_tol: float = 1e-8,
+            distance_tol: float = 1e-5,
+        ) -> None:
+            if not isinstance(local, Minimize) or local.device != "cpu":
+                raise TypeError("MinimaHopping requires a CPU Minimize")
+            super().__init__(
+                local._cpp, timestep, escape_energy, threshold, mdmin, max_md_steps,
+                max_iter, seed, beta1, beta2, beta3, alpha1, alpha2, energy_tol, distance_tol,
+            )
+
+    __all__.append("MinimaHopping")

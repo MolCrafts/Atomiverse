@@ -205,8 +205,11 @@ void KpointDiisEigenDevice::build(cudaStream_t stream, int nk, int n, int max_m,
                    "malloc H_hist");
         check_cuda(ATV::cuda::device_malloc(&d_e_hist_, e_bytes),
                    "malloc e_hist");
-        check_cuda(ATV::cuda::device_malloc(&d_c_, pulay_bytes(max_vectors_)),
-                   "allocate Pulay workspace");
+        check_cuda(
+            ATV::cuda::device_malloc(&d_c_, pulay_bytes(max_vectors_)
+                                                + sizeof(double) * max_vectors_
+                                                      * grid_size(2 * mm)),
+            "allocate Pulay workspace");
         check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_),
                    "initialize Pulay history");
         check_cuda(cudaMemsetAsync(d_H_hist_, 0, h_bytes, stream_),

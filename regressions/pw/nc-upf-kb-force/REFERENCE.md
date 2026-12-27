@@ -62,7 +62,10 @@ c_{bi} = Σ_G β_i(G)* ψ_b(G), q = G + k and ∂β_i/∂R_α = −i q_α β_i,
     F_α = 2 Σ_b w_k f_b Σ_ij D_ij Im[c_{bi}* S_{bjα}],  S_{bjα} = Σ_G q_α β_j(G)* ψ_b(G)
 
 including off-diagonal same-l D_ij. CPU force-only requests use
-`accumulate_nl_forces_k` (one complex GEMM per projector panel); combined
+`accumulate_nl_forces_k` with two complex GEMMs per projector panel. The first
+forms c and the second forms Ψ diag(2 w f) (Dc)†. Summing over bands first
+lets all axes share the same imaginary part per mode and channel, at
+O(bands × channels × modes) cost. Combined
 force+stress requests form S inside `nonlocal_frozen_virial` from the
 virial's own overlaps. CUDA forms the weighted band adjoint
 A = Ψ diag(w f) (Dc)† once and contracts it with q β for forces and with the

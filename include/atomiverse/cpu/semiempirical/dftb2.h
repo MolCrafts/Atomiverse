@@ -209,6 +209,9 @@ class DFTB2 : public cpu::Semiempirical,
     const int charge;
     /// @brief Spin multiplicity 2S+1 (dimensionless). Default 1 = closed shell.
     const int multiplicity;
+    /// @brief Electronic temperature [K].
+    const double electronic_temperature;
+
     /// @brief Opt-in Grimme DFT-D3 with Becke–Johnson damping (two-body).
     bool d3 = false;
     /// @brief When true with `d3`, lattice-sum D3 over the orthorhombic box.
@@ -289,15 +292,30 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Use full symmetric W [Ha] for open-shell mio clusters.
     /// Each atom contributes half the quadratic form of its Mulliken shell
-    /// spins [e] with W converted to eV. Closed shells ignore this flag.
-    /// Periodic open shells and triplet TD require the default false.
+    /// spins [e] with W converted to eV. Closed shells ignore this flag at 0 K.
+    /// Positive electronic temperatures, periodic open shells and triplet TD
+    /// require the default false.
     bool shell_resolved_spin = false;
 
     /// @brief SCC-DFTB2.
     /// @param sk_set Slater–Koster parameter set.
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
-    explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1);
+    /// @param electronic_temperature Restricted molecular Fermi temperature [K].
+    explicit DFTB2(DftbSkSet sk_set, int charge = 0, int multiplicity = 1,
+                   double electronic_temperature = 0);
+    /// @brief Restricted Gamma occupations.
+    /// @return Electrons per orbital, empty outside restricted Gamma.
+    const std::vector<double>& occupations() const { return occupations_; }
+    /// @brief Sum of restricted occupations.
+    /// @return Electron count [e].
+    double electron_count() const;
+    /// @brief Electronic entropy.
+    /// @return Entropy in units of kB.
+    double entropy() const { return entropy_; }
+    /// @brief Total energy before entropy subtraction.
+    /// @return Internal energy [eV].
+    double internal_energy() const { return internal_energy_; }
     /// @brief Release the SCC plan before its private stage storage.
     ~DFTB2() override;
     /// @brief Transfer an unmounted method and its persistent SCC stages.
@@ -414,7 +432,7 @@ class DFTB2 : public cpu::Semiempirical,
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
     // as_embedding() default nullptr
 
-    /// @brief Last total energy E_elec+rep+disp [eV].
+    /// @brief Last Mermin free energy including repulsion and dispersion [eV].
     double last_energy() const { return energy_; }
 
     /// @brief Last D3(BJ) dispersion energy [eV] (0 when `d3` is false).
@@ -436,8 +454,8 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Last pair repulsive energy [eV] — DFTB+ `Repulsive energy`.
     ///
-    /// `last_energy() - last_e_rep()` is DFTB+'s `Total Electronic energy`
-    /// (before any D3 / +U add-on).
+    /// Without +U, DFTB+'s `Total Electronic energy` is
+    /// `internal_energy() - last_e_rep() - last_e_disp()`.
     double last_e_rep() const { return e_rep_; }
 
     /// @brief Last DFTB+U Dudarev correction [eV] (0 when all `u_eff` are 0).
@@ -535,6 +553,8 @@ class DFTB2 : public cpu::Semiempirical,
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
+    std::vector<double> occupations_;
+    double entropy_ = 0, internal_energy_ = 0;
     double energy_ = 0;
     double e_band_ = 0;
     double e_scc_ = 0;

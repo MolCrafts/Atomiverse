@@ -1202,9 +1202,10 @@ inline void dispatch_integrate_cx(int lp_z, int lb, int ub, int cmax,
 }
 
 template <bool Collocate>
-void ortho_cxyz_to_grid(const UniformGrid& grid, const double pc[3],
-                        double zetp, double radius, int lpx, int lpy, int lpz,
-                        int Ltot, double* cxyz, double* grid_io) {
+void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic,
+                        const double pc[3], double zetp, double radius, int lpx,
+                        int lpy, int lpz, int Ltot, double* cxyz,
+                        double* grid_io) {
     const double di = grid.L[2] / static_cast<double>(grid.n[2]);
     const double dj = grid.L[1] / static_cast<double>(grid.n[1]);
     const double dk = grid.L[0] / static_cast<double>(grid.n[0]);
@@ -1298,7 +1299,8 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, const double pc[3],
     int* secs[3] = {sec0, sec1, sec2};
     for (int d = 0; d < 3; ++d) {
         for (int k = -cmax; k <= cmax; ++k)
-            maps[d][k + cmax] = modulo(cubecenter[d] + k, n_atv[d]);
+            maps[d][k + cmax] = periodic ? modulo(cubecenter[d] + k, n_atv[d])
+                                         : cubecenter[d] + k;
         for (int kg = 2 * cmax; kg >= 0; --kg) {
             if (kg == 2 * cmax || maps[d][kg] != maps[d][kg + 1] - 1)
                 secs[d][kg] = 0;
@@ -1374,21 +1376,52 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, const double pc[3],
                 }
             }
 
-            const int lb = *sb++;
-            const int ub = 1 - lb;
+            const int start = *sb++;
+            const int lb = periodic ? start : std::max(start, -cubecenter[0]);
+            const int ub =
+                periodic ? 1 - start
+                         : std::min(1 - start, n_atv[0] - 1 - cubecenter[0]);
+            if (lb > ub)
+                continue;
             const long base0 = (static_cast<long>(kg1) * ny + jg1) * nz;
             const long base1 = (static_cast<long>(kg2) * ny + jg1) * nz;
             const long base2 = (static_cast<long>(kg1) * ny + jg2) * nz;
             const long base3 = (static_cast<long>(kg2) * ny + jg2) * nz;
 
+            // A reflected pair can straddle an isolated face. Contract only
+            // physical rows there, leaving the four-row SIMD path intact elsewhere.
+            const bool clipped =
+                !periodic
+                && (kg1 < 0 || kg2 >= n_atv[2] || jg1 < 0 || jg2 >= n_atv[1]);
+            if (clipped) {
+                for (int lane = 0; lane < 4; ++lane) {
+                    const int x = (lane & 1) ? kg2 : kg1;
+                    const int y = (lane & 2) ? jg2 : jg1;
+                    if (x < 0 || x >= n_atv[2] || y < 0 || y >= n_atv[1])
+                        continue;
+                    double* row = grid_io + (x * ny + y) * nz;
+                    for (int i = lb; i <= ub; ++i) {
+                        double& value = row[cubecenter[0] + i];
+                        for (int lz = 0; lz <= lp_z; ++lz) {
+                            const double p = pol_i[lz * pol_len + i + cmax];
+                            if constexpr (Collocate)
+                                value += cx[4 * lz + lane] * p;
+                            else
+                                cx[4 * lz + lane] += value * p;
+                        }
+                    }
+                }
+            }
             if constexpr (Collocate) {
-                dispatch_collocate_cx(lp_z, lb, ub, cmax, pol_len, pol_i, cx,
-                                      map0, sec0, base0, base1, base2, base3,
-                                      grid_io);
+                if (!clipped)
+                    dispatch_collocate_cx(lp_z, lb, ub, cmax, pol_len, pol_i,
+                                          cx, map0, sec0, base0, base1, base2,
+                                          base3, grid_io);
             } else {
-                dispatch_integrate_cx(lp_z, lb, ub, cmax, pol_len, pol_i, cx,
-                                      map0, sec0, base0, base1, base2, base3,
-                                      grid_io);
+                if (!clipped)
+                    dispatch_integrate_cx(lp_z, lb, ub, cmax, pol_len, pol_i,
+                                          cx, map0, sec0, base0, base1, base2,
+                                          base3, grid_io);
                 // Reverse cxy ← cx: skip zero pol (collocate already does).
                 for (int ly = 0; ly <= lp_y; ++ly) {
                     const double p1 = pol_j[ly * pol_len + (j1 + cmax)];
@@ -1521,8 +1554,8 @@ void collint_collocate_group(const UniformGrid& grid, const GridProduct* prods,
         fixed_radius >= 0
             ? fixed_radius
             : refine_radius(r_mag, cxyz, cxyz_n, prods[0].p, Ltot, eps);
-    ortho_cxyz_to_grid<true>(grid, prods[0].pc, prods[0].p, radius, lpx, lpy,
-                             lpz, Ltot, cxyz, rho);
+    ortho_cxyz_to_grid<true>(grid, prods[0].periodic, prods[0].pc, prods[0].p,
+                             radius, lpx, lpy, lpz, Ltot, cxyz, rho);
 }
 
 void collint_collocate_group_idx(const UniformGrid& grid,
@@ -1644,8 +1677,8 @@ void collint_collocate_group_idx(const UniformGrid& grid,
                                 cxyz);
     }
     const double radius = refine_radius(r_mag, cxyz, cxyz_n, g0.p, Ltot, eps);
-    ortho_cxyz_to_grid<true>(grid, g0.pc, g0.p, radius, lpx, lpy, lpz, Ltot,
-                             cxyz, rho);
+    ortho_cxyz_to_grid<true>(grid, g0.periodic, g0.pc, g0.p, radius, lpx, lpy,
+                             lpz, Ltot, cxyz, rho);
 }
 
 void collint_integrate_group(const UniformGrid& grid, const GridProduct* prods,
@@ -1669,8 +1702,9 @@ void collint_integrate_group(const UniformGrid& grid, const GridProduct* prods,
     ensure_I(static_cast<std::size_t>(cxyz_n));
     double* I = g_I.data();
     std::memset(I, 0, static_cast<std::size_t>(cxyz_n) * sizeof(double));
-    ortho_cxyz_to_grid<false>(grid, prods[0].pc, prods[0].p, radius, lpx, lpy,
-                              lpz, Ltot, I, const_cast<double*>(V));
+    ortho_cxyz_to_grid<false>(grid, prods[0].periodic, prods[0].pc, prods[0].p,
+                              radius, lpx, lpy, lpz, Ltot, I,
+                              const_cast<double*>(V));
     contract_group_from_I(prods, n, lpx, lpy, lpz, I, out_acc);
 }
 
@@ -1704,8 +1738,8 @@ void collint_integrate_group_idx(const UniformGrid& grid,
     ensure_I(static_cast<std::size_t>(cxyz_n));
     double* I = g_I.data();
     std::memset(I, 0, static_cast<std::size_t>(cxyz_n) * sizeof(double));
-    ortho_cxyz_to_grid<false>(grid, g0.pc, g0.p, radius, lpx, lpy, lpz, Ltot, I,
-                              const_cast<double*>(V));
+    ortho_cxyz_to_grid<false>(grid, g0.periodic, g0.pc, g0.p, radius, lpx, lpy,
+                              lpz, Ltot, I, const_cast<double*>(V));
     // Gather monoms into a temp contiguous buffer so the cab-style contract
     // can share one alpha table (MAIN-class shell tasks).
     thread_local std::vector<GridProduct> packed;

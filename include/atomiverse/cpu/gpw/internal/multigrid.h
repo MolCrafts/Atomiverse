@@ -153,6 +153,7 @@ struct GridProduct {
         ub = 0; ///< indices into ProductSet::prims (bra, ket cartesian prim).
     int level = 0; ///< assigned grid level (index into MultiGrid::levels).
     int t[3] = {0, 0, 0}; ///< ket image shift (lattice cells; bra stays home).
+    bool periodic = true; ///< Sum translated support across grid faces.
     int tcell = 0; ///< index of `t` in ProductSet::cells (Bloch phase lookup).
 };
 
@@ -233,10 +234,12 @@ struct ProductSet {
 /// @param periodic When true, expand lattice images of both factors; false
 ///        (isolated) uses the single in-box pair.
 /// @param screen_orbitals Use primitive orbital radii and common density/potential windows.
+/// @param mt_wrap_products Wrap home-pair support independently of image enumeration.
 ProductSet build_products(const MultiGrid& mg,
                           const std::vector<GridBasisFunction>& basis,
                           const double L[3], double rel_cutoff, double eps,
-                          bool periodic, bool screen_orbitals = false);
+                          bool periodic, bool screen_orbitals = false,
+                          bool mt_wrap_products = false);
 
 /// @brief Collocate every product assigned to one level into ρ_level, weighted by
 ///        the density matrix: ρ_level(r) += Σ_prod P[mu*nb+nu]·gweight·poly·

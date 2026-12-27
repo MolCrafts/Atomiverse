@@ -4,4 +4,4 @@ scope = "Force-normalized displacement followed by affine scaling, including zer
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public CPU Python and CPU/CUDA C++ Minimize replays against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. CPU comparison in benchmarks/compare/joint-relax-openmm. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."
+reason = "Public CPU/CUDA Python and C++ Minimize replays against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. CPU/OpenMM and CPU/CUDA comparisons in benchmarks/compare/joint-relax-openmm. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."

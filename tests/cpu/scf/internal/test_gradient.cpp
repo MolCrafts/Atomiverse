@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <stdexcept>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -58,6 +59,33 @@ cpu::scf::internal::ScfGradient make_grad(cpu::scf::SpinType spin) {
 }
 
 } // namespace
+
+TEST(ScfGradient, ComputeAtDensityPreservesRestrictedOccupiedRotations) {
+    using cpu::linalg::RealMatrix;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(50.0);
+    frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 2;
+    frame.span(kAtom_x)[1] = 1.0;
+    const IntegralWorkspace p{frame, BasisSet::STO3G};
+    // Both He2 bonding and antibonding orbitals are occupied. Rotating
+    // them makes the occupied Fock non-diagonal without changing P or W.
+    const double a = 1 / std::sqrt(2 * (1 + p.S(0, 1)));
+    const double b = 1 / std::sqrt(2 * (1 - p.S(0, 1)));
+    const RealMatrix canonical = {{a, b}, {a, -b}};
+    const RealMatrix rotated = {{0.8 * a + 0.6 * b, 0.8 * b - 0.6 * a},
+                                {0.8 * a - 0.6 * b, -0.8 * b - 0.6 * a}};
+    const RealMatrix fock = {{-1.0, -0.4}, {-0.4, -1.0}};
+    const auto rhf = make_grad(cpu::scf::SpinType::Restricted);
+    const auto ref =
+        rhf.compute_at_density(frame, p, canonical, fock, {}, {}, 0);
+    const auto actual =
+        rhf.compute_at_density(frame, p, rotated, fock, {}, {}, 0);
+    const RealMatrix zero = xt::zeros<double>({2, 2});
+    const auto no_pulay =
+        rhf.compute_at_density(frame, p, rotated, zero, {}, {}, 0);
+    EXPECT_GT(std::abs(ref.forces(0, 0) - no_pulay.forces(0, 0)), 1e-6);
+    EXPECT_LT(xt::amax(xt::abs(ref.forces - actual.forces))(), 1e-11);
+}
 
 /// I/def2-SVP + def2-ECP (Z_val = 25): the RHF ECP guard is removed (compute
 /// runs) and the single-atom gradient is zero — the FD dU/dR displaces shells
@@ -122,7 +150,6 @@ TEST(ScfGradient, ComputeRejectsNonSpinorDeterminantForGeneralizedSpin) {
 #include "../../../../tools/pyscf_oracle/pins/wb97m_gradient.h"
 #include "atomiverse/core/units.h"
 #include <algorithm>
-#include <cmath>
 
 namespace wb97m_gradient_test {
 using namespace ATV;
