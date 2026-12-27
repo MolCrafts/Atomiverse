@@ -169,8 +169,8 @@ Current surface:
   and `PairLJCut([LJTypeCoeff, ...], cutoff, ...)` is the per-type LJ form
   with weights and an `energy_shift` switch — the two kernels a molpy `lj/cut` + `coul/cut`
   force field translates to (see *Force fields from molpy*).
-- **Geometry optimization** — CPU `minimizer.Minimize` with three fixed-cell
-  optimizers (`LBFGS`, `CG`, `FIRE`), four variable-cell relaxers
+- **Geometry optimization** — CPU `minimizer.Minimize` with fixed-cell
+  optimizers (`LBFGS`, `CG`, `FIRE`, `SteepestDescent`), four variable-cell relaxers
   (`IsotropicCellRelax`, `AnisotropicCellRelax`, `TriclinicCellRelax`,
   `JointIsotropicRelax`) and independent loop policies — `ForceConverged`
   for a fixed cell, `PressureConverged` / `StressConverged` for a variable
@@ -191,7 +191,7 @@ Current surface:
   forces, cell stress and plane-wave Born-Oppenheimer MD (present when the
   `pw` module is built).
 - **Gaussian SCF** — the concrete mean-field methods `RHF`, `UHF`, `RKS`,
-  `UKS` for molecular Hartree-Fock and Kohn-Sham DFT (present when the `hf`
+  `UKS` and `ROKS` for molecular Hartree-Fock and Kohn-Sham DFT (present when the `hf`
   module is built).
 
 GPU minimization fails loud and remains deferred.
@@ -1072,19 +1072,16 @@ until the energy stops moving. The orbitals themselves are expanded in a
 fixed set of Gaussian functions, the **basis set**; a larger basis is more
 accurate and more expensive.
 
-Four methods, named by two choices. **R**estricted means the spin-up (α) and
-spin-down (β) electrons share one set of spatial orbitals — a closed shell,
-every occupied orbital doubly filled — while **U**nrestricted gives the two
-spin channels their own orbitals, which is what a system with unpaired
-electrons (a radical, an ion, triplet O₂) needs. **HF** is Hartree-Fock:
-electron exchange exactly, electron correlation not at all. **KS** is
-Kohn-Sham density-functional theory, which replaces both by an approximate
-*exchange-correlation functional* — a recipe turning the electron density
-into an energy — that you name with the `functional` argument.
+Choose a concrete method by how it treats exchange and correlation and how
+it assigns electrons to orbitals. Hartree–Fock (`HF`) treats exchange exactly
+and omits correlation. Kohn–Sham DFT (`KS`) uses the exchange-correlation
+functional you select with `xc`.
 
-The Python surface is the **concrete method** — `RHF`, `UHF`, `RKS`, `UKS`.
-There is no `SCF` facade and no config bag: basis, charge, multiplicity,
-tolerance and iteration cap are constructor arguments.
+- `RHF` and `RKS` pair the electrons in doubly occupied spatial orbitals.
+- `UHF` and `UKS` give the α and β electrons independent spatial orbitals.
+- `ROKS` (restricted open-shell Kohn–Sham) shares one set of spatial orbitals
+  between spins. Each β electron pairs with an α electron, and the remaining
+  α electrons occupy separate orbitals.
 
 ```python
 import numpy as np
@@ -1100,8 +1097,9 @@ forces = rhf.forces(frame)            # (N, 3) numpy array [eV/Å]
 fz = np.asarray(frame["atoms"]["fz"]) # same values written back to the frame
 ```
 
-The four constructors. `basis`, `charge`, the α/β counts and `xc` are fixed
-at construction and read-only afterwards; `tol` / `max_iter` stay writable.
+Set `tol` and `max_iter` when you construct the method. Both properties are
+read-only. To change either value, construct a new instance with the same
+basis, charge, spin counts and functional where applicable.
 
 | Method | Signature |
 | --- | --- |
@@ -1109,12 +1107,16 @@ at construction and read-only afterwards; `tol` / `max_iter` stay writable.
 | `UHF` | `UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)` |
 | `RKS` | `RKS(basis, xc, charge=0, tol=1e-9, max_iter=100)` |
 | `UKS` | `UKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)` |
+| `ROKS` | `ROKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)` |
 
-`basis` is one of `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`, `def2-SVP`,
-`def2-TZVP`, `aug-cc-pVDZ`; `xc` is one of `LSDA`, `PBE`, `PBEsol`,
-`RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`, `B3LYP`, `PBE0`, `B2PLYP`. An
-unsupported name raises `ValueError` listing the supported ones — there is
-no fallback basis or functional.
+Examples of `basis` names include `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`,
+`def2-SVP`, `def2-TZVP` and `aug-cc-pVDZ`.
+
+The `ROKS`, `RKS` and `UKS` constructors accept these `xc` names.
+`LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`,
+`B3LYP`, `PBE0`, `B2PLYP`, `CAMB3LYP` and `PADE`. Only `RKS` and `UKS` also
+accept `PW86PBE` and `WB97M`. An unsupported basis or functional name raises
+`ValueError` with the list of accepted names.
 
 For original PW86 exchange with PBE correlation, select
 `RKS("STO-3G", xc="PW86PBE")` or, for triplet oxygen,
@@ -1181,13 +1183,18 @@ The frame's positions and forces stay unchanged. Use an
 exact-integral method with analytic forces. A failed SCF raises
 `RuntimeError`. This calculation does not produce frequencies or modes.
 
-**Open shells.** For `UHF` / `UKS` the α/β split is resolved at `run` /
-`forces` time from N_e = ΣZ − charge and the multiplicity M = 2S + 1 (S is
-the total spin: M = 1 singlet, 2 doublet, 3 triplet), as
-n_α = (N_e + M − 1)/2 and n_β = (N_e − M + 1)/2. Those are whole numbers
-only for an even N_e with an odd M or an odd N_e with an even M, so a parity
-mismatch (e.g. a doublet with an even electron count) raises `ValueError`
-there rather than at construction.
+**Open shells.** Pass `n_alpha` and `n_beta` to `UHF`, `UKS` or `ROKS`.
+Their sum must equal the total nuclear charge minus `charge`. For `ROKS`,
+`n_alpha >= n_beta`. For example, neutral triplet O₂ has 16 electrons and
+two unpaired α electrons, so use `av.ROKS("STO-3G", n_alpha=9, n_beta=7)`.
+
+After `run(frame)` or `forces(frame)` converges, `ROKS.spin_contamination()`
+returns ⟨S²⟩ − S(S + 1), where S = (`n_alpha` − `n_beta`) / 2. For a pure
+triplet, ⟨S²⟩ is 2 and the deviation should be near zero. Calling the
+diagnostic before convergence raises `RuntimeError`. The
+[triplet oxygen example](../tutorial/methods/scf-roks.md#triplet-oxygen-in-python)
+uses the same class through `atomiverse.scf.ROKS` and prints the energy,
+forces and spin deviation.
 
 Deep path: `av.scf.RHF`, … . These methods drive their own SCF loop, so they
 are used directly; `single_point(frame, rhf)` accepts them and simply calls
@@ -1475,14 +1482,14 @@ which is how you interleave analysis with chunks of optimization.
 
 ### Choosing an optimizer
 
-The optimizer slot is singular — the three fixed-cell algorithms are
-alternatives, not a stack:
+Choose one fixed-cell optimizer.
 
 | Optimizer | Shape | Use it when |
 | --- | --- | --- |
 | `LBFGS(memory, alpha0, max_ls)` | quasi-Newton with a line search | the default; fastest near a minimum |
 | `CG(alpha0)` | Polak-Ribière⁺ conjugate gradient | low memory, or L-BFGS curvature keeps getting discarded |
 | `CG(alpha0, fixed_fletcher_reeves=True)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
+| `SteepestDescent(alpha, device="cpu", max_step=None)` | mass-weighted fixed step | you want to bound each atom’s move independently |
 | `FIRE(dt0, dt_max, …)` | damped dynamics, no line search | far from the minimum, or the force source is noisy |
 
 When a CPU `LBFGS` or `CG` line search finds no lower energy within its trial
@@ -1504,6 +1511,47 @@ makes the three interchangeable under one `ForceConverged`:
 ```python
 opt.set_optimizer(av.CG())                          # or FIRE(dt0=1.0, dt_max=20.0)
 opt.add_criterion(av.ForceConverged(ftol=0.01, rms_ftol=0.005))
+```
+
+For **steepest descent**, set `device="cpu"` on both objects for a local run.
+The optimizer constructor defaults to `device="cuda"`, which rejects a cap.
+Each mobile atom moves by its acceleration times `alpha` (positive, in
+squared time units). Supply finite positive masses. A positive `max_step`
+limits the displacement length in run units while preserving the force
+direction. Without a line search an oversized step can increase the energy.
+
+On a single rank, the optional scalar int32 column `atoms.fixed` marks
+anchors with 1 and mobile atoms with 0. Anchors retain their positions,
+images and reaction forces. Velocities stay unchanged. `ForceConverged`
+checks mobile maximum and RMS forces and absolute energy change. Steepest
+descent supplies no displacement metrics. Here the unconstrained step
+would move the second atom by one length unit. The cap limits it to 0.25.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16)
+atoms = molpy.Block()
+atoms.insert("x", np.array([2., 4.]))
+for key in ("y", "z", "mass"):
+    atoms.insert(key, np.ones(2))
+atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+opt = av.Minimize(device="cpu", units="lj")
+opt.set_optimizer(av.SteepestDescent(0.5, device="cpu", max_step=0.25))
+opt.set_evaluator(av.BondHarmonic([0.5], [0.0]))
+result = opt.run(frame, 1)
+np.testing.assert_array_equal(frame["atoms"]["x"], [2., 3.75])
+assert result.iterations == 1 and not result.converged
 ```
 
 For **fixed-step Fletcher–Reeves**, choose a local CPU run. Each call to
@@ -1550,7 +1598,8 @@ Lennard-Jones dimer has a residual of ~10⁻² eV/Å — needs a longer pseudo-t
 scale, hence the `dt0=1.0, dt_max=20.0` retune above
 (`fire_lj_dimer`).
 
-`ForceConverged` has five tolerances and **all five** must hold at once: the
+Each available metric must fall strictly below its `ForceConverged` tolerance.
+In metal units the five possible checks cover the
 largest per-atom force `ftol` and the RMS force `rms_ftol` (both eV/Å), the
 largest and RMS displacement of the last step `max_dtol` / `rms_dtol` (Å), and
 the energy change `etol` (eV).
@@ -1677,8 +1726,8 @@ enough.
 
 The multi-rank MPI launcher sends the configuration to the workers on
 every `run()`. Its payload supports `PairLJCut`, `NeighborList` and the
-seven optimizers described above, with CG limited to its default policy.
-Fixed Fletcher–Reeves and unsupported evaluators raise `RuntimeError`
+cell relaxers, LBFGS, FIRE and default CG.
+Steepest descent, fixed Fletcher–Reeves and unsupported evaluators raise `RuntimeError`
 naming the components. Run these configurations locally. Before the first
 run, `opt.set_optimizer(CG())` replaces fixed-step CG and restores launcher
 support if the other components are supported. A rejected optimizer change

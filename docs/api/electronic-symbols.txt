@@ -28,6 +28,7 @@
 ::: ATV::cpu::scf::D4
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
+::: ATV::cpu::scf::EAADC2Result
 ::: ATV::cpu::scf::FCI
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0
@@ -41,10 +42,13 @@
 ::: ATV::cpu::scf::MeanFieldType
 ::: ATV::cpu::scf::MP2
 ::: ATV::cpu::scf::MP2Result
+::: ATV::cpu::scf::NEVPT2
+::: ATV::cpu::scf::NEVPT2Result
 ::: ATV::cpu::scf::RHF
 ::: ATV::cpu::scf::RKS
 ::: ATV::cpu::scf::RKS::grid_electrons
 ::: ATV::cpu::scf::RKS::grid_xc_energy
+::: ATV::cpu::scf::ROKS
 ::: ATV::cpu::scf::RTTDHF
 ::: ATV::cpu::scf::SCFInitialGuess
 ::: ATV::cpu::scf::SelectedCI

@@ -1,6 +1,6 @@
 /// @file python/src/bindings/bind_scf.cpp
 /// @brief Gaussian SCF single-point bindings: the concrete mean-field methods
-///        `RHF` / `UHF` / `ROHF` / `GHF` / `RKS` / `UKS`.
+///        `RHF` / `UHF` / `ROHF` / `GHF` / `RKS` / `UKS` / `ROKS`.
 ///
 /// **SCF** = *self-consistent field*. A **mean-field** electronic-structure
 /// model replaces the mutual repulsion of the electrons by an averaged field
@@ -219,7 +219,7 @@ void bind_single_point(
             "a mean-field method has no MPI launcher task, so nothing is "
             "dispatched to worker ranks. Raises RuntimeError when the frame "
             "lacks a required column (atoms.x/y/z/atomic_number) and, for "
-            "UHF/UKS, ValueError when n_alpha + n_beta does not equal the "
+            "open shells, ValueError when n_alpha + n_beta does not equal the "
             "electron count N_e = sum(Z - N_core) - charge.")
         .def("forces", &Handle::forces, nb::arg("frame"),
              "Run one SCF and return the analytic nuclear forces "
@@ -473,7 +473,7 @@ struct KsHessian {
     }
 };
 
-/// Named quadrature policy shared by the two Python Kohn–Sham methods.
+/// Named quadrature policy shared by the Python Kohn–Sham methods.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Method>
 void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
@@ -506,6 +506,43 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
         "Atom-centered XC quadrature for subsequent run()/forces() calls: "
         "SG0, SG1 or MatchPySCF (PySCF level 3, NWChem pruning and "
         "Treutler radial/partition policy). Native defaults are preserved.");
+}
+
+template <XCScope Scope, typename Method>
+void bind_open_shell_ks(
+    nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
+    using Handle = MethodHandle<Method>;
+    cls.def(
+           "__init__",
+           [](Handle* self, const std::string& basis, int n_alpha, int n_beta,
+              const std::string& xc, int charge, double tol, int max_iter) {
+               new (self) Handle(basis_from_name(basis), n_alpha, n_beta,
+                                 xc_from_name(xc, Scope), charge);
+               self->method.tol = tol;
+               self->method.max_iter = max_iter;
+           },
+           nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"),
+           nb::arg("xc") = "LSDA", nb::arg("charge") = 0,
+           nb::arg("tol") = 1.0e-8, nb::arg("max_iter") = 100,
+           "Construct with basis-set name, spin-up (alpha) and spin-down "
+           "(beta) electron counts, exchange-correlation functional name, "
+           "molecular charge [e], SCF tolerance on the energy change per "
+           "iteration [Hartree] and the iteration cap. As for UHF, "
+           "n_alpha + n_beta must equal N_e = sum(Z - N_core) - charge at "
+           "run() / forces().")
+        .def_prop_ro(
+            "n_alpha", [](const Handle& self) { return self.method.n_alpha; },
+            "Spin-up electron count fixed at construction (read-only).")
+        .def_prop_ro(
+            "n_beta", [](const Handle& self) { return self.method.n_beta; },
+            "Spin-down electron count fixed at construction (read-only).")
+        .def_prop_ro(
+            "xc",
+            [](const Handle& self) { return xc_name(self.method.xc, Scope); },
+            "Exchange-correlation functional name fixed at construction "
+            "(read-only).");
+    bind_single_point(cls);
+    bind_ks_grid(cls);
 }
 
 template <class Method, class... Args>
@@ -933,6 +970,16 @@ void bind_scf(nb::module_& m) {
         "RI-MP2.");
 
     using Adc = ATV::cpu::scf::ADC<RHF>;
+    using ATV::cpu::scf::EAADC2Result;
+    nb::class_<EAADC2Result>(
+        m, "EAADC2Result",
+        "Strict electron attachment on a closed-shell reference.")
+        .def_ro("energy_ev", &EAADC2Result::energy_ev,
+                "Signed E(N+1) - E(N) in eV, in ascending order.")
+        .def_ro("spec_factor", &EAADC2Result::spec_factor,
+                "Dimensionless spin-summed pole strengths in energy order.")
+        .def_ro("e_corr_mp2_ha", &EAADC2Result::e_corr_mp2_ha,
+                "MP2 correlation energy in Hartree.");
     using ATV::cpu::scf::IPADC2Result;
     nb::class_<IPADC2Result>(
         m, "IPADC2Result",
@@ -942,7 +989,7 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_mp2_ha", &IPADC2Result::e_corr_mp2_ha,
                 "MP2 correlation energy in Hartree.");
     nb::class_<Adc>(m, "ADC",
-                    "IP-ADC(2) using the latest run of a retained closed-shell "
+                    "ADC(2) using the latest run of a retained closed-shell "
                     "RHF reference.")
         .def(
             "__init__",
@@ -950,6 +997,12 @@ void bind_scf(nb::module_& m) {
                 new (self) Adc(rhf.method);
             },
             nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "ea_adc2", &Adc::ea_adc2, nb::arg("n_states") = 1,
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Return the lowest n_states signed attachments and pole strengths. "
+            "For o occupied and v virtual orbitals request 1 to v + o*v*v "
+            "roots.")
         .def("ip_adc2", &Adc::ip_adc2, nb::arg("n_states") = 1,
              nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states ionizations, up to the occupied "
@@ -967,6 +1020,34 @@ void bind_scf(nb::module_& m) {
         .def_ro("frozen", &MP3Result::frozen);
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
+
+    using Nevpt = ATV::cpu::scf::NEVPT2<RHF>;
+    using ATV::cpu::scf::NEVPT2Result;
+    nb::class_<NEVPT2Result>(
+        m, "NEVPT2Result",
+        "SC-NEVPT2 energies in Hartree and active-space dimensions.")
+        .def_ro("e_casscf", &NEVPT2Result::e_casscf)
+        .def_ro("e_corr", &NEVPT2Result::e_corr)
+        .def_ro("e_nevpt2", &NEVPT2Result::e_nevpt2)
+        .def_ro("ncore", &NEVPT2Result::ncore)
+        .def_ro("ncas", &NEVPT2Result::ncas)
+        .def_ro("nelecas", &NEVPT2Result::nelecas)
+        .def_ro("nvirt", &NEVPT2Result::nvirt)
+        .def_ro("converged", &NEVPT2Result::converged);
+    nb::class_<Nevpt>(
+        m, "NEVPT2",
+        "State-specific strongly contracted NEVPT2 on closed-shell RHF.")
+        .def(
+            "__init__",
+            [](Nevpt* self, MethodHandle<RHF>& rhf) {
+                new (self) Nevpt(rhf.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("run", &run_ci<Nevpt, int, int>, nb::arg("frame"), nb::arg("ncas"),
+             nb::arg("nelecas"),
+             "Run fresh RHF and CASSCF with ncas orbitals and nelecas "
+             "electrons (even). Return energies in Hartree, e_corr relative to "
+             "CASSCF. Frame retains RHF energy in its units.");
 
     using ATV::cpu::scf::CASCIResult;
     using RestrictedCASCI = ATV::cpu::scf::CASCI<RHF>;
@@ -1519,43 +1600,26 @@ void bind_scf(nb::module_& m) {
         "method computes the hybrid KS reference, without the separate "
         "scaled MP2 correlation correction. "
         "WB97M excludes VV10 and dispersion corrections.");
-    uks.def(
-           "__init__",
-           [](MethodHandle<UKS>* self, const std::string& basis, int n_alpha,
-              int n_beta, const std::string& xc, int charge, double tol,
-              int max_iter) {
-               new (self) MethodHandle<UKS>(
-                   basis_from_name(basis), n_alpha, n_beta,
-                   xc_from_name(xc, XCScope::CpuMolecular), charge);
-               self->method.tol = tol;
-               self->method.max_iter = max_iter;
-           },
-           nb::arg("basis"), nb::arg("n_alpha"), nb::arg("n_beta"),
-           nb::arg("xc") = "LSDA", nb::arg("charge") = 0,
-           nb::arg("tol") = 1.0e-8, nb::arg("max_iter") = 100,
-           "Construct with basis-set name, spin-up (alpha) and spin-down "
-           "(beta) electron counts, exchange-correlation functional name, "
-           "molecular charge [e], SCF tolerance on the energy change per "
-           "iteration [Hartree] and the iteration cap. As for UHF, "
-           "n_alpha + n_beta must equal N_e = sum(Z - N_core) - charge at "
-           "run() / forces().")
-        .def_prop_ro(
-            "n_alpha",
-            [](const MethodHandle<UKS>& self) { return self.method.n_alpha; },
-            "Spin-up electron count fixed at construction (read-only).")
-        .def_prop_ro(
-            "n_beta",
-            [](const MethodHandle<UKS>& self) { return self.method.n_beta; },
-            "Spin-down electron count fixed at construction (read-only).")
-        .def_prop_ro(
-            "xc",
-            [](const MethodHandle<UKS>& self) {
-                return xc_name(self.method.xc, XCScope::CpuMolecular);
-            },
-            "Exchange-correlation functional name fixed at construction "
-            "(read-only).");
-    bind_single_point(uks);
-    bind_ks_grid(uks);
+    bind_open_shell_ks<XCScope::CpuMolecular>(uks);
+
+    using ROKS = ATV::cpu::scf::ROKS;
+    nb::class_<MethodHandle<ROKS>, ATV::cpu::DriverNode> roks(
+        m, "ROKS",
+        "Restricted open-shell Kohn-Sham DFT with shared spatial orbitals. "
+        "Requires n_alpha >= n_beta. The default grid is MatchPySCF.");
+    bind_open_shell_ks<XCScope::Shared>(roks);
+    roks.def(
+        "spin_contamination",
+        [](const MethodHandle<ROKS>& self) {
+            if (!self.completed || !self.method.converged()
+                || !std::isfinite(self.method.energy()))
+                throw std::runtime_error(
+                    "ROKS.spin_contamination requires a converged result");
+            return self.method.determinant().spin_contamination();
+        },
+        "Return the determinant overlap deviation <S^2> - S(S+1) after "
+        "the latest solve completes and converges. Otherwise raises "
+        "RuntimeError.");
 
     nb::class_<KsHessian>(m, "ScfHessian",
                           "Cartesian energy Hessian of an RKS or UKS "

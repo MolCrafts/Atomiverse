@@ -10,8 +10,10 @@
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
 ::: ATV::cpu::md::Brownian
+::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO
 ::: ATV::cpu::md::FixAddForce
+::: ATV::cpu::md::FixDfield
 ::: ATV::cpu::md::FixEfield
 ::: ATV::cpu::md::FixFreeze
 ::: ATV::cpu::md::FixGravity
@@ -53,9 +55,11 @@
 ::: ATV::cuda::Ewald2D
 ::: ATV::cuda::GbObc1
 ::: ATV::cuda::GbObc2
+::: ATV::cuda::md::ClassicalPolarization
 ::: ATV::cuda::electrodes::ChargingWork
 ::: ATV::cuda::md::ConstPotBO
 ::: ATV::cuda::md::FixAddForce
+::: ATV::cuda::md::FixDfield
 ::: ATV::cuda::md::FixEfield
 ::: ATV::cuda::md::FixFreeze
 ::: ATV::cuda::md::FixLincs

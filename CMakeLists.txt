@@ -644,6 +644,7 @@ if(ATV_BUILD_GPU)
         src/cuda/device/event_ring.cu
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
+        src/cuda/observe/classical_polarization.cu
     )
     if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
@@ -685,6 +686,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_settle.cu
             src/cuda/dynamics/virtual_sites.cu
             src/cuda/dynamics/fix_efield.cu
+            src/cuda/dynamics/fix_dfield.cu
             src/cuda/dynamics/qeq.cu
             src/cuda/dynamics/fix_addforce.cu
             src/cuda/dynamics/fix_move.cu
@@ -854,6 +856,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/rt_propagator.cpp
         src/cpu/scf/cisd.cpp
         src/cpu/scf/adc.cpp
+        src/cpu/scf/internal/ea_adc.cpp
         src/cpu/scf/g0w0.cpp
         src/cpu/scf/rpa.cpp
         src/cpu/scf/bse.cpp
@@ -894,6 +897,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/fci.cpp
         src/cpu/scf/casscf.cpp
         src/cpu/scf/nevpt2.cpp
+        src/cpu/scf/internal/nevpt2_contractions.cpp
         src/cpu/scf/orbital_info_observer.cpp
         # Car–Parrinello fictitious-mass dynamics (cpu/electronic/cpmd.cpp):
         # depends only on cpu/linalg, and every consumer (Gaussian SCF here,
