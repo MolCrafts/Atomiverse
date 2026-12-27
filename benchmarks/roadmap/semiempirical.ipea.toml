@@ -3,5 +3,5 @@ label = "IPEA-xTB polar molecular energies and analytic forces, methane Hessian"
 scope = "FP64 single points on isolated closed-shell H/C/N/O molecules, including ground-state Mulliken charges and optional vertical IP and EA. Python Hessian on methane with all Cartesian entries and projected frequencies."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public Python comparisons with xtb 6.8.0 and methane controls in regressions/semiempirical/ipea-xtb. The native single-point timing case excludes the Hessian."
+cuda = "implemented"
+reason = "Public Python comparisons with xtb 6.8.0 and methane controls in regressions/semiempirical/ipea-xtb. CUDA covers ground-state single points with forces and charges. Vertical ion solves and the Hessian remain CPU only."

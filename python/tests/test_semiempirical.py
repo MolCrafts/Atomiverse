@@ -949,6 +949,8 @@ class TestIPEA:
                 av.IPEA(device="cuda")
             return
         method = av.IPEA(device="cuda")
+        with pytest.raises(ValueError, match="does not match"):
+            av.single_point(ch4_frame, method, device="cpu")
         assert method.device == "cuda"
         method.max_scc = 1
         with pytest.raises(RuntimeError, match="SCC did not converge"):

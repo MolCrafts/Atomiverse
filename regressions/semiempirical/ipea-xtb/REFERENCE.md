@@ -627,3 +627,35 @@ xtb printed wall **0.170 s** (1 thread). `/usr/bin/time` process wall
 - Elements beyond H/C/N/O
 - Open shell, PBC, ALPB
 - Closed-form \(\partial^2 E/\partial R_i\partial R_j\)
+
+## FP64 ground-state parity
+
+Run `python regressions/semiempirical/ipea-xtb/polar.py --device cuda`.
+The seven gradient cases use the same maximum shell residual threshold of
+1e-13 e on both methods to resolve the weak normal forces. The public default
+remains 1e-8 e. The ionization record runs once on CPU. In addition to the
+xtb bounds above, compare energy, each force component and each atomic
+charge at 1e-9 relative with zero absolute allowance. Reflection or a
+Cartesian half turn fixing an atom requires an odd force component there
+to vanish. Both methods apply the same roundoff projection at such sites.
+
+The device calculation uses the GFN1 SCC driver with the IPEA contracted
+basis, shell offsets, linear Klopman–Ohno denominator and switched D3
+derivative. It forms the symmetric inverse square root of S once and
+updates the S-orthonormal orbital basis after each diagonalization.
+For gradients, one first-order correction removes occupied-to-virtual
+leakage. For occupied i and virtual a the rotation is
+\(C_a^T(HC_i-\epsilon_i SC_i)/(\epsilon_i-\epsilon_a)\).
+Gaps within the square root of double precision machine epsilon in Hartree
+retain the solver basis. The closed-shell identity \(W=PHP/2\) follows
+from \(P=2 C_o C_o^T\) and \(C_o^T H C_o=\epsilon_o\). These products
+use preallocated dense matrices and cost cubic time and quadratic storage.
+
+For raw timings, set OMP_NUM_THREADS, OPENBLAS_NUM_THREADS and MKL_NUM_THREADS
+to one, add the repository root to PYTHONPATH and run
+`python benchmarks/compare/ipea-polar-xtb/time_point.py --parameters "$XTB_SHARE/param_ipea-xtb.txt"`
+with xtb 6.8.0 on PATH. Use `--cuda` instead of the parameter argument to
+alternate the two public methods. The default grid has 64 distorted waters.
+The CLI time includes process startup. Its RMS criterion differs from the
+maximum shell criterion, so these timings alone do not establish equal
+convergence cost.
