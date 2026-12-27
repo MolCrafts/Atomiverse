@@ -3,6 +3,7 @@
 ///        of rigid TIP3P water against the CPU class (alone and under
 ///        Nose-Hoover), and the constraint fault of an oxygen thrown out of
 ///        its molecular plane where the CPU twin throws.
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
@@ -53,5 +54,40 @@ TEST(FixSettle, LaunchRaisesConstraintFaultWhereCpuThrowsOnOutOfPlaneOxygen) {
     } catch (const std::runtime_error& e) {
         EXPECT_NE(std::string(e.what()).find("constraint"), std::string::npos)
             << e.what();
+    }
+}
+
+TEST(FixSettle, LaunchPreservesCommonVelocityUnderTranslation) {
+    // The translation snapshot of the RATTLE pin has zero relative speed.
+    cpu::Frame f(3);
+    f.box = cpu::Box::cubic(24);
+    constexpr double oh = 0.9572, hh = 1.5139006545273224;
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_type)[i] = i ? 2 : 1;
+        f.span(kAtom_mass)[i] = i ? 1.008 : 15.9994;
+        f.span(kAtom_x)[i] = 8 + (i == 0 ? 0 : i == 1 ? -hh / 2 : hh / 2);
+        f.span(kAtom_y)[i] = i ? 8 - std::sqrt(oh * oh - hh * hh / 4) : 8;
+        f.span(kAtom_z)[i] = 9;
+        f.span(kAtom_vx)[i] = 0.012;
+        f.span(kAtom_vy)[i] = 0.014;
+        f.span(kAtom_vz)[i] = 0.016;
+    }
+    f.rebuild_tag_index(0, 3);
+    cuda::md::MD sim;
+    sim.set_units("real");
+    sim.set_integrator(cuda::md::VelocityVerlet{1});
+    sim.set_neighbor(cuda::NeighborList{8.5, 2});
+    sim.set_evaluator(
+        cuda::PairLJCut{std::vector<LJTypeCoeff>{{1, 1, 0.1521, 3.1507}}, 8.5});
+    cuda::md::FixSettle fix(1, oh, hh);
+    fix.add_water(1, 2, 3);
+    sim.set_observer(std::move(fix));
+    sim.build();
+    sim.run(f, 1);
+    for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
+        const auto v = f.span(key);
+        EXPECT_EQ(v[0], v[1]);
+        EXPECT_EQ(v[0], v[2]);
     }
 }

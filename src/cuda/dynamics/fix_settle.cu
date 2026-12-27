@@ -225,7 +225,8 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
                                   mixed_t* __restrict__ vz,
                                   const mixed_t* __restrict__ mass,
                                   const int3* __restrict__ rows, int n_waters,
-                                  cuda::Box box, ForceFault* fault) {
+                                  mixed_t resolution, cuda::Box box,
+                                  ForceFault* fault) {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n_waters || state_frozen(fault))
         return;
@@ -294,12 +295,42 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
     mixed_t vnew[3][3];
     for (int a = 0; a < 3; ++a) {
         const int r = atom[a];
-        vx[r] += dv[a][0];
-        vy[r] += dv[a][1];
-        vz[r] += dv[a][2];
-        vnew[a][0] = vx[r];
-        vnew[a][1] = vy[r];
-        vnew[a][2] = vz[r];
+        vnew[a][0] = vx[r] + dv[a][0];
+        vnew[a][1] = vy[r] + dv[a][1];
+        vnew[a][2] = vz[r] + dv[a][2];
+    }
+    // As on CPU, differences below the displacement impulse's resolution
+    // cannot resolve rotation. Store the conserved translation once so
+    // independent rounding cannot turn a zero relative speed into stretch.
+    bool translation = true;
+    for (int c = 0; c < 3; ++c) {
+        mixed_t speed2 = 0;
+        for (int d = 0; d < 3; ++d) {
+            const mixed_t delta = vnew[pc[c]][d] - vnew[qc[c]][d];
+            speed2 += delta * delta;
+        }
+        translation &= speed2 <= resolution * resolution;
+    }
+    if (translation) {
+        const mixed_t ma = mass[atom[1]], mb = mass[atom[2]];
+        const mixed_t total = mass[atom[0]] + ma + mb;
+        auto mean = [&](const mixed_t* column) {
+            const mixed_t v0 = column[atom[0]];
+            return v0
+                   + (ma * (column[atom[1]] - v0) + mb * (column[atom[2]] - v0))
+                         / total;
+        };
+        const V3 common{mean(vx), mean(vy), mean(vz)};
+        for (auto& row : vnew) {
+            row[0] = common.x;
+            row[1] = common.y;
+            row[2] = common.z;
+        }
+    }
+    for (int a = 0; a < 3; ++a) {
+        vx[atom[a]] = vnew[a][0];
+        vy[atom[a]] = vnew[a][1];
+        vz[atom[a]] = vnew[a][2];
     }
     // The solve is exact up to round-off; a residual above it is a
     // corrupted (NaN / degenerate) molecule, never an approximation.
@@ -468,7 +499,8 @@ void FixSettle::launch(const LaunchContext& ctx) {
     else if (ctx.at(ATV::md::Phase::final_integrate))
         settle_velocities<<<grid, block, 0, stream>>>(
             pos, a.vx, a.vy, a.vz, a.mass, state_->rows, nw,
-            ctx.runtime.host_box, f.force_fault);
+            kVelocityRoundoff * mixed_t(d_oh_ / dt_), ctx.runtime.host_box,
+            f.force_fault);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
