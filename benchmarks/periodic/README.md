@@ -204,3 +204,23 @@ allow 1e-3 Ha in energy and 1e-3 Ha/Bohr per force component. The net force
 must lie within 5e-4 Ha/Bohr of the archived CP2K vector. Its norm must also
 stay below that limit for centered water, padded water and the tetramer.
 Centered water retains the original −17.21233714458516 Ha pin within 1e-3 Ha.
+
+## Periodic GPW water after a geometry change
+
+Install the GPW Python extension and molpy, set `ATV_BENCH_CP2K` to the
+CP2K 2026.2 executable and `CP2K_DATA_DIR` to its data directory, then run
+
+```sh
+python -m benchmarks.periodic.bench_gpw --system water --tier performance --threads 8 --out periodic-water --no-snapshot
+```
+
+Each sample builds one Γ RKS method for eight waters in a 24 × 22 × 10 Bohr
+cell with the first oxygen at x = 2 Bohr. It moves that oxygen by −0.05 Bohr
+and one negative lattice vector to x = −22.05 Bohr before calling
+`run`, `forces` and `stress` on the same Frame. CP2K reads the final geometry
+directly from [the input deck](fixtures/water-pbesol.inp). Both calculations
+use PBEsol, DZVP-MOLOPT-SR-GTH, GTH-PBE, one 80 Ry grid and an SCF threshold
+of 1e−10. The absolute limits are 5e−6 Ha for energy, 5e−5 Ha/Bohr for each
+force component and 5e−5 Ha/Bohr³ for each diagonal stress. The independent
+[H₂ replay](../../regressions/gpw/pbe-family/REFERENCE.md) checks translation
+and displacement separately and verifies restoration.

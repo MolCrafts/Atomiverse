@@ -578,3 +578,18 @@ def test_gpw_mt_acceptance_covers_isolated_water_decks():
             "energy_hartree": 1e-3, "forces_hartree_per_bohr": 1e-3,
         }
     assert rows["corner"].systems[0].positions_angstrom[0] == [2.5] * 3
+
+
+def test_periodic_water_uses_displaced_cp2k_geometry_after_build():
+    row, = (r for r in SPEC.rows if r.id == "gpw.water.pbesol")
+    system, = row.systems
+    assert system.id == "water" and system.tiers == ["performance"]
+    assert system.atomic_numbers == [8, 1, 1] * 8
+    assert {p.id for p in row.participants} == {"atv.cpu", "cp2k.cpu"}
+    assert row.model["stress_kind"] == "Numerical"
+    assert row.model["ngrids"] == 1 and row.model["cutoff_ry"] == 80
+    cell_x = row.model["cell_vectors_angstrom"][0][0]
+    target = system.positions_angstrom[0][0]
+    seed = target + row.model["first_atom_seed_shift_bohr"] * adapters.BOHR_IN_ANGSTROM
+    assert seed == pytest.approx(2 * adapters.BOHR_IN_ANGSTROM)
+    assert target + cell_x == pytest.approx(1.95 * adapters.BOHR_IN_ANGSTROM)

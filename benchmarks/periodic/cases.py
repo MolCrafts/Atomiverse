@@ -206,6 +206,7 @@ def _fixture(
             "nc-upf-kb-force": "Displaced Si₂ RKS Γ, NC-UPF KB forces",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
             "h3-uks-skew": "H₃ UKS Γ, skew",
+            "water": "Periodic water octamer, displaced oxygen across a cell face",
             "gpw-mt-product-boundary": f"Isolated MT water / {path.stem}",
             "h2-rks-ortho": "H₂ RKS Γ",
             "h2-rks-boundary": "H₂ RKS Γ across a periodic boundary",
@@ -259,6 +260,7 @@ def method_spec(method: str) -> Method:
             ("h3-uks-ortho", 1, ("PBE", *PBE_VARIANTS)),
             ("h3-uks-u-szv", 1, ("PBE",)),
             ("h3-uks-u-dzv", 1, ("PBE",)),
+            ("water", 0, ("PBEsol",)),
             ("h2-rks-boundary", 0, ("PBEsol",)),
             ("h2-rks-moved", 0, ("PBEsol",)),
             ("h2-rks-multigrid", 0, ("PBEsol",)),
@@ -303,7 +305,8 @@ def method_spec(method: str) -> Method:
         silicon = fixture_id.startswith("si4-")
         plus_u = fixture_id.startswith("h3-uks-u-")
         mt = fixture_id in mt_decks
-        cpu_only = mt or plus_u or (not pw and spin and kpoints and multigrid)
+        water = fixture_id == "water"
+        cpu_only = water or mt or plus_u or (not pw and spin and kpoints and multigrid)
         for xc in functionals:
             local_pw = pw and xc in QE_LOCAL_XC
             folder = f"{archive_id}-{xc.lower()}"
@@ -340,7 +343,7 @@ def method_spec(method: str) -> Method:
                     folder = "h2-rks-pbesol"
                 path = (
                     Path(__file__).with_name("fixtures") / f"{folder}.inp"
-                    if multigrid or kpoints
+                    if water or multigrid or kpoints
                     else reference_dir / "cp2k-inputs" / f"gpw-{folder}" / "input.inp"
                 )
                 controls = {
@@ -369,6 +372,14 @@ def method_spec(method: str) -> Method:
                     u_minus_j_ev=HARTREE_IN_EV / 27.2113838565563,
                     stress_components=[],
                 )
+            if water:
+                del controls["pseudopotential"]
+                controls.update(
+                    nonperiodic=False, mix=0.5, max_iter=200, expected_electrons=64,
+                    basis="DZVP-MOLOPT-SR-GTH",
+                    potentials=[[8, "GTH-PBE-q6"], [1, "GTH-PBE-q1"]],
+                    first_atom_seed_shift_bohr=24.05,
+                )
             if mt:
                 system_id = "gpw-mt-product-boundary"
                 path, pin = mt_decks[fixture_id]
@@ -391,7 +402,9 @@ def method_spec(method: str) -> Method:
             if fixture_id == "h2-rks-small-relative-multigrid":
                 # CP2K assigns all 557 H₂ products to the coarsest grid at 10⁻⁶ Ry.
                 geometry["coarsest_products_only"] = True
-            if boundary or moved or multigrid or spin or xc != "PBEsol":
+            if water:
+                system.tiers = ["performance"]
+            elif boundary or moved or multigrid or spin or xc != "PBEsol":
                 system.tiers = ["acceptance", "performance"]
             checks = [
                 Check(
@@ -506,7 +519,7 @@ def method_spec(method: str) -> Method:
                             backend="cpu",
                             role="atv",
                             required=True,
-                            entrypoint="benchmarks.periodic.adapters:mt_water_adapter" if mt
+                            entrypoint="benchmarks.periodic.adapters:water_adapter" if mt or water
                             else "benchmarks.periodic.adapters:atv_adapter",
                         ),
                         *(

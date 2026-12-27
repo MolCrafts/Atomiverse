@@ -688,6 +688,10 @@ def oracle_adapter(
             version, observables = cp2k_observables(
                 output, system, stress_kind=model["stress_kind"]
             )
+            if model.get("nonperiodic") is False:
+                details["iterations"] = [
+                    int(n) for n in re.findall(r"SCF run converged in\s+(\d+)", output)
+                ]
             if "plus_u_shells" in model:
                 observables.update(cp2k_h3_plus_u(output, model["basis"]))
                 del observables["stress"]
@@ -771,8 +775,8 @@ def oracle_adapter(
     return run
 
 
-def mt_water_adapter(row: Row, system: System, participant: Participant, threads: int):
-    """Run a fresh isolated mixed-species GPW calculation through the public binding."""
+def water_adapter(row: Row, system: System, participant: Participant, threads: int):
+    """Run a fresh mixed-species GPW calculation through the public binding."""
     import molpy
     import numpy as np
     from atomiverse import gpw
@@ -798,6 +802,29 @@ def mt_water_adapter(row: Row, system: System, participant: Participant, threads
             eps_default=model["eps_default"], tol=model["tol"], residual_tol=model["tol"],
             max_iter=model["max_iter"], mix=model["mix"],
         )
+        if not model["nonperiodic"]:
+            # Build at the seed, then use the exact CP2K coordinates for all three calls.
+            target = system.positions_angstrom[0][0]
+            frame["atoms"]["x"][0] = target + model["first_atom_seed_shift_bohr"] * BOHR_IN_ANGSTROM
+            method.build(frame)
+            frame["atoms"]["x"][0] = target
+            energy = method.run(frame)
+            if not energy.converged:
+                raise NotConverged("Periodic water GPW SCF did not converge")
+            iterations = [energy.iters]
+            total = energy.e_total
+            forces = method.forces(frame) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
+            iterations.append(method.last_result.iters)
+            stress = method.stress(frame)[:3] / STRESS_AU_IN_EV_ANG3
+            iterations.append(method.last_result.iters)
+            return {
+                "observables": _observables(total, forces.tolist(), stress.tolist(), len(system.atomic_numbers), 3),
+                "metadata": {
+                    "binary_path": str(binary), "binary_sha256": identity,
+                    "engine": participant.engine, "requested_threads": threads,
+                    "iterations": iterations,
+                },
+            }
         method.build(frame)
         forces = method.forces(frame) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
         result = method.last_result
