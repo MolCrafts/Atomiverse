@@ -157,7 +157,8 @@ Constructors
     reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
 
-``FCI(rhf)``
+``FCI(rhf)`` / ``CudaFCI(rhf)``
+    Keep the supplied ``RHF`` or ``CudaRHF`` reference alive, respectively.
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
     determinants). The returned ``FCIResult`` has read-only attributes
@@ -271,6 +272,7 @@ if hasattr(_cpp, "CudaRHF"):
                 return CudaMP2(rhf, frozen=frozen)
             return super().__new__(cls)
 
+    CudaFCI = _cpp.CudaFCI
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
@@ -279,6 +281,7 @@ if hasattr(_cpp, "CudaRHF"):
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
     __all__ += [
+        "CudaFCI",
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",
