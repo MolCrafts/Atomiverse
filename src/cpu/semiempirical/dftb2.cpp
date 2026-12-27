@@ -894,15 +894,14 @@ void analytic_forces_stress(
                             for (int j = 0; j < nb; ++j) {
                                 const double dh = dH0[k](i, j);
                                 const double ds = dS[k](i, j);
-                                const double spin =
-                                    shells
-                                        ? 0.5
-                                              * (shells->shift
-                                                     [shells->ao_shell[ia + i]]
-                                                 + shells
-                                                       ->shift[shells->ao_shell
-                                                                   [ib + j]])
-                                        : 0.0;
+                                double spin = 0.0;
+                                if (shells) {
+                                    const int l = shells->ao_shell[ia + i];
+                                    const int m = shells->ao_shell[ib + j];
+                                    spin =
+                                        0.5
+                                        * (shells->shift[l] + shells->shift[m]);
+                                }
                                 acc += Pa(ia + i, ib + j)
                                            * (dh + (shift_a + spin) * ds)
                                        - Wa(ia + i, ib + j) * ds;
