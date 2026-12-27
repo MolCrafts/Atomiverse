@@ -136,7 +136,7 @@ cluster hardware.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | PIMD skeleton | ✓ | ○ | Ring springs + IdentityReplication Exact free and per-bead harmonic modes, equal masses, centroid positions and finite-P squared gyration radius. [evidence](../../regressions/path/pimd) |
-| RPMD / PILE / contraction | ○ | ○ | |
+| RPMD / PILE / contraction | ◐ | ○ | Local PILE for equal-mass free and harmonically trapped modes only. [evidence](../../regressions/path/pimd) |
 | FSSH / Ehrenfest | ○ | ○ | NAC vectors ship; no dynamics consumer |
 
 ## 7. Vibrations

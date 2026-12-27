@@ -2572,7 +2572,7 @@ print(polymer.n_beads_count(), polymer.free_particle_rg2_analytic())
 
 The initial positions and velocities set the centroid. Missing velocities
 start at zero. The seed selects independent Gaussian internal coordinates
-and velocities at the requested temperature. Each call advances the exact
+and velocities at the requested temperature. By default each call advances the exact
 harmonic modes by `dt * steps_per_block * n_blocks` and writes centroid
 positions back to the Frame. Reuse the same unchanged Frame to continue.
 Start a fresh `Pimd` with a different seed for an independent sample.
@@ -2586,7 +2586,30 @@ in run units. Both use the internal normal modes, so translating a free polymer
 leaves its measured spread unchanged even at large unwrapped coordinates.
 After a run, `free_particle_rg2_analytic()` gives the free finite-bead thermal
 expectation at that mass, even if a trap was used. The propagation assumes
-unwrapped positions and includes no thermostat or interactions between atoms.
+unwrapped positions and independent atoms.
+
+### Local PILE thermostat
+
+To sample with Langevin noise, enable local PILE before the first run.
+For example, start a fresh trajectory from the Frame above and continue it
+for two more blocks.
+
+```python
+thermal = Pimd(4, 0.75, 0.007, steps_per_block=3, seed=42, units="lj")
+thermal.set_local_pile(tau_centroid=0.04)
+thermal.run(frame, n_blocks=2)
+thermal.run(frame, n_blocks=2)
+print(thermal.radius_of_gyration_sq())
+```
+
+Give a finite positive centroid relaxation time in the same units as
+`dt` (reduced time for `lj`, ps for `metal`). The centroid friction is its
+reciprocal. Each internal mode uses twice its free frequency, even in a
+trap. Every timestep applies independent Gaussian velocity updates before
+and after the exact rotation. A free centroid diffuses, so its position
+has no stationary distribution. Reuse the driver and unchanged Frame to
+preserve the modes and random streams. Local PILE supports free and
+harmonically trapped modes only and excludes custom bead programs.
 
 ## Plane-wave DFT (`pw` module)
 
