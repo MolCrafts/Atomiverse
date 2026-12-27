@@ -95,6 +95,15 @@ TEST_F(Dftb3Lattice, AddForcesDifferentiatesBothChargeOrders) {
     }
 }
 
+TEST_F(Dftb3Lattice, RefreshRequiresRebuildForNewCell) {
+    refresh(lattice);
+    // Smaller face heights need more bonds, longer vectors more Ewald modes.
+    for (double side : {6., 36.}) {
+        cell = Mat3::diagonal(side, side, side);
+        EXPECT_THROW(refresh(lattice), std::logic_error);
+    }
+}
+
 TEST_F(Dftb3Lattice, RefreshRejectsOpenAxes) {
     EXPECT_THROW(lattice.refresh(cpu::Box(Mat3::diagonal(9., 10., 11.),
                                           {true, false, true}),
