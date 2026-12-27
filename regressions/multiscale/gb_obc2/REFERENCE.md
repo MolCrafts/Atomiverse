@@ -184,17 +184,27 @@ With the Python extension and molpy installed, run from the repository root
 
 ```sh
 python regressions/multiscale/gb_obc2/repeated_evaluate.py
+python regressions/multiscale/gb_obc2/repeated_evaluate.py --device cuda
 ```
 
 The script uses the same OpenMM deck, pins, dielectric calibration and
 real units as the C++ client. Each pin is checked on a fresh frame and
-twice in shuffled order on one frame. For the 31, 32 and 33 atom clusters,
+twice in shuffled order on one frame. For multiple particles a third
+call cycles the input rows on the same driver, remapping bond indices.
+The CUDA replay checks every result against the corresponding CPU call
+at 1e-9 relative in FP64. Each output vector lists total, polar and ACE
+energies, particle-ordered radii and Cartesian forces, then the virial. For the 31, 32 and 33 atom clusters,
 the first pass changes one charge and moves its atom by 1 Å. The script
 restores both by tag before the two comparisons. Each CPU cluster must show
 a nonidentity internal permutation through `radius_tags`. CUDA scatters
 radii back to owned rows. The unit test
 `GbObc1.LaunchScattersPartialClusterToOwnedRows` checks the shared walk
-against a nonidentity `cl_orig_index` for 33 atoms.
+against a nonidentity `cl_orig_index` for 33 atoms. This tile permutation
+leaves the owned rows intact. To exercise a physical reorder independently,
+`MolpyExchange.ToMolpyRestoresOwnedRowsBeforeWritingResults` and
+`Backend.RetrievePreservesHostIdentityAcrossOwnedPermutation` cycle three
+device rows and check the result against the original host order. The
+backend refreshes device identity before accepting further row edits.
 
 OpenMM particle indices are persistent. Particle i has tag 17 + 7i in
 this replay. For each input row the engine finds the owned row with the

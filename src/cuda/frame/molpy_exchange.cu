@@ -6,7 +6,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/frame/transfer.h"
-#include "atomiverse/cuda/frame/transfer.cuh"
+#include "ordered_retrieval.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -19,9 +19,9 @@ Frame from_molpy(const molrs::FrameRef& src) {
 }
 
 void to_molpy(const Frame& src, molrs::FrameRef& dst) {
-    // Explicit D2H into a transient host frame, then reuse cpu::to_molpy.
-    cpu::Frame host(src.n_atoms());
-    cuda::to_cpu(src, host);
+    // Use the importer's row tags even when molpy omitted the tag column.
+    auto host = cpu::from_molpy(dst);
+    internal::retrieve_ordered(src, host, true);
     cpu::to_molpy(host, dst);
 }
 

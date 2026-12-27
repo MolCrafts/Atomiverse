@@ -93,3 +93,24 @@ def test_run_contained_neutral_screener(model):
     av.single_point(frame, gpu, device="cuda")
     np.testing.assert_allclose(gpu.born_radii, host.born_radii, rtol=1e-9)
     np.testing.assert_allclose(frame["atoms"]["fx"], expected, rtol=1e-9)
+
+
+@needs_neighbor
+def test_run_keeps_type_and_radius_with_tag_after_reordering(model):
+    frame = _frame()
+    atoms = frame["atoms"]
+    atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+    gb = model([1.5, 1.7], [0.8, 0.9], model.Mode.CutoffNonPeriodic, 5)
+    driver = av.Evaluate(device="cuda", units="real").set_evaluator(gb)
+    driver.set_neighbor(av.NeighborList(5, 0.5))
+    driver.run(frame)
+    radii = gb.born_radii
+    forces = np.array(frame["atoms"]["fx"])
+    for key in ("tag", "type_id", "charge", "x"):
+        frame["atoms"].insert(key, np.asarray(frame["atoms"][key])[::-1].copy())
+    driver.run(frame)
+    np.testing.assert_array_equal(frame["atoms"]["tag"], [7, 12])
+    np.testing.assert_array_equal(frame["atoms"]["type_id"], [1, 0])
+    np.testing.assert_array_equal(gb.radius_tags, [7, 12])
+    np.testing.assert_allclose(gb.born_radii, radii[::-1], rtol=1e-9)
+    np.testing.assert_allclose(frame["atoms"]["fx"], forces[::-1], rtol=1e-9)

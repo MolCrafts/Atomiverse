@@ -17,13 +17,6 @@
 /// @see cpu::from_molpy / cpu::to_molpy for the host-side bridge
 /// @see cuda::Frame for the CUDA execution frame
 /// @see molpy_cxx/bridge.h (molpy molcxx) for the molpy CXX FFI bridge
-//
-// Contract inheritance: cuda::to_molpy == cuda::to_cpu into a transient
-// host frame + cpu::to_molpy, so it inherits the cpu round-trip field
-// contract (see cpu/frame/molpy_exchange.h). to_cpu's returned field set
-// (x/v/f/tag/charge/image/scalars/box) covers every contract-written
-// field; the transient host frame's type/mass are zero-valued, but the
-// contract does not write those back, so no garbage reaches molpy.
 #pragma once
 
 #include "atomiverse/cuda/frame/frame.cuh"
@@ -32,13 +25,13 @@
 namespace ATV {
 namespace cuda {
 
-/// @brief Build a .Frame into a new device-resident cuda::Frame.
+/// @brief Import a molpy.Frame into a new device-resident cuda::Frame.
 ///
 /// Reads the molpy.Frame into a transient `cpu::Frame` (via
 /// `cpu::from_molpy`, which fixes the required/optional field contract),
 /// then performs an explicit H2D transfer (via `cpu::to_cuda`). Required
-/// fields (atom positions, `type`) fail loud with a named exception;
-/// optional fields default to zero / empty.
+/// positions must be supplied. Type IDs and species are independent
+/// optional fields. Missing tags are assigned by the CPU importer.
 ///
 /// @param src molpy.Frame to read (introspected by block/column name).
 /// @return Newly allocated cuda::Frame with all available fields on device.
@@ -47,10 +40,11 @@ Frame from_molpy(const molrs::FrameRef& src);
 
 /// @brief Export a cuda::Frame into an existing molpy.Frame.
 ///
-/// Performs an explicit D2H transfer (via `cuda::to_cpu`) into a transient
-/// `cpu::Frame`, then delegates to `cpu::to_molpy`. Overwrites the
-/// per-atom result columns (positions, velocities, forces, charge) and the
-/// system-scalar blocks; topology and box are left untouched.
+/// Returns positions, velocities, forces, charge and image counts in the
+/// destination's tag order, together with the system scalars and cell.
+/// Species, types, masses and topology retain their input rows. The
+/// destination must still be importable with the original population.
+/// @throws std::invalid_argument if device rows do not match that population.
 ///
 /// @param src cuda::Frame whose device state is exported.
 /// @param dst molpy.Frame to update in place (compatible atom count).

@@ -25,6 +25,9 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/system_scalars.h"
 
+#include "ordered_retrieval.cuh"
+
+#include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
@@ -690,8 +693,8 @@ void update_inputs(const cpu::Frame& src, Frame& dst, InputChange changes) {
     }
 }
 
-void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
-    throw_if_force_fault(d);
+namespace {
+void download_rows(const Frame& d, cpu::Frame& frame, bool copy_forces) {
     int n = frame.nlocal();
 
     download_position(frame.span(kAtom_x).data(), d.atoms.x, d.atoms.x_corr, n);
@@ -706,12 +709,6 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
         download_force(frame.span(kAtom_fz).data(), d.atoms.fz, n);
     }
 
-    // Global atom tags — round-trip so they survive a device round trip (used
-    // by multi-GPU gather/migration to identify atoms after they move between
-    // subdomains; previously only copied H2D, leaving stale host tags on D2H).
-    if (d.atoms.tag)
-        copy_d2h(frame.span(kAtom_tag).data(), d.atoms.tag, n);
-
     // Per-atom partial charge (mutable: charge-equilibration methods)
     if (d.atoms.charge_result)
         copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge_result, n);
@@ -723,7 +720,9 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
         ATV_CUDA_CHECK(cudaMemcpy(frame.span(kAtom_image).data(), d.atoms.image,
                                   3 * n * sizeof(ImageInt),
                                   cudaMemcpyDeviceToHost));
+}
 
+void download_system(const Frame& d, cpu::Frame& frame) {
     // System scalars: read the device SystemScalars back and scatter into the
     // host frame's typed meta.
     if (d.scalars) {
@@ -745,6 +744,59 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
                 m(i, j) = static_cast<AccReal>(box_data[i * 3 + j]);
         frame.box.set_cell(m);
     }
+}
+
+} // namespace
+
+void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces) {
+    throw_if_force_fault(d);
+    download_rows(d, frame, copy_forces);
+    // Migration and temporary gathers need tags in device order.
+    if (d.atoms.tag)
+        copy_d2h(frame.span(kAtom_tag).data(), d.atoms.tag, frame.nlocal());
+    download_system(d, frame);
+}
+
+bool internal::retrieve_ordered(const Frame& d, cpu::Frame& frame,
+                                bool copy_forces) {
+    throw_if_force_fault(d);
+    const int n = frame.nlocal();
+    if (n != d.n_atoms() || (n && !d.atoms.tag))
+        throw std::invalid_argument(
+            "CUDA retrieval requires the imported population");
+
+    // Import validated uniqueness. Compare before changing any caller data.
+    const auto original = frame.span(kAtom_tag);
+    std::vector<TagInt> tags(n);
+    if (n)
+        copy_d2h(tags.data(), d.atoms.tag, n);
+    const bool reordered =
+        !std::equal(tags.begin(), tags.end(), original.data());
+    if (!reordered) {
+        download_rows(d, frame, copy_forces);
+    } else {
+        // Only device results move. The caller's species, types, masses,
+        // topology and any unrequested forces are already in import order.
+        cpu::Frame results(n);
+        std::copy(tags.begin(), tags.end(), results.span(kAtom_tag).data());
+        download_rows(d, results, copy_forces);
+        if (!results.restore_import_order(original.data(), n))
+            throw std::invalid_argument(
+                "CUDA retrieval requires a permutation of imported tags");
+        const auto publish = [&](auto key, int count) {
+            std::copy_n(results.span(key).data(), count,
+                        frame.span(key).data());
+        };
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy,
+                         kAtom_vz, kAtom_charge})
+            publish(key, n);
+        if (copy_forces)
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                publish(key, n);
+        publish(kAtom_image, 3 * n);
+    }
+    download_system(d, frame);
+    return reordered;
 }
 
 void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src) {

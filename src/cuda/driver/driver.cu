@@ -1,6 +1,7 @@
 /// @file cuda/driver/driver.cu
 /// @brief CUDA Backend implementation + Driver explicit instantiations.
 
+#include "../frame/ordered_retrieval.cuh"
 #include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -1181,9 +1182,12 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
     ring_.harvest_all();
     ring_.collect_counters(static_cast<cudaStream_t>(context_.stream));
     close_profiled_loop_();
-    cuda::to_cpu(frame_, frame, copy_forces);
+    identity_dirty_ = true;
+    const bool reordered =
+        internal::retrieve_ordered(frame_, frame, copy_forces);
     input_snapshot_.capture(frame, device_input);
-    inputs_dirty_ = identity_dirty_ = false;
+    inputs_dirty_ = false;
+    identity_dirty_ = reordered;
     // Normal completion: every captured frame is consumed before run()
     // reports success, and a consumer failure fails the run here (once).
     std::exception_ptr failed;

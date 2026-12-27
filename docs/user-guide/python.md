@@ -887,8 +887,22 @@ The next evaluation replaces the results. Each read of `born_radii` and
 `radius_tags` gives an independent NumPy copy. Use the paired tags to look up
 radii because the neighbor list can sort atoms internally. `Evaluate.run`
 writes forces and charges back in the original molpy row order. You can
-edit charges and run again on the same frame without moving types, species,
-masses or topology endpoints.
+edit charges and run again on the same frame. For example, continuing
+with either driver above, change the charge of atom 12 and read its radius.
+
+```python
+charge = np.array(frame["atoms"]["charge"])
+charge[np.asarray(frame["atoms"]["tag"]) == 12] = 0.3
+frame["atoms"].insert("charge", charge)
+driver.run(frame)
+print(dict(zip(gb.radius_tags, gb.born_radii))[12])
+```
+
+CUDA can sort neighbor tiles without changing atom rows. If the device
+also moves the atoms themselves, retrieval matches results by tag before
+writing them back. Types, species, masses and topology stay in place.
+If you reorder the input between calls, move every atom column together
+and update topology endpoint row indices. Keep tags unique and stable.
 
 ## Force fields from molpy
 
