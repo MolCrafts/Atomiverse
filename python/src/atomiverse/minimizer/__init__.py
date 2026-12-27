@@ -189,9 +189,9 @@ class Minimize:
         default :func:`atomiverse.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        harmonic bonds with SteepestDescent or fixed-step Fletcher–Reeves
+        harmonic bonds with FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
-        Combining them with CUDA CG raises ValueError in either order. CPU optimizers
+        Combining them with CUDA CG or FIRE raises ValueError in either order. CPU optimizers
         are never silently converted to a different CUDA line-search policy.
     """
 
@@ -231,9 +231,9 @@ class Minimize:
         with the initial geometry.
         """
         if self.device == "cuda":
-            if not isinstance(component, (_cpp.CG, _cpp._CudaSteepestDescent)):
+            if not isinstance(component, (_cpp.CG, _cpp.FIRE, _cpp._CudaSteepestDescent)):
                 raise TypeError(
-                    "CUDA Minimize accepts SteepestDescent or fixed-step CG"
+                    "CUDA Minimize accepts FIRE, SteepestDescent or fixed-step CG"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
