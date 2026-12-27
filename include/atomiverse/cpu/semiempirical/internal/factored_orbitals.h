@@ -97,30 +97,61 @@ class FactoredOrbitals {
                     linalg::internal::gemm('N', 'N', rows, n_, prev, -one,
                                            &lower_(first, first - prev), n_,
                                            rhs - prev, n_, one, rhs, n_);
-                // L^T C = U. Each panel depends only on the next bandwidth_
-                // solved rows. Keep a single BLAS solve for dense factors.
-                const int panel = bandwidth_ >= n_ / 2 ? n_ : block;
-                for (int end = n_; end > 0; end -= panel) {
-                    const int first = std::max(0, end - panel);
-                    const int rows = end - first;
-                    const int tail = std::min(bandwidth_, n_ - end);
-                    double* rhs = h.data() + first;
-                    if (tail)
-                        linalg::internal::gemm('T', 'N', rows, count, tail,
-                                               -one, &lower_(end, first), n_,
-                                               h.data() + end, n_, one, rhs,
-                                               n_);
-                    dtrsm_("L", "L", "T", "N", &rows, &count, &one,
-                           &lower_(first, first), &n_, rhs, &n_);
-                }
+                dtrsm_("L", "L", "N", "N", &rows, &n_, &one,
+                       &lower_(first, first), &n_, rhs, &n_);
             }
+            for (int first = 0; first < n_; first += block) {
+                const int cols = std::min(block, n_ - first);
+                const int prev = std::min(first, bandwidth_);
+                double* rhs = &h(0, first);
+                if (prev)
+                    linalg::internal::gemm(
+                        'N', 'T', n_, cols, prev, -one, &h(0, first - prev), n_,
+                        &lower_(first, first - prev), n_, one, rhs, n_);
+                dtrsm_("R", "L", "T", "N", &n_, &cols, &one,
+                       &lower_(first, first), &n_, rhs, &n_);
+            }
+        }
+        dsyevd_("V", "L", &n_, h.data(), &n_, energies.data(), work_.data(),
+                &lw, iwork_.data(), &liw, &info);
+        if (info)
+            throw std::runtime_error(
+                "FactoredOrbitals: diagonalization failed");
+        for (double e : energies)
+            if (!std::isfinite(e))
+                throw std::runtime_error(
+                    "FactoredOrbitals: nonfinite orbital energy");
+    }
 
-          private:
-            static constexpr int block = 64;
-            int n_, bandwidth_ = 0;
-            linalg::RealMatrix lower_;
-            std::vector<double> work_;
-            std::vector<int> iwork_;
-        };
+    // Call once per diagonalization. Only columns [0,count) become C = L^-T U.
+    void backtransform(linalg::RealMatrix& h, int count) {
+        if (h.shape() != lower_.shape() || count < 0 || count > n_)
+            throw std::invalid_argument(
+                "FactoredOrbitals: invalid orbital dimensions");
+        constexpr double one = 1.;
+        // L^T C = U. Each panel depends only on the next bandwidth_
+        // solved rows. Keep a single BLAS solve for dense factors.
+        const int panel = bandwidth_ >= n_ / 2 ? n_ : block;
+        for (int end = n_; end > 0; end -= panel) {
+            const int first = std::max(0, end - panel);
+            const int rows = end - first;
+            const int tail = std::min(bandwidth_, n_ - end);
+            double* rhs = h.data() + first;
+            if (tail)
+                linalg::internal::gemm('T', 'N', rows, count, tail, -one,
+                                       &lower_(end, first), n_, h.data() + end,
+                                       n_, one, rhs, n_);
+            dtrsm_("L", "L", "T", "N", &rows, &count, &one,
+                   &lower_(first, first), &n_, rhs, &n_);
+        }
+    }
 
-    } // namespace ATV::cpu::semiempirical::internal
+  private:
+    static constexpr int block = 64;
+    int n_, bandwidth_ = 0;
+    linalg::RealMatrix lower_;
+    std::vector<double> work_;
+    std::vector<int> iwork_;
+};
+
+} // namespace ATV::cpu::semiempirical::internal
