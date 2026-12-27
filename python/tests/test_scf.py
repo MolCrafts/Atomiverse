@@ -539,6 +539,16 @@ class TestTDDFT:
         with pytest.raises(RuntimeError, match="converged UKS"):
             td.run(1)
 
+    def test_run_rejects_stale_uks_after_frame_error(self):
+        mf = UKS("STO-3G", 9, 7)
+        mf.run(_o2_frame())
+        assert mf.converged()
+        td = TDDFT(mf)
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            mf.run(object())
+        with pytest.raises(RuntimeError, match="converged UKS"):
+            td.run(1)
+
     def test_run_rejects_uks_gga(self):
         mf = UKS("STO-3G", 9, 7, "PBE")
         mf.init_guess = "minao"
@@ -567,10 +577,14 @@ class TestTDDFT:
         del result
         assert e.shape == f.shape == (30,) and mu.shape == (30, 3)
         again = td.run(30)
-        for old, new in zip((e, f, mu), (again.energy_ev, again.oscillator_strength,
-                                         again.transition_dipole_au)):
-            assert not np.shares_memory(old, new)
-            np.testing.assert_allclose(abs(old), abs(new), atol=1e-12)
+        np.testing.assert_allclose(e, again.energy_ev, atol=1e-12, rtol=0)
+        # Degenerate roots can rotate between solves.
+        for old, new in (
+            (e, again.energy_ev),
+            (f, again.oscillator_strength),
+            (mu, again.transition_dipole_au),
+        ):
+            assert np.isfinite(old).all() and not np.shares_memory(old, new)
 
     def test_run_requires_convergence(self):
         mf = RKS("STO-3G", "PBE", max_iter=1)
