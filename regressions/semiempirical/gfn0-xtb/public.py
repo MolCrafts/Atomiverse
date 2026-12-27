@@ -1,7 +1,7 @@
 """Replay the case directories listed in REFERENCE.md with public Python Evaluate."""
 
 import json
-import sys
+import argparse
 from pathlib import Path
 
 import molpy
@@ -14,7 +14,7 @@ BOHR = 0.52917726
 Z = {"H": 1, "C": 6, "N": 7, "O": 8}
 
 
-def replay(case):
+def replay(case, device):
     xyz = (case / "mol.xyz").read_text().splitlines()
     pin = (case / "xtb-6.8.0.pin").read_text().splitlines()
     if pin[0] != f"xtb 6.8.0 {case.name}":
@@ -46,8 +46,9 @@ def replay(case):
     for axis, column in zip("xyz", coords.T):
         atoms.insert(axis, column.copy())
     frame["atoms"] = atoms
-    method = av.GFN0(charge=charge)
-    driver = av.Evaluate(units="metal").set_evaluator(method)
+    outputs = {}
+    method = av.GFN0(charge=charge, device=device)
+    driver = av.Evaluate(device=device, units="metal").set_evaluator(method)
     for enabled in (True, False):
         method.with_forces = enabled
         for shift in (0.025, 0.0):
@@ -57,10 +58,14 @@ def replay(case):
             frame["atoms"]["charge"] = np.full(n, 42.0)
             driver.run(frame)
             result = frame.meta["energy"]
-            q = np.asarray(frame["atoms"]["charge"])
+            q = np.array(frame["atoms"]["charge"])
             f = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
             if not np.isfinite([result, *q, *f.flat]).all():
                 raise ValueError(f"{case}: nonfinite result")
+            if (q == 42).any() or (not enabled and f.any()):
+                raise ValueError(f"{case}: stale charge or force")
+            np.testing.assert_allclose(method.last_energy(), result, atol=0, rtol=1e-12)
+            outputs[enabled, shift] = {"energy": result, "charges": q, "forces": f}
             np.testing.assert_allclose(q.sum(), charge, atol=1e-10, rtol=0)
             np.testing.assert_allclose(f.sum(axis=0), 0, atol=1e-9, rtol=0)
             if shift:
@@ -72,17 +77,57 @@ def replay(case):
             "charge_e": float(np.max(np.abs(q - charges))),
             "force_eV_A": float(np.max(np.abs(f - (forces if enabled else 0)))),
         }
-        print(json.dumps(dict(pin=pin[0], with_forces=enabled, errors=errors)))
+        print(
+            json.dumps(
+                dict(device=device, pin=pin[0], with_forces=enabled, errors=errors)
+            )
+        )
         if not (
             errors["energy_eV"] <= 1e-3
             and errors["charge_e"] <= 1e-7
             and errors["force_eV_A"] <= (1e-4 if enabled else 0)
         ):
             raise ValueError(f"{case}: outside xTB tolerances")
+    return outputs
 
 
 if __name__ == "__main__":
-    if not sys.argv[1:]:
-        sys.exit("usage: public.py CASE_DIR ...")
-    for path in sys.argv[1:]:
-        replay(Path(path))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--cuda", action="store_true", help="also compare CUDA with CPU"
+    )
+    parser.add_argument("cases", nargs="+", type=Path)
+    args = parser.parse_args()
+    passed = True
+    for case in args.cases:
+        cpu = replay(case, "cpu")
+        if args.cuda:
+            gpu = replay(case, "cuda")
+            for key, reference in cpu.items():
+                for name, value in reference.items():
+                    delta = np.abs(gpu[key][name] - value)
+                    scale = np.abs(value)
+                    relative = np.divide(
+                        delta, scale, out=np.zeros_like(delta), where=scale != 0
+                    )
+                    zero_mismatch = bool(np.any((scale == 0) & (delta != 0)))
+                    strict = bool(np.all(delta <= 1e-9 * scale))
+                    mixed = bool(np.all(delta <= 1e-12 + 1e-9 * scale))
+                    print(
+                        json.dumps(
+                            dict(
+                                case=case.name,
+                                with_forces=key[0],
+                                shift=key[1],
+                                observable=name,
+                                max_abs=float(np.max(delta)),
+                                max_rel_nonzero=float(np.max(relative)),
+                                zero_mismatch=zero_mismatch,
+                                strict=strict,
+                                mixed=mixed,
+                            )
+                        )
+                    )
+                    passed &= strict and mixed
+    if not passed:
+        raise SystemExit("CUDA/CPU comparison failed")

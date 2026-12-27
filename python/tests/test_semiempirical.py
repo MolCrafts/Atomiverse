@@ -890,34 +890,55 @@ def test_gfn2_single_point_reports_exhausted_scc(ch4_frame):
 
 
 class TestGFN0:
-    def test_constructor(self):
+    from atomiverse._binding import _cpp
+
+    devices = ("cpu", "cuda") if hasattr(_cpp, "_CudaGFN0") else ("cpu",)
+
+    def test_backend_selection(self):
+        assert av.GFN0().device == "cpu"
+        with pytest.raises(ValueError, match="Unknown device"):
+            av.GFN0(device="other")
+        if "cuda" in self.devices:
+            with pytest.raises(ValueError, match="same device"):
+                av.Evaluate().set_evaluator(av.GFN0(device="cuda"))
+        else:
+            with pytest.raises(ValueError, match="CUDA binding _CudaGFN0"):
+                av.GFN0(device="cuda")
+
+    @pytest.mark.parametrize("device", devices)
+    def test_constructor(self, device):
         from atomiverse.semiempirical import GFN0
 
         assert av.GFN0 is GFN0
-        method = GFN0()
+        method = GFN0(device=device)
+        assert method.device == device
+        with pytest.raises(AttributeError):
+            method.device = "cpu"
         assert method.charge == 0
         assert not method.with_forces
         with pytest.raises(AttributeError):
             method.charge = 1
 
-    def test_single_point_ammonium(self):
+    @pytest.mark.parametrize("device", devices)
+    def test_single_point_ammonium(self, device):
         frame = _make_ch4_frame()
         frame.meta["units_style"] = "metal"
         frame["atoms"]["atomic_number"] = np.array([7, 1, 1, 1, 1], dtype=np.uint32)
         frame["atoms"]["mass"] = np.array([14.007] + [1.008] * 4)
         frame["atoms"]["charge"] = np.full(5, 42.0)
-        method = av.GFN0(charge=1)
-        av.single_point(frame, method)
+        method = av.GFN0(charge=1, device=device)
+        av.single_point(frame, method, device=device)
         assert method.charge == 1
         assert np.isfinite(method.last_energy())
         assert frame.meta["energy"] == pytest.approx(method.last_energy())
         assert np.sum(frame["atoms"]["charge"]) == pytest.approx(1.0)
 
-    def test_evaluate_reuses_method(self):
+    @pytest.mark.parametrize("device", devices)
+    def test_evaluate_reuses_method(self, device):
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["units_style"] = "metal"
-        method = av.GFN0()
-        driver = av.Evaluate(units="metal").set_evaluator(method)
+        method = av.GFN0(device=device)
+        driver = av.Evaluate(device=device, units="metal").set_evaluator(method)
         method.with_forces = True
         driver.run(frame)
         energy = method.last_energy()
@@ -932,12 +953,15 @@ class TestGFN0:
             np.testing.assert_array_equal(frame["atoms"][key], np.zeros(3))
 
     @pytest.mark.parametrize("z,reason", [(9, "unsupported"), (7, "odd")])
-    def test_single_point_rejects_invalid_molecule(self, z, reason):
+    @pytest.mark.parametrize("device", devices)
+    def test_single_point_rejects_invalid_molecule(self, device, z, reason):
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["units_style"] = "metal"
         frame["atoms"]["atomic_number"] = np.array([z, 1, 1], dtype=np.uint32)
+        if device == "cuda" and z == 7:
+            reason = "positive closed-shell"
         with pytest.raises((ValueError, RuntimeError), match=reason):
-            av.single_point(frame, av.GFN0())
+            av.single_point(frame, av.GFN0(device=device), device=device)
 
 
 class TestIPEA:
