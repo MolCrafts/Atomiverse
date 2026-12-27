@@ -217,6 +217,8 @@ void PairLJCut::build(const BuildContext& ctx) {
         short_pairs_.reserve(capacity * (xsimd::batch<double>::size - 1));
         offsets_.reserve(capacity + 1);
         full_rows_.reserve(capacity);
+        // Bound the additional CSR storage. Larger lists and halos
+        // continue to use the provider's rows without allocating.
         inner_.numneigh.resize(capacity);
         inner_.firstneigh.resize(capacity);
         inner_.neighbors.reserve(64 * capacity);
@@ -789,8 +791,11 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         if (!simd.gather && !special_.has_fractional_weights()
             && nrows <= full_rows_.capacity() && nrows < offsets_.capacity()
             && nrows * (width - 1) <= short_pairs_.capacity()) {
-            if (split_source_ != &pairs || split_version_ != pairs.version) {
-                reference_[0].clear();
+            const bool reuse =
+                split_source_ == &pairs && split_version_ == pairs.version;
+            if (!reuse) {
+                for (auto& axis : reference_)
+                    axis.clear();
                 short_pairs_.clear();
                 full_rows_.clear();
                 offsets_.clear();
@@ -815,7 +820,10 @@ void PairLJCut::compute(const LaunchContext& ctx) {
             // partitions the outer rows. A discarded pair cannot enter rc
             // until at least one explicit endpoint moves half the buffer.
             const auto count = static_cast<std::size_t>(n_force);
-            if (!full_rows_.empty() && count <= reference_[0].capacity()
+            // Defer pruning until a second use so one-shot evaluations
+            // never pay for building an additional neighbor list.
+            if (reuse && !full_rows_.empty()
+                && count <= reference_[0].capacity()
                 && f.nlocal() <= static_cast<int>(inner_.numneigh.size())
                 && pairs.neighbors.size() <= inner_.neighbors.capacity()) {
                 const double buffer = 0.03 * cutoff_;
@@ -829,7 +837,8 @@ void PairLJCut::compute(const LaunchContext& ctx) {
                         const double dz = double(simd.pz[i]) - reference_[2][i];
                         max_sq = std::max(max_sq, dx * dx + dy * dy + dz * dz);
                     }
-                    refresh = max_sq >= 0.25 * buffer * buffer;
+                    // Leave rounding margin at the displacement boundary.
+                    refresh = max_sq >= 0.24 * buffer * buffer;
                 }
                 if (refresh) {
                     const double radius = cutoff_ + buffer;
@@ -847,7 +856,8 @@ void PairLJCut::compute(const LaunchContext& ctx) {
                             const double dx = double(simd.px[i]) - simd.px[j];
                             const double dy = double(simd.py[i]) - simd.py[j];
                             const double dz = double(simd.pz[i]) - simd.pz[j];
-                            if (dx * dx + dy * dy + dz * dz <= radius * radius)
+                            if (!(dx * dx + dy * dy + dz * dz
+                                  > radius * radius))
                                 inner_.neighbors.push_back(j);
                         }
                         inner_.numneigh[i] =
@@ -939,7 +949,7 @@ std::size_t PairLJCut::memory_bytes() const {
            + short_pairs_.size() * sizeof(short_pairs_[0])
            + offsets_.size() * sizeof(offsets_[0])
            + full_rows_.size() * sizeof(int) + inner_.bytes()
-           + 3 * reference_[1].size() * sizeof(StorageReal);
+           + 3 * reference_[0].size() * sizeof(StorageReal);
 }
 
 } // namespace cpu

@@ -844,6 +844,29 @@ TEST(PairLJCut, LaunchUsesExplicitTriclinicImageRowsInBatchAndTail) {
     lj.destroy({context, frame});
 }
 
+TEST(PairLJCut, LaunchRestoresPrunedGhostWithoutNeighborRebuild) {
+    auto frame = pot_test::skin_image_frame();
+    auto pairs = pot_test::skin_image_pairs();
+    frame.set_nlocal(2);
+    frame.set_nghost(pot_test::kSkinCount - 2);
+    frame.span(kAtom_x)[0] = 0;
+    cpu::Context context;
+    context.md.pair_list = &pairs;
+    cpu::PairLJCut lj(1, 1, pot_test::kSkinCutoff);
+    lj.build({context, frame});
+    // Reuse the same outer row long enough to prune the eight distant ghosts.
+    for (int step = 0; step < 3; ++step) {
+        lj.launch({context, frame, 0, 0, true, false});
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[2], 0);
+    }
+    // Move only a ghost to r = 2. The owner remains stationary.
+    frame.span(kAtom_x)[2] = -2;
+    lj.launch({context, frame, 0, 0, true, false});
+    constexpr double r6 = 1.0 / 64;
+    EXPECT_NEAR(frame.span(kAtom_fx)[2], 12 * r6 * (1 - 2 * r6), 1e-12);
+    lj.destroy({context, frame});
+}
+
 TEST(PairLJCut, LaunchKeepsResolvedSkinImagesOutsideCutoff) {
     // Only the first partner is within rc; the far rows must not fold into
     // range (periodic_image_helpers.h), on the plain and the filtered path.

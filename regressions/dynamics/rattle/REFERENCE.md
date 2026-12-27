@@ -88,6 +88,23 @@ also has a constrained angle (7,776 angles). With lattice spacing h,
 Atomiverse constrains the end-to-end distance to 2h and LAMMPS uses
 the equivalent angle 2 arctan(h/0.45).
 
+### Pair work during the bulk replay
+
+LAMMPS `PairLJCut::compute` checks the cutoff before applying Newton
+updates. The uniform CPU SIMD walk masks each batch instead. To reduce
+masked work on reused lists, it filters full rows after special exclusions
+at radius r_c + b, with b = 0.03 r_c. Track Cartesian displacement from
+that snapshot for every explicit row, including shifted ghosts. Refresh
+when the largest squared displacement reaches 0.24 b², slightly before
+either endpoint could have moved b/2. By the triangle inequality no
+omitted pair can reach r_c between refreshes. The physical cutoff test
+still applies to every retained pair.
+
+Filtering costs one pass over the outer rows at refresh and one pass
+over coordinates per evaluation. A new outer list invalidates the
+snapshot. Short rows, fractional weights, type tables and lists exceeding
+the reserved storage keep their existing walks.
+
 ## Coupled projection
 
 The shared CPU and CUDA solver extends the small simultaneous velocity solves of LAMMPS
