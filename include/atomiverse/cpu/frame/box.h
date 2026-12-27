@@ -172,7 +172,7 @@ class Box {
         }
     }
 
-    /// @brief Wrap a single Cartesian coordinate into `[0, L_d)`.
+    /// @brief Wrap a Cartesian coordinate only if its axis is periodic.
     ///
     /// Orthorhombic only. Used by MPI domain decomposition (`Rebalance`,
     /// `Comm::exchange`) and 1-D histogramming. Use wrap_into for triclinic
@@ -180,8 +180,8 @@ class Box {
     ///
     /// @param q Coordinate value [Angstrom].
     /// @param d Axis index in `[0, 2]`.
-    /// @return `q` shifted by an integer multiple of `L_d` to lie in `[0, L_d)`.
-    ///         If `L_d <= 0`, returns `q` unchanged.
+    /// @return On a periodic axis, `q` shifted by a multiple of `L_d` into
+    ///         `[0, L_d)`. On an open axis, `q` is unchanged even if `L_d > 0`.
     [[gnu::always_inline]] inline double wrap_axis(double q,
                                                    int d) const noexcept {
         const double L = cell_(d, d);
@@ -196,8 +196,11 @@ class Box {
         return w;
     }
 
-    /// @brief Wrap a Cartesian point into the primary fractional cell [0,1)^3
-    ///        by whole lattice vectors, counting them into image flags.
+    /// @brief Wrap only periodic fractional coordinates into `[0, 1)` and
+    ///        update their image counters.
+    ///
+    /// Open axes retain both their coordinates and their image counters,
+    /// even when the axis length is positive.
     ///
     /// LAMMPS `Domain::pbc` bookkeeping, mirrored by CUDA
     /// `BoxGeometry::wrap_position`: the point moves by \(-H\mathbf n\) and
