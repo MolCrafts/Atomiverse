@@ -1,4 +1,4 @@
-# Polar SCC-DFTB2 against DFTB+ 26.1
+# Periodic SCC-DFTB2 against DFTB+ 26.1
 
 From the repository root, with Atomiverse and molpy installed and `MIO`
 pointing to mio-1-1, run
@@ -8,15 +8,25 @@ OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 python benchmarks/compare/dftb2-k/run.p
     --executable "$(command -v dftb+)" --sk-dir "$MIO"
 ```
 
-The default 3×3×3 replication of the polar reference cell has 648 atoms
+The default calls `DFTB2.forces(frame)` on 512 carbon atoms (2048 orbitals)
+in a 4×4×4 supercell of cubic diamond with lattice constant 3.567 Å. A
+0.01 Å displacement of one sublattice along x gives nonzero forces. Both
+programs use mio-1-1, zero electronic temperature and the full spectrum on
+a 2×2×2 Monkhorst–Pack mesh. Time reversal leaves four equally weighted
+points (−¼, ±¼, ±¼). The driver reports energy and maximum force errors.
+
+Add `--water` for the 3×3×3 replication of the polar reference cell with 648 atoms
 and 1296 orbitals. Set `--repeat` to change the replication per axis.
 Both sides evaluate the full spectrum at Γ and −1/3 along x, with weights
 1/3 and 2/3. Each timed call evaluates energy, forces and stress together
-from neutral charges. SCC uses a 1e-11 e charge residual, at most 200 steps
+from neutral charges.
+
+For both workloads, SCC uses a 1e-11 e charge residual, at most 200 steps
 and six Anderson vectors with damping 0.3. There is no geometry relaxation
 or separate energy or gradient stopping test.
 
-The driver alternates five public Evaluate calls with five DFTB+ invocations.
+After one excluded warm-up pair (trial −1), the driver alternates five public
+solves with five DFTB+ invocations. Water uses `Evaluate.run(frame)`.
 Timing includes the native solver setup and DFTB+ process and file I/O.
 Input generation, Python imports and parsing the output are outside the
 timed intervals. Compare the best wall times. Accuracy uses the separate
