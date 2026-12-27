@@ -61,7 +61,7 @@ def test_forces_reuse_workspace_and_own_result():
 
 @pytest.mark.parametrize("numbers", [[95, 1], [1, 1]])
 def test_invalid_input(numbers):
-    frame = _make_frame(numbers, [1, 1], [(0, 0, 0), (0, 0, 0)])
+    frame = _make_frame(numbers, [1, 1], [(0, 0, 0), (int(numbers[0] == 95), 0, 0)])
     method = av.CudaD4()
     for call in (method.energy, method.forces):
         with pytest.raises(

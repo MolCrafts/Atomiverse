@@ -61,7 +61,9 @@ __global__ void assemble(View v, double charge) {
         const auto& b = v.element(j);
         double x = v.squared(i, j), r = sqrt(x);
         double gam = 1 / (a.rad * a.rad + b.rad * b.rad);
-        v.matrix[i * m + j] = erf(sqrt(x * gam)) / r;
+        // Keep the solve finite even for invalid input. The pair reduction
+        // reports coincident nuclei through the usual nonfinite-result check.
+        v.matrix[i * m + j] = x == 0 ? 0 : erf(sqrt(x * gam)) / r;
         if (x <= 900 && x >= 1e-12) {
             double rc = a.cov + b.cov;
             double c = 0.5 * (1 + erf(-7.5 * (r - rc) / rc));
@@ -144,6 +146,8 @@ __global__ void pairs(View v, Parameters p) {
         bool atm = p.s9 != 0 && x <= 1600 && x >= 1e-24;
         if (p.s9 != 0)
             v.distance2[ij] = atm ? x : 0;
+        if (i != j && x == 0)
+            row[0] = CUDART_NAN;
         if (i == j || x > 3600 || x < 1e-24)
             continue;
         const auto& b = v.element(j);
@@ -286,6 +290,8 @@ __global__ void response(View v, bool atm) {
             continue;
         double x = v.squared(i, j), r = sqrt(x);
         const auto& b = v.element(j);
+        if (x == 0)
+            continue;
         double beta = 1 / sqrt(a.rad * a.rad + b.rad * b.rad), br = beta * r;
         double dm = 2 * beta * exp(-br * br) / (sqrt_pi * r) - erf(br) / x;
         double radial = dm * (v.lambda[i] * v.q[j] + v.lambda[j] * v.q[i]);

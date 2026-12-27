@@ -66,6 +66,16 @@ TEST_F(D4, EnergyRejectsMissingReference) {
     EXPECT_THROW(gpu.energy(frame), std::runtime_error);
 }
 
+TEST_F(D4, EnergyRejectsCoincidentAtomsWithoutOtherPairs) {
+    cpu::Frame pair(2);
+    for (int i = 0; i < 2; ++i) {
+        pair.span(kAtom_atomic_number)[i] = 1;
+        pair.span(kAtom_x)[i] = pair.span(kAtom_y)[i] = pair.span(kAtom_z)[i] =
+            0;
+    }
+    EXPECT_THROW(gpu.energy(pair), std::runtime_error);
+}
+
 TEST_F(D4, ForcesRejectInvalidSolve) {
     for (int k = 0; k < 2; ++k) {
         frame.span(kAtom_x)[k] = 0;
