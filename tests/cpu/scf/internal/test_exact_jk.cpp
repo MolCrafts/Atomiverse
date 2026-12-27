@@ -271,7 +271,9 @@ TEST(ExactJK, ComputeServesSeparateDensitiesFromCache) {
     internal::IntegralWorkspace ints(f, BasisSet::Def2SVP, 0, true);
     const RealMatrix PJ = test_density(ints.n_basis, 0.7);
     const RealMatrix PK = PJ + xt::transpose(PJ);
-    RealMatrix Jref, Kref, unused;
+    const RealMatrix PB = test_density(ints.n_basis, 1.9);
+    RealMatrix Jref, Kref, KBref, unused;
+    literal_jk(ints.ERI, PB, unused, KBref);
     literal_jk(ints.ERI, PJ, Jref, unused);
     literal_jk(ints.ERI, PK, unused, Kref);
     ints.ERI = {};
@@ -285,6 +287,14 @@ TEST(ExactJK, ComputeServesSeparateDensitiesFromCache) {
     engine.compute(requests);
     expect_close(J, Jref, 2e-10);
     expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
+
+    RealMatrix KB;
+    const internal::JKRequest spin[] = {
+        requests[0], requests[1], {&PB, nullptr, &KB, 0.5, 2}};
+    engine.compute(spin);
+    expect_close(J, Jref, 2e-10);
+    expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
+    expect_close(KB, RealMatrix(0.5 * KBref), 2e-10);
 }
 
 // Per-block-pair density screening must keep every quartet a sparse density
