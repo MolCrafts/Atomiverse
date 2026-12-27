@@ -36,7 +36,7 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
 
 if _HAS_PW:
-    from atomiverse.pw import PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
+    from atomiverse.pw import D2, PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
 
 
 # ── Fixture geometry / settings (regressions/pw/rks) ──────
@@ -195,6 +195,33 @@ def _h_atom_frame() -> "molpy.Frame":
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwKnobDefaults:
     """The new members carry the C++ defaults of pw_solver.h:117-139."""
+
+    def test_d2_constructor(self) -> None:
+        method = _si2_method()
+        assert method.dispersion is None
+        args = dict(potentials=method.potentials, ecut_ry=_ECUT_RY, k_mesh=_K_MESH)
+        assert PW(**args, dispersion=None).dispersion is None
+        defaults = D2()
+        assert (defaults.scale, defaults.cutoff_bohr, defaults.elements) == (0.75, 200, {})
+        overrides = {14: (0.0, 3.1), 6: (32.0, 2.6)}
+        pw = PW(**args, dispersion=D2(scale=0.82, cutoff_bohr=17.3, elements=overrides))
+        overrides.clear()
+        pw.dispersion.elements.clear()
+        assert pw.dispersion.elements == {14: (0.0, 3.1), 6: (32.0, 2.6)}
+        assert pw.dispersion.scale == 0.82
+        assert pw.dispersion.cutoff_bohr == 17.3
+        with pytest.raises(AttributeError):
+            pw.dispersion.scale = 1.0
+
+    @pytest.mark.parametrize("params", [
+        {"scale": -1}, {"cutoff_bohr": 0}, {"elements": {87: (1, 1)}},
+        {"elements": {14: (-1, 1)}}, {"elements": {14: (1, 0)}},
+    ])
+    def test_pw_rejects_invalid_d2(self, params) -> None:
+        model = D2(**params)
+        with pytest.raises(ValueError, match="PW D2"):
+            PW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
+               k_mesh=_K_MESH, dispersion=model)
 
     def test_xc_defaults_to_pbe(self) -> None:
         """``xc`` is a functional *name* on the Python surface; the C++
@@ -546,9 +573,10 @@ class TestPwSpinPolarized:
     """One unpaired electron: the open-shell guard must be reachable from
     Python, not just from C++."""
 
-    def test_lsda_mp1_signed_minority_free_energy(self) -> None:
+    @pytest.mark.parametrize("model", ["LSDA", "PBE"])
+    def test_mp1_signed_minority_free_energy(self, model: str) -> None:
         case = (Path(__file__).resolve().parents[2] / "regressions/pw/empty-spin"
-                / "pins/lsda-mp-atom-mesh-0.04")
+                / f"pins/{model.lower()}-mp-atom-mesh-0.04")
         pin = json.loads((case / "pin.json").read_text())
         frame = _h_atom_frame()
         for axis, value in zip("xyz", (1.2, 1.1, 1.0)):
@@ -556,7 +584,7 @@ class TestPwSpinPolarized:
         frame.box = molpy.Box(molpy.core.Cell.matrix(
             [[4.21, .3, .2], [0., 4., .1], [0., 0., 3.8]]
         ))
-        pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=6, k_mesh=2, xc="LSDA")
+        pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=6, k_mesh=2, xc=model)
         pw.spin_polarized = True
         pw.multiplicity = 2
         pw.smearing = "methfessel_paxton"
@@ -728,6 +756,64 @@ class TestPwBomd:
         assert np.all(np.isfinite(fx))
         assert np.any(fx != 0.0)
 
+
+@pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
+class TestDfptPhonon:
+    def test_public_controls(self):
+        import atomiverse as av
+        from atomiverse.pw import DfptPhonon, DfptPhononResult
+
+        assert av.DfptPhonon is DfptPhonon
+        assert av.DfptPhononResult is DfptPhononResult
+        calc = DfptPhonon()
+        for name, value in (("response_tol", 2e-6), ("response_max_iter", 45),
+                            ("cg_tol", 3e-9), ("cg_max_iter", 150), ("mix_beta", .7)):
+            setattr(calc, name, value)
+            assert getattr(calc, name) == value
+        with pytest.raises(AttributeError):
+            calc.q_frac = [0.5, 0., 0.]
+
+    @pytest.mark.parametrize("kind, message", [
+        ("methfessel_paxton", "signed Methfessel-Paxton.*smearing='none'"),
+        ("fermi_dirac", "fixed occupations"), ("gaussian", "fixed occupations"),
+    ])
+    def test_compute_rejects_smearing(self, kind, message):
+        from atomiverse.pw import DfptPhonon
+
+        pw = _si2_method()
+        pw.smearing = kind
+        with pytest.raises(ValueError, match=message):
+            DfptPhonon().compute(pw, _si2_frame(0.0))
+
+    def test_compute_requires_box(self):
+        from atomiverse.pw import DfptPhonon
+
+        with pytest.raises(RuntimeError, match="(?i)box"):
+            DfptPhonon().compute(_si2_method(), _si2_frame(0.0, with_box=False))
+
+    def test_compute_owns_arrays_and_preserves_frame(self):
+        from atomiverse.pw import DfptPhonon, DfptPhononResult
+
+        frame = _si2_frame(0.0)
+        frame.meta["energy"] = 42.0
+        x = np.asarray(frame["atoms"]["x"]).copy()
+        pw = _si2_method("LSDA")
+        pw.smearing = "none"
+        result = DfptPhonon().compute(pw, frame)
+        assert isinstance(result, DfptPhononResult)
+        assert result.n_atoms == 2 and result.scf_converged and result.response_converged
+        assert np.isfinite(result.max_asymmetry)
+        assert frame.meta["energy"] == 42.0
+        np.testing.assert_array_equal(frame["atoms"]["x"], x)
+        np.testing.assert_array_equal(result.force_constants_imag, 0.)
+        for name, shape in (("frequencies", (6,)), ("force_constants", (6, 6)),
+                            ("force_constants_imag", (6, 6))):
+            array = getattr(result, name)
+            assert array.shape == shape and array.flags.c_contiguous
+            array.fill(np.nan)
+            assert np.isfinite(getattr(result, name)).all()
+            with pytest.raises(AttributeError):
+                setattr(result, name, array)
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestBerryPolarization:

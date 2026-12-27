@@ -516,6 +516,16 @@ class TestChainContinuation:
     def n_atoms(self) -> int:
         return _NVT_N_ATOMS
 
+    def test_zero_trials_republish_chain_after_frame_edit(self, argon_frame: "molpy.Frame") -> None:
+        sim = _nvt_handle()
+        sim.run(argon_frame, 0)
+        original = np.array(argon_frame["atoms"]["x"], copy=True)
+        argon_frame["atoms"].insert("x", original + 0.25)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], original + 0.25)
+        sim.run(argon_frame, 0)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], original)
+        assert sim.attempts() == sim.accepts() == 0
+
     def test_attempts_accumulate_across_runs(self, argon_frame: "molpy.Frame") -> None:
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS // 2)
@@ -878,6 +888,36 @@ def _linear_polymer_frame(chains, extra_bonds=()):
     frame["bonds"] = bonds
     frame.box = molpy.Box.cube(30.0)
     return frame
+
+
+@pytest.mark.parametrize("stiffness, accepted", [(0.0, True), (1e6, False)])
+def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
+    from atomiverse import AngleCosine, PivotMove
+    import molpy
+
+    frame = _linear_polymer_frame([[(28, 5, 5), (29, 5, 5), (0, 5, 5), (1, 5, 5)]])
+    atoms = frame["atoms"]
+    atoms.insert("tag", np.array([77, 42, 18, 7], dtype=np.int32))
+    atoms.insert("ix", np.array([0, 0, 1, 1], dtype=np.int32))
+    angle = molpy.Block()
+    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+        angle.insert(key, np.array([value], dtype=np.uint32))
+    frame["angles"] = angle
+    mc = MC(1.0, 191, units="lj")
+    mc.set_evaluator(AngleCosine([stiffness]))
+    mc.set_mover(PivotMove(paths=[(42, 18)], max_angle=np.pi))
+    mc.run(frame, 0)
+    keys = ("x", "y", "z", "ix", "iy", "iz")
+    before = np.column_stack([frame["atoms"][key] for key in keys])
+    assert mc.run(frame, 1) == mc.attempts("displace") == 1
+    assert mc.accepts("displace") == accepted
+    after = np.column_stack([frame["atoms"][key] for key in keys])
+    np.testing.assert_array_equal(after[:2], before[:2])
+    if accepted:
+        assert np.all(np.any(after[2:] != before[2:], axis=1))
+    else:
+        np.testing.assert_array_equal(after, before)
+    assert mc.current_energy() == frame.meta["energy"] == 0.0
 
 
 # draws.cpp in regressions/mc/metropolis/local_closure replays the path,

@@ -87,6 +87,7 @@ nav = [
       "tutorial/methods/README.md",
       "tutorial/methods/catalog.md",
       "tutorial/methods/md-manybody-potentials.md",
+      "tutorial/methods/pw-collinear-spin.md",
       "tutorial/methods/pw-smearing.md",
       "tutorial/methods/semiempirical-gfn0-xtb.md",
       "tutorial/appendix-pyscf-oracle.md",

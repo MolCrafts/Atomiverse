@@ -61,8 +61,24 @@ Example::
 Constructors
 ------------
 
-``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock. For energies set ``rhf.ri`` to ``"J"`` to fit
+``CPCM(basis, eps=78.4, radii_scale=1.2, charge=0, tol=1e-9, max_iter=100)``
+    Closed-shell molecular RHF with a self-consistent reaction field.
+    The dielectric and modified Bondi radius scale must be finite and positive.
+    The cavity supports only H, He, C, N, O, F, Ne, P, S, Cl and Br.
+    For any other element, ``run(frame)`` raises ``ValueError`` even if the
+    basis set covers it. The basis must also cover every atom.
+    Each sphere starts with 302 Lebedev points. After ``run(frame)``,
+    ``e_solvent()`` gives the electrostatic contribution and ``energy()``
+    gives the total, both in Hartree. The Frame stores the total in run units.
+    Check ``converged()`` before reading either energy. Both raise
+    ``RuntimeError`` unless the latest run completed and converged.
+
+``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
+    Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free
+    X2C-1e core in energies and analytic forces. The read-only ``x2c``
+    property reports the choice. ECP centers and Hessians are incompatible
+    with X2C. Property operators remain untransformed.
+    For energies set ``rhf.ri`` to ``"J"`` to fit
     Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
     for exact integrals. The supported ``rhf.aux_basis`` is
     ``"def2-universal-jkfit"``. With Cartesian g shells, force calculations
@@ -93,10 +109,21 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``TDA(mf).run(n_states, channel=ExcitationChannel.singlet)``
+    Tamm-Dancoff excitation energies (eV) on a converged RKS reference.
+    Triplets have zero transition dipoles and oscillator strengths.
+
 ``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``
     After ``rhf.run(frame)``, request the lowest CIS roots. The returned
     ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
     and dimensionless strengths. Triplet moments and strengths vanish.
+
+``TDA(rhf).forces(frame, state=0, h=1e-3, analytic=True)``
+    Solve fresh molecular RHF and return total forces on an isolated singlet.
+    State zero is the first excitation. The owned (N, 3) array uses Frame
+    force units. No Frame fields change. With analytic=False the central
+    difference step h uses Frame length units.
+
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``
     gives the lowest singlet and triplet roots in Hartree, stability flags
@@ -226,6 +253,20 @@ from atomiverse import _scf_names
 from atomiverse._scf_names import *  # noqa: F403
 
 __all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
+
+
+class TDA(_cpp.TDA):
+    """Tamm-Dancoff response on a retained RHF (CIS) or RKS reference.
+
+    Call the reference's run(frame) before requesting roots. RKS uses
+    RKSTDA for local, GGA and global hybrid functionals.
+    """
+
+    def __new__(cls, rhf):
+        if isinstance(rhf, _cpp.RKS):
+            return _cpp.RKSTDA(rhf)
+        return super().__new__(cls)
+
 
 if hasattr(_cpp, "CudaRHF"):
 

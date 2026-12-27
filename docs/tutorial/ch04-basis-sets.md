@@ -430,6 +430,38 @@ non-relativistic.
 
 ### Practice
 
+For stretched HCl, select the contracted spin-free X2C-1e Hamiltonian
+when constructing RHF. The read-only `rhf.x2c` flag defaults to `False`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([35.45, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.35]))
+frame["atoms"] = atoms
+
+rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
+forces = rhf.forces(frame)
+print(rhf.x2c, rhf.converged(), rhf.energy(), forces)
+```
+
+Use `rhf.run(frame)` for energy alone. Both calls write the total in eV to
+`frame.meta["energy"]` and expose it in Hartree through `rhf.energy()`.
+The force array and the `fx`, `fy`, `fz` columns contain the negative energy
+gradient in eV/Å. The basis must be all-electron on every center. For
+example, def2-TZVPPD on iodine selects an ECP and raises `RuntimeError`.
+
+In C++, set the flag before the calculation.
+
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2TZVP};
 rhf.x2c = true;
@@ -445,7 +477,6 @@ Pulay term stay non-relativistic. The call returns `GradientResult`
 (`forces` [eV/Å], `energy` [eV]) and writes the same numbers onto the
 Frame (`kAtom_fx/fy/fz`, `kEnergy`). `energy()` remains Hartree.
 `Hessian<RHF>::run` and `Hessian<UHF>::run` throw when `x2c` is true.
-There is no `x2c` member on `cuda::scf::RHF`.
 
 ```cpp
 cpu::Frame frame(2);

@@ -8,6 +8,7 @@ from time import perf_counter
 import numpy as np
 
 STEPS = 100
+FOURIER = (10, 0.625, 0.5, 0.5)
 
 
 def prepare():
@@ -49,17 +50,18 @@ def prepare():
                 print(i + 1, kind + 1, *row, file=f)
 
 
-def reference(mode, style):
+def reference(mode, style="charmm"):
     from lammps import lammps
 
     with lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
         assert sim.version() == 20250722 and sim.extract_setting("world_size") == 1
         if mode == "prepare":
             prepare()
+        coeffs = FOURIER if style == "fourier" else (25, 105, 10, 1.6)
         coefficients = (
             "angle_coeff 1 25 105\nangle_coeff 2 30 110"
             if style == "harmonic"
-            else "angle_coeff 1 25 105 10 1.6"
+            else f"angle_coeff 1 {' '.join(map(str, coeffs))}"
         )
         sim.commands_string(f"""units lj
 atom_style molecular
@@ -149,6 +151,8 @@ def atomiverse(mode, style):
     md.set_evaluator(Harmonic([200], [1]))
     if style == "harmonic":
         md.set_evaluator(angle.Harmonic([25, 30], np.deg2rad([105, 110]).tolist()))
+    elif style == "fourier":
+        md.set_evaluator(angle.Fourier(*([value] for value in FOURIER)))
     else:
         md.set_evaluator(angle.Charmm([25], [np.deg2rad(105)], [10], [1.6]))
     if mode in ("check-cpu", "check-cuda"):
@@ -204,7 +208,9 @@ if __name__ == "__main__":
             "check-lammps",
         ],
     )
-    parser.add_argument("--style", choices=["charmm", "harmonic"], default="charmm")
+    parser.add_argument(
+        "--style", choices=["charmm", "fourier", "harmonic"], default="charmm"
+    )
     parser.add_argument("--atoms", type=int, choices=[46656, 50001], default=46656)
     args = parser.parse_args()
     if args.mode in ("cuda", "check-cuda") and args.style != "harmonic":
