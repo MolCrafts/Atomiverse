@@ -16,9 +16,16 @@ enum class EmptyHost { reject, allow };
 // Read-only contiguous views held by the binding during materialization.
 // A missing entry uses the owned molcxx reader.
 struct AtomViews {
+    // Local direct bonded passes only read positions and topology. Existing
+    // spectator columns can stay on the caller's Frame in the same units.
+    bool direct_bonded = false;
     std::unordered_map<std::string_view, std::span<const double>> real;
     std::unordered_map<std::string_view, std::span<const std::int32_t>> integer;
 };
+
+/// Export to the same Frame from which the validated input views came.
+void write_back(const Frame& src, molrs::FrameRef& dst,
+                bool restore_original_units, const AtomViews& views);
 
 /// Only a minimization run can consume a Cartesian fixed mask.
 enum class FixedAtoms { reject, import_mask };

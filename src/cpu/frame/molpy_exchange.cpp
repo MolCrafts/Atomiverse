@@ -220,6 +220,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
     Frame frame(n);
+    if (views.direct_bonded)
+        internal::decode_molpy_meta(src, frame.meta);
+    const bool direct = views.direct_bonded && run_profile
+                        && ATV::units::frame_profile(frame) == *run_profile;
 
     // Copy once into the private Frame. Keep the owned reader for native
     // calls, noncontiguous inputs and molcxx's dtype diagnostics.
@@ -242,6 +246,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             throw std::runtime_error("cpu::from_molpy: field 'atoms."
                                      + std::string(key.key)
                                      + "' has the wrong dtype or row count");
+        // Validate all inputs even when ZeroForces will overwrite them or
+        // a borrowed spectator column will stay on the molpy Frame.
+        if (direct && !required && views.real.contains(key.key))
+            return;
         std::copy_n(values.data(), n, frame.span(key).data());
     };
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
@@ -321,6 +329,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             continue;
         ::rust::Vec<std::int32_t> owned;
         const auto data = read_i32(axes[d], owned);
+        if (direct && views.integer.contains(axes[d]))
+            continue;
         for (int i = 0; i < n; ++i)
             image[3 * std::size_t(i) + d] = data[i];
     }
@@ -440,7 +450,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.box.set_cell(cell);
         }
     }
-    internal::decode_molpy_meta(src, frame.meta);
+    if (!views.direct_bonded)
+        internal::decode_molpy_meta(src, frame.meta);
     const auto profile = ATV::units::frame_profile(frame);
     if (run_profile && profile != *run_profile)
         return ATV::units::convert(std::move(frame), *run_profile);
@@ -468,6 +479,11 @@ Frame from_molpy_for_run(const molrs::FrameRef& src,
 
 void to_molpy(const Frame& src, molrs::FrameRef& dst,
               bool restore_original_units) {
+    internal::write_back(src, dst, restore_original_units, {});
+}
+
+void internal::write_back(const Frame& src, molrs::FrameRef& dst,
+                          bool restore_original_units, const AtomViews& views) {
     if (restore_original_units && ATV::units::has_frame_units(src)) {
         Frame destination;
         internal::decode_molpy_meta(dst, destination.meta);
@@ -497,6 +513,9 @@ void to_molpy(const Frame& src, molrs::FrameRef& dst,
             throw std::runtime_error(
                 "to_molpy: kColWriteBack column must be scalar");
         const std::string key{col.key};
+        if (views.direct_bonded && views.real.contains(key)
+            && contains(key, {"x", "y", "z", "vx", "vy", "vz", "charge"}))
+            continue;
         if (col.dtype == ColDType::Storage)
             write_f64(dst, key.c_str(),
                       static_cast<const StorageReal*>(col.read_data), n);
@@ -518,14 +537,18 @@ void to_molpy(const Frame& src, molrs::FrameRef& dst,
         molrs::frame_set_column_i32(
             dst, "atoms", key, ::rust::Slice<const std::int32_t>(data, size));
     };
-    for (int i = 0; i < n; ++i) {
-        if (!std::in_range<std::int32_t>(tags[i]))
-            throw std::runtime_error("to_molpy: atom tag does not fit i32");
-        values[i] = static_cast<std::int32_t>(tags[i]);
+    if (!views.direct_bonded || !views.integer.contains("tag")) {
+        for (int i = 0; i < n; ++i) {
+            if (!std::in_range<std::int32_t>(tags[i]))
+                throw std::runtime_error("to_molpy: atom tag does not fit i32");
+            values[i] = static_cast<std::int32_t>(tags[i]);
+        }
+        set_i32("tag", values.get());
     }
-    set_i32("tag", values.get());
     const char* axes[] = {"ix", "iy", "iz"};
     for (int d = 0; d < 3; ++d) {
+        if (views.direct_bonded && views.integer.contains(axes[d]))
+            continue;
         for (std::size_t i = 0; i < size; ++i)
             values[i] = image[3 * i + d];
         set_i32(axes[d], values.get());

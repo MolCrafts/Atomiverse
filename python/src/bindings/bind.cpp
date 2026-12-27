@@ -421,6 +421,11 @@ NB_MODULE(_atomiverse, m) {
                                    || dynamic_cast<const md::mpi::Reduce*>(c);
                         }))
                     special = SpecialList::omit;
+#ifndef ATV_HAS_MPI
+                views.direct_bonded =
+                    special == SpecialList::omit
+                    && std::is_same_v<ATV::StorageReal, double>;
+#endif
 #endif
                 ATV::cpu::internal::evaluate_molpy(
                     *frame, self.driver.units().name(),

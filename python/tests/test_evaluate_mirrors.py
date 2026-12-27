@@ -67,6 +67,21 @@ def test_run_preserves_signed_image_columns():
         np.testing.assert_array_equal(frame["atoms"][key], values)
 
 
+def test_run_replaces_forces_and_preserves_bond_inputs_on_reuse():
+    frame = _frame("bonds", charges=[1, -1, 2, -2])
+    atoms = frame["atoms"]
+    atoms.insert("vx", np.array([-0.0, 1.0, 2.0, 3.0]))
+    before = {key: atoms[key].copy() for key in ("charge", "vx", "x")}
+    driver = Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
+    driver.run(frame)
+    expected = frame["atoms"]["fx"].copy()
+    frame["atoms"].insert("fx", np.full(4, 99.0))
+    driver.run(frame)
+    np.testing.assert_array_equal(frame["atoms"]["fx"], expected)
+    for key, values in before.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+
+
 def test_harmonic_preserves_zero_normal_force_in_tilted_cell():
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"

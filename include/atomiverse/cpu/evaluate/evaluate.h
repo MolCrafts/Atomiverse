@@ -116,7 +116,7 @@ void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
         && !work.restore_import_order(tags.data(), n))
         throw std::runtime_error(
             "Evaluate must preserve the unique imported atom tags");
-    to_molpy(work, frame);
+    write_back(work, frame, true, views);
     if (previous_index) {
         // Only direct bonded plans leave the imported map untouched.
         // For arbitrary components revalidate the donated map entry by entry.
