@@ -133,7 +133,7 @@ print(mc.attempts(), mc.attempts("displace"), mc.accepts("displace"))
 ```
 
 To try parallel rotation, replace the mover with
-`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.2)`.
+`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01)`.
 Both movers follow one local root. They do not enumerate every solution.
 Even at equal energy, a proposed displacement is accepted with probability
 `min(1, D_old / D_new)`, where `D` is the absolute determinant of the

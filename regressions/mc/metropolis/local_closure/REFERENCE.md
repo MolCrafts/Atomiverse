@@ -43,8 +43,8 @@ Run in this directory with the same C++ standard library as the extension.
 
 ```sh
 python3 -B pin.py
-c++ -std=c++20 draws.cpp -o "$TMPDIR/draws"
-"$TMPDIR/draws" | python3 -B replay.py
+c++ -std=c++20 draws.cpp -o "${TMPDIR:-/tmp}/draws"
+"${TMPDIR:-/tmp}/draws" | python3 -B replay.py
 ```
 
 Python 3.12.16 printed the following exact values in (+,−) order.
