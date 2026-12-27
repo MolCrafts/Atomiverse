@@ -702,12 +702,12 @@ analytic finite-window checks remain mandatory.
 At revision `d879d8cb5`, run the Python client above for `na-long-path`,
 `na-mesh` and `na-fine-path`. Sampling the local potential on the grid
 misses the 150 Ry energy by 0.640 Ha and levels by up to 0.031 Ha. The
-600 Ry path still misses by 0.0108 Ha. The 150 Ry diagnostic
+600 Ry path still misses by 0.0108 Ha. The separate 150 Ry grid-sampled run reports `grid_energy_ha`. Its gate
 `historical_freeze` retains the old −92.126330608378 Ha comparison within
 0.001 Ha on paths and 0.0001 Ha on meshes. Its interval is disjoint from
-the external energy gate. Only CP2K defines the accepted energy.
+the external energy gate. Both gates must pass on their respective configurations.
 
-The Na client sets `local_pp_on_grid=False`. Integrate the compact GTH
+The Na comparison against CP2K sets `local_pp_on_grid=False`. Integrate the compact GTH
 short-range term analytically at a fixed ion with image phase
 \(\exp[2\pi i k\cdot(T_b-T_a)]\). For overlap, kinetic and pseudopotential
 images use the shell support at \(\sqrt{\epsilon_{default}}\) following

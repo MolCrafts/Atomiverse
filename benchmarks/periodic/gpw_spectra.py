@@ -19,6 +19,9 @@ from benchmarks.scf.hf import HARTREE_IN_EV
 PINS = Path(__file__).resolve().parents[2] / "regressions/gpw/bands-dos/cp2k.json"
 
 
+GRID_FREEZES = {"na-path", "na-long-path", "na-mesh"}
+
+
 def inputs(case, pin):
     """Physical inputs shared by the native and Python participants."""
     na = case.startswith("na")
@@ -61,7 +64,7 @@ def inputs(case, pin):
             "degauss_ry": 0.02 if na else 0,
             "extra_bands": 4 if na else 0,
             "mix": 0.4 if na else 0.5,
-            "local_pp_on_grid": not na,
+            "local_pp_on_grid": not na or case.endswith("-grid"),
         },
         samples,
         16 if na else 12,
@@ -216,7 +219,7 @@ def gaussian_window(levels, weights, grid, cutoff):
     return integral, h**2 * curvature / 8
 
 
-def check(case, records, pin):
+def check(case, records, pin, grid_energy_ha=None):
     """Evaluate external and historical gates separately, with no energy alignment."""
     path = "path" in case
     na = case.startswith("na")
@@ -267,10 +270,11 @@ def check(case, records, pin):
         checks["closed_shell"] = np.max(np.abs(values[::2] - values[1::2])) < 1e-6
     if na:
         checks["fermi"] = abs(mu - pin["fermi_ha"]) <= (0.05 if path else 0.02)
-        if "fine" not in case and "tight" not in case:
-            diagnostics["historical_freeze"] = abs(energy + 92.126330608378) <= (
-                1e-3 if path else 1e-4
-            )
+        if case in GRID_FREEZES:
+            diagnostics["grid_energy_ha"] = grid_energy_ha
+            checks["historical_freeze"] = grid_energy_ha is not None and abs(
+                grid_energy_ha + 92.126330608378
+            ) <= (1e-3 if path else 1e-4)
     if path:
         if na:
             # Band indices are one-based in the CP2K printout. Compare the
@@ -450,10 +454,19 @@ if __name__ == "__main__":
             c: pool.submit(participant, c, cases[c], args.backend)
             for c in args.cases or cases
         }
+        grid_jobs = {
+            c: pool.submit(participant, c + "-grid", cases[c], args.backend)
+            for c in jobs
+            if c in GRID_FREEZES
+        }
         for case, job in jobs.items():
             result = job.result()
             pin = cases[case]
-            report = check(case, result["records"], pin)
+            grid_energy = None
+            if case in grid_jobs:
+                grid = grid_jobs[case].result()["records"]
+                grid_energy = grid["ATV_BANDS" if "path" in case else "ATV_DOS"][0][0]
+            report = check(case, result["records"], pin, grid_energy)
             if args.cpu_records:
                 report["failures"].extend(parity(case, result["records"], cpu[case]))
             if case == "si-moderate":

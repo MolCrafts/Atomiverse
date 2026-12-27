@@ -387,8 +387,10 @@ path lengths and the mesh against CP2K at 150 and 600 Ry.
 python3 -m benchmarks.periodic.gpw_spectra python na-path na-long-path na-mesh na-fine-path na-fine-long-path na-fine-mesh
 ```
 
-Check `matched_failures` for each case. The separate `historical_freeze`
-flag reports agreement with the old grid-sampled energy at 150 Ry.
+Check `matched_failures` for each case. At 150 Ry a second run sets
+`local_pp_on_grid=True`. The `historical_freeze` check requires its
+`grid_energy_ha` to match −92.126330608378 Ha within 0.001 Ha on paths
+and 0.0001 Ha on the mesh.
 
 ### Spectra from a Python Frame
 

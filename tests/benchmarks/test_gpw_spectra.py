@@ -125,13 +125,16 @@ def test_check_requires_every_crossing_and_normalized_scf_weights():
             {"spin": 1, "k": point, "energy_ev": [e * HARTREE_IN_EV for e in levels]}
         )
     assert not check("na-tight-path", records, pin)["failures"]
-    corrected = check("na-path", records, pin)
-    assert not corrected["historical_freeze"]
-    assert not corrected["failures"]
-    records["ATV_BANDS"][0][0] = -92.126330608378
-    historical = check("na-path", records, pin)
-    assert historical["historical_freeze"]
-    assert historical["failures"] == ["energy"]
+    freeze = -92.126330608378
+    assert "analytic_local" in deck("na-path", pin)
+    assert "analytic_local" not in deck("na-path-grid", pin)
+    assert not check("na-path", records, pin, freeze)["failures"]
+    for grid_energy in (None, -95, freeze + 0.0011):
+        report = check("na-path", records, pin, grid_energy)
+        classify_failures("na-path", report)
+        assert report["matched_failures"] == ["historical_freeze"]
+    records["ATV_BANDS"][0][0] = freeze
+    assert check("na-path", records, pin, freeze)["failures"] == ["energy"]
     records["ATV_BANDS"][0][0] = -95
     # Band 9 still crosses and all levels stay inside the energy tolerance.
     records["ATV_PATH"][0][4 + 9] = 0
