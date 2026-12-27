@@ -469,3 +469,19 @@ TEST(PivotMove, LaunchLeavesRingCutEmpty) {
     EXPECT_EQ(h.txn.verb, cpu::mc::Transaction::Verb::None);
     EXPECT_EQ(h.txn.size(), 0u);
 }
+
+TEST(PivotMove, ConstructorRejectsRepeatedTag) {
+    EXPECT_THROW(cpu::mc::PivotMove({{11, 11}}, 1), std::invalid_argument);
+}
+
+TEST(PivotMove, LaunchRejectsInvalidTagResolution) {
+    atv_test::montecarlo::MoverHarness h(3);
+    initialize_polymer(h.frame, {{4, 5, 5}, {5, 5, 5}, {5, 6, 5}});
+    for (TagInt partner : {13, 14}) {
+        cpu::mc::PivotMove move({{11, partner}}, 1);
+        EXPECT_THROW(move.launch(h.launch()), std::invalid_argument);
+    }
+    h.frame.span(kAtom_tag)[2] = 11;
+    cpu::mc::PivotMove move({{11, 12}}, 1);
+    EXPECT_THROW(move.launch(h.launch()), std::runtime_error);
+}

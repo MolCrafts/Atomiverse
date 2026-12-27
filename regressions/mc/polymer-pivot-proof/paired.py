@@ -7,16 +7,18 @@ from pathlib import Path
 
 import atomiverse as av
 import numpy as np
+
 from replay import setup, snapshot, trial
 
 
-def run(pin, order, reverse, recorder):
+def run(pin, order, reverse, recorder, output):
     if reverse:
         pin = dict(pin, path=pin["path"][::-1], angle=[1, 2, 3])
     seed = pin["seeds"]["geometry"][0]
     frame, mc = setup(pin, seed, order, True)
     mc.run(frame, 0)
     md = av.MD(units=pin["units"])
+    md.enable_profiling("off")
     md.set_integrator(av.VelocityVerlet(0.001))
     md.set_evaluator(av.AngleCosine([pin["K_eV"]]))
     rows = np.argsort(order)
@@ -30,7 +32,7 @@ def run(pin, order, reverse, recorder):
         raw = snapshot(frame, mc)
         md.run(frame, 0)
         atoms = frame["atoms"]
-        columns = {k: np.asarray(atoms[k])[rows] for k in atoms.keys()}
+        columns = {k: np.asarray(atoms[k])[rows] for k in sorted(atoms.keys())}
         assert np.array_equal(columns["tag"], pin["tags"])
         xyz = np.column_stack([columns[k] for k in "xyz"])
         images = np.column_stack([columns["i" + k] for k in "xyz"])
@@ -42,20 +44,21 @@ def run(pin, order, reverse, recorder):
         assert abs(mc.current_energy() - expected_energy) <= pin["energy_atol_eV"]
         print(
             json.dumps(
-                dict(
-                    step=step,
-                    order=order,
-                    path=pin["path"],
-                    draw=draw,
-                    accepts=accepted,
-                    atoms=columns,
-                    meta=dict(frame.meta.items()),
-                    mc_energy=raw["mc"],
-                    mc_force=[raw["atoms", k][rows] for k in ("fx", "fy", "fz")],
-                    mc_stress=raw["meta", "stress"],
-                ),
+                {
+                    "step": step,
+                    "order": order,
+                    "path": pin["path"],
+                    "draw": draw,
+                    "accepts": accepted,
+                    "atoms": columns,
+                    "meta": dict(frame.meta.items()),
+                    "mc_energy": raw["mc"],
+                    "mc_force": [raw["atoms", k][rows] for k in ("fx", "fy", "fz")],
+                    "mc_stress": raw["meta", "stress"],
+                },
                 default=lambda x: np.asarray(x).tolist(),
-            )
+            ),
+            file=output,
         )
 
         return raw
@@ -116,6 +119,7 @@ if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run without -O to keep all checks enabled")
     deck = json.loads(Path(sys.argv[1]).read_text())
-    for permutation in deck["orders"]:
-        for reversed_cut in (False, True):
-            run(deck, permutation, reversed_cut, sys.argv[2])
+    with Path(sys.argv[3]).open("w") as output:
+        for permutation in deck["orders"]:
+            for reversed_cut in (False, True):
+                run(deck, permutation, reversed_cut, sys.argv[2], output)

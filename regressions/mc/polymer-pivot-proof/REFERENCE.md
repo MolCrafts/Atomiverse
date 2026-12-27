@@ -80,3 +80,37 @@ on the axis. On rejection compare
 the zero-trial snapshot including all block columns, box, energies and
 any published force or virial fields exactly. The replay uses constant
 storage with respect to the trial count.
+
+## Matched trajectory
+
+Compile the draw recorder with the extension's C++ standard library.
+Distribution algorithms can differ across libraries. Choose a writable
+output directory and run from the repository root.
+
+```sh
+case_dir=regressions/mc/polymer-pivot-proof
+out=$(mktemp -d)
+c++ -O2 -std=c++20 "$case_dir/draws.cpp" -o "$out/draws"
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 -B "$case_dir/paired.py" \
+    "$case_dir/pin.jsonl" "$out/draws" "$out/states.jsonl"
+```
+
+Each order and direction starts at the first geometry seed. A record
+contains the initial state or one resolved trial of a 64-trial chain.
+The draw array holds the path index, three unit axis components, angle
+in radians and acceptance uniform. Downhill trials store zero without
+advancing the engine, as in `Metropolis::accept_`. The recorder mirrors
+`pick`, `gaussian_vector` and `PolymerRotationMove::launch` in
+`src/cpu/montecarlo/polymer_moves.cpp`. The first draw must reproduce
+a public bond-only trial. Subsequent predictions rotate the lifted
+coordinates and use the cosine energy above. For the reverse cut the
+angle is P–A–B so it still spans the cut.
+
+The `mc_*` fields capture energy-only sampling output. A zero-step MD
+evaluation of the same angle supplies the resolved atom forces and
+six stress entries in `atoms` and `meta`. Both snapshots must survive
+rejection exactly, including at least one rejection with nonzero
+resolved forces. Arrays follow the pin's tag order. Compare matched
+FP64 runs at 1e-9 relative error per energy, force and virial component,
+with exact analytic zeros. The independent statistical pin remains
+the acceptance oracle.

@@ -259,6 +259,10 @@ selection. The ensemble temperature controls the final Metropolis test.
 
 For a branched chain, `PivotMove(paths=[(42, 18)], max_angle=math.pi)`
 keeps tag 42 fixed and rotates the entire fragment reached through tag 18.
+Reversing the pair fixes tag 18 and moves the other side. If cutting the
+bond leaves a second path between the tags, the trial counts as an
+attempt with no acceptance. The same applies when rotation would change
+the periodic image selected for a bond on the reverse move.
 The mover follows bonds across periodic boundaries. Keep each bond shorter
 than half the box length so its image stays unambiguous. Supply topology
 as row indices in the Frame and use stable atom tags for the path.
