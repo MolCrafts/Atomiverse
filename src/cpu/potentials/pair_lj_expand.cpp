@@ -32,7 +32,7 @@ struct ExpandKernel {
         const auto c = lj.raw(s * s, 0., 0.);
         // raw divides the radial force by s. Project along the physical
         // displacement, preserving the sign even inside the shifted core.
-        const double f = c.fpair * (s / r);
+        const double f = c.fpair * s / r;
         return {f, c.energy, 0, f};
     }
 };
