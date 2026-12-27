@@ -154,12 +154,97 @@ Cross-check: unfrozen RMP2 on the same geometry/basis/cart/tol gives
 raises \(E_{\mathrm{corr}}\) by \(\sim 2.4\,\mathrm{mHa}\), as expected for
 excluding core correlation on a single first-row heavy atom.
 
+### Screening error in the cached canonical transform
+
+The performance row `rmp2.631gs.frozen.energy` uses eleven waters and
+freezes eleven orbitals. It compares the same five energies as the
+eight-water case against fresh PySCF calls. The CPU path uses the RHF
+Coulomb cache only when its estimated screening error is at most
+\(10^{-7}\) Ha. Otherwise it repeats the transform with dense integrals.
+
+Let \(B\) be the Frobenius bound on discarded Cartesian integrals from
+`ExactJK::coulomb_cache_frobenius_bound`. With \(h\) the highest active
+occupied energy and \(d_a=\epsilon_a-h\), the positive denominator magnitude
+is at least \(2\sqrt{d_a d_b}\). In Cartesian coordinates take \(O=C_o\)
+and \(V_a=C_a/(2d_a)^{1/4}\). Symmetry within each AO pair means only
+the symmetric part of \(OXV^T\) contributes. Expanding its squared Frobenius
+norm and bounding the cross term by Cauchy–Schwarz gives
+\(\|\mathrm{sym}(OXV^T)\|_F^2\le
+(\|O\|_2^2\|V\|_2^2+\|O^TV\|_2^2)\|X\|_F^2/2\).
+Applying this map to both pairs bounds the error in the denominator-weighted
+tensor by \(\delta=B(\|O\|_2^2\|V\|_2^2+\|O^TV\|_2^2)/2\).
+
+For weighted tensor \(G\) and antisymmetric projection \(P\), the spin
+energies are \(-\|G\|_F^2\) and \(-2\|PG\|_F^2\). Since projection cannot
+increase the error, the respective bounds are
+\(\delta(2\sqrt{-E_{OS}}+\delta)\) and
+\(2\delta(\sqrt{-2E_{SS}}+\delta)\). Both bounds and their sum weighted
+by absolute spin scales must fit the budget. Gram matrices and their
+eigenvalues cost cubic time and quadratic space in the AO count.
+
+### Python frozen-core replay
+
+Pass `frozen=1` to `scf.MP2(rhf, frozen=1).run(frame)`. RHF still treats
+all ten electrons. Only the correlation step excludes O 1s, leaving four
+occupied and fourteen virtual orbitals. Use `frozen=0` for all five occupied
+orbitals. The archived C++ case is `frozen-core-mp2-h2o.cpp`.
+
+Run `python -m tools.pyscf_oracle.pin_rmp2` from the repository root.
+The last two records use the geometry and Cartesian basis above, a core
+Hamiltonian guess, eight threads, DIIS space 8 from cycle 1, no damping,
+energy tolerance 1e-12 Ha, gradient tolerance 1e-8 and at most 200 cycles.
+PySCF's `mp/mp2.py` selects active columns with `get_frozen_mask` before
+`RMP2.ao2mo` transforms the occupied–virtual pairs. Its `kernel` returns
+the unscaled spin contributions without retaining doubles amplitudes
+(`with_t2=False`). The following energies are in Hartree.
+
+| PySCF | Frozen | RHF | Total | Correlation | Opposite spin | Same spin |
+|---|---:|---:|---:|---:|---:|---:|
+| 2.15.1 | 1 | -76.01050498825717 | -76.19662452851021 | -0.18611954025304994 | -0.13848888173907623 | -0.047630658513973724 |
+| 2.15.1 | 0 | -76.01050498825711 | -76.19902658931797 | -0.1885216010608573 | -0.14021538629294913 | -0.04830621476790818 |
+
+With Atomiverse, molpy, PySCF and the benchmark dependencies installed,
+run this from the repository root. Both adapters start a fresh RHF.
+The frozen checks retain the historical total and correlation above and
+the spin pins from the public canonical RMP2 table below.
+
+```python
+from benchmarks.scf.bench_rmp2 import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row = SPEC.rows[0]
+water = row.systems[0]
+participants = {p.id: p for p in row.participants}
+keys = ("hf_energy_hartree", "energy_hartree", "correlation_energy_hartree",
+        "opposite_spin_energy_hartree", "same_spin_energy_hartree")
+pins = {
+    1: (-76.010504988257, -76.196624528375, -0.186119540118,
+        -0.1384888817393655, -0.04763065851424264),
+    0: (-76.01050498825711, -76.19902658931797, -0.1885216010608573,
+        -0.14021538629294913, -0.04830621476790818),
+}
+limits = (1e-8, 1e-6, 1e-6, 1e-6, 1e-6)
+cpu = {}
+for frozen, expected in pins.items():
+    model = {**row.model, "basis": "6-31G*", "frozen": frozen}
+    case = row.model_copy(update={"model": model, "systems": [water]})
+    for name, adapter in (("pyscf.cpu", pyscf_adapter), ("atv.cpu", atv_adapter)):
+        obs = adapter(case, water, participants[name], threads=8)()["observables"]
+        print(name, frozen, obs)
+        for key, pin, limit in zip(keys, expected, limits, strict=True):
+            assert abs(obs[key] - pin) <= limit, (name, frozen, key, obs[key], pin)
+        if name == "atv.cpu":
+            cpu[frozen] = obs
+assert abs(cpu[1][keys[0]] - cpu[0][keys[0]]) <= 1e-8
+assert cpu[1][keys[2]] - cpu[0][keys[2]] > 0.002
+# Substituting the all-electron energies must fail both frozen gates,
+# even without inspecting the reported frozen count.
+for i in (1, 2):
+    assert abs(cpu[0][keys[i]] - pins[1][i]) > limits[i]
+```
+
 ### Notes
 
-- Product regression `reg_frozen-core-mp2-h2o.cpp` asserts **only** the
-  hard-coded pins above — no live PySCF, no reading this file at ctest time.
-  Public path: `rhf.frozen = 1; auto r = rhf.mp2(frame);` (member, not a
-  Config bag).
 - PySCF's `frozen=1` freezes the lowest occupied spatial MO (O 1s on water);
   this matches the usual “frozen core” chemistry convention for H₂O (no
   core orbitals on H).
@@ -244,17 +329,39 @@ Cross-check: \(E_{\mathrm{corr}}^{\mathrm{SCS}} = \tfrac13 E_{\mathrm{SS}} + 1.2
 recovers the pin to machine precision; SCS is more negative than plain RMP2
 on this system by \(\sim 5.3\,\mathrm{mHa}\) (OS up-weighted, SS down-weighted).
 
+### Python spin scaling
+
+Regenerate [the PySCF 2.15.1 records](spin-scaling.jsonl) from the same
+water geometry above with Cartesian STO-3G and no frozen orbitals.
+
+```sh
+for method in mp2 scs-mp2 sos-mp2; do
+    python tools/pyscf_oracle/pin_scf.py "$method" --geom water --basis sto-3g --cart --conv-tol 1e-12 || exit 1
+done | jq -c . > regressions/scf/mp2/spin-scaling.jsonl
+```
+
+PySCF `mp/mp2.py:kernel` contracts the occupied–virtual integrals with
+the doubles amplitudes. Opposite spin is the direct sum D and same spin
+is D minus the exchange sum. For `scf.MP2(rhf, os_scale=a, ss_scale=b)`,
+compare the unchanged channels and the correlation a OS + b SS.
+The correlated total is `e_tot_mp2_ha`. The pin's `e_tot_ha` is RHF.
+Jung SOS uses (1.3, 0). Weighting the SCS record's raw channels by
+(0.25, 1.75) and (0, 1) gives -0.011931160254477 and
+-0.002029831561832 Ha. Add `e_hf_ha` to each for the total.
+The Python water gate is absolute 1e-8 Ha for every energy and
+1e-8 eV for conversion of the computed total to Frame units.
+
 ### Notes
 
 - Product regression `reg_scs-mp2-h2o-sto3g.cpp` asserts the hard-coded
   SCS \(E_{\mathrm{corr}}\) (and \(E_{\mathrm{tot}}\)) pins — no live PySCF, no
   reading this file at ctest time. Public path:
   ```cpp
-  rhf.mp2_os_scale = 1.2;
-  rhf.mp2_ss_scale = 1.0 / 3.0;
-  auto r = rhf.mp2(frame);   // r.e_corr is SCS; r.e_corr_os/ss unscaled
+  ATV::cpu::scf::MP2 mp(rhf);
+  mp.os_scale = 1.2;
+  mp.ss_scale = 1.0 / 3.0;
+  auto r = mp.run(frame);
   ```
-  Members, not a Config bag (iron law).
 - Grimme, S. *J. Chem. Phys.* **118**, 9095 (2003). Scales match PySCF’s
   `emp2_scs` property (`e_corr_ss/3 + e_corr_os*1.2`).
 - Domain path under `regressions/scf/` matches other Gaussian post-HF cases
@@ -1026,3 +1133,48 @@ then visits at most the original fourth power of that length. Lanes share
 a ket pair and traverse bra diagonals to group similar distances. Extreme
 inputs retain the unscreened recurrence. No UHF cache or channel error
 check changes.
+
+## Cartesian RHF-MP2 Hessian
+
+Reproduce [the four input decks and signed gradients](mp2-hessian.jsonl)
+from the repository root with PySCF 2.15.1.
+
+```bash
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 \
+  python -B -m tools.pyscf_oracle.pin_mp2_hessian > mp2-hessian.jsonl
+```
+
+Each line contains the species and positions (Å), Cartesian basis,
+SCF controls, convergence and cycles, and gradients in Ha/Bohr indexed
+by displaced coordinate, sign (+ then −), atom and axis. Water and
+distorted water use STO-3G and 6-31G. Use MINAO, a 200-cycle cap,
+energy tolerance 1e-12 Ha and residual tolerance 1e-10. Atomiverse uses
+the DIIS error Frobenius norm and PySCF the orbital gradient norm.
+Neither imposes a separate density stopping test.
+
+PySCF `mp/mp2.py::kernel` and `grad/mp2.py::Gradients.kernel` give the
+total gradient at each fresh geometry. Central differences give
+\(H_{ij}=[g_i(R+h e_j)-g_i(R-h e_j)]/(2h)\) with \(h=10^{-4}\) Bohr.
+The record keeps this raw matrix, max absolute antisymmetry and the
+symmetric average. PySCF reported Krylov residual warnings during
+response solves. These affect the raw symmetry residual, so retain both
+matrices. Compare every element of the symmetric average, including zeros,
+to `scf.MP2Hessian(mp2).run(frame)` times
+`(1/1.8897261245650618)**2 / 27.211386245988`. The absolute bound is
+1e-5 Ha/Bohr². Require finite symmetric output and unchanged coordinates.
+Negating the public matrix must fail the comparison.
+
+The live rows in `benchmarks/scf/bench_mp2_hessian.py` also cover the
+eight-water chain with six DIIS vectors in both programs. The public
+method differences forces with the opposite sign. In each restricted
+gradient the nonseparable pair density starts with
+\(P_{ij}=C_v T_{ij} C_v^T\). Transform \(4P_{ij}-2P_{ij}^T\) over
+the first occupied index, add the first AO-pair exchange, transform the
+second occupied index and average over the last AO pair. The half factor
+accounts for dense summation over both orders. Each transform costs at
+most O(N⁵) for N basis functions with O(N⁴) storage. Contracting the
+last pair in contiguous panels gives the orbital Lagrangian. The
+first-centre ERI derivative preserves ket exchange symmetry, so one
+screened ket block supplies both orders. Each atom owns its derivative
+slice. The Z-vector solve and the nuclear term use the analytic gradient
+conventions above.

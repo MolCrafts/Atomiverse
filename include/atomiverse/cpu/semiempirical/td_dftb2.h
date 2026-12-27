@@ -51,8 +51,9 @@ struct TdDftbResult {
     ///        `n_states` entries, same order as `energy_ev`.
     ///
     /// Singlet (Casida \(\Omega F=\omega^2 F\), \(F^\top F=I\)):
-    /// \(f_I=\frac{2}{3\omega_I}\big|\sum_{ia}\sqrt{2}\,F^I_{ia}
+    /// \(f_I=\frac{2}{3}\big|\sum_{ia}\sqrt{2}\,F^I_{ia}
     /// \sqrt{\varepsilon_a-\varepsilon_i}\,\boldsymbol{\mu}_{ia}\big|^2\)
+    /// in atomic units (energies in Ha, distances in bohr),
     /// with pair dipoles \(\boldsymbol{\mu}_{ia}=\sum_A q^{ia}_A\mathbf{R}_A\)
     /// [e·Å]. Triplet channel is spin-forbidden in the dipole approximation
     /// → \(f_I=0\).
@@ -93,7 +94,7 @@ struct TdDftbResult {
     ///        `[n_pair, n_pair]`:
     ///        \(\Omega_{ia,jb}=\delta_{ij}\delta_{ab}
     ///        (\varepsilon_a-\varepsilon_i)^2
-    ///        +2\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
+    ///        +4\lambda\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
     ///        \sqrt{\varepsilon_b-\varepsilon_j}\).
     ///
     /// Returned exactly as assembled (never re-symmetrized), so its symmetry

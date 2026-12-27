@@ -114,6 +114,12 @@ form is more elaborate, but the logic is identical: the current density
 determines the next Fock matrix, which determines the next occupied orbitals,
 which determine the next density.
 
+The `[exact_jk]` preparation log reports integral storage in `cache_bytes`.
+When the full eightfold tensor exceeds the memory budget, the direct solver
+can retain selected shell quartets. The reported size then includes their
+values, row descriptors and readiness flags. Zero means all quartets are
+evaluated on demand without retention.
+
 ## Overlap and conditioning
 
 **Concept.** The generalized eigenproblem $FC = SC\varepsilon$ exists because
@@ -204,6 +210,45 @@ the Fock matrix from its recent history, choosing the combination that
 minimizes the commutator error $e = X^\mathrm{T}(FPS - SPF)X$ — zero exactly
 at self-consistency. It is the default accelerator (`RHF::use_diis`)
 and usually converges equilibrium molecules in 10–20 iterations.
+
+In Python, `diis_start_cycle` counts from zero. With a start of 4 the
+mixer ignores cycles 0 through 3, stores the first Fock and residual at
+cycle 4 and can first extrapolate at cycle 5. `diis_space` sets the
+maximum number of pairs independently. A full history replaces its oldest
+pair. A depth of 1 leaves no second pair for extrapolation.
+
+Each call to `run` starts with an empty history and reads the current
+controls. A compatible converged density can still seed the next run.
+To compare iteration counts from the same initial guess, construct a fresh
+method for each schedule. This example shows how to change the schedule
+on an existing method.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+rhf.init_guess = "hcore"
+rhf.damping = 0.0
+rhf.conv_tol_grad = 1e-8
+for depth, start in [(2, 1), (8, 4)]:
+    rhf.diis_space = depth
+    rhf.diis_start_cycle = start
+    rhf.run(frame)
+    print(depth, start, rhf.converged(), rhf.iterations(), rhf.energy())  # Ha
+```
 
 **Level shift** (Saunders & Hillier, *Int. J. Quantum Chem.* **7**, 699
 (1973), DOI [10.1002/qua.560070407](https://doi.org/10.1002/qua.560070407))
@@ -372,6 +417,45 @@ columns. For an external instability it gives an alpha orbital seed for UHF.
 The largest generator component has magnitude 20 degrees. Keep the original
 beta orbitals. For an externally stable state the matrix contains the
 original RHF coefficients. The mode sign is arbitrary.
+
+## Static dipole response
+
+For a closed-shell molecule at fixed geometry, column $b$ of the static
+polarizability gives the dipole change per unit field along axis $b$.
+The Python method solves RHF once and returns an independent 3 × 3 array
+in atomic units. A successful call writes the energy in the Frame's units
+and preserves forces. A failed reference or response leaves the Frame
+unchanged. The dense response solve needs at least one virtual orbital
+and stores a matrix of dimension $n_{\rm occ} n_{\rm virt}$.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+rhf = RHF("STO-3G", tol=1e-13, max_iter=200)
+rhf.conv_tol_grad = 1e-11
+alpha = rhf.polarizability(frame)
+print(alpha[2, 2])  # About 3.0663 a.u. along the bond
+```
+
+For the device call, import `CudaRHF` from `atomiverse.scf` and use
+`CudaRHF("STO-3G", tol=1e-13, max_iter=200).polarizability(frame)`.
+CUDA sets the orbital threshold internally. Use standalone, unembedded
+closed-shell RHF with at least one virtual orbital and shells through f.
+The dense AO integrals and two copies of the occupied–virtual Hessian
+must fit in device memory. The response uses double precision in every
+CUDA precision mode.
 
 ## TDHF, CIS(D), and G0W0
 

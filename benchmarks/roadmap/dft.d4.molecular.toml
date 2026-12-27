@@ -4,4 +4,4 @@ scope = "Energy and Cartesian forces with EEQ and ATM off/on for neutral and cha
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "The public D4 energy and forces replay in regressions/scf/dispersion uses dftd4 4.3.1 pins. No scientific benchmark row covers this replay."
+reason = "The C++ and CPU Python D4 energy and forces replays in regressions/scf/dispersion (d4-molecular.cpp and d4-molecular.py) use dftd4 4.3.1 pins. No scientific benchmark row covers this replay."

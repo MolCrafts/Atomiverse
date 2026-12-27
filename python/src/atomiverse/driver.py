@@ -101,7 +101,10 @@ class Evaluate:
         self.device = device
         self._gasteiger = None
         self._has_terms = False
+        self._multipole_source = None
         self._has_sw = False
+        self._harmonic_only = False
+        self._work_cache = None
         self._charge_source: str | None = None
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
@@ -119,7 +122,13 @@ class Evaluate:
         """LAMMPS ``units`` style of this run."""
         return self._cpp.units_style
 
-    def set_evaluator(self, method: object):
+    def set_evaluator(self, method: object, *, multipoles: bool = False):
+        """Mount a method and optionally measure its RHF moments after convergence.
+
+        One all-electron RHF may publish dipole (x, y, z), traceless quadrupole
+        (xx, xy, xz, yy, yz, zz) and multipole_origin in Frame metadata.
+        The origin is the nuclear charge centre. All values use run units.
+        """
         # A classical parameter mirror has no device. A borrowed electronic
         # method does, and it has to match this driver.
         method_device = getattr(method, "device", None)
@@ -127,7 +136,14 @@ class Evaluate:
             raise ValueError("Evaluator and driver must use the same device")
         if self._gasteiger is not None:
             raise ValueError("Gasteiger requires a separate Evaluate pass")
-        if has_domain("am1"):
+        if multipoles:
+            if self._multipole_source is not None:
+                raise ValueError("Only one multipole source is allowed")
+            if self.device != "cpu" or not has_domain("hf") or not isinstance(method, _cpp.RHF):
+                raise ValueError("Multipoles require a CPU RHF evaluator")
+            self._cpp.set_rhf_multipoles(method)
+            self._multipole_source = method
+        elif has_domain("am1"):
             from atomiverse.semiempirical.gasteiger import GasteigerCharges
 
             if isinstance(method, GasteigerCharges):
@@ -137,7 +153,16 @@ class Evaluate:
                 self._gasteiger = method
                 self._built = False
                 return self
-        self._cpp.set_evaluator(method)
+        if not multipoles:
+            self._cpp.set_evaluator(method)
+        self._harmonic_only = (
+            has_domain("potentials")
+            and isinstance(method, _cpp.BondHarmonic)
+            and (not self._has_terms or self._harmonic_only)
+        )
+        if self._harmonic_only:
+            self._spring_revision = object()
+        self._work_cache = None
         self._has_terms = True
         if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
             self._has_sw = True
@@ -191,6 +216,13 @@ class Evaluate:
         ``dU_dlambda()`` after a successful run, before changing the
         coupling, starting another run or releasing the driver.
         """
+        if self._multipole_source is not None:
+            # A failed solve or a not-ready observer must leave no stale result.
+            for key in ("dipole", "quadrupole", "multipole_origin"):
+                if key in frame.meta:
+                    del frame.meta[key]
+            if self._multipole_source.ecp:
+                raise ValueError("Multipoles require all-electron RHF without ECPs")
         if not self._built:
             self.build()
         if self._charge_source and "charge" not in frame["atoms"]:

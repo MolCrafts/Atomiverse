@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from atomiverse._binding import _cpp, require_domain, backend_type
+from atomiverse._binding import _cpp, has_domain, require_domain, backend_type
 
 require_domain(__name__, "md")
 from atomiverse._dispatch import (
@@ -472,6 +472,7 @@ class MD:
         type is the value the Frame stores — a molpy ``type_id`` as is, the
         same index the bonded tables use) run on both devices. ``FixLincs``
         (the same rules, solved by the LINCS matrix expansion) is CPU only.
+        ``FixSettle`` copies rigid water tag triples for local CPU runs.
         ``ConfigurationalTemperature`` (borrowed, built for this driver's
         device with ``ConfigurationalTemperature(every, device=...)``)
         evaluates the first-order configurational temperature; after ``run``
@@ -483,6 +484,8 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
+        ``ClassicalPolarization()`` uses signed ``ix``, ``iy``, ``iz`` images in
+        an orthorhombic box. Read ``dipole`` and ``polarization`` after a step.
         ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
         each step and publishes ``frame.meta["potential_drop"]``. Read
         ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
@@ -491,7 +494,7 @@ class MD:
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
         Register each observer instance once. Each type selected by the
-        solver must occur in the Frame and be registered once. Use
+        solver must occur among owned atoms and be registered once. Use
         ``add_electrode_charge(type, q_total)`` for a prescribed total [e].
         This disables neutrality projection even with mixed controls.
         After ``run(frame, 0)`` or a step, read site charges from
@@ -503,8 +506,9 @@ class MD:
         The observer returns totals in the driver's run units. The first
         three totals in ``frame.meta["electrode_charge"]`` use the Frame's
         source units.
-        These live components require a charge column and cannot be serialized
-        into an MPI task.
+        These components require a local CPU driver and a charge column.
+        They cannot be serialized into an MPI task. For CUDA, use the C++
+        ``ATV::cuda::md::ConstPotBO`` component.
         """
         local = isinstance(
             component,
@@ -512,7 +516,9 @@ class MD:
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallLJ126,
                 _cpp.FixWallLJ93,
+                _cpp.ClassicalPolarization,
                 _cpp.PotentialProfile,
+                _cpp.FixSettle,
                 _cpp.VirtualSites,
             ),
         )
@@ -536,8 +542,8 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                "VirtualSites, PotentialProfile, a fixed LJ wall, "
-                "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
+                "VirtualSites, ClassicalPolarization, PotentialProfile, a fixed LJ wall, "
+                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
                 "ChargeChargeAutocorr, ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid or ContinuumTie, got "
                 f"{type(component).__name__}"
@@ -770,7 +776,8 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator, ``PotentialProfile`` or ``ElectrodeChargeObserver`` is registered
+        evaluator, ``ClassicalPolarization``, ``PotentialProfile`` or
+        ``ElectrodeChargeObserver`` is registered
         and *frame* has no per-atom ``charge`` column. Supply charges in the
         Frame's source units. After import, a missing column is
         indistinguishable from deliberate zeros.
@@ -854,6 +861,7 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.FixDfield,
     _cpp.FixGravity,
     _cpp.FixOscillatingEfield,
     _cpp.FixSpringSelf,
@@ -862,7 +870,10 @@ _MD_EVALUATORS = (
     _cpp.FixWallLJ93,
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
+    _cpp.PairMieCut,
 )
+if has_domain("kspace"):
+    _MD_EVALUATORS += (_cpp.PairLJPME,)
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.

@@ -80,6 +80,19 @@ with the same pins and bounds. The client reconstructs the input by tag
 after priming, then orders forces by Frame tag and radii by `radius_tags`.
 It converts the extensive `stress` components from kcal/mol to kJ/mol.
 
+For CUDA Python, compare both orders with the same Reference bounds and
+with FP64 CPU at 1e-9 relative per component. Only analytical zeros use
+1e-10 absolute. The last command alternates CPU and CUDA single points
+on the same lattice without requiring an OpenMM installation.
+
+```sh
+d=regressions/multiscale/gb_obc2
+python "$d/compare.py" "$d/evaluate_python.py" --device cuda
+GB_PERMUTE=1 python "$d/compare.py" "$d/evaluate_python.py" --device cuda
+python "$d/repeated_evaluate.py" --device cuda
+OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py --cuda
+```
+
 With OpenMM installed, choose either timing input from the repository root.
 
 ```sh
@@ -159,7 +172,9 @@ third adds both directed screening derivatives using Hᵢ and Hⱼ, then writes
 each owner's combined force once. Each owner needs a full force and radius
 gradient. Both walks count a distinct pair twice across owners, so only its
 energy and virial receive half weight. Self and surface energies occur once.
-Block reductions collect the two energy channels and six virial components.
+Each block reduces its contributions and adds them atomically to the
+device scalars. After the polar pass completes, one thread in the chain
+pass adds the sum of the polar and ACE channels to the Frame energy.
 For M directed cluster entries, work is O(N + 32² M) with O(N) scratch
 beyond the list and type table. Without a cutoff M = ⌈N/32⌉².
 
@@ -175,8 +190,11 @@ The script uses the same OpenMM deck, pins, dielectric calibration and
 real units as the C++ client. Each pin is checked on a fresh frame and
 twice in shuffled order on one frame. For the 31, 32 and 33 atom clusters,
 the first pass changes one charge and moves its atom by 1 Å. The script
-restores both by tag before the two comparisons. Each cluster must show
-a nonidentity internal permutation through `radius_tags`.
+restores both by tag before the two comparisons. Each CPU cluster must show
+a nonidentity internal permutation through `radius_tags`. CUDA scatters
+radii back to owned rows. The unit test
+`GbObc1.LaunchScattersPartialClusterToOwnedRows` checks the shared walk
+against a nonidentity `cl_orig_index` for 33 atoms.
 
 OpenMM particle indices are persistent. Particle i has tag 17 + 7i in
 this replay. For each input row the engine finds the owned row with the

@@ -27,8 +27,7 @@ void FixLangevin::launch(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
 
-    T_live_ = ramp_.target(ctx.step, ctx.runtime.md.respa != nullptr,
-                           ctx.runtime.exec.initializing_forces);
+    T_live_ = ramp_.target(ctx.step, ctx.runtime.exec.initializing_forces);
 
     // Per-step seed mixed in. Atom identity = global tag, so the same
     // atom on different rank counts gets the same kick (modulo

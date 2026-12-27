@@ -1300,3 +1300,79 @@ analysis on the converged reference. The 16-water chain has 112 AOs and
 2,560 rotations. The performance tier extends it to 32 waters, 224 AOs and
 10,240 rotations at the same 4 Å spacing. The PySCF participant uses the native one-root Davidson
 solver with an expanded subspace and checks normalized residuals at 1e-7 Ha.
+
+## RHF history size and activation cycle
+
+Use the neutral singlet `water` geometry in `benchmarks/systems/hf.json`
+(O at 0, 0, 0.1173 Å and H at 0, ±0.7572, −0.4692 Å), spherical def2-SVP,
+exact J/K, core guess, zero damping and level shift. Run from the repository
+root with PySCF 2.15.1 and one thread.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python tools/pyscf_oracle/pin_rhf_diis.py --system water --basis def2-SVP \
+  --guess hcore --spaces 2 8 --starts 1 4 --conv-tol 1e-12 \
+  --conv-tol-grad 1e-8 --max-cycle 200 --trajectory
+```
+
+The complete printed records are in `rhf_diis_pyscf.jsonl`. PySCF
+`scf/hf.py:get_fock` activates `scf/diis.py:CDIIS.update` at the selected
+cycle. `lib/diis.py:DIIS.extrapolate` solves the constrained residual
+minimization. The callback in `scf/hf.py:kernel` observes the updated
+density. The final energy includes PySCF's extra check (`conv_check=True`).
+
+| Space | Start | PySCF cycles | PySCF energy (Ha) | RHF energy (Ha) | Largest principal-angle sine |
+|---|---|---|---|---|---|
+| 2 | 1 | 21 | -75.96098398708 | -75.96098398708010 | 0 |
+| 2 | 4 | 22 | -75.96098398708003 | -75.96098398708007 | 1.49e-8 |
+| 8 | 1 | 13 | -75.96098398708003 | -75.96098398708007 | 2.11e-8 |
+| 8 | 4 | 15 | -75.96098398708003 | -75.96098398708010 | 0 |
+
+Compile `rhf_diis.cpp` as a C++20 client linked to the HF-enabled
+`atomiverse` target. With the matching Python extension installed, run
+`./rhf_diis | python regressions/scf/rhf/check_diis.py`. Each grid point starts
+from a fresh RHF method. The checker requires the same occupations
+(five doubly occupied orbitals) and convergence within 200 cycles. Both
+use normalized spherical AOs in the printed label order, with p functions
+x, y, z and d functions xy, yz, z², xz, x²−y² (see
+`src/cpu/scf/internal/cart2sph.cpp`). Check orthonormality in the pinned
+overlap S to 1e-10. The smallest singular value of C_ATV,occᵀ S C_PySCF,occ
+is the cosine of the largest principal angle. Require its sine ≤ 1e-6
+independently of orbital signs and occupied rotations.
+
+Every total must agree within 1e-8 Ha. The energy at budget 1 is the
+initial density energy (−68.93305086811662 Ha). At budget k the method
+evaluates the input density, corresponding to PySCF callback k−2.
+Require exactly k iterations and no convergence at k = 1, 4, 5 and 8.
+At k = 4 the starts separate by 2.417 Ha. Depth 2 first evicts a pair
+at k = 5 for start 1 (0.001915 Ha separation) and k = 8 for start 4
+(0.00002834 Ha separation). Each exceeds ten times the energy bound.
+Restoring the stale stage reset makes both changed-control cases in
+`test_rhf_run_refreshes_diis_controls` fail.
+
+### Direct RHF with CDIIS
+
+For a larger replay, use `water_chain16` from `benchmarks/systems/hf.json`
+with the same spherical def2-SVP settings, depth 8, start 1 and 4000 MB
+per solver. The 48 atoms give 384 spherical AOs and 400 Cartesian AOs.
+Compare converged totals within 1e-8 Ha. PySCF uses
+`scf/hf.py:get_veff` and the direct contraction in `lib/vhf/nr_direct.c`.
+The public adapters in `benchmarks/scf/hf.py` use fresh methods per call.
+
+When the full eightfold tensor exceeds the budget, ExactJK still contracts
+density differences. It retains Cartesian integrals for the largest prefix
+of Schwarz-ranked shell pairs that fits the remaining allowance. For pair
+widths $w_i$ (products of Cartesian shell sizes), the triangle holds
+$\sum_i w_i \sum_{j\le i}w_j$ doubles and one ready byte per quartet.
+Grouping the prefix by tile preserves this size. Each quartet has a single
+task and orientation for the lifetime of the geometry. Every step screens
+the current density before consulting the stored value. A miss evaluates
+the same integral, including range separation when requested. Preparing
+a new geometry or operator releases all rows. A zero budget streams all
+integrals.
+
+With $C$ the Cartesian-to-spherical transform, the input is $C P C^T$
+and each output is $C^T M C$ for $M$ equal to Cartesian J or K. Two
+column-major products skip exact zeros in the shell-local map, taking
+$O((n_{cart}+n_{sph})\,\mathrm{nnz}(C))$ work and quadratic scratch. Reusing integrals saves their evaluation cost on subsequent
+steps without changing the contraction or its worst-case quartic work.

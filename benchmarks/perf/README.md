@@ -171,3 +171,13 @@ These four are not timing cases, so they stay outside `atv_perf`:
 | `run_atv_gaff` | `md/run_atv_gaff.cpp` | MD, POTENTIALS, NEIGHBOR, KSPACE, `ATV_USE_MPI` | An MPI GAFF MD engine (`lj/cut/coul/long` + PPPM, Nosé–Hoover NVT/NPT, optional SHAKE) driven as one engine of a cross-engine run by [`compare/gaff-liquid`](../compare/gaff-liquid) and [`compare/gaff-peo-lammps`](../compare/gaff-peo-lammps), which time and check it themselves. | `mpirun -np N run_atv_gaff --data D [--ff F] [--steps N --warmup N] [--npt] [--shake] [--mesh K]`, or `--single-point --alpha A --mesh K --forces-out FILE`; the flag list is in the source header. |
 | `fd_check` | `md/fd_check.cpp` | as above | A correctness probe, not a timing: the analytic force against a central finite difference for the fused `lj/cut/coul/long` + PPPM path, two opposite charges in a cubic box. | `mpirun -np 1 fd_check` |
 | `atv_periodic_dft` | `periodic/periodic_dft.cpp` | PW | The public C++ participant of the PW/QE and GPW/CP2K accuracy campaigns (`benchmarks/pw`, `benchmarks/gpw` drive it): it reads a campaign input and writes energies, not timings. | see [`../pw`](../pw) and [`../gpw`](../gpw) |
+
+### Real-time RHF impulse
+
+Run `atv_perf run --case 'scf.rt-tdhf-*' --variant warm --size 16 --steps 10`
+for self-consistent propagation or replace `warm` with `frozen` for diagonal
+evolution. Each sample includes a fresh RHF solve, a z impulse of 1e-4
+atomic units and steps of 0.01 atomic time units. Size counts STO-3G waters
+at 4 Å spacing. The CUDA dense index limit allows at most 30 waters.
+The CPU reference allows up to 22000 MB for integral caching. The final
+electron count must agree with ten per water within 1e-9.
