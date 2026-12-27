@@ -952,12 +952,8 @@ void bind_scf(nb::module_& m) {
         .def_ro("ncore", &CASCIResult::ncore);
     nb::class_<RestrictedCASCI>(m, "CASCI",
                                 "Dense active-space CI on fixed RHF orbitals.")
-        .def(
-            "__init__",
-            [](RestrictedCASCI* self, MethodHandle<RHF>& rhf) {
-                new (self) RestrictedCASCI(rhf);
-            },
-            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"),
+             nb::keep_alive<1, 2>())
         .def(
             "run", &RestrictedCASCI::run<int, int>, nb::arg("frame"),
             nb::arg("ncas"), nb::arg("nelecas"),
