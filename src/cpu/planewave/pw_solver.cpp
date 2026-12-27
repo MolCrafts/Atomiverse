@@ -473,15 +473,16 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // ── SCF loop (all product paths → Driver stages) ──
     // Path-local StepFns capture prologue state; drive_stage_loop_ owns
     // iteration + PwConverged. Residual free `for (iter) { break; }` is gone.
-    // Smeared solves share independent Davidson seeds across spins at each
+    // Share independent Davidson seeds across smeared spins at each
     // k point, with fresh pools for each geometry. Ritz vectors stay separate.
-    std::vector<std::vector<std::complex<AccReal>>> seeds(use_smear ? n_kpts
-                                                                    : 0);
-    if (use_smear)
+    std::vector<std::vector<std::complex<AccReal>>> seeds;
+    if (use_smear || !spin_polarized) {
+        seeds.resize(n_kpts);
         reset_built_driver_();
+    }
     // After removing internal stages, any remaining user stage or criterion
     // can observe or accept an iterate, so it needs the full solve.
-    const bool can_predict = use_smear && criteria_.empty() && pending_.empty();
+    const bool can_predict = criteria_.empty() && pending_.empty();
     if (use_smear && spin_polarized) {
         // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
         // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
@@ -930,7 +931,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
         AccReal e_band = 0;
         int iter_log = 0;
 
-        reset_built_driver_();
+        ws.wfc_k.resize(n_kpts);
+        bool trial_only = false;
         ensure_driver_built_(
             /*veff=*/
             [&]() {
@@ -947,13 +949,12 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
 
-                    if (compact.fft) {
+                    if (compact.fft)
                         compact.bind(prob.mesh.point(ik));
-                        std::swap(compact.wfc, ws.wfc);
-                    }
-                    davidson_->step(band_ws);
-                    // Density accumulation uses the requested grid and needs
-                    // both the Ritz vectors and their band count.
+                    auto& orbitals = ws.wfc_k[ik];
+                    std::swap(band_ws.wfc, orbitals);
+                    davidson_->step(band_ws, &seeds[ik], trial_only);
+                    // Accumulate density on the requested grid.
                     if (compact.fft) {
                         std::swap(compact.wfc, ws.wfc);
                         std::swap(compact.eigenvalues, ws.eigenvalues);
@@ -965,6 +966,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         e_band += weight * ws.eigenvalues[b] * AccReal(2);
 
                     density_->accumulate_kpoint(ws, weight, n_bands_r);
+                    std::swap(ws.wfc, orbitals);
 
                     ws.bind(saved_point);
                 }
@@ -989,7 +991,12 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual);
+                // As for smeared spins, a crossing calls for an independent
+                // seed pool before accepting a sweep. Restore it within one
+                // decade of convergence and on the last allowed iteration.
+                loop_converged_ = convergence.step(residual) && !trial_only;
+                trial_only = can_predict && residual > 10 * tol
+                             && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
                 result_.energy_ha = static_cast<double>(terms.total);
                 result_.energy =
