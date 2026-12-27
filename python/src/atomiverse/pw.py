@@ -2,17 +2,23 @@
 
 Construct a physical provider once and share it between independent methods::
 
-    from atomiverse.pw import PW, GthPseudopotential
+    from atomiverse.pw import D2, PW, GthPseudopotential
     potential = GthPseudopotential(14, "GTH-PBE-q4")
-    pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2)
+    pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2, dispersion=D2())
     result = pw.run(frame)
     forces = pw.forces(frame)
+
+Omit ``dispersion`` for no correction. ``D2(scale=0.75, cutoff_bohr=200)``
+uses PBE's s6 and the inclusive image cutoff in Bohr. Optional ``elements``
+maps atomic numbers to (C6 in Ry Bohr⁶, radius in Bohr) overrides.
 
 ``UpfPseudopotential(path)`` reads a scalar NC UPF once and checks its element,
 valence and physical channels. Both providers use the same CPU PW operators.
 Supply one provider for each atomic number in the frame. Provider order is
 independent of atom order.
-USPP, PAW, NLCC and spin-orbit potentials are refused.
+USPP, PAW and spin-orbit potentials are refused. Gamma phonons also exclude
+NLCC. Use DfptPhonon().compute(pw, frame) with fixed occupations for signed
+frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``run`` preserves force columns;
@@ -25,9 +31,18 @@ Python subclass callbacks are outside this implementation slice.
 from __future__ import annotations
 from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "pw")
+D2 = _cpp.D2
+DfptPhonon = _cpp.DfptPhonon
+DfptPhononResult = _cpp.DfptPhononResult
 PW = _cpp.PW
 PWResult = _cpp.PWResult
+BerryPolarization = _cpp.BerryPolarization
+BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
-__all__ = ["PW", "PWResult", "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential"]
+__all__ = [
+    "D2", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
+    "BerryPolarization", "BerryPolarizationResult",
+    "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
+]

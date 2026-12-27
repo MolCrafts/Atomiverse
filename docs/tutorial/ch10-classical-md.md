@@ -107,6 +107,9 @@ marginal endpoints. This is a stability condition, not an accuracy target:
 the numerical frequency $\widetilde\omega$ can be wrong well before the
 trajectory becomes unstable. Refine the step for the observable being measured.
 
+The same limit holds for an elastic solid that moves with the atoms, see
+[atoms on a solid](../user-guide/finite-elements.md#tie-atoms-to-a-moving-solid).
+
 ## Boundaries and cutoffs
 
 In a cubic periodic cell of edge $L$, the usual single-image treatment of a
@@ -515,6 +518,52 @@ explode.
 `dihedral_style fourier` (single-term maps to `DihedralCharmm` today), a
 complete `.ff` text parser, CUDA Amber specials parity, and paper-length
 polymer equilibration protocols.
+
+## Tether atoms to their starting positions
+
+Use `FixSpringSelf` for a harmonic restraint with a separate origin for each
+atom. This example moves one atom by 0.25 Å along x. Its spring adds
+−0.5 eV/Å to the x force and 0.0625 eV to the potential energy.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import FixSpringSelf, MD
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(16.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([4.0]))
+atoms.insert("mass", np.array([40.0]))
+atoms.insert("type_id", np.array([1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+sim = MD(device="cpu", units="metal")
+sim.set_integrator(VelocityVerlet(0.001))
+spring = FixSpringSelf(K=2.0, direction="xy", type_id=1)
+sim.set_evaluator(spring)
+sim.run(frame, 0)
+atoms = frame["atoms"]
+atoms["x"][0] += 0.25
+frame["atoms"] = atoms
+sim.run(frame, 0)
+print(frame["atoms"]["fx"][0], spring.last_energy)
+```
+
+Supply a finite positive `K` in run energy per squared length. Choose
+`xyz` (default), `xy`, `xz`, `yz`, `x`, `y` or `z`. Omit `type_id` to tether
+all atoms. The first run captures the selected atoms and their unwrapped
+positions, including initial `ix`, `iy` and `iz` images. A crossing adds the
+full lattice vector, including tilt. Displacements can exceed half a box.
+
+Use the same Frame to continue, even after editing positions. A new Frame
+starts new springs. Use one spring instance per driver. The energy is
+included in `frame.meta["energy"]` without a spring virial. This example
+covers constant stiffness and single-rank Verlet runs. Restart files,
+variable stiffness, minimization and rRESPA are outside this interface.
 
 ## Measurements and output
 

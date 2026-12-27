@@ -34,6 +34,20 @@ void Elasticity::add(std::span<const Vec3> gradient, double volume,
         }
 }
 
+AxialBar::AxialBar(double axial_stiffness) : axial_stiffness_(axial_stiffness) {
+    if (!(axial_stiffness > 0) || !std::isfinite(axial_stiffness))
+        throw std::invalid_argument(
+            "AxialBar needs a positive axial stiffness");
+}
+
+void AxialBar::add(std::span<const Vec3> gradient, double volume,
+                   std::span<double> matrix) const {
+    for (std::size_t a = 0; a < gradient.size(); ++a)
+        for (std::size_t b = 0; b < gradient.size(); ++b)
+            matrix[a * gradient.size() + b] +=
+                volume * axial_stiffness_ * gradient[a].x() * gradient[b].x();
+}
+
 Conduction::Conduction(double conductivity) : conductivity_(conductivity) {
     if (!(conductivity > 0) || !std::isfinite(conductivity))
         throw std::invalid_argument("Conduction needs a positive conductivity");

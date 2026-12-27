@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "Device ERI"
+scope = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF pins. RHF selects Cartesian or spherical g on ZnH2. Standalone live integral and resource checks remain pending."
+rows = []
+cpu = "not_implemented"
+cuda = "implemented"
+reason = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF pins. RHF selects Cartesian or spherical g on ZnH2. Standalone live integral and resource checks remain pending."

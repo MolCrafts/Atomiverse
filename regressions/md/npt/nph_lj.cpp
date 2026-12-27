@@ -90,7 +90,7 @@ int run() {
             worst_rel = rel;
     }
 
-    const double rel_bound = 1.5e-1;
+    const double rel_bound = 1e-4;
     const double V1 = frame.box.volume();
 
     std::printf("NPH LJ FCC, N=%d, P_target=%.2e, dt=%.3f ps, tau_P=%.1f ps\n",
