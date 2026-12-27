@@ -223,9 +223,11 @@ struct NEB {
     nb::tuple images;
 
     NEB(nb::object end, int n, double k, bool climbing, int after, double tol,
-        double step, int m)
+        double step, int m, const std::string& device)
         : final(endpoint(end)), count(n), spring(k), climb(climbing),
           warmup(after), ftol(tol), max_step(step), memory(m) {
+        if (device != "cpu")
+            throw std::invalid_argument("NEB device unavailable: " + device);
         if (n < 3 || after < 0 || m < 1
             || n > std::numeric_limits<int>::max() / 3 / final.nlocal())
             throw std::invalid_argument(
@@ -373,13 +375,14 @@ void bind_path(nb::module_& m) {
     nb::class_<NEB>(m, "NEB",
                     "Cartesian nudged elastic band. Use matching tagged bond "
                     "Frames in one unit style. Spring is energy/length², ftol "
-                    "energy/length and max_step length.")
-        .def(
-            nb::init<nb::object, int, double, bool, int, double, double, int>(),
-            nb::arg("final_frame"), nb::arg("n_images"), nb::arg("spring_k"),
-            nb::arg("climbing") = true, nb::arg("climb_after") = 5,
-            nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05,
-            nb::arg("memory") = 8)
+                    "energy/length and max_step length. Unavailable devices "
+                    "raise ValueError.")
+        .def(nb::init<nb::object, int, double, bool, int, double, double, int,
+                      std::string>(),
+             nb::arg("final_frame"), nb::arg("n_images"), nb::arg("spring_k"),
+             nb::arg("climbing") = true, nb::arg("climb_after") = 5,
+             nb::arg("ftol") = 0.05, nb::arg("max_step") = 0.05,
+             nb::arg("memory") = 8, nb::arg("device") = "cpu")
         .def("set_evaluator", &NEB::set_evaluator, nb::arg("evaluator"),
              "Select a harmonic or Class2 bond evaluator.")
         .def("run", &NEB::run, nb::arg("initial_frame"), nb::arg("max_iter"),

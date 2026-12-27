@@ -38,7 +38,7 @@ def endpoint(x=2.5, tags=(41, 7), reverse=False, kind=0):
 def test_run_retains_evaluator_aligns_tags_and_reports_evaluated_image():
     start = endpoint(1.0)
     end = endpoint(tags=(7, 41), reverse=True)
-    band = NEB(end, 3, 2.0)
+    band = NEB(end, 3, 2.0, device="cpu")
     band.set_evaluator(BondHarmonic([1.0], [1.0]))
     assert band.run(start, 1) == band.iterations == 1
     assert not band.converged and band.climbing_image == -1
@@ -66,6 +66,12 @@ def test_run_converges_at_harmonic_minimum_on_short_band(spacing):
 def test_constructor_rejects_invalid_options(kwargs):
     with pytest.raises(ValueError):
         NEB(endpoint(), 3, 1.0, **kwargs)
+
+
+@pytest.mark.parametrize("device", ["cuda", "unknown"])
+def test_constructor_rejects_unavailable_device(device):
+    with pytest.raises(ValueError, match="device unavailable"):
+        NEB(endpoint(), 3, 1.0, device=device)
 
 
 def test_run_rejects_invalid_inputs():
