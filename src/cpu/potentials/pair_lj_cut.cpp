@@ -356,6 +356,17 @@ struct LJCutSimdKernel : LJCutKernel {
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
+        // Dispatch once per chunk. With no stress consumer the compiler can
+        // discard all six SIMD virial chains without branching inside them.
+        if (do_virial)
+            walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces);
+        else
+            walk_rows<false>(L, ii_begin, ii_end, rows, acc, do_forces);
+    }
+
+    template <bool do_virial>
+    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
+                   md::ForceRows rows, md::PairAcc& acc, bool do_forces) const {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -490,8 +501,8 @@ struct LJCutSimdKernel : LJCutKernel {
                 // horizontal reduce, the scalar tail and the flush below — all
                 // of which are outside this innermost loop.
                 //
-                // Pinned by tests/cpu/potentials/test_potentials_pair_virial.cpp
-                // (`PairLJCut.SimdKetLoopVirialMatchesLatticeSum`), which
+                // Pinned by tests/cpu/potentials/test_pair_lj_cut.cpp
+                // (`PairLJCut.LaunchVirialMatchesPairSumInSimdKetLoop`), which
                 // compares against an independent brute-force image sum and so
                 // catches the miscompilation whatever produces it.
                 acc_vxx = acc_vxx + v_dx * v_fxp;
@@ -618,7 +629,7 @@ struct LJCutSimdKernel : LJCutKernel {
             fi_y += xsimd::reduce_add(acc_fiy);
             fi_z += xsimd::reduce_add(acc_fiz);
             double a_xx = 0, a_yy = 0, a_zz = 0, a_xy = 0, a_xz = 0, a_yz = 0;
-            if (do_virial) {
+            if constexpr (do_virial) {
                 a_xx = xsimd::reduce_add(acc_vxx);
                 a_yy = xsimd::reduce_add(acc_vyy);
                 a_zz = xsimd::reduce_add(acc_vzz);
@@ -649,7 +660,7 @@ struct LJCutSimdKernel : LJCutKernel {
                     fy[j] -= fyp;
                     fz[j] -= fzp;
                 }
-                if (do_virial) {
+                if constexpr (do_virial) {
                     a_xx += dx * fxp;
                     a_yy += dy * fyp;
                     a_zz += dz * fzp;
