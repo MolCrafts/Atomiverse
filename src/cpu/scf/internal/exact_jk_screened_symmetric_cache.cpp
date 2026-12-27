@@ -1,5 +1,7 @@
 // Keep the compact screened traversal separate from the dense hot loop.
 #include <algorithm>
+#include <cmath>
+#include <map>
 #include <xsimd/xsimd.hpp>
 
 #include "exact_jk_contraction.h"
@@ -22,20 +24,20 @@ struct ActivePair {
 bool try_contract_screened_symmetric_cache(
     int n, int rank, int ranks, std::span<const double> eri, const double* pj,
     const double* pk, const double* sk, std::vector<std::vector<double>>& js,
-    std::vector<std::vector<double>>& ks,
-    std::span<const std::uint8_t> active_rows) {
+    std::vector<std::vector<double>>& ks, std::span<const double> bounds,
+    double threshold) {
     for (int a = 0; a < n; ++a)
         for (int b = 0; b < a; ++b)
             if (pk[a + b * n] != pk[b + a * n])
                 return false;
 
     std::vector<ActivePair> active_pairs;
-    active_pairs.reserve(
-        std::count(active_rows.begin(), active_rows.end(), std::uint8_t{1}));
+    active_pairs.reserve(bounds.size()
+                         - std::count(bounds.begin(), bounds.end(), 0.));
     std::size_t row = 0;
     for (int a = 0; a < n; ++a)
         for (int b = 0; b <= a; ++b, ++row)
-            if (active_rows[row])
+            if (bounds[row])
                 active_pairs.push_back({a, b, row});
 
     // Consecutive active partners of c give unit-stride reads of both
@@ -44,11 +46,25 @@ bool try_contract_screened_symmetric_cache(
         int c, first, last;
         std::size_t base;
     };
-    std::vector<Run> runs;
-    for (const auto& [c, d, cd] : active_pairs) {
-        if (runs.empty() || runs.back().c != c || runs.back().last != d)
-            runs.push_back({c, d, d, cd - d});
-        ++runs.back().last;
+    // Share a ket traversal among bra bounds with the same exponent.
+    // Rounding the bra bound up to the next power of two can only retain
+    // extra zeros relative to visit_quartets, never discard a stored ERI.
+    std::map<int, std::vector<Run>> by_exponent;
+    for (const auto& pair : active_pairs) {
+        int exponent;
+        std::frexp(bounds[pair.row], &exponent);
+        auto [it, inserted] = by_exponent.try_emplace(exponent);
+        if (!inserted)
+            continue;
+        auto& runs = it->second;
+        const double upper = std::ldexp(1., exponent);
+        for (const auto& [c, d, cd] : active_pairs) {
+            if (upper * bounds[cd] < threshold)
+                continue;
+            if (runs.empty() || runs.back().c != c || runs.back().last != d)
+                runs.push_back({c, d, d, cd - d});
+            ++runs.back().last;
+        }
     }
 
     const auto nn = static_cast<std::size_t>(n) * n;
@@ -84,6 +100,9 @@ bool try_contract_screened_symmetric_cache(
             if (ranks > 1 && ab % ranks != static_cast<std::size_t>(rank))
                 continue;
             const double* const row = eri.data() + ab * (ab + 1) / 2;
+            int exponent;
+            std::frexp(bounds[ab], &exponent);
+            const auto& runs = by_exponent.at(exponent);
             const double p_ab = p[ab];
             double j_ab = 0.0;
             double* const ka = k + a * n;
@@ -110,10 +129,6 @@ bool try_contract_screened_symmetric_cache(
                         for (; d + width <= end_d; d += width) {
                             const auto cd = base + d;
                             const auto v = Vec::load_unaligned(row + cd);
-                            // A surviving pair can still have entire quartets
-                            // removed by the product Schwarz bound.
-                            if (xsimd::all(v == Vec(0.)))
-                                continue;
                             vj += v * Vec::load_unaligned(p.data() + cd);
                             (Vec::load_unaligned(j + cd) + v * p_ab)
                                 .store_unaligned(j + cd);
@@ -134,8 +149,6 @@ bool try_contract_screened_symmetric_cache(
                     for (; d < end_d; ++d) {
                         const auto cd = base + d;
                         const double v = row[cd];
-                        if (v == 0.)
-                            continue;
                         j_ab += v * p[cd];
                         j[cd] += v * p_ab;
                         const double w = v * sk[0];

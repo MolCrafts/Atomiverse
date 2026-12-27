@@ -47,19 +47,18 @@ cpu::Frame water() {
     return f;
 }
 
-/// Water with the hydrogens pulled 30 Å apart along x, so that shell pairs
-/// are screened.
-cpu::Frame separated_water() {
+/// Stretch both O-H bonds along x to exercise screening.
+cpu::Frame separated_water(double stretch = 30.) {
     auto f = water();
-    f.span(kAtom_x)[1] = -30.0;
-    f.span(kAtom_x)[2] = 30.0;
+    f.span(kAtom_x)[1] = -stretch;
+    f.span(kAtom_x)[2] = stretch;
     return f;
 }
 
 // Independent literal four-index contractions test every symmetry degeneracy
 // and, unlike symmetric-only comparisons, detect transposed GHF exchange.
-void check(BasisSet basis, bool nonsymmetric, bool separated = false) {
-    const auto f = separated ? separated_water() : water();
+void check(BasisSet basis, bool nonsymmetric, double stretch = 0.) {
+    const auto f = stretch ? separated_water(stretch) : water();
     internal::IntegralWorkspace ints(f, basis, 0, true);
     const int n = ints.n_basis;
     RealMatrix P = xt::zeros<double>({n, n});
@@ -201,13 +200,15 @@ TEST(ExactJK, ComputeMatchesLiteralJKForSphericalDShells) {
     check(BasisSet::Def2SVP, true);
 }
 TEST(ExactJK, ComputeMatchesLiteralJKForScreenedCartesianPairs) {
-    check(BasisSet::STO3G, true, true);
+    check(BasisSet::STO3G, true, 30.);
 }
 TEST(ExactJK, ComputeMatchesLiteralJKForScreenedSphericalPairs) {
-    check(BasisSet::Def2SVP, true, true);
+    check(BasisSet::Def2SVP, true, 30.);
 }
 TEST(ExactJK, ComputeMatchesLiteralJKForScreenedSymmetricSphericalPairs) {
-    check(BasisSet::Def2SVP, false, true);
+    check(BasisSet::Def2SVP, false, 30.);
+    // Diffuse pairs survive individually while their products are screened.
+    check(BasisSet::Def2SVP, false, 12.);
 }
 
 TEST(ExactJK, ComputeRepeatsSymmetricContractionExactly) {
@@ -672,7 +673,7 @@ TEST(ExactJK, BlockedDirectLiteralAndScreeningControls) {
     // Literal rank-four contractions, equal-shell permutations, Cartesian
     // and spherical direct/cached switches, and separated shell screening.
     check(BasisSet::STO3G, true);
-    check(BasisSet::Def2SVP, true, true);
+    check(BasisSet::Def2SVP, true, 30.);
 }
 
 TEST(ExactJK, BlockedDirectOutputTransitionsAndEmptyRequests) {

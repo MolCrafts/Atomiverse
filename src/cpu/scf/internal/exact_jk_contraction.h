@@ -99,7 +99,7 @@ bool try_contract_dense_cache(int n, int rank, int ranks,
 bool try_contract_screened_symmetric_cache(
     int n, int rank, int ranks, std::span<const double> eri, const double* pj,
     const double* pk, const double* sk, std::vector<std::vector<double>>& js,
-    std::vector<std::vector<double>>& ks,
-    std::span<const std::uint8_t> active_rows);
+    std::vector<std::vector<double>>& ks, std::span<const double> bounds,
+    double threshold);
 
 } // namespace ATV::cpu::scf::internal::exact_jk_detail

@@ -14,15 +14,14 @@ namespace ATV::cpu::scf::internal::exact_jk_detail {
 namespace {
 template <int K>
 void contract_screened_rows(int n, int rank, int ranks, const double* eri,
-                            const std::uint8_t* active_rows, const double* pj,
-                            double* jt, const double* pk, double* kt,
-                            const double* sk) {
+                            const double* bounds, const double* pj, double* jt,
+                            const double* pk, double* kt, const double* sk) {
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 4)
 #endif
     for (std::int64_t ab = rank;
          ab < static_cast<std::int64_t>(n) * (n + 1) / 2; ab += ranks) {
-        if (!active_rows[ab])
+        if (!bounds[ab])
             continue;
         const int a = static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
         const int b = ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
@@ -53,7 +52,7 @@ bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
     // A shell pair excluded during cache construction leaves its AO-pair
     // rows zero. Mark the rows that can contribute, retaining contiguous
     // traversal within each row. Dense-input caches have no shell pairs.
-    std::vector<std::uint8_t> active_rows;
+
     const bool spherical = n != pairs.n_basis;
     std::vector<int> offsets(blocks + 1);
     for (std::size_t s = 0; s < blocks; ++s) {
@@ -62,31 +61,32 @@ bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
             offsets[s] + (spherical ? 2 * block.l + 1 : block.n_cart);
     }
     const auto nao = static_cast<std::size_t>(n);
-    active_rows.resize(nao * (nao + 1) / 2, 0);
+    std::vector<double> bounds(nao * (nao + 1) / 2);
     for (const auto& pair : pairs.pairs) {
         const int first = offsets[pair.sj];
         for (int a = offsets[pair.si]; a < offsets[pair.si + 1]; ++a) {
             const int end = pair.si == pair.sj ? a + 1 : offsets[pair.sj + 1];
-            std::fill_n(active_rows.data() + pair_index(a, first), end - first,
-                        std::uint8_t{1});
+            std::fill_n(bounds.data() + pair_index(a, first), end - first,
+                        pair.schwarz);
         }
     }
     // The symmetric worker skips both inactive rows and inactive columns.
-    // Its traversal is the packed triangle of the surviving pairs, regardless
+    // Its upper bound is the packed triangle of the surviving pairs, regardless
     // of where the omitted pairs occurred in the original ordering.
     if (mk == 1) {
         const std::size_t active =
-            std::count(active_rows.begin(), active_rows.end(), std::uint8_t{1});
+            bounds.size() - std::count(bounds.begin(), bounds.end(), 0.);
         if (active * (active + 1) / 2 <= eri.size() / 2
-            && try_contract_screened_symmetric_cache(
-                n, rank, ranks, eri, pj, pk, sk, js, ks, active_rows))
+            && try_contract_screened_symmetric_cache(n, rank, ranks, eri, pj,
+                                                     pk, sk, js, ks, bounds,
+                                                     pairs.threshold))
             return true;
     }
 
     // Other workers skip only whole rows.
     std::size_t skipped = 0;
-    for (std::size_t ab = 0; ab < active_rows.size(); ++ab)
-        if (!active_rows[ab])
+    for (std::size_t ab = 0; ab < bounds.size(); ++ab)
+        if (!bounds[ab])
             skipped += ab + 1;
     if (skipped < eri.size() - skipped)
         return false;
@@ -106,8 +106,8 @@ bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
 #endif
         js[tid].assign(nn, 0.0);
         ks[tid].assign(nn * mk, 0.0);
-        worker(n, rank, ranks, eri.data(), active_rows.data(), pj,
-               js[tid].data(), pk, ks[tid].data(), sk);
+        worker(n, rank, ranks, eri.data(), bounds.data(), pj, js[tid].data(),
+               pk, ks[tid].data(), sk);
     }
     return true;
 }
