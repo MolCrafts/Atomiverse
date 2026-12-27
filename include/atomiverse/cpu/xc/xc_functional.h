@@ -50,7 +50,7 @@ namespace xc {
 
 /// @brief XC functional type selector.
 ///
-/// `LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP` and `OptB88VdW` are pure
+/// `LSDA`, `PZ81`, `PW92`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP` and `OptB88VdW` are pure
 /// (semi-local) functionals. `B3LYP` and `PBE0` are global hybrids: their semi-local part
 /// is evaluated by `evaluate_xc` while a fixed fraction of exact HF exchange
 /// (`hybrid_exchange_fraction`) is added by the Fock builder. `CAMB3LYP` is
@@ -77,6 +77,7 @@ enum class XCType {
     PW86PBE,  ///< Original PW86 exchange and PBE correlation (QE exchange 21).
     WB97M,    ///< ωB97M-V semilocal and exact exchange, with VV10 disabled.
     PZ81,     ///< Slater exchange + original Perdew–Zunger (1981) correlation.
+    PW92,     ///< Molecular LDA_C_PW correlation alone, no exchange.
     Custom ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
 
@@ -149,7 +150,7 @@ RshExchangeParams rsh_exchange_params(XCType type);
 ///
 /// Returns the global-hybrid exact-exchange admixture: `0.20` for B3LYP,
 /// `0.25` for PBE0, `0.53` for B2PLYP, and `0.0` for every pure functional
-/// (`LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`). A `0.0` return is the
+/// (`LSDA`, `PZ81`, `PW92`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`). A `0.0` return is the
 /// signal "pure functional, no exchange-matrix build".
 ///
 /// @param type XC functional type.
@@ -198,11 +199,12 @@ struct XCOutput {
 /// analytic potentials omit the Jacobian of density floors and clipping.
 /// Signed inputs have no variational guarantee.
 ///
-/// Native screens totals below 1e-12. Libxc722Analytic screens below 1e-15.
+/// PW92 screens totals below 1e-15 electrons/Bohr^3 before spin floors.
+/// For PBE, Native screens totals below 1e-12. Libxc722Analytic screens below 1e-15.
 /// PW86PBE uses the QE gradient mask here. Molecular BuiltinXc batches
 /// retain the analytic PW86 derivative even at zero gradient.
 ///
-/// @param type  Functional type (LSDA, PZ81, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
+/// @param type  Functional type (LSDA, PZ81, PW92, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
 ///              OptB88VdW, B3LYP, PBE0, CAMB3LYP, B2PLYP or PADE).
 /// @param rho_a Alpha density at grid point [electrons/Bohr^3].
 /// @param rho_b Beta density at grid point [electrons/Bohr^3].

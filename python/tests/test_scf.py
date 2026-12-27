@@ -910,7 +910,7 @@ class TestScfFailsLoud:
             RHF(basis="6-311++G(3df,3pd)")
 
     @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
-    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE"])
+    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE", "PW92"])
     def test_xc_roundtrip(self, method, args, name):
         solver = method("def2-TZVPPD", *args, xc=name, charge=int(method is UKS))
         assert solver.xc == name

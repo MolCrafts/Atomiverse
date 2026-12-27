@@ -256,6 +256,9 @@ AccReal compensated_xc_energy(const AccReal* point_energy, int nr, AccReal dV) {
 // Built-in functionals only; checked before the OpenMP point loops because
 // an exception thrown inside them would terminate.
 void require_builtin(cpu::xc::XCType xc) {
+    if (xc == cpu::xc::XCType::PW92)
+        throw std::invalid_argument(
+            "PW XC: PW92 correlation alone is molecular only");
     if (xc < cpu::xc::XCType::LSDA || xc >= cpu::xc::XCType::Custom)
         throw std::invalid_argument("PW XC: expected a built-in functional");
 }

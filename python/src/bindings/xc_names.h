@@ -66,6 +66,7 @@ inline constexpr XCName kXCNames[] = {
     {"CAMB3LYP", ATV::cpu::xc::XCType::CAMB3LYP},
     {"PADE", ATV::cpu::xc::XCType::PADE},
     {"WB97M", ATV::cpu::xc::XCType::WB97M, XCScope::CpuMolecular},
+    {"PW92", ATV::cpu::xc::XCType::PW92, XCScope::CpuMolecular},
 };
 
 /// @brief Functional name → `XCType`.
