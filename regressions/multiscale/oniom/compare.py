@@ -80,6 +80,11 @@ def check(pin, all_qm):
                 all_qm=all_qm,
                 charged=pin["with_coulomb"],
                 energy_eV=energy,
+                max_relative_error=max(
+                    abs(energy / total - 1),
+                    np.max(np.abs(measured / terms - 1)),
+                    np.max(np.abs(force / forces - 1)),
+                ),
                 terms_eV=measured,
                 forces_eV_A=force.tolist(),
             )

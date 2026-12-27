@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/molpy.hpp"
 
@@ -53,6 +54,20 @@ auto tagged_chain() {
 void column(molrs::FrameRef& fr, const char* block, const char* key,
             std::initializer_list<std::uint64_t> rows) {
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
+}
+
+TEST(MolpyExchange, MaterializePreservesOptInQmMaskAcrossUnitConversion) {
+    using namespace ATV::cpu;
+    auto fr = tagged_chain();
+    column(*fr, "atoms", "qm", {1, 0, 1, 0});
+    EXPECT_THROW(from_molpy(*fr), std::runtime_error);
+    auto work = internal::materialize(*fr, internal::EmptyHost::reject, {},
+                                      "metal", {}, internal::FixedAtoms::reject,
+                                      internal::SpecialList::build, true);
+    EXPECT_EQ(ATV::units::frame_profile(work), "metal");
+    ASSERT_TRUE(work.has("atoms", "qm"));
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(work.span(kAtomQm)[i], 1 - i % 2);
 }
 
 TEST(MolpyExchange, MaterializeImportsFixedOnlyForMinimization) {
