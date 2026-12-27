@@ -59,7 +59,14 @@ require_domain(__name__, "am1")
 #: (``charge``, ``multiplicity``, ``max_iter``, ``density_tol``, ``energy_tol``).
 def AM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
         density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu"):
-    """Construct native AM1; CUDA currently accepts neutral closed-shell CHNO."""
+    """Construct AM1 with spin multiplicity 2S+1.
+
+    Use multiplicity=2 for a doublet or 3 for a triplet. Standalone run
+    and forces solve separate spin densities above multiplicity 1, with
+    density_tol capped at 1e-13. CUDA requires neutral, isolated CHNO in
+    FP64 and limits open shells to 32 orbitals. Forces use eV/Å in
+    electronic units. Reusing the method retains converged densities.
+    """
     return backend_type(device, "AM1", "_CudaAM1")(
         charge, multiplicity, max_iter, density_tol, energy_tol)
 
@@ -145,6 +152,16 @@ GFN0 = _cpp.GFN0
 #:     d.spin_w_ha = atv.kDftbSpinConstantsPbeHa
 DFTB2 = _cpp.DFTB2
 
+#: Neutral closed-shell DFTB3. For molecular 3ob set hubbard_du_ha explicitly.
+DFTB3 = _cpp.DFTB3
+#: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
+k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
+
+#: Closed-shell GFN2-xTB for isolated H/C/N/O molecules. Set
+#: ``method.with_forces = True`` before ``single_point(frame, method)``
+#: to publish analytic forces alongside energy and Mulliken charges.
+GFN2 = _cpp.GFN2
+
 #: Cluster vs lattice Hamiltonian — DFTB+'s `C` vs `S` geometry. These are
 #: different Hamiltonians, not an approximation of one another: a large empty
 #: box is NOT a way to get an isolated molecule once γ is Ewald-summed.
@@ -181,6 +198,9 @@ __all__ = [
     "DFTB0",
     "GFN0",
     "DFTB2",
+    "DFTB3",
+    "k3obHubbardDerivsHa",
+    "GFN2",
     "DftbBoundary",
     "DftbSkSet",
     "DftbSpinConstant",

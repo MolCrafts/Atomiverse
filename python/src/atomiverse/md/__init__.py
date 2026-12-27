@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from atomiverse._binding import _cpp, require_domain, backend_type
+from atomiverse._binding import _cpp, has_domain, require_domain, backend_type
 
 require_domain(__name__, "md")
 from atomiverse._dispatch import (
@@ -71,6 +71,13 @@ def _device_types(cpu_name: str, cuda_name: str) -> dict[type, str]:
         types[cuda] = "cuda"
     return types
 
+
+#: Components that couple the atoms to a solid; absent from a build without FEM.
+_SOLID_TYPES = tuple(
+    getattr(_cpp, name)
+    for name in ("ContinuumTie", "ElasticSolid")
+    if hasattr(_cpp, name)
+)
 
 #: The live (borrowed) components of thermostatted NEMD, by device.
 _GEAR_PC_TYPES = _device_types("GearPC", "_CudaGearPC")
@@ -471,6 +478,8 @@ class MD:
         read the last evaluation (``temperature``, ``force_sq``,
         ``laplacian``) and the run's ``T_CONF`` (``mean_temperature``) on the
         object. Every force term must then supply its curvature.
+        ``ElasticSolid`` and ``ContinuumTie`` (borrowed, CPU only) move a solid
+        with the atoms; see ``help(atomiverse.multiscale)``.
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
@@ -482,7 +491,7 @@ class MD:
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
         Register each observer instance once. Each type selected by the
-        solver must occur in the Frame and be registered once. Use
+        solver must occur among owned atoms and be registered once. Use
         ``add_electrode_charge(type, q_total)`` for a prescribed total [e].
         This disables neutrality projection even with mixed controls.
         After ``run(frame, 0)`` or a step, read site charges from
@@ -494,8 +503,9 @@ class MD:
         The observer returns totals in the driver's run units. The first
         three totals in ``frame.meta["electrode_charge"]`` use the Frame's
         source units.
-        These live components require a charge column and cannot be serialized
-        into an MPI task.
+        These components require a local CPU driver and a charge column.
+        They cannot be serialized into an MPI task. For CUDA, use the C++
+        ``ATV::cuda::md::ConstPotBO`` component.
         """
         local = isinstance(
             component,
@@ -523,12 +533,14 @@ class MD:
             _cpp.FixShake,
             _cpp.FixRattle,
             _cpp.FixLincs,
+            *_SOLID_TYPES,
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, PotentialProfile, a fixed LJ wall, "
                 "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
-                "ChargeChargeAutocorr, ElastanceObserver or ElectrodeChargeObserver, got "
+                "ChargeChargeAutocorr, ElastanceObserver, ElectrodeChargeObserver, "
+                "ElasticSolid or ContinuumTie, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
@@ -538,6 +550,8 @@ class MD:
             )
         if isinstance(component, _cpp.ZeroMomentum):
             self._require_same_device("ZeroMomentum", "cpu")
+        if isinstance(component, _SOLID_TYPES):
+            self._require_same_device(type(component).__name__, "cpu")
         if configurational:
             self._require_same_device(
                 "ConfigurationalTemperature",
@@ -841,14 +855,18 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.FixDfield,
     _cpp.FixGravity,
     _cpp.FixOscillatingEfield,
     _cpp.FixSpringSelf,
+    _cpp.FixViscous,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
 )
+if has_domain("kspace"):
+    _MD_EVALUATORS += (_cpp.PairLJPME,)
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.

@@ -13,8 +13,9 @@ The native C++ HF diagnostic (the `atv_perf` case `scf.hf-cpu` and
 
 Run from the repository root with Python 3.12 or later, NumPy, SciPy, PySCF,
 threadpoolctl, Pydantic and the Atomiverse native extension. Frame exchange needs
-the **published `molcrafts-molpy` 0.20.0 wheel** (`import molpy`); the distribution
-name is not `molpy`. Rebuild the extension against the compatible molpy interface.
+the **published `molcrafts-molpy` 0.20.0 wheel** (`import molpy`) to reproduce
+the benchmark snapshot. Build the extension with `ATV_MOLPY_PATH` pointing to
+the same molpy checkout that produced the wheel.
 An older extension missing the public controls is reported as a binding gap.
 
 CPU participants use `atomiverse.scf.RHF`, `UHF`, `ROHF` and `GHF` with the public
@@ -94,9 +95,24 @@ Use a fresh output directory for each campaign. Examples below do not submit
 jobs or provision hardware.
 
 `--method rmp2` compares complete RHF-to-canonical-MP2 calls on Cartesian
-STO-3G water and an eight-water chain. The smoke tier covers one water. Each
+STO-3G water and an eight-water chain. The performance tier also runs
+eleven waters in Cartesian 6-31G* with one frozen occupied orbital per water
+(`rmp2.631gs.frozen.energy`). The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
+
+For large CPU RMP2 runs on Linux with glibc 2.35 or newer and transparent
+huge pages enabled in `madvise` mode, request huge pages for large allocations.
+This can reduce page faults when the cached integral transform first writes
+its temporary arrays. Set the tunable before starting Python so both
+Atomiverse and PySCF workers inherit it. The kernel decides whether to grant
+the request. Repeat without the setting to check the effect on your host.
+
+```bash
+GLIBC_TUNABLES=glibc.malloc.hugetlb=1 python -m benchmarks run \
+  --method rmp2 --tier performance --system water_chain11 \
+  --threads 8 --repeats 5 --warmup 1 --out build/rmp2-huge-pages
+```
 
 `--method rccsd` compares fresh RHF plus all-electron CCSD in Cartesian
 STO-3G with PySCF for He, H₂, water and the 16-water chain. Jacobi and
@@ -214,14 +230,31 @@ columns and catalog gaps.
 ## Molecular density-functional theory
 
 `rks` and `uks` use the public Python KS methods and a live PySCF reference.
-Inputs live in [`../systems/dft.json`](../systems/dft.json).
+Inputs live in [the DFT fixtures](../systems/dft.json) and [shared HF fixtures](../systems/hf.json).
 Run the complete declared acceptance matrix on a CPU compute allocation:
 
 ```sh
 python -m benchmarks run --method rks --method uks --tier acceptance \
   --threads 1 --repeats 1 --warmup 0 --timeout 300 --no-snapshot \
-  --out /path/to/fresh/dft-acceptance
+  --out dft-acceptance
 ```
+
+The PBE0/def2-SVP energy row also exercises the 16-water chain in
+[`hf.json`](../systems/hf.json). Run it with both Python packages installed
+and a fresh output directory.
+
+```sh
+python -m benchmarks run --method rks --tier performance --system water_chain16 \
+  --threads 8 --repeats 1 --warmup 0 --timeout 300 --no-snapshot \
+  --out build/rks-chain16
+```
+
+This case calls `RKS.run(frame)` on 48 atoms (384 spherical AOs). It checks
+the Frame energy against the method total within 1e-10 Ha and compares the
+total with live PySCF within 1e-8 Ha. Both solvers must converge within 200
+cycles with energy and gradient tolerances of 1e-12 Ha and 1e-8.
+See the [reference record](../../regressions/scf/rks/REFERENCE.md) for the
+grid and direct J/K settings.
 
 The water row `rks.lsda.sto3g.energy` also compares `grid_electrons` and
 `grid_xc_hartree` with PySCF at the converged density. Absolute tolerances
@@ -231,6 +264,10 @@ The rows name their XC ingredients explicitly: LSDA uses VWN5; B3LYP uses
 VWN-RPA; PBE0 includes 25% exact exchange. Standard CAM-B3LYP uses libxc
 functional 433 on the reference side, including short-range ITYH-B88 and
 VWN5. PBEsol, revPBE and RPBE use their explicit exchange/correlation pairs.
+The `optb88vdw.sto3g` energy and force rows use `GGA_X_OPTB88_VDW,LDA_C_PW`
+for water (asymmetric for forces), H₂⁺ and triplet O₂. This semilocal pair
+excludes nonlocal correlation, dispersion corrections and exact exchange.
+See the [point and molecular pins](../../regressions/scf/optb88-molecular/REFERENCE.md).
 Both engines use the declared
 MatchPySCF/level-3 quadrature. Native `RKS.grid` and `UKS.grid` accept `SG0`,
 `SG1` and `MatchPySCF`; this benchmark explicitly selects `MatchPySCF` rather
@@ -239,13 +276,91 @@ response, and every force component is compared at 1e-6 Ha/Bohr, alongside
 the 1e-8 Ha energy gate. Spherical def2-SVP PBE/PBE0/CAM rows cover the Cartesian
 XC-density transformation needed by analytic gradients.
 
-The PBEsol, revPBE and RPBE rows cover only the declared STO-3G molecules.
+For CPU RKS and UKS, each SCF energy uses the density that generated the
+Coulomb and exchange-correlation terms. The orbital update supplies the next
+density. Both the energy change and the orbital residual must pass their
+thresholds before the solver reports convergence. In direct SCF, the
+density-weighted Schwarz cutoff is divided by the Cartesian basis size
+to limit energy drift from screening incremental Coulomb and exchange
+updates.
+
+PBEsol, revPBE and RPBE cover both STO-3G and spherical def2-SVP.
+The def2-SVP cases use `solver.init_guess = "minao"` in both programs.
+The starting density comes from neutral atoms projected onto the spherical
+basis. To investigate distinct stationary solutions, request `"hcore"`
+explicitly in both programs for a separate comparison.
+For each functional, def2-SVP adds RKS energies on water and forces on water
+and distorted water. UKS energies and forces cover doublet H₂⁺ (empty minority
+spin) and triplet O₂ (both spins populated). Each force calculation also
+checks the energy.
+
+To compare just these 21 def2-SVP calculations with the
+[archived PySCF results](../../regressions/scf/gga-family-def2svp/REFERENCE.md),
+run the following from the repository root with the HF-enabled Python package
+and benchmark dependencies installed.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python - <<'PY'
+import json
+from pathlib import Path
+
+from benchmarks.framework.comparison import compare_values
+from benchmarks.scf.bench_rks import SPEC as rks
+from benchmarks.scf.bench_uks import SPEC as uks
+from benchmarks.scf.dft import atv_adapter
+
+rows = {r.id: r for r in rks.rows + uks.rows}
+pins = Path("regressions/scf/gga-family-def2svp/pyscf.jsonl")
+for line in pins.read_text().splitlines():
+    pin = json.loads(line)
+    row = rows[pin["row"]]
+    system = next(s for s in row.systems if s.id == pin["system"]["id"])
+    cpu = next(p for p in row.participants if p.id == "atv.cpu")
+    values = atv_adapter(row, system, cpu, threads=1)()["observables"]
+    for check in row.checks:
+        key = check.observable
+        result = compare_values(values[key], pin[key], check.atol, check.rtol)
+        assert result["pass"], (row.id, system.id, key, result)
+PY
+```
 
 Each observation constructs and releases a fresh solver, molecule and grid.
-Gaussian CUDA KS is explicitly unavailable in this matrix; CUDA PW and GPW
-have different representations and require their own validation. This command
+Consult the [DFT roadmap](../../docs/roadmap/dft.md) for backend coverage.
+PW and GPW use different representations and require their own validation. The full acceptance command
 records numerical acceptance and diagnostic timings; it does not qualify a
 performance ratio or replace the remaining DFT roadmap gaps.
+
+### Molecular PBE0
+
+Select `xc="PBE0"` on `atomiverse.scf.RKS` or `UKS`. The following example
+runs the eight [archived PBE0 rows](../../regressions/scf/pbe0/REFERENCE.md)
+from a clean checkout with a configured HF and Python build. Set `BUILD`
+to its CMake directory and put the matching Python package and extension
+on the import path. For this source replay, build the `molcrafts-molpy` wheel
+from the checkout selected by `ATV_MOLPY_PATH`. CI pins that checkout in
+`.github/ci.toml`. Use a fresh output directory for each run.
+
+```sh
+python -m benchmarks attest-build --build-dir "$BUILD" --out build/pbe0-receipt.json
+python - <<'PY'
+from pathlib import Path
+from benchmarks.framework.execution import run_campaign
+from benchmarks.scf.bench_rks import SPEC as rks
+from benchmarks.scf.bench_uks import SPEC as uks
+
+methods = [m.model_copy(update={"rows": [r for r in m.rows if r.model["xc"] == "PBE0"]})
+           for m in (rks, uks)]
+result = run_campaign(methods, tier="acceptance", repeats=1, warmup=0,
+                      threads=1, timeout=300, root=Path.cwd(), out=Path("build/pbe0"),
+                      build_receipt=Path("build/pbe0-receipt.json"))
+native = [c for c in result.cells if c.participant_id == "atv.cpu"]
+assert len(native) == 14 and all(c.numerical == "pass" for c in native)
+PY
+```
+
+Each energy observation calls `run(frame)`. Each force observation calls
+`forces(frame)` on a fresh solver and converts eV/Å to Ha/Bohr. These
+checks cover the two declared bases and geometries only.
 
 ## RHF CIS
 

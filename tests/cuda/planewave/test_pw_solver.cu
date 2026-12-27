@@ -13,6 +13,8 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 
+#include "cpu/planewave/internal/pw_test_helpers.h"
+
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
@@ -108,6 +110,14 @@ TEST(PW, ConstructorDefaultsXcToPbe) {
     EXPECT_EQ(pw.xc, cpu::xc::XCType::PBE);
 }
 
+TEST(PW, ConstructorRetainsExternalProvider) {
+    atv_test::planewave::check_provider_lifetime<cuda::pw::PW>();
+}
+
+TEST(PW, ConstructorRejectsEmptyOrNullProviders) {
+    atv_test::planewave::check_invalid_providers<cuda::pw::PW>();
+}
+
 TEST(PW, ConstructorRejectsD3WithoutPbe) {
     auto potentials = [] {
         return std::vector<
@@ -147,6 +157,18 @@ TEST(PW, LastResultIsEmptyBeforeFirstRun) {
     auto pw = make_supported();
     EXPECT_EQ(pw.last_result().iterations, 0);
     EXPECT_FALSE(pw.last_result().converged);
+}
+
+TEST(PW, RunRejectsMissingSpeciesBeforeFramePublication) {
+    auto method = make_supported();
+    auto frame = make_h2_cubic(6);
+    frame.span(kAtom_atomic_number)[1] = 8;
+    constexpr MetaF64x6 virial{1, 2, 3, 4, 5, 6};
+    frame.meta.get(kStress) = virial;
+    frame.meta.get(kEnergy) = 123;
+    EXPECT_THROW(method.run(frame), std::invalid_argument);
+    EXPECT_EQ(frame.meta.get(kEnergy), 123);
+    EXPECT_EQ(frame.meta.get(kStress), virial);
 }
 
 TEST(PW, RunRejectsUnsupportedXc) {

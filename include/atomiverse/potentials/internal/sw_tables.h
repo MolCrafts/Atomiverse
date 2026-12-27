@@ -7,7 +7,7 @@ namespace ATV::potentials::internal {
 // Metal units. Both parameterizations have p=4, q=0 and tol=0.
 // LAMMPS stable_22Jul2025 potentials/Si.sw (Stillinger & Weber, PRB 31,
 // 5262, 1985) and potentials/GaN.sw (Bere & Serra, Phil Mag 86, 2159,
-// 2006). Keep the published exact tetrahedral cosine for the Si API.
+// 2006). Use Si.sw's rounded cosine even near angular force cancellation.
 struct SWParameters {
     double eps, sigma, a, lambda, gamma, cos_theta0, A, B;
     static constexpr int p = 4, q = 0;
@@ -114,8 +114,8 @@ struct SWTable {
     }
 };
 
-inline constexpr SWParameters si{2.1683, 2.0951,   1.8,         21,
-                                 1.2,    -1.0 / 3, 7.049556277, 0.6022245584};
+inline constexpr SWParameters si{
+    2.1683, 2.0951, 1.8, 21, 1.2, -0.333333333333, 7.049556277, 0.6022245584};
 inline constexpr SWTable sw_si{si, si, si, si.eps};
 inline constexpr SWTable sw_gan{
     {1.2, 2.1, 1.6, 32.5, 1.2, -.333333333333, 7.917, .72},
