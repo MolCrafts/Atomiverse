@@ -40,6 +40,7 @@ def trajectory(start, end, direct, swap):
         if swap:
             fix = FixPlaneForce if fix is FixLineForce else FixLineForce
         sim.set_evaluator(fix(*start["direction"], type_id=start["type_id"]))
+    initial = None
     for pin in [end] if direct else [start, end]:
         step = pin["step"]
         sim.run(frame, step)
@@ -77,10 +78,12 @@ def trajectory(start, end, direct, swap):
                     **values,
                 ),
                 allow_nan=False,
-            )
+            ),
+            flush=True,
         )
         if step == 0:
-            yield np.reshape(values["f"], (-1, 3))
+            initial = np.reshape(values["f"], (-1, 3))
+    return initial
 
 
 def replay(swap=False):
@@ -101,8 +104,8 @@ def replay(swap=False):
     for start, end in zip(records[:-2:2], records[1:-2:2], strict=True):
         if [start["step"], end["step"]] != [0, 1] or start["units"] != "lj":
             raise ValueError("Expected steps zero and one in LJ units")
-        (force,) = trajectory(start, end, False, swap)
-        list(trajectory(start, end, True, swap))
+        force = trajectory(start, end, False, swap)
+        trajectory(start, end, True, swap)
         style = start["style"]
         if style is None:
             control = force
