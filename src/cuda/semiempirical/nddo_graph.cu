@@ -3,7 +3,6 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
-#include "atomiverse/cuda/linalg/pulay.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <algorithm>
@@ -93,12 +92,45 @@ __global__ void record_commutator(int n, const NddoMetrics* metrics,
     focks[k] = value;
 }
 
-// Unfilled slots duplicate the latest vector. A positive diagonal penalty
-// makes their optimal weights zero without changing the active minimizer.
-__global__ void pad_gram(const NddoMetrics* metrics, double* gram) {
-    int h = threadIdx.x;
-    if (h >= max(1, metrics->iterations))
-        gram[h * (history + 1)] += gram[0];
+// Eliminate c[0] via sum(c) = 1. The remaining Gram matrix is that of
+// R_i - R_0, so an unpivoted Cholesky solve suffices for independent
+// differences. This constant (at most 5 by 5) system stays in the graph:
+// cuSOLVER LU introduces allocation nodes forbidden in conditional bodies.
+__global__ void pulay_weights(const NddoMetrics* metrics, const double* gram,
+                              double* weights) {
+    const int count = min(history, metrics->iterations);
+    weights[0] = 1.;
+    for (int i = 1; i < history; ++i)
+        weights[i] = 0.;
+    double l[history][history], x[history];
+    for (int i = 1; i < count; ++i) {
+        double rhs = gram[0] - gram[i];
+        for (int j = 1; j <= i; ++j) {
+            double v = gram[i + j * history] - gram[i] - gram[j] + gram[0];
+            for (int k = 1; k < j; ++k)
+                v -= l[i][k] * l[j][k];
+            if (i == j) {
+                if (!(v > 1.e-14 * (gram[i + i * history] + gram[0])))
+                    return;
+                l[i][i] = sqrt(v);
+            } else {
+                l[i][j] = v / l[j][j];
+                rhs -= l[i][j] * x[j];
+            }
+        }
+        x[i] = rhs / l[i][i];
+    }
+    for (int i = count - 1; i > 0; --i) {
+        for (int j = i + 1; j < count; ++j)
+            x[i] -= l[j][i] * x[j];
+        x[i] /= l[i][i];
+        if (!isfinite(x[i]))
+            return;
+    }
+    for (int i = 1; i < count; ++i) {
+        weights[i] = x[i];
+        weights[0] -= x[i];
+    }
 }
 
 struct BlockJacobi {
@@ -279,20 +311,21 @@ void NddoWorkspace::setup_solver() {
         eigen_bytes = sizeof(double) * work_size;
         extra = BlockJacobi::bytes(width * batches)
                 + 2 * history * sizeof(double) * n * n;
-        int lu_size = 0;
-        check_solver(cusolverDnDgetrf_bufferSize(
-            solver, history + 1, history + 1, c, history + 1, &lu_size));
-        if (lu_size > n * n)
-            throw std::runtime_error(
-                "NDDO Pulay workspace exceeds Jacobi scratch");
         cudaStream_t stream;
         check_blas(cublasGetStream(blas, &stream));
         initialize_basis<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(
             n, c);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    if (eigen_bytes + extra)
-        ATV_CUDA_CHECK(device_malloc(&eigen_work, eigen_bytes + extra));
+    if (extra) {
+        // cuBLAS may otherwise allocate split-K scratch during Gram capture.
+        constexpr std::size_t blas_bytes = 4 * 1024 * 1024;
+        const auto offset = (eigen_bytes + extra + 255) / 256 * 256;
+        ATV_CUDA_CHECK(device_malloc(&eigen_work, offset + blas_bytes));
+        check_blas(cublasSetWorkspace(
+            blas, eigen_work + offset / sizeof(double), blas_bytes));
+    } else if (eigen_bytes)
+        ATV_CUDA_CHECK(device_malloc(&eigen_work, eigen_bytes));
 }
 
 void NddoWorkspace::diagonalize(cudaStream_t stream) {
@@ -509,11 +542,9 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream) {
                                                history, history, nn, &one,
                                                errors, nn, errors, nn, &zero,
                                                b.a, history));
-                        pad_gram<<<1, history, 0, stream>>>(metrics, b.a);
+                        pulay_weights<<<1, 1, 0, stream>>>(metrics, b.a,
+                                                           b.levels);
                         ATV_CUDA_CHECK(cudaGetLastError());
-                        linalg::solve_pulay(solver, stream, b.a, b.packed,
-                                            b.levels, b.product, b.info,
-                                            b.info + history + 1, history, 0);
                         check_blas(cublasDgemv(blas, CUBLAS_OP_N, nn, history,
                                                &one, focks, nn, b.levels, 1,
                                                &zero, f, 1));

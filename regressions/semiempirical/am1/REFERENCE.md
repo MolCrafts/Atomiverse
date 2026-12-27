@@ -416,10 +416,10 @@ For the block Jacobi path, use six-vector Pulay extrapolation as in
 `NDDOSolver::extrapolate_fock_`. Form the residual R = FP − (FP)ᵀ for
 each physical projector and minimize ‖Σ cᵢ Rᵢ‖² subject to Σ cᵢ = 1.
 Only the next diagonalization uses Σ cᵢ Fᵢ. The energy and stopping
-criteria still use the physical density and F(P). The graph keeps a
-fixed system order by duplicating the newest vector in unused slots and
-adding ‖R₀‖² to those diagonal Gram entries. This penalizes only the
-redundant weights. Singular solves select the newest matrix. History
+criteria still use the physical density and F(P). Eliminating the newest
+weight c₀ gives a system of at most five equations with Gram matrix
+of Rᵢ − R₀ and right side ⟨R₀ − Rᵢ, R₀⟩. A device Cholesky solve
+selects the newest matrix alone for dependent differences. History
 starts afresh on each call and costs 12 n² doubles. Forming FP costs
 O(n³), and the fixed-depth history update and Gram products cost O(n²).
 
