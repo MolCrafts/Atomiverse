@@ -51,10 +51,10 @@ class LangevinRamp {
         last_ = last;
     }
 
-    ATV_LANGEVIN_HD double target(BigInt step, bool respa, bool setup) const {
-        // LAMMPS Respa::run increments ntimestep before recurse. Advance
+    ATV_LANGEVIN_HD double target(BigInt step, bool setup) const {
+        // Verlet and rRESPA increment ntimestep before integration. Advance
         // only the production setpoint, leaving the random stream unchanged.
-        if (respa && !setup && step < last_)
+        if (!setup && step < last_)
             ++step;
         return ramp_target(start_, stop_, step, first_, last_);
     }

@@ -7,6 +7,7 @@
 
 #include "atomiverse/cpu/observe/esp_charges.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>

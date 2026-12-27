@@ -20,9 +20,7 @@
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
@@ -69,13 +67,9 @@ Cplx ss_image(const GridPrimitive& a, const GridPrimitive& b, const double T[3],
 
 // Restore the calling test process's width even on an assertion failure.
 struct OmpWidth {
-#ifdef _OPENMP
     int saved = omp_get_max_threads();
     ~OmpWidth() { omp_set_num_threads(saved); }
     void set(int width) { omp_set_num_threads(width); }
-#else
-    void set(int) {}
-#endif
 };
 
 /// @brief A sparse complex Bloch grid (most rows exactly zero), a Hermitian

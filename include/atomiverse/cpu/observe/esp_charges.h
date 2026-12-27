@@ -8,10 +8,13 @@
 ///   min Σ_k (V_k − Σ_A q_A/|r_k−R_A|)²   s.t.   Σ_A q_A = q_tot
 /// (KKT linear system; SVD minimum-norm fallback when the system is
 /// degenerate — buried / coincident atoms must not diverge).
-/// The electronic term transforms spherical densities to Cartesian form
-/// once, contracts the density with primitive-pair Hermite coefficients,
-/// then evaluates the potential in tiles of grid points.
 ///
+/// For a spherical basis, `scf::internal::electronic_potential` transforms
+/// the density to Cartesian form once per fit (Pcart = C P Cᵀ). It contracts
+/// the Cartesian density with each primitive pair's Hermite coefficients,
+/// then evaluates the electronic term in tiles of grid points. The equivalent
+/// reference calculation contracts the density with `native::nuclear_block`
+/// for a unit point charge at each grid point.
 ///
 /// GRID CONVENTIONS (deterministic; Atomiverse's own, replicated verbatim
 /// by the external pinning script `tools/pin_charges_oracle.py` — grids are

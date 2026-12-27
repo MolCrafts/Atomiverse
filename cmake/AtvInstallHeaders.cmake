@@ -37,6 +37,7 @@ function(atv_install_headers target)
     endif()
     if(NOT ATV_BUILD_HF)
         list(APPEND excluded "^(cpu|cuda)/scf/"
+            "^core/scf/rt_td\\.h$"
             "^cpu/observe/(multipole|lowdin|esp_charges|resp_charges|mulliken|density|hirshfeld)\\.h$"
             "^cpu/observe/internal/hirshfeld\\.h$"
             "^cpu/record/(cube|density_cube_writer|orbital_cube_writer)\\.h$"
@@ -101,7 +102,7 @@ function(atv_install_headers target)
     # Driver template names CUDA-free contracts even in CPU-only builds;
     # OutcomePolicy uses MC's transaction record independently of the MC driver.
     set(shared
-        "^cuda/(component/(component|context)\\.cuh|device/timer\\.h|driver/driver_node\\.h|frame/(frame|box|types)\\.cuh)$"
+        "^cuda/(component/(component|context)\\.cuh|driver/driver_node\\.h|frame/(frame|box|types)\\.cuh)$"
         "^cpu/montecarlo/transaction\\.h$"
         "^cpu/neighbor/pair_list\\.h$"
         "^cpu/potentials/force_scratch\\.h$"

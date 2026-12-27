@@ -1,6 +1,8 @@
 # Every source of atv_perf: one `atv_perf_cases(...)` line, sorted by path,
 # nothing else. CMakeLists.txt defines the function and its gates.
 # .gitattributes merges this file line by line (merge=union).
+atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/const_pot_bo.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/gaff.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE EVALUATE)
 atv_perf_cases(SOURCES md/gb_obc2_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
@@ -22,6 +24,7 @@ atv_perf_cases(SOURCES minimize/distance_cuda.cu REQUIRES CUDA MINIMIZER POTENTI
 atv_perf_cases(SOURCES minimize/internal_coordinates_cpu.cpp REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES multiscale/qmmm_mechanical.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES path/replica_cpu.cpp REQUIRES PATH POTENTIALS)
 atv_perf_cases(SOURCES path/replica_cuda.cu REQUIRES CUDA PATH POTENTIALS)
@@ -38,6 +41,8 @@ atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/mp2_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/rpa_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/rpa_cuda.cu REQUIRES CUDA HF)
+atv_perf_cases(SOURCES scf/rt_td_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/rt_td_cuda.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/selected_ci_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/tdhf.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/ts_cpu.cpp REQUIRES HF)

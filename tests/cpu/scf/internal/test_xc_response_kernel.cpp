@@ -88,7 +88,7 @@ RealVector trial_vector() {
 TEST(XcResponseKernel, ApplyMatchesDenseColumns) {
     const Water& w = water();
     for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,
-                      cpu::xc::XCType::B3LYP}) {
+                      cpu::xc::XCType::B3LYP, cpu::xc::XCType::OptB88VdW}) {
         for (Channel ch : {Channel::singlet, Channel::triplet}) {
             const XcResponseKernel K{w.det, w.pack.view(), type, w.grid, ch};
             ASSERT_EQ(K.n_ov(), 10);
@@ -97,7 +97,9 @@ TEST(XcResponseKernel, ApplyMatchesDenseColumns) {
             const RealVector Kv = K.apply(v);
             const RealVector Mv = xt::linalg::dot(M, v);
             for (int p = 0; p < 10; ++p)
-                EXPECT_NEAR(Kv(p), Mv(p), 1e-7);
+                // The GPW fit shifts molecular optB88 below the generic bound.
+                EXPECT_NEAR(Kv(p), Mv(p),
+                            type == cpu::xc::XCType::OptB88VdW ? 1e-9 : 1e-7);
         }
     }
 }

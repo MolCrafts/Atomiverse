@@ -82,17 +82,56 @@ and traceless quadrupole (Buckingham):
 \]
 
 Origin shift \(\mathbf d\): \(\boldsymbol\mu'=\boldsymbol\mu-q_{\mathrm{tot}}\mathbf d\).
-Neutral systems are origin-independent; charged systems must report the origin.
+A neutral molecule’s dipole is independent of the origin. Its quadrupole can still change when the dipole is nonzero. For an ion, both moments depend on the origin.
 This engine uses the **centre of nuclear charge** (`kMultipoleOrigin`).
 
 ### Practice
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
-rhf.run(frame);
-
 cpu::MultipoleObserver obs{rhf.result_handle()};
-// meta: kDipole, kQuadrupole, kMultipoleOrigin
+cpu::Evaluate eval;
+eval.set_units("metal");
+eval.on(evaluate::Phase::evaluate).add_ref(rhf);
+eval.on(evaluate::Phase::finalize).add_ref(obs);
+eval.build();
+eval.run(frame);
+const auto mu = frame.meta.get(kDipole);             // e Å
+const auto theta = frame.meta.get(kQuadrupole);      // e Å², xx xy xz yy yz zz
+const auto origin = frame.meta.get(kMultipoleOrigin); // Å
+```
+
+In Python, request both moments from one all-electron RHF evaluator.
+The driver keeps the method alive. It clears previous moments on each call
+and publishes new values only after convergence. Ghost centres, explicit
+ECPs and bases with default ECPs are unsupported.
+RHF and the observer use the nearest image of each nucleus relative to the
+first atom. For an isolated molecule, choose a box large enough to keep the
+intended geometry within half a box length of that atom along each axis.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+rhf = av.RHF("6-31G*", tol=1e-12, max_iter=200)
+driver = av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True)
+driver.run(frame)
+if not rhf.converged():
+    raise RuntimeError("RHF did not converge")
+print(frame.meta["multipole_origin"])  # Å
+print(frame.meta["dipole"])           # e Å, x y z
+print(frame.meta["quadrupole"])       # e Å², xx xy xz yy yz zz
 ```
 
 ### Results
@@ -181,6 +220,48 @@ auto q_mk = mk.fit(rhf.result_handle(), frame);
 cpu::ChelpgCharges chelpg;
 auto q_chelpg = chelpg.fit(rhf.result_handle(), frame);
 ```
+
+In Python, run all-electron RHF once and reuse the converged density for
+both fits. MK samples nested shells around each atom. CHELPG samples a
+cubic lattice. The two grids give slightly different hydrogen charges even
+for symmetric water.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-11
+rhf.run(frame)
+if not rhf.converged():
+    raise RuntimeError("RHF did not converge")
+
+for model in (scf.MKCharges(), scf.ChelpgCharges()):
+    print(len(model.grid(frame)), model.fit(rhf, frame))
+```
+
+The two lines give 364 and 8,485 probes, respectively, followed by the
+oxygen and two hydrogen charges in Frame order. With electronic units,
+`grid(frame)` returns coordinates in Å and `fit(rhf, frame)` returns charges
+in e. Both use the Frame's units. Grid generation needs no RHF result.
+Both methods raise `ValueError` for nonfinite coordinates or elements
+without a tabulated Bondi radius.
+
+Keep the geometry, species and atom order unchanged between the solve
+and the fit. The fit does not check that they match the density. Rerun RHF
+after any change. A failed or unconverged run makes the fit unavailable.
 
 With HF and CUDA enabled, pass the RHF method itself to `fit`. The method
 runs once and evaluates the potential from the density on the device.

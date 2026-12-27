@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/scf/internal/eigen_solver.cuh"
 #include <cstdint>
 #include <cublas_v2.h>
+#include <cusolverDn.h>
 
 namespace ATV::cuda {
 class Context;
@@ -13,7 +14,6 @@ class Context;
 
 namespace ATV::cuda::scf::internal {
 struct FciPacket;
-struct Rotation;
 
 class FCIDevice {
   public:
@@ -37,8 +37,9 @@ class FCIDevice {
     int strings_ = 0, occupied_ = 0, orbitals_ = 0;
     std::uint64_t* masks_ = nullptr;
     double *first_ = nullptr, *second_ = nullptr, *h_ = nullptr;
-    double *work_ = nullptr, *vector_ = nullptr, *residual_ = nullptr;
-    Rotation* rotations_ = nullptr;
+    double *work_ = nullptr, *residual_ = nullptr;
+    cusolverDnHandle_t dense_ = nullptr;
+    int work_size_ = 0;
     FciPacket *packet_ = nullptr, *host_ = nullptr;
 };
 } // namespace ATV::cuda::scf::internal

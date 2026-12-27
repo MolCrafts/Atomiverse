@@ -16,7 +16,7 @@ name: `cpu::scf::CISD<RHF>{rhf}.run(n_states)` (after `rhf.run(frame)`),
 `cpu::scf::FCI<RHF>{rhf}.run(frame)`. The active-space entries drive their own
 SCF; CASCI, CASSCF and FCI share one dense determinant-CI engine.
 
-The sections cover CPU only and energies only: CIS(D) on formaldehyde, the
+The examples cover energies for CIS(D) on formaldehyde, the
 full-valence CAS(2e,2o) family on H₂, and CASSCF(2,2) on H₂O (core and one
 virtual, so the orbital step runs), all in STO-3G.
 
@@ -46,16 +46,83 @@ print(result.e_fci, result.e_corr)  # about -1.137284 and -0.020525 Ha
 print(rhf.energy(), frame.meta["energy"])  # RHF in Ha and eV
 ```
 
-Each call solves RHF afresh. Read the total from `FCIResult.e_fci` and
-the difference from RHF from `FCIResult.e_corr`. Both are read-only and
+`scf.FCI` uses the backend of its reference. For CUDA, pass a `CudaRHF`
+reference or use `scf.CudaFCI(cuda_rhf)` to require one explicitly.
+
+```python
+cuda_rhf = scf.CudaRHF("STO-3G", tol=1e-12)
+cuda_ci = scf.FCI(cuda_rhf)
+result = cuda_ci.run(frame)
+print(result.e_fci, result.e_corr, cuda_rhf.energy())  # Hartree
+```
+
+The CI object borrows the reference and keeps it alive. Each call solves
+RHF afresh at the supplied geometry and preserves the force columns.
+Read the total from `FCIResult.e_fci` and the difference from RHF from `FCIResult.e_corr`. Both are read-only and
 in Hartree. The Frame retains the RHF energy in the Frame's units.
 
 FCI uses every orbital and electron of a closed-shell RHF reference.
 For M spatial orbitals and a electrons of each spin, there are
-`comb(M, a) ** 2` determinants. H₂ here has four. A failed SCF, more
-than 14 spatial orbitals or more than 2,000 determinants raises
-`ValueError` before any result is written to the Frame. For a smaller
-active space see CASCI below.
+`comb(M, a) ** 2` determinants. H₂ here has four. More than 14 spatial orbitals or
+2,000 determinants raises `ValueError`. If RHF fails to converge,
+the CPU method raises `ValueError` and the CUDA method raises `RuntimeError`. Neither
+publishes a failed solve to the Frame. For a smaller active space see
+CASCI below.
+
+### CASSCF from Python
+
+For water in STO-3G, optimize two electrons in two spatial orbitals.
+Four lower orbitals stay doubly occupied and one higher orbital is external.
+The optimization can rotate orbitals between these groups.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = scf.RHF("STO-3G", tol=1e-12)
+method = scf.CASSCF(rhf, ncas=2, nelecas=2)
+result = method.run(frame)
+print(result.e_casscf, result.e_corr)  # about -74.964277 and -0.001254 Ha
+print(result.ncore, result.iterations, result.converged)
+print(frame.meta["energy"])  # optimized total in eV
+```
+
+Python keeps the closed-shell RHF reference alive. Each call solves RHF
+again. When RHF caches Coulomb integrals, CASSCF reuses them with the
+same screening threshold. Otherwise it builds the dense integral tensor.
+After success, `rhf.lowdin_charge(frame)` uses the new RHF
+determinant. If the run fails, Löwdin analysis remains unavailable
+until the next successful solve.
+
+The read-only result gives the total including nuclear repulsion
+and its difference from RHF in Hartree. The Frame receives the optimized
+total in its own units. Only energies are available.
+
+Choose a positive `ncas` and an even, nonnegative `nelecas` that fits
+both the molecule and the active space. The core and active orbitals must
+fit in the basis. Dense CI allows at most 14 active orbitals and 2,000
+determinants. After RHF, `run(frame)` raises `ValueError` if the space exceeds
+the available orbitals or either dense CI limit, before allocating orbital
+optimization buffers. A full space such as H₂/STO-3G with two active electrons
+and both orbitals needs just one CI pass.
+
+The orbital gradient threshold defaults to `max(rhf.tol, 1e-8)` Ha and
+the limit to 50 macroiterations. Supply both to change them, for example
+`scf.CASSCF(rhf, 2, 2, orb_tol=1e-9, max_macro=80)` with an RHF object
+named `rhf`. Invalid dimensions or exhaustion of the macroiteration
+budget raise `ValueError` and leave the Python Frame unchanged.
 
 ### Call
 
@@ -65,6 +132,11 @@ active space see CASCI below.
 `ConvergenceMetrics::residual`. `OrbitalGradientConverged` decides. The method
 does not assign convergence. `ncas`, `nelecas`, `orb_tol`, and `max_macro` are
 constructor arguments and are const after construction.
+For active spaces with multiple electrons of the same spin, the orbital
+gradient includes both orderings of each electron pair in the two-electron
+density matrix. This affects CASSCF orbital optimization and the NEVPT2
+reference energy.
+
 `CASSCF{mf, ncas, nelecas}` sets `orb_tol` to `max(mf.tol, 1e-8)` [Hartree]
 and `max_macro` to 50. The explicit overload is
 `CASSCF{mf, ncas, nelecas, orb_tol, max_macro}`. The reference is not owned
@@ -280,11 +352,16 @@ E_{\mathrm{corr}} = E_{\mathrm{CASSCF}} - E_{\mathrm{RHF}}.
 \]
 
 CI coefficients \(\mathbf{c}\) come from the dense active-space FCI kernel;
-orbital coefficients \(\mathbf{C}\) are updated by a two-step Newton
+orbital coefficients \(\mathbf{C}\) are updated by a bounded quasi-Newton
 macro-loop on the orbital gradient built from spin-summed 1- and 2-RDMs until
 the generalized Fock is symmetric to tolerance (Roos 1987). State-specific,
 single root. The macro iteration is `cpu::Driver<mc::Phase>` (`rotate →
 casci → gradient → check`); `OrbitalGradientConverged` decides.
+The first step checks for negative core–active curvature even when symmetry
+zeros a gradient component. Later steps use inverse BFGS. An uphill trial
+is retried at half the rotation and counts against `max_macro`. Different
+starting orbitals can lead to different stationary states.
+
 `CASSCF{rhf, ncas, nelecas}.run(frame)` overwrites `kEnergy` [eV] and returns
 `CASSCFResult{e_casscf, e_corr, ncas, nelecas, ncore, iterations, converged}`
 [Hartree] (`casscf.h`, `post_hf.h`; implementation `src/cpu/scf/casscf.cpp`). Twin:
@@ -360,11 +437,61 @@ E_{\mathrm{NEVPT2}}
 `e_corr` is the PT2 correction **vs CASSCF** (PySCF `mrpt.NEVPT.e_corr`), not
 vs HF. Result: `NEVPT2Result{e_nevpt2, e_corr, e_casscf, ncas, nelecas,
 ncore, nvirt, converged}` (`nevpt2.h`; private pack `internal/nevpt2_pack.h`;
-class contributions in `src/cpu/scf/nevpt2.cpp`). Twin:
+class contributions in `src/cpu/scf/internal/nevpt2_contractions.cpp`). Twin:
 `pyscf.mrpt.NEVPT(mc).kernel()` (SC default) on
 `pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`. Strongly
 contracted only — no PC-NEVPT2, QD-NEVPT2 or multi-state NEVPT2; no CASPT2
 product path (no stock PySCF oracle; OpenMolcas / external).
+
+Strong contraction assigns a separate energy denominator to each spatial
+occupation pattern. Rotating degenerate core or virtual orbitals can therefore
+change the correction even when the CASSCF energy is unchanged. Within each
+block, Atomiverse resolves levels spanning at most \(10^{-10}\) Ha in atomic
+orbital (AO) order. For comparisons use the same AO ordering and convention
+in both programs. The PySCF participant in `benchmarks/scf/hf.py` applies
+this convention after canonicalization. A default PySCF calculation can pick
+different axes for a linear molecule.
+
+### Water with a nonempty external space
+
+Choose two active orbitals and two active electrons. Four doubly occupied
+orbitals remain below the active space and one virtual orbital above it.
+The PT2 correction is about −0.032717 Ha.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+rhf = scf.RHF("STO-3G", tol=1e-12)
+result = scf.NEVPT2(rhf).run(frame, ncas=2, nelecas=2)
+print(result.ncore, result.nvirt)
+print(result.e_casscf, result.e_corr, result.e_nevpt2)
+```
+
+Each call starts a fresh RHF calculation. Read all three energies in Hartree
+from the result. The Frame retains the RHF energy in its run units (eV here).
+Subtract `rhf.energy()` from `result.e_nevpt2` for the total correlation.
+
+Use an even active electron count. The initial active block starts after
+`N_electrons / 2 - nelecas / 2` core orbitals. Orbital optimization can reach
+different stationary states for different starting orbitals. The method
+allows 50 macroiterations. It requires an energy change below `rhf.tol` Ha,
+an orbital gradient norm below `max(rhf.tol, 1e-8)` Ha and an active density
+change below three times that numerical gradient tolerance. A full CAS
+needs only one CI solve. Failure to converge raises an exception. Dense CI limits each required
+spin sector to 2000 determinants and the active space to 14 orbitals.
+Determinant strings allow up to 64 spatial orbitals in total.
 
 ### Full-valence identity
 
