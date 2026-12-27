@@ -5,6 +5,7 @@
 // clang-format off
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/ghf.h"

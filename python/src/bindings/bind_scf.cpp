@@ -418,6 +418,57 @@ void bind_scf(nb::module_& m) {
     using ATV::cpu::scf::UHF;
     using ATV::cpu::scf::UKS;
 
+    using ATV::cpu::scf::D4;
+    constexpr D4 defaults{};
+    nb::class_<D4>(m, "D4",
+                   "Isolated D4 with BJ damping. Charge is in e, a2 in Bohr. "
+                   "PBE defaults with ATM off (s9=1 enables ATM).")
+        .def(nb::init<double, double, double, double, double, double, double,
+                      double, double>(),
+             nb::kw_only(), nb::arg("s6") = defaults.s6,
+             nb::arg("s8") = defaults.s8, nb::arg("a1") = defaults.a1,
+             nb::arg("a2") = defaults.a2, nb::arg("ga") = defaults.ga,
+             nb::arg("gc") = defaults.gc, nb::arg("wf") = defaults.wf,
+             nb::arg("charge") = defaults.charge, nb::arg("s9") = defaults.s9)
+        .def_ro("s6", &D4::s6)
+        .def_ro("s8", &D4::s8)
+        .def_ro("a1", &D4::a1)
+        .def_ro("a2", &D4::a2)
+        .def_ro("ga", &D4::ga)
+        .def_ro("gc", &D4::gc)
+        .def_ro("wf", &D4::wf)
+        .def_ro("charge", &D4::charge)
+        .def_ro("s9", &D4::s9)
+        .def(
+            "energy",
+            [](const D4& d4, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                nb::gil_scoped_release release;
+                return d4.energy(work);
+            },
+            nb::arg("frame"),
+            "Dispersion energy [Ha] for atomic numbers and Å coordinates. "
+            "Ignores the box.")
+        .def(
+            "forces",
+            [](const D4& d4, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                std::vector<double> values;
+                {
+                    nb::gil_scoped_release release;
+                    const auto forces = d4.forces(work);
+                    values.reserve(3 * forces.size());
+                    for (const auto& row : forces)
+                        values.insert(values.end(), row.begin(), row.end());
+                }
+                return to_matrix_array(values, work.nlocal(), 3);
+            },
+            nb::arg("frame"),
+            "Analytic forces [Ha/Bohr] in Frame order as a new (N, 3) array. "
+            "Leaves the Frame unchanged.");
+
     nb::class_<ATV::cpu::RESPCharges>(
         m, "RESPCharges",
         "Single-stage RESP on one molecule. qwt is the Amber restraint "
