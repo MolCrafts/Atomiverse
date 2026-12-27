@@ -48,14 +48,7 @@ void PotentialProfile::launch(const LaunchContext& ctx) {
     }
 #endif
 
-    const double Lx = f.box.length(0);
-    const double Ly = f.box.length(1);
-    const double area = Lx * Ly;
-    if (!std::isfinite(area) || area <= 0.0)
-        throw std::invalid_argument(
-            "PotentialProfile: set frame.box to an orthorhombic box with "
-            "finite, positive xy area");
-    const double inv_area_dz = 1.0 / (area * dz_);
+    const double inv_area_dz = 1.0 / (area(f) * dz_);
     const double four_pi_ke =
         4.0 * units::pi * ctx.runtime.units.coulomb_constant();
 
@@ -83,8 +76,22 @@ void PotentialProfile::launch(const LaunchContext& ctx) {
         value = ctx.runtime.units.electric_potential.inverse(value);
     for (auto& value : field_)
         value = ctx.runtime.units.electric_field.inverse(value);
-    potential_drop_ = ctx.runtime.units.electric_potential.inverse(
-        psi_left); // Ψ(z_max) − Ψ(z_min), Ψ(z_min)=0
+    publish_drop(f, ctx.runtime.units.electric_potential.inverse(psi_left));
+}
+
+double PotentialProfile::area(const Frame& f) {
+    const double Lx = f.box.length(0);
+    const double Ly = f.box.length(1);
+    const double area = Lx * Ly;
+    if (!std::isfinite(area) || area <= 0.0)
+        throw std::invalid_argument(
+            "PotentialProfile: set frame.box to an orthorhombic box with "
+            "finite, positive xy area");
+    return area;
+}
+
+void PotentialProfile::publish_drop(Frame& f, double drop) {
+    potential_drop_ = drop;
 
     if (!f.meta.contains(kPotentialDrop.key))
         f.meta.insert(kPotentialDrop, potential_drop_);

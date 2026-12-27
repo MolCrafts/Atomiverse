@@ -67,6 +67,7 @@
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
+#include "atomiverse/cuda/observe/internal/potential_profile.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
 #include "cuda_perturbation.cuh"
 #include "dfield.h"
@@ -452,6 +453,8 @@ struct CudaMdHandle {
 #endif
     bool span_fixed = false; ///< `set_run_span` chose the ramp span
     python::SoftTerms soft_terms;
+    using Profile = cuda::md::internal::PotentialProfile;
+    std::vector<std::unique_ptr<Profile>> profiles;
     cuda::md::MD driver;
     std::vector<cuda::ElectrodeChargeObserver*> electrodes;
     bool requires_charge = false;
@@ -479,9 +482,11 @@ struct CudaMdHandle {
                     "including explicit zeros.");
         } else if (requires_charge
                    && !has_molpy_column(*frame, "atoms", "charge"))
-            throw std::runtime_error("Coulomb evaluation requires a charge "
-                                     "column in frame['atoms']");
+            throw std::runtime_error(
+                "MD requires a charge column in frame['atoms']");
         auto incoming = cpu::from_molpy_for_run(*frame, driver.units().name());
+        if (!profiles.empty())
+            Profile::validate_box(incoming);
         // The same molpy.Frame continues its trajectory; another one is an
         // independent simulation (cuda::md::MD::run on another host frame
         // tears the previous run down), as on the CPU driver. The previous
@@ -546,6 +551,9 @@ struct CudaMdHandle {
             work = std::move(fresh);
             frame_owner = obj;
         }
+        if (steps > 0)
+            for (const auto& profile : profiles)
+                profile->publish(*work);
         if (steps && !electrodes.empty()) {
             const auto& totals = electrodes.back()->total_charges();
             MetaF64x3 prefix{};
@@ -925,6 +933,17 @@ void bind_cuda(nb::module_& m) {
             nb::arg("integrator"), nb::keep_alive<1, 2>(),
             "Borrow a live CUDA GearPC: its diagnostics stay readable on the "
             "Python object after each run().")
+        .def(
+            "set_observer",
+            [](CudaMdHandle& self, cpu::PotentialProfile& result) {
+                self.require_configurable();
+                auto& profile = self.profiles.emplace_back(
+                    std::make_unique<CudaMdHandle::Profile>(result));
+                self.driver.set_observer_ref(*profile);
+                self.requires_charge = true;
+            },
+            nb::arg("observer"), nb::keep_alive<1, 2>(),
+            "Borrow a planar potential profile for local MD.")
         .def(
             "set_observer",
             [](CudaMdHandle& self, cuda::ElectrodeChargeObserver& observer) {

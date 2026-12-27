@@ -686,6 +686,15 @@ edge gives −16.2856153618254 V with the current SI conversion.
 The archived table below uses the rounded constant. In reduced `lj`
 units the Coulomb constant is one and the drop is −1.1309733552923256.
 
+For a local GPU run, change the constructor to
+`MD(device="cuda", units="metal")`. Use the same profile and setters.
+The observer reads the current box at each step. If the xy area becomes
+nonpositive or nonfinite, the GPU run raises `ValueError` at retrieval
+even if the area recovered before the final step.
+The observer cannot be serialized as an MPI task. A zero-step run takes
+no sample. With multiple windows, each observer retains its own results
+and the last registered window supplies the Frame drop.
+
 MD keeps the observer alive. Each step replaces the profiles and the
 scalar drop. Each read of `rho`, `field` or `psi` gives an independent
 list that survives subsequent steps and deletion of the observer.

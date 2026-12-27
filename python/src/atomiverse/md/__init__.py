@@ -486,16 +486,19 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
+        Virtual sites and walls require a local CPU driver.
+
         ``ClassicalPolarization()`` uses signed ``ix``, ``iy``, ``iz`` images in
         an orthorhombic box. Read ``dipole`` and ``polarization`` after a step.
         ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
-        each step and publishes ``frame.meta["potential_drop"]``. Read
+        each step on either local device and publishes the last edge drop
+        in ``frame.meta["potential_drop"]``. Read
         ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
         ``SpeciesDensityProfile(species_types, n_bins, z_min, z_max)`` bins
         ``atoms.type_id`` in the half-open window at step end. Read
         ``binned_counts``, ``density`` and ``mean_density`` in type order.
         Register each density profile instance only once per driver.
-        These components require a local CPU driver.
+        Classical polarization and species density require a local CPU driver.
         Register one FixWallReflect per nonperiodic face for specular reflection after drift.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
@@ -526,7 +529,7 @@ class MD:
         They cannot be serialized into an MPI task. For CUDA, use the C++
         ``ATV::cuda::md::ConstPotBO`` component.
         """
-        local = isinstance(
+        cpu_only = isinstance(
             component,
             (
                 _cpp.FixWallLJ1043,
@@ -534,14 +537,14 @@ class MD:
                 _cpp.FixWallLJ93,
                 _cpp.FixWallReflect,
                 _cpp.ClassicalPolarization,
-                _cpp.PotentialProfile,
                 _cpp.SpeciesDensityProfile,
                 _cpp.FixSettle,
                 _cpp.VirtualSites,
             ),
         )
-        if local and self.device != "cpu":
+        if cpu_only and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
+        local = cpu_only or isinstance(component, _cpp.PotentialProfile)
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
         if type(component) in _ELECTRODE_TYPES:
             self._require_same_device("ElectrodeChargeObserver", _ELECTRODE_TYPES[type(component)])
