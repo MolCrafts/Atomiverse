@@ -54,7 +54,13 @@ unchanged. At most three old and three new neighbors change their entries
 for the leaf. The seven-row transaction therefore costs O(1) and maintains
 row order within each shell. All configured evaluators still score the graph.
 
-The benchmark alternates batches of 20 warmed energy queries on identical
-bent trimers and tetramers (50,400 beads) with OpenMM CPU. Run zero warms
-both. Setup and 20 complete MC attempts are reported separately. These are
-direct energy sums with no solver iterations or convergence thresholds.
+The benchmark starts 128 periodic random walks of 64 beads in a cube of
+side 20. Seed 191 prescribes 20 terminal transfers, committed unconditionally
+to keep scoring independent of acceptance. The CPU timer spans the first
+proposal through the last trial score, including topology edits. Python
+replays the moved coordinates and endpoints on independent chain lists,
+reconstructs every bond and angle and prepares one OpenMM CPU context per
+trial outside timing. Each batch alternates with 20 OpenMM energy queries.
+Run zero warms both paths and fixes the sequence checked on every repeat.
+Each total energy must agree within 1e-9 relative. These direct sums have
+no solver iterations or convergence thresholds.
