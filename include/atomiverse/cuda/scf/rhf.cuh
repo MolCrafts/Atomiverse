@@ -58,7 +58,8 @@ namespace scf {
 
 namespace internal {
 class PolarResponse;
-}
+class MultipoleObserver;
+} // namespace internal
 struct RhfLoopState;
 class MP2;
 template <class Method>
@@ -255,6 +256,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
               Populations* populations = nullptr);
     friend class CCSD<RHF>;
     friend class internal::EspFit;
+    friend class internal::MultipoleObserver;
     friend class SelectedCI;
     friend class ADC;
     void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,

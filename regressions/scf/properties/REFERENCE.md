@@ -638,7 +638,14 @@ with the new pins. For an origin displacement d and total charge q it adds
 The fixed-origin ion comparison must fail without this shift. Interchanging
 xy and xz must also fail for the rotated water.
 The replay also checks the rotated vector and tensor against Rμ and RΘRᵀ.
-It requests no analytic forces and adds a 1e-6 density-change threshold.
+Both Evaluate drivers omit analytic forces and require a 1e-12 density change.
+The CUDA replay compares each component with the CPU at 1e-9 relative
+tolerance and zero absolute tolerance. For water, reflection in x and y
+leaves the nuclei unchanged. The x and y dipoles and xy, xz and yz
+quadrupoles are odd under at least one reflection and must vanish exactly.
+On both paths the observer removes only roundoff (64 double epsilons in
+atomic units) in mirror-odd components after checking the reflected species
+and coordinates. Resolved moments survive a broken electronic symmetry.
 
 The live `rhf.multipoles` benchmark uses fresh core guesses for Cartesian
 6-31G* water and an eight-water chain (152 AOs). CPU RHF, CUDA RHF and PySCF require

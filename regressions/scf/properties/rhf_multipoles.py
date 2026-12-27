@@ -27,13 +27,14 @@ def evaluate(pin, cuda):
         from atomiverse.scf import CudaRHF
 
         rhf = CudaRHF("6-31G*", pin["charge"], pin["conv_tol"], pin["max_cycle"])
-        rhf.with_multipoles().run(frame)
-        assert rhf.last_scf_on_device()
     else:
         rhf = av.RHF("6-31G*", pin["charge"], pin["conv_tol"], pin["max_cycle"])
         rhf.with_gradient(False)
-        rhf.conv_tol_dm = 1e-6
-        av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True).run(frame)
+        rhf.conv_tol_dm = pin["conv_tol"]
+    driver = av.Evaluate(device="cuda" if cuda else "cpu", units="metal")
+    driver.set_evaluator(rhf, multipoles=True).run(frame)
+    if cuda:
+        assert rhf.last_scf_on_device()
     assert rhf.converged()
     origin = np.array(frame.meta["multipole_origin"])
     np.testing.assert_allclose(
@@ -41,6 +42,9 @@ def evaluate(pin, cuda):
     )
     dipole = np.array(frame.meta["dipole"]) * BOHR_PER_ANGSTROM
     quad = np.array(frame.meta["quadrupole"]) * BOHR_PER_ANGSTROM**2
+    if pin["case"] == "water":
+        np.testing.assert_array_equal(dipole[:2], 0)
+        np.testing.assert_array_equal(quad[[1, 2, 4]], 0)
     return origin * BOHR_PER_ANGSTROM, dipole, quad
 
 
@@ -59,6 +63,9 @@ def main():
         case = pin["case"]
         if pin["origin"] == "nuclear":
             results[case] = evaluate(pin, args.cuda)
+            if args.cuda:
+                for gpu, cpu in zip(results[case], evaluate(pin, False), strict=True):
+                    np.testing.assert_allclose(gpu, cpu, atol=0, rtol=1e-9)
         origin, mu, theta = results[case]
         matrix = np.array(pin["quadrupole_au"])
         check(matrix, matrix.T)

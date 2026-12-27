@@ -129,7 +129,7 @@ frame["atoms"] = atoms
 
 rhf = av.RHF("6-31G*", tol=1e-12, max_iter=200)
 rhf.with_gradient(False)  # Skip analytic forces for this property calculation.
-rhf.conv_tol_dm = 1e-6
+rhf.conv_tol_dm = 1e-12
 driver = av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True)
 driver.run(frame)
 if not rhf.converged():
@@ -139,16 +139,18 @@ print(frame.meta["dipole"])           # e Å, x y z
 print(frame.meta["quadrupole"])       # e Å², xx xy xz yy yz zz
 ```
 
-For a standalone CUDA calculation, use the same input Frame with an
-unembedded, all-electron RHF basis through g. The method accepts Cartesian
-and spherical functions. It writes the same three metadata fields in Frame
-units and leaves forces unchanged.
+Use the same Frame with unembedded, all-electron CUDA RHF and Cartesian
+or spherical functions through g. The observer writes the same three fields
+in Frame units. Read the nested energy from `frame.meta["energy"]`.
+For a standalone energy calculation that preserves forces, call
+`gpu.with_multipoles().run(frame)`.
 
 ```python
 from atomiverse.scf import CudaRHF
 
-gpu = CudaRHF("6-31G*", tol=1e-12, max_iter=200).with_multipoles()
-gpu.run(frame)
+gpu = CudaRHF("6-31G*", tol=1e-12, max_iter=200)
+driver = av.Evaluate(device="cuda", units="metal")
+driver.set_evaluator(gpu, multipoles=True).run(frame)
 print(frame.meta["dipole"], frame.meta["quadrupole"])
 ```
 

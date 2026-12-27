@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "atomiverse/core/rhf_reflection.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/scf_moments.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
@@ -189,6 +190,11 @@ void MultipoleObserver::launch(const LaunchContext& ctx) {
         const double tr = diag_of[k] ? (tr_n - tr_e) : 0.0;
         quad_au_[k] = 0.5 * (3.0 * q_ab - tr);
     }
+
+    if (det.restricted())
+        ATV::scf::internal::project_rhf_moments(
+            natm, nucleus, [&](int i) { return type[i]; }, dipole_au_,
+            quad_au_);
 
     MetaF64x3 dipole{}, frame_origin{};
     MetaF64x6 quadrupole{};

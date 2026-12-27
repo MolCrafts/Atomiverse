@@ -7,6 +7,10 @@
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
+#if defined(ATV_HAS_HF) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/scf/internal/multipoles.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
+#endif
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #endif
@@ -143,6 +147,9 @@ struct ElectrodeBoundary {
 };
 } // namespace ATV::python
 #endif
+#if defined(ATV_HAS_HF) && !defined(ATV_GPU_HIP)
+ATV::cuda::scf::RHF& cuda_rhf_method(nb::handle handle);
+#endif
 using namespace ATV;
 namespace {
 namespace cuda = ATV::cuda;
@@ -152,6 +159,9 @@ void require_local_cuda() {
             "CUDA Python drivers do not support MPI launcher tasks");
 }
 struct CudaEvaluateHandle {
+#if defined(ATV_HAS_HF) && !defined(ATV_GPU_HIP)
+    std::optional<cuda::scf::internal::MultipoleObserver> moments;
+#endif
 #ifdef ATV_HAS_MD
     double energy_a = 0;
     using EndpointWork = cuda::internal::HarmonicEndpointWork;
@@ -180,6 +190,10 @@ struct CudaEvaluateHandle {
             throw std::runtime_error(
                 "Evaluator requires type_id in frame['atoms']");
         auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
+#if defined(ATV_HAS_HF) && !defined(ATV_GPU_HIP)
+        if (moments)
+            moments->bind_frame(work);
+#endif
         {
             nb::gil_scoped_release release;
             driver.run(work);
@@ -743,6 +757,17 @@ void bind_cuda(nb::module_& m) {
     eval.def(nb::init<>())
         .def("build", [](CudaEvaluateHandle& self) { self.driver.build(); })
         .def("run", &CudaEvaluateHandle::run, nb::arg("frame"));
+#if defined(ATV_HAS_HF) && !defined(ATV_GPU_HIP)
+    eval.def(
+        "set_rhf_multipoles",
+        [](CudaEvaluateHandle& self, nb::handle method) {
+            self.require_configurable();
+            auto& rhf = cuda_rhf_method(method);
+            self.driver.set_evaluator_ref(rhf);
+            self.driver.set_observer_ref(self.moments.emplace(rhf));
+        },
+        nb::keep_alive<1, 2>());
+#endif
     bind_cuda_evaluators(eval);
 #ifdef ATV_HAS_NEIGHBOR
     bind_cuda_neighbor(eval);

@@ -411,12 +411,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
 
                 frame.meta["units_style"] = "metal"
                 frame.box = molpy.Box.cube(2 * float(np.ptp(xyz, axis=0).max()) + 40)
-                if participant.backend == "cuda":
-                    solver.with_multipoles().run(frame)
-                else:
+                if participant.backend == "cpu":
                     solver.with_gradient(False)
                     solver.conv_tol_dm = row.model["conv_tol_dm"]
-                    Evaluate(units="metal").set_evaluator(solver, multipoles=True).run(frame)
+                driver = Evaluate(device=participant.backend, units="metal")
+                driver.set_evaluator(solver, multipoles=True).run(frame)
             elif row.task == "polarizability":
                 alpha = solver.polarizability(frame)
                 if alpha.shape != (3, 3) or not np.isfinite(alpha).all() or np.max(np.abs(alpha-alpha.T)) > 1e-10:
@@ -433,7 +432,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure("CUDA HF reported a CPU SCF fallback")
                 if row.task == "forces" and not solver.last_force_on_device():
                     raise ScientificFailure("CUDA force workload reported a CPU force fallback")
-            hf_energy = float(solver.energy())
+            # Nested CUDA methods publish energy only on the parent Frame.
+            if row.task == "multipoles" and participant.backend == "cuda":
+                hf_energy = float(frame.meta["energy"]) / HARTREE_IN_EV
+            else:
+                hf_energy = float(solver.energy())
             if row.task == "initial_energy":
                 if solver.iterations() != 1 or not np.isfinite(hf_energy):
                     raise ScientificFailure("Expected one finite UHF input-density energy")

@@ -41,4 +41,17 @@ TEST_F(RhfReflection, ProjectRhfReflectionPreservesBrokenSymmetry) {
     project(1);
     EXPECT_EQ(f[0], 1e-14);
 }
+TEST_F(RhfReflection, ProjectRhfMomentsOnlyRemovesMirrorOddNoise) {
+    double mu[] = {1e-15, 1e-15, 1e-15};
+    double q[] = {1e-15, 1e-15, 1e-15, 1e-15, 0.1, 1e-15};
+    ATV::scf::internal::project_rhf_moments(
+        3, [&](int i) { return pos[i]; }, [&](int i) { return z[i]; }, mu, q);
+    EXPECT_EQ(mu[0], 0.);
+    EXPECT_EQ(mu[1], 0.);
+    EXPECT_EQ(mu[2], 1e-15);
+    EXPECT_EQ(q[0], 1e-15);
+    EXPECT_EQ(q[1], 0.);
+    EXPECT_EQ(q[2], 0.);
+    EXPECT_EQ(q[4], 0.1);
+}
 } // namespace

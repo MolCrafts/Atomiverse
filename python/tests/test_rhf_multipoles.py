@@ -120,9 +120,23 @@ def test_cuda_run_matches_cpu_moments(basis, cuda_rhf):
         method = cls(basis, tol=1e-13, max_iter=200)
         if cls is av.RHF:
             method.with_gradient(False)
-            method.conv_tol_dm = 1e-10
-            av.Evaluate(units="metal").set_evaluator(method, multipoles=True).run(frame)
-        else:
-            method.with_multipoles().run(frame)
+            method.conv_tol_dm = method.tol
+        driver = av.Evaluate(device="cpu" if cls is av.RHF else "cuda", units="metal")
+        driver.set_evaluator(method, multipoles=True).run(frame)
         results.append(np.concatenate([frame.meta[key] for key in KEYS]))
     np.testing.assert_allclose(*results, atol=1e-6, rtol=0)
+    np.testing.assert_allclose(results[1], results[0], atol=0, rtol=1e-9)
+
+
+def test_cuda_evaluate_refreshes_reflection_zeros(cuda_rhf):
+    from test_scf import _h2o_pyscf_frame
+
+    frame = _h2o_pyscf_frame()
+    frame.meta["units_style"] = "metal"
+    driver = av.Evaluate(device="cuda", units="metal")
+    driver.set_evaluator(cuda_rhf("6-31G*", tol=1e-12, max_iter=200), multipoles=True)
+    for shift in (0.0, 1.0):
+        np.asarray(frame["atoms"]["z"])[:] += shift
+        driver.run(frame)
+        np.testing.assert_array_equal(frame.meta["dipole"][:2], 0)
+        np.testing.assert_array_equal(np.asarray(frame.meta["quadrupole"])[[1, 2, 4]], 0)

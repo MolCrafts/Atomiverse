@@ -146,8 +146,9 @@ class Evaluate:
         if multipoles:
             if self._multipole_source is not None:
                 raise ValueError("Only one multipole source is allowed")
-            if self.device != "cpu" or not has_domain("hf") or not isinstance(method, _cpp.RHF):
-                raise ValueError("Multipoles require a CPU RHF evaluator")
+            rhf = "CudaRHF" if self.device == "cuda" else "RHF"
+            if not isinstance(method, getattr(_cpp, rhf, ())):
+                raise ValueError(f"Multipoles require a {self.device.upper()} RHF evaluator")
             self._cpp.set_rhf_multipoles(method)
             self._multipole_source = method
         elif has_domain("am1"):
@@ -246,7 +247,7 @@ class Evaluate:
             for key in ("dipole", "quadrupole", "multipole_origin"):
                 if key in frame.meta:
                     del frame.meta[key]
-            if self._multipole_source.ecp:
+            if self.device == "cpu" and self._multipole_source.ecp:
                 raise ValueError("Multipoles require all-electron RHF without ECPs")
         if not self._built:
             self.build()

@@ -143,6 +143,12 @@ void synchronize() {
 
 } // namespace
 
+#ifndef ATV_GPU_HIP
+ATV::cuda::scf::RHF& cuda_rhf_method(nb::handle handle) {
+    return nb::cast<CudaHfHandle<ATV::cuda::scf::RHF>&>(handle).method;
+}
+#endif
+
 void bind_cuda_scf(nb::module_& m) {
     using ATV::cuda::scf::MP2;
     using ATV::cuda::scf::RHF;

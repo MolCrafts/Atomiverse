@@ -251,6 +251,64 @@ RHF::RHF(cpu::scf::BasisSet basis_in, int charge_in, double tol_in,
 }
 
 #ifndef ATV_GPU_HIP
+void internal::Multipoles::publish(cpu::Frame& frame) const {
+    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
+               z = frame.span(kAtom_z);
+    const auto species = frame.span(kAtom_atomic_number);
+    auto mu = host + 3;
+    auto quad = host + 6;
+    ATV::scf::internal::project_rhf_moments(
+        frame.nlocal(),
+        [&](int i) { return std::array<double, 3>{x[i], y[i], z[i]}; },
+        [&](int i) { return species[i]; }, mu, quad);
+    const auto run = units::PhysicalUnits::from_style(
+        units::frame_profile(frame), units::reduced_reference(frame));
+    const auto native = units::PhysicalUnits::from_style("electronic");
+    const double a = units::kBohrInAngstrom
+                     * units::Conversion(native.length(), run.length()).scale();
+    const double e = units::Conversion(native.charge(), run.charge()).scale();
+    auto put = [&](auto key, auto values, const double* data, double scale) {
+        for (double& v : values)
+            v = *data++ * scale;
+        if (frame.meta.contains(key.key))
+            frame.meta.set(key, values);
+        else
+            frame.meta.insert(key, values);
+    };
+    put(kMultipoleOrigin, MetaF64x3{}, host, a);
+    put(kDipole, MetaF64x3{}, mu, e * a);
+    put(kQuadrupole, MetaF64x6{}, quad, e * a * a);
+}
+
+void internal::MultipoleObserver::bind_frame(cpu::Frame& frame) {
+    if (!source_.point_charges.empty())
+        throw std::invalid_argument("Multipoles require unembedded RHF");
+    if (units::needs_conversion(frame, "electronic"))
+        source_.cache_host_types(units::convert(frame, "electronic"));
+    else
+        source_.cache_host_types(frame);
+    output_ = &frame;
+}
+
+void internal::MultipoleObserver::build(const BuildContext&) {
+    source_.loop_->moments.emplace();
+}
+
+void internal::MultipoleObserver::launch(const LaunchContext& ctx) {
+    auto& loop = *source_.loop_;
+    loop.moments->enqueue(loop.slot.cycle->workspace(),
+                          static_cast<cudaStream_t>(ctx.runtime.stream));
+}
+
+void internal::MultipoleObserver::on_retrieve(const BuildContext&) {
+    source_.loop_->moments->publish(*output_);
+}
+
+void internal::MultipoleObserver::destroy(const DestroyContext&) {
+    source_.loop_->moments.reset();
+    output_ = nullptr;
+}
+
 RHF& RHF::with_multipoles(bool enabled) & {
     loop_->publish_moments = enabled;
     return *this;
@@ -486,9 +544,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         cuda::Context& context;
         cuda::LoopServices parent_loop;
         bool complete = false;
+        bool retain_for_observer = false;
         ~Guard() {
             context.loop = parent_loop;
-            self->release_engine_();
+            if (!complete || !retain_for_observer)
+                self->release_engine_();
             if (!complete) {
                 self->last_device_sp_ = false;
                 self->last_force_device_ = false;
@@ -543,6 +603,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         esp->prepare(static_cast<cudaStream_t>(ctx.stream),
                      &loop_->slot.cycle->workspace());
 #ifndef ATV_GPU_HIP
+    // Evaluate finalizes after the nested solve. Its observer borrows the
+    // density until destroy_on releases the cycle at the end of this pass.
+    guard.retain_for_observer = !retrieve && loop_->moments.has_value();
     if (loop_->moments)
         loop_->moments->prepare(loop_->slot.cycle->workspace(),
                                 static_cast<cudaStream_t>(ctx.stream));
@@ -679,8 +742,13 @@ void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
 }
 
 int RHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {
+    bool host_current = false;
+#ifndef ATV_GPU_HIP
+    host_current = loop_->moments.has_value();
+#endif
     return drive_loop_(ctx, frame, budget,
-                       compute_force && ctx.exec.forces_requested);
+                       compute_force && ctx.exec.forces_requested,
+                       host_current);
 }
 
 void RHF::release_backend_() {
@@ -795,21 +863,8 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after,
                          nullptr, nullptr, after, nullptr, populations);
         this->teardown_pass(frame, !populations && compute_force);
 #ifndef ATV_GPU_HIP
-        if (loop_->moments) {
-            const double* packet = loop_->moments->host;
-            auto publish = [&](auto key, auto values, double scale) {
-                for (double& v : values)
-                    v = *packet++ * scale;
-                if (frame.meta.contains(key.key))
-                    frame.meta.set(key, values);
-                else
-                    frame.meta.insert(key, values);
-            };
-            constexpr double a = units::kBohrInAngstrom;
-            publish(kMultipoleOrigin, MetaF64x3{}, a);
-            publish(kDipole, MetaF64x3{}, a);
-            publish(kQuadrupole, MetaF64x6{}, a * a);
-        }
+        if (loop_->moments)
+            loop_->moments->publish(frame);
 #endif
     } catch (...) {
         energy_available_ = false;
