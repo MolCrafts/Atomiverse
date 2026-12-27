@@ -127,7 +127,9 @@ This calculation correlates all nine electrons (`frozen=0`). Check the
 dense AO limit above before increasing the basis size. Both spin Fock matrices
 depend on the total density, so UHF mixes them with the same DIIS weights.
 Allow enough scratch space for at least one occupied column and the
-reduction workspace.
+reduction workspace. If one spin has no occupied orbitals, its same-spin
+term and the opposite-spin term vanish. The other spin can still contribute
+when it has at least two occupied and two virtual orbitals.
 
 For competing UHF solutions, pass both alpha and beta AO density matrices
 in a `cpu::scf::SCFInitialGuess` to `mp2.run(frame, &guess)`. See

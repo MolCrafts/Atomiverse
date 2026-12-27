@@ -159,28 +159,38 @@ TEST(MP2Device, EvaluateMatchesCpuUnrestrictedRectangularSpinBlocks) {
     ATV_CUDA_CHECK(cudaMemcpyAsync(b.ws.C, b.coefficients.data(),
                                    n * n * sizeof(double),
                                    cudaMemcpyHostToDevice, a.stream));
-    RealVector fa = xt::zeros<double>({n}), fb = fa;
-    fa(0) = fa(1) = fa(2) = fb(0) = fb(1) = 1;
-    SlaterDeterminant det(ca, xt::adapt(a.energies), fa, 3, cb,
-                          xt::adapt(b.energies), fb, 2);
-    const auto cpu = ump2_energy(ints.view(), det, -10, 1.2, 0.5);
-    ATV::cuda::scf::internal::UhfBeta beta;
-    beta.C = b.ws.C;
-    beta.eig = b.ws.eig;
-    beta.n_occ = b.ws.n_occ;
+    // With no beta electrons only the alpha exchange block survives.
+    // Rebuild on the same workspace to catch stale opposite-spin terms.
     ATV::cuda::scf::internal::MP2Device mp2;
-    mp2.build(a.ws, 0, 1.2, 0.5, 1300u << 10, a.frame, false, a.stream, &beta);
-    a.set_energy(-10 * ATV::units::kHartreeInEv);
-    mp2.evaluate(a.ws, a.frame, a.stream);
-    double reference = 0;
-    const auto gpu = mp2.result(a.stream, reference);
-    EXPECT_NEAR(reference, -10, 1e-14);
-    EXPECT_NEAR(a.energy_ev() / ATV::units::kHartreeInEv, cpu.e_tot,
-                1e-9 * std::abs(cpu.e_tot));
-    EXPECT_NEAR(gpu.e_corr_os, cpu.e_corr_os, 1e-9 * std::abs(cpu.e_corr_os));
-    EXPECT_NEAR(gpu.e_corr_ss, cpu.e_corr_ss, 1e-9 * std::abs(cpu.e_corr_ss));
-    EXPECT_NEAR(gpu.e_corr, cpu.e_corr, 1e-9 * std::abs(cpu.e_corr));
-    EXPECT_NEAR(gpu.e_tot, cpu.e_tot, 1e-9 * std::abs(cpu.e_tot));
+    for (int occupied : {2, 0}) {
+        SCOPED_TRACE(occupied);
+        RealVector fa = xt::zeros<double>({n}), fb = fa;
+        fa(0) = fa(1) = fa(2) = 1;
+        for (int j = 0; j < occupied; ++j)
+            fb(j) = 1;
+        SlaterDeterminant det(ca, xt::adapt(a.energies), fa, 3, cb,
+                              xt::adapt(b.energies), fb, occupied);
+        const auto cpu = ump2_energy(ints.view(), det, -10, 1.2, 0.5);
+        ATV::cuda::scf::internal::UhfBeta beta;
+        beta.C = b.ws.C;
+        beta.eig = b.ws.eig;
+        beta.n_occ = occupied;
+        mp2.build(a.ws, 0, 1.2, 0.5, 1300u << 10, a.frame, false, a.stream,
+                  &beta);
+        a.set_energy(-10 * ATV::units::kHartreeInEv);
+        mp2.evaluate(a.ws, a.frame, a.stream);
+        double reference = 0;
+        const auto gpu = mp2.result(a.stream, reference);
+        EXPECT_NEAR(reference, -10, 1e-14);
+        EXPECT_NEAR(a.energy_ev() / ATV::units::kHartreeInEv, cpu.e_tot,
+                    1e-9 * std::abs(cpu.e_tot));
+        EXPECT_NEAR(gpu.e_corr_os, cpu.e_corr_os,
+                    1e-9 * std::abs(cpu.e_corr_os));
+        EXPECT_NEAR(gpu.e_corr_ss, cpu.e_corr_ss,
+                    1e-9 * std::abs(cpu.e_corr_ss));
+        EXPECT_NEAR(gpu.e_corr, cpu.e_corr, 1e-9 * std::abs(cpu.e_corr));
+        EXPECT_NEAR(gpu.e_tot, cpu.e_tot, 1e-9 * std::abs(cpu.e_tot));
+    }
 }
 
 TEST(MP2Device, EvaluateReturnsZeroForEmptyCorrelationSpace) {
