@@ -19,9 +19,7 @@ static void init_bias(Bias* self, const CV& cv, Params... params) {
 
 void bind_bias(nb::module_& m) {
     using ATV::TagInt;
-    using #include "atomiverse/cpu/bias/metadynamics_1d.h"
-
-        namespace nb::literals;
+    using namespace nb::literals;
     nb::class_<DistanceCV>(
         m, "DistanceCV",
         "Minimum-image distance between two atom tags in run length units.")

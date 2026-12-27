@@ -32,8 +32,13 @@ void Metadynamics1D::build(const BuildContext& ctx) {
         throw std::invalid_argument("Metadynamics1D: use a single rank");
     cv_->build(ctx.frame);
     if (!internal::BuiltinCV::visit(
-            *cv_,
-            [this](const auto&, Compact evaluate) { compact_ = evaluate; }))
+            *cv_, [this]<class CV>(const auto&, std::type_identity<CV>) {
+                compact_ = [](const CollectiveVariable& cv, const Frame& f,
+                              bool force) {
+                    return internal::BuiltinCV::evaluate<CV>(
+                        cv, f, force, f.block(kAtom_x.block));
+                };
+            }))
         grad_.resize(3ULL * ctx.frame.capacity());
     centers_.clear();
     heights_.clear();
