@@ -37,7 +37,9 @@ of −112.353990369522 and −0.117214030417 Ha respectively.
 
 Residuals cannot reach a symmetry sector absent from the initial guesses.
 Both variants seed the lowest singles diagonals up to half the Davidson
-space, reserving the rest for corrections. A small residual alone cannot
+space, reserving the rest for corrections. The iterative solver refines
+up to two extra roots through restarts so that neighbouring levels can
+change order before the requested prefix is returned. A small residual alone cannot
 certify the global ordering, so the replay uses larger PySCF searches.
 
 The three-root replay exercises a restart of the nonsymmetric solver.

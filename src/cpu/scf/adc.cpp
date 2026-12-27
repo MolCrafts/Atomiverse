@@ -604,6 +604,11 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         return w;
     }
 
+    // Refine two neighbouring roots through restarts. Seeding alone can
+    // discard a competing symmetry sector before its energy drops.
+    const int requested = nroots;
+    nroots = std::min(ns, requested + 2);
+
     // Precompute diagonal preconditioner
     std::vector<double> diag(static_cast<std::size_t>(dim));
     for (int p = 0; p < ns; ++p)
@@ -777,8 +782,10 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             }
             residuals.push_back(std::move(res));
         }
-        if (residuals.empty())
+        if (residuals.empty()) {
+            roots.resize(static_cast<std::size_t>(requested));
             return roots;
+        }
 
         // Right eigenvectors of a nonsymmetric projection need not be
         // orthogonal. Vᵀ M V assumes an orthonormal basis at every cycle.
@@ -1176,7 +1183,7 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
 
 namespace {
 
-ADC2Result run_adc_ee_member_(const RHF& self, int n_states, bool extended,
+ADC2Result run_adc_ee_member_(int n_states, bool extended,
                               const internal::IntegralView& pack,
                               const SlaterDeterminant& det) {
     const char* api = extended ? "ADC::adc2x" : "ADC::adc2";
@@ -1202,7 +1209,6 @@ ADC2Result run_adc_ee_member_(const RHF& self, int n_states, bool extended,
         throw std::invalid_argument(std::string(api)
                                     + ": n_states must be in [1, n_occ*n_virt="
                                     + std::to_string(n_ov) + "]");
-    (void)self;
 
     const xt::xtensor<double, 4> eri_mo = ao2mo_full(eri_ao, C, n_mo);
     const MoBlocks bl = mo_blocks_(eri_mo, n_occ, n_vir);
@@ -1232,8 +1238,8 @@ ADC2Result ADC<Method>::adc2(int n_states) const {
     if (!mf.has_result())
         throw std::runtime_error(
             "ADC::adc2: no SCF result — call run(frame) first");
-    return run_adc_ee_member_(mf, n_states, /*extended=*/false,
-                              mf.integral_view_(), mf.determinant());
+    return run_adc_ee_member_(n_states, /*extended=*/false, mf.integral_view_(),
+                              mf.determinant());
 }
 
 template <typename Method>
@@ -1242,8 +1248,8 @@ ADC2Result ADC<Method>::adc2x(int n_states) const {
     if (!mf.has_result())
         throw std::runtime_error(
             "ADC::adc2x: no SCF result — call run(frame) first");
-    return run_adc_ee_member_(mf, n_states, /*extended=*/true,
-                              mf.integral_view_(), mf.determinant());
+    return run_adc_ee_member_(n_states, /*extended=*/true, mf.integral_view_(),
+                              mf.determinant());
 }
 
 /// Second-order occupied–occupied intermediate M_ij [core × core].
