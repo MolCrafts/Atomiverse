@@ -200,7 +200,10 @@ Constructors
     (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
     all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
     Frame energy unchanged.
-    Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
+    With a CudaRHF reference, ``ADC(rhf)`` and ``CudaADC(rhf)`` provide only
+    ``ip_adc2(frame, n_states=1)`` and ``cvs_ip_adc2(frame, n_core, n_states=1)``.
+    Both run fresh RHF and leave the entire Frame unchanged.
+    With CPU RHF use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
 ``CC2(rhf, diis=True, tol=1e-10, max_iter=100)``
@@ -373,6 +376,14 @@ class MP2(_cpp.MP2):
 
 if hasattr(_cpp, "CudaRHF"):
 
+    class ADC(_cpp.ADC):
+        """Retain RHF for CPU spectra or CudaRHF for frame-based ionizations."""
+
+        def __new__(cls, rhf):
+            if isinstance(rhf, CudaRHF):
+                return CudaADC(rhf)
+            return super().__new__(cls)
+
     class FCI(_cpp.FCI):
         """Full configuration interaction on the supplied RHF reference's backend."""
 
@@ -381,6 +392,7 @@ if hasattr(_cpp, "CudaRHF"):
                 return CudaFCI(rhf)
             return super().__new__(cls)
 
+    CudaADC = _cpp.CudaADC
     CudaFCI = _cpp.CudaFCI
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
@@ -391,6 +403,7 @@ if hasattr(_cpp, "CudaRHF"):
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
     __all__ += [
+        "CudaADC",
         "CudaFCI",
         "CudaMP2",
         "CudaRHF",

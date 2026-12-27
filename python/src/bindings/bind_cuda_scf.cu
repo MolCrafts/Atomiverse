@@ -1,5 +1,6 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA SCF methods.
+#include "atomiverse/cuda/scf/adc.cuh"
 #include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/npa.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
@@ -171,6 +172,41 @@ void bind_cuda_scf(nb::module_& m) {
     bind_restricted_mp<MP2, CudaHfHandle<RHF>,
                        CudaHfHandle<RHF>::require_local>(
         m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
+
+    using ATV::cuda::scf::ADC;
+    nb::class_<ADC>(m, "CudaADC",
+                    "Ionizations on a retained CudaRHF reference. Each call "
+                    "runs fresh RHF without writing to the Frame.")
+        .def(
+            "__init__",
+            [](ADC* self, CudaHfHandle<RHF>& reference) {
+                new (self) ADC(reference.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "ip_adc2",
+            [](const ADC& method, nb::object frame, int n_states) {
+                CudaHfHandle<RHF>::require_local();
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return method.ip_adc2(work, n_states);
+            },
+            nb::arg("frame"), nb::arg("n_states") = 1,
+            "Return IPADC2Result with ascending ionizations (eV) and "
+            "all-electron MP2 correlation (Ha).")
+        .def(
+            "cvs_ip_adc2",
+            [](const ADC& method, nb::object frame, int n_core, int n_states) {
+                CudaHfHandle<RHF>::require_local();
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return method.cvs_ip_adc2(work, n_core, n_states);
+            },
+            nb::arg("frame"), nb::arg("n_core"), nb::arg("n_states") = 1,
+            "Select the n_core lowest occupied orbitals. Return IPADC2Result "
+            "with ionizations (eV) and all-electron MP2 correlation (Ha).");
 
     using FullCI = ATV::cuda::scf::FCI<RHF>;
     nb::class_<FullCI>(m, "CudaFCI",
