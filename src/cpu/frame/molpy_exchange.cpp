@@ -226,7 +226,7 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             return;
         ::rust::Vec<double> owned;
         std::span<const double> values;
-        if (auto it = views.find(key.key); it != views.end()) {
+        if (auto it = views.real.find(key.key); it != views.real.end()) {
             values = it->second;
         } else {
             owned = molrs::frame_column_f64(src, "atoms", key.key);
@@ -286,12 +286,24 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
         }
     }
 
+    const auto read_i32 = [&](const char* key,
+                              ::rust::Vec<std::int32_t>& owned) {
+        std::span<const std::int32_t> values;
+        if (auto it = views.integer.find(key); it != views.integer.end()) {
+            values = it->second;
+        } else {
+            owned = molrs::frame_column_i32(src, "atoms", key);
+            values = {owned.data(), owned.size()};
+        }
+        if (values.size() != count)
+            throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
+                                     + std::string(key)
+                                     + "' has the wrong dtype or row count");
+        return values;
+    };
     if (has_column(columns, "tag")) {
-        auto tags = molrs::frame_column_i32(src, "atoms", "tag");
-        if (tags.size() != static_cast<std::size_t>(n))
-            throw std::runtime_error(
-                "cpu::from_molpy: optional field 'atoms.tag' has the wrong "
-                "dtype or row count");
+        ::rust::Vec<std::int32_t> owned;
+        const auto tags = read_i32("tag", owned);
         std::copy_n(tags.data(), n, frame.span(kAtom_tag).data());
     }
 
@@ -305,12 +317,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     for (int d = 0; d < 3; ++d) {
         if (!has_column(columns, axes[d]))
             continue;
-        auto values = molrs::frame_column_i32(src, "atoms", axes[d]);
-        if (values.size() != static_cast<std::size_t>(n))
-            throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
-                                     + std::string(axes[d])
-                                     + "' has the wrong dtype or row count");
-        const auto* data = values.data();
+        ::rust::Vec<std::int32_t> owned;
+        const auto data = read_i32(axes[d], owned);
         for (int i = 0; i < n; ++i)
             image[3 * std::size_t(i) + d] = data[i];
     }

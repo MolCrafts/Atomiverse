@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -14,7 +15,10 @@ enum class EmptyHost { reject, allow };
 
 // Read-only contiguous views held by the binding during materialization.
 // A missing entry uses the owned molcxx reader.
-using AtomViews = std::unordered_map<std::string_view, std::span<const double>>;
+struct AtomViews {
+    std::unordered_map<std::string_view, std::span<const double>> real;
+    std::unordered_map<std::string_view, std::span<const std::int32_t>> integer;
+};
 
 /// Only a minimization run can consume a Cartesian fixed mask.
 enum class FixedAtoms { reject, import_mask };

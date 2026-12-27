@@ -369,26 +369,36 @@ NB_MODULE(_atomiverse, m) {
 #endif
                 // The capsule has already been checked. Keep molpy's NumPy
                 // views alive until their data has crossed into the Frame.
-                using View = nb::ndarray<nb::numpy, const double, nb::ndim<1>,
-                                         nb::c_contig, nb::device::cpu>;
-                std::vector<View> owners;
+                std::vector<nb::ndarray<nb::numpy, const double, nb::ndim<1>,
+                                        nb::c_contig, nb::device::cpu>>
+                    real;
+                std::vector<
+                    nb::ndarray<nb::numpy, const std::int32_t, nb::ndim<1>,
+                                nb::c_contig, nb::device::cpu>>
+                    integer;
                 ATV::cpu::internal::AtomViews views;
                 if (self.qm_mask
                     || (molrs::frame_has_block(*frame, "atoms")
                         && obj.type().is(
                             nb::module_::import_("molpy").attr("Frame")))) {
                     nb::object atoms = obj["atoms"];
-                    for (const char* key :
-                         {"x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz",
-                          "mass", "charge"}) {
-                        View view;
-                        if (nb::cast<bool>(atoms.attr("__contains__")(key))
-                            && nb::try_cast(atoms[key], view, false)) {
-                            views.emplace(key, std::span<const double>(
-                                                   view.data(), view.size()));
-                            owners.push_back(std::move(view));
-                        }
-                    }
+                    const auto borrow =
+                        [&]<class View>(const char* key,
+                                        std::vector<View>& owners,
+                                        auto& columns) {
+                            View view;
+                            if (nb::cast<bool>(atoms.attr("__contains__")(key))
+                                && nb::try_cast(atoms[key], view, false)) {
+                                columns.emplace(
+                                    key, std::span(view.data(), view.size()));
+                                owners.push_back(std::move(view));
+                            }
+                        };
+                    for (const char* key : {"x", "y", "z", "vx", "vy", "vz",
+                                            "fx", "fy", "fz", "mass", "charge"})
+                        borrow(key, real, views.real);
+                    for (const char* key : {"tag", "ix", "iy", "iz"})
+                        borrow(key, integer, views.integer);
                 }
                 using ATV::cpu::internal::SpecialList;
                 auto special = SpecialList::build;

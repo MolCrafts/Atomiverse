@@ -53,6 +53,16 @@ def test_run_rechecks_bond_tags_after_reordering_and_rejects_duplicates():
         ev.run(frame)
 
 
+def test_run_preserves_signed_image_columns():
+    frame = _frame("bonds")
+    images = np.arange(-6, 6, dtype=np.int32).reshape(3, 4)
+    for key, values in zip(("ix", "iy", "iz"), images, strict=True):
+        frame["atoms"].insert(key, values.copy())
+    Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2])).run(frame)
+    for key, values in zip(("ix", "iy", "iz"), images, strict=True):
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+
+
 def test_harmonic_preserves_zero_normal_force_in_tilted_cell():
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
