@@ -53,7 +53,20 @@ The water unit test checks the overlap trace and Frobenius norm of the
 initial density to 1e-6, the Cartesian MINAO test tolerance.
 
 ```python
-{"cluster_id":"016b477f-b726-4047-84cc-4c3719997ecd","incarnation":"4157791:Sun Dec 27 09:56:28 2026:llm-devbox-mpn7n2k6-5969b9fb8d-p9jh4","native_id":"ad404aa5ce6142959ad3136a3f5888e2","project_root":"/mdata/lijichen/molcrafts/Atomiverse/.tack","registry_id":"2f1ec82d-7446-4abc-a560-316c0b0e230a","run_id":"ad404aa5ce6142959ad3136a3f5888e2"}
+import numpy as np
+import pyscf
+from pyscf import gto, scf
+
+mol = gto.M(
+    atom="O 0 0 0.117; H 0 0.757 -0.468; H 0 -0.757 -0.468",
+    unit="Angstrom",
+    basis="def2-svp",
+    cart=False,
+    verbose=0,
+)
+dm = scf.hf.init_guess_by_minao(mol)
+overlap = scf.hf.get_ovlp(mol)
+print(pyscf.__version__, mol.nao, np.trace(dm @ overlap), np.linalg.norm(dm))
 ```
 
 ```text
