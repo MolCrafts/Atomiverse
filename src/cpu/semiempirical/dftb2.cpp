@@ -3206,8 +3206,9 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
             cell[2] = f.box.length(2) * units::kAngstromInBohr;
             periodic = true;
         }
-        if (!(d3_cutoff > 0.0))
-            throw std::runtime_error("DFTB2 D3: d3_cutoff must be positive");
+        if (!(d3_cutoff > 0.0) || !std::isfinite(d3_cutoff))
+            throw std::runtime_error(
+                "DFTB2 D3: d3_cutoff must be positive and finite");
         const gpw::D3Result res = gpw::dftd3_pbe_bj(
             Z, pos, cell, periodic, dispersion::D3Params{},
             d3_cutoff * units::kAngstromInBohr, d3_s6, d3_s8, d3_a1, d3_a2,

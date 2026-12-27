@@ -1554,3 +1554,52 @@ energy and `detailed.out` total energy and TS to 1e-8 Ha each, S/kB to
 1e-8 divided by the positive width (exact zero at 0 K), every tagged
 occupation, gross charge and electron count to 1e-8 e and every signed
 force component to 1e-7 Ha/Bohr. Substituting U for F must fail on stretched H₂.
+
+## DFTB2 Axilrod–Teller–Muto dispersion
+
+Use DFTB+ 26.1 with simple-dftd3 1.7.0 and set `MIO` to the mio-1-1
+directory. Generate the paired reference from the repository root with
+
+```sh
+python tools/tb_oracle/pin_dftb2_atm.py --executable "$(command -v dftb+)" \
+  --sk-dir "$MIO" --input tools/tb_oracle/inputs/dftbplus/dftb2-atm \
+  --scratch "${TMPDIR:-/tmp}" --output regressions/semiempirical/dftb2/atm.jsonl
+python regressions/semiempirical/dftb2/atm.py
+```
+
+The water dimer, nonplanar trimer and two orthorhombic cells use
+`Dispersion = DftD3`, rational BJ damping and matched `Cutoff` and
+`CutoffCN` of 40 Bohr. The dimer also checks the default pair cutoff.
+The GEN writer corrects for the DFTB+ length constant as in the diamond
+case. Each record pairs `Threebody = No` and `Yes` with input hashes,
+SCC results, tagged Mermin energy at zero temperature, Cartesian forces
+and periodic stress (Fortran order), and the printed dispersion energy
+from `detailed.out`. Units are eV and Å.
+
+DFTB+ `src/dftbp/extlibs/sdftd3.F90` (`TSDFTD3_init`, `updateCoords`,
+`addGradients`, `getStress`) selects the simple-dftd3 `get_dispersion`
+path. For each ordered triple, use `damping/atm.f90`'s `triple_scale`
+weights 1, 1/2 and 1/6 for three, two and one distinct atom indices.
+Keep different images of a repeated index. With squared edges x,y,z,
+P = xyz and R the product of the three reference radii, the energy is
+
+\[
+ w\sqrt{C_{6,ij} C_{6,ik} C_{6,jk}}
+ \frac{1+3(y+z-x)(x+z-y)(x+y-z)/(8P)}
+ {P^{3/2}[1+6((4/3)^6 R^2/P)^{8/3}]} .
+\]
+
+Each edge contributes its squared-distance derivative to the image
+virial and forces, and its logarithmic derivative of √C6 to the existing
+coordination chain. CP2K uses a different coordination function and
+ties s9 to s6. DFTB2 keeps s9 at one independently of BJ scaling.
+Caching the pair coefficients and forward images costs O(N² + Σ mᵢ)
+storage for mᵢ images per anchor. Testing closing edges costs O(Σ mᵢ²).
+
+Absolute gates for totals and on-minus-off differences are 1e-6 eV
+for energy and dispersion, 1e-8 eV for additive accounting, 1e-5 and
+1e-6 eV/Å for total and difference forces, and 1e-5 and 1e-8 eV/Å³ for
+total and difference stress on all nine entries. Tagged stress has
+sufficient digits to use the analytic strain gate of 1e-8 eV/Å³ on
+the difference. The client also differentiates the ATM energy under
+xx strain at that tolerance and requires SCC residual at most 1e-11 e.

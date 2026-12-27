@@ -667,7 +667,7 @@ void accumulate_grimme_atm(const std::vector<std::vector<AtmImage>>& images,
                     const double weight =
                         i == k ? 1. / 6 : (i == j || j == k ? 0.5 : 1.);
                     const double c9 = weight * ab.root * ac.root * bc.root;
-                    const auto term = pw::internal::d3::triangle(
+                    const auto term = ATV::pw::internal::d3::triangle(
                         ij.squared, it->squared, z,
                         ab.radius * ac.radius * bc.radius);
                     const double e = c9 * term.energy;

@@ -79,6 +79,31 @@ def main():
                     atol=1e-10,
                     rtol=0,
                 )
+        if periodic:
+            # Differentiate the isolated ATM contribution under xx strain.
+            step = 1e-5
+            energies = []
+            for stretch in (1 - step, 1 + step):
+                scaled = xyz.copy()
+                scaled[:, 0] *= stretch
+                frame = molpy.Frame(
+                    {"atoms": {"atomic_number": z, **dict(zip("xyz", scaled.T.copy()))}}
+                )
+                frame.box = molpy.Box.ortho((lengths * [stretch, 1, 1]).tolist())
+                frame.meta["units_style"] = "electronic"
+                d.d3_atm = True
+                d.run(frame)
+                combined = d.last_e_disp()
+                d.d3_atm = False
+                d.run(frame)
+                energies.append(combined - d.last_e_disp())
+            stress_xx = (energies[0] - energies[1]) / (2 * step * np.prod(lengths))
+            np.testing.assert_allclose(
+                stress_xx,
+                results["Yes"]["stress"][0] - results["No"]["stress"][0],
+                atol=1e-8,
+                rtol=0,
+            )
         results["difference"] = {
             k: v - results["No"][k] for k, v in results["Yes"].items()
         }

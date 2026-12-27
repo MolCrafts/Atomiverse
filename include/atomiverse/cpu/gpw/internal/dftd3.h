@@ -180,7 +180,8 @@ D3Result dftd3_pbe(const std::vector<int>& Z,
 /// @param a1        BJ steepness (default 0.4289 for PBE).
 /// @param a2        BJ offset [Bohr] (default 4.4407 for PBE).
 /// @param cp2k_cn   Use CP2K coordination-number form (GPW parity).
-/// @param calculate_c9 Include three-body ATM / C9 (CP2K CALCULATE_C9_TERM).
+/// @param calculate_c9 Include ATM with s9 = s6 for CP2K or s9 = 1 and
+///        a common pair, coordination and triple cutoff for Grimme CN.
 /// @return Energy [Hartree] and forces [Hartree/Bohr].
 D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                       const std::vector<std::array<double, 3>>& pos_bohr,

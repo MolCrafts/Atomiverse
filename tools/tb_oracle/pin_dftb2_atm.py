@@ -67,12 +67,13 @@ def main():
                         if setting not in resolved:
                             raise ValueError(setting)
                     record["resolved"] = settings
-                    record[flag + "_scc"] = (
-                        details.split("iSCC")[1]
-                        .split("\n\n")[0]
-                        .strip()
-                        .splitlines()[-1]
-                        .strip()
+                    iterations, residual = re.findall(
+                        r"^\s*(\d+)\s+[-+.\dE]+\s+[-+.\dE]+\s+([-+.\dE]+)\s*$",
+                        out,
+                        re.M,
+                    )[-1]
+                    record[flag + "_scc"] = dict(
+                        iterations=int(iterations), residual=float(residual)
                     )
                     tag = (work / "results.tag").read_text()
                     values = dict(
