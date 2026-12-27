@@ -73,6 +73,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.bond.FeneExpand``        ``BondFeneExpand``          ``cpu::BondFeneExpand``
 ``potentials.angle.Harmonic``         ``AngleHarmonic``           ``cpu::AngleHarmonic``
 ``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
+``potentials.angle.CosineSquared``    ``AngleCosineSquared``      ``cpu::AngleCosineSquared``
 ``potentials.angle.Charmm``           ``AngleCharmm``             ``cpu::AngleCharmm``
 ``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
 ``potentials.dihedral.Charmm``        ``DihedralCharmm``          ``cpu::DihedralCharmm``
@@ -207,7 +208,8 @@ Fumi-Tosi table with a +D/r⁸ core), ``PairYukawa`` (screened, chargeless),
 ``PairWCA`` (purely repulsive, cutoff derived from σ) and ``PairDpd``
 (dissipative particle dynamics — a thermostat as well as a potential, so it
 replaces rather than joins one). Bonded styles are ``BondHarmonic`` /
-``BondFene``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
+``BondFene``, ``AngleHarmonic`` / ``AngleCosine`` / ``AngleCosineSquared``,
+``DihedralMultiHarmonic`` /
 ``DihedralCharmm`` / ``DihedralFourier`` and ``ImproperHarmonic`` /
 ``ImproperCvff``, each reading the matching
 topology block of the frame and indexing its parameters by that block's
@@ -342,6 +344,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "BondFeneExpand": ("atomiverse.potentials.bond", "FeneExpand"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
+    "AngleCosineSquared": ("atomiverse.potentials.angle", "CosineSquared"),
     "AngleCharmm": ("atomiverse.potentials.angle", "Charmm"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
     "ChargingWork": ("atomiverse.md", "ChargingWork"),
@@ -548,6 +551,7 @@ _PUBLIC: tuple[str, ...] = (
     "BondFeneExpand",
     "AngleHarmonic",
     "AngleCosine",
+    "AngleCosineSquared",
     "AngleCharmm",
     "FixEfield",
     "ChargingWork",

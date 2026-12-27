@@ -21,6 +21,7 @@
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
@@ -1093,6 +1094,12 @@ void bind_potentials(nb::module_& m) {
             "block `type_id` equals t (the raw id, no offset): 1-based ids "
             "leave entry 0 unused but it must be present. CPU and CUDA.");
 
+    nb::class_<cpu::AngleCosineSquared, cpu::Component>(
+        m, "AngleCosineSquared",
+        "LAMMPS cosine/squared, K (cos(theta) - cos(theta0))^2. "
+        "Supply K in run energy units and theta0 in radians per angle type.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"),
+             nb::arg("theta0"));
     nb::class_<cpu::AngleCharmm, cpu::Component>(
         m, "AngleCharmm",
         "Local CHARMM angle. Supply K (energy/rad²), theta0 (rad), Kub "
