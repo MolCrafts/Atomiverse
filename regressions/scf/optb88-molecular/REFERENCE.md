@@ -41,3 +41,20 @@ Use absolute 1e-8 Ha for each total energy and 1e-6 Ha/Bohr for every
 Cartesian force component. Water tests the restricted energy, asymmetric
 water exercises all nine force components, and H₂⁺ and triplet O₂ cover
 empty and occupied minority channels.
+
+## Spherical basis force replay
+
+For a nonsymmetric def2-SVP check, use the RKS force adapter with
+`benchmarks.scf.hf.eight_water_chain()` and add
+`numpy.random.default_rng(88).uniform(-0.007, 0.007, (24, 3))` Å to its
+coordinates. Apply the molecular tolerances above to the energy and all
+72 force components.
+
+The one-electron derivative matrices use the same Cartesian-to-spherical
+matrix C as the energy calculation. For each nuclear coordinate and
+Cartesian derivative matrix D, compute one row
+`r[l] = sum_k C[k,i] D[k,l]` and then `sum_l r[l] C[l,j]` for each j.
+This gives the (i,j) element of CᵀDC because C is independent of nuclear
+position. Both sums omit only exact zeros of C. For bounded shell angular
+momentum each column has bounded support, so each matrix takes quadratic
+work in the AO count and one row of scratch per worker.
