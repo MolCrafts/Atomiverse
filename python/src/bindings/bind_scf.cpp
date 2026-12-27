@@ -56,6 +56,7 @@
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
 #include "scf_headers.h"
@@ -714,6 +715,10 @@ void bind_scf(nb::module_& m) {
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
     bind_single_point(rhf);
+    bind_rhf_polarizability(rhf, [](RHF& method, ATV::cpu::Frame& work) {
+        method.run(work);
+        return ATV::cpu::scf::Polarizability<RHF>{method}.run();
+    });
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
     && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmMechanical;

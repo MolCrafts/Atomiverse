@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
 #include "force_array.h"
@@ -157,6 +158,10 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
         nb::arg("max_iter") = 100);
     bind_method(rhf);
+#ifndef ATV_GPU_HIP
+    bind_rhf_polarizability<CudaHfHandle<RHF>::require_local>(
+        rhf, &RHF::polarizability);
+#endif
 
     bind_rt_td<ATV::cuda::scf::RTTDHF, CudaHfHandle<RHF>,
                CudaHfHandle<RHF>::require_local>(m, "CudaRTTDHF");

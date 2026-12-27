@@ -418,6 +418,45 @@ The largest generator component has magnitude 20 degrees. Keep the original
 beta orbitals. For an externally stable state the matrix contains the
 original RHF coefficients. The mode sign is arbitrary.
 
+## Static dipole response
+
+For a closed-shell molecule at fixed geometry, column $b$ of the static
+polarizability gives the dipole change per unit field along axis $b$.
+The Python method solves RHF once and returns an independent 3 × 3 array
+in atomic units. A successful call writes the energy in the Frame's units
+and preserves forces. A failed reference or response leaves the Frame
+unchanged. The dense response solve needs at least one virtual orbital
+and stores a matrix of dimension $n_{\rm occ} n_{\rm virt}$.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+rhf = RHF("STO-3G", tol=1e-13, max_iter=200)
+rhf.conv_tol_grad = 1e-11
+alpha = rhf.polarizability(frame)
+print(alpha[2, 2])  # About 3.0663 a.u. along the bond
+```
+
+For the device call, import `CudaRHF` from `atomiverse.scf` and use
+`CudaRHF("STO-3G", tol=1e-13, max_iter=200).polarizability(frame)`.
+CUDA sets the orbital threshold internally. Use standalone, unembedded
+closed-shell RHF with at least one virtual orbital and shells through f.
+The dense AO integrals and two copies of the occupied–virtual Hessian
+must fit in device memory. The response uses double precision in every
+CUDA precision mode.
+
 ## TDHF, CIS(D), and G0W0
 
 Full TDHF, CIS(D), and spectral G0W0 are not members of `RHF`.
