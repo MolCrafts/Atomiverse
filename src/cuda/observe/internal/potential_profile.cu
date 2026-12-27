@@ -22,12 +22,20 @@ __global__ void deposit(Frame::Atoms atoms, int count, double lo, double hi,
     }
 }
 
-__global__ void increments(int n, double* rho, double* field, const geom_t* box,
-                           double h, double factor) {
+__global__ void increments(int n, double* rho, double* field, Box geometry,
+                           double* status, double h, double factor) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    rho[i] *= 1.0 / (double(box[0]) * box[4] * h);
+    const auto box = geometry.current();
+    const double area = double(box.cell[0]) * box.cell[4];
+    if (!isfinite(area) || area <= 0) {
+        if (i == 0)
+            *status = -1;
+        rho[i] = field[i] = 0;
+        return;
+    }
+    rho[i] *= 1.0 / (area * h);
     field[i] = factor * rho[i] * h;
 }
 
@@ -44,10 +52,14 @@ __global__ void centers(int n, const double* rho, double* field, double* psi,
 
 __global__ void finish_profile(int n, const double* rho, double* field,
                                double* psi, double h, double factor,
-                               double field_scale, double potential_scale) {
+                               double field_scale, double potential_scale,
+                               double* status) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
+    // One writer, ordered across launches. Never mask an earlier bad area.
+    if (i == 0 && *status == 0)
+        *status = 1;
     const double left = psi[i];
     const double center = field[i];
     if (i == n - 1)
@@ -60,7 +72,8 @@ __global__ void finish_profile(int n, const double* rho, double* field,
 
 void PotentialProfile::build(const BuildContext& ctx) {
     const int n = result_.n_bins();
-    snapshot_.resize(3 * std::size_t(n) + 1);
+    // Three bin arrays followed by the edge drop and a sample status.
+    snapshot_.resize(3 * std::size_t(n) + 2);
     rows_.resize(snapshot_.size());
     std::size_t bytes = 0;
     double* row = rows_.data().get();
@@ -79,13 +92,14 @@ void PotentialProfile::launch(const LaunchContext& ctx) {
     double* rho = rows_.data().get();
     double* field = rho + n;
     double* psi = field + n;
+    double* status = psi + n + 1;
     const int count = ctx.frame.n_local();
     ATV_CUDA_CHECK(cudaMemsetAsync(rho, 0, n * sizeof(double), stream));
     deposit<<<grid_size(count), kDefaultBlock, 0, stream>>>(
         ctx.frame.atoms, count, result_.z_min(), result_.z_max(), h, n, rho);
     const int blocks = grid_size(n);
-    increments<<<blocks, kDefaultBlock, 0, stream>>>(n, rho, field,
-                                                     ctx.frame.box, h, factor);
+    increments<<<blocks, kDefaultBlock, 0, stream>>>(
+        n, rho, field, ctx.runtime.host_box, status, h, factor);
     auto bytes = scratch_.size();
     ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(scratch_.data().get(), bytes,
                                                  field, field, n, stream));
@@ -95,7 +109,7 @@ void PotentialProfile::launch(const LaunchContext& ctx) {
                                                  psi, psi, n, stream));
     finish_profile<<<blocks, kDefaultBlock, 0, stream>>>(
         n, rho, field, psi, h, factor, units.electric_field.scale(),
-        units.electric_potential.scale());
+        units.electric_potential.scale(), status);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -103,15 +117,22 @@ void PotentialProfile::on_retrieve(const BuildContext&) {
     ATV_CUDA_CHECK(cudaMemcpy(snapshot_.data(), rows_.data().get(),
                               snapshot_.size() * sizeof(double),
                               cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(
+        cudaMemset(rows_.data().get() + rows_.size() - 1, 0, sizeof(double)));
+    if (snapshot_.back() < 0)
+        throw std::invalid_argument("PotentialProfile: frame.box must retain a "
+                                    "finite, positive xy area");
 }
 
 void PotentialProfile::publish(cpu::Frame& frame) const {
     const int n = result_.n_bins();
+    if (snapshot_.back() != 1)
+        return;
     const auto* row = snapshot_.data();
     std::copy_n(row, n, result_.rho_.begin());
     std::copy_n(row + n, n, result_.field_.begin());
     std::copy_n(row + n + n, n, result_.psi_.begin());
-    result_.publish_drop(frame, snapshot_.back());
+    result_.publish_drop(frame, snapshot_[snapshot_.size() - 2]);
 }
 
 void PotentialProfile::destroy(const DestroyContext&) {

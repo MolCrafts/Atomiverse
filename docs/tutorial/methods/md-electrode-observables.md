@@ -656,6 +656,9 @@ units the Coulomb constant is one and the drop is −1.1309733552923256.
 
 For a local GPU run, change the constructor to
 `MD(device="cuda", units="metal")`. Use the same profile and setters.
+The observer reads the current box at each step. If the xy area becomes
+nonpositive or nonfinite, the GPU run raises `ValueError` at retrieval
+even if the area recovered before the final step.
 The observer cannot be serialized as an MPI task. A zero-step run takes
 no sample. With multiple windows, each observer retains its own results
 and the last registered window supplies the Frame drop.
