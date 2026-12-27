@@ -321,28 +321,11 @@ __global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
         return;
     const double vw = weight * veff[cbg.gidx[a]];
     const auto end = cbg.off[a + 1];
-    // Reuse each column load across four rows, keeping independent
-    // fractional scatters available while earlier atomics return carries.
-    constexpr int rows = 4;
-    for (auto first = cbg.off[a]; first < end; first += rows) {
-        int u[rows];
-        double vi[rows];
-#pragma unroll
-        for (int r = 0; r < rows; ++r) {
-            const auto i = first + r;
-            if (i < end) {
-                u[r] = cbg.fu[i];
-                vi[r] = vw * cbg.fv[i];
-            }
-        }
-        for (auto j = first + threadIdx.x; j < end; j += 32) {
-            const int v = cbg.fu[j];
-            const double vj = cbg.fv[j];
-#pragma unroll
-            for (int r = 0; r < rows; ++r) {
-                if (first + r <= j)
-                    V.add(min(u[r], v) + nb * max(u[r], v), vi[r] * vj);
-            }
+    for (auto i = cbg.off[a]; i < end; ++i) {
+        const double vi = vw * cbg.fv[i];
+        for (auto j = i + threadIdx.x; j < end; j += 32) {
+            const int u = cbg.fu[i], v = cbg.fu[j];
+            V.add(min(u, v) + nb * max(u, v), vi * cbg.fv[j]);
         }
     }
 }
