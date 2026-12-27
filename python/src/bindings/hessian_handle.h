@@ -5,6 +5,8 @@
 #include "atomiverse/cpu/vibration/hessian_result.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include <cmath>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
 
 namespace ATV::python {
@@ -39,6 +41,38 @@ struct HessianHandle {
         return result;
     }
 
+    /// @brief Project and diagonalize supplied curvature without building the force plan.
+    /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
+    /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
+    /// @return Modes and signed frequencies with zero thermochemistry fields.
+    cpu::vib::HessianResult run_from_cartesian(
+        nb::object frame_obj,
+        nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu>
+            input) {
+        auto fref = borrow_molpy_frame(frame_obj);
+        auto frame = cpu::from_molpy_for_run(*fref, driver.units().name());
+        const std::size_t dim = 3 * frame.nlocal();
+        if (input.shape(0) != dim || input.shape(1) != dim)
+            throw std::invalid_argument("Expected a [3N,3N] Cartesian Hessian");
+        auto h = xt::xtensor<double, 2>::from_shape({dim, dim});
+        for (std::size_t i = 0; i < dim; ++i) {
+            for (std::size_t j = 0; j < dim; ++j) {
+                const double value = input(i, j);
+                if (!std::isfinite(value) || (j < i && value != h(j, i)))
+                    throw std::invalid_argument(
+                        "Cartesian Hessian must be finite and symmetric");
+                h(i, j) = value;
+            }
+        }
+        cpu::vib::HessianResult result;
+        {
+            nb::gil_scoped_release release;
+            result = driver.run_from_cartesian(frame, std::move(h));
+        }
+        ran_ = true;
+        return result;
+    }
+
     cpu::vib::HessianResult last_result() const {
         if (!ran_)
             throw std::runtime_error(
@@ -68,9 +102,18 @@ struct HessianHandle {
   private:
     bool built_ = false; ///< Has the execution plan been compiled?
 
-  protected:
     bool ran_ = false; ///< Has either analysis completed successfully?
 };
+
+template <class Handle>
+void bind_cartesian_modes(nb::class_<Handle>& cls) {
+    cls.def("run_from_cartesian", &Handle::run_from_cartesian, nb::arg("frame"),
+            nb::arg("hessian_ev_ang2").noconvert(),
+            "Return a HessianResult from a finite symmetric float64 [3N,3N] "
+            "Cartesian matrix in eV/Å² (xyz per atom). Masses come from "
+            "atomic_number. No evaluator or force plan is needed. "
+            "Thermochemistry is skipped and its fields are zero placeholders.");
+}
 
 template <class Bond, class Angle, class Coul, class Handle>
 void bind_hessian_forces(nb::class_<Handle>& cls) {

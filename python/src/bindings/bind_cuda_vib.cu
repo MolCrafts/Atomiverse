@@ -25,6 +25,7 @@ void bind_cuda_vib(nb::module_& m) {
             self.require_configurable_("set_units");
             self.driver.set_units(style);
         });
+    python::bind_cartesian_modes(cls);
     python::bind_hessian_forces<gpu::BondHarmonic, gpu::AngleHarmonic,
                                 gpu::CoulLong>(cls);
 #ifdef ATV_HAS_KSPACE
