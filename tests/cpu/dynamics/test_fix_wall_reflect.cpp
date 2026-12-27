@@ -34,8 +34,10 @@ TEST(FixWallReflect, LaunchMirrorsOnlyStrictOwnedCrossingsOncePerFace) {
     frame.set_nlocal(3);
     frame.set_nghost(1);
     cpu::Context ctx;
+    constexpr double initial[] = {-5, -1, 0, -5};
+    constexpr double reflected[] = {3, -1, 0, -5};
     for (int i = 0; i < 4; ++i) {
-        frame.span(kAtom_x)[i] = i == 1 ? -1 : i == 2 ? 0 : -5;
+        frame.span(kAtom_x)[i] = initial[i];
         frame.span(kAtom_vx)[i] = -2;
         frame.span(kAtom_y)[i] = 3;
         frame.span(kAtom_vy)[i] = 4;
@@ -46,10 +48,7 @@ TEST(FixWallReflect, LaunchMirrorsOnlyStrictOwnedCrossingsOncePerFace) {
     FixWallReflect(0, -1, -1).launch(drift);
     FixWallReflect(1, 1, 2).launch(drift);
     for (int i = 0; i < 4; ++i) {
-        EXPECT_EQ(frame.span(kAtom_x)[i], i == 0   ? 3
-                                          : i == 1 ? -1
-                                          : i == 2 ? 0
-                                                   : -5);
+        EXPECT_EQ(frame.span(kAtom_x)[i], reflected[i]);
         EXPECT_EQ(frame.span(kAtom_vx)[i], i == 0 ? 2 : -2);
         EXPECT_EQ(frame.span(kAtom_y)[i], i == 3 ? 3 : 1);
         EXPECT_EQ(frame.span(kAtom_vy)[i], i == 3 ? 4 : -4);

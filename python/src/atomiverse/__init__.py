@@ -32,6 +32,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``md.barostat.BerendsenBarostat``     ``BerendsenBarostat``       ``cpu::md::Barostat``
 ``md.InitVelocity``                   ``InitVelocity``            ``cpu::md::InitVelocity``
 ``md.FixEfield``                      ``FixEfield``               ``cpu::md::FixEfield``
+``md.FixWallReflect``                 ``FixWallReflect``          ``cpu::md::FixWallReflect``
 ``md.ChargingWork``                   ``ChargingWork``            ``cpu::electrodes::ChargingWork``
 ``md.ConfigurationalTemperature``     ``ConfigurationalTemperature`` ``cpu::ConfigurationalTemperature``
 ``minimizer.Minimize``                ``Minimize``                ``cpu::minimizer::Minimize``
@@ -332,6 +333,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
     "AngleCharmm": ("atomiverse.potentials.angle", "Charmm"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
+    "FixWallReflect": ("atomiverse.md", "FixWallReflect"),
     "ChargingWork": ("atomiverse.md", "ChargingWork"),
     "QEq": ("atomiverse.md", "QEq"),
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
@@ -528,6 +530,7 @@ _PUBLIC: tuple[str, ...] = (
     "AngleCosine",
     "AngleCharmm",
     "FixEfield",
+    "FixWallReflect",
     "ChargingWork",
     "QEq",
     "ConfigurationalTemperature",

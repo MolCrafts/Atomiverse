@@ -262,6 +262,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "NvtSllod",
         "AngleCosine",
         "FixEfield",
+        "FixWallReflect",
         "ChargingWork",
         "QEq",
         # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).

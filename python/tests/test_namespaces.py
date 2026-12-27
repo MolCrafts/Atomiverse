@@ -126,6 +126,7 @@ _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     # uniform electric field (an MD-domain force source).
     ("AngleCosine", "atomiverse.potentials.angle", "Cosine"),
     ("FixEfield", "atomiverse.md", "FixEfield"),
+    ("FixWallReflect", "atomiverse.md", "FixWallReflect"),
     ("ChargingWork", "atomiverse.md", "ChargingWork"),
     # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).
     ("ImproperCvff", "atomiverse.potentials.improper", "Cvff"),
