@@ -23,7 +23,7 @@ struct Tuple;
 /// Deposit on production calls 1 + pace, 1 + 2 pace, ... . Setup and trials only read history.
 class Metadynamics1D : public cpu::Bias {
   public:
-    /// @brief Bias a single CV on one rank.
+    /// @brief Bias a single CV in single-rank MD. Other drivers reject this bias.
     /// @param cv Owned collective variable.
     /// @param height Initial hill height h0 [run energy units].
     /// @param sigma Hill width [CV unit].
@@ -50,6 +50,7 @@ class Metadynamics1D : public cpu::Bias {
     using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&,
                                         bool);
     Compact compact_ = nullptr;
+    bool requires_md_history() const override { return true; }
     void reserve_history(BigInt launches) override;
     void invalidate_inputs(InputChange, const BuildContext&) override;
 

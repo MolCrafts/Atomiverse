@@ -36,7 +36,11 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 
 ## Deposit hills on a tagged distance
 
-On one rank, use a positive Gaussian height in run energy units and width
+Use `Metadynamics1D` with `MD` on one rank. MD reserves space for the
+hills before each run. Other drivers, including `Minimize`, reject this
+bias during setup. For a fixed restraint, use `HarmonicBias`.
+
+Use a positive Gaussian height in run energy units and width
 in CV units. At its center a hill contributes its full height and zero
 force for any finite positive width, even when the squared width underflows.
 In metal units the example uses 0.1 eV and 0.2 Å at 300 K.

@@ -22,6 +22,21 @@ def test_constructor():
         assert bias.n_hills() == bias.last_bias_energy() == bias.last_cv() == 0
 
 
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MINIMIZER")
+def test_run_rejects_minimize_before_deposition(argon_frame):
+    argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
+    bias = av.Metadynamics1D(av.DistanceCV(10, 11), 0.1, 0.2, 300, pace=2)
+    opt = av.Minimize(units="metal")
+    opt.set_optimizer(av.SteepestDescent(0.01))
+    opt.set_evaluator(av.HarmonicBias(av.DistanceCV(10, 11), 1.0, 1.5))
+    opt.set_evaluator(bias)
+    opt.add_criterion(av.ForceConverged())
+    with pytest.raises(ValueError, match="metadynamics_1d: use MD"):
+        opt.run(argon_frame, 5)
+    assert bias.n_hills() == 0
+    assert bias.last_cv() == 0
+
+
 @needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
 def test_run_retains_temporary_bias(argon_frame):
     argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))

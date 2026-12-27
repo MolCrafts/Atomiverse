@@ -51,7 +51,8 @@ void bind_bias(nb::module_& m) {
         .def_prop_ro("device", [](const HarmonicBias&) { return "cpu"; });
     auto meta = nb::class_<Metadynamics1D, ATV::cpu::Component>(
         m, "Metadynamics1D",
-        "Own a copy of cv. Deposit a Gaussian every pace production calls "
+        "MD only. Own a copy of cv. Deposit a Gaussian every pace production "
+        "calls "
         "starting at pace + 1. Use run energy for height, CV units for sigma "
         "and kelvin for temperature. Set bias_factor=1 for constant heights.");
     auto bind_cv = [&]<class CV>() {
