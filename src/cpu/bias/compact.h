@@ -174,16 +174,13 @@ struct Tuple {
 };
 
 // A halo rebuild can advance row_revision without changing any owned
-// tags. During launch compare once per revision across all tuple
+// tags. Compare the whole sequence once per revision across all tuple
 // sizes. Only tuples resolved at the matching predecessor can skip the
 // uniqueness scan. Revisions are process-unique, even across Frames.
 struct OwnedTagSnapshot {
     std::vector<TagInt> tags;
     std::uint64_t current = 0;
     std::uint64_t identical_predecessor = 0;
-
-    TagIndex rows;
-    bool indexed = false;
 
     bool unchanged(const Frame& frame, std::uint64_t previous) {
         if (previous && current == frame.row_revision())
@@ -195,26 +192,10 @@ struct OwnedTagSnapshot {
         if (previous && n > tags.capacity())
             return false;
         const auto* ids = frame.span(kAtom_tag).data();
-        if ((previous || current == frame.row_revision()) && n == tags.size()
+        if (previous && n == tags.size()
             && std::equal(tags.begin(), tags.end(), ids)) {
-            // A second window amortizes a shared owned-only index. Check
-            // the snapshot even at build, when raw tags may still be edited.
-            if (!previous) {
-                if (!indexed) {
-                    rows.clear();
-                    rows.reserve(n);
-                    for (int row = 0; row < frame.nlocal(); ++row) {
-                        auto [it, inserted] = rows.emplace(ids[row], row);
-                        if (!inserted)
-                            it->second = -1;
-                    }
-                    indexed = true;
-                }
-                return false;
-            }
             identical_predecessor = current;
         } else {
-            indexed = false;
             tags.assign(ids, ids + n);
             identical_predecessor = 0;
         }
@@ -238,25 +219,13 @@ void resolve(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
     // hit needs a uniqueness check: rebuild_tag_index uses emplace.
     int found[N];
     std::fill_n(found, N, -1);
-    if (!revision && owned_tags.indexed) {
-        for (int i = 0; i < N; ++i) {
-            const auto it = owned_tags.rows.find(tags[i]);
-            if (it == owned_tags.rows.end())
-                continue;
-            if (it->second < 0)
-                throw std::runtime_error("CV: ambiguous local atom tag");
-            found[i] = it->second;
-        }
-    } else {
-        for (int row = 0; row < n; ++row)
-            for (int i = 0; i < N; ++i)
-                if (ids[row] == tags[i]) {
-                    if (found[i] >= 0)
-                        throw std::runtime_error(
-                            "CV: ambiguous local atom tag");
-                    found[i] = row;
-                }
-    }
+    for (int row = 0; row < n; ++row)
+        for (int i = 0; i < N; ++i)
+            if (ids[row] == tags[i]) {
+                if (found[i] >= 0)
+                    throw std::runtime_error("CV: ambiguous local atom tag");
+                found[i] = row;
+            }
     if (std::find(found, found + N, -1) != found + N)
         throw std::runtime_error(
             "CV: missing tag, provide all selected atoms locally");
