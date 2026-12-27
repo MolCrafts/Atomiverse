@@ -95,13 +95,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", choices=("cpu", "lammps"), required=True)
     args = parser.parse_args()
-    result = dict(
-        engine=args.engine,
-        atoms=COUNT,
-        steps=STEPS,
-        pairs=True,
-        threads=os.environ.get("OMP_NUM_THREADS"),
-    )
+    result = {
+        "engine": args.engine,
+        "atoms": COUNT,
+        "steps": STEPS,
+        "pairs": True,
+        "threads": os.environ.get("OMP_NUM_THREADS"),
+    }
     if args.engine == "cpu":
         elapsed, energy = cpu(*slab(), pairs=True)
     else:

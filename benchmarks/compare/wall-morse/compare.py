@@ -5,7 +5,6 @@ import json
 import os
 
 import numpy as np
-
 from bulk import COUNT, STEPS, cpu, reference, slab
 
 
@@ -16,16 +15,16 @@ def measure(pairs):
     np.testing.assert_allclose(energy, expected, rtol=1e-8, atol=0)
     print(
         json.dumps(
-            dict(
-                atoms=COUNT,
-                steps=STEPS,
-                pairs=pairs,
-                version=version,
-                cpu=cpu_time,
-                lammps=lammps_time,
-                load=os.getloadavg(),
-                threads=os.environ["OMP_NUM_THREADS"],
-            )
+            {
+                "atoms": COUNT,
+                "steps": STEPS,
+                "pairs": pairs,
+                "version": version,
+                "cpu": cpu_time,
+                "lammps": lammps_time,
+                "load": os.getloadavg(),
+                "threads": os.environ["OMP_NUM_THREADS"],
+            }
         ),
         flush=True,
     )
