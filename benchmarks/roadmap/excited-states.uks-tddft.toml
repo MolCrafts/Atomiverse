@@ -1,0 +1,8 @@
+chapter = "excited-states.md"
+label = "Full LR-TDDFT (UKS)"
+scope = "Spin-conserving LSDA response in Cartesian STO-3G for triplet O2 and O2 with three waters."
+rows = ["uks-tddft.o2_triplet", "uks-tddft.o2_water3"]
+cpu_rows = ["uks-tddft.o2_triplet", "uks-tddft.o2_water3"]
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public UKSTDDFT against live PySCF and the triplet oxygen replay in regressions/scf/tddft/uks-tddft.py."

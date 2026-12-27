@@ -1,6 +1,6 @@
 # path/chain-of-states
 
-One case; every section below is run by `atv_regressions --case path/chain-of-states` and keeps its own oracle record.
+Archived cases with independent oracle records.
 
 
 ## Reference — CI-NEB on the Müller-Brown surface
@@ -90,5 +90,70 @@ band — that belongs in `benchmarks/`, against an external engine.
 - E, Ren, Vanden-Eijnden, *Phys. Rev. B* **66**, 052301 (2002)
 - Müller & Brown, *Theor. Chim. Acta* **53**, 75 (1979)
 
-Saddle energy ≈ −40.665 (same constants as `reg_neb_muller_brown`).
-Skeleton gate: |E_max − E_saddle| < 15 on a fixed-N string between the two wells.
+The projected evolution follows [E, Ren and Vanden-Eijnden](https://doi.org/10.1103/PhysRevB.66.052301).
+For $u=x-x^0$, $v=y-y^0$ and each Gaussian $g=A\exp(au^2+buv+cv^2)$
+from the table above, sum $g$ for energy and
+$-g(2au+bv,bu+2cv,0)$ for force.
+
+Start 21 equally spaced images on the segment A to B at z = 0.
+With unit neighbor chord $t$, use $p=F-(F\cdot t)t$ on the evaluated band.
+For stability on steep slopes, cap the nominal step of 0.002 so that
+$|\Delta r|=\min(0.002|p|,|r_{i+1}-r_{i-1}|/4)$ along $p$.
+A zero chord uses the full unprojected step. Keep the endpoints fixed
+and interpolate along cumulative Cartesian arc length. Increasing target
+lengths require only one forward segment scan. Work and storage for the
+update are linear in images times atoms, excluding force evaluation.
+Stop after 80 updates or when the maximum perpendicular norm falls below 0.2.
+
+With PATH enabled and the matching Python extension, run from this directory.
+
+```sh
+python3 pin_string_muller_brown.py string_muller_brown.json > string_muller_brown.jsonl
+python3 replay_string_muller_brown.py
+```
+
+The FP64 replay requires endpoint displacements below $10^{-9}$ and
+$|E_{max}+40.665|<15$. At every returned coordinate compare both energy
+accessors and each physical force component to the formula within
+$10^{-10}$ absolute in model units. Check the maximum against the largest
+analytic image energy to the same bound. A callback adding one energy unit
+with unchanged forces must pass the broad saddle check and fail the image
+energy check. Report the update count and convergence separately. These
+checks establish a saddle neighborhood and consistent final evaluations.
+They make no claim of saddle convergence or image insertion.
+
+## Tagged quartic bond
+
+Run from the repository root with a matching molpy and an extension built
+with PATH and CLASS2.
+
+```sh
+cd regressions/path/chain-of-states
+python3 -B pin_double_well.py double_well.json > double_well.jsonl
+OMP_NUM_THREADS=1 python3 -B replay_double_well.py
+```
+
+The pin uses Python fractions and the input deck alone. In metal units the
+Class2 bond between tags 41 and 7 has $q=r/\mathrm{Å}-2$,
+$V=(q^4-2q^2)$ eV and slope $4q(q^2-1)$ eV/Å. The minima at 1 and 3 Å
+have energy −1 eV. At 2 Å the energy is zero, giving a 1 eV barrier.
+Fixed-center stretching has no transverse force. Six equally spaced images
+start off the saddle, so ordinary NEB underestimates the barrier. One
+iteration during warmup must also leave climbing inactive and unconverged.
+
+For the three-image pin only the second atom moves along x. At 1.75 Å the
+physical x forces are (+15/16, −15/16) eV/Å. Equal spacing cancels the
+spring. Removing the tangent component gives (+15/16, 0), reflecting it
+gives (+15/16, +15/16). Check each nonzero component to 1e−9 relative and
+each zero to 16 double epsilons in eV/Å. Require frozen endpoints, an
+active climber, every interior atomic projected force norm below 1e−8 eV/Å
+and barrier error at most 1e−6 eV.
+
+The replay uses the improved tangent and climbing rule cited above. For
+unit tangent $t$, adjacent Cartesian distances $d_+,d_-$ and physical force
+$F$, ordinary images use $F+[k(d_+-d_-)-F\cdot t]t$ and the climber uses
+$F-2(F\cdot t)t$. The L-BFGS recursion uses the negative projected force
+and caps the largest displacement by scaling the entire direction. The
+coupled force need not be conservative, so there is no energy line search.
+For M images, N atoms and history length m, projection costs O(MN) and
+the two-loop update costs O(mMN) time and storage.

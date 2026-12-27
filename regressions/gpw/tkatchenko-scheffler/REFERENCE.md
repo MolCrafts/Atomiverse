@@ -35,7 +35,7 @@ f_{\mathrm{damp}}=\bigl(1+\exp[-d\,(R/(s_R R_{0,ij})-1)]\bigr)^{-1}
 \]
 
 PBE damping: \(s_R=0.94\), \(d=20\). Free-atom \(\alpha_0\), \(C_6\), \(R_{\mathrm{vdW}}\)
-from libMBD `ts_vdw_params` (in-tree `basis_data/ts_tables.h`):
+from libMBD `ts_vdw_params` (in-tree `core/dispersion/internal/ts_tables.h`):
 
 | Z | \(\alpha_0\) [Bohr³] | \(C_6\) [Ha·Bohr⁶] | \(R_{\mathrm{vdW}}\) [Bohr] |
 | - | -------------------- | ------------------ | -------------------------- |
@@ -143,7 +143,7 @@ Public API: `cpu::gpw::GpwDft::ts = true` with `dft.forces(frame)` (or a
 `GPWEvaluator` wrapping that `GpwDft` with `compute_forces=true`).
 
 PBE: \(s_R = 0.94\), Fermi \(d = 20\). Free-atom \(\alpha_0\), \(C_6\),
-\(R_{\mathrm{vdW}}\) from `basis_data/ts_tables.h` (libMBD `ts_vdw_params`).
+\(R_{\mathrm{vdW}}\) from `core/dispersion/internal/ts_tables.h` (libMBD `ts_vdw_params`).
 Pair cutoff (periodic): **50 Å**.
 
 ### Reference values (hard gates)

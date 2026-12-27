@@ -26,7 +26,38 @@ forces, vertical IP/EA, and the FD Hessian on methane. See also
 NDDO/AM1 is a different family with an OpenMOPAC oracle) and
 [Ch. 14 Vibrations](../ch14-vibrations.md).
 
-Case: `ctest -R '^semiempirical/ipea-xtb$'` — sources and oracle record in [`regressions/semiempirical/ipea-xtb/`](../../../regressions/semiempirical/ipea-xtb/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/ipea-xtb --section <name>`.
+## Python single point
+
+Use an isolated, even-electron singlet. Supply coordinates in Å and atomic
+numbers for H, C, N or O. Set `with_forces` to request signed analytic forces.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+
+method = atv.IPEA(charge=0, multiplicity=1)
+method.with_forces = True
+atv.single_point(frame, method)
+print(frame.meta["energy"])  # eV
+print(np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))  # eV/Å
+print(method.last_scc_iterations(), method.last_scc_residual())  # steps, e
+```
+
+For vertical ionization energy or electron affinity, enable `compute_vip` or
+`compute_vea` before the call. Read `last_vip()` or `last_vea()` in eV.
+Each option adds a separate charged solve at the same geometry.
+`last_energy()` always reports the initial charge state's energy in eV.
 
 ## Method
 
@@ -36,7 +67,7 @@ Closed-shell total energy on the public surface (internals in Hartree / Bohr):
 E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
   = \mathrm{Tr}(P H_0)
   + \tfrac12 q\,\gamma\,q
-  + \tfrac13 \Gamma q^3
+  - \tfrac13 \sum_A \Gamma_A q_A^3
   + E_{\mathrm{rep}}
   + E_{\mathrm{D3}}.
 \]
@@ -45,7 +76,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 | ---- | ---- |
 | \(E_{H^0}=\mathrm{Tr}(P H_0)\) | Occupied density on a CN-shifted EHT Hamiltonian; extra \((n+1)s\) on C/N/O; \(S\) from Stewart STO-\(n\)G |
 | \(E_\gamma=\tfrac12 q\,\gamma\,q\) | Shell-resolved Klopman–Ohno SCC (**\(g_{\exp}=1\)**, harmonic-mean hardness) |
-| \(E_\Gamma=\tfrac13\sum_A\Gamma_A q_A^3\) | On-site third-order (atomic, not shell-resolved); frozen-\(q\) \(\partial E_\Gamma/\partial R=0\) |
+| \(E_\Gamma=-\tfrac13\sum_A\Gamma_A q_A^3\) | On-site third-order (atomic, not shell-resolved); frozen-\(q\) \(\partial E_\Gamma/\partial R=0\) |
 | \(E_{\mathrm{rep}}\) | Classical pair \(Z^{\mathrm{eff}}_A Z^{\mathrm{eff}}_B\,e^{-\sqrt{\alpha_A\alpha_B}\,r^{1.5}}/r\) |
 | \(E_{\mathrm{D3}}\) | Molecular D3(BJ); GFN1 set \(s_6=1\), \(s_8=2.4\), \(a_1=0.63\), \(a_2=5.0\) (xtb \(s_9=0\)) |
 
@@ -70,11 +101,14 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
    \(k_{\mathrm{diff}}=2.25\) (polarization shells), and
    \(k_{\mathrm{EN}}=-7\times10^{-3}\) on \((\Delta\chi)^2\). No GFN1 pair
    scales \(k_{\mathrm{HH}}\) / \(k_{\mathrm{NH}}\).
-3. **SCC.** Shell charges \(q_i = n_i - n_i^0\) (Mulliken). Klopman–Ohno
+3. **SCC.** Shell excess populations \(q_i = n_i - n_i^0\) are the negatives of xtb Mulliken charges. Klopman–Ohno
    \(\gamma_{ij}\) with **\(g_{\exp}=1\)** (GFN1 uses 2) and harmonic-mean
-   shell hardness. On-site third-order \(E_{\Gamma}=\frac13\sum_A\Gamma_A q_A^3\)
-   (atomic, not shell-resolved). Anderson mixing (`mix_beta`, history 6)
-   until \(\max|\Delta q_{\mathrm{shell}}| < \texttt{scc\_tol}\). Integer
+   shell hardness. On-site third-order \(E_{\Gamma}=-\frac13\sum_A\Gamma_A q_A^3\)
+   uses \(q_A=\sum_{i\in A}q_i\). Hence \(V_i=(\gamma q)_i-\Gamma_A q_A^2\)
+   and \(H_{\mu\nu}=H^0_{\mu\nu}+S_{\mu\nu}(V_i+V_j)/2\).
+   Anderson mixing (`mix_beta`, history 6)
+   until \(\max|\Delta q_{\mathrm{shell}}| < \texttt{scc\_tol}\)
+   and the energy change is below \(10^{-8}\) Hartree. Integer
    occupation (CH₄ HOMO–LUMO 7.751 eV; xtb’s 300 K Fermi fill is integer
    here).
 4. **Repulsion.**
@@ -199,15 +233,11 @@ Re-pin offline only (record TOTAL ENERGY [Eh], and per section
 
 Public energy pin: **−127.09014645 eV**.
 
-**Shared kernel hole vs xtb.** The CH₄ residuals (8.90 meV Td, 8.49 meV
-stretched) come from D3 C6 interpolation / D3 CN vs xtb’s internal D3
-(ncoord), Stewart primitive screening / contraction vs xtb `intcut`, and
-Anderson vs Broyden mixing — not a missing Hamiltonian term; analytic forces
-match ATV’s own energy FD. The \(5\times10^{-2}\) eV energy window covers it on
-a ~127 eV total. Polar molecules carry a larger ~0.5 eV hole vs xtb
-(water, polar Δq / E3 / charge); it is an energy-path hole, not a gradient or
-Hessian defect, and no section pins water against xtb — the unit test
-`test_cpu_xtb_ipea` gates the water gradient by ATV energy FD only.
+The [archived polar comparisons](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/ipea-xtb/REFERENCE.md)
+cover water, ammonia and formaldehyde with xtb 6.8.0. The oxygen shell
+polynomial uses the xtb atomic radius of 0.64 Å. Coordination uses 0.63 Å.
+The methane measurements in the historical sections below predate the
+excess-population sign correction and the molecular D3 reference update.
 
 ## Limitations
 
@@ -324,12 +354,12 @@ chains:
 
 | Term | Contraction (schematic) |
 | ---- | ----------------------- |
-| Electronic \(H_0\) + Pulay | \(2\,\mathrm{Tr}\!\bigl((P\odot H_0'-W)\,\partial S/\partial R + P\,\partial\Pi/\partial R\,S\bigr)\) plus SCC shift \(V_i=\sum_j\gamma_{ij}q_j\) on \(S\); \(W=\sum_i n_i\varepsilon_i\,c_ic_i^\top\) |
+| Electronic \(H_0\) + Pulay | \(2\,\mathrm{Tr}\!\bigl((P\odot H_0'-W)\,\partial S/\partial R + P\,\partial\Pi/\partial R\,S\bigr)\) plus SCC shift \(V_i=\sum_j\gamma_{ij}q_j-\Gamma_A q_A^2\) on \(S\); \(W=\sum_i n_i\varepsilon_i\,c_ic_i^\top\) |
 | CN / shell-poly chain | \(\sum_\ell(\partial E/\partial h_\ell)\,(-k_{\mathrm{CN},\ell}\,\partial\mathrm{CN}/\partial R)\) plus \(\partial\Pi/\partial R\) of the EHT polynomial |
 | SCC \(\gamma\) (frozen \(q\)) | \(q_i q_j\,(\partial\gamma_{ij}/\partial R)\) from Klopman–Ohno \(\partial\gamma/\partial r\) (\(g_{\exp}=1\)) |
 | Third-order \(\Gamma\) | on-site; frozen-\(q\) contribution is identically 0 |
 | Repulsive | \(\partial E_{\mathrm{rep}}/\partial R\) of the \(e^{-\sqrt{\alpha_A\alpha_B}\,r^{1.5}}/r\) pair |
-| D3 | Analytic two-body D3(BJ) forces (`gpw::dftd3_pbe_bj`, GFN1 damping) |
+| D3 | Analytic two-body D3(BJ) forces (`gpw::D3MolecularWorkspace`, GFN1 damping) |
 
 The \(6N\) central-FD path is **not** the production force. The section
 compares two selected components against a **central energy-only** FD of

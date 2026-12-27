@@ -517,6 +517,35 @@ identity. H₂ must also agree with full CASCI within 1e-12 Ha. Reversing
 the opposite-spin double substitution sign must fail the water energy
 comparison even if the eigenvector passes the residual check.
 
+Replay the CPU Python row from the repository root with both packages
+available in the same interpreter.
+
+```python
+from benchmarks.scf.bench_fci import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row, = SPEC.rows
+cpu, oracle = row.participants
+for system in row.systems:
+    actual = atv_adapter(row, system, cpu, 1)()["observables"]
+    reference = pyscf_adapter(row, system, oracle, 1)()["observables"]
+    print(system.id, actual, reference)
+    for check in row.checks:
+        name = check.observable
+        assert abs(actual[name] - reference[name]) <= check.atol
+    if system.id == "he":
+        assert actual["correlation_energy_hartree"] == 0.0
+```
+
+The row calls `scf.FCI(rhf).run(frame)` and PySCF's
+`fci.FCI(mf, singlet=False)`, which selects `direct_spin1` without symmetry.
+Both start from the core Hamiltonian and use RHF thresholds of 1e-12 Ha
+and 1e-8 for the orbital gradient. PySCF uses all D determinants in
+`pspace`. Compare RHF, total and correlation energies at **1e-8 Ha**
+absolute tolerance and verify the Frame energy against RHF in eV.
+The separate pin above checks normalization within 1e-10 and also
+exercises the iterative H₂ solve.
+
 ### CUDA full-space replay
 
 With CUDA enabled the same client runs both public methods. Compare each
@@ -576,7 +605,7 @@ only the first m = ncore + ncas columns. All core and active indices lie
 below m, so omitting the external virtuals preserves every term and reduces
 the final MO integral storage from nmo⁴ to m⁴ doubles. The shift includes
 nuclear repulsion. Subtracting it from the total gives the PySCF active
-energy. The Python replay checks RHF, total and correlation energies.
+energy. The Python replay checks RHF, active, total and correlation energies.
 
 When the RHF calculation retains its bare Coulomb cache, CASCI reads its
 canonical AO pair rows with the same Schwarz screening as RHF (1e-13).

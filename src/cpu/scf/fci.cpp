@@ -206,7 +206,8 @@ CASCIResult casci_energy(const internal::IntegralView& ints,
     // diagonal and fold e_core into the constant instead via v_shift=e_core.
     const double e_casci =
         dense_ci_solve(h_eff, g_act, e_core, n_act_a, n_act_b).energy;
-    return CASCIResult{e_casci, e_casci - e_scf_ha, ncas, nelecas, ncore};
+    return CASCIResult{e_casci, e_casci - e_scf_ha, ncas, nelecas,
+                       ncore,   e_casci - e_core};
 }
 
 } // namespace scf

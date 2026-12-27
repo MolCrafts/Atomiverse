@@ -3,7 +3,7 @@
 ///        (cpu/scf/internal/x2c.h): dh^X2C/dR matches a central difference
 ///        of X2cWorkspace::hcore and is translationally invariant.
 ///
-/// No SCF. H2/STO-3G, one Cartesian displacement of the second proton.
+/// No SCF. H2/STO-3G and a degenerate model Hamiltonian.
 /// The analytic tensor follows pyscf.x2c.sfx2c1e_grad.gen_sf_hfw.
 
 #include <cmath>
@@ -102,4 +102,23 @@ TEST(X2c, X2cHcoreGradientIsTranslationallyInvariant) {
             const double net = dh(0, 2, i, j) + dh(1, 2, i, j);
             EXPECT_LT(std::abs(net), 1e-8) << "i=" << i << " j=" << j;
         }
+}
+
+// With S=T=I and V=W=0 the two electronic levels are degenerate.
+// Each solves E(E+2c²)=2c². A symmetric perturbation of V acts
+// within this doublet with weight equal to the large-component norm.
+TEST(X2c, X2cHcoreGradientPreservesDegenerateDoubletResponse) {
+    constexpr double c = 2.0;
+    const xt::xtensor<double, 2> identity = {{1., 0.}, {0., 1.}};
+    const xt::xtensor<double, 2> zero = xt::zeros<double>({2, 2});
+    const xt::xtensor<double, 4> fixed = xt::zeros<double>({1, 3, 2, 2});
+    auto dv = fixed;
+    dv(0, 1, 0, 1) = dv(0, 1, 1, 0) = 1.;
+    const auto dh = cpu::scf::internal::x2c_hcore_gradient(
+        identity, identity, zero, zero, fixed, fixed, dv, fixed, c);
+    const double e = c * c * (std::sqrt(1. + 2. / (c * c)) - 1.);
+    const double weight = 1. / (1. + e * e / (2. * c * c));
+    EXPECT_NEAR(dh(0, 1, 0, 1), weight, 1e-12);
+    EXPECT_NEAR(dh(0, 1, 1, 0), weight, 1e-12);
+    EXPECT_NEAR(dh(0, 1, 0, 0), 0., 1e-12);
 }
