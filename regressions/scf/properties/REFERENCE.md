@@ -492,8 +492,11 @@ absolute tolerance, as well as checking the external pins and sums.
 AuH with def2-ECP is a CPU check only.
 
 Run `python -m benchmarks.scf.lowdin` for alternating CPU and PySCF solves
-or append `cuda` for CPU and CUDA. Use the same thread counts. Use the first 30 waters
-of the 32-water chain (90 atoms, 210 AOs) and remove one terminal hydrogen
+on the full chain (96 atoms for RHF and 95 for UHF) and the shorter chain.
+Append `cuda` for CPU and CUDA on the shorter chain with the same thread counts.
+The benchmark checks each CUDA charge and spin against CPU at relative
+tolerance 1e-9 with zero absolute tolerance. The shorter chain uses the first 30 waters
+of the 32-water chain (90 atoms, 210 AOs) and removes one terminal hydrogen
 for the doublet (89 atoms, 209 AOs). A 31st water would exceed the signed
 32-bit dense ERI index limit since 217⁴ > 2³¹ − 1. Both start from MINAO. Compare `total_s` (fresh solve through both observations), since
 CUDA includes the paired analysis in `scf_s`. The CPU and PySCF energy

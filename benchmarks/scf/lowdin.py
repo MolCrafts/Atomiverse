@@ -1,6 +1,6 @@
 """Time fresh paired Löwdin calculations and repeated observations.
 
-Run python -m benchmarks.scf.lowdin with PySCF installed. On the device
+Run python -m benchmarks.scf.lowdin with PySCF installed for 32 and 30 waters. On the device
 host use python -m benchmarks.scf.lowdin cuda to alternate CPU and CUDA.
 Set OMP_NUM_THREADS and OPENBLAS_NUM_THREADS equally on both hosts.
 """
@@ -18,11 +18,10 @@ from atomiverse import scf
 from benchmarks.scf.hf import thirty_two_water_chain
 
 
-def compare(spin, participants=("cpu", "pyscf"), repeats=5):
+def compare(spin, participants=("cpu", "pyscf"), repeats=5, *, waters=32):
     chain = thirty_two_water_chain()
-    # Largest complete STO-3G chain whose dense ERI index fits signed int.
     # Remove one terminal hydrogen for the doublet.
-    z = chain.atomic_numbers[: 3 * 30 - spin]
+    z = chain.atomic_numbers[: 3 * waters - spin]
     xyz = np.asarray(chain.positions_angstrom[: len(z)])
     basis = "STO-3G"
     frame = molpy.Frame()
@@ -111,10 +110,15 @@ def compare(spin, participants=("cpu", "pyscf"), repeats=5):
                 flush=True,
             )
             np.testing.assert_allclose(values.sum(axis=1), [0, spin], atol=1e-10, rtol=0)
-            if backend == "pyscf":
+            if backend == "cuda":
+                np.testing.assert_allclose(values, reference, atol=0, rtol=1e-9)
+            elif backend == "pyscf":
                 np.testing.assert_allclose(values, reference, atol=1e-6, rtol=0)
 
 
 if __name__ == "__main__":
-    for spin in (0, 1):
-        compare(spin, ("cpu", sys.argv[1] if len(sys.argv) > 1 else "pyscf"))
+    partner = sys.argv[1] if len(sys.argv) > 1 else "pyscf"
+    # CUDA's signed dense ERI index fits at most 30 complete STO-3G waters.
+    for waters in ((30,) if partner == "cuda" else (32, 30)):
+        for spin in (0, 1):
+            compare(spin, ("cpu", partner), waters=waters)
