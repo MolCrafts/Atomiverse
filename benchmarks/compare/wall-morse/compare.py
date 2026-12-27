@@ -7,7 +7,7 @@ from time import perf_counter
 import molpy
 import numpy as np
 from atomiverse import MD, NeighborList, PairLJCut
-from atomiverse.md import FixWallMorse
+from atomiverse.md import FixWallMorse, FixWallReflect
 from lammps import lammps
 
 N = 36
@@ -40,6 +40,7 @@ def measure(pairs):
         driver.set_neighbor(NeighborList(2.5, 0.3))
         driver.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
     for side, plane in ((-1, 0), (1, LENGTH)):
+        driver.set_observer(FixWallReflect(2, side, plane))
         driver.set_evaluator(FixWallMorse(2, side, plane, 1, 4, 1, 3))
 
     ref = lammps(cmdargs=["-screen", "none", "-log", "none"])
@@ -59,6 +60,7 @@ neigh_modify every 1 delay 0 check yes""")
     created = ref.create_atoms(COUNT, tags, [1] * COUNT, x.ravel(), v.ravel())
     assert created == COUNT
     ref.commands_string(f"""fix step all nve
+fix guard all wall/reflect zlo 0 zhi {LENGTH} units box
 fix faces all wall/morse zlo 0 1 4 1 3 zhi {LENGTH} 1 4 1 3 units box
 fix_modify faces energy yes virial yes
 timestep {DT}
