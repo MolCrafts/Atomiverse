@@ -42,7 +42,6 @@ struct Gfn1Geometry {
     double* repulsion;     // half pair sums per atom, Hartree
 
     IpeaShells ipea{};
-    bool* coupled = nullptr; // IPEA scratch, one flag per AO
 
     void update(int nat, int nao, cudaStream_t stream) const;
 

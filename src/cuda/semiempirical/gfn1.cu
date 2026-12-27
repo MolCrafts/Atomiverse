@@ -110,6 +110,28 @@ __global__ void scales(System s) {
             s.table[s.z[a]].scale[i - map.first(a)][s.z[b]][j - map.first(b)];
     }
 }
+// Residual of the accepted generalized eigenproblem in AO order.
+__global__ void orbital_residual(System s, double* hc, const double* sc) {
+    int i = blockDim.x * blockIdx.x + threadIdx.x;
+    if (i < s.n * s.n)
+        hc[i] -= sc[i] * s.eps[i / s.n];
+}
+
+// First-order occupied-to-virtual rotation. Equal occupations have no
+// projector response. Leave unresolved degeneracies in the solver basis.
+__global__ void projector_rotation(System s, double* rotation) {
+    int k = blockDim.x * blockIdx.x + threadIdx.x;
+    if (k >= s.n * s.n)
+        return;
+    int i = k % s.n, j = k / s.n;
+    double gap = s.eps[j] - s.eps[i];
+    rotation[k] =
+        s.occ[j] > s.occ[i]
+                && fabs(gap) > sqrt(std::numeric_limits<double>::epsilon())
+            ? rotation[k] / gap
+            : 0.;
+}
+
 __global__ void coordinates(System s, Frame f) {
     int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i >= s.atoms)
@@ -746,8 +768,6 @@ struct internal::Gfn1Workspace {
         if constexpr (ipea)
             s.g.ipea = {m, allocate(a + 1, offsets.data()),
                         allocate(m, centers.data())};
-        if constexpr (ipea)
-            s.g.coupled = allocate<bool>(n);
         s.offset = allocate<int>(m + 1);
         s.ao_shell = allocate<int>(n);
         s.size = allocate<int>(a);
@@ -850,7 +870,27 @@ struct internal::Gfn1Workspace {
                                &s.state->energy, stream);
         if (forces) {
             site_symmetries<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
-            filling->density(blas, c, s.occ, s.eps, tmp, w, stream);
+            if (s.g.ipea.count) {
+                // Refine the final occupied subspace once. Small Pulay
+                // components are sensitive to residual virtual admixtures.
+                product(h, x, tmp);
+                product(s.g.overlap, x, u);
+                orbital_residual<<<grid_size(s.n * s.n), kDefaultBlock, 0,
+                                   stream>>>(s, tmp, u);
+                product(x, tmp, orth, CUBLAS_OP_T);
+                projector_rotation<<<grid_size(s.n * s.n), kDefaultBlock, 0,
+                                     stream>>>(s, orth);
+                ATV_CUDA_CHECK(cudaGetLastError());
+                product(x, orth, c);
+                // Use the orthonormalized orbitals plus the correction.
+                const double one = 1;
+                check(cublasDaxpy(blas, s.n * s.n, &one, x, 1, c, 1));
+                filling->density(blas, c, s.occ, nullptr, tmp, p, stream);
+                // W = P H P / 2 for an integer closed shell.
+                product(h, p, tmp);
+                product(p, tmp, w, CUBLAS_OP_N, CUBLAS_OP_N, .5);
+            } else
+                filling->density(blas, c, s.occ, s.eps, tmp, w, stream);
             s.g.gradient(s.atoms, s.n, p, w, s.v, s.out, scratch, s.grad,
                          stream);
             dispersion<true><<<s.atoms, kDefaultBlock, 0, stream>>>(s);
