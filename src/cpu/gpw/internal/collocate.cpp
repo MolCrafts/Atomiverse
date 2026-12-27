@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -392,6 +393,7 @@ using internal::BasisTile;
 
 // Keep the point dimension contiguous for BLAS. Edge tiles are unpadded.
 constexpr int extent[3] = {4, 4, 8};
+template <class Basis>
 struct PanelTasks {
     struct Segment {
         int tile, start, length;
@@ -401,12 +403,15 @@ struct PanelTasks {
         int u;
         std::array<Segment, 3> spans;
     };
+    const UniformGrid& grid;
+    Basis basis;
+    double eps;
     std::vector<GaussianWindow> windows;
     std::vector<std::vector<Image>> jobs;
     int counts[3];
 
-    template <class Basis>
-    PanelTasks(const UniformGrid& grid, int nb, Basis basis, double eps) {
+    PanelTasks(const UniformGrid& g, int nb, Basis get, double threshold)
+        : grid(g), basis(get), eps(threshold) {
         for (int d = 0; d < 3; ++d)
             counts[d] = (grid.n[d] - 1) / extent[d] + 1;
         jobs.resize(static_cast<std::size_t>(counts[0]) * counts[1]
@@ -436,9 +441,8 @@ struct PanelTasks {
         }
     }
 
-    template <class Basis>
-    void evaluate(const UniformGrid& grid, long t, Basis basis, double eps,
-                  BasisTile& panel) const {
+    // Derivatives share the original tile's point indices.
+    void evaluate(long t, BasisTile& panel, bool store_points) const {
         const int first[3] = {int(t / counts[2] / counts[1]) * extent[0],
                               int(t / counts[2] % counts[1]) * extent[1],
                               int(t % counts[2]) * extent[2]};
@@ -446,16 +450,19 @@ struct PanelTasks {
         for (int d = 0; d < 3; ++d)
             size[d] = std::min(extent[d], grid.n[d] - first[d]);
         const int m = size[0] * size[1] * size[2];
-        panel.points.clear();
-        for (int i = 0; i < size[0]; ++i)
-            for (int j = 0; j < size[1]; ++j) {
-                const long base =
-                    ((long(first[0]) + i) * grid.n[1] + first[1] + j)
-                        * grid.n[2]
-                    + first[2];
-                for (int k = 0; k < size[2]; ++k)
-                    panel.points.push_back(base + k);
-            }
+        if (store_points) {
+            panel.points.resize(m);
+            auto point = panel.points.begin();
+            for (int i = 0; i < size[0]; ++i)
+                for (int j = 0; j < size[1]; ++j) {
+                    const long base =
+                        ((long(first[0]) + i) * grid.n[1] + first[1] + j)
+                            * grid.n[2]
+                        + first[2];
+                    std::iota(point, point + size[2], base);
+                    point += size[2];
+                }
+        }
         panel.functions.clear();
         panel.values.clear();
         const auto& images = jobs[t];
@@ -535,7 +542,7 @@ internal::periodic_basis_panels(const UniformGrid& grid,
     result.tiles.resize(tasks.jobs.size());
 #pragma omp parallel for schedule(dynamic, 8)
     for (long t = 0; t < static_cast<long>(result.tiles.size()); ++t)
-        tasks.evaluate(grid, t, get, eps, result.tiles[t]);
+        tasks.evaluate(t, result.tiles[t], true);
     return result;
 }
 
@@ -560,7 +567,7 @@ std::vector<std::array<double, 3>> internal::panel_forces(
                 const auto& tile = cbg.tiles[t];
                 if (tile.functions.empty())
                     continue;
-                tasks.evaluate(grid, t, get, eps, grad);
+                tasks.evaluate(t, grad, false);
                 if (grad.functions.empty())
                     continue;
                 work.apply(tile, grad.functions, nb, density);
