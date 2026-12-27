@@ -632,6 +632,8 @@ height range grows by more than `1 / alpha` from its initial value.
 
 Use `av.PairGaussianCoul` (also `av.potentials.pair.GaussianCoul`) with
 `Evaluate` to compute the real-space energy and forces for fixed charges.
+Select the device on `Evaluate`. To run the example on one GPU, change
+`device="cpu"` to `device="cuda"` and keep the same potential and neighbor list.
 In this example type 0 is a point ion and type 1 has inverse width
 0.8 Å⁻¹. The hard cutoff excludes pairs at or beyond 3 Å.
 
@@ -667,6 +669,10 @@ zero force and virial. Set `include_self=False` to omit it. This evaluator
 leaves charges fixed and performs no reciprocal sum. Each driver copies
 the parameters at registration, so you can reuse the same
 `PairGaussianCoul` object across drivers.
+
+On CUDA, each positive inverse width in `eta_by_type` must remain finite
+and nonzero when converted to the force precision (`float` in mixed and
+single builds). Otherwise, `set_evaluator` raises `ValueError` at registration.
 
 ### Implicit TIP4P water with cutoff electrostatics
 

@@ -11,8 +11,10 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #endif
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 #include "atomiverse/cuda/potentials/gb_obc1.cuh"
 #include "atomiverse/cuda/potentials/gb_obc2.cuh"
+#include "atomiverse/cuda/potentials/pair_gaussian_coul.cuh"
 #include "obc_bindings.h"
 #endif
 #include "capture_stats.h"
@@ -173,7 +175,8 @@ struct CudaEvaluateHandle {
             throw std::runtime_error("Coulomb evaluation requires a charge "
                                      "column in frame['atoms']");
         if (requires_type && !has_molpy_column(*frame, "atoms", "type_id"))
-            throw std::runtime_error("GB requires type_id in frame['atoms']");
+            throw std::runtime_error(
+                "Evaluator requires type_id in frame['atoms']");
         auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
         {
             nb::gil_scoped_release release;
@@ -740,6 +743,13 @@ void bind_cuda(nb::module_& m) {
     bind_cuda_neighbor(eval);
 #endif
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+    eval.def("set_evaluator", [](CudaEvaluateHandle& self,
+                                 const cpu::PairGaussianCoul& term) {
+        self.require_configurable();
+        self.driver.set_evaluator(cuda::PairGaussianCoul{
+            term.pair_cutoff(), term.eta_by_type(), term.include_self()});
+        self.requires_charge = self.requires_type = true;
+    });
     auto first =
         nb::class_<cuda::GbObc1>(m, "_CudaGbObc1",
                                  "Zero-salt OBC-I with ACE for CUDA Evaluate. "
