@@ -38,13 +38,34 @@ class PairMieCut final : public Pair {
     /// @brief Install a resolved coefficient table for local tile evaluation.
     /// @param table Normalized coefficients in run units.
     explicit PairMieCut(const potentials::internal::MieCutTable& table);
+
+    /// @brief Release the coefficient table and any remaining device storage.
     ~PairMieCut() override;
-    PairMieCut(PairMieCut&&) noexcept;
-    PairMieCut& operator=(PairMieCut&&) noexcept;
+
+    /// @brief Take ownership of another potential's coefficients and tile state.
+    /// @param other Source potential.
+    PairMieCut(PairMieCut&& other) noexcept;
+
+    /// @brief Replace this potential's coefficients and tile state by move.
+    /// @param other Source potential.
+    /// @return A reference to this potential.
+    PairMieCut& operator=(PairMieCut&& other) noexcept;
+
+    /// @brief Identify the pair style.
+    /// @return The style name `mie/cut`.
     std::string name() const override { return "mie/cut"; }
+
+    /// @brief Report whether force evaluation supports CUDA graph capture.
+    /// @return Always true.
     bool graph_capturable() const override { return true; }
+
+    /// @brief Validate atom types, upload coefficients and prepare the tiles.
+    /// @param ctx Driver setup context containing the device frame.
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+
+    /// @brief Release tile resources and device coefficients.
+    /// @param ctx Driver teardown context (unused).
+    void destroy(const DestroyContext& ctx) override;
 
   private:
     void compute(const LaunchContext& ctx) override;
