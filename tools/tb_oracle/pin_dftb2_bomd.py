@@ -56,15 +56,15 @@ def trajectory(args, steps, tol):
         stdout = subprocess.check_output([args.dftbplus], cwd=folder, text=True)
         md = (folder / "md.out").read_text().split("MD step:")[1:]
         xyz = (folder / "geo_end.xyz").read_text().splitlines()
-        states = []
+        if len(xyz) != 5 * (steps + 1):
+            raise ValueError("unexpected XYZ trajectory length")
         for i, energy, (count, residual) in zip(
             range(steps + 1), md, scc_records(stdout, tol), strict=True
         ):
             block = xyz[i * 5 : i * 5 + 5]
             atoms = [line.split() for line in block[2:]]
             if (
-                len(xyz) != 5 * (steps + 1)
-                or int(block[0]) != 3
+                int(block[0]) != 3
                 or any(len(a) != 11 for a in atoms)
                 or block[1] != f"MD iter: {i}"
                 or int(energy.split()[0]) != i
@@ -80,8 +80,7 @@ def trajectory(args, steps, tol):
                 ("total", "Total MD Energy"),
             ]:
                 row[name] = float(energy.split(label + ":")[1].split()[0])
-            states.append(row)
-        return states
+            yield row
 
 
 if __name__ == "__main__":
