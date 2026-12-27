@@ -348,10 +348,16 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested) {
                 // The affine parts cancel in the parent minus site moment.
                 double nx, ny, nz;
                 cross(d1x, d1y, d1z, d2x, d2y, d2z, nx, ny, nz);
-                correction.add_pair(d1x, d1y, d1z, t1x, t1y, t1z);
-                correction.add_pair(d2x, d2y, d2z, t2x, t2y, t2z);
-                correction.add_pair(-cc * nx, -cc * ny, -cc * nz, Fsx, Fsy,
-                                    Fsz);
+                // Cofactor derivative of n = d1 × d2 under strain, as in
+                // CUDA apply_sites. Avoid subtracting cancelling parent moments
+                // when a shear component vanishes by symmetry.
+                const double dot = nx * Fsx + ny * Fsy + nz * Fsz;
+                correction.v[0] += cc * (dot - 2 * nx * Fsx);
+                correction.v[1] += cc * (dot - 2 * ny * Fsy);
+                correction.v[2] += cc * (dot - 2 * nz * Fsz);
+                correction.v[3] -= cc * (nx * Fsy + ny * Fsx);
+                correction.v[4] -= cc * (nx * Fsz + nz * Fsx);
+                correction.v[5] -= cc * (ny * Fsz + nz * Fsy);
             }
             fx[i0] += static_cast<AccReal>(-t1x - t2x);
             fy[i0] += static_cast<AccReal>(-t1y - t2y);
