@@ -12,6 +12,7 @@
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/compat/cub/block/block_radix_sort.cuh"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -969,78 +970,87 @@ __global__ void __launch_bounds__(256, 2)
                           const prec_t* shell_centers, const int* shell_L,
                           const int* ao_shell, const int* ao_cart, int n_ao,
                           int n_prim) {
-    const int n4 = n_ao * n_ao * n_ao * n_ao;
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    for (int q = idx; q < n4; q += blockDim.x * gridDim.x) {
-        int sig = q / (n_ao * n_ao * n_ao);
-        int rem = q % (n_ao * n_ao * n_ao);
-        int lam = rem / (n_ao * n_ao);
-        rem = rem % (n_ao * n_ao);
-        int nu = rem / n_ao;
-        int mu = rem % n_ao;
+    // Each block owns one ket and a tile of triangular bra indices <= ket.
+    // Group the bra by Cartesian components so warp lanes follow the same
+    // Hermite recurrence. The key never changes the order within a quartet.
+    constexpr int width = cuda::kDefaultBlock;
+    const int ket = blockIdx.y;
+    const int first = blockIdx.x * width;
+    if (first > ket)
+        return;
+    const auto decode = [](int pair) {
+        const int j = static_cast<int>((sqrt(8.0 * pair + 1) - 1) * 0.5);
+        return make_int2(pair - j * (j + 1) / 2, j);
+    };
+    const auto component = [&](int ao) {
+        return shell_L[ao_shell[ao]] == 0 ? 0 : 1 + ao_cart[ao];
+    };
+    const int bra = first + threadIdx.x;
+    int2 indices[1] = {decode(bra)};
+    unsigned key[1] = {16};
+    if (bra <= ket)
+        key[0] = 4 * component(indices[0].x) + component(indices[0].y);
+    using Sort = cub::BlockRadixSort<unsigned, width, 1, int2>;
+    __shared__ typename Sort::TempStorage storage;
+    Sort(storage).Sort(key, indices, 0, 5);
+    if (key[0] == 16)
+        return;
+    const int mu = indices[0].x, nu = indices[0].y;
+    const int2 cd = decode(ket);
+    const int lam = cd.x, sig = cd.y;
+    const int sa = ao_shell[mu], sb = ao_shell[nu];
+    const int sc = ao_shell[lam], sd = ao_shell[sig];
+    int a_ang[3], b_ang[3], c_ang[3], d_ang[3];
+    cart_ang_device(shell_L[sa], ao_cart[mu], a_ang);
+    cart_ang_device(shell_L[sb], ao_cart[nu], b_ang);
+    cart_ang_device(shell_L[sc], ao_cart[lam], c_ang);
+    cart_ang_device(shell_L[sd], ao_cart[sig], d_ang);
 
-        // One owner per real-AO Coulomb symmetry orbit. All eight writes
-        // below belong to this owner, including coincident-index cases.
-        if (mu > nu || lam > sig
-            || nu * (nu + 1) / 2 + mu > sig * (sig + 1) / 2 + lam)
-            continue;
-        const int sa = ao_shell[mu], sb = ao_shell[nu];
-        const int sc = ao_shell[lam], sd = ao_shell[sig];
-        int a_ang[3], b_ang[3], c_ang[3], d_ang[3];
-        cart_ang_device(shell_L[sa], ao_cart[mu], a_ang);
-        cart_ang_device(shell_L[sb], ao_cart[nu], b_ang);
-        cart_ang_device(shell_L[sc], ao_cart[lam], c_ang);
-        cart_ang_device(shell_L[sd], ao_cart[sig], d_ang);
+    work_t A[3] = {static_cast<work_t>(shell_centers[sa * 3 + 0]),
+                   static_cast<work_t>(shell_centers[sa * 3 + 1]),
+                   static_cast<work_t>(shell_centers[sa * 3 + 2])};
+    work_t B[3] = {static_cast<work_t>(shell_centers[sb * 3 + 0]),
+                   static_cast<work_t>(shell_centers[sb * 3 + 1]),
+                   static_cast<work_t>(shell_centers[sb * 3 + 2])};
+    work_t C[3] = {static_cast<work_t>(shell_centers[sc * 3 + 0]),
+                   static_cast<work_t>(shell_centers[sc * 3 + 1]),
+                   static_cast<work_t>(shell_centers[sc * 3 + 2])};
+    work_t D[3] = {static_cast<work_t>(shell_centers[sd * 3 + 0]),
+                   static_cast<work_t>(shell_centers[sd * 3 + 1]),
+                   static_cast<work_t>(shell_centers[sd * 3 + 2])};
 
-        work_t A[3] = {static_cast<work_t>(shell_centers[sa * 3 + 0]),
-                       static_cast<work_t>(shell_centers[sa * 3 + 1]),
-                       static_cast<work_t>(shell_centers[sa * 3 + 2])};
-        work_t B[3] = {static_cast<work_t>(shell_centers[sb * 3 + 0]),
-                       static_cast<work_t>(shell_centers[sb * 3 + 1]),
-                       static_cast<work_t>(shell_centers[sb * 3 + 2])};
-        work_t C[3] = {static_cast<work_t>(shell_centers[sc * 3 + 0]),
-                       static_cast<work_t>(shell_centers[sc * 3 + 1]),
-                       static_cast<work_t>(shell_centers[sc * 3 + 2])};
-        work_t D[3] = {static_cast<work_t>(shell_centers[sd * 3 + 0]),
-                       static_cast<work_t>(shell_centers[sd * 3 + 1]),
-                       static_cast<work_t>(shell_centers[sd * 3 + 2])};
-
-        work_t result = 0;
-        for (int p = 0; p < n_prim; ++p) {
-            work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
-            work_t cp = static_cast<work_t>(shell_coeff[sa * n_prim + p]);
-            for (int qq = 0; qq < n_prim; ++qq) {
-                work_t aq = static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
-                work_t cq = static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
-                for (int r = 0; r < n_prim; ++r) {
-                    work_t ar =
-                        static_cast<work_t>(shell_alpha[sc * n_prim + r]);
-                    work_t cr =
-                        static_cast<work_t>(shell_coeff[sc * n_prim + r]);
-                    for (int s = 0; s < n_prim; ++s) {
-                        work_t as =
-                            static_cast<work_t>(shell_alpha[sd * n_prim + s]);
-                        work_t cs =
-                            static_cast<work_t>(shell_coeff[sd * n_prim + s]);
-                        result +=
-                            cp * cq * cr * cs
-                            * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, ap,
-                                                 A, aq, B, ar, C, as, D);
-                    }
+    work_t result = 0;
+    for (int p = 0; p < n_prim; ++p) {
+        work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
+        work_t cp = static_cast<work_t>(shell_coeff[sa * n_prim + p]);
+        for (int qq = 0; qq < n_prim; ++qq) {
+            work_t aq = static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
+            work_t cq = static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
+            for (int r = 0; r < n_prim; ++r) {
+                work_t ar = static_cast<work_t>(shell_alpha[sc * n_prim + r]);
+                work_t cr = static_cast<work_t>(shell_coeff[sc * n_prim + r]);
+                for (int s = 0; s < n_prim; ++s) {
+                    work_t as =
+                        static_cast<work_t>(shell_alpha[sd * n_prim + s]);
+                    work_t cs =
+                        static_cast<work_t>(shell_coeff[sd * n_prim + s]);
+                    result += cp * cq * cr * cs
+                              * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang,
+                                                   ap, A, aq, B, ar, C, as, D);
                 }
             }
         }
-        const int n2 = n_ao * n_ao;
-        const int n3 = n2 * n_ao;
-        ERI[mu + nu * n_ao + lam * n2 + sig * n3] = result;
-        ERI[nu + mu * n_ao + lam * n2 + sig * n3] = result;
-        ERI[mu + nu * n_ao + sig * n2 + lam * n3] = result;
-        ERI[nu + mu * n_ao + sig * n2 + lam * n3] = result;
-        ERI[lam + sig * n_ao + mu * n2 + nu * n3] = result;
-        ERI[sig + lam * n_ao + mu * n2 + nu * n3] = result;
-        ERI[lam + sig * n_ao + nu * n2 + mu * n3] = result;
-        ERI[sig + lam * n_ao + nu * n2 + mu * n3] = result;
     }
+    const int n2 = n_ao * n_ao;
+    const int n3 = n2 * n_ao;
+    ERI[mu + nu * n_ao + lam * n2 + sig * n3] = result;
+    ERI[nu + mu * n_ao + lam * n2 + sig * n3] = result;
+    ERI[mu + nu * n_ao + sig * n2 + lam * n3] = result;
+    ERI[nu + mu * n_ao + sig * n2 + lam * n3] = result;
+    ERI[lam + sig * n_ao + mu * n2 + nu * n3] = result;
+    ERI[sig + lam * n_ao + mu * n2 + nu * n3] = result;
+    ERI[lam + sig * n_ao + nu * n2 + mu * n3] = result;
+    ERI[sig + lam * n_ao + nu * n2 + mu * n3] = result;
 }
 
 void launch_eri_sp(double* ERI, const double* shell_alpha,
@@ -1049,20 +1059,9 @@ void launch_eri_sp(double* ERI, const double* shell_alpha,
                    const int* ao_shell, const int* ao_cart, int /*n_shells*/,
                    int n_ao, int n_prim, void* stream) {
     auto s = static_cast<cudaStream_t>(stream);
-    const int n4 = n_ao * n_ao * n_ao * n_ao;
     constexpr int threads = cuda::kDefaultBlock;
-    // Occupancy-capped grid + grid-stride (skill: choose-launch-configuration).
-    int blocks_per_sm = 0;
-    cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-        &blocks_per_sm, compute_eri_sp_kernel, threads, /*dynSmem=*/0);
-    int sm_count = 0;
-    cudaDeviceGetAttribute(&sm_count, cudaDevAttrMultiProcessorCount, 0);
-    const int cover = cuda::grid_size(n4, threads);
-    const int occ_cap =
-        (blocks_per_sm > 0 && sm_count > 0) ? blocks_per_sm * sm_count : cover;
-    const int blocks = (cover <= occ_cap)
-                           ? cover
-                           : ((occ_cap * 4 < cover) ? occ_cap * 4 : cover);
+    const int pairs = n_ao * (n_ao + 1) / 2;
+    const dim3 blocks(cuda::grid_size(pairs, threads), pairs);
     compute_eri_sp_kernel<<<blocks, threads, 0, s>>>(
         ERI, shell_alpha, shell_coeff, shell_centers, shell_L, ao_shell,
         ao_cart, n_ao, n_prim);

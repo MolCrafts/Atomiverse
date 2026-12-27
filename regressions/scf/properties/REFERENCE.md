@@ -403,6 +403,13 @@ results in electronic units (rounded to 12 decimal places).
 
 ### CUDA evaluation of the molecular potential
 
+For the s/p RHF density, index each AO pair by \(j(j+1)/2+i\) with
+\(i \le j\). Each block fixes one ket pair and sorts a tile of bra pairs
+by their two Cartesian components to reduce divergence in the Hermite
+recurrence. Only bra indices at most the ket index contribute. Each
+quartet writes all eight symmetry equivalents, so the dense tensor and
+its quartic cost are unchanged. The sort uses only block-local scratch.
+
 A stable flagged selection retains the Cartesian lattice order or the
 atom, shell and spiral order of the MK surface. Sites and radii are in Å.
 Both grids evaluate squared distances with nested fused multiply-adds
