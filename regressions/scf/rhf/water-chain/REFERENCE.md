@@ -331,3 +331,33 @@ energies. The compact control differed by up to 5.84118e-9 across
 solves. Only the dimer passed all checks. The separate sums leave the
 individual libcint integrals, SCF diagonalization and native J/K in
 double precision. The result does not certify a new pin.
+
+### Primitive versus contracted core derivatives
+
+PySCF 2.15.1 `grad.rhf.hcore_generator` adds the bra contribution
+in place to the operator derivative. A double-precision destination
+rounds the extended sum before the density contraction. The study now
+promotes the integral arrays on a private molecule copy before that
+addition. The ordinary raw replay is unchanged.
+
+The precision command above also computes `primitive_core_au` at
+the same orbitals. PySCF's `Mole.decontract_basis(aggregate=True)`
+returns primitive functions and the matrix C mapping them to the
+original basis. Because C is independent of nuclear position, each
+core derivative in the original basis is Cᵀ h′ C. Apply both sparse
+matrix products in extended precision before PySCF contracts with
+the original density. This requires quadratic storage in the number
+of primitives and quadratic transformation work per atom for STO-3G,
+whose number of primitives per contracted function is fixed.
+Both paths still receive double-precision primitive integrals from
+libcint. This check measures contraction sensitivity only.
+
+All 44 PySCF 2.15.1 solves converged. Across the eleven geometries the
+largest relative changes at fixed density were 5.62477e-10 for primitive
+contraction (30 waters), 2.86027e-13 for translation (compact control)
+and 1.46736e-9 for derivative J/K thread count (24 waters). For 26 waters
+the direct one- and eight-thread solves gave x forces on atom 37 of
+2.2383061276960094e-9 and 2.2383070312496918e-9 Ha/Bohr, respectively.
+They differ by 4.03677e-7 relative. Only the dimer passed every check.
+The archived raw data remain the sole pins. Certification still requires
+independent resolution of the SCF and derivative J/K discrepancies.
