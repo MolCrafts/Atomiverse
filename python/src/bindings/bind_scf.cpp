@@ -977,6 +977,32 @@ void bind_scf(nb::module_& m) {
              "Return the lowest n_states roots (1 to n_occ * n_virt) of the "
              "selected channel.")
         .def(
+            "nac_vectors",
+            [](const CIS& self, nb::object frame, int i, int j) {
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                std::vector<double> d;
+                {
+                    nb::gil_scoped_release release;
+                    d = self.nac_vectors(work, i, j);
+                }
+                return to_matrix_array({d.data(), d.size()}, d.size() / 3, 3);
+            },
+            nb::arg("frame"), nb::arg("state_i") = 0, nb::arg("state_j") = 1,
+            "Owned (N, 3) singlet derivative coupling in inverse Frame length. "
+            "Distinct zero-based roots, first significant entry positive for i "
+            "< j.")
+        .def(
+            "nac_strength",
+            [](const CIS& self, nb::object frame, int i, int j) {
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return self.nac_strength(work, i, j);
+            },
+            nb::arg("frame"), nb::arg("state_i") = 0, nb::arg("state_j") = 1,
+            "Euclidean norm of nac_vectors in inverse Frame length.")
+        .def(
             "forces",
             [](const CIS& self, nb::object frame, int state, double h,
                bool analytic) {
