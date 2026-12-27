@@ -49,6 +49,11 @@ Pool N = 100,000 events. Each absolute error must be at most five SE.
 
 - For each positive channel probability p use $\sqrt{p(1-p)/N}$.
   For mean time use $1/(K\sqrt N)$.
+- Dividing the joint density by $k_i/K$ gives the conditional density
+  $K e^{-Kt}$ for either positive channel. Compare each channel's mean
+  wait to $1/K$ with SE $1/(K\sqrt{n_i})$ using its observed count
+  $n_i>0$. This catches reuse of the same uniform draw for the channel
+  and the wait, which can preserve both marginal distributions.
 - At survival levels s = 0.9, 0.5, 0.1, 0.01 count waits strictly above
   $t_s=-\log(s)/K$ and divide by N. Use $\sqrt{s(1-s)/N}$.
   The thresholds in ps are 0.02634012891445657, 0.17328679513998632,
@@ -61,6 +66,6 @@ Pool N = 100,000 events. Each absolute error must be at most five SE.
   to avoid floating-point rank rounding.
 
 Repeat with unchanged reference and seeds. Normalized rates (0.25, 0, 0.75)
-per ps must fail the mean and all survival and quantile checks while passing
-both branch checks. Equal positive rates (2, 0, 2) per ps must fail both
+per ps must fail the pooled and conditional means, survival and quantile
+checks while passing both branch checks. Equal positive rates (2, 0, 2) per ps must fail both
 branch checks while passing all clock checks. Malformed traces abort the replay.

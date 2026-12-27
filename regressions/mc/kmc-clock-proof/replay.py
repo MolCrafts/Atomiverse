@@ -15,6 +15,7 @@ def replay(pin, rates):
     events = pin["events_per_seed"]
     waits = np.empty((len(pin["seeds"]), events), dtype=np.float64)
     counts = np.zeros(3, dtype=np.int64)
+    wait_sums = [0.0] * len(rates)
     streams = []
     for seed, samples in zip(pin["seeds"], waits, strict=True):
         frame = molpy.Frame()
@@ -53,6 +54,7 @@ def replay(pin, rates):
                 )
             state, clock = meta["kmc_state"], time
             local[channel] += 1
+            wait_sums[channel] += wait
             samples[step] = wait
         counts += local
         streams.append(dict(seed=seed, counts=local, time_ps=clock, state=state))
@@ -65,8 +67,16 @@ def replay(pin, rates):
     def check(name, value, target):
         errors[name] = float((value - target["value"]) / target["se"])
 
+    mean = pin["mean_ps"]["value"]
     for i in (0, 2):
         check(f"channel_{i}", counts[i] / waits.size, pin["channels"][i])
+        if counts[i] == 0:
+            raise ValueError(f"no observations for positive channel {i}")
+        check(
+            f"mean_ps_channel_{i}",
+            wait_sums[i] / counts[i],
+            {"value": mean, "se": mean / math.sqrt(counts[i])},
+        )
     check("mean_ps", waits.mean(), pin["mean_ps"])
     waits.partition([level["rank"] - 1 for level in pin["levels"]])
     for level in pin["levels"]:
@@ -93,7 +103,7 @@ def replay(pin, rates):
 
 if __name__ == "__main__":
     reference = json.loads(Path(sys.argv[1]).read_text())
-    clock = {"mean_ps"} | {
+    clock = {"mean_ps", "mean_ps_channel_0", "mean_ps_channel_2"} | {
         f"{stat}_{level['rank']}"
         for level in reference["levels"]
         for stat in ("survival", "quantile")
