@@ -14,12 +14,14 @@
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -1486,10 +1488,52 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
         }
     }
 
+    // A polar vector on an inversion-fixed site equals its negative.
+    // Check each spin separately so symmetry-broken states retain their forces.
+    // Never project a displaced ion, even for a sub-grid displacement.
+    if (metallic && inversion_fixed(grid, atoms, uks ? rho_a : rho)
+        && (!uks || inversion_fixed(grid, atoms, rho_b))) {
+        for (auto& force : forces)
+            if (std::isfinite(force[0]) && std::isfinite(force[1])
+                && std::isfinite(force[2]))
+                force.fill(0.0);
+    }
     return forces;
 }
 
 } // namespace
+
+bool inversion_fixed(const UniformGrid& grid, const std::vector<GpwAtom>& atoms,
+                     const std::vector<double>& density) {
+    for (const auto& atom : atoms)
+        for (int d = 0; d < 3; ++d)
+            if (std::remainder(2 * (atom.pos[d] - grid.origin[d]), grid.L[d])
+                != 0)
+                return false;
+    if (density.empty() || density.size() != static_cast<size_t>(grid.npts()))
+        return false;
+    // Compare opposite grid samples at the precision of a density contraction,
+    // independently of the force magnitude and SCF stopping thresholds.
+    const double scale = *std::max_element(density.begin(), density.end());
+    double basis_size = 0;
+    for (const auto& atom : atoms)
+        basis_size += atom.basis.size();
+    const double noise = std::numeric_limits<double>::epsilon() * scale
+                         * basis_size * basis_size;
+    const auto& n = grid.n;
+    long i = 0;
+    for (int x = 0; x < n[0]; ++x)
+        for (int y = 0; y < n[1]; ++y) {
+            const long row = (static_cast<long>((n[0] - x) % n[0]) * n[1]
+                              + (n[1] - y) % n[1])
+                             * n[2];
+            for (int z = 0; z < n[2]; ++z, ++i)
+                if (!(std::abs(density[i] - density[row + (n[2] - z) % n[2]])
+                      <= noise))
+                    return false;
+        }
+    return true;
+}
 
 bool has_vpp_operator(const GpwAtom& atom, bool analytic_loc) {
     return !atom.nonlocal.empty() || (analytic_loc && !atom.cloc.empty());

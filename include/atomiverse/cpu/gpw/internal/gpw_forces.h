@@ -49,6 +49,11 @@ namespace cpu {
 namespace gpw {
 namespace internal {
 
+/// @brief Whether inversion through the grid origin fixes each periodic
+/// site and preserves the sampled density up to roundoff.
+bool inversion_fixed(const UniformGrid& grid, const std::vector<GpwAtom>& atoms,
+                     const std::vector<double>& density);
+
 /// @brief Center derivative of one contracted Gaussian along axis k.
 GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k);
 

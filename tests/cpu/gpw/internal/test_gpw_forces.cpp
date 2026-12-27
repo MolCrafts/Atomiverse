@@ -114,6 +114,20 @@ struct ShadowDensityCase {
 
 } // namespace
 
+TEST(GpwForces, InversionFixedRequiresBothSitesAndDensityToBeInvariant) {
+    UniformGrid grid{{2, 3, 4}, {4, 6, 8}};
+    std::vector<internal::GpwAtom> atoms(2);
+    atoms[1].pos[1] = 3;
+    std::vector<double> rho(grid.npts(), 1);
+    rho[5] = rho[11] = 2;
+    EXPECT_TRUE(internal::inversion_fixed(grid, atoms, rho));
+    rho[5] = 1;
+    EXPECT_FALSE(internal::inversion_fixed(grid, atoms, rho));
+    rho[5] = 2;
+    atoms[1].pos[1] = std::nextafter(3., 4.);
+    EXPECT_FALSE(internal::inversion_fixed(grid, atoms, rho));
+}
+
 TEST(GpwForces, VppImagesSelectsNearestProjectorAcrossHalfCell) {
     internal::GpwAtom center;
     center.nonlocal.push_back({0, 0.5, 1, {2.5}});
