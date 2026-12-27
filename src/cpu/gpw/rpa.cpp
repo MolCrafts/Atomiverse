@@ -59,8 +59,6 @@ int count_basis_rpa_(const std::vector<GpwAtom>& atoms) {
 } // namespace
 
 const RpaResult& GpwDft::direct_rpa() {
-    const std::vector<GpwAtom>& atoms =
-        internal::GpwDftAccess::geometry(*this).atoms;
     if (!built_)
         throw std::logic_error(
             "GpwDft::direct_rpa called before build() — validate the "
@@ -75,6 +73,8 @@ const RpaResult& GpwDft::direct_rpa() {
             "GpwDft::direct_rpa needs a converged run() first (no correlation "
             "on an unconverged reference)");
 
+    const std::vector<GpwAtom>& atoms =
+        internal::GpwDftAccess::geometry(*this).atoms;
     const bool multi_k =
         result_.n_kpts >= 1 && !result_.C_k.empty()
         && static_cast<int>(result_.C_k.size()) == result_.n_kpts;

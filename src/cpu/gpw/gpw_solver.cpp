@@ -5833,6 +5833,8 @@ gpw_forces_fd(const Frame& frame, const GpwDft& method, double h) {
 // ── GpwDft — Frame entries ──────────────────────────────────────────────────
 
 void GpwDft::build(const Frame& reference) {
+    // A previous SCF cannot qualify a newly built reference for correlation.
+    result_.converged = false;
     if (units::needs_conversion(reference, "electronic")) {
         const auto native = units::convert(reference, "electronic");
         build(native);

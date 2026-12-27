@@ -435,6 +435,9 @@ def test_direct_rpa_snapshot(h):
     assert method.run(frame).converged
     assert method.direct_rpa().omega_ha != roots
     assert result.omega_ha == roots
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
 
 
 def test_direct_rpa_rejects_unconverged_reference(h):
