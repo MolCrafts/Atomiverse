@@ -73,6 +73,38 @@ Limits: 1e-5 Ha (energy and −TS), 1e-4 Ha/Bohr per force component,
 2e-3 eV/Å³ per stress component; the on − off core effect must match QE's
 within twice those limits and QE's must exceed them.
 
+## Public Python replay
+
+From the repository root with PW enabled, use a writable temporary directory
+for the native records. The archived pins and decks stay unchanged.
+
+```sh
+work=$(mktemp -d)
+python3 -m regressions.pw.nlcc.replay "$work/native.jsonl"
+python3 -m tools.qe_oracle.pin_nlcc check regressions/pw/nlcc/pins.jsonl "$work/native.jsonl"
+```
+
+The replay verifies the UPF, deck and output hashes. It transposes QE's
+lattice rows into molpy lattice columns and keeps Cartesian positions in Å.
+Each fresh method calls `forces(frame)` then `stress(frame)` at unchanged
+geometry. The replay checks convergence and Frame publication after both
+calls. Frame energy uses PW's 13.605693 eV/Ry conversion. The energy
+comparison uses `last_result.energy_ha` directly.
+
+The replay requires four distinct converged records, two core effects and
+finite values of the expected shape. Fixed UKS has zero −TS. The restricted
+QE −TS change must exceed 1e-5 Ha and its residual must be at most 2e-5 Ha.
+The standalone pin checker also accepts subsets, so use the replay for the
+complete check.
+
+For a negative control, run the following command. It must exit with status
+1 and print a failed core effect for each spin treatment. It substitutes
+the stripped provider in both on cases while keeping the same QE pins.
+
+```sh
+python3 -m regressions.pw.nlcc.replay --strip-all "$work/stripped.jsonl"
+```
+
 ## Algorithm
 
 `CoreCorrection` (`cpu/planewave/internal/core_correction.h`): with ρ_c(r)

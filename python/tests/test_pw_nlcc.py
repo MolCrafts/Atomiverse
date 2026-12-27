@@ -3,11 +3,11 @@
 from pathlib import Path
 
 import pytest
-
 from atomiverse._binding import _cpp, extension_available
 
 pytestmark = pytest.mark.skipif(
-    not extension_available() or not hasattr(_cpp, "PW"), reason="extension built without ATV_BUILD_PW"
+    not extension_available() or not hasattr(_cpp, "PW"),
+    reason="extension built without ATV_BUILD_PW",
 )
 SI = Path(__file__).resolve().parents[2] / "regressions/pw/nlcc/Si.upf"
 

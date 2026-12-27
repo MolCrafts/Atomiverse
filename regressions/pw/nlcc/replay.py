@@ -24,9 +24,18 @@ def complete(path):
     if records.keys() != CASES or len(path.read_text().splitlines()) != len(CASES):
         raise ValueError(f"{path}: expected exactly one record for each NLCC deck")
     for name, row in records.items():
-        for key, shape in (("energy", ()), ("smearing", ()), ("forces", (6,)), ("stress", (6,))):
+        for key, shape in (
+            ("energy", ()),
+            ("smearing", ()),
+            ("forces", (6,)),
+            ("stress", (6,)),
+        ):
             values = np.asarray(row[key])
-            if values.shape != shape or values.dtype.kind not in "fi" or not np.isfinite(values).all():
+            if (
+                values.shape != shape
+                or values.dtype.kind not in "fi"
+                or not np.isfinite(values).all()
+            ):
                 raise ValueError(f"{name}: invalid {key}")
         if name.startswith("uks") and row["smearing"] != 0:
             raise ValueError(f"{name}: fixed occupations must have zero entropy")
@@ -35,11 +44,15 @@ def complete(path):
 
 def evaluate(name, provider):
     deck = (ROOT / "qe" / f"{name}.in").read_text()
-    cell, sites = deck.split("CELL_PARAMETERS angstrom\n")[1].split("ATOMIC_POSITIONS angstrom\n")
+    cell, sites = deck.split("CELL_PARAMETERS angstrom\n")[1].split(
+        "ATOMIC_POSITIONS angstrom\n"
+    )
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     # QE writes one vector per row. Cell.matrix expects lattice columns.
-    frame.box = molpy.Box(molpy.core.Cell.matrix(np.loadtxt(cell.splitlines()).T.tolist()))
+    frame.box = molpy.Box(
+        molpy.core.Cell.matrix(np.loadtxt(cell.splitlines()).T.tolist())
+    )
     atoms = molpy.Block()
     xyz = np.loadtxt(sites.split("K_POINTS")[0].splitlines(), usecols=(1, 2, 3))
     for key, column in zip("xyz", xyz.T):
@@ -67,13 +80,19 @@ def evaluate(name, provider):
         raise ValueError(f"{name}: failed force evaluation")
     published = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
     np.testing.assert_array_equal(published, forces)
-    np.testing.assert_allclose(frame.meta["energy"], result.energy * FRAME_RY_EV, rtol=1e-12)
+    np.testing.assert_allclose(
+        frame.meta["energy"], result.energy * FRAME_RY_EV, rtol=1e-12
+    )
     stress = method.stress(frame)
     final = method.last_result
     if not final.converged or stress.shape != (6,):
         raise ValueError(f"{name}: failed stress evaluation")
-    np.testing.assert_allclose(frame.meta["stress"], stress * frame.box.volume(), rtol=1e-12)
-    np.testing.assert_allclose(frame.meta["energy"], result.energy * FRAME_RY_EV, rtol=1e-12)
+    np.testing.assert_allclose(
+        frame.meta["stress"], stress * frame.box.volume(), rtol=1e-12
+    )
+    np.testing.assert_allclose(
+        frame.meta["energy"], result.energy * FRAME_RY_EV, rtol=1e-12
+    )
     return {
         "case": name,
         "iterations": [result.iterations, final.iterations],
@@ -119,7 +138,9 @@ def main():
         for file in (source, ROOT / "qe" / f"{name}.in", ROOT / "qe" / f"{name}.out"):
             if digest(file) != pin["sha256"][file.name]:
                 raise ValueError(f"{file}: changed since QE capture")
-    text, count = re.subn(r"<PP_NLCC\b.*?</PP_NLCC>\n", "", source.read_text(), flags=re.S)
+    text, count = re.subn(
+        r"<PP_NLCC\b.*?</PP_NLCC>\n", "", source.read_text(), flags=re.DOTALL
+    )
     if count != 1 or text.count('core_correction="T"') != 1:
         raise ValueError("expected one declared XML core density")
     with TemporaryDirectory() as directory:
