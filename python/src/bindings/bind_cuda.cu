@@ -14,6 +14,10 @@
 // The NDDO solvers are one client of the CUDA drivers, not their gate: a
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/semiempirical/gasteiger.cuh"
+#include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
+#endif
 #include "atomiverse/cuda/semiempirical/am1_solver.cuh"
 #include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
 #include "atomiverse/cuda/semiempirical/pm3_solver.cuh"
@@ -99,6 +103,7 @@
 
 using namespace ATV;
 namespace {
+namespace cuda = ATV::cuda;
 void require_local_cuda() {
     if (cpu::task::LauncherGate{}.active())
         throw std::runtime_error(
@@ -570,8 +575,12 @@ struct CudaMinimizeHandle {
 } // namespace
 
 void bind_cuda(nb::module_& m) {
+    namespace cuda = ATV::cuda;
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
+#ifndef ATV_GPU_HIP
+    m.def("_cuda_gasteiger", &cuda::semiempirical::internal::equalize);
+#endif
     bind_nddo_method<cuda::semiempirical::AM1>(m, "_CudaAM1", "cuda");
     bind_nddo_method<cuda::semiempirical::RM1>(m, "_CudaRM1", "cuda");
     bind_nddo_method<cuda::semiempirical::MNDO>(m, "_CudaMNDO", "cuda");
@@ -587,6 +596,24 @@ void bind_cuda(nb::module_& m) {
         .def("build", [](CudaEvaluateHandle& self) { self.driver.build(); })
         .def("run", &CudaEvaluateHandle::run, nb::arg("frame"));
     bind_cuda_evaluators(eval);
+#if defined(ATV_HAS_SEMIEMPIRICAL) && !defined(ATV_GPU_HIP)
+    eval.def("set_gasteiger", [](CudaEvaluateHandle& self) {
+        self.require_configurable();
+        self.driver.set_evaluator(cuda::semiempirical::GasteigerCharges{});
+    });
+    // A separate GAS pass only consumes a typed graph. Avoid materializing
+    // the dynamics backend (streams, fault events and atom/force buffers).
+    eval.def("run_gasteiger", [](CudaEvaluateHandle& self,
+                                 const std::vector<std::string>& labels,
+                                 const std::vector<std::size_t>& first,
+                                 const std::vector<std::size_t>& second) {
+        require_local_cuda();
+        auto charges =
+            cuda::semiempirical::internal::equalize(labels, first, second);
+        self.ran = true;
+        return charges;
+    });
+#endif
 #ifdef ATV_HAS_MD
     bind_cuda_classical(eval);
     // Evaluate has no bond/angle slot. The force phase is set_evaluator.
@@ -661,7 +688,10 @@ void bind_cuda(nb::module_& m) {
             },
             nb::arg("loop"), nb::arg("levels") = std::map<std::string, int>{},
             "LAMMPS `run_style respa` on one GPU; same arguments and rules "
-            "as the CPU MD.set_respa.")
+            "as the CPU MD.set_respa. "
+            "Langevin acts at the outermost post_force with the outer "
+            "timestep. Use set_run_span for a ramp across runs. The first "
+            "run() rejects unsupported fixes such as standalone NoseHoover.")
         .def(
             "set_capture_buffer_bytes",
             [](CudaMdHandle& self, std::uint64_t bytes) {

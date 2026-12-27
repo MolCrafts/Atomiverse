@@ -308,6 +308,20 @@ by replaying the force phase through `Context::reeval_forces`, and $\alpha$ is
 a dimensionless multiplier on the quasi-Newton direction $p = -Hg$ (initial
 trial 1.0). `alpha0` is only consulted in `Fixed` mode.
 
+**Starting at a minimum.** When opposing forces cancel to roundoff and
+the predicted energy drop is below floating-point resolution, L-BFGS can
+leave the starting coordinates unchanged for up to two iterations. The
+first measurement has no energy difference yet. The second lets
+`ForceConverged` check the measured energy change, displacement and forces
+against your tolerances. Allow at least two iterations for this check.
+If the criterion asks to continue, a nonzero descent direction goes through
+the usual line search. An exhausted search still stops with
+`converged=False` and `stop_reason="lbfgs_line_search_failed"`.
+
+For a runnable Python example with a bonded pair at its exact minimum, run
+`python3 -B regressions/minimizer/lbfgs-stationary-roundoff/replay.py`
+from the checkout with Atomiverse and molpy installed.
+
 The first argument is the **mode**, not a tolerance:
 
 ```cpp
@@ -474,6 +488,125 @@ writes steps 0, 3, 6 and 7; `OptLog` (every iteration) writes rows 0–7.
 
 All three are MPI-aware (rank-0-only writes) and respect the same
 build/launch/destroy lifecycle as every other component.
+
+## Basin hopping
+
+A local search stops in one well. To explore other wells, pass a configured
+fixed-cell `Minimize` to `BasinHopping`. This example starts a bonded pair
+near the outer minimum of a double well. The shifted Lennard-Jones attraction
+creates a deeper well at 1 Å. The bonded pair has full Lennard-Jones weight.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+r = 1.98
+atoms = molpy.Block()
+atoms.insert("x", np.array([5.0, 5.0 + r]))
+for name in ("y", "z"):
+    atoms.insert(name, np.full(2, 5.0))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("atomic_number", np.full(2, 18, dtype=np.uint32))
+bonds = molpy.Block()
+for name, index in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(name, np.array([index], dtype=np.uint32))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame["atoms"] = atoms
+frame["bonds"] = bonds
+frame.box = molpy.Box.cube(20.0)
+
+local = av.Minimize(units="metal")
+local.set_optimizer(av.LBFGS(memory=5, alpha0=1.0, max_ls=40))
+local.add_criterion(av.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+local.set_neighbor(av.NeighborList(1.5, 0.3))
+local.set_evaluator(av.PairLJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
+local.set_evaluator(av.BondHarmonic([57 / 200], [2.0]))
+search = av.BasinHopping(local, temperature=9252.379273311378,
+                         displacement=0.85, seed=3, max_iter=250)
+accepted = search.run(frame, hops=1)
+print(accepted, search.current_energy, search.best_energy)
+```
+
+Register evaluators with `local.set_evaluator` that together supply both
+energy and forces. The search checks for both before the first relaxation.
+Each run starts the seed again and relaxes the input even for zero hops.
+Each proposal moves every mobile coordinate independently by up to 0.85 Å
+in either direction. The local minimizer starts fresh and gets up to 250
+iterations per relaxation. Failure to converge initially raises an error.
+A later unconverged trial counts as a rejection with zero probability.
+Configuration and evaluator errors propagate.
+
+The Metropolis test uses relaxed energies and the local run's temperature
+units (kelvin here). Downhill and equal moves always pass. An uphill move
+passes with probability $\exp(-\Delta E/k_BT)$ and advances the chain
+without replacing its lowest minimum. Read `attempts`, `accepted`,
+`last_probability` and `last_accepted` on the search. The returned Frame
+contents correspond to `best_energy`, even if `current_energy` is higher.
+
+Use one rank. Configure the minimizer before running the search, since a
+completed run freezes its settings. C++ callers must keep the borrowed
+minimizer alive and can supply the native `atoms.fixed` column. Python
+proposals move all atoms. This search uses Cartesian displacements.
+Minima hopping with molecular dynamics escapes is a separate algorithm.
+
+## Finding a saddle with a dimer
+
+Start near a candidate transition state. The dimer samples forces on either
+side of the current geometry, rotates toward a direction of low curvature
+and reverses the force along that direction. This example searches the
+surface \(V=(x^2-y^2)/2\) from (0.35, 0.25) Å. Build with
+`ATV_BUILD_PATH=ON` and link against `atomiverse`.
+
+```cpp
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/path/dimer.h"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(20);
+    frame.span(kAtom_tag)[0] = 1;
+    frame.span(kAtom_mass)[0] = 1;
+    frame.span(kAtom_x)[0] = .35;
+    frame.span(kAtom_y)[0] = .25;
+
+    cpu::path::Dimer search(.01, .03, 12, .001, .02, 42);
+    search.use_inverted_harmonic();
+    auto steps = search.run(frame, 300);
+    return search.converged() && steps == 16 ? 0 : 1;
+}
+```
+
+The first two arguments set the half-separation and maximum translation in
+Å. The search allows 12 rotations per midpoint. It accepts negative curvature
+when the perpendicular endpoint force difference falls below 0.001 eV/Å
+and the reflected force norm falls below 0.02 eV/Å. The last argument seeds
+the initial mode for user forces. The planar example starts along y.
+
+For physical forces, replace `use_inverted_harmonic()` with
+`set_force_fn(callback)`. The callback writes energy and forces on the
+supplied Frame without moving atoms. For a CUDA build, include
+`atomiverse/cuda/path/dimer.cuh` and use `cuda::path::Dimer` with the same
+constructor and planar example. Mount physical forces with `set_evaluator`
+and any required neighbor list with `set_neighbor`. Each force evaluation
+must support graph capture, preserve row order and run at every probe.
+CUDA checks convergence on the device after each rotation search. It queues
+at most two groups of eight iterations. Once the search stops, a queued
+group exits without evaluating forces.
+
+CUDA uses `BigInt` for the iteration budget and return value. Extra
+criteria registered with `add_criterion` must provide a device policy
+without phase bindings. They see the physical midpoint before translation.
+Every convergence criterion must agree with the saddle test. A stop guard
+takes priority. Check `stop_reason()` for the deciding criterion's name.
+
+The iteration count includes the accepting midpoint. Check `converged()`
+even if the count equals the budget. The returned Frame holds the physical
+midpoint energy and forces, including after a final translation. Calling
+`run` again starts from that geometry with a fresh initial mode.
 
 ## Related workflows
 

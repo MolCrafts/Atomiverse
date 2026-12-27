@@ -1,5 +1,6 @@
 /// @brief Four-site zigzag chains at reduced number density 0.8.
 #pragma once
+#include "snapshot.h"
 #include <chrono>
 #include <cmath>
 
@@ -43,10 +44,18 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu"
     sim.set_neighbor(ChainList{3, .3});
     sim.set_integrator(backend::md::VelocityVerlet{1e-5});
     sim.set_evaluator(backend::BondHarmonic{{30}, {spacing}});
-    sim.set_evaluator(backend::PairLJCut(1, 1, 3).set_special_bonds(0, 0, 0));
+    sim.set_evaluator(
+        backend::PairLJCut(1, 1, 3).set_energy_shift(false).set_special_bonds(
+            0, 0, 0));
     sim.set_evaluator(backend::PairCoulCut(3).set_special_bonds(0, 0, 0));
     sim.set_evaluator(
         backend::DihedralCharmm({.1}, {3}, {.2}, {1}, {{0, 0, .5, 1}}));
+#ifndef __CUDACC__
+    if (s.threads() > 0)
+        sim.set_threads(s.threads());
+#endif
+    // Match the LAMMPS deck even when MD gates virials on demand.
+    sim.set_thermo(1, {"pe", "press"});
     s.instrument(sim);
     const auto start = std::chrono::steady_clock::now();
     sim.build();
@@ -54,6 +63,8 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu"
     const std::chrono::duration<double> setup =
         std::chrono::steady_clock::now() - start;
     s.metric("setup", setup.count(), "s");
+    s.artifact("initial.rank0.csv",
+               [&](std::ostream& out) { write_snapshot(out, frame); });
     const auto steps = s.steps(100);
     auto advance = [&] { sim.run(frame, steps); };
     s.warmup(advance);

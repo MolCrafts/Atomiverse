@@ -30,14 +30,14 @@ function(atv_install_headers target)
         list(APPEND excluded "^cpu/finite_element/")
     endif()
     if(NOT ATV_BUILD_PATH)
-        list(APPEND excluded "^(cpu|cuda)/(path|replica|bias)/")
+        list(APPEND excluded "^core/path/" "^(cpu|cuda)/(path|replica|bias)/")
     endif()
     if(NOT ATV_BUILD_HF AND NOT ATV_BUILD_PW)
         list(APPEND excluded "^electronic/xc_functional\\.h$")
     endif()
     if(NOT ATV_BUILD_HF)
         list(APPEND excluded "^(cpu|cuda)/scf/"
-            "^cpu/observe/(multipole|lowdin|esp_charges|mulliken|density|hirshfeld)\\.h$"
+            "^cpu/observe/(multipole|lowdin|esp_charges|resp_charges|mulliken|density|hirshfeld)\\.h$"
             "^cpu/observe/internal/hirshfeld\\.h$"
             "^cpu/record/(cube|density_cube_writer|orbital_cube_writer)\\.h$"
             "^cpu/multiscale/qmmm_electrostatic\\.h$"
@@ -70,7 +70,7 @@ function(atv_install_headers target)
         list(APPEND excluded "^(cpu|cuda)/evaluate/")
     endif()
     if(NOT ATV_BUILD_SEMIEMPIRICAL)
-        list(APPEND excluded "^(cpu/|cuda/)?semiempirical/"
+        list(APPEND excluded "^(cpu/|cuda/|core/)?semiempirical/"
             "^cpu/multiscale/qmmm_(mechanical|oniom)\\.h$")
     endif()
     if(NOT ATV_BUILD_SEMIEMPIRICAL OR NOT ATV_BUILD_HF)
@@ -101,6 +101,7 @@ function(atv_install_headers target)
         "^cuda/(component/(component|context)\\.cuh|device/timer\\.h|driver/driver_node\\.h|frame/(frame|box|types)\\.cuh)$"
         "^cpu/montecarlo/transaction\\.h$"
         "^cpu/neighbor/pair_list\\.h$"
+        "^cpu/potentials/force_scratch\\.h$"
         "^cpu/potentials/lj_type_coeff\\.h$")
     if(ATV_BUILD_PW)
         list(APPEND shared "^cpu/xc/xc_functional\\.h$")

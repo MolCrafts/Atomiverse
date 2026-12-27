@@ -31,103 +31,19 @@ import molpy
 import atomiverse as av
 from atomiverse._binding import MissingDomainError, _cpp, extension_available
 from _domains import built, needs
+from _public_names import PUBLIC_NAMES
 
 # Short-circuited on ``extension_available()``: the missing-extension
 # sentinel raises ImportError from ``__getattr__``, so a bare
 # ``hasattr(_cpp, ...)`` would break collection on a pure-Python wheel
 # instead of letting conftest skip the file (idiom from test_md.py).
 _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
-_HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
+_HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 
-# ── Spec mapping table: (top-level name, deep module, deep name) ────
-# One row per entry of the compiled public mapping table.
-
-_BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
-    ("MD", "atomiverse.md", "MD"),
-    ("VelocityVerlet", "atomiverse.md.integrator", "VelocityVerlet"),
-    ("NoseHoover", "atomiverse.md.thermostat", "NoseHoover"),
-    ("InitVelocity", "atomiverse.md", "InitVelocity"),
-    ("Minimize", "atomiverse.minimizer", "Minimize"),
-    ("LBFGS", "atomiverse.minimizer", "LBFGS"),
-    ("ForceConverged", "atomiverse.minimizer", "ForceConverged"),
-    ("MinimizeResult", "atomiverse.minimizer", "MinimizeResult"),
-    # Geometry optimization (spec py-minimize-full): unconditional,
-    # ATV_BUILD_MINIMIZER defaults ON. `cpu/minimize/` is one backend-root
-    # directory, so all eight share the `atomiverse.minimizer` deep module —
-    # the criteria included, even though C++ files them under
-    # `cpu/driver/criteria.h` beside ForceConverged, which is already
-    # re-exported from here.
-    ("CG", "atomiverse.minimizer", "CG"),
-    ("FIRE", "atomiverse.minimizer", "FIRE"),
-    ("IsotropicCellRelax", "atomiverse.minimizer", "IsotropicCellRelax"),
-    ("AnisotropicCellRelax", "atomiverse.minimizer", "AnisotropicCellRelax"),
-    ("TriclinicCellRelax", "atomiverse.minimizer", "TriclinicCellRelax"),
-    ("JointIsotropicRelax", "atomiverse.minimizer", "JointIsotropicRelax"),
-    ("PressureConverged", "atomiverse.minimizer", "PressureConverged"),
-    ("StressConverged", "atomiverse.minimizer", "StressConverged"),
-    ("NeighborList", "atomiverse.neighbor", "NeighborList"),
-    ("PairLJCut", "atomiverse.potentials.pair", "LJCut"),
-    ("PairLJCutCoulLong", "atomiverse.potentials.pair", "LJCutCoulLong"),
-    ("LJTypeCoeff", "atomiverse.potentials.pair", "LJTypeCoeff"),
-    ("R4TypeCoeff", "atomiverse.potentials.pair", "R4TypeCoeff"),
-    ("BondHarmonic", "atomiverse.potentials.bond", "Harmonic"),
-    ("AngleHarmonic", "atomiverse.potentials.angle", "Harmonic"),
-    ("DihedralMultiHarmonic", "atomiverse.potentials.dihedral", "MultiHarmonic"),
-    ("Thermo", "atomiverse.recorder", "Thermo"),
-    # Monte Carlo (spec py-mc): unconditional, ATV_BUILD_MC defaults ON.
-    ("MC", "atomiverse.montecarlo", "MC"),
-    ("NptMC", "atomiverse.montecarlo", "NptMC"),
-    ("GCMC", "atomiverse.montecarlo", "GCMC"),
-    ("TranslateMove", "atomiverse.montecarlo", "TranslateMove"),
-    ("VolumeMove", "atomiverse.montecarlo", "VolumeMove"),
-    ("InsertDeleteMove", "atomiverse.montecarlo", "InsertDeleteMove"),
-    ("MoveSelector", "atomiverse.montecarlo", "MoveSelector"),
-    ("AM1", "atomiverse.semiempirical", "AM1"),
-    ("AM1Result", "atomiverse.semiempirical", "AM1Result"),
-    ("RM1", "atomiverse.semiempirical", "RM1"),
-    ("RM1Result", "atomiverse.semiempirical", "RM1Result"),
-    ("MNDO", "atomiverse.semiempirical", "MNDO"),
-    ("MNDOResult", "atomiverse.semiempirical", "MNDOResult"),
-    ("PM3", "atomiverse.semiempirical", "PM3"),
-    ("PM3Result", "atomiverse.semiempirical", "PM3Result"),
-    ("Evaluate", "atomiverse.driver", "Evaluate"),
-    ("single_point", "atomiverse.driver", "single_point"),
-    # Vibrational analysis (spec py-vib): unconditional, ATV_BUILD_VIB
-    # defaults ON. `cpu/vibration/` is a backend-root directory, so the
-    # deep module is `atomiverse.vibration` — not a member of `md/`.
-    ("Hessian", "atomiverse.vibration", "Hessian"),
-    ("HessianResult", "atomiverse.vibration", "HessianResult"),
-    ("StaticProblem", "atomiverse.finite_element", "StaticProblem"),
-    ("LinearTetrahedron", "atomiverse.finite_element", "LinearTetrahedron"),
-    ("QuadraticTetrahedron", "atomiverse.finite_element", "QuadraticTetrahedron"),
-    ("Elasticity", "atomiverse.finite_element", "Elasticity"),
-    ("Conduction", "atomiverse.finite_element", "Conduction"),
-    ("ConjugateGradient", "atomiverse.finite_element", "ConjugateGradient"),
-    ("BandCholesky", "atomiverse.finite_element", "BandCholesky"),
-    # Force-field catalogue (spec py-pair-styles): unconditional, part of
-    # ATV_BUILD_POTENTIALS like PairLJCut / BondHarmonic above. The deep
-    # name drops the category prefix the top-level composite name carries
-    # (`PairBuck` -> `potentials.pair.Buck`), exactly as `PairLJCut` ->
-    # `potentials.pair.LJCut`; `improper` is a NEW deep module, the fourth
-    # bonded category beside bond / angle / dihedral.
-    ("PairMorse", "atomiverse.potentials.pair", "Morse"),
-    ("PairBuck", "atomiverse.potentials.pair", "Buck"),
-    ("PairBorn", "atomiverse.potentials.pair", "Born"),
-    ("PairYukawa", "atomiverse.potentials.pair", "Yukawa"),
-    ("PairWCA", "atomiverse.potentials.pair", "WCA"),
-    ("PairDpd", "atomiverse.potentials.pair", "Dpd"),
-    ("BondFene", "atomiverse.potentials.bond", "Fene"),
-    ("DihedralCharmm", "atomiverse.potentials.dihedral", "Charmm"),
-    ("DihedralFourier", "atomiverse.potentials.dihedral", "Fourier"),
-    ("TorsionTerm", "atomiverse.potentials.dihedral", "TorsionTerm"),
-    ("ImproperHarmonic", "atomiverse.potentials.improper", "Harmonic"),
-    # Coarse-grained polymer electrolytes: cosine bending angle and the
-    # uniform electric field (an MD-domain force source).
-    ("AngleCosine", "atomiverse.potentials.angle", "Cosine"),
-    ("FixEfield", "atomiverse.md", "FixEfield"),
-    # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).
-    ("ImproperCvff", "atomiverse.potentials.improper", "Cvff"),
-)
+# ── Mapping under test: (top-level name, deep module, deep name) ─────
+# Every public name of ``_public_names.py``, plus the types that are reachable
+# by attribute only. The deep name drops the category prefix the top-level
+# composite name carries (``PairBuck`` -> ``potentials.pair.Buck``).
 
 _PW_MAPPING: tuple[tuple[str, str, str], ...] = (
     (
@@ -138,29 +54,20 @@ _PW_MAPPING: tuple[tuple[str, str, str], ...] = (
     else ()
 )
 
-# Gaussian SCF (spec py-scf-single-point): four concrete methods, present
-# only on an ``ATV_BUILD_HF=ON`` extension.
-_SCF_MAPPING: tuple[tuple[str, str, str], ...] = (
-    (
-        ("RHF", "atomiverse.scf", "RHF"),
-        ("UHF", "atomiverse.scf", "UHF"),
-        ("RKS", "atomiverse.scf", "RKS"),
-        ("UKS", "atomiverse.scf", "UKS"),
-    )
-    if _HAS_HF
-    else ()
+_MAPPING = (
+    tuple((name, row[0], row[1]) for name, row in PUBLIC_NAMES.items()) + _PW_MAPPING
 )
-
-_MAPPING = _BASE_MAPPING + _PW_MAPPING + _SCF_MAPPING
 
 # The domain each deep module needs to import. driver spans hf and am1 and
 # imports on any build; it checks the evaluator's domain when called.
 _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.md": ("ATV_BUILD_MD",),
+    "atomiverse.md.barostat": ("ATV_BUILD_MD",),
     "atomiverse.md.integrator": ("ATV_BUILD_MD",),
     "atomiverse.md.thermostat": ("ATV_BUILD_MD",),
     "atomiverse.recorder": ("ATV_BUILD_MD",),
     "atomiverse.minimizer": ("ATV_BUILD_MINIMIZER",),
+    "atomiverse.path": ("ATV_BUILD_PATH",),
     "atomiverse.neighbor": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.potentials": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.potentials.pair": ("ATV_BUILD_POTENTIALS",),
@@ -171,34 +78,23 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.longrange": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.montecarlo": ("ATV_BUILD_MC",),
     "atomiverse.driver": (),
+    "atomiverse.perturbation": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.semiempirical": ("ATV_BUILD_SEMIEMPIRICAL",),
+    "atomiverse.gpw": ("ATV_BUILD_GPW",),
     "atomiverse.pw": ("ATV_BUILD_PW",),
     "atomiverse.scf": ("ATV_BUILD_HF",),
     "atomiverse.vibration": ("ATV_BUILD_VIB",),
     "atomiverse.finite_element": ("ATV_BUILD_FEM",),
 }
 
-_DEEP_MODULES: tuple[str, ...] = (
-    "atomiverse.md",
-    "atomiverse.md.integrator",
-    "atomiverse.md.thermostat",
-    "atomiverse.minimizer",
-    "atomiverse.neighbor",
-    "atomiverse.potentials",
-    "atomiverse.potentials.pair",
-    "atomiverse.potentials.bond",
-    "atomiverse.potentials.angle",
-    "atomiverse.potentials.dihedral",
-    "atomiverse.potentials.improper",
-    "atomiverse.recorder",
-    "atomiverse.montecarlo",
-    "atomiverse.driver",
-    "atomiverse.semiempirical",
-    "atomiverse.pw",
-    "atomiverse.scf",
-    "atomiverse.vibration",
-    "atomiverse.finite_element",
-)
+_DEEP_MODULES: tuple[str, ...] = tuple(_MODULE_FLAGS)
+
+
+def _needs_name(name: str, module: str) -> pytest.MarkDecorator:
+    """Skip mark for a top-level name on an extension that does not carry it."""
+    if name.startswith("Cuda"):
+        return pytest.mark.skipif(not _HAS_CUDA_HF, reason="needs a CUDA HF build")
+    return needs(*_MODULE_FLAGS[module], *PUBLIC_NAMES.get(name, ())[2:])
 
 
 # ── Deep modules importable ─────────────────────────────────────────
@@ -218,24 +114,13 @@ class TestDeepModulesImportable:
 
 
 class TestTopLevelIdentity:
-    def test_mapping_table_matches_compiled_surface(self) -> None:
-        """The base has 65 entries: 14 core rows, 7 Monte Carlo, 8 NDDO
-        semiempirical (AM1/RM1/MNDO/PM3 + results), Evaluate and
-        single_point, 2 vibration, 7 finite-element, 8 geometry-optimization,
-        11 force-field catalogue rows, the typed-LJ trio (PairLJCutCoulLong,
-        LJTypeCoeff, R4TypeCoeff), AngleCosine + FixEfield, and the Amber/GAFF
-        ImproperCvff of atomiverse.forcefield; a PW build contributes two
-        types (PW, PWResult) and an HF build the four concrete SCF methods."""
-        expected = 65 + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
-        assert len(_MAPPING) == expected
-
     @pytest.mark.parametrize(
         "top_name,deep_module,deep_name",
         [
             pytest.param(
                 *row,
                 id=row[0],
-                marks=needs(*_MODULE_FLAGS[row[1]]),
+                marks=_needs_name(row[0], row[1]),
             )
             for row in _MAPPING
         ],
@@ -348,22 +233,18 @@ _DOMAIN_NAMES: dict[str, str] = {
     "PairLJCut": "ATV_BUILD_POTENTIALS",
     "MD": "ATV_BUILD_MD",
     "Minimize": "ATV_BUILD_MINIMIZER",
+    "NEB": "ATV_BUILD_PATH",
+    "StringMethod": "ATV_BUILD_PATH",
     "MC": "ATV_BUILD_MC",
     "Hessian": "ATV_BUILD_VIB",
     "StaticProblem": "ATV_BUILD_FEM",
     "AM1": "ATV_BUILD_SEMIEMPIRICAL",
     "RHF": "ATV_BUILD_HF",
+    "GpwDft": "ATV_BUILD_GPW",
     "PW": "ATV_BUILD_PW",
     "KSpacePME": "ATV_BUILD_KSPACE",
-    "BondClass2": "ATV_BUILD_CLASS2",
-    "BondClass2Coeff": "ATV_BUILD_CLASS2",
-    "AngleClass2": "ATV_BUILD_CLASS2",
-    "AngleClass2Coeff": "ATV_BUILD_CLASS2",
-    "DihedralClass2": "ATV_BUILD_CLASS2",
-    "ImproperClass2": "ATV_BUILD_CLASS2",
-    "DihedralClass2Coeff": "ATV_BUILD_CLASS2",
-    "ImproperClass2Coeff": "ATV_BUILD_CLASS2",
-    "PairLJClass2CoulLong": "ATV_BUILD_CLASS2",
+    # Names that need a flag of their own beside their deep module's.
+    **{name: row[2] for name, row in PUBLIC_NAMES.items() if len(row) > 2},
 }
 
 

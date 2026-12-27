@@ -78,7 +78,8 @@ Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory,
     mf.conv_tol_grad = 1e-8;
     mf.max_iter = 200;
     if constexpr (std::is_same_v<Method, GHF>) {
-        mf.guess_spin_rotation = 2 * std::acos(-1.0) / 3;
+        mf.guess_spin_rotation =
+            mf.n_electrons == 3 ? 2 * std::acos(-1.0) / 3 : 0.0;
     } else {
         mf.damping_factor = 0;
         mf.diis_max_vectors = 8;
@@ -147,8 +148,6 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
         || (mpi_text != "0" && mpi_text != "1") || memory < 0)
         throw UsageError("forces and mpi take 0 or 1; cache_mb >= 0");
     const bool forces = forces_text == "1", mpi = mpi_text == "1";
-    if (forces && method == "ghf")
-        throw UsageError("GHF has no analytic forces");
 
     auto call = [&] {
         return sample(method, basis, system, waters, s.threads(), memory,

@@ -146,6 +146,41 @@ TEST(ExactJK, PrepareSizesCacheFromMemoryBudget) {
         }
 }
 
+TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs) {
+    internal::IntegralWorkspace ints(separated_water(), BasisSet::STO3G, 0,
+                                     false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 0.0);
+    EXPECT_FALSE(engine.coulomb_cache_frobenius_bound());
+    engine.prepare(ints.view(), 4000.0);
+    const auto bound = engine.coulomb_cache_frobenius_bound();
+    ASSERT_TRUE(bound);
+    EXPECT_GT(*bound, 0.0);
+    EXPECT_LT(*bound, ints.n_basis * ints.n_basis
+                          * *engine.coulomb_cache_screening_bound());
+}
+
+TEST(ExactJK, PrepareUsesRequestedSchwarzCutoff) {
+    internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
+    internal::ExactJK engine;
+    engine.prepare(ints.view());
+    const auto standard = engine.coulomb_cache_screening_bound();
+    ASSERT_TRUE(standard);
+    engine.prepare(ints.view(), 4000.0, false, 0.0, 1e-30);
+    const auto tight = engine.coulomb_cache_screening_bound();
+    ASSERT_TRUE(tight);
+    EXPECT_GT(*tight, 0.0);
+    EXPECT_NEAR(*tight / *standard, 1e-17, 1e-31);
+}
+
+TEST(ExactJK, PrepareRejectsInvalidSchwarzCutoff) {
+    internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
+    internal::ExactJK engine;
+    for (double cutoff : {-1.0, static_cast<double>(NAN)})
+        EXPECT_THROW(engine.prepare(ints.view(), 4000.0, false, 0.0, cutoff),
+                     std::invalid_argument);
+}
+
 TEST(ExactJK, PrepareRejectsNegativeOrNanMemoryBudget) {
     auto f = water();
     internal::IntegralWorkspace ints(f, BasisSet::STO3G);

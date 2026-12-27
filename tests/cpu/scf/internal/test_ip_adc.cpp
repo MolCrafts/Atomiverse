@@ -41,3 +41,22 @@ TEST(IpAdc, IpAdcMatrixMatchesGatherAfterZeroExtension) {
         for (int j = 0; j < 7; ++j)
             EXPECT_EQ(cvs(i, j), full(keep[i], keep[j]));
 }
+
+TEST(IpAdc, IpAdcRootsCountsMixedExchangeRootsAndRepeatedSatellites) {
+    const xt::xtensor<double, 2> m = {{-5., 0.}, {0., -2.}};
+    const xt::xtensor<double, 1> eps = {-3., -3., 1., 2., 3., 4., 5., 6.};
+    xt::xtensor<double, 4> b = xt::zeros<double>({2, 6, 2, 2});
+    b(0, 0, 1, 0) = 1.;
+    b(1, 0, 0, 0) = 3.;
+    // B^T(2I-P)B = 14 on the first hole. Its coupled 2-by-2 block
+    // has diagonal 5,7 and roots 6 ± sqrt(15).
+    using ATV::cpu::scf::internal::ip_adc_roots;
+    const auto low = ip_adc_roots({2, 6, 2}, m, b, eps, 2);
+    EXPECT_NEAR(low.at(0), 2., 1e-12);
+    EXPECT_NEAR(low.at(1), 6. - std::sqrt(15.), 1e-12);
+    const auto more = ip_adc_roots({2, 6, 2}, m, b, eps, 5);
+    for (int i = 0; i < 2; ++i)
+        EXPECT_NEAR(low.at(i), more.at(i), 1e-12);
+    for (int i = 2; i < 5; ++i)
+        EXPECT_NEAR(more.at(i), 7., 1e-12);
+}

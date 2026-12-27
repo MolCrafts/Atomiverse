@@ -30,18 +30,20 @@ def spectrum(xyz, mass, k):
             yield scale * k / mass[0], basis / np.linalg.norm(basis, axis=0)
 
 
-def check(case, pins, client):
-    xyz = np.array(case["xyz"], dtype=float)
-    dim = xyz.size
-    k, rest = case["k"], case["rest"]
-    data = [len(xyz), len(case["edges"]), k, rest]
-    for z, position in zip(case["Z"], xyz):
+def client_input(case):
+    data = [len(case["Z"]), len(case["edges"]), case["k"], case["rest"]]
+    for z, position in zip(case["Z"], case["xyz"], strict=True):
         data.extend([z, *position])
     for edge in case["edges"]:
         data.extend(edge)
-    output = subprocess.check_output(
-        [client], input=" ".join(map(str, data)), text=True
-    )
+    return " ".join(map(str, data))
+
+
+def check(case, pins, client):
+    xyz = np.array(case["xyz"], dtype=float)
+    dim = xyz.size
+    k = case["k"]
+    output = subprocess.check_output([client], input=client_input(case), text=True)
     header, samples, matrix, frequencies, vectors = output.splitlines()
     linear, imaginary, count = map(int, header.split())
     h = np.array(matrix.split(), float).reshape(dim, dim)
@@ -172,12 +174,19 @@ if __name__ == "__main__":
             other, matrix, values, vectors, _, _ = check(fixture, pins, sys.argv[2])
             weights = np.repeat(np.sqrt(fixture["mass"]), 3)
             mw = np.outer(weights, weights)
-            for a, b in [(other, samples), (matrix, h), (matrix / mw, h / mw), (values, freq)]:
+            for a, b in [
+                (other, samples),
+                (matrix, h),
+                (matrix / mw, h / mw),
+                (values, freq),
+            ]:
                 np.testing.assert_allclose(a, b, rtol=1e-9, atol=1e-12)
             start = 0
             for _, basis in groups:
                 end = start + basis.shape[1]
                 a, b = vectors[:, start:end], modes[:, start:end]
-                np.testing.assert_array_less(np.linalg.norm(a @ a.T - b @ b.T, ord=2), 1e-9)
+                np.testing.assert_array_less(
+                    np.linalg.norm(a @ a.T - b @ b.T, ord=2), 1e-9
+                )
                 start = end
         report(fixture, h, freq, modes, error)
