@@ -1,4 +1,4 @@
-"""Public point and grid contracts for spin PBE."""
+"""Public point and grid contracts for spin functionals."""
 
 import numpy as np
 import pytest
@@ -9,6 +9,38 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
     from atomiverse import xc
 
     analytic = xc.PbeEndpoint.Libxc722Analytic
+
+    # PySCF 2.15.1 / LibXC 7.2.2, regressions/scf/pw92/pins.jsonl
+    @pytest.mark.parametrize(
+        "a, b, energy, va, vb",
+        [
+            (
+                0.4,
+                0.1,
+                -0.028582306367624582,
+                -0.051945158062609645,
+                -0.11333145053042877,
+            ),
+            (
+                0.5,
+                0.0,
+                -0.017276963266600064,
+                -0.03863420339027736,
+                -0.28238763638495806,
+            ),
+            (
+                1e-15,
+                0.0,
+                -8.674368527038774e-21,
+                -1.154434230228021e-05,
+                -1.154434230228021e-05,
+            ),
+        ],
+    )
+    def test_evaluate_xc_pw92(a, b, energy, va, vb):
+        assert xc.evaluate_xc("PW92", a, b) == pytest.approx(
+            (energy, va, vb, 0, 0, 0), abs=1e-12
+        )
 
     def test_evaluate_xc_endpoint():
         point = ("PBE", 0.2, 0.0)

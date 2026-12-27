@@ -513,3 +513,14 @@ Below a total density of 1e-15 electrons/Bohr³ the contribution vanishes.
 At and above that threshold RKS uses the total density directly. UKS
 floors each spin density at 1e-15 for evaluating the correlation per electron
 and potentials. See the [functional roadmap](../../roadmap/dft.md) for coverage.
+
+To evaluate the same correlation at one point, pass the two spin densities
+in electrons/Bohr³. The point evaluator uses the UKS spin floors and returns
+energy per volume (Hartree/Bohr³), two spin potentials (Hartree) and three
+zero gradient derivatives.
+
+```python
+from atomiverse.xc import evaluate_xc
+
+energy_density, va, vb, *_ = evaluate_xc("PW92", 0.4, 0.1)
+```

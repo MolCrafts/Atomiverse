@@ -32,7 +32,7 @@
 #include <stdexcept>
 #include <string>
 
-enum class XCScope { Shared, CpuMolecular, CpuPw, CpuMolecularAndPw };
+enum class XCScope { Shared, CpuMolecular, CpuPw, CpuMolecularAndPw, CpuPoint };
 
 struct XCName {
     const char* name;
@@ -41,6 +41,8 @@ struct XCName {
 
     constexpr bool available_in(XCScope requested) const {
         return scope == XCScope::Shared || scope == requested
+               || (requested == XCScope::CpuPoint
+                   && type == ATV::cpu::xc::XCType::PW92)
                || (scope == XCScope::CpuMolecularAndPw
                    && (requested == XCScope::CpuPw
                        || requested == XCScope::CpuMolecular));
