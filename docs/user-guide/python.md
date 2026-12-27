@@ -3154,18 +3154,25 @@ for name, value in {"mass": 1.0, "x": 1.0, "y": 0.0, "z": 0.0, "vx": 0.25}.items
 frame["atoms"] = atoms
 
 polymer = Pimd(n_beads=4, temperature=0.75, dt=0.007, steps_per_block=3,
-               seed=42, k_external=0.0, units="lj")
+               seed=42, k_external=0.0, units="lj", device="cpu")
 polymer.run(frame, n_blocks=2)
 print(frame["atoms"]["x"], polymer.radius_of_gyration_sq())
 polymer.run(frame, n_blocks=2)
 print(polymer.n_beads_count(), polymer.free_particle_rg2_analytic())
 ```
 
+Use `device="cuda"` in the same example to keep the modes on the GPU.
+The default is `device="cpu"`. Each backend has its own random stream,
+so equal seeds reproduce a draw on that backend but need not give the same
+internal modes across devices. Local PILE requires the CPU driver.
+
 The initial positions and velocities set the centroid. Missing velocities
 start at zero. The seed selects independent Gaussian internal coordinates
 and velocities at the requested temperature. By default each call advances the exact
 harmonic modes by `dt * steps_per_block * n_blocks` and writes centroid
 positions back to the Frame. Reuse the same unchanged Frame to continue.
+With `device="cuda"`, `steps_per_block` accepts positive integers through
+`2**63 - 1`. Elapsed time is computed in double precision.
 Start a fresh `Pimd` with a different seed for an independent sample.
 
 Zero `k_external` gives a free particle. A positive value K adds

@@ -1,7 +1,7 @@
 chapter = "molecular-dynamics.md"
 label = "Free and harmonically trapped ring polymers"
-scope = "Equal masses, exact internal modes, centroid positions and finite-P squared gyration radius with optional local PILE."
+scope = "Equal masses, exact internal modes, centroid positions and finite-P squared gyration radius with optional local PILE on CPU only."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public Pimd replay against closed forms in regressions/path/pimd."
