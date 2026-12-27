@@ -402,26 +402,37 @@ def test_cpu_fci_leaves_reference_energy_on_frame():
     assert frame.meta["energy"] == pytest.approx(rhf.energy() * 27.211386245988, abs=1e-8)
 
 
+@pytest.mark.parametrize(
+    "name,args",
+    [
+        ("FCI", ()),
+        ("CASCI", (2, 2)),
+        ("SelectedCI", ()),
+        ("CCSD", ()),
+        ("MP2", ()),
+        ("MP3", ()),
+        ("RTTDHF", ()),
+    ],
+)
 @pytest.mark.parametrize("prior", ["fresh", "water", "water_with_populations"])
-def test_mulliken_tracks_rhf_reference_after_fci(prior):
+def test_mulliken_tracks_rhf_reference(name, args, prior):
     rhf = scf.RHF("STO-3G")
     if prior != "fresh":
         rhf.run(water_frame())
     if prior == "water_with_populations":
         assert rhf.mulliken()[0].shape == (3,)
 
-    scf.FCI(rhf).run(h2_frame())
+    if name == "RTTDHF":
+        method = scf.RTTDHF(rhf, 0.01, 1, [0, 0, 0])
+    else:
+        method = getattr(scf, name)(rhf)
+    method.run(h2_frame(), *args)
     assert rhf.converged()
     charges, spins = rhf.mulliken()
     np.testing.assert_allclose(charges, np.zeros(2), atol=1e-12)
     np.testing.assert_array_equal(spins, np.zeros(2))
-
-
-def test_failed_fci_invalidates_previous_mulliken_result():
-    rhf = scf.RHF("STO-3G")
-    rhf.run(h2_frame())
     with pytest.raises(RuntimeError, match="molpy.Frame"):
-        scf.FCI(rhf).run(object())
+        method.run(object(), *args)
     with pytest.raises(RuntimeError, match="converged"):
         rhf.mulliken()
 

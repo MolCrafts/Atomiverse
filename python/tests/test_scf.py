@@ -968,6 +968,13 @@ class TestUCCSD:
         assert first.e_tot == pytest.approx(-147.7419363230389, abs=1e-6)
         assert first.converged and 1 < first.iterations <= 100
         assert 0 <= method.residual_max <= method.residual_l2 < 1e-10
+        charges, spins = mf.mulliken()
+        assert charges.sum() == pytest.approx(0, abs=1e-8)
+        assert spins.sum() == pytest.approx(2, abs=1e-8)
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            method.run(object())
+        with pytest.raises(RuntimeError, match="converged"):
+            mf.mulliken()
         del mf
         second = method.run(frame)
         assert second.e_tot == pytest.approx(first.e_tot, abs=1e-10)

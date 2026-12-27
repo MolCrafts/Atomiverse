@@ -58,6 +58,7 @@
 #include "bind_restricted_mp.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
+#include "reference_run.h"
 #include "scf_headers.h"
 #include "xc_names.h"
 
@@ -373,7 +374,8 @@ void bind_single_point(
             "Return (charges in e, alpha minus beta populations in electrons) "
             "from the current determinant as independent float64 arrays "
             "in Frame atom order. RHF spin is "
-            "zero. Raises RuntimeError unless the latest solve converged.");
+            "zero. A method that reruns HF refreshes this reference. Raises "
+            "RuntimeError if that run failed or HF did not converge.");
         using Analysis = ATV::cpu::internal::LowdinAnalysis;
         const auto bind_lowdin = [&](const char* name, auto observe,
                                      const char* doc) {
@@ -484,18 +486,6 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
         "Atom-centered XC quadrature for subsequent run()/forces() calls: "
         "SG0, SG1 or MatchPySCF (PySCF level 3, NWChem pruning and "
         "Treutler radial/partition policy). Native defaults are preserved.");
-}
-
-template <class Method, class... Args>
-auto run_ci(Method& method, nb::object frame, Args... args) {
-    auto fref = borrow_molpy_frame(frame);
-    auto work = ATV::cpu::from_molpy(*fref);
-    auto result = [&] {
-        nb::gil_scoped_release release;
-        return method.run(work, args...);
-    }();
-    ATV::cpu::to_molpy(work, *fref);
-    return result;
 }
 
 } // namespace
@@ -947,7 +937,8 @@ void bind_scf(nb::module_& m) {
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
     using ATV::cpu::scf::CASCIResult;
-    using RestrictedCASCI = ATV::cpu::scf::CASCI<RHF>;
+    using RestrictedCASCI =
+        ReferenceRun<ATV::cpu::scf::CASCI<RHF>, MethodHandle<RHF>>;
     nb::class_<CASCIResult>(
         m, "CASCIResult",
         "Closed-shell CASCI energies in Hartree and orbital counts.")
@@ -964,19 +955,17 @@ void bind_scf(nb::module_& m) {
         .def(
             "__init__",
             [](RestrictedCASCI* self, MethodHandle<RHF>& rhf) {
-                new (self) RestrictedCASCI(rhf.method);
+                new (self) RestrictedCASCI(rhf);
             },
             nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def(
-            "run", &run_ci<RestrictedCASCI, int, int>, nb::arg("frame"),
+            "run", &RestrictedCASCI::run<int, int>, nb::arg("frame"),
             nb::arg("ncas"), nb::arg("nelecas"),
             "Converge RHF and solve for an even active electron count in up to "
             "14 spatial orbitals and 2000 determinants. Return energies in "
             "Hartree and leave the RHF energy in Frame units.");
 
-    struct FullCI {
-        MethodHandle<RHF>& rhf;
-    };
+    using FullCI = ReferenceRun<ATV::cpu::scf::FCI<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::FCIResult;
     nb::class_<FCIResult>(m, "FCIResult",
                           "Full CI total and correlation energies in Hartree.")
@@ -987,21 +976,13 @@ void bind_scf(nb::module_& m) {
         "Full configuration interaction on a closed-shell RHF reference.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"),
              nb::keep_alive<1, 2>())
-        .def(
-            "run",
-            [](FullCI& self, nb::object frame) {
-                self.rhf.completed = false;
-                ATV::cpu::scf::FCI<RHF> ci(self.rhf.method);
-                auto result = run_ci(ci, frame);
-                self.rhf.mark_completed();
-                return result;
-            },
-            nb::arg("frame"),
-            "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
-            "the RHF energy in frame.meta['energy'] in Frame units. "
-            "rhf.mulliken() reads the resulting RHF determinant.");
+        .def("run", &FullCI::run<>, nb::arg("frame"),
+             "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
+             "the RHF energy in frame.meta['energy'] in Frame units. "
+             "rhf.mulliken() reads the resulting RHF determinant.");
 
-    using ATV::cpu::scf::SelectedCI;
+    using SelectedCI =
+        ReferenceRun<ATV::cpu::scf::SelectedCI, MethodHandle<RHF>>;
     using ATV::cpu::scf::SelectedCIResult;
     using Masks = nb::ndarray<nb::numpy, std::uint64_t, nb::ndim<1>>;
     nb::class_<SelectedCIResult>(m, "SelectedCIResult",
@@ -1047,7 +1028,8 @@ void bind_scf(nb::module_& m) {
                double ci_coeff_cutoff, double tol, double start_tol,
                double tol_decay_rate, double level_shift, int max_space,
                int max_cycle, int max_strings) {
-                SelectedCI ci(rhf.method);
+                SelectedCI handle(rhf);
+                auto& ci = handle.solver;
                 ci.select_cutoff = select_cutoff;
                 ci.ci_coeff_cutoff = ci_coeff_cutoff;
                 ci.tol = tol;
@@ -1059,7 +1041,7 @@ void bind_scf(nb::module_& m) {
                 ci.max_strings = max_strings;
                 ATV::cpu::scf::internal::validate_selected_ci(
                     ci, ATV::cpu::scf::internal::selected_ci_cpu_width);
-                new (self) SelectedCI(ci);
+                new (self) SelectedCI(handle);
             },
             nb::arg("rhf"), nb::kw_only(), nb::arg("select_cutoff") = 1e-3,
             nb::arg("ci_coeff_cutoff") = 1e-4, nb::arg("tol") = 1e-12,
@@ -1067,16 +1049,33 @@ void bind_scf(nb::module_& m) {
             nb::arg("level_shift") = 1e-3, nb::arg("max_space") = 12,
             nb::arg("max_cycle") = 100, nb::arg("max_strings") = 512,
             nb::keep_alive<1, 2>())
-        .def_ro("select_cutoff", &SelectedCI::select_cutoff)
-        .def_ro("ci_coeff_cutoff", &SelectedCI::ci_coeff_cutoff)
-        .def_ro("tol", &SelectedCI::tol)
-        .def_ro("start_tol", &SelectedCI::start_tol)
-        .def_ro("tol_decay_rate", &SelectedCI::tol_decay_rate)
-        .def_ro("level_shift", &SelectedCI::level_shift)
-        .def_ro("max_space", &SelectedCI::max_space)
-        .def_ro("max_cycle", &SelectedCI::max_cycle)
-        .def_ro("max_strings", &SelectedCI::max_strings)
-        .def("run", &run_ci<SelectedCI>, nb::arg("frame"),
+        .def_prop_ro(
+            "select_cutoff",
+            [](const SelectedCI& self) { return self.solver.select_cutoff; })
+        .def_prop_ro(
+            "ci_coeff_cutoff",
+            [](const SelectedCI& self) { return self.solver.ci_coeff_cutoff; })
+        .def_prop_ro("tol",
+                     [](const SelectedCI& self) { return self.solver.tol; })
+        .def_prop_ro(
+            "start_tol",
+            [](const SelectedCI& self) { return self.solver.start_tol; })
+        .def_prop_ro(
+            "tol_decay_rate",
+            [](const SelectedCI& self) { return self.solver.tol_decay_rate; })
+        .def_prop_ro(
+            "level_shift",
+            [](const SelectedCI& self) { return self.solver.level_shift; })
+        .def_prop_ro(
+            "max_space",
+            [](const SelectedCI& self) { return self.solver.max_space; })
+        .def_prop_ro(
+            "max_cycle",
+            [](const SelectedCI& self) { return self.solver.max_cycle; })
+        .def_prop_ro(
+            "max_strings",
+            [](const SelectedCI& self) { return self.solver.max_strings; })
+        .def("run", &SelectedCI::run<>, nb::arg("frame"),
              "Run fresh RHF and adaptive CI. Return a SelectedCIResult and "
              "publish the total in Frame units.");
 
@@ -1187,7 +1186,8 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_tot", &CCSDResult::e_tot)
         .def_ro("iterations", &CCSDResult::iterations)
         .def_ro("converged", &CCSDResult::converged);
-    using RestrictedCCSD = ATV::cpu::scf::CCSD<RHF>;
+    using RestrictedCCSD =
+        ReferenceRun<ATV::cpu::scf::CCSD<RHF>, MethodHandle<RHF>>;
     nb::class_<RestrictedCCSD>(
         m, "CCSD",
         "All-electron closed-shell CCSD. Disable DIIS for Jacobi updates.")
@@ -1195,16 +1195,20 @@ void bind_scf(nb::module_& m) {
             "__init__",
             [](RestrictedCCSD* self, MethodHandle<RHF>& rhf, bool diis,
                double tol, int max_iter) {
-                new (self) RestrictedCCSD(rhf.method, diis, 0, tol, max_iter);
+                new (self) RestrictedCCSD(rhf, diis, 0, tol, max_iter);
             },
             nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
             nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
-        .def_ro("diis", &RestrictedCCSD::diis)
-        .def_ro("tol", &RestrictedCCSD::tol)
-        .def_ro("max_iter", &RestrictedCCSD::max_iter)
+        .def_prop_ro(
+            "diis", [](const RestrictedCCSD& self) { return self.solver.diis; })
+        .def_prop_ro("tol",
+                     [](const RestrictedCCSD& self) { return self.solver.tol; })
+        .def_prop_ro(
+            "max_iter",
+            [](const RestrictedCCSD& self) { return self.solver.max_iter; })
         .def("converged",
-             [](const RestrictedCCSD& self) { return self.converged(); })
-        .def("run", &run_ci<RestrictedCCSD>, nb::arg("frame"),
+             [](const RestrictedCCSD& self) { return self.solver.converged(); })
+        .def("run", &RestrictedCCSD::run<>, nb::arg("frame"),
              "Run fresh RHF and CCSD. Return CCSDResult in Hartree and publish "
              "the total in Frame units.");
     bind_uccsd<Uccsd, MethodHandle<UHF>>(m, "UCCSD");
@@ -1461,13 +1465,10 @@ void bind_scf(nb::module_& m) {
             if (self.method.xc != ATV::cpu::xc::XCType::B2PLYP)
                 throw std::invalid_argument(
                     "b2plyp requires RKS with xc='B2PLYP'");
-            self.completed = false;
-            ATV::cpu::scf::MP2<RKS> mp2{self.method};
-            mp2.os_scale = mp2.ss_scale =
+            ReferenceRun<ATV::cpu::scf::MP2<RKS>, MethodHandle<RKS>> mp2(self);
+            mp2.solver.os_scale = mp2.solver.ss_scale =
                 ATV::cpu::xc::hybrid_pt2_fraction(self.method.xc);
-            auto result = run_ci(mp2, frame);
-            self.completed = true;
-            return result;
+            return mp2.run(frame);
         },
         nb::arg("frame"),
         "Solve closed-shell B2PLYP once and return an MP2Result in Hartree. "

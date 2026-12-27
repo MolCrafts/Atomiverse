@@ -1243,10 +1243,11 @@ print(q.sum(), spin.sum())  # approximately 1 e and 1 unpaired electron
 ```
 
 Each call computes two independent NumPy arrays from the current determinant.
-After a successful `scf.FCI(rhf).run(frame)`, `rhf.mulliken()` reads the RHF
-determinant even if you never called `rhf.run(frame)` separately.
-If an FCI calculation reuses `rhf` for another molecule, the next
-`rhf.mulliken()` uses the refreshed RHF reference for that molecule.
+Methods that run HF for you also refresh the reference. For example, after
+`scf.MP2(rhf).run(frame)`, `rhf.mulliken()` uses the RHF determinant for
+that frame, even if you never called `rhf.run(frame)` separately. The same
+applies to MP3, FCI, CASCI, SelectedCI, CCSD, RTTDHF and to UHF with UCCSD.
+If the run fails, `mulliken()` raises `RuntimeError` until a successful solve.
 The arrays you saved for water stay unchanged.
 
 A positive charge means an electron deficit. A negative spin population
