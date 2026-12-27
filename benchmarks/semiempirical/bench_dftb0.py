@@ -11,7 +11,7 @@ import numpy as np
 
 from benchmarks.framework.provenance import file_hash
 from benchmarks.framework.specification import Check, Method, Participant, Row, System
-from tools.tb_oracle.dftb0 import ARCHIVE, INPUTS, archived
+from tools.tb_oracle.dftb0 import ARCHIVE, INPUTS, archived, checked_release
 
 GEN_BOHR = 0.529177249
 ATV_BOHR = 1 / 1.8897261245650618
@@ -135,6 +135,7 @@ def oracle_adapter(row, system, participant, threads):
 
     sk = Path(os.environ["ATV_DFTBPLUS_SK_MIO"]).resolve()
     lib = Path(os.environ["DFTBPLUS_LIBRARY"]).resolve()
+    release = checked_release(lib.read_bytes())
     record = (ARCHIVE / "REFERENCE.md").read_text()
     for a in "HCNO":
         for b in "HCNO":
@@ -154,7 +155,7 @@ def oracle_adapter(row, system, participant, threads):
     weakref.finalize(work, calc.close)
     xyz = np.asarray(system.positions_angstrom) / GEN_BOHR
     pin = archived(system.id, len(xyz))
-    meta = dict(binary_sha256=file_hash(lib), threads=threads, reference="DFTB+ 26.1")
+    meta = dict(binary_sha256=file_hash(lib), threads=threads, reference=release)
 
     def run():
         with chdir(work.name):

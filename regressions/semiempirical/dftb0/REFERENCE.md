@@ -398,7 +398,11 @@ occupied products cost \(O(N^3)\) time with \(O(N^2)\) storage.
 The `dftb0` method in `benchmarks/semiempirical/bench_dftb0.py` covers
 `h2_074`, `h2_090`, `h2o`, `co` and `chno128`. Use the DFTB+ 26.1 Python
 package with `DFTBPLUS_LIBRARY` pointing to its shared library and
-`ATV_DFTBPLUS_SK_MIO` to the mio-1-1 directory. The three rows select
+`ATV_DFTBPLUS_SK_MIO` to the mio-1-1 directory. The library log reports the input
+parser version. To identify the solver, the adapter requires a single
+`release 26.1` marker in the shared library before recording its hash
+and release. Builds without that marker cannot supply this reference.
+The three rows select
 different outputs from the same workload. For a combined comparison run
 this from the repository root with both packages importable.
 

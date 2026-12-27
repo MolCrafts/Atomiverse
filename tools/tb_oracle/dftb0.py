@@ -8,6 +8,14 @@ INPUTS = Path(__file__).resolve().parent / "inputs/dftbplus/dftb0-analytic-force
 ARCHIVE = Path(__file__).resolve().parents[2] / "regressions/semiempirical/dftb0"
 
 
+def checked_release(data: bytes) -> str:
+    """Check the release marker embedded in the library or printed in a pin."""
+    versions = re.findall(rb"\brelease (\d+\.\d+)(?=\s|$)", data)
+    if versions != [b"26.1"]:
+        raise ValueError("expected a single DFTB+ 26.1 release marker")
+    return "DFTB+ " + versions[0].decode()
+
+
 def transcript(text: str, count: int) -> dict:
     """Read indexed gross charges and Cartesian forces in printed atomic units."""
     lines = [line.strip() for line in text.splitlines()]
@@ -16,11 +24,9 @@ def transcript(text: str, count: int) -> dict:
         (index,) = (i for i, line in enumerate(lines) if line.startswith(prefix))
         return index
 
+    checked_release(lines[unique("|  DFTB+ release")].encode())
     if (
-        not re.match(
-            r"\|\s+DFTB\+ release 26\.1(?:\s|$)", lines[unique("|  DFTB+ release")]
-        )
-        or lines[unique("Electronic solver:")].split(":")[1].strip()
+        lines[unique("Electronic solver:")].split(":")[1].strip()
         != "Relatively robust"
         or lines[unique("Non-SCC calculation")] != "Non-SCC calculation"
     ):

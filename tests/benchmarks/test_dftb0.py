@@ -1,14 +1,12 @@
 """DFTB0 catalogue, pin format and component gates."""
 
-import tomllib
-
 import numpy as np
 import pytest
 
-from benchmarks.__main__ import ROOT, methods
+from benchmarks.__main__ import catalog_check, methods
 from benchmarks.framework.comparison import compare_values
 from benchmarks.semiempirical.bench_dftb0 import SPEC, check_net_force
-from tools.tb_oracle.dftb0 import transcript
+from tools.tb_oracle.dftb0 import checked_release, transcript
 
 PIN = """|  DFTB+ release 26.1
 Electronic solver: Relatively robust
@@ -24,8 +22,9 @@ Total Forces
 
 
 def test_catalog_maps_each_observable():
-    assert [m for m in methods() if m.id == "dftb0"] == [SPEC]
-    catalog = tomllib.loads((ROOT / "benchmarks/roadmap.toml").read_text())
+    specs = methods()
+    assert [m for m in specs if m.id == "dftb0"] == [SPEC]
+    catalog = catalog_check(specs)
     mappings = {c["id"]: c["rows"] for c in catalog["capabilities"]}
     for row in SPEC.rows:
         assert mappings[row.capability] == [row.id]
@@ -36,6 +35,14 @@ def test_catalog_maps_each_observable():
         f"dftb0-{key}": key for key in ("energy", "charges", "forces")
     }
     assert all(len(row.systems) == 5 for row in SPEC.rows)
+
+
+def test_checked_release_requires_one_pinned_library_marker():
+    marker = b"\x00release 26.1 (conda build nompi 101)\x00"
+    assert checked_release(marker) == "DFTB+ 26.1"
+    for invalid in (b"", marker * 2, b"release 26.10 ", b"release 26.1.1 "):
+        with pytest.raises(ValueError):
+            checked_release(invalid)
 
 
 def test_transcript_keeps_hartree_and_signed_zeros():
