@@ -356,8 +356,7 @@ void bind_pw(nb::module_& m) {
                const Elements& elements) {
                 D2 model{scale, cutoff_bohr, {}};
                 for (const auto& [z, pair] : elements)
-                    model.elements.emplace(
-                        z, ATV::dispersion::D2Element{pair.first, pair.second});
+                    model.elements.try_emplace(z, pair.first, pair.second);
                 new (self) D2(std::move(model));
             },
             nb::kw_only(), nb::arg("scale") = ATV::pw::kD2PbeScale,

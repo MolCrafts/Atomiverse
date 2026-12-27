@@ -24,16 +24,18 @@ def replay(deck):
     fields = dict(re.findall(r"(\w+(?:\(\d+\))?)=([\d.]+)", text))
     species, geometry = text.split("ATOMIC_SPECIES\n")[1].split("CELL_PARAMETERS angstrom\n")
     cell, sites = geometry.split("ATOMIC_POSITIONS angstrom\n")
+    use_d2 = "vdw_corr='grimme-d2'" in text
     potentials = []
     elements = {}
     for i, line in enumerate(species.splitlines(), 1):
         symbol, _, filename = line.split()
         z = Z[symbol]
-        if symbol == "O":
+        if filename.endswith(".upf"):
             potentials.append(UpfPseudopotential(str(HERE.parents[2] / "tests/data/pw" / filename)))
         else:
-            potentials.append(GthPseudopotential(z, "GTH-PBE-q1" if z == 1 else "GTH-PBE-q4"))
-        if "vdw_corr='grimme-d2'" in text:
+            name = Path(filename).stem.removeprefix(f"{symbol}_").replace("_", "-")
+            potentials.append(GthPseudopotential(z, name))
+        if use_d2:
             elements[z] = (float(fields[f"london_c6({i})"]), float(fields[f"london_rvdw({i})"]))
 
     frame = molpy.Frame()
@@ -55,9 +57,9 @@ def replay(deck):
     pw = PW(potentials=potentials, ecut_ry=float(fields["ecutwfc"]), k_mesh=1,
             xc="PBE", dispersion=model)
     pw.fft_grid = tuple(int(fields[f"nr{i}"]) for i in range(1, 4))
-    pw.mix_beta = 0.3
+    pw.mix_beta = float(fields["mixing_beta"])
     pw.tol = 1e-9
-    pw.max_iter = 200
+    pw.max_iter = int(fields["electron_maxstep"])
     forces = np.asarray(pw.forces(frame)).ravel() * (0.529177210903 / 27.211386245988)
     result = pw.last_result
     if not result.converged:
@@ -73,13 +75,11 @@ if __name__ == "__main__":
     pins = oracle.load(HERE / "pins.jsonl")
     if {deck.stem for deck in decks} != CASES or pins.keys() != CASES:
         raise ValueError("expected the nine D2 decks and their QE pins")
-    records = {}
     with Path(sys.argv[1]).open("w") as output:
         for deck in decks:
-            record = replay(deck)
-            records[deck.stem] = record
-            print(json.dumps(record, allow_nan=False), file=output, flush=True)
+            print(json.dumps(replay(deck), allow_nan=False), file=output, flush=True)
 
+    records = oracle.load(sys.argv[1])
     report, passed = oracle.compare(records, pins)
     if not passed or sum(len(row["corrections"]) for row in report) != 7:
         raise ValueError(f"QE 7.6 total or correction mismatch: {report}")
