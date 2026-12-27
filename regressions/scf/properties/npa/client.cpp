@@ -1,8 +1,11 @@
 #include "atomiverse/cpu/scf/npa.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/uhf.h"
+#include "atomiverse/cpu/units/frame.h"
+#include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <stdexcept>
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -53,6 +56,30 @@ int main() {
     backend::UHF radical{BasisSet::STO3G, 5, 4, 0, 1e-12, 200},
         cation{BasisSet::STO3G, 5, 4, 1, 1e-12, 200};
     report("water", small, water);
+    // Repeat on the same non-native Frame. The second solve must replace
+    // every output, and a rejected input must leave those results intact.
+    auto repeated = water;
+    units::annotate(repeated, "real");
+    backend::NPA property{small};
+    property.run(repeated);
+    const auto first = repeated;
+    for (auto key : {kNpaPopulation, kNpaCharge, kNpaSpin})
+        repeated.span(key)[0] = -100;
+    property.run(repeated);
+    for (auto key : {kNpaPopulation, kNpaCharge, kNpaSpin})
+        if (!(std::abs(repeated.span(key)[0] - first.span(key)[0]) <= 1e-10))
+            throw std::runtime_error("NPA repeat changed the oxygen result");
+    const auto previous = repeated;
+    repeated.block("atoms").insert("unknown", {ColDType::Acc});
+    try {
+        property.run(repeated);
+        throw std::runtime_error("NPA accepted an unknown floating column");
+    } catch (const std::invalid_argument&) {
+        for (auto key : {kNpaPopulation, kNpaCharge, kNpaSpin})
+            for (int i = 0; i < repeated.nlocal(); ++i)
+                if (repeated.span(key)[i] != previous.span(key)[i])
+                    throw std::runtime_error("NPA lost previous results");
+    }
     report("polarized", polar, water);
     report("spherical", spherical, water);
     report("oh", radical, oh);

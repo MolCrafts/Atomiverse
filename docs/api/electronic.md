@@ -72,7 +72,9 @@ values. CUDA UHF also releases the converged reference after NPA.
 Call `uhf.run(frame)` again before a response calculation that needs it.
 
 Population and alpha minus beta spin are in electrons. Charge uses the
-Frame charge unit. A deficient overlap or an ambiguous shell partition
+Frame charge unit. Repeating NPA on the same Frame replaces all three
+columns after a successful solve, including when the geometry needs
+unit conversion. A deficient overlap or an ambiguous shell partition
 raises an exception. See the [tested bases and references](../roadmap/multiscale.md#1-atomic-charges).
 
 This CUDA example prints the oxygen charge of the OH doublet.

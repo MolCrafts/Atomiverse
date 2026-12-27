@@ -35,6 +35,10 @@ TEST(NpaBasis, PublishUpdatesScalarWriteBackColumnsInFrameUnits) {
         EXPECT_DOUBLE_EQ(frame.span(kNpaSpin)[1], 1 - a);
         EXPECT_NEAR(frame.span(kNpaCharge)[0], (1 - a) * 1.602176634e-19,
                     1e-33);
+        auto native = units::convert(frame, "electronic");
+        EXPECT_DOUBLE_EQ(native.span(kNpaPopulation)[0], a);
+        EXPECT_DOUBLE_EQ(native.span(kNpaSpin)[1], 1 - a);
+        EXPECT_DOUBLE_EQ(native.span(kNpaCharge)[0], 1 - a);
     }
 }
 
