@@ -376,6 +376,10 @@ NB_MODULE(_atomiverse, m) {
                     nb::ndarray<nb::numpy, const std::int32_t, nb::ndim<1>,
                                 nb::c_contig, nb::device::cpu>>
                     integer;
+                std::vector<
+                    nb::ndarray<nb::numpy, const std::uint64_t, nb::ndim<1>,
+                                nb::c_contig, nb::device::cpu>>
+                    topology;
                 ATV::cpu::internal::AtomViews views;
                 if (self.qm_mask
                     || (molrs::frame_has_block(*frame, "atoms")
@@ -383,12 +387,12 @@ NB_MODULE(_atomiverse, m) {
                             nb::module_::import_("molpy").attr("Frame")))) {
                     nb::object atoms = obj["atoms"];
                     const auto borrow =
-                        [&]<class View>(const char* key,
-                                        std::vector<View>& owners,
-                                        auto& columns) {
+                        []<class View>(nb::object& block, const char* key,
+                                       std::vector<View>& owners,
+                                       auto& columns) {
                             View view;
-                            if (nb::cast<bool>(atoms.attr("__contains__")(key))
-                                && nb::try_cast(atoms[key], view, false)) {
+                            if (nb::cast<bool>(block.attr("__contains__")(key))
+                                && nb::try_cast(block[key], view, false)) {
                                 columns.emplace(
                                     key, std::span(view.data(), view.size()));
                                 owners.push_back(std::move(view));
@@ -396,9 +400,14 @@ NB_MODULE(_atomiverse, m) {
                         };
                     for (const char* key : {"x", "y", "z", "vx", "vy", "vz",
                                             "fx", "fy", "fz", "mass", "charge"})
-                        borrow(key, real, views.real);
+                        borrow(atoms, key, real, views.real);
                     for (const char* key : {"tag", "ix", "iy", "iz"})
-                        borrow(key, integer, views.integer);
+                        borrow(atoms, key, integer, views.integer);
+                    if (molrs::frame_has_block(*frame, "bonds")) {
+                        nb::object bonds = obj["bonds"];
+                        for (const char* key : {"atomi", "atomj", "type_id"})
+                            borrow(bonds, key, topology, views.bonds);
+                    }
                 }
                 using ATV::cpu::internal::SpecialList;
                 auto special = SpecialList::build;

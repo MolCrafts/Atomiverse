@@ -167,10 +167,8 @@ rust::Vec<std::uint64_t> topology_column(const molrs::FrameRef& src,
     return values;
 }
 
-rust::Vec<std::uint64_t> endpoint_rows(const molrs::FrameRef& src,
-                                       const char* block, const char* key,
-                                       int n, std::size_t atoms) {
-    auto rows = topology_column(src, block, key, n);
+void check_endpoints(std::span<const std::uint64_t> rows, const char* block,
+                     const char* key, std::size_t atoms) {
     for (auto row : rows) {
         if (row >= atoms)
             throw std::runtime_error(
@@ -178,13 +176,13 @@ rust::Vec<std::uint64_t> endpoint_rows(const molrs::FrameRef& src,
                 + " atom row " + std::to_string(row)
                 + " is outside the atoms block; supply zero-based atom rows");
     }
-    return rows;
 }
 
 std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
                                   const char* key, int n,
                                   std::span<const TagInt> tags) {
-    const auto rows = endpoint_rows(src, block, key, n, tags.size());
+    const auto rows = topology_column(src, block, key, n);
+    check_endpoints({rows.data(), rows.size()}, block, key, tags.size());
     std::vector<TagInt> result;
     result.reserve(rows.size());
     for (auto row : rows)
@@ -375,9 +373,22 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     if (nb > 0) {
         // Molpy already gives us owner rows. Size the fresh Frame once,
         // then append in input order without resolving each tag back to a row.
-        const auto owners = endpoint_rows(src, "bonds", "atomi", nb, count);
-        const auto partners = endpoint_rows(src, "bonds", "atomj", nb, count);
-        const auto kind = topology_column(src, "bonds", "type_id", nb);
+        rust::Vec<std::uint64_t> owner_data, partner_data, kind_data;
+        const auto bond_column = [&](const char* key,
+                                     rust::Vec<std::uint64_t>& owned)
+            -> std::span<const std::uint64_t> {
+            const auto it = views.bonds.find(key);
+            if (it != views.bonds.end()
+                && it->second.size() == static_cast<std::size_t>(nb))
+                return it->second;
+            owned = topology_column(src, "bonds", key, nb);
+            return {owned.data(), owned.size()};
+        };
+        const auto owners = bond_column("atomi", owner_data);
+        const auto partners = bond_column("atomj", partner_data);
+        const auto kind = bond_column("type_id", kind_data);
+        check_endpoints(owners, "bonds", "atomi", count);
+        check_endpoints(partners, "bonds", "atomj", count);
         auto degrees = frame.span(kAtom_num_bond);
         int width = 0;
         for (auto row : owners)

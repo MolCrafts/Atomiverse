@@ -57,6 +57,19 @@ def test_run_rechecks_bond_tags_after_reordering_and_rejects_duplicates():
     assert frame.meta["energy"] == pytest.approx(3 * (np.sqrt(1.3125) - 1.2) ** 2)
 
 
+def test_run_rechecks_bond_endpoints_after_topology_edits():
+    frame = _frame("bonds")
+    driver = Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
+    driver.run(frame)
+    frame["bonds"].insert("atomj", np.array([2], dtype=np.uint64))
+    driver.run(frame)
+    assert frame["atoms"]["fx"][1] == 0
+    assert frame["atoms"]["fx"][2] != 0
+    frame["bonds"].insert("atomi", np.array([4], dtype=np.uint64))
+    with pytest.raises(RuntimeError, match="outside the atoms block"):
+        driver.run(frame)
+
+
 def test_run_preserves_signed_image_columns():
     frame = _frame("bonds")
     images = np.arange(-6, 6, dtype=np.int32).reshape(3, 4)

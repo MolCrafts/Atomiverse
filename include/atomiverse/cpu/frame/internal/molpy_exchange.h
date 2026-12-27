@@ -19,6 +19,7 @@ struct AtomViews {
     // Local direct bonded passes only read positions and topology. Existing
     // spectator columns can stay on the caller's Frame in the same units.
     bool direct_bonded = false;
+    std::unordered_map<std::string_view, std::span<const std::uint64_t>> bonds;
     std::unordered_map<std::string_view, std::span<const double>> real;
     std::unordered_map<std::string_view, std::span<const std::int32_t>> integer;
 };
