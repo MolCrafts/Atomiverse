@@ -75,10 +75,10 @@ class ExactJK {
     /// no bare Coulomb cache to read. Cached rows use the working AO basis.
     [[nodiscard]] std::optional<double> coulomb_cache_screening_bound() const;
 
-    /// Expand bare Coulomb ERIs [Ha], computing omitted Cartesian quartets.
+    /// Expand bare Coulomb ERIs [Ha] to (a,b,packed cd), completing Cartesian quartets.
     /// Return false without writing for screened spherical caches, absent
     /// caches or attenuated exchange.
-    bool expand_unscreened_coulomb(xt::xtensor<double, 4>& eri,
+    bool expand_unscreened_coulomb(xt::xtensor<double, 3>& eri,
                                    bool spherical) const;
 
     /// Frobenius bound on discarded Cartesian integrals of a bare cache.

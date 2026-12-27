@@ -317,7 +317,7 @@ std::optional<double> ExactJK::coulomb_cache_screening_bound() const {
     return pairs_.threshold * max_schwarz;
 }
 
-bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 4>& eri,
+bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri,
                                         bool spherical) const {
     if (!cached() || omega_ != 0)
         return false;
@@ -332,16 +332,20 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 4>& eri,
     if (!complete && spherical)
         return false;
     const auto n = static_cast<std::size_t>(n_);
-    eri.resize({n, n, n, n});
+    const auto pairs = n * (n + 1) / 2;
+    eri.resize({n, n, pairs});
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
     for (int i = 0; i < n_; ++i)
         for (int j = 0; j <= i; ++j) {
-            auto* row = &eri(i, j, 0, 0);
-            unpack_coulomb_cache_row(pair_index(i, j), row);
+            auto* row = &eri(i, j, 0);
+            const auto ab = pair_index(i, j);
+            std::copy_n(eri_.data() + pair_index(ab, 0), ab + 1, row);
+            for (auto cd = ab + 1; cd < pairs; ++cd)
+                row[cd] = eri_[pair_index(cd, ab)];
             if (i != j)
-                std::copy_n(row, n * n, &eri(j, i, 0, 0));
+                std::copy_n(row, pairs, &eri(j, i, 0));
         }
     if (complete)
         return true;
@@ -367,10 +371,9 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 4>& eri,
         visit_quartets(
             all, left,
             [&](int a, int b, int c, int d, double value) {
-                eri(a, b, c, d) = eri(b, a, c, d) = eri(a, b, d, c) =
-                    eri(b, a, d, c) = value;
-                eri(c, d, a, b) = eri(d, c, a, b) = eri(c, d, b, a) =
-                    eri(d, c, b, a) = value;
+                const auto ab = pair_index(a, b), cd = pair_index(c, d);
+                eri(a, b, cd) = eri(b, a, cd) = value;
+                eri(c, d, ab) = eri(d, c, ab) = value;
             },
             omitted, 0);
     return true;

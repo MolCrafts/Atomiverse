@@ -12,6 +12,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -33,16 +34,17 @@ namespace scf {
 /// convergence.
 struct CasscfCycle {
     /// @brief Validate the active space and copy the reference orbitals.
-    /// @param view Integral view with the ERI tensor materialized.
+    /// @param view Integral view with dense ERIs unless packed is supplied.
     /// @param det Converged closed-shell determinant.
     /// @param e_scf_ha SCF total energy [Hartree], stored for `e_corr`.
     /// @param ncas_in Active spatial orbitals (dimensionless).
     /// @param nelecas_in Active electrons (even, closed-shell).
+    /// @param packed Optional (a,b,triangular cd) ERIs [Ha] borrowed for the cycle.
     /// @throws std::invalid_argument on open-shell, missing ERI, or an
     ///         active space that does not fit the reference.
     CasscfCycle(const internal::IntegralView& view,
                 const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-                int nelecas_in);
+                int nelecas_in, std::span<const double> packed = {});
 
     /// @brief Apply the orbital step stored by the previous `gradient`.
     ///        The first call is the identity (`rotate_mo` with u = 1).
@@ -68,7 +70,11 @@ struct CasscfCycle {
     xt::xtensor<double, 4>
         g_mo; ///< (pk|ij), k,i,j in core or active during CASCI.
     // Sized once for the four AO-to-MO contractions.
+    std::span<const double> packed_eri;
     std::vector<double> first, second, third;
+    // Restore the symmetric AO pair in each contiguous triangular row.
+    void unpack_pairs(const double* source, double* dest,
+                      std::size_t rows) const;
     xt::xtensor<double, 4> ijkp;
     xt::xtensor<double, 2> h_eff;
     xt::xtensor<double, 4> g_act;

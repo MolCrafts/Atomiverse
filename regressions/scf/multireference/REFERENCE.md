@@ -646,7 +646,10 @@ so three AO indices contract into the core and active space first. For Cartesian
 orbitals, expand the RHF Coulomb cache and evaluate only the missing
 quartets (a discarded shell pair or a Schwarz product below the cutoff).
 This visits O(shell pairs²) bounds and restores all eight ERI permutations
-without repeating retained integrals. A screened spherical cache still
+without repeating retained integrals. Store (ab|cd) with c ≥ d through
+the first two contractions, using n² n(n+1)/2 values for n AOs. Restore
+the symmetric pair for the next contraction and expand the quarter
+transform only once for PT2. A screened spherical cache still
 requires the full working-basis transform.
 
 After convergence, diagonalize the inactive and external Fock blocks

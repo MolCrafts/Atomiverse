@@ -130,24 +130,31 @@ TEST(ExactJK, ExpandUnscreenedCoulombRestoresWorkingBasis) {
     auto reference = std::move(ints.ERI);
     ints.ERI = {};
     internal::ExactJK engine;
-    engine.prepare(ints.view(), 4000);
-    ASSERT_TRUE(
-        engine.expand_unscreened_coulomb(ints.ERI, ints.view().spherical()));
-    ASSERT_EQ(reference.shape(), ints.ERI.shape());
-    EXPECT_LT(xt::amax(xt::abs(reference - ints.ERI))(), 1e-12);
+    const auto n = reference.shape(0);
+    // The large cutoff deliberately omits nonzero Cartesian integrals.
+    for (double threshold : {1e-13, 0.2}) {
+        engine.prepare(ints.view(), 4000, false, 0, threshold);
+        xt::xtensor<double, 3> packed;
+        ASSERT_TRUE(engine.expand_unscreened_coulomb(packed, false));
+        ASSERT_EQ(packed.shape(), (std::array{n, n, n * (n + 1) / 2}));
+        for (std::size_t a = 0; a < n; ++a)
+            for (std::size_t b = 0; b < n; ++b)
+                for (std::size_t c = 0; c < n; ++c)
+                    for (std::size_t d = 0; d <= c; ++d)
+                        EXPECT_NEAR(packed(a, b, c * (c + 1) / 2 + d),
+                                    reference(a, b, c, d), 1e-12);
+    }
 }
 
-TEST(ExactJK, ExpandUnscreenedCoulombCompletesScreenedQuartets) {
-    internal::IntegralWorkspace ints(water(), BasisSet::STO3G, 0, true);
-    auto reference = std::move(ints.ERI);
-    ints.ERI = {};
+TEST(ExactJK, ExpandUnscreenedCoulombRejectsScreenedSphericalCache) {
+    internal::IntegralWorkspace ints(separated_water(), BasisSet::Def2SVP, 0,
+                                     false);
     internal::ExactJK engine;
-    engine.prepare(ints.view(), 4000, false, 0, 0.2);
-    ASSERT_FALSE(engine.expand_unscreened_coulomb(ints.ERI, true));
-    EXPECT_EQ(ints.ERI.size(), 0u);
-    ASSERT_TRUE(engine.expand_unscreened_coulomb(ints.ERI, false));
-    ASSERT_EQ(reference.shape(), ints.ERI.shape());
-    EXPECT_LT(xt::amax(xt::abs(reference - ints.ERI))(), 1e-12);
+    engine.prepare(ints.view(), 4000);
+    xt::xtensor<double, 3> packed;
+    ASSERT_TRUE(ints.view().spherical());
+    EXPECT_FALSE(engine.expand_unscreened_coulomb(packed, true));
+    EXPECT_EQ(packed.size(), 0u);
 }
 
 TEST(ExactJK, PrepareSizesCacheFromMemoryBudget) {

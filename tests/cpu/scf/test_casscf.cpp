@@ -31,6 +31,19 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
     cycle.casci();
     EXPECT_EQ(storage(), initial);
     EXPECT_NEAR(cycle.h_mo(0, 0), 1, 1e-14);
+    std::vector<double> packed;
+    for (int a = 0; a < 3; ++a)
+        for (int b = 0; b < 3; ++b)
+            for (int r = 0; r < 3; ++r)
+                for (int s = 0; s <= r; ++s)
+                    packed.push_back(ints.ERI(a, b, r, s));
+    CasscfCycle compact(ints.view(), det, 0, 1, 2, packed);
+    compact.casci();
+    EXPECT_LT(xt::amax(xt::abs(cycle.g_mo - compact.g_mo))(), 1e-14);
+    std::vector<double> expanded(cycle.first.size());
+    compact.unpack_pairs(compact.first.data(), expanded.data(), 6);
+    for (std::size_t i = 0; i < expanded.size(); ++i)
+        EXPECT_NEAR(expanded[i], cycle.first[i], 1e-14);
     auto full = ao2mo_full(ints.ERI, c, 3);
     for (int p = 0; p < 3; ++p)
         for (int q = 0; q < 2; ++q)

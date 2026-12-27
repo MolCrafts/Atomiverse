@@ -532,10 +532,10 @@ struct CASSCF<Method>::Loop {
 
         Hold(Loop& loop_in, const internal::IntegralView& ints,
              const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-             int nelecas_in)
+             int nelecas_in, std::span<const double> packed = {})
             : loop(&loop_in) {
-            loop->cycle = std::make_unique<CasscfCycle>(ints, det, e_scf_ha,
-                                                        ncas_in, nelecas_in);
+            loop->cycle = std::make_unique<CasscfCycle>(
+                ints, det, e_scf_ha, ncas_in, nelecas_in, packed);
         }
 
         ~Hold() {
@@ -780,15 +780,16 @@ NEVPT2Result NEVPT2<Method>::run(Frame& frame, int ncas, int nelecas) {
             "implemented (no fallback). Use RHF.");
     drive_converged(mf, frame, nullptr, "NEVPT2::run");
     const auto* cache = mf.post_hf_coulomb_cache_();
+    xt::xtensor<double, 3> packed;
     if (!cache
-        || !cache->expand_unscreened_coulomb(mf.ints_ERI_,
+        || !cache->expand_unscreened_coulomb(packed,
                                              mf.integral_view_().spherical()))
         mf.materialize_eri_();
     using Reference = CASSCF<Method>;
     Reference reference(mf, ncas, nelecas, std::max(mf.tol, 1e-8), 50);
     typename Reference::Loop::Hold hold(*reference.loop_, mf.integral_view_(),
                                         mf.determinant(), mf.energy(), ncas,
-                                        nelecas);
+                                        nelecas, packed.storage());
     auto& cycle = *reference.loop_->cycle;
     if (cycle.n_mo > 64)
         throw std::invalid_argument(

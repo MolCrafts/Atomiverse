@@ -128,10 +128,12 @@ double approx_hess(const xt::xtensor<double, 2>& F,
 
 CasscfCycle::CasscfCycle(const internal::IntegralView& view,
                          const SlaterDeterminant& det, double e_scf_ha,
-                         int ncas_in, int nelecas_in)
+                         int ncas_in, int nelecas_in,
+                         std::span<const double> packed)
     : ints(view), e_scf(e_scf_ha), ncas(ncas_in), nelecas(nelecas_in) {
     using Spin = SlaterDeterminant::Spin;
-    if (ints.ERI.size() == 0) {
+    packed_eri = packed;
+    if (packed.empty() && ints.ERI.size() == 0) {
         throw std::invalid_argument("casscf_energy: ERI is not materialized; "
                                     "call with compute_eri=true.");
     }
@@ -198,11 +200,13 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
     const auto ao = C.shape(0);
     if (ao == 0 || ao > std::numeric_limits<int>::max() / ao / ao)
         throw std::overflow_error("CASSCF: AO dimensions exceed BLAS range");
-    if (ints.ERI.shape() != std::array{ao, ao, ao, ao} || n > ao
-        || ints.Hcore.shape() != std::array{ao, ao})
+    const auto width = packed.empty() ? ao * ao : ao * (ao + 1) / 2;
+    if ((packed.empty() ? ints.ERI.shape() != std::array{ao, ao, ao, ao}
+                        : packed.size() != ao * ao * width)
+        || n > ao || ints.Hcore.shape() != std::array{ao, ao})
         throw std::invalid_argument("CASSCF: inconsistent AO dimensions");
-    first.resize(m * ao * ao * ao);
-    second.resize(m * ao * ao);
+    first.resize(m * ao * width);
+    second.resize(m * ao * ao + (packed.empty() ? 0 : m * width));
     third.resize(m * m * m * ao);
     ijkp.resize({m, m, m, n});
     g_mo.resize({n, m, m, m});
@@ -260,25 +264,41 @@ void CasscfCycle::rotate() {
     have_step = false;
 }
 
+void CasscfCycle::unpack_pairs(const double* source, double* dest,
+                               std::size_t rows) const {
+    const auto n = C.shape(0);
+    for (std::size_t row = 0; row < rows; ++row) {
+        for (std::size_t c = 0; c < n; ++c)
+            for (std::size_t d = 0; d <= c; ++d)
+                dest[c * n + d] = dest[d * n + c] = *source++;
+        dest += n * n;
+    }
+}
+
 void CasscfCycle::casci() {
     // The CI and generalized Fock use (pk|ij) with only p unrestricted.
     // Contract three leading AO indices into the core + active block,
     // then leave the full MO index contiguous for the last product.
     using linalg::internal::gemm;
     const int n = static_cast<int>(C.shape(0)), m = ncore + ncas;
-    const int cube = n * n * n;
+    const int width = packed_eri.empty() ? n * n : n * (n + 1) / 2;
+    const int cube = n * width;
     // Row-major C and Hcore appear transposed to column-major BLAS.
     // The first ERI buffer also fits the n x n_mo one-body intermediate.
     gemm('N', 'N', n_mo, n, n, 1, C.data(), n_mo, ints.Hcore.data(), n, 0,
          first.data(), n_mo);
     gemm('N', 'T', n_mo, n_mo, n, 1, first.data(), n_mo, C.data(), n_mo, 0,
          h_mo.data(), n_mo);
-    gemm('N', 'T', cube, m, n, 1, ints.ERI.data(), cube, C.data(), n_mo, 0,
-         first.data(), cube);
+    gemm('N', 'T', cube, m, n, 1,
+         packed_eri.empty() ? ints.ERI.data() : packed_eri.data(), cube,
+         C.data(), n_mo, 0, first.data(), cube);
     for (int i = 0; i < m; ++i) {
-        gemm('N', 'T', n * n, m, n, 1,
-             first.data() + static_cast<std::size_t>(i) * cube, n * n, C.data(),
-             n_mo, 0, second.data(), n * n);
+        auto* half = second.data() + (packed_eri.empty() ? 0 : m * n * n);
+        gemm('N', 'T', width, m, n, 1,
+             first.data() + static_cast<std::size_t>(i) * cube, width, C.data(),
+             n_mo, 0, half, width);
+        if (!packed_eri.empty())
+            unpack_pairs(half, second.data(), m);
         for (int j = 0; j < m; ++j)
             gemm('N', 'T', n, m, n, 1, second.data() + j * n * n, n, C.data(),
                  n_mo, 0,
