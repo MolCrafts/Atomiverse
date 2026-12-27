@@ -224,23 +224,6 @@ python -m benchmarks run --method rks --method uks --tier acceptance \
   --out /path/to/fresh/dft-acceptance
 ```
 
-The PBE0/def2-SVP energy row also exercises the 16-water chain in
-[`hf.json`](../systems/hf.json). Run it with both Python packages installed
-and a fresh output directory.
-
-```sh
-python -m benchmarks run --method rks --tier performance --system water_chain16 \
-  --threads 8 --repeats 1 --warmup 0 --timeout 300 --no-snapshot \
-  --out build/rks-chain16
-```
-
-This case calls `RKS.run(frame)` on 48 atoms (384 spherical AOs). It checks
-the Frame energy against the method total within 1e-10 Ha and compares the
-total with live PySCF within 1e-8 Ha. Both solvers must converge within 200
-cycles with energy and gradient tolerances of 1e-12 Ha and 1e-8.
-See the [reference record](../../regressions/scf/rks/REFERENCE.md) for the
-grid and direct J/K settings.
-
 The water row `rks.lsda.sto3g.energy` also compares `grid_electrons` and
 `grid_xc_hartree` with PySCF at the converged density. Absolute tolerances
 are 1e-8 electrons and 1e-8 Ha respectively.

@@ -66,6 +66,7 @@
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
+#include "atomiverse/cpu/dynamics/fix_viscous.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
@@ -234,6 +235,7 @@ struct MdHandle {
     template <typename Wall>
     void set_wall(Wall& wall) {
         require_configurable_("set_evaluator");
+        requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
         if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>) {
             if (!attached_springs_.insert(&wall).second)
                 throw std::invalid_argument(
@@ -586,6 +588,13 @@ struct MdHandle {
         auto frame = borrow_molpy_frame(frame_obj);
         if (charging_work)
             require_charging_work_inputs(*frame, driver.units().name());
+        if (requires_velocity_) {
+            for (const char* key : {"vx", "vy", "vz"})
+                if (!has_molpy_column(*frame, "atoms", key))
+                    throw std::invalid_argument(
+                        std::string("FixViscous: supply atoms.") + key
+                        + " in run units, even for zero velocity");
+        }
         if (requires_mass_ && !has_molpy_column(*frame, "atoms", "mass"))
             throw std::runtime_error(
                 "FixGravity requires atoms.mass in run units. Before run(), "
@@ -677,6 +686,7 @@ struct MdHandle {
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
     bool requires_mass_ = false;
+    bool requires_velocity_ = false;
     bool observe_charge_ = false;
 };
 
@@ -1608,6 +1618,17 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Viscous = cpu::md::FixViscous;
+    nb::class_<Viscous>(
+        m, "FixViscous",
+        "Add -gamma * velocity to each owned force. Gamma has units of "
+        "force per velocity. Optional scales map positive type_id values "
+        "to dimensionless factors. Supply vx, vy and vz, including zeros.")
+        .def(nb::init<double, const std::map<int, double>&>(), nb::arg("gamma"),
+             nb::arg("scales") = nb::dict())
+        .def_prop_ro("device", [](const Viscous&) { return "cpu"; });
+    md.def("set_evaluator", &MdHandle::set_wall<Viscous>, nb::arg("viscous"),
+           nb::keep_alive<1, 2>());
     using Spring = cpu::md::FixSpringSelf;
     nb::class_<Spring>(
         m, "FixSpringSelf",

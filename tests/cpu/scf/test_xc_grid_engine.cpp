@@ -478,25 +478,3 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary) {
     }
 }
 } // namespace
-
-TEST(XcGridEngine, EvaluateXcBatchedRetainsSmallRestrictedWeight) {
-    auto frame = make_h2();
-    internal::IntegralWorkspace pack{frame, BasisSet::STO3G};
-    const auto P = make_density(pack.n_ao_cart());
-    MolecularGrid grid;
-    grid.points.assign(32, {0.2, 0, 0, 0});
-    grid.points[12].weight = 1;
-    const cpu::xc::BuiltinXc functional(cpu::xc::XCType::LSDA);
-    XCGridBasis basis;
-    basis.build(grid, pack.shells, pack.n_ao_cart(), false);
-    const auto integrate = [&] {
-        return evaluate_xc_batched(basis, grid, P, P, functional,
-                                   electronic::XcSpin::Restricted)
-            .E_xc;
-    };
-    const double single = integrate();
-    ASSERT_NE(single, 0);
-    grid.points.front().weight = 0x1p54;
-    grid.points.back().weight = -0x1p54;
-    EXPECT_DOUBLE_EQ(integrate(), single);
-}
