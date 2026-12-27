@@ -15,6 +15,7 @@ FixGravity = _cpp.FixGravity
 FixLincs = _cpp.FixLincs
 FixOscillatingEfield = _cpp.FixOscillatingEfield
 FixRattle = _cpp.FixRattle
+FixSettle = _cpp.FixSettle
 FixShake = _cpp.FixShake
 FixSpringSelf = _cpp.FixSpringSelf
 FixViscous = _cpp.FixViscous

@@ -68,6 +68,7 @@
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
+#include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
@@ -258,6 +259,12 @@ struct MdHandle {
         require_configurable_("set_integrator");
         driver.set_integrator_ref(integrator);
         unmirrored_.push_back(integrator.name());
+    }
+
+    void set_settle(const cpu::md::FixSettle& fix) {
+        require_configurable_("set_observer");
+        unmirrored_.push_back(fix.name());
+        driver.set_observer(cpu::md::FixSettle(fix));
     }
 
     void set_sites(const cpu::md::VirtualSites& table) {
@@ -794,6 +801,16 @@ void bind_md(nb::module_& m) {
              nb::arg("bond_type"), nb::arg("length"))
         .def("constrain_angle", &cpu::task::FixRattleParams::constrain_angle,
              nb::arg("angle_type"), nb::arg("distance_13"));
+    nb::class_<cpu::md::FixSettle>(
+        m, "FixSettle",
+        "Analytic rigid water constraints. dt and distances use run units "
+        "(fs and angstroms in real units). Register disjoint waters with "
+        "equal hydrogen masses before set_observer copies the configuration.")
+        .def(nb::init<double, double, double>(), nb::arg("dt"),
+             nb::arg("d_oh") = 0.9572, nb::arg("d_hh") = 1.5139)
+        .def("add_water", &cpu::md::FixSettle::add_water, nb::arg("tag_O"),
+             nb::arg("tag_H1"), nb::arg("tag_H2"),
+             "Register oxygen and two hydrogens by stable atom tags.");
     nb::class_<cpu::task::FixLincsParams>(
         m, "FixLincs",
         "LINCS distance constraints (CPU): RATTLE's position and velocity "
@@ -1822,6 +1839,8 @@ void bind_md(nb::module_& m) {
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Elastance>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_settle, nb::arg("comp"),
+             "Copy the water list for local execution.")
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {
