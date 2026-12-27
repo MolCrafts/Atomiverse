@@ -11,6 +11,7 @@
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/xc_density.h"
+#include "internal/energy_sum.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -164,6 +165,7 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
     std::vector<std::vector<double>> Vt[2];
     for (int s = 0; s < nspin; ++s)
         Vt[s].assign(static_cast<std::size_t>(nt), {});
+    std::vector<internal::EnergySum> restricted_energy(restricted ? nt : 0);
     std::vector<double> e_t(nt, 0.0), na_t(nt, 0.0), nb_t(nt, 0.0);
     const int nblk = static_cast<int>(aog.blocks.size());
 
@@ -265,8 +267,12 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
             }
             functional.evaluate(batch, ATV::electronic::XcOrder::First, out);
 
+            if (restricted)
+                restricted_energy[tid].add_products(wt, w.f.data(), n);
+            else
+                for (int g = 0; g < ng; ++g)
+                    e_t[tid] += wt[g] * w.f[g];
             for (int g = 0; g < ng; ++g) {
-                e_t[tid] += wt[g] * w.f[g];
                 na_t[tid] += wt[g] * ra[g];
                 nb_t[tid] += wt[g] * rb[g];
             }
@@ -325,14 +331,20 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
     }
 
     XCGridResult result;
+    internal::EnergySum energy;
     result.E_xc = 0.0;
     result.n_alpha_integrated = 0.0;
     result.n_beta_integrated = 0.0;
     for (int t = 0; t < nt; ++t) {
-        result.E_xc += e_t[t];
+        if (restricted)
+            energy.add(restricted_energy[t].value());
+        else
+            result.E_xc += e_t[t];
         result.n_alpha_integrated += na_t[t];
         result.n_beta_integrated += nb_t[t];
     }
+    if (restricted)
+        result.E_xc = energy.value();
     for (int s = 0; s < nspin; ++s) {
         xt::xtensor<double, 2> V = xt::zeros<double>({Ns, Ns});
         for (int t = 0; t < nt; ++t)

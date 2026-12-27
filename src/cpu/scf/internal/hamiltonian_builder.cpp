@@ -24,7 +24,8 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
                                  int n_angular, const MolecularGrid* fixed_grid,
                                  RI ri, AuxBasis aux_basis, Coulomb coulomb,
                                  int cfmm_order, double cfmm_threshold,
-                                 double max_memory_mb, bool mpi) {
+                                 double max_memory_mb, bool mpi,
+                                 bool restricted) {
     // New geometry: invalidate the AO-on-grid cache so the first KS step()
     // rebuilds Phi/dPhi against the grid built below.
     xc_basis_.built = false;
@@ -45,8 +46,14 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
     ri_ = ri;
     // Every exact Coulomb build (Direct and the CFMM near field) uses the one
     // exact engine. Exchange-only use under RI::J is prepared on first need.
-    if (ri_ == RI::None)
-        exact_.prepare(integrals, memory_mb_, mpi_);
+    if (ri_ == RI::None) {
+        // Screening each density increment at 1e-13 can move the RKS
+        // Coulomb trace by more than a 1e-12 Ha convergence threshold.
+        if (restricted && !is_hf)
+            exact_.prepare(integrals, memory_mb_, mpi_, 0.0, 1e-15);
+        else
+            exact_.prepare(integrals, memory_mb_, mpi_);
+    }
     if (ri_ != RI::None) {
         if (integrals.shells.empty())
             throw std::runtime_error(
