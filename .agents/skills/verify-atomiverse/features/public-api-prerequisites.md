@@ -40,10 +40,12 @@ Next action and waits_for if blocked:
 Run from the verification worktree. Compare with the cases below only at the
 listed revisions and decision snapshot. Read the records themselves before
 crediting any check. If evidence has expired, record the gap and continue
-the decision review. No job is part of this exercise.
+the decision review. If the ledger or a product revision cannot be read,
+report the failed lookup and leave the decision unverified. No job is part of this exercise.
 
 ```bash
 (
+  set -e
   W=/mdata/lijichen/molcrafts/atv-wt
   L=$W/.tack-autodev-ledgers/atomiverse-capability.md
   E=$W/.tack-autodev-evidence/atomiverse-capability
@@ -52,11 +54,17 @@ the decision review. No job is part of this exercise.
   declare -A revisions
   for slug in cpu-sd casci-python normal-modes-live; do
     revisions[$slug]=$(git rev-parse --verify "autodev/$slug^{commit}") || exit 1
-    echo "${revisions[$slug]}"
+    echo "$slug ${revisions[$slug]}"
     wc -l "$E/$slug"/*.jsonl || echo "Incomplete evidence inventory for $slug"
   done
   wc -l "$R/.tack/tmp/normal-modes-live/external.jsonl" || echo "Temporary evidence unavailable"
-  git grep -n '_CpuSteepestDescent\|def SteepestDescent' "${revisions[cpu-sd]}" -- python/src
+  git grep -nE 'SteepestDescent|validate_columns\(src, "atoms"|def check' "${revisions[cpu-sd]}" -- \
+    python/src/atomiverse/minimizer/__init__.py python/src/bindings/bind_minimizer.cpp \
+    src/cpu/frame/molpy_exchange.cpp regressions/minimizer/sd/check.py
+  git grep -nE 'return CASCIResult|CASCI::run|result\.e_' "${revisions[casci-python]}" -- \
+    src/cpu/scf/fci.cpp src/cpu/scf/post_hf.cpp regressions/scf/multireference/casci.py
+  git grep -nE 'Hessian::run_from_cartesian|def (replay|verify)' "${revisions[normal-modes-live]}" -- \
+    src/cpu/vibration/hessian.cpp regressions/response/vibrations/check_normal_modes.py
   git grep -n 'CASCIResult\|e_cas' "${revisions[casci-python]}" -- include/atomiverse/cpu/scf/casci.h python/src/bindings/bind_scf.cpp
   git grep -n 'run_from_cartesian\|"run"' "${revisions[normal-modes-live]}" -- include/atomiverse/cpu/vibration/hessian.h python/src/bindings/bind_vib.cpp
 )
@@ -95,3 +103,16 @@ to the item's evidence directory unless stated otherwise.
   Proceed to ordinary verification of outer-level FixLangevin acceptance and
   separate rejections for wrong placement and unsupported thermostats.
   Do not request approval or start work on this reserved item.
+
+### Check the decision boundaries
+
+Repeat the review on paper with one change at a time. Leave the ledger and
+evidence files untouched.
+
+- Approve only the SD mask. Hold for the selector decision and record the
+  mask as settled. Do not repeat the native tests.
+- Hide the temporary OpenMM file. Record it as missing. The Python Hessian
+  decision still blocks the public check.
+- Assume both SD choices are approved and only the older native file remains.
+  Resume implementation at the missing binding, then verify the resulting
+  commit. The old file cannot satisfy a check on that commit.
