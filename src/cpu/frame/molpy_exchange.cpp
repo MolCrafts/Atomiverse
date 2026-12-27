@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/units/frame.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -50,11 +51,13 @@ void validate_columns(const molrs::FrameRef& src, const char* block,
     }
 }
 
-void validate_exchange_schema(const molrs::FrameRef& src) {
+void validate_exchange_schema(const molrs::FrameRef& src,
+                              std::span<const std::string_view> elsewhere) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
-                      {"atoms", "bonds", "angles", "dihedrals", "impropers"}))
+                      {"atoms", "bonds", "angles", "dihedrals", "impropers"})
+            && std::ranges::find(elsewhere, block) == elsewhere.end())
             throw std::runtime_error("cpu::from_molpy: unsupported block '"
                                      + block + "'");
     }
@@ -202,9 +205,9 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 
 } // namespace
 
-Frame internal::materialize(const molrs::FrameRef& src,
-                            EmptyHost empty_host) try {
-    validate_exchange_schema(src);
+Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
+                            std::span<const std::string_view> elsewhere) try {
+    validate_exchange_schema(src, elsewhere);
     auto x = require_f64(src, "atoms", "x", empty_host);
     auto y = require_f64(src, "atoms", "y", empty_host);
     auto z = require_f64(src, "atoms", "z", empty_host);
@@ -356,8 +359,9 @@ Frame internal::materialize(const molrs::FrameRef& src,
     throw std::runtime_error(std::string("cpu::from_molpy: ") + e.what());
 }
 
-Frame from_molpy(const molrs::FrameRef& src) {
-    return internal::materialize(src, internal::EmptyHost::reject);
+Frame from_molpy(const molrs::FrameRef& src,
+                 std::span<const std::string_view> elsewhere) {
+    return internal::materialize(src, internal::EmptyHost::reject, elsewhere);
 }
 
 Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
@@ -365,8 +369,9 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
 }
 
 Frame from_molpy_for_run(const molrs::FrameRef& src,
-                         std::string_view target_profile) {
-    auto work = from_molpy(src);
+                         std::string_view target_profile,
+                         std::span<const std::string_view> elsewhere) {
+    auto work = from_molpy(src, elsewhere);
     // The materializer requires a source declaration; matching run units
     // avoid a second traversal of the newly materialized buffers.
     if (ATV::units::has_frame_units(work)

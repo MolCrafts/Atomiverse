@@ -107,6 +107,9 @@ marginal endpoints. This is a stability condition, not an accuracy target:
 the numerical frequency $\widetilde\omega$ can be wrong well before the
 trajectory becomes unstable. Refine the step for the observable being measured.
 
+The same limit holds for an elastic solid that moves with the atoms, see
+[atoms on a solid](../user-guide/finite-elements.md#tie-atoms-to-a-moving-solid).
+
 ## Boundaries and cutoffs
 
 In a cubic periodic cell of edge $L$, the usual single-image treatment of a

@@ -246,12 +246,19 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PhononDispersion",
         "PhononDispersionResult",
         "StaticProblem",
+        "LinearSegment",
         "LinearTetrahedron",
         "QuadraticTetrahedron",
+        "LinearHexahedron",
+        "QuadraticHexahedron",
+        "AxialBar",
         "Elasticity",
         "Conduction",
         "ConjugateGradient",
         "BandCholesky",
+        "ContinuumTie",
+        "ElasticSolid",
+        "add_ties",
         # Force-field catalogue growth (spec py-pair-styles): six pair
         # styles and four bonded styles, all unconditional — they are
         # plain `cpu/potentials/` components with no build flag of their
@@ -435,7 +442,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 173
+        assert len(_CANONICAL_ALL) == 180
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
