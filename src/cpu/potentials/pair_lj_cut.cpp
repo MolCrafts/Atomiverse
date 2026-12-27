@@ -320,6 +320,17 @@ struct LJCutSimdKernel : LJCutKernel {
         return t;
     }
 
+    using Batch = xsimd::batch<double>;
+    std::pair<Batch, Batch> masked_term(Batch r2) const {
+        const auto mask = r2 < Batch(rc_sq);
+        const Batch inv = Batch(1.) / xsimd::select(mask, r2, Batch(1.));
+        const Batch r6 = inv * inv * inv * Batch(sig6);
+        const Batch force = Batch(eps24) * inv * (Batch(2.) * r6 * r6 - r6);
+        const Batch energy = Batch(eps4) * (r6 * r6 - r6) - Batch(vshift);
+        return {xsimd::select(mask, force, Batch(0.)),
+                xsimd::select(mask, energy, Batch(0.))};
+    }
+
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
@@ -353,8 +364,47 @@ struct LJCutSimdKernel : LJCutKernel {
         double* __restrict fx_rows = rows.fx;
         double* __restrict fy_rows = rows.fy;
         double* __restrict fz_rows = rows.fz;
-        double energy = acc.energy;
-        for (auto k = begin; k < end; ++k) {
+        // Batch across short rows. A centre can occur more than once in
+        // a batch, so keep the Newton updates in pair order.
+        constexpr auto W = Batch::size;
+        Batch sum(0.);
+        auto k = begin;
+        for (; end - k >= W; k += W) {
+            alignas(64) double dx[W], dy[W], dz[W], scale[W];
+            for (std::size_t lane = 0; lane < W; ++lane) {
+                const auto [i, j] = short_pairs[k + lane];
+                dx[lane] = double(px[i]) - px[j];
+                dy[lane] = double(py[i]) - py[j];
+                dz[lane] = double(pz[i]) - pz[j];
+            }
+            const Batch x = Batch::load_aligned(dx),
+                        y = Batch::load_aligned(dy),
+                        z = Batch::load_aligned(dz);
+            const auto [force, energy] = masked_term(x * x + y * y + z * z);
+            sum += energy;
+            if (!do_forces && !Virial)
+                continue;
+            force.store_aligned(scale);
+            for (std::size_t lane = 0; lane < W; ++lane) {
+                const auto [i, j] = short_pairs[k + lane];
+                const double fx = scale[lane] * dx[lane],
+                             fy = scale[lane] * dy[lane],
+                             fz = scale[lane] * dz[lane];
+                if (do_forces) {
+                    fx_rows[i] += fx;
+                    fx_rows[j] -= fx;
+                    fy_rows[i] += fy;
+                    fy_rows[j] -= fy;
+                    fz_rows[i] += fz;
+                    fz_rows[j] -= fz;
+                }
+                if constexpr (Virial)
+                    acc.virial.add_pair(dx[lane], dy[lane], dz[lane], fx, fy,
+                                        fz);
+            }
+        }
+        double energy = acc.energy + xsimd::reduce_add(sum);
+        for (; k < end; ++k) {
             const auto [i, j] = short_pairs[k];
             const double dx = double(px[i]) - px[j];
             const double dy = double(py[i]) - py[j];
@@ -450,29 +500,8 @@ struct LJCutSimdKernel : LJCutKernel {
                 batch_t v_dx = v_xi - v_xj;
                 batch_t v_dy = v_yi - v_yj;
                 batch_t v_dz = v_zi - v_zj;
-                // r2 with parenthesized addition tree to keep order
-                // matching scalar `(dx*dx + dy*dy) + dz*dz`.
-                batch_t v_dxsq = v_dx * v_dx;
-                batch_t v_dysq = v_dy * v_dy;
-                batch_t v_dzsq = v_dz * v_dz;
-                batch_t v_r2 = (v_dxsq + v_dysq) + v_dzsq;
-
-                // Cutoff mask. Lanes outside the cutoff get fpair=0 so
-                // they contribute nothing to forces / energy / virial.
-                auto mask = v_r2 < v_rc_sq;
-                // Guard against r2 == 0 (would-be NaN from 1/r2). All
-                // lanes inside the cutoff are guaranteed > 0 (no atom
-                // self-pair in the half list); padding lanes outside
-                // cutoff are masked anyway. We replace masked-out r2 with
-                // 1.0 to keep the divide finite.
-                batch_t v_r2_safe = xsimd::select(mask, v_r2, v_one);
-
-                batch_t v_r2inv = v_one / v_r2_safe;
-                batch_t v_r6inv = ((v_r2inv * v_r2inv) * v_r2inv) * v_sig6;
-                batch_t v_fpair =
-                    v_eps24 * v_r2inv * (v_two * v_r6inv * v_r6inv - v_r6inv);
-                v_fpair = xsimd::select(mask, v_fpair, v_zero);
-
+                const auto [v_fpair, v_epair] =
+                    masked_term(v_dx * v_dx + v_dy * v_dy + v_dz * v_dz);
                 batch_t v_fxp = v_fpair * v_dx;
                 batch_t v_fyp = v_fpair * v_dy;
                 batch_t v_fzp = v_fpair * v_dz;
@@ -491,11 +520,7 @@ struct LJCutSimdKernel : LJCutKernel {
                     acc_vxz = acc_vxz + v_dx * v_fzp;
                     acc_vyz = acc_vyz + v_dy * v_fzp;
                 }
-                acc_e = acc_e
-                        + xsimd::select(mask,
-                                        v_eps4 * (v_r6inv * v_r6inv - v_r6inv)
-                                            - v_vshift,
-                                        v_zero);
+                acc_e += v_epair;
 
                 // Newton 3rd-law scatter to j (random index) stays scalar;
                 // masked lanes have fxp=0 so the subtract is a harmless no-op.
