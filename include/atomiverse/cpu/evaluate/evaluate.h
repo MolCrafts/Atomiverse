@@ -77,7 +77,7 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
 #ifdef ATV_HAS_MOLPY
-#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
 
 namespace ATV {
@@ -88,8 +88,11 @@ namespace internal {
 // Only the native pass may release the Python GIL. Keep the import and
 // writeback together so both entry points preserve molpy's row-based topology.
 template <class Pass>
-void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass) {
-    auto work = from_molpy_for_run(frame, units);
+void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
+                    bool qm_mask = false, const AtomViews& views = {}) {
+    auto work =
+        materialize(frame, EmptyHost::reject, {}, units, {}, FixedAtoms::reject,
+                    SpecialList::build, qm_mask, views);
     const int n = work.nlocal();
     std::vector<TagInt> tags(n);
     if (n)

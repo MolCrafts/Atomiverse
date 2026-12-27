@@ -1,0 +1,7 @@
+chapter = "optimization.md"
+label = "Mass-weighted steepest descent"
+scope = "Fixed-cell public C++ Minimize with fixed steps and optional single-rank fixed atoms."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic trajectories and OpenMM pins in regressions/minimizer/sd and regressions/minimizer/fixed-atom. Standalone CPU comparison in benchmarks/compare/sd-openmm."

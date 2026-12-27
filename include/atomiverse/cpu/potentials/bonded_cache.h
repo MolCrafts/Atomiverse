@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/communication/domain.h"
@@ -52,9 +53,6 @@ struct BondedTupleCache {
     /// @brief Tuples dropped at the last rebuild (partner outside halo).
     std::uint64_t dropped_at_build = 0;
 
-    /// @brief A resolved bond lacked coefficients at the last rebuild.
-    bool invalid_bond_type = false;
-
     /// @brief True when the cache must be rebuilt before use.
     /// @param ctx Launch context (reads `dd` generation counters).
     bool stale(const cpu::LaunchContext& ctx) const {
@@ -73,23 +71,24 @@ struct BondedTupleCache {
 
     /// @brief Fail together before any rank computes an incomplete force field.
     /// Called by every rank even when its cache has no local tuples.
-    void require_complete(const cpu::LaunchContext& ctx,
-                          const char* kernel) const {
-        // Reduce both failures together, giving invalid input precedence.
-        enum { complete, missing_partner, invalid_type };
-        int error = invalid_bond_type  ? invalid_type
-                    : dropped_at_build ? missing_partner
-                                       : complete;
+    void require_complete(const cpu::LaunchContext& ctx, const char* kernel,
+                          std::string_view invalid = {}) const {
+        // Give malformed topology priority over missing partners in the same reduction.
+        enum : int { complete, missing_partner, invalid_topology };
+        int failure = dropped_at_build ? missing_partner : complete;
+        if (!invalid.empty())
+            failure = invalid_topology;
 #ifdef ATV_HAS_MPI
         if (multi_rank_dd(ctx.runtime))
-            MPI_Allreduce(MPI_IN_PLACE, &error, 1, MPI_INT, MPI_MAX,
+            MPI_Allreduce(MPI_IN_PLACE, &failure, 1, MPI_INT, MPI_MAX,
                           ctx.runtime.md.dd->cart_comm);
 #endif
-        if (error == invalid_type)
-            throw std::invalid_argument(
-                std::string(kernel)
-                + " needs matching coefficients for every raw bond type");
-        if (error == missing_partner)
+        if (failure == invalid_topology)
+            throw std::runtime_error(std::string(kernel) + ": "
+                                     + (invalid.empty()
+                                            ? "invalid topology on another rank"
+                                            : std::string(invalid)));
+        if (failure == missing_partner)
             throw std::runtime_error(
                 std::string(kernel)
                 + ": bonded partner is absent from owned/ghost rows; "
@@ -102,7 +101,6 @@ struct BondedTupleCache {
         flat.shrink_to_fit();
         rows = 0;
         dropped_at_build = 0;
-        invalid_bond_type = false;
         built_ = false;
         frame_ = nullptr;
     }

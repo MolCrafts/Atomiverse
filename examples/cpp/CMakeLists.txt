@@ -28,3 +28,7 @@ atv_add_example(09_pw                     ATV_BUILD_PW ATV_BUILD_EVALUATE)
 atv_add_example(10_gpw                    ATV_BUILD_GPW ATV_BUILD_EVALUATE)
 atv_add_example(11_am1                    ATV_BUILD_SEMIEMPIRICAL
                                           ATV_BUILD_MINIMIZER ATV_BUILD_EVALUATE)
+atv_add_example(12_continuum_1d           ATV_BUILD_MD ATV_BUILD_POTENTIALS
+                                          ATV_BUILD_FEM)
+atv_add_example(13_continuum_3d           ATV_BUILD_MD ATV_BUILD_POTENTIALS
+                                          ATV_BUILD_FEM)

@@ -8,6 +8,7 @@
 
 #ifdef ATV_HAS_HF
 
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -20,6 +21,18 @@
 #include "../../../examples/extensions/xc/scaled_slater.h"
 
 using namespace ATV;
+
+TEST(TDA, ForcesRejectsInvalidArgumentsBeforeReference) {
+    cpu::Frame frame;
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::scf::TDA<cpu::scf::RHF> td{rhf};
+    EXPECT_THROW(td.forces(frame, -1), std::invalid_argument);
+    EXPECT_THROW(td.forces(frame, std::numeric_limits<int>::max()),
+                 std::invalid_argument);
+    EXPECT_THROW(td.forces(frame, 0, 0, false), std::invalid_argument);
+    rhf.periodic = true;
+    EXPECT_THROW(td.forces(frame), std::invalid_argument);
+}
 
 // The range-separated guard fires before the missing-reference check (an
 // unrun method would otherwise throw runtime_error).
@@ -59,8 +72,10 @@ TEST(TDA, RunRejectsReferenceThatHasNotRun) {
     EXPECT_THROW((cpu::scf::TDA<cpu::scf::UHF>{uhf}.run(1)),
                  std::runtime_error);
     cpu::scf::RKS pbe(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE);
-    EXPECT_THROW((cpu::scf::TDA<cpu::scf::RKS>{pbe}.run(1)),
-                 std::runtime_error);
+    using cpu::scf::ExcitationChannel;
+    for (auto ch : {ExcitationChannel::singlet, ExcitationChannel::triplet})
+        EXPECT_THROW((cpu::scf::TDA<cpu::scf::RKS>{pbe}.run(1, ch)),
+                     std::runtime_error);
 }
 
 TEST(TDDFT, RunRejectsRangeSeparatedHybridBeforeReference) {

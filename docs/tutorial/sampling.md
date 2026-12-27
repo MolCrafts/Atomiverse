@@ -34,6 +34,43 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 - Regression reports: [method catalog](methods/catalog.md) (search `umbrella`,
   `metad`, `wham`, `gcmc`, `remd`).
 
+## Continuing a canonical chain
+
+Use zero trials to score the initial state. The first call reads the Frame.
+Later calls write results into the supplied Frame and continue from the
+last accepted state, even if you edit or replace the Frame. Construct a
+fresh MC handle to start from new coordinates.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([7, 31], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+for axis, values in zip("xyz", ([1.25, 0.25], [4., 4.5], [4., 4.25])):
+    atoms.insert(axis, np.array(values))
+    atoms.insert("i" + axis, np.zeros(2, dtype=np.int32))
+frame["atoms"] = atoms
+
+mc = av.MC(0.5, 290417, units="lj")
+mc.set_neighbor(av.NeighborList(3, 0.3))
+mc.set_evaluator(av.PairLJCut(1, 1, 3, energy_shift=True))
+mc.set_mover(av.TranslateMove(2))
+for trials in (0, 1, 1):
+    mc.run(frame, trials)
+    print(mc.attempts(), mc.accepts(), mc.current_energy(), frame["atoms"]["ix"])
+```
+
+A rejected translation increments attempts and restores the coordinates
+and periodic images. To measure forces and virial, use Evaluate on a
+copy of the resolved state. MC requests energy only.
+
 ## Mixing polymer moves
 
 Pass one `MoveSelector` to `set_mover`. Each `add(mover, weight)` gives a
@@ -73,8 +110,22 @@ selection. The ensemble temperature controls the final Metropolis test.
 | `ConRotMove` | Eight consecutive tags with a branch-free moving interior. Change one driver torsion, solve five dependent torsions, and hold the two tags at each end fixed. |
 | `ParallelRotationMove` | Six consecutive tags. Change one driver torsion and solve three dependent torsions. Translate the outgoing tail while preserving its orientation. |
 | `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Use it for a bond-only model that permits chain lengths to fluctuate. |
-| `AtomIdentityExchangeMove` | Fixed list of pairs of unbonded atom tags. Swap their spatial sites at fixed composition. |
+| `AtomIdentityExchangeMove` | Swap the sites of two unbonded atoms or two equivalent terminal atoms at fixed composition. |
 | `VolumeMove` | Isotropic box rescaling for NPT. Use Cartesian particles with compatible molecular geometry. |
+
+For a branched chain, `PivotMove(paths=[(42, 18)], max_angle=math.pi)`
+keeps tag 42 fixed and rotates the entire fragment reached through tag 18.
+The mover follows bonds across periodic boundaries. Keep each bond shorter
+than half the box length so its image stays unambiguous. Supply topology
+as row indices in the Frame and use stable atom tags for the path.
+The runnable example in `regressions/mc/polymer-pivot-proof/replay.py`
+shows how to check wrapped coordinates, image counters and rejected moves.
+Run it from the repository root with the matching Python packages installed.
+
+```sh
+case_dir=regressions/mc/polymer-pivot-proof
+OMP_NUM_THREADS=1 python3 "$case_dir/replay.py" "$case_dir/pin.jsonl"
+```
 
 Both CBMC movers grow the segment one bead at a time. Each candidate uses
 full-frame energy with a provisional completion of the ungrown tail. The
@@ -137,6 +188,95 @@ bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
 specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
+
+### Try a local closure move
+
+For a linear chain, supply eight consecutive tags to `ConRotMove` or six
+to `ParallelRotationMove`. This example uses the default zero-based tags.
+The first move holds the two beads at each end fixed. The second translates
+the outgoing chain without rotating it.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+xyz = np.array([
+    [4, 4, 4], [5, 4, 4], [5, 5, 4.125], [6, 5, 4],
+    [6, 6, 4], [6, 6, 5], [7, 6, 5], [7, 7, 5],
+], dtype=float)
+atoms = molpy.Block()
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+atoms.insert("mass", np.ones(8))
+bonds = molpy.Block()
+bonds.insert("atomi", np.arange(7, dtype=np.uint32))
+bonds.insert("atomj", np.arange(1, 8, dtype=np.uint32))
+bonds.insert("type_id", np.zeros(7, dtype=np.uint32))
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(30.0)
+frame.meta["units_style"] = "lj"
+frame["atoms"], frame["bonds"] = atoms, bonds
+
+mc = av.MC(1.0, seed=1, units="lj")
+mc.set_evaluator(av.BondHarmonic([0.75], [1.0]))
+mc.set_mover(av.ConRotMove(paths=[list(range(8))], max_angle=0.2))
+mc.run(frame, 1)
+print(mc.attempts(), mc.attempts("displace"), mc.accepts("displace"))
+```
+
+To try parallel rotation, replace the mover with
+`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01)`.
+Both movers follow one local root. They do not enumerate every solution.
+Even at equal energy, a proposed displacement is accepted with probability
+`min(1, D_old / D_new)`, where `D` is the absolute determinant of the
+closure derivatives with respect to the dependent torsions. Failed closure
+counts as an attempt without a displacement. A rejected displacement restores
+the accepted coordinates and energy.
+
+## Exchange terminal sites
+
+Pass a fixed list of tag pairs. Each tag must identify exactly one owned
+atom. The mover rebuilds the tag index from the frame at setup, so a
+partially populated index is valid. Each trial draws one entry uniformly and
+swaps the two positions and all three image flags. Tags, types, species,
+masses, charges and bonds stay on their original rows. Each terminal must
+have exactly one bond to the same third atom, with matching bond types.
+Two unbonded atoms also qualify. Neither selected atom may occur in an
+angle, dihedral or improper. An invalid selection raises an error before
+the swap.
+
+Here the two bond lengths exchange places, so the harmonic energy stays
+at 2 eV and the move is accepted. Adding a field or other interactions can
+change the energy and the Metropolis acceptance probability.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
+atoms.insert("mass", np.array([1., 12., 2.]))
+atoms.insert("x", np.array([2., 4., 5.]))
+atoms.insert("y", np.full(3, 4.))
+atoms.insert("z", np.full(3, 4.))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1], dtype=np.uint32))
+bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
+bonds.insert("type_id", np.zeros(2, dtype=np.uint32))
+frame["bonds"] = bonds
+
+mc = av.MC(300., 42, units="metal")
+mc.set_mover(av.AtomIdentityExchangeMove(pairs=[(17, 83)]))
+mc.set_evaluator(av.BondHarmonic([2.], [1.]))
+mc.run(frame, 1)
+assert list(frame["atoms"]["x"]) == [5., 4., 2.]
+```
 
 ## Measure bidirectional work
 

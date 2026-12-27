@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
 #include "atomiverse/cpu/planewave/internal/poisson.h"
+#include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 #include "atomiverse/cpu/planewave/internal/xc_builder.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
@@ -168,8 +169,7 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                                spin);
         xc.prepare(ws);
         veff.prepare(ws);
-        auto& orbitals =
-            spin ? prepare_band_workspace(ws, compact, mesh.gv_k) : ws;
+        auto& orbitals = prepare_band_workspace(ws, compact, mesh.gv_k);
         if (compact.fft)
             compact.wfc = std::move(ws.wfc);
         davidson.prepare(orbitals);
@@ -179,15 +179,15 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
             xc.step_spin(ws, method.xc);
         else
             xc.step(ws, method.xc);
-        FFTWBuffer<fftw_complex> residual_work(static_cast<std::size_t>(ws.nr));
+        FFTWBuffer<fftw_complex> residual_work(
+            static_cast<std::size_t>(orbitals.nr));
         for (int s = 0; s < ns; ++s) {
             ws.bind({grid.modes});
             if (spin)
                 ws.V_xc_G = ws.V_xc_spin_G[s];
-            // Certify against the original quadrature independently of the solve.
-            veff.step(ws);
-            if (compact.fft)
-                veff.step(ws, &compact);
+            // The orbital grid resolves every V_eff(G - G') matrix element.
+            // Reapply H independently below with the unpruned scalar FFT.
+            veff.step(ws, &orbitals);
             for (int ik = mpi.rank; ik < nk; ik += mpi.size) {
                 FinalBandBlock block;
                 block.spin = s;
@@ -232,15 +232,14 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                     std::fill_n(block.occupations.begin(), occupied[s],
                                 spin ? 1 : 2);
                 }
-                if (compact.fft)
-                    ws.bind(mesh.point(ik));
-                std::vector<Complex> hpsi(ws.n_g);
+                std::vector<Complex> hpsi(orbitals.n_g);
                 for (int b = 0; b < bands; ++b) {
-                    const auto* c = orbitals.wfc.data()
-                                    + static_cast<std::size_t>(b) * ws.n_g;
-                    pw_apply_h(ws, c, hpsi.data(), residual_work.data());
+                    const auto* c =
+                        orbitals.wfc.data()
+                        + static_cast<std::size_t>(b) * orbitals.n_g;
+                    pw_apply_h(orbitals, c, hpsi.data(), residual_work.data());
                     AccReal norm2 = 0, coefficient_norm2 = 0;
-                    for (int g = 0; g < ws.n_g; ++g) {
+                    for (int g = 0; g < orbitals.n_g; ++g) {
                         norm2 +=
                             std::norm(hpsi[g] - block.epsilon_ha[b] * c[g]);
                         coefficient_norm2 += std::norm(c[g]);
@@ -289,6 +288,9 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
         result.auxiliary_mu_ha = electronic::find_fermi_level(
             spectrum, weights, AccReal(ions.n_elec), width, method.smearing,
             method.mp_order, degeneracy);
+        if (!spin && method.smearing == electronic::Smearing::fermi_dirac)
+            result.auxiliary_mu_ha = RestrictedBands::refine_mu(
+                spectrum, weights, ions.n_elec, width, result.auxiliary_mu_ha);
         const auto fill = electronic::fill_occupations(
             spectrum, weights, result.auxiliary_mu_ha, width, method.smearing,
             method.mp_order, degeneracy);

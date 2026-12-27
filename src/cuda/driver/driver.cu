@@ -1369,6 +1369,9 @@ template class Driver<path::Phase, cuda::device_tag>;
 template class Driver<vib::Phase, cuda::device_tag>;
 #endif
 template class Driver<scf::Phase, cuda::device_tag>;
+#ifdef ATV_HAS_HF
+template class Driver<cc::Phase, cuda::device_tag>;
+#endif
 #ifdef ATV_HAS_PW
 template class Driver<pw::Phase, cuda::device_tag>;
 #endif

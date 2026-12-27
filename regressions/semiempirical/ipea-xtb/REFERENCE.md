@@ -57,6 +57,65 @@ be below `scc_tol` and the energy change below 1e-8 Hartree.
 The native timing case `semiempirical.ipea-forces.cpu` takes a water count
 as its size, with the distorted monomers on a 4 Å grid.
 
+## Isolated NVE trajectories, xtb 6.8.0
+
+[The deck](bomd.json) applies asymmetric initial velocities to five of the
+static geometries above, translated by 10 Å along each axis. At 0.05 and
+0.1 fs the [archive](bomd-xtb-6.8.0.jsonl) records step zero and four full
+steps. Each record includes the independent geometry and velocity. After
+step zero it also includes a fresh xtb gradient at the exact geometry
+visited by public Python MD. Only pin generation and timing require xtb.
+After shell-pair contraction changed floating-point rounding, xtb 6.8.0
+recomputed the gradients at the updated MD coordinates. All 50 independent
+trajectory records and the geometry checks remain unchanged.
+
+From the repository root, with Atomiverse and molpy installed, replay with
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+case_dir=regressions/semiempirical/ipea-xtb
+export PYTHONPATH="$PWD:$PWD/$case_dir:${PYTHONPATH:-}"
+python "$case_dir/bomd.py"
+```
+
+To regenerate the records and time distorted water clusters, use the same
+environment and the xtb installation described above.
+
+```bash
+python "$case_dir/bomd.py" --pin --parameters "$XTB_SHARE/param_ipea-xtb.txt" > bomd-xtb-6.8.0.jsonl
+python benchmarks/compare/ipea-bomd-xtb/time_md.py "$XTB_SHARE/../.."
+```
+
+The timing client checks the explicit IPEA calculator in libxtb against
+the static CLI pins before alternating five runs per program. Each run
+uses five cold energy-gradient evaluations for four steps. Both solvers
+require an energy change below 1e-8 Eh. At accuracy 0.01 xtb uses an RMS
+charge residual below 2e-7 e. Atomiverse keeps its stricter maximum shell
+residual below 1e-8 e. The [comparison](../../../benchmarks/compare/ipea-bomd-xtb/README.md)
+reports iteration counts and raw durations only. The two charge criteria
+differ, so these samples cannot qualify a speed comparison.
+
+For step length \(h\) in ps and masses in u, let
+\(a=h\kappa/(2m)\), where \(\kappa=10^{-4}e_{\rm SI}N_A/10^{-3}\).
+The independent update costs linear work per step beyond the xtb gradients.
+Newton's equation gives two half impulses separated by free drift,
+
+\[
+v_* = v_n+aF_n,\quad r_{n+1}=r_n+h v_*,\quad
+v_{n+1}=v_*+aF_{n+1}.
+\]
+
+The replay checks both impulses using the observed displacement divided by
+\(h\), with velocity roundoff allowance \(16\epsilon\max(1,\|r_0\|_\infty)/h\).
+At every visited geometry the absolute limits are 0.05 eV and 0.001 eV/Å
+per signed component, tightened to 1e-7 eV/Å along z for the separated
+water pair. Each kick increases the velocity error bound by roundoff plus
+\(a\) times the component limit and the absolute difference between the two
+xtb forces. Drift increases the position bound by \(h\) times the current
+velocity bound. Continuous, one-step, 2+2 and fresh Frame restarts must
+agree within 1e-12 in metal units. Polar water must reject a one-iteration
+SCC budget. Recovery starts from the last complete state.
+
 ## Historical methane records
 
 The following measurements and removed runner commands describe the older
@@ -391,13 +450,85 @@ IPEA-xTB nuclear Hessian of the Ásgeirsson 2017 SCC energy, assembled as a
 **6N central finite difference of the already-shipped analytic gradient**
 (\(h = 10^{-3}\) Å, `cpu::vib::Hessian` + `cpu::semiempirical::IPEA` with
 `with_forces = true`). Not a closed-form \(\partial^2 E/\partial R_i\partial R_j\)
-kernel; not GFN1/GFN2; not `libxtb`. Polar water is **not** this pin
-(0.5 eV kernel hole vs xtb; named in `reg_ipea-xtb-small`).
+kernel; not GFN1/GFN2; not `libxtb`. For polar water see the
+separate xtb 6.8.0 single-point pins above.
 
 Reference: Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879 (2017), DOI
-10.1039/c7sc00601b. xtb 6.7.1 `--hess` with `param_ipea` as GFN1 prints an
-**analytical** Hessian (xtb log: “analytical hessian”); ATV stays FD of
-analytic \(G\) (same shape as GFN0/1/2). **Not** DFTB+; **Not** OpenMOPAC.
+10.1039/c7sc00601b. The xtb 6.7.1 transcript identifies a numerical Hessian despite its
+“analytical hessian” timing label. Both codes difference analytic gradients.
+
+### Python replay against xtb 6.8.0
+
+From the repository root with xtb 6.8.0 on PATH and `XTB_SHARE` pointing
+to its parameter directory, regenerate and replay the single JSON record.
+
+```bash
+case_dir=regressions/semiempirical/ipea-xtb
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python tools/tb_oracle/pin_ipea.py \
+  --parameters "$XTB_SHARE/param_ipea-xtb.txt" --inputs tools/tb_oracle/inputs/xtb \
+  --hessian-only > "$case_dir/xtb-6.8.0-hessian.jsonl"
+python "$case_dir/hessian.py"
+```
+
+In xtb v6.8.0, `src/hessian.F90::numhess` uses
+`src/type/calculator.f90::gradient_derivs_point` for the two gradients
+per coordinate. The central difference at ±0.001 Å uses 30 displaced
+gradients for methane. Atomiverse differences the negative forces.
+
+Like xtb's equilibrium restart, IPEA saves the converged shell population
+differences at the input geometry. For each coordinate \(i\), both
+\(R_0 + h e_i\) and \(R_0 - h e_i\) start from \(q(R_0)\) with empty mixer
+history. The seed costs one extra SCC solve and one vector of shell values
+per run. It reduces repeated orbital diagonalizations without changing the
+displaced Hamiltonians, convergence tests or central difference formula.
+Vertical ion calculations keep their independent initial populations.
+
+Compare all 225 finite, symmetrized Cartesian entries in atom-major xyz
+order to `raw_Eh_bohr2` from `hessian.out` before mass weighting, using the
+conversion below and the carbon bound of 0.2 eV/Å² per entry (absolute).
+The ordinary `hessian` gives `projected_Eh_bohr2` for provenance.
+Require maximum asymmetry ≤ 1e-8 eV/Å². Check the equilibrium single point
+and nine sorted physical modes against both versions with the bounds below.
+The replay also rejects a 1 eV/Å² error in a symmetric carbon–hydrogen pair.
+
+### Contracted shell overlaps
+
+For the Cartesian s and p shells in IPEA, the Gaussian product theorem
+gives the overlap and its analytic derivative with one exponential per
+retained primitive pair. Let \(D=A-B\), \(g=\alpha+\beta\),
+\(\mu=\alpha\beta/g\) and
+\(w=c_a c_b (\pi/g)^{3/2}\exp(-\mu D^2)\).
+For each primitive pair, multiply \(w\) by \(-\beta/g\) for a p shell
+on A and by \(\alpha/g\) for a p shell on B. Sum these products to get
+\(R\). For two p shells also sum the unmodified \(w/(2g)\) to get \(T\).
+
+The overlap is \(R D_i D_j + \delta_{ij}T\), omitting the corresponding
+coordinate for each s shell and the diagonal term unless both shells
+are p. Differentiate the coordinate factors by the product rule. Each
+radial summand contributes its value times \(-2\mu D_k\) to the
+derivative with respect to \(A_k\). This evaluates the same Cartesian
+integrals in \(O(n_a n_b + m_a m_b)\) work per shell pair for primitive
+counts \(n\) and orbital counts \(m\), with the same primitive screening
+in the overlap and force calculations.
+
+### Neutral decaglycine
+
+Use `tools/tb_oracle/inputs/xtb/gly10_ipea_hess/mol.xyz` with the same
+`ch4_ipea_hess/xcontrol` and IPEA parameter selection below. Run
+`xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 0 --acc 0.01 --iterations 250 --hess --input xcontrol`
+with one thread. For the 73 atoms (269 orbitals, 438 displaced gradients),
+xtb 6.8.0 (103e542) printed `TOTAL ENERGY -156.620985233505 Eh` after
+15 equilibrium iterations. The first and last diagonal entries of
+`hessian.out` were 0.7654392572 and 0.0159139073 Eh/bohr².
+Use `scc_tol = 2e-7`, `max_scc = 250` and the same 0.2 eV/Å² bound
+for every raw Cartesian entry. Regenerate the full reference separately
+from the methane record with the same parameter directory.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python tools/tb_oracle/pin_ipea.py \
+  --parameters "$XTB_SHARE/param_ipea-xtb.txt" --inputs tools/tb_oracle/inputs/xtb \
+  --hessian-only gly10_ipea_hess
+```
 
 ### Offline oracle run
 
@@ -422,7 +553,7 @@ ATV stores \(H\) [eV/Å²] with CODATA \(a_0\) /
 | Total energy | **−4.670476737294** | Eh |
 | \(\omega\) (projected, 9 vib) | **1541.68×3, 1705.89×2, 3548.78, 3576.13×3** | cm⁻¹ |
 | \(H_{C_x,C_x}\) | **0.6813937129** | Eh/a0² |
-| xtb Hessian path | analytical | — |
+| xtb Hessian path | numerical | — |
 | Wall (xtb printed, 1 thread) | 0.170 | s |
 | Wall (`/usr/bin/time`) | 0.43 | s |
 
@@ -459,8 +590,7 @@ Same Cartesian as `reg_ipea-xtb-small` (\(s=1.09/\sqrt{3}\)).
 
 **Tolerance rationale.** Energy floor matches `reg_ipea-xtb-small`
 (8.90 meV kernel hole: D3 C6 interpolation, Stewart `intcut`, Anderson vs
-Broyden). Frequency / Cartesian-\(H\) tols absorb FD-step vs xtb
-**analytical** Hessian plus IUPAC-2013 vs xtb isotope masses. Structural
+Broyden). Frequency / Cartesian-\(H\) tols allow for different displacement steps and IUPAC-2013 vs xtb isotope masses. Structural
 gates: 15×15 finite symmetric Hessian, nonlinear rotor, 9 real modes,
 \(n_{\mathrm{imag}}=0\).
 
