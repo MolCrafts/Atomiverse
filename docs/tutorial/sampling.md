@@ -34,6 +34,95 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 - Regression reports: [method catalog](methods/catalog.md) (search `umbrella`,
   `metad`, `wham`, `gcmc`, `remd`).
 
+## Deposit hills on a tagged distance
+
+Use `Metadynamics1D` with a top-level `MD` driver on one rank. Only
+the top-level driver reserves space for hills before each run. Nested
+`MD` and other drivers, including `Minimize`, reject this bias during
+setup. For a fixed restraint, use `HarmonicBias`.
+
+Use a positive Gaussian height in run energy units and width
+in CV units. At its center a hill contributes its full height and zero
+force for any finite positive width, even when the squared width underflows.
+In metal units the example uses 0.1 eV and 0.2 Å at 300 K.
+A bias factor of 10 reduces successive heights according to the bias already
+present at the current distance. Set it to 1 for constant heights.
+
+This zero-timestep example keeps the atoms stationary to show the clock.
+With a pace of two, production calls 3, 5 and 7 add hills. Force setup and
+trial evaluations only read the history. Continue with the same MD object
+and Frame to keep the hills. A new Frame starts a fresh history.
+Register the bias once. Each registration advances the same deposition clock.
+Distance, angle and dihedral biases contribute to the configurational
+virial in `frame.meta["stress"]` (xx, yy, zz, xy, xz, yz in energy units).
+Build with `ATV_BUILD_PATH=ON` and `ATV_BUILD_MD=ON` and run without the
+MPI launcher. The bias owns a copy of the coordinate. For `AngleCV` and
+`DihedralCV`, give the width in radians. Torsion differences are unwrapped,
+so avoid crossing the signed angle boundary.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+for axis in "xyz":
+    atoms.insert(axis, np.array([4.0, 6.0 if axis == "x" else 4.0]))
+    atoms.insert("v" + axis, np.zeros(2))
+frame["atoms"] = atoms
+bias = av.Metadynamics1D(av.DistanceCV(1, 2), height=0.1, sigma=0.2,
+                          temperature=300, bias_factor=10, pace=2)
+md = av.MD(units="metal")
+md.set_integrator(av.VelocityVerlet(0.0))
+md.set_evaluator(bias)
+md.run(frame, 2)
+md.run(frame, 5)
+assert bias.n_hills() == 3
+print(bias.last_cv(), bias.last_bias_energy())
+```
+
+The equivalent C++ example borrows the bias for the lifetime of the driver.
+
+```cpp
+#include <iostream>
+#include <memory>
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/bias/distance_cv.h"
+#include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/frame/frame.h"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1;
+        frame.span(kAtom_x)[i] = 4 + 2 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 4;
+        frame.span(kAtom_vx)[i] = frame.span(kAtom_vy)[i] = frame.span(kAtom_vz)[i] = 0;
+    }
+    cpu::bias::Metadynamics1D bias(
+        std::make_unique<cpu::bias::DistanceCV>(1, 2), 0.1, 0.2, 300, 10, 2);
+    cpu::md::MD md;
+    md.set_units("metal");
+    md.set_integrator(cpu::md::VelocityVerlet{0.0});
+    md.set_evaluator_ref(bias);
+    md.build();
+    md.run(frame, 2);
+    md.run(frame, 5);
+    std::cout << bias.n_hills() << " hills at " << bias.last_cv()
+              << " angstrom, bias " << bias.last_bias_energy() << " eV\n";
+}
+```
+
 ## Restrain a coordinate with a harmonic window
 
 Build with `ATV_BUILD_PATH=ON`. Select distinct atom **tags** in the order

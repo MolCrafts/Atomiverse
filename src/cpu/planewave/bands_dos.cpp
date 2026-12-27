@@ -456,7 +456,7 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
             const int n_scf_bands =
                 n_valence_est + std::max(method.extra_bands, 0);
             internal::PoissonSolver poisson;
-            internal::XCBuilder xc;
+            internal::XCBuilder xc(method.qe_pw92);
             internal::VeffBuilder veff;
             internal::DensityBuilder density;
             internal::DavidsonSolver davidson(n_scf_bands, residual, 40);

@@ -252,6 +252,16 @@ class TestPwKnobDefaults:
         """``xc`` is a functional *name* on the Python surface; the C++
         default is ``XCType::PBE`` (pw_solver.h:122)."""
         assert _si2_method().xc == "PBE"
+        assert not _si2_method().qe_pw92
+
+    def test_qe_pw92_requires_pbe_correlation(self) -> None:
+        args = dict(potentials=[GthPseudopotential(14, _GTH_SI)], ecut_ry=_ECUT_RY, k_mesh=1)
+        pw = PW(**args, qe_pw92=True)
+        assert pw.qe_pw92
+        with pytest.raises(AttributeError):
+            pw.qe_pw92 = False
+        with pytest.raises(ValueError, match="qe_pw92"):
+            PW(**args, xc="LSDA", qe_pw92=True)
 
     def test_spin_defaults_to_restricted(self) -> None:
         """Default is restricted, multiplicity 1 (pw_solver.h:126,130)."""
@@ -276,7 +286,7 @@ class TestPwKnobRoundTrip:
     """Assignment → read-back for each new member (pass-through only; the
     physics of these switches is pinned by regressions/pw/)."""
 
-    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PBE"))
+    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PBE", "PW86PBE"))
     def test_xc_name_roundtrip(self, name: str) -> None:
         """A supported functional name survives the enum mapping."""
         assert _si2_method(xc=name).xc == name
@@ -575,10 +585,9 @@ class TestPwResultFields:
         here is only that the channel exists and carries a real number."""
         assert np.isfinite(si2_result.e_fermi)
 
-    def test_n_elec_occ_finite(self, si2_result: "PWResult") -> None:
-        """Σ w f (pw_solver.h:63) — the fixed-occupation path leaves it at
-        0, so this asserts finiteness rather than an electron count."""
-        assert np.isfinite(si2_result.n_elec_occ)
+    def test_n_elec_occ_fixed(self, si2_result: "PWResult") -> None:
+        """Two Si GTH-PBE-q4 atoms supply eight valence electrons."""
+        assert si2_result.n_elec_occ == pytest.approx(8, abs=1e-8, rel=0)
 
     def test_magnetization_zero_when_restricted(self, si2_result: "PWResult") -> None:
         """Exactly zero when ``spin_polarized == false`` (pw_solver.h:57-59)."""

@@ -150,7 +150,8 @@ class Box {
                                            const Vec3& hi) const noexcept;
 
     /// @brief Nearest periodic Cartesian displacement, for any lattice image.
-    /// Ties retain the initial nearest-plane image. An absent cell leaves d unchanged.
+    /// At a geometric tie, rounding can affect which image is returned.
+    /// An absent cell leaves d unchanged.
     [[gnu::always_inline]] inline void min_image(double& dx, double& dy,
                                                  double& dz) const noexcept {
         if (ortho_ && periodic_[0] && periodic_[1] && periodic_[2]) {
@@ -167,7 +168,7 @@ class Box {
                 dy -= cell_(1, 1) * std::nearbyint(dy / cell_(1, 1));
             if (periodic_[2])
                 dz -= cell_(2, 2) * std::nearbyint(dz / cell_(2, 2));
-        } else {
+        } else if (!(dx * dx + dy * dy + dz * dz < mic_interior_sq_)) {
             min_image_triclinic_(dx, dy, dz);
         }
     }
@@ -333,6 +334,7 @@ class Box {
     Mat3 cell_{};
     Mat3 inv_cell_{};
     double inv_lx_{0.0}, inv_ly_{0.0}, inv_lz_{0.0};
+    double mic_interior_sq_{0.0};
     Vec3 face_heights_{};
     // Private QR of a lattice-equivalent reduced basis; public H never rotates.
     std::array<long double, 9> mic_q_{};

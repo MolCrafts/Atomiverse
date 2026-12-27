@@ -53,3 +53,32 @@ TEST(PwSubspace, InitSubspaceCompletesReflectedKineticPairs) {
         }
     }
 }
+
+TEST(PwSubspace, OrthonormalizeCompactsDependentColumnsAcrossPanels) {
+    using Complex = std::complex<ATV::AccReal>;
+    const Complex i{0, 1};
+    std::vector<double> overlaps(12);
+    const auto* storage = overlaps.data();
+    for (bool reflected : {false, true}) {
+        // Reflection exchanges modes 1 and 2. Columns 2 and 4 lie in
+        // the span of earlier columns, including the retained prefix.
+        std::vector<Complex> basis{1,       0, 0,      2,      i, -i, 3, 2. * i,
+                                   -2. * i, 1, 1. + i, 1. - i, 0, 1,  1};
+        if (!reflected)
+            for (int j = 3; j < 15; ++j)
+                basis[j] *= i;
+        std::vector<int> dropped;
+        ASSERT_EQ(orthonormalize(basis, 3, 1, 5, overlaps, reflected, 1e-24,
+                                 &dropped),
+                  3);
+        EXPECT_EQ(storage, overlaps.data());
+        EXPECT_EQ(dropped, (std::vector<int>{2, 4}));
+        for (int a = 0; a < 3; ++a)
+            for (int b = 0; b < 3; ++b) {
+                Complex dot{};
+                for (int k = 0; k < 3; ++k)
+                    dot += std::conj(basis[3 * a + k]) * basis[3 * b + k];
+                EXPECT_NEAR(std::abs(dot - double(a == b)), 0, 1e-14);
+            }
+    }
+}

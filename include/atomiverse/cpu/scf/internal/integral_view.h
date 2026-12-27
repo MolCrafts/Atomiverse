@@ -24,6 +24,8 @@ namespace cpu {
 namespace scf {
 namespace internal {
 
+class ExactJK;
+
 /// @brief Const view of integral state owned by a concrete method.
 ///
 /// Parameter group for engines (Fock, gradient, post-HF). Field names match
@@ -59,6 +61,10 @@ struct IntegralView {
     const std::vector<native::Shell>& shells;
     const std::vector<std::vector<double>>& shell_data;
     const std::vector<int>& shell_atom;
+
+    // Optional central geometry for finite differences. The caller keeps
+    // the basis (including the working AO transform) and ordering fixed.
+    const ExactJK* central_jk = nullptr;
 
     int n_occ() const { return n_electrons / 2; }
     bool spherical() const { return c2s.size() > 0; }

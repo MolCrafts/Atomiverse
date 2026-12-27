@@ -42,6 +42,86 @@ def _frame(topology=None, *, typed=True, charges=None):
     return f
 
 
+def test_run_rechecks_bond_tags_after_reordering_and_rejects_duplicates():
+    ev = Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
+    for tags in ([81, 4, 32, 17], [81, 4, 32, 17], [81, 32, 4, 17]):
+        frame = _frame("bonds")
+        frame["atoms"].insert("tag", np.array(tags, dtype=np.int32))
+        ev.run(frame)
+        assert frame.meta["energy"] == pytest.approx(3 * (np.sqrt(1.3125) - 1.2) ** 2)
+    # Mutate the same input after a successful pass. A failed import must
+    # also discard the old order before the next call.
+    frame["atoms"].insert("tag", np.array([81, 32, 4, 4], dtype=np.int32))
+    with pytest.raises(RuntimeError, match="duplicate atom tag"):
+        ev.run(frame)
+    frame["atoms"].insert("tag", np.array([81, 32, 4, 17], dtype=np.int32))
+    ev.run(frame)
+    assert frame.meta["energy"] == pytest.approx(3 * (np.sqrt(1.3125) - 1.2) ** 2)
+
+
+def test_run_rechecks_bond_endpoints_after_topology_edits():
+    frame = _frame("bonds")
+    driver = Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
+    driver.run(frame)
+    frame["bonds"].insert("atomj", np.array([2], dtype=np.uint64))
+    driver.run(frame)
+    assert frame["atoms"]["fx"][1] == 0
+    assert frame["atoms"]["fx"][2] != 0
+    frame["bonds"].insert("atomi", np.array([4], dtype=np.uint64))
+    with pytest.raises(RuntimeError, match="outside the atoms block"):
+        driver.run(frame)
+
+
+def test_run_preserves_signed_image_columns():
+    frame = _frame("bonds")
+    images = np.arange(-6, 6, dtype=np.int32).reshape(3, 4)
+    for key, values in zip(("ix", "iy", "iz"), images, strict=True):
+        frame["atoms"].insert(key, values.copy())
+    Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2])).run(frame)
+    for key, values in zip(("ix", "iy", "iz"), images, strict=True):
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+
+
+def test_run_replaces_forces_and_preserves_bond_inputs_on_reuse():
+    frame = _frame("bonds", charges=[1, -1, 2, -2])
+    atoms = frame["atoms"]
+    atoms.insert("vx", np.array([-0.0, 1.0, 2.0, 3.0]))
+    before = {key: atoms[key].copy() for key in ("charge", "vx", "x")}
+    driver = Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
+    driver.run(frame)
+    expected = frame["atoms"]["fx"].copy()
+    frame["atoms"].insert("fx", np.full(4, 99.0))
+    driver.run(frame)
+    np.testing.assert_array_equal(frame["atoms"]["fx"], expected)
+    for key, values in before.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+
+
+def test_harmonic_preserves_zero_normal_force_in_tilted_cell():
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.from_lengths_tilts([16, 20, 24], [2, 1, 3])
+    atoms = molpy.Block()
+    for key, values in zip("xyz", ([8, 9], [8, 9], [8, 8]), strict=True):
+        atoms.insert(key, np.array(values, dtype=float))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in zip(("atomi", "atomj", "type_id"), (0, 1, 0), strict=True):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    Evaluate(units="metal").set_evaluator(bond.Harmonic([2.0], [2.5])).run(frame)
+    f = 4 * (2.5 / np.sqrt(2) - 1)
+    np.testing.assert_array_equal(frame["atoms"]["fz"], [0, 0])
+    for key in ("fx", "fy"):
+        np.testing.assert_allclose(frame["atoms"][key], [-f, f], rtol=1e-9, atol=0)
+    np.testing.assert_allclose(
+        frame.meta["energy"], 2 * (np.sqrt(2) - 2.5) ** 2, rtol=1e-9, atol=0
+    )
+    np.testing.assert_allclose(
+        frame.meta["stress"], [f, f, 0, f, 0, 0], rtol=1e-8, atol=0
+    )
+
+
 @pytest.mark.parametrize(
     "topology,term",
     [
@@ -227,10 +307,14 @@ def test_set_evaluator_snapshots_special_weights(mode, real):
         "mesh": KSpacePPPM(0.35, mesh=(24, 24, 24)),
     }[mode]
     first = Evaluate(units="lj").set_neighbor(NeighborList(3, 0.5))
+    # Bond terms alone need no special shells. A mixed plan still
+    # needs them regardless of which evaluator was mounted first.
+    first.set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
     first.set_evaluator(real).set_evaluator(mesh)
     real.set_special_bonds(0.25, 0.5, 0.75, 0.875, 0.625, 0.375)
     second = Evaluate(units="lj").set_neighbor(NeighborList(3, 0.5))
     second.set_evaluator(mesh).set_evaluator(real)
+    second.set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
     a, b = [_frame("bonds", charges=[1, -1, 0.5, -0.5]) for _ in range(2)]
     for driver, f in ((first, a), (second, b)):
         with pytest.raises(RuntimeError, match="requires a charge"):
