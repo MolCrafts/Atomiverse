@@ -56,6 +56,7 @@
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_uccsd.h"
 #include "xc_names.h"
 
 #include <cmath>
@@ -805,6 +806,14 @@ void bind_scf(nb::module_& m) {
             [](const MethodHandle<UHF>& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).");
     bind_single_point(uhf);
+    using ATV::cpu::scf::CCSDResult;
+    using Uccsd = ATV::cpu::scf::CCSD<UHF>;
+    nb::class_<CCSDResult>(m, "CCSDResult", "CCSD energies in Hartree.")
+        .def_ro("e_corr", &CCSDResult::e_corr)
+        .def_ro("e_tot", &CCSDResult::e_tot)
+        .def_ro("iterations", &CCSDResult::iterations)
+        .def_ro("converged", &CCSDResult::converged);
+    bind_uccsd<Uccsd, MethodHandle<UHF>>(m, "UCCSD");
 
     using ATV::cpu::scf::ROHF;
     nb::class_<MethodHandle<ROHF>, ATV::cpu::DriverNode> rohf(

@@ -137,6 +137,7 @@ atv_perf_cases(SOURCES scf/ip_adc_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/ccsd.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/ump2.cu REQUIRES CUDA HF)
+atv_perf_cases(SOURCES scf/tdhf.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES scf/uhf_tda.cu REQUIRES CUDA HF)
 # pw
 atv_perf_cases(SOURCES pw/pw_cpu.cpp REQUIRES PW)
