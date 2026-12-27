@@ -70,7 +70,7 @@ def check(case, pins, client):
     )
 
     exact, bound = curvature(case)
-    groups = check_modes(case, pins, h, freq, modes, exact, bound)
+    groups, _ = check_modes(case, pins, h, freq, modes, exact, bound)
     return np.array(samples.split(), float), h, freq, modes, groups, float(abs(h - exact).max())
 
 
@@ -119,6 +119,7 @@ def check_modes(case, pins, h, freq, modes, exact, bound, *, precomputed=False):
         np.testing.assert_allclose(modes - projector @ modes, 0, atol=1e-12)
         residual = projector @ (h / mw) @ modes - modes * (freq * abs(freq) / CM**2)
         np.testing.assert_allclose(residual, 0, atol=1e-12)
+    max_projector_error = 0.0
     first = 0
     for value, basis in groups:
         last = first + basis.shape[1]
@@ -133,6 +134,7 @@ def check_modes(case, pins, h, freq, modes, exact, bound, *, precomputed=False):
         )
         cluster = modes[:, first:last]
         error = np.linalg.norm(cluster @ cluster.T - basis @ basis.T, ord=2)
+        max_projector_error = max(max_projector_error, float(error))
         np.testing.assert_array_less(error, 2 * eps / (gap - eps))
         if precomputed:
             target = np.sign(value) * np.sqrt(abs(value)) * CM
@@ -145,7 +147,7 @@ def check_modes(case, pins, h, freq, modes, exact, bound, *, precomputed=False):
             np.testing.assert_allclose(abs(mode @ modes), 1, rtol=0, atol=1e-12)
             np.testing.assert_array_less(low, pin["frequency_cm"])
             np.testing.assert_array_less(pin["frequency_cm"], high)
-    return groups
+    return groups, max_projector_error
 
 
 def report(case, h, freq, modes, exact_error):
