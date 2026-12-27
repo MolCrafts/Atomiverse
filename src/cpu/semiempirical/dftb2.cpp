@@ -3104,6 +3104,12 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         }
     }
 
+    // Γ differentiates both F_ij and F_ji together. Convert to a single
+    // tensor entry here. The multi-k contraction already does this.
+    if (want_stress && !multi_k)
+        for (int v = 3; v < 6; ++v)
+            last_stress_[v] *= 0.5;
+
     // Optional Grimme D3(BJ): geometry-only additive correction (no SCC re-entry).
     // Analytic forces always available from dftd3_pbe_bj; stress is the pair
     // virial of those forces (molecular) or strain-FD of E_disp (periodic).
@@ -3182,7 +3188,8 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
             // W [Ha] from Bohr·(Ha/Bohr); σ [eV/Å³] = W·(Ha→eV) / V_Å³.
             const double w2e = units::kHartreeInEv / vol;
             for (int v = 0; v < 6; ++v) {
-                const double sig = res.virial[v] * w2e;
+                // D3 uses paired shear derivatives on every mesh.
+                const double sig = res.virial[v] * w2e * (v < 3 ? 1.0 : 0.5);
                 last_stress_[static_cast<std::size_t>(v)] += sig;
             }
         }

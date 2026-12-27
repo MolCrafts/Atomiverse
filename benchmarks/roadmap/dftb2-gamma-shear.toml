@@ -1,0 +1,7 @@
+chapter = "semiempirical.md"
+label = "Γ-point periodic DFTB2"
+scope = "Restricted insulating mio-1-1 water with Ewald charges, one Γ point, forces and intensive stress."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "DFTB+ 26.1 pin in regressions/semiempirical/dftb2/dftb2-gamma-shear.json and replicated-cell comparison in benchmarks/compare/dftb2-k."
