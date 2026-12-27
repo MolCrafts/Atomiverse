@@ -60,6 +60,7 @@
 #include "xc_names.h"
 
 #include <cmath>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -93,7 +94,10 @@ class MethodHandle : public ATV::cpu::DriverNode {
     bool completed = false;
     const std::vector<ATV::cpu::scf::basis_data::AtomEcp>* solved_ecp = nullptr;
 
+    std::shared_ptr<const ATV::cpu::internal::LowdinAnalysis> lowdin;
+
     void mark_completed() {
+        lowdin.reset();
         // Retain the static table for this determinant even if the caller
         // changes the ECP family before requesting populations.
         using namespace ATV::cpu::scf;
@@ -327,11 +331,12 @@ void bind_single_point(
             });
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UHF>) {
+        using Analysis = ATV::cpu::internal::LowdinAnalysis;
         const auto bind_lowdin = [&](const char* name, auto observe,
                                      const char* doc) {
             cls.def(
                 name,
-                [observe](const Handle& self, nb::object frame) {
+                [observe](Handle& self, nb::object frame) {
                     const auto& method = self.method;
                     if (!self.completed || !method.has_result()
                         || !method.converged()
@@ -342,7 +347,7 @@ void bind_single_point(
                     auto work = ATV::cpu::from_molpy(*ref);
                     // The charge observer subtracts populations from Z before
                     // unit conversion. Supply valence Z on the private copy.
-                    if (self.solved_ecp && observe == ATV::cpu::lowdin_charge) {
+                    if (self.solved_ecp && observe == &Analysis::charge) {
                         using ATV::cpu::scf::internal::ecp_row;
                         auto z = work.span(ATV::kAtom_atomic_number);
                         for (int i = 0; i < work.nlocal(); ++i)
@@ -350,23 +355,27 @@ void bind_single_point(
                                     ecp_row(*self.solved_ecp, z[i]))
                                 z[i] -= row->n_core;
                     }
+                    if (!self.lowdin)
+                        self.lowdin =
+                            std::make_shared<Analysis>(method.result_handle());
+                    const auto analysis = self.lowdin;
                     std::vector<double> values;
                     {
                         nb::gil_scoped_release release;
-                        values = observe(method.result_handle(), work);
+                        values = ((*analysis).*observe)(work);
                     }
                     return to_vector_array(values);
                 },
                 nb::arg("frame"), doc);
         };
         bind_lowdin(
-            "lowdin_charge", ATV::cpu::lowdin_charge,
+            "lowdin_charge", &Analysis::charge,
             "Return ordinary Löwdin charges in Frame charge units as a "
             "fresh float64 array in atom order. ECP centers use the retained "
             "effective nuclear charge. Pass the same geometry "
             "and species as the latest converged run or forces call.");
         bind_lowdin(
-            "lowdin_spin", ATV::cpu::lowdin_spin,
+            "lowdin_spin", &Analysis::spin,
             "Return ordinary Löwdin alpha minus beta populations in "
             "electrons as a fresh float64 array in atom order. Pass the "
             "same geometry and species as the latest converged run or "

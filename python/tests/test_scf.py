@@ -298,6 +298,20 @@ class TestLowdin:
         for key, column in before.items():
             np.testing.assert_array_equal(frame["atoms"][key], column)
 
+    def test_metric_follows_latest_geometry(self):
+        solver = RHF("STO-3G", tol=1e-12)
+        solver.conv_tol_grad = 1e-12
+        solver.run(_h2o_pyscf_frame())
+        solver.lowdin_spin(_h2o_pyscf_frame())
+        frame = _h2o_libretexts_frame()
+        solver.run(frame)
+        fresh = RHF("STO-3G", tol=1e-12)
+        fresh.conv_tol_grad = 1e-12
+        fresh.run(frame)
+        np.testing.assert_allclose(
+            solver.lowdin_charge(frame), fresh.lowdin_charge(frame), atol=1e-10, rtol=0
+        )
+
     def test_ecp_charge_uses_retained_solve(self):
         frame = _make_frame([79, 1], [196.97, 1.008], [(0, 0, 0), (0, 0, 1.524)])
         solver = RHF("def2-SVP", tol=1e-12, max_iter=200)
