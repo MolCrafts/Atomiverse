@@ -146,13 +146,13 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache,
         });
     };
     if (do_force && do_virial)
-        evaluate.operator()<true, true>();
+        evaluate.template operator()<true, true>();
     else if (do_force)
-        evaluate.operator()<true, false>();
+        evaluate.template operator()<true, false>();
     else if (do_virial)
-        evaluate.operator()<false, true>();
+        evaluate.template operator()<false, true>();
     else
-        evaluate.operator()<false, false>();
+        evaluate.template operator()<false, false>();
     if (invalid.load(std::memory_order_relaxed))
         throw std::runtime_error(
             std::string(style)
