@@ -1,6 +1,41 @@
 # response/vibrations
 
-Archived vibration cases. The finite-difference bond case below has a standalone client.
+## Cartesian RHF matrix replay
+
+Regenerate the unprojected PySCF 2.15.1 pins from the repository root.
+
+```sh
+v=regressions/response/vibrations
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python tools/pyscf_oracle/pin_rhf_hessian.py --input "$v/rhf_hessian.json" > "$v/rhf_hessian_pyscf.jsonl"
+```
+
+The first geometry uses the sine and cosine expressions below at full
+precision. Distorted water adds mixed-axis couplings and linear H₂ leaves
+one internal mode. PySCF `hessian/rhf.py` (`HessianBase.kernel`) adds nuclear
+repulsion to the electronic response. The pin reorders atom pairs and
+axes with `transpose(0, 2, 1, 3)` before flattening each atom-axis pair.
+Only the independent frequency calculation uses `thermo.harmonic_analysis`.
+
+The live rows in `benchmarks/scf/bench_rhf_hessian.py` compare
+`scf.RHFHessian(rhf).run(frame)` to this same PySCF calculation, including
+an STO-3G chain. Both use fresh RHF with energy and gradient thresholds
+of 1e-12 and 1e-10. PySCF uses `conv_tol_cpscf=1e-12`. Atomiverse solves
+the singlet response in density form in `cpu/scf/internal/cphf_pack.cpp`.
+The total energy must agree within 1e-8 Ha. Convert eV/Å² to Ha/Bohr² by
+multiplying by the squared Bohr radius in Å and dividing by eV per Hartree.
+The absolute limit is 1e-6 Ha/Bohr² on each raw entry, the antisymmetric
+part H − Hᵀ and each of the three Cartesian translation residuals.
+No projection or averaging precedes comparison.
+
+For the independent frequency replay build with HF and VIB enabled.
+With Ninja, GCC and OpenBLAS in `build/hf`, reuse its public compile and link flags.
+
+```sh
+cd build/hf
+flags=$(ninja -t commands atv_tests | sed -n '/test_response.cpp.o .* -c /{s/.*\/c++ //;s/ -MD .*//;p;q;}')
+c++ $flags ../../regressions/response/vibrations/h2o_rhf_freq.cpp -o h2o_rhf_freq libatomiverse.a _deps/spdlog-build/libspdlog.a -lopenblas -fopenmp libmolpy_cxx.a libmolcxx.a -ldl -lpthread
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 ./h2o_rhf_freq
+```
 
 
 ## Reference — H₂O HF/6-31G* harmonic frequencies (analytic CPHF Hessian)

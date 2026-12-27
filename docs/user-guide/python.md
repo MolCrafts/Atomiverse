@@ -1171,7 +1171,37 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
-**Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
+**Analytic RHF Hessians.** `RHFHessian` keeps its RHF reference alive.
+Each call runs a fresh SCF and solves the coupled-perturbed Hartree–Fock
+equations for nuclear displacements. The result is an independent float64
+array in eV/Å². Entry `[3*a+i, 3*b+j]` couples axis `i` of atom `a` to
+axis `j` of atom `b`, counting from zero in xyz order.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+h = av.RHFHessian(av.RHF("STO-3G")).run(frame)
+print(h.shape, h[2, 5], frame.meta["energy"])  # (6, 6), zz coupling, eV
+```
+
+Only the reference energy is written back in the Frame's units. Use a
+closed-shell molecule with a Cartesian all-electron basis, at least one
+virtual orbital, no density fitting and no X2C. A failed SCF raises an
+exception. This matrix is unweighted and includes translations and rotations.
+Frequency analysis is a separate operation.
+
+**Kohn–Sham Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
 [RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
 [UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
 independent symmetric float64 array in eV/Å². Index `3*a + i` selects

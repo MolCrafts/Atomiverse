@@ -349,7 +349,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
             elif row.task == "hessian":
                 solver.set_threads(threads)
-                h = scf.RHFHessian(solver).run(frame)
+                h = getattr(scf, prefix + "RHFHessian")(solver).run(frame)
             elif row.task == "forces":
                 force_ev_a = np.asarray(solver.forces(frame), dtype=np.float64).copy()
                 from_frame = np.column_stack([np.asarray(frame["atoms"][k]) for k in ["fx", "fy", "fz"]])

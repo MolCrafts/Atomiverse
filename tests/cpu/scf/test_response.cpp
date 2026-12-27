@@ -5,6 +5,7 @@
 #ifdef ATV_HAS_HF
 
 #include <stdexcept>
+#include <string_view>
 
 #include <gtest/gtest.h>
 
@@ -27,7 +28,14 @@ TEST(Hessian, RunRejectsDensityFittedRHFBeforeSCF) {
     RHF rhf{BasisSet::STO3G};
     for (auto fit : {RI::J, RI::JK}) {
         rhf.ri = fit;
-        EXPECT_THROW(Hessian{rhf}.run(frame), std::runtime_error);
+        try {
+            Hessian{rhf}.run(frame);
+            FAIL()
+                << "Expected RI rejection before reading the incomplete Frame";
+        } catch (const std::runtime_error& error) {
+            EXPECT_NE(std::string_view(error.what()).find("density fitting"),
+                      std::string_view::npos);
+        }
     }
 }
 

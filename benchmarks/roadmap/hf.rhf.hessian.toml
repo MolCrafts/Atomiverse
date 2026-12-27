@@ -1,7 +1,9 @@
 chapter = "hartree-fock.md"
 label = "RHF analytic Hessian"
-scope = "Independent live CPHF Hessian rows not migrated."
-rows = []
-cpu = "pending_migration"
+scope = "Cartesian all-electron RHF nuclear response in 6-31G* and STO-3G."
+rows = ["rhf.631gs.hessian", "rhf.sto3g.hessian"]
+cpu_rows = ["rhf.631gs.hessian", "rhf.sto3g.hessian"]
+cuda_rows = []
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "Independent live CPHF Hessian rows not migrated."
+reason = "Compare every raw matrix entry with PySCF RHF CPHF within 1e-6 Ha/Bohr² and check symmetry and translations."
