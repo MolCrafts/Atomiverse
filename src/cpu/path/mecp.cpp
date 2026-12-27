@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 #include "atomiverse/cpu/minimize/line_search.h"
+#include "atomiverse/cpu/minimize/minimize.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
 #include <array>
@@ -15,13 +16,6 @@ using minimizer::dot_local;
 using minimizer::kParallelMinElements;
 constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
 constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
-
-struct CrossingCriterion {
-    double gap_tol, force_tol;
-    bool satisfied(double gap, double norm) const {
-        return std::abs(gap) <= gap_tol && norm <= force_tol;
-    }
-};
 
 void evaluate(Frame& surface, const Frame& point,
               const std::function<void(Frame&)>& fn) {
@@ -76,43 +70,94 @@ struct Point {
         return std::midpoint(ea, eb) + rho * std::abs(gap());
     }
 };
-} // namespace
 
-MECP::MECP(double gap_tol, double force_tol, double max_step, int memory)
-    : gap_tol_(gap_tol), force_tol_(force_tol), max_step_(max_step),
-      memory_(memory) {
-    for (double x : {gap_tol, force_tol, max_step})
-        if (!std::isfinite(x) || x <= 0)
-            throw std::invalid_argument(
-                "MECP: tolerances and max_step must be finite and positive");
-    if (memory <= 0)
-        throw std::invalid_argument("MECP: memory must be positive");
-}
+struct CrossingResiduals {
+    double gap, norm;
+    std::string_view failure;
+};
 
-BigInt MECP::run(Frame& frame, BigInt max_iter) {
-    reason_ = "not_run";
-    ea_ = eb_ = norm_ = missing;
-    if (!a_ || !b_ || max_iter < 0)
-        throw std::invalid_argument(
-            "MECP: set both surfaces and supply max_iter >= 0");
-    const auto mobile = minimizer::internal::mobile_count(frame, false);
-    const int count = mobile.value_or(frame.nlocal());
-    if (count <= 0 || count > std::numeric_limits<int>::max() / 3)
-        throw std::invalid_argument(
-            "MECP: supply a nonempty mobile set of representable size");
-    std::vector<int> rows;
-    rows.reserve(count);
-    for (int i = 0; i < frame.nlocal(); ++i) {
-        for (auto key : positions)
-            if (!std::isfinite(frame.span(key)[i]))
-                throw std::invalid_argument("MECP: supply finite coordinates");
-        if (!mobile || !frame.span(ATV::minimizer::kAtomFixed)[i])
-            rows.push_back(i);
+class CrossingCriterion final : public Criterion {
+    const CrossingResiduals& residuals;
+    double gap_tol, force_tol;
+
+  public:
+    CrossingCriterion(const CrossingResiduals& r, double gap, double force)
+        : residuals(r), gap_tol(gap), force_tol(force) {}
+    std::string name() const override { return "crossing"; }
+    bool contributes_to_convergence() const override { return true; }
+    void launch(const LaunchContext&) override {}
+    Verdict verdict(const LoopState&) override {
+        if (!residuals.failure.empty())
+            return Verdict::Stop;
+        return std::abs(residuals.gap) <= gap_tol && residuals.norm <= force_tol
+                   ? Verdict::Converged
+                   : Verdict::Continue;
     }
-    const int dim = 3 * count;
-    Point current(frame, dim), trial(frame, dim);
+};
+
+class CrossingStep final : public Optimizer {
+    const std::function<void(Frame&)>& a_;
+    const std::function<void(Frame&)>& b_;
+    const double max_step_;
+    const int count, dim;
+    std::vector<int> rows;
+    Point trial;
     Frame a, b;
-    auto sample = [&](Point& point) {
+    minimizer::LbfgsHistory history;
+    std::vector<double> projected, step, next;
+    double nn, lambda;
+
+  public:
+    Point current;
+    CrossingResiduals residuals{};
+    BigInt updates = 0;
+
+    CrossingStep(const Frame& frame, int mobile, double cap, int memory,
+                 const std::function<void(Frame&)>& first,
+                 const std::function<void(Frame&)>& second)
+        : a_(first), b_(second), max_step_(cap), count(mobile), dim(3 * count),
+          trial(frame, dim), a(frame), b(frame),
+          history(memory, dim, [](double v) { return v; }), projected(dim),
+          step(dim), next(dim), current(frame, dim) {
+        rows.reserve(count);
+        for (int i = 0; i < frame.nlocal(); ++i) {
+            for (auto key : positions)
+                if (!std::isfinite(frame.span(key)[i]))
+                    throw std::invalid_argument(
+                        "MECP: supply finite coordinates");
+            if (count == frame.nlocal()
+                || !frame.span(ATV::minimizer::kAtomFixed)[i])
+                rows.push_back(i);
+        }
+    }
+    std::string name() const override { return "mecp"; }
+    bool provides_energy() const override { return true; }
+    bool provides_force() const override { return true; }
+
+    // The first force stage measures the initial point. Later stages take
+    // one step using the projection from the preceding accepted point.
+    void launch(const LaunchContext& ctx) override {
+        if (ctx.step == 0)
+            sample(current);
+        else if (!advance())
+            residuals.failure = "line_search_failed";
+        if (residuals.failure.empty())
+            project();
+        ctx.frame.meta.get(kEnergy) = current.frame.meta.get(kEnergy);
+        for (auto key : positions)
+            std::copy_n(current.frame.span(key).data(), ctx.frame.nlocal(),
+                        ctx.frame.span(key).data());
+        for (auto key : forces)
+            std::copy_n(current.frame.span(key).data(), ctx.frame.nlocal(),
+                        ctx.frame.span(key).data());
+    }
+
+  private:
+    double dot(const std::vector<double>& x,
+               const std::vector<double>& y) const {
+        return dot_local(x.data(), y.data(), dim);
+    }
+    void sample(Point& point) {
         evaluate(a, point.frame, a_);
         evaluate(b, point.frame, b_);
         point.ea = a.meta.get(kEnergy);
@@ -122,7 +167,7 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
             auto fa = a.span(forces[k]), fb = b.span(forces[k]),
                  mean = point.frame.span(forces[k]);
             auto pos = point.frame.span(positions[k]);
-            for (int i = 0; i < frame.nlocal(); ++i)
+            for (int i = 0; i < point.frame.nlocal(); ++i)
                 mean[i] = std::midpoint(fa[i], fb[i]);
             for (int j = 0; j < count; ++j) {
                 int i = rows[j];
@@ -131,42 +176,27 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
                 point.n[3 * j + k] = fb[i] - fa[i];
             }
         }
-    };
-    const CrossingCriterion criterion{gap_tol_, force_tol_};
-    minimizer::LbfgsHistory history(memory_, dim, [](double v) { return v; });
-    std::vector<double> projected(dim), step(dim), next(dim);
-    auto dot = [dim](const auto& x, const auto& y) {
-        return dot_local(x.data(), y.data(), dim);
-    };
-    sample(current);
-    BigInt updates = 0;
-    double norm = missing;
-    for (;;) {
+    }
+    void project() {
+        residuals.gap = current.gap();
         const auto& n = current.n;
-        const double nn = dot(n, n);
+        nn = dot(n, n);
         constexpr double resolution =
             16 * std::numeric_limits<double>::epsilon();
         if (!std::isfinite(nn)
-            || nn <= resolution * resolution
-                         * std::max(1., dot(current.g, current.g))) {
-            reason_ = "singular";
-            norm = missing;
-            break;
+            || nn <= resolution * resolution * dot(current.g, current.g)) {
+            residuals.failure = "singular";
+            residuals.norm = std::numeric_limits<double>::quiet_NaN();
+            return;
         }
-        const double lambda = -dot(current.g, n) / nn;
+        lambda = -dot(current.g, n) / nn;
 #pragma omp parallel for simd if (parallel : dim >= kParallelMinElements)
         for (int j = 0; j < dim; ++j)
             projected[j] = current.g[j] + lambda * n[j];
-        norm = std::sqrt(dot(projected, projected));
-        if (criterion.satisfied(current.gap(), norm)) {
-            reason_ = "converged";
-            break;
-        }
-        if (updates == max_iter) {
-            reason_ = "max_iter";
-            break;
-        }
-
+        residuals.norm = std::sqrt(dot(projected, projected));
+    }
+    bool advance() {
+        const auto& n = current.n;
         const double rho =
             std::abs(lambda) + std::max(1., .1 * std::abs(lambda));
         auto search = [&] {
@@ -219,16 +249,13 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
                                                1e-4, .5, 32, 0.)
                 .ok;
         };
+
         if (!search()) {
-            if (!history.stored()) {
-                reason_ = "line_search_failed";
-                break;
-            }
+            if (!history.stored())
+                return false;
             history.reset();
-            if (!search()) {
-                reason_ = "line_search_failed";
-                break;
-            }
+            if (!search())
+                return false;
         }
         // Hold the old multiplier fixed across the Lagrangian secant.
         history.save(current.x.data(), projected.data(), dim);
@@ -236,12 +263,59 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
             next[j] = trial.g[j] + lambda * trial.n[j];
         history.push(trial.x.data(), next.data(), dim);
         std::swap(current, trial);
+
         ++updates;
+        return true;
     }
-    ea_ = current.ea;
-    eb_ = current.eb;
-    norm_ = norm;
-    frame = std::move(current.frame);
-    return updates;
+};
+} // namespace
+
+MECP::MECP(double gap_tol, double force_tol, double max_step, int memory)
+    : gap_tol_(gap_tol), force_tol_(force_tol), max_step_(max_step),
+      memory_(memory) {
+    for (double x : {gap_tol, force_tol, max_step})
+        if (!std::isfinite(x) || x <= 0)
+            throw std::invalid_argument(
+                "MECP: tolerances and max_step must be finite and positive");
+    if (memory <= 0)
+        throw std::invalid_argument("MECP: memory must be positive");
+}
+
+BigInt MECP::run(Frame& frame, BigInt max_iter) {
+    reason_ = "not_run";
+    ea_ = eb_ = norm_ = missing;
+    if (!a_ || !b_ || max_iter < 0)
+        throw std::invalid_argument(
+            "MECP: set both surfaces and supply max_iter >= 0");
+    const auto mobile = minimizer::internal::mobile_count(frame, false);
+    const int count = mobile.value_or(frame.nlocal());
+    if (count <= 0 || count > std::numeric_limits<int>::max() / 3)
+        throw std::invalid_argument(
+            "MECP: supply a nonempty mobile set of representable size");
+
+    CrossingStep step(frame, count, max_step_, memory_, a_, b_);
+    Frame work(frame);
+    minimizer::Minimize loop;
+    if (units::has_frame_units(work)) {
+        // Electronic units share metal's energy and length. Only the
+        // driver copy needs a LAMMPS style, not the callback snapshots.
+        if (units::frame_profile(work) == "electronic")
+            units::annotate(work, "metal");
+        loop.set_units(units::frame_profile(work));
+    }
+    loop.on(ATV::minimizer::Phase::force).add_ref(step);
+    loop.add_criterion(CrossingCriterion(step.residuals, gap_tol_, force_tol_));
+    if (max_iter == std::numeric_limits<BigInt>::max())
+        throw std::invalid_argument(
+            "MECP: reserve one iteration for the initial evaluation");
+    loop.run(work, max_iter + 1);
+    reason_ = loop.converged()                 ? "converged"
+              : step.residuals.failure.empty() ? "max_iter"
+                                               : step.residuals.failure;
+    ea_ = step.current.ea;
+    eb_ = step.current.eb;
+    norm_ = step.residuals.norm;
+    frame = std::move(step.current.frame);
+    return step.updates;
 }
 } // namespace ATV::cpu::path

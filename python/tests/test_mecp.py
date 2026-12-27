@@ -133,3 +133,20 @@ def test_callback_cycle_is_collectible():
     del surface, method
     gc.collect()
     assert reference() is None
+
+
+@pytest.mark.parametrize("scale", [1.0, 1e-16])
+def test_run_resolves_crossing_after_energy_rescaling(frame, scale):
+    def surface(point, center):
+        x, y, z = (point["atoms"][axis][0] for axis in "xyz")
+        point.meta["energy"] = float(scale * ((x - center) ** 2 + y * y + z * z))
+        for axis, u in zip("xyz", (x - center, y, z)):
+            point["atoms"]["f" + axis] = np.array([-2 * scale * u])
+
+    search = MECP(scale * 1e-10, scale * 1e-10, 1.0)
+    search.set_surface_a(lambda p: surface(p, 0.0))
+    search.set_surface_b(lambda p: surface(p, 1.0))
+    assert search.run(frame, 5) == 1
+    assert search.stop_reason == "converged"
+    assert frame["atoms"]["x"][0] == 0.5
+    assert search.gap == 0.0
