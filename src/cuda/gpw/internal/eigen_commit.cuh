@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cusolverDn.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "jacobi.cuh"
