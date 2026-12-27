@@ -412,6 +412,17 @@ polar step V ← V (3I − Vᵀ V) / 2 removes first-order orthogonality error.
 This yields the same occupied-space projector with O(n³) work per sweep
 and O(n²) workspace.
 
+For the block Jacobi path, use six-vector Pulay extrapolation as in
+`NDDOSolver::extrapolate_fock_`. Form the residual R = FP − (FP)ᵀ for
+each physical projector and minimize ‖Σ cᵢ Rᵢ‖² subject to Σ cᵢ = 1.
+Only the next diagonalization uses Σ cᵢ Fᵢ. The energy and stopping
+criteria still use the physical density and F(P). The graph keeps a
+fixed system order by duplicating the newest vector in unused slots and
+adding ‖R₀‖² to those diagonal Gram entries. This penalizes only the
+redundant weights. Singular solves select the newest matrix. History
+starts afresh on each call and costs 12 n² doubles. Forming FP costs
+O(n³), and the fixed-depth history update and Gram products cost O(n²).
+
 For incomplete pivots the padding diagonal is 2 ‖F‖∞ + 1 eV, above
 every eigenvalue by the row sum bound. A fixed 1e10 eV padding lost
 7.37e-7 eV in the lowest eigenvalue of the 513-row second-difference
@@ -429,7 +440,7 @@ The 384 atoms give 768 orbitals. Check convergence and the reported iteration co
 for all eight calls. Compare each energy and all 1152 force components per
 method against the CPU call at 1e-9 relative with no absolute allowance.
 
-For the 384-atom force replay the CPU iteration counts in method order
+Before Pulay extrapolation, for the 384-atom force replay the CPU iteration counts in method order
 AM1/RM1/MNDO/PM3 were 19/18/17/17. CUDA took 32/34/29/35.
 Maximum componentwise relative errors were 1.11e-10, 5.66e-10,
 3.26e-10 and 1.29e-10 respectively (rounded up). These are observations,

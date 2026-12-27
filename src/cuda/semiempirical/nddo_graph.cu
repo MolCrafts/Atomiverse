@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/linalg/pulay.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <algorithm>
@@ -68,6 +69,38 @@ constexpr int capture_limit = 512;
 constexpr int width = 32; // two equal block columns per Jacobi pivot
 constexpr int half_width = width / 2;
 
+constexpr int history = 6; // CPU NDDOSolver::extrapolate_fock_
+
+// Newest first, so the Pulay singular-system fallback always selects slot 0.
+// Reset on the first physical projector of every solve, including warm starts.
+__global__ void record_commutator(int n, const NddoMetrics* metrics,
+                                  const double* fp, const double* f,
+                                  double* errors, double* focks) {
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    const std::size_t nn = n * n;
+    if (k >= nn)
+        return;
+    const int i = k % n, j = k / n;
+    const double error = fp[k] - fp[j + i * n];
+    const double value = f[max(i, j) + min(i, j) * n];
+    for (int h = history - 1; h > 0; --h) {
+        errors[k + h * nn] =
+            metrics->iterations > h ? errors[k + (h - 1) * nn] : error;
+        focks[k + h * nn] =
+            metrics->iterations > h ? focks[k + (h - 1) * nn] : value;
+    }
+    errors[k] = error;
+    focks[k] = value;
+}
+
+// Unfilled slots duplicate the latest vector. A positive diagonal penalty
+// makes their optimal weights zero without changing the active minimizer.
+__global__ void pad_gram(const NddoMetrics* metrics, double* gram) {
+    int h = threadIdx.x;
+    if (h >= max(1, metrics->iterations))
+        gram[h * (history + 1)] += gram[0];
+}
+
 struct BlockJacobi {
     int size;
     double *a, *vectors, *packed, *product, *pivots, *levels;
@@ -89,7 +122,7 @@ struct BlockJacobi {
     }
     static std::size_t bytes(std::size_t size) {
         return (6 * size * size + (width + 1) * size) * sizeof(double)
-               + (size / width + 2 + size) * sizeof(int);
+               + ((size / width + 3 + size) / 2) * sizeof(double);
     }
 
     // Round robin with block zero fixed. Keep the smaller eigenvalues
@@ -244,7 +277,14 @@ void NddoWorkspace::setup_solver() {
             solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, width, c,
             width, eigenvalues, &work_size, pivot_params, batches));
         eigen_bytes = sizeof(double) * work_size;
-        extra = BlockJacobi::bytes(width * batches);
+        extra = BlockJacobi::bytes(width * batches)
+                + 2 * history * sizeof(double) * n * n;
+        int lu_size = 0;
+        check_solver(cusolverDnDgetrf_bufferSize(
+            solver, history + 1, history + 1, c, history + 1, &lu_size));
+        if (lu_size > n * n)
+            throw std::runtime_error(
+                "NDDO Pulay workspace exceeds Jacobi scratch");
         cudaStream_t stream;
         check_blas(cublasGetStream(blas, &stream));
         initialize_basis<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(
@@ -447,6 +487,37 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream) {
             };
             if (!response) {
                 append(cudaGraphCondTypeWhile, [&](auto loop) {
+                    if (n > capture_limit) {
+                        // Only the large block Jacobi path needs acceleration.
+                        // Its temporary matrices are idle until diagonalization.
+                        auto* storage =
+                            eigen_work + eigen_bytes / sizeof(double);
+                        BlockJacobi b(n, storage);
+                        auto* errors =
+                            storage
+                            + BlockJacobi::bytes(b.size) / sizeof(double);
+                        const int nn = n * n;
+                        auto* focks = errors + std::size_t(history) * nn;
+                        const double one = 1, zero = 0;
+                        check_blas(cublasDsymm(
+                            blas, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, n,
+                            n, &one, f, n, p, n, &zero, b.a, n));
+                        record_commutator<<<grid_size(nn), kDefaultBlock, 0,
+                                            stream>>>(n, metrics, b.a, f,
+                                                      errors, focks);
+                        check_blas(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N,
+                                               history, history, nn, &one,
+                                               errors, nn, errors, nn, &zero,
+                                               b.a, history));
+                        pad_gram<<<1, history, 0, stream>>>(metrics, b.a);
+                        ATV_CUDA_CHECK(cudaGetLastError());
+                        linalg::solve_pulay(solver, stream, b.a, b.packed,
+                                            b.levels, b.product, b.info,
+                                            b.info + history + 1, history, 0);
+                        check_blas(cublasDgemv(blas, CUBLAS_OP_N, nn, history,
+                                               &one, focks, nn, b.levels, 1,
+                                               &zero, f, 1));
+                    }
                     diagonalize(stream);
                     density(stream);
                     fock(frame, stream);
