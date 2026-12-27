@@ -71,6 +71,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "DimerFlipMove": ("atomiverse.montecarlo", "DimerFlipMove", "cpu::mc::DimerFlipMove"),
     "DirectRPA": ("atomiverse.scf", "DirectRPA", "cpu::scf::DirectRPA<RHF>"),
     "DirectRPAResult": ("atomiverse.scf", "DirectRPAResult", "cpu::scf::DirectRPAResult"),
+    "EAADC2Result": ("atomiverse.scf", "EAADC2Result", "cpu::scf::EAADC2Result"),
     "ElastanceObserver": ("atomiverse.md", "ElastanceObserver", "cpu::ElastanceObserver"),
     "ElasticSolid": ("atomiverse.multiscale", "ElasticSolid", "cpu::ElasticSolid"),
     "ElectrodeChargeObserver": ("atomiverse.md", "ElectrodeChargeObserver", "cpu::ElectrodeChargeObserver"),

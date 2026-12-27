@@ -853,6 +853,72 @@ def test_adc_rejects_invalid_projection_and_root_counts():
             adc.cvs_ip_adc2(1, count)
 
 
+def test_ea_adc2_reads_latest_retained_reference():
+    import atomiverse
+
+    rhf = scf.RHF("STO-3G")
+    adc = scf.ADC(rhf)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        adc.ea_adc2()
+    rhf.run(h2_frame(0.9))
+    first = adc.ea_adc2()
+    assert isinstance(first, atomiverse.EAADC2Result)
+    for field in ("energy_ev", "spec_factor", "e_corr_mp2_ha"):
+        with pytest.raises(AttributeError):
+            setattr(first, field, getattr(first, field))
+    frame = h2_frame()
+    rhf.run(frame)
+    energy = frame.meta["energy"]
+    del rhf
+    gc.collect()
+    result = adc.ea_adc2(n_states=2)
+    assert len(result.energy_ev) == len(result.spec_factor) == 2
+    assert first.energy_ev[0] != pytest.approx(result.energy_ev[0])
+    assert result.energy_ev[0] < result.energy_ev[1]
+    assert result.spec_factor[0] > result.spec_factor[1] > 0
+    repeat = adc.ea_adc2()
+    assert repeat.energy_ev == pytest.approx(result.energy_ev[:1])
+    assert repeat.spec_factor == pytest.approx(result.spec_factor[:1])
+    assert frame.meta["energy"] == energy
+
+
+def test_ea_adc2_lowest_roots_match_full_spectrum_across_symmetry_sectors():
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(40.0)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 6, 8], dtype=np.uint32))
+    atoms.insert("mass", np.array([16.0, 12.0, 16.0]))
+    atoms.insert("x", np.zeros(3))
+    atoms.insert("y", np.zeros(3))
+    atoms.insert("z", np.array([0.0, 1.4, 2.8]))
+    frame["atoms"] = atoms
+    rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+    rhf.run(frame)
+    assert rhf.converged()
+    adc = scf.ADC(rhf)
+    full = adc.ea_adc2(4 + 11 * 4**2)
+    for count in (1, 4, 5, 12):
+        partial = adc.ea_adc2(count)
+        np.testing.assert_allclose(partial.energy_ev, full.energy_ev[:count], atol=1e-9, rtol=0)
+        np.testing.assert_allclose(
+            partial.spec_factor[:4], full.spec_factor[:min(count, 4)], atol=1e-9, rtol=0
+        )
+    # The eightfold satellite admits arbitrary rotations within its eigenspace.
+    np.testing.assert_allclose(full.energy_ev[4:12], full.energy_ev[4], atol=1e-9, rtol=0)
+    assert full.energy_ev[12] > full.energy_ev[11] + 1e-9
+    assert sum(partial.spec_factor[4:12]) == pytest.approx(sum(full.spec_factor[4:12]), abs=1e-9)
+
+
+def test_ea_adc2_rejects_invalid_root_count():
+    rhf = scf.RHF("STO-3G")
+    rhf.run(h2_frame())
+    adc = scf.ADC(rhf)
+    for count in (-1, 0, 3):
+        with pytest.raises(ValueError, match="n_states"):
+            adc.ea_adc2(count)
+
+
 def test_cpu_ccsd_keeps_reference_alive_and_publishes_total():
     method = scf.CCSD(scf.RHF("STO-3G", tol=1e-12))
     gc.collect()

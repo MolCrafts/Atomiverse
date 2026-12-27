@@ -167,6 +167,8 @@ Constructors
     ``cvs_ip_adc2(n_core, n_states=1)``. Both return ``IPADC2Result`` with
     ascending ``energy_ev`` and all-electron ``e_corr_mp2_ha``. Neither reruns
     RHF or changes the Frame energy.
+    Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
+    spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
