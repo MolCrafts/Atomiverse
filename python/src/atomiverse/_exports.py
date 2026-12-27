@@ -29,6 +29,8 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "BondMorse": ("atomiverse.potentials.bond", "Morse", "cpu::BondMorse"),
     "Brownian": ("atomiverse.md.integrator", "Brownian", "cpu::md::Brownian"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove", "cpu::mc::CBMCMove"),
+    "CCSD": ("atomiverse.scf", "CCSD", "cpu::scf::CCSD<RHF>"),
+    "CCSDResult": ("atomiverse.scf", "CCSDResult", "cpu::scf::CCSDResult"),
     "CG": ("atomiverse.minimizer", "CG", "cpu::minimizer::CG"),
     "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr", "cpu::ChargeChargeAutocorr"),
     "ChargingWork": ("atomiverse.md", "ChargingWork", "cpu::electrodes::ChargingWork"),
