@@ -460,9 +460,8 @@ neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
 need a positive cutoff and a half list covering it. OBC-II includes pairs
 exactly at the cutoff. If the list cutoff equals the OBC-II cutoff, use
 a positive skin as above. With zero skin, set the list cutoff higher.
-Only the periodic
-mode uses minimum images. Supply unique tags and a cell at least twice
-the cutoff wide in every direction. Keep nonperiodic coordinates inside
+Only the periodic mode uses minimum images. Supply unique tags and a cell
+at least twice the cutoff wide in every direction. Keep nonperiodic coordinates inside
 the box and use distinct positions.
 
 Radii and cutoff use run lengths (Å here). Intrinsic radii must exceed
@@ -472,10 +471,11 @@ kJ/mol/nm². Set it to zero for polar energy alone.
 
 Read the energies in run units (kcal/mol here) after a successful run.
 The next evaluation replaces the results. Each read of `born_radii` and
-`radius_tags` gives an independent NumPy copy. Match forces in `fx`,
-`fy`, `fz` to the returned atom tags. A neighbor build can reorder atoms.
-Before reusing a mixed-type frame, restore `type_id` in the returned tag
-order because the input type column keeps its original order.
+`radius_tags` gives an independent NumPy copy. Use the paired tags to look up
+radii because the neighbor list can sort atoms internally. `Evaluate.run`
+writes forces and charges back in the original molpy row order. You can
+edit charges and run again on the same frame without moving types, species,
+masses or topology endpoints.
 
 ## Force fields from molpy
 
