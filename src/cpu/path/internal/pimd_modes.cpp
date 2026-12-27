@@ -65,6 +65,9 @@ double PimdModes::link(int mode, int beads) {
 void PimdModes::advance(double time) {
     if (!std::isfinite(time) || !std::isfinite(time * frequency_[beads_ / 2]))
         throw std::invalid_argument("Pimd: invalid elapsed time");
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (q.size() >= 16384)
+#endif
     for (int j = 0; j < beads_; ++j) {
         const double w = frequency_[j], phase = w * time;
         const double c = std::cos(phase), sine = std::sin(phase);
