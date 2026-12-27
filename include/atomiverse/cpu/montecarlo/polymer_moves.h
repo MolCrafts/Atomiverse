@@ -202,6 +202,10 @@ class CBMCMove : public Mover {
     double bias_beta_;
     bool fixed_endpoint_;
     bool move_branches_;
+    void build(const BuildContext& ctx) override;
+    std::vector<int> parent_, moving_;
+    std::vector<std::size_t> offsets_;
+    std::vector<double> log_weights_;
     Proposal proposal_{};
     bool complete_ = false;
 };

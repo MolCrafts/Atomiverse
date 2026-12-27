@@ -1068,6 +1068,8 @@ CBMCMove::CBMCMove(std::vector<Path> paths, int trials, double bond_sigma,
     std::size_t stages = 0;
     for (const auto& path : paths_)
         stages = std::max(stages, path.size() - 1 - fixed_endpoint_);
+    offsets_.resize(stages + 1);
+    log_weights_.resize(trials_);
     proposal_.forward.reserve(stages * trials_);
     proposal_.reverse.reserve(stages * trials_);
     proposal_.chosen.reserve(stages);
@@ -1089,6 +1091,12 @@ std::vector<DefaultBinding> CBMCMove::default_bindings() const {
     return proposal_binding();
 }
 
+void CBMCMove::build(const BuildContext& ctx) {
+    parent_.reserve(ctx.frame.capacity());
+    moving_.reserve(move_branches_ ? ctx.frame.capacity()
+                                   : offsets_.size() - 1);
+}
+
 void CBMCMove::launch(const LaunchContext& ctx) {
     if (ctx.step < 0)
         return;
@@ -1107,14 +1115,14 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     // Mark every backbone row before exploring any tree. bonded_path
     // guarantees the consecutive edges, so the degree also detects duplicates.
     constexpr int backbone = -2, unseen = -1;
-    std::vector<int> parent(frame.nlocal(), unseen);
+    parent_.assign(frame.nlocal(), unseen);
     for (int row : path)
-        parent[row] = backbone;
+        parent_[row] = backbone;
     for (std::size_t i = 0; i < path.size(); ++i) {
         const auto& edges = topology.neighbors[path[i]];
         const auto degree =
             std::count_if(edges.begin(), edges.end(), [&](const auto& edge) {
-                return parent[edge.first] == backbone;
+                return parent_[edge.first] == backbone;
             });
         if (degree != (i == 0 || i + 1 == path.size() ? 1 : 2))
             throw std::invalid_argument(
@@ -1125,29 +1133,27 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     // Each root and its descendants occupy one contiguous range. The
     // output doubles as a traversal queue. A revisit means two routes
     // to a bead, including an attachment to a fixed anchor.
-    std::vector<int> moving;
-    moving.reserve(end - 1);
-    std::vector<std::size_t> offsets(end);
+    moving_.clear();
     for (std::size_t i = 1; i < end; ++i) {
-        moving.push_back(path[i]);
+        moving_.push_back(path[i]);
         if (move_branches_) {
-            for (auto k = offsets[i - 1]; k < moving.size(); ++k) {
-                const int row = moving[k];
+            for (auto k = offsets_[i - 1]; k < moving_.size(); ++k) {
+                const int row = moving_[k];
                 for (const auto& edge : topology.neighbors[row]) {
                     const int next = edge.first;
-                    if (next == parent[row]
-                        || (row == path[i] && parent[next] == backbone))
+                    if (next == parent_[row]
+                        || (row == path[i] && parent_[next] == backbone))
                         continue;
-                    if (parent[next] != unseen)
+                    if (parent_[next] != unseen)
                         throw std::invalid_argument(
                             "CBMC moving branches must be trees with a single "
                             "path attachment");
-                    parent[next] = row;
-                    moving.push_back(next);
+                    parent_[next] = row;
+                    moving_.push_back(next);
                 }
             }
         }
-        offsets[i] = moving.size();
+        offsets_[i] = moving_.size();
     }
 
     std::vector<Vec3> old(path.size());
@@ -1157,12 +1163,12 @@ void CBMCMove::launch(const LaunchContext& ctx) {
                  + mic(frame.box,
                        topology.points[path[i]] - topology.points[path[i - 1]]);
 
-    const Displacement displacement(frame, txn, moving, topology.points);
-    std::vector<Vec3> deltas(moving.size());
+    const Displacement displacement(frame, txn, moving_, topology.points);
+    std::vector<Vec3> deltas(moving_.size());
     const auto install = [&](const std::vector<Vec3>& points) {
         for (std::size_t j = 1; j < end; ++j)
-            std::fill(deltas.begin() + offsets[j - 1],
-                      deltas.begin() + offsets[j], points[j] - old[j]);
+            std::fill(deltas.begin() + offsets_[j - 1],
+                      deltas.begin() + offsets_[j], points[j] - old[j]);
         // A score can resize the ghost halo and invalidate old column views.
         // Rebind once per candidate write under its own resolution window.
         struct RestoreWindow {
@@ -1226,7 +1232,6 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     std::vector<Vec3> candidates(trials_);
     std::vector<double> forward(trials_);
     std::vector<double> reverse(trials_);
-    std::vector<double> log_weights(trials_);
     proposal_.forward.resize((end - 1) * trials_);
     proposal_.reverse.resize((end - 1) * trials_);
     proposal_.chosen.resize(end - 1);
@@ -1267,7 +1272,7 @@ void CBMCMove::launch(const LaunchContext& ctx) {
             reject();
             return;
         }
-        log_weights = forward;
+        log_weights_ = forward;
         const auto offset = (i - 1) * trials_;
         const double log_forward_sum =
             normalize(forward, maximum, proposal_.forward.data() + offset);
@@ -1290,7 +1295,7 @@ void CBMCMove::launch(const LaunchContext& ctx) {
             * (((grown[i] - forward_mean) / width).norm_squared()
                - ((old[i] - reverse_mean) / width).norm_squared());
         log_ratio += log_reference_ratio + (old_weight - reverse_max)
-                     - (log_weights[chosen] - maximum) + log_forward_sum
+                     - (log_weights_[chosen] - maximum) + log_forward_sum
                      - log_reverse_sum;
     }
     if (!std::isfinite(log_ratio)) {
