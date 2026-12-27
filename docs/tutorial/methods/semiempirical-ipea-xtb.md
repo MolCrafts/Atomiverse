@@ -649,7 +649,7 @@ const cpu::vib::HessianResult res = hess.run(frame);
 | `hessian.h` | `cpu::vib::Hessian` FD preset |
 | `hessian_result.h` | `HessianResult` (\(H\), \(\omega\), \(n_{\mathrm{imag}}\)) |
 | `hessian_workspace.h` | \(h=10^{-3}\) Å (`kHessianStepAngstrom`) |
-| `tests/cpu/semiempirical/test_ipea_hessian.cpp` | Unit: `Hessian::build` accepts IPEA force kind (no `run`) |
+| `python/tests/test_semiempirical.py` | `TestIPEA` checks evaluator ownership, spin and SCC settings |
 
 ### Validation (xtb)
 

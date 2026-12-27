@@ -391,8 +391,8 @@ IPEA-xTB nuclear Hessian of the Ásgeirsson 2017 SCC energy, assembled as a
 **6N central finite difference of the already-shipped analytic gradient**
 (\(h = 10^{-3}\) Å, `cpu::vib::Hessian` + `cpu::semiempirical::IPEA` with
 `with_forces = true`). Not a closed-form \(\partial^2 E/\partial R_i\partial R_j\)
-kernel; not GFN1/GFN2; not `libxtb`. Polar water is **not** this pin
-(0.5 eV kernel hole vs xtb; named in `reg_ipea-xtb-small`).
+kernel; not GFN1/GFN2; not `libxtb`. For polar water see the
+separate xtb 6.8.0 single-point pins above.
 
 Reference: Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879 (2017), DOI
 10.1039/c7sc00601b. The xtb 6.7.1 transcript identifies a numerical Hessian despite its
@@ -400,13 +400,13 @@ Reference: Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879 (2017), DOI
 
 ### Python replay against xtb 6.8.0
 
-From the repository root with xtb 6.8.0 on PATH and `XTBHOME` pointing
+From the repository root with xtb 6.8.0 on PATH and `XTB_SHARE` pointing
 to its parameter directory, regenerate and replay the single JSON record.
 
 ```bash
 case_dir=regressions/semiempirical/ipea-xtb
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python tools/tb_oracle/pin_ipea.py \
-  --parameters "$XTBHOME/param_ipea-xtb.txt" --inputs tools/tb_oracle/inputs/xtb \
+  --parameters "$XTB_SHARE/param_ipea-xtb.txt" --inputs tools/tb_oracle/inputs/xtb \
   --hessian-only > "$case_dir/xtb-6.8.0-hessian.jsonl"
 python "$case_dir/hessian.py"
 ```

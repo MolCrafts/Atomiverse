@@ -10,7 +10,7 @@ Offline twin for `reg_ipea-xtb-analytic-hessian`.
 Same tetrahedral CH4 as `ch4_ipea/` (\(r(\mathrm{C{-}H})=1.09\) Å). IPEA is
 selected by pointing `XTBPATH` at a directory whose `param_gfn1-xtb.txt` is
 a copy of xtb's `param_ipea-xtb.txt` (xtb prints `I P E A - x T B`). Polar
-**water** is not this pin (0.5 eV kernel hole vs xtb).
+water has separate single-point pins in the xtb 6.8.0 archive.
 
 Re-run (pin host, 2026-08-25):
 
