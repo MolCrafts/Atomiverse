@@ -55,19 +55,6 @@ An initial single-rank CPU `run(frame, 0)` corrects coordinates without
 a timestep impulse and projects velocities before force evaluation. A
 positive first step count preserves the input for the first kick and drift.
 
-For edge a, let B be the signed edge-atom incidence matrix, r the current
-minimum-image separation, s the pre-drift separation and M the diagonal
-mass matrix. Set C = B M⁻¹ Bᵀ. For the position Newton step solve
-A λ = (d² − |r|²)/2 with A_ab = C_ab (r_a · s_b). Apply
-M⁻¹ Bᵀ (λ s) to positions. For velocities use r in place of s and
-right-hand side −r · Δv. These are the linearized squared-distance
-equations and their time derivatives, respectively. The two-bond solve
-uses the 2 by 2 determinant as in `FixRattle::vrattle3`. Three-row blocks
-use the determinant expansion below. Larger clusters and ill-conditioned
-blocks use sequential corrections. Each sweep costs
-linear work in the number of edges. Recheck the actual updated coordinates
-and velocities, with at most 500 sweeps.
-
 For each constrained edge require |r · r − d²| / d² ≤ 1e−12 and
 |r · Δv| / d² ≤ 1e−12 in inverse LJ time. Compare positions modulo the
 cell and velocities componentwise to 1e−8 relative, requiring exact zeros.
@@ -107,12 +94,13 @@ are M⁻¹ Bᵀ applied to the vectors gⱼ sⱼ. For velocities, s = r and
 bᵢ = −rᵢ · (v₁ − v₂) for the two endpoints of row i, so the same
 operation removes the normal velocity directly.
 
-Two- and three-row blocks use constant-size determinant expansions per
-sweep. For velocities, triangles and three bonds sharing a center use the same
+As in `FixRattle::vrattle3`, the two-row solve uses a determinant.
+Three-row blocks also use a constant-size determinant expansion. For velocities, triangles and three bonds sharing a center use the same
 equations. For positions, branched stars retain sequential corrections.
 A correction at the center changes the residual of every other arm.
 Matching the order of these impulses matters because even a difference
 within the position tolerance can change the next force and NPT virial.
 The position matrix can be nonsymmetric. Nearly singular blocks and other
 sizes use scalar sweeps. Both stages remeasure the residual on the updated
-Frame before accepting the result.
+Frame before accepting the result. Each sweep takes linear work in the
+number of edges, with at most 500 sweeps.
