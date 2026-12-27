@@ -85,6 +85,23 @@ TEST(SteepestDescent, LaunchPreservesDirectionWhenStepSquaredOverflows) {
     EXPECT_EQ(f.span(kAtom_z)[0], 0);
 }
 
+TEST(SteepestDescent, LaunchClipsWhenStepNormExceedsDoubleRange) {
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(10);
+    cpu::Context ctx;
+    ctx.units = units::from_style("lj");
+    f.span(kAtom_mass)[0] = 1;
+    f.span(kAtom_x)[0] = f.span(kAtom_y)[0] = 3;
+    f.span(kAtom_fx)[0] = f.span(kAtom_fy)[0] = -1;
+    SteepestDescent sd(1.3e308, 0.25);
+    sd.build({ctx, f});
+    sd.launch({ctx, f, slot_of(Phase::search_direction), 0});
+    const double expected = 3 - 0.25 / std::sqrt(2.);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_x)[0], expected);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_y)[0], expected);
+    EXPECT_EQ(f.span(kAtom_z)[0], 0);
+}
+
 TEST(SteepestDescent, LaunchBoundsBeforeWrappingAndProjectsMetrics) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);
