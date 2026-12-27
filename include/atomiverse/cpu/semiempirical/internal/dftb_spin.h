@@ -2,6 +2,7 @@
 /// @brief Private spin constants and molecular Mulliken shell layout.
 #pragma once
 
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
@@ -32,12 +33,12 @@ struct ShellSpin {
 /// @param spin_w_ha Shell-resolved constants [Ha], typically
 ///        `basis_data::kDftbSpinConstantsPbeHa`.
 /// @param z_per_atom Atomic number Z of each atom (dimensionless).
-/// @return Per-atom HOAO \(W_A\) [eV], size `z_per_atom.size()`.
+/// @param[out] out Per-atom HOAO \(W_A\) [eV], size `z_per_atom.size()`.
 /// @throws std::invalid_argument when the table is empty, a requested Z is
 ///         absent, or `n_shell` is not 1 or 2.
-std::vector<double>
-collapse_spin_w_ev(const std::vector<basis_data::DftbSpinConstant>& spin_w_ha,
-                   const std::vector<int>& z_per_atom);
+void collapse_spin_w_ev(
+    const std::vector<basis_data::DftbSpinConstant>& spin_w_ha,
+    std::span<const int> z_per_atom, std::vector<double>& out);
 
 } // namespace internal
 } // namespace semiempirical

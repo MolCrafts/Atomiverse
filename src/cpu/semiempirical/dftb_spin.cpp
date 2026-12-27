@@ -47,14 +47,14 @@ void ShellSpin::contract(const std::vector<double>& spin) {
         }
 }
 
-std::vector<double>
-collapse_spin_w_ev(const std::vector<basis_data::DftbSpinConstant>& spin_w_ha,
-                   const std::vector<int>& z_per_atom) {
+void collapse_spin_w_ev(
+    const std::vector<basis_data::DftbSpinConstant>& spin_w_ha,
+    std::span<const int> z_per_atom, std::vector<double>& out) {
     if (spin_w_ha.empty())
         throw std::invalid_argument(
             "collapse_spin_w_ev: empty spin constant table");
 
-    std::vector<double> out(z_per_atom.size(), 0.0);
+    out.resize(z_per_atom.size());
     for (std::size_t a = 0; a < z_per_atom.size(); ++a) {
         const int z = z_per_atom[a];
         const basis_data::DftbSpinConstant* row = nullptr;
@@ -79,7 +79,6 @@ collapse_spin_w_ev(const std::vector<basis_data::DftbSpinConstant>& spin_w_ha,
                 + std::to_string(row->n_shell) + " for Z=" + std::to_string(z));
         out[a] = w_ha * units::kHartreeInEv;
     }
-    return out;
 }
 
 } // namespace internal

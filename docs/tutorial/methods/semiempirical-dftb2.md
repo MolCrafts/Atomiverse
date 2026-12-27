@@ -549,6 +549,10 @@ Evaluate+DFTB2 is ~0.02 s. Not a fair kernel-vs-kernel wall.
 - Multiplet reference: Herzberg, *Molecular Spectra and Molecular Structure*
   I (O₂ \(^3\Sigma_g^-\) ground multiplet).
 
+When a driver reorders atoms, DFTB2 follows the current Frame order for
+both spin models. Match entries of `last_mulliken_spin()` to atom tags in
+that order when tracking an atom across steps.
+
 ### Resolve s and p spin separately
 
 For an isolated open-shell mio molecule, set `shell_resolved_spin = True`

@@ -790,6 +790,7 @@ void add_gamma_gradient(const internal::GammaLattice& gam,
         }
 }
 
+template <class Density>
 void analytic_forces_stress(
     int n_at, int n_ao, int n_alpha, int n_beta,
     const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
@@ -800,8 +801,8 @@ void analytic_forces_stress(
     const linalg::RealMatrix& Ca, const linalg::RealMatrix& Cb,
     const linalg::RealVector& eps_a_orb, const linalg::RealVector& eps_b_orb,
     AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
-    double* stress_voigt /* nullable, length 6 */, const linalg::RealMatrix& Pa,
-    const linalg::RealMatrix& Pb, const internal::ShellSpin* shells = nullptr) {
+    double* stress_voigt /* nullable, length 6 */, const Density& Pa,
+    const Density& Pb, const internal::ShellSpin* shells = nullptr) {
     // In resolved mode add ±(W m) at the two AO endpoints below.
     // The charge potential remains common to every shell on the atom.
     std::vector<double> eps_at_a(static_cast<std::size_t>(n_at), 0.0);
@@ -1925,21 +1926,26 @@ struct DFTB2::Workspace {
     internal::ChargeMixer mixer{0.3, kSccMixDepth};
 
     // Gamma-point scientific buffers survive geometries and SCC iterations.
-    // The immutable method identity belongs to owner; species changes rebuild
-    // even when the replacement happens to have the same AO count.
-    std::vector<int> gamma_species;
+    // H0 and S are rebuilt for each geometry. Only the dimensions of
+    // the scratch matrices and solvers matter when atoms change order.
+    int gamma_atoms = 0;
     linalg::RealMatrix H0, S, H, Hb, P, Pb;
     std::unique_ptr<linalg::GeneralizedEigenSolver> eigen, eigen_beta;
     std::vector<double> ps_diag, ps_diag_beta, shift_a, shift_b;
     std::vector<double> mix_in, mix_out;
 
+    std::vector<int> spin_species;
     std::vector<double> atomic_w;
 
     void prepare_spin(const Frame& frame) {
-        shells.reset();
+        spin_species.clear();
         const int n = frame.nlocal();
+        const auto* species = frame.span(kAtom_atomic_number).data();
+        if (owner->multiplicity == 1 || !owner->shell_resolved_spin)
+            shells.reset();
         if (owner->multiplicity == 1) {
             atomic_w.assign(n, 0.0);
+            spin_species.assign(species, species + n);
             return;
         }
         if (owner->shell_resolved_spin
@@ -1951,36 +1957,40 @@ struct DFTB2::Workspace {
             throw std::invalid_argument(
                 std::string("DFTB2::launch: spin_w_ha is unset — ")
                 + kDftbSpinHowto);
-        const auto* species = frame.span(kAtom_atomic_number).data();
         if (!owner->shell_resolved_spin) {
-            atomic_w = internal::collapse_spin_w_ev(
-                owner->spin_w_ha, std::vector<int>(species, species + n));
+            internal::collapse_spin_w_ev(owner->spin_w_ha,
+                                         {species, static_cast<std::size_t>(n)},
+                                         atomic_w);
+            spin_species.assign(species, species + n);
             return;
         }
-        shells.emplace();
+        // Refill in current row order, retaining all capacity on permutation.
+        if (!shells)
+            shells.emplace();
+        shells->offset.resize(1);
+        shells->ao_shell.clear();
+        shells->w_ev.clear();
         for (int a = 0; a < n; ++a)
             shells->append(species[a], element_row(species[a]).n_ao,
                            owner->spin_w_ha);
         shell_in.resize(shells->shift.size());
         shell_out.resize(shell_in.size());
         accepted_shell_spin.resize(shell_in.size());
-        prepare_gamma(n, static_cast<int>(shells->ao_shell.size()), species,
-                      true);
+        prepare_gamma(n, static_cast<int>(shells->ao_shell.size()), true);
+        spin_species.assign(species, species + n);
     }
 
-    void prepare_gamma(int n_at, int n_ao, const int* type, bool unrestricted) {
+    void prepare_gamma(int n_at, int n_ao, bool unrestricted) {
         const std::size_t spins =
             unrestricted ? (shells ? shells->shift.size() : n_at) : 0;
-        const bool same =
-            mix_in.size() == n_at + spins && eigen
-            && gamma_species.size() == static_cast<std::size_t>(n_at)
-            && std::equal(gamma_species.begin(), gamma_species.end(), type)
-            && H0.shape(0) == static_cast<std::size_t>(n_ao)
-            && static_cast<bool>(eigen_beta) == unrestricted;
+        const bool same = mix_in.size() == n_at + spins && eigen
+                          && gamma_atoms == n_at
+                          && H0.shape(0) == static_cast<std::size_t>(n_ao)
+                          && static_cast<bool>(eigen_beta) == unrestricted;
         if (same)
             return;
         // Publish the identity last so an allocation failure is retryable.
-        gamma_species.clear();
+        gamma_atoms = 0;
         eigen = std::make_unique<linalg::GeneralizedEigenSolver>(n_ao);
         eigen_beta.reset();
         if (unrestricted)
@@ -1998,7 +2008,7 @@ struct DFTB2::Workspace {
         shift_b.resize(unrestricted ? nao : 0);
         mix_in.resize(n_at + spins);
         mix_out.resize(mix_in.size());
-        gamma_species.assign(type, type + n_at);
+        gamma_atoms = n_at;
     }
 
     void set_residual(double value) { residual = value; }
@@ -2134,7 +2144,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
     double mix_beta, const double* dq_guess, Runtime* host) {
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2: n_occ exceeds basis size");
-    prepare_gamma(n_at, n_ao, type, false);
+    prepare_gamma(n_at, n_ao, false);
     build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
 
     const std::size_t n = static_cast<std::size_t>(n_at);
@@ -2371,7 +2381,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
     if (n_alpha > n_ao || n_beta > n_ao)
         throw std::runtime_error("DFTB2: n_alpha/n_beta exceeds basis size");
 
-    prepare_gamma(n_at, n_ao, type, true);
+    prepare_gamma(n_at, n_ao, true);
     build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
 
     const std::size_t n = static_cast<std::size_t>(n_at);
@@ -2922,7 +2932,8 @@ double DFTB2::Workspace::launch_mio(
     else {
         // Restricted: C^α = C^β = C, ε^α = ε^β = ε, n_α = n_β = n_occ,
         // m ≡ 0 ⇒ P^α = P^β = P/2, W^α = W^β = W/2.
-        const linalg::RealMatrix half_density = 0.5 * P;
+        // Keep the xtensor expression lazy so only contracted entries are scaled.
+        const auto half_density = 0.5 * P;
         analytic_forces_stress(n_at, n_ao, res.n_occ, res.n_occ, el, ao0, type,
                                x, y, z, f.box, gam, res.dq, res.spin, spin_w_ev,
                                *res.C, *res.C, *res.eps, *res.eps, fx, fy, fz,
@@ -2954,7 +2965,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
 
-    prepare_gamma(n_at, n_ao, Z.data(), false);
+    prepare_gamma(n_at, n_ao, false);
     H0.fill(0.0);
     S.fill(0.0);
 
@@ -3432,7 +3443,10 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     // The state vector is [Δq, m] — the same concatenation ChargeMixer mixes,
     // so the closed-shell case simply carries a zero spin half.
     const int n_at_launch = f.nlocal();
-    if (!host)
+    const auto species = f.span(kAtom_atomic_number);
+    const auto& prepared = workspace_->spin_species;
+    if (!host || prepared.size() != static_cast<std::size_t>(n_at_launch)
+        || !std::equal(prepared.begin(), prepared.end(), species.data()))
         workspace_->prepare_spin(f);
     const auto& shells = workspace_->shells;
     const auto& spin_w_ev = workspace_->atomic_w;
@@ -3444,7 +3458,6 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     const double* guess_spin = nullptr;
     xt::xtensor<double, 2> aspc_predicted;
     bool aspc_used_prediction = false;
-    const auto species = f.span(kAtom_atomic_number);
     const bool same_identity =
         predictor_n_at_ == n_at_launch
         && workspace_->predictor_species.size()
@@ -3814,10 +3827,8 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
 
     std::vector<double> spin_w_ev(static_cast<std::size_t>(n_at), 0.0);
     if (channel == TdDftbChannel::triplet) {
-        std::vector<int> z_per_atom(static_cast<std::size_t>(n_at));
-        for (int a = 0; a < n_at; ++a)
-            z_per_atom[static_cast<std::size_t>(a)] = type[a];
-        spin_w_ev = internal::collapse_spin_w_ev(spin_w_ha, z_per_atom);
+        internal::collapse_spin_w_ev(
+            spin_w_ha, {type, static_cast<std::size_t>(n_at)}, spin_w_ev);
     }
 
     const Occupancy occ = resolve_occupancy(n_elec, multiplicity);
