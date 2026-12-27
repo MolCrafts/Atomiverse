@@ -288,22 +288,20 @@ Frame internal::materialize(const molrs::FrameRef& src,
     if (frame.meta.get(kTagIndex).size() != x.size())
         throw std::runtime_error(
             "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
-    // Topology growth restrides only the connectivity columns.
-    const std::span<const TagInt> tags(frame.span(kAtom_tag).data(), x.size());
     const int nb = topology_rows(src, "bonds");
     if (nb > 0) {
         // Molpy already gives us owner rows. Size the fresh Frame once,
         // then append in input order without resolving each tag back to a row.
-        const auto owners =
-            endpoint_rows(src, "bonds", "atomi", nb, tags.size());
+        const auto owners = endpoint_rows(src, "bonds", "atomi", nb, x.size());
         const auto partners =
-            endpoint_rows(src, "bonds", "atomj", nb, tags.size());
+            endpoint_rows(src, "bonds", "atomj", nb, x.size());
         const auto kind = topology_column(src, "bonds", "type_id", nb);
         std::vector<int> degrees(n);
         int width = 0;
         for (auto row : owners)
             width = std::max(width, ++degrees[row]);
         frame.grow_bond_per_atom(width);
+        const auto tags = frame.span(kAtom_tag);
         auto counts = frame.span(kAtom_num_bond);
         auto atoms = frame.span(kAtom_bond_atom);
         auto types = frame.span(kAtom_bond_type);
@@ -316,6 +314,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
     }
     const int na = topology_rows(src, "angles");
     if (na > 0) {
+        const std::span<const TagInt> tags(frame.span(kAtom_tag).data(),
+                                           x.size());
         auto atomi = endpoint_tags(src, "angles", "atomi", na, tags);
         auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
         auto atomk = endpoint_tags(src, "angles", "atomk", na, tags);
@@ -326,6 +326,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
     }
     const int nd = topology_rows(src, "dihedrals");
     if (nd > 0) {
+        const std::span<const TagInt> tags(frame.span(kAtom_tag).data(),
+                                           x.size());
         auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
         auto atomj = endpoint_tags(src, "dihedrals", "atomj", nd, tags);
         auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
@@ -337,6 +339,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
     }
     const int ni = topology_rows(src, "impropers");
     if (ni > 0) {
+        const std::span<const TagInt> tags(frame.span(kAtom_tag).data(),
+                                           x.size());
         auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
         auto atomj = endpoint_tags(src, "impropers", "atomj", ni, tags);
         auto atomk = endpoint_tags(src, "impropers", "atomk", ni, tags);
