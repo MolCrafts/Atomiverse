@@ -1,4 +1,4 @@
-"""Check every signed GFN2 force component via the public Python Frame path."""
+"""Check GFN2 charges and every signed force component via the public Python Frame path."""
 
 import json
 from pathlib import Path
@@ -18,19 +18,23 @@ ENERGY_TOL_EV = {
 }
 
 
-def check(pin):
-    name = pin["case"]
+def molecule(symbols, xyz):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(20.0)
     atoms = molpy.Block()
-    numbers, masses = zip(*(SPECIES[s] for s in pin["atoms"]))
+    numbers, masses = zip(*(SPECIES[s] for s in symbols))
     atoms.insert("atomic_number", np.array(numbers, dtype=np.uint32))
     atoms.insert("mass", np.array(masses))
-    xyz = np.asarray(pin["xyz_bohr"]) / ANGSTROM_BOHR
     for key, column in zip("xyz", xyz.T, strict=True):
         atoms.insert(key, column.copy())
     frame["atoms"] = atoms
+    return frame
+
+
+def check(pin):
+    name = pin["case"]
+    frame = molecule(pin["atoms"], np.asarray(pin["xyz_bohr"]) / ANGSTROM_BOHR)
     method = atv.GFN2()
     method.with_forces = True
     atv.single_point(frame, method)
@@ -39,8 +43,20 @@ def check(pin):
 
     forces = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
     reference = -np.array(pin["gradient_Eh_bohr"]) * HARTREE_EV * ANGSTROM_BOHR
-    if reference.shape != (len(numbers), 3) or forces.shape != reference.shape:
+    if reference.shape != (len(pin["atoms"]), 3) or forces.shape != reference.shape:
         raise ValueError(f"{name}: incomplete force vector")
+    q = np.asarray(pin["charges_e"])
+    if q.shape != (len(pin["atoms"]),):
+        raise ValueError(f"{name}: incomplete Mulliken charges")
+    errors = {}
+    for source, values in (
+        ("frame", frame["atoms"]["charge"]),
+        ("method", method.last_mulliken_dq),
+    ):
+        np.testing.assert_allclose(
+            values, q, atol=1e-5, rtol=0, equal_nan=False, err_msg=f"{name} {source}"
+        )
+        errors[source] = float(np.max(np.abs(values - q)))
     delta = np.abs(forces - reference)
     de = abs(frame.meta["energy"] - pin["energy_Eh"] * HARTREE_EV)
     if not de <= ENERGY_TOL_EV[name] or not np.all(delta <= 1e-3):
@@ -52,6 +68,7 @@ def check(pin):
                 xtb=pin["xtb"],
                 iterations=method.last_scc_iterations,
                 abs_dE_eV=de,
+                max_dq_e=errors,
                 max_dF_eV_A=delta.max(),
             ),
             allow_nan=False,
@@ -59,7 +76,57 @@ def check(pin):
     )
 
 
+def check_invariants():
+    method = atv.GFN2()
+    method.with_forces = True
+
+    def water(xyz):
+        frame = molecule("OHH", xyz)
+        atv.single_point(frame, method)
+        assert 0 <= method.last_scc_residual < method.scc_tol
+        assert method.last_scc_iterations > 0
+        assert len(method.last_mulliken_dq) == 3
+        assert np.isfinite(method.last_energy) and abs(method.last_energy) > 1
+        return method.last_energy, np.column_stack(
+            [frame["atoms"]["f" + k] for k in "xyz"]
+        )
+
+    xyz = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]])
+    initial, _ = water(xyz)
+    stretched = xyz.copy()
+    stretched[1, 0] = 1.10
+    energy, force = water(stretched)
+    assert energy != initial
+    assert abs(water(xyz)[0] - initial) <= 1e-10
+    np.testing.assert_allclose(force.sum(axis=0), 0.0, atol=1e-10, rtol=0)
+    rotation = np.array([[1.0, 0.0, 0.0], [0.0, 0.6, -0.8], [0.0, 0.8, 0.6]])
+    rotated, transformed = water(stretched @ rotation.T + [1.25, -0.5, 0.75])
+    assert abs(rotated - energy) <= 1e-8
+    np.testing.assert_allclose(transformed, force @ rotation.T, atol=1e-6, rtol=0)
+
+    method.with_forces = False
+    assert abs(force[0, 0]) + abs(force[1, 1]) > 1e-3
+    for atom, axis in ((0, 0), (1, 1)):
+        step = np.zeros_like(stretched)
+        step[atom, axis] = 1e-4
+        fd = (water(stretched - step)[0] - water(stretched + step)[0]) / 2e-4
+        assert abs(fd - force[atom, axis]) <= 1e-4
+    method.scc_tol = 1e-3
+    water(stretched)
+    assert abs(sum(method.last_mulliken_dq)) <= 1e-12
+    h2 = molecule("HH", np.array([[0.0, 0.0, 0.0], [0.74, 0.0, 0.0]]))
+    method.scc_tol = 1e-8
+    atv.single_point(h2, method)
+    assert method.last_scc_residual < method.scc_tol
+    for charge in (2, -2):
+        charged = atv.GFN2(charge=charge)
+        atv.single_point(h2, charged)
+        assert len(charged.last_mulliken_dq) == 2
+        assert abs(sum(charged.last_mulliken_dq) - charge) <= 1e-12
+
+
 if __name__ == "__main__":
+    check_invariants()
     pending = set(ENERGY_TOL_EV)
     for line in Path(__file__).with_name("xtb.jsonl").read_text().splitlines():
         pin = json.loads(line)

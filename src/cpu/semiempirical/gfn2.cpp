@@ -536,7 +536,6 @@ struct GFN2::SolveOut {
     double energy_eh = 0;
     double residual = 0;
     int iterations = 0;
-    std::vector<double> dq;
     std::vector<Grad3> grad; // ∇E [Eh/Bohr]; empty unless want_grad
 };
 
@@ -565,7 +564,8 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     }
     const int n_ao = ao0[static_cast<std::size_t>(n_at)];
     const int n_sh = sh0[static_cast<std::size_t>(n_at)];
-    if (work_.empty() || overlap_.shape()[0] != static_cast<std::size_t>(n_ao))
+    if (work_.empty() || vq_.size() != static_cast<std::size_t>(n_at)
+        || overlap_.shape()[0] != static_cast<std::size_t>(n_ao))
         throw std::logic_error("GFN2: rebuild after a basis size change");
     if (n_elec > 2.0 * n_ao)
         throw std::invalid_argument("GFN2: charge exceeds orbital capacity");
@@ -650,9 +650,11 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     auto& H0 = core_;
     S.fill(0.0);
     H0.fill(0.0);
-    const auto pairs = static_cast<std::size_t>(n_ao) * n_ao;
-    std::vector<std::array<double, 3>> dip(pairs);
-    std::vector<std::array<double, 6>> quad(pairs);
+    // A screened pair can have been nonzero at the preceding geometry.
+    auto& dip = dip_;
+    auto& quad = quad_;
+    std::fill(dip.begin(), dip.end(), std::array<double, 3>{});
+    std::fill(quad.begin(), quad.end(), std::array<double, 6>{});
     const auto pair_index = [n_ao](int mu, int nu) {
         return static_cast<std::size_t>(mu) * n_ao + nu;
     };
@@ -814,11 +816,6 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                        / ((1.0 + ex) * (1.0 + ex));
     }
 
-    struct Moments {
-        std::vector<double> q;                 // physical charge [e]
-        std::vector<std::array<double, 3>> mu; // [e·Bohr]
-        std::vector<std::array<double, 6>> th; // packed [e·Bohr²]
-    };
     auto rthr = [](const std::array<double, 6>& t, const double v[3]) {
         return t[0] * v[0] * v[0] + 2.0 * t[1] * v[0] * v[1]
                + t[2] * v[1] * v[1] + 2.0 * t[3] * v[0] * v[2]
@@ -962,7 +959,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     std::vector<int> Z(nat);
     for (int a = 0; a < n_at; ++a)
         Z[U(a)] = type[a];
-    std::vector<double> dEdq_d4;
+    auto& dEdq_d4 = dEdq_d4_;
     auto d4_of = [&](const Moments& m, double s9) {
         return scf::dftd4_fixed_charges(Z, xyz, m.q, kGfn2D4S6, kGfn2D4S8,
                                         kGfn2D4A1, kGfn2D4A2, s9, dEdq_d4);
@@ -987,7 +984,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
 
     const std::size_t nmix = U(n_sh) + 9 * nat;
     auto pack = [&](const std::vector<double>& dn, const Moments& m) {
-        std::vector<double> x(nmix);
+        auto& x = packed_;
         for (int i = 0; i < n_sh; ++i)
             x[U(i)] = dn[U(i)];
         for (int a = 0; a < n_at; ++a) {
@@ -996,7 +993,6 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
             for (int k = 0; k < 6; ++k)
                 x[U(n_sh) + 3 * nat + 6 * U(a) + U(k)] = m.th[U(a)][U(k)];
         }
-        return x;
     };
     auto unpack = [&](const std::vector<double>& x, std::vector<double>& dn,
                       Moments& m) {
@@ -1014,11 +1010,14 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
         }
     };
 
-    std::vector<double> dn_in(U(n_sh), 0.0), dn(U(n_sh), 0.0), vsh;
-    Moments mom_in, mom;
-    std::vector<double> vq;
-    std::vector<std::array<double, 3>> vmu;
-    std::vector<std::array<double, 6>> vth;
+    auto& dn_in = dn_in_;
+    auto& dn = dn_;
+    auto& vsh = vsh_;
+    auto& mom_in = input_;
+    auto& mom = output_;
+    auto& vq = vq_;
+    auto& vmu = vmu_;
+    auto& vth = vth_;
 
     // Fock matrix F = ∂E/∂P (symmetrised) for given potentials.
     auto& H = fock_;
@@ -1154,10 +1153,9 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     constexpr double local_residual = 0.1;
     double refresh = 0.0;
     bool predicting = false;
-    unpack(std::vector<double>(nmix, 0.0), dn_in, mom_in);
     std::vector<double> x_in(nmix, 0.0);
     SolveOut out;
-    std::vector<double> x_out;
+    const auto& x_out = packed_;
     // Accept is empty: on the converging iteration `moments_of` already stored
     // the new moments in `dn` / `mom`. Mixing that iterate would move the pin.
     SccDriver scc;
@@ -1190,7 +1188,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                                            n_ao, c, n_ao, 0., P.data(), n_ao);
                 }
                 moments_of(P, dn, mom);
-                x_out = pack(dn, mom);
+                pack(dn, mom);
                 double residual = 0;
                 for (std::size_t i = 0; i < nmix; ++i) {
                     const double delta = std::abs(x_out[i] - x_in[i]);
@@ -1248,7 +1246,6 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
     const double e_d4 = d4.energy;
 
     out.energy_eh = e_h0 + e_ies + e3 + e_rep + e_d4 + e_aes;
-    out.dq = mom.q;
 
     if (!want_grad)
         return out;
@@ -1495,8 +1492,12 @@ void GFN2::build(const BuildContext& ctx) {
         throw std::invalid_argument("GFN2: empty frame");
     const auto type = ctx.frame.span(kAtom_atomic_number);
     int n_ao = 0;
-    for (int a = 0; a < n; ++a)
-        n_ao += n_ao_of(element_row(type[a]));
+    std::size_t shells = 0;
+    for (int a = 0; a < n; ++a) {
+        const auto& row = element_row(type[a]);
+        n_ao += n_ao_of(row);
+        shells += row.n_shell;
+    }
     // Explicit DSTEDC('I') workspace plus room for blocked SYTRD/ORMTR.
     const auto nbf = static_cast<std::size_t>(n_ao);
     if (nbf == 0
@@ -1516,6 +1517,21 @@ void GFN2::build(const BuildContext& ctx) {
     core_.resize(shape);
     fock_.resize(shape);
     density_.resize(shape);
+    dip_.resize(nbf * nbf);
+    quad_.resize(nbf * nbf);
+    for (auto* m : {&input_, &output_}) {
+        m->q.resize(n);
+        m->mu.resize(n);
+        m->th.resize(n);
+    }
+    vq_.resize(n);
+    vmu_.resize(n);
+    vth_.resize(n);
+    dEdq_d4_.resize(n);
+    dn_in_.resize(shells);
+    dn_.resize(shells);
+    vsh_.resize(shells);
+    packed_.resize(shells + 9 * static_cast<std::size_t>(n));
     last_dq_.reserve(n);
 }
 
@@ -1541,7 +1557,7 @@ void GFN2::launch(const LaunchContext& ctx) {
     energy_ = out.energy_eh * units::kHartreeInEv;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
-    last_dq_ = out.dq;
+    last_dq_ = output_.q;
     f.meta.get(kEnergy) += energy_;
     f.meta.get(kEnergyElectronic) += energy_;
     StorageReal* qcol = f.span(kAtom_charge);

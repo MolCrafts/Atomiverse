@@ -2,6 +2,7 @@
 /// @brief GFN2-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
 #pragma once
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,15 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEngine {
     std::vector<double> off_diagonal_, reflectors_, work_;
     std::vector<int> iwork_;
     linalg::RealMatrix overlap_, core_, fock_, density_;
+    struct Moments {
+        std::vector<double> q;                 // physical charge [e]
+        std::vector<std::array<double, 3>> mu; // [e·Bohr]
+        std::vector<std::array<double, 6>> th; // packed [e·Bohr²]
+    };
+    Moments input_, output_;
+    std::vector<std::array<double, 3>> dip_, vmu_;
+    std::vector<std::array<double, 6>> quad_, vth_;
+    std::vector<double> dn_in_, dn_, vsh_, vq_, dEdq_d4_, packed_;
     double energy_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;

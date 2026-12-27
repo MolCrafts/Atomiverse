@@ -7,7 +7,7 @@ root with the matching extension. The archived C++ sections below preserve
 the original component, finite difference and Hessian checks.
 
 The external pins in [xtb.jsonl](xtb.jsonl) contain the printed `TOTAL ENERGY`
-in Eh, all coordinates in Bohr and all signed gradients from `$grad` in
+in Eh, Mulliken `partial charges` from `xtbout.json` in e, all coordinates in Bohr and all signed gradients from `$grad` in
 Eh/Bohr, in XYZ order. Regenerate with xtb 6.8.0 (103e542) on PATH and
 XTBPATH pointing to its parameter directory.
 
@@ -31,6 +31,18 @@ The absolute limit is 0.001 eV/Å per component. The energy limit is
 | h2o_gfn2_offeq_grad | −5.058625060526 | 1.097e-5 | 1.0120e-5 |
 | h2o_gfn2_rotated_grad | −5.058625060526 | 1.097e-5 | 7.631e-6 |
 | formamide_gfn2_grad | −10.639349255772 | 1.895e-4 | 1.551e-4 |
+
+Compare each Frame charge and each `last_mulliken_dq` value separately
+in XYZ order, with an absolute tolerance of 1e-5 e. At this accuracy xtb
+prints a wavefunction convergence threshold of 2e-7 e. Allow one decimal
+order for residual-to-population response and up to four valence AOs per
+atom, then round the resulting 8e-6 e up to one significant decade to
+cover the 1e-8 SCC threshold and eight-decimal JSON rounding. This is a
+comparison budget, not a mathematical bound on the SCC error.
+
+The same replay checks repeated geometries and basis changes, rigid
+rotation, net force, two central differences, electron conservation at
+loose convergence and empty and full H₂ orbital spaces.
 
 ### Orientation and independent derivatives
 
