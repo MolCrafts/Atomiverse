@@ -604,13 +604,20 @@ class MD:
         return self
 
     def set_evaluator(self, component: object) -> MD:
-        """Register an energy/force source (``Driver::set_evaluator``, plural).
+        """Register a force or energy contribution or a post-force transformation.
 
-        The slot is plural: each call appends another term and the driver
-        sums them, so a full force field is several calls (a pair style, a
-        bond style, an electrostatic model, …). On CPU, an unsupported component
+        Each call appends an evaluator. The driver sums additive terms such as
+        pair, bond and electrostatic forces. On CPU, an unsupported component
         raises ``TypeError`` listing the accepted types, including both LJ
         wall styles.
+
+        In single-rank CPU Verlet runs, ``FixLineForce`` keeps the component
+        of the accumulated force along its direction. ``FixPlaneForce`` removes
+        that component. Both modify forces in place after loads such as gravity
+        and drag, regardless of registration order, and before virtual-site
+        redistribution and constraint corrections. This also applies before
+        the first half-kick. Omit ``type_id`` to project all owned atoms or
+        supply a positive value to select atoms by their current ``type_id``.
 
         Register one ``FixWallLJ93`` or ``FixWallLJ126`` per plane. MD keeps
         each face alive, applies it before the first kick and after each
@@ -898,7 +905,9 @@ _MD_EVALUATORS = (
     _cpp.Ewald2D,
     _cpp.FixDfield,
     _cpp.FixGravity,
+    _cpp.FixLineForce,
     _cpp.FixOscillatingEfield,
+    _cpp.FixPlaneForce,
     _cpp.FixSpringSelf,
     _cpp.FixViscous,
     _cpp.FixWallLJ126,
