@@ -848,6 +848,7 @@ _MD_EVALUATORS = (
     _cpp.FixWallLJ93,
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
+    _cpp.PairMieCut,
 )
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):

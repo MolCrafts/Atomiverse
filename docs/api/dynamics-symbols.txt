@@ -39,6 +39,7 @@
 ::: ATV::cpu::PairLJCut
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJSoft
+::: ATV::cpu::PairMieCut
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Remd

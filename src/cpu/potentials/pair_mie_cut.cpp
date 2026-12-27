@@ -1,0 +1,216 @@
+/// @brief LAMMPS 22 Jul 2025 Update 4, PairMIECut::init_one and compute.
+#include "atomiverse/cpu/potentials/pair_mie_cut.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <xsimd/xsimd.hpp>
+
+namespace ATV::cpu {
+
+PairMieCut::PairMieCut(double epsilon, double sigma, double n, double m,
+                       double cutoff, bool shift, std::array<double, 3> special)
+    : PairMieCut({{{0, 0}, {epsilon, sigma, n, m}}}, cutoff, "geometric", shift,
+                 special) {
+    width_ = 0;
+}
+
+PairMieCut::PairMieCut(
+    const std::map<std::pair<int, int>, std::vector<double>>& coeffs,
+    double cutoff, const std::string& mix, bool shift,
+    std::array<double, 3> special)
+    : PairPotential(0), weights_(special) {
+    if (!(cutoff > 0 && std::isfinite(cutoff)) || coeffs.empty())
+        throw std::invalid_argument(
+            "mie/cut requires a positive finite cutoff and coefficients");
+    for (double w : special)
+        if (!std::isfinite(w))
+            throw std::invalid_argument(
+                "mie/cut requires finite special weights");
+    if (mix != "geometric" && mix != "arithmetic" && mix != "sixthpower")
+        throw std::invalid_argument(
+            "mie/cut mix must be geometric, arithmetic or sixthpower");
+    for (const auto& [key, v] : coeffs) {
+        auto [i, j] = key;
+        if (i < 0 || j < 0 || (i != j && coeffs.contains({j, i})))
+            throw std::invalid_argument(
+                "mie/cut requires unique unordered nonnegative type pairs");
+        width_ = std::max(width_, static_cast<std::size_t>(std::max(i, j)) + 1);
+        if ((v.size() != 4 && v.size() != 5)
+            || !(v[0] >= 0 && v[1] > 0 && v[2] > v[3] && v[3] > 0)
+            || (v.size() == 5 && !(v[4] > 0))
+            || !std::ranges::all_of(v,
+                                    [](double x) { return std::isfinite(x); }))
+            throw std::invalid_argument(
+                "mie/cut requires finite epsilon >= 0, sigma > 0, n > m > 0 "
+                "and optional cutoff > 0");
+    }
+    for (std::size_t i = 0; i < width_; ++i)
+        if (!coeffs.contains({i, i}))
+            throw std::invalid_argument(
+                "mie/cut needs a diagonal for every type starting at 0");
+    table_.resize(width_ * width_);
+    const auto distance = [&](double x, double y) {
+        if (mix == "arithmetic")
+            return 0.5 * (x + y);
+        if (mix == "sixthpower")
+            return std::pow(0.5 * (std::pow(x, 6) + std::pow(y, 6)), 1.0 / 6);
+        return std::sqrt(x * y);
+    };
+    const auto radius = [cutoff](const auto& v) {
+        return v.size() == 5 ? v[4] : cutoff;
+    };
+    for (std::size_t i = 0; i < width_; ++i) {
+        const auto& x = coeffs.at({i, i});
+        for (std::size_t j = i; j < width_; ++j) {
+            auto it = coeffs.find({i, j});
+            if (it == coeffs.end())
+                it = coeffs.find({j, i});
+            double eps, sigma, n, m, rc;
+            if (it != coeffs.end()) {
+                const auto& v = it->second;
+                eps = v[0];
+                sigma = v[1];
+                n = v[2];
+                m = v[3];
+                rc = radius(v);
+            } else {
+                const auto& y = coeffs.at({j, j});
+                eps = std::sqrt(x[0] * y[0]);
+                if (mix == "sixthpower")
+                    eps *= 2 * std::pow(x[1] * y[1], 3)
+                           / (std::pow(x[1], 6) + std::pow(y[1], 6));
+                sigma = distance(x[1], y[1]);
+                n = distance(x[2], y[2]);
+                m = distance(x[3], y[3]);
+                rc = distance(radius(x), radius(y));
+            }
+            const double scale =
+                n / (n - m) * std::pow(n / m, m / (n - m)) * eps;
+            const double a = scale * std::pow(sigma, n),
+                         b = scale * std::pow(sigma, m);
+            const double offset =
+                shift
+                    ? scale
+                          * (std::pow(sigma / rc, n) - std::pow(sigma / rc, m))
+                    : 0;
+            if (!(n > m && m > 0 && sigma > 0 && rc * rc > 0)
+                || !std::isfinite(n * a) || !std::isfinite(m * b)
+                || !std::isfinite(rc * rc) || !std::isfinite(offset))
+                throw std::invalid_argument(
+                    "mie/cut cannot represent derived coefficients");
+            table_[i * width_ + j] = table_[j * width_ + i] = {
+                n / 2, m / 2, a, b, n * a, m * b, rc * rc, offset};
+            cutoff_ = std::max(cutoff_, rc);
+            lj_ &= n == 12 && m == 6;
+        }
+    }
+}
+
+std::span<const GhostField> PairMieCut::declare_ghosts() const {
+    static constexpr std::array fields = {
+        GhostField::read_stable(kAtom_type, "PairMieCut")};
+    if (width_)
+        return fields;
+    return {};
+}
+
+void PairMieCut::build(const BuildContext& ctx) {
+    loop_.reset();
+    special_.build(ctx.frame, weights_[0], weights_[1], weights_[2]);
+}
+
+void PairMieCut::compute(const LaunchContext& ctx) {
+    const auto& f = ctx.frame;
+    const int* types = nullptr;
+    if (width_) {
+        if (!f.has("atoms", kAtom_type.key))
+            throw std::invalid_argument(
+                "mie/cut requires atoms.type_id for typed coefficients");
+        types = f.span(kAtom_type).data();
+        for (int i = 0; i < f.n_total(); ++i)
+            if (static_cast<std::size_t>(types[i]) >= width_)
+                throw std::invalid_argument(
+                    "mie/cut needs coefficients for every atoms.type_id");
+    }
+    const double rc2 = cutoff_ * cutoff_;
+    const auto* list = md::PairLoop::covering_list(ctx, rc2);
+    if (!list)
+        throw std::runtime_error(
+            "mie/cut requires a NeighborList covering every pair cutoff");
+    const auto view = special_.rows(f, *list);
+    auto walk = [&]<bool LJ>() {
+        struct Kernel {
+            const Entry* table;
+            std::size_t width;
+            const int* type;
+            double outer;
+            const double* scales;
+            double cutoff_sq() const { return outer; }
+            const Entry* row(int i) const {
+                return type ? table + width * type[i] : table;
+            }
+            const Entry& coeff(const Entry* row, int j) const {
+                return row[type ? type[j] : 0];
+            }
+            void prepare(const Entry* row, const double* r2, const int* j,
+                         int count, md::PairChunk& c) const
+                requires(!LJ)
+            {
+                using B = xsimd::batch<double>;
+                constexpr int W = static_cast<int>(B::size);
+                for (int k = 0; k < count; ++k) {
+                    const auto& e = coeff(row, j[k]);
+                    c.a[k] = r2[k] < e.rc2 ? e.n2 : 0;
+                    c.b[k] = r2[k] < e.rc2 ? e.m2 : 0;
+                }
+                for (int k = count; k % W; ++k)
+                    c.a[k] = c.b[k] = 0;
+                for (int k = 0; k < count; k += W) {
+                    const B logq = -xsimd::log(B::load_unaligned(r2 + k));
+                    xsimd::exp(logq * B::load_aligned(c.a + k))
+                        .store_aligned(c.a + k);
+                    xsimd::exp(logq * B::load_aligned(c.b + k))
+                        .store_aligned(c.b + k);
+                }
+            }
+            md::PairTerm operator()(const Entry* row, const md::PairSite& p,
+                                    const md::PairChunk& c) const {
+                const auto& e = coeff(row, p.j);
+                if (p.r2 >= e.rc2)
+                    return {};
+                const double q = 1 / p.r2;
+                const double s = LJ ? q * q * q : c.b[p.k],
+                             r = LJ ? s * s : c.a[p.k];
+                const double w = scales ? scales[p.entry] : 1;
+                return {w * (e.na * r - e.mb * s) * q,
+                        w * (e.a * r - e.b * s - e.offset)};
+            }
+            // Lists exceeding the reserved special-row cache use direct weights.
+            md::PairTerm term(const Entry* row, int j, double w,
+                              double r2) const {
+                const auto& e = coeff(row, j);
+                if (r2 >= e.rc2)
+                    return {};
+                const double q = 1 / r2, r = std::pow(q, e.n2),
+                             s = std::pow(q, e.m2);
+                return {w * (e.na * r - e.mb * s) * q,
+                        w * (e.a * r - e.b * s - e.offset)};
+            }
+        };
+        const Kernel kernel{table_.data(), width_, types, rc2, view.scales};
+        if (view.direct)
+            loop_
+                .run(ctx, view.rows,
+                     internal::SpecialPairRows::Direct{kernel,
+                                                       special_.topology(f)})
+                .flush_to(ctx);
+        else
+            loop_.run(ctx, view.rows, kernel).flush_to(ctx);
+    };
+    if (lj_)
+        walk.template operator()<true>();
+    else
+        walk.template operator()<false>();
+}
+} // namespace ATV::cpu

@@ -1775,6 +1775,12 @@ void bind_md(nb::module_& m) {
     // eighteen force sources, because `Minimize` exposes the very same names.
     md.def(
         "set_evaluator",
+        [](MdHandle& self, cpu::PairMieCut& pair) {
+            self.set_local_evaluator(pair, "mie/cut");
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
             self.charging_work = true;
