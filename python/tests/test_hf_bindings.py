@@ -963,6 +963,35 @@ def test_cuda_hf_run_preserves_forces_and_explicit_force_array_is_owned(name, ar
 
 
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_uhf_polish_matches_cpu_and_budget_is_exact():
+    frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    # Rotate the bond so all six components have a nonzero relative scale.
+    for axis, direction in zip("xyz", (1, 2, 2), strict=True):
+        frame["atoms"][axis][1] = 1.2075 * direction / 3
+    cpu = scf.UHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    cpu.init_guess = "minao"
+    cpu.damping = 0.0
+    cpu.diis_space = 8
+    cpu.diis_start_cycle = 1
+    cpu.conv_tol_grad = 1e-8
+    reference = np.asarray(cpu.forces(frame))
+    gpu = scf.CudaUHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    gpu.conv_tol_grad = cpu.conv_tol_grad
+    forces = np.asarray(gpu.forces(frame))
+    assert gpu.converged() and cpu.converged()
+    assert gpu.energy() == pytest.approx(cpu.energy(), rel=1e-9, abs=0)
+    assert gpu.spin_square() == pytest.approx(cpu.spin_square(), rel=1e-9, abs=0)
+    np.testing.assert_allclose(forces, reference, rtol=1e-9, atol=0)
+    short = scf.CudaUHF("STO-3G", 9, 7, tol=1e-12, max_iter=gpu.iterations() - 1)
+    short.conv_tol_grad = gpu.conv_tol_grad
+    with pytest.raises(RuntimeError, match="did not converge"):
+        short.run(frame)
+    assert short.iterations() == short.max_iter and not short.converged()
+    with pytest.raises(RuntimeError, match="standalone"):
+        short.spin_square()
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
 def test_cuda_nonconvergence_does_not_publish_failed_frame():
     frame = h2_frame()
     method = scf.CudaRHF("STO-3G", max_iter=1)

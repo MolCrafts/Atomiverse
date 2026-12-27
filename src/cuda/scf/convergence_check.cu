@@ -128,7 +128,7 @@ void ConvergenceCheck::step_hf(const SolverContext& ctx, SCFWorkspace& ws,
             "device control storage");
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
-    check_blas(cublasSetStream(handle, stream));
+    detail::bind_stream(handle, ctx);
     const int nn = n_ * n_;
     const std::size_t bytes = static_cast<std::size_t>(nn) * sizeof(prec_t);
     const prec_t negative_one = -1;

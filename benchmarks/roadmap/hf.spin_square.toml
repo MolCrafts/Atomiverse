@@ -11,6 +11,7 @@ cpu_rows = [
     "uhf.sto3g.broken.spin_square",
     "uhf.def2svp.minao.spin_square",
 ]
+cuda_rows = ["uhf.sto3g.minao.spin_square"]
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Live UHF spin and energy comparisons with PySCF, plus UKS LSDA pins in regressions/scf/uhf."

@@ -79,6 +79,9 @@ def main():
         record.update(
             converged=mf.converged,
             energy_ha=energy,
+            spin_square=mf.spin_square()[0],
+            atomic_numbers=mol.atom_charges(),
+            positions_angstrom=mol.atom_coords(unit="Angstrom"),
             gradient_ha_bohr=mf.nuc_grad_method().kernel(),
         )
         print(json.dumps(record, default=lambda a: a.tolist(), allow_nan=False))
