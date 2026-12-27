@@ -121,7 +121,7 @@ void preserved_forces(const cpu::Frame& frame) {
         nc_example::near(frame.span(kAtom_fz)[i], 31 + i, 0, "unrequested Fz");
     }
 }
-void check_rejection_and_retry(auto& method, cpu::Frame& frame) {
+void check_rejection(auto& method, cpu::Frame& frame) {
     const auto& accepted = method.last_result();
     const double accepted_energy = accepted.energy_ha;
     const int iterations = accepted.iterations;
@@ -129,7 +129,6 @@ void check_rejection_and_retry(auto& method, cpu::Frame& frame) {
     frame.meta.get(kStress) = marker;
     mark_forces(frame);
     frame.meta.get(kEnergy) = 123;
-    frame.span(kAtom_atomic_number)[1] = 8; // provider describes Si only.
     bool rejected = false;
     try {
         method.run(frame);
@@ -137,17 +136,22 @@ void check_rejection_and_retry(auto& method, cpu::Frame& frame) {
         rejected = true;
     }
     if (!rejected)
-        throw std::runtime_error("species mismatch was silently accepted");
+        throw std::runtime_error("invalid input was silently accepted");
     preserved_forces(frame);
     nc_example::near(frame.meta.get(kEnergy), 123, 0,
-                     "species rejection output preservation");
+                     "rejection output preservation");
     nc_example::near(method.last_result().energy_ha, accepted_energy, 0,
-                     "species rejection accepted-state preservation");
+                     "rejection accepted-state preservation");
     if (frame.meta.get(kStress) != marker)
-        throw std::runtime_error("species rejection changed the Frame virial");
+        throw std::runtime_error("rejection changed the Frame virial");
     if (!method.last_result().converged
         || method.last_result().iterations != iterations)
-        throw std::runtime_error("species rejection changed SCF status");
+        throw std::runtime_error("rejection changed SCF status");
+}
+
+void check_rejection_and_retry(auto& method, cpu::Frame& frame) {
+    frame.span(kAtom_atomic_number)[1] = 8; // provider describes Si only.
+    check_rejection(method, frame);
     frame.span(kAtom_atomic_number)[1] = 14;
     check_derivatives(method, frame);
 }
@@ -214,6 +218,19 @@ int main(int argc, char** argv) {
                         "virial [eV]");
             }
             check_rejection_and_retry(device, gpu);
+
+            cuda::pw::PW pz({identity.lock()}, 12, 1, cpu::xc::XCType::PZ81);
+            controls(pz);
+            pz.run(gpu);
+            const double accepted_energy = pz.last_result().energy_ha;
+            pz.smearing = electronic::Smearing::none;
+            check_rejection(pz, gpu);
+            pz.smearing = electronic::Smearing::fermi_dirac;
+            pz.run(gpu);
+            if (!pz.last_result().converged)
+                throw std::runtime_error("PZ81 retry did not converge");
+            nc_example::near(pz.last_result().energy_ha, accepted_energy,
+                             pz.tol, "PZ81 retry energy [Ha]");
 #else
             throw std::invalid_argument("cuda requires a CUDA installation");
 #endif

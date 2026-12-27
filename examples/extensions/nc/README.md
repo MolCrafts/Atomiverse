@@ -33,6 +33,9 @@ at 1e-9 relative to CPU. It also retries after rejecting an unsupported
 species. The rejection must preserve the accepted SCF energy, convergence
 flag and iteration count, along with the marked Frame energy, forces and
 virial. The retry checks energy, forces and stress against QE again.
+The CUDA example also disables Fermi–Dirac smearing after a converged
+restricted Gamma PZ81 run, checks that rejection preserves the same outputs,
+then restores smearing and verifies the retry energy.
 The CUDA method samples the callback during host setup. The existing device
 band solver applies the rotated projectors with two complex matrix products
 and diagonal scaling. The derivative contractions retain the original full D.
