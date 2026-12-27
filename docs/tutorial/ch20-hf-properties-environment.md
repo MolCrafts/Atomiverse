@@ -410,6 +410,12 @@ print(np.asarray(frame["atoms"]["charge"]))
 To run this example on one CUDA device, change the constructor to
 `av.QEq(cutoff=2.0, qtot=0.25, device="cuda")`. The default is
 `device="cpu"`. Both accept a fixed geometry without an MD driver.
+For a separate charge-only Evaluate pass, replace `model.run(frame, units="metal")`
+with `av.Evaluate(device="cuda", units="metal").set_evaluator(model).run(frame)`
+for the CUDA model. Use `device="cpu"` for the CPU model. This replaces
+existing charges or adds the charge column. Read the objective from
+`model.qeq_energy` and run force evaluators in a separate pass.
+
 The CUDA population solve uses double precision in all three MD precision
 modes. Its sparse path requires a fully periodic orthorhombic box.
 For open or skew cells, allow space on the device for a dense matrix.

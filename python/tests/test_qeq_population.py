@@ -31,6 +31,23 @@ def _pair(types=True, x=1.0):
     return frame
 
 
+def test_evaluate_replaces_charge_at_fixed_total(device):
+    frame = _pair()
+    frame["atoms"].insert("charge", np.array([0.25, 0.0]))
+    keys = set(frame["atoms"].keys())
+    k = 14.399645478487882
+    model = av.QEq(2.0, 0.25, device=device)
+    model.set_type(1, 4 * k, 12 * k).set_type(2, 7 * k, 14 * k)
+    evaluation = av.Evaluate(device=device, units="metal").set_evaluator(model)
+    evaluation.run(frame)
+    assert set(frame["atoms"].keys()) == keys
+    np.testing.assert_allclose(frame["atoms"]["charge"], [-0.005, 0.255], atol=1e-12, rtol=0)
+    assert model.net_charge == pytest.approx(0.25, abs=1e-12)
+    assert model.qeq_energy == pytest.approx(k * 4399 / 3200, rel=1e-12)
+    with pytest.raises(ValueError, match="separate Evaluate pass"):
+        evaluation.set_evaluator(model)
+
+
 def test_run_publishes_only_charge_in_original_row_order(device):
     frame = _pair()
     keys = set(frame["atoms"].keys())
