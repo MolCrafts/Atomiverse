@@ -50,6 +50,14 @@ __global__ void pack_lower_kernel(const double* H, double* C, int n,
     }
 }
 
+// Pair nearby columns first, then play a round-robin tournament between
+// groups. Padding adds only byes and keeps the number of groups even.
+constexpr int kGroup = 16;
+constexpr int kGroupPair = 2 * kGroup;
+__host__ __device__ constexpr int padded_order(int n) {
+    return (n + kGroupPair - 1) / kGroupPair * kGroupPair;
+}
+
 /// Each round rotates disjoint column pairs. One thread updates each
 /// unordered 2x2 tile and its transpose, another updates each vector row.
 /// Grid barriers protect the old diagonal during rotation construction
@@ -61,7 +69,8 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
     __shared__ Reduce::TempStorage storage;
     int tid = grid.thread_rank(), stride = grid.size();
     int nn = n * n, leading = n;
-    int padded = n + (n & 1), pairs = padded / 2;
+    const int padded = padded_order(n);
+    const int pairs = padded / 2, groups = padded / kGroup;
     double* stats = A + nn;
     double* cosine = stats + 3;
     double* sine = cosine + pairs;
@@ -135,11 +144,25 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
 
         for (int round = 0; round < padded - 1; ++round) {
             for (int pair = tid; pair < pairs; pair += stride) {
-                const int i =
-                    pair == 0 ? padded - 1 : (round + pair) % (padded - 1);
-                const int j = pair == 0
-                                  ? round
-                                  : (round - pair + padded - 1) % (padded - 1);
+                int i, j;
+                if (round < kGroup - 1) {
+                    // For each nonzero XOR mask, insert a zero at its
+                    // highest bit to enumerate one endpoint of every pair.
+                    const int mask = round + 1;
+                    const int bit = 1 << (31 - __clz(mask));
+                    i = pair + (pair & -bit);
+                    j = i ^ mask;
+                } else {
+                    // Each matched group pair sees every XOR offset once,
+                    // so every cross-group pivot occurs once per sweep.
+                    const int step = round - (kGroup - 1);
+                    const int turn = step / kGroup, slot = pair / kGroup;
+                    const int a =
+                        slot == 0 ? groups - 1 : (turn + slot) % (groups - 1);
+                    const int b = (turn + groups - 1 - slot) % (groups - 1);
+                    i = a * kGroup + pair % kGroup;
+                    j = b * kGroup + ((pair ^ step) % kGroup);
+                }
                 left[pair] = i;
                 right[pair] = j;
                 double t = 0, c = 1, s = 0;
@@ -321,7 +344,7 @@ void EigenSolver::build(int n, double* vectors, double* values,
             blocks_ = std::min(sms * resident,
                                grid_size(n_ * ((n_ + 1) / 2), kThreads));
             device_work_bytes_ =
-                (static_cast<size_t>(n_) * n_ + 3 + 4 * ((n_ + 1) / 2))
+                (static_cast<size_t>(n_) * n_ + 3 + 2 * padded_order(n_))
                 * sizeof(double);
         }
         if (device_work_bytes_ > 0)
