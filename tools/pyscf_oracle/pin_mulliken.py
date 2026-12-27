@@ -4,7 +4,6 @@ import argparse
 import json
 
 import numpy as np
-
 import pyscf
 from pin_scf import _mol
 from pyscf import scf
@@ -57,11 +56,11 @@ def pin(geometry, basis, cart, spin, *, diis_space=None, max_cycle=200):
             damping=mf.damp,
             diis_space=mf.diis_space,
             diis_start_cycle=mf.diis_start_cycle,
-            overlap=overlap.tolist(),
-            seed=mf.get_init_guess().tolist(),
+            overlap=overlap.round(14).tolist(),
+            seed=mf.get_init_guess().round(14).tolist(),
             occupations=mf.mo_occ.tolist(),
             occupied=[
-                c[:, f > 0].tolist()
+                c[:, f > 0].round(14).tolist()
                 for c, f in zip(mf.mo_coeff, mf.mo_occ, strict=True)
             ],
             frontier=[
