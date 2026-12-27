@@ -848,7 +848,7 @@ def test_local_closure_transaction(parallel, s, seed, limit, accepted):
     mc = MC(1.0, seed, units="lj")
     mc.set_evaluator(BondHarmonic([0.75], [1.0]))
     mover = ParallelRotationMove if parallel else ConRotMove
-    mc.set_mover(mover([list(range(1, 7 if parallel else 9))], limit))
+    mc.set_mover(mover([list(range(6 if parallel else 8))], limit))
     assert mc.run(frame, 1) == mc.attempts() == 1
     assert mc.attempts("displace") == int(s is not None)
     assert mc.accepts() == mc.accepts("displace") == accepted
