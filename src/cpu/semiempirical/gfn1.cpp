@@ -339,6 +339,7 @@ struct ThermalScc {
     std::optional<internal::IpeaOrbitals> orbitals;
     std::optional<internal::Gfn1Filling> filling;
     double tolerance = 0;
+    double shell_boost = 0;
     internal::SccResidual criterion{out.residual, tolerance};
     SccDriver scc;
 
@@ -427,12 +428,29 @@ struct ThermalScc {
                     }
                 }});
         scc.on(Phase::mix).add(SccStep{Phase::mix, "scc_mix", [this] {
-                                           out.q =
-                                               criterion.accepts()
-                                                   ? q_out
-                                                   : mixer->next(out.q, q_out);
+                                           mix();
                                        }});
         scc.add_criterion_ref(criterion);
+    }
+    void mix() {
+        if (criterion.accepts()) {
+            out.q = q_out;
+            return;
+        }
+        // Only the atomic monopole couples through the long-range 1/r
+        // term. Relax the neutral shell contrast more aggressively,
+        // keeping the raw residual for convergence and the accepted q.
+        for (int a = 0; a < sys.n_at; ++a) {
+            const int first = sys.atom_sh0[a];
+            const int end = sys.atom_sh0[a + 1];
+            double mean = 0;
+            for (int i = first; i < end; ++i)
+                mean += q_out[i] - out.q[i];
+            mean /= end - first;
+            for (int i = first; i < end; ++i)
+                q_out[i] += shell_boost * (q_out[i] - out.q[i] - mean);
+        }
+        out.q = mixer->next(out.q, q_out);
     }
     void solve(Runtime& host, int max_scc, double scc_tol, double mix_beta,
                bool want_grad) {
@@ -443,6 +461,7 @@ struct ThermalScc {
         auto& q = out.q;
         std::fill(q.begin(), q.end(), 0.);
         mixer->reset(sys.n_sh, mix_beta);
+        shell_boost = 1 - mix_beta; // Neutral relaxation 1 - (1 - β)².
         // S = L L^T is independent of the SCC charge shifts.
         orbitals->factor(sys.S);
         out.residual = 0;

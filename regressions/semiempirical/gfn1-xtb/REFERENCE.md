@@ -212,6 +212,16 @@ CPU charge mixing retains up to min(16, max(6, floor(√M))) residuals
 for M shells. This gives the normalized Pulay solve more charge modes
 before dropping old vectors, with O(M depth²) Gram work bounded by
 O(M²). Singular histories still shrink and the stopping test is unchanged.
+The long-range Coulomb term depends on the net charge of each atom.
+For each shell residual r, let m be the mean residual on its atom.
+Both backends give Pulay the residual r + (1 − β)(r − m). The resulting
+linear relaxation is β on net charge and 1 − (1 − β)² on neutral shell
+redistribution, equivalent to two damping steps towards a fixed target.
+Both factors are positive and at most one. This O(M) preconditioner
+preserves the fixed point and leaves the stopping test and accepted
+populations on the original, unscaled map. The device reads the paired
+shell in the existing residual kernel before forming the Gram row.
+
 CUDA uses symmetric orthogonalization.
 At each SCC iteration solve for the chemical potential with unit orbital
 weights and spin degeneracy two, refining the count by safeguarded Newton

@@ -248,6 +248,11 @@ __global__ void residual(System s, double beta) {
         else
             atomic_max_nonneg(&st.metrics.residual, fabs(d));
         atomicAdd(&st.trace, s.out[i] + s.neutral[i]);
+        // Each atom has two consecutive shells. Precondition only their
+        // neutral contrast, after recording the raw convergence metrics.
+        const int partner = i ^ 1;
+        const double other = s.out[partner] - s.q[partner];
+        d += (1 - beta) * (d - 0.5 * (d + other));
         int slot = row * m + i;
         s.diff[slot] = d;
         s.history[slot] = s.q[i] + beta * d;
