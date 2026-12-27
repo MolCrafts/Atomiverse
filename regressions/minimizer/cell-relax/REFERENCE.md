@@ -51,17 +51,24 @@ before the checker. The altered energy must fail at component 0.
 With OpenMM installed, run from the repository root.
 
 ```bash
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python benchmarks/compare/cell-aniso-openmm/compare.py
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python benchmarks/compare/cell-aniso-openmm/compare.py \
+  --atoms 32768 --steps 100 --repeat 5
 ```
 
-The periodic 256 Å cube contains 24,576 disjoint dimers with the three
-rest lengths below. Both paths use the dimer target, gain and cap and
-hold z fixed. OpenMM supplies energy and forces together via
-`Context.getState`. The comparison computes W over minimum-image bonds
-once per evaluation and applies the diagonal strain below in linear time.
-It excludes setup and initial resets, warms both paths, then alternates
-five runs each including final readout. Eight updates imply nine force
-evaluations for this optimizer, including the initial one, with no line
+These are the defaults. The 256 Å periodic cube holds a connected
+32 × 32 × 32 grid with 95,232 nearest-neighbor springs at 8 Å spacing.
+For other atom counts (at least 27), fill the smallest enclosing cubic
+grid in row order. Shift the first plane of each axis across the periodic
+face. Starting with the first link, rest lengths alternate between
+9.25 and 7.25 Å along x, 8.75 and 6.75 Å along y, and 9.5 and 7.5 Å
+along z. Both paths use the dimer target and cap with gain 0.04 for the
+stiffer network and hold z fixed. OpenMM supplies energy and forces
+together via `Context.getState`. Summing unwrapped positions times net
+forces counts each bond once by action and reaction. Axial springs give
+zero shear. The comparison applies the diagonal strain below in linear
+time. It excludes setup and initial resets, warms both paths, then
+alternates five runs each including final readout. The 100 updates imply
+101 force evaluations including the initial one, with no line
 search. The CPU count follows from the completed iterations. The OpenMM
 loop makes one state request per evaluation. Each pair must agree on the
 box, coordinates, forces, energy, virial and termination before recording

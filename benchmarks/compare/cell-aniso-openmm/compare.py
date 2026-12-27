@@ -1,5 +1,6 @@
 """Time diagonal cell updates against periodic OpenMM CPU harmonic bonds."""
 
+import argparse
 import json
 import os
 from time import perf_counter
@@ -11,21 +12,33 @@ import openmm as mm
 from atomiverse.potentials.bond import Harmonic
 from openmm import unit
 
-threads = int(os.environ["OMP_NUM_THREADS"])
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--atoms", type=int, default=32768)
+parser.add_argument("--steps", type=int, default=100)
+parser.add_argument("--repeat", type=int, default=5)
+args = parser.parse_args()
+if args.atoms < 27 or args.steps < 1 or args.repeat < 1:
+    parser.error("need at least 27 atoms and positive update and repetition counts")
+
+threads = int(os.environ.get("OMP_NUM_THREADS", "1"))
 conversion = 96.48533212331002
 pressure_scale = 1602176.634
 target = pressure_scale / 4096
-gain, cap, stol = 12, 0.05, 1e-12
-steps = 8
-length = 256.0
-centers = (np.indices((32, 32, 24)).reshape(3, -1).T + 0.5) * (
-    length / np.array([32, 32, 24])
-)
-n = len(centers)
-kinds = np.arange(n, dtype=np.uint32) % 3
-offset = np.eye(3)[kinds]
-xyz = np.vstack((centers - offset, centers + offset))
-rest = [2.25, 1.75, 2.5]
+gain, cap, stol = 0.04, 0.05, 1e-12
+steps = args.steps
+
+# Fill a connected cubic grid, translating it across all three periodic faces.
+side = int(np.ceil(np.cbrt(args.atoms)))
+length = 8.0 * side
+ids = np.arange(args.atoms, dtype=np.uint32)
+grid = np.column_stack(np.unravel_index(ids, (side,) * 3))
+xyz = (grid * 8.0 - 4.0) % length
+images = grid == 0
+# Alternating rest lengths keep interior forces nonzero under uniform strain.
+axis, end = np.nonzero(grid.T)
+begin = end - np.array([side**2, side, 1])[axis]
+kinds = (2 * axis + grid[end, axis] % 2).astype(np.uint32)
+rest = [7.25, 9.25, 6.75, 8.75, 7.5, 9.5]
 spring = 2.0
 
 start = perf_counter()
@@ -34,7 +47,7 @@ opt.set_optimizer(
     av.AnisotropicCellRelax(P_target=target, alpha0=gain, max_scale=cap, relax_z=False)
 )
 opt.add_criterion(av.StressConverged(sigma_target=target, stol=stol, check_z=False))
-opt.set_evaluator(Harmonic([spring] * 3, rest))
+opt.set_evaluator(Harmonic([spring] * len(rest), rest))
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(length)
@@ -45,8 +58,8 @@ atoms.insert("mass", np.full(len(xyz), 12.0))
 atoms.insert("atomic_number", np.full(len(xyz), 6, dtype=np.uint32))
 frame["atoms"] = atoms
 bonds = molpy.Block()
-bonds.insert("atomi", np.arange(n, dtype=np.uint32))
-bonds.insert("atomj", np.arange(n, 2 * n, dtype=np.uint32))
+bonds.insert("atomi", begin.astype(np.uint32))
+bonds.insert("atomj", end.astype(np.uint32))
 bonds.insert("type_id", kinds)
 frame["bonds"] = bonds
 opt.build()
@@ -58,8 +71,8 @@ for _ in xyz:
     system.addParticle(12)
 bond = mm.HarmonicBondForce()
 bond.setUsesPeriodicBoundaryConditions(True)
-for i, kind in enumerate(kinds):
-    bond.addBond(i, i + n, rest[kind] / 10, 200 * spring * conversion)
+for i, j, kind in zip(begin.tolist(), end.tolist(), kinds, strict=True):
+    bond.addBond(i, j, rest[kind] / 10, 200 * spring * conversion)
 system.addForce(bond)
 context = mm.Context(
     system,
@@ -70,7 +83,7 @@ context = mm.Context(
 oracle_setup = perf_counter() - start
 settings = dict(
     atoms=len(xyz),
-    bonds=n,
+    bonds=len(kinds),
     threads=threads,
     budget=steps,
     target_bar=target,
@@ -95,7 +108,7 @@ print(
 )
 
 times = []
-for run in range(6):  # warm both paths before measuring
+for run in range(args.repeat + 1):  # warm both paths before measuring
     frame.box = molpy.Box.cube(length)
     for axis, column in zip("xyz", xyz.T, strict=True):
         np.asarray(frame["atoms"][axis])[:] = column
@@ -118,10 +131,10 @@ for run in range(6):  # warm both paths before measuring
         force = state.getForces(asNumpy=True).value_in_unit(
             unit.kilojoule_per_mole / unit.nanometer
         ) / (10 * conversion)
-        delta = positions[:n] - positions[n:]
-        delta -= box * np.rint(delta / box)
-        tensor = delta.T @ force[:n]
-        excess = tensor.diagonal()[:2] * pressure_scale / box.prod() - target
+        # With unwrapped coordinates each pair contributes (ri-rj) Fi.
+        # Axial bonds have identically zero shear.
+        diagonal = np.einsum("ij,ij->j", positions - images * box, force)
+        excess = diagonal[:2] * pressure_scale / box.prod() - target
         converged = update > 0 and np.max(np.abs(excess)) < stol
         if converged or update == steps:
             break
@@ -133,7 +146,7 @@ for run in range(6):  # warm both paths before measuring
     potential = (
         state.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole) / conversion
     )
-    expected = tensor[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]
+    expected = np.r_[diagonal, 0, 0, 0]
     oracle = perf_counter() - start
 
     # One initial force evaluation and one per update, with no line search.
