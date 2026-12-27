@@ -244,6 +244,10 @@ Gaussian products within each block of bra pairs. A product stores γ,
 product once per primitive pair and reuses it across ket primitives.
 Products beyond the shared tile are evaluated directly. This preserves
 the primitive sum order, Boys recurrence and eight ERI symmetries.
+For each Cartesian axis an s/p pair starts with (1, 0) or (U−A, h),
+where h = 1/(2γ). A p on B maps (a, b) to ((U−B)a+b, ha+(U−B)b, hb).
+This evaluates the same Hermite recurrence with three coefficients per
+axis. Force derivatives can raise a p to d and retain the general recurrence.
 With P primitives per shell, each quartet still costs O(P⁴) work.
 
 ### CUDA replay and density convergence

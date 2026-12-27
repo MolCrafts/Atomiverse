@@ -460,15 +460,15 @@ TEST(DeviceIntegrals, LaunchEriSpSharesContractedKetAcrossPartialBraTile) {
                 angular[s] ? 3 : 1,
                 start[s]};
     };
-    // Both p pairs lie past triangular pair 255. Include an s/p pair
-    // in the first tile and check the reflected stores in both cases.
-    for (int a : {0, 7}) {
+    // Both p pairs lie past triangular pair 255. Include s/s and s/p pairs
+    // in the first tile and check the reflected stores in each case.
+    for (auto [a, b] : {std::pair{0, 0}, std::pair{0, 8}, std::pair{7, 8}}) {
         std::array<double, 81> ref{};
-        cpu::scf::native::eri_block(block(a), block(8), block(8), block(9),
+        cpu::scf::native::eri_block(block(a), block(b), block(8), block(9),
                                     ref.data());
         int index = 0;
         for (int i = start[a]; i < start[a + 1]; ++i)
-            for (int j = start[8]; j < start[9]; ++j)
+            for (int j = start[b]; j < start[b + 1]; ++j)
                 for (int k = start[8]; k < start[9]; ++k)
                     for (int l = start[9]; l < n; ++l) {
                         const double value = got[i + n * (j + n * (k + n * l))];

@@ -313,14 +313,14 @@ __device__ void md_e_coeffs_device(int ai, int bj, work_t PA, work_t PB,
         E[t] = W[cur][t];
 }
 
-/// Thin l≤1 wrapper used by energy kernels (E[0..2] only).
+/// Unroll the two possible Hermite raises for an unraised s/p pair.
 __device__ __forceinline__ void md_e_l1(int ai, int bj, work_t PA, work_t PB,
                                         work_t inv2g, work_t E[3]) {
-    work_t full[kDeviceMDEDim];
-    md_e_coeffs_device(ai, bj, PA, PB, inv2g, full);
-    E[0] = full[0];
-    E[1] = full[1];
-    E[2] = full[2];
+    const work_t a0 = ai ? PA : 1;
+    const work_t a1 = ai ? inv2g : 0;
+    E[0] = bj ? PB * a0 + a1 : a0;
+    E[1] = bj ? inv2g * a0 + PB * a1 : a1;
+    E[2] = bj ? inv2g * a1 : 0;
 }
 
 __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
@@ -414,6 +414,7 @@ __device__ __forceinline__ SpProduct sp_product(work_t a, const work_t A[3],
     return pair;
 }
 
+template <bool raised>
 __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
                                      const int c_ang[3], const int d_ang[3],
                                      const SpProduct& ab, const SpProduct& cd) {
@@ -465,10 +466,16 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
     work_t Fm[kDeviceREri];
     ATV::boys_sequence(Ltot, Tval, Fm);
 
-    work_t E1[3][kDeviceMDEDim], E2[3][kDeviceMDEDim];
+    constexpr int terms = raised ? kDeviceMDEDim : 3;
+    work_t E1[3][terms], E2[3][terms];
     for (int d = 0; d < 3; ++d) {
-        md_e_coeffs_device(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
-        md_e_coeffs_device(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
+        if constexpr (raised) {
+            md_e_coeffs_device(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
+            md_e_coeffs_device(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
+        } else {
+            md_e_l1(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
+            md_e_l1(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
+        }
     }
 
     const int Rx_max = Lx1 + Lx2;
@@ -559,9 +566,9 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
                                      work_t alpha_b, const work_t B[3],
                                      work_t alpha_c, const work_t C[3],
                                      work_t alpha_d, const work_t D[3]) {
-    return eri_prim_md_device(a_ang, b_ang, c_ang, d_ang,
-                              sp_product(alpha_a, A, alpha_b, B),
-                              sp_product(alpha_c, C, alpha_d, D));
+    return eri_prim_md_device<true>(a_ang, b_ang, c_ang, d_ang,
+                                    sp_product(alpha_a, A, alpha_b, B),
+                                    sp_product(alpha_c, C, alpha_d, D));
 }
 
 // ── Boys F0 test ──────────────────────────────────────────────────────
@@ -1053,8 +1060,8 @@ __global__ void __launch_bounds__(256, 2)
                     const auto product =
                         index < capacity ? products[index] : ket_product(r, s);
                     result += cp * cq * cr * cs
-                              * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang,
-                                                   ab, product);
+                              * eri_prim_md_device<false>(a_ang, b_ang, c_ang,
+                                                          d_ang, ab, product);
                 }
             }
         }
