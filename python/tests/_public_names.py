@@ -61,6 +61,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "CudaFCI": ("atomiverse.scf", "CudaFCI"),
     "ContinuumTie": ("atomiverse.multiscale", "ContinuumTie"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2"),
+    "CudaRESPCharges": ("atomiverse.scf", "CudaRESPCharges"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF"),
     "CudaRKS": ("atomiverse.scf", "CudaRKS"),
     "CudaRTTDHF": ("atomiverse.scf", "CudaRTTDHF"),

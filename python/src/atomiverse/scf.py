@@ -371,6 +371,10 @@ class MP2(_cpp.MP2):
         raise TypeError("MP2 requires an RHF, UHF, ROHF or CudaRHF reference")
 
 
+if hasattr(_cpp, "CudaRESPCharges"):
+    CudaRESPCharges = _cpp.CudaRESPCharges
+    __all__.append("CudaRESPCharges")
+
 if hasattr(_cpp, "CudaRHF"):
 
     class FCI(_cpp.FCI):

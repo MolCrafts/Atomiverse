@@ -975,6 +975,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/rt_td.cu
             src/cuda/scf/rt_moments.cu
             src/cuda/observe/esp_charges.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/observe/resp_charges.cu>
             src/cuda/scf/rks.cu
             src/cuda/scf/lsda_grid.cu
             src/cuda/scf/lowdin.cu

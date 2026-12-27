@@ -10,8 +10,19 @@ from atomiverse._binding import _cpp, extension_available
 @pytest.mark.skipif(
     not extension_available() or not hasattr(_cpp, "RHF"), reason="requires HF"
 )
-def test_fit_potential():
-    from atomiverse.scf import RESPCharges
+@pytest.mark.parametrize(
+    "name",
+    ["RESPCharges"]
+    + (
+        ["CudaRESPCharges"]
+        if extension_available() and hasattr(_cpp, "CudaRESPCharges")
+        else []
+    ),
+)
+def test_fit_potential(name):
+    from atomiverse import scf
+
+    RESPCharges = getattr(scf, name)
 
     frame = molpy.Frame()
     frame.meta["units_style"] = "electron"

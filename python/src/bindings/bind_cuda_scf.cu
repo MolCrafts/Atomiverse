@@ -22,6 +22,11 @@
 #include "atomiverse/cuda/scf/rks.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/observe/resp_charges.cuh"
+#include <nanobind/stl/array.h>
+#include <nanobind/stl/vector.h>
+#endif
 #include <nanobind/stl/string.h>
 #include <span>
 #include <string>
@@ -147,6 +152,31 @@ void bind_cuda_scf(nb::module_& m) {
     using ATV::cuda::scf::MP2;
     using ATV::cuda::scf::RHF;
     using ATV::cuda::scf::UHF;
+#ifndef ATV_GPU_HIP
+    nb::class_<ATV::cuda::RESPCharges>(
+        m, "CudaRESPCharges",
+        "Single-stage RESP on one molecule. qwt is the Amber restraint "
+        "weight in atomic units. ihfree exempts hydrogen.")
+        .def(nb::init<double, bool>(), nb::arg("qwt") = 0.0005,
+             nb::arg("ihfree") = true)
+        .def(
+            "fit_potential",
+            [](const ATV::cuda::RESPCharges& fit,
+               const std::vector<double>& values,
+               const std::vector<std::array<double, 3>>& grid, nb::object frame,
+               double q_tot) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                nb::gil_scoped_release release;
+                return fit.fit_potential(values, grid, work, q_tot);
+            },
+            nb::arg("values"), nb::arg("grid"), nb::arg("frame"),
+            nb::arg("q_tot"),
+            "Fit one charge per atom with total q_tot in Frame units. "
+            "Supply one potential per probe in Frame units (Hartree/e and "
+            "angstrom for unannotated frames). Returns charges in Frame "
+            "order.");
+#endif
     nb::class_<CudaHfHandle<RHF>> rhf(m, "CudaRHF",
                                       "CUDA-only restricted Hartree-Fock; "
                                       "unsupported device envelopes throw.");
