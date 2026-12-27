@@ -2490,6 +2490,7 @@ own.
 | `set_evaluator` | `BondHarmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
 | `set_evaluator` | `BondMorse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `BondTable(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
+| `set_evaluator` | `DihedralTable(angles, energies, torques, points)` | Periodic linear energy and torque lookup. |
 | `set_evaluator` | `BondFene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `AngleHarmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `AngleCharmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
@@ -2919,6 +2920,59 @@ Use positive minimum-image distances within the sampled range. For
 LAMMPS compatibility, lookup also extrapolates less than one uniform
 grid spacing past either endpoint. Greater excursions, exactly one
 spacing outside, and coincident atoms raise a run error.
+
+#### Tabulated dihedrals
+
+Use `atomiverse.DihedralTable` (also `atomiverse.potentials.dihedral.Table`)
+with local `Evaluate` or `MD`. Each zero-based dihedral type selects one
+row of angles in radians, energies in run units and torques in energy per
+radian. For a LAMMPS degree table, multiply angles by π/180 and torques
+by 180/π. The signed angle runs around the central bond from j to k.
+
+```python
+from math import pi
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+xyz = np.array([[4., 4., 4.], [5., 4., 4.], [5., 5., 4.], [5., 5., 5.]])
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+atoms.insert("mass", np.ones(4))
+frame["atoms"] = atoms
+tuples = molpy.Block()
+for index, label in enumerate("ijkl"):
+    tuples.insert("atom" + label, np.array([index], dtype=np.uint64))
+tuples.insert("type_id", np.array([0], dtype=np.uint64))
+frame["dihedrals"] = tuples
+
+term = av.DihedralTable(
+    angles=[[0, pi/2, pi, 3*pi/2]],
+    energies=[[2, 1, 0, 1]],
+    torques=[[0, 1, 0, -1]],
+    points=360,
+)
+Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy_dihedral"])  # 1 eV at pi/2
+```
+
+Supply at least two finite, strictly increasing angles per type spanning
+less than one turn. Omit the repeated endpoint. The constructor resamples
+each column linearly on a periodic grid of at least three points and
+rejects grossly inconsistent torque samples. An empty torque row
+(`torques=[[]]` for one type) requests the LAMMPS NOF convention of
+negative centered energy differences on that grid.
+
+During evaluation, energy and torque interpolate independently across
+each grid interval, including the last to the first. The torque can
+therefore differ from the negative slope of the reported energy.
+Collinear triples with undefined torsion contribute zero. The table adds
+no endpoint pair interaction.
 
 #### Morse bonds
 

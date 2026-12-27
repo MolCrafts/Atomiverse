@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Tabulated dihedral"
+scope = "Single-rank Evaluate and MD with independent per-type energy and torque tables, optional NOF and linear lookup."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 replay in regressions/forcefield/dihedral-table and chain melt in benchmarks/compare/dihedral-table."
