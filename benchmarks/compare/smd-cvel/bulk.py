@@ -51,7 +51,7 @@ timestep {DT}
 
 def cpu_run(path):
     import molpy
-    from atomiverse.md import MD, FixSmdCvel
+    from atomiverse.md import MD, FixSMD
     from atomiverse.md.integrator import VelocityVerlet
     from atomiverse.neighbor import NeighborList
     from atomiverse.potentials.pair import LJCut
@@ -71,7 +71,7 @@ def cpu_run(path):
     sim.set_neighbor(NeighborList(2.5, 0.3))
     sim.set_integrator(VelocityVerlet(DT))
     sim.set_evaluator(LJCut(1, 1, 2.5, energy_shift=False))
-    spring = FixSmdCvel(K, 0.4, (1, 3, 2), 0.75)
+    spring = FixSMD(K, 0.4, (1, 3, 2), 0.75)
     sim.set_evaluator(spring)
     sim.enable_profiling("off")
     start = perf_counter()

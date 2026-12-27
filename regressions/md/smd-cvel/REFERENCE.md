@@ -10,6 +10,9 @@ python tools/lammps_oracle/pin_smd_cvel.py > regressions/md/smd-cvel/lammps.json
 python benchmarks/compare/smd-cvel/replay.py
 ```
 
+The additional mask replay gives all atoms the same type. Mask bit 2 selects tags 1 and 3
+from values [2, 1, 3], matching the LAMMPS type group independently of type.
+
 The input template is `tools/lammps_oracle/inputs/smd-cvel/in.smd-cvel`.
 Lines 1–3 of [lammps.jsonl](lammps.jsonl) use all atoms with masses 1, 3, 1
 and speed 0.4. Lines 4–6 use type 1, a spectator, no y restraint and speed

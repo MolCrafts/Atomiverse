@@ -1789,15 +1789,19 @@ void bind_md(nb::module_& m) {
            nb::keep_alive<1, 2>());
     using Pull = cpu::md::FixSmdCvel;
     nb::class_<Pull>(
-        m, "FixSmdCvel",
-        "Steer the unwrapped center of mass in Verlet. K is "
+        m, "FixSMD",
+        "Steer the unwrapped center of mass in Verlet with mode='cvel'. "
+        "Use group_mask to match any shared bit in atoms.group_mask, "
+        "type_id for one type, or neither for all atoms. K is "
         "energy/length², velocity is signed length/time and anchor "
         "and r0 are lengths. None excludes an axis. Setup advances "
         "the target once. Continued runs preserve accumulated work.")
         .def(nb::init<double, double, std::array<std::optional<double>, 3>,
-                      double, std::optional<int>>(),
+                      double, std::optional<int>, std::optional<int>,
+                      const std::string&>(),
              nb::arg("K"), nb::arg("velocity"), nb::arg("anchor"),
-             nb::arg("r0") = 0., nb::arg("type_id") = nb::none())
+             nb::arg("r0") = 0., nb::arg("type_id") = nb::none(),
+             nb::arg("group_mask") = nb::none(), nb::arg("mode") = "cvel")
         .def_prop_ro("device", [](const Pull&) { return "cpu"; })
         .def_prop_ro("com", &Pull::com, "Unwrapped center of mass [length].")
         .def_prop_ro("force", &Pull::force,

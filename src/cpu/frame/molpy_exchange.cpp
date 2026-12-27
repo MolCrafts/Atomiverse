@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/units/frame.h"
 
@@ -90,12 +91,12 @@ Columns validate_exchange_schema(const molrs::FrameRef& src,
     // molecule (`formal_charge`, `h_count`, `is_aromatic`, and a bond's
     // `bond_type` / `bond_number` class): graph annotations, not physics.
     auto atoms = validate_columns(
-        src, "atoms", {"x",       "y",           "z",       "vx",
-                       "vy",      "vz",          "fx",      "fy",
-                       "fz",      "mass",        "charge",  "atomic_number",
-                       "type_id", "type",        "element", "formal_charge",
-                       "h_count", "is_aromatic", "tag",     "ix",
-                       "iy",      "iz"},
+        src, "atoms", {"x",       "y",           "z",         "vx",
+                       "vy",      "vz",          "fx",        "fy",
+                       "fz",      "mass",        "charge",    "atomic_number",
+                       "type_id", "type",        "element",   "formal_charge",
+                       "h_count", "is_aromatic", "tag",       "ix",
+                       "iy",      "iz",          "group_mask"},
         fixed, qm_mask);
     validate_columns(
         src, "bonds",
@@ -374,6 +375,15 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
             frame.span(kAtom_type), n))
         frame.block("atoms").erase(kAtom_type.key);
+
+    if (has_column(columns, "group_mask")) {
+        frame.block("atoms").insert(kAtomGroupMask.key,
+                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core,
+                                               0, kColNone, kDynamicFieldId});
+        copy_identity(src, columns, "group_mask",
+                      std::numeric_limits<int>::max(),
+                      frame.span(kAtomGroupMask), n);
+    }
 
     if (qm_mask && has_column(columns, "qm")) {
         frame.block("atoms").insert(kAtomQm.key,

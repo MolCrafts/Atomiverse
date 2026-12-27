@@ -521,14 +521,17 @@ polymer equilibration protocols.
 
 ## Pull a group with a moving spring
 
-`FixSmdCvel` steers the unwrapped center of mass of all atoms or one initial
-`type_id`. The atoms can move relative to each other. In this example the
+`FixSMD` steers the unwrapped center of mass of atoms whose initial
+`atoms.group_mask` shares any bit with the positive `group_mask` argument.
+Supply one unsigned integer per atom (0 through 2³¹−1). Membership follows
+atom tags. Alternatively, select one initial `type_id` or omit both
+selectors to pull all atoms. The atoms can move relative to each other. In this example the
 spring acts along x and the heavier atom receives three quarters of its force.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse.md import FixSmdCvel, MD
+from atomiverse.md import FixSMD, MD
 from atomiverse.md.integrator import VelocityVerlet
 
 frame = molpy.Frame()
@@ -536,6 +539,7 @@ frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(16.0)
 atoms = molpy.Block()
 atoms.insert("x", np.array([3., 5.]))
+atoms.insert("group_mask", np.array([2, 3], dtype=np.uint64))
 for axis in "yz":
     atoms.insert(axis, np.array([4., 4.]))
 atoms.insert("mass", np.array([1., 3.]))
@@ -544,7 +548,7 @@ frame["atoms"] = atoms
 
 sim = MD(device="cpu", units="lj")
 sim.set_integrator(VelocityVerlet(0.01))
-pull = FixSmdCvel(K=2.5, velocity=0.4, anchor=(1., None, None), r0=0.75)
+pull = FixSMD(mode="cvel", group_mask=2, K=2.5, velocity=0.4, anchor=(1., None, None), r0=0.75)
 sim.set_evaluator(pull)
 sim.run(frame, 0)
 print(pull.com, pull.force, pull.current_target, pull.next_target)

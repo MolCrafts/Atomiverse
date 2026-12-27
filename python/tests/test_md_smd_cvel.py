@@ -8,19 +8,23 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.md import MD, FixSmdCvel
+from atomiverse.md import MD, FixSMD
 from atomiverse.md.integrator import VelocityVerlet
 
 
 def test_constructor_rejects_invalid_anchor():
+    with pytest.raises(ValueError, match="cvel"):
+        FixSMD(1, 0, (1, 2, 3), mode="other")
+    with pytest.raises(ValueError, match="group_mask"):
+        FixSMD(1, 0, (1, 2, 3), group_mask=2, type_id=1)
     with pytest.raises(ValueError, match="axis"):
-        FixSmdCvel(1, 0, (None, None, None))
+        FixSMD(1, 0, (None, None, None))
     with pytest.raises(ValueError, match="finite"):
-        FixSmdCvel(1, float("nan"), (1, 2, 3))
+        FixSMD(1, float("nan"), (1, 2, 3))
 
 
 def test_set_evaluator_borrows_exclusively():
-    pull = FixSmdCvel(K=2, velocity=-1, anchor=(0, None, 0), type_id=1)
+    pull = FixSMD(K=2, velocity=-1, anchor=(0, None, 0), type_id=1)
     assert pull.device == "cpu"
     first = MD(device="cpu", units="lj")
     other = MD(device="cpu", units="lj")
@@ -36,7 +40,7 @@ def test_set_evaluator_borrows_exclusively():
 def test_run_setup_refresh_preserves_target(argon_frame):
     sim = MD(device="cpu", units="lj")
     sim.set_integrator(VelocityVerlet(0.01))
-    pull = FixSmdCvel(2, 1, (-5, None, None), r0=1)
+    pull = FixSMD(2, 1, (-5, None, None), r0=1)
     sim.set_evaluator(pull)
     sim.run(argon_frame, 0)
     assert pull.last_energy == pytest.approx(1)
@@ -53,3 +57,19 @@ def test_run_setup_refresh_preserves_target(argon_frame):
     assert pull.accumulated_work == pytest.approx(0.02)
     sim.run(argon_frame.copy(), 0)
     assert pull.last_energy == pytest.approx(1)
+
+
+def test_run_group_mask_selects_one_of_same_type(argon_frame):
+    import numpy as np
+
+    atoms = argon_frame["atoms"]
+    mask = np.ones(len(atoms["x"]), dtype=np.uint64)
+    mask[0] = 3
+    atoms.insert("group_mask", mask)
+    argon_frame["atoms"] = atoms
+    sim = MD(device="cpu", units="lj")
+    sim.set_integrator(VelocityVerlet(0.01))
+    pull = FixSMD(2, 1, (-5, None, None), r0=1, mode="cvel", group_mask=2)
+    sim.set_evaluator(pull)
+    sim.run(argon_frame, 0)
+    np.testing.assert_array_equal(argon_frame["atoms"]["fx"], np.where(mask == 3, 2, 0))

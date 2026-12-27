@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/dynamics/internal/move_origins.h"
+#include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <cmath>
 #include <stdexcept>
@@ -11,8 +12,15 @@
 namespace ATV::cpu::md {
 FixSmdCvel::FixSmdCvel(double K, double velocity,
                        std::array<std::optional<double>, 3> anchor, double r0,
-                       std::optional<int> type_id)
-    : k_(K), velocity_(velocity), r0_(r0), anchor_(anchor), type_(type_id) {
+                       std::optional<int> type_id,
+                       std::optional<int> group_mask, const std::string& mode)
+    : k_(K), velocity_(velocity), r0_(r0), anchor_(anchor), type_(type_id),
+      group_mask_(group_mask) {
+    if (mode != "cvel")
+        throw std::invalid_argument("FixSMD: use mode='cvel'");
+    if (group_mask && (type_id || *group_mask <= 0))
+        throw std::invalid_argument(
+            "FixSMD: use a positive group_mask without type_id");
     if (!std::isfinite(K) || K <= 0 || !std::isfinite(velocity)
         || !std::isfinite(r0) || r0 < 0)
         throw std::invalid_argument(
@@ -45,6 +53,8 @@ void FixSmdCvel::build(const BuildContext& ctx) {
     auto& f = ctx.frame;
     if (type_ && !f.has("atoms", "type"))
         throw std::invalid_argument("FixSmdCvel: supply atoms.type_id");
+    if (group_mask_ && !f.has("atoms", "group_mask"))
+        throw std::invalid_argument("FixSMD: supply atoms.group_mask");
     const auto mass = f.span(kAtom_mass);
     double total = 0;
     tags_.clear();
@@ -56,12 +66,16 @@ void FixSmdCvel::build(const BuildContext& ctx) {
                 "FixSmdCvel: supply finite positive masses");
         total += mass[i];
     };
-    if (type_) {
-        const auto types = f.span(kAtom_type);
+    if (requires_tag_index()) {
+        const auto values =
+            group_mask_ ? f.span(kAtomGroupMask) : f.span(kAtom_type);
         const auto tags = f.span(kAtom_tag);
         const auto& index = f.meta.get(kTagIndex);
         for (int i = 0; i < n; ++i) {
-            if (types[i] != *type_)
+            if (group_mask_ && values[i] < 0)
+                throw std::invalid_argument(
+                    "FixSMD: supply nonnegative atoms.group_mask");
+            if (group_mask_ ? !(values[i] & *group_mask_) : values[i] != *type_)
                 continue;
             const auto it = index.find(tags[i]);
             if (it == index.end() || it->second != i)
@@ -94,8 +108,9 @@ void FixSmdCvel::destroy(const DestroyContext& ctx) {
 
 void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step) {
     auto& f = ctx.frame;
-    const int n = type_ ? static_cast<int>(rows_.size()) : owned_count(ctx);
-    if (type_ && revision_ != f.row_revision()) {
+    const bool selected = !rows_.empty();
+    const int n = selected ? static_cast<int>(rows_.size()) : owned_count(ctx);
+    if (selected && revision_ != f.row_revision()) {
         const ResolveView view(ctx);
         const auto tags = f.span(kAtom_tag);
         for (int a = 0; a < n; ++a) {
@@ -114,7 +129,7 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step) {
 #pragma omp parallel for schedule(static) reduction(+ : sx, sy, sz)            \
     num_threads(team) if (team > 1)
     for (int a = 0; a < n; ++a) {
-        const int i = type_ ? rows_[a] : a;
+        const int i = selected ? rows_[a] : a;
         const auto offset = internal::image_offset(f.box, image, i);
         sx += mass[i] * (x[i] + offset[0]);
         sy += mass[i] * (y[i] + offset[1]);
@@ -170,7 +185,7 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step) {
                fz = f.span(kAtom_fz);
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
     for (int a = 0; a < n; ++a) {
-        const int i = type_ ? rows_[a] : a;
+        const int i = selected ? rows_[a] : a;
         const double fraction = mass[i] * inv_mass_;
         fx[i] += fraction * force_[0];
         fy[i] += fraction * force_[1];

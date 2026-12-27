@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include <array>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace ATV::cpu::md {
@@ -20,10 +21,14 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
     /// @param velocity Signed target speed [length/time].
     /// @param anchor Cartesian position [length], nullopt excludes an axis.
     /// @param r0 Nonnegative offset added to the target [length].
-    /// @param type_id Select this initial atom type or omit for all atoms.
+    /// @param type_id Select this initial atom type instead of a group mask.
+    /// @param group_mask Select atoms sharing any of these positive bits in kAtomGroupMask. Omit both selectors for all atoms.
+    /// @param mode Steering law, currently only "cvel".
     FixSmdCvel(double K, double velocity,
                std::array<std::optional<double>, 3> anchor, double r0 = 0,
-               std::optional<int> type_id = std::nullopt);
+               std::optional<int> type_id = std::nullopt,
+               std::optional<int> group_mask = std::nullopt,
+               const std::string& mode = "cvel");
     /// @brief Identify the bias.
     /// @return Diagnostic name.
     std::string name() const override { return "fix_smd_cvel"; }
@@ -33,8 +38,8 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
     /// @brief Request identity tracking for sparse selections.
-    /// @return True when selecting by type.
-    bool requires_tag_index() const override { return type_.has_value(); }
+    /// @return True when selecting by type or group.
+    bool requires_tag_index() const override { return type_ || group_mask_; }
     /// @brief Participate in timestep negotiation.
     /// @return This consumer.
     TimestepConsumer* as_timestep_consumer() override { return this; }
@@ -89,7 +94,7 @@ class FixSmdCvel final : public cpu::Bias, public cpu::TimestepConsumer {
     void evaluate(const LaunchContext&, BigInt);
     double k_, velocity_, r0_;
     std::array<std::optional<double>, 3> anchor_;
-    std::optional<int> type_;
+    std::optional<int> type_, group_mask_;
     const Context* owner_ = nullptr;
     std::vector<TagInt> tags_;
     std::vector<int> rows_;
