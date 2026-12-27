@@ -158,7 +158,10 @@ void meta_put(cpu::Frame& f, const MetaKey<double>& k, double v) {
 
 /// @brief Read an int topology stride from meta, or 0 when absent.
 int stride_or_zero(const cpu::Frame& f, const MetaKey<std::int64_t>& k) {
-    return f.meta.contains(k.key) ? static_cast<int>(f.meta.get(k)) : 0;
+    const auto stride = f.meta.contains(k.key) ? f.meta.get(k) : 0;
+    if (stride < 0 || stride > std::numeric_limits<int>::max())
+        throw std::overflow_error("CUDA topology stride outside local range");
+    return static_cast<int>(stride);
 }
 
 /// @brief Gather the host frame's per-frame scalars into a SystemScalars.
@@ -263,6 +266,14 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
         const int MA = stride_or_zero(frame, kAnglePerAtom);
         const int MD = stride_or_zero(frame, kDihedralPerAtom);
         const auto num_bond = frame.span(kAtom_num_bond);
+        for (int i = 0; i < n; ++i) {
+            const int count = num_bond[i];
+            if (count < 0 || count > MB)
+                throw std::runtime_error("cpu::to_cuda: invalid bond count "
+                                         + std::to_string(count) + " on row "
+                                         + std::to_string(i) + ", expected [0, "
+                                         + std::to_string(MB) + "]");
+        }
         const auto bond_atom = frame.span(kAtom_bond_atom);
         const auto bond_type = frame.span(kAtom_bond_type);
         const auto num_angle = frame.span(kAtom_num_angle);
@@ -275,8 +286,8 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
             const int nb = num_bond[i];
             for (int m = 0; m < nb; ++m) {
                 flat_bond_i.push_back(i);
-                flat_bond_j.push_back(device_row(bond_atom[i * MB + m]));
-                flat_bond_t.push_back(bond_type[i * MB + m]);
+                flat_bond_j.push_back(device_row(bond_atom(i, m)));
+                flat_bond_t.push_back(bond_type(i, m));
             }
             const int na = num_angle[i];
             for (int m = 0; m < na; ++m) {
@@ -325,10 +336,16 @@ cuda::Frame to_cuda(const Frame& frame, int capacity) {
     d.n_local_ = n;
     d.n_ghost_ = 0;
     d.capacity_ = cap;
-    d.n_bonds_ = static_cast<int>(flat_bond_i.size());
-    d.n_angles_ = static_cast<int>(flat_ang_i.size());
-    d.n_dihedrals_ = static_cast<int>(flat_dih_i.size());
-    d.n_impropers_ = static_cast<int>(flat_imp_i.size());
+    const auto tuple_count = [](std::size_t count) {
+        if (count > std::numeric_limits<int>::max())
+            throw std::overflow_error(
+                "CUDA bonded list exceeds the local row range");
+        return static_cast<int>(count);
+    };
+    d.n_bonds_ = tuple_count(flat_bond_i.size());
+    d.n_angles_ = tuple_count(flat_ang_i.size());
+    d.n_dihedrals_ = tuple_count(flat_dih_i.size());
+    d.n_impropers_ = tuple_count(flat_imp_i.size());
 
     // Scalar metadata on device
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.atoms.d_size, sizeof(int)));
@@ -576,6 +593,9 @@ void throw_if_force_fault(const Frame& d) {
         what += std::string(what.empty() ? "" : "; ")
                 + "D3Zero requires Z=1..103, distinct finite positions and "
                   "an isolated padded box";
+    if (fault.kinds & ForceFault::kMorseInvalid)
+        what += std::string(what.empty() ? "" : "; ")
+                + "BondMorse: invalid endpoint, bond type or geometry";
     if (fault.kinds & ForceFault::kFeneExpandInvalid)
         what += std::string(what.empty() ? "" : "; ")
                 + "BondFeneExpand: invalid bond type or singular geometry";

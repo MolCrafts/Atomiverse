@@ -110,11 +110,13 @@
 #include "atomiverse/cuda/potentials/class2/pair_lj_class2_coul_long.cuh"
 #endif
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
+#include "atomiverse/cpu/potentials/bond_morse.h"
 #include "atomiverse/cpu/potentials/pair_mie_cut.h"
 #include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "atomiverse/cuda/potentials/bond_fene_expand.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+#include "atomiverse/cuda/potentials/bond_morse.cuh"
 #include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
 #include "atomiverse/cuda/potentials/improper_harmonic.cuh"
@@ -161,6 +163,17 @@ struct FeneExpandBinding {
     static void install(Handle& self, const cpu::BondFeneExpand& p) {
         self.require_configurable();
         cuda::BondFeneExpand bond{p.coeffs_};
+        if constexpr (requires { self.driver.set_bond(std::move(bond)); })
+            self.driver.set_bond(std::move(bond));
+        else
+            self.driver.set_evaluator(std::move(bond));
+    }
+};
+struct BondMorseBinding {
+    template <class Handle>
+    static void install(Handle& self, const cpu::BondMorse& p) {
+        self.require_configurable();
+        cuda::BondMorse bond{p.coeffs_};
         if constexpr (requires { self.driver.set_bond(std::move(bond)); })
             self.driver.set_bond(std::move(bond));
         else
@@ -293,6 +306,8 @@ void bind_cuda_lj_cut(nb::class_<Handle>& cls) {
 template <class Handle>
 void bind_cuda_classical(nb::class_<Handle>& cls) {
     cls.def("set_evaluator", &python::FeneExpandBinding::install<Handle>,
+            nb::arg("evaluator"));
+    cls.def("set_evaluator", &python::BondMorseBinding::install<Handle>,
             nb::arg("evaluator"));
 #ifndef ATV_GPU_HIP
     cls.def(

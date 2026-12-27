@@ -1,7 +1,12 @@
 #pragma once
 
+#include "atomiverse/core/internal/bond_morse.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
+
+namespace ATV::python {
+struct BondMorseBinding;
+}
 
 namespace ATV::cpu {
 
@@ -51,10 +56,8 @@ class BondMorse final : public Potential {
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    struct Coeff {
-        double depth, alpha, r0, prefactor;
-    };
-    std::vector<Coeff> coeffs_;
+    friend struct ATV::python::BondMorseBinding;
+    std::vector<ATV::internal::BondMorseCoeff> coeffs_;
     md::BondedTupleCache cache_;
 };
 

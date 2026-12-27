@@ -191,3 +191,36 @@ TEST(Transfer, ThrowIfForceFaultReportsSccResidualAlone) {
     }
     cuda::destroy(device);
 }
+
+TEST(Transfer, ToCudaChecksAllBondCountsBeforeResolvingPartners) {
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(20.);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i;
+        frame.span(kAtom_mass)[i] = 1;
+    }
+    frame.rebuild_tag_index(0, 2);
+    frame.add_bond(0, 1, 0);
+    const int slots = frame.meta.get(kBondPerAtom);
+    ASSERT_EQ(frame.span(kAtom_num_bond)[0], slots);
+    ASSERT_EQ(frame.span(kAtom_num_bond)[1], 0);
+    auto device = cpu::to_cuda(frame);
+    EXPECT_EQ(device.n_bonds(), slots);
+    ATV::cuda::destroy(device);
+
+    frame.span(kAtom_bond_atom)(0, 0) = 99;
+    for (int count : {-1, slots + 1}) {
+        frame.span(kAtom_num_bond)[1] = count;
+        try {
+            auto invalid = cpu::to_cuda(frame);
+            ATV::cuda::destroy(invalid);
+            FAIL() << "Accepted count " << count;
+        } catch (const std::runtime_error& error) {
+            EXPECT_NE(std::string(error.what())
+                          .find("invalid bond count " + std::to_string(count)
+                                + " on row 1, expected [0, "
+                                + std::to_string(slots) + "]"),
+                      std::string::npos);
+        }
+    }
+}

@@ -13,17 +13,7 @@ namespace ATV::cpu {
 
 BondMorse::BondMorse(std::vector<double> D0, std::vector<double> alpha,
                      std::vector<double> r0) {
-    if (D0.empty() || D0.size() != alpha.size() || D0.size() != r0.size())
-        throw std::invalid_argument(
-            "BondMorse: supply matching nonempty D0, alpha and r0 tables");
-    coeffs_.reserve(D0.size());
-    for (std::size_t t = 0; t < D0.size(); ++t) {
-        for (double value : {D0[t], alpha[t], r0[t]})
-            if (!std::isfinite(value) || value <= 0)
-                throw std::invalid_argument(
-                    "BondMorse: D0, alpha and r0 must be finite and positive");
-        coeffs_.push_back({D0[t], alpha[t], r0[t], -2 * D0[t] * alpha[t]});
-    }
+    ATV::internal::prepare_bond_morse(coeffs_, D0, alpha, r0);
 }
 
 void BondMorse::build(const BuildContext& ctx) {
