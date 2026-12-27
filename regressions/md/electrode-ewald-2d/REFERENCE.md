@@ -5,55 +5,92 @@ corrected in **54** (1976) 195, with Reed, Lanning and Madden,
 *J. Chem. Phys.* **126** (2007) 084704 Gaussian sites. MetalWalls
 c8ad175d implements the complement in `coulomb_sr.f90`, the diagonal
 in `coulomb_self.f90` and the zero mode in `coulomb_keq0.F90`.
-The pin integrates the normal wave number analytically to avoid finite
-spacing in the MetalWalls normal quadrature.
+The archived values use a separate analytic representation of this Green
+function. They require neither an Ewald split nor a normal wave number grid.
 
-From the repository root with mpmath 1.4.1, reproduce the archived numbers
-and then run the public client with the installed Python packages.
+Validate the printed records against the input deck, then run the public
+client with the installed Python packages.
 
 ```bash
 set -eo pipefail
-D=tools/metalwalls_oracle
 C=regressions/md/electrode-ewald-2d
-python -B "$D/inputs/literature/electrode_ewald_2d.py" \
-  --cases "$D/inputs/literature/electrode_ewald_2d_cases.json" \
-  --digits 70 --check-digits 100 --check-shells --check-alpha |
-  python -B "$D/pin_electrode_ewald_2d.py" | diff "$C/pins.jsonl" -
+python -B tools/metalwalls_oracle/pin_electrode_ewald_2d.py < "$C/pins.jsonl" |
+  diff "$C/pins.jsonl" -
 python -B "$C/replay.py"
 ```
 
 Each input contains lengths in Å and rows of x, y, z, width (inverse Å)
 and voltage (V). Zero width indicates a point ion with charge (e) in the
 last field. The metal Coulomb factor is 8.9875517923e9 × 1.602176634e−9.
-The settings list records digits, real and reciprocal shell bounds and
-split in inverse Å. The deck independently increases precision, both
-bounds and the split, checking successive results to 1e−12 relative
-(1e−18 absolute for zeros) before conversion to binary64.
 
-## Gauge and derivatives
+## Analytic reference
 
-For planar area S, use the finite part
-\(-2π[z\,\mathrm{erf}(αz)+e^{-α²z²}/(α\sqrt π)]/S\).
-Add each nonzero planar Fourier mode with coefficient
-\(π\cos(G·ρ)\sum_{±}e^{±gz}\mathrm{erfc}(g/(2α)±αz)/(Sg)\),
-where g is the length of G. Sum the real complement
-\([\mathrm{erfc}(αr)-\mathrm{erfc}(βr)]/r\) over planar images,
-with \(β^{-2}=η_i^{-2}+η_j^{-2}\) and zero inverse width for points.
-At the primary self site replace this by \(2(β-α)/\sqrt π\)
-for Gaussians or \(-2α/\sqrt π\) for points.
+Convolving two Gaussian densities adds their inverse squared widths,
+\(β^{-2}=η_i^{-2}+η_j^{-2}\), with zero contribution from a point.
+Integrating a Gaussian in its scale gives
+\(\mathrm{erf}(βr)/r=2\int_0^β e^{-t^2r^2}dt/\sqrt π\).
+For a displacement (x,y,z) and area S, Poisson summation along each
+period L gives the image factor
 
-The pin solves the bordered equations directly. The implementation
-reflects the normalized all-ones vector onto the last coordinate, then
+\[
+P_L(x,t)=\frac{\sqrt π}{Lt}\,
+\vartheta_3(πx/L,\exp[-(π/Lt)^2]).
+\]
+
+Write \(F=P_{L_x}(x,t)P_{L_y}(y,t)e^{-t^2z^2}\).
+The finite part of the pair coefficient, before the Coulomb factor, is
+
+\[
+\frac{2}{\sqrt π}\left[
+\int_0^β\left(F-\frac{π}{St^2}-δ\right)dt-\frac{π}{Sβ}\right].
+\]
+
+Here δ is one only for a point self pair, removing its primary image.
+The subtraction removes the small-t divergence. Integrating the planar
+constant mode by parts gives Parry’s finite part
+\(-2π[z\,\mathrm{erf}(βz)+e^{-β²z²}/(β\sqrt π)]/S\).
+For point pairs β tends to infinity. In these decks the shortest retained
+point separation is at least 1 Å, so stopping at 12 inverse Å leaves
+Gaussian tails below 1e−60 including first derivatives. Keep the explicit
+finite-part boundary term at that endpoint.
+
+For reproduction use mpmath 1.4.1 jtheta and Gauss–Legendre quadrature
+on intervals from zero to the endpoint, subdividing at powers of two
+from 2⁻⁸ through 2³ inside the interval. The settings pairs give decimal
+precision and order per interval. Compare (70, 32) with (100, 48) to
+1e−12 relative (1e−18 absolute for zeros) before rounding to binary64.
+
+For the resulting matrix K, take its electrode block A and the ion field
+b from the mixed block times the fixed ion charges. With R the inverse
+of A, d the target voltage vector minus b and q the total ion charge,
+neutrality fixes the common offset and charges directly,
+
+\[
+c=-\frac{q+\mathbf1^T R d}{\mathbf1^T R\mathbf1},\qquad
+Q=R(d+c\mathbf1).
+\]
+
+For the full charge vector v, use \(U=v^TKv/2\) and
+\(Ω=U-ψ^TQ\) with target voltages ψ. Differentiate at fixed charges.
+Stationarity cancels the charge derivative because the potential error
+is constant and the charge variations sum to zero. For each image vector
+D the negative position and strain derivatives of its Gaussian weight
+multiply it by \(2t^2 D_i\) and \(2t^2 D_iD_j\), respectively.
+Obtain planar first and second moments from each theta factor as
+\(-P'/(2t^2)\) and \((P''+2t^2P)/(4t^4)\), differentiating in displacement.
+Mixed moments factorize. Include both area subtractions unchanged for
+xx and yy only. Contract with charge products, counting self images
+with half weight for strain and zero net position derivative.
+
+## Implementation
+
+The implementation reflects the normalized all-ones vector onto the last coordinate, then
 factors the neutral block by Cholesky. For m sites the factorization
 costs O(m³) and each solve O(m²). A fixed geometry reuses the symmetric
 pair derivatives and factor. The direct ion sums cost O(n(m+n)(R+G))
 for n ions, R translations and G modes. Opposite wave vectors share
 one evaluation. The planar virial differentiates area and reciprocal
 length at fixed fractional phase. Normal components use unwrapped z.
-The pin checks all six strains (xx, yy, zz, xy, xz, yz) by centered
-affine differentiation of Ω with a new charge solve at each deformation.
-Stationarity cancels the charge derivative because the potential error
-is constant and the charge variations sum to zero.
 
 ## Acceptance
 

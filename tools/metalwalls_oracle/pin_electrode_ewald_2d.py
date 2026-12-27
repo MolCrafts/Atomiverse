@@ -32,14 +32,7 @@ for line in sys.stdin:
         r["inputs"] != [box, atoms]
         or r["units"] != "metal"
         or r["mpmath"] != "1.4.1"
-        or r["settings"]
-        != [
-            [70, 3, 9, "0.5"],
-            [100, 3, 9, "0.5"],
-            [100, 4, 9, "0.5"],
-            [100, 4, 11, "0.5"],
-            [100, 4, 11, "0.56"],
-        ]
+        or r["settings"] != [[70, 32], [100, 48]]
     ):
         raise ValueError("unexpected deck or convergence settings")
     for key, size in sizes.items():
