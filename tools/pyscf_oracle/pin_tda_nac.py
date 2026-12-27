@@ -26,6 +26,8 @@ def solve(z, r, tight, records, basis="sto-3g"):
         atom=list(zip(z, r)), basis=basis, cart=True, unit="Angstrom", verbose=0
     )
     mf = scf.RHF(mol)
+    if tight:
+        mf = mf.newton()
     mf.conv_tol, mf.conv_tol_grad = (1e-14, 1e-11) if tight else (1e-12, 1e-10)
     mf.max_cycle = 200
     mf.kernel()
@@ -35,7 +37,12 @@ def solve(z, r, tight, records, basis="sto-3g"):
     td.lindep = 1e-16
     p = mol.nelec[0] * (mol.nao - mol.nelec[0])
     e, xy = td.kernel(nstates=4, x0=np.eye(p) if p <= 512 else None)
-    assert mf.converged and len(e) == 4 and all(td.converged)
+    assert mf.converged and len(e) == 4 and all(td.converged), (
+        mf.converged,
+        e,
+        td.converged,
+        r,
+    )
     x = np.array([a for a, b in xy])
     u = x.reshape(4, -1) * np.sqrt(2)
     residual = np.linalg.norm(td.gen_vind()[0](u) - e[:, None] * u, axis=1).max()
