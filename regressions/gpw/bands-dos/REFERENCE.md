@@ -112,9 +112,40 @@ binary pins as above.
 
 | Quantity | Value | Tol |
 | --- | --- | --- |
-| Free energy \(F\) | −92.126330608378 Ha (ATV freeze class) | \(10^{-3}\) Ha |
+| Free energy \(F\) | −92.76606171457482 Ha (CP2K 2026.2) | \(10^{-3}\) Ha |
 | \(E_F\) class | 0.054478 Ha (CP2K dos-metallic twin) | 0.05 Ha |
 | Metallic character | path spectrum straddles \(E_F\) | product |
+
+### Na path grid diagnostics
+
+CP2K 2026.2 (`cp2k.psmp`, revision `9e9476c`) ran the 16-point
+`tools/cp2k_oracle/inputs/gpw-bands-metallic/na_bcc_smear_bands.inp`
+deck above. For the second run change only `CUTOFF 150` to `CUTOFF 600`.
+Both use `NGRIDS 1`, `EPS_DEFAULT 1.0E-7` and Broyden mixing with
+`ALPHA 0.4`. The SCF converged in 8 and 7 steps respectively.
+
+| CP2K output field | 150 Ry | 600 Ry |
+| --- | ---: | ---: |
+| PW_GRID bounds on each axis | −16 to 15 | −32 to 31 |
+| Volume element (bohr³) | 0.1553E-01 | 0.1941E-02 |
+| Electronic density on regular grids (e) | −17.9739432300 | −17.9999956827 |
+| Core density on regular grids (e) | 18.0037296622 | 17.9999999209 |
+| Total charge density on r-space grids (e) | 0.0297864322 | 0.0000042381 |
+| Total charge density g-space grids (e) | 0.0297864322 | 0.0000042381 |
+| Overlap energy of the core charge distribution (Ha) | 0.00000000000000 | 0.00000000000000 |
+| Self energy of the core charge distribution (Ha) | −253.88531259649037 | −253.88531259649037 |
+| Core Hamiltonian energy (Ha) | 67.55104192220321 | 68.17404602632286 |
+| Hartree energy (Ha) | 107.37422539781038 | 104.33685630493265 |
+| Exchange-correlation energy (Ha) | −13.80576341590185 | −13.89720207184935 |
+| Electronic entropic energy (Ha) | −0.00025302219927 | −0.00032384956403 |
+| Fermi energy (Ha) | 0.05447818578681 | 0.05271806229585 |
+| Total energy (Ha) | −92.76606171457486 | −95.27193618780902 |
+
+The sampled charges retain CP2K's signs and quadrature errors. The 18-electron
+occupation constraint applies to the weighted mesh occupations. Compare the
+finite-temperature total energy at each cutoff directly, including the
+entropic term, within 0.001 Ha. Keep the historical Atomiverse freeze below
+as a separate baseline check.
 
 ### Fair wall
 
@@ -346,10 +377,8 @@ Key log lines:
  CP2K                                 1  1.0    0.004    0.004    0.499    0.499
 ```
 
-Absolute free energy is **not** dual-gated vs CP2K (same residual class as
-the metallic free-energy SCF: ~0.64 Ha from grid/Poisson/table details at
-matched CUTOFF / NGRIDS 1). Correctness gates are free-energy freeze +
-Fermi character + \(\int^{E_F} D \approx N_e\).
+Compare the total free energy directly to CP2K. The table below records
+the earlier grid-sampled implementation for reproducibility.
 
 #### Atomiverse free-energy freeze + first-green DOS (2026-08-01)
 
@@ -364,7 +393,7 @@ Fermi character + \(\int^{E_F} D \approx N_e\).
 
 ### Dual gate
 
-1. **Free energy** vs ATV freeze \(\lvert\Delta F\rvert \le 10^{-4}\) Ha.
+1. **Free energy** vs CP2K \(\lvert\Delta F\rvert \le 10^{-3}\) Ha.
 2. **Metallic DOS character:** multi-k (`n_kpts ≥ 2`), finite \(E_F\) within
    0.02 Ha of the CP2K twin, \(D(E) \ge 0\) with a positive peak,
    \(\int^{E_F} D \approx 18\).
@@ -710,8 +739,7 @@ path edge indices must match exactly.
 Every JSON line lists all `failures`. The subset `historical_failures`
 contains only the original 150 Ry Na energy and levels, ordinary-screening
 600 Ry path levels and 3:1 Si integral when those checks fail. The process
-exit code reflects `matched_failures`. All Na energy and level failures
-count, so the complete comparison exits nonzero while these misses persist.
+exit code reflects `matched_failures`. All Na energy and level failures count.
 Only the raw 3:1 Si integral is diagnostic. Its weighted electron count and
 analytic finite-window checks remain mandatory.
 
@@ -729,10 +757,41 @@ analytic finite-window checks remain mandatory.
   Both pass. Comparing the latter to the former must reject energy and levels.
   The additional 3:1 `si-changed` case passes energy and levels but integrates
   to 14.32 electrons, below 14.5. Gaussian tails above VBM matter at high Γ weight.
-* The original 150 Ry Na calculations reproduce the historical freezes and
-  Fermi character but miss CP2K by about 0.64 Ha in energy and up to 0.031 Ha
-  per level. At 600 Ry with unchanged screening (`na-fine-*`), mesh checks
-  pass but the path misses by up to 0.0108 Ha. At 600 Ry with both programs
-  using `EPS_DEFAULT 1e-12` (`na-tight-*`), both paths and the DOS mesh pass.
-  This isolates sensitivity to the grid and screening. It does not establish
-  a correction to the 150 Ry Hamiltonian.
+
+### Sodium screening and the historical baseline
+
+At revision `d879d8cb5`, run the Python client above for `na-long-path`,
+`na-mesh` and `na-fine-path`. Sampling the local potential on the grid
+misses the 150 Ry energy by 0.640 Ha and levels by up to 0.031 Ha. The
+600 Ry path still misses by 0.0108 Ha. The separate 150 Ry grid-sampled run reports `grid_energy_ha`. Its gate
+`historical_freeze` retains the old −92.126330608378 Ha comparison within
+0.001 Ha on paths and 0.0001 Ha on meshes. Its interval is disjoint from
+the external energy gate. Both gates must pass on their respective configurations.
+
+For `na-fine-mesh`, `na-tight-path`, `na-tight-long-path` and `na-tight-mesh`,
+the benchmark also prints a separate 600 Ry `-grid` record. Both treatments
+must pass the full comparison against the same CP2K pin and tolerances.
+
+The analytic Na comparison against CP2K sets `local_pp_on_grid=False`. Integrate the compact GTH
+short-range term analytically at a fixed ion with image phase
+\(\exp[2\pi i k\cdot(T_b-T_a)]\). For overlap, kinetic and pseudopotential
+images use the shell support at \(\sqrt{\epsilon_{default}}\) following
+CP2K 2026.2 `qs_interactions.F:init_interaction_radii_orb_basis`.
+For products centered at P, expand the radial envelope
+\((r+|P-A|)^i(r+|P-B|)^j\) over the shell. Use the largest outer root of
+\(K c_n r^n e^{-p r^2}=\epsilon_{default}\) for its coefficients, Gaussian
+prefactor K and combined exponent p. This follows
+`task_list_methods.F:compute_pgf_properties` and
+`ao_util.F:exp_radius_very_extended`. The same windows apply in both
+directions of the density and potential contraction.
+
+Periodic translation gives \(V_{ab}(T)=V_{ba}(-T)\). Combine the two density
+weights and scatter the potential to both blocks once per distinct pair.
+Keep the ordered tasks for center derivatives. Grid work scales with the
+sum of retained window volumes. Integrate the converged potential once
+per spin and fold the blocks at each path point, costing
+\(O(N_k N_T N_{AO}^2)\) before diagonalization.
+
+`na-fine-long-path.inp` changes only the original path cutoff to 600 Ry.
+Both cutoffs use `EPS_DEFAULT 1e-7` for the two path lengths and mesh.
+The `na-tight-*` cases at 1e-12 are separate sensitivity controls.

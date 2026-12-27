@@ -3,7 +3,7 @@
 ///
 /// Domain: Elstner et al., Phys. Rev. B 58, 7260 (1998); DFTB+ stress module
 /// boundary (Hourahine et al., J. Chem. Phys. 152, 124101 (2020)). In-tree
-/// mio-style SK tables — not absolute mio-1-1 DFTB+ numbers.
+/// mio-1-1 tables. The diagonal strain checks are internal consistency tests.
 ///
 /// Exit non-zero on failure. Public API only. <= 60 s.
 #include <cmath>
@@ -115,6 +115,7 @@ int run() {
     auto frame = make_water();
 
     cpu::Evaluate eval;
+    eval.set_units("metal");
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
     // Isolated molecule in an isolation box — the DFTB+ twin is a `C`
     // geometry, so say so rather than letting a cutoff hide the images.
@@ -148,8 +149,6 @@ int run() {
     }
 
     constexpr double h = 2e-4;
-    // Same stationarity argument as the force gate: measured residual
-    // 1.1e-10 / 8.9e-11 eV/Å³ (2026-07-28).
     constexpr double tol = 1e-8; // eV/Å³
     const double vol = frame.box.volume();
 

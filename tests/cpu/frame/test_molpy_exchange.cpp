@@ -906,6 +906,10 @@ TEST(MolpyExchange, ToMolpyWritesAtomStateAndTypedMetadata) {
 
     to_molpy(cf, *fr);
 
+    // The exported columns must outlive the borrowed write-back slices.
+    cf.span(ATV::kAtom_x)[1] = 0;
+    cf.span(ATV::kAtom_fz)[0] = 0;
+
     // Read every per-atom column back out of the molpy.Frame.
     auto rx = molrs::frame_column_f64(*fr, "atoms", "x");
     auto ry = molrs::frame_column_f64(*fr, "atoms", "y");
@@ -920,7 +924,7 @@ TEST(MolpyExchange, ToMolpyWritesAtomStateAndTypedMetadata) {
 
     ASSERT_EQ(rx.size(), 3u);
     for (int i = 0; i < 3; ++i) {
-        EXPECT_DOUBLE_EQ(rx[i], cf.span(ATV::kAtom_x)[i]);
+        EXPECT_DOUBLE_EQ(rx[i], i == 1 ? 7.25 : cf.span(ATV::kAtom_x)[i]);
         EXPECT_DOUBLE_EQ(ry[i], cf.span(ATV::kAtom_y)[i]);
         EXPECT_DOUBLE_EQ(rz[i], cf.span(ATV::kAtom_z)[i]);
         EXPECT_DOUBLE_EQ(rvx[i], cf.span(ATV::kAtom_vx)[i]);
@@ -928,7 +932,7 @@ TEST(MolpyExchange, ToMolpyWritesAtomStateAndTypedMetadata) {
         EXPECT_DOUBLE_EQ(rvz[i], cf.span(ATV::kAtom_vz)[i]);
         EXPECT_DOUBLE_EQ(rfx[i], cf.span(ATV::kAtom_fx)[i]);
         EXPECT_DOUBLE_EQ(rfy[i], cf.span(ATV::kAtom_fy)[i]);
-        EXPECT_DOUBLE_EQ(rfz[i], cf.span(ATV::kAtom_fz)[i]);
+        EXPECT_DOUBLE_EQ(rfz[i], i == 0 ? 42.0 : cf.span(ATV::kAtom_fz)[i]);
         EXPECT_DOUBLE_EQ(rq[i], cf.span(ATV::kAtom_charge)[i]);
     }
 

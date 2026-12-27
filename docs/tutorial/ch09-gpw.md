@@ -371,6 +371,32 @@ tails. Compare the electron count using weighted occupations and check
 the finite window separately. CP2K prints a normalized histogram.
 See the [spectral checks](../roadmap/dft.md) for coverage and limits.
 
+### Sodium with a compact local pseudopotential
+
+For Na GTH-PBE-q9 the local radius is only 0.18 bohr. At 150 Ry the
+density grid resolves the short-range potential poorly. Pass
+`local_pp_on_grid=False` to `gpw.GpwDft` to integrate this term analytically.
+The default is `True`. With periodic k-points the analytic option uses
+the same screened Gaussian products for the SCF density and frozen bands.
+Keep `ngrids=1` for band paths. DOS uses the weighted SCF mesh.
+
+With `degauss_ry=0.02` the restricted diagonalization starts with fractional
+occupations at one chemical potential across the mesh. This keeps a
+degenerate shell equally occupied even in the first density. The first
+energy includes the electronic entropy. Check convergence before using it.
+
+From the source checkout with the Python extension installed, compare both
+path lengths and the mesh against CP2K at 150 and 600 Ry.
+
+```sh
+python3 -m benchmarks.periodic.gpw_spectra python na-path na-long-path na-mesh na-fine-path na-fine-long-path na-fine-mesh
+```
+
+Check `matched_failures` for each case. At 150 Ry a second run sets
+`local_pp_on_grid=True`. The `historical_freeze` check requires its
+`grid_energy_ha` to match −92.126330608378 Ha within 0.001 Ha on paths
+and 0.0001 Ha on the mesh.
+
 ### Spectra from a Python Frame
 
 Build the method once for the species in the cell. Each `compute` call
@@ -410,6 +436,27 @@ mesh = method.last_result
 electrons = sum(2 * w * n for w, n in zip(mesh.k_weights, mesh.fixed_rks_columns, strict=True))
 print(path.gap_ha, electrons, curve.n_elec_to_vbm)
 ```
+
+To inspect a full Γ-centered mesh, reuse the silicon cell above.
+
+```python
+centered = gpw.GpwDft(
+    [si], 100, "PBE", k_mesh=(1, 1, 2),
+    k_gamma_centered=True, k_time_reversal=False,
+)
+centered.build(frame)
+result = centered.run(frame)
+assert result.converged
+print(result.k_frac, result.k_weights)  # z = 0 and 0.5, weights [0.5, 0.5]
+```
+
+By default, `k_gamma_centered=False` gives the ordinary Monkhorst–Pack
+mesh and `k_time_reversal=True` combines inversion pairs. On this mesh,
+the ordinary points at z = ±0.25 reduce to z = −0.25 with weight 1.
+Centering shifts even axes by half a mesh spacing. Both centered points
+here are their own inverses modulo a reciprocal lattice vector, so folding
+leaves their weights unchanged. Explicit `k_points` and `k_point_weights`
+override the mesh and keep every point. Leave centering off for explicit lists.
 
 For a custom path, set `bands.kfrac = [(0, 0, 0), (.5, 0, .5)]` before
 calling `compute`. A nonfinite coordinate raises `ValueError` before SCF

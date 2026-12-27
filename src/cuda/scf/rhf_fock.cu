@@ -169,53 +169,76 @@ nuclear_repulsion_pairs_kernel(double* __restrict__ v_nuc_out,
         atomicAdd(v_nuc_out, block_sum);
 }
 
+struct FockSum {
+    double high, low;
+    __device__ FockSum operator+(FockSum other) const {
+        double sum = high + other.high, v = sum - high;
+        return {sum,
+                ((high - (sum - v)) + (other.high - v)) + (low + other.low)};
+    }
+};
+
 // ── Kernel: build G(P) from ERI ──────────────────────────────────────
 // G_ij = sum_kl P_kl * [(ij|kl) - 0.5*(ik|jl)]
 // P already includes factor 2 from RHF closed-shell occupancy.
 // Coalesced P[k+l*n] along k for fixed l. Do NOT early-out on a sticky
 // converged flag: callers zero G then add Hcore+G; skipping the write
 // yields F=Hcore and corrupts the public energy if the host loop still runs.
-template <bool Compensated = false>
+// Split the ragged contraction across l, keeping i contiguous across
+// lanes for both ERI reads. Each tile owns two density columns.
+constexpr int fock_columns = 2;
+template <bool tiled = false>
 __global__ void
 build_G_kernel(prec_t* __restrict__ G, const prec_t* __restrict__ P,
-               const prec_t* __restrict__ ERI, int n,
-               const double* core = nullptr, double* low = nullptr) {
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    int total = n * n;
-    const int n2 = n * n;
-    const int n3 = n2 * n;
-    for (int ij = idx; ij < total; ij += blockDim.x * gridDim.x) {
-        int j = ij / n; // column-major: ij = i + j*n
-        int i = ij % n;
-        work_t val = work_t(0), correction = 0;
-        for (int l = 0; l < n; ++l) {
-            // ERI[i,j,k,l] col-major: i + j*n + k*n² + l*n³
-            const int base_ij_l = i + j * n + l * n3;
-            for (int k = 0; k < n; ++k) {
-                const int ij_kl = base_ij_l + k * n2;
-                const int ik_jl = i + k * n + j * n2 + l * n3;
-                const work_t term = ERI[ij_kl] - 0.5 * ERI[ik_jl];
-                if constexpr (Compensated) {
-                    // Preserve small diffuse contributions when summing
-                    // thousands of density products against core terms.
-                    const work_t y = fma(P[k + l * n], term, -correction);
-                    const work_t t = val + y;
-                    correction = (t - val) - y;
-                    val = t;
-                } else {
-                    val += P[k + l * n] * term;
-                }
+               const prec_t* __restrict__ ERI, int n, double* low = nullptr) {
+    const int ij = blockIdx.x * blockDim.x + threadIdx.x;
+    const int nn = n * n;
+    if (ij >= nn)
+        return;
+    int i = ij % n, j = ij / n;
+    int first = blockIdx.y * fock_columns;
+    int end = tiled ? min(n, first + fock_columns) : n;
+    work_t val = 0, correction = 0;
+    for (int l = first; l < end; ++l) {
+        for (int k = 0; k < n; ++k) {
+            int kl = k + l * n;
+            const work_t term =
+                ERI[ij + kl * nn] - 0.5 * ERI[i + k * n + (j + l * n) * nn];
+            if constexpr (tiled) {
+                const double product = P[kl] * term;
+                const FockSum next =
+                    FockSum{val, correction}
+                    + FockSum{product, fma(P[kl], term, -product)};
+                val = next.high;
+                correction = next.low;
+            } else {
+                val += P[kl] * term;
             }
         }
-        if constexpr (Compensated) {
-            // TwoSum retains the low part of h + G for the basis change.
-            const double sum = core[ij] + val;
-            const double v = sum - core[ij];
-            low[ij] = ((core[ij] - (sum - v)) + (val - v)) - correction;
-            G[ij] = sum;
-        } else {
-            G[ij] = val;
-        }
+    }
+    const int index = ij + blockIdx.y * nn;
+    G[index] = val;
+    if constexpr (tiled)
+        low[index] = correction;
+}
+
+// TwoSum carries both the reduction tail and the core addition into X^T F X.
+__global__ void reduce_fock(const double* values, const double* tails,
+                            const double* core, double* f, double* low,
+                            int tiles) {
+    using Reduce = cub::BlockReduce<FockSum, 128>;
+    __shared__ Reduce::TempStorage temp;
+    int ij = blockIdx.x;
+    FockSum part{};
+    if (threadIdx.x < tiles) {
+        int k = ij + threadIdx.x * gridDim.x;
+        part = {values[k], tails[k]};
+    }
+    FockSum total = Reduce(temp).Sum(part);
+    if (threadIdx.x == 0) {
+        total = total + FockSum{core[ij], 0};
+        f[ij] = total.high;
+        low[ij] = total.low;
     }
 }
 
@@ -507,7 +530,7 @@ RHFFockDevice::RHFFockDevice(int n_shells_per_atom, int n_prim,
 }
 
 void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
-                          const double* positions_bohr,
+                          EriPairOrder& order, const double* positions_bohr,
                           PolarResponse* response) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
@@ -705,9 +728,20 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     ATV::cuda::device_malloc(&scf.X, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.F_prime, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.ERI, n4 * sizeof(prec_t));
-    ATV::cuda::device_malloc(&d_temp_, nn * sizeof(prec_t));
+
+    scf.device_sp_shells = !ragged_;
+    // Response needs a stable occupied subspace even for uniform s/p shells.
+    scf.polar_response = response != nullptr;
+    if (ragged_)
+        scf.hermite = std::make_shared<HermiteIntegrals>();
+
+    // Reuse transform buffers for tile partials before the basis change.
+    const int tiles =
+        scf.orthonormal_diis() ? cuda::grid_size(n, fock_columns) : 1;
+    const int workspace = nn * tiles;
+    ATV::cuda::device_malloc(&d_temp_, workspace * sizeof(prec_t));
     ATV::cuda::device_malloc(&d_T_, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&d_V_, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_V_, workspace * sizeof(prec_t));
     // Device control scalars + force W (no mid-SCF scientific D2H).
     ATV::cuda::device_malloc(&scf.d_residual, sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.d_scalar_scratch, sizeof(prec_t));
@@ -722,9 +756,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
         cudaHostGetDevicePointer(&d_ptr, scf.h_converged_mapped, 0);
         scf.d_converged = static_cast<int*>(d_ptr);
     }
-    scf.device_sp_shells = !ragged_;
-    // Response needs a stable occupied subspace even for uniform s/p shells.
-    scf.polar_response = response != nullptr;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(
         &scf.d_gradient, 3 * static_cast<std::size_t>(natm) * sizeof(double)));
@@ -749,11 +780,10 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
             internal::launch_response_eri_sp(scf, stream);
         else
             ATV::cuda::scf::launch_eri_sp(
-                scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
+                order, scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
                 scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
                 scf.d_ao_cart, n_shells, n, n_prim_, stream);
     } else {
-        scf.hermite = std::make_shared<HermiteIntegrals>();
         scf.hermite->build(scf, L_mol_, atom_of_mol_, nprim_, prim_off_,
                            spherical_, handle, d_T_, d_V_, stream);
     }
@@ -775,7 +805,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     work_t one = work_t(1);
     detail::axpy(handle, nn, &one, d_V_, 1, scf.Hcore, 1);
 
-    // ── 5. Löwdin X = S^{-1/2} on device ──────────────────────────────
+    // ── 5. Orthogonalization on device ──────────────────────────────
     cusolverDnHandle_t solver;
     cusolverDnCreate(&solver);
     cusolverDnSetStream(solver, stream);
@@ -810,11 +840,19 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     scale_columns_by_rsqrt_kernel<<<grid, block, 0, stream>>>(
         d_temp_, d_eigenvalues, n, lindep_thresh);
 
-    work_t zero = work_t(0);
-    detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n, &one, d_temp_, n,
-                 scf.X, n, &zero, d_V_, n);
-    cudaMemcpyAsync(scf.X, d_V_, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice,
-                    stream);
+    // With diffuse shells keep the canonical orthogonalizer U s^-1/2.
+    // Multiplying by U^T spreads the least conditioned direction over
+    // every orbital and magnifies rounding in the AO density update.
+    if (ragged_) {
+        cudaMemcpyAsync(scf.X, d_temp_, nn * sizeof(prec_t),
+                        cudaMemcpyDeviceToDevice, stream);
+    } else {
+        work_t zero = work_t(0);
+        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n, &one, d_temp_,
+                     n, scf.X, n, &zero, d_V_, n);
+        cudaMemcpyAsync(scf.X, d_V_, nn * sizeof(prec_t),
+                        cudaMemcpyDeviceToDevice, stream);
+    }
 
     // Free Löwdin / AO-start scratch after stream work (no scientific D2H).
     // cudaFree is device-wide; one stream fence first keeps free after last use.
@@ -843,8 +881,12 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     int blocks = cuda::grid_size(nn, threads);
     if (scf.orthonormal_diis()) {
         // The setup T and V buffers are dead once Hcore is assembled.
-        build_G_kernel<true><<<blocks, threads, 0, stream>>>(
-            scf.work, scf.P, scf.ERI, n, scf.Hcore, d_T_);
+        // n^4 <= INT_MAX implies at most 108 two-column tiles.
+        const int tiles = cuda::grid_size(n, fock_columns);
+        build_G_kernel<true><<<dim3(blocks, tiles), threads, 0, stream>>>(
+            d_temp_, scf.P, scf.ERI, n, d_V_);
+        reduce_fock<<<nn, 128, 0, stream>>>(d_temp_, d_V_, scf.Hcore, scf.work,
+                                            d_T_, tiles);
         transform_fock<false><<<blocks, threads, 0, stream>>>(
             scf.X, scf.work, d_T_, d_temp_, d_V_, n);
         transform_fock<true><<<blocks, threads, 0, stream>>>(

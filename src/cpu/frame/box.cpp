@@ -84,6 +84,7 @@ Box& Box::operator=(const Box& other) noexcept {
     face_heights_ = other.face_heights_;
     mic_q_ = other.mic_q_;
     mic_r_ = other.mic_r_;
+    mic_interior_sq_ = other.mic_interior_sq_;
     ortho_ = other.ortho_;
     periodic_ = other.periodic_;
     bump_revision_();
@@ -148,6 +149,16 @@ void Box::set_cell(const Mat3& cell) {
     face_heights_ = heights;
     mic_q_ = mic_q;
     mic_r_ = mic_r;
+    // For the highest nonzero coordinate j of an integer vector m,
+    // |(Rm)_j| >= Rjj. A quarter of that separation leaves a factor
+    // of two before any tie, even with double precision norm rounding.
+    // Disable the shortcut when its squared radius is outside normal range.
+    const long double radius = std::min({mic_r[0], mic_r[4], mic_r[8]}) / 4;
+    const long double limit = radius * radius;
+    mic_interior_sq_ = limit >= std::numeric_limits<double>::min()
+                               && limit <= std::numeric_limits<double>::max()
+                           ? static_cast<double>(limit)
+                           : 0.0;
     ortho_ = positive_diagonal;
     inv_lx_ = positive_diagonal ? inverse(0, 0) : 0;
     inv_ly_ = positive_diagonal ? inverse(1, 1) : 0;
@@ -192,6 +203,22 @@ std::pair<Vec3, Vec3> Box::cartesian_bounds(const Vec3& lo,
 
 void Box::min_image_triclinic_(double& dx, double& dy,
                                double& dz) const noexcept {
+    // A short displacement crossing one face often differs by just one
+    // lattice vector. The same separation bound certifies its residual
+    // directly in Cartesian coordinates, without a QR round trip.
+    for (int j = 0; j < 3; ++j) {
+        for (double sign : {-1., 1.}) {
+            const double x = dx - sign * cell_(0, j);
+            const double y = dy - sign * cell_(1, j);
+            const double z = dz - sign * cell_(2, j);
+            if (x * x + y * y + z * z < mic_interior_sq_) {
+                dx = x;
+                dy = y;
+                dz = z;
+                return;
+            }
+        }
+    }
     const long double input[3] = {dx, dy, dz};
     long double y[3]{}, nearest[3]{};
     for (int i = 0; i < 3; ++i)
@@ -213,6 +240,11 @@ void Box::min_image_triclinic_(double& dx, double& dy,
             return;
         best[i] = y[i];
     }
+    const auto zero_shift = [&] {
+        return index[0] == -nearest[0] && index[1] == -nearest[1]
+               && index[2] == -nearest[2];
+    };
+    bool unshifted = zero_shift();
     auto search = [&](auto&& self, int level) -> void {
         long double t = y[level];
         for (int j = level + 1; j < 3; ++j)
@@ -244,9 +276,11 @@ void Box::min_image_triclinic_(double& dx, double& dy,
                 for (int j = 0; j < 3; ++j)
                     improvement +=
                         (best[j] - residual[j]) * (best[j] + residual[j]);
-                if (improvement > 0)
+                if (improvement > 0) {
+                    unshifted = zero_shift();
                     for (int j = 0; j < 3; ++j)
                         best[j] = residual[j];
+                }
             }
             return true;
         };
@@ -262,13 +296,14 @@ void Box::min_image_triclinic_(double& dx, double& dy,
                 break;
         }
     };
-    // For any nonzero integer offset n, its last nonzero coordinate k
-    // gives |(R n)_k| >= R_kk. If the seed's L1 residual is below half
-    // that lower bound, no other image can be as close in Euclidean norm.
-    const auto lower = std::min({mic_r_[0], mic_r_[4], mic_r_[8]});
-    const auto l1 = std::abs(y[0]) + std::abs(y[1]) + std::abs(y[2]);
-    if (2 * l1 >= lower)
+    // The same separation bound applies about any lattice point. In QR
+    // coordinates y is now the displacement from the nearest-plane seed.
+    if (!(y[0] * y[0] + y[1] * y[1] + y[2] * y[2] < mic_interior_sq_))
         search(search, 2);
+    // Integer column operations preserve the zero shift. Avoid introducing
+    // spurious Cartesian components by passing through Q twice.
+    if (unshifted)
+        return;
     long double result[3]{};
     for (int d = 0; d < 3; ++d)
         for (int i = 0; i < 3; ++i)

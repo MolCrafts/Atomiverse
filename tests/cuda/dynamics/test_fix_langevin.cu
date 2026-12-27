@@ -146,9 +146,30 @@ TEST(FixLangevin, BeforeLaunchUsesCompletedOuterStepForRespaRamp) {
     EXPECT_EQ(thermostat.T_target(), 150);
     thermostat.before_launch({input.context, input.frame, 0, 10});
     EXPECT_EQ(thermostat.T_target(), 300);
-    input.context.md.respa = nullptr;
-    thermostat.before_launch({input.context, input.frame, 0, 10});
-    EXPECT_EQ(thermostat.T_target(), 300);
+}
+
+TEST(FixLangevin, BeforeLaunchMatchesCpuAcrossVerletRampAndRestart) {
+    cpu::Frame host(1);
+    host.span(kAtom_tag)[0] = 1;
+    host.span(kAtom_mass)[0] = 1;
+    StreamDeviceInput input(host);
+    cpu::Context context;
+    cpu::md::FixLangevin reference(100, 300, 20, 1, 42);
+    ATV::cuda::md::FixLangevin thermostat(100, 300, 20, 1, 42);
+    reference.set_run_span(7, 11);
+    thermostat.set_run_span(7, 11);
+    const int phase = slot_of(md::Phase::post_force);
+    for (BigInt step = 7; step <= 10; ++step) {
+        // Repreparing the force at a chunk boundary must not advance the ramp.
+        for (bool setup : {true, false}) {
+            context.exec.initializing_forces = setup;
+            reference.launch({context, host, phase, step});
+            thermostat.before_launch(
+                {input.context, input.frame, phase, step, setup});
+            EXPECT_EQ(thermostat.T_target(), reference.T_target());
+            EXPECT_EQ(thermostat.T_target(), 100 + 50 * (step - 7 + !setup));
+        }
+    }
 }
 
 TEST(FixLangevin, LaunchRejectsMisplacedRespaKicks) {

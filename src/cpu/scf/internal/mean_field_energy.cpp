@@ -48,8 +48,10 @@ MeanFieldEnergy mean_field_energy_at_density(
 
     double E_total, E_one;
     if (restricted) {
-        E_total = double(0.5) * xt::sum((Hcore + F_alpha) * P_alpha)() + v_nuc
-                  - e_pcm_fock_half + e_solvent;
+        E_total = 0.5
+                      * static_cast<double>(
+                          xt::sum<long double>((Hcore + F_alpha) * P_alpha)())
+                  + v_nuc - e_pcm_fock_half + e_solvent;
         E_one = xt::sum(Hcore * P_alpha)();
     } else {
         E_total = double(0.5)

@@ -33,6 +33,7 @@
 /// @endcode
 #pragma once
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -235,12 +236,16 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    template <class>
+    friend class NPA;
+    using Populations = std::vector<std::array<double, 2>>;
     friend class TkatchenkoScheffler;
     cpu::scf::GradientResult ts_reference_(cpu::Frame& frame);
     friend class MP2;
     friend class RTTDHF;
     using AfterSCF = std::function<void(const SCFWorkspace&)>;
-    void run_(cpu::Frame& frame, const AfterSCF& after);
+    void run_(cpu::Frame& frame, const AfterSCF& after,
+              Populations* populations = nullptr);
     friend class CCSD<RHF>;
     friend class internal::EspFit;
     friend class SelectedCI;
@@ -271,7 +276,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
                     SelectedCI* selected = nullptr,
                     internal::IpRequest* ip = nullptr,
                     internal::EspFit* esp = nullptr, const AfterSCF& after = {},
-                    internal::PolarResponse* response = nullptr);
+                    internal::PolarResponse* response = nullptr,
+                    Populations* populations = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);

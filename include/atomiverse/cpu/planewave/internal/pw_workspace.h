@@ -89,8 +89,9 @@ struct PWWorkspace {
 
     // Wavefunctions: wfc[b][ig] for band b, G-vector ig
     xt::xarray<std::complex<AccReal>> wfc;
-    /// Smeared SCF trials for frozen-density rediagonalization. Local entries
-    /// [spin * nk + ik] use wfc's layout on sphere ik (spin 0 if restricted).
+    /// SCF trials for frozen-density rediagonalization, retained for restricted
+    /// SCF and smeared spin calculations. Local entries [spin * nk + ik] use
+    /// wfc's layout on sphere ik (spin 0 if restricted).
     std::vector<xt::xarray<std::complex<AccReal>>> wfc_k;
 
     // ── Collinear spin channel (nspin=2); empty when restricted ─────────

@@ -52,7 +52,8 @@ struct PeriodicGpw {
                 std::array<int, 3> mesh,
                 std::vector<std::array<double, 3>> points,
                 std::vector<double> weights, int alpha, int beta, double width,
-                int extra, double mix, double residual)
+                int extra, double mix, double residual, bool grid_local,
+                bool gamma_centered, bool time_reversal)
         : solver(std::move(kinds), cutoff, xc_from_name(xc)) {
         require_gpw_xc(solver.xc);
         if (solver.kinds.empty())
@@ -79,12 +80,15 @@ struct PeriodicGpw {
         if (!std::isfinite(residual) || residual <= 0)
             throw std::invalid_argument("Require positive finite residual_tol");
         solver.residual_tol = residual;
+        solver.k_gamma_centered = gamma_centered;
+        solver.k_time_reversal = time_reversal;
         solver.k_points = std::move(points);
         solver.k_point_weights = std::move(weights);
         solver.n_alpha = alpha;
         solver.n_beta = beta;
         solver.extra_bands = extra;
         solver.mix = mix;
+        solver.local_pp_on_grid = grid_local;
         if (width > 0) {
             solver.smearing = ATV::electronic::Smearing::fermi_dirac;
             solver.degauss = width;
@@ -161,23 +165,32 @@ void bind_gpw(nb::module_& m) {
         m, "GpwDft",
         "Periodic GPW with one "
         "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is the "
-        "Gaussian screening threshold. k_points and k_point_weights override "
-        "the symmetry-reduced k_mesh. Set n_alpha and n_beta for UKS and "
+        "Gaussian screening threshold. Set k_gamma_centered=True to include "
+        "Gamma on even mesh axes and k_time_reversal=False to retain the full "
+        "mesh instead of combining inversion pairs. Explicit k_points and "
+        "k_point_weights override k_mesh without folding and require "
+        "k_gamma_centered=False. Set n_alpha and n_beta for UKS and "
         "degauss_ry > 0 for Fermi-Dirac smearing. residual_tol bounds the SCF "
-        "commutator residual.")
-        .def(nb::init<std::vector<Kind>, double, const std::string&, double,
-                      int, int, double, std::array<int, 3>,
-                      std::vector<std::array<double, 3>>, std::vector<double>,
-                      int, int, double, int, double, double>(),
-             nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
-             nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
-             nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
-             nb::arg("k_mesh") = std::array<int, 3>{1, 1, 1},
-             nb::arg("k_points") = std::vector<std::array<double, 3>>{},
-             nb::arg("k_point_weights") = std::vector<double>{},
-             nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
-             nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
-             nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5)
+        "commutator residual. Set local_pp_on_grid=False for analytic "
+        "short-range GTH integration. With k-points this selects screened "
+        "Gaussian products for density and potential integration.")
+        .def(
+            nb::init<std::vector<Kind>, double, const std::string&, double, int,
+                     int, double, std::array<int, 3>,
+                     std::vector<std::array<double, 3>>, std::vector<double>,
+                     int, int, double, int, double, double, bool, bool, bool>(),
+            nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
+            nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
+            nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
+            nb::arg("k_mesh") = std::array<int, 3>{1, 1, 1},
+            nb::arg("k_points") = std::vector<std::array<double, 3>>{},
+            nb::arg("k_point_weights") = std::vector<double>{},
+            nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
+            nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
+            nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5,
+            nb::arg("local_pp_on_grid") = true,
+            nb::arg("k_gamma_centered") = false,
+            nb::arg("k_time_reversal") = true)
         .def_prop_ro(
             "xc",
             [](const PeriodicGpw& self) { return xc_name(self.solver.xc); })

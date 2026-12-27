@@ -20,4 +20,12 @@ TEST(MeanFieldEnergy, MeanFieldEnergyAtDensityRetainsSmallRestrictedKsTerms) {
     EXPECT_DOUBLE_EQ(energy.total, 5.25);
 }
 
+TEST(MeanFieldEnergy, MeanFieldEnergyAtDensityRetainsDiffuseTermsInHalfTrace) {
+    const RealMatrix p = {{1., 1.}, {1., 1.}};
+    const RealMatrix f = {{-1024., 0x1p-45}, {0x1p-45, 1024.}};
+    const auto energy = mean_field_energy_at_density(true, true, f, f, {}, {},
+                                                     p, {}, 0., 0., 0., 0., 0.);
+    EXPECT_EQ(energy.total, 0x1p-44);
+}
+
 } // namespace ATV::cpu::scf::internal

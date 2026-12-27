@@ -24,6 +24,7 @@ enum class GpwGridTables {
     compact,
     panels,
     products,
+    screened_products,
     compact_and_products
 };
 

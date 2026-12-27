@@ -120,6 +120,18 @@ O  0.000000  0.000000  1.207500
 O  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.969660
 """,
+        "h2co-stretched": """
+C  0.000000  0.000000  0.000000
+O  0.000000  0.000000  1.300000
+H  0.000000  0.943000 -0.587000
+H  0.000000 -0.943000 -0.587000
+""",
+        "h2co-short": """
+C  0.000000  0.000000  0.000000
+O  0.000000  0.000000  1.150000
+H  0.000000  0.943000 -0.587000
+H  0.000000 -0.943000 -0.587000
+""",
         "h2co": """
 C  0.000000  0.000000  0.000000
 O  0.000000  0.000000  1.210000
@@ -149,6 +161,12 @@ Cl  0.000000  0.000000  0.000000
 H   0.000000  0.000000  1.350000
 """,
     }
+    if geom == "h10-ring":
+        angles = np.arange(10) * 2 * np.pi / 10
+        radius = 1.4 / (2 * np.sin(np.pi / 10))
+        presets[geom] = [
+            ("H", (radius * np.cos(t), radius * np.sin(t), 0.0)) for t in angles
+        ]
     if geom not in presets:
         raise SystemExit(f"unknown geom preset {geom!r}; choose {sorted(presets)}")
 
@@ -1644,16 +1662,40 @@ def main() -> int:
         out["excitation_cisd_ev"] = [r["cisd_ev"] for r in roots]
         if hasattr(td, "converged"):
             out["td_converged"] = [bool(c) for c in td.converged]
-    elif m == "adc2":
-        # Strict ADC(2) electronic excitation energies (singlet, EE).
-        # Schirmer PRA 26, 2395 (1982); Trofimov & Schirmer JPB 28, 2299 (1995).
+    elif m in ("adc2", "adc2x"):
+        # Singlet EE, with first-order doubles interactions for ADC(2)-x.
+        import io
+        import re
+
+        import numpy as np
         from pyscf import adc as pyscf_adc
 
+        if not mf.converged or not np.isfinite(e):
+            raise RuntimeError("Invalid RHF reference")
+        if args.nstates < 1:
+            p.error("--nstates must be positive")
         myadc = pyscf_adc.ADC(mf)
-        myadc.method = "adc(2)"
+        myadc.method = "adc(2)" if m == "adc2" else "adc(2)-x"
         myadc.method_type = "ee"
         myadc.conv_tol = min(args.conv_tol, 1e-10)
-        e_adc, _v, _p, _x = myadc.kernel(nroots=args.nstates)
+        myadc.stdout = log = io.StringIO()
+        myadc.verbose = pyscf.lib.logger.INFO
+        e_adc, vectors, _, _ = myadc.kernel(nroots=args.nstates)
+        flags = re.findall(r"conv = (True|False)", log.getvalue())
+        if (
+            len(e_adc) != args.nstates
+            or flags != ["True"] * args.nstates
+            or not np.isfinite(e_adc).all()
+            or not np.isfinite(vectors).all()
+            or not np.isfinite(myadc.e_corr)
+        ):
+            raise RuntimeError(log.getvalue())
+        out.update(
+            nstates=args.nstates,
+            adc_converged=True,
+            adc_conv_tol=myadc.conv_tol,
+            tol_residual=myadc.tol_residual,
+        )
         out["e_corr_mp2_ha"] = float(myadc.e_corr)
         out["excitation_ha"] = [float(x) for x in e_adc]
         out["excitation_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
@@ -1824,20 +1866,6 @@ def main() -> int:
         out["omega_ev"] = (e_uniq * _HA_TO_EV).tolist()
         out["omega0_ev"] = float(e_uniq[0] * _HA_TO_EV)
         out["nstates"] = int(args.nstates)
-    elif m == "adc2x":
-        # Extended ADC(2)-x EE (first-order doubles–doubles).
-        from pyscf import adc as pyscf_adc
-
-        myadc = pyscf_adc.ADC(mf)
-        myadc.method = "adc(2)-x"
-        myadc.method_type = "ee"
-        myadc.conv_tol = min(args.conv_tol, 1e-10)
-        e_adc, _v, _p, _x = myadc.kernel(nroots=args.nstates)
-        out["e_corr_mp2_ha"] = float(myadc.e_corr)
-        out["excitation_ha"] = [float(x) for x in e_adc]
-        out["excitation_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
-        out["s1_ha"] = float(e_adc[0])
-        out["s1_ev"] = float(e_adc[0]) * _HA_TO_EV
     elif m in ("ip-adc2", "ea-adc2"):
         # Strict ADC(2) charged excitations. PySCF reports convergence only in the log.
         import io

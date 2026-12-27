@@ -24,6 +24,18 @@ namespace cuda {
 namespace scf {
 namespace internal {
 
+// First-order eigenspace correction in the orthonormal basis. A tiny
+// occupied-virtual residual can be amplified twice by X in the AO density.
+static __global__ void orbital_rotation(double* rotation, const double* eig,
+                                        int occupied, int virtuals) {
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= occupied * virtuals)
+        return;
+    const double gap = eig[k / virtuals] - eig[occupied + k % virtuals];
+    // In a degenerate subspace the linearized rotation is undefined.
+    rotation[k] = fabs(rotation[k]) < 1e-7 * fabs(gap) ? rotation[k] / gap : 0.;
+}
+
 // Once the physical commutator is small, average out roundoff from
 // diagonalizing nearly degenerate occupied spaces. Only the AO density
 // feeding the next Fock is damped. The orbital check and response still
@@ -83,7 +95,7 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     prec_t one = prec_t(1);
     prec_t zero = prec_t(0);
-    if (scf.orthonormal_diis()) {
+    if (scf.orthonormal_diis() || scf.device_sp_shells) {
         // A few ulps of lost orthogonality in a deep core orbital can move
         // the energy by more than the SCF tolerance. One Newton polar step
         // squares the orthogonality defect without changing the eigenspace.
@@ -92,6 +104,20 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
                      scf.C, n, &zero, d_HplusF_, n);
         detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &half_neg,
                      scf.C, n, d_HplusF_, n, &three_halves, scf.C_prime, n);
+        if (n_occ_ > 0 && n_occ_ < n) {
+            // H is the same (possibly DIIS-extrapolated) matrix just
+            // diagonalized. Reuse the outgoing eigenvector storage for H C_o.
+            const int v = n - n_occ_;
+            const double* cv = scf.C_prime + n * n_occ_;
+            detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n_occ_, n, &one,
+                         scf.H, n, scf.C_prime, n, &zero, scf.C, n);
+            detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, v, n_occ_, n, &one,
+                         cv, n, scf.C, n, &zero, d_HplusF_, v);
+            orbital_rotation<<<(v * n_occ_ + 127) / 128, 128, 0, stream>>>(
+                d_HplusF_, scf.eig, n_occ_, v);
+            detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n_occ_, v, &one,
+                         cv, n, d_HplusF_, v, &one, scf.C_prime, n);
+        }
     }
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, scf.X, n,
                  scf.C_prime, n, &zero, scf.C, n);

@@ -21,6 +21,9 @@ SI_WEIGHTS = {"si-weighted": [1, 3], "si-moderate": [2, 3], "si-changed": [3, 1]
 PINS = Path(__file__).resolve().parents[2] / "regressions/gpw/bands-dos/cp2k.json"
 
 
+GRID_FREEZES = {"na-path", "na-long-path", "na-mesh"}
+
+
 def inputs(case, pin):
     """Physical inputs shared by the native and Python participants."""
     na = case.startswith("na")
@@ -61,6 +64,7 @@ def inputs(case, pin):
             "degauss_ry": 0.02 if na else 0,
             "extra_bands": 4 if na else 0,
             "mix": 0.4 if na else 0.5,
+            "local_pp_on_grid": not na or case.endswith("-grid"),
         },
         samples,
         16 if na else 12,
@@ -115,6 +119,8 @@ def deck(case, pin, backend="cpu"):
     )
     for row in mesh:
         fields.extend(row)
+    if not settings["local_pp_on_grid"]:
+        fields.append("analytic_local")
     if points:
         fields.extend(["general", len(points)])
         for point, w in zip(points, settings["k_point_weights"], strict=True):
@@ -250,7 +256,7 @@ def gaussian_window(levels, weights, grid, cutoff):
     return integral, h**2 * curvature / 8
 
 
-def check(case, records, pin):
+def check(case, records, pin, grid_energy_ha=None):
     """Evaluate external and historical gates separately, with no energy alignment."""
     path = "path" in case
     na = case.startswith("na")
@@ -303,10 +309,11 @@ def check(case, records, pin):
         checks["closed_shell"] = np.max(np.abs(values[::2] - values[1::2])) < 1e-6
     if na:
         checks["fermi"] = abs(mu - pin["fermi_ha"]) <= (0.05 if path else 0.02)
-        if "fine" not in case and "tight" not in case:
-            checks["historical_freeze"] = abs(energy + 92.126330608378) <= (
-                1e-3 if path else 1e-4
-            )
+        if case in GRID_FREEZES:
+            diagnostics["grid_energy_ha"] = grid_energy_ha
+            checks["historical_freeze"] = grid_energy_ha is not None and abs(
+                grid_energy_ha + 92.126330608378
+            ) <= (1e-3 if path else 1e-4)
     if path:
         if na:
             # Band indices are one-based in the CP2K printout. Compare the
@@ -455,6 +462,20 @@ def group_cases(cases, group):
     ]
 
 
+def spectral_cases(cases, selected):
+    """Pair each previously passing sodium grid calculation with its analytic run."""
+    runs = {name: cases[name] for name in selected or cases}
+    for name in (
+        "na-fine-mesh",
+        "na-tight-path",
+        "na-tight-long-path",
+        "na-tight-mesh",
+    ):
+        if name in runs:
+            runs[name + "-grid"] = runs[name]
+    return runs
+
+
 def classify_failures(case, report):
     """Label historical misses and apply the finite-window Si policy."""
     failures = set(report["failures"])
@@ -514,6 +535,9 @@ if __name__ == "__main__":
         from benchmarks.periodic.gpw_spectra_python import run_python
 
         participant = run_python
+    if unknown := set(args.cases) - cases.keys():
+        parser.error(f"Unknown spectral cases: {sorted(unknown)}")
+    runs = spectral_cases(cases, args.cases)
     cpu = {}
     if args.cpu_records:
         for line in args.cpu_records.read_text().splitlines():
@@ -521,20 +545,26 @@ if __name__ == "__main__":
             if entry.get("backend", "cpu") != "cpu" or entry["case"] in cpu:
                 parser.error(f"Expected one CPU record for {entry['case']}")
             cpu[entry["case"]] = entry["records"]
-        if missing := set(args.cases or cases) - cpu.keys():
+        if missing := runs.keys() - cpu.keys():
             parser.error(f"Missing CPU cases: {sorted(missing)}")
-    if unknown := set(args.cases) - cases.keys():
-        parser.error(f"Unknown spectral cases: {sorted(unknown)}")
     failed = False
     with ThreadPoolExecutor(max_workers=1 if args.backend == "cuda" else 8) as pool:
         jobs = {
-            c: pool.submit(participant, c, cases[c], args.backend)
-            for c in args.cases or cases
+            c: pool.submit(participant, c, pin, args.backend) for c, pin in runs.items()
+        }
+        grid_jobs = {
+            c: pool.submit(participant, c + "-grid", cases[c], args.backend)
+            for c in jobs
+            if c in GRID_FREEZES
         }
         for case, job in jobs.items():
             result = job.result()
-            pin = cases[case]
-            report = check(case, result["records"], pin)
+            pin = runs[case]
+            grid_energy = None
+            if case in grid_jobs:
+                grid = grid_jobs[case].result()["records"]
+                grid_energy = grid["ATV_BANDS" if "path" in case else "ATV_DOS"][0][0]
+            report = check(case, result["records"], pin, grid_energy)
             if args.cpu_records:
                 report["failures"].extend(parity(case, result["records"], cpu[case]))
             if case == "si-moderate":

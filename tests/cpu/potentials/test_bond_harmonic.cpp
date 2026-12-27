@@ -100,6 +100,30 @@ TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
         << " Å along bond axis should give K*Δr² = " << v_expected;
 }
 
+TEST(BondHarmonic, LaunchResolvesPermutedAndSparsePartnerTags) {
+    auto frame = pot_test::jittered_chain(4, 1.0, 20.0);
+    const TagInt tags[] = {10, 12, 11, 99};
+    for (int i = 0; i < 4; ++i) {
+        frame.span(kAtom_tag)[i] = tags[i];
+        frame.span(kAtom_x)[i] = i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+        if (i < 3)
+            frame.span(kAtom_bond_atom)(i, 0) = tags[i + 1];
+    }
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 4);
+
+    cpu::Context ctx;
+    cpu::md::ChunkForces arena;
+    ctx.md.chunk_forces = &arena;
+    cpu::BondHarmonic bond({1.0}, {0.5});
+    bond.build({ctx, frame});
+    const auto result = pot_test::evaluate_with_arena(bond, ctx, arena, frame);
+    EXPECT_EQ(result.fx, (std::vector<double>{1, 0, 0, -1}));
+    EXPECT_EQ(result.energy, 0.75);
+    bond.destroy({ctx, frame});
+}
+
 TEST(BondHarmonic, LaunchUsesNearestImageAcrossTiltedFace) {
     for (double tilt : {4.0, 14.0}) {
         auto f = pot_test::jittered_chain(3, 1.0, 20.0);

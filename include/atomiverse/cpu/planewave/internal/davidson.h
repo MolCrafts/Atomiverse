@@ -27,12 +27,13 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 
 struct PWKMesh;
 
+/// Packed nonlocal operator and scratch for one fixed k-sphere.
 struct ProjectorPanel {
     std::vector<std::complex<AccReal>> beta;
     std::vector<double> coupling;
     std::vector<double> overlaps;
 
-    void bind(const PWWorkspace& ws, int columns);
+    void prepare(PWKPointView point, int bands);
 };
 
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
@@ -59,6 +60,12 @@ class DavidsonSolver {
     /// @param mesh All k-spheres visited by the staged solver.
     void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr);
 
+    /// @brief Prepare the independent starting pool before SCF launch.
+    /// @param ws Workspace bound to one local k point.
+    /// @param seeds Geometry-specific cache for this point.
+    void prepare_seeds(const PWWorkspace& ws,
+                       std::vector<std::complex<AccReal>>& seeds);
+
     /// @brief Refresh convergence control while retaining FFT scratch.
     /// @param tol Residual tolerance in the workspace's energy units.
     void set_tolerance(AccReal tol) noexcept { tol_ = tol; }
@@ -69,9 +76,13 @@ class DavidsonSolver {
     /// geometry, k-sphere and band count for the duration of an SCF solve.
     /// @param predict Permit a trial-only start for an intermediate SCF
     /// density. An accepting sweep must always include independent seeds.
+    /// @param panel Prepacked operator for the current SCF k-point.
+    /// @param converge_trial Require the scheduled residual even on a warm
+    /// fixed-occupation trial, where all bands contribute to the density.
     void step(PWWorkspace& ws,
               std::vector<std::complex<AccReal>>* seeds = nullptr,
-              bool predict = false);
+              bool predict = false, ProjectorPanel* panel = nullptr,
+              bool converge_trial = false);
 
   private:
     int n_bands_;

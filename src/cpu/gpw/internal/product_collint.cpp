@@ -16,9 +16,11 @@
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -31,7 +33,6 @@ namespace internal {
 namespace {
 
 constexpr int kMaxL = 12;
-constexpr int kMaxCmax = 128;
 constexpr int kMaxLpOpt = 9; // match CP2K GRID_MAX_LP_OPTIMIZED
 
 // Grow-only thread_local scratch.
@@ -81,16 +82,15 @@ constexpr bool kUseBatch4Residual = false;
 
 // Pascal triangle LUT for expand_axis (la,lb ≤ kMaxL).
 inline int binom(int n, int k) {
-    static int C[kMaxL + 1][kMaxL + 1];
-    static bool init = false;
-    if (!init) {
+    static constexpr auto C = [] {
+        std::array<std::array<int, kMaxL + 1>, kMaxL + 1> values{};
         for (int i = 0; i <= kMaxL; ++i) {
-            C[i][0] = C[i][i] = 1;
+            values[i][0] = values[i][i] = 1;
             for (int j = 1; j < i; ++j)
-                C[i][j] = C[i - 1][j - 1] + C[i - 1][j];
+                values[i][j] = values[i - 1][j - 1] + values[i - 1][j];
         }
-        init = true;
-    }
+        return values;
+    }();
     if (k < 0 || k > n || n > kMaxL)
         return 0;
     return C[n][k];
@@ -1232,7 +1232,7 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, const double pc[3],
     for (int d = 0; d < 3; ++d)
         ub_cube[d] = 1 - lb_cube[d];
     const int cmax = imax(imax(ub_cube[0], ub_cube[1]), ub_cube[2]);
-    if (cmax <= 0 || cmax > kMaxCmax)
+    if (cmax <= 0)
         return;
 
     const int lp_x = lpx, lp_y = lpy, lp_z = lpz;
@@ -1430,6 +1430,56 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, const double pc[3],
 
 } // namespace
 
+// CP2K 2026.2 aobasis/ao_util.F, exp_radius and exp_radius_very_extended.
+// Search only the decreasing side. Starting at zero loses diffuse
+// angular terms whose prefactor is small but whose maximum exceeds eps.
+double gaussian_tail_radius(double c, double alpha, int l, double eps) {
+    if (c == 0)
+        return 0;
+    const double log_ratio = std::log(std::abs(c)) - std::log(eps);
+    if (l == 0)
+        return std::sqrt(std::max(0., log_ratio / alpha));
+    auto live = [&](double r) {
+        return log_ratio + l * std::log(r) >= alpha * r * r;
+    };
+    double lo = std::sqrt(0.5 * l / alpha);
+    if (!live(lo))
+        return 0;
+    double hi = 2 * lo;
+    while (live(hi))
+        hi *= 2;
+    for (int i = 0; i < 48; ++i) {
+        const double mid = (lo + hi) / 2;
+        if (live(mid))
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return hi;
+}
+
+double shell_product_radius(const GridProduct& p, int la, int lb, double eps) {
+    if (la + lb > kMaxL)
+        throw std::invalid_argument(
+            "GPW product exceeds supported angular momentum");
+    auto distance = [&](const double* r) {
+        return std::hypot(p.pc[0] - r[0], p.pc[1] - r[1], p.pc[2] - r[2]);
+    };
+    const double a = distance(p.ra), b = distance(p.rb);
+    double envelope[kMaxL + 1] = {}, coeff[kMaxL + 1];
+    for (int i = 0; i <= la; ++i)
+        for (int j = 0; j <= lb; ++j) {
+            expand_axis(i, j, 0, -a, -b, coeff);
+            for (int l = 0; l <= i + j; ++l)
+                envelope[l] = std::max(envelope[l], coeff[l]);
+        }
+    double radius = 0;
+    for (int l = 0; l <= la + lb; ++l)
+        radius = std::max(radius,
+                          gaussian_tail_radius(p.k * envelope[l], p.p, l, eps));
+    return radius;
+}
+
 void collint_collocate_product(const UniformGrid& grid, const GridProduct& prod,
                                double weight, double mag, double eps,
                                double* rho) {
@@ -1447,7 +1497,7 @@ double collint_integrate_product(const UniformGrid& grid,
 
 void collint_collocate_group(const UniformGrid& grid, const GridProduct* prods,
                              const double* weights, int n, double mag,
-                             double eps, double* rho) {
+                             double eps, double* rho, double fixed_radius) {
     if (n <= 0 || !(mag > 0.0))
         return;
     int lpx, lpy, lpz, Ltot;
@@ -1456,7 +1506,9 @@ void collint_collocate_group(const UniformGrid& grid, const GridProduct* prods,
         return;
     // mag-based radius is a conservative outer bound; refine_radius shrinks it
     // to the assembled cxyz prefactor once the cab expand has run.
-    const double r_mag = shape_radius(mag, prods[0].p, Ltot, eps);
+    const double r_mag = fixed_radius >= 0
+                             ? fixed_radius
+                             : shape_radius(mag, prods[0].p, Ltot, eps);
     if (!(r_mag > 0.0))
         return;
     const int sy = lpy + 1, sz = lpz + 1;
@@ -1466,7 +1518,9 @@ void collint_collocate_group(const UniformGrid& grid, const GridProduct* prods,
     std::memset(cxyz, 0, static_cast<std::size_t>(cxyz_n) * sizeof(double));
     add_group_to_cxyz(prods, weights, n, lpx, lpy, lpz, cxyz);
     const double radius =
-        refine_radius(r_mag, cxyz, cxyz_n, prods[0].p, Ltot, eps);
+        fixed_radius >= 0
+            ? fixed_radius
+            : refine_radius(r_mag, cxyz, cxyz_n, prods[0].p, Ltot, eps);
     ortho_cxyz_to_grid<true>(grid, prods[0].pc, prods[0].p, radius, lpx, lpy,
                              lpz, Ltot, cxyz, rho);
 }
@@ -1596,7 +1650,7 @@ void collint_collocate_group_idx(const UniformGrid& grid,
 
 void collint_integrate_group(const UniformGrid& grid, const GridProduct* prods,
                              int n, double mag, double eps, const double* V,
-                             double* out_acc) {
+                             double* out_acc, double fixed_radius) {
     for (int i = 0; i < n; ++i)
         out_acc[i] = 0.0;
     if (n <= 0 || !(mag > 0.0))
@@ -1605,7 +1659,9 @@ void collint_integrate_group(const UniformGrid& grid, const GridProduct* prods,
     group_angular_max(prods, n, lpx, lpy, lpz, Ltot);
     if (lpx > kMaxL || lpy > kMaxL || lpz > kMaxL)
         return;
-    const double radius = shape_radius(mag, prods[0].p, Ltot, eps);
+    const double radius = fixed_radius >= 0
+                              ? fixed_radius
+                              : shape_radius(mag, prods[0].p, Ltot, eps);
     if (!(radius > 0.0))
         return;
     const int sy = lpy + 1, sz = lpz + 1;

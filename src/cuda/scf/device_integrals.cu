@@ -12,7 +12,6 @@
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
-#include "atomiverse/cuda/device/compat/cub/block/block_radix_sort.cuh"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -24,6 +23,8 @@
 #include <limits>
 
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <stdexcept>
@@ -993,6 +994,82 @@ void launch_overlap_minao_sp(
         minao_ao_shell, minao_ao_cart, n_minao, atom_pos);
 }
 
+constexpr work_t kEriUnderflow = 840;
+// For the bounded s/p domain below, the coefficient-weighted primitive
+// is below 1e-32 Ha past this decay (see the NPA reference derivation).
+constexpr work_t kSpDecay = 180;
+
+// Group pairs with the same Cartesian recurrence and similar Gaussian
+// attenuation. The key affects scheduling only, never integral screening.
+__global__ void eri_pair_keys(double* keys, int* pairs, double* bounds,
+                              const double* alpha, const double* coeff,
+                              const double* centers, const int* angular,
+                              const int* shell, const int* cart, int n,
+                              int np) {
+    const int pair = blockIdx.x * blockDim.x + threadIdx.x;
+    if (pair >= n * n)
+        return;
+    const int i = pair % n, j = pair / n;
+    if (i > j)
+        return;
+    const int a = shell[i], b = shell[j];
+    const int kind = 4 * (angular[a] + cart[i]) + angular[b] + cart[j];
+    const double* A = centers + 3 * a;
+    const double* B = centers + 3 * b;
+    const double distance2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+    // Bound the absolute Cartesian factors by widening each product
+    // Gaussian once. Store the largest log prefactor across primitives
+    // (derivation in the NPA reference). Negative values select the
+    // underflow-only or unrestricted arithmetic domains.
+    bool screen = true, bounded = true;
+    for (int d = 0; d < 3; ++d) {
+        screen = screen && fabs(A[d]) <= 1e4 && fabs(B[d]) <= 1e4;
+        bounded = bounded && fabs(A[d]) <= 1e10 && fabs(B[d]) <= 1e10;
+    }
+    const int shells[] = {a, b};
+    for (int k = 0; k < np; ++k) {
+        for (int shell : shells) {
+            const int t = shell * np + k;
+            screen = screen && alpha[t] >= 1e-4 && alpha[t] <= 1e4
+                     && fabs(coeff[t]) <= 1e4;
+            bounded = bounded && alpha[t] >= 1e-10 && alpha[t] <= 1e10
+                      && fabs(coeff[t]) <= 1e10;
+        }
+    }
+    double scale = 1;
+    // Group lanes that enter the same primitive loops. Each fractional
+    // bit predicts whether one primitive pair can survive on its own.
+    // Rounding a long key only merges scheduling groups. Break ties by
+    // attenuation so that similar combined exponents stay together.
+    double key = kind;
+    double bit = 0.5;
+    double work = 0;
+    for (int p = 0; p < np; ++p) {
+        for (int q = 0; q < np; ++q) {
+            const double ap = alpha[a * np + p], aq = alpha[b * np + q];
+            const double decay = ap * aq / (ap + aq) * distance2;
+            if (screen) {
+                const double g = ap + aq;
+                const double radius = sqrt(distance2) + rsqrt(g);
+                double factor = 16 * fabs(coeff[a * np + p] * coeff[b * np + q])
+                                / (g * sqrt(sqrt(g)));
+                for (int l = 0; l < angular[a] + angular[b]; ++l)
+                    factor *= radius;
+                scale = fmax(scale, factor);
+            }
+            if (decay >= 0 && decay <= kSpDecay) {
+                key += bit;
+                work += 1 - decay / kSpDecay;
+            }
+            bit *= 0.5;
+        }
+    }
+    const int index = j * (j + 1) / 2 + i;
+    keys[index] = key + bit * work / (np * np);
+    pairs[index] = pair;
+    bounds[pair] = screen ? log(scale) : (bounded ? -1.0 : -2.0);
+}
+
 constexpr int ket_width = 2;
 constexpr int bra_width = cuda::kDefaultBlock / ket_width;
 
@@ -1031,7 +1108,8 @@ __global__ void __launch_bounds__(256, 2)
                           const prec_t* shell_coeff,
                           const prec_t* shell_centers, const int* shell_L,
                           const int* ao_shell, const int* ao_cart, int n_ao,
-                          int n_prim) {
+                          int n_prim, const int* sorted,
+                          const double* pair_bounds) {
     const int first_bra = blockIdx.x * bra_width;
     const int first_ket = blockIdx.y * ket_width;
     if (first_bra >= first_ket + ket_width)
@@ -1040,31 +1118,13 @@ __global__ void __launch_bounds__(256, 2)
     const int pairs = n_ao * (n_ao + 1) / 2;
     const int lane = threadIdx.x;
     const int x = lane % bra_width, y = lane / bra_width;
-    const auto decode = [](int pair) {
-        const int j = static_cast<int>((sqrt(8.0 * pair + 1) - 1) * 0.5);
-        return make_int2(pair - j * (j + 1) / 2, j);
+    // The setup sort groups Cartesian components across tile boundaries.
+    // Mask padded lanes only after all shared-product barriers.
+    const auto decode = [&](int pair) {
+        const int ao = sorted[pair];
+        return make_int2(ao % n_ao, ao / n_ao);
     };
-    const auto component = [&](int ao) {
-        return shell_L[ao_shell[ao]] == 0 ? 0 : 1 + ao_cart[ao];
-    };
-
-    // Sort each bra row once, keeping the original triangular index for
-    // the diagonal predicate. Padding lanes participate in every barrier.
-    unsigned key[1] = {16};
-    int index[1] = {first_bra + lane};
-    if (lane < bra_width && index[0] < min(pairs, first_ket + ket_width)) {
-        const int2 ab = decode(index[0]);
-        key[0] = 4 * component(ab.x) + component(ab.y);
-    }
-    using Sort = cub::BlockRadixSort<unsigned, cuda::kDefaultBlock, 1, int>;
-    __shared__ typename Sort::TempStorage storage;
-    Sort(storage).Sort(key, index, 0, 5);
-    __shared__ int order[bra_width];
-    if (lane < bra_width)
-        order[lane] = key[0] == 16 ? pairs : index[0];
-    __syncthreads();
-
-    const int bra = order[x], ket = first_ket + y;
+    const int bra = first_bra + x, ket = first_ket + y;
     const bool valid = bra <= ket && ket < pairs;
     const int2 ab = decode(bra < pairs ? bra : 0);
     const int2 cd = decode(ket < pairs ? ket : 0);
@@ -1116,8 +1176,15 @@ __global__ void __launch_bounds__(256, 2)
     __syncthreads();
     const work_t bound = 6 * bounds[0][x] * bounds[1][x]
                          * bounds[0][bra_width + y] * bounds[1][bra_width + y];
-    const work_t cutoff =
+    work_t cutoff =
         isfinite(bound) ? log(1e29 * bound) * (16.0 / 15.0) : INFINITY;
+
+    const double left = pair_bounds[mu + n_ao * nu];
+    const double right = pair_bounds[lam + n_ao * sig];
+    if (left >= -1 && right >= -1)
+        cutoff = fmin(cutoff, left >= 0 && right >= 0
+                                  ? fmin(kSpDecay, 75 + left + right)
+                                  : kEriUnderflow);
 
     // Stream one bra product per lane. Each row supplies a different
     // primitive to both rows, even when its own quartet is masked out.
@@ -1162,19 +1229,52 @@ __global__ void __launch_bounds__(256, 2)
     ERI[sig + lam * n_ao + nu * n2 + mu * n3] = result;
 }
 
-void launch_eri_sp(double* ERI, const double* shell_alpha,
-                   const double* shell_coeff, const double* shell_centers,
-                   const int* shell_L, const int* /*shell_ao_start*/,
-                   const int* ao_shell, const int* ao_cart, int /*n_shells*/,
-                   int n_ao, int n_prim, void* stream) {
+void internal::EriPairOrder::reserve(void* stream) {
+    if (scratch)
+        return;
+    double* key;
+    int* pair;
+    void* temp;
+    ATV_CUDA_CHECK(
+        device_malloc(&key, (2 * capacity + max_ao * max_ao) * sizeof(double)));
+    keys.reset(key);
+    ATV_CUDA_CHECK(device_malloc(&pair, 2 * capacity * sizeof(int)));
+    indices.reset(pair);
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        nullptr, bytes, key, key + capacity, pair, pair + capacity, capacity, 0,
+        64, static_cast<cudaStream_t>(stream)));
+    ATV_CUDA_CHECK(device_malloc(&temp, bytes));
+    scratch.reset(temp);
+}
+
+void launch_eri_sp(internal::EriPairOrder& order, double* ERI,
+                   const double* shell_alpha, const double* shell_coeff,
+                   const double* shell_centers, const int* shell_L,
+                   const int* /*shell_ao_start*/, const int* ao_shell,
+                   const int* ao_cart, int /*n_shells*/, int n_ao, int n_prim,
+                   void* stream) {
     auto s = static_cast<cudaStream_t>(stream);
+    const int count = n_ao * (n_ao + 1) / 2;
     constexpr int threads = cuda::kDefaultBlock;
-    const int pairs = n_ao * (n_ao + 1) / 2;
-    const dim3 blocks(cuda::grid_size(pairs, bra_width),
-                      cuda::grid_size(pairs, ket_width));
+    if (!order.scratch || n_ao > order.max_ao)
+        throw std::logic_error("ERI pair storage missing or too small");
+    auto* keys = order.keys.get();
+    auto* pairs = order.indices.get();
+    auto* bounds = keys + 2 * count;
+    eri_pair_keys<<<cuda::grid_size(n_ao * n_ao, threads), threads, 0, s>>>(
+        keys, pairs, bounds, shell_alpha, shell_coeff, shell_centers, shell_L,
+        ao_shell, ao_cart, n_ao, n_prim);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    std::size_t bytes = order.bytes;
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
+        order.scratch.get(), bytes, keys, keys + count, pairs, pairs + count,
+        count, 0, 64, s));
+    const dim3 blocks(cuda::grid_size(count, bra_width),
+                      cuda::grid_size(count, ket_width));
     compute_eri_sp_kernel<<<blocks, threads, 0, s>>>(
         ERI, shell_alpha, shell_coeff, shell_centers, shell_L, ao_shell,
-        ao_cart, n_ao, n_prim);
+        ao_cart, n_ao, n_prim, pairs + count, bounds);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 enum class EriPass { Diagonal, OffDiagonal };

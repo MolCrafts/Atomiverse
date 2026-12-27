@@ -62,6 +62,28 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes) {
 }
 } // namespace
 
+TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair) {
+    PWWorkspace ws;
+    GVectorList modes{};
+    ws.gvec = &modes;
+    ws.n_g = 5;
+    ws.nr = ws.fft_nx = 8;
+    ws.fft_ny = ws.fft_nz = 1;
+    for (int h = -2; h <= 2; ++h) {
+        modes.h.push_back(h);
+        modes.k.push_back(0);
+        modes.l.push_back(0);
+        modes.g.push_back({double(h), 0, 0});
+        modes.ekin.push_back(0.5 * h * h);
+    }
+    DavidsonSolver solver(1, 1e-10);
+    std::vector<Complex> seeds;
+    solver.prepare_seeds(ws, seeds);
+    ASSERT_EQ(seeds.size(), 25u);
+    for (int j = 0; j < 5; ++j)
+        EXPECT_EQ(seeds[5 * j], std::conj(seeds[5 * j + 4]));
+}
+
 TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance) {
     constexpr int ng = 16, bands = 2;
     GVectorList modes;
@@ -228,24 +250,34 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
         AtomicOrbitals orbitals(3);
         for (auto& atom : orbitals)
             atom.push_back({0, xt::ones<AccReal>({ng})});
-        KBProjectors projectors(1);
-        projectors[0].push_back({0, .3, {}, xt::zeros<Complex>({1, ng})});
+        KBProjectors projectors(2);
+        projectors[0].push_back({0, .4, {}, xt::zeros<Complex>({1, ng})});
+        projectors[1].push_back({0, -.1, {}, xt::zeros<Complex>({1, ng})});
         ws.bind({modes, projectors, orbitals});
         DavidsonSolver solver(3, 1e-11, 8);
         solver.prepare(ws);
         for (int variant = 0; variant < 3; ++variant) {
             SCOPED_TRACE(variant);
-            // The final projector singles out one of a conjugate pair.
+            // The final variant singles out one of a conjugate pair.
             // It breaks time reversal even though the sphere is closed.
             const double shift = variant == 2 ? .3 : 0.;
-            projectors[0][0].beta_G(0, 0) = variant == 2 ? 1. : 0.;
+            for (auto& atom : projectors)
+                atom[0].beta_G(0, 0) = variant == 2 ? 1. : 0.;
             const double amplitude = variant == 0 ? 0. : .4;
             for (int x = 0; x < 8; ++x)
                 ws.V_eff_r[x] =
                     amplitude * std::sin(2 * std::acos(-1.) * x / 8);
             ws.wfc = xt::xarray<Complex>{};
             std::vector<Complex> seeds;
-            solver.step(ws, &seeds);
+            // Force multiple tiles for both real and complex columns.
+            ProjectorPanel panel;
+            panel.prepare(ws.point(), 1);
+            std::fill(panel.overlaps.begin(), panel.overlaps.end(), NAN);
+            const auto* scratch = panel.overlaps.data();
+            solver.step(ws, &seeds, false, &panel);
+            EXPECT_EQ(panel.overlaps.data(), scratch);
+            EXPECT_EQ(panel.overlaps.size(), 4u);
+            EXPECT_TRUE(std::isfinite(panel.overlaps.front()));
             ASSERT_EQ(seeds.size(), 3u * ng);
             for (int b = 0; b < 3; ++b) {
                 const auto* v = ws.wfc.data() + b * ng;
@@ -370,6 +402,9 @@ TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance) {
     EXPECT_LT(predicted, initial);
     EXPECT_GT(predicted, 1e-11);
     solver.step(ws, &seeds);
+    EXPECT_LE(residual(), 1e-11);
+    ws.wfc(0, 10) += 1e-3;
+    solver.step(ws, &seeds, true, nullptr, /*converge_trial=*/true);
     EXPECT_LE(residual(), 1e-11);
 }
 
