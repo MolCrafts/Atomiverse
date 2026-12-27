@@ -1,4 +1,4 @@
-"""DFTB2 k mesh validation and periodic result layout."""
+"""DFTB2 molecular occupations, k mesh validation and periodic results."""
 
 import molpy
 import numpy as np
@@ -58,3 +58,24 @@ def test_gamma_tensor_shear(hydrogen):
         rtol=0,
     )
     np.testing.assert_array_equal(stress, method.last_stress())
+
+
+@pytest.mark.parametrize("sk", [av.DftbSkSet.mio, av.DftbSkSet.threeob])
+def test_charged_cluster_retry_and_reuse(hydrogen, sk):
+    atoms = hydrogen["atoms"]
+    atoms["atomic_number"][0] = 8
+    atoms["x"][1] = 0.98
+    method = av.DFTB2(sk, charge=-1)
+    method.boundary = av.DftbBoundary.cluster
+    method.max_scc = 1
+    with pytest.raises(RuntimeError, match="SCC did not converge"):
+        method.run(hydrogen)
+    method.max_scc = 100
+    for z, length in [(8, 0.98), (6, 1.12)]:
+        atoms["atomic_number"][0] = z
+        atoms["x"][1] = length
+        forces = method.forces(hydrogen)
+        assert sum(method.last_mulliken_dq()) == pytest.approx(1.0, abs=1e-10)
+        fresh = av.DFTB2(sk, charge=-1)
+        fresh.boundary = av.DftbBoundary.cluster
+        np.testing.assert_allclose(forces, fresh.forces(hydrogen), atol=1e-10, rtol=0)
