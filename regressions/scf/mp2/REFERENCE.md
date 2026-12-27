@@ -154,6 +154,34 @@ Cross-check: unfrozen RMP2 on the same geometry/basis/cart/tol gives
 raises \(E_{\mathrm{corr}}\) by \(\sim 2.4\,\mathrm{mHa}\), as expected for
 excluding core correlation on a single first-row heavy atom.
 
+### Screening error in the cached canonical transform
+
+The performance row `rmp2.631gs.frozen.energy` uses eleven waters and
+freezes eleven orbitals. It compares the same five energies as the
+eight-water case against fresh PySCF calls. The CPU path uses the RHF
+Coulomb cache only when its estimated screening error is at most
+\(10^{-7}\) Ha. Otherwise it repeats the transform with dense integrals.
+
+Let \(B\) be the Frobenius bound on discarded Cartesian integrals from
+`ExactJK::coulomb_cache_frobenius_bound`. With \(h\) the highest active
+occupied energy and \(d_a=\epsilon_a-h\), the positive denominator magnitude
+is at least \(2\sqrt{d_a d_b}\). In Cartesian coordinates take \(O=C_o\)
+and \(V_a=C_a/(2d_a)^{1/4}\). Symmetry within each AO pair means only
+the symmetric part of \(OXV^T\) contributes. Expanding its squared Frobenius
+norm and bounding the cross term by Cauchy–Schwarz gives
+\(\|\mathrm{sym}(OXV^T)\|_F^2\le
+(\|O\|_2^2\|V\|_2^2+\|O^TV\|_2^2)\|X\|_F^2/2\).
+Applying this map to both pairs bounds the error in the denominator-weighted
+tensor by \(\delta=B(\|O\|_2^2\|V\|_2^2+\|O^TV\|_2^2)/2\).
+
+For weighted tensor \(G\) and antisymmetric projection \(P\), the spin
+energies are \(-\|G\|_F^2\) and \(-2\|PG\|_F^2\). Since projection cannot
+increase the error, the respective bounds are
+\(\delta(2\sqrt{-E_{OS}}+\delta)\) and
+\(2\delta(\sqrt{-2E_{SS}}+\delta)\). Both bounds and their sum weighted
+by absolute spin scales must fit the budget. Gram matrices and their
+eigenvalues cost cubic time and quadratic space in the AO count.
+
 ### Python frozen-core replay
 
 Pass `frozen=1` to `scf.MP2(rhf, frozen=1).run(frame)`. RHF still treats

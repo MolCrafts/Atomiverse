@@ -94,7 +94,9 @@ Use a fresh output directory for each campaign. Examples below do not submit
 jobs or provision hardware.
 
 `--method rmp2` compares complete RHF-to-canonical-MP2 calls on Cartesian
-STO-3G water and an eight-water chain. The smoke tier covers one water. Each
+STO-3G water and an eight-water chain. The performance tier also runs
+eleven waters in Cartesian 6-31G* with one frozen occupied orbital per water
+(`rmp2.631gs.frozen.energy`). The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
 
