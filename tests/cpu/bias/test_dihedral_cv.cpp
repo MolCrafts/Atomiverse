@@ -50,11 +50,19 @@ TEST(DihedralCV, EvaluateReturnsZeroForPlanarCis) {
 }
 
 TEST(DihedralCV, EvaluateReturnsPiForPlanarTrans) {
-    auto f = planar_dihedral(-1.0, 1.0);
+    auto f = planar_dihedral(-4.0, 1.0);
     cpu::bias::DihedralCV cv(1, 2, 3, 4);
     cv.build(f);
-    const double phi = cv.evaluate(f, nullptr);
-    EXPECT_NEAR(phi, units::pi, 1e-12);
+    // The last leg divides the oriented volume by four. In binary64
+    // the adjacent heights then normalize to signed zeros.
+    const auto step = std::numeric_limits<StorageReal>::denorm_min();
+    double gradient[12];
+    for (StorageReal h : {-step, StorageReal(-0.0), step, StorageReal(0)}) {
+        f.span(kAtom_z)[3] = h;
+        const double expected = h > 0 ? -units::pi : units::pi;
+        EXPECT_EQ(cv.evaluate(f, nullptr), expected);
+        EXPECT_EQ(cv.evaluate(f, gradient), expected);
+    }
 }
 
 TEST(DihedralCV, EvaluateDistinguishesAdjacentSidesOfTiltedTrans) {

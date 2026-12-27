@@ -67,11 +67,13 @@ ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image,
                                  r[1][2], r[2][0], r[2][1], r[2][2], r[3][0],
                                  r[3][1], r[3][2], image, t))
             return false;
-        double sine = t.sin_phi;
+        // The raw cross product can produce either signed zero at trans.
+        // The filtered evaluator already returns +0 for exact planarity.
+        // Its -0 means a negative orientation underflowed on normalization.
+        double sine = t.sin_phi == 0 ? 0.0 : t.sin_phi;
         if constexpr (!std::is_same_v<TorsionSine, decltype(nullptr)>)
             sine = torsion_sine(t, r);
-        // Choose +pi for either signed zero on the negative real axis.
-        out.value = atan2(sine == 0 ? 0.0 : sine, t.cos_phi);
+        out.value = atan2(sine, t.cos_phi);
         if (!derivatives)
             return true;
         const double first[] = {t.b1x, t.b1y, t.b1z};
