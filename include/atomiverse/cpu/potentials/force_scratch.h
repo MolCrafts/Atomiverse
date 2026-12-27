@@ -295,10 +295,12 @@ class ChunkForces {
         discard_ = false;
     }
 
-    /// @brief Drop buffers and the frame binding (Runtime teardown).
+    /// @brief Detach the frame and discard any unfinished force pass.
     void clear() {
-        bufs_.clear();
-        bufs_.shrink_to_fit();
+        // flush() already zeroed every written window. Reuse those rows on
+        // the next run, but never carry partial forces through error teardown.
+        if (pending())
+            bufs_.clear();
         sums_.clear();
         frame_ = nullptr;
         fx_frame_ = Span<AccReal>{};

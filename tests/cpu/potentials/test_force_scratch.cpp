@@ -113,6 +113,32 @@ TEST(ChunkForces, ReserveCoversGrowingSlotWindowsAndSums) {
     EXPECT_EQ(f.span(kAtom_fz)[12], 9);
 }
 
+TEST(ChunkForces, ClearReusesFlushedRowsAndDropsInterruptedWrites) {
+    cpu::Frame first(8), next(8);
+    cpu::md::ChunkForces arena;
+    arena.reserve(2, first.capacity());
+    arena.bind(first, true);
+    arena.open(2, first.n_total());
+    arena.slot(1).fx[3] = 7;
+    arena.flush();
+    const auto bytes = arena.memory_bytes();
+    arena.clear();
+    EXPECT_EQ(arena.memory_bytes(), bytes);
+
+    arena.bind(next, true);
+    arena.open(2, next.n_total());
+    EXPECT_EQ(arena.slot(1).fx[3], 0);
+    arena.slot(1).fy[4] = 9;
+    arena.clear();
+    EXPECT_FALSE(arena.pending());
+    arena.reserve(2, next.capacity());
+    arena.bind(next, true);
+    arena.open(2, next.n_total());
+    EXPECT_EQ(arena.slot(1).fy[4], 0);
+    arena.flush();
+    EXPECT_EQ(next.span(kAtom_fy)[4], 0);
+}
+
 TEST(ChunkForces, OpenZeroesRowsAddedByLaterLaunch) {
     cpu::Frame f(4);
     cpu::md::ChunkForces arena;
