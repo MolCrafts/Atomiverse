@@ -44,3 +44,16 @@ def test_run_refreshes_opt_in_metadata_and_clears_it_on_nonconvergence():
     av.Evaluate(units="metal").set_evaluator(method, multipoles=True).run(frame)
     assert not method.converged()
     assert all(key not in frame.meta for key in KEYS)
+
+
+def test_run_rejects_ecp_added_after_registration_and_removes_old_moments():
+    frame = h2_frame()
+    frame.meta["units_style"] = "metal"
+    method = av.RHF("STO-3G")
+    driver = av.Evaluate(units="metal").set_evaluator(method, multipoles=True)
+    driver.run(frame)
+    assert all(key in frame.meta for key in KEYS)
+    method.ecp = "def2-ECP"
+    with pytest.raises(ValueError, match="ECP"):
+        driver.run(frame)
+    assert all(key not in frame.meta for key in KEYS)

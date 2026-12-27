@@ -403,3 +403,11 @@ The observer contracts all nine symmetric operators with one density.
 For a spherical basis, cyclic invariance of the trace gives
 Tr(P Cᵀ A C) = Tr((C P Cᵀ) A). Transforming P once costs two matrix products.
 Each remaining contraction costs O(n²) for n Cartesian basis functions.
+
+Run `python regressions/scf/properties/rhf_multipoles.py` from the repository
+root with the HF extension installed. The replay converts metal units to
+atomic units, checks the archived water dipole and compares all components
+with the new pins. For an origin displacement d and total charge q it adds
+ΔM = qddᵀ − dμᵀ − μdᵀ before traceless projection and subtracts qd from μ.
+The fixed-origin ion comparison must fail without this shift. Interchanging
+xy and xz must also fail for the rotated water.
