@@ -85,6 +85,8 @@ class MP2 {
     GradientResult forces(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
   private:
+    template <typename>
+    friend class Hessian;
     Method* mf_ = nullptr;
 };
 
@@ -138,11 +140,14 @@ class FCI {
 template <typename Method>
 class CASCI {
   public:
+    /// @brief Borrow a closed-shell RHF reference.
+    /// @param mf Reference that must outlive this calculation.
     explicit CASCI(Method& mf);
-    /// @param frame Geometry [Å].
+    /// @brief Converge RHF and diagonalize at fixed orbitals.
+    /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
-    /// @return CASCI total and correlation energy [Hartree].
+    /// @return CASCI active, total and correlation energies [Hartree].
     CASCIResult run(Frame& frame, int ncas, int nelecas);
 
   private:
@@ -252,6 +257,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     void validate_components() const override {}
 
   private:
+    template <typename>
+    friend class NEVPT2;
     enum class Write { None, Overwrite, Accumulate };
     struct Loop;
     struct PriorEnergy {
@@ -275,6 +282,9 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     ///        on the parent.
     CASSCFResult solve(Frame& frame, Write write, int cap,
                        cpu::Context* nested);
+    /// @brief Drive an open orbital cycle while its caller retains the state.
+    CASSCFResult iterate(Frame& frame, Write write, int cap,
+                         cpu::Context* nested, const PriorEnergy& prior);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CASSCFResult finish(Frame& frame, int executed, int cap, Write write,
                         const PriorEnergy& prior);
@@ -285,14 +295,15 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     int executed_ = 0;
 };
 
-/// @brief Closed-shell SC-NEVPT2. Drives the same RHF→CASSCF→PT2 sequence as
-///        the previous `MeanFieldMethod::nevpt2` entry (PySCF
-///        `mrpt.NEVPT(mc).kernel()` on that CASSCF reference).
+/// @brief Strongly contracted NEVPT2 on a state-specific closed-shell CASSCF reference.
 template <typename Method>
 class NEVPT2 {
   public:
+    /// @brief Borrow the mean-field method for subsequent runs.
+    /// @param mf Closed-shell RHF instance that outlives this object.
     explicit NEVPT2(Method& mf);
-    /// @param frame Geometry [Å].
+    /// @brief Solve RHF and CASSCF, then contract the eight external classes.
+    /// @param frame Geometry [Å]. Retains the RHF energy in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
     /// @return NEVPT2 total and PT2 correlation [Hartree].

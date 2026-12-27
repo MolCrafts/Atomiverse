@@ -85,6 +85,23 @@ TEST(SteepestDescent, LaunchPreservesDirectionWhenStepSquaredOverflows) {
     EXPECT_EQ(f.span(kAtom_z)[0], 0);
 }
 
+TEST(SteepestDescent, LaunchClipsWhenStepNormExceedsDoubleRange) {
+    cpu::Frame f(1);
+    f.box = cpu::Box::cubic(10);
+    cpu::Context ctx;
+    ctx.units = units::from_style("lj");
+    f.span(kAtom_mass)[0] = 1;
+    f.span(kAtom_x)[0] = f.span(kAtom_y)[0] = 3;
+    f.span(kAtom_fx)[0] = f.span(kAtom_fy)[0] = -1;
+    SteepestDescent sd(1.3e308, 0.25);
+    sd.build({ctx, f});
+    sd.launch({ctx, f, slot_of(Phase::search_direction), 0});
+    const double expected = 3 - 0.25 / std::sqrt(2.);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_x)[0], expected);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_y)[0], expected);
+    EXPECT_EQ(f.span(kAtom_z)[0], 0);
+}
+
 TEST(SteepestDescent, LaunchBoundsBeforeWrappingAndProjectsMetrics) {
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(10);
@@ -138,4 +155,23 @@ TEST(SteepestDescent, LaunchAcceptsUphillStepsAndReportsEnergyChange) {
     }
     EXPECT_EQ(sd.metrics().energy, 8);
     EXPECT_EQ(sd.metrics().energy_change, 6);
+}
+
+TEST(SteepestDescent, LaunchClipsEachAtomAfterMassWeighting) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(10);
+    cpu::Context ctx;
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_mass)[i] = i + 1;
+        f.span(kAtom_fx)[i] = 3;
+        f.span(kAtom_fy)[i] = 4;
+    }
+    SteepestDescent sd(1, 3.75);
+    sd.build({ctx, f});
+    sd.launch({ctx, f, slot_of(Phase::search_direction), 0});
+    // Only the unit-mass atom exceeds the cap. The second moves 5/2.
+    EXPECT_NEAR(f.span(kAtom_x)[0], 2.25, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_y)[0], 3, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_x)[1], 1.5, 1e-12);
+    EXPECT_NEAR(f.span(kAtom_y)[1], 2, 1e-12);
 }

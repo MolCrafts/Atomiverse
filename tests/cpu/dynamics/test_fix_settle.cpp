@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -70,6 +71,45 @@ double dist(const cpu::Frame& f, int i, int j) {
 
 } // namespace
 
+TEST(FixSettle, ConstructorRejectsInvalidGeometryAndTimestep) {
+    for (double bad : {0.0, -1.0, std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()}) {
+        EXPECT_THROW(cpu::md::FixSettle{bad}, std::invalid_argument);
+        EXPECT_THROW(cpu::md::FixSettle(1, bad, 1), std::invalid_argument);
+        EXPECT_THROW(cpu::md::FixSettle(1, 1, bad), std::invalid_argument);
+    }
+    EXPECT_THROW(cpu::md::FixSettle(1, 1, 2), std::invalid_argument);
+}
+
+TEST(FixSettle, AddWaterRejectsChangesAfterBuild) {
+    auto f = tip3p_ideal();
+    cpu::md::FixSettle settle(1);
+    settle.add_water(1, 2, 3);
+    cpu::Context ctx;
+    settle.build({ctx, f});
+    EXPECT_THROW(settle.add_water(4, 5, 6), std::logic_error);
+}
+
+TEST(FixSettle, LaunchPostIntegrateRejectsImpossibleRotation) {
+    auto f = tip3p_ideal();
+    cpu::md::FixSettle settle(1);
+    settle.add_water(1, 2, 3);
+    cpu::Context ctx;
+    settle.build({ctx, f});
+    settle.launch({ctx, f, ATV::slot_of(md::Phase::initial_integrate), 0});
+    f.span(kAtom_z)[1] = 1;
+    f.span(kAtom_z)[2] = -1;
+    EXPECT_THROW(
+        settle.launch({ctx, f, ATV::slot_of(md::Phase::post_integrate), 0}),
+        std::runtime_error);
+    f.span(kAtom_y)[0] = 0;
+    f.span(kAtom_z)[1] = f.span(kAtom_z)[2] = 0;
+    settle.launch({ctx, f, ATV::slot_of(md::Phase::initial_integrate), 0});
+    EXPECT_THROW(
+        settle.launch({ctx, f, ATV::slot_of(md::Phase::post_integrate), 0}),
+        std::runtime_error);
+}
+
 TEST(FixSettle, LaunchPostIntegrateRestoresWaterGeometry) {
     auto f = tip3p_perturbed();
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
@@ -103,6 +143,41 @@ TEST(FixSettle, LaunchFinalIntegrateRemovesBondVelocity) {
     };
     // One pass projection — should be much smaller than unconstrained.
     EXPECT_NEAR(bond_rv(0, 1), 0.0, 1e-6);
+}
+
+TEST(FixSettle, LaunchFinalIntegrateRejectsRotationLostInStorage) {
+    auto f = tip3p_ideal();
+    // The x translation swallows the x component of the rotation.
+    // The surviving y differences alone stretch the O-H bonds.
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_vx)[i] = 1e16;
+        f.span(kAtom_vy)[i] = f.span(kAtom_x)[i];
+    }
+    cpu::md::FixSettle settle(1.0, kDOH, kDHH);
+    settle.add_water(1, 2, 3);
+    cpu::Context ctx;
+    settle.build({ctx, f});
+    EXPECT_THROW(
+        settle.launch({ctx, f, ATV::slot_of(md::Phase::final_integrate), 0}),
+        std::runtime_error);
+}
+
+TEST(FixSettle, LaunchFinalIntegrateConservesMomentumForSymmetricKick) {
+    auto f = tip3p_ideal();
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_vx)[i] = 0;
+        f.span(kAtom_vy)[i] = i == 0 ? 0.018 : 0;
+    }
+    cpu::md::FixSettle settle(2.0, kDOH, kDHH);
+    settle.add_water(1, 2, 3);
+    cpu::Context ctx;
+    settle.build({ctx, f});
+    settle.launch({ctx, f, ATV::slot_of(md::Phase::final_integrate), 0});
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(f.span(kAtom_vx)[i], 0);
+        EXPECT_NEAR(f.span(kAtom_vy)[i], 0.016, 1e-9);
+        EXPECT_EQ(f.span(kAtom_vz)[i], f.span(kAtom_vz)[0]);
+    }
 }
 
 /// SETTLE is the closed-form SHAKE solution, not a reshaping of the
@@ -213,6 +288,19 @@ TEST(FixSettle, LaunchFollowsTagsAcrossRowReorder) {
     EXPECT_NEAR(dist(f, o, h1), kDOH, 1e-10);
     EXPECT_NEAR(dist(f, o, h2), kDOH, 1e-10);
     EXPECT_NEAR(dist(f, h1, h2), kDHH, 1e-10);
+
+    // A fourth, unconstrained atom can replace the oxygen between stages.
+    f.grow(4);
+    f.set_nlocal(4);
+    f.span(kAtom_tag)[3] = 4;
+    f.span(kAtom_mass)[3] = 10;
+    f.span(kAtom_x)[3] = 3;
+    f.span(kAtom_vx)[3] = 1;
+    swap_rows(o, 3);
+    f.clear_tag_index();
+    f.rebuild_tag_index(0, 4);
+    settle.launch({ctx, f, ATV::slot_of(md::Phase::final_integrate), 0});
+    EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[o], 1);
 }
 
 /// Every component resolves its Frame columns once at launch entry and then
@@ -234,12 +322,14 @@ TEST(FixSettle, LaunchStaysWithinColumnResolutionBudget) {
 
 /// SETTLE's closed form assumes an isosceles triangle. An asymmetric triple is
 /// a job for the iterative solver, and saying so beats mis-constraining it.
-TEST(FixSettle, BuildRejectsUnequalHydrogenMasses) {
+TEST(FixSettle, BuildRejectsInvalidWaterMasses) {
     auto f = tip3p_ideal();
     f.span(kAtom_mass)[2] = 2.014; // deuterium on one arm only
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
     settle.add_water(1, 2, 3);
     cpu::Context ctx;
+    EXPECT_THROW(settle.build({ctx, f}), std::runtime_error);
+    f.span(kAtom_mass)[2] = std::numeric_limits<double>::quiet_NaN();
     EXPECT_THROW(settle.build({ctx, f}), std::runtime_error);
 }
 
@@ -264,6 +354,12 @@ TEST(FixSettle, LaunchPostIntegrateHandlesMoleculeAcrossPeriodicFace) {
     f.span(kAtom_y)[2] += 0.01;
     settle.launch({ctx, f, ATV::slot_of(md::Phase::post_integrate), 0});
 
+    // A wrapped H remains in its own image. Only the constraint
+    // displacement, divided by the 2 fs timestep, changes its velocity.
+    EXPECT_NEAR(f.span(kAtom_vx)[1] - 0.02,
+                (f.span(kAtom_x)[1] - (L - kDHH / 2 + 0.01)) / 2, 1e-14);
+    EXPECT_NEAR(f.span(kAtom_vy)[2] + 0.06, (f.span(kAtom_y)[2] - 0.01) / 2,
+                1e-14);
     auto dmi = [&](int i, int j) {
         double dx = f.span(kAtom_x)[i] - f.span(kAtom_x)[j];
         double dy = f.span(kAtom_y)[i] - f.span(kAtom_y)[j];
