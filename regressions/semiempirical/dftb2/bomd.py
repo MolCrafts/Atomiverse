@@ -36,8 +36,9 @@ class WaterMD:
         atoms.insert("mass", np.tile([15.9994, 1.00794, 1.00794], n))
         atoms.insert("atomic_number", np.tile(np.array([8, 1, 1], dtype=np.uint32), n))
         self.frame["atoms"] = atoms
-        self.method = av.DFTB2(av.DftbSkSet.mio).predictor(3)
+        self.method = av.DFTB2(av.DftbSkSet.mio).predictor(1)
         self.method.boundary = av.DftbBoundary.cluster
+        self.method.mix_beta = 0.8
         self.method.scc_tol = 1e-10
         self.method.max_scc = 200
         self.md = av.MD(units="metal")
