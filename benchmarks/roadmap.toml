@@ -1121,6 +1121,16 @@ cuda = "implemented"
 reason = "The archived C++ and Python comparisons, benchmarks/compare/gb-obc2 and native md.gb-obc2-cpu benchmark run separately from live scientific campaign rows."
 
 [[capabilities]]
+id = "excited.tdhf"
+chapter = "excited-states.md"
+label = "RHF TDHF / RPA"
+scope = "Singlet and triplet energies, length-gauge transition dipoles, oscillator strengths and coupled residuals for formaldehyde, methane and a water trimer."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA replays against PySCF 2.15.1 in regressions/scf/tddft/tdhf. The native scf.tdhf benchmark times a water chain separately from live campaign rows."
+
+[[capabilities]]
 id = "electrodes.pim.scf"
 chapter = "electrodes.md"
 label = "Self-consistent induced dipoles"

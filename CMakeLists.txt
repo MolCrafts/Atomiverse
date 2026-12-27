@@ -922,6 +922,7 @@ if(ATV_BUILD_HF)
             src/cuda/scf/adc.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/tdhf_integrals.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu

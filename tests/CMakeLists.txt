@@ -1038,6 +1038,7 @@ if(ATV_BUILD_CUDA)
     atv_unit_test(cuda/scf/test_tda.cu REQUIRES HF)
     atv_unit_test(cuda/scf/test_rpa.cu REQUIRES HF)
     atv_unit_test(cuda/scf/internal/test_rpa_device.cu REQUIRES HF)
+    atv_unit_test(cuda/scf/internal/test_tdhf_integrals.cu REQUIRES HF)
 endif()
 
 atv_unit_test(cuda/scf/test_d3_zero.cu REQUIRES HF NEIGHBOR EVALUATE)

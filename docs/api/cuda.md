@@ -61,6 +61,8 @@ shows how to retrieve both spin blocks with `td.amplitudes()`.
 
 ::: ATV::cuda::scf::DirectRPA
 
+::: ATV::cuda::scf::TDHF
+
 ::: ATV::cuda::scf::FCI
 
 ::: ATV::cuda::scf::D3Zero
