@@ -9,7 +9,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.md import MD, FixWallReflect
+from atomiverse.md import MD, FixEfield, FixWallReflect
 
 
 def test_constructor_rejects_nonfinite_plane():
@@ -35,8 +35,10 @@ def test_run_keeps_temporary_face_across_exact_contact():
     ):
         atoms.insert(key, np.array([value], dtype=float))
     atoms.insert("type_id", np.ones(1, dtype=np.uint32))
+    atoms.insert("charge", np.zeros(1))
     frame["atoms"] = atoms
     driver = MD(dt=0.25, units="lj")
+    driver.set_evaluator(FixEfield(0, 0, 0))
     driver.set_observer(FixWallReflect(axis=0, side=1, wall_pos=1))
     gc.collect()
     for steps, x, vx, y in [(0, 0.75, 1, 0), (1, 1, 1, 0.125), (1, 0.75, -1, 0.25)]:

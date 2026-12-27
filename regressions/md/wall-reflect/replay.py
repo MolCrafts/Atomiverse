@@ -5,7 +5,7 @@ from pathlib import Path
 
 import molpy
 import numpy as np
-from atomiverse.md import MD, FixWallReflect
+from atomiverse.md import MD, FixEfield, FixWallReflect
 
 KEYS = ("x", "y", "z", "vx", "vy", "vz")
 CASES = list(
@@ -22,11 +22,13 @@ def replay(case, omit=False):
     atoms = molpy.Block()
     atoms.insert("tag", tags)
     atoms.insert("type_id", np.ones(len(tags), dtype=np.uint32))
+    atoms.insert("charge", np.zeros(len(tags)))
     atoms.insert("mass", np.ones(len(tags)))
     for j, key in enumerate(KEYS):
         atoms.insert(key, np.array([initial[str(i)][j] for i in tags]))
     frame["atoms"] = atoms
     sim = MD(dt=0.25, units="lj")
+    sim.set_evaluator(FixEfield(0, 0, 0))
     if not omit:
         for face, c in case["faces"].items():
             sim.set_observer(
