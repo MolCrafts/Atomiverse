@@ -42,6 +42,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "CG": ("atomiverse.minimizer", "CG"),
     "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr"),
     "ChargingWork": ("atomiverse.md", "ChargingWork"),
+    "ClassicalPolarization": ("atomiverse.md", "ClassicalPolarization"),
     "Conduction": ("atomiverse.finite_element", "Conduction"),
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
     "ConfigurationalThermostat": ("atomiverse.md.thermostat", "ConfigurationalThermostat"),
