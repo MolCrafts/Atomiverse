@@ -755,6 +755,813 @@
       "max_fine_vs_richardson_ev_angstrom": 1.5969812725558086e-06,
       "max_pinned_gradient_vs_richardson_ev_angstrom": 9.374842013798457e-08
     },
+    "aminoperoxy": {
+      "samples": [
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 0,
+          "hof_minus_kcal_mol": 27.4336858265415,
+          "hof_plus_kcal_mol": 27.3441490761215
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 1,
+          "hof_minus_kcal_mol": 27.4264786035019,
+          "hof_plus_kcal_mol": 27.3510955115125
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 2,
+          "hof_minus_kcal_mol": 27.3888889308291,
+          "hof_plus_kcal_mol": 27.3885265694771
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 3,
+          "hof_minus_kcal_mol": 27.4028048223445,
+          "hof_plus_kcal_mol": 27.3744626557273
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 4,
+          "hof_minus_kcal_mol": 27.3838654324172,
+          "hof_plus_kcal_mol": 27.3931147257426
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 5,
+          "hof_minus_kcal_mol": 27.3903413737025,
+          "hof_plus_kcal_mol": 27.3863484002977
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 6,
+          "hof_minus_kcal_mol": 27.3896757362381,
+          "hof_plus_kcal_mol": 27.3870927458847
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 7,
+          "hof_minus_kcal_mol": 27.3986370399216,
+          "hof_plus_kcal_mol": 27.3783458887629
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 8,
+          "hof_minus_kcal_mol": 27.3789344113356,
+          "hof_plus_kcal_mol": 27.3982553063433
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 9,
+          "hof_minus_kcal_mol": 27.3369465967298,
+          "hof_plus_kcal_mol": 27.440722440977
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 10,
+          "hof_minus_kcal_mol": 27.3166644616576,
+          "hof_plus_kcal_mol": 27.4611549439323
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 11,
+          "hof_minus_kcal_mol": 27.3957274769928,
+          "hof_plus_kcal_mol": 27.382251794661
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 12,
+          "hof_minus_kcal_mol": 27.3829694030501,
+          "hof_plus_kcal_mol": 27.3937375267051
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 13,
+          "hof_minus_kcal_mol": 27.3998308548908,
+          "hof_plus_kcal_mol": 27.3771129551533
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 14,
+          "hof_minus_kcal_mol": 27.36797380606,
+          "hof_plus_kcal_mol": 27.40922696903
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 15,
+          "hof_minus_kcal_mol": 27.3898678331425,
+          "hof_plus_kcal_mol": 27.3868402918488
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 16,
+          "hof_minus_kcal_mol": 27.4059989036832,
+          "hof_plus_kcal_mol": 27.3709467744011
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 17,
+          "hof_minus_kcal_mol": 27.4099143033163,
+          "hof_plus_kcal_mol": 27.3672788319454
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 18,
+          "hof_minus_kcal_mol": 27.3972894940198,
+          "hof_plus_kcal_mol": 27.3805121485093
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 19,
+          "hof_minus_kcal_mol": 27.4163952759227,
+          "hof_plus_kcal_mol": 27.3614616483501
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 20,
+          "hof_minus_kcal_mol": 27.3890142935852,
+          "hof_plus_kcal_mol": 27.3889258655945
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 21,
+          "hof_minus_kcal_mol": 27.3894804461888,
+          "hof_plus_kcal_mol": 27.3872284987592
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 22,
+          "hof_minus_kcal_mol": 27.3727762545859,
+          "hof_plus_kcal_mol": 27.4041785857262
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 23,
+          "hof_minus_kcal_mol": 27.3697182431169,
+          "hof_plus_kcal_mol": 27.4074830904538
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 24,
+          "hof_minus_kcal_mol": 27.3903765417672,
+          "hof_plus_kcal_mol": 27.3863356307011
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 25,
+          "hof_minus_kcal_mol": 27.3727225443181,
+          "hof_plus_kcal_mol": 27.4042314380349
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 26,
+          "hof_minus_kcal_mol": 27.4072966696767,
+          "hof_plus_kcal_mol": 27.3699034612764
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 27,
+          "hof_minus_kcal_mol": 27.3765764274722,
+          "hof_plus_kcal_mol": 27.4013119232477
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 28,
+          "hof_minus_kcal_mol": 27.3716396226919,
+          "hof_plus_kcal_mol": 27.4062859731748
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 29,
+          "hof_minus_kcal_mol": 27.3890499276567,
+          "hof_plus_kcal_mol": 27.3888412290544
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 30,
+          "hof_minus_kcal_mol": 27.3907945202118,
+          "hof_plus_kcal_mol": 27.3859270833636
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 31,
+          "hof_minus_kcal_mol": 27.4034165596095,
+          "hof_plus_kcal_mol": 27.3735452858782
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 32,
+          "hof_minus_kcal_mol": 27.3669422524108,
+          "hof_plus_kcal_mol": 27.4102602071434
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 33,
+          "hof_minus_kcal_mol": 27.390959924629,
+          "hof_plus_kcal_mol": 27.3857618310867
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 34,
+          "hof_minus_kcal_mol": 27.4035036168607,
+          "hof_plus_kcal_mol": 27.3734580927412
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 35,
+          "hof_minus_kcal_mol": 27.4102324426203,
+          "hof_plus_kcal_mol": 27.3669699164275
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 36,
+          "hof_minus_kcal_mol": 27.5336959500091,
+          "hof_plus_kcal_mol": 27.243295699227
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 37,
+          "hof_minus_kcal_mol": 27.4848600491314,
+          "hof_plus_kcal_mol": 27.2924045350483
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 38,
+          "hof_minus_kcal_mol": 27.3885318849352,
+          "hof_plus_kcal_mol": 27.3882799849125
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 39,
+          "hof_minus_kcal_mol": 27.234410596182,
+          "hof_plus_kcal_mol": 27.5421565378383
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 40,
+          "hof_minus_kcal_mol": 27.2835801872716,
+          "hof_plus_kcal_mol": 27.4930331863688
+        },
+        {
+          "h_angstrom": 0.001,
+          "coordinate_index": 41,
+          "hof_minus_kcal_mol": 27.3883589584948,
+          "hof_plus_kcal_mol": 27.3883732158029
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 0,
+          "hof_minus_kcal_mol": 27.4108397640084,
+          "hof_plus_kcal_mol": 27.3660713157587
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 1,
+          "hof_minus_kcal_mol": 27.4072687599364,
+          "hof_plus_kcal_mol": 27.3695771231578
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 2,
+          "hof_minus_kcal_mol": 27.3884937848998,
+          "hof_plus_kcal_mol": 27.388312444371
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 3,
+          "hof_minus_kcal_mol": 27.3954702750525,
+          "hof_plus_kcal_mol": 27.3812989486723
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 4,
+          "hof_minus_kcal_mol": 27.3860363679996,
+          "hof_plus_kcal_mol": 27.3906610257582
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 5,
+          "hof_minus_kcal_mol": 27.3893106411197,
+          "hof_plus_kcal_mol": 27.3873141564727
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 6,
+          "hof_minus_kcal_mol": 27.3889679879503,
+          "hof_plus_kcal_mol": 27.3876764867236
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 7,
+          "hof_minus_kcal_mol": 27.3934218327413,
+          "hof_plus_kcal_mol": 27.3832762535858
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 8,
+          "hof_minus_kcal_mol": 27.3835445667137,
+          "hof_plus_kcal_mol": 27.3932052169766
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 9,
+          "hof_minus_kcal_mol": 27.3624908660022,
+          "hof_plus_kcal_mol": 27.4143787474168
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 10,
+          "hof_minus_kcal_mol": 27.3523309174961,
+          "hof_plus_kcal_mol": 27.4245762882638
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 11,
+          "hof_minus_kcal_mol": 27.3918425042284,
+          "hof_plus_kcal_mol": 27.3851046678137
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 12,
+          "hof_minus_kcal_mol": 27.3856225117415,
+          "hof_plus_kcal_mol": 27.3910065748169
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 13,
+          "hof_minus_kcal_mol": 27.3940236245617,
+          "hof_plus_kcal_mol": 27.3826646821362
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 14,
+          "hof_minus_kcal_mol": 27.3780630798828,
+          "hof_plus_kcal_mol": 27.3986894680238
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 15,
+          "hof_minus_kcal_mol": 27.3890715775815,
+          "hof_plus_kcal_mol": 27.3875578077859
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 16,
+          "hof_minus_kcal_mol": 27.3971074146648,
+          "hof_plus_kcal_mol": 27.3795813590114
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 17,
+          "hof_minus_kcal_mol": 27.3990340899509,
+          "hof_plus_kcal_mol": 27.3777165479842
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 18,
+          "hof_minus_kcal_mol": 27.3926457309863,
+          "hof_plus_kcal_mol": 27.384257033711
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 19,
+          "hof_minus_kcal_mol": 27.4021917615537,
+          "hof_plus_kcal_mol": 27.3747248239088
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 20,
+          "hof_minus_kcal_mol": 27.3884908042783,
+          "hof_plus_kcal_mol": 27.3884465896954
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 21,
+          "hof_minus_kcal_mol": 27.3888777811153,
+          "hof_plus_kcal_mol": 27.3877518091213
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 22,
+          "hof_minus_kcal_mol": 27.3804949520854,
+          "hof_plus_kcal_mol": 27.3961961121604
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 23,
+          "hof_minus_kcal_mol": 27.3789352276654,
+          "hof_plus_kcal_mol": 27.397817459856
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 24,
+          "hof_minus_kcal_mol": 27.3893254247378,
+          "hof_plus_kcal_mol": 27.3873049730209
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 25,
+          "hof_minus_kcal_mol": 27.3804682042501,
+          "hof_plus_kcal_mol": 27.3962226455405
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 26,
+          "hof_minus_kcal_mol": 27.3977243997142,
+          "hof_plus_kcal_mol": 27.3790279871355
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 27,
+          "hof_minus_kcal_mol": 27.3822784191943,
+          "hof_plus_kcal_mol": 27.3946460225015
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 28,
+          "hof_minus_kcal_mol": 27.379805213066,
+          "hof_plus_kcal_mol": 27.3971285402513
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 29,
+          "hof_minus_kcal_mol": 27.3885147462861,
+          "hof_plus_kcal_mol": 27.388410397034
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 30,
+          "hof_minus_kcal_mol": 27.3895332390566,
+          "hof_plus_kcal_mol": 27.387099515945
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 31,
+          "hof_minus_kcal_mol": 27.3958142189076,
+          "hof_plus_kcal_mol": 27.380878596643
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 32,
+          "hof_minus_kcal_mol": 27.3775470923138,
+          "hof_plus_kcal_mol": 27.3992058767581
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 33,
+          "hof_minus_kcal_mol": 27.3896159222531,
+          "hof_plus_kcal_mol": 27.3870168707945
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 34,
+          "hof_minus_kcal_mol": 27.3958577645026,
+          "hof_plus_kcal_mol": 27.380835017073
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 35,
+          "hof_minus_kcal_mol": 27.3991920070366,
+          "hof_plus_kcal_mol": 27.3775609368859
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 36,
+          "hof_minus_kcal_mol": 27.4609501426494,
+          "hof_plus_kcal_mol": 27.3157501234346
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 37,
+          "hof_minus_kcal_mol": 27.4364982880033,
+          "hof_plus_kcal_mol": 27.3402702122075
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 38,
+          "hof_minus_kcal_mol": 27.3883906358351,
+          "hof_plus_kcal_mol": 27.3882646857273
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 39,
+          "hof_minus_kcal_mol": 27.3113603638703,
+          "hof_plus_kcal_mol": 27.4652337734406
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 40,
+          "hof_minus_kcal_mol": 27.3359395200641,
+          "hof_plus_kcal_mol": 27.4406661774228
+        },
+        {
+          "h_angstrom": 0.0005,
+          "coordinate_index": 41,
+          "hof_minus_kcal_mol": 27.3883141345395,
+          "hof_plus_kcal_mol": 27.3883212633809
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 0,
+          "hof_minus_kcal_mol": 27.399532178737,
+          "hof_plus_kcal_mol": 27.3771479454663
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 1,
+          "hof_minus_kcal_mol": 27.3977548273397,
+          "hof_plus_kcal_mol": 27.3789089975835
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 2,
+          "hof_minus_kcal_mol": 27.3883723008694,
+          "hof_plus_kcal_mol": 27.3882816105761
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 3,
+          "hof_minus_kcal_mol": 27.3918651768181,
+          "hof_plus_kcal_mol": 27.3847794833418
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 4,
+          "hof_minus_kcal_mol": 27.3871571861273,
+          "hof_plus_kcal_mol": 27.3894695164236
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 5,
+          "hof_minus_kcal_mol": 27.3888033977819,
+          "hof_plus_kcal_mol": 27.3878051557331
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 6,
+          "hof_minus_kcal_mol": 27.3886296121236,
+          "hof_plus_kcal_mol": 27.3879838607136
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 7,
+          "hof_minus_kcal_mol": 27.3908498328747,
+          "hof_plus_kcal_mol": 27.3857770428331
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 8,
+          "hof_minus_kcal_mol": 27.3859047247897,
+          "hof_plus_kcal_mol": 27.3907350752379
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 9,
+          "hof_minus_kcal_mol": 27.3753629109306,
+          "hof_plus_kcal_mol": 27.4013068465829
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 10,
+          "hof_minus_kcal_mol": 27.3702782269538,
+          "hof_plus_kcal_mol": 27.4064009286121
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 11,
+          "hof_minus_kcal_mol": 27.3900290323436,
+          "hof_plus_kcal_mol": 27.3866601148038
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 12,
+          "hof_minus_kcal_mol": 27.3869587970221,
+          "hof_plus_kcal_mol": 27.389650828718
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 13,
+          "hof_minus_kcal_mol": 27.39115195056,
+          "hof_plus_kcal_mol": 27.3854724802513
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 14,
+          "hof_minus_kcal_mol": 27.3831636606155,
+          "hof_plus_kcal_mol": 27.3934768304825
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 15,
+          "hof_minus_kcal_mol": 27.388683292651,
+          "hof_plus_kcal_mol": 27.3879264078569
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 16,
+          "hof_minus_kcal_mol": 27.3926937873148,
+          "hof_plus_kcal_mol": 27.3839307604649
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 17,
+          "hof_minus_kcal_mol": 27.3936493801775,
+          "hof_plus_kcal_mol": 27.3829906334431
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 18,
+          "hof_minus_kcal_mol": 27.3904361984933,
+          "hof_plus_kcal_mol": 27.3862418468234
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 19,
+          "hof_minus_kcal_mol": 27.3952074923909,
+          "hof_plus_kcal_mol": 27.3814740081107
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 20,
+          "hof_minus_kcal_mol": 27.3883544049604,
+          "hof_plus_kcal_mol": 27.3883322976253
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 21,
+          "hof_minus_kcal_mol": 27.3885863686955,
+          "hof_plus_kcal_mol": 27.3880233829695
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 22,
+          "hof_minus_kcal_mol": 27.3843872704201,
+          "hof_plus_kcal_mol": 27.3922378497664
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 23,
+          "hof_minus_kcal_mol": 27.3835997169554,
+          "hof_plus_kcal_mol": 27.3930408090891
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 24,
+          "hof_minus_kcal_mol": 27.3888100895492,
+          "hof_plus_kcal_mol": 27.3877998639
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 25,
+          "hof_minus_kcal_mol": 27.384373923338,
+          "hof_plus_kcal_mol": 27.3922511432174
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 26,
+          "hof_minus_kcal_mol": 27.3929943166004,
+          "hof_plus_kcal_mol": 27.3836461342325
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 27,
+          "hof_minus_kcal_mol": 27.3852498404704,
+          "hof_plus_kcal_mol": 27.391433624045
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 28,
+          "hof_minus_kcal_mol": 27.3840120549467,
+          "hof_plus_kcal_mol": 27.3926737375405
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 29,
+          "hof_minus_kcal_mol": 27.3883679072678,
+          "hof_plus_kcal_mol": 27.3883157326745
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 30,
+          "hof_minus_kcal_mol": 27.3889137025471,
+          "hof_plus_kcal_mol": 27.3876968404038
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 31,
+          "hof_minus_kcal_mol": 27.3920466836862,
+          "hof_plus_kcal_mol": 27.3845788743456
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 32,
+          "hof_minus_kcal_mol": 27.3829056141585,
+          "hof_plus_kcal_mol": 27.39373498227
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 33,
+          "hof_minus_kcal_mol": 27.3889550393433,
+          "hof_plus_kcal_mol": 27.3876555130446
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 34,
+          "hof_minus_kcal_mol": 27.3920684607074,
+          "hof_plus_kcal_mol": 27.3845570888479
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 35,
+          "hof_minus_kcal_mol": 27.393728050567,
+          "hof_plus_kcal_mol": 27.3829125395714
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 36,
+          "hof_minus_kcal_mol": 27.4246137084338,
+          "hof_plus_kcal_mol": 27.3520137121413
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 37,
+          "hof_minus_kcal_mol": 27.4123792784267,
+          "hof_plus_kcal_mol": 27.3642652007256
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 38,
+          "hof_minus_kcal_mol": 27.3883395797639,
+          "hof_plus_kcal_mol": 27.3882766047609
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 39,
+          "hof_minus_kcal_mol": 27.3498320643812,
+          "hof_plus_kcal_mol": 27.4267688240434
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 40,
+          "hof_minus_kcal_mol": 27.3621202150607,
+          "hof_plus_kcal_mol": 27.4144835634906
+        },
+        {
+          "h_angstrom": 0.00025,
+          "coordinate_index": 41,
+          "hof_minus_kcal_mol": 27.3883038196291,
+          "hof_plus_kcal_mol": 27.3883073838988
+        }
+      ],
+      "richardson_gradient_ev_angstrom": [
+        -1.9413447142478126,
+        -1.634465380752312,
+        -0.007865985688077727,
+        -0.6145303766196456,
+        0.2005443049849556,
+        -0.08657573658380009,
+        -0.056004885945898926,
+        -0.43995400573090787,
+        0.41892837261228627,
+        2.250070914000826,
+        3.132857670896641,
+        -0.29218016345763725,
+        0.2334750907400249,
+        -0.4925702588741092,
+        0.8944420466428863,
+        -0.06564325922287947,
+        -0.760001591347069,
+        -0.9244133079322977,
+        -0.36376869374140286,
+        -1.1910809347336027,
+        -0.0019173308292489636,
+        -0.048826735583256085,
+        0.6808666622808021,
+        0.8188083141691584,
+        -0.08761505466994618,
+        0.6831771458330115,
+        -0.8107504177913055,
+        0.5363079484221633,
+        0.7512127631254014,
+        -0.00452500805851629,
+        -0.10553629064400526,
+        -0.6476696736103901,
+        0.9392109982955436,
+        -0.11270560422482169,
+        -0.6514477709930131,
+        -0.9380091963517393,
+        -6.296467229438826,
+        -4.172848912544041,
+        -0.005461707718026939,
+        6.672588918498785,
+        4.54137997050448,
+        0.0003091183599877199
+      ],
+      "max_richardson_refinement_ev_angstrom": 3.096395263801899e-08,
+      "max_fine_vs_richardson_ev_angstrom": 1.5864627584960544e-06,
+      "max_pinned_gradient_vs_richardson_ev_angstrom": 2.123337790038704e-07
+    },
     "ch2": {
       "samples": [
         {

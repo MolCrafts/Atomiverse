@@ -307,6 +307,20 @@ TEST(NDDOSolver, CommitStagedDensityHonorsDiscardAndFailedRebuild) {
     EXPECT_FALSE(solver.built());
 }
 
+TEST(NDDOSolver, StageDensityRejectsUnconvergedReplacement) {
+    auto frame = make_h2_frame();
+    NDDOSolver solver{NDDOConfig{.multiplicity = 3}};
+    solver.build(frame);
+    solver.scf_prepare(frame);
+    solver.result().converged = true;
+    solver.commit_density();
+
+    frame.span(kAtom_x)[1] += 0.05;
+    solver.scf_prepare(frame);
+    EXPECT_THROW(solver.stage_density(), std::runtime_error);
+    EXPECT_TRUE(solver.has_density());
+}
+
 TEST(NDDOSolver, ScfCheckCancelsOneElectronSelfInteraction) {
     cpu::Frame atom(1);
     atom.span(kAtom_atomic_number)[0] = 1;

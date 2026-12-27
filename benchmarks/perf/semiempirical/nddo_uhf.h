@@ -15,7 +15,8 @@ void measure(Session& s) {
     if (groups < 1 || groups > (std::numeric_limits<int>::max() - 10) / 6)
         throw UsageError(
             "expected a positive methylene count within the AO index range");
-    cpu::Frame frame(4 + 3 * groups);
+    const bool peroxy = s.variant().starts_with("peroxy-");
+    cpu::Frame frame(4 + 3 * groups + peroxy);
     int i = 0;
     auto atom = [&](int z, double mass, double x, double y, double height) {
         frame.span(kAtom_atomic_number)[i] = z;
@@ -35,24 +36,25 @@ void measure(Session& s) {
             atom(1, 1.008, x, j % 2 ? 1.515 : -.63, z);
     }
     atom(8, 15.999, groups * 1.252 + 1.17, groups % 2 ? .058 : .827, 0);
+    if (peroxy)
+        atom(8, 15.999, groups * 1.252 + 2.34, groups % 2 ? .885 : 0, 0);
     cpu::semiempirical::AM1 reference(0, 2, 1000, 1e-10, 1e-12);
     const auto& twin = reference.forces(frame);
     std::unique_ptr<Method> method;
-    const bool cold = s.variant() == "cold";
+    const bool cold = s.variant().ends_with("cold");
     auto call = [&] {
         if (cold || !method)
             method = std::make_unique<Method>(0, 2, 1000, 1e-10, 1e-12);
         method->forces(frame);
     };
     call();
-    nddo_water::check_twin(
-        s, method->last_result(), twin,
-        "aminoalkoxy doublet, fresh CPU AM1 at the same geometry");
+    nddo_water::check_twin(s, method->last_result(), twin,
+                           "doublet, fresh CPU AM1 at the same geometry");
     s.warmup(call);
     s.measure(1, "call", call);
     const auto& result = method->last_result();
     nddo_water::check_publication(result, frame);
     s.metric("scf_iterations", result.iterations, "count");
-    s.metric("orbitals", 10 + 6 * groups, "count");
+    s.metric("orbitals", 10 + 6 * groups + 4 * peroxy, "count");
 }
 } // namespace atv_perf::nddo_uhf
