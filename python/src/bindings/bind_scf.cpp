@@ -278,7 +278,9 @@ void bind_single_point(
         .def_prop_rw(
             "level_shift",
             [](const Handle& self) { return self.method.level_shift; },
-            [](Handle& self, double value) { self.method.level_shift = value; })
+            [](Handle& self, double value) { self.method.level_shift = value; },
+            "Virtual level shift [Hartree] after Fock mixing. RHF skips "
+            "magnitudes at or below 1e-4 and reports the physical energy.")
         .def_prop_rw(
             "max_memory_mb",
             [](const Handle& self) { return self.method.max_memory_mb; },

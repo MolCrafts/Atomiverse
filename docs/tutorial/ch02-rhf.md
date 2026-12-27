@@ -255,44 +255,58 @@ for depth, start in [(2, 1), (8, 4)]:
 attacks the oscillation mechanism directly. Shifting the Fock matrix by
 
 $$ F' = F + \lambda\,(S - S\,D_\mathrm{occ}\,S), \qquad
-   D_\mathrm{occ} = C_\mathrm{occ} C_\mathrm{occ}^\mathrm{T}, $$
+   D_\mathrm{occ} = P/2, $$
 
-raises every **virtual** orbital eigenvalue by exactly $\lambda$ (Hartree)
-while leaving the occupied ones untouched — the widened gap suppresses
-occupied/virtual swapping. Atomiverse extrapolates the *unshifted* Fock with DIIS,
-then applies the level shift before diagonalization. Two consequences follow. The converged **energy**
-is $\lambda$-invariant (measured $|E_{\lambda=0.5} - E_{\lambda=0}| <
-10^{-9}$ Hartree on H₂O/6-31G; PySCF itself shows $2.8\times10^{-14}$), and
-after convergence one extra $\lambda = 0$ diagonalization removes the $+
-\lambda$ pollution from the reported virtual energies (final
-$\max_i|\Delta\varepsilon_i| \le 10^{-6}$ Hartree; PySCF measures
-$2.5\times10^{-7}$).
+uses the spin-summed RHF density $P$. For $S$-orthonormal occupied orbitals,
+$P/2 = C_\mathrm{occ} C_\mathrm{occ}^\mathrm{T}$. The correction vanishes on
+those orbitals and acts as $\lambda S$ on their virtual complement.
+**Only when the occupied space is invariant under the Fock operator** does
+this leave occupied eigenvalues unchanged and raise every virtual eigenvalue
+by exactly $\lambda$. Earlier in SCF it can change which orbitals are occupied.
 
-**A hard case you can reproduce.** Stretch both O–H bonds of water to
-$1.7$ Å (6-31G RHF) and strip away every crutch: `init_guess = Hcore`,
-`use_diis = false`, `damping_factor = 0`. The bare iteration oscillates
-about $4.5$ Hartree above the true energy and is still not converged after
-100 iterations. Setting only `level_shift = 0.5` rescues it — convergence in
-**57 iterations** to the same energy a DIIS reference run reaches in 15
-($-75.6750348$ Hartree, agreement $< 10^{-8}$). The scan shows the
-practitioner's trade-off: $\lambda = 0.3$ needs 52 iterations, $0.5$ needs
-57, $1.0$ needs 105, $2.0$ needs 145 — too small fails to stabilize, too
-large over-damps and crawls.
+When DIIS is active, it extrapolates the unshifted Fock matrix. Atomiverse
+then applies the level shift before diagonalization. While DIIS is inactive,
+damping mixes the density obtained from diagonalization with the previous
+density. RHF skips shifts with $|\lambda| \le 10^{-4}$ Ha.
+A positive shift can suppress oscillations but can also slow convergence.
+Try 0.5 Ha on water with a core Hamiltonian guess.
 
-**Practice (Jensen's rule of thumb).** Start with the defaults (MINAO guess
-+ DIIS). If SCF oscillates, add a level shift of $0.3$–$1.0$ Hartree to
-stabilize the early iterations, and let DIIS finish the job; for pathological
-cases combine a modest shift with damping. Remember that a level shift
-slows terminal convergence — it is a stabilizer, not an accelerator — and
-always check the *de-shifted* orbital energies, never the shifted ones.
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
 
-<!-- Every number in this section (the 1e-9 energy invariance, the 1e-6
-     de-shift bound, the 100-iteration divergence, λ=0.5 → 57 iterations,
-     the λ scan 52/57/105/145, and the <1e-8 DIIS-reference agreement) is
-     regression-locked by tests/cpu/scf/test_level_shift.cpp
-     (test_cpu_scf_level_shift) and the apply_level_shift unit tests in
-     tests/cpu/scf/test_accelerators.cpp. Change one side only in lockstep
-     with the other. -->
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200)
+rhf.init_guess = "hcore"
+rhf.conv_tol_grad = 1e-8
+rhf.damping = 0.0
+rhf.diis_space = 8
+rhf.diis_start_cycle = 1
+rhf.level_shift = 0.5  # Hartree
+rhf.run(frame)
+assert rhf.converged()
+print(rhf.iterations(), rhf.energy())  # total energy in Hartree
+```
+
+For this geometry, shifts of 0, 0.5 and 2 Ha converge to the same state
+within $10^{-9}$ Ha (about $-75.98397447$ Ha). Different initial guesses
+or shifts can lead to different stationary states. After convergence the
+solver diagonalizes the physical Fock again to report unshifted orbital
+energies. The first update is a better way to see the shift in action.
+With `max_iter=2`, the 6-31G energies for the three shifts are approximately
+$-70.8278$, $-73.5396$ and $-74.9856$ Ha respectively. These are
+unconverged energies.
 
 ## Practice plan
 
