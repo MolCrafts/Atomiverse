@@ -89,18 +89,32 @@ def roadmap_markdown(bundle: Bundle, chapter: str | None = None) -> str:
             grouped.setdefault(state["capability_id"], {})[state["backend"]] = state
     if not grouped:
         raise ValueError("no benchmark catalog entries map to this roadmap chapter")
-    lines = [f"Campaign `{bundle.campaign_id}`; profile `{bundle.profile}`; tier `{bundle.tier}`.", "",
-             "Numerical acceptance and roadmap qualification are separate. A local dirty or "
-             "unverified build cannot promote ✓/⚡. Unmigrated capabilities retain explicit gaps.", "",
-             "| Capability ID | Capability | CPU | CUDA | Evidence |",
-             "| --- | --- | :---: | :---: | --- |"]
+    lines = [f"Campaign `{bundle.campaign_id}`; profile `{bundle.profile}`; tier `{bundle.tier}`.", ""]
+    if any(state["mark"] in ("✓", "⚡") for entries in grouped.values() for state in entries.values()):
+        receipt = bundle.protocol["build_receipt"]
+        lines.extend([
+            f"Verified clean build from commit `{bundle.source['commit']}`.",
+            f"Source tree SHA-256 `{receipt['source_tree_sha256']}`.",
+            f"Binary SHA-256 `{receipt['binary_sha256']}`.",
+            "",
+        ])
+    lines.extend([
+        "Numerical acceptance and roadmap qualification are separate. A local dirty or "
+        "unverified build cannot promote ✓/⚡. Unmigrated capabilities retain explicit gaps.", "",
+        "| Capability ID | Capability | CPU | CUDA | Evidence |",
+        "| --- | --- | :---: | :---: | --- |"])
+    cuda_in_scope = any(p.role == "atv" and p.backend == "cuda"
+                        for row in bundle.rows for p in row.participants)
     for capability_id, entries in grouped.items():
         cpu, gpu = entries["cpu"], entries["cuda"]
         evidence = "CPU numerical pass" if cpu["numerical_pass"] else "CPU numerical coverage pending"
-        evidence += "; CUDA numerical pass" if gpu["numerical_pass"] else "; CUDA numerical coverage pending"
+        if cuda_in_scope:
+            evidence += "; CUDA numerical pass" if gpu["numerical_pass"] else "; CUDA numerical coverage pending"
+        elif gpu["mark"] != "○":
+            evidence += "; CUDA outside this campaign"
         if cpu["reason"] != "complete evidence":
             evidence += "; " + cpu["reason"]
-        if gpu["reason"] not in ("complete evidence", "not implemented", cpu["reason"]):
+        if cuda_in_scope and gpu["reason"] not in ("complete evidence", "not implemented", cpu["reason"]):
             evidence += "; " + gpu["reason"]
         fields = [f"`{capability_id}`", cpu["label"], cpu["mark"], gpu["mark"], evidence]
         lines.append("| " + " | ".join(f.replace("|", "\\|").replace("\n", " ") for f in fields) + " |")

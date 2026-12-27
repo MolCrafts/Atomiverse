@@ -57,6 +57,7 @@ namespace scf {
 
 struct RhfLoopState;
 class MP2;
+template <class Method>
 class CCSD;
 class SelectedCI;
 class ADC;
@@ -68,6 +69,8 @@ template <class Method>
 class TDA;
 template <class Method>
 class DirectRPA;
+template <class Method>
+class TDHF;
 template <class Method>
 class FCI;
 
@@ -228,7 +231,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     friend class RTTDHF;
     using AfterSCF = std::function<void(const SCFWorkspace&)>;
     void run_(cpu::Frame& frame, const AfterSCF& after);
-    friend class CCSD;
+    friend class CCSD<RHF>;
     friend class internal::EspFit;
     friend class SelectedCI;
     friend class ADC;
@@ -236,6 +239,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
                        internal::EspFit* esp = nullptr);
     friend class TDA<RHF>;
     friend class DirectRPA<RHF>;
+    friend class TDHF<RHF>;
     const SCFWorkspace& reference_() const;
     friend class FCI<RHF>;
     /// @brief Seed nuclear Z from a host Frame (path select before upload).

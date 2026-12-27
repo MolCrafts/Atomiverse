@@ -1,9 +1,11 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA SCF methods.
+#include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
 #include "bind_rt_td.h"
+#include "bind_uccsd.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "xc_names.h"
@@ -181,6 +183,8 @@ void bind_cuda_scf(nb::module_& m) {
             return self.method.n_beta;
         });
     bind_method(uhf);
+    bind_uccsd<ATV::cuda::scf::CCSD<UHF>, CudaHfHandle<UHF>,
+               CudaHfHandle<UHF>::require_local>(m, "CudaUCCSD");
 
     using ATV::cuda::scf::RKS;
     nb::class_<CudaHfHandle<RKS>> rks(

@@ -18,6 +18,7 @@ SPEC = Method(
                 "PBEsol",
                 "RevPBE",
                 "RPBE",
+                "PW86PBE",
                 "BLYP",
                 "B3LYP",
                 "PBE0",
@@ -30,14 +31,16 @@ SPEC = Method(
         ],
         *[
             row("RKS", xc, "forces", ["water_asymmetric"])
-            for xc in ["PBEsol", "RevPBE", "RPBE"]
+            for xc in ["PBEsol", "RevPBE", "RPBE", "PW86PBE"]
         ],
         *[
             row(
                 "RKS",
                 xc,
                 task,
-                ["water", "water_asymmetric"] if task == "forces" else ["water"],
+                ["water", "water_asymmetric"]
+                if task == "forces"
+                else (["water", "water_chain16"] if xc == "PBE0" else ["water"]),
                 basis="def2-SVP",
             )
             for xc in ["PBE", "PBE0", "CAMB3LYP"]
