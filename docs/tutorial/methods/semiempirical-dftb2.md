@@ -841,3 +841,40 @@ Not a DFTB+ digit match. `perf_exempt: true`.
   (collinear spin-DFTB / DFTB+ spin constants)
 - DFTB.org / dftbparams mio-1-1 and 3ob-3-1; DFTB+ 24.1
 - Roadmap: [`docs/roadmap/semiempirical.md`](../../roadmap/semiempirical.md) §2
+
+## Electronic temperature
+
+For a stretched molecule, the frontier levels can be close enough that both
+contribute to the density. Set the electronic temperature in kelvin when
+constructing the method. This temperature stays fixed during the solve and
+does not thermostat the nuclei.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame({"atoms": {
+    "atomic_number": np.ones(2, dtype=np.uint32),
+    "x": np.array([0., 2.1]), "y": np.zeros(2), "z": np.zeros(2),
+}})
+frame.box = molpy.Box.cube(20.)
+frame.meta["units_style"] = "electronic"
+d = av.DFTB2(av.DftbSkSet.mio, electronic_temperature=3000.)
+d.boundary = av.DftbBoundary.cluster
+d.scc_tol = 1e-12
+forces = d.forces(frame)
+print(d.occupations, d.electron_count, d.entropy)
+print(d.internal_energy, d.last_energy(), frame.meta["energy"])
+```
+
+The default 0 K retains integer filling. Positive temperatures require an
+even electron count, singlet multiplicity, cluster boundary and Γ sampling.
+Use mio or neutral threeob. Periodic dispersion, shell spin, +U and TD-DFTB
+are incompatible with thermal filling. Molecular D3 contributes equally to
+both energies. Restricted Γ occupations include both spins and sum to
+`electron_count`. Entropy is in units of Boltzmann's constant.
+`internal_energy` reports U in eV and `last_energy()` reports F = U − TS in
+eV. Both `run` and `forces` publish F in Frame units and gross atomic charges
+in electrons. Forces are the negative gradient of F at fixed temperature
+and electron count.

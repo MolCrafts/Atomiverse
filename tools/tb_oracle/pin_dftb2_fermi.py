@@ -7,7 +7,10 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 
-from pin_dftb2_k import BOHR, digest, tagged
+if __package__:
+    from .pin_dftb2_k import BOHR, digest, tagged
+else:
+    from pin_dftb2_k import BOHR, digest, tagged
 
 DECK = Path(__file__).parent / "inputs/dftbplus/fermi/molecule.hsd"
 CASES = [
@@ -17,12 +20,8 @@ CASES = [
 ]
 
 
-def solve(args, sk, width, symbols, xyz):
-    directory = getattr(args, sk + "_dir").resolve()
+def input_deck(directory, width, symbols, xyz):
     types = sorted(set(symbols))
-    files = [directory / f"{a}-{b}.skf" for a in types for b in types]
-    n = len(symbols)
-    m = n + 3 * symbols.count("O")
     geometry = [
         str(types.index(sym) + 1) + " " + " ".join(str(x / BOHR) for x in r)
         for sym, r in zip(symbols, xyz, strict=True)
@@ -32,11 +31,20 @@ def solve(args, sk, width, symbols, xyz):
     )
     if "O" not in types:
         deck = deck.replace('    O = "p"', "")
+    return deck.replace("TYPES", " ".join(json.dumps(t) for t in types)).replace(
+        "COORDS", "\n".join(geometry)
+    )
+
+
+def solve(args, sk, width, symbols, xyz):
+    directory = getattr(args, sk + "_dir").resolve()
+    types = sorted(set(symbols))
+    files = [directory / f"{a}-{b}.skf" for a in types for b in types]
+    n = len(symbols)
+    m = n + 3 * symbols.count("O")
     with TemporaryDirectory(dir=args.scratch) as tmp:
         work = Path(tmp)
-        deck = deck.replace("TYPES", " ".join(json.dumps(t) for t in types)).replace(
-            "COORDS", "\n".join(geometry)
-        )
+        deck = input_deck(directory, width, symbols, xyz)
         (work / "dftb_in.hsd").write_text(deck)
         out = subprocess.check_output([args.executable.resolve()], cwd=work, text=True)
         details = (work / "detailed.out").read_text()

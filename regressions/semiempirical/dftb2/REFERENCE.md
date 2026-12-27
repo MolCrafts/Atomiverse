@@ -1479,3 +1479,39 @@ one must fail the absolute 1e−5 eV/Å³ bound. Apply that bound to all nine
 entries, 1e−5 eV/Å to each force component and 1e−6 eV to each energy
 from `forces`, `stress` and simultaneous `Evaluate` as applicable. Require
 SCC residual ≤ 1e−11 e and maximum absolute charge transfer above 0.1 e.
+
+## Restricted molecular Fermi filling
+
+Reproduce `fermi.jsonl` with DFTB+ 26.1 and the original licensed mio-1-1
+and 3ob-3-1 directories. The pin records SHA-256 digests for each ordered
+pair and the HSD template. Positions in the record are Å. The deck supplies
+Bohr directly using 0.529177210903 Å per Bohr to avoid the independent
+GenFormat conversion. The width is kBT in Ha, with SCC tolerance 1e-12 e
+and a 200 iteration limit.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+python tools/tb_oracle/pin_dftb2_fermi.py --executable "$(command -v dftb+)" \
+  --mio-dir "$SK_MIO" --threeob-dir "$SK_3OB" --scratch "$TMPDIR" \
+  --output regressions/semiempirical/dftb2/fermi.jsonl
+python regressions/semiempirical/dftb2/fermi.py
+PYTHONPATH=. python benchmarks/compare/dftb2-fermi/time_forces.py --mio-dir "$SK_MIO"
+```
+
+DFTB+ `dftb/etemp.F90` (`Efilling`, `electronCount`, `electronFill`) and
+`dftbplus/main.F90` (`getFillingsAndBandEnergies`, `getMullikenPopulation`)
+define the spin factors. Each SCC diagonalization uses the same factored
+overlap. A bracketed Newton solve enforces Σn = N with n = 2f, summing
+deviations from integer filling. P = C diag(n) Cᵀ supplies diag(PS) in
+quadratic time. As in `dftb/densitymatrix.F90`, the gradient also uses
+W = C diag(nε) Cᵀ. The density products cost O(M²a) for M basis functions
+and a active columns. W uses signed weights and is formed once after SCC.
+At fixed N, the occupation term in dU cancels T dS. The Frame publishes
+F = Tr(PH⁰) + ΔqᵀγΔq/2 + Erep − TS, plus optional molecular dispersion.
+
+The stretched H₂ and asymmetric water pins exercise fractional occupations.
+The short H₂ bond controls zero temperature. Compare `results.tag` Mermin
+energy and `detailed.out` total energy and TS to 1e-8 Ha each, S/kB to
+1e-8 divided by the positive width (exact zero at 0 K), every tagged
+occupation, gross charge and electron count to 1e-8 e and every signed
+force component to 1e-7 Ha/Bohr. Substituting U for F must fail on stretched H₂.
