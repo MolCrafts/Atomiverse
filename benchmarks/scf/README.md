@@ -13,8 +13,9 @@ The native C++ HF diagnostic (the `atv_perf` case `scf.hf-cpu` and
 
 Run from the repository root with Python 3.12 or later, NumPy, SciPy, PySCF,
 threadpoolctl, Pydantic and the Atomiverse native extension. Frame exchange needs
-the **published `molcrafts-molpy` 0.20.0 wheel** (`import molpy`); the distribution
-name is not `molpy`. Rebuild the extension against the compatible molpy interface.
+the **published `molcrafts-molpy` 0.20.0 wheel** (`import molpy`) to reproduce
+the benchmark snapshot. Build the extension with `ATV_MOLPY_PATH` pointing to
+the same molpy checkout that produced the wheel.
 An older extension missing the public controls is reported as a binding gap.
 
 CPU participants use `atomiverse.scf.RHF`, `UHF`, `ROHF` and `GHF` with the public
@@ -246,10 +247,42 @@ XC-density transformation needed by analytic gradients.
 The PBEsol, revPBE and RPBE rows cover only the declared STO-3G molecules.
 
 Each observation constructs and releases a fresh solver, molecule and grid.
-Gaussian CUDA KS is explicitly unavailable in this matrix; CUDA PW and GPW
-have different representations and require their own validation. This command
+Consult the [DFT roadmap](../../docs/roadmap/dft.md) for backend coverage.
+PW and GPW use different representations and require their own validation. This command
 records numerical acceptance and diagnostic timings; it does not qualify a
 performance ratio or replace the remaining DFT roadmap gaps.
+
+### Molecular PBE0
+
+Select `xc="PBE0"` on `atomiverse.scf.RKS` or `UKS`. The following example
+runs the eight [archived PBE0 rows](../../regressions/scf/pbe0/REFERENCE.md)
+from a clean checkout with a configured HF and Python build. Set `BUILD`
+to its CMake directory and put the matching Python package and extension
+on the import path. For this source replay, build the `molcrafts-molpy` wheel
+from the checkout selected by `ATV_MOLPY_PATH`. CI pins that checkout in
+`.github/ci.toml`. Use a fresh output directory for each run.
+
+```sh
+python -m benchmarks attest-build --build-dir "$BUILD" --out build/pbe0-receipt.json
+python - <<'PY'
+from pathlib import Path
+from benchmarks.framework.execution import run_campaign
+from benchmarks.scf.bench_rks import SPEC as rks
+from benchmarks.scf.bench_uks import SPEC as uks
+
+methods = [m.model_copy(update={"rows": [r for r in m.rows if r.model["xc"] == "PBE0"]})
+           for m in (rks, uks)]
+result = run_campaign(methods, tier="acceptance", repeats=1, warmup=0,
+                      threads=1, timeout=300, root=Path.cwd(), out=Path("build/pbe0"),
+                      build_receipt=Path("build/pbe0-receipt.json"))
+native = [c for c in result.cells if c.participant_id == "atv.cpu"]
+assert len(native) == 14 and all(c.numerical == "pass" for c in native)
+PY
+```
+
+Each energy observation calls `run(frame)`. Each force observation calls
+`forces(frame)` on a fresh solver and converts eV/Å to Ha/Bohr. These
+checks cover the two declared bases and geometries only.
 
 ## RHF CIS
 

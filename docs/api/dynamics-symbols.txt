@@ -40,6 +40,7 @@
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::path::Dimer
+::: ATV::cpu::path::HRemd
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Remd
 ::: ATV::cpu::PimInducedDipole
