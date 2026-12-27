@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/potentials/angle_charmm.h"
 #include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "atomiverse/cpu/potentials/sw.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "damped_coulomb_setters.h"
 #include "radial_setters.h"
@@ -71,6 +72,27 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    using SW = cpu::StillingerWeber;
+    nb::class_<SW>(
+        m, "StillingerWeber",
+        "Stillinger-Weber for Evaluate in metal units. Si treats all atoms as "
+        "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
+        "Set threebody=False for the pair term alone.")
+        .def(
+            "__init__",
+            [](SW* self, const std::string& name, bool threebody) {
+                if (name == "Si")
+                    new (self) SW{cpu::SWPotential{molrs::Element::Si,
+                                                   "stillinger-weber"},
+                                  threebody};
+                else
+                    new (self) SW{name, threebody};
+            },
+            nb::arg("name"), nb::arg("threebody") = true)
+        .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const SW&) { return "cpu"; });
+
     using Gb = cpu::GbObc2;
     auto gb = nb::class_<Gb>(
         m, "GbObc2",
