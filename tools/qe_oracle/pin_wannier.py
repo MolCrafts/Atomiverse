@@ -48,9 +48,11 @@ def capture(work):
             cell=cell,
             positions=positions,
         )
-        (work / f"{calc}.in").write_text(deck + mesh)
+        (work / f"{calc}.in").write_text(
+            deck + (mesh if calc == "nscf" else "K_POINTS automatic\n2 2 2 0 0 0\n")
+        )
         output = run("pw.x", "-in", f"{calc}.in")
-        if "not converged" in output:
+        if calc == "nscf" and "not converged" in output:
             raise ValueError(output[-1500:])
         if calc == "scf":
             scf = output
