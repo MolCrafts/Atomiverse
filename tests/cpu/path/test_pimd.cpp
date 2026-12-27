@@ -107,3 +107,17 @@ TEST(Pimd, RunRejectsChangedPileStepOrSeed) {
     ++pimd.seed;
     EXPECT_THROW(pimd.run(f, 1), std::invalid_argument);
 }
+
+TEST(Pimd, RunPreservesPileTrajectoryAcrossBlockBoundaries) {
+    auto whole = free_particle();
+    auto split = whole;
+    cpu::path::Pimd a(5, .75, .007, 3, 42), b(5, .75, .007, 1, 42);
+    a.set_local_pile(.04);
+    b.set_local_pile(.04);
+    a.run(whole, 2);
+    b.run(split, 1);
+    b.run(split, 5);
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        EXPECT_EQ(whole.span(key)[0], split.span(key)[0]);
+    EXPECT_EQ(a.radius_of_gyration_sq(), b.radius_of_gyration_sq());
+}
