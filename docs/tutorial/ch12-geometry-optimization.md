@@ -146,7 +146,9 @@ its gradient and curvature tolerances even at zero moves. Match the Frame
 units and run locally with the search's force callback alone. Additional
 Minimize evaluators, phase registrations and criteria are unsupported.
 
-Each call receives an isolated Frame. Write fresh energy and all three
+The callback receives one private Frame reused throughout the run. Copy it
+inside the callback if you need a snapshot. Leave input fields unchanged.
+Write fresh energy and all three
 physical force columns in its units, preserving positions and atom order.
 The last accepted point retains the physical forces, including reactions.
 Set `atoms.fixed` to 1 for a whole anchor. For individual axes add a

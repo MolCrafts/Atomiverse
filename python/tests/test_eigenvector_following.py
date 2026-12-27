@@ -35,8 +35,16 @@ def test_run_projects_both_masks_and_exports_reactions():
     frame = geometry()
     freeze(frame, [2], 1)
 
+    images = []
+
     def force(image):
+        images.append(image)
+        assert image is not frame
+        assert "stress" not in image.meta
+        assert np.isnan(image.meta["energy"])
         atoms = image["atoms"]
+        for key in ("fx", "fy", "fz"):
+            assert np.isnan(atoms[key]).all()
         image.meta["energy"] = 2.0
         image.meta["stress"] = [1.0] * 6
         for key in "xyz":
@@ -48,6 +56,7 @@ def test_run_projects_both_masks_and_exports_reactions():
     method = EigenvectorFollowing()
     method.set_force_fn(force)
     assert method.run(frame, 0) == 0
+    assert len(images) > 1 and all(image is images[0] for image in images)
     assert method.converged
     assert method.spectrum == pytest.approx([-2, 2])
     np.testing.assert_array_equal(frame["atoms"]["fy"], [-2, 7])

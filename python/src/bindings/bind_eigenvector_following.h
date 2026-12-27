@@ -4,7 +4,6 @@
 #include "atomiverse/cpu/path/internal/eigenvector_following.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
-#include <limits>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -46,24 +45,25 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
                    != units)
             throw std::invalid_argument(
                 "Match Minimize units to the Frame for EigenvectorFollowing");
-        auto prototype = input.attr("copy")();
-        auto base = borrow_molpy_frame(prototype);
+        auto image = input.attr("copy")();
+        auto ref = borrow_molpy_frame(image);
+        nb::object meta = image.attr("meta");
+        const bool tagged = has_molpy_column(*src, "atoms", "tag");
         const auto n = static_cast<size_t>(frame.nlocal());
-        std::vector<double> buffer(n, std::numeric_limits<double>::quiet_NaN());
-        prototype.attr("meta")["energy"] = buffer.front();
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            molrs::frame_set_column_f64(*base, key.block, key.key,
-                                        {buffer.data(), n});
-        const bool tagged = has_molpy_column(*base, "atoms", "tag");
+        std::vector<double> buffer(n);
         set_force_fn([&, callback = fn](cpu::Frame& f) {
-            auto copy = prototype.attr("copy")();
-            auto ref = borrow_molpy_frame(copy);
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            // Step::evaluate poisons energy and forces before every probe.
+            meta["energy"] = f.meta.get(kEnergy);
+            if (nb::cast<bool>(meta.attr("__contains__")("stress")))
+                meta.attr("__delitem__")("stress");
+            f.meta.get(kStress) = frame.meta.get(kStress);
+            for (auto key :
+                 {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
                 std::copy_n(f.span(key).data(), n, buffer.data());
                 molrs::frame_set_column_f64(*ref, key.block, key.key,
                                             {buffer.data(), n});
             }
-            callback(copy);
+            callback(image);
             if (tagged != has_molpy_column(*ref, "atoms", "tag"))
                 throw std::invalid_argument("Evaluator changed atom tags");
             if (tagged) {
@@ -75,11 +75,11 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
                         "Evaluator changed atom tags or order");
             }
             for (auto key : {"type_id", "atomic_number"}) {
-                const bool present = has_molpy_column(*base, "atoms", key);
+                const bool present = has_molpy_column(*src, "atoms", key);
                 if (present != has_molpy_column(*ref, "atoms", key)
                     || (present
                         && !std::ranges::equal(
-                            molrs::frame_column_u64(*base, "atoms", key),
+                            molrs::frame_column_u64(*src, "atoms", key),
                             molrs::frame_column_u64(*ref, "atoms", key))))
                     throw std::invalid_argument(
                         "Evaluator changed atom identities");
@@ -91,11 +91,9 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
                                    f.span(key).data()))
                     throw std::invalid_argument("Evaluator moved atoms");
             }
-            if (nb::cast<bool>(
-                    copy.attr("meta").attr("__contains__")("stress")))
-                f.meta.get(kStress) =
-                    nb::cast<MetaF64x6>(copy.attr("meta")["stress"]);
-            f.meta.get(kEnergy) = nb::cast<double>(copy.attr("meta")["energy"]);
+            if (nb::cast<bool>(meta.attr("__contains__")("stress")))
+                f.meta.get(kStress) = nb::cast<MetaF64x6>(meta["stress"]);
+            f.meta.get(kEnergy) = nb::cast<double>(meta["energy"]);
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
                 auto values = molrs::frame_column_f64(*ref, key.block, key.key);
                 if (values.size() != n)
@@ -134,7 +132,8 @@ inline void bind_eigenvector_following(nb::module_& m) {
                 self.attr("_force_fn") = std::move(fn);
             },
             nb::arg("fn"),
-            "Write energy and physical fx, fy, fz on each isolated Frame.")
+            "Write energy and physical fx, fy, fz on every call. The private "
+            "Frame is reused within a run.")
         .def(
             "run",
             [](nb::object self, nb::object frame, ATV::BigInt budget) {
