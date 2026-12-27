@@ -374,7 +374,7 @@ NB_MODULE(_atomiverse, m) {
                 std::vector<View> owners;
                 ATV::cpu::internal::AtomViews views;
                 if (self.qm_mask
-                    || (has_molpy_column(*frame, "atoms", "x")
+                    || (molrs::frame_has_block(*frame, "atoms")
                         && obj.type().is(
                             nb::module_::import_("molpy").attr("Frame")))) {
                     nb::object atoms = obj["atoms"];
