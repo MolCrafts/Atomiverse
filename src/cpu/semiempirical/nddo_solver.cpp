@@ -426,11 +426,32 @@ NDDOSolver::compute_forces(cpu::Frame& frame) try {
     const NDDODensityInput input{n, n, system_.n_beta, 2., system_.n_beta};
     const auto* projector = &scf_density_;
     std::vector<double> trial, spin, fock;
+    // In the s/p model the attraction to B is -Z_B (ij|ss_B).
+    // Contract it with the Coulomb density before summing distant pairs.
+    // Restore the on-site J[Z] once since build_cached uses P-Z there too.
+    auto core = scf_hcore_;
+    std::vector<double> nuclear(packed_size), zero(packed_size);
+    for (const auto& a : system_.atoms) {
+        nuclear[packed_index(a.first_ao, a.first_ao)] = a.core_charge;
+        for (int i = a.first_ao; i <= a.last_ao; ++i)
+            for (int j = a.first_ao; j <= i; ++j)
+                core[packed_index(i, j)] =
+                    i != j ? 0.
+                           : (i == a.first_ao ? a.params->uss : a.params->upp);
+    }
+    core = fock_builder_.add_one_center(system_, core, nuclear, zero);
+    auto charge = scf_density_;
+    spin = scf_spin_;
     double previous = 1.e-5;
     for (int step = 0; step < 24; ++step) {
+        for (const auto& a : system_.atoms)
+            charge[packed_index(a.first_ao, a.first_ao)] -= a.core_charge;
+        fock = fock_builder_.has_two_center_cache(system_)
+                   ? fock_builder_.build_cached(system_, core, charge, spin)
+                   : fock_builder_.build(system_, scf_x_, scf_y_, scf_z_, core,
+                                         charge, spin);
         if (!diagonalizer_.pseudo_diagonalize_packed(
-                step ? fock : scf_fock_, system_.n_beta, kPseudoDiagMinGapEv,
-                scf_coeff_))
+                fock, system_.n_beta, kPseudoDiagMinGapEv, scf_coeff_))
             break;
         density_builder_.build_packed(scf_coeff_, input, spin);
         const double delta = max_abs_delta(step ? trial : scf_density_, spin);
@@ -445,7 +466,7 @@ NDDOSolver::compute_forces(cpu::Frame& frame) try {
         spin.resize(packed_size);
         for (std::size_t k = 0; k < packed_size; ++k)
             spin[k] = 0.5 * trial[k];
-        fock = build_scf_fock_(trial, spin);
+        charge = trial;
     }
     // Contract all three analytic Cartesian derivatives together.
     const std::array<const StorageReal*, 3> coordinates{

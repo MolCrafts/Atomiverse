@@ -426,16 +426,53 @@ void NddoWorkspace::density(cudaStream_t stream) {
                                    cudaMemcpyDeviceToDevice, stream));
 #endif
 }
+namespace {
+// The nuclear attraction is exactly the ss column of the two-center
+// Coulomb operator times -Z. Sum J[P-Z] before adding the local terms.
+template <bool Initialize>
+__global__ void response_blocks(int n, const NDDOAtom* atoms, double* charge,
+                                double* fock) {
+    const auto& a = atoms[blockIdx.x];
+    const int k = threadIdx.x;
+    if (k >= a.n_orbitals * a.n_orbitals)
+        return;
+    const int i = k % a.n_orbitals, j = k / a.n_orbitals;
+    const int index = (a.first_ao + j) * n + a.first_ao + i;
+    if constexpr (Initialize) {
+        fock[index] = 0.;
+        if (k == 0)
+            charge[index] -= a.core_charge;
+    } else if (i == j) {
+        fock[index] += i == 0 ? a.uss : a.upp;
+    }
+}
+
+} // namespace
 void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream,
                          const double* projector) {
-    if (!projector)
-        projector = p;
-    one_center_fock(n_atoms, n, atoms, h, projector, projector, f, stream, 0.5);
-    two_center_fock(n_atoms, n, atoms,
-                    reinterpret_cast<const double*>(frame.atoms.x),
-                    reinterpret_cast<const double*>(frame.atoms.y),
-                    reinterpret_cast<const double*>(frame.atoms.z), projector,
-                    projector, f, &metrics->pair_error, stream, 0.5);
+    // The projector argument is chosen at capture, independently of device data.
+    if (projector) {
+        const auto bytes = sizeof(double) * n * n;
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(f, h, bytes, cudaMemcpyDeviceToDevice, stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(next, projector, bytes,
+                                       cudaMemcpyDeviceToDevice, stream));
+        response_blocks<true><<<n_atoms, 32, 0, stream>>>(n, atoms, next, f);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    } else {
+        one_center_fock(n_atoms, n, atoms, h, p, p, f, stream, 0.5);
+    }
+    two_center_fock(
+        n_atoms, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
+        reinterpret_cast<const double*>(frame.atoms.y),
+        reinterpret_cast<const double*>(frame.atoms.z), projector ? next : p,
+        projector ? projector : p, f, &metrics->pair_error, stream, 0.5);
+    if (projector) {
+        response_blocks<false><<<n_atoms, 32, 0, stream>>>(n, atoms, next, f);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        one_center_fock(n_atoms, n, atoms, f, projector, projector, f, stream,
+                        0.5);
+    }
 }
 void NddoWorkspace::check(cudaStream_t stream) {
     electronic_energy(n, p, h, f, &metrics->energy, scratch, scratch_bytes,

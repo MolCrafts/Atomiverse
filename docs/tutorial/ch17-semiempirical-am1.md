@@ -191,14 +191,25 @@ electronic state. The parent borrows that same native object.
 ```python
 import atomiverse as av
 
-# frame is an existing molecular Frame with coordinates, elements and masses.
+import molpy
+import numpy as np
+
+frame, atoms = molpy.Frame(), molpy.Block()
+frame.meta["units_style"] = "metal"  # Å, eV
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0., .96, -.24]))
+atoms.insert("y", np.array([0., 0., .93]))
+atoms.insert("z", np.array([0., 0., .10]))
+frame["atoms"] = atoms
+
 method = av.AM1(device="cuda", max_iter=1000,
                 density_tol=1e-10, energy_tol=1e-12)
 force = method.forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
 method.run(frame)            # returns None; overwrites E/q, preserves frame forces
 energy_ev = method.last_result().total_energy_ev
 
-evaluation = av.Evaluate(device="cuda").set_evaluator(method)
+evaluation = av.Evaluate(device="cuda", units="metal").set_evaluator(method)
 evaluation.run(frame)
 ```
 
