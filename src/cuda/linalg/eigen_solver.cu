@@ -63,7 +63,13 @@ __host__ __device__ constexpr int padded_order(int n) {
 /// Grid barriers protect the old diagonal during rotation construction
 /// and separate consecutive rounds. Global scratch holds A and O(n) scalars.
 __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
-                                    double* eig, int n, int* status) {
+                                    double* eig, int n, int* status,
+                                    const int* predicate) {
+    if (predicate && !*predicate) {
+        if (!blockIdx.x && !threadIdx.x)
+            status[0] = status[1] = 0;
+        return;
+    }
     auto grid = cooperative_groups::this_grid();
     using Reduce = cub::BlockReduce<double, kThreads>;
     __shared__ Reduce::TempStorage storage;
@@ -358,7 +364,10 @@ void EigenSolver::build(int n, double* vectors, double* values,
 
 void EigenSolver::launch(int n, const double* matrix, double* vectors,
                          double* values, cudaStream_t stream, int* status,
-                         int* first_error) {
+                         int* first_error, const int* predicate) {
+    if (predicate && (cusolver_handle_ || n_ <= kDenseLimit))
+        throw std::logic_error(
+            "CUDA eigensolver: predicate requires large resident solve");
     if (!n_ || !status || n != n_ || !matrix || !vectors || !values)
         throw std::logic_error(
             "CUDA eigensolver: missing or changed workspace");
@@ -390,7 +399,8 @@ void EigenSolver::launch(int n, const double* matrix, double* vectors,
         launch_jacobi(n, matrix, vectors, values, stream, blocks_,
                       static_cast<double*>(d_work_), status, true);
     } else {
-        void* args[] = {&matrix, &d_work_, &vectors, &values, &n, &status};
+        void* args[] = {&matrix, &d_work_, &vectors,  &values,
+                        &n,      &status,  &predicate};
 #ifdef ATV_GPU_HIP
         ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
             reinterpret_cast<void*>(large_jacobi_kernel), blocks_, kThreads,

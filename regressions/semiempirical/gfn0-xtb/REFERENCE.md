@@ -105,7 +105,7 @@ Repeat the pinned planar water at offsets
 `4 * (i % 4, (i // 4) % 4, i // 16)` Å for zero-based indices 0 through
 255, in O/H/H order. Use an isolated neutral singlet, the xTB command
 above with `--norestart`, and check that all occupations at 300 K are
-zero or two. Both calculations use one diagonalization without SCC.
+zero or two. Each calculation solves one occupied subspace without SCC.
 Compare the xTB internal SCF wall time with the public Python
 `driver.run(frame)` call including Frame exchange.
 
@@ -140,6 +140,21 @@ and \(C=L^{-T}U\). Up to 32 AOs the solver uses sorted batched Jacobi.
 For larger orders the shared CUDA linalg solver distributes disjoint Jacobi
 rotations across a cooperative grid. Sorted eigenvectors stay in the density
 buffer and the input Hamiltonian storage becomes the density workspace.
+
+Above the shared-memory Jacobi limit, only the occupied projector is
+needed. For \(F=L^{-1}HL^{-T}\), seed \(X=(I-F/\|F\|_1)/2\).
+Following Niklasson’s trace-correcting SP2 algorithm, square \(X\) when
+its trace exceeds the occupied count and use \(2X-X^2\) otherwise.
+Both polynomials preserve eigenvalue order on [0,1]. Near the target
+trace alternate the polynomials to control roundoff. After 36 symmetric
+products, require a trace error at most \(10^{-10}\) and each entry of
+\(X^2-X\) within \(2\times10^{-14}\) of zero. Otherwise the device runs
+Jacobi and takes \(X=U_o U_o^T\) from the sorted occupied vectors.
+In either case \(2\mathrm{tr}(FX)\) sums the doubly occupied energies,
+and transforming \(2X\) and \(2FX\) by \(L^{-T}(\cdot)L^{-1}\) gives
+the same densities as xtb’s occupied orbital sums. The products take
+cubic work and quadratic storage.
+
 A second contraction evaluates \(\mathrm{tr}(P\,dH-W\,dS)\) from the
 occupied density and energy-weighted density. The charge and coordination
 derivatives feed the radial contractions. With fixed basis size per atom,

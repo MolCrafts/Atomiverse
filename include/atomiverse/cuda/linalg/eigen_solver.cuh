@@ -28,8 +28,11 @@ class EigenSolver {
                bool allow_readback = false);
     // Read the lower triangle. info holds two per-call device words.
     // Initialize first_error to zero once per run, separately from info.
+    // For large resident solves only, a zero device predicate preserves
+    // vectors and values and clears both status words.
     void launch(int n, const double* matrix, double* vectors, double* values,
-                cudaStream_t stream, int* info, int* first_error = nullptr);
+                cudaStream_t stream, int* info, int* first_error = nullptr,
+                const int* predicate = nullptr);
     void destroy();
     std::size_t device_workspace_bytes() const { return device_work_bytes_; }
 

@@ -105,6 +105,21 @@ TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces) {
         cluster.span(kAtom_tag)[i] = i + 1;
     compare_launch(cluster, 0, true, true);
     compare_launch(cluster, 0, false, true);
+
+    // Cross the shared-memory solver limit with a nonplanar water cluster.
+    cpu::Frame bulk(3 * 40);
+    bulk.box = cpu::Box::cubic(60);
+    for (int i = 0; i < bulk.nlocal(); ++i) {
+        int a = i % 3, k = i / 3;
+        bulk.span(kAtom_tag)[i] = i + 1;
+        bulk.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[a];
+        bulk.span(kAtom_mass)[i] = water.span(kAtom_mass)[a];
+        bulk.span(kAtom_x)[i] = 4 * (k % 4) + water.span(kAtom_x)[a];
+        bulk.span(kAtom_y)[i] = 4 * (k / 4 % 5) + water.span(kAtom_y)[a];
+        bulk.span(kAtom_z)[i] = 4 * (k / 20) + water.span(kAtom_z)[a];
+    }
+    compare_launch(bulk, 0, true, true);
+    compare_launch(bulk, 0, false, true);
 }
 
 TEST(GFN0, OnRetrieveReportsCoincidentAtoms) {

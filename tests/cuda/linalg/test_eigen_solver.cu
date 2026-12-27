@@ -64,7 +64,18 @@ TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange) {
     solver.build(n, vectors, values, nullptr);
     ATV_CUDA_CHECK(cudaMemcpy(data, h.data(), n * n * sizeof(double),
                               cudaMemcpyHostToDevice));
-    solver.launch(n, data, vectors, values, nullptr, info);
+    int* predicate;
+    ATV_CUDA_CHECK(cudaMalloc(&predicate, sizeof(int)));
+    ATV_CUDA_CHECK(cudaMemset(predicate, 0, sizeof(int)));
+    ATV_CUDA_CHECK(cudaMemset(values, 0, n * sizeof(double)));
+    solver.launch(n, data, vectors, values, nullptr, info, nullptr, predicate);
+    double last;
+    ATV_CUDA_CHECK(cudaMemcpy(&last, values + n - 1, sizeof(double),
+                              cudaMemcpyDeviceToHost));
+    EXPECT_EQ(last, 0.);
+    ATV_CUDA_CHECK(cudaMemset(predicate, 1, sizeof(int)));
+    solver.launch(n, data, vectors, values, nullptr, info, nullptr, predicate);
+    ATV_CUDA_CHECK(cudaFree(predicate));
     int status[2];
     ATV_CUDA_CHECK(
         cudaMemcpy(status, info, sizeof(status), cudaMemcpyDeviceToHost));

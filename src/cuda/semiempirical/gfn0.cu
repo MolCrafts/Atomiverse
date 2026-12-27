@@ -6,12 +6,14 @@
 #include "atomiverse/cpu/scf/internal/dftd4_tables.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include <algorithm>
+#include <cub/block/block_reduce.cuh>
 #include <cub/warp/warp_reduce.cuh>
 #include <cublas_v2.h>
 #include <cusolverDn.h>
@@ -31,6 +33,7 @@ struct System {
 
 #include "gfn0_ao.cuh"
 #include "gfn0_pairs.cuh"
+#include "gfn0_projector.cuh"
 
 // D4 also uses PairDistance and the CN constants.
 #include "gfn0_d4.cuh"
@@ -189,7 +192,7 @@ struct GFN0::Workspace {
         double* pointers[] = {s.j, s.jd, s.q, s.qd, s.adj, s.ad, s.overlap};
         batch = allocate(7, pointers);
         pivots = allocate<int>(2 * d);
-        info = allocate<int>(5);
+        info = allocate<int>(6);
         library(cublasCreate(&blas));
         library(cublasSetStream(blas, stream));
         constexpr size_t blas_bytes = 4 << 20;
@@ -253,23 +256,66 @@ struct GFN0::Workspace {
         };
         triangular(CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
         triangular(CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
-        eigen.launch(m, matrices.h, matrices.p, s.eps, stream, info + 3);
-        check_info<<<1, 1, 0, stream>>>(s.error, info + 3, 4);
-        check_info<<<1, 1, 0, stream>>>(s.error, info + 4, 4);
-        // Keep the eigenvectors in place and reuse the input for density.
-        std::swap(matrices.h, matrices.p);
-        if constexpr (Grad)
-            triangular(CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
-        occupied_levels<Grad>
-            <<<((Grad ? m * o : o) + 255) / 256, 256, 0, stream>>>(matrices);
+        if (m > linalg::EigenSolver::jacobi_limit) {
+            static_assert(projection_steps + 2
+                          <= linalg::EigenSolver::jacobi_limit);
+            const int grid = (m * m - 1) / 256 + 1;
+            int* retry = info + 5;
+            ATV_CUDA_CHECK(cudaMemsetAsync(retry, 0, sizeof(int), stream));
+            ATV_CUDA_CHECK(cudaMemsetAsync(
+                s.eps, 0, (projection_steps + 2) * sizeof(double), stream));
+            spectral_bound<<<m, 256, 0, stream>>>(s);
+            seed_density<<<grid, 256, 0, stream>>>(s);
+            auto square = [&](int columns) {
+                library(cublasDsyrk(blas, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_N,
+                                    m, columns, &one, s.p, m, &zero, s.w, m));
+            };
+            for (int step = 0; step <= projection_steps; ++step) {
+                square(m);
+                update_density<<<grid, 256, 0, stream>>>(s, step, retry);
+            }
+            // With a small or vanishing gap SP2 may not separate the frontier.
+            // In that case replace P with sorted vectors, then recover Uo Uo^T.
+            eigen.launch(m, s.h, s.p, s.eps, stream, info + 3, nullptr, retry);
+            check_info<<<1, 1, 0, stream>>>(s.error, info + 3, 4);
+            check_info<<<1, 1, 0, stream>>>(s.error, info + 4, 4);
+            square(o);
+            spin_density<<<grid, 256, 0, stream>>>(s, retry);
+            // W = F P in the orthogonal basis. Its trace is the band energy.
+            const double scale = kGfn0EvToAu;
+            library(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, m, m, m, &scale,
+                                s.h, m, s.p, m, &zero, s.w, m));
+            band_energy<<<(m + 255) / 256, 256, 0, stream>>>(s);
+            if constexpr (Grad) {
+                for (auto matrix : {s.p, s.w}) {
+                    matrices.h = matrix;
+                    triangular(CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
+                    triangular(CUBLAS_SIDE_RIGHT, CUBLAS_OP_N);
+                }
+            }
+        } else {
+            eigen.launch(m, matrices.h, matrices.p, s.eps, stream, info + 3);
+            check_info<<<1, 1, 0, stream>>>(s.error, info + 3, 4);
+            check_info<<<1, 1, 0, stream>>>(s.error, info + 4, 4);
+            // Keep the eigenvectors in place and reuse the input for density.
+            std::swap(matrices.h, matrices.p);
+            if constexpr (Grad)
+                triangular(CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
+            occupied_levels<Grad>
+                <<<((Grad ? m * o : o) + 255) / 256, 256, 0, stream>>>(
+                    matrices);
+            if constexpr (Grad) {
+                // C now occupies H. Recycle the Cholesky storage for W.
+                library(cublasDsyrk(blas, CUBLAS_FILL_MODE_UPPER, CUBLAS_OP_N,
+                                    m, o, &two, matrices.h, m, &zero,
+                                    matrices.p, m));
+                library(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, m, m, o,
+                                    &two, matrices.w, m, matrices.h, m, &zero,
+                                    matrices.overlap, m));
+                matrices.w = matrices.overlap;
+            }
+        }
         if constexpr (Grad) {
-            // C now occupies H. Recycle the Cholesky storage for W.
-            library(cublasDsyrk(blas, CUBLAS_FILL_MODE_UPPER, CUBLAS_OP_N, m, o,
-                                &two, matrices.h, m, &zero, matrices.p, m));
-            library(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, m, m, o, &two,
-                                matrices.w, m, matrices.h, m, &zero,
-                                matrices.overlap, m));
-            matrices.w = matrices.overlap;
             ao_pairs<true><<<orbitals_grid, 128, 0, stream>>>(matrices, ao);
             solve(true, stream);
             pair_response<<<rows, 128, 0, stream>>>(s, pair);
