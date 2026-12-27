@@ -506,6 +506,14 @@ into the two energy fields. This takes \(O(N_s N_k N_{\rm AO}^2)\) work
 and two setup-allocated doubles per tile. Only the DIIS metric uses
 absolute weights.
 
+For multigrid RKS the same descriptors supply the cell densities
+\(D_t = \sum_k w_k \mathrm{Re}(P_k e^{-2\pi i k\cdot t})\).
+Each block handles a tile of one k point's cell matrices. Atomic adds
+combine the signed contributions directly in the real cell stack, so
+one launch covers the mesh without a separate stack for each k point.
+This costs \(O(N_k N_{\rm cells} N_{\rm AO}^2)\) work. The displaced
+two-k-point Si₄ multigrid case exercises this path.
+
 ## Public Python RKS replay
 
 `python_rks.jsonl` records CP2K 2026.2 on the three archived H₂ decks

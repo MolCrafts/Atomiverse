@@ -638,16 +638,18 @@ class ProductMultigridWorkspace {
 };
 
 // D_t = sum_k w_k Re(P_k exp(-2πi k·t)), column-major within each cell.
-__global__ void accumulate_product_density(const double2* density,
+__global__ void accumulate_product_density(const internal::BlochTerm* terms,
                                            const double2* phases, int nn,
-                                           std::size_t count, double weight,
-                                           double* stack) {
-    const auto i =
-        static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+                                           int cells, std::size_t count,
+                                           std::size_t tiles, double* stack) {
+    const auto k = blockIdx.x / tiles;
+    const auto i = (blockIdx.x % tiles) * blockDim.x + threadIdx.x;
     if (i < count) {
-        const double2 p = density[i % nn];
-        const double2 phase = phases[i / nn];
-        stack[i] += weight * (p.x * phase.x - p.y * phase.y);
+        // Multigrid is restricted, so there is one density per k point.
+        const auto term = terms[k];
+        const double2 p = term.density[i % nn];
+        const double2 phase = phases[k * cells + i / nn];
+        atomicAdd(stack + i, term.weight * (p.x * phase.x - p.y * phase.y));
     }
 }
 
@@ -1407,17 +1409,12 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
             check_cuda(cudaMemsetAsync(d_stack.p, 0,
                                        stack_size * sizeof(double), stream),
                        "zero Bloch product density");
-            for (int ik = 0; ik < nk; ++ik) {
-                const auto* phases = d_phases.as<double2>()
-                                     + static_cast<std::size_t>(ik) * ncells;
-                accumulate_product_density<<<(stack_size + block - 1) / block,
-                                             block, 0, stream>>>(
-                    static_cast<const double2*>(kdiis.d_P(ik)), phases,
-                    static_cast<int>(nn), stack_size, weights[ik],
-                    d_stack.as<double>());
-                check_cuda(cudaGetLastError(),
-                           "accumulate Bloch product density");
-            }
+            const auto tiles = (stack_size + block - 1) / block;
+            accumulate_product_density<<<tiles * nk, block, 0, stream>>>(
+                d_terms.as<internal::BlochTerm>(), d_phases.as<double2>(),
+                static_cast<int>(nn), ncells, stack_size, tiles,
+                d_stack.as<double>());
+            check_cuda(cudaGetLastError(), "accumulate Bloch product density");
             e = ks_mg->run(pack, d_stack.as<double>(), dev.d_n_ion, dev.d_v_loc,
                            cfg.eps_default * kProductMassMargin, kxc);
         } else {
