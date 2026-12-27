@@ -29,6 +29,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/dftd4_tables.h"
+#include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 
 namespace ATV {
 namespace cpu {
@@ -282,8 +283,68 @@ void get_ngw(int z, Multiplicity& ngw) {
     }
 }
 
-void set_refalpha_eeq(int z, double ga, double gc,
-                      std::span<std::array<double, kD4NFreq>> alpha) {
+using internal::D4Reference;
+
+// dftd4 v4.3.1 src/dftd4/reference.inc (LGPL-3.0-or-later), refq and refh
+// in reference-system order. xtb v6.8.0 newD4Model selects both together.
+struct ReferenceCharge {
+    double atom, hydrogen;
+};
+
+ReferenceCharge reference_charge(D4Reference model, int z, int ir) {
+    const auto key = d4_idx2(ir, z);
+    if (model == D4Reference::EEQ)
+        return {kD4Clsq[key], kD4Clsh[key]};
+    switch (z) {
+    case 1: {
+        static constexpr ReferenceCharge states[] = {
+            {0.0, 0.0},
+            {0.0, 0.0},
+        };
+        static_assert(std::size(states) == kD4NRef[1]);
+        return states[ir - 1];
+    }
+    case 6: {
+        static constexpr ReferenceCharge states[] = {
+            {-1e-14, 0.0},
+            {-0.12994792301999, 0.12994792301999},
+            {-0.0788520089433, 0.0788520089433},
+            {-0.07676292658733, 0.03838146329367},
+            {-0.09463126916388, 0.03154375638796},
+            {-0.02858894127595, 0.02858894127595},
+            {0.05061953301341, -0.05061953301341},
+        };
+        static_assert(std::size(states) == kD4NRef[6]);
+        return states[ir - 1];
+    }
+    case 7: {
+        static constexpr ReferenceCharge states[] = {
+            {-0.0, 0.0},
+            {-0.17975369721743, 0.17975369722031},
+            {-0.15258555866677, 0.15258555866677},
+            {-0.42898107659879, 0.1429936921996},
+            {-0.0, 0.0},
+        };
+        static_assert(std::size(states) == kD4NRef[7]);
+        return states[ir - 1];
+    }
+    case 8: {
+        static constexpr ReferenceCharge states[] = {
+            {1e-14, 0.0},
+            {-0.33069420009468, 0.33069420009468},
+            {-0.5637671674311, 0.28188358371555},
+            {-2e-14, 0.0},
+        };
+        static_assert(std::size(states) == kD4NRef[8]);
+        return states[ir - 1];
+    }
+    default:
+        throw std::runtime_error("GFN2 D4 requires H/C/N/O reference systems");
+    }
+}
+
+void set_refalpha(D4Reference model, int z, double ga, double gc,
+                  std::span<std::array<double, kD4NFreq>> alpha) {
     const int nref = nref_of(z);
     for (int ir = 1; ir <= nref; ++ir) {
         const int isys = kD4RefSys[static_cast<std::size_t>(d4_idx2(ir, z))];
@@ -291,7 +352,7 @@ void set_refalpha_eeq(int z, double ga, double gc,
             continue;
         const double iz = kD4Zeff[static_cast<std::size_t>(isys)];
         const double hard = kD4Hardness[static_cast<std::size_t>(isys)];
-        const double clh = kD4Clsh[static_cast<std::size_t>(d4_idx2(ir, z))];
+        const double clh = reference_charge(model, z, ir).hydrogen;
         const double scale_h =
             kD4Hcount[static_cast<std::size_t>(d4_idx2(ir, z))];
         const double asc = kD4Ascale[static_cast<std::size_t>(d4_idx2(ir, z))];
@@ -689,7 +750,8 @@ struct ReferenceStates {
     std::vector<double> coefficients;
     int stride = 0;
 
-    ReferenceStates(const std::vector<int>& Z, double ga, double gc) {
+    ReferenceStates(const std::vector<int>& Z, double ga, double gc,
+                    D4Reference model = D4Reference::EEQ) {
         offset.fill(-1);
         for (int z : Z) {
             if (offset[z] >= 0)
@@ -699,7 +761,7 @@ struct ReferenceStates {
             const double zeff = kD4Zeff[z], gamma = kD4Hardness[z] * gc;
             for (int r = 1; r <= nref_of(z); ++r) {
                 const auto key = d4_idx2(r, z);
-                const double q = kD4Clsq[key] + zeff;
+                const double q = reference_charge(model, z, r).atom + zeff;
                 references.push_back(
                     {kD4RefCovCn[key], q, zeta(ga, gamma, q, zeff), ngw[r]});
             }
@@ -709,9 +771,8 @@ struct ReferenceStates {
         std::vector<std::array<double, kD4NFreq>> states(stride);
         for (int z = 1; z <= kD4MaxElem; ++z)
             if (offset[z] >= 0)
-                set_refalpha_eeq(
-                    z, ga, gc,
-                    std::span(states).subspan(offset[z], nref_of(z)));
+                set_refalpha(model, z, ga, gc,
+                             std::span(states).subspan(offset[z], nref_of(z)));
         coefficients.resize(stride * stride);
         for (int i = 0; i < stride; ++i) {
             for (int j = 0; j <= i; ++j) {
@@ -1151,7 +1212,8 @@ void dftd4_grad(const std::vector<int>& Z,
                 double disp3_cut, double& energy,
                 std::vector<std::array<double, 3>>& forces,
                 const std::vector<double>* q_fixed = nullptr,
-                std::vector<double>* dEdq_out = nullptr) {
+                std::vector<double>* dEdq_out = nullptr,
+                D4Reference model = D4Reference::EEQ) {
     const int n = static_cast<int>(Z.size());
     forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
     energy = 0.0;
@@ -1180,7 +1242,7 @@ void dftd4_grad(const std::vector<int>& Z,
             q[static_cast<std::size_t>(i)] = sol[static_cast<std::size_t>(i)];
     }
 
-    const ReferenceStates refs(Z, ga, gc);
+    const ReferenceStates refs(Z, ga, gc, model);
 
     // ---- CN / charge weights and intermediates for ∂gw/∂CN, ∂gw/∂q ----
     int mref = 0;
@@ -1658,6 +1720,15 @@ D4Result dftd4_fixed_charges(const std::vector<int>& Z,
                              const std::vector<double>& q, double s6, double s8,
                              double a1, double a2, double s9,
                              std::vector<double>& dEdq) {
+    return internal::fixed_charge_dispersion(
+        internal::D4Reference::EEQ, Z, pos_bohr, q, s6, s8, a1, a2, s9, dEdq);
+}
+
+D4Result internal::fixed_charge_dispersion(
+    D4Reference model, const std::vector<int>& Z,
+    const std::vector<std::array<double, 3>>& pos_bohr,
+    const std::vector<double>& q, double s6, double s8, double a1, double a2,
+    double s9, std::vector<double>& dEdq) {
     constexpr double kGa = 3.0, kGc = 2.0, kWf = 6.0;
     constexpr double kCnCut = 30.0, kDisp2Cut = 60.0, kDisp3Cut = 40.0;
     const int n = static_cast<int>(Z.size());
@@ -1673,7 +1744,7 @@ D4Result dftd4_fixed_charges(const std::vector<int>& Z,
     const double cell[3] = {0.0, 0.0, 0.0};
     dftd4_grad(Z, pos_bohr, cell, /*periodic=*/false, s6, s8, a1, a2, kGa, kGc,
                kWf, 0.0, kCnCut, kDisp2Cut, s9, kDisp3Cut, res.energy,
-               res.forces, &q, &dEdq);
+               res.forces, &q, &dEdq, model);
     return res;
 }
 

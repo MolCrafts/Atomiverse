@@ -18,7 +18,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
-#include "atomiverse/cpu/scf/dftd4.h"
+#include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
@@ -961,8 +961,9 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
         Z[U(a)] = type[a];
     auto& dEdq_d4 = dEdq_d4_;
     auto d4_of = [&](const Moments& m, double s9) {
-        return scf::dftd4_fixed_charges(Z, xyz, m.q, kGfn2D4S6, kGfn2D4S8,
-                                        kGfn2D4A1, kGfn2D4A2, s9, dEdq_d4);
+        return scf::internal::fixed_charge_dispersion(
+            scf::internal::D4Reference::GFN2, Z, xyz, m.q, kGfn2D4S6, kGfn2D4S8,
+            kGfn2D4A1, kGfn2D4A2, s9, dEdq_d4);
     };
 
     // Shell potential ∂E/∂Δn_l of the isotropic terms.
