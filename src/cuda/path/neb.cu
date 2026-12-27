@@ -1,4 +1,5 @@
 #include "../potentials/internal/topology_types.cuh"
+#include "atomiverse/core/compensated_sum.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -15,6 +16,15 @@ namespace ATV::cuda::internal {
 namespace {
 constexpr int block = 256;
 using Peak = cub::KeyValuePair<int, double>;
+using ATV::internal::CompensatedSum;
+
+struct Combine {
+    __device__ CompensatedSum operator()(CompensatedSum a,
+                                         CompensatedSum b) const {
+        return a += b;
+    }
+};
+
 struct Image {
     double stress[6], forward, backward, norm, dot, wn, wp;
     unsigned long long max2;
@@ -44,8 +54,8 @@ __global__ void clear_band(ReplicaBand band, Work w) {
     if (i >= w.n)
         return;
     auto& a = band.frames[j].atoms;
-    a.fx[i] = a.fy[i] = a.fz[i] = fixed_t{};
     int k = 3 * (j * w.n + i);
+    w.g[k] = w.g[k + 1] = w.g[k + 2] = 0;
     w.x[k] = load_position(a.x, a.x_corr, i);
     w.x[k + 1] = load_position(a.y, a.y_corr, i);
     w.x[k + 2] = load_position(a.z, a.z_corr, i);
@@ -66,7 +76,6 @@ __global__ void bonded(ReplicaBand band, Work w, Box box,
     auto& f = band.frames[j];
     auto& b = f.bonds;
     ::cuda::std::array<double, 7> sum{};
-    DeferredForceAdds<6> adds;
     if (k < *b.n_bonds) {
         int i = b.atomi[k], l = b.atomj[k];
         auto x = w.x + 3 * j * w.n;
@@ -84,13 +93,17 @@ __global__ void bonded(ReplicaBand band, Work w, Box box,
         auto v = term.f[0];
         sum = {term.energy, dx * v.x, dy * v.y, dz * v.z,
                dx * v.y,    dx * v.z, dy * v.z};
-        auto& a = f.atoms;
-        adds.add(0, a.fx, i, v.x, f.force_fault);
-        adds.add(1, a.fy, i, v.y, f.force_fault);
-        adds.add(2, a.fz, i, v.z, f.force_fault);
-        adds.add(3, a.fx, l, -v.x, f.force_fault);
-        adds.add(4, a.fy, l, -v.y, f.force_fault);
-        adds.add(5, a.fz, l, -v.z, f.force_fault);
+        // The optimizer consumes gradients directly. Quantizing the
+        // physical force before projection perturbs small residuals.
+        if (j && j + 1 < band.size) {
+            auto g = w.g + 3 * j * w.n;
+            atomicAdd(g + 3 * i, -v.x);
+            atomicAdd(g + 3 * i + 1, -v.y);
+            atomicAdd(g + 3 * i + 2, -v.z);
+            atomicAdd(g + 3 * l, v.x);
+            atomicAdd(g + 3 * l + 1, v.y);
+            atomicAdd(g + 3 * l + 2, v.z);
+        }
     }
     auto total = reduce<7>(sum);
     if (!threadIdx.x) {
@@ -98,7 +111,6 @@ __global__ void bonded(ReplicaBand band, Work w, Box box,
         for (int d = 0; d < 6; ++d)
             atomicAdd(w.images[j].stress + d, total[d + 1]);
     }
-    adds.check(f.force_fault);
 }
 
 __global__ void weights(ReplicaBand band, Work w, const long long* step,
@@ -108,7 +120,7 @@ __global__ void weights(ReplicaBand band, Work w, const long long* step,
         return;
     double e = w.energy[j];
     band.frames[j].scalars->energy = e;
-    if (!isfinite(e) || band.frames[j].force_fault->kinds)
+    if (!isfinite(e))
         atomicExch(&w.state->error, 2);
     if (!j)
         w.state->climber = climb && *step >= after ? w.peak->key + 1 : -1;
@@ -131,21 +143,16 @@ __global__ void weights(ReplicaBand band, Work w, const long long* step,
     }
 }
 
-__global__ void tangent(ReplicaBand band, Work w) {
+__global__ void tangent(Work w) {
     int i = blockIdx.x * block + threadIdx.x, j = blockIdx.y + 1;
     auto& r = w.images[j];
     ::cuda::std::array<double, 3> sum{};
     if (i < w.n) {
-        auto& a = band.frames[j].atoms;
-        double force[] = {decode_force<double, true>(a.fx[i]),
-                          decode_force<double, true>(a.fy[i]),
-                          decode_force<double, true>(a.fz[i])};
         for (int d = 0; d < 3; ++d) {
             int k = 3 * (j * w.n + i) + d;
             double u = w.x[k + 3 * w.n] - w.x[k], v = w.x[k] - w.x[k - 3 * w.n];
             double t = r.wn * u + r.wp * v;
             w.tau[k] = t;
-            w.g[k] = -force[d];
             sum[0] += u * u;
             sum[1] += v * v;
             sum[2] += t * t;
@@ -223,11 +230,17 @@ __global__ void difference(Work w, const long long* step) {
         w.oldx[k] = w.x[k];
         w.oldg[k] = w.q[k] = w.g[k];
     }
-    auto total = reduce<3>({s * y, s * s, y * y});
+    using R = cub::BlockReduce<CompensatedSum, block>;
+    __shared__ R::TempStorage temp;
+    auto sy = R(temp).Reduce(CompensatedSum{s * y}, Combine{});
+    __syncthreads();
+    auto yy = R(temp).Reduce(CompensatedSum{y * y}, Combine{});
+    __syncthreads();
+    auto ss = R(temp).Reduce(CompensatedSum{s * s}, Combine{});
     if (!threadIdx.x) {
-        atomicAdd(&w.state->sy, total[0]);
-        atomicAdd(&w.state->ss, total[1]);
-        atomicAdd(&w.state->yy, total[2]);
+        atomicAdd(&w.state->sy, double(sy));
+        atomicAdd(&w.state->ss, double(ss));
+        atomicAdd(&w.state->yy, double(yy));
     }
 }
 
@@ -278,9 +291,9 @@ __global__ void recursion(Work w, int pass) {
         else if (age)
             value = q * w.y[size_t((slot + 1) % (w.h + 1)) * w.dim + k];
     }
-    using R = cub::BlockReduce<double, block>;
+    using R = cub::BlockReduce<CompensatedSum, block>;
     __shared__ R::TempStorage temp;
-    double sum = R(temp).Sum(value);
+    double sum = double(R(temp).Reduce(CompensatedSum{value}, Combine{}));
     if (!threadIdx.x && pass < 2 * w.h - 1) {
         int next = pass >= 0 && pass < w.h && age == c.count - 1
                        ? 2 * w.h - c.count
@@ -366,7 +379,7 @@ struct BandStep final : Optimizer, BandOperation {
             scratch.data().get(), bytes, w.energy + 1, w.peak, m - 2, stream));
         weights<<<(m + block - 1) / block, block, 0, stream>>>(
             band, w, ctx.runtime.device_step, climb, after);
-        tangent<<<grid, block, 0, stream>>>(band, w);
+        tangent<<<grid, block, 0, stream>>>(w);
         normalize<<<grid, block, 0, stream>>>(w);
         project<<<grid, block, 0, stream>>>(band, w, spring);
         difference<<<tiles, block, 0, stream>>>(w, ctx.runtime.device_step);

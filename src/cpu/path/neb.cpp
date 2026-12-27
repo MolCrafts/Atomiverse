@@ -183,7 +183,7 @@ void BandLBFGS::build(const cpu::BuildContext& ctx) {
     const int dim = band.size() * band.frame(0).nlocal() * 3;
     // Each rank has the complete band, so the reduction is the identity.
     hist_ = std::make_unique<cpu::minimizer::LbfgsHistory>(
-        memory_, dim, [](double v) { return v; });
+        memory_, dim, [](double v) { return v; }, /*compensate=*/true);
     x_.resize(dim);
     g_.resize(dim);
     dir_.resize(dim);
