@@ -12,8 +12,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <spdlog/fmt/fmt.h>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -469,11 +469,10 @@ struct ThermalScc {
         out.residual = 0;
         out.iterations = scc.run_nested(host.context(), host.frame(), max_scc);
         if (!scc.converged())
-            throw std::runtime_error(
-                "GFN1: SCC did not converge in " + std::to_string(max_scc)
-                + " iterations (residual " + std::to_string(out.residual)
-                + " e >= scc_tol " + std::to_string(scc_tol)
-                + "); raise max_scc or lower mix_beta");
+            throw std::runtime_error(fmt::format(
+                "GFN1: SCC did not converge in {} iterations (residual {:.12e} "
+                "e >= scc_tol {:.12e}); raise max_scc or lower mix_beta",
+                max_scc, out.residual, scc_tol));
 
         // At fixed N the occupation derivative cancels against -T dS.
         if (want_grad)
@@ -752,7 +751,7 @@ struct GFN1::Workspace {
 GFN1::GFN1(int charge, int multiplicity, double kelvin)
     : charge(charge), multiplicity(multiplicity),
       electronic_temperature(kelvin) {
-    internal::Gfn1Filling::validate_temperature(kelvin);
+    electronic::internal::Gfn1Fermi::width(kelvin);
 }
 
 void GFN1::run(cpu::Frame& frame) {

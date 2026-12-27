@@ -18,6 +18,7 @@
 #include "atomiverse/cuda/semiempirical/internal/gfn1_residual.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_scc.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
+#include "atomiverse/electronic/internal/gfn1_fermi.h"
 #include <algorithm>
 #include <cub/device/device_scan.cuh>
 #include <limits>
@@ -790,9 +791,7 @@ struct GFN1::Workspace {
 GFN1::GFN1(int charge, int multiplicity, double kelvin)
     : charge(charge), multiplicity(multiplicity),
       electronic_temperature(kelvin) {
-    if (!std::isfinite(kelvin) || kelvin < 0)
-        throw std::invalid_argument(
-            "GFN1: electronic temperature must be finite and nonnegative [K]");
+    electronic::internal::Gfn1Fermi::width(kelvin);
 }
 GFN1::GFN1(GFN1&&) noexcept = default;
 GFN1::~GFN1() = default;

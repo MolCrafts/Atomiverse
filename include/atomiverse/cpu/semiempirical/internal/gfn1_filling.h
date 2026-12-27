@@ -2,9 +2,9 @@
 /// @brief Restricted GFN1 occupations and density contractions.
 #pragma once
 
-#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/electronic/internal/gfn1_fermi.h"
 #include "atomiverse/electronic/smearing.h"
 #include <algorithm>
 #include <cmath>
@@ -14,22 +14,12 @@ namespace ATV::cpu::semiempirical::internal {
 
 class Gfn1Filling {
   public:
-    static void validate_temperature(double kelvin) {
-        if (!std::isfinite(kelvin) || kelvin < 0)
-            throw std::invalid_argument(
-                "GFN1: electronic temperature must be finite and nonnegative");
-    }
-
     Gfn1Filling(int orbitals, int pairs, double kelvin)
         : pairs_(pairs),
-          width_(kelvin > 0.1
-                     ? kelvin * units::kB_ev_per_k * units::kEvInHartree
-                     : 0) {
-        validate_temperature(kelvin);
+          width_(electronic::internal::Gfn1Fermi::width(kelvin)) {
         if (orbitals <= 0 || pairs < 0 || pairs > orbitals)
             throw std::invalid_argument(
                 "GFN1: electron count outside orbital capacity");
-        weights_.assign(orbitals, 1.);
         eps_.resize(orbitals);
         occ.assign(orbitals, 0.);
         std::fill_n(occ.begin(), pairs, 2.);
@@ -51,23 +41,16 @@ class Gfn1Filling {
             || pairs_ == static_cast<int>(occ.size()))
             return;
         constexpr auto fd = electronic::Smearing::fermi_dirac;
-        const double target = 2. * pairs_;
-        // Refine the shared bisection in units of kT relative to the HOMO.
         // Sum deviations from integer filling so the residual retains its
         // precision even when one ulp of the total exceeds the SCC gate.
-        const double ref = eps_[pairs_ - 1];
-        double mu =
-            (electronic::find_fermi_level(eps_, weights_, target, width_, fd)
-             - ref)
-            / width_;
-        double lo = (eps_.front() - ref) / width_ - 50;
-        double hi = (eps_.back() - ref) / width_ + 50;
+        electronic::internal::Gfn1Fermi fermi(
+            eps_.data(), static_cast<int>(eps_.size()), pairs_, width_);
         for (int step = 0; step < 64; ++step) {
             long double residual = 0;
             double slope = 0;
             entropy = 0;
             for (std::size_t i = 0; i < occ.size(); ++i) {
-                const double x = (eps_[i] - ref) / width_ - mu;
+                const double x = (eps_[i] - fermi.ref) / width_ - fermi.mu;
                 const double tail =
                     std::abs(x) > 50
                         ? 0
@@ -80,10 +63,7 @@ class Gfn1Filling {
             }
             if (std::abs(residual) <= 1e-13)
                 return;
-            (residual < 0 ? lo : hi) = mu;
-            const double trial =
-                slope > 0 ? mu - static_cast<double>(residual) / slope : mu;
-            mu = trial > lo && trial < hi ? trial : 0.5 * (lo + hi);
+            fermi.advance(static_cast<double>(residual), slope);
         }
         throw std::runtime_error("GFN1: Fermi electron count did not converge");
     }
@@ -126,7 +106,7 @@ class Gfn1Filling {
   private:
     int pairs_;
     double width_;
-    std::vector<double> weights_, eps_;
+    std::vector<double> eps_;
     linalg::RealMatrix scaled_;
 };
 } // namespace ATV::cpu::semiempirical::internal

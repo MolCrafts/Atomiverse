@@ -1,10 +1,10 @@
 /// @file cuda/semiempirical/gfn1_filling.cu
 /// @brief Device Fermi solve and signed density contractions for GFN1.
-#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_filling.cuh"
+#include "atomiverse/electronic/internal/gfn1_fermi.h"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cooperative_groups.h>
 #include <cmath>
@@ -36,15 +36,12 @@ __global__ void occupations(int n, int pairs, double width, const double* eps,
     using Moments = ::cuda::std::array<double, 3>;
     using Reduce = cub::BlockReduce<Moments, threads>;
     __shared__ Reduce::TempStorage storage;
-    const double ref = eps[pairs - 1];
-    double lo = (eps[0] - ref) / width - 50,
-           hi = (eps[n - 1] - ref) / width + 50;
-    double mu = 0.5 * (eps[pairs] - ref) / width;
+    electronic::internal::Gfn1Fermi fermi(eps, n, pairs, width);
     grid.sync();
     for (int step = 0; step < 96; ++step) {
         Moments local{};
         for (int i = t; i < n; i += stride) {
-            const double x = (eps[i] - ref) / width - mu;
+            const double x = (eps[i] - fermi.ref) / width - fermi.mu;
             const double tail = fabs(x) > 50 ? 0. : 1. / (1. + exp(fabs(x)));
             const double f = x < 0 ? 1. - tail : tail;
             occ[i] = 2 * f;
@@ -65,12 +62,7 @@ __global__ void occupations(int n, int pairs, double width, const double* eps,
         grid.sync();
         if (fabs(error) <= 5e-14)
             return;
-        if (error < 0)
-            lo = mu;
-        else
-            hi = mu;
-        const double next = slope > 0 ? mu - error / slope : mu;
-        mu = next > lo && next < hi ? next : 0.5 * (lo + hi);
+        fermi.advance(error, slope);
         if (!t) {
             stats[0] = stats[1] = 0;
             *entropy = step == 95 ? HUGE_VAL : 0.;
@@ -106,12 +98,10 @@ __global__ void scale_columns(int n, const double* c, const double* occ,
 
 Gfn1Filling::Gfn1Filling(int n, int pairs, double kelvin)
     : n_(n), pairs_(pairs),
-      width_(kelvin > 0.1 ? kelvin * units::kB_ev_per_k * units::kEvInHartree
-                          : 0.) {
+      width_(electronic::internal::Gfn1Fermi::width(kelvin)) {
     if (n <= 0 || n > std::numeric_limits<int>::max() / n || pairs < 0
-        || pairs > n || !std::isfinite(kelvin) || kelvin < 0)
-        throw std::invalid_argument(
-            "GFN1: invalid orbital count, filling or temperature");
+        || pairs > n)
+        throw std::invalid_argument("GFN1: invalid orbital count or filling");
     int device, sms, resident;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(

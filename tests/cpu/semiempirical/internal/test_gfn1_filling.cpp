@@ -22,6 +22,15 @@ TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs) {
 }
 
 TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra) {
+    // Four electrons share three degenerate p orbitals just above 0.1 K.
+    Gfn1Filling oxygen(4, 3, 0.1001);
+    oxygen.fill({-1., -0.5, -0.5, -0.5});
+    EXPECT_EQ(oxygen.occ[0], 2.);
+    for (int i = 1; i < 4; ++i)
+        EXPECT_NEAR(oxygen.occ[i], 4. / 3., 1e-13);
+    EXPECT_NEAR(std::accumulate(oxygen.occ.begin(), oxygen.occ.end(), 0.), 6.,
+                1e-13);
+
     Gfn1Filling f(2, 1, 10000);
     f.fill({0., 0.});
     EXPECT_NEAR(f.occ[0], 1, 1e-13);

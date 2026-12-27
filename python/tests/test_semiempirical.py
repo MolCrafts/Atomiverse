@@ -1101,6 +1101,11 @@ def test_gfn1_borrowed_evaluate_retry():
             np.testing.assert_array_equal(frame["atoms"]["fx"], np.full(3, 17.0))
             np.testing.assert_array_equal(method.last_charges(), charges)
             method.max_scc = 250
+        else:
+            method.max_scc = 1
+            with pytest.raises(RuntimeError, match=r"SCC did not converge.*scc_tol 1\.0+e-11"):
+                method.run(frame)
+            method.max_scc = 250
         del method
         driver.run(frame)
         assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988,

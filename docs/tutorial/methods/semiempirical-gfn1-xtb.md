@@ -16,6 +16,10 @@ for an isolated closed-shell H/C/N/O molecule. The defaults are 0, 1 and
 0 K. The temperature must be finite and nonnegative. At or below 0.1 K the
 lowest orbitals hold integer pairs. Above that threshold the chemical
 potential adjusts at every SCC iteration to conserve electron count.
+The solver measures it relative to the highest occupied orbital in units
+of \(k_B T\), so degenerate levels can share electrons even just above 0.1 K.
+If CPU SCC exhausts `max_scc`, the exception reports the maximum shell
+charge residual and `scc_tol` in scientific notation (electrons).
 
 In Python, choose `device="cuda"` for the CUDA solver or omit the device
 argument for CPU. This water example uses Å and eV. The occupation and
