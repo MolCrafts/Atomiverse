@@ -3,7 +3,26 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "molpy_frame_bridge.h"
 
+#include <stdexcept>
 #include <utility>
+
+// The GIL protects entry and exit. While a solver releases it, another
+// Python call must not touch the same CUDA reference.
+template <class Reference>
+struct ReferenceUse {
+    Reference& ref;
+    explicit ReferenceUse(Reference& r) : ref(r) {
+        if constexpr (requires { ref.in_use; }) {
+            if (std::exchange(ref.in_use, true))
+                throw std::runtime_error("CUDA HF reference already in use");
+            ref.snapshot.reset();
+        }
+    }
+    ~ReferenceUse() {
+        if constexpr (requires { ref.in_use; })
+            ref.in_use = false;
+    }
+};
 
 // A post-SCF run can replace the reference determinant. Keep its Python
 // handle (retained by keep_alive) alongside the native solver so observers
@@ -19,9 +38,9 @@ struct ReferenceRun {
 
     template <class... Args>
     auto run(nb::object frame, Args... args) {
+        ReferenceUse guard(reference);
         if constexpr (Check != nullptr)
             Check();
-        // CUDA reference handles do not track Python observer readiness.
         if constexpr (requires { reference.mark_completed(); })
             reference.completed = false;
         auto fref = borrow_molpy_frame(frame);

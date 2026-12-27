@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "molpy_frame_bridge.h"
+#include "reference_run.h"
 #include "result_array.h"
 #include <functional>
 
@@ -12,6 +13,7 @@ void bind_rhf_polarizability(nb::class_<Handle, Options...>& rhf, Solve solve) {
     rhf.def(
         "polarizability",
         [solve](Handle& self, nb::object obj) {
+            ReferenceUse guard(self);
             if constexpr (Check != nullptr)
                 Check();
             if constexpr (requires { self.mark_completed(); })

@@ -3,12 +3,14 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/scf/npa.h"
 #include "molpy_frame_bridge.h"
+#include "reference_run.h"
 
 template <template <class> class Property, class Handle, class... Bases>
 void bind_npa(nb::class_<Handle, Bases...>& cls) {
     cls.def(
         "npa",
         [](Handle& self, nb::object frame) {
+            ReferenceUse guard(self);
             if constexpr (requires { Handle::require_local(); })
                 Handle::require_local();
             if constexpr (requires { self.completed; })

@@ -1,5 +1,7 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA SCF methods.
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/npa.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
@@ -11,7 +13,10 @@
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "npa.h"
+#include "result_array.h"
 #include "xc_names.h"
+#include <cmath>
+#include <vector>
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
@@ -48,38 +53,100 @@ class CudaHfHandle {
                 "CUDA HF methods do not support MPI launcher tasks");
     }
 
-    void run(nb::object frame_obj) {
-        require_local();
-        auto frame = borrow_molpy_frame(frame_obj);
-        auto work = ATV::cpu::from_molpy(*frame);
-        {
-            nb::gil_scoped_release release;
-            method.run(work);
-            ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    bool in_use = false;
+    std::weak_ptr<const ATV::cuda::LowdinOutputs> snapshot;
+    struct Center {
+        int species;
+        double x, y, z;
+    };
+    std::vector<Center> centers;
+
+    void geometry(const ATV::cpu::Frame& work, bool record) {
+        using namespace ATV;
+        if (units::needs_conversion(work, "electronic"))
+            return geometry(units::convert(work, "electronic"), record);
+        const auto species = work.span(kAtom_atomic_number);
+        const auto x = work.span(kAtom_x), y = work.span(kAtom_y),
+                   z = work.span(kAtom_z);
+        if (record)
+            centers.resize(work.nlocal());
+        if (centers.size() != work.nlocal())
+            throw std::runtime_error("lowdin: atom count changed");
+        constexpr double tol = 1e-8 / units::kAngstromInBohr;
+        for (size_t i = 0; i < centers.size(); ++i) {
+            auto& c = centers[i];
+            if (record)
+                c = {int(species[i]), x[i], y[i], z[i]};
+            else if (!(c.species == int(species[i])
+                       && std::abs(c.x - x[i]) < tol
+                       && std::abs(c.y - y[i]) < tol
+                       && std::abs(c.z - z[i]) < tol))
+                throw std::runtime_error(
+                    "lowdin: center matches no atom of the same species at "
+                    "this Frame index");
         }
-        ATV::cpu::to_molpy(work, *frame);
     }
 
-    ForceArray forces(nb::object frame_obj) {
+    template <bool Gradient>
+    auto solve(nb::object frame_obj) {
+        ReferenceUse guard(*this);
         require_local();
         auto frame = borrow_molpy_frame(frame_obj);
         auto work = ATV::cpu::from_molpy(*frame);
+        constexpr bool hf = requires { method.with_lowdin(); };
+        bool analyze = false;
+        if constexpr (hf) {
+            using namespace ATV::cpu::scf;
+            analyze = angular_convention(method.basis)
+                      == basis_data::AngularConvention::Cartesian;
+            method.with_lowdin(analyze);
+        }
+        struct Restore {
+            Method& solver;
+            ~Restore() {
+                if constexpr (requires { solver.with_lowdin(); })
+                    solver.with_lowdin(false);
+            }
+        } restore{method};
         ATV::cpu::scf::GradientResult result;
         {
             nb::gil_scoped_release release;
-            result = method.forces(work);
+            if constexpr (Gradient)
+                result = method.forces(work);
+            else
+                method.run(work);
             ATV_CUDA_CHECK(cudaDeviceSynchronize());
         }
         ATV::cpu::to_molpy(work, *frame);
-        return to_force_array(std::span<const double>(result.forces.data(),
-                                                      result.forces.size()));
+        if constexpr (hf) {
+            if (analyze && method.converged()
+                && std::isfinite(method.energy())) {
+                geometry(work, true);
+                snapshot = method.result_handle();
+            }
+        }
+        if constexpr (Gradient)
+            return to_force_array(std::span<const double>(
+                result.forces.data(), result.forces.size()));
+    }
+
+    template <auto Observe>
+    VectorArray observe(nb::object obj) {
+        auto result = snapshot.lock();
+        if (in_use || !result || method.result_handle() != result)
+            throw std::runtime_error("lowdin: requires a converged standalone "
+                                     "Cartesian HF run or forces call");
+        auto frame = borrow_molpy_frame(obj);
+        auto work = ATV::cpu::from_molpy(*frame);
+        geometry(work, false);
+        return to_vector_array(Observe(result, work));
     }
 };
 
 template <class Method>
 void bind_method(nb::class_<CudaHfHandle<Method>>& cls) {
     using Handle = CudaHfHandle<Method>;
-    cls.def("run", &Handle::run, nb::arg("frame"),
+    cls.def("run", &Handle::template solve<false>, nb::arg("frame"),
             "Energy-only public C++ solve. Writes Frame energy [eV], preserves "
             "forces, and completes cudaDeviceSynchronize before returning.")
         .def(
@@ -118,10 +185,22 @@ void bind_method(nb::class_<CudaHfHandle<Method>>& cls) {
                  [](const Handle& h) { return h.method.grid_xc_energy(); });
     } else {
         cls.def(
-               "forces", &Handle::forces, nb::arg("frame"),
+               "forces", &Handle::template solve<true>, nb::arg("frame"),
                "Public C++ analytic forces [eV/Angstrom], returned as an owned "
                "(N,3) array and written to Frame; synchronized before "
                "returning.")
+            .def("lowdin_charge",
+                 &Handle::template observe<ATV::cuda::lowdin_charge>,
+                 nb::arg("frame"),
+                 "Return an independent float64 array of charges in Frame "
+                 "units for the last converged Cartesian run or forces "
+                 "geometry. Both populations are computed during the solve.")
+            .def("lowdin_spin",
+                 &Handle::template observe<ATV::cuda::lowdin_spin>,
+                 nb::arg("frame"),
+                 "Return independent float64 alpha minus beta populations in "
+                 "electrons for the last converged Cartesian run or forces "
+                 "geometry. RHF spin is exactly zero.")
             .def("last_scf_on_device",
                  [](const Handle& self) {
                      return self.method.last_scf_on_device();
@@ -172,33 +251,16 @@ void bind_cuda_scf(nb::module_& m) {
                        CudaHfHandle<RHF>::require_local>(
         m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
 
-    using FullCI = ATV::cuda::scf::FCI<RHF>;
+    using FullCI = ReferenceRun<ATV::cuda::scf::FCI<RHF>, CudaHfHandle<RHF>,
+                                CudaHfHandle<RHF>::require_local>;
     nb::class_<FullCI>(m, "CudaFCI",
                        "Full CI on a retained CudaRHF reference with up to "
                        "14 spatial orbitals and 2,000 determinants.")
-        .def(
-            "__init__",
-            [](FullCI* self, CudaHfHandle<RHF>& reference) {
-                new (self) FullCI(reference.method);
-            },
-            nb::arg("rhf"), nb::keep_alive<1, 2>())
-        .def(
-            "run",
-            [](FullCI& method, nb::object frame) {
-                CudaHfHandle<RHF>::require_local();
-                auto fref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*fref);
-                ATV::cpu::scf::FCIResult result;
-                {
-                    nb::gil_scoped_release release;
-                    result = method.run(work);
-                }
-                ATV::cpu::to_molpy(work, *fref);
-                return result;
-            },
-            nb::arg("frame"),
-            "Run fresh RHF and full CI. Return read-only FCIResult energies "
-            "in Hartree and leave the RHF energy in Frame units.");
+        .def(nb::init<CudaHfHandle<RHF>&>(), nb::arg("rhf"),
+             nb::keep_alive<1, 2>())
+        .def("run", &FullCI::template run<>, nb::arg("frame"),
+             "Run fresh RHF and full CI. Return read-only FCIResult energies "
+             "in Hartree and leave the RHF energy in Frame units.");
 
     nb::class_<CudaHfHandle<UHF>> uhf(
         m, "CudaUHF",
