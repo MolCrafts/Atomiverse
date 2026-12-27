@@ -3,11 +3,16 @@
 
 #include <nanobind/nanobind.h>
 
+#include "frame_guards.h"
+#include "molpy_frame_bridge.h"
+
 #include "atomiverse/cpu/bias/angle_cv.h"
 #include "atomiverse/cpu/bias/dihedral_cv.h"
 #include "atomiverse/cpu/bias/distance_cv.h"
 #include "atomiverse/cpu/bias/harmonic_bias.h"
 #include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/bias/rmsd_cv.h"
+#include "atomiverse/cpu/frame/molpy_exchange.h"
 
 namespace nb = nanobind;
 using namespace ATV::cpu::bias;
@@ -34,6 +39,22 @@ void bind_bias(nb::module_& m) {
         "trans gives +pi after minimum imaging.")
         .def(nb::init<TagInt, TagInt, TagInt, TagInt>(), "tag_i"_a, "tag_j"_a,
              "tag_k"_a, "tag_l"_a);
+    nb::class_<RmsdCV>(
+        m, "RmsdCV",
+        "Snapshot a molpy.Frame with unique atoms.tag and whole Cartesian "
+        "positions (angstroms if unannotated). On one rank, fit the same "
+        "tags with equal weights by translation and proper rotation.")
+        .def(
+            "__init__",
+            [](RmsdCV* self, nb::object reference) {
+                auto frame = borrow_molpy_frame(reference);
+                if (!has_molpy_column(*frame, "atoms", "tag"))
+                    throw nb::value_error(
+                        "RmsdCV: provide atoms.tag in the reference Frame");
+                new (self)
+                    RmsdCV(ATV::cpu::from_molpy_for_run(*frame, "metal"));
+            },
+            "reference"_a);
     nb::class_<HarmonicBias, ATV::cpu::Component>(
         m, "HarmonicBias",
         "Own a copy of cv and add k*(cv-center)**2/2. Use positive k in run "
@@ -44,6 +65,10 @@ void bind_bias(nb::module_& m) {
              "cv"_a, "k"_a, "center"_a)
         .def("__init__", &init_bias<HarmonicBias, DihedralCV, double, double>,
              "cv"_a, "k"_a, "center"_a)
+        .def("__init__", &init_bias<HarmonicBias, RmsdCV, double, double>,
+             "cv"_a, "k"_a, "center"_a,
+             "For RMSD use center in angstroms and k in run energy per square "
+             "angstrom.")
         .def("last_cv", &HarmonicBias::last_cv,
              "Return the last coordinate in length units or radians.")
         .def("last_bias_energy", &HarmonicBias::last_bias_energy,
