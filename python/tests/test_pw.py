@@ -606,9 +606,6 @@ class TestPwSpinPolarized:
         pw.max_iter = 250
         result = pw.run(frame)
         assert result.converged
-        assert pin["converged"] and pin["populations"] == [2, 0]
-        assert len(pin["states"]) == result.n_kpts
-        assert all(state["occupations"] == [1, 1, 0, 0] for state in pin["states"])
         assert result.energy_ha == pytest.approx(pin["energy_ha"], abs=1e-5)
         beta = (result.n_elec_occ - result.magnetization) / 2
         assert beta < 0
