@@ -5,6 +5,10 @@ before running any commands that launch work.
 
 See [paired MD timing](paired-md-timing.md) for harmonic and PME replays.
 
+See [round 14 replays](cpu-python.md#round-14-replays) for C-PCM, Fourier angles,
+pivot moves, joint relaxation, RATTLE, X2C, RKS TDA and the KS campaign.
+Use the [backend lookup](cpu-python.md#backend-lookup) for the catalogue split.
+
 See [round 12 replays](cpu-python.md#round-12-replays) for optimization, electrodes,
 electronic structure, MD, implicit solvent and paired Langevin evidence.
 
@@ -41,7 +45,7 @@ CP2K and LAMMPS comparisons on the landed revisions.
 
 ## NVELimit and umbrella windows in Python
 
-Read backend coverage in the product [catalogue](../../../../benchmarks/roadmap.toml).
+Check product coverage with the [backend lookup](cpu-python.md#backend-lookup).
 At `dev` merge `28e7a8174` neither feature has a dedicated ID. Consult the
 `NVELimit` row in [molecular dynamics](../../../../docs/roadmap/molecular-dynamics.md)
 and the distance, angle and dihedral rows in [sampling](../../../../docs/roadmap/sampling.md).
@@ -85,8 +89,8 @@ Python evidence.
 ## Closed-shell full CI (fci-python)
 
 Use the product checkout containing merge `e890499e6`. Read CPU and CUDA
-states and row coverage under `post-hf.fci.energy` in the
-[product catalogue](../../../../benchmarks/roadmap.toml) on dev. The
+states and row coverage under `post-hf.fci.energy` using the
+[backend lookup](cpu-python.md#backend-lookup) on dev. The
 verification checkout predates the Python row.
 
 - CPU Python uses `from atomiverse import scf` and
@@ -126,7 +130,7 @@ test -n "$replay"
 
 Commit `2c2832e86` added the Ruff hook and `c967c263f` merged it into dev.
 CPU and CUDA states are both inapplicable. This repository check has no
-[benchmark catalogue](../../../../benchmarks/roadmap.toml) ID.
+catalogue ID.
 
 Run these commands in a product checkout containing the merge. The
 verification worktree may have an older hook configuration.
@@ -143,8 +147,7 @@ A run with only excluded files reports `Skipped`.
 
 ## Paired field, solvent and electronic structure runs
 
-Read the CPU and CUDA fields in the product checkout's
-[benchmark catalogue](../../../../benchmarks/roadmap.toml) by ID.
+Use the [backend lookup](cpu-python.md#backend-lookup) to read the CPU and CUDA fields by ID.
 At `95ae80ae3` the rows marked “no ID” have no dedicated entry.
 `forcefield.gaff.parameterization` covers the wider workflow, so it
 cannot establish the backend state of charge assignment alone.
@@ -197,8 +200,7 @@ REPLAY
 
 ## Group A short-range pairs
 
-[Backend states](../../../../benchmarks/roadmap.toml) belong to the product
-catalogue. At integration commit `93937b13b` it has no radial IDs. The GAFF
+Use the [backend lookup](cpu-python.md#backend-lookup) for product coverage. At integration commit `93937b13b` it has no radial IDs. The GAFF
 parameterization entry does not describe pair evaluation. Read the
 [nonbonded rows](../../../../docs/roadmap/force-fields.md#2-nonbonded) and
 `regressions/forcefield/radial/REFERENCE.md` in the product checkout for the

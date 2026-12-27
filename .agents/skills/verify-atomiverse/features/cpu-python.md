@@ -74,7 +74,17 @@ separately. A direct replay above checks its observable only.
 
 ## Backend lookup
 
-Dev splits the [legacy catalogue](../../../../benchmarks/roadmap.toml) by ID.
+For **split-benchmarks-roadmap-toml**, dev reads one file per ID in
+`benchmarks/roadmap/`. The [legacy catalogue](../../../../benchmarks/roadmap.toml)
+in the verification checkout predates the split. In the product root, run
+`python -B -m benchmarks catalog` with the benchmark dependencies available.
+The command checks both directions of the row mapping and the chapter files.
+Compare the returned capabilities by ID. Filename order can differ from ID
+order when one ID prefixes another. A scratch copy of just the benchmark
+package loses repository data dependencies. See
+`split-benchmarks-roadmap-toml/verification.jsonl` under the evidence root.
+This change has no separate CPU or CUDA workload.
+
 From the product checkout, set `id` to the entry in the table and read
 `git show "HEAD:benchmarks/roadmap/$id.toml"`. For local dev from the
 verification worktree use `git show "dev:benchmarks/roadmap/$id.toml"`.
@@ -224,4 +234,37 @@ Keep assertions enabled. Use HF for TDDFT and CCSD, and PW for both QE cases.
 | rccsd-python · `post-hf.rccsd.energy` | Run `scf/coupled-cluster/ccsd-python.py` for `scf.CCSD(rhf, diis=diis).run(frame)`. The CUDA catalogue evidence comes from native `scf/coupled-cluster/ccsd-cuda.cpp`. | PySCF 2.15.1, Jacobi and DIIS in `verify-71eefe1d.jsonl`. |
 | gravity · [Uniform gravity](../../../../docs/roadmap/molecular-dynamics.md) | Run `md/gravity/proof.py` with `MD.set_evaluator(FixGravity(...))`. Check stored-coordinate energy. Removing the sole force source triggers a driver build error before any numerical assertion. | LAMMPS 20250722, ten snapshots in `verify-beab6c2-1798349694.jsonl`. |
 | gb-obc1 · `multiscale.gb-obc1` | Set `d=regressions/multiscale/gb_obc2` and run `ATV_LOG_LEVEL=error python "$d/compare.py" "$d/evaluate_python.py" --model obc1` for Evaluate with GbObc1. Repeat with `GB_PERMUTE=1`. Omitting the model selects OBC-II. | OpenMM Reference, 14 pins in `verify-2ac72e6.jsonl`. |
-| langevin-proof · `md.langevin` | Attach `FixLangevin` via `MD.set_thermostat` with Velocity Verlet. Run `benchmarks/compare/langevin/replay.py --device cpu` and repeat with `--device cuda` in the GPU job. Use `bulk.py` beside it for timing. Temperature ramps are outside this replay. | LAMMPS 20250722 and free diffusion. See `recheck-a49b1/replay.jsonl` for CPU, `gpu.jsonl` for RTX 5090 and `parity.jsonl` for both in that directory. |
+| langevin-proof · `md.langevin` | Attach `FixLangevin` via `MD.set_thermostat` with Velocity Verlet. Run `benchmarks/compare/langevin/replay.py --device cpu` and repeat with `--device cuda` in the GPU job. Use `bulk.py` beside it for timing. Temperature ramps are outside this replay. | LAMMPS 20250722 and free diffusion. See `recheck-a49b1/replay.jsonl` for CPU, `recheck-a49b1/gpu.jsonl` for RTX 5090 and `recheck-a49b1/parity.jsonl` for both. |
+
+## Round 14 replays
+
+Use the [backend lookup](#backend-lookup) for each ID and the [round 12
+table](#round-12-replays) for the other reverified clients. Run from the
+product root with the staged Python environment. Client paths below start
+at `regressions/`. Evidence paths start at the slug directory under
+`/mdata/lijichen/molcrafts/atv-wt/.tack-autodev-evidence/atomiverse-capability/`.
+The electronic clients require HF. The Python evidence covers CPU unless
+a row identifies a separate device replay.
+
+| Slug and catalogue ID | Public entry point and replay | Reference and evidence |
+| --- | --- | --- |
+| cpcm-python · `multiscale.cpcm` | Run `scf/solvation/cpcm.py` for `scf.CPCM("6-31G*", eps=78.4, radii_scale=1.2, tol=1e-10, max_iter=100).run(frame)`. Compare with gas and unit dielectric. Compare `e_solvent()` in Ha after conversion to kcal/mol. The Frame stores total energy in eV. | PySCF water solvation shift in `verify-0e3a7dfff-final.jsonl`. |
+| angle-fourier · `forcefield.angle-fourier` | Run `forcefield/angle-fourier/proof.py`. Import `Fourier` from `atomiverse.potentials.angle`. Exercise both `Evaluate.run(frame)` and `MD.run(frame, 0)`. | Eleven LAMMPS 20250722 pins and two coefficient controls in `verify-5082f972.jsonl`. |
+| polymer-pivot-proof · [Local polymer rotations, pivot, reptation](../../../../docs/roadmap/sampling.md) | Set `d=regressions/mc/polymer-pivot-proof` and run `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B "$d/replay.py" "$d/pin.jsonl"`. Attach `PivotMove` via `MC.set_mover`. Check rollback on rejection. | Analytic geometry and canonical acceptance in `verification-d7d7e7779.jsonl`. |
+| joint-relax-proof · `cell-joint` | Set `d=regressions/minimizer/cell-relax`. With pipefail enabled run `ATV_LOG_LEVEL=warn OMP_NUM_THREADS=1 python -B "$d/replay.py" \| python -B "$d/check.py"` for CPU `Minimize.set_optimizer(JointIsotropicRelax(...))`. For CUDA compile `replay.cpp` as CUDA C++20 with `CELL_CUDA`. | OpenMM Reference and paired native checks in `verify-65c6e5f0b.jsonl`. The exact combined step reaches 2.53125. CUDA evidence covers C++ only. |
+| rattle-proof · `md.rattle` | Run `dynamics/rattle/replay.py` for `MD.set_observer(FixRattle(...))`. The script selects CPU explicitly. Passing `--shake` changes the constraint. For the CUDA replay see the device selection in the archived commands. | LAMMPS 20250722 in `verify66/results.jsonl`. CPU matched all 526 states. CUDA matched 525 and missed off-manifold startup at zero steps (`cuda-rattle-startup`). |
+| hf-x2c · `hf.x2c` | Use `scf.RHF("STO-3G", x2c=True)` with `run(frame)` and `forces(frame)`. Run pytest on the copied `tests/test_hf_bindings.py -k x2c`. Use the `x2c` method in `benchmarks/scf/bench_x2c.py` for the comparison. | Contracted PySCF with `xuncontract=False` in `review-2d513296c.jsonl`. Iodine ECP must be rejected. |
+| rks-tda-python · `excited-states.rks-tda` | Run `scf/tddft/rks-tda.py` after staging HF. Converge RKS before `RKSTDA(mf).run(n, channel)`. Check the lowest benzene singlet as well as both methane channels. | Seven PySCF pin sets in `recheck-60cdc21a1.jsonl`. |
+
+### Molecular KS campaign
+
+For **ks-campaign**, look up `dft.rks.energy`, `dft.rks.gradient`,
+`dft.uks.energy` and `dft.uks.gradient` separately. Check that MolCI imports
+in the job interpreter before requesting snapshots. Use the attested extension
+and the acceptance commands in `1bd722877/commands.txt` with fresh scratch
+output paths. The CPU adapters in `benchmarks/scf/dft.py` exercise `run(frame)`
+and `forces(frame)` against PySCF. See `1bd722877/one.jsonl` and
+`1bd722877/attested.jsonl` for the one- and eight-thread checks.
+The RTX 5090 replay in `1bd722877/v-device.jsonl` covers RKS LSDA/STO-3G
+energy and diagnostics only. Accuracy passed. The 48-atom device run missed
+the CPU speed target. See `1bd722877/v-summary.jsonl` for the profile.
