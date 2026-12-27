@@ -55,7 +55,7 @@ one atom’s x and vx in O(P²) time.
 One Philox subsequence per internal Cartesian coordinate produces a pair of
 independent standard normals for position and velocity. The GPU scales them
 by the canonical standard deviations below. CPU and GPU draws therefore
-share a law, not individual samples. The impulse tests load identical real
+have the same distribution with different sample sequences. The impulse tests load identical real
 modes on both devices and check the internal norm at 1e-9 relative and
 reconstructed bead x and vx at 1e-12 absolute.
 
@@ -101,7 +101,15 @@ For K=0, the sum of squared cosecants is \((P^2-1)/3\), giving
 Use one observation from each of S=4096 independent initializations per
 case (seeds 62537 through 66632). Require the mean squared radius within
 \(\mu\pm5\sqrt{\operatorname{Var}(R_g^2)/S}\). Subsequent observations
-of the first seed serve only the phase check.
+of the first seed serve only the phase and continuation checks.
+
+For P = 2, 3, 4 and 5 respectively, the CUDA replay gave mean squared
+radii 0.00629792649, 0.00188934263, 0.00844836999 and 0.03849989209 in
+the corresponding squared length units. All four fall inside the archived
+intervals. Deterministic centroid, link stiffness and free expectation
+agreed with CPU to 1e-9 relative, with exact zero z. Multiplying the
+device driver's spring by 1.01 changed the first stiffness from
+44.4132198049 to 44.8573520030 and failed the unmodified replay.
 
 ## Local PILE
 
