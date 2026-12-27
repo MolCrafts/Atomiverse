@@ -882,6 +882,16 @@ cuda = "not_implemented"
 reason = "Analytic projection, climbing barrier and budget controls in regressions/path/chain-of-states."
 
 [[capabilities]]
+id = "optimization.path.fixed-image-simplified-string"
+chapter = "optimization.md"
+label = "Fixed-image simplified string"
+scope = "Python StringMethod with fixed Cartesian endpoints, uniform arc redistribution and final physical forces."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic Müller–Brown image energies and shifted callback control in regressions/path/chain-of-states."
+
+[[capabilities]]
 id = "excited-states.ip-adc2"
 chapter = "excited-states.md"
 label = "Closed-shell IP-ADC(2)"
