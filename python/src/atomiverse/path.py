@@ -15,6 +15,7 @@ if has_domain("md"):
         """Propagate equal-mass free or trapped ring polymers in run units.
 
         Pass device="cuda" for GPU propagation. Local PILE requires device="cpu".
+        CUDA accepts positive signed 64-bit steps_per_block values.
         Continue on the same unchanged Frame. Seeds are backend-specific.
         """
 

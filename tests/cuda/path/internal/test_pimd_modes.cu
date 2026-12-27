@@ -25,7 +25,8 @@ TEST(PimdModes, AdvanceMatchesPinnedImpulseAndReversesMatchedState) {
             ref.v[3 * j] = -.35 * b;
         }
         // y and z also exercise the paired sine modes.
-        gpu.retrieve(f); // Finish initialization before default-stream writes.
+        // Finish private-stream initialization before default-stream writes.
+        ATV_CUDA_CHECK(cudaDeviceSynchronize());
         auto q = ref.q, v = ref.v;
         const auto bytes = q.size() * sizeof(double);
         ATV_CUDA_CHECK(

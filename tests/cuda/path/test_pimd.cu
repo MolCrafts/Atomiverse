@@ -50,6 +50,11 @@ TEST(Pimd, RunContinuesFreeCentroid) {
     d.run(f, 1);
     d.run(f, 1);
     EXPECT_NEAR(f.span(kAtom_x)[0], .0105, 1e-12);
+    cpu::Frame wide(1);
+    wide.span(kAtom_mass)[0] = 1;
+    wide.span(kAtom_vx)[0] = .25;
+    Pimd(2, .75, 0x1p-32, BigInt{1} << 32).run(wide, 1);
+    EXPECT_NEAR(wide.span(kAtom_x)[0], .25, 1e-12);
     EXPECT_NEAR(d.spring_constant(), 44.41321980490211, 1e-12);
     EXPECT_GT(d.mean_bead_spread(), 0.);
     EXPECT_EQ(d.mean_bead_spread(), d.radius_of_gyration_sq());

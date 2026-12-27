@@ -3123,6 +3123,8 @@ start at zero. The seed selects independent Gaussian internal coordinates
 and velocities at the requested temperature. By default each call advances the exact
 harmonic modes by `dt * steps_per_block * n_blocks` and writes centroid
 positions back to the Frame. Reuse the same unchanged Frame to continue.
+With `device="cuda"`, `steps_per_block` accepts positive integers through
+`2**63 - 1`. Elapsed time is computed in double precision.
 Start a fresh `Pimd` with a different seed for an independent sample.
 
 Zero `k_external` gives a free particle. A positive value K adds

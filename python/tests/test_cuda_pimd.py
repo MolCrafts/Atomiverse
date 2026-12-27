@@ -15,7 +15,7 @@ def test_constructor_selects_only_requested_backend():
         Pimd(device="other")
     assert hasattr(Pimd(device="cpu"), "set_local_pile")
     if hasattr(require_cpp(), "_CudaPimd"):
-        polymer = Pimd(device="cuda")
+        polymer = Pimd(steps_per_block=2**32, device="cuda")
         assert isinstance(polymer, require_cpp()._CudaPimd)
         assert not hasattr(polymer, "set_local_pile")
     else:

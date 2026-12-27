@@ -2,12 +2,11 @@
 #include "atomiverse/core/path/internal/pimd.h"
 #include "atomiverse/cuda/path/internal/pimd_modes.cuh"
 #include "atomiverse/cuda/path/pimd.h"
-#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
 namespace ATV::cuda::path {
-Pimd::Pimd(int beads, double temperature, double dt, int steps,
+Pimd::Pimd(int beads, double temperature, double dt, BigInt steps,
            std::uint64_t seed, double trap)
     : beads_(beads), temperature_(temperature), dt_(dt), steps_(steps),
       seed_(seed), trap_(trap) {
@@ -19,15 +18,8 @@ void Pimd::run(cpu::Frame& frame, int n_blocks) {
     if (n_blocks < 1)
         throw std::invalid_argument("Pimd: n_blocks must be positive");
     const int n = frame.nlocal();
-    if (n <= 0)
-        throw std::invalid_argument("Pimd: supply at least one atom");
-    const auto masses = frame.span(kAtom_mass);
-    const double mass = masses[0];
-    if (!(mass > 0) || !std::isfinite(mass)
-        || !std::all_of(masses.data(), masses.data() + n,
-                        [mass](double m) { return m == mass; }))
-        throw std::invalid_argument(
-            "Pimd: supply equal finite positive atom masses");
+    const double mass =
+        ATV::path::internal::pimd_mass(frame.span(kAtom_mass), n);
     const double spring =
         ATV::path::internal::pimd_spring(temperature_, beads_, mass, units);
     const double effective = units.kinetic_energy.scale() * mass;

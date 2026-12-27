@@ -1,8 +1,20 @@
 #pragma once
+#include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 #include <cmath>
 #include <stdexcept>
 namespace ATV::path::internal {
+inline double pimd_mass(const auto& masses, int nlocal) {
+    if (nlocal <= 0)
+        throw std::invalid_argument("Pimd: supply at least one atom");
+    const double mass = masses[0];
+    for (int i = 0; i < nlocal; ++i)
+        if (!(mass > 0) || !std::isfinite(mass) || masses[i] != mass)
+            throw std::invalid_argument(
+                "Pimd: supply equal finite positive atom masses");
+    return mass;
+}
+
 inline double pimd_spring(double temperature_K, int n_beads, double mass_amu,
                           const units::UnitSystem& u) {
     // ℏ = hplanck / 2π. m_eff = mvv2e * m. β = 1/(boltz T), run's units.
@@ -15,7 +27,7 @@ inline double pimd_spring(double temperature_K, int n_beads, double mass_amu,
 }
 
 inline void validate_pimd(int n_beads, double temperature, double dt,
-                          int steps_per_block, double k_external) {
+                          BigInt steps_per_block, double k_external) {
     if (n_beads < 2)
         throw std::invalid_argument("Pimd: n_beads must be ≥ 2");
     if (!(temperature > 0.0) || !std::isfinite(temperature))

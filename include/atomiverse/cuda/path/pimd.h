@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 #include <cstdint>
 #include <memory>
@@ -19,11 +20,11 @@ class Pimd {
     /// @param n_beads Number of beads (at least two).
     /// @param temperature Positive temperature in run units.
     /// @param dt Positive time step in run units.
-    /// @param steps_per_block Positive number of steps per block.
+    /// @param steps_per_block Positive signed 64-bit step count per block.
     /// @param seed Philox seed for the internal thermal modes.
     /// @param k_external Per-bead trap stiffness [energy/length²].
     explicit Pimd(int n_beads = 4, double temperature = 300., double dt = .5,
-                  int steps_per_block = 10, std::uint64_t seed = 1,
+                  BigInt steps_per_block = 10, std::uint64_t seed = 1,
                   double k_external = 0.);
     ~Pimd();
     /// @brief Set the run units before the first call.
@@ -52,7 +53,7 @@ class Pimd {
   private:
     const int beads_;
     const double temperature_, dt_;
-    const int steps_;
+    const BigInt steps_;
     const std::uint64_t seed_;
     const double trap_;
     double spring_ = 0, mass_ = 1, rg2_ = 0;

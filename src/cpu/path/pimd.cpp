@@ -128,14 +128,8 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
     ATV::path::internal::validate_pimd(n_beads, temperature, dt,
                                        steps_per_block, k_external);
     const auto n = frame.nlocal();
-    if (n <= 0)
-        throw std::invalid_argument("Pimd: supply at least one atom");
-    const auto masses = frame.span(kAtom_mass);
-    const double mass = masses[0];
-    for (int i = 0; i < n; ++i)
-        if (!(mass > 0) || !std::isfinite(mass) || masses[i] != mass)
-            throw std::invalid_argument(
-                "Pimd: supply equal finite positive atom masses");
+    const double mass =
+        ATV::path::internal::pimd_mass(frame.span(kAtom_mass), n);
     const double spring =
         ATV::path::internal::pimd_spring(temperature, n_beads, mass, units);
     if (!(spring > 0) || !std::isfinite(spring))

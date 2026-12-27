@@ -13,12 +13,14 @@ using namespace ATV;
 namespace {
 template <class Driver>
 struct PimdHandle {
+    using Steps = std::conditional_t<std::is_same_v<Driver, cpu::path::Pimd>,
+                                     int, BigInt>;
     Driver driver;
     cpu::Frame work;
     cpu::FrameInputSnapshot written;
     nb::object owner;
 
-    PimdHandle(int beads, double temperature, double dt, int steps,
+    PimdHandle(int beads, double temperature, double dt, Steps steps,
                std::uint64_t seed, double trap,
                const std::optional<std::string>& style)
         : driver(beads, temperature, dt, steps, seed, trap) {
@@ -54,7 +56,8 @@ void register_pimd(nb::module_& m, const char* name) {
             "stiffness per bead. Internal modes start in thermal equilibrium "
             "at "
             "the supplied centroid.")
-            .def(nb::init<int, double, double, int, std::uint64_t, double,
+            .def(nb::init<int, double, double, typename Handle::Steps,
+                          std::uint64_t, double,
                           const std::optional<std::string>&>(),
                  nb::arg("n_beads") = 4, nb::arg("temperature") = 300.,
                  nb::arg("dt") = 0.5, nb::arg("steps_per_block") = 10,
