@@ -64,6 +64,13 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
         }
     };
 
+    const auto kick = [&](int i) {
+        const double dtfm = dtf / sp_mass[i];
+        sp_vx[i] += dtfm * sp_fx[i];
+        sp_vy[i] += dtfm * sp_fy[i];
+        sp_vz[i] += dtfm * sp_fz[i];
+    };
+
     if (ctx.at(ATV::md::Phase::initial_integrate) && drift) {
         StorageReal* __restrict sp_x = f.span(kAtom_x);
         StorageReal* __restrict sp_y = f.span(kAtom_y);
@@ -72,10 +79,7 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
         for_rows([&](int i) {
             if (sp_mass[i] == 0)
                 return;
-            const double dtfm = dtf / sp_mass[i];
-            sp_vx[i] += dtfm * sp_fx[i];
-            sp_vy[i] += dtfm * sp_fy[i];
-            sp_vz[i] += dtfm * sp_fz[i];
+            kick(i);
             sp_x[i] += dt * sp_vx[i];
             sp_y[i] += dt * sp_vy[i];
             sp_z[i] += dt * sp_vz[i];
@@ -83,12 +87,8 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
     } else if (ctx.at(ATV::md::Phase::initial_integrate)
                || ctx.at(ATV::md::Phase::final_integrate)) {
         for_rows([&](int i) {
-            if (sp_mass[i] == 0)
-                return;
-            const double dtfm = dtf / sp_mass[i];
-            sp_vx[i] += dtfm * sp_fx[i];
-            sp_vy[i] += dtfm * sp_fy[i];
-            sp_vz[i] += dtfm * sp_fz[i];
+            if (sp_mass[i] != 0)
+                kick(i);
         });
     }
 }
