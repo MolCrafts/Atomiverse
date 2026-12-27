@@ -3,7 +3,12 @@
 #include "result_array.h"
 #include <nanobind/stl/vector.h>
 
+#include <numbers>
+
 namespace ATV::python {
+inline constexpr double obc1_gamma = 28.3919551 / (4 * std::numbers::pi);
+inline constexpr double obc2_gamma = 2.25936;
+
 template <class Term>
 void bind_obc(nb::class_<Term>& cls, double gamma) {
     using Mode = typename Term::Mode;

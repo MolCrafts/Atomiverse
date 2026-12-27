@@ -11,11 +11,16 @@ import atomiverse as av
 from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
-if not hasattr(_cpp, "_CudaEvaluate"):
-    pytest.skip("requires CUDA Evaluate", allow_module_level=True)
+if not (hasattr(_cpp, "_CudaGbObc1") and hasattr(_cpp, "_CudaGbObc2")):
+    pytest.skip("requires CUDA OBC solvents with Evaluate", allow_module_level=True)
 
 from atomiverse.potentials import cuda
 from gb_obc_helpers import _frame
+
+
+needs_neighbor = pytest.mark.skipif(
+    not hasattr(_cpp._CudaEvaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR"
+)
 
 
 @pytest.fixture(params=[cuda.GbObc1, cuda.GbObc2])
@@ -45,6 +50,7 @@ def test_run_requires_fields(model, missing):
         av.single_point(_frame(missing=missing), model([1.5], [0.8]), device="cuda")
 
 
+@needs_neighbor
 def test_run_boundary_and_snapshots(model):
     first = model is cuda.GbObc1
     gb = model([1.5], [0.8], model.Mode.CutoffNonPeriodic, 5)
@@ -64,6 +70,7 @@ def test_run_boundary_and_snapshots(model):
     assert np.all(gb.born_radii > radii)
 
 
+@needs_neighbor
 def test_run_rejects_inadequate_list(model):
     gb = model([1.5], [0.8], model.Mode.CutoffNonPeriodic, 5)
     driver = av.Evaluate(device="cuda", units="real").set_evaluator(gb)

@@ -107,8 +107,8 @@ void bind_potentials(nb::module_& m) {
         "Solute and solvent are relative "
         "permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
     first.attr("Mode") = gb.attr("Mode");
-    python::bind_obc(gb, 2.25936);
-    python::bind_obc(first, 28.3919551 / (4 * std::numbers::pi));
+    python::bind_obc(gb, python::obc2_gamma);
+    python::bind_obc(first, python::obc1_gamma);
 
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",

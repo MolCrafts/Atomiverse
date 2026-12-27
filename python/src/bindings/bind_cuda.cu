@@ -629,8 +629,8 @@ void bind_cuda(nb::module_& m) {
     second.attr("Mode") = first.attr("Mode");
     first.attr("device") = "cuda";
     second.attr("device") = "cuda";
-    python::bind_obc(first, 28.3919551 / (4 * std::numbers::pi));
-    python::bind_obc(second, 2.25936);
+    python::bind_obc(first, python::obc1_gamma);
+    python::bind_obc(second, python::obc2_gamma);
     bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc1, true>(eval);
     bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc2, true>(eval);
 #endif
