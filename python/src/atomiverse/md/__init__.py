@@ -619,7 +619,8 @@ class MD:
         the first half-kick. Omit ``type_id`` to project all owned atoms or
         supply a positive value to select atoms by their current ``type_id``.
 
-        Register one ``FixWallLJ93`` or ``FixWallLJ126`` per plane. MD keeps
+        Register one ``FixWallLJ93``, ``FixWallLJ126`` or ``FixWallMorse``
+        per plane. MD keeps
         each face alive, applies it before the first kick and after each
         force evaluation, and updates its signed ``last_reaction`` in run
         force units. Run without the MPI launcher.
@@ -913,6 +914,7 @@ _MD_EVALUATORS = (
     _cpp.FixViscous,
     _cpp.FixWallLJ126,
     _cpp.FixWallLJ93,
+    _cpp.FixWallMorse,
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
     _cpp.PairMieCut,

@@ -26,6 +26,7 @@ FixShake = _cpp.FixShake
 FixSpringSelf = _cpp.FixSpringSelf
 FixViscous = _cpp.FixViscous
 FixWallLJ1043 = _cpp.FixWallLJ1043
+FixWallMorse = _cpp.FixWallMorse
 FixWallReflect = _cpp.FixWallReflect
 InitVelocity = _cpp.InitVelocity
 PotentialProfile = _cpp.PotentialProfile
