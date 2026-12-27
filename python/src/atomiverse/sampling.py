@@ -48,11 +48,12 @@ def _topology(frame: Frame):
         if name not in frame:
             continue
         block = frame[name]
-        columns = tables[name] = {}
-        for key in block:
-            if name != "atoms" or key in identity:
-                column = block[key]
-                columns[key] = column.dtype, column.tobytes()
+        keys = (key for key in block if key in identity) if name == "atoms" else block
+        columns = {}
+        for key in keys:
+            column = block[key]
+            columns[key] = column.dtype, column.tobytes()
+        tables[name] = columns
     return n_atoms, tables
 
 

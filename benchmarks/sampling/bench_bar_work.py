@@ -3,6 +3,7 @@
 from benchmarks.framework.provenance import file_hash
 from benchmarks.framework.specification import Check, Method, Participant, Row, System
 
+_OBSERVABLES = ("energy_a", "energy_b", "work")
 _R_KCAL_PER_MOL_K = 1.380649e-23 * 6.02214076e23 / 4184
 
 
@@ -59,19 +60,19 @@ def measure(row, system, participant, threads):
     from atomiverse._binding import require_cpp
     from atomiverse.sampling import bidirectional_work
 
-    endpoints = [
-        av.Evaluate(participant.backend, units="real").set_evaluator(
-            av.BondHarmonic([0.0, *table], [0.0] * (len(table) + 1))
+    endpoints = []
+    samples = []
+    for table, group in zip(row.model["K"], _snapshots(row, system), strict=True):
+        bond = av.BondHarmonic([0.0, *table], [0.0] * (len(table) + 1))
+        endpoints.append(
+            av.Evaluate(participant.backend, units="real").set_evaluator(bond)
         )
-        for table in row.model["K"]
-    ]
-    samples = [
-        [
-            (i, oscillator_frame(xyz, side=row.model["side"], types=len(table)))
-            for i, xyz in enumerate(group)
-        ]
-        for table, group in zip(row.model["K"], _snapshots(row, system), strict=True)
-    ]
+        samples.append(
+            [
+                (i, oscillator_frame(xyz, side=row.model["side"], types=len(table)))
+                for i, xyz in enumerate(group)
+            ]
+        )
     metadata = {"binary_sha256": file_hash(require_cpp().__file__)}
 
     def run():
@@ -85,7 +86,7 @@ def measure(row, system, participant, threads):
         return {
             "observables": {
                 name: [getattr(record, name) for record in records]
-                for name in ("energy_a", "energy_b", "work")
+                for name in _OBSERVABLES
             },
             "metadata": metadata,
         }
@@ -159,7 +160,7 @@ _CHECKS = [
         rtol=1e-9,
         justification="FP64 nonzero harmonic endpoint values",
     )
-    for name in ("energy_a", "energy_b", "work")
+    for name in _OBSERVABLES
 ]
 SPEC = Method(
     id="bar_work",
