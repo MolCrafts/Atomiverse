@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "DIIS"
+scope = "Using DIIS in molecular rows does not validate its full independent capability envelope."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Using DIIS in molecular rows does not validate its full independent capability envelope."

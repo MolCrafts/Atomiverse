@@ -20,13 +20,9 @@
 
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
-#include "atomiverse/cpu/potentials/angle_charmm.h"
-#include "atomiverse/cpu/potentials/bond_fene_expand.h"
-#include "atomiverse/cpu/potentials/ewald_2d.h"
-#include "atomiverse/cpu/potentials/gb_obc2.h"
-#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "damped_coulomb_setters.h"
+#include "potential_headers.h"
 #include "radial_setters.h"
 #include "result_array.h"
 #include "torsion_setters.h"
@@ -342,6 +338,31 @@ void bind_potentials(nb::module_& m) {
             "LAMMPS `pair_modify tail yes`: add the analytic LJ tail energy "
             "etail/V and pressure beyond each pair's cutoff (default off); "
             "returns self.");
+
+    using Tip4p = cpu::PairLJCutTip4pCut;
+    nb::class_<Tip4p>(
+        m, "PairLJCutTip4pCut",
+        "Implicit TIP4P for local Evaluate. Use run-style lengths, energies "
+        "and charges, and theta_hoh in radians. An oxygen with tag t needs "
+        "hydrogens tagged t+1 and t+2. A nonpositive cut_coul uses cut_lj.")
+        .def(nb::init<int, int, double, double, double, double, double, double,
+                      double>(),
+             nb::arg("type_O"), nb::arg("type_H"), nb::arg("qdist"),
+             nb::arg("r_oh"), nb::arg("theta_hoh"), nb::arg("epsilon_OO"),
+             nb::arg("sigma_OO"), nb::arg("cut_lj"), nb::arg("cut_coul") = -1.0)
+        .def(
+            "set_special_bonds",
+            [](Tip4p& pair, double s12, double s13, double s14) -> Tip4p& {
+                return pair.set_special_bonds(s12, s13, s14);
+            },
+            nb::arg("s12"), nb::arg("s13"), nb::arg("s14"),
+            nb::rv_policy::reference_internal,
+            "Set shared LJ and Coulomb shell weights and return self.")
+        .def("neighbor_cutoff", &Tip4p::neighbor_cutoff,
+             "Required neighbor reach before skin.")
+        .def("alpha", &Tip4p::alpha, "Dimensionless bisector coefficient.")
+        .def("qdist", &Tip4p::qdist,
+             "Equilibrium O to M distance in run length units.");
 
     nb::class_<cpu::task::PairLJCutCoulLongParams>(
         m, "PairLJCutCoulLong",
@@ -1093,6 +1114,12 @@ void bind_potentials(nb::module_& m) {
             "block `type_id` equals t (the raw id, no offset): 1-based ids "
             "leave entry 0 unused but it must be present. CPU and CUDA.");
 
+    nb::class_<cpu::AngleCosineSquared, cpu::Component>(
+        m, "AngleCosineSquared",
+        "LAMMPS cosine/squared, K (cos(theta) - cos(theta0))^2. "
+        "Supply K in run energy units and theta0 in radians per angle type.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"),
+             nb::arg("theta0"));
     nb::class_<cpu::AngleCharmm, cpu::Component>(
         m, "AngleCharmm",
         "Local CHARMM angle. Supply K (energy/rad²), theta0 (rad), Kub "

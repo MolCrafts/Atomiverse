@@ -18,14 +18,12 @@
 /// real C++ components on each setter and records the mirror entry.
 
 #include "atomiverse/cpu/electrodes/charging_work.h"
-#include "atomiverse/cpu/potentials/ewald_2d.h"
-#include "atomiverse/cpu/potentials/pair_coul_soft.h"
-#include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
 #include "deform_setter.h"
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include "potential_headers.h"
 #include "radial_setters.h"
 #include "respa_schedule.h"
 
@@ -82,17 +80,14 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/observe/charge_autocorr.h"
 #include "atomiverse/cpu/observe/elastance_observer.h"
+#include "atomiverse/cpu/observe/potential_profile.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
-// `evaluator_setters.h`, which owns their build gates. The four headers below
-// are still included HERE because the `PhaseBuilder` escape hatch at the
-// bottom of this file constructs those same four components directly.
-#include "atomiverse/cpu/potentials/angle_harmonic.h"
-#include "atomiverse/cpu/potentials/bond_harmonic.h"
-#include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
-#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+// `evaluator_setters.h`, which owns their build gates. `potential_headers.h`
+// is still included HERE because the `PhaseBuilder` escape hatch at the
+// bottom of this file constructs four of those components directly.
 #include "atomiverse/cpu/record/thermo.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cpu/record/xyz_recorder.h"
@@ -280,6 +275,8 @@ struct MdHandle {
         }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
+        if constexpr (std::is_same_v<Observer, cpu::PotentialProfile>)
+            unmirrored_coulomb_ = true;
     }
 
     template <typename Params, typename Component>
@@ -415,7 +412,7 @@ struct MdHandle {
     /// column and the check passes.
     ///
     /// @param frame Borrowed molpy Frame about to be advanced.
-    /// @throws std::runtime_error when a Coulomb evaluator is registered and
+    /// @throws std::runtime_error when a charge reader is registered and
     ///         the frame's `atoms` block has no `charge` column.
     void require_charge_column(const molrs::FrameRef& frame) const {
         const bool coulomb = unmirrored_coulomb_
@@ -424,7 +421,7 @@ struct MdHandle {
         if (!coulomb || has_molpy_column(frame, "atoms", "charge"))
             return;
         throw std::runtime_error(
-            "this MD run registers a Coulomb evaluator but the molpy.Frame "
+            "this MD run requires charges but the molpy.Frame "
             "has no per-atom 'charge' column, so every charge would be taken "
             "as 0 e. Add the charges [e] before run(), e.g. "
             "frame[\"atoms\"].insert(\"charge\", q).");
@@ -574,8 +571,7 @@ struct MdHandle {
     /// True once a `run()` has completed; see `require_configurable_`.
     bool ran_ = false;
     std::vector<std::string> unmirrored_;
-    /// True once `set_unmirrored_evaluator` registered an electrostatic
-    /// source. `require_charge_column` ORs this with the mirror scan.
+    /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
 };
 
@@ -956,6 +952,32 @@ void bind_md(nb::module_& m) {
             "than 1e-6 Å under periodic images raise RuntimeError with their "
             "row indices.");
 
+    using cpu::PotentialProfile;
+    nb::class_<PotentialProfile, cpu::Component>(
+        m, "PotentialProfile",
+        "Sample planar Poisson profiles at each step of local MD. Supply "
+        "atoms.charge and an orthorhombic box with finite, positive xy area. "
+        "Use finite bounds and a finite, positive bin width. Bins cover "
+        "[z_min, z_max) in run lengths. Field and potential start at zero "
+        "on the left. Each profile read returns a list snapshot in run units.")
+        .def(nb::init<int, double, double>(), nb::arg("n_bins"),
+             nb::arg("z_min"), nb::arg("z_max"))
+        .def_prop_ro("n_bins", &PotentialProfile::n_bins, "Number of bins.")
+        .def_prop_ro("z_min", &PotentialProfile::z_min, "Left edge [length].")
+        .def_prop_ro("z_max", &PotentialProfile::z_max, "Right edge [length].")
+        .def_prop_ro("dz", &PotentialProfile::dz, "Bin width [length].")
+        .def("z_center", &PotentialProfile::z_center, nb::arg("i"),
+             "Center [length] of zero-based bin i.")
+        .def_prop_ro("rho", &PotentialProfile::rho,
+                     "Charge density [charge/volume].")
+        .def_prop_ro("field", &PotentialProfile::field,
+                     "Center field [potential/length].")
+        .def_prop_ro("psi", &PotentialProfile::psi,
+                     "Center potential [potential].")
+        .def_prop_ro(
+            "potential_drop", &PotentialProfile::potential_drop,
+            "Right minus left edge potential, also in Frame metadata.");
+
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
@@ -1260,16 +1282,17 @@ void bind_md(nb::module_& m) {
     nb::class_<cpu::task::BerendsenBarostatParams>(
         m, "BerendsenBarostat",
         "Berendsen isotropic barostat (LAMMPS `fix press/berendsen iso`).\n\n"
-        "Each end_of_step it reads the instantaneous pressure from the "
-        "stress tensor and rescales the box edges and every atom position "
+        "After the final kick, pressure uses the kinetic tensor and virial "
+        "at the old volume. The volume ratio is limited to [0.5, 2]. "
+        "Remapping leaves velocities and forces unchanged. It scales "
+        "the box edges and every atom position about the origin "
         "by one common factor, nudging the pressure towards P_target. "
         "Being a plain relaxation it is robust and cheap, but it does NOT "
         "sample a rigorous NPT distribution — use it to equilibrate a box, "
         "and NoseHooverNH (or ParrinelloRahmanNPT) to produce production "
         "NPT statistics.\n\n"
-        "It rides ALONGSIDE the integrator: install it with set_barostat "
-        "together with VelocityVerlet and a thermostat, unlike the NPT "
-        "integrators, which replace the integrator.")
+        "Install it using set_barostat "
+        "with VelocityVerlet and an optional thermostat.")
         .def(
             "__init__",
             [](cpu::task::BerendsenBarostatParams* p, double P_target,
@@ -1579,6 +1602,9 @@ void bind_md(nb::module_& m) {
              nb::keep_alive<1, 2>(),
              "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
              "into the MPI task payload.")
+        .def("set_observer", &MdHandle::set_local_observer_<PotentialProfile>,
+             nb::arg("comp"), nb::keep_alive<1, 2>(),
+             "Borrow a planar potential profile for local MD.")
         .def("set_observer", &MdHandle::set_local_observer_<BO>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Corr>,
@@ -1766,7 +1792,7 @@ void bind_md(nb::module_& m) {
              "compiled once, so every setter and on(phase) raises "
              "RuntimeError from here on. Running again is still allowed and "
              "re-runs that same plan.\n\n"
-             "Raises RuntimeError before any compute if a Coulomb evaluator "
+             "Raises RuntimeError before any compute if a charge reader "
              "is registered and the frame's 'atoms' block carries no "
              "'charge' column [e] — a forgotten column is indistinguishable "
              "from deliberate zeros once the frame reaches C++, so it is "

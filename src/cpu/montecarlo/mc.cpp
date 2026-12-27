@@ -165,7 +165,41 @@ void MC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame) {
 }
 
 bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
-    const auto metadata_before = frame.meta;
+    // A complete tag index is derived entirely from the rows in the
+    // transaction. Avoid allocating one hash node per atom per trial.
+    // Partial or stale maps must still be snapshotted verbatim.
+    const auto complete_index = [&] {
+        const auto& index = frame.meta.get(kTagIndex);
+        const int n = frame.nlocal();
+        if (index.empty() || index.size() != static_cast<std::size_t>(n))
+            return false;
+        const auto tags = frame.span(kAtom_tag);
+        return std::ranges::all_of(index, [&](const auto& entry) {
+            const auto [tag, row] = entry;
+            return row >= 0 && row < n && tags[row] == tag;
+        });
+    };
+    const bool derived_index = complete_index();
+    auto metadata_before = [&] {
+        if (!derived_index)
+            return frame.meta;
+        struct RestoreIndex {
+            TagIndex& index;
+            TagIndex saved;
+            ~RestoreIndex() { index.swap(saved); }
+        } restore{frame.meta.get(kTagIndex), {}};
+        restore.index.swap(restore.saved);
+        return frame.meta;
+    }();
+    const auto rollback = [&] {
+        proposal_.rollback(frame);
+        const bool reuse = derived_index && complete_index();
+        if (reuse)
+            metadata_before.get(kTagIndex).swap(frame.meta.get(kTagIndex));
+        frame.meta = std::move(metadata_before);
+        if (derived_index && !reuse)
+            frame.rebuild_tag_index(0, frame.nlocal());
+    };
     proposal_.begin(Transaction::Verb::None, frame);
     Outcome outcome;
     try {
@@ -194,14 +228,12 @@ bool MC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step) {
         score_(runtime, step);
         outcome = this->decide_outcome_(frame, step, runtime.context());
     } catch (...) {
-        proposal_.rollback(frame);
-        frame.meta = metadata_before;
+        rollback();
         throw;
     }
     const auto verb = static_cast<std::size_t>(proposal_.verb);
     if (outcome == Outcome::Rollback) {
-        proposal_.rollback(frame);
-        frame.meta = metadata_before;
+        rollback();
         // Evaluators can publish outputs outside the geometry patch.
         score_(runtime, step);
     } else {
