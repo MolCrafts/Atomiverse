@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 
 #include "cpu/potentials/alkane_chain_helpers.h"
+#include "cpu/potentials/angle_harmonic_helpers.h"
 #include "cpu/potentials/bonded_fd_helpers.h"
 #include "cpu/potentials/energy_term_helpers.h"
 
@@ -102,10 +103,7 @@ TEST(AngleHarmonic, ProfileCategoryIsBond) {
 }
 
 TEST(AngleHarmonic, ConstructorRejectsInvalidTables) {
-    EXPECT_THROW(cpu::AngleHarmonic({}, {}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleHarmonic({1}, {1, 2}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleHarmonic({NAN}, {1}), std::invalid_argument);
-    EXPECT_THROW(cpu::AngleHarmonic({1}, {INFINITY}), std::invalid_argument);
+    pot_test::expect_invalid_angle_tables<cpu::AngleHarmonic>();
 }
 
 TEST(AngleHarmonic, LaunchRejectsOutOfRangeTypes) {

@@ -15,6 +15,7 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/potentials/angle_harmonic.cuh"
+#include "cpu/potentials/angle_harmonic_helpers.h"
 #include "cuda/potentials/energy_term_helpers.h"
 #include "cuda/precision_helpers.h"
 
@@ -95,10 +96,7 @@ TEST(AngleHarmonic, LaunchReportsEnergyInAngleTermLikeCpu) {
 }
 
 TEST(AngleHarmonic, ConstructorRejectsInvalidTables) {
-    EXPECT_THROW(cuda::AngleHarmonic({}, {}), std::invalid_argument);
-    EXPECT_THROW(cuda::AngleHarmonic({1}, {1, 2}), std::invalid_argument);
-    EXPECT_THROW(cuda::AngleHarmonic({NAN}, {1}), std::invalid_argument);
-    EXPECT_THROW(cuda::AngleHarmonic({1}, {INFINITY}), std::invalid_argument);
+    atv_test::potentials::expect_invalid_angle_tables<cuda::AngleHarmonic>();
 }
 
 TEST(AngleHarmonic, LaunchRegularizesNearlyStraightBend) {
