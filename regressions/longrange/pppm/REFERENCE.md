@@ -137,12 +137,17 @@ compare(r["name"], snapshot(frame), r, external=True)
 PY
 ```
 
+With a CUDA build, run `OMP_NUM_THREADS=1 python benchmarks/compare/pppm-lammps/compare.py --cuda`
+to include CUDA alongside CPU and LAMMPS for both fixed and stretching cells.
+Each trial adds `cuda_setup_s`, `cuda` (elapsed seconds) and `cuda_pe`.
+The best CUDA time for each cell appears in `t_cuda_s`.
+
 The timing client uses the equilibrated liquid from the Berendsen benchmark
 with 50,000 particles at density 0.8442. It assigns equal populations of
 ±1 charges and alternates five trials per engine. It separates setup and
 run(0) from 20 timed NVE steps after three warmup steps. Both engines use
 order 5, a 64 × 64 × 54 mesh, α = 0.8, cutoff 3.4, skin 0.3 and dt = 0.001.
-Both final cells are checked for each trial. Trajectory energies are
+All final cells are checked for each trial. Trajectory energies are
 diagnostics. LAMMPS applies `fix deform` at the end of a step, while
 Atomiverse remaps during initial integration. The client also records
 LAMMPS run(0) energy after the last remap. Use the replay above for
