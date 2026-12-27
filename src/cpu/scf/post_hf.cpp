@@ -270,9 +270,9 @@ MP2Result MP2<Method>::run(Frame& frame, const SCFInitialGuess* guess) {
             throw std::invalid_argument(
                 "MP2::run: RI-MP2 is closed-shell only — set ri=RI::None for "
                 "UMP2/ROMP2, or use RHF.");
-        result =
-            ri_mp2_energy(mf.integral_view_(), mf.determinant(), mf.energy(),
-                          mf.aux_basis, frozen, os_scale, ss_scale);
+        result = ri_mp2_energy(mf.integral_view_(), mf.determinant(),
+                               mf.energy(), mf.post_hf_fitted_pairs_(), frozen,
+                               os_scale, ss_scale);
     } else if (mf.spin_ == SpinType::RestrictedOpen) {
         result = romp2_energy(mf.integral_view_(), mf.determinant(),
                               mf.F_alpha_uncoupled_, mf.F_beta_uncoupled_,

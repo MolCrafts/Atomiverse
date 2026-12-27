@@ -243,10 +243,11 @@ void MeanFieldMethod<D>::reset_built_driver_() {
 template <typename D>
 void MeanFieldMethod<D>::ensure_driver_built_() {
     if (driver_built_) {
-        if (wired_self_ == this)
+        if (wired_self_ == this && fock_stage_->ri_ == ri
+            && fock_stage_->aux_basis_ == aux_basis)
             return;
-        // Relocated since it wired (a move after a run) — the stages point at
-        // the moved-from object's members. Drop the stale wiring and rebind.
+        // A move invalidates stage references. Changing either fit setting
+        // invalidates the values captured by the Fock stage.
         reset_built_driver_();
     }
 
@@ -753,6 +754,11 @@ template <typename D>
 void MeanFieldMethod<D>::materialize_eri_() {
     if (ints_ERI_.size() == 0)
         ints_ERI_ = integral_view_().eri_working();
+}
+
+template <typename D>
+const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const {
+    return fock_stage_->hamiltonian_.fitted_pairs();
 }
 
 template <typename D>

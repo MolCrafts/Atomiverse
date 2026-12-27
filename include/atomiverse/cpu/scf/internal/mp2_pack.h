@@ -97,13 +97,13 @@ MP2Result romp2_energy(const internal::IntegralView& ints,
 ///
 /// The fitted amplitudes B_ov(ia,P) = Σ_μν C_μi C_νa B_μν^P are assembled
 /// BLAS-shaped from the frozen `DensityFitting::b_tensor()` output (Coulomb
-/// metric V=(P|Q), Cholesky-whitened W=L⁻¹ ⇒ V⁻¹), then the (ia|jb) table is
-/// formed with a single dgemm (ia|jb) = Σ_P B_ov(ia,P) B_ov(jb,P). Gaussian
+/// metric V=(P|Q), Cholesky-whitened W=L⁻¹ ⇒ V⁻¹), then contracted one
+/// occupied pair at a time (ia|jb) = Σ_P B_ov(ia,P) B_ov(jb,P). Gaussian
 /// centers are in Bohr; all energies in Hartree.
 /// @param ints     Integral pack (shells + atoms, centers in Bohr).
 /// @param det      Converged closed-shell RHF determinant.
 /// @param e_scf_ha SCF energy [Hartree].
-/// @param aux      Auxiliary basis (def2 universal JKFIT).
+/// @param B        Current SCF fit [Cartesian AO pairs × auxiliary functions].
 /// @param n_frozen Lowest occupied spatial MOs frozen (same convention as
 ///                 `mp2_energy`).
 /// @param os_scale Opposite-spin scale (dimensionless; default 1).
@@ -111,8 +111,8 @@ MP2Result romp2_energy(const internal::IntegralView& ints,
 /// @return MP2Result with RI (ia|jb)≈Σ_P B_ia^P B_jb^P [Hartree].
 MP2Result ri_mp2_energy(const internal::IntegralView& ints,
                         const SlaterDeterminant& det, double e_scf_ha,
-                        AuxBasis aux, int n_frozen = 0, double os_scale = 1.0,
-                        double ss_scale = 1.0);
+                        const RealMatrix& B, int n_frozen = 0,
+                        double os_scale = 1.0, double ss_scale = 1.0);
 
 } // namespace scf
 } // namespace cpu

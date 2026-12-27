@@ -24,6 +24,42 @@ double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
 
+## Density-fitted closed-shell MP2
+
+Set `rhf.ri = "JK"` to fit both Coulomb and exchange in RHF. Use `"J"`
+to keep exact exchange. Both modes reuse the RHF fit for MP2 and support
+energies only. The default `"none"` selects canonical MP2. The only
+auxiliary basis is `def2-universal-jkfit`.
+
+This water calculation freezes the lowest occupied spatial orbital during
+correlation. Each call runs RHF at the current geometry and rebuilds the fit.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-8
+rhf.init_guess = "hcore"
+rhf.ri = "JK"
+rhf.aux_basis = "def2-universal-jkfit"
+result = scf.MP2(rhf, frozen=1).run(frame)
+print(rhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)  # Ha
+print(result.ri, result.frozen, frame.meta["energy"])  # True, 1, total in eV
+```
+
 ## Scale the spin channels of closed-shell MP2 {#cuda-closed-shell-mp2}
 
 Keep the RHF reference alive for the lifetime of the correlation object.
