@@ -333,33 +333,39 @@ struct LJCutSimdKernel : LJCutKernel {
     using Batch = xsimd::batch<double>;
     std::pair<Batch, Batch> masked_term(Batch r2) const {
         const auto mask = r2 < Batch(rc_sq);
-        const Batch inv = Batch(1.) / xsimd::select(mask, r2, Batch(1.));
+        // The reciprocal can run alongside the cutoff comparison. Masking
+        // it zeros both radial powers, leaving only the energy shift to mask.
+        const Batch inv = xsimd::select(mask, Batch(1.) / r2, Batch(0.));
         const Batch r6 = inv * inv * inv * Batch(sig6);
         const Batch force = Batch(eps24) * inv * (Batch(2.) * r6 * r6 - r6);
         const Batch energy = Batch(eps4) * (r6 * r6 - r6) - Batch(vshift);
-        return {xsimd::select(mask, force, Batch(0.)),
-                xsimd::select(mask, energy, Batch(0.))};
+        return {force, xsimd::select(mask, energy, Batch(0.))};
     }
 
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
-        if (do_virial)
-            walk_chunk<true>(L, ii_begin, ii_end, rows, acc, do_forces);
-        else
-            walk_chunk<false>(L, ii_begin, ii_end, rows, acc, do_forces);
+        if (do_forces) {
+            if (do_virial)
+                walk_chunk<true, true>(L, ii_begin, ii_end, rows, acc);
+            else
+                walk_chunk<false, true>(L, ii_begin, ii_end, rows, acc);
+        } else if (do_virial) {
+            walk_chunk<true, false>(L, ii_begin, ii_end, rows, acc);
+        } else {
+            walk_chunk<false, false>(L, ii_begin, ii_end, rows, acc);
+        }
     }
 
-    template <bool Virial>
+    template <bool Virial, bool Forces>
     void walk_chunk(const md::PairRows& L, int ii_begin, int ii_end,
-                    md::ForceRows rows, md::PairAcc& acc,
-                    bool do_forces) const {
+                    md::ForceRows rows, md::PairAcc& acc) const {
         if (gather) {
-            walk_rows<Virial, true>(L, ii_begin, ii_end, rows, acc, do_forces);
+            walk_rows<Virial, Forces, true>(L, ii_begin, ii_end, rows, acc);
             return;
         }
         if (!offsets) {
-            walk_rows<Virial, false>(L, ii_begin, ii_end, rows, acc, do_forces);
+            walk_rows<Virial, Forces, false>(L, ii_begin, ii_end, rows, acc);
             return;
         }
         // Keep PairLoop's chunk ownership. Within each chunk, run full
@@ -369,7 +375,7 @@ struct LJCutSimdKernel : LJCutKernel {
         if (first != last) {
             auto full = L;
             full.ilist = full_rows;
-            walk_rows<Virial, false>(full, first, last, rows, acc, do_forces);
+            walk_rows<Virial, Forces, false>(full, first, last, rows, acc);
         }
         double* __restrict fx_rows = rows.fx;
         double* __restrict fy_rows = rows.fy;
@@ -392,7 +398,7 @@ struct LJCutSimdKernel : LJCutKernel {
                         z = Batch::load_aligned(dz);
             const auto [force, energy] = masked_term(x * x + y * y + z * z);
             sum += energy;
-            if (!do_forces && !Virial)
+            if constexpr (!Forces && !Virial)
                 continue;
             force.store_aligned(scale);
             for (std::size_t lane = 0; lane < W; ++lane) {
@@ -400,7 +406,7 @@ struct LJCutSimdKernel : LJCutKernel {
                 const double fx = scale[lane] * dx[lane],
                              fy = scale[lane] * dy[lane],
                              fz = scale[lane] * dz[lane];
-                if (do_forces) {
+                if constexpr (Forces) {
                     fx_rows[i] += fx;
                     fx_rows[j] -= fx;
                     fy_rows[i] += fy;
@@ -422,7 +428,7 @@ struct LJCutSimdKernel : LJCutKernel {
             const auto t = masked_term(dx * dx + dy * dy + dz * dz);
             const double fx = t.fpair * dx, fy = t.fpair * dy,
                          fz = t.fpair * dz;
-            if (do_forces) {
+            if constexpr (Forces) {
                 fx_rows[i] += fx;
                 fx_rows[j] -= fx;
                 fy_rows[i] += fy;
@@ -439,9 +445,9 @@ struct LJCutSimdKernel : LJCutKernel {
 
     // Dispatch once per chunk. A runtime guard inside the SIMD reduction
     // lost virial terms with GCC 14.3 at -O3 -march=native.
-    template <bool Virial, bool Gather>
+    template <bool Virial, bool Forces, bool Gather>
     void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
-                   md::ForceRows rows, md::PairAcc& acc, bool do_forces) const {
+                   md::ForceRows rows, md::PairAcc& acc) const {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -543,7 +549,7 @@ struct LJCutSimdKernel : LJCutKernel {
                 v_fzp.store_aligned(fzp_buf);
                 for (std::size_t lane = 0; lane < W; ++lane) {
                     const int j = nb[jj + static_cast<int>(lane)];
-                    if (do_forces) {
+                    if constexpr (Forces) {
                         fx[j] -= fxp_buf[lane];
                         fy[j] -= fyp_buf[lane];
                         fz[j] -= fzp_buf[lane];
@@ -633,7 +639,7 @@ struct LJCutSimdKernel : LJCutKernel {
                 v_fxp.store_aligned(fxp_buf);
                 v_fyp.store_aligned(fyp_buf);
                 v_fzp.store_aligned(fzp_buf);
-                if (do_forces) {
+                if constexpr (Forces) {
                     for (std::size_t lane = 0; lane < W; ++lane) {
                         const int j = nb[jj + static_cast<int>(lane)];
                         fx[j] -= fxp_buf[lane];
@@ -675,7 +681,7 @@ struct LJCutSimdKernel : LJCutKernel {
                 fi_x += fxp;
                 fi_y += fyp;
                 fi_z += fzp;
-                if (do_forces) {
+                if constexpr (Forces) {
                     fx[j] -= fxp;
                     fy[j] -= fyp;
                     fz[j] -= fzp;
@@ -684,7 +690,7 @@ struct LJCutSimdKernel : LJCutKernel {
                     acc.virial.add_pair(dx, dy, dz, fxp, fyp, fzp);
                 acc.energy += t.energy;
             }
-            if (do_forces) {
+            if constexpr (Forces) {
                 fx[i] += fi_x;
                 fy[i] += fi_y;
                 fz[i] += fi_z;

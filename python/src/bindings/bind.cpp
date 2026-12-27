@@ -98,6 +98,9 @@ void bind_vib(nb::module_& m);
 #ifdef ATV_HAS_FEM
 void bind_fem(nb::module_& m);
 #endif
+#if defined(ATV_HAS_HF) || defined(ATV_HAS_PW)
+void bind_xc(nb::module_& m);
+#endif
 #ifdef ATV_HAS_GPW
 void bind_gpw(nb::module_& m);
 #endif
@@ -106,6 +109,9 @@ void bind_continuum(nb::module_& m);
 #endif
 #ifdef ATV_HAS_PW
 void bind_pw(nb::module_& m);
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+void bind_cuda_xc(nb::module_& m);
+#endif
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 void bind_semiempirical(nb::module_& m);
@@ -250,6 +256,7 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_MD
         bool charging_work = false;
 #endif
+        ATV::cpu::internal::EvaluationIndex previous_index;
         ATV::cpu::Evaluate driver;
     };
     nb::class_<EvaluateHandle> evaluate(m, "_Evaluate");
@@ -396,35 +403,86 @@ NB_MODULE(_atomiverse, m) {
                                              "charge column in frame['atoms']");
                 // The capsule has already been checked. Keep molpy's NumPy
                 // views alive until their data has crossed into the Frame.
-                using View = nb::ndarray<nb::numpy, const double, nb::ndim<1>,
-                                         nb::c_contig, nb::device::cpu>;
-                std::vector<View> owners;
+                std::vector<nb::ndarray<nb::numpy, const double, nb::ndim<1>,
+                                        nb::c_contig, nb::device::cpu>>
+                    real;
+                std::vector<
+                    nb::ndarray<nb::numpy, const std::int32_t, nb::ndim<1>,
+                                nb::c_contig, nb::device::cpu>>
+                    integer;
+                std::vector<
+                    nb::ndarray<nb::numpy, const std::uint64_t, nb::ndim<1>,
+                                nb::c_contig, nb::device::cpu>>
+                    topology;
                 ATV::cpu::internal::AtomViews views;
                 if (self.qm_mask) {
                     for (const char* field : {"type_id", "atomic_number"})
                         if (!has_molpy_column(*frame, "atoms", field))
                             throw std::runtime_error(
                                 std::string("QM/MM requires atoms.") + field);
+                }
+                if (self.qm_mask
+                    || (molrs::frame_has_block(*frame, "atoms")
+                        && obj.type().is(
+                            nb::module_::import_("molpy").attr("Frame")))) {
                     nb::object atoms = obj["atoms"];
-                    for (const char* key :
-                         {"x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz",
-                          "mass", "charge"}) {
-                        View view;
-                        if (nb::cast<bool>(atoms.attr("__contains__")(key))
-                            && nb::try_cast(atoms[key], view, false)) {
-                            views.emplace(key, std::span<const double>(
-                                                   view.data(), view.size()));
-                            owners.push_back(std::move(view));
-                        }
+                    const auto borrow =
+                        []<class View>(nb::object& block, const char* key,
+                                       std::vector<View>& owners,
+                                       auto& columns) {
+                            View view;
+                            if (nb::cast<bool>(block.attr("__contains__")(key))
+                                && nb::try_cast(block[key], view, false)) {
+                                columns.emplace(
+                                    key, std::span(view.data(), view.size()));
+                                owners.push_back(std::move(view));
+                            }
+                        };
+                    for (const char* key : {"x", "y", "z", "vx", "vy", "vz",
+                                            "fx", "fy", "fz", "mass", "charge"})
+                        borrow(atoms, key, real, views.real);
+                    for (const char* key : {"tag", "ix", "iy", "iz"})
+                        borrow(atoms, key, integer, views.integer);
+                    if (molrs::frame_has_block(*frame, "bonds")) {
+                        nb::object bonds = obj["bonds"];
+                        for (const char* key : {"atomi", "atomj", "type_id"})
+                            borrow(bonds, key, topology, views.bonds);
                     }
                 }
+                using ATV::cpu::internal::SpecialList;
+                auto special = SpecialList::build;
+#ifdef ATV_HAS_POTENTIALS
+                // Bond and angle terms consume topology directly. Keep
+                // exclusion shells for every unrecognized component,
+                // including torsions that evaluate 1-4 interactions.
+                const auto components = self.driver.plan().components();
+                if (!components.empty()
+                    && std::all_of(
+                        components.begin(), components.end(),
+                        [](const ATV::cpu::Component* c) {
+                            using namespace ATV::cpu;
+                            return dynamic_cast<const Bond*>(c)
+                                   || dynamic_cast<const BondMorse*>(c)
+                                   || dynamic_cast<const Angle*>(c)
+                                   || dynamic_cast<const ZeroForces*>(c)
+                                   || dynamic_cast<const ZeroEnergy*>(c)
+                                   || dynamic_cast<const ZeroStress*>(c)
+                                   || dynamic_cast<const md::mpi::Reduce*>(c);
+                        }))
+                    special = SpecialList::omit;
+#ifndef ATV_HAS_MPI
+                views.direct_bonded =
+                    special == SpecialList::omit
+                    && std::is_same_v<ATV::StorageReal, double>;
+#endif
+#endif
                 ATV::cpu::internal::evaluate_molpy(
                     *frame, self.driver.units().name(),
                     [&](ATV::cpu::Frame& work) {
                         nb::gil_scoped_release release;
                         self.driver.run(work);
                     },
-                    self.qm_mask, views);
+                    self.qm_mask, views, &self.previous_index, special);
 #ifdef ATV_HAS_POTENTIALS
                 soft_run.success = true;
 #endif
@@ -647,6 +705,9 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_FEM
     bind_fem(m);
 #endif
+#if defined(ATV_HAS_HF) || defined(ATV_HAS_PW)
+    bind_xc(m);
+#endif
 #ifdef ATV_HAS_GPW
     bind_gpw(m);
 #endif
@@ -655,6 +716,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_PW
     bind_pw(m);
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    bind_cuda_xc(m);
+#endif
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
     bind_semiempirical(m);

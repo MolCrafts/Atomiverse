@@ -50,11 +50,13 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
         const force_t rr = dx * dx + dy * dy + dz * dz;
         force_t f_over_r = force_t(-2) * K[t];
         if (r0[t] == 0) {
+            // The Cartesian quadratic has no radial singularity.
             v = acc_t(K[t] * rr);
         } else {
             const force_t r = sqrt(rr);
             const force_t dr = r - r0[t];
             v = acc_t(K[t] * dr * dr);
+            // At coincidence LAMMPS keeps the energy but applies no force.
             f_over_r = r > 0 ? f_over_r * dr / r : 0;
         }
         force_t f_x = f_over_r * dx;

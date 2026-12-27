@@ -216,6 +216,30 @@ TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs) {
                           * *engine.coulomb_cache_screening_bound());
 }
 
+TEST(ExactJK, PrepareReusesOnlyStationaryQuartets) {
+    for (auto basis : {BasisSet::STO3G, BasisSet::Def2SVP}) {
+        internal::IntegralWorkspace center(water(), basis, 0, false);
+        internal::ExactJK reference;
+        reference.prepare(center.view());
+        for (auto f : {water(), separated_water()}) {
+            f.span(kAtom_y)[1] += 0.002;
+            internal::IntegralWorkspace moved(f, basis, 0, false);
+            internal::ExactJK fresh, reused;
+            auto view = moved.view();
+            fresh.prepare(view);
+            view.central_jk = &reference;
+            reused.prepare(view);
+            const std::size_t n = view.n_basis;
+            std::vector<double> expected(n * n), actual(n * n);
+            for (std::size_t i = 0; i < n * (n + 1) / 2; ++i) {
+                fresh.unpack_coulomb_cache_row(i, expected.data());
+                reused.unpack_coulomb_cache_row(i, actual.data());
+                ASSERT_EQ(actual, expected);
+            }
+        }
+    }
+}
+
 TEST(ExactJK, PrepareUsesRequestedSchwarzCutoff) {
     internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
     internal::ExactJK engine;

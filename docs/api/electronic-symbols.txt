@@ -29,6 +29,7 @@
 ::: ATV::cpu::QmmmOniom
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
+::: ATV::cpu::scf::ADC2Result
 ::: ATV::cpu::scf::BasisSet
 ::: ATV::cpu::scf::CC2
 ::: ATV::cpu::scf::CC2Result
@@ -90,6 +91,7 @@
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::RM1
+::: ATV::cpu::xc::evaluate_xc
 ::: ATV::cpu::semiempirical::TdDftbChannel
 ::: ATV::cpu::semiempirical::TdDftbResult
 ::: ATV::cpu::xc::has_pbe_correlation
@@ -105,6 +107,7 @@
 ::: ATV::dispersion::d2_element
 ::: ATV::dispersion::D2Element
 ::: ATV::electronic::ExchangeEnhancement
+::: ATV::electronic::PbeEndpoint
 ::: ATV::electronic::XcFunctional
 ::: ATV::pw::D2
 ::: ATV::pw::D3

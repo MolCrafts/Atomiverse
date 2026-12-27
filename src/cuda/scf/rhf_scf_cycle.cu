@@ -174,7 +174,7 @@ RhfScfCycle::RhfScfCycle(int n_shells, int n_ao, const double* alpha,
                                         level_shift_);
 }
 
-void RhfScfCycle::build(void* stream, cuda::Frame& frame,
+void RhfScfCycle::build(void* stream, cuda::Frame& frame, EriPairOrder& order,
                         const double* positions_bohr, bool response_reference,
                         PolarResponse* response) {
     workspace_.response_reference = response_reference;
@@ -188,7 +188,8 @@ void RhfScfCycle::build(void* stream, cuda::Frame& frame,
         convergence_->build(ctx, workspace_);
         break;
     case Path::RHFDeviceIntegrals:
-        rhf_fock_device_->build(ctx, workspace_, positions_bohr, response);
+        rhf_fock_device_->build(ctx, workspace_, order, positions_bohr,
+                                response);
         diis_->build(ctx, workspace_);
         eigen_->build(ctx, workspace_);
         rhf_density_->build(ctx, workspace_);

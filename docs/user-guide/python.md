@@ -1171,7 +1171,37 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
-**Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
+**Analytic RHF Hessians.** `RHFHessian` keeps its RHF reference alive.
+Each call runs a fresh SCF and solves the coupled-perturbed Hartree–Fock
+equations for nuclear displacements. The result is an independent float64
+array in eV/Å². Entry `[3*a+i, 3*b+j]` couples axis `i` of atom `a` to
+axis `j` of atom `b`, counting from zero in xyz order.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+h = av.RHFHessian(av.RHF("STO-3G")).run(frame)
+print(h.shape, h[2, 5], frame.meta["energy"])  # (6, 6), zz coupling, eV
+```
+
+Only the reference energy is written back in the Frame's units. Use a
+closed-shell molecule with a Cartesian all-electron basis, at least one
+virtual orbital, no density fitting and no X2C. A failed SCF raises an
+exception. This matrix is unweighted and includes translations and rotations.
+Frequency analysis is a separate operation.
+
+**Kohn–Sham Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
 [RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
 [UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
 independent symmetric float64 array in eV/Å². Index `3*a + i` selects
@@ -2707,9 +2737,11 @@ constants and zero rest lengths are valid.
 For a zero-rest tether, let `d` be the minimum-image displacement from
 atom j to atom i. The energy is `K * dot(d, d)` and the force on i is
 `-2 * K * d`. Both vanish when the atoms coincide. With positive rest
-length the force direction at coincidence is undefined. The default
+length the force direction at coincidence is undefined. The harmonic bond
 evaluator follows LAMMPS and returns zero force and virial while keeping
-the energy `K * r0**2`.
+the energy `K * r0**2`. This rule applies to each bond independently,
+even when two types share an atom. Use the same coefficients with
+`Evaluate` or a zero-step `MD.run(frame, 0)` to inspect the initial forces.
 
 This example uses reduced LJ units. Bond type 1 reads entry 1 of each
 coefficient list, so entry 0 is unused.
@@ -2733,10 +2765,12 @@ for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 1)]:
     bonds.insert(key, np.array([value], dtype=np.uint64))
 frame["bonds"] = bonds
 
-Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [0, 0])).run(frame)
-assert frame.meta["energy_bond"] == 0
-assert not np.any(frame.meta["stress"])
-assert all(not np.any(frame["atoms"][key]) for key in ("fx", "fy", "fz"))
+for rest in (0, 1.2):
+    driver = Evaluate(device="cpu", units="lj")  # use device="cuda" on a GPU
+    driver.set_evaluator(bond.Harmonic([0, 3], [0, rest])).run(frame)
+    np.testing.assert_allclose(frame.meta["energy_bond"], 3 * rest**2)
+    assert not np.any(frame.meta["stress"])
+    assert all(not np.any(frame["atoms"][key]) for key in ("fx", "fy", "fz"))
 ```
 
 #### Multi-harmonic torsions

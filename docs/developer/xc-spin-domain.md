@@ -6,6 +6,45 @@ The current PBE-family point law is preserved. Its negative-density extension
 and its exact floor/fully polarized boundaries do not acquire variational
 qualification from CPU/CUDA parity or ordinary positive-density tests.
 
+## Choosing the PBE endpoint convention
+
+Use `ATV::electronic::PbeEndpoint::Libxc722Analytic` to evaluate polarized
+PBE at nonnegative spin densities with a physical gradient Gram matrix.
+The default `Native` convention preserves existing calculations, including
+GPW. The C++ `qe_pw92` flag affects only native evaluation. The analytic
+selector always uses LibXC’s PW92 coefficients. Other functionals reject
+the analytic selector. No LibXC installation
+is required for evaluation.
+
+```cpp
+#include "atomiverse/cpu/xc/xc_functional.h"
+#include <iostream>
+
+int main() {
+    using namespace ATV::cpu::xc;
+    const auto point = evaluate_xc(XCType::PBE, 0.2, 0, 0.02, 0, 0, false,
+        ATV::electronic::PbeEndpoint::Libxc722Analytic);
+    std::cout << point.vrho_beta << '\n'; // about 118.179 Ha
+}
+```
+
+Densities are in bohr$^{-3}$ and gradient products in bohr$^{-8}$.
+Below a total density of $10^{-15}$ all six outputs vanish. At and above
+that threshold each density is raised to at least $10^{-15}$. Exchange
+vanishes for a spin at the floor. The analytic potentials apply at the
+sanitized point and omit the floor Jacobian. Energy per volume uses the
+original total density. The spin grid returns energy per electron and
+takes the same final selector after `SpinDensityPolicy`. Select
+`PositivePart` for the projected map below or `RawFunctional` for
+prepared inputs with both potentials retained.
+
+At zero gradient the analytic sigma derivatives can remain nonzero even
+when the grid flux vanishes. For example, at spin densities $(0, 6\times 10^{-7})$,
+the beta-beta derivative is about 0.931461689528 in atomic units
+after exchange and correlation nearly cancel. At $(2.4, 0)$ the raw beta
+potential is about -0.345873482951 Ha. `PositivePart` masks that potential
+because the beta density is zero.
+
 ## Why the raw-energy derivative proposal was not adopted
 
 A retained PBE probe at alpha density 0.2 and beta density -0.01 has analytic
@@ -41,6 +80,36 @@ virtual spectrum. GpwResult publishes beta virtual levels even with no
 occupied beta orbitals. Current Bands/DOS admission requires both spins
 occupied, and current unrestricted TDA/TDDFT is LSDA-only.
 
+The published levels above used the unshifted 80 Ry H2 case from
+`51f6c53ad` with raw grid densities. The GPW density preparation added
+in `70d568fd9` changes the empty-channel operator even at fixed geometry
+and occupations. The recovered input and the comparison with the earlier
+grid evaluator are in `regressions/scf/xc_spin_domain/REFERENCE.md`.
+
+## Projected plane-wave and prepared GPW inputs
+
+For raw spin densities $r_s$, the projected point takes $p_s=\max(r_s,0)$
+and gradients $g_s=D r_s$ of the original fields. At smooth points the
+periodic quadrature adjoint gives
+
+$$
+V_a = \mathbf{1}_{r_a>0} v_a -
+\nabla\cdot(2v_{aa}g_a+v_{ab}g_b).
+$$
+
+Exchange the spin indices for $V_b$. At zero the local term selects the
+inactive side. The flux remains active because projection acts only on
+the local density argument. Applying this rule to a regularized analytic
+potential defines an operator. Equality to a derivative of the literal
+energy also requires the inner point derivatives to agree.
+
+GPW PBE instead clips both spins at zero, sets both to zero for a clipped
+sum at or below $10^{-10}$ and otherwise raises each to at least
+$10^4\epsilon_{\rm double}$ in bohr$^{-3}$. It keeps the original gradients
+and both prepared local potentials, including an empty channel. The
+archived `regressions/scf/xc_spin_domain/` case distinguishes this convention
+from the projected map and records the LibXC 7.2.2 endpoint comparison.
+
 ## Requirements for a future discrete extension
 
 A grid caller needing a variational extension must specify its primal energy,
@@ -56,8 +125,49 @@ compatibility behavior. Qualify occupied-density variations and published
 virtual/response operators separately at an exactly inactive spin channel.
 No global replacement is approved by the present study.
 
-The retained local study is in `.molq/gpw-uks-pbe/`:
-`emptybeta-compatibility.json` records 1920 actual LibXC points with read-back
-thresholds and source/library hashes; `emptybeta-observable-compatibility.json`
-records public spectra; `piecewise-validation.json` records the mathematical
-proposal. These scratch artifacts do not replace a scoped release gate.
+## Evaluating a spin point in Python
+
+Use densities in electrons per Bohr³ and gradient dot products in Bohr⁻⁸.
+The point result contains energy density in Ha/Bohr³, two local potentials
+in Ha and three Gram derivatives in Ha·Bohr⁵, ordered aa, ab, bb.
+
+```python
+from atomiverse import xc
+
+policy = xc.PbeEndpoint.Libxc722Analytic
+f, va, vb, saa, sab, sbb = xc.evaluate_xc("PBE", 0.2, 0.0, endpoint=policy)
+print(vb)  # about -0.247975889 Ha
+```
+
+Omitting `endpoint` selects `Native`. The analytic option requires PBE.
+Its endpoint potentials omit derivatives of the internal floors, so a
+finite difference across a floor can give a different answer.
+
+With the CUDA plane-wave extension, supply a C-contiguous float64 array.
+The first two rows are spin densities. The next six are the alpha and
+beta xyz gradients in Bohr⁻⁴.
+
+```python
+import numpy as np
+from atomiverse import xc
+
+grid = np.zeros((8, 64))
+grid[0] = 0.2
+grid[5] = 0.004
+result = xc.xc_pbe_spin_grid("PBE", grid, endpoint=xc.PbeEndpoint.Libxc722Analytic)
+qa, qb = result[:3], result[3:6]
+va, vb, epsilon = result[6:]
+```
+
+The standalone Python call copies the nonempty grid directly from NumPy
+to device memory and copies the results directly into a new NumPy array.
+It waits for the copy to finish before returning the array.
+For repeated evaluations on a resident
+grid, use C++ `ATV::cuda::xc::xc_pbe_spin_grid` with your stream and
+device buffers. Restore all six gradient arrays before each evaluation,
+since the kernel overwrites them with fluxes. Fluxes are in Ha·Bohr,
+potentials in Ha and energy per electron in Ha. The default
+`SpinDensityPolicy.PositivePart` masks local potentials at nonpositive
+densities and retains both raw gradients. Pass
+`policy=xc.SpinDensityPolicy.RawFunctional` for unprojected inputs and
+unmasked potentials. GPW still prepares its own densities and uses Native.

@@ -214,6 +214,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class MP2;
     friend class RKS;
     template <typename Method>
+    friend class NPA;
+    template <typename Method>
     friend class MP3;
     template <typename Method>
     friend class MP4;
@@ -794,6 +796,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
             *ints_shells_sp_,
             ints_shell_data_,
             ints_shell_atom_,
+            central_jk_,
         };
     }
 
@@ -976,6 +979,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
         std::make_shared<std::vector<native::Shell>>()};
     std::vector<std::vector<double>> ints_shell_data_;
     std::vector<int> ints_shell_atom_;
+    const internal::ExactJK* central_jk_ = nullptr;
     std::shared_ptr<xt::xtensor<double, 2>> ints_c2s_sp_{
         std::make_shared<xt::xtensor<double, 2>>()};
 

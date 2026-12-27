@@ -446,6 +446,16 @@ def test_selected_ci_adapter_constructs_fresh_reference_and_spin_product(lightwe
         assert "frozen" not in resolved
 
 
+def test_rhf_hessian_chain_matches_cartesian_response_contract():
+    from benchmarks.scf.bench_rhf_hessian import SPEC
+
+    row, = [r for r in SPEC.rows if hf.eight_water_chain() in r.systems]
+    assert row.model["basis"] == "6-31G*" and row.model["cartesian"]
+    assert row.model["conv_tol_grad"] == 1e-10
+    assert checks(row)["hessian"].atol == 1e-6
+    assert [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
+
+
 def test_polarizability_rows_preserve_scf_thresholds():
     for row in POLARIZABILITY.rows:
         assert row.model["conv_tol"] == 1e-14

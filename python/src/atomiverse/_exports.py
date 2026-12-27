@@ -7,6 +7,7 @@ name: (deep module, name in it, C++ symbol[, product module when it is not the d
 
 COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "ADC": ("atomiverse.scf", "ADC", "cpu::scf::ADC<RHF>"),
+    "ADC2Result": ("atomiverse.scf", "ADC2Result", "cpu::scf::ADC2Result"),
     "AM1": ("atomiverse.semiempirical", "AM1", "cpu::semiempirical::AM1"),
     "AM1BCCCharges": ("atomiverse.semiempirical", "AM1BCCCharges", "cpu::semiempirical::AM1BCCCharges"),
     "AM1Result": ("atomiverse.semiempirical", "AM1Result", "cpu::semiempirical::AM1Result"),
@@ -213,6 +214,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "Remd": ("atomiverse.md", "Remd", "cpu::path::Remd", "path"),
     "ReptationMove": ("atomiverse.montecarlo", "ReptationMove", "cpu::mc::ReptationMove"),
     "RHF": ("atomiverse.scf", "RHF", "cpu::scf::RHF"),
+    "RHFHessian": ("atomiverse.scf", "RHFHessian", "cpu::scf::Hessian<RHF>"),
     "RKS": ("atomiverse.scf", "RKS", "cpu::scf::RKS"),
     "RKSTDA": ("atomiverse.scf", "RKSTDA", "cpu::scf::TDA<RKS>"),
     "RM1": ("atomiverse.semiempirical", "RM1", "cpu::semiempirical::RM1"),

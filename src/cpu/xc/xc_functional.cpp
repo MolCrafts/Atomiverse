@@ -15,6 +15,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/xc/internal/pade.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/internal/pbe_libxc722.h"
 #include "atomiverse/electronic/pz81.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
 #include <stdexcept>
@@ -129,19 +130,10 @@ static void slater_exchange(double rho_a, double rho_b, double& fx,
 //
 // libxc source studied: libxc/maple/lda_c_pw.mpl and libxc/src/work_lda.c.
 
-struct PW92Params {
-    double A_mod, A_original, alpha1, beta1, beta2, beta3, beta4;
-};
-
-// Paramagnetic (Table I, ζ = 0)
-static constexpr PW92Params kPW92_P = {0.0310907, 0.031091, 0.21370, 7.5957,
-                                       3.5876,    1.6382,   0.49294};
-// Ferromagnetic (Table I, ζ = 1)
-static constexpr PW92Params kPW92_F = {0.01554535, 0.015545, 0.20548, 14.1189,
-                                       6.1977,     3.3662,   0.62517};
-// Spin-stiffness -α_c (Table I, "α_c" row, stored as positive G; negated when used)
-static constexpr PW92Params kPW92_A = {0.0168869, 0.016887, 0.11125, 10.357,
-                                       3.6231,    0.88026,  0.49671};
+using electronic::internal::kPW92_A;
+using electronic::internal::kPW92_F;
+using electronic::internal::kPW92_P;
+using electronic::internal::PW92Params;
 
 // Returns G(r_s) and dG/dr_s for PW92 parameter set p.
 template <bool Original = false, typename T>
@@ -967,7 +959,7 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
         // PBE family = PW92 LDA base + gradient corrections. Do NOT clamp
         // per-spin densities to kRhoMin here -- inflating rho_s = 0 to 1e-12
         // makes ds2_dsigma ~ 1/rho_s^{8/3} explode by O(1e30). Exchange has
-        // its own rho_s < kRhoMin/2 early-return (libxc-matched empty spin).
+        // its own rho_s < kRhoMin/2 cutoff, distinct from LibXC screening.
         // PBEsol: μ=10/81, β=0.046 (Perdew 2008 / libxc PBE_SOL).
         // revPBE: κ=1.245, μ/β as PBE (Zhang & Yang 1998 / libxc PBE_R).
         // RPBE: κ/μ/β as PBE, exponential F_x (Hammer et al. 1999 / GGA_X_RPBE).
@@ -1036,7 +1028,15 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
 }
 
 XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
-                     double sigma_ab, double sigma_bb, bool qe_pw92) {
+                     double sigma_ab, double sigma_bb, bool qe_pw92,
+                     electronic::PbeEndpoint endpoint) {
+    if (endpoint != electronic::PbeEndpoint::Native) {
+        if (!cpu::xc::internal::supports_endpoint(type, endpoint))
+            throw std::invalid_argument("XC: Libxc722Analytic requires PBE");
+        const auto v = electronic::internal::pbe_libxc722(
+            rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb);
+        return {(rho_a + rho_b) * v.epsilon, v.va, v.vb, v.aa, v.ab, v.bb};
+    }
     return evaluate_point<true>(type, rho_a, rho_b, sigma_aa, sigma_ab,
                                 sigma_bb, qe_pw92);
 }

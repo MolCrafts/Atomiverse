@@ -828,6 +828,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/xc_response_kernel.cpp
         src/cpu/scf/xc_grid_engine.cpp
         src/cpu/scf/internal/tda_gradient.cpp
+        src/cpu/scf/internal/tda_nac.cpp
         src/cpu/scf/internal/mp2_gradient.cpp
         src/cpu/scf/internal/ccsd_gradient.cpp
         src/cpu/scf/internal/eom_ccsd_common.cpp
@@ -891,6 +892,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/gradient.cpp
 
         src/cpu/scf/mp2.cpp
+        src/cpu/scf/npa.cpp
         src/cpu/scf/mp3.cpp
         src/cpu/scf/mp4.cpp
         src/cpu/scf/ccsd.cpp
@@ -952,6 +954,7 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_response.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
+            src/cuda/scf/npa.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/polar_response.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/uccsd.cu>
@@ -1193,6 +1196,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/poisson.cu
             src/cuda/planewave/internal/grid_map.cu
             src/cuda/xc/xc_pbe.cu
+            src/cuda/xc/internal/pbe_spin_grid.cu
             src/cuda/planewave/internal/veff.cu
             src/cuda/planewave/internal/device_solver.cu
             src/cuda/planewave/internal/frozen_operator_virial.cu
@@ -1205,6 +1209,9 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/ts_dispersion.cu
             src/cuda/planewave/pw_solver.cu
         )
+        # Preserve the LibXC endpoint partials without changing native PBE.
+        set_property(SOURCE src/cuda/xc/internal/pbe_spin_grid.cu APPEND PROPERTY
+            COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
         if(ATV_BUILD_CUDA)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
@@ -1609,6 +1616,12 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)
+        if(ATV_BUILD_CUDA)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda_xc.cu)
+        endif()
+    endif()
+    if(ATV_BUILD_HF OR ATV_BUILD_PW)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_xc.cpp)
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_semiempirical.cpp)

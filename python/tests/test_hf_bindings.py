@@ -1092,6 +1092,41 @@ def test_selected_ci_pruning_and_correlation_in_real_units():
     assert frame.meta["energy"] == pytest.approx(result.e_tot * 627.5094740631, rel=1e-7)
 
 
+@pytest.mark.parametrize("method", ["adc2", "adc2x"])
+def test_adc_neutral_excitations(method):
+    import atomiverse
+
+    frame = h2_frame()
+    rhf = scf.RHF("STO-3G")
+    solve = getattr(atomiverse.ADC(rhf), method)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        solve()
+    rhf.run(frame)
+    energy = frame.meta["energy"]
+    result = solve()
+    assert type(result) is scf.ADC2Result is atomiverse.ADC2Result
+    assert len(result.energy_ev) == 1
+    for field in ("energy_ev", "e_corr_mp2_ha"):
+        with pytest.raises(AttributeError):
+            setattr(result, field, getattr(result, field))
+    del rhf
+    gc.collect()
+    repeat = solve(n_states=1)
+    assert repeat.energy_ev == pytest.approx(result.energy_ev)
+    assert repeat.e_corr_mp2_ha == pytest.approx(result.e_corr_mp2_ha)
+    assert frame.meta["energy"] == energy
+
+
+@pytest.mark.parametrize("method", ["adc2", "adc2x"])
+def test_adc_neutral_rejects_invalid_counts(method):
+    rhf = scf.RHF("STO-3G")
+    rhf.run(h2_frame())
+    solve = getattr(scf.ADC(rhf), method)
+    for count in (-1, 0, 2):
+        with pytest.raises(ValueError, match="n_states"):
+            solve(n_states=count)
+
+
 def test_nevpt2_full_space_identity_and_reference_lifetime():
     method = scf.NEVPT2(scf.RHF("STO-3G", tol=1e-12))
     gc.collect()

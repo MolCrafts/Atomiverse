@@ -530,7 +530,7 @@ RHFFockDevice::RHFFockDevice(int n_shells_per_atom, int n_prim,
 }
 
 void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
-                          const double* positions_bohr,
+                          EriPairOrder& order, const double* positions_bohr,
                           PolarResponse* response) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
@@ -780,7 +780,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
             internal::launch_response_eri_sp(scf, stream);
         else
             ATV::cuda::scf::launch_eri_sp(
-                scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
+                order, scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
                 scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
                 scf.d_ao_cart, n_shells, n, n_prim_, stream);
     } else {

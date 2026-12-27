@@ -16,10 +16,21 @@
 /// functional is spin-polarized and closed-shell-correct as the
 /// `rho_alpha = rho_beta` limit of its spin-polarized expression.
 #pragma once
+#include "atomiverse/cpu/xc/xc_functional.h"
 
 namespace ATV {
 namespace cpu {
 namespace xc {
+
+namespace internal {
+constexpr bool supports_endpoint(XCType type,
+                                 electronic::PbeEndpoint endpoint) {
+    using electronic::PbeEndpoint;
+    return endpoint == PbeEndpoint::Native
+           || (endpoint == PbeEndpoint::Libxc722Analytic
+               && type == XCType::PBE);
+}
+} // namespace internal
 
 /// @brief Evaluate whole SIMD batches of restricted PBE in atomic units.
 /// @param n Number of points in each array.

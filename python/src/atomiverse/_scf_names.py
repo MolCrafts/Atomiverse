@@ -6,6 +6,7 @@
 from atomiverse._binding import _cpp
 
 ADC = _cpp.ADC
+ADC2Result = _cpp.ADC2Result
 backend_info = _cpp.hf_backend_info
 CC2 = _cpp.CC2
 CC2Result = _cpp.CC2Result
@@ -45,6 +46,7 @@ NuclearSiteEngine = _cpp.NuclearSiteEngine
 QmmmElectrostatic = _cpp.QmmmElectrostatic
 RESPCharges = _cpp.RESPCharges
 RHF = _cpp.RHF
+RHFHessian = _cpp.RHFHessian
 RKS = _cpp.RKS
 RKSTDA = _cpp.RKSTDA
 ROHF = _cpp.ROHF

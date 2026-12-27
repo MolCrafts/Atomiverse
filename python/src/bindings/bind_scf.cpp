@@ -59,6 +59,7 @@
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
+#include "npa.h"
 #include "reference_run.h"
 #include "scf_headers.h"
 #include "xc_names.h"
@@ -469,26 +470,25 @@ void bind_single_point(
 }
 
 /// The Python Hessian keeps its reference alive via nb::keep_alive.
-struct KsHessian {
-    std::variant<MethodHandle<ATV::cpu::scf::RKS>*,
-                 MethodHandle<ATV::cpu::scf::UKS>*>
-        reference;
+template <typename... Methods>
+struct ScfHessian {
+    std::variant<MethodHandle<Methods>*...> reference;
 
     template <typename Method>
-    explicit KsHessian(MethodHandle<Method>& ks) : reference(&ks) {}
+    explicit ScfHessian(MethodHandle<Method>& ref) : reference(&ref) {}
 
     auto run(nb::object frame) const {
         return std::visit(
-            [&]<typename Method>(MethodHandle<Method>* ks) {
-                ks->completed = false;
+            [&]<typename Method>(MethodHandle<Method>* ref) {
+                ref->completed = false;
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
                 ATV::cpu::vib::HessianResult result;
                 {
                     nb::gil_scoped_release release;
                     result =
-                        ATV::cpu::scf::Hessian<Method>{ks->method}.run(work);
-                    if (!ks->method.converged())
+                        ATV::cpu::scf::Hessian<Method>{ref->method}.run(work);
+                    if (!ref->method.converged())
                         throw std::runtime_error(
                             "Hessian::run: restored SCF did not converge");
                 }
@@ -497,7 +497,7 @@ struct KsHessian {
                 const auto& h = result.hessian;
                 auto matrix = to_matrix_array({h.data(), h.size()},
                                               h.shape()[0], h.shape()[1]);
-                ks->mark_completed();
+                ref->mark_completed();
                 return matrix;
             },
             reference);
@@ -727,6 +727,15 @@ void bind_scf(nb::module_& m) {
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
     bind_single_point(rhf);
+    bind_npa<ATV::cpu::scf::NPA>(rhf);
+    rhf.def_prop_rw(
+        "conv_tol_dm",
+        [](const MethodHandle<RHF>& self) { return self.method.conv_tol_dm; },
+        [](MethodHandle<RHF>& self, double value) {
+            self.method.conv_tol_dm = value;
+        },
+        "Maximum Frobenius norm of the total AO density change in electrons. "
+        "Zero (default) disables the additional convergence check.");
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmOniom;
     nb::borrow<nb::class_<QmmmOniom, ATV::cpu::Component>>(m.attr("QmmmOniom"))
@@ -977,6 +986,32 @@ void bind_scf(nb::module_& m) {
              "Return the lowest n_states roots (1 to n_occ * n_virt) of the "
              "selected channel.")
         .def(
+            "nac_vectors",
+            [](const CIS& self, nb::object frame, int i, int j) {
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                std::vector<double> d;
+                {
+                    nb::gil_scoped_release release;
+                    d = self.nac_vectors(work, i, j);
+                }
+                return to_matrix_array({d.data(), d.size()}, d.size() / 3, 3);
+            },
+            nb::arg("frame"), nb::arg("state_i") = 0, nb::arg("state_j") = 1,
+            "Owned (N, 3) singlet derivative coupling in inverse Frame length. "
+            "Distinct zero-based roots, first significant entry positive for i "
+            "< j.")
+        .def(
+            "nac_strength",
+            [](const CIS& self, nb::object frame, int i, int j) {
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                return self.nac_strength(work, i, j);
+            },
+            nb::arg("frame"), nb::arg("state_i") = 0, nb::arg("state_j") = 1,
+            "Euclidean norm of nac_vectors in inverse Frame length.")
+        .def(
             "forces",
             [](const CIS& self, nb::object frame, int state, double h,
                bool analytic) {
@@ -1013,6 +1048,17 @@ void bind_scf(nb::module_& m) {
              "Return the lowest n_states roots (1 to n_occ * n_virt) in eV, "
              "transition dipoles in atomic units and dimensionless strengths. "
              "An unstable channel raises RuntimeError.");
+    using RHFHessian = ScfHessian<RHF>;
+    nb::class_<RHFHessian>(
+        m, "RHFHessian",
+        "Analytic Cartesian Hessian. Keeps the RHF reference alive.")
+        .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"),
+             nb::keep_alive<1, 2>())
+        .def("run", &RHFHessian::run, nb::arg("frame"),
+             "Run fresh RHF and nuclear CPHF. Return an independent float64 "
+             "(3N, 3N) array in eV/Å², atom-major xyz order. Write the RHF "
+             "energy to frame.meta['energy'] in the Frame units.");
+
     using Stability = ATV::cpu::scf::Stability<RHF>;
     using ATV::cpu::scf::StabilityResult;
     nb::class_<StabilityResult>(
@@ -1078,6 +1124,13 @@ void bind_scf(nb::module_& m) {
         "RI-MP2.");
 
     using Adc = ATV::cpu::scf::ADC<RHF>;
+    using ATV::cpu::scf::ADC2Result;
+    nb::class_<ADC2Result>(m, "ADC2Result",
+                           "Neutral singlet excitations and MP2 correlation.")
+        .def_ro("energy_ev", &ADC2Result::energy_ev,
+                "Ascending singlet excitation energies in eV.")
+        .def_ro("e_corr_mp2_ha", &ADC2Result::e_corr_mp2_ha,
+                "MP2 correlation energy in Hartree.");
     using ATV::cpu::scf::EAADC2Result;
     nb::class_<EAADC2Result>(
         m, "EAADC2Result",
@@ -1097,7 +1150,7 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_mp2_ha", &IPADC2Result::e_corr_mp2_ha,
                 "MP2 correlation energy in Hartree.");
     nb::class_<Adc>(m, "ADC",
-                    "ADC(2) using the latest run of a retained closed-shell "
+                    "ADC using the latest run of a retained closed-shell "
                     "RHF reference.")
         .def(
             "__init__",
@@ -1105,6 +1158,12 @@ void bind_scf(nb::module_& m) {
                 new (self) Adc(rhf.method);
             },
             nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("adc2", &Adc::adc2, nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states ADC(2) singlet excitations.")
+        .def("adc2x", &Adc::adc2x, nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states ADC(2)-x singlet excitations.")
         .def(
             "ea_adc2", &Adc::ea_adc2, nb::arg("n_states") = 1,
             nb::call_guard<nb::gil_scoped_release>(),
@@ -1481,6 +1540,7 @@ void bind_scf(nb::module_& m) {
         "Return this UHF instance and enable excited-state Löwdin charge and "
         "spin for subsequent delta_scf calls. Pass False to disable.");
     bind_single_point(uhf);
+    bind_npa<ATV::cpu::scf::NPA>(uhf);
 
     using UHFTDA = ATV::cpu::scf::TDA<UHF>;
     nb::class_<UHFTDA>(
@@ -1892,6 +1952,7 @@ void bind_scf(nb::module_& m) {
         "the latest solve completes and converges. Otherwise raises "
         "RuntimeError.");
 
+    using KsHessian = ScfHessian<RKS, UKS>;
     nb::class_<KsHessian>(m, "ScfHessian",
                           "Cartesian energy Hessian of an RKS or UKS "
                           "reference. Keeps the method alive.")

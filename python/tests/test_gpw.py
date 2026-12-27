@@ -146,9 +146,10 @@ def test_forces_nonconvergence_does_not_publish(h):
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
 
 
-def test_concurrent_run_and_forces_match_serial(h):
+@pytest.mark.parametrize("options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}])
+def test_concurrent_run_and_forces_match_serial(h, options):
     frame = hydrogen()
-    method = GpwDft([h], 80, "PBE", max_iter=20)
+    method = GpwDft([h], 80, "PBE", max_iter=20, **options)
     method.build(frame)
     expected = method.forces(frame)
     energy = method.last_result.e_total
@@ -156,7 +157,7 @@ def test_concurrent_run_and_forces_match_serial(h):
 
     def solve(with_forces):
         frame = hydrogen()
-        method = GpwDft([h], 80, "PBE", max_iter=20)
+        method = GpwDft([h], 80, "PBE", max_iter=20, **options)
         method.build(frame)
         start.wait()
         if with_forces:
@@ -192,7 +193,8 @@ def test_spectral_inputs(h):
         integrate_dos_to([0.0, 1.0], [1.0], 0.5)
 
 
-def test_spectral_mesh_snapshot(h):
+@pytest.mark.parametrize("grid_local", [True, False])
+def test_spectral_mesh_snapshot(h, grid_local):
     from atomiverse.gpw import Bands, Dos
 
     frame = hydrogen()
@@ -200,6 +202,7 @@ def test_spectral_mesh_snapshot(h):
         [h],
         80,
         "PBE",
+        local_pp_on_grid=grid_local,
         tol=1e-12,
         residual_tol=1e-9,
         k_points=[(0, 0, 0), (0.25, 0, 0)],

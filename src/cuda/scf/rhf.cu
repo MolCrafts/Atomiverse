@@ -7,7 +7,10 @@
 /// for energy and direct analytic gradients through g.
 
 #ifdef ATV_HAS_HF
+
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/npa_device.cuh"
+#include "atomiverse/cuda/scf/internal/uhf_guess.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "internal/esp_fit.cuh"
 
@@ -211,6 +214,7 @@ struct RhfLoopState {
             internal::free_workspace_device(reference);
     }
     internal::NuclearIdentity identity;
+    internal::EriPairOrder order;
     std::vector<double> positions_bohr;
     bool analyze = false;
     std::shared_ptr<const LowdinOutputs> populations;
@@ -384,7 +388,9 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
         loop_->slot.cycle = make_device_lgt1_solver(basis, h_Z, natm, charge,
                                                     tol, max_iter, level_shift);
     }
-    loop_->slot.cycle->build(ctx.stream, frame,
+    if (host_current && basis == cpu::scf::BasisSet::STO3G)
+        loop_->order.reserve(ctx.stream);
+    loop_->slot.cycle->build(ctx.stream, frame, loop_->order,
                              host_current && !loop_->positions_bohr.empty()
                                  ? loop_->positions_bohr.data()
                                  : nullptr,
@@ -461,7 +467,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      Correlation* correlation, bool accumulate,
                      SelectedCI* selected, internal::IpRequest* ip,
                      internal::EspFit* esp, const AfterSCF& after,
-                     internal::PolarResponse* response) {
+                     internal::PolarResponse* response,
+                     Populations* populations) {
     struct Guard {
         RHF* self;
         cuda::Context& context;
@@ -515,6 +522,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (correlation)
         correlation->prepare_device_(loop_->slot.cycle->workspace(), ctx, frame,
                                      accumulate);
+    std::optional<internal::NpaDevice> npa;
+    if (populations) {
+        npa.emplace(internal::SolverContext{ctx.stream, frame, 0});
+        npa->build(basis, host_Z_, loop_->slot.cycle->workspace().n);
+    }
     if (esp)
         esp->prepare(static_cast<cudaStream_t>(ctx.stream),
                      &loop_->slot.cycle->workspace());
@@ -534,8 +546,18 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         after               ? ATV::scf::internal::RTImpulse::gradient_limit
         : through_g         ? 1e-11 / std::sqrt(2.)
         : (esp || response) ? 1e-11
-                            : 0.;
+                            : (npa ? 1e-8 : 0.);
     loop_->slot.cycle->begin(ctx.stream, gradient_limit);
+
+    // The device MINAO overlap projector supports the uniform s/p route.
+    // Seed the total density before the first Fock build, after begin clears P.
+    const auto& ws = loop_->slot.cycle->workspace();
+    if (npa && ws.device_sp_shells) {
+        internal::UhfMinaoGuess guess(host_Z_.data(), ws.natm);
+        const auto stream = static_cast<cudaStream_t>(ctx.stream);
+        guess.build(ws, stream);
+        guess.seed(ws, nullptr, stream);
+    }
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
@@ -559,6 +581,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         adc->evaluate(loop_->slot.cycle->workspace());
     if (nuclear_forces)
         assemble_forces_(ctx, frame);
+    if (npa)
+        npa->evaluate(loop_->slot.cycle->workspace(), nullptr);
 #ifndef ATV_GPU_HIP
     if (selected)
         selected->solve_(loop_->slot.cycle->workspace(),
@@ -593,6 +617,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             loop_->slot.cycle->detach_reference(loop_->reference);
 #endif
     }
+    if (npa)
+        *populations = npa->result();
     this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = device;
@@ -610,21 +636,25 @@ const SCFWorkspace& RHF::reference_() const {
 template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
                                    bool, MP2*, bool, SelectedCI*,
                                    internal::IpRequest*, internal::EspFit*,
-                                   const AfterSCF&, internal::PolarResponse*);
+                                   const AfterSCF&, internal::PolarResponse*,
+                                   RHF::Populations*);
 #ifndef ATV_GPU_HIP
 template int RHF::drive_loop_<CCSD<RHF>>(cuda::Context&, cuda::Frame&, int,
                                          bool, bool, CCSD<RHF>*, bool,
                                          SelectedCI*, internal::IpRequest*,
                                          internal::EspFit*, const AfterSCF&,
-                                         internal::PolarResponse*);
+                                         internal::PolarResponse*,
+                                         RHF::Populations*);
 template int RHF::drive_loop_<internal::FCIDevice>(
     cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*, bool,
     SelectedCI*, internal::IpRequest*, internal::EspFit*, const AfterSCF&,
-    internal::PolarResponse*);
+    internal::PolarResponse*, RHF::Populations*);
 #endif
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     this->build_borrowed_(ctx, frame);
+    if (basis == cpu::scf::BasisSet::STO3G)
+        loop_->order.reserve(ctx.stream);
 }
 
 int RHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {
@@ -714,25 +744,24 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
 }
 #endif
 
-void RHF::run(cpu::Frame& frame) {
+void RHF::run(cpu::Frame& frame) { run_(frame, {}); }
+void RHF::run_(cpu::Frame& frame, const AfterSCF& after,
+               Populations* populations) {
     energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
-        ATV::units::evaluate_in(frame, "electronic",
-                                [&](cpu::Frame& native) { run(native); });
+        ATV::units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
+            run_(native, after, populations);
+        });
         return;
     }
-    run_(frame, {});
-}
-
-void RHF::run_(cpu::Frame& frame, const AfterSCF& after) {
-    energy_available_ = false;
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
         drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(),
-                         max_iter, compute_force, /*host_current=*/true,
-                         nullptr, false, nullptr, nullptr, nullptr, after);
-        this->teardown_pass(frame, compute_force);
+                         max_iter, compute_force && !populations,
+                         /*host_current=*/true, nullptr, false, nullptr,
+                         nullptr, nullptr, after, nullptr, populations);
+        this->teardown_pass(frame, !populations && compute_force);
     } catch (...) {
         energy_available_ = false;
         try {

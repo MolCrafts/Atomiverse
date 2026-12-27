@@ -6,7 +6,7 @@
 /// MEASURES the energy change and the combined α/β DIIS-error Frobenius norm
 /// (byte-for-byte the `DualConvergenceCheck::step` arithmetic) into its own
 /// plainly-named members; its `verdict()` JUDGES those members against the two
-/// tolerances and nothing else.
+/// tolerances and, when requested, the change in restricted density.
 ///
 /// It never writes `ConvergenceMetrics` or the loop's status — it only RETURNS a
 /// `Verdict`, which the driver pulls once per iteration. All requirements must
@@ -17,8 +17,10 @@
 /// and is only compiled into `ATV_BUILD_HF` translation units.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -95,21 +97,28 @@ class ScfConverged : public cpu::Criterion {
             diis_error_ = std::sqrt(ea * ea + eb * eb);
         }
 
+        if (density_) {
+            density_change_ = xt::norm_l2(*density_ - previous_density_)();
+            std::copy_n(density_->data(), density_->size(),
+                        previous_density_.data());
+        }
         prev_energy_ = e_total_;
     }
 
     /// @brief JUDGE the iteration from this criterion's own measurements only.
     ///
-    /// Reads solely `delta_energy_` and `diis_error_` — never `state.metrics`,
+    /// Reads measured changes and DIIS error, never `state.metrics`,
     /// never the iteration counter (iteration 0 Continues naturally because
     /// `delta_energy_` is +∞ there).
     /// @param state Loop state (unread — this criterion judges its own members).
-    /// @return `Converged` iff `|ΔE| < tol_energy` and `‖err‖ < tol_grad`, else
+    /// @return `Converged` iff `|ΔE| < tol_energy` and `‖err‖ < tol_grad` and any
+    ///         requested density threshold is met, else
     ///         `Continue`.
     ATV::Verdict verdict(const cpu::LoopState& state) override {
         (void)state;
-        const bool converged =
-            std::abs(delta_energy_) < tol_energy_ && diis_error_ < tol_grad_;
+        const bool converged = std::abs(delta_energy_) < tol_energy_
+                               && diis_error_ < tol_grad_
+                               && (!density_ || density_change_ < tol_dm_);
         return converged ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
 
@@ -125,7 +134,19 @@ class ScfConverged : public cpu::Criterion {
     /// @brief Reset the rolling energy state at the start of a new run.
     ///
     /// Restores the prev-energy sentinel so the next `launch()` reports ΔE = +∞.
-    void reset() {
+    /// @param density Total RHF density, valid throughout this run.
+    /// @param tol_dm Positive density change limit [electrons] or zero to disable.
+    void reset(const RealMatrix* density = nullptr, double tol_dm = 0.) {
+        if (!std::isfinite(tol_dm) || tol_dm < 0
+            || (tol_dm > 0 && (!restricted_ || !density)))
+            throw std::invalid_argument(
+                "SCF: conv_tol_dm requires a restricted density and a finite "
+                "nonnegative limit");
+        tol_dm_ = tol_dm;
+        density_ = tol_dm > 0 ? density : nullptr;
+        if (density_)
+            previous_density_ = *density_;
+        density_change_ = std::numeric_limits<double>::infinity();
         prev_energy_ = std::numeric_limits<double>::quiet_NaN();
         delta_energy_ = std::numeric_limits<double>::infinity();
         diis_error_ = 0.0;
@@ -135,8 +156,7 @@ class ScfConverged : public cpu::Criterion {
     ///
     /// Parameters-are-members house style: the driver sets these so an ASPC
     /// corrector can run against a loosened threshold (and restores the full
-    /// threshold afterwards) without a second criterion object. Judgement still
-    /// reads only these two members. @see verdict
+    /// threshold afterwards) without a second criterion object. The optional density test is unchanged. @see verdict
     /// @param tol_energy New |ΔE| tolerance [Hartree].
     /// @param tol_grad New DIIS-error tolerance [dimensionless Frobenius norm].
     void set_tolerances(double tol_energy, double tol_grad) {
@@ -145,6 +165,9 @@ class ScfConverged : public cpu::Criterion {
     }
 
   private:
+    const RealMatrix* density_ = nullptr;
+    RealMatrix previous_density_;
+    double tol_dm_ = 0., density_change_ = 0.;
     double tol_energy_;           ///< Energy tolerance [Hartree].
     double tol_grad_;             ///< DIIS-error tolerance [Frobenius norm].
     bool restricted_;             ///< α-only (true) vs combined α/β (false).

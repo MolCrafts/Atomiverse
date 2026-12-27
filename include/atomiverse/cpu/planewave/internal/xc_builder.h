@@ -75,7 +75,11 @@ class XCBuilder {
     ///        `XCType::LSDA` remains local-only.
     /// @param ws Plane-wave workspace [ρ_σ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (default true GGA PBE).
-    void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+    /// @param endpoint PBE point convention before local masking. Explicit
+    ///        Libxc722Analytic overrides the signed MP1 prescription.
+    void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+                   ATV::electronic::PbeEndpoint endpoint =
+                       ATV::electronic::PbeEndpoint::Native);
 
     /// Physical Fourier inputs and preallocated coarse-grid response output.
     struct ResponseChannel {
