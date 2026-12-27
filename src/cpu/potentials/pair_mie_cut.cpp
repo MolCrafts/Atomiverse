@@ -102,9 +102,12 @@ PairMieCut::PairMieCut(
             if (it == coeffs.end())
                 it = coeffs.find({j, i});
             double eps, sigma, n, m, gap, rc;
+            // Mixing and normalization can underflow even for positive depths.
+            bool interacting;
             if (it != coeffs.end()) {
                 const auto& v = it->second;
                 eps = v[0];
+                interacting = eps > 0;
                 sigma = v[1];
                 n = v[2];
                 m = v[3];
@@ -112,6 +115,7 @@ PairMieCut::PairMieCut(
                 rc = radius(v);
             } else {
                 const auto& y = coeffs.at({j, j});
+                interacting = x[0] > 0 && y[0] > 0;
                 eps = geometric(x[0], y[0]);
                 if (mix == "sixthpower")
                     eps *= 2 * std::pow(x[1] * y[1], 3)
@@ -150,7 +154,8 @@ PairMieCut::PairMieCut(
                     n * a,
                     m * b,
                     gap >= 0.01 * n && std::isnormal(a) && std::isnormal(b)
-                        && std::isnormal(n * a) && std::isnormal(m * b)};
+                        && std::isnormal(n * a) && std::isnormal(m * b),
+                    interacting};
             if (shift)
                 e.offset = e.radial(rc, 1).energy;
             if (!(gap > 0 && m > 0 && sigma > 0 && e.rc2 > 0)
@@ -212,7 +217,7 @@ void PairMieCut::compute(const LaunchContext& ctx) {
                 return row[type ? type[j] : 0];
             }
             bool singular_at_zero(int i, int j) const {
-                return coeff(row(i), j).prefactor > 0;
+                return coeff(row(i), j).interacting;
             }
             void prepare(const Entry* row, const double* r2, const int* j,
                          int count, md::PairChunk& c) const

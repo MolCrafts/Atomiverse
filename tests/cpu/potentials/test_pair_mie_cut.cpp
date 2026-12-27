@@ -195,11 +195,14 @@ TEST(PairMieCut, LaunchRejectsOnlyInteractingCoincidentSites) {
             pairs.neighbors.resize(f.capacity() * cpu::md::kPairChunk + 1);
         cpu::Context ctx;
         ctx.md.pair_list = &pairs;
-        for (double depth : {0., 1.}) {
+        // The last positive depth times n underflows to zero.
+        for (auto [depth, n, m] :
+             {std::array{0., 13.5, 5.25}, std::array{1., 13.5, 5.25},
+              std::array{1e-200, 2e-200, 1e-200}}) {
             for (double weight : {0., 0.5, 1.}) {
                 PairMieCut pair({{{0, 0}, {1, 1, 12, 6}},
                                  {{1, 1}, {1, 1, 12, 6}},
-                                 {{0, 1}, {depth, 1, 13.5, 5.25}}},
+                                 {{0, 1}, {depth, 1, n, m}}},
                                 5, "geometric", false, {0, 0, weight});
                 pair.build({ctx, f});
                 if (depth && weight) {

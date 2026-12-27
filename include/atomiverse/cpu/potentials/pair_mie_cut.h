@@ -50,7 +50,7 @@ class PairMieCut final : public PairPotential {
     struct Entry {
         double n, m, gap, sigma, prefactor, rc2, offset;
         double a, b, na, mb;
-        bool separated;
+        bool separated, interacting;
         md::PairTerm radial(double r, double weight) const;
     };
     void compute(const LaunchContext& ctx) override;
