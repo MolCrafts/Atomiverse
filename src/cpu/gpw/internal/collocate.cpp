@@ -196,27 +196,52 @@ build_compact_basis_grid(const UniformGrid& grid,
                 hi[d] = std::min(n[d] - 1, hi[d]);
             }
         }
-        for (long i = lo[0]; i <= hi[0]; ++i) {
-            const long ii = ((i % n0) + n0) % n0;
-            const double r0 =
-                grid.origin[0] + grid.L[0] * static_cast<double>(i) / n0;
-            for (long j = lo[1]; j <= hi[1]; ++j) {
-                const long jj = ((j % n1) + n1) % n1;
-                const double r1 =
-                    grid.origin[1] + grid.L[1] * static_cast<double>(j) / n1;
+        if (lo[0] > hi[0] || lo[1] > hi[1] || lo[2] > hi[2])
+            continue;
+
+        // Like multigrid's collocate_one, factor each Cartesian Gaussian
+        // into three unwrapped axis tables. Contract primitives in order
+        // along a contiguous z row before applying the per-image cutoff.
+        const auto& bf = basis[u];
+        std::array<std::vector<double>, 3> axis;
+        for (int d = 0; d < 3; ++d) {
+            const long width = hi[d] - lo[d] + 1;
+            axis[d].reserve(bf.size() * width);
+            for (const auto& p : bf) {
+                for (long t = lo[d]; t <= hi[d]; ++t) {
+                    const double x = grid.origin[d]
+                                     + grid.L[d] * static_cast<double>(t) / n[d]
+                                     - p.center[d];
+                    double v = std::exp(-p.alpha * x * x);
+                    for (int l = 0; l < p.l[d]; ++l)
+                        v *= x;
+                    axis[d].push_back(v);
+                }
+            }
+        }
+        const long nx = hi[0] - lo[0] + 1;
+        const long ny = hi[1] - lo[1] + 1;
+        const long nz = hi[2] - lo[2] + 1;
+        std::vector<double> row(nz);
+        for (long i = 0; i < nx; ++i) {
+            const long ii = ((lo[0] + i) % n0 + n0) % n0;
+            for (long j = 0; j < ny; ++j) {
+                const long jj = ((lo[1] + j) % n1 + n1) % n1;
                 const long base = (ii * n1 + jj) * n2;
-                for (long k = lo[2]; k <= hi[2]; ++k) {
-                    const long kk = ((k % n2) + n2) % n2;
-                    const double r2 = grid.origin[2]
-                                      + grid.L[2] * static_cast<double>(k) / n2;
-                    const long g = base + kk;
-                    // Raw displacement to the UNWRAPPED window position (the
-                    // image offset is in r, so no min-image here).
-                    const double r[3] = {r0, r1, r2};
-                    const double val =
-                        eval_basis_function(basis[u], r, grid.L, false);
+                std::fill(row.begin(), row.end(), 0.0);
+                for (std::size_t p = 0; p < bf.size(); ++p) {
+                    const double xy =
+                        bf[p].coeff * axis[0][p * nx + i] * axis[1][p * ny + j];
+                    const double* z = axis[2].data() + p * nz;
+                    for (long k = 0; k < nz; ++k)
+                        row[k] += xy * z[k];
+                }
+                long kk = (lo[2] % n2 + n2) % n2;
+                for (double val : row) {
                     if (std::fabs(val) > eps)
-                        out.push_back({g, val});
+                        out.push_back({base + kk, val});
+                    if (++kk == n2)
+                        kk = 0;
                 }
             }
         }
