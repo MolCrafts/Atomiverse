@@ -437,18 +437,14 @@ TEST(MolpyExchange, MaterializeAllowsOnlyExplicitEmptyCoordinatesForSnapshots) {
 TEST(MolpyExchange, MaterializeReportsFirstInvalidColumnAcrossWorkers) {
     auto fr = molrs::frame_new();
     const std::vector<double> coordinates(10000, 1.0);
-    for (auto axis : {"x", "y", "z"})
-        molrs::frame_set_column_f64(*fr, "atoms", axis,
-                                    {coordinates.data(), coordinates.size()});
-    const std::vector<std::int32_t> wrong(coordinates.size());
-    for (auto key : {"fy", "vz"})
-        molrs::frame_set_column_i32(*fr, "atoms", key,
-                                    {wrong.data(), wrong.size()});
+    // Both y and z are missing. Their workers can finish in either order.
+    molrs::frame_set_column_f64(*fr, "atoms", "x",
+                                {coordinates.data(), coordinates.size()});
     try {
         from_molpy(*fr);
-        FAIL() << "invalid optional columns must fail import";
+        FAIL() << "missing coordinates must fail import";
     } catch (const std::runtime_error& error) {
-        EXPECT_NE(std::string(error.what()).find("vz"), std::string::npos);
+        EXPECT_NE(std::string(error.what()).find("atoms.y"), std::string::npos);
     }
 }
 
