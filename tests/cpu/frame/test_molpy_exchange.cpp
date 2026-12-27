@@ -83,9 +83,9 @@ TEST(MolpyExchange, MaterializeOmitsOnlySpecialShellsForBondedForces) {
     column(*fr, "bonds", "atomi", {0});
     column(*fr, "bonds", "atomj", {2});
     column(*fr, "bonds", "type_id", {5});
-    const auto f =
-        cpu::internal::materialize(*fr, cpu::internal::EmptyHost::reject, {},
-                                   "real", cpu::internal::SpecialList::omit);
+    const auto f = cpu::internal::materialize(
+        *fr, cpu::internal::EmptyHost::reject, {}, "real", {},
+        cpu::internal::SpecialList::omit);
     EXPECT_EQ(f.meta.get(kMaxSpecial), 0);
     ASSERT_EQ(f.span(kAtom_num_bond)[0], 1);
     EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 91);

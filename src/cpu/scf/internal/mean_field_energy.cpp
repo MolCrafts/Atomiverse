@@ -1,5 +1,5 @@
 /// @file cpu/scf/internal/mean_field_energy.cpp
-/// @brief Mean-field energy at the density used to build the Hamiltonian.
+/// @brief Mean-field energy at the input density of a Fock build.
 
 #include "atomiverse/cpu/scf/internal/mean_field_energy.h"
 
@@ -17,23 +17,36 @@ MeanFieldEnergy mean_field_energy_at_density(
     const RealMatrix& P_alpha, const RealMatrix& P_beta, double e_xc_grid,
     double e_exact_exchange, double v_nuc, double e_solvent,
     double e_pcm_fock_half) {
-    double E_one = xt::sum(Hcore * P_alpha)();
-    if (!restricted)
-        E_one += xt::sum(Hcore * P_beta)();
-
-    if (is_hf) {
-        double trace = xt::sum((Hcore + F_alpha) * P_alpha)();
+    if (!is_hf) {
+        // Accumulate each trace in extended precision, then form the total
+        // from the same double-precision components that we publish.
+        long double one_trace = xt::sum<long double>(Hcore * P_alpha)();
         if (!restricted)
-            trace += xt::sum((Hcore + F_beta) * P_beta)();
-        return {0.5 * trace + v_nuc - e_pcm_fock_half + e_solvent, E_one, 0.0};
+            one_trace += xt::sum<long double>(Hcore * P_beta)();
+        const double one = one_trace;
+        const double coulomb =
+            0.5L
+            * (restricted ? xt::sum<long double>(J * P_alpha)()
+                          : xt::sum<long double>(J * (P_alpha + P_beta))());
+        // KS does not use the Fock half-trace, so add the full solvent term.
+        const double total =
+            one + coulomb + e_exact_exchange + e_xc_grid + v_nuc + e_solvent;
+        return {total, one, coulomb};
     }
 
-    // KS uses J directly, so the solvent term needs no Fock correction.
-    const double E_J = 0.5
-                       * (restricted ? xt::sum(J * P_alpha)()
-                                     : xt::sum(J * (P_alpha + P_beta))());
-    return {E_one + E_J + e_exact_exchange + e_xc_grid + v_nuc + e_solvent,
-            E_one, E_J};
+    double E_total, E_one;
+    if (restricted) {
+        E_total = double(0.5) * xt::sum((Hcore + F_alpha) * P_alpha)() + v_nuc
+                  - e_pcm_fock_half + e_solvent;
+        E_one = xt::sum(Hcore * P_alpha)();
+    } else {
+        E_total = double(0.5)
+                      * (xt::sum((Hcore + F_alpha) * P_alpha)()
+                         + xt::sum((Hcore + F_beta) * P_beta)())
+                  + v_nuc - e_pcm_fock_half + e_solvent;
+        E_one = xt::sum(Hcore * P_alpha)() + xt::sum(Hcore * P_beta)();
+    }
+    return {E_total, E_one, 0.0};
 }
 
 } // namespace internal

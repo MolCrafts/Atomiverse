@@ -752,7 +752,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Materialize working-basis ERIs only for a post-HF consumer.
     void materialize_eri_();
-    /// Borrow the current molecular RHF Coulomb cache after convergence.
+    /// Borrow the current molecular RHF, UHF or RKS Coulomb cache after convergence.
     [[nodiscard]] const internal::ExactJK* post_hf_coulomb_cache_() const;
     [[nodiscard]] const RealMatrix& post_hf_fitted_pairs_() const;
 

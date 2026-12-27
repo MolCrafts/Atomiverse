@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/communication/domain.h"
@@ -70,15 +71,24 @@ struct BondedTupleCache {
 
     /// @brief Fail together before any rank computes an incomplete force field.
     /// Called by every rank even when its cache has no local tuples.
-    void require_complete(const cpu::LaunchContext& ctx,
-                          const char* kernel) const {
-        int missing = dropped_at_build != 0;
+    void require_complete(const cpu::LaunchContext& ctx, const char* kernel,
+                          std::string_view invalid = {}) const {
+        // Give malformed topology priority over missing partners in the same reduction.
+        enum : int { complete, missing_partner, invalid_topology };
+        int failure = dropped_at_build ? missing_partner : complete;
+        if (!invalid.empty())
+            failure = invalid_topology;
 #ifdef ATV_HAS_MPI
         if (multi_rank_dd(ctx.runtime))
-            MPI_Allreduce(MPI_IN_PLACE, &missing, 1, MPI_INT, MPI_MAX,
+            MPI_Allreduce(MPI_IN_PLACE, &failure, 1, MPI_INT, MPI_MAX,
                           ctx.runtime.md.dd->cart_comm);
 #endif
-        if (missing)
+        if (failure == invalid_topology)
+            throw std::runtime_error(std::string(kernel) + ": "
+                                     + (invalid.empty()
+                                            ? "invalid topology on another rank"
+                                            : std::string(invalid)));
+        if (failure == missing_partner)
             throw std::runtime_error(
                 std::string(kernel)
                 + ": bonded partner is absent from owned/ghost rows; "

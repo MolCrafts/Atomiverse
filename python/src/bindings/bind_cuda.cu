@@ -78,6 +78,7 @@
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
+#include "atomiverse/cuda/potentials/pair_damped_coulomb.cuh"
 #include "atomiverse/cuda/potentials/pair_dpd.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
@@ -87,6 +88,7 @@
 #include "atomiverse/cuda/potentials/pair_yukawa.cuh"
 #include "atomiverse/cuda/potentials/periodic_torsion.cuh"
 #include "atomiverse/cuda/record/pressure_series.cuh"
+#include "damped_coulomb_setters.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
 #include "units_binding.h"
@@ -229,6 +231,20 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
             self.requires_charge = true;
         },
         nb::arg("evaluator"));
+    auto damped = [&]<class CpuPair, class CudaPair>() {
+        cls.def(
+            "set_evaluator",
+            [](Handle& self, const ATV::python::DampedParams<CpuPair>& p) {
+                self.require_configurable();
+                CudaPair pair(p.alpha, p.cutoff);
+                p.configure(pair);
+                self.driver.set_evaluator(std::move(pair));
+                self.requires_charge = true;
+            },
+            nb::arg("evaluator"));
+    };
+    damped.template operator()<cpu::PairCoulDSF, cuda::PairCoulDSF>();
+    damped.template operator()<cpu::PairCoulWolf, cuda::PairCoulWolf>();
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::CoulLongParams& p) {
@@ -584,7 +600,7 @@ struct CudaMinimizeHandle {
         using cpu::internal::SpecialList;
         auto work = cpu::internal::materialize(
             *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
-            has_cg ? SpecialList::omit : SpecialList::build);
+            {}, has_cg ? SpecialList::omit : SpecialList::build);
         BigInt iterations;
         {
             nb::gil_scoped_release release;

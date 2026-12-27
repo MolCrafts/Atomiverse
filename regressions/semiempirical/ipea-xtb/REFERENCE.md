@@ -57,6 +57,62 @@ be below `scc_tol` and the energy change below 1e-8 Hartree.
 The native timing case `semiempirical.ipea-forces.cpu` takes a water count
 as its size, with the distorted monomers on a 4 Å grid.
 
+## Isolated NVE trajectories, xtb 6.8.0
+
+[The deck](bomd.json) applies asymmetric initial velocities to five of the
+static geometries above, translated by 10 Å along each axis. At 0.05 and
+0.1 fs the [archive](bomd-xtb-6.8.0.jsonl) records step zero and four full
+steps. Each record includes the independent geometry and velocity. After
+step zero it also includes a fresh xtb gradient at the exact geometry
+visited by public Python MD. Only pin generation and timing require xtb.
+
+From the repository root, with Atomiverse and molpy installed, replay with
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+case_dir=regressions/semiempirical/ipea-xtb
+export PYTHONPATH="$PWD:$PWD/$case_dir:${PYTHONPATH:-}"
+python "$case_dir/bomd.py"
+```
+
+To regenerate the records and time distorted water clusters, use the same
+environment and the xtb installation described above.
+
+```bash
+python "$case_dir/bomd.py" --pin --parameters "$XTB_SHARE/param_ipea-xtb.txt" > bomd-xtb-6.8.0.jsonl
+python benchmarks/compare/ipea-bomd-xtb/time_md.py "$XTB_SHARE/../.."
+```
+
+The timing client checks the explicit IPEA calculator in libxtb against
+the static CLI pins before alternating five runs per program. Each run
+uses five cold energy-gradient evaluations for four steps. Both solvers
+require an energy change below 1e-8 Eh. At accuracy 0.01 xtb uses an RMS
+charge residual below 2e-7 e. Atomiverse keeps its stricter maximum shell
+residual below 1e-8 e. The [comparison](../../../benchmarks/compare/ipea-bomd-xtb/README.md)
+reports iteration counts and raw durations only. The two charge criteria
+differ, so these samples cannot qualify a speed comparison.
+
+For step length \(h\) in ps and masses in u, let
+\(a=h\kappa/(2m)\), where \(\kappa=10^{-4}e_{\rm SI}N_A/10^{-3}\).
+The independent update costs linear work per step beyond the xtb gradients.
+Newton's equation gives two half impulses separated by free drift,
+
+\[
+v_* = v_n+aF_n,\quad r_{n+1}=r_n+h v_*,\quad
+v_{n+1}=v_*+aF_{n+1}.
+\]
+
+The replay checks both impulses using the observed displacement divided by
+\(h\), with velocity roundoff allowance \(16\epsilon\max(1,\|r_0\|_\infty)/h\).
+At every visited geometry the absolute limits are 0.05 eV and 0.001 eV/Å
+per signed component, tightened to 1e-7 eV/Å along z for the separated
+water pair. Each kick increases the velocity error bound by roundoff plus
+\(a\) times the component limit and the absolute difference between the two
+xtb forces. Drift increases the position bound by \(h\) times the current
+velocity bound. Continuous, one-step, 2+2 and fresh Frame restarts must
+agree within 1e-12 in metal units. Polar water must reject a one-iteration
+SCC budget. Recovery starts from the last complete state.
+
 ## Historical methane records
 
 The following measurements and removed runner commands describe the older
