@@ -37,6 +37,8 @@ struct FixSettle::State {
 
 namespace {
 
+constexpr mixed_t kVelocityEpsilon = std::numeric_limits<mixed_t>::epsilon();
+
 /// FP32 bound on the projected relative velocity after the SETTLE velocity
 /// solve, in units of epsilon times the lab-velocity scale (see the residual
 /// check in the kernel). Rounding budget per constraint: 1 for the vnew store,
@@ -44,8 +46,7 @@ namespace {
 /// 8 for the Cramer solve (cofactor, determinant, numerator and inv_det
 /// products) plus the dv accumulation over the two adjacent constraints on a
 /// well-conditioned rigid water. That is 13 roundings, rounded up to 16.
-constexpr mixed_t kVelocityRoundoff =
-    16 * std::numeric_limits<mixed_t>::epsilon();
+constexpr mixed_t kVelocityRoundoff = 16 * kVelocityEpsilon;
 
 struct V3 {
     mixed_t x, y, z;
@@ -337,8 +338,7 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx,
                 const mixed_t h = drift[axis] - speed * n[axis];
                 const mixed_t rounded = (drift[axis] - h) / n[axis];
                 if (fabs(rounded - speed)
-                    <= std::numeric_limits<mixed_t>::epsilon()
-                           * fabs(drift[axis]))
+                    <= kVelocityEpsilon * fabs(drift[axis]))
                     speed = rounded;
             }
         }
