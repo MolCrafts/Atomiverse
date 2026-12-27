@@ -18,8 +18,8 @@ namespace scf {
 ///        RHF → CCSD reference.
 struct EOMIPCCSDResult {
     /// @brief Ionization potentials ω = E(N−1) − E_CCSD(N) [eV], ascending
-    ///        (dense non-symmetric eigen-solve of the spin-orbital EOM-IP
-    ///        Jacobian; spin-degenerate roots are de-duplicated).
+    ///        with spatial multiplicities for CVS. The ordinary spin-orbital
+    ///        solve removes spin duplicates.
     std::vector<double> energy_ev;
 
     /// @brief CCSD correlation energy E_CCSD − E_HF [Hartree].

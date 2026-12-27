@@ -50,6 +50,8 @@ if __name__ == "__main__":
             flush=True,
         )
         assert result.converged and max(error) <= 1e-8
+        assert abs(result.e_ccsd_ha - pin["total_ha"]) <= 1e-8
+        assert abs(result.e_corr_ha - pin["corr_ha"]) <= 1e-8
         assert max(result.residual_norm_ha) <= 1e-9
         assert (
             abs(totals.setdefault(pin["name"], result.e_ccsd_ha) - result.e_ccsd_ha)

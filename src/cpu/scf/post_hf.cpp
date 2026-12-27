@@ -1116,6 +1116,10 @@ EOMIPCCSDResult CCSD<Method>::cvs_eom_ip_ccsd(Frame& frame, int n_core,
         throw std::invalid_argument("CVS-IP requires positive counts and "
                                     "tolerance and all-electron CCSD");
     auto& mf = *mf_;
+    if (mf.periodic || mf.ri != RI::None || mf.coulomb != Coulomb::Direct
+        || !mf.ecp.empty())
+        throw std::invalid_argument(
+            "CVS-IP requires molecular all-electron RHF with exact integrals");
     const auto prior = capture(frame);
     drive_converged(mf, frame, nullptr, "CCSD::cvs_eom_ip_ccsd");
     mf.materialize_eri_();

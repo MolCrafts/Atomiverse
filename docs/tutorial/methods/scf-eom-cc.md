@@ -104,7 +104,7 @@ large-\(N\) predictor.
   gradients/Hessians.
 - **Dense Jacobian** diagonalization; no large-system iterative Davidson
   \(\sigma\) product path.
-- **Canonical MO integrals** — no DF/CD/F12/local CC, CVS-EOM or STEOM; full
+- **Canonical MO integrals** — no DF/CD/F12/local CC or STEOM; full
   MO \(O(N^6)\) ground state + dense EOM space.
 - No DIP/DEA channels, no EOM-MP2.
 - **CUDA / Kokkos:** ○ (CPU only).
@@ -165,7 +165,7 @@ sections.
 ## eom-ip-ccsd — EOM-IP-CCSD, H₂O / STO-3G lowest IP {#eom-ip-ccsd}
 
 `CCSD<RHF>::eom_ip_ccsd(frame, n_states)` returns unique ionization roots
-\(\omega_k = E_{\mathrm{CCSD}}(N) - E_k(N-1)\) [eV]. The right operator spans
+\(\omega_k = E_k(N-1) - E_{\mathrm{CCSD}}(N)\) [eV]. The right operator spans
 the spin-orbital 1h + 2h–1p space (Stanton & Bartlett; Nooijen & Snijders;
 Tu–Wang–Li); \(\sigma\) equations follow Tu–Wang–Li Eqs. (8)–(9) as coded in
 PySCF `eom_gccsd.ipccsd_matvec`. Spin-degenerate ionization partners are
@@ -207,6 +207,47 @@ Startup-dominated; ATV slightly faster than PySCF (\(r < 1\)).
   ionized states…*, *J. Chem. Phys.* **136**, 174102 (2012).
   DOI [10.1063/1.4704893](https://doi.org/10.1063/1.4704893)
 - PySCF `eom_gccsd.ipccsd_matvec` (Tu–Wang–Li Eqs. (8)–(9) σ equations).
+
+## Core ionization with CVS-EOM-IP-CCSD
+
+Choose the lowest `n_core` occupied spatial orbitals to define the core.
+The ground state still correlates every electron. Each ionized configuration
+must have at least one hole in that core. For water, one orbital selects
+the oxygen 1s shell.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([16., 1., 1.]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0., .7572, -.7572]))
+atoms.insert("z", np.array([.1173, -.4692, -.4692]))
+frame["atoms"] = atoms
+
+rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=300)
+rhf.conv_tol_grad = 1e-10
+ip = scf.CCSD(rhf).cvs_eom_ip_ccsd(frame, n_core=1, n_states=2)
+print(ip.energy_ev, ip.residual_norm_ha)
+```
+
+The C++ call is `CCSD<RHF>{rhf}.cvs_eom_ip_ccsd(frame, 1, 2)`.
+Both calls publish the CCSD total to the Frame. The result reports
+`e_ccsd_ha`, `e_corr_ha`, `ccsd_iterations` and `converged`. Ionization
+energies retain spatial multiplicities. Selecting all occupied orbitals
+restores the complete restricted IP space.
+
+Use molecular all-electron RHF with exact integrals and at least one
+virtual orbital. A core boundary within 1e-9 Ha of the next occupied
+orbital is ambiguous and raises an error. Request one or more roots
+(default one). The projected solver raises if it cannot obtain enough
+real roots with normalized right residuals at most 1e-9 Ha.
 
 ## eom-ea-ccsd — EOM-EA-CCSD, H₂ / STO-3G lowest attachment {#eom-ea-ccsd}
 

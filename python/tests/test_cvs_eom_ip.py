@@ -29,6 +29,10 @@ def test_cvs_eom_ip_ccsd():
     for core, states in [(0, 1), (1, 0), (2, 1), (1, 3)]:
         with pytest.raises(ValueError):
             method.cvs_eom_ip_ccsd(frame, core, states)
+    rhf.ri = "JK"
+    with pytest.raises(ValueError, match="exact integrals"):
+        method.cvs_eom_ip_ccsd(frame, 1)
+    rhf.ri = "none"
     result = method.cvs_eom_ip_ccsd(frame, n_core=1)
     assert isinstance(result, EOMIPCCSDResult)
     assert result.converged and result.ccsd_iterations > 0
