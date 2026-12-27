@@ -60,9 +60,11 @@
 #include "xc_names.h"
 
 #include <cmath>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -70,6 +72,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #ifdef _OPENMP
 #include <omp.h>
@@ -90,6 +93,22 @@ class MethodHandle : public ATV::cpu::DriverNode {
 
     // Invalidate before borrowing the next Frame, which can itself fail.
     bool completed = false;
+    const std::vector<ATV::cpu::scf::basis_data::AtomEcp>* solved_ecp = nullptr;
+
+    std::shared_ptr<const ATV::cpu::internal::LowdinAnalysis> lowdin;
+
+    void mark_completed() {
+        lowdin.reset();
+        // Retain the static table for this determinant even if the caller
+        // changes the ECP family before requesting populations.
+        using namespace ATV::cpu::scf;
+        std::string_view family = method.ecp;
+        if (family.empty())
+            family = internal::default_orbital_ecp(method.basis);
+        solved_ecp =
+            family.empty() ? nullptr : &EcpPotential::family_table(family);
+        completed = true;
+    }
 
     bool provides_energy() const override { return method.provides_energy(); }
     bool provides_force() const override { return method.provides_force(); }
@@ -106,7 +125,7 @@ class MethodHandle : public ATV::cpu::DriverNode {
                           int budget) override {
         completed = false;
         const int steps = method.run_nested_erased(context, frame, budget);
-        completed = true;
+        mark_completed();
         return steps;
     }
     void destroy_on(ATV::cpu::Runtime& runtime) override {
@@ -137,7 +156,7 @@ class MethodHandle : public ATV::cpu::DriverNode {
             method.run(work);
         }
         ATV::cpu::to_molpy(work, *fref);
-        completed = true;
+        mark_completed();
     }
 
     /// @brief Run one SCF and return the analytic nuclear forces
@@ -164,7 +183,7 @@ class MethodHandle : public ATV::cpu::DriverNode {
         // copies from.
         auto forces = to_force_array(std::span<const double>(
             result.forces.data(), result.forces.size()));
-        completed = true;
+        mark_completed();
         return forces;
     }
 };
@@ -311,6 +330,58 @@ void bind_single_point(
             [](Handle& self, int value) {
                 self.method.diis_start_iter = value;
             });
+    if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>
+                  || std::is_same_v<Method, ATV::cpu::scf::UHF>) {
+        using Analysis = ATV::cpu::internal::LowdinAnalysis;
+        const auto bind_lowdin = [&](const char* name, auto observe,
+                                     const char* doc) {
+            cls.def(
+                name,
+                [observe](Handle& self, nb::object frame) {
+                    const auto& method = self.method;
+                    if (!self.completed || !method.has_result()
+                        || !method.converged()
+                        || !std::isfinite(method.energy()))
+                        throw std::runtime_error(
+                            "Löwdin analysis requires a converged solve");
+                    auto ref = borrow_molpy_frame(frame);
+                    auto work = ATV::cpu::from_molpy(*ref);
+                    // The charge observer subtracts populations from Z before
+                    // unit conversion. Supply valence Z on the private copy.
+                    if (self.solved_ecp && observe == &Analysis::charge) {
+                        using ATV::cpu::scf::internal::ecp_row;
+                        auto z = work.span(ATV::kAtom_atomic_number);
+                        for (int i = 0; i < work.nlocal(); ++i)
+                            if (const auto* row =
+                                    ecp_row(*self.solved_ecp, z[i]))
+                                z[i] -= row->n_core;
+                    }
+                    if (!self.lowdin)
+                        self.lowdin =
+                            std::make_shared<Analysis>(method.result_handle());
+                    const auto analysis = self.lowdin;
+                    std::vector<double> values;
+                    {
+                        nb::gil_scoped_release release;
+                        values = ((*analysis).*observe)(work);
+                    }
+                    return to_vector_array(values);
+                },
+                nb::arg("frame"), doc);
+        };
+        bind_lowdin(
+            "lowdin_charge", &Analysis::charge,
+            "Return ordinary Löwdin charges in Frame charge units as a "
+            "fresh float64 array in atom order. ECP centers use the retained "
+            "effective nuclear charge. Pass the same geometry "
+            "and species as the latest converged run or forces call.");
+        bind_lowdin(
+            "lowdin_spin", &Analysis::spin,
+            "Return ordinary Löwdin alpha minus beta populations in "
+            "electrons as a fresh float64 array in atom order. Pass the "
+            "same geometry and species as the latest converged run or "
+            "forces call.");
+    }
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::UHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UKS>) {
         const auto spin_square = [](const Handle& self) {
