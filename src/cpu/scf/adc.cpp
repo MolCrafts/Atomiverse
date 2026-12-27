@@ -27,6 +27,7 @@
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/views/xview.hpp>
 
+#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -738,6 +739,9 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         std::vector<std::vector<double>> ritz, images;
         std::vector<std::vector<double>> residuals;
         for (int r = 0; r < nroots; ++r) {
+            // Neighbours refine the search until all requested pairs converge.
+            if (r == requested && residuals.empty())
+                break;
             const int k = idx[static_cast<std::size_t>(r)];
             roots[static_cast<std::size_t>(r)] =
                 wr[static_cast<std::size_t>(k)];
@@ -786,6 +790,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             residuals.push_back(std::move(res));
         }
         if (residuals.empty()) {
+            ATV_DEBUG_CAT("scf", "{} Davidson iterations={} roots={}", api,
+                          cycle + 1, requested);
             roots.resize(static_cast<std::size_t>(requested));
             return roots;
         }
@@ -1091,6 +1097,9 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
         bool all_conv = true;
         std::vector<std::vector<double>> residuals;
         for (int r = 0; r < nroots; ++r) {
+            // Neighbours refine the search until all requested pairs converge.
+            if (r == requested && residuals.empty())
+                break;
             roots[static_cast<std::size_t>(r)] =
                 real_ritz[static_cast<std::size_t>(r)].first;
             const int idx = real_ritz[static_cast<std::size_t>(r)].second;
