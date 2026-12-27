@@ -1,0 +1,7 @@
+chapter = "excited-states.md"
+label = "CIS/TDA analytic forces"
+scope = "Total molecular forces on isolated restricted singlets, with zero-based Python and C++ state indices."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public Python water and formaldehyde gradients against PySCF 2.15.1 in regressions/scf/tddft/cis-grad."

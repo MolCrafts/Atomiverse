@@ -3,6 +3,9 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#endif
 #include "operators.h"
 #include "pins.h"
 #include <array>
@@ -24,7 +27,7 @@ using namespace ATV;
 using cpu::pw::PW;
 
 namespace {
-void controls(PW& method) {
+void controls(auto& method) {
     method.tol = 1e-9;
     method.max_iter = 200;
     method.mix_beta = .2;
@@ -32,7 +35,7 @@ void controls(PW& method) {
     method.degauss = .02; // Ry; match the independently executed QE input.
     method.extra_bands = 2;
 }
-void energy(const PW& method, const cpu::Frame& frame) {
+void energy(const auto& method, const cpu::Frame& frame) {
     if (!method.last_result().converged)
         throw std::runtime_error("SCF did not converge");
     nc_example::near(method.last_result().energy_ha, nc_example::energy_ha,
@@ -42,7 +45,7 @@ void energy(const PW& method, const cpu::Frame& frame) {
                          * cpu::pw::qe_units::rydberg_to_ev,
                      1e-11, "Frame energy publication [eV]");
 }
-void force(const PW& method, const cpu::Frame& frame) {
+void force(const auto& method, const cpu::Frame& frame) {
     energy(method, frame);
     const auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
                fz = frame.span(kAtom_fz);
@@ -58,6 +61,25 @@ void force(const PW& method, const cpu::Frame& frame) {
                 "components\n",
                 method.last_result().energy_ha,
                 method.last_result().iterations);
+}
+auto check_derivatives(auto& method, cpu::Frame& frame) {
+    method.forces(frame);
+    force(method, frame);
+    const auto stress = method.stress(frame);
+    energy(method, frame);
+    const auto& virial = frame.meta.get(kStress);
+    for (std::size_t i = 0; i < stress.size(); ++i) {
+        nc_example::near(stress[i],
+                         nc_example::stress_ha_bohr3[i]
+                             * units::kHartreePerBohr3InEvPerAngstrom3,
+                         nc_example::stress_tol_ev_angstrom3,
+                         "QE stress [eV/Å³]");
+        nc_example::near(virial[i], stress[i] * frame.box.volume(), 1e-11,
+                         "Frame virial [eV]");
+        std::printf("stress[%zu]=%.12g eV/Å³, virial=%.12g eV\n", i, stress[i],
+                    virial[i]);
+    }
+    return stress;
 }
 // Internal consistency supplement at a moved geometry; absolute science
 // qualification remains the independent QE pin at the reference geometry.
@@ -99,6 +121,40 @@ void preserved_forces(const cpu::Frame& frame) {
         nc_example::near(frame.span(kAtom_fz)[i], 31 + i, 0, "unrequested Fz");
     }
 }
+void check_rejection(auto& method, cpu::Frame& frame) {
+    const auto& accepted = method.last_result();
+    const double accepted_energy = accepted.energy_ha;
+    const int iterations = accepted.iterations;
+    constexpr MetaF64x6 marker{1, 2, 3, 4, 5, 6};
+    frame.meta.get(kStress) = marker;
+    mark_forces(frame);
+    frame.meta.get(kEnergy) = 123;
+    bool rejected = false;
+    try {
+        method.run(frame);
+    } catch (const std::invalid_argument&) {
+        rejected = true;
+    }
+    if (!rejected)
+        throw std::runtime_error("invalid input was silently accepted");
+    preserved_forces(frame);
+    nc_example::near(frame.meta.get(kEnergy), 123, 0,
+                     "rejection output preservation");
+    nc_example::near(method.last_result().energy_ha, accepted_energy, 0,
+                     "rejection accepted-state preservation");
+    if (frame.meta.get(kStress) != marker)
+        throw std::runtime_error("rejection changed the Frame virial");
+    if (!method.last_result().converged
+        || method.last_result().iterations != iterations)
+        throw std::runtime_error("rejection changed SCF status");
+}
+
+void check_rejection_and_retry(auto& method, cpu::Frame& frame) {
+    frame.span(kAtom_atomic_number)[1] = 8; // provider describes Si only.
+    check_rejection(method, frame);
+    frame.span(kAtom_atomic_number)[1] = 14;
+    check_derivatives(method, frame);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -110,9 +166,10 @@ int main(int argc, char** argv) {
         if (mode == "operators")
             return 0;
         if (mode != "si2" && mode != "lifecycle" && mode != "md"
-            && mode != "minimize")
+            && mode != "minimize" && mode != "cuda")
             throw std::invalid_argument(
-                "usage: nc-extension [operators|si2|lifecycle|md|minimize]");
+                "usage: nc-extension "
+                "[operators|si2|lifecycle|md|minimize|cuda]");
         cpu::Frame reference(2);
         reference.box = cpu::Box::cubic(6);
         const double xyz[2][3] = {{2, 2, 2}, {3.8, 3.2, 3}};
@@ -123,13 +180,61 @@ int main(int argc, char** argv) {
             reference.span(kAtom_y)[i] = xyz[i][1];
             reference.span(kAtom_z)[i] = xyz[i][2];
         }
+        const std::weak_ptr<const nc_example::PublishedSi> identity = provider;
         PW method({provider}, 12, 1, cpu::xc::XCType::PBE);
         controls(method);
-        if (method.potentials.front().get() != provider.get())
+        if (method.potentials.front() != provider)
             throw std::runtime_error(
                 "PW replaced the external physics instance");
         auto frame = reference;
-        if (mode == "si2") {
+        if (mode == "cuda") {
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+            cuda::pw::PW device({provider}, 12, 1, cpu::xc::XCType::PBE);
+            provider.reset();
+            controls(device);
+            // Density convergence must resolve relative errors in derivatives.
+            method.tol = device.tol = 1e-12;
+            auto gpu = reference;
+            const auto cpu_stress = check_derivatives(method, frame);
+            const auto gpu_stress = check_derivatives(device, gpu);
+            auto compare = [](double actual, double expected,
+                              const char* name) {
+                std::printf("%s CPU=%.17g CUDA=%.17g\n", name, expected,
+                            actual);
+                nc_example::near(actual, expected, 1e-9 * std::abs(expected),
+                                 name);
+            };
+            compare(device.last_result().energy_ha,
+                    method.last_result().energy_ha, "Mermin F [Ha]");
+            compare(gpu.meta.get(kEnergy), frame.meta.get(kEnergy),
+                    "energy [eV]");
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                for (int i = 0; i < 2; ++i)
+                    compare(gpu.span(key)[i], frame.span(key)[i],
+                            "force [eV/Å]");
+            for (int i = 0; i < 6; ++i) {
+                compare(gpu_stress[i], cpu_stress[i], "stress [eV/Å³]");
+                compare(gpu.meta.get(kStress)[i], frame.meta.get(kStress)[i],
+                        "virial [eV]");
+            }
+            check_rejection_and_retry(device, gpu);
+
+            cuda::pw::PW pz({identity.lock()}, 12, 1, cpu::xc::XCType::PZ81);
+            controls(pz);
+            pz.run(gpu);
+            const double accepted_energy = pz.last_result().energy_ha;
+            pz.smearing = electronic::Smearing::none;
+            check_rejection(pz, gpu);
+            pz.smearing = electronic::Smearing::fermi_dirac;
+            pz.run(gpu);
+            if (!pz.last_result().converged)
+                throw std::runtime_error("PZ81 retry did not converge");
+            nc_example::near(pz.last_result().energy_ha, accepted_energy,
+                             pz.tol, "PZ81 retry energy [Ha]");
+#else
+            throw std::invalid_argument("cuda requires a CUDA installation");
+#endif
+        } else if (mode == "si2") {
             mark_forces(frame);
             method.run(frame);
             energy(method, frame);
@@ -142,12 +247,12 @@ int main(int argc, char** argv) {
             nc_example::near(method.last_result().energy_ha,
                              nc_example::energy_ha, nc_example::energy_tol_ha,
                              "QE const-Frame energy [Ha]");
-            method.forces(frame);
-            force(method, frame);
+            check_derivatives(method, frame);
             // The same method (and provider pointer), nested in the existing
             // one-pass workflow. Repeated evaluation must not double forces.
             {
                 cpu::Evaluate evaluator;
+                evaluator.set_units("metal");
                 evaluator.on(evaluate::Phase::evaluate).add_ref(method);
                 evaluator.build();
                 evaluator.run(frame);
@@ -158,8 +263,8 @@ int main(int argc, char** argv) {
         } else if (mode == "md") {
 #ifdef ATV_HAS_MD
             method.forces(frame);
-            force(method, frame);      // Absolute QE pin before any motion.
-            constexpr double dt = .02; // fs; two real Verlet steps.
+            force(method, frame);         // Absolute QE pin before any motion.
+            constexpr double dt = .00002; // ps; two real Verlet steps.
             for (int i = 0; i < 2; ++i) {
                 frame.span(kAtom_vx)[i] = 0;
                 frame.span(kAtom_vy)[i] = 0;
@@ -175,6 +280,7 @@ int main(int argc, char** argv) {
             mark_forces(frame);
             {
                 cpu::md::MD dynamics;
+                dynamics.set_units("metal");
                 dynamics.set_integrator(cpu::md::VelocityVerlet{dt});
                 dynamics.on(md::Phase::force).add_ref(method);
                 dynamics.build();
@@ -188,7 +294,7 @@ int main(int argc, char** argv) {
                         const double want =
                             xyz[i][d]
                             + .5 * dt * dt
-                                  * units::UnitSystem::lj()
+                                  * units::from_style("metal")
                                         .velocity_impulse.scale()
                                   * initial_force[i][d]
                                   / frame.span(kAtom_mass)[i];
@@ -223,6 +329,7 @@ int main(int argc, char** argv) {
                 search.line_search(cpu::minimizer::LineSearchMode::Armijo, 1e-4,
                                    .9, .35);
                 cpu::minimizer::Minimize optimizer;
+                optimizer.set_units("metal");
                 optimizer.set_optimizer_ref(search);
                 optimizer.on(minimizer::Phase::force).add_ref(method);
                 optimizer.build(); // Existing ForceConverged criterion.
@@ -253,9 +360,9 @@ int main(int argc, char** argv) {
             energy(method, frame);
             const auto accepted = method.last_result();
             PW peer({provider}, 12, 1, cpu::xc::XCType::PBE);
+            provider.reset();
             controls(peer);
-            if (peer.potentials.front().get()
-                != method.potentials.front().get())
+            if (peer.potentials.front() != method.potentials.front())
                 throw std::runtime_error(
                     "independent methods did not share provider");
             auto changed = reference;
@@ -267,35 +374,14 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("changed geometry/cell SCF");
             nc_example::near(method.last_result().energy_ha, accepted.energy_ha,
                              0, "independent accepted electronic state");
-            mark_forces(frame);
-            frame.meta.get(kEnergy) = 123;
-            frame.span(kAtom_atomic_number)[1] =
-                8; // provider describes Si only.
-            bool rejected = false;
-            try {
-                method.run(frame);
-            } catch (const std::invalid_argument&) {
-                rejected = true;
-            }
-            if (!rejected)
-                throw std::runtime_error(
-                    "species mismatch was silently accepted");
-            preserved_forces(frame);
-            nc_example::near(frame.meta.get(kEnergy), 123, 0,
-                             "species rejection output preservation");
-            nc_example::near(method.last_result().energy_ha, accepted.energy_ha,
-                             0,
-                             "species rejection accepted-state preservation");
-            frame.span(kAtom_atomic_number)[1] = 14;
-            method.forces(frame);
-            force(method, frame);
+            check_rejection_and_retry(method, frame);
             // Refresh the same peer object back to the original cell/geometry.
             peer.run(reference);
             energy(peer, reference);
             method.forces(frame);
             force(method, frame);
         }
-        if (method.potentials.front().get() != provider.get())
+        if (method.potentials.front() != identity.lock())
             throw std::runtime_error(
                 "workflow replaced physical provider identity");
         const double wall = std::chrono::duration<double>(

@@ -15,6 +15,7 @@
 /// of the early milestones.
 #pragma once
 
+#include <array>
 #include <vector>
 
 namespace ATV {
@@ -58,18 +59,24 @@ struct UniformGrid {
 UniformGrid make_uniform_grid(const double cell_abc[3], double cutoff_ry,
                               int commensurate_levels = 1);
 
-/// @brief Compact (per-grid-point) basis representation for collocation.
+namespace internal {
+// Periodic AO panels, one column per active function in each spatial tile.
+struct BasisTile {
+    std::vector<long> points;
+    std::vector<int> functions;
+    std::vector<double> values;
+};
+} // namespace internal
+
+/// @brief Screened basis values stored by point or spatial tile.
 ///
-/// Each Gaussian basis function is non-negligible only within a finite radius of
-/// its center, so at any grid point only a handful of functions are nonzero. This
-/// stores, per ACTIVE grid point (any function above `eps`), the list of
-/// (function index, value) pairs — a CSR-by-point layout. It replaces the dense
-/// `npts x nbasis` matrix (which is O(ngrid*nbasis) in both memory — prohibitive
-/// at scale — and per-iter work O(na*nbasis^2)). Collocation/integration over it
-/// cost O(sum_g k_g^2) with k_g = nonzero functions at point g, not nbasis^2.
-/// Built once per geometry; the min-image periodic wrap (and the non-periodic
-/// raw-displacement path) match `eval_basis_on_grid`.
+/// CSR stores the active (function, value) pairs at each point. Periodic
+/// panels instead store the union of active columns per tile, with zeros
+/// where individual samples were screened. Both sum images before forming
+/// products and only store functions local to the point or tile.
 struct CompactBasisGrid {
+    // Restricted periodic solves store panels instead of the pointwise CSR.
+    std::vector<internal::BasisTile> tiles;
     std::vector<long> gidx; ///< active grid-point linear indices (length na).
     std::vector<std::size_t> off; ///< CSR offsets into fu/fv (length na+1).
     std::vector<int> fu;          ///< function index per nonzero (length nnz).
@@ -77,6 +84,18 @@ struct CompactBasisGrid {
     long npts = 0;                ///< total grid points (for output sizing).
     double weight = 0.0;          ///< grid integration weight per point.
 };
+
+namespace internal {
+CompactBasisGrid
+periodic_basis_panels(const UniformGrid& grid,
+                      const std::vector<GridBasisFunction>& basis, double eps);
+
+std::vector<std::array<double, 3>>
+panel_forces(const UniformGrid& grid, const CompactBasisGrid& cbg,
+             const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+             const std::vector<double>& density,
+             const std::vector<double>& potential, double eps);
+} // namespace internal
 
 /// @brief Radius [Bohr] beyond which a contracted Gaussian basis function is
 ///        below `eps` in magnitude. Solves |coeff| r^l exp(-alpha r^2) = eps per
