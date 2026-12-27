@@ -758,6 +758,16 @@ TEST(XCBuilder, StepSpinUsesCurrentMetricAndModeOrderAtSameShape) {
     expect_energy_adjoint(ws, builder);
 }
 
+TEST(XCBuilder, StepRejectsMolecularPw92) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 1);
+    XCBuilder builder;
+    builder.prepare(ws);
+    EXPECT_THROW(builder.step(ws, cpu::xc::XCType::PW92),
+                 std::invalid_argument);
+}
+
 TEST(XCBuilder, StepRejectsAliasedNyquistModes) {
     GVectorList modes;
     PWWorkspace ws;

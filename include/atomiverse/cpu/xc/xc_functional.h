@@ -173,7 +173,7 @@ double hybrid_pt2_fraction(XCType type);
 ///
 /// True for `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`, `B3LYP`,
 /// `PBE0`, `CAMB3LYP`, `B2PLYP` and `WB97M` (all carry a semi-local GGA term); false for the pure-LDA
-/// `LSDA`, `PZ81` and the GTH Padé `PADE`. Used to decide whether the XC grid engine must build
+/// `LSDA`, `PZ81`, `PW92` and the GTH Padé `PADE`. Used to decide whether the XC grid engine must build
 /// basis-function gradients.
 ///
 /// @param type XC functional type.
