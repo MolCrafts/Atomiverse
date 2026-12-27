@@ -698,6 +698,7 @@ void XCBuilder::cache_response_reference(
 void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc,
                          std::span<const ResponseChannel> channels,
                          AccReal epsilon) {
+    require_builtin(xc);
     validate_density_modes(ws);
     check_prepared(ws);
     if ((channels.size() != 1 && channels.size() != 2)

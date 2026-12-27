@@ -1147,6 +1147,8 @@ TEST(XCBuilder, ResponseRejectsInvalidCallBeforeChangingOutput) {
          output}};
     EXPECT_THROW(response.response(ws, cpu::xc::XCType::PBE, channels, 0),
                  std::invalid_argument);
+    EXPECT_THROW(response.response(ws, cpu::xc::XCType::PW92, channels, 1e-4),
+                 std::invalid_argument);
     for (const auto value : output)
         EXPECT_EQ(value, 7);
 }
