@@ -37,7 +37,7 @@ for case in deck["cases"]:
     if name == "muller_brown":
         string.use_muller_brown()
     else:
-        string.use_double_well()
+        string.use_double_well(case.get("coupling", 0))
     initial = case["initial"]
     updates = string.run(endpoint(initial[0]), endpoint(initial[-1]))
     errors = []
@@ -47,6 +47,23 @@ for case in deck["cases"]:
         errors.append(float(np.max(np.abs(np.subtract(actual, expected)))))
 
     if name == "muller_brown":
+        if "--cuda" in sys.argv:
+            import atomiverse.path
+
+            cpu = atomiverse.path.StringMethod(**case["controls"])
+            cpu.use_muller_brown()
+            assert cpu.run(endpoint(initial[0]), endpoint(initial[-1])) == updates
+            for i in range(1, string.n_images - 1):
+                np.testing.assert_allclose(
+                    string.projected_force(i), cpu.projected_force(i), atol=0, rtol=1e-9
+                )
+                for key in ("x", "y", "z", "fx", "fy", "fz"):
+                    np.testing.assert_allclose(
+                        string.image(i)["atoms"][key],
+                        cpu.image(i)["atoms"][key],
+                        atol=0,
+                        rtol=1e-9,
+                    )
         indices = [0, string.n_images - 1]
         assert 1 <= updates <= 80 and (string.converged or updates == 80)
         assert abs(string.max_energy() + 40.665) < 15
@@ -54,7 +71,9 @@ for case in deck["cases"]:
         indices = list(range(string.n_images))
         assert updates == 1 and string.converged == (name == "straight")
         for i in indices[1:-1]:
-            if name == "asymmetric":
+            if name == "chain":
+                projected = [0, 0, 0, 0, -1, 0]
+            elif name == "asymmetric":
                 projected = [-0.6, -0.5, 0.25, 1.2, 0.75, -0.125]
             else:
                 projected = [0, -initial[i][0][1], 0]

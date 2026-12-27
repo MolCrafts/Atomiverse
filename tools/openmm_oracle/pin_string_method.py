@@ -16,6 +16,11 @@ for case in deck["cases"]:
         system.addParticle(1)
         force.addParticle(i, [])
     system.addForce(force)
+    if "coupling" in case:
+        links = mm.HarmonicBondForce()
+        for i in range(1, system.getNumParticles()):
+            links.addBond(i - 1, i, 0, case["coupling"])
+        system.addForce(links)
     context = mm.Context(system, mm.VerletIntegrator(0.001), platform)
     for phase in ("initial", "probes"):
         for index, positions in enumerate(case.get(phase, [])):

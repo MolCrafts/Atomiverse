@@ -222,3 +222,26 @@ between evolved images gives the arc coordinates. Each target finds its first
 upper knot by binary search before interpolation into the original band.
 For M images of N particles each update costs O(MN + M log M) work and
 O(MN) storage. Physical results are evaluated again after the last update.
+
+### Coupled double well and interior parity
+
+The chain adds a zero-rest-length harmonic bond between consecutive rows,
+as in OpenMM's `HarmonicBondForce`. For each particle gather
+$k(r_j-r_i)$ from each neighbor and count the energy only for $j=i+1$.
+This costs linear work per image and requires no force scatter. In the
+two-row chain pin the spring adds opposite y forces of magnitude 0.25.
+The midpoint projection therefore moves only row two, by −0.125 along y.
+
+For a larger check use 32 images, 20 updates, step 0.002, zero stop
+tolerance and $k=0.5$. Add $0.03\sin(1.7i)$ to each component of
+$(-0.9,0.25,-0.5)$ and $(0.8,0.375,-0.5)$ for rows 0 through 1023.
+Compare every returned energy and physical force against OpenMM at
+the same positions to the absolute bound above.
+
+The CUDA replay also compares every interior Müller–Brown coordinate,
+physical force and last projection to CPU at relative tolerance $10^{-9}$.
+Repeated projection on the steep surface amplifies rounding. Both paths
+use the squared chord directly, fused multiply-adds and compensated
+arc lengths. The parallel prefix scan carries a two-term sum. For the
+Gaussian terms, range reduction by multiples of log 2 leaves a residual
+of magnitude at most 0.347 for the degree-14 exponential series.

@@ -220,3 +220,21 @@ def test_string_projected_force_is_an_interior_snapshot(method):
         np.testing.assert_array_equal(frame["atoms"]["y"], [0.5, 1.0])
     string.run(endpoint(-1.0), endpoint(1.0))
     assert string.projected_force(1) == [0] * 6
+
+
+@string_methods
+def test_string_use_double_well_updates_neighbor_force(method):
+    string = method(3, max_iter=1)
+    frame = endpoint(0.5)
+    for stiffness in (0.0, 0.5, 1.0):
+        string.use_double_well(coupling=stiffness)
+        string.run(frame, frame)
+        np.testing.assert_allclose(
+            string.image(0)["atoms"]["fx"],
+            [0.5 * stiffness, 1.5 - 0.5 * stiffness],
+            atol=0,
+            rtol=1e-12,
+        )
+    for invalid in (-1, np.inf, np.nan):
+        with pytest.raises(ValueError, match="coupling"):
+            string.use_double_well(invalid)
