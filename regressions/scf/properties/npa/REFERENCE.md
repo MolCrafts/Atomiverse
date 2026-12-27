@@ -49,9 +49,10 @@ component and the pattern of primitive pairs with Gaussian decay exponent
 d = αβ|A − B|²/(α + β) ≤ 840. The sum of 1 − d/840 for those pairs
 breaks ties to group similar combined decay within warps. Forming these
 sort keys costs O(n² p²) for p primitives per shell. Key rounding affects
-only scheduling. Each pair of
-pairs still uses the original symmetry representative and fills all eight
-images, with no change to the O(n⁴) integral or its screening. Before forming
+the schedule and hence the order of floating-point summation. By
+(ab|cd) = (cd|ab), the kernel can keep the row pair in the outer primitive
+loops so adjacent lanes share its screening decisions. Each quartet still
+fills all eight images with the same O(n⁴) work and screening. Before forming
 the restricted density, one Newton polar update U ← U(3I − UᵀU)/2 in the
 orthonormal basis squares small normalization errors in O(n³) work. This
 limits core energy drift at tight convergence thresholds.

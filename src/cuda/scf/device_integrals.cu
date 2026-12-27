@@ -1019,10 +1019,9 @@ __global__ void __launch_bounds__(256, 2)
         const int i = q % count, j = q / count;
         if (i > j)
             continue;
-        // Linear AO order on the upper triangle preserves the original
-        // symmetry owner and thus the primitive contraction order.
-        const int first = min(pairs[i], pairs[j]);
-        const int second = max(pairs[i], pairs[j]);
+        // (ab|cd) = (cd|ab). Keep the row pair in the outer primitive
+        // loops so lanes share its screening decisions across the row.
+        const int first = pairs[j], second = pairs[i];
         const int mu = first % n_ao, nu = first / n_ao;
         const int lam = second % n_ao, sig = second / n_ao;
         const int sa = ao_shell[mu], sb = ao_shell[nu];
