@@ -981,9 +981,24 @@ void Frame::build_special_list() {
     const auto bonds = span(kAtom_bond_atom);
     const auto& index = meta.get(kTagIndex);
 
-    // Pack the undirected adjacency once for the repeated shell walks.
-    std::vector<std::size_t> offsets(static_cast<std::size_t>(n) + 1);
-    std::vector<int> partners;
+    // Insert both directions as each endpoint is resolved. Keep one edge
+    // in the row itself and link further edges by index so reallocating
+    // the overflow storage cannot invalidate a chain.
+    struct Edge {
+        int partner = -1;
+        std::size_t link = 0; // one-based overflow index
+    };
+    std::vector<Edge> adjacency(n);
+    std::vector<Edge> overflow;
+    auto connect = [&](int row, int partner) {
+        auto& first = adjacency[row];
+        if (first.partner == -1) {
+            first.partner = partner;
+        } else {
+            overflow.push_back({partner, first.link});
+            first.link = overflow.size();
+        }
+    };
     for (int row = 0; row < n; ++row) {
         for (int b = 0; b < num_bond[row]; ++b) {
             auto it = index.find(bonds(row, b));
@@ -993,22 +1008,8 @@ void Frame::build_special_list() {
                     + std::to_string(bonds(row, b))
                     + "; build shells on the complete graph before "
                       "distribution");
-            partners.push_back(it->second);
-            ++offsets[row];
-            ++offsets[it->second];
-        }
-    }
-    for (std::size_t i = 1; i < offsets.size(); ++i)
-        offsets[i] += offsets[i - 1];
-    std::vector<int> adjacency(offsets.back());
-    // Fill backwards from each row end so the same array becomes the
-    // row starts. Traversal order is immaterial since each shell is sorted.
-    std::size_t bond = 0;
-    for (int row = 0; row < n; ++row) {
-        for (int b = 0; b < num_bond[row]; ++b) {
-            const int next = partners[bond++];
-            adjacency[--offsets[row]] = next;
-            adjacency[--offsets[next]] = row;
+            connect(row, it->second);
+            connect(it->second, row);
         }
     }
 
@@ -1020,7 +1021,7 @@ void Frame::build_special_list() {
     std::vector<int> pending;
     // Pack only output rows. A leaf can contribute to a shell but its
     // only edge leads back to an already visited row.
-    pending.reserve(adjacency.size());
+    pending.reserve(adjacency.size() + overflow.size());
     int widest = 0;
     for (int root = 0; root < n; ++root) {
         const auto start = pending.size();
@@ -1028,13 +1029,14 @@ void Frame::build_special_list() {
         int* shells = &counts(root, 0);
         bool expandable = false;
         auto visit = [&](int row) {
-            for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
-                const int next = adjacency[j];
+            for (auto edge = &adjacency[row]; edge && edge->partner >= 0;
+                 edge = edge->link ? &overflow[edge->link - 1] : nullptr) {
+                const int next = edge->partner;
                 if (visited[next] == root)
                     continue;
                 visited[next] = root;
                 pending.push_back(next);
-                expandable |= offsets[next + 1] - offsets[next] > 1;
+                expandable |= adjacency[next].link != 0;
             }
         };
         visit(root);
