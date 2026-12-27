@@ -493,6 +493,14 @@ TEST(GeneralizedReptationMove,
     move.build({h.ctx, f});
     int transfers = 0;
     bool dimer = false;
+    bool positive = false, negative = false;
+    auto terminal_length2 = [](cpu::Frame& frame, int row) {
+        const int neighbor = frame.meta.get(cpu::kTagIndex)
+                                 .at(frame.span(kAtom_special)(row, 0));
+        auto delta = polymer_point(frame, row) - polymer_point(frame, neighbor);
+        frame.box.min_image(delta.x(), delta.y(), delta.z());
+        return delta.norm_squared();
+    };
     for (int trial = 0; trial < 160; ++trial) {
         auto before = f;
         h.txn.clear();
@@ -501,6 +509,13 @@ TEST(GeneralizedReptationMove,
             continue;
         ++transfers;
         ASSERT_LE(h.txn.size(), 7u);
+        const int donor = h.txn.touched(0);
+        const double log_ratio =
+            0.5
+            * (terminal_length2(f, donor) - terminal_length2(before, donor));
+        EXPECT_NEAR(h.txn.require_log_proposal_ratio(), log_ratio, 1e-12);
+        positive |= log_ratio > 0;
+        negative |= log_ratio < 0;
         auto rebuilt = f;
         rebuilt.build_special_list();
         for (int i = 0; i < 10; ++i) {
@@ -554,4 +569,5 @@ TEST(GeneralizedReptationMove,
     }
     EXPECT_GT(transfers, 10);
     EXPECT_TRUE(dimer);
+    EXPECT_TRUE(positive && negative);
 }

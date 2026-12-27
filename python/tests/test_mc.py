@@ -1190,3 +1190,26 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
         expected = 0.5 * np.sum(delta(i, j) ** 2) + stiffness * (theta - np.pi / 2) ** 2
         assert driver.current_energy() == pytest.approx(expected, rel=1e-12)
     assert accepts == 0 if stiff else accepts > 1
+
+
+def test_generalized_reptation_rejects_nonuniform_angle_annotations():
+    import molpy
+    from atomiverse import GeneralizedReptationMove
+
+    frame = _linear_polymer_frame(
+        [[(1, 2, 3), (2, 2, 3), (3, 3, 3)], [(1, 5, 3), (2, 5, 3), (3, 6, 3)]]
+    )
+    angles = molpy.Block()
+    for key, values in {
+        "atomi": [0, 3],
+        "atomj": [1, 4],
+        "atomk": [2, 5],
+        "type_id": [0, 0],
+        "label": [8, 9],
+    }.items():
+        angles.insert(key, np.array(values, dtype=np.uint32))
+    frame["angles"] = angles
+    driver = MC(1.0, 4)
+    driver.set_mover(GeneralizedReptationMove(1.0))
+    with pytest.raises(ValueError, match="uniform topology annotations"):
+        driver.run(frame, 1)

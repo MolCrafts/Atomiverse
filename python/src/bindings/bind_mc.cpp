@@ -287,20 +287,20 @@ struct McHandle {
                 frame_obj.attr("keys")().attr("__contains__")("bonds")))
             throw std::invalid_argument(
                 "Connectivity-changing MC requires a bonds block");
+        const auto np = nb::module_::import_("numpy");
         for (const bool angular : {false, true}) {
             const char* block = angular ? "angles" : "bonds";
             if (angular
                 && !nb::cast<bool>(
                     frame_obj.attr("keys")().attr("__contains__")(block)))
                 continue;
-            const nb::object bonds = frame_obj[block];
-            const auto np = nb::module_::import_("numpy");
-            for (const auto& key : bonds.attr("keys")()) {
+            const nb::object topology = frame_obj[block];
+            for (const auto& key : topology.attr("keys")()) {
                 const auto name = nb::cast<std::string>(key);
                 if (name == "atomi" || name == "atomj"
                     || (angular && name == "atomk"))
                     continue;
-                const nb::object values = np.attr("asarray")(bonds[key]);
+                const nb::object values = np.attr("asarray")(topology[key]);
                 if (nb::len(values) > 1
                     && !nb::cast<bool>(
                         np.attr("all")(np.attr("equal")(values, values[0]))

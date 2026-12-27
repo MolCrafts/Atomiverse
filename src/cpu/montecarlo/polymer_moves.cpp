@@ -507,6 +507,8 @@ void GeneralizedReptationMove::build(const BuildContext& ctx) {
     // A linear chain needs at most two owned bonds and six 1-2/1-3/1-4
     // neighbors. Fix the strides before the first transactional snapshot.
     frame.grow_bond_per_atom(2);
+    if (angle_type)
+        frame.grow_angle_per_atom(1);
     frame.grow_maxspecial(6);
     frame.build_special_list();
     endpoints_.reserve(frame.nlocal());

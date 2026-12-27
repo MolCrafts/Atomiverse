@@ -94,6 +94,9 @@ if __name__ == "__main__":
     )
     old = before
     energy = energies(DECK, old, "Reference")[2]
+    driver = sampler(DECK, 191)
+    driver.run(frame_for(DECK, old), 0)
+    current = driver.current_energy()
     counts = [0, 0]
     errors = []
     output = subprocess.check_output([sys.argv[1]], text=True)
@@ -110,19 +113,21 @@ if __name__ == "__main__":
         if "omit-angle" in sys.argv:
             graph["angles"] = old["angles"]
         expected = energies(DECK, graph, "Reference")[2]
-        np.testing.assert_allclose(trial - energy, expected - energy, rtol=1e-9, atol=0)
+        np.testing.assert_allclose(
+            trial - current, expected - energy, rtol=1e-9, atol=0
+        )
         if "invert" in sys.argv:
             ratio = -ratio
         np.testing.assert_allclose(ratio, correction(old, graph), rtol=0, atol=1e-12)
         errors.append(
             [
-                abs((trial - expected) / (expected - energy)),
+                abs(((trial - current) - (expected - energy)) / (expected - energy)),
                 abs(ratio - correction(old, graph)),
             ]
         )
         counts[int(accepted)] += 1
         if accepted:
-            old, energy = graph, expected
+            old, energy, current = graph, expected, trial
     assert min(counts) > 0
     print(
         json.dumps(
