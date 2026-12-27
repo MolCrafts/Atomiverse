@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
 extern "C" {
@@ -48,6 +49,16 @@ class IpeaOrbitals {
         dpotrf_("L", &n_, lower_.data(), &n_, &info);
         if (info)
             throw std::runtime_error("IPEA: overlap is not positive definite");
+
+        // Measure the actual Cholesky factor, including fill-in. Only
+        // exact zeros outside this band may be skipped in later solves.
+        bandwidth_ = 0;
+        for (int j = 0; j < n_ - bandwidth_; ++j) {
+            int i = n_ - 1;
+            while (i > j + bandwidth_ && lower_(i, j) == 0.)
+                --i;
+            bandwidth_ = i - j;
+        }
     }
 
     void diagonalize(const linalg::RealMatrix& h) {
@@ -79,15 +90,29 @@ class IpeaOrbitals {
         if (count < 0 || count > n_)
             throw std::invalid_argument("IPEA: invalid orbital count");
         constexpr double one = 1.;
-        dtrsm_("L", "L", "T", "N", &n_, &count, &one, lower_.data(), &n_,
-               vectors_.data(), &n_);
+        // L^T C = U. Each panel depends only on the next bandwidth_
+        // solved rows. Keep a single BLAS solve for dense factors.
+        constexpr int block = 64;
+        const int panel = bandwidth_ >= n_ / 2 ? n_ : block;
+        for (int end = n_; end > 0; end -= panel) {
+            const int first = std::max(0, end - panel);
+            const int rows = end - first;
+            const int tail = std::min(bandwidth_, n_ - end);
+            double* rhs = vectors_.data() + first;
+            if (tail)
+                linalg::internal::gemm('T', 'N', rows, count, tail, -one,
+                                       &lower_(end, first), n_,
+                                       vectors_.data() + end, n_, one, rhs, n_);
+            dtrsm_("L", "L", "T", "N", &rows, &count, &one,
+                   &lower_(first, first), &n_, rhs, &n_);
+        }
     }
 
     const linalg::RealMatrix& coefficients() const { return vectors_; }
     const linalg::RealVector& eigenvalues() const { return energies_; }
 
   private:
-    int n_;
+    int n_, bandwidth_ = 0;
     linalg::RealMatrix lower_, vectors_;
     linalg::RealVector energies_;
     std::vector<double> work_;

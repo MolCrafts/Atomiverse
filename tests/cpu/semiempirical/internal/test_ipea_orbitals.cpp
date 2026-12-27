@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/semiempirical/internal/ipea_orbitals.h"
 #include <gtest/gtest.h>
+#include <xtensor/generators/xbuilder.hpp>
 
 using ATV::cpu::linalg::RealMatrix;
 using ATV::cpu::semiempirical::internal::IpeaOrbitals;
@@ -40,4 +41,32 @@ TEST(IpeaOrbitals, FactorRejectsIndefiniteOverlap) {
     RealMatrix s = {{1., 2.}, {2., 1.}};
     IpeaOrbitals solver(2);
     EXPECT_THROW(solver.factor(s), std::runtime_error);
+}
+
+TEST(IpeaOrbitals, BacktransformSolvesBandedFactorAcrossPartialPanels) {
+    constexpr int n = 139;
+    RealMatrix s = xt::zeros<double>({n, n});
+    RealMatrix h = xt::zeros<double>({n, n});
+    IpeaOrbitals solver(n);
+    // S = L L^T with unit diagonal and one nonzero subdiagonal in L.
+    for (int stride : {17, 1}) {
+        s.fill(0.);
+        for (int i = 0; i < n; ++i) {
+            s(i, i) = i < stride ? 1. : 1.0625;
+            if (i >= stride)
+                s(i, i - stride) = s(i - stride, i) = .25;
+            h(i, i) = i + 1;
+        }
+        solver.factor(s);
+        solver.diagonalize(h);
+        const auto u = solver.coefficients();
+        solver.backtransform(7);
+        const auto& c = solver.coefficients();
+        for (int j = 0; j < 7; ++j)
+            for (int i = 0; i < n; ++i)
+                EXPECT_NEAR(
+                    c(i, j) + (i + stride < n ? .25 * c(i + stride, j) : 0.),
+                    u(i, j), 1e-13);
+        EXPECT_EQ(c(0, 7), u(0, 7));
+    }
 }

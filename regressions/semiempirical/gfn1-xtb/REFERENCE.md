@@ -208,6 +208,11 @@ Factor the overlap once per geometry. On CPU use S = LLᵀ and solve
 (L⁻¹HL⁻ᵀ)U = Uε. Recover C = L⁻ᵀU only through the last orbital of
 nonzero occupation, including the fractional tail. This gives HC = SCε
 and CᵀSC = I while avoiding full dense products with S⁻¹ᐟ².
+For N basis functions and K populated columns, measure the lower bandwidth
+b of L once per geometry. In LᵀC = U each row depends on at most the next
+b rows. Back substitution in panels of p rows therefore costs O(NK(b + p))
+with a dense solve inside each panel. Only exact zeros are skipped. Dense
+factors use one triangular solve.
 CPU charge mixing retains up to min(16, max(6, floor(√M))) residuals
 for M shells. This gives the normalized Pulay solve more charge modes
 before dropping old vectors, with O(M depth²) Gram work bounded by
