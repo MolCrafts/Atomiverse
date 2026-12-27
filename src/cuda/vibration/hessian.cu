@@ -202,7 +202,7 @@ struct Workspace {
     size_t freq_offset = 0, thermal_offset = 0, outputs = 0;
     Rrho model{};
     bool thermal = false;
-    size_t skip = 0;
+    size_t supplied_elements = 0;
     double *matrix = nullptr, *modes = nullptr, *freq = nullptr,
            *weighted = nullptr, *small = nullptr, *qr = nullptr, *tau = nullptr,
            *ref = nullptr, *inv = nullptr, *scratch = nullptr, *host = nullptr;
@@ -247,12 +247,13 @@ struct Workspace {
         outputs = thermal_offset + (thermal ? Rrho::FieldCount : 0);
         // Supplied curvature already belongs to the result. Stage only the
         // modes and frequencies in pinned host memory in that case.
-        skip = thermal ? 0 : size_t(n) * n;
+        supplied_elements = output.hessian.size();
         size_t total = outputs + n * n + m * m + n * r + r + n + atoms;
         ATV_CUDA_CHECK(
             device_malloc(&matrix, total * sizeof(double) + 6 * sizeof(int)));
-        ATV_CUDA_CHECK(cudaMallocHost(&host, (outputs - skip) * sizeof(double)
-                                                 + 6 * sizeof(int)));
+        ATV_CUDA_CHECK(
+            cudaMallocHost(&host, (outputs - supplied_elements) * sizeof(double)
+                                      + 6 * sizeof(int)));
         modes = matrix + n * n;
         freq = matrix + freq_offset;
         weighted = matrix + outputs;
@@ -262,9 +263,9 @@ struct Workspace {
         ref = tau + r;
         inv = ref + n;
         info = reinterpret_cast<int*>(inv + atoms);
-        status = reinterpret_cast<int*>(host + (outputs - skip));
+        status = reinterpret_cast<int*>(host + (outputs - supplied_elements));
         ATV_CUDA_CHECK(cudaMemsetAsync(info, 0, 6 * sizeof(int), s));
-        if (thermal)
+        if (!supplied_elements)
             ATV_CUDA_CHECK(cudaMemcpyAsync(ref, xyz.data(), n * sizeof(double),
                                            cudaMemcpyHostToDevice, s));
         ATV_CUDA_CHECK(cudaMemcpyAsync(inv, mass.data(), atoms * sizeof(double),
@@ -341,9 +342,10 @@ struct Workspace {
             rrho<<<1, 1, 0, stream>>>(model, weighted, matrix + thermal_offset);
             ATV_CUDA_CHECK(cudaGetLastError());
         }
-        ATV_CUDA_CHECK(cudaMemcpyAsync(host, matrix + skip,
-                                       (outputs - skip) * sizeof(double),
-                                       cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(host, matrix + supplied_elements,
+                            (outputs - supplied_elements) * sizeof(double),
+                            cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaMemcpyAsync(status, info, 6 * sizeof(int),
                                        cudaMemcpyDeviceToHost, stream));
     }
@@ -354,8 +356,9 @@ struct Workspace {
                 throw std::runtime_error("Hessian solver stage "
                                          + std::to_string(i) + " info "
                                          + std::to_string(status[i]));
-        if (thermal) {
-            Rrho::publish(host + thermal_offset, output);
+        if (thermal)
+            Rrho::publish(host + (thermal_offset - supplied_elements), output);
+        if (!supplied_elements) {
             output.hessian.resize(std::array<size_t, 2>{size_t(n), size_t(n)});
             std::copy_n(host, n * n, output.hessian.begin());
         }
@@ -367,14 +370,14 @@ struct Workspace {
         // Refinement can exchange nearly degenerate modes.
         std::vector<int> order(m);
         std::iota(order.begin(), order.end(), 0);
-        const double* values = host + (freq_offset - skip);
+        const double* values = host + (freq_offset - supplied_elements);
         std::stable_sort(order.begin(), order.end(),
                          [&](int a, int b) { return values[a] < values[b]; });
         for (int j = 0; j < m; ++j) {
             output.frequencies(j) = values[order[j]];
             for (int i = 0; i < n; ++i)
                 output.normal_modes(i, j) =
-                    host[size_t(n) * n - skip + order[j] * n + i];
+                    host[size_t(n) * n - supplied_elements + order[j] * n + i];
         }
     }
 };
@@ -514,9 +517,9 @@ Hessian::run_from_cartesian(cpu::Frame& frame,
     }
 
     Workspace ws;
+    ws.output.hessian = std::move(hessian_ev_ang2);
     ws.prepare(frame, cudaStreamPerThread, nullptr, temperature_, pressure_,
                multiplicity_, symmetry_number_);
-    ws.output.hessian = std::move(hessian_ev_ang2);
     ATV_CUDA_CHECK(cudaMemcpyAsync(ws.matrix, ws.output.hessian.data(),
                                    n * n * sizeof(double),
                                    cudaMemcpyHostToDevice, ws.stream));
