@@ -157,7 +157,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "MNDO": ("atomiverse.semiempirical", "MNDO", "cpu::semiempirical::MNDO"),
     "MNDOResult": ("atomiverse.semiempirical", "MNDOResult", "cpu::semiempirical::MNDOResult"),
     "MoveSelector": ("atomiverse.montecarlo", "MoveSelector", "cpu::mc::MoveSelector"),
-    "MP2": ("atomiverse.scf", "MP2", "cpu::scf::MP2<RHF> or cuda::scf::MP2"),
+    "MP2": ("atomiverse.scf", "MP2", "cpu::scf::MP2<RHF/UHF/ROHF> or cuda::scf::MP2"),
     "MP2Hessian": ("atomiverse.scf", "MP2Hessian", "cpu::scf::Hessian<MP2<RHF>>"),
     "MP2Result": ("atomiverse.scf", "MP2Result", "cpu::scf::MP2Result"),
     "MP3": ("atomiverse.scf", "MP3", "cpu::scf::MP3<RHF>"),

@@ -351,6 +351,23 @@ class TDA(_cpp.TDA):
         return super().__new__(cls)
 
 
+class MP2(_cpp.MP2):
+    """MP2 on RHF, UHF or ROHF. Open shells require all electrons and unit scales."""
+
+    def __new__(cls, rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0):
+        if isinstance(rhf, _cpp.RHF):
+            return super().__new__(cls)
+        if os_scale != 1.0 or ss_scale != 1.0:
+            raise ValueError("Python MP2 spin scaling requires a CPU RHF reference")
+        if isinstance(rhf, _cpp.UHF):
+            return _cpp._UMP2(rhf, frozen)
+        if isinstance(rhf, _cpp.ROHF):
+            return _cpp._ROMP2(rhf, frozen)
+        if hasattr(_cpp, "CudaRHF") and isinstance(rhf, CudaRHF):
+            return CudaMP2(rhf, frozen=frozen)
+        raise TypeError("MP2 requires an RHF, UHF, ROHF or CudaRHF reference")
+
+
 if hasattr(_cpp, "CudaRHF"):
 
     class FCI(_cpp.FCI):
@@ -359,16 +376,6 @@ if hasattr(_cpp, "CudaRHF"):
         def __new__(cls, rhf):
             if isinstance(rhf, CudaRHF):
                 return CudaFCI(rhf)
-            return super().__new__(cls)
-
-    class MP2(_cpp.MP2):
-        """MP2 on the supplied RHF reference, including fitted CPU references."""
-
-        def __new__(cls, rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0):
-            if isinstance(rhf, CudaRHF):
-                if os_scale != 1.0 or ss_scale != 1.0:
-                    raise ValueError("Python MP2 spin scaling requires a CPU RHF reference")
-                return CudaMP2(rhf, frozen=frozen)
             return super().__new__(cls)
 
     CudaFCI = _cpp.CudaFCI
