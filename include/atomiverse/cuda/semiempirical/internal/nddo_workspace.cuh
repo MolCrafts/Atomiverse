@@ -19,7 +19,7 @@ struct NddoMetrics {
     double energy = 0, previous_energy = 0, energy_delta = 0;
     double density_delta = 0, nuclear_energy = 0;
     // Independent primitive outputs. The criterion owns the convergence flag.
-    double trial_delta, trace[2];
+    double trial_delta, spectral_bound[2];
     int spin_info[2], failed, converged;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;

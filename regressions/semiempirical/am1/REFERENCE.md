@@ -527,7 +527,7 @@ The seed and each square accumulate their updated diagonal entries atomically
 into separate spin traces in the idle eigensolver buffer. The next kernel
 reads the completed traces to choose the polynomial or check occupations. Up to forty dependent
 polynomial steps reuse the orbital and trial planes in O(n³) work and O(n²)
-storage. After thirty steps a device conditional skips the remaining ten
+storage. After 28 steps a device conditional skips the remaining twelve
 only when both spins pass the same checks used at step forty.
 The device accepts the result only if every entry of X² − X is within
 2e-15 of zero and each trace is within 1e-13 of its occupation. Otherwise,
@@ -545,7 +545,9 @@ of the same orbital pair contribute by the s/p integral selection rules.
 This takes O(n²) work including the H copy. Block reductions accumulate just the new Gram row
 against the six stored error pairs in a circular history. A device pivot
 solve with one lane per bordered matrix column restarts from the newest Focks on
-singularity. Each rotated pair integral supplies both spin contractions. Mixing follows the physical energy reduction.
+singularity. Each rotated pair integral supplies both spin contractions. Mixing follows the physical energy reduction. Both spin planes contribute
+block sums to the idle spectrum buffer. A warp combines them before adding
+the nuclear term once, with O(n²) work for the two traces.
 Diagonalization and matrix products cost O(n³) per iteration for n AOs.
 History costs O(n²) space with fixed depth. For A atoms, CUDA UHF rotates the
 geometry-dependent integrals once per solve and stores 100 doubles per

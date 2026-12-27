@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -185,9 +186,13 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges) {
                 f[base + 4] = 0;
             }
         }
-        ASSERT_EQ(
-            cudaMemsetAsync(work.metrics, 0, sizeof(sei::NddoMetrics), stream),
-            cudaSuccess);
+        // Replaying a graph must clear both bounds and retry votes.
+        sei::NddoMetrics previous{};
+        previous.spectral_bound[0] = previous.spectral_bound[1] = 1e8;
+        previous.spin_info[0] = previous.spin_info[1] = 1;
+        ASSERT_EQ(cudaMemcpyAsync(work.metrics, &previous, sizeof(previous),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
         ASSERT_EQ(cudaMemcpyAsync(work.f, f, sizeof(f), cudaMemcpyHostToDevice,
                                   stream),
                   cudaSuccess);
@@ -196,7 +201,13 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges) {
         ASSERT_EQ(cudaMemcpyAsync(result, work.next, sizeof(result),
                                   cudaMemcpyDeviceToHost, stream),
                   cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics,
+                                  sizeof(previous), cudaMemcpyDeviceToHost,
+                                  stream),
+                  cudaSuccess);
         ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        for (double bound : work.host_metrics->spectral_bound)
+            EXPECT_DOUBLE_EQ(bound, std::max(1.0, std::abs(middle)));
         for (int i = 0; i < 18; ++i) {
             double expected =
                 double(i == 0 || i == 4 || i == (middle < -1 ? 13 : 9));

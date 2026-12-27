@@ -90,6 +90,11 @@ __global__ void inspect_planes(int length, const double* src, NddoMetrics* m,
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= length || m->converged)
         return;
+    // The Fock inspection precedes all spectral bounds and retry votes.
+    if (!orbitals && i < 2) {
+        m->spectral_bound[i] = 0;
+        m->spin_info[i] = 0;
+    }
     const bool error =
         orbitals ? (m->spin_info[0] || m->spin_info[1]) : m->pair_error;
     if (error || !isfinite(src[i]))
@@ -107,8 +112,8 @@ constexpr int purification_steps = 40;
 constexpr int trace_slots = 2 * (purification_steps + 1);
 
 #ifndef ATV_GPU_HIP
-// Bound both spectra by the maximum absolute column sum. The spin trace
-// slots are idle until the projectors have been formed.
+// Bound both spectra by the maximum absolute column sum. The spectrum
+// buffer holds one trace pair per polynomial step.
 __global__ void spectral_radius_bound(int n, const double* f, double* bounds,
                                       double* traces) {
     // Clear one pair per polynomial and the seed before any diagonal writes.
@@ -208,24 +213,22 @@ __global__ void update_projectors(int nn, double* p, const double* next,
     if (threadIdx.x == 0)
         atomic_max_nonneg(&m->trial_delta, maximum);
 }
-__global__ void projector_trace(int n, const double* next, NddoMetrics* m) {
-    if (m->failed || m->converged)
+// Each supported spin diagonal fits a warp. Test its trace directly
+// after the full matrix update has published the maximum residual.
+constexpr int spin_width = NddoWorkspace::kMaxUhfOrbitals;
+__global__ void check_trace(int n, int alpha, int beta, const double* next,
+                            NddoMetrics* m) {
+    if (m->converged)
         return;
-    const int spin = blockIdx.y;
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    const double value = i < n ? next[spin * n * n + i * (n + 1)] : 0;
-    using Reduce = cub::BlockReduce<double, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage tmp;
-    const double sum = Reduce(tmp).Sum(value);
-    if (threadIdx.x == 0)
-        atomicAdd(m->trace + spin, sum);
-}
-__global__ void check_trace(int alpha, int beta, NddoMetrics* m) {
-    if (m->failed || m->converged)
-        return;
-    if (!isfinite(m->trial_delta) || !(fabs(m->trace[0] - alpha) <= 1e-10)
-        || !(fabs(m->trace[1] - beta) <= 1e-10))
-        m->failed = 1;
+    const int spin = blockIdx.x, lane = threadIdx.x;
+    using Reduce = cub::WarpReduce<double, spin_width>;
+    __shared__ Reduce::TempStorage tmp;
+    const double sum =
+        Reduce(tmp).Sum(lane < n ? next[spin * n * n + lane * (n + 1)] : 0.);
+    if (!lane
+        && (!isfinite(m->trial_delta)
+            || !(fabs(sum - (spin ? beta : alpha)) <= 1e-10)))
+        atomicExch(&m->failed, 1);
 }
 // One six-vector Pulay subspace for both spins, as in NDDOSolver.
 // The order and restart depend on device state. The HF mixer takes a host
@@ -238,7 +241,6 @@ struct SpinHistory {
 };
 // The spectrum is dead after density construction. Store a partial per
 // block there, then finish both spin sums in the metrics warp.
-constexpr int spin_width = NddoWorkspace::kMaxUhfOrbitals;
 static_assert(
     2 * ((spin_width * spin_width + kDefaultBlock - 1) / kDefaultBlock)
     <= spin_width);
@@ -806,14 +808,10 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
         projectors_ready = status == cudaStreamCaptureStatusActive;
         if (projectors_ready) {
             const int nn = n * n;
-            ATV_CUDA_CHECK(
-                cudaMemsetAsync(metrics->trace, 0, 2 * sizeof(double), stream));
-            ATV_CUDA_CHECK(cudaMemsetAsync(metrics->spin_info, 0,
-                                           2 * sizeof(int), stream));
             spectral_radius_bound<<<2 * n, 32, 0, stream>>>(
-                n, f, metrics->trace, eigenvalues);
+                n, f, metrics->spectral_bound, eigenvalues);
             seed_projectors<<<grid_size(2 * nn), kDefaultBlock, 0, stream>>>(
-                n, f, metrics->trace, next, eigenvalues);
+                n, f, metrics->spectral_bound, next, eigenvalues);
             const dim3 threads(32, 4);
             const dim3 blocks((n + 3) / 4, n, 2);
             // Even group lengths leave both projectors in next. Reuse the
@@ -855,9 +853,10 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
                     0, cudaStreamCaptureModeThreadLocal));
                 return retry;
             };
-            advance(0, 30);
+            constexpr int first_check = 28;
+            advance(0, first_check);
             const auto remaining = begin_retry();
-            advance(30, purification_steps);
+            advance(first_check, purification_steps);
             cudaGraph_t captured;
             ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
             ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
@@ -924,13 +923,12 @@ void NddoWorkspace::density(cudaStream_t stream) {
         if (!projectors_ready)
             form_spin_projectors(stream);
         projectors_ready = false;
-        ATV_CUDA_CHECK(cudaMemsetAsync(&metrics->trial_delta, 0,
-                                       3 * sizeof(double), stream));
+        ATV_CUDA_CHECK(
+            cudaMemsetAsync(&metrics->trial_delta, 0, sizeof(double), stream));
         update_projectors<<<grid_size(n * n), kDefaultBlock, 0, stream>>>(
             n * n, p, next, metrics);
-        projector_trace<<<dim3(grid_size(n), 2), kDefaultBlock, 0, stream>>>(
-            n, next, metrics);
-        check_trace<<<1, 1, 0, stream>>>(occupied, beta_occupied, metrics);
+        check_trace<<<2, spin_width, 0, stream>>>(n, occupied, beta_occupied,
+                                                  next, metrics);
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
     }
