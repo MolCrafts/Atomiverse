@@ -121,7 +121,9 @@
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
 #endif
 #ifdef ATV_HAS_KSPACE
+#include "atomiverse/cuda/longrange/lj_pme.cuh"
 #include "atomiverse/cuda/longrange/pme.cuh"
+#include "lj_pme_params.h"
 #endif
 #endif
 #ifdef ATV_HAS_MINIMIZER
@@ -344,6 +346,15 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         },
         nb::arg("evaluator"));
 #ifdef ATV_HAS_KSPACE
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const ATV::python::LJPMEParams& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::PairLJPME{p.rows, p.cutoff, p.alpha,
+                                                      p.mesh, p.order, p.mix,
+                                                      p.part, p.special});
+        },
+        nb::arg("evaluator"));
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::KSpacePmeParams& p) {
