@@ -391,12 +391,12 @@ void DavidsonSolver::step(PWWorkspace& ws,
             break;
 
         // A trial density will change H again. Carry the improved Ritz
-        // block forward after two corrections instead of converging empty
+        // block forward after one correction instead of converging empty
         // states of this temporary H. Stagnation and accepting sweeps still
         // use the full solver with independent seeds.
         if (warm && idavid == 0)
             initial_worst = worst;
-        if (warm && idavid == 2 && worst < initial_worst)
+        if (warm && idavid == 1 && worst < initial_worst)
             return;
 
         // Capacity restart: replace the basis by the Ritz block. Its images
@@ -438,17 +438,13 @@ void DavidsonSolver::step(PWWorkspace& ws,
                 if (residual_norm2[b] <= tolerance2)
                     continue;
 
-                // Precondition: δ(G) = -R(G) / (T(G) - ε). The clamp keeps
-                // the T(G) ≈ ε crossing from amplifying residual noise by
-                // orders of magnitude (the preconditioner only needs to be
-                // roughly right for Davidson to converge).
-                AccReal eps = sub_eig[b];
+                // Smooth positive kinetic preconditioner (QE g_psi).
+                // Express T - ε in Ry. The denominator approaches one
+                // below the crossing and x at high kinetic energy.
                 for (int ig = 0; ig < ng; ++ig) {
-                    AccReal denom = ws.gvec->ekin[ig] - eps;
-                    // Damp near-degenerate contributions
-                    AccReal damp = std::abs(denom);
-                    if (damp < AccReal(1e-2))
-                        denom = (denom >= 0 ? AccReal(1e-2) : AccReal(-1e-2));
+                    const AccReal x = 2 * (ws.gvec->ekin[ig] - sub_eig[b]);
+                    const AccReal denom =
+                        .5 * (1 + x + std::sqrt(1 + (x - 1) * (x - 1)));
                     delta[ig] = -residuals[b * ng + ig] / denom;
                 }
 
@@ -493,8 +489,8 @@ void DavidsonSolver::step(PWWorkspace& ws,
                 };
                 AccReal delta_norm = project();
                 if (delta_norm < kNullCorrection2) {
-                    // For H=T the inverse diagonal sends R straight back to
-                    // the Ritz vector. Recover the missing direction from R.
+                    // Recover a missing direction if preconditioning
+                    // placed the correction in the current subspace.
                     std::copy_n(residuals.data() + b * ng, ng, delta.data());
                     delta_norm = project();
                 }
