@@ -1,4 +1,4 @@
-#include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/evaluate/single_point.cuh"
 #include "atomiverse/cuda/semiempirical/ipea.cuh"
 #include "nddo_water.h"
 
@@ -17,13 +17,7 @@ ATV_PERF_CASE(s, {"semiempirical.ipea-forces.cuda",
     const auto calls = s.steps(1);
     ATV::cuda::semiempirical::IPEA method;
     method.with_forces = true;
-    auto run = [&] {
-        ATV::cuda::Evaluate eval;
-        eval.set_units("electronic");
-        eval.set_evaluator_ref(method);
-        eval.build();
-        eval.run(frame);
-    };
+    auto run = [&] { ATV::cuda::single_point(frame, method); };
     s.warmup(run);
     s.measure(static_cast<double>(calls), "call", [&] {
         for (BigInt i = 0; i < calls; ++i)
