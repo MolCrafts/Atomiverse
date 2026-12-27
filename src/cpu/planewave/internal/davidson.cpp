@@ -4,7 +4,6 @@
 /// Subspace utilities (Y_lm, Jacobi eigensolver, initial subspace) live in
 /// internal/pw_subspace.cpp, shared with the CUDA band solver.
 #include "atomiverse/cpu/planewave/internal/davidson.h"
-#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
@@ -478,9 +477,6 @@ void DavidsonSolver::step(PWWorkspace& ws,
         }
         const auto worst =
             *std::max_element(residual_norm2.begin(), residual_norm2.end());
-        ATV_DEBUG("[pw] Davidson sweep={} dimension={} applications={} "
-                  "residual_ha={} upper_ha={}",
-                  idavid, n_sub, added, std::sqrt(worst), sub_eig[nb - 1]);
         if (worst <= tolerance2)
             return;
         // Retry a poor warm start with the full seed pool, as for a stalled
@@ -506,17 +502,16 @@ void DavidsonSolver::step(PWWorkspace& ws,
         // to resolve a cluster. If progress lags the geometric path to tol,
         // retain those directions through the remaining sweeps. The basis remains
         // bounded by the sphere and the original sweep budget.
-        if (adaptive_restart_ && idavid < max_david - 1 && capacity < ng
-            && n_sub + unconverged > capacity) {
+        const bool needs_restart = idavid < max_david - 1 && capacity < ng
+                                   && n_sub + unconverged > capacity;
+        if (needs_restart && adaptive_restart_) {
             const AccReal fraction = AccReal(idavid) / (max_david - 1);
             if (worst >= initial_worst
                              * std::pow(tolerance2 / initial_worst, fraction))
                 capacity = ng;
         }
         // A thin restart needs no new H·ψ for its retained Ritz block.
-        if (idavid < max_david - 1 && capacity < ng
-            && n_sub + unconverged > capacity) {
-            ATV_DEBUG("[pw] Davidson restart unconverged={}", unconverged);
+        if (needs_restart && capacity < ng) {
             sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
             H_sub_vectors.resize(static_cast<std::size_t>(nb) * ng);
             for (int b = 0; b < nb; ++b)

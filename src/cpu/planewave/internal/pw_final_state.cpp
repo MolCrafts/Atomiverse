@@ -1,5 +1,4 @@
 #include "atomiverse/cpu/planewave/internal/pw_final_state.h"
-#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 
 #include "atomiverse/cpu/planewave/internal/davidson.h"
@@ -263,9 +262,6 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                     if (!std::isfinite(norm2))
                         throw std::runtime_error(
                             "PW final bands: nonfinite orbital residual");
-                    ATV_DEBUG("[pw] certification spin={} k={} band={} "
-                              "residual_ha={} norm2={}",
-                              s, ik, b, std::sqrt(norm2), coefficient_norm2);
                     if (std::sqrt(norm2) > target)
                         throw std::runtime_error("PW final bands: auxiliary "
                                                  "eigenproblem incomplete");
