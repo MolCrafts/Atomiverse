@@ -44,9 +44,8 @@ class PairZBL final : public Potential, public NeighborConsumer {
     void launch(const LaunchContext& ctx) override;
 
   private:
-    struct Interval {
-        double center_sq, inverse_sq;
-        std::array<double, 10> energy;
+    struct alignas(64) Interval {
+        std::array<double, 8> energy;
     };
     std::vector<Interval> intervals_;
     struct Entry {

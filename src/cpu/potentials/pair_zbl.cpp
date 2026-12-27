@@ -102,8 +102,6 @@ void PairZBL::build(const BuildContext& ctx) {
                         continue;
                     auto& bin = intervals_[e.offset + b];
                     const double y = (b + 0.5) * width, radius = std::sqrt(y);
-                    bin.center_sq = y;
-                    bin.inverse_sq = 1 / y;
                     auto& c = bin.energy;
                     // Each screened Coulomb term satisfies
                     // 4(1+u) f'' + 6 f' = (lambda * radius)^2 f.
@@ -113,7 +111,7 @@ void PairZBL::build(const BuildContext& ctx) {
                         double cur = -0.5 * (1 + l) * prev;
                         c[0] += prev;
                         c[1] += cur;
-                        for (int n = 2; n < 10; ++n) {
+                        for (int n = 2; n < 8; ++n) {
                             const double next =
                                 (l * l * prev - (n - 1) * (4 * n - 2) * cur)
                                 / (4 * n * (n - 1));
@@ -123,24 +121,30 @@ void PairZBL::build(const BuildContext& ctx) {
                         }
                     }
                     c[0] += e.c;
-                    if (radius <= inner_)
-                        continue;
-                    const double t = radius - inner_;
-                    c[0] += t * t * t * (e.a / 3 + t * (e.b / 4));
-                    // Integrate y/2 times (A t² + B t³)/r using
-                    // the binomial series for r and 1/r.
-                    double root = radius, reciprocal = 1 / radius;
-                    for (int n = 0; n < 9; ++n) {
-                        const double slope =
-                            n == 0
-                                ? t * t * (e.a + t * e.b) / radius
-                                : (n == 1 ? e.b * y : 0)
-                                      + (e.a - 3 * inner_ * e.b) * root
-                                      + inner_ * inner_ * (e.a - inner_ * e.b)
-                                            * reciprocal;
-                        c[n + 1] += 0.5 * y * slope / (n + 1);
-                        root *= (0.5 - n) / (n + 1);
-                        reciprocal *= (-0.5 - n) / (n + 1);
+                    if (radius > inner_) {
+                        const double t = radius - inner_;
+                        c[0] += t * t * t * (e.a / 3 + t * (e.b / 4));
+                        // Integrate y/2 times (A t² + B t³)/r using
+                        // the binomial series for r and 1/r.
+                        double root = radius, reciprocal = 1 / radius;
+                        for (int n = 0; n < 7; ++n) {
+                            const double slope =
+                                n == 0 ? t * t * (e.a + t * e.b) / radius
+                                       : (n == 1 ? e.b * y : 0)
+                                             + (e.a - 3 * inner_ * e.b) * root
+                                             + inner_ * inner_
+                                                   * (e.a - inner_ * e.b)
+                                                   * reciprocal;
+                            c[n + 1] += 0.5 * y * slope / (n + 1);
+                            root *= (0.5 - n) / (n + 1);
+                            reciprocal *= (-0.5 - n) / (n + 1);
+                        }
+                    }
+                    // Change variables to a displacement in bin widths.
+                    double scale = width / y;
+                    for (int n = 1; n < 8; ++n) {
+                        c[n] *= scale;
+                        scale *= width / y;
                     }
                 }
             }
@@ -166,18 +170,18 @@ void PairZBL::launch(const LaunchContext& ctx) {
                                 const md::PairChunk&) const {
             const auto& e = row[z[p.j]];
             if (e.offset >= 0) {
-                const auto& bin =
-                    intervals[e.offset
-                              + std::min(bins - 1,
-                                         static_cast<int>(p.r2 * index_scale))];
-                if (bin.inverse_sq != 0) {
-                    const double u = (p.r2 - bin.center_sq) * bin.inverse_sq;
-                    double value = bin.energy[9], slope = 0;
-                    for (int n = 8; n >= 0; --n) {
+                const double x = p.r2 * index_scale;
+                const int b = std::min(bins - 1, static_cast<int>(x));
+                const auto& c = intervals[e.offset + b].energy;
+                // Unpopulated intervals have zero slope. ZBL is repulsive.
+                if (c[1] != 0) {
+                    const double u = x - (b + 0.5);
+                    double value = c[7], slope = 0;
+                    for (int n = 6; n >= 0; --n) {
                         slope = std::fma(slope, u, value);
-                        value = std::fma(value, u, bin.energy[n]);
+                        value = std::fma(value, u, c[n]);
                     }
-                    return {-2 * bin.inverse_sq * slope * conversion,
+                    return {-2 * index_scale * slope * conversion,
                             value * conversion};
                 }
             }
