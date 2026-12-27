@@ -485,13 +485,18 @@ void GeneralizedReptationMove::build(const BuildContext& ctx) {
     for (int row = 0; row < frame.nlocal(); ++row) {
         if (topology.neighbors[row].size() != 1 || visited[row])
             continue;
-        int current = row;
+        int previous = row;
+        visited[row] = true;
+        int current = topology.neighbors[row].front().first;
         while (!visited[current]) {
             visited[current] = true;
             const auto& edges = topology.neighbors[current];
-            current =
-                edges[visited[edges.front().first] && edges.size() == 2 ? 1 : 0]
-                    .first;
+            if (edges.size() == 1)
+                break;
+            const int next =
+                edges[edges.front().first == previous ? 1 : 0].first;
+            previous = current;
+            current = next;
         }
     }
     for (int row = 0; row < frame.nlocal(); ++row)
@@ -583,14 +588,13 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
         images(recipient, 0), images(recipient, 1), images(recipient, 2)};
     write_displacement(frame, {donor}, {new_bond}, {topology.points[recipient]},
                        {recipient_image});
+    const auto neighbor_tag = tags[topology.neighbors[recipient].front().first];
     frame.add_bond(donor_tag, recipient_tag, kind);
     auto angles = frame.span(kAtom_num_angle);
     if (angles[previous]) {
         const int type = frame.span(kAtom_angle_type)(previous, 0);
         angles[previous] = 0;
-        frame.add_angle(donor_tag, recipient_tag,
-                        tags[topology.neighbors[recipient].front().first],
-                        type);
+        frame.add_angle(donor_tag, recipient_tag, neighbor_tag, type);
     }
     frame.build_special_list();
 }
