@@ -554,6 +554,11 @@ Minima hopping with molecular dynamics escapes is a separate algorithm.
 
 ## Minima hopping
 
+For an isolated cluster, leave the Frame without a box. When you attach
+a neighbor list to the local minimizer, the search sizes a temporary grid
+for both the quench and the escape. It adds no periodic images or walls
+and leaves the returned Frame without a box.
+
 Use `MinimaHopping` to escape a well by microcanonical dynamics. In this
 example the first launch reaches a well 1 eV higher. The threshold starts
 at 0.99 eV, so the search rejects that move and accepts it on the retry.

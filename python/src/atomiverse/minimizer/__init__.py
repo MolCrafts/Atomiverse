@@ -454,6 +454,7 @@ if hasattr(_cpp, "MinimaHopping"):
         Use run(frame, attempts, directions=None) to write the best accepted
         minimum and return the accepted count. Supply one velocity Frame per
         attempt in unchanged tag order or omit directions for seeded draws.
+        Omit the box for isolated clusters, including those using NeighborList.
         Time, energy and distance parameters use the local minimizer's units.
         """
 

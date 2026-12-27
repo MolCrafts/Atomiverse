@@ -238,6 +238,26 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
     const auto& force =
         local_.plan().slots[ATV::slot_of(ATV::minimizer::Phase::force)];
     Frame initial(frame);
+    // Open axes need positive lengths for halo setup. Size the bin grid
+    // from coordinate spans without translating atoms or creating images.
+    // CellList clamps outlying rows to edge bins and checks raw distances.
+    if (initial.box.volume() == 0) {
+        for (auto* component : local_.plan().components()) {
+            if (auto* neighbors = component->neighbor_provider()) {
+                const double padding = neighbors->supported_cutoff();
+                auto extent = [&](auto key) {
+                    const auto* q = initial.span(key).data();
+                    const auto [lo, hi] = std::minmax_element(q, q + n);
+                    return *hi - *lo + 2 * padding;
+                };
+                initial.box =
+                    Box(Mat3::diagonal(extent(kAtom_x), extent(kAtom_y),
+                                       extent(kAtom_z)),
+                        {false, false, false});
+                break;
+            }
+        }
+    }
     local_.run(initial, iterations_);
     policy_.converged = local_.converged();
     last_steps_ = 0;
@@ -312,6 +332,7 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
         if (decide_outcome_(trial, step, context) == Outcome::Commit)
             snapshots.promote(std::move(trial), policy_.improved);
     }
+    snapshots.best.box = frame.box;
     frame = std::move(snapshots.best);
     return accepted();
 }
