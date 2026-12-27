@@ -816,7 +816,8 @@ With the Frame from the example above, choose a positive step stride.
 The default `capture_every=0` keeps only the current totals. Samples start
 at completed step zero. Reusing the same Frame preserves both cadence and
 history across runs, even when you replace its charge column. A different
-Frame starts a new history. Read the snapshots after the run.
+Frame starts a new history. Read the snapshots after the run. Use a separate
+observer for each live MD driver when capture is enabled.
 
 ```python
 from molpy.compute import Correlator

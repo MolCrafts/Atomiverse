@@ -940,6 +940,7 @@ def ElectrodeChargeObserver(electrode_types, *, capture_every: int = 0, device: 
     Positive capture_every retains steps 0, stride, ... in sample_steps and
     corresponding rows in sample_charges. Changing Frame resets the history.
     Zero (default) keeps only the latest totals.
+    With capture enabled, attach the observer to only one live MD driver.
     """
     cls = backend_type(device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")
     return cls(electrode_types, capture_every=capture_every)

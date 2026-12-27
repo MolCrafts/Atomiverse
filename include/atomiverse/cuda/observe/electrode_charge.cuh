@@ -6,7 +6,9 @@
 
 namespace ATV::python {
 struct ElectrodeBoundary;
-}
+template <class Charge>
+struct ElectrodeAttachments;
+} // namespace ATV::python
 
 namespace ATV::cuda {
 namespace internal {
@@ -67,6 +69,7 @@ class ElectrodeChargeObserver final : public Observer {
     void destroy(const DestroyContext&) override;
 
   private:
+    friend struct ATV::python::ElectrodeAttachments<ElectrodeChargeObserver>;
     friend struct ATV::python::ElectrodeBoundary;
     BigInt every_;
     std::vector<BigInt> steps_;

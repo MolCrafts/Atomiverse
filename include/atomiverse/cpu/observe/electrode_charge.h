@@ -23,6 +23,10 @@
 #include "atomiverse/cpu/component/observer.h"
 
 namespace ATV {
+namespace python {
+template <class Charge>
+struct ElectrodeAttachments;
+}
 namespace cpu {
 
 /// @brief Per-electrode total charge observer for classical MD electrodes.
@@ -86,6 +90,7 @@ class ElectrodeChargeObserver : public Observer {
     const std::vector<double>& total_charges() const { return totals_; }
 
   private:
+    friend struct ATV::python::ElectrodeAttachments<ElectrodeChargeObserver>;
     std::vector<int> electrode_types_;
     std::vector<double> totals_;
     std::vector<std::pair<int, std::size_t>> lookup_;

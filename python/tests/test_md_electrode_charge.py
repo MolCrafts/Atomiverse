@@ -157,3 +157,26 @@ def test_run_keeps_history_on_same_frame_only(device):
     sim.run(cell([1], [1.0]), 1)
     assert first.sample_steps == [0]
     assert first.sample_charges == [[0, 0, 1, 0]]
+
+
+@devices
+def test_capture_belongs_to_one_live_driver(device):
+    first, second = (MD(device=device, units="metal") for _ in range(2))
+    for sim in (first, second):
+        sim.set_integrator(VelocityVerlet(0.1))
+        sim.set_evaluator(FixEfield(0, 0, 0))
+    obs = ElectrodeChargeObserver([1], device=device, capture_every=1)
+    first.set_observer(obs)
+    with pytest.raises(ValueError, match="already attached to another MD driver"):
+        second.set_observer(obs)
+    other = ElectrodeChargeObserver([1], device=device, capture_every=1)
+    second.set_observer(other)
+    frame = cell([1], [0.5])
+    first.run(frame, 1)
+    second.run(cell([1], [0.25]), 1)
+    first.run(frame, 1)
+    assert obs.sample_charges == [[0.5], [0.5]]
+    assert other.sample_charges == [[0.25]]
+    del first
+    gc.collect()
+    MD(device=device, units="metal").set_observer(obs)
