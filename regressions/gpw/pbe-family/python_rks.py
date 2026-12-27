@@ -112,6 +112,7 @@ if __name__ == "__main__":
                         version=result["metadata"]["engine_version"],
                         energy=obs["energy_hartree"],
                         forces=obs["forces_hartree_per_bohr"],
+                        stress=obs["stress"],
                     ),
                     separators=(",", ":"),
                     allow_nan=False,

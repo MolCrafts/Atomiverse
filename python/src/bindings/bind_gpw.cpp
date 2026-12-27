@@ -1,6 +1,7 @@
 /// @file Periodic GPW on a borrowed molpy Frame.
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
+#include "result_array.h"
 #include "xc_names.h"
 
 #include <nanobind/stl/array.h>
@@ -106,7 +107,7 @@ struct PeriodicGpw {
             const int* z = work.span(ATV::kAtom_atomic_number);
             if (species.empty())
                 throw std::logic_error(
-                    "Call build(frame) before run or forces");
+                    "Call build(frame) before run, forces or stress");
             if (!std::equal(species.begin(), species.end(), z,
                             z + work.nlocal()))
                 throw std::invalid_argument(
@@ -244,6 +245,33 @@ void bind_gpw(nb::module_& m) {
             nb::arg("frame"),
             "Run one SCF, publish energy and forces in Frame units and return "
             "an independent (N, 3) array in eV/Å. Raises RuntimeError on "
+            "nonconvergence.")
+        .def(
+            "stress",
+            [](PeriodicGpw& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = self.import_frame(*ref);
+                auto& solver = self.solver;
+                if (solver.is_uks() || !solver.k_points.empty()
+                    || solver.k_mesh[0] != 1 || solver.k_mesh[1] != 1
+                    || solver.k_mesh[2] != 1
+                    || solver.smearing != ATV::electronic::Smearing::none)
+                    throw std::invalid_argument(
+                        "GPW stress requires fixed-occupation Gamma RKS "
+                        "with the default k mesh and no explicit k points");
+                std::array<double, 6> sigma;
+                {
+                    nb::gil_scoped_release release;
+                    sigma = solver.stress(work);
+                }
+                ATV::cpu::to_molpy(work, *ref);
+                return to_vector_array(sigma);
+            },
+            nb::arg("frame"),
+            "Run fixed-occupation Gamma RKS and return compression-positive "
+            "stress (xx, yy, zz, xy, xz, yz) in eV/Å³ as an independent array. "
+            "Shear entries are zero placeholders. Publish energy and virial "
+            "(stress times volume) in eV. Raises RuntimeError on "
             "nonconvergence.");
     nb::class_<BandsResult>(m, "GpwBandsResult",
                             "Frozen levels in Hartree, ordered by path point "
