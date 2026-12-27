@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gc
+import math
 
 import numpy as np
 import pytest
@@ -280,6 +281,76 @@ def test_cpu_fci_failure_does_not_publish_reference(basis, cycles, reason):
     with pytest.raises(ValueError, match=reason):
         scf.FCI(scf.RHF(basis, tol=1e-12, max_iter=cycles)).run(frame)
     assert frame.meta["energy"] == -314.15
+
+
+# PySCF 2.15.1, regressions/scf/green-function/REFERENCE.md.
+@pytest.mark.parametrize("geometry,corr,total,trace,roots", [
+    (h2_frame, -0.02063307374892477, -1.1373923811453504, 1.6121182757761747,
+     [1.5708521282783123]),
+    (water_frame, -0.05232304225749882, -75.01534618072036, 53.95869435376642, [
+        1.0708106512662552, 1.136906216347588, 1.1805315744990035, 1.250462615172865,
+        1.4192114291403697, 1.61067521605489, 2.114956630597936, 2.13471737951324,
+        20.909562591728655, 21.026213964928626,
+    ]),
+])
+def test_cpu_direct_rpa_full_spectrum(geometry, corr, total, trace, roots):
+    import atomiverse as av
+
+    assert av.DirectRPA is scf.DirectRPA
+    assert av.DirectRPAResult is scf.DirectRPAResult
+    frame = geometry()
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    rhf.run(frame)
+    assert rhf.converged()
+    reference = rhf.energy()
+    energy = frame.meta["energy"]
+    response = av.DirectRPA(rhf)
+    del rhf
+    gc.collect()
+    for _ in range(2):
+        result = response.run()
+        assert isinstance(result, scf.DirectRPAResult)
+        assert frame.meta["energy"] == energy
+        assert (result.e_corr, result.e_tot, result.tr_A) == pytest.approx(
+            (corr, total, trace), abs=1e-6, rel=0)
+        poles = result.omega_ha
+        assert len(poles) == len(roots)
+        assert poles == sorted(poles) and all(math.isfinite(x) and x > 0 for x in poles)
+        assert poles == pytest.approx(roots, abs=1e-6, rel=0)
+        assert result.e_corr == pytest.approx(
+            (math.fsum(poles) - result.tr_A) / 2, abs=1e-12, rel=0)
+        assert result.e_tot == pytest.approx(reference + result.e_corr, abs=1e-12, rel=0)
+        poles.clear()
+        assert result.omega_ha == pytest.approx(roots, abs=1e-6, rel=0)
+        for name in ("e_corr", "e_tot", "tr_A", "omega_ha"):
+            with pytest.raises(AttributeError):
+                setattr(result, name, getattr(result, name))
+
+
+def test_cpu_direct_rpa_requires_converged_rhf():
+    with pytest.raises(TypeError):
+        scf.DirectRPA(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+    rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=1)
+    response = scf.DirectRPA(rhf)
+    with pytest.raises(RuntimeError, match="completed RHF"):
+        response.run()
+    rhf.run(water_frame())
+    assert not rhf.converged()
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        response.run()
+
+
+def test_cpu_direct_rpa_rejects_stale_reference_and_recovers():
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    response = scf.DirectRPA(rhf)
+    rhf.run(h2_frame())
+    assert len(response.run().omega_ha) == 1
+    with pytest.raises(RuntimeError, match="from_molpy"):
+        rhf.run(molpy.Frame())
+    with pytest.raises(RuntimeError, match="completed RHF"):
+        response.run()
+    rhf.run(water_frame())
+    assert len(response.run().omega_ha) == 10
 
 
 def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():

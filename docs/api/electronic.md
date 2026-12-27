@@ -7,6 +7,9 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+For the correlation energy and full singlet spectrum, see the
+[Direct RPA Python example](../tutorial/methods/scf-green-function.md#direct-rpa-in-python).
+
 After `rhf.run(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
 shows the Python equivalent.
