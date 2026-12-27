@@ -378,9 +378,9 @@ print(mc.accepts(), mc.current_energy(), frame["angles"]["atomj"])
 
 The mover draws two distinct endpoints uniformly. Same-chain pairs,
 dimer donors and vectors outside the minimum image count as rejections.
-With old bond vector (u) and new Cartesian Gaussian vector (v) of
-per-axis width (\sigma), the log acceptance exponent is
-((|v|^2-|u|^2)/(2\sigma^2)-\beta\Delta U). Bending enters through
+With old bond vector $u$ and new Cartesian Gaussian vector $v$ of
+per-axis width $\sigma$, the log acceptance exponent is
+$(|v|^2-|u|^2)/(2\sigma^2)-\beta\Delta U$. Bending enters through
 the energy change. An accepted transfer changes both connectivity blocks
 and preserves atom tags.
 

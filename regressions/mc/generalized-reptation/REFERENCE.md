@@ -27,7 +27,7 @@ The pin records OpenMM 8.6.1.dev-b399af4 Reference energies as
 `ReferenceHarmonicBondIxn::calculateBondIxn` and
 `ReferenceAngleBondIxn::calculateBondIxn` under
 `platforms/reference/src/SimTKReference` use periodic displacements.
-For (K_b(r-r_0)^2+K_a(\theta-\theta_0)^2), OpenMM's half-prefactor and
+For $K_b(r-r_0)^2+K_a(\theta-\theta_0)^2$, OpenMM's half-prefactor and
 nm units require multiplying the bond constant by 200 and the angle
 constant by 2 before converting eV to kJ/mol. Angles are in radians.
 
