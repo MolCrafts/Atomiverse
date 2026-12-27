@@ -11,8 +11,8 @@
 #include <stdexcept>
 #include <vector>
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include <xsimd/xsimd.hpp>
-#include <xtensor-blas/xblas.hpp>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -391,7 +391,6 @@ inline void accumulate_outer_upper_dual_packed(double* Va, double* Vb,
 
 namespace {
 using internal::BasisTile;
-using Index = xt::blas_index_t;
 
 // Keep the point dimension contiguous for BLAS. Edge tiles are unpadded.
 constexpr int extent[3] = {4, 4, 8};
@@ -509,19 +508,18 @@ struct PanelProjection {
     std::vector<double> local, projected;
     void apply(const BasisTile& tile, const std::vector<int>& rows, int nb,
                const std::vector<double>& density) {
-        const Index m = tile.points.size(), k = tile.functions.size(),
-                    n = rows.size();
+        const int m = tile.points.size(), k = tile.functions.size(),
+                  n = rows.size();
         local.resize(k * n);
         projected.resize(m * n);
-        for (Index j = 0; j < n; ++j) {
+        for (int j = 0; j < n; ++j) {
             const double* row =
                 density.data() + static_cast<std::size_t>(rows[j]) * nb;
-            for (Index i = 0; i < k; ++i)
+            for (int i = 0; i < k; ++i)
                 local[j * k + i] = row[tile.functions[i]];
         }
-        cxxblas::gemm<Index>(cxxblas::ColMajor, cxxblas::NoTrans,
-                             cxxblas::NoTrans, m, n, k, 1., tile.values.data(),
-                             m, local.data(), k, 0., projected.data(), m);
+        linalg::internal::gemm('N', 'N', m, n, k, 1., tile.values.data(), m,
+                               local.data(), k, 0., projected.data(), m);
     }
 };
 } // namespace
@@ -721,26 +719,25 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
             std::vector<double> weighted, local;
             for (long t = alo; t < ahi; ++t) {
                 const auto& tile = cbg.tiles[t];
-                const Index m = tile.points.size(), n = tile.functions.size();
+                const int m = tile.points.size(), n = tile.functions.size();
                 if (!n)
                     continue;
                 weighted.resize(m * n);
                 local.resize(n * n);
                 double v[extent[0] * extent[1] * extent[2]];
-                for (Index i = 0; i < m; ++i)
+                for (int i = 0; i < m; ++i)
                     v[i] = w * V_r[tile.points[i]];
-                for (Index j = 0; j < n; ++j)
-                    for (Index i = 0; i < m; ++i)
+                for (int j = 0; j < n; ++j)
+                    for (int i = 0; i < m; ++i)
                         weighted[j * m + i] = v[i] * tile.values[j * m + i];
-                cxxblas::gemm<Index>(cxxblas::ColMajor, cxxblas::Trans,
-                                     cxxblas::NoTrans, n, n, m, 1.,
-                                     tile.values.data(), m, weighted.data(), m,
-                                     0., local.data(), n);
-                for (Index j = 0; j < n; ++j) {
+                linalg::internal::gemm('T', 'N', n, n, m, 1.,
+                                       tile.values.data(), m, weighted.data(),
+                                       m, 0., local.data(), n);
+                for (int j = 0; j < n; ++j) {
                     double* row =
                         Vloc
                         + static_cast<std::size_t>(tile.functions[j]) * nbasis;
-                    for (Index i = j; i < n; ++i)
+                    for (int i = j; i < n; ++i)
                         row[tile.functions[i]] += local[j * n + i];
                 }
             }
