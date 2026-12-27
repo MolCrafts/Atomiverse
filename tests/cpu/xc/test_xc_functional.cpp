@@ -675,7 +675,8 @@ TEST(BuiltinXc, EvaluateBatchMatchesEvaluateXc) {
     std::array<double, 4> a{0.3, 0.7, 1.0, 0.0}, b{0.2, 0.1, 0.0, 0.0};
     std::array<double, 4> aa{0.1, 0.2, 0.3, 0.0}, ab{0.02, 0.01, 0, 0},
         bb{0.04, 0.03, 0, 0};
-    for (auto type : {XCType::LSDA, XCType::PBE, XCType::BLYP, XCType::B3LYP}) {
+    for (auto type : {XCType::LSDA, XCType::PBE, XCType::PW86PBE, XCType::BLYP,
+                      XCType::B3LYP}) {
         BuiltinXc functional(type);
         XcBatch in;
         in.rho_alpha = a;
@@ -763,6 +764,9 @@ TEST(XcFunctional, EvaluateXcPw86PbePreservesSpinInterchangeAtEndpoints) {
     }
 }
 
-TEST(BuiltinXc, ConstructorRejectsPlaneWaveOnlyExchange) {
-    EXPECT_THROW((void)BuiltinXc(XCType::PW86PBE), std::invalid_argument);
+TEST(BuiltinXc, ConstructorSelectsPw86PbeGga) {
+    using I = ATV::electronic::XcIngredients;
+    const BuiltinXc functional(XCType::PW86PBE);
+    EXPECT_EQ(functional.type(), XCType::PW86PBE);
+    EXPECT_EQ(functional.ingredients(), I::Rho | I::Sigma);
 }

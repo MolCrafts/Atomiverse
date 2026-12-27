@@ -1,0 +1,7 @@
+chapter = "excited-states.md"
+label = "RHF TDHF / RPA"
+scope = "Singlet and triplet energies, length-gauge transition dipoles, oscillator strengths and coupled residuals for formaldehyde, methane and a water trimer."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU and CUDA replays against PySCF 2.15.1 in regressions/scf/tddft/tdhf. The native scf.tdhf benchmark times a water chain separately from live campaign rows."

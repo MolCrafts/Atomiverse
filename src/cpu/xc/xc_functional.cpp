@@ -144,7 +144,7 @@ static constexpr PW92Params kPW92_A = {0.0168869, 0.11125, 10.357,
 // Returns G(r_s) and dG/dr_s for PW92 parameter set p.
 template <typename T>
 static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
-    using std::log;
+    using std::log1p;
     using std::sqrt;
     T sqrt_rs = sqrt(rs);
     T rs_3_2 = rs * sqrt_rs;
@@ -159,7 +159,7 @@ static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
                    + 2.0 * p.beta4 * rs);
 
     // q2 = ln(1 + 1/q1)
-    T q2 = log(1.0 + 1.0 / q1);
+    T q2 = log1p(1.0 / q1);
     // dq2/drs = -1/q1² * dq1/drs / (1 + 1/q1) = -dq1/drs / (q1 * (q1 + 1))
     T dq2_drs = -dq1_drs / (q1 * (q1 + 1.0));
 
@@ -349,42 +349,23 @@ pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma_ab,
 
     // A coefficient
     double exp_arg = -ec_lda / (kPBE_gamma * phi3);
-    double exp_val = std::exp(exp_arg);
-    double A = (beta / kPBE_gamma) / (exp_val - 1.0);
+    const double exp_minus_one = std::expm1(exp_arg);
+    const double exp_val = 1.0 + exp_minus_one;
+    const double A = (beta / kPBE_gamma) / exp_minus_one;
 
     // H(r_s, ζ, t)
-    double At2 = A * t2;
-    double numer = 1.0 + At2;
-    double denom = 1.0 + At2 + A * A * t2 * t2;
-    double ratio = (beta / kPBE_gamma) * t2 * numer / denom;
-    const double log_ratio = std::log(1.0 + ratio);
-    double H = kPBE_gamma * phi3 * log_ratio;
+    const double u = A * t2;
+    const double q = 1.0 / (1.0 + u + u * u);
+    const double ratio = (beta / kPBE_gamma) * t2 * (1.0 + u) * q;
+    const double log_ratio = std::log1p(ratio);
+    const double H = kPBE_gamma * phi3 * log_ratio;
 
     fc_pbe = rho * (ec_lda + H);
 
-    // For the derivatives, we use the chain rule.
-    // dH/dt² = γφ³ * 1/(1+ratio) * d(ratio)/dt²
-    // This is complex; for now we use numerical-like analytic forms.
-
-    // d(ratio)/dt²:
-    // ratio = (β/γ) t² (1+At²) / (1+At²+A²t⁴)
-    // Let u = At², then ratio = (β/γ) t² (1+u) / (1+u+u²)
-    // d(ratio)/dt² = (β/γ) * [(1+u)/(1+u+u²) + t² * d/dt² {(1+u)/(1+u+u²)}]
-    // where du/dt² = A
-    double u = At2;
-    double one_u = 1.0 + u;
-    double one_u_u2 = 1.0 + u + u * u;
-    double d_frac_du =
-        (1.0 * one_u_u2 - one_u * (1.0 + 2.0 * u)) / (one_u_u2 * one_u_u2);
-    // = (1 + u + u² - (1+u)(1+2u)) / (1+u+u²)²
-    // = (1 + u + u² - 1 - 2u - u - 2u²) / ...
-    // = (-2u - u²) / (1+u+u²)²
-    // = -u(2+u) / (1+u+u²)²
-
-    double dratio_dt2 =
-        (beta / kPBE_gamma) * (one_u / one_u_u2 + t2 * A * d_frac_du);
-
-    double dH_dt2 = kPBE_gamma * phi3 / (1.0 + ratio) * dratio_dt2;
+    // As in restricted_pbe_batches, differentiate t²(1+u)q before
+    // evaluation. The quotient rule otherwise cancels at large u.
+    const double scale = beta * phi3 * q * q / (1.0 + ratio);
+    const double dH_dt2 = scale * (1.0 + 2.0 * u);
 
     // dt²/dσ_total: t² = σ_total / (4 φ² k_s² ρ²)
     double dt2_dsigma = 1.0 / (4.0 * phi * phi * ks * ks * rho * rho);
@@ -495,9 +476,7 @@ pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma_ab,
     double dec_lda_drho_b = (vc_lda_b - ec_lda) / rho;
 
     // dH/dA: from the ratio expression
-    double d_frac_dA = -t2 * u * (2.0 + u) / (one_u_u2 * one_u_u2);
-    double dratio_dA = (beta / kPBE_gamma) * t2 * d_frac_dA;
-    double dH_dA = kPBE_gamma * phi3 / (1.0 + ratio) * dratio_dA;
+    const double dH_dA = -scale * t2 * t2 * u * (2.0 + u);
 
     // dH/dphi: H = gamma * phi^3 * ln(1+ratio)
     // Explicit phi^3 prefactor:
@@ -919,8 +898,10 @@ void pbe0_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
 
 // ── Public API ──────────────────────────────────────────────────────────
 
-XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
-                     double sigma_ab, double sigma_bb) {
+template <bool qe_mask>
+static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
+                               double sigma_aa, double sigma_ab,
+                               double sigma_bb) {
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument(
             "XC: select a built-in kernel or supply an XcFunctional");
@@ -987,8 +968,8 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
         const DensityPowers density(ra_pbe, rb_pbe);
         double ex_pbe_a, vrho_x_a, vsig_x_aa;
         double ex_pbe_b, vrho_x_b, vsig_x_bb;
-        gga_exchange_spin(ra_pbe, density.alpha13, sa, ex_pbe_a, vrho_x_a,
-                          vsig_x_aa, params);
+        gga_exchange_spin<qe_mask>(ra_pbe, density.alpha13, sa, ex_pbe_a,
+                                   vrho_x_a, vsig_x_aa, params);
         if (rb_pbe == ra_pbe && sb == sa) {
             // Identical point inputs have identical exchange outputs. Both
             // spin channels and the joint correlation remain represented.
@@ -996,8 +977,8 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
             vrho_x_b = vrho_x_a;
             vsig_x_bb = vsig_x_aa;
         } else {
-            gga_exchange_spin(rb_pbe, density.beta13, sb, ex_pbe_b, vrho_x_b,
-                              vsig_x_bb, params);
+            gga_exchange_spin<qe_mask>(rb_pbe, density.beta13, sb, ex_pbe_b,
+                                       vrho_x_b, vsig_x_bb, params);
         }
 
         double fc_pbe, vc_pbe_a, vc_pbe_b;
@@ -1034,9 +1015,13 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
     return out;
 }
 
+XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
+                     double sigma_ab, double sigma_bb) {
+    return evaluate_point<true>(type, rho_a, rho_b, sigma_aa, sigma_ab,
+                                sigma_bb);
+}
+
 BuiltinXc::BuiltinXc(XCType type) : type_(type) {
-    if (type == XCType::PW86PBE)
-        throw std::invalid_argument("BuiltinXc: PW86PBE requires the PW grid");
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument("BuiltinXc: invalid built-in functional");
 }
@@ -1107,7 +1092,7 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in,
     }
     const bool gga = is_gga(type_);
     for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
-        const auto point = evaluate_xc(
+        const auto point = evaluate_point<false>(
             type_, in.rho_alpha[i], in.rho_beta[i], gga ? in.sigma_aa[i] : 0,
             gga ? in.sigma_ab[i] : 0, gga ? in.sigma_bb[i] : 0);
         out.energy_density[i] = point.energy_density;

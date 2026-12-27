@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "Level shift"
+scope = "Shifted-SCF branch and matched oracle not migrated."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "Shifted-SCF branch and matched oracle not migrated."
