@@ -556,7 +556,26 @@ to use the full symmetric spin matrix of each element. This example uses
 neutral doublet NO with six alpha and five beta electrons.
 
 ```python
-{"cluster_id":"016b477f-b726-4047-84cc-4c3719997ecd","incarnation":"763478:Sun Dec 27 15:14:31 2026:llm-devbox-mpn7n2k6-5969b9fb8d-p9jh4","native_id":"2d0092f8d5a346e1a43a2ebb0e5f9d1a","project_root":"/mdata/lijichen/molcrafts/Atomiverse/.tack","registry_id":"2f1ec82d-7446-4abc-a560-316c0b0e230a","run_id":"2d0092f8d5a346e1a43a2ebb0e5f9d1a"}
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame({"atoms": {
+    "atomic_number": np.array([7, 8], dtype=np.uint32),
+    "x": np.array([0.0, 1.20]),
+    "y": np.zeros(2),
+    "z": np.zeros(2),
+}})
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+
+d = av.DFTB2(av.DftbSkSet.mio, charge=0, multiplicity=2)
+d.boundary = av.DftbBoundary.cluster
+d.spin_w_ha = av.kDftbSpinConstantsPbeHa
+d.shell_resolved_spin = True
+d.scc_tol = 1e-10
+print(d.forces(frame))
+print(d.last_energy(), d.last_mulliken_spin(), d.last_scc_residual())
 ```
 
 The coordinates are in Å. The first call returns forces in eV/Å. The next
