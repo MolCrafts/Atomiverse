@@ -33,12 +33,12 @@ def replay(pin, control):
         side += 1
     length = 12 * SIGMA
     atoms = molpy.Block()
-    indices = np.arange(initial)
-    for axis in "xyz":
-        atoms.insert(axis, (indices % side + 0.5) * (length / side))
-        indices //= side
+    # Preserve the archived x-fastest lattice order.
+    sites = np.unravel_index(np.arange(initial), (side,) * 3, order="F")
+    for axis, index in zip("xyz", sites, strict=True):
+        atoms.insert(axis, (index + 0.5) * (length / side))
     atoms.insert("mass", np.full(initial, MASS))
-    atoms.insert("type_id", np.full(initial, 1, dtype=np.uint32))
+    atoms.insert("type_id", np.ones(initial, dtype=np.uint32))
     atoms.insert("atomic_number", np.full(initial, 18, dtype=np.uint32))
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -67,7 +67,8 @@ def replay(pin, control):
         total += n
         squares += n * n
     elapsed = time.perf_counter() - start
-    if sim.attempts() != EQUILIBRATION + BLOCKS * STRIDE:
+    attempts = sim.attempts()
+    if attempts != EQUILIBRATION + BLOCKS * STRIDE:
         raise RuntimeError("Cumulative trial count disagrees with run budgets")
 
     mean = total / BLOCKS
@@ -88,7 +89,7 @@ def replay(pin, control):
         mean != initial
         or variance != 0
         or error <= tolerance
-        or any(v["attempts"] or v["accepts"] or v["ratio"] for v in exchange.values())
+        or any(any(counts.values()) for counts in exchange.values())
     ):
         raise RuntimeError("Translation control did not isolate a frozen population")
     return {
@@ -97,7 +98,7 @@ def replay(pin, control):
         "mu": mu,
         "control": control,
         "initial": initial,
-        "attempts": sim.attempts(),
+        "attempts": attempts,
         "accepts": sim.accepts(),
         "mean": mean,
         "variance": variance,
