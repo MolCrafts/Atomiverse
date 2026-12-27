@@ -994,24 +994,25 @@ void Frame::build_special_list() {
                     + "; build shells on the complete graph before "
                       "distribution");
             partners.push_back(it->second);
-            ++offsets[row + 1];
-            ++offsets[it->second + 1];
+            ++offsets[row];
+            ++offsets[it->second];
         }
     }
     for (std::size_t i = 1; i < offsets.size(); ++i)
         offsets[i] += offsets[i - 1];
     std::vector<int> adjacency(offsets.back());
-    auto cursor = offsets;
+    // Fill backwards from each row end so the same array becomes the
+    // row starts. Traversal order is immaterial since each shell is sorted.
     std::size_t bond = 0;
     for (int row = 0; row < n; ++row) {
         for (int b = 0; b < num_bond[row]; ++b) {
             const int next = partners[bond++];
-            adjacency[cursor[row]++] = next;
-            adjacency[cursor[next]++] = row;
+            adjacency[--offsets[row]] = next;
+            adjacency[--offsets[next]] = row;
         }
     }
 
-    auto counts = span(kAtom_nspecial);
+    int* counts = span(kAtom_nspecial).data();
     // Stamp visits by root so a three-bond search touches only its local
     // neighborhood. Each shell keeps the original row order, even when
     // tags are permuted or several shortest paths reach the same atom.
@@ -1026,7 +1027,8 @@ void Frame::build_special_list() {
         pending.push_back(root);
         visited[root] = root;
         auto begin = start;
-        for (int depth = 1; depth <= 3; ++depth) {
+        int* shells = counts + 3 * static_cast<std::size_t>(root);
+        for (int depth = 0; depth < 3; ++depth) {
             const auto end = pending.size();
             for (auto i = begin; i < end; ++i) {
                 const int row = pending[i];
@@ -1039,22 +1041,28 @@ void Frame::build_special_list() {
                 }
             }
             begin = end;
-            std::sort(pending.begin() + begin, pending.end());
-            counts(root, depth - 1) =
-                static_cast<int>(pending.size() - start - 1);
+            const int count = static_cast<int>(pending.size() - start - 1);
+            if (begin == pending.size()) {
+                // An empty frontier leaves every later cumulative count unchanged.
+                std::fill(shells + depth, shells + 3, count);
+                break;
+            }
+            if (pending.size() - begin > 1)
+                std::sort(pending.begin() + begin, pending.end());
+            shells[depth] = count;
         }
-        widest = std::max(widest, counts(root, 2));
+        widest = std::max(widest, shells[2]);
     }
 
     grow_maxspecial(widest);
     // Growing special invalidates all atom spans.
-    counts = span(kAtom_nspecial);
+    counts = span(kAtom_nspecial).data();
     const TagInt* tags = span(kAtom_tag).data();
     auto values = span(kAtom_special);
     std::size_t pos = 0;
     for (int row = 0; row < n; ++row) {
         ++pos; // Skip the root.
-        for (int i = 0; i < counts(row, 2); ++i)
+        for (int i = 0; i < counts[3 * static_cast<std::size_t>(row) + 2]; ++i)
             values(row, i) = tags[pending[pos++]];
     }
 }

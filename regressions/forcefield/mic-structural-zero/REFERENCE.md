@@ -83,5 +83,9 @@ integer vector $m$, its last nonzero coordinate $j$ gives
 $\|Rm\|\geq|R_{jj}|$. The triangle inequality certifies the origin for
 $2\|d\|<\min_i |R_{ii}|$. The implementation uses a conservative quarter
 of the minimum diagonal as radius, comparing squared lengths in constant
-time. Otherwise the existing sphere search tracks the winning shift
+time. The same test applies to the residual after subtracting the
+nearest-plane seed because translating by a lattice vector preserves
+the lattice and the orthogonal QR transform preserves lengths. A certified
+seed still uses the usual Cartesian reconstruction for nonzero shifts.
+Outside both certified regions the existing sphere search tracks the winning shift
 using the seed plus the enumerated offset, with constant extra storage.

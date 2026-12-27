@@ -433,9 +433,13 @@ TEST(Box, MinImagePreservesCartesianComponentsWhenTranslationIsZero) {
     // Babai selects b for the first point and zero for the second.
     // Enumeration must reverse both choices. At exactly a/2 nearbyint
     // retains the even seed, independently of the minimum norm.
-    for (auto r : {ATV::Vec3{0, 5.25, 0}, ATV::Vec3{4, 4.875, 0},
-                   ATV::Vec3{std::nextafter(5., 0.), 0, 0}, ATV::Vec3{5, 0, 0},
-                   ATV::Vec3{std::nextafter(5., 6.), 0, 0}}) {
+    for (auto r :
+         {// Translated residuals inside, on and outside the
+          // conservative radius of 2.5 along c.
+          ATV::Vec3{4, 10, 14.25}, ATV::Vec3{4, 10, 14.5},
+          ATV::Vec3{4, 10, 14.75}, ATV::Vec3{0, 5.25, 0},
+          ATV::Vec3{4, 4.875, 0}, ATV::Vec3{std::nextafter(5., 0.), 0, 0},
+          ATV::Vec3{5, 0, 0}, ATV::Vec3{std::nextafter(5., 6.), 0, 0}}) {
         double rx = r[0], ry = r[1], rz = r[2];
         min_image_triclinic_reference(rx, ry, rz, h, box.inv_cell());
         double x = r[0], y = r[1], z = r[2];

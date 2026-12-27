@@ -188,9 +188,11 @@ void Box::min_image_triclinic_(double& dx, double& dy,
     // roundoff near a Voronoi face cannot decide a tie.
     const long double radius = std::min({mic_r_[0], mic_r_[4], mic_r_[8]}) / 4;
     const long double limit = radius * radius;
-    if (std::isnormal(limit)
-        && input[0] * input[0] + input[1] * input[1] + input[2] * input[2]
-               < limit)
+    const auto inside = [limit](const long double (&v)[3]) {
+        return std::isnormal(limit)
+               && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] < limit;
+    };
+    if (inside(input))
         return;
 
     long double y[3]{}, nearest[3]{};
@@ -267,7 +269,10 @@ void Box::min_image_triclinic_(double& dx, double& dy,
                 break;
         }
     };
-    search(search, 2);
+    // The same separation bound applies about any lattice point. In QR
+    // coordinates y is now the displacement from the nearest-plane seed.
+    if (!inside(y))
+        search(search, 2);
     // Integer column operations preserve the zero shift. Avoid introducing
     // spurious Cartesian components by passing through Q twice.
     if (unshifted)
