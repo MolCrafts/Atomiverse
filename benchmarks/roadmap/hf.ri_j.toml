@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "RI-J"
+scope = "Auxiliary basis and matched RI model not migrated."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Auxiliary basis and matched RI model not migrated."
