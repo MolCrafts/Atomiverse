@@ -93,6 +93,7 @@
 #include "atomiverse/cpu/multiscale/molpy_exchange.h"
 #endif
 #include "atomiverse/cpu/observe/charge_autocorr.h"
+#include "atomiverse/cpu/observe/classical_polarization.h"
 #include "atomiverse/cpu/observe/elastance_observer.h"
 #include "atomiverse/cpu/observe/electrode_charge.h"
 #include "atomiverse/cpu/observe/potential_profile.h"
@@ -314,7 +315,9 @@ struct MdHandle {
         }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
-        if constexpr (std::is_same_v<Observer, cpu::PotentialProfile>)
+        if constexpr (std::is_same_v<Observer, cpu::PotentialProfile>
+                      || std::is_same_v<Observer,
+                                        cpu::md::ClassicalPolarization>)
             unmirrored_coulomb_ = true;
     }
 
@@ -1081,6 +1084,20 @@ void bind_md(nb::module_& m) {
             "than 1e-6 Å under periodic images raise RuntimeError with their "
             "row indices.");
 
+    using cpu::md::ClassicalPolarization;
+    nb::class_<ClassicalPolarization, cpu::Component>(
+        m, "ClassicalPolarization",
+        "Sample the unwrapped charge moment after each MD step. Requires "
+        "atoms.charge and an orthorhombic box. Results use the run units.")
+        .def(nb::init<>())
+        .def_prop_ro("dipole", &ClassicalPolarization::dipole,
+                     "Last dipole (x, y, z) [charge times length].")
+        .def_prop_ro("polarization", &ClassicalPolarization::P,
+                     "Last dipole per volume (x, y, z) [charge/length²].")
+        .def_prop_ro("px", &ClassicalPolarization::Px, "Polarization along x.")
+        .def_prop_ro("py", &ClassicalPolarization::Py, "Polarization along y.")
+        .def_prop_ro("pz", &ClassicalPolarization::Pz, "Polarization along z.");
+
     using cpu::PotentialProfile;
     nb::class_<PotentialProfile, cpu::Component>(
         m, "PotentialProfile",
@@ -1804,6 +1821,10 @@ void bind_md(nb::module_& m) {
              nb::keep_alive<1, 2>(),
              "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
              "into the MPI task payload.")
+        .def("set_observer",
+             &MdHandle::set_local_observer_<ClassicalPolarization>,
+             nb::arg("comp"), nb::keep_alive<1, 2>(),
+             "Borrow a classical polarization observer for local MD.")
         .def("set_observer", &MdHandle::set_local_observer_<PotentialProfile>,
              nb::arg("comp"), nb::keep_alive<1, 2>(),
              "Borrow a planar potential profile for local MD.")

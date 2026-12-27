@@ -38,6 +38,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "CG": ("atomiverse.minimizer", "CG", "cpu::minimizer::CG"),
     "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr", "cpu::ChargeChargeAutocorr"),
     "ChargingWork": ("atomiverse.md", "ChargingWork", "cpu::electrodes::ChargingWork"),
+    "ClassicalPolarization": ("atomiverse.md", "ClassicalPolarization", "cpu::md::ClassicalPolarization"),
     "Conduction": ("atomiverse.finite_element", "Conduction", "cpu::fem::Conduction"),
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature", "cpu::ConfigurationalTemperature"),
     "ConfigurationalThermostat": ("atomiverse.md.thermostat", "ConfigurationalThermostat", "cpu::md::ConfigurationalThermostat"),

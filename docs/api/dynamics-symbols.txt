@@ -10,6 +10,7 @@
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
 ::: ATV::cpu::md::Brownian
+::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO
 ::: ATV::cpu::md::FixAddForce
 ::: ATV::cpu::md::FixEfield
