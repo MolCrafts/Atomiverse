@@ -474,6 +474,7 @@ class MD:
         type is the value the Frame stores — a molpy ``type_id`` as is, the
         same index the bonded tables use) run on both devices. ``FixLincs``
         (the same rules, solved by the LINCS matrix expansion) is CPU only.
+        ``FixSettle`` copies rigid water tag triples for local CPU runs.
         ``ConfigurationalTemperature`` (borrowed, built for this driver's
         device with ``ConfigurationalTemperature(every, device=...)``)
         evaluates the first-order configurational temperature; after ``run``
@@ -485,10 +486,17 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
+        ``ClassicalPolarization()`` uses signed ``ix``, ``iy``, ``iz`` images in
+        an orthorhombic box. Read ``dipole`` and ``polarization`` after a step.
         ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
         each step and publishes ``frame.meta["potential_drop"]``. Read
         ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
+        ``SpeciesDensityProfile(species_types, n_bins, z_min, z_max)`` bins
+        ``atoms.type_id`` in the half-open window at step end. Read
+        ``binned_counts``, ``density`` and ``mean_density`` in type order.
+        Register each density profile instance only once per driver.
         These components require a local CPU driver.
+        Register one FixWallReflect per nonperiodic face for specular reflection after drift.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -508,7 +516,13 @@ class MD:
         observers are registered, the last one supplies the Frame entry.
         Use the same device for the charge observer and the local MD driver.
         CUDA Python MD samples fixed charges and publishes on run return.
-        The solver and its response observers require a local CPU driver.
+
+        ``CapacitanceChargeFluctuation`` samples the first requested type's
+        total charge at each step end. Its mean and population variance
+        accumulate across runs until ``reset()``. Both observers read
+        ``atoms.type_id`` and ``atoms.charge`` directly.
+        Capacitance, the solver and its response observers require a local
+        CPU driver. All these components require a charge column.
         They cannot be serialized into an MPI task. For CUDA, use the C++
         ``ATV::cuda::md::ConstPotBO`` component.
         """
@@ -518,7 +532,11 @@ class MD:
                 _cpp.FixWallLJ1043,
                 _cpp.FixWallLJ126,
                 _cpp.FixWallLJ93,
+                _cpp.FixWallReflect,
+                _cpp.ClassicalPolarization,
                 _cpp.PotentialProfile,
+                _cpp.SpeciesDensityProfile,
+                _cpp.FixSettle,
                 _cpp.VirtualSites,
             ),
         )
@@ -528,6 +546,7 @@ class MD:
         if type(component) in _ELECTRODE_TYPES:
             self._require_same_device("ElectrodeChargeObserver", _ELECTRODE_TYPES[type(component)])
         elif type(component) in (
+            _cpp.CapacitanceChargeFluctuation,
             _cpp.ChargeChargeAutocorr,
             _cpp.ConstPotBO,
             _cpp.ElastanceObserver,
@@ -543,9 +562,11 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                "VirtualSites, PotentialProfile, a fixed LJ wall, "
-                "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
-                "ChargeChargeAutocorr, ElastanceObserver, ElectrodeChargeObserver, "
+                "VirtualSites, ClassicalPolarization, PotentialProfile, "
+                "SpeciesDensityProfile, a fixed LJ wall, FixWallReflect, "
+                "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
+                "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
+                "ElastanceObserver, ElectrodeChargeObserver, "
                 "ElasticSolid or ContinuumTie, got "
                 f"{type(component).__name__}"
             )
@@ -777,7 +798,8 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator, ``PotentialProfile`` or ``ElectrodeChargeObserver`` is registered
+        evaluator, ``ClassicalPolarization``, ``PotentialProfile``,
+        ``ElectrodeChargeObserver`` or ``CapacitanceChargeFluctuation`` is registered
         and *frame* has no per-atom ``charge`` column. Supply charges in the
         Frame's source units. After import, a missing column is
         indistinguishable from deliberate zeros.
@@ -870,6 +892,7 @@ _MD_EVALUATORS = (
     _cpp.FixWallLJ93,
     _cpp.PairCoulSoft,
     _cpp.PairLJSoft,
+    _cpp.PairMieCut,
 )
 if has_domain("kspace"):
     _MD_EVALUATORS += (_cpp.PairLJPME,)

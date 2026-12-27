@@ -17,6 +17,7 @@
 #endif
 #include "capture_stats.h"
 #include "deform_setter.h"
+#include "endpoint_energies.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "respa_schedule.h"
@@ -86,6 +87,7 @@
 #include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
 #include "atomiverse/cuda/potentials/improper_harmonic.cuh"
+#include "atomiverse/cuda/potentials/internal/harmonic_endpoint_work.cuh"
 #include "atomiverse/cuda/potentials/pair_born.cuh"
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
@@ -141,6 +143,8 @@ void require_local_cuda() {
 }
 struct CudaEvaluateHandle {
 #ifdef ATV_HAS_MD
+    using EndpointWork = cuda::internal::HarmonicEndpointWork;
+    std::vector<cpu::task::BondHarmonicParams> springs;
     python::SoftTerms soft_terms;
 #endif
     cuda::Evaluate driver;
@@ -695,6 +699,9 @@ void bind_cuda(nb::module_& m) {
     bind_nddo_method<cuda::semiempirical::PM3>(m, "_CudaPM3", "cuda");
 #endif
     nb::class_<CudaEvaluateHandle> eval(m, "_CudaEvaluate");
+#ifdef ATV_HAS_MD
+    ATV::python::bind_endpoint_energies(m, eval, "_HarmonicEndpointWork");
+#endif
     ATV::python::bind_units(
         eval, [](CudaEvaluateHandle& h) -> cuda::Evaluate& { return h.driver; },
         [](const CudaEvaluateHandle& h, const char*) {
@@ -772,6 +779,7 @@ void bind_cuda(nb::module_& m) {
         [](CudaEvaluateHandle& self, const cpu::task::BondHarmonicParams& p) {
             self.require_configurable();
             self.driver.set_evaluator(cuda::BondHarmonic{p.K, p.r0});
+            self.springs.push_back(p);
         },
         nb::arg("evaluator"));
     eval.def(

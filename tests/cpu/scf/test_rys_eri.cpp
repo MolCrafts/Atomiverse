@@ -46,9 +46,7 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -502,23 +500,17 @@ TEST(RysEri, RysEriBlockIsBitwiseIdenticalAcrossThreads) {
     native::rys_eri_block(A, B, C, D, serial.data());
 
     int nT = 1;
-#ifdef _OPENMP
     nT = std::max(2, omp_get_max_threads());
-#endif
     std::vector<std::vector<double>> par(
         static_cast<std::size_t>(nT),
         std::vector<double>(static_cast<std::size_t>(sz), 0.0));
 
     // Each thread recomputes the same quartet repeatedly into its own buffer;
     // repetition raises the chance of exposing any cross-thread scratch bleed.
-#ifdef _OPENMP
 #pragma omp parallel num_threads(nT)
-#endif
     {
         int tid = 0;
-#ifdef _OPENMP
         tid = omp_get_thread_num();
-#endif
         for (int rep = 0; rep < 8; ++rep) {
             std::fill(par[tid].begin(), par[tid].end(), 0.0);
             native::rys_eri_block(A, B, C, D, par[tid].data());

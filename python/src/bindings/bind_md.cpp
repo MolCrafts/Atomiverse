@@ -68,11 +68,13 @@
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
+#include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_viscous.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
+#include "atomiverse/cpu/dynamics/fix_wall_reflect.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -93,10 +95,13 @@
 #include "atomiverse/cpu/multiscale/elastic_solid.h"
 #include "atomiverse/cpu/multiscale/molpy_exchange.h"
 #endif
+#include "atomiverse/cpu/observe/capacitance_charge_fluctuation.h"
 #include "atomiverse/cpu/observe/charge_autocorr.h"
+#include "atomiverse/cpu/observe/classical_polarization.h"
 #include "atomiverse/cpu/observe/elastance_observer.h"
 #include "atomiverse/cpu/observe/electrode_charge.h"
 #include "atomiverse/cpu/observe/potential_profile.h"
+#include "atomiverse/cpu/observe/species_density_profile.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "dfield.h"
@@ -260,6 +265,12 @@ struct MdHandle {
         unmirrored_.push_back(integrator.name());
     }
 
+    void set_settle(const cpu::md::FixSettle& fix) {
+        require_configurable_("set_observer");
+        unmirrored_.push_back(fix.name());
+        driver.set_observer(cpu::md::FixSettle(fix));
+    }
+
     void set_sites(const cpu::md::VirtualSites& table) {
         require_configurable_("set_observer");
         if (sites)
@@ -291,7 +302,11 @@ struct MdHandle {
     void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
         constexpr bool charge_observer =
-            std::is_same_v<Observer, cpu::ElectrodeChargeObserver>;
+            std::is_same_v<Observer, cpu::ElectrodeChargeObserver>
+            || std::is_same_v<Observer, cpu::CapacitanceChargeFluctuation>;
+        constexpr bool solver_observer =
+            std::is_same_v<Observer, cpu::ChargeChargeAutocorr>
+            || std::is_same_v<Observer, cpu::ElastanceObserver>;
         if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO>) {
             if (electrode_solver_)
                 throw std::invalid_argument("MD already has a ConstPotBO");
@@ -300,23 +315,31 @@ struct MdHandle {
                     "ConstPotBO already attached to another MD driver");
             electrode_solver_ = &observer;
             unmirrored_coulomb_ = true;
-        } else if constexpr (charge_observer
+        } else if constexpr (charge_observer || solver_observer
                              || std::is_same_v<Observer,
-                                               cpu::ChargeChargeAutocorr>
-                             || std::is_same_v<Observer,
-                                               cpu::ElastanceObserver>) {
+                                               cpu::SpeciesDensityProfile>) {
             if constexpr (charge_observer) {
-                observe_charge_ = true;
-            } else if (observer.solver() != electrode_solver_)
-                throw std::invalid_argument(
-                    "register the same ConstPotBO with MD.set_observer first");
+                charge_reader_ =
+                    std::is_same_v<Observer, cpu::ElectrodeChargeObserver>
+                        ? "ElectrodeChargeObserver"
+                        : "CapacitanceChargeFluctuation";
+            }
+            if constexpr (solver_observer) {
+                if (observer.solver() != electrode_solver_)
+                    throw std::invalid_argument("register the same ConstPotBO "
+                                                "with MD.set_observer first");
+            }
             if (!electrode_observers_.insert(&observer).second)
                 throw std::invalid_argument("electrode observer already "
                                             "registered with this MD driver");
         }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
-        if constexpr (std::is_same_v<Observer, cpu::PotentialProfile>)
+        if constexpr (std::is_same_v<Observer, cpu::md::FixWallReflect>)
+            reflecting_[observer.axis()] = true;
+        if constexpr (std::is_same_v<Observer, cpu::PotentialProfile>
+                      || std::is_same_v<Observer,
+                                        cpu::md::ClassicalPolarization>)
             unmirrored_coulomb_ = true;
     }
 
@@ -355,7 +378,8 @@ struct MdHandle {
         if (has_solid)
             elsewhere = cpu::kSolidBlocks;
 #endif
-        return cpu::from_molpy_for_run(frame, driver.units().name(), elsewhere);
+        return cpu::from_molpy_for_run(frame, driver.units().name(), elsewhere,
+                                       reflecting_);
     }
 
     template <typename Params, typename Component>
@@ -493,21 +517,23 @@ struct MdHandle {
     /// @param frame Borrowed molpy Frame about to be advanced.
     /// @throws std::runtime_error for missing charge or electrode type inputs.
     void require_charge_column(const molrs::FrameRef& frame) const {
-        if (observe_charge_ && !has_molpy_column(frame, "atoms", "type_id"))
-            throw std::runtime_error("ElectrodeChargeObserver requires "
-                                     "atoms.type_id. Add a UInt "
-                                     "column of atom types before run().");
+        if (charge_reader_ && !has_molpy_column(frame, "atoms", "type_id"))
+            throw std::runtime_error(std::string(charge_reader_)
+                                     + " requires "
+                                       "atoms.type_id. Add a UInt "
+                                       "column of atom types before run().");
         const bool needs_charge =
-            observe_charge_ || unmirrored_coulomb_
+            charge_reader_ || unmirrored_coulomb_
             || std::any_of(mirror.begin(), mirror.end(),
                            is_coulomb_entry<MDComponentEntry>);
         if (!needs_charge || has_molpy_column(frame, "atoms", "charge"))
             return;
-        if (observe_charge_)
+        if (charge_reader_)
             throw std::runtime_error(
-                "ElectrodeChargeObserver requires atoms.charge. Add "
-                "charges in the Frame's source units before run(), "
-                "including explicit zeros.");
+                std::string(charge_reader_)
+                + " requires atoms.charge. Add "
+                  "charges in the Frame's source units before run(), "
+                  "including explicit zeros.");
         throw std::runtime_error(
             "this MD run requires charges but the molpy.Frame "
             "has no per-atom 'charge' column, so every charge would be taken "
@@ -690,9 +716,10 @@ struct MdHandle {
     std::vector<std::string> unmirrored_;
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
+    std::array<bool, 3> reflecting_{};
     bool requires_mass_ = false;
     bool requires_velocity_ = false;
-    bool observe_charge_ = false;
+    const char* charge_reader_ = nullptr;
 };
 
 struct MdPhaseBuilder {
@@ -794,6 +821,16 @@ void bind_md(nb::module_& m) {
              nb::arg("bond_type"), nb::arg("length"))
         .def("constrain_angle", &cpu::task::FixRattleParams::constrain_angle,
              nb::arg("angle_type"), nb::arg("distance_13"));
+    nb::class_<cpu::md::FixSettle>(
+        m, "FixSettle",
+        "Analytic rigid water constraints. dt and distances use run units "
+        "(fs and angstroms in real units). Register disjoint waters with "
+        "equal hydrogen masses before set_observer copies the configuration.")
+        .def(nb::init<double, double, double>(), nb::arg("dt"),
+             nb::arg("d_oh") = 0.9572, nb::arg("d_hh") = 1.5139)
+        .def("add_water", &cpu::md::FixSettle::add_water, nb::arg("tag_O"),
+             nb::arg("tag_H1"), nb::arg("tag_H2"),
+             "Register oxygen and two hydrogens by stable atom tags.");
     nb::class_<cpu::task::FixLincsParams>(
         m, "FixLincs",
         "LINCS distance constraints (CPU): RATTLE's position and velocity "
@@ -1085,6 +1122,78 @@ void bind_md(nb::module_& m) {
             "than 1e-6 Å under periodic images raise RuntimeError with their "
             "row indices.");
 
+    using cpu::SpeciesDensityProfile;
+    nb::class_<SpeciesDensityProfile, cpu::Component>(
+        m, "SpeciesDensityProfile",
+        "Bin distinct atoms.type_id values in [z_min, z_max) at step end. "
+        "Lengths use run units. Snapshot rows follow species_types.")
+        .def(nb::init<std::vector<int>, int, double, double>(),
+             nb::arg("species_types"), nb::arg("n_bins"), nb::arg("z_min"),
+             nb::arg("z_max"))
+        .def_prop_ro("n_species", &SpeciesDensityProfile::n_species,
+                     "Number of selected types.")
+        .def_prop_ro("n_bins", &SpeciesDensityProfile::n_bins, "Bins per type.")
+        .def_prop_ro("dz", &SpeciesDensityProfile::dz, "Bin width [length].")
+        .def_prop_ro("n_samples", &SpeciesDensityProfile::n_samples,
+                     "Steps since reset.")
+        .def("z_center", &SpeciesDensityProfile::z_center, nb::arg("i"),
+             "Center of zero-based bin i [length].")
+        .def_prop_ro(
+            "species_types",
+            [](const SpeciesDensityProfile& p) {
+                std::vector<int> types(p.n_species());
+                for (std::size_t s = 0; s < types.size(); ++s)
+                    types[s] = p.species_type(s);
+                return types;
+            },
+            "Type IDs in constructor order.")
+        .def_prop_ro(
+            "binned_counts",
+            [](const SpeciesDensityProfile& p) {
+                std::vector<long> counts(p.n_species());
+                for (std::size_t s = 0; s < counts.size(); ++s)
+                    counts[s] = p.binned_count(s);
+                return counts;
+            },
+            "Last in-window atom totals per type.")
+        .def_prop_ro(
+            "density",
+            [](const SpeciesDensityProfile& p) {
+                std::vector<std::vector<double>> rows(p.n_species());
+                for (std::size_t s = 0; s < rows.size(); ++s)
+                    rows[s].assign(p.density(s), p.density(s) + p.n_bins());
+                return rows;
+            },
+            "Last number density by type and bin [length^-3].")
+        .def_prop_ro(
+            "mean_density",
+            [](const SpeciesDensityProfile& p) {
+                std::vector<std::vector<double>> rows(p.n_species());
+                for (std::size_t s = 0; s < rows.size(); ++s) {
+                    rows[s].reserve(p.n_bins());
+                    for (int i = 0; i < p.n_bins(); ++i)
+                        rows[s].push_back(p.mean_density(s, i));
+                }
+                return rows;
+            },
+            "Mean of individually normalized snapshots [length^-3].")
+        .def("reset", &SpeciesDensityProfile::reset,
+             "Clear the mean and sample count, retaining the last snapshot.");
+
+    using cpu::md::ClassicalPolarization;
+    nb::class_<ClassicalPolarization, cpu::Component>(
+        m, "ClassicalPolarization",
+        "Sample the unwrapped charge moment after each MD step. Requires "
+        "atoms.charge and an orthorhombic box. Results use the run units.")
+        .def(nb::init<>())
+        .def_prop_ro("dipole", &ClassicalPolarization::dipole,
+                     "Last dipole (x, y, z) [charge times length].")
+        .def_prop_ro("polarization", &ClassicalPolarization::P,
+                     "Last dipole per volume (x, y, z) [charge/length²].")
+        .def_prop_ro("px", &ClassicalPolarization::Px, "Polarization along x.")
+        .def_prop_ro("py", &ClassicalPolarization::Py, "Polarization along y.")
+        .def_prop_ro("pz", &ClassicalPolarization::Pz, "Polarization along z.");
+
     using cpu::PotentialProfile;
     nb::class_<PotentialProfile, cpu::Component>(
         m, "PotentialProfile",
@@ -1178,6 +1287,12 @@ void bind_md(nb::module_& m) {
         .def("C_lag", &Corr::C_lag, nb::arg("lag"),
              "Covariance [e²] at lag in samples, zero if unavailable.");
 
+    const auto require_distinct_types = [](const std::vector<int>& types,
+                                           const char* reader) {
+        if (std::set<int>(types.begin(), types.end()).size() != types.size())
+            throw std::invalid_argument(std::string(reader)
+                                        + " requires distinct electrode types");
+    };
     using Charge = cpu::ElectrodeChargeObserver;
     nb::class_<Charge, cpu::Component>(
         m, "ElectrodeChargeObserver",
@@ -1187,12 +1302,8 @@ void bind_md(nb::module_& m) {
         "zero. No solver required.")
         .def(
             "__init__",
-            [](Charge* self, std::vector<int> types) {
-                if (std::set<int>(types.begin(), types.end()).size()
-                    != types.size())
-                    throw std::invalid_argument(
-                        "ElectrodeChargeObserver requires distinct electrode "
-                        "types");
+            [require_distinct_types](Charge* self, std::vector<int> types) {
+                require_distinct_types(types, "ElectrodeChargeObserver");
                 new (self) Charge(std::move(types));
             },
             nb::arg("electrode_types"))
@@ -1206,6 +1317,44 @@ void bind_md(nb::module_& m) {
         .def("total_charge", &Charge::total_charge, nb::arg("e"),
              "Latest total in the driver's run units at zero-based "
              "electrode index e.");
+
+    using Cap = cpu::CapacitanceChargeFluctuation;
+    nb::class_<Cap, cpu::Component>(
+        m, "CapacitanceChargeFluctuation",
+        "Sample atoms.charge by distinct atoms.type_id at step end. Only "
+        "the first requested type contributes to the running moments. "
+        "No charge solver required. Units below assume metal units.")
+        .def(
+            "__init__",
+            [require_distinct_types](Cap* self, std::vector<int> types,
+                                     double temperature, double delta) {
+                require_distinct_types(types, "CapacitanceChargeFluctuation");
+                new (self) Cap(std::move(types), temperature, delta);
+            },
+            nb::arg("electrode_types"), nb::arg("temperature_K"),
+            nb::arg("delta_psi_V") = 0.0)
+        .def_prop_ro("n_samples", &Cap::n_samples,
+                     "Completed steps since reset.")
+        .def_prop_ro("temperature", &Cap::temperature, "Temperature [K].")
+        .def_prop_ro("delta_psi", &Cap::delta_psi,
+                     "Applied potential difference [V].")
+        .def_prop_ro("n_electrodes", &Cap::n_electrodes,
+                     "Number of requested types.")
+        .def_prop_ro("mean_charge", &Cap::mean_charge,
+                     "Mean primary charge [e].")
+        .def_prop_ro("charge_variance", &Cap::charge_variance,
+                     "Population variance of primary charge [e²].")
+        .def_prop_ro("differential_capacitance", &Cap::differential_capacitance,
+                     "Charge variance divided by k_B T [e/V].")
+        .def_prop_ro("integral_capacitance", &Cap::integral_capacitance,
+                     "Mean charge divided by delta_psi [e/V]. NaN before "
+                     "sampling or at zero voltage.")
+        .def("electrode_type", &Cap::electrode_type, nb::arg("index"),
+             "Type at a zero-based index in request order.")
+        .def("total_charge", &Cap::total_charge, nb::arg("index"),
+             "Latest total [e] at a zero-based index in request order.")
+        .def("reset", &Cap::reset,
+             "Clear samples and totals, keeping the parameters.");
 
     using Elastance = cpu::ElastanceObserver;
     nb::class_<Elastance, cpu::Component>(
@@ -1630,6 +1779,17 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Reflect = cpu::md::FixWallReflect;
+    nb::class_<Reflect>(
+        m, "FixWallReflect",
+        "Reflect owned atoms after drift on a nonperiodic axis (0/1/2). "
+        "Use side -1 low or +1 high and wall_pos in run length units. "
+        "For slab electrostatics use Ewald2D with periodic x and y. "
+        "Fully periodic reciprocal solvers cannot use reflecting walls.")
+        .def(nb::init<int, int, double>(), nb::arg("axis"), nb::arg("side"),
+             nb::arg("wall_pos"));
+    md.def("set_observer", &MdHandle::set_local_observer_<Reflect>,
+           nb::arg("comp"), nb::keep_alive<1, 2>());
     using Viscous = cpu::md::FixViscous;
     nb::class_<Viscous>(
         m, "FixViscous",
@@ -1811,6 +1971,14 @@ void bind_md(nb::module_& m) {
              nb::keep_alive<1, 2>(),
              "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
              "into the MPI task payload.")
+        .def("set_observer",
+             &MdHandle::set_local_observer_<SpeciesDensityProfile>,
+             nb::arg("comp"), nb::keep_alive<1, 2>(),
+             "Borrow a species density profile for local MD.")
+        .def("set_observer",
+             &MdHandle::set_local_observer_<ClassicalPolarization>,
+             nb::arg("comp"), nb::keep_alive<1, 2>(),
+             "Borrow a classical polarization observer for local MD.")
         .def("set_observer", &MdHandle::set_local_observer_<PotentialProfile>,
              nb::arg("comp"), nb::keep_alive<1, 2>(),
              "Borrow a planar potential profile for local MD.")
@@ -1818,10 +1986,14 @@ void bind_md(nb::module_& m) {
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Corr>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<Cap>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Charge>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Elastance>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_settle, nb::arg("comp"),
+             "Copy the water list for local execution.")
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {
@@ -1891,6 +2063,12 @@ void bind_md(nb::module_& m) {
     // Python's single `MD.set_evaluator` dispatches to by component type —
     // registered from `evaluator_setters.h`, the one place that knows the
     // eighteen force sources, because `Minimize` exposes the very same names.
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::PairMieCut& pair) {
+            self.set_local_evaluator(pair, "mie/cut");
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {

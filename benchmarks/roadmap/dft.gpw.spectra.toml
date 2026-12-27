@@ -1,0 +1,7 @@
+chapter = "dft.md"
+label = "GPW frozen bands and spin-resolved Gaussian DOS"
+scope = "Si4 RKS/UKS, unequal Si mesh weights and smeared Na2 against CP2K 2026.2. Na2 needs 600 Ry and EPS_DEFAULT 1e-12 for the tested path levels."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Standalone public C++ and Python comparisons in benchmarks.periodic.gpw_spectra. The 150 Ry Na spectra, ordinary-screening 600 Ry path and historical Gamma-heavy Si integral miss their gates. The weighted count and finite Gaussian window are checked separately."

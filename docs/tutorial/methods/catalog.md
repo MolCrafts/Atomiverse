@@ -159,3 +159,87 @@ These cases pin their method in the regression oracle record only:
 - mc: [`mc/metropolis`](../../../regressions/mc/metropolis/)
 - multiscale: [`multiscale/qmmm`](../../../regressions/multiscale/qmmm/), [`multiscale/oniom`](../../../regressions/multiscale/oniom/)
 - minimizer: [`minimizer/geometry`](../../../regressions/minimizer/geometry/), [`minimizer/cell-relax`](../../../regressions/minimizer/cell-relax/)
+
+## Two-layer mechanical ONIOM
+
+Use `QmmmOniom` once for the vacuum model and the classical correction.
+It adds the full shifted LJ energy and subtracts the same LJ energy on
+the model atoms. Supply a diagonal per force-field type for
+Lorentz–Berthelot mixing or explicit pair coefficients. The common cutoff
+applies to both terms. Set the third constructor argument to `true` to
+include truncated Coulomb in both terms and supply the parent charges.
+Coincident sites with a nonzero LJ well depth or two nonzero charges
+when Coulomb is enabled raise an error that identifies both rows.
+
+Python `Evaluate.set_evaluator` raises `ValueError` for a second
+`QmmmOniom` or for combining it with `PairLJCut` or `PairLJCutCoulLong`.
+You can add a separate `PairCoulCut` only when ONIOM Coulomb is disabled.
+These checks apply in either registration order. In C++, avoid registering
+the same classical interaction separately because it would count twice.
+
+In Python, use a molpy unsigned integer column for the mask. One selects
+a model atom and zero selects an environment atom. The mask stays on the
+input Frame. The evaluator borrows the engine and retains its Python owner.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0., 3.8, 0.78]))
+for axis in "yz":
+    atoms.insert(axis, np.zeros(3))
+atoms.insert("atomic_number", np.array([1, 18, 1], np.uint64))
+atoms.insert("type_id", np.array([1, 2, 1], np.uint64))
+atoms.insert("qm", np.array([1, 0, 1], np.uint64))
+frame["atoms"] = atoms
+lj = [av.LJTypeCoeff(1, 1, 0.016, 0.69), av.LJTypeCoeff(2, 2, 0.011, 3.38)]
+term = av.QmmmOniom(lj, 6.0).set_engine(av.RHF("STO-3G", tol=1e-12))
+av.Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+print(term.last_high_energy(), term.last_low_real_energy(), term.last_low_model_energy())
+```
+
+This C++ example selects the two hydrogens in an unbonded H₂–Ar cluster.
+It uses metal units (Å and eV).
+
+```cpp
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/multiscale/qm_mask.h"
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#include "atomiverse/cpu/scf/rhf.h"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(3);
+    frame.block("atoms").insert("qm", cpu::ColumnSpec{
+        ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_atomic_number)[i] = i == 1 ? 18 : 1;
+        frame.span(kAtom_type)[i] = i == 1 ? 2 : 1;
+        frame.span(cpu::kAtomQm)[i] = i != 1;
+    }
+    frame.span(kAtom_x)[1] = 3.8;
+    frame.span(kAtom_x)[2] = 0.78;
+    cpu::QmmmOniom term({{1, 1, 0.016, 0.69}, {2, 2, 0.011, 3.38}}, 6.0);
+    cpu::scf::RHF high{cpu::scf::BasisSet::STO3G};
+    term.set_engine_ref(high);
+    cpu::Evaluate eval;
+    eval.set_units("metal");
+    eval.on(evaluate::Phase::evaluate).add_ref(term);
+    eval.build();
+    eval.run(frame);
+    std::cout << frame.meta.get(kEnergy) << " eV\\n";
+}
+```
+
+Keep membership and species fixed by atom tag during a run. Rebuild for
+a different model. Use a single rank and keep the molecule in one image.
+Each bond crossing the mask produces a hydrogen only in the high model.
+At fraction `g = term.link_scale()` from the QM host toward its MM partner,
+the hydrogen passes fractions `1-g` and `g` of its force to those atoms.
