@@ -1,6 +1,7 @@
 """Unit checks for borrowed ONIOM engines and low-term ownership."""
 
 import gc
+import sys
 
 import molpy
 import numpy as np
@@ -152,3 +153,15 @@ def test_run_rejects_intermediate_without_middle_engines():
         av.Evaluate(units="metal").set_evaluator(coupling().set_engine(av.AM1())).run(
             frame
         )
+
+
+@needs("ATV_BUILD_HF")
+def test_set_middle_engines_retains_both_borrowed_objects():
+    intermediate, model = av.RHF("STO-3G"), av.RHF("STO-3G")
+    before = sys.getrefcount(intermediate), sys.getrefcount(model)
+    term = coupling().set_middle_engines(intermediate, model)
+    assert sys.getrefcount(intermediate) > before[0]
+    assert sys.getrefcount(model) > before[1]
+    del term
+    gc.collect()
+    assert (sys.getrefcount(intermediate), sys.getrefcount(model)) == before

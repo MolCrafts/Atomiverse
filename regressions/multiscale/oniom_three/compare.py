@@ -67,6 +67,9 @@ def evaluate(deck, model, region, basis, bonds, charged, three=True):
     total = frame.meta["energy"]
     forces = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
     np.testing.assert_allclose(total, energies @ SIGNS, rtol=0, atol=1e-10)
+    np.testing.assert_allclose(
+        frame.meta["energy_electronic"], energies[:3] @ SIGNS[:3], rtol=0, atol=1e-10
+    )
     return total, forces, energies, [e.iterations() for e in engines]
 
 
@@ -80,7 +83,7 @@ def check(pin):
     )
     expected = []
     parts = np.zeros((5, *forces.shape))
-    budget = np.zeros_like(forces)
+    weights = np.zeros_like(parts)
     g = deck["g"]
     controls = []
     for j, (obs, part) in enumerate(
@@ -90,22 +93,22 @@ def check(pin):
         f = -HA / BOHR * np.array(obs["gradient_Ha_Bohr"])
         rows = part["rows"]
         parts[j, rows] = f[: len(rows)]
-        budget[rows] += abs(parts[j, rows])
+        weights[j, rows] += abs(parts[j, rows])
         for (a, b, _), cap in zip(part["caps"], f[len(rows) :], strict=True):
             projection = np.array([1 - g, g])[:, None] * cap
             parts[j, [a, b]] += projection
-            budget[[a, b]] += abs(projection)
+            weights[j, [a, b]] += abs(projection)
             controls.append(([a, b], projection, SIGNS[j]))
     for j, (obs, rows) in enumerate(
         ((pin["low_intermediate"], region["rows"]), (pin["low_real"], slice(None))), 3
     ):
         expected.append(obs["energy_kJ_mol"] / EV)
         parts[j, rows] = np.array(obs["forces_kJ_mol_nm"]) / (10 * EV)
-        budget += abs(parts[j])
+        weights[j] = abs(parts[j])
     expected = np.array(expected)
     ref_e = expected @ SIGNS
     ref_f = np.einsum("i,ijk->jk", SIGNS, parts)
-    budget *= 1e-8
+    budget = weights.sum(axis=0) * 1e-8
     bound = 1e-8 * sum(abs(expected))
     err = abs(forces - ref_f)
     print(
@@ -136,7 +139,27 @@ def check(pin):
     )
     np.testing.assert_allclose(terms, expected, atol=0, rtol=1e-8)
     assert abs(energy - ref_e) <= bound
-    np.testing.assert_array_less(err, np.nextafter(budget, np.inf))
+    assert np.all(err <= budget)
+    if model == region:
+        assert cycles[1] == 0 and cycles[2] > 0
+        assert terms[1] == terms[2]
+    if pin["case"] == "cut":
+        # Zero classical coefficients isolate each projected quantum force,
+        # including exact zeros on nonparticipants. No cap may reach L.
+        vacuum = dict(
+            deck, lj_eV_A=[[i, j, 0.0, sigma] for i, j, _, sigma in deck["lj_eV_A"]]
+        )
+        for j, part in enumerate((model, model, region)):
+            _, isolated, _, _ = evaluate(
+                vacuum,
+                part,
+                part,
+                pin["electronic"][j]["basis"],
+                pin["bonds"],
+                False,
+                False,
+            )
+            assert np.all(abs(isolated - parts[j]) <= weights[j] * 1e-8)
     assert abs(energy - (ref_e + 2 * expected[1])) > bound
     assert np.any(abs(forces - ref_f - 2 * parts[1]) > budget)
     for rows, projection, sign in controls:

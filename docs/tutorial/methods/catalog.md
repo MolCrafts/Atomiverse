@@ -243,3 +243,52 @@ a different model. Use a single rank and keep the molecule in one image.
 Each bond crossing the mask produces a hydrogen only in the high model.
 At fraction `g = term.link_scale()` from the QM host toward its MM partner,
 the hydrogen passes fractions `1-g` and `g` of its force to those atoms.
+
+## Three-layer mechanical ONIOM
+
+Use a second unsigned mask, `atoms.qm_intermediate`, for the intermediate
+region I. It must contain every atom in the inner model S (`atoms.qm`).
+Both masks must be nonempty, binary and fixed by tag. The total energy is
+H(S) − M(S) + M(I) − L(I) + L(R), where R is the whole Frame.
+The first three terms give `frame.meta["energy_electronic"]`.
+
+Pass two distinct RHF engines to `set_middle_engines(intermediate, model)`
+in that order. Use the same molecular Hamiltonian and basis for both.
+Set each charge for its own capped molecule, with an even electron count.
+The high engine must be a third instance. In C++, keep both borrowed engines
+alive for the duration of the run after calling `set_middle_engines_ref`.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+xyz = np.array([[0., 0., 0.], [-2.8, 1.7, 1.2], [1.2, 0.4, 0.2],
+                [3.8, 1.2, -0.8], [4.9, 0.8, -0.4]])
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+atoms.insert("atomic_number", np.array([1, 18, 1, 1, 1], np.uint64))
+atoms.insert("type_id", np.array([1, 2, 1, 1, 1], np.uint64))
+atoms.insert("qm", np.array([1, 0, 1, 0, 0], np.uint64))
+atoms.insert("qm_intermediate", np.array([1, 0, 1, 1, 1], np.uint64))
+frame["atoms"] = atoms
+lj = [av.LJTypeCoeff(1, 1, 0.016, 0.69), av.LJTypeCoeff(2, 2, 0.011, 3.38)]
+term = av.QmmmOniom(lj, 6.0).set_engine(av.RHF("6-31G", tol=1e-12))
+term.set_middle_engines(av.RHF("STO-3G", tol=1e-12), av.RHF("STO-3G", tol=1e-12))
+av.Evaluate(units="metal").set_evaluator(term).run(frame)
+print(frame.meta["energy"], frame.meta["energy_electronic"], frame["atoms"]["fx"])
+print(term.last_middle_model_energy(), term.last_middle_intermediate_energy())
+```
+
+Use one rank and a nonperiodic molecule. Each cut bond adds a hydrogen
+to the corresponding quantum region. Both inner calculations share the
+same cap positions. The classical terms use only real atoms.
+`last_n_links()` counts inner cuts and `last_n_intermediate_links()` counts
+intermediate cuts. Energies are reported before applying signs, in run units.
+`last_low_model_energy()` reports the subtracted classical energy, L(I)
+for three layers, also available as `last_low_intermediate_energy()`.
+Equal masks with identical middle settings reduce to two layers. In that
+case a single middle solve supplies both diagnostic energies.
