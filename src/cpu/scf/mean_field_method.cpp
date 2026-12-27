@@ -1554,8 +1554,20 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         // Fresh view after env (embed/field/solvent) was written onto storage —
         // IntegralView scalars (V_nuc, embed_self_energy, …) are by value and
         // the prologue view is stale for those; refs alone are not enough.
-        last_grad_ =
-            gradient.compute(frame, integral_view_(), *det_sp_, e_total_);
+        // DIIS can change orbital energies even at a stationary projector.
+        // Contract the physical Fock in the accepted occupied space for the
+        // Pulay weight. Shifted and SOSCF finishes already rediagonalize.
+        if (std::is_same_v<D, RHF> && did_converge && !locked && !shift_active
+            && !soscf_active_) {
+            const RealMatrix occupied =
+                xt::view(C_alpha_, xt::all(), xt::range(0, n_alpha));
+            last_grad_ = gradient.compute_at_density(
+                frame, integral_view_(), occupied, fock_stage_->physical_alpha_,
+                {}, {}, e_total_);
+        } else {
+            last_grad_ =
+                gradient.compute(frame, integral_view_(), *det_sp_, e_total_);
+        }
         if constexpr (std::is_same_v<D, RHF>) {
             if (did_converge && !static_cast<const D*>(this)->periodic
                 && !field_active && point_charges.empty() && ghost_atoms.empty()

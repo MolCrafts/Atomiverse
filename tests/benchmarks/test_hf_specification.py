@@ -129,11 +129,16 @@ def test_rhf_damping_controls_allow_fock_mixing_before_diis():
     assert {r.id: r.model["damping"] for r in rows} == {
         "rhf.sto3g.damping.zero": 0.0,
         "rhf.sto3g.damping.nonzero": 0.4,
+        "rhf.sto3g.damping.forces.zero": 0.0,
+        "rhf.sto3g.damping.forces.nonzero": 0.1,
     }
     for row in rows:
         assert [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
         assert [s.id for s in row.systems] == ["water", "water_chain16"]
         assert row.model["diis_start_cycle"] == 5
+        if ".forces." in row.id:
+            assert row.task == "forces"
+            assert checks(row)["forces_hartree_per_bohr"].atol <= 1e-6
         assert checks(row)["energy_hartree"].atol <= 1e-8
 
 
