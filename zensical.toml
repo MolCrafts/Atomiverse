@@ -87,6 +87,7 @@ nav = [
       "tutorial/methods/catalog.md",
       "tutorial/methods/md-manybody-potentials.md",
       "tutorial/methods/scf-mp2.md",
+      "tutorial/methods/pw-smearing.md",
       "tutorial/appendix-pyscf-oracle.md",
       "tutorial/MAINTENANCE.md",
     ] },

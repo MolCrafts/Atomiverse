@@ -476,14 +476,16 @@ omits the beta orbital density only when every beta occupation is zero.
 Otherwise it retains the signed weights in both the density and the kinetic
 tensor.
 
-The nine QE 7.6 LSDA pins in `regressions/pw/empty-spin/` pass the energy,
+All ten QE 7.6 LSDA pins in `regressions/pw/empty-spin/` pass the energy,
 force and stress limits and both strain checks. At Gamma and on the full
 2×2×2 mesh, fixed triplet H₂ and Gaussian H have zero beta occupations,
-while FD H has a positive beta population. The three MP1 H cases have
-negative beta populations at 0.025 Ry on both grids and at 0.04 Ry at Gamma.
+while FD H has a positive beta population. All four MP1 H cases have
+negative beta populations at both 0.025 and 0.04 Ry on each grid.
+On the 0.04 Ry mesh, the absolute energy error is 6.54e-8 Ha, below the
+1e-5 Ha limit. The earlier 1.36e-4 Ha error predates the switch to QE's
+clipped spin polarization. Both strain checks pass on this mesh.
 
-Wider LSDA tails remain unqualified. On the 0.04 Ry mesh the energy error
-of 1.36e-4 Ha exceeds the 1e-5 Ha limit. Empty-seed PBE-family MP1 still
+LSDA tails beyond these widths remain unqualified. Empty-seed PBE-family MP1 still
 uses numerical stress. Finite spin-GGA tails at the empty-channel boundary
 and further CUDA filling, spin and k-point cases need separate checks.
 

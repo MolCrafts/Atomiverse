@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/path/internal/remd_exchange.h"
 #include "atomiverse/cpu/path/remd.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
@@ -60,7 +61,7 @@ TEST(Remd, RunAttemptsExchangesEachRound) {
     cpu::path::Remd remd({100.0, 200.0, 300.0, 400.0}, 1.0, 5, 42);
     remd.set_program_builder(&build_lj, nullptr);
     remd.run(f, /*n_exchanges=*/4);
-    EXPECT_GT(remd.exchange_attempts(), 0);
+    EXPECT_EQ(remd.exchange_attempts(), 6);
     // Accepts may be 0 for short run; still a valid outcome.
     EXPECT_GE(remd.exchange_accepts(), 0);
     EXPECT_LE(remd.exchange_accepts(), remd.exchange_attempts());
@@ -78,4 +79,65 @@ TEST(Remd, RunRejectsNonPositiveThermostatTau) {
     remd.set_program_builder(&build_lj, nullptr);
     remd.thermostat_tau = -1.0;
     EXPECT_THROW(remd.run(f, 1), std::invalid_argument);
+}
+
+namespace exchange = cpu::path::internal;
+
+TEST(Remd, ExchangeProbabilityMatchesSugitaOkamotoPins) {
+    const double kb = units::from_style("metal").boltzmann_constant();
+    EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0.1, 0), 1, 1e-12);
+    EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0, 0), 1, 1e-12);
+    EXPECT_NEAR(exchange::exchange_probability(kb, 200, 600, 0, 0.03),
+                0.3133445760074662, 1e-12);
+    EXPECT_EQ(exchange::exchange_probability(kb, 200, 600, 0, 100), 0);
+}
+
+TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities) {
+    auto a = lj_block(2, 4), b = a;
+    std::swap(b.span(kAtom_tag)[0], b.span(kAtom_tag)[1]);
+    a.span(kAtom_x)[0] = 3;
+    b.span(kAtom_x)[1] = 11;
+    a.span(kAtom_vx)[0] = 7;
+    b.span(kAtom_vx)[1] = 4;
+    a.meta.get(kEnergy) = 2;
+    b.meta.get(kEnergy) = 9;
+    a.meta.get(kEnergyBond) = 2;
+    b.meta.get(kEnergyBond) = 9;
+    a.meta.get(kKinetic) = 3;
+    b.meta.get(kKinetic) = 8;
+    a.meta.get(kStressKinetic)[0] = 6;
+    b.meta.get(kStressKinetic)[0] = 16;
+    a.meta.get(kThermostatEnergy) = 1;
+    b.meta.get(kThermostatEnergy) = -2;
+    exchange::swap_replicas(a, b, 100, 400);
+    EXPECT_EQ(a.meta.get(kKinetic), 2);
+    EXPECT_EQ(b.meta.get(kKinetic), 12);
+    EXPECT_EQ(a.meta.get(kStressKinetic)[0], 4);
+    EXPECT_EQ(b.meta.get(kStressKinetic)[0], 24);
+    EXPECT_EQ(a.meta.get(kConserved), 12);
+    EXPECT_EQ(b.meta.get(kConserved), 12);
+    EXPECT_EQ(a.span(kAtom_x)[0], 11);
+    EXPECT_EQ(b.span(kAtom_x)[1], 3);
+    EXPECT_EQ(a.span(kAtom_vx)[0], 2);
+    EXPECT_EQ(b.span(kAtom_vx)[1], 14);
+    EXPECT_EQ(a.meta.get(kEnergy), 9);
+    EXPECT_EQ(b.meta.get(kEnergy), 2);
+    EXPECT_EQ(a.meta.get(kEnergyBond), 9);
+    EXPECT_EQ(b.meta.get(kEnergyBond), 2);
+}
+
+TEST(Remd, CollapseColdRestoresInputOrderAndRejectsUnknownTags) {
+    auto frame = lj_block(2, 4);
+    cpu::IdentityReplication ladder({200, 600});
+    cpu::ReplicaSet band(frame, ladder);
+    auto& cold = band.frame(0);
+    std::swap(cold.span(kAtom_tag)[0], cold.span(kAtom_tag)[1]);
+    cold.span(kAtom_x)[1] = 12;
+    cold.meta.get(kEnergy) = 17;
+    exchange::collapse_cold(band, ladder, frame);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 12);
+    EXPECT_EQ(frame.meta.get(kEnergy), 17);
+    cold.span(kAtom_tag)[0] = 99;
+    EXPECT_THROW(exchange::collapse_cold(band, ladder, frame),
+                 std::runtime_error);
 }

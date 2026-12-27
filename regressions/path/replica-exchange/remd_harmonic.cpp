@@ -53,7 +53,7 @@ double weight(double r, double beta) {
 /// Exact mean acceptance of one exchange attempt between slots at Ti and Tj:
 ///     ⟨min(1, exp[(β_i−β_j)(U_i−U_j)])⟩ over P_i(r) P_j(r').
 double accept_exact(double t_i, double t_j) {
-    const double kb = units::UnitSystem::lj().boltzmann_constant();
+    const double kb = units::from_style("metal").boltzmann_constant();
     const double bi = 1.0 / (kb * t_i), bj = 1.0 / (kb * t_j);
     const double s_max = std::sqrt(kb * std::max(t_i, t_j) / kSpring);
     const double lo = std::max(0.0, kR0 - 9.0 * s_max);
@@ -122,7 +122,9 @@ int run() {
     const double a_pred = (a01 + a12 + a23) / 3.0;
 
     cpu::Frame f = dimer();
-    cpu::path::Remd remd(T, /*dt=*/1.0, steps_per_exchange, /*seed=*/7);
+    cpu::path::Remd remd(T, /*dt=*/0.001, steps_per_exchange, /*seed=*/7);
+    remd.units = units::from_style("metal");
+    remd.thermostat_tau = 0.1;
     remd.set_program_builder(&build_spring, nullptr);
     remd.run(f, n_ex);
 
@@ -173,8 +175,8 @@ int run() {
     // Collapse writes the lowest-T slot; positions must remain finite, and the
     // bond must still be a bond (the spring cannot break, so anything outside
     // r0 +- 9 sigma at T0 means the trajectory left the model).
-    const double sigma0 = std::sqrt(units::UnitSystem::lj().boltzmann_constant()
-                                    * T[0] / kSpring);
+    const double sigma0 = std::sqrt(
+        units::from_style("metal").boltzmann_constant() * T[0] / kSpring);
     double dx = f.span(kAtom_x)[0] - f.span(kAtom_x)[1];
     double dy = f.span(kAtom_y)[0] - f.span(kAtom_y)[1];
     double dz = f.span(kAtom_z)[0] - f.span(kAtom_z)[1];
@@ -190,7 +192,9 @@ int run() {
 
     // Determinism: same seed → same accept count.
     cpu::Frame f2 = dimer();
-    cpu::path::Remd remd2(T, /*dt=*/1.0, steps_per_exchange, /*seed=*/7);
+    cpu::path::Remd remd2(T, /*dt=*/0.001, steps_per_exchange, /*seed=*/7);
+    remd2.units = units::from_style("metal");
+    remd2.thermostat_tau = 0.1;
     remd2.set_program_builder(&build_spring, nullptr);
     remd2.run(f2, n_ex);
     if (remd2.exchange_accepts() != accepts
