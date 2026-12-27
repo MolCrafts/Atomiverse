@@ -33,6 +33,8 @@ def freeze(frame, tags, y):
 
 def test_run_reuses_callback_columns_across_probes():
     frame = geometry()
+    for key in ("type_id", "atomic_number"):
+        frame["atoms"].insert(key, np.array([1, 2], dtype=np.uint64))
     columns = {}
 
     def force(image):
@@ -98,7 +100,7 @@ def test_run_rejects_invalid_axis_masks(tags, y):
 @pytest.mark.parametrize("fault", ["energy", "fz", "tag", "x", "atomic_number"])
 def test_run_isolates_callback_and_requires_fresh_outputs(fault):
     frame = geometry()
-    frame["atoms"].insert("atomic_number", np.array([1, 2], dtype=np.uint32))
+    frame["atoms"].insert("atomic_number", np.array([1, 2], dtype=np.uint64))
     frame.meta["energy"] = 1.0
     for key in ("fx", "fy", "fz"):
         frame["atoms"][key] = np.ones(2)

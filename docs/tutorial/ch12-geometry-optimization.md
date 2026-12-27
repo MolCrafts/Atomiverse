@@ -116,9 +116,9 @@ def double_well(image):
     a = image["atoms"]
     x, y, z = (a[key][0] for key in "xyz")
     image.meta["energy"] = float((x*x - 1)**2 + y*y + 1.5*z*z)
-    a["fx"] = np.array([4*x*(1 - x*x)])
-    a["fy"] = np.array([-2*y])
-    a["fz"] = np.array([-3*z])
+    a["fx"][0] = 4*x*(1 - x*x)
+    a["fy"][0] = -2*y
+    a["fz"][0] = -3*z
 
 
 search = EigenvectorFollowing(initial_mode=2)
@@ -148,8 +148,10 @@ Minimize evaluators, phase registrations and criteria are unsupported.
 
 The callback receives one private Frame reused throughout the run. Copy it
 inside the callback if you need a snapshot. Leave input fields unchanged.
-Write fresh energy and all three
-physical force columns in its units, preserving positions and atom order.
+Write fresh energy and all three physical force columns in its units,
+preserving positions and atom order. The search resets the forces to NaN
+before each call. Write into the existing arrays as above to reuse their
+storage. For a snapshot of a single column, use `a["fx"].copy()`.
 The last accepted point retains the physical forces, including reactions.
 Set `atoms.fixed` to 1 for a whole anchor. For individual axes add a
 `fixed_axes` block with int32 columns `tag`, `fixed_x`, `fixed_y` and
