@@ -88,7 +88,7 @@ def test_build_requires_cell_and_mapped_species(h):
 def test_rebuild_infers_occupations(h):
     method = GpwDft([h], 80, "PBE")
     frame = hydrogen()
-    for call in (method.run, method.forces):
+    for call in (method.run, method.forces, method.stress):
         with pytest.raises(RuntimeError, match="build"):
             call(frame)
     method.build(frame)
@@ -133,6 +133,66 @@ def test_forces_publishes_and_owns_array(h):
     np.testing.assert_array_equal(frame["atoms"]["mass"], [1.008, 1.008])
     assert not np.allclose(method.forces(hydrogen(shift=0.1)), saved)
     np.testing.assert_array_equal(forces, saved)
+
+
+def test_stress_publishes_virial_and_owns_array(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBEsol")
+    method.build(frame)
+    sigma = method.stress(frame)
+    assert sigma.shape == (6,) and sigma.dtype == np.float64
+    assert np.isfinite(sigma).all() and np.any(sigma[:3])
+    np.testing.assert_array_equal(sigma[3:], 0)
+    saved = sigma.copy()
+    frame.meta["stress"] = [42.0] * 6
+    frame.meta["energy"] = 42.0
+    repeated = method.stress(frame)
+    np.testing.assert_allclose(repeated, saved)
+    np.testing.assert_allclose(frame.meta["stress"], repeated * frame.box.volume())
+    assert frame.meta["energy"] == pytest.approx(
+        method.last_result.e_total * 27.211386245988
+    )
+    real = hydrogen()
+    real.meta["units_style"] = "real"
+    np.testing.assert_allclose(method.stress(real), saved)
+    kcal_per_mol_per_ev = 23.060547830619
+    assert real.meta["energy"] == pytest.approx(frame.meta["energy"] * kcal_per_mol_per_ev)
+    np.testing.assert_allclose(
+        real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev
+    )
+    assert not np.allclose(method.stress(hydrogen(shift=0.1)), saved)
+    np.testing.assert_array_equal(sigma, saved)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        dict(n_alpha=1, n_beta=1),
+        dict(k_mesh=(1, 2, 1)),
+        dict(k_points=[(0, 0, 0)], k_point_weights=[1]),
+        dict(degauss_ry=0.01),
+    ],
+)
+def test_stress_rejects_other_scf_paths(h, options):
+    method = GpwDft([h], 80, "PBE", **options)
+    frame = hydrogen()
+    method.build(frame)
+    with pytest.raises(ValueError, match="fixed-occupation Gamma RKS"):
+        method.stress(frame)
+    assert frame.meta["energy"] == 42.0
+
+
+def test_stress_invalid_cell_and_nonconvergence_do_not_publish(h):
+    method = GpwDft([h], 80, "PBE", max_iter=1)
+    frame = hydrogen()
+    method.build(frame)
+    with pytest.raises(ValueError, match="box"):
+        method.stress(hydrogen(box=False))
+    frame.meta["stress"] = [42.0] * 6
+    with pytest.raises(RuntimeError, match="did not converge"):
+        method.stress(frame)
+    assert frame.meta["energy"] == 42.0
+    np.testing.assert_array_equal(frame.meta["stress"], [42.0] * 6)
 
 
 def test_forces_nonconvergence_does_not_publish(h):
