@@ -1122,6 +1122,15 @@ orthonormal commutator norm with √2 times PySCF’s occupied–virtual
 gradient norm. CUDA additionally requires the AO density change below
 1e-12 and rechecks convergence with an unextrapolated Fock matrix.
 
+For symmetric exchange densities the dense CPU cache contracts each
+eightfold-packed ERI once. For each distinct orientation within pairs
+(ab) and (cd), accumulate T(ac) += (ab|cd) P(bd), with half weight
+when the packed pairs coincide. Pair interchange then gives K = T + Tᵀ,
+including both diagonal contributions. Contiguous d batches share the
+ERI load with the Coulomb contraction. Work remains O(n⁴) with O(n²)
+scratch per worker. The SIMD sums change rounding order and use the
+same energy and gradient bounds as the scalar replay.
+
 The CPU accumulates the RHF half-trace in extended precision before
 rounding the electronic energy. For ragged shells the device uses
 X = U diag(s⁻¹ᐟ²) for S = U diag(s) Uᵀ, omitting the final orthogonal

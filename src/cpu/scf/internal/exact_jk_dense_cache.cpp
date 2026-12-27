@@ -5,7 +5,7 @@
 #include <cstdint>
 
 #include "exact_jk_contraction.h"
-#include "exact_jk_symmetric_exchange.h"
+#include <xsimd/xsimd.hpp>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -62,22 +62,59 @@ bool try_contract_dense_cache(int n, int rank, int ranks,
             const int b = ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
             const double* const row = eri.data() + ab * (ab + 1) / 2;
             const double p_ab = p[ab];
+            // Accumulate oriented exchange rows. Pair interchange supplies
+            // their transposes after all rows have been consumed. This keeps
+            // both density reads and exchange updates contiguous in d.
+            using V = xsimd::batch<double>;
+            const double* pa = pk + a * n;
+            const double* pb = pk + b * n;
+            double* ka = k + a * n;
+            double* kb = k + b * n;
             double j_ab = 0.0;
+            V sum(0.);
             std::size_t cd = 0;
-            for (int c = 0; c <= a; ++c)
-                for (int d = 0; d < (c == a ? b : c + 1); ++d, ++cd) {
-                    const double v = row[cd];
-                    if (v == 0.0)
-                        continue;
-                    j_ab += v * p[cd];
-                    j[cd] += v * p_ab;
-                    exchange_distinct(n, pk, k, v * sk[0], a, b, c, d);
+            for (int c = 0; c <= a; ++c) {
+                const int end = c == a ? b : c;
+                V ac(0.), bc(0.);
+                int d = 0;
+                for (; d + V::size <= static_cast<std::size_t>(end);
+                     d += V::size, cd += V::size) {
+                    const V v = V::load_unaligned(row + cd);
+                    sum += v * V::load_unaligned(p.data() + cd);
+                    (V::load_unaligned(j + cd) + v * V(p_ab))
+                        .store_unaligned(j + cd);
+                    const V w = v * V(sk[0]);
+                    ac += w * V::load_unaligned(pb + d);
+                    (V::load_unaligned(ka + d) + w * V(pb[c]))
+                        .store_unaligned(ka + d);
+                    if (a != b) {
+                        bc += w * V::load_unaligned(pa + d);
+                        (V::load_unaligned(kb + d) + w * V(pa[c]))
+                            .store_unaligned(kb + d);
+                    }
                 }
-            const double diagonal = row[ab];
-            if (diagonal != 0.0) {
-                j_ab += diagonal * p_ab;
-                exchange_same_pair(n, pk, k, diagonal * sk[0], a, b);
+                ka[c] += xsimd::reduce_add(ac);
+                if (a != b)
+                    kb[c] += xsimd::reduce_add(bc);
+                for (; d <= end; ++d, ++cd) {
+                    const double v = row[cd];
+                    j_ab += v * p[cd];
+                    // The self-pair has no second J update and its K
+                    // contributions already include their transposes.
+                    if (c != a || d != b)
+                        j[cd] += v * p_ab;
+                    const double w = v * sk[0] * (c == a && d == b ? 0.5 : 1.);
+                    ka[c] += w * pb[d];
+                    if (a != b)
+                        kb[c] += w * pa[d];
+                    if (c != d) {
+                        ka[d] += w * pb[c];
+                        if (a != b)
+                            kb[d] += w * pa[c];
+                    }
+                }
             }
+            j_ab += xsimd::reduce_add(sum);
             j[ab] += j_ab;
         }
 
@@ -88,9 +125,9 @@ bool try_contract_dense_cache(int n, int rank, int ranks,
             for (int b = a; b >= 0; --b)
                 j[b + a * n] = j[--ab];
         for (int a = 0; a < n; ++a)
-            for (int b = 0; b < a; ++b) {
+            for (int b = 0; b <= a; ++b) {
                 j[a + b * n] = j[b + a * n];
-                k[b + a * n] = k[a + b * n];
+                k[b + a * n] = k[a + b * n] = k[b + a * n] + k[a + b * n];
             }
     }
     return true;

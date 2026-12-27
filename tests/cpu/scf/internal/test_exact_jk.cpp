@@ -192,6 +192,8 @@ TEST(ExactJK, PrepareRejectsNegativeOrNanMemoryBudget) {
 // ── compute ──────────────────────────────────────────────────────────
 
 TEST(ExactJK, ComputeMatchesLiteralJKForSymmetricDensity) {
+    // Include full SIMD batches, scalar tails and equal-pair exchange terms.
+    check(BasisSet::Def2SVP, false);
     check(BasisSet::STO3G, false);
 }
 TEST(ExactJK, ComputeMatchesLiteralJKForNonsymmetricDensity) {
