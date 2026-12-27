@@ -1,4 +1,4 @@
-"""Build the electronic Frame shared by restricted KS response replays."""
+"""Shared electronic Frame and restricted KS response checks."""
 
 import molpy
 import numpy as np
@@ -32,7 +32,7 @@ def check_response(pin, result):
     ref = np.array(pin["excitation_ev"])
     max_error_ev = np.max(abs(e - ref))
     assert max_error_ev < 1e-4, (e, ref)
-    if "excitation_ha" in pin:
+    if "mode" not in pin:
         assert np.max(abs(e / HA_EV - pin["excitation_ha"])) < 1e-4 / HA_EV
     np.testing.assert_allclose(f, 2 * e * (mu**2).sum(axis=1) / (3 * HA_EV), atol=1e-12, rtol=0)
     dipoles = np.array(pin["transition_dipole_au"])

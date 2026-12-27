@@ -7,6 +7,7 @@ from rks_response import check_response, frame_for
 
 from atomiverse import ExcitationChannel, RKS, TDDFT
 
+
 def replay(pin):
     n = pin["nstates"]
     mf = RKS(pin["basis"].upper(), pin["xc"].upper(), tol=pin["conv_tol"])
