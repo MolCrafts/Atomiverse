@@ -137,7 +137,7 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
 def DFTB0(*, device: str = "cpu"):
     """Non-SCC mio-1-1 for isolated neutral closed-shell H/C/N/O molecules.
 
-    Select a native implementation by device. An unavailable binding raises
+    Select device="cpu" (default) or "cuda". An unavailable binding raises
     ValueError. Call forces(frame) once for forces, energy and Mulliken charges,
     or run(frame) to leave the force columns untouched.
     """

@@ -42,7 +42,8 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp) {
             check(kAtom_fz, "fz");
         }
     };
-    for (int count : {1, 6}) {
+    // 36 and 42 orbitals exercise an absent and a partial four-column panel.
+    for (int count : {1, 6, 7}) {
         auto water = qm::make_water();
         cpu::Frame f(count * 3);
         f.box = cpu::Box::cubic(30);

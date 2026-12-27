@@ -34,6 +34,13 @@ a native binding. An unknown device or a binding absent from the build
 raises `ValueError`. The returned forces and `last_charges()` are independent
 copies that you can keep across calls.
 
+For CUDA, replace the constructor above with `method = av.DFTB0(device="cuda")`.
+The molecular and occupation limits are the same. The dense FP64 solve
+needs quadratic device storage and a GPU supporting cooperative launch
+above 32 orbitals. When attaching the method, use
+`av.Evaluate(device="cuda", units="metal").set_evaluator(method).run(frame)`
+with a metal-unit Frame. Standalone calls convert Frame units automatically.
+
 With the electronic units above, `forces(frame)` replaces the energy in eV, charges in e and
 force columns in eV/Å. The returned array has shape `(N, 3)` in input order.
 Positive charge means electron deficiency. Read both accessors immediately

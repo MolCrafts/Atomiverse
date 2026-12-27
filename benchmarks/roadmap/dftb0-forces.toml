@@ -4,4 +4,4 @@ scope = "Each Cartesian force component within 1e-5 eV/Å of DFTB+ 26.1 for neut
 rows = ["dftb0.forces"]
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public C++ checks for energy, charges and forces share the archived pins in regressions/semiempirical/dftb0. The CPU Python row compares one forces call with DFTB+ 26.1."
+reason = "Public C++ checks for energy, charges and forces share the archived pins in regressions/semiempirical/dftb0. The CPU and CUDA Python participants compare one forces call with DFTB+ 26.1."

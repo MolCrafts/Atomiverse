@@ -404,7 +404,9 @@ parser version. To identify the solver, the adapter requires a single
 and release. Builds without that marker cannot supply this reference.
 The three rows select
 different outputs from the same workload. For a combined comparison run
-this from the repository root with both packages importable.
+this from the repository root with both packages importable. To replay the
+CUDA entry point, replace `participants["atv.cpu"]` with
+`participants["atv.cuda"]` and use the same decks and component bounds.
 
 ```python
 from benchmarks.framework.comparison import compare_values
@@ -465,9 +467,15 @@ vectors in fixed order with opposite signs at opposite endpoints.
 A copy of the overlap is factored as S = LLᵀ. Triangular solves form
 A = L⁻¹H⁰L⁻ᵀ. For AU = Uε the coefficients C = L⁻ᵀU satisfy
 H⁰C = SCε and CᵀSC = I. Up to 32 orbitals the solver uses batched
-cuSOLVER Jacobi. Larger matrices use disjoint Jacobi rotations in
-round-robin order with a block barrier between column and row updates,
-a device convergence vote and stable eigenvalue ranks. Failure after
+cuSOLVER Jacobi. Above 32 orbitals a cooperative grid pairs four-column
+panels in a round-robin schedule. Each warp computes one 8×8 factor
+using seven disjoint pivot matchings with a 1e-14 eV threshold.
+Missing columns have identity rotations. Together the factors define
+a block orthogonal Q in the current panel order. Parallel strip products
+update A ← QᵀAQ and U ← UQ, preserving the eigensystem. Each sweep
+tests the symmetric off-diagonal entries on device. A block per column
+ranks the final diagonal with ties broken by column index.
+Failure after
 64 sweeps, a failed factorization, a residual above
 1e-9 (1 + |(H⁰C)ᵢⱼ|) in eV or a metric error above 1e-10 per entry
 prevents publication. The occupied columns yield P = 2CCᵀ and

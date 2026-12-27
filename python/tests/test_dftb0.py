@@ -8,6 +8,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
 import atomiverse as av
+from atomiverse._binding import require_cpp
 
 
 @pytest.fixture
@@ -25,8 +26,6 @@ def frame():
 
 
 def test_device_selection(monkeypatch):
-    from atomiverse._binding import require_cpp
-
     native = require_cpp()
     assert type(av.DFTB0()) is type(av.DFTB0(device="cpu")) is native.DFTB0
     assert av.DFTB0().device == "cpu"
@@ -94,3 +93,24 @@ def test_evaluate_accepts_selected_method(frame):
     np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
     attached = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
     np.testing.assert_allclose(attached, method.forces(frame), atol=1e-10, rtol=0)
+
+
+@pytest.mark.skipif(
+    getattr(require_cpp(), "_cuda_precision", None) != "double",
+    reason="requires the FP64 CUDA extension",
+)
+def test_cuda_forces_match_cpu_and_attach_to_evaluate(frame):
+    cpu = av.DFTB0()
+    expected = cpu.forces(frame)
+    method = av.DFTB0(device="cuda")
+    assert method.device == "cuda"
+    np.testing.assert_allclose(method.forces(frame), expected, rtol=1e-9, atol=0)
+    method.run(frame)
+    assert method.last_energy() == pytest.approx(cpu.last_energy(), rel=1e-9, abs=0)
+    np.testing.assert_allclose(method.last_charges(), cpu.last_charges(), rtol=1e-9, atol=0)
+    frame.meta["units_style"] = "metal"
+    av.Evaluate(device="cuda", units="metal").set_evaluator(method).run(frame)
+    assert frame.meta["energy"] == pytest.approx(cpu.last_energy(), rel=1e-9, abs=0)
+    np.testing.assert_allclose(frame["atoms"]["charge"], cpu.last_charges(), rtol=1e-9, atol=0)
+    attached = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+    np.testing.assert_allclose(attached, expected, rtol=1e-9, atol=0)

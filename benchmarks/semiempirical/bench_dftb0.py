@@ -45,6 +45,14 @@ PARTICIPANTS = [
         required=True,
     ),
     Participant(
+        id="atv.cuda",
+        engine="atomiverse",
+        role="atv",
+        backend="cuda",
+        cpu_reference="atv.cpu",
+        entrypoint=f"{__name__}:atv_adapter",
+    ),
+    Participant(
         id="dftbplus",
         engine="dftbplus",
         role="oracle",

@@ -233,6 +233,7 @@ __global__ void blocked_jacobi(double* a, double* vectors, double* factors,
     const int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
     const int pairs = (n + 7) / 8, ring = 2 * pairs - 1;
     const int strips = (n + 31) / 32;
+    double* changed = factors + 64 * pairs;
     __shared__ double local[threads / 32][2][8][8];
     auto& b = local[warp][0];
     auto& q = local[warp][1];
@@ -254,11 +255,15 @@ __global__ void blocked_jacobi(double* a, double* vectors, double* factors,
                     q[row][col] = double(row == col);
                 }
                 __syncwarp();
+                bool active = false;
                 // Seven matchings visit each local pivot once. Revisit
                 // within-panel entries as well as the cross-panel block.
                 for (int step = 0; step < 7; ++step) {
                     int x = (step + k) % 7, y = k ? (step + 7 - k) % 7 : 7;
                     double z = .5 * (b[x][y] + b[y][x]);
+                    if (!__any_sync(0xffffffff, fabs(z) > 1e-14))
+                        continue;
+                    active = true;
                     double gap = .5 * (b[y][y] - b[x][x]);
                     double t =
                         fabs(z) > 1e-14
@@ -277,6 +282,10 @@ __global__ void blocked_jacobi(double* a, double* vectors, double* factors,
                     rotate(b[x][row], b[y][row]);
                     __syncwarp();
                 }
+                if (!lane)
+                    changed[pair] = active;
+                if (!active)
+                    continue;
                 for (int col = k; col < 8; col += 4)
                     factors[64 * pair + 8 * col + row] = q[row][col];
                 __syncwarp();
@@ -289,7 +298,7 @@ __global__ void blocked_jacobi(double* a, double* vectors, double* factors,
                      task += stride / 32) {
                     int pair = task % pairs, strip = task / pairs;
                     int row = (strip % strips) * 32 + lane;
-                    if (row >= n)
+                    if (row >= n || !changed[pair])
                         continue;
                     Panel panel(pair, round, ring);
                     double* data = strip < strips ? a : vectors;
@@ -577,7 +586,7 @@ struct DFTB0::Workspace {
             ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
                 &per_sm, blocked_jacobi, threads, 0));
             int pairs = (n + 7) / 8;
-            work.resize(64 * pairs);
+            work.resize(65 * pairs);
             int warps = 2 * pairs * ((n + 31) / 32);
             jacobi_blocks = std::min(per_sm * sms, (warps + threads / 32 - 1)
                                                        / (threads / 32));
@@ -622,8 +631,9 @@ void DFTB0::launch(const LaunchContext& ctx) {
     // Reduce to L^-1 H L^-T, retaining both inputs for the residual.
     ATV_CUDA_CHECK(
         cudaMemcpyAsync(d.l, d.s, bytes, cudaMemcpyDeviceToDevice, stream));
+    double* matrix = n <= 32 ? d.a : d.c;
     ATV_CUDA_CHECK(
-        cudaMemcpyAsync(d.a, d.h, bytes, cudaMemcpyDeviceToDevice, stream));
+        cudaMemcpyAsync(matrix, d.h, bytes, cudaMemcpyDeviceToDevice, stream));
     DFTB_CHECK(cusolverDnDpotrfBatched(d.solver, CUBLAS_FILL_MODE_LOWER, n,
                                        d.factor.data().get(), n, status + 1,
                                        1));
@@ -632,8 +642,8 @@ void DFTB0::launch(const LaunchContext& ctx) {
         DFTB_CHECK(cublasDtrsm(d.blas, side, CUBLAS_FILL_MODE_LOWER, op,
                                CUBLAS_DIAG_NON_UNIT, n, n, &one, d.l, n, x, n));
     };
-    solve(d.a, CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
-    solve(d.a, CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
+    solve(matrix, CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
+    solve(matrix, CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
     double* c = d.a;
     if (n <= 32) {
         DFTB_CHECK(cusolverDnDsyevjBatched(
@@ -643,8 +653,6 @@ void DFTB0::launch(const LaunchContext& ctx) {
         double* factors = d.work.data().get();
         int *pending = status + 3, *info = status + 2;
         void* args[] = {&d.c, &d.p, &factors, &n, &pending, &info};
-        ATV_CUDA_CHECK(
-            cudaMemcpyAsync(d.c, d.a, bytes, cudaMemcpyDeviceToDevice, stream));
         ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(
             blocked_jacobi, d.jacobi_blocks, threads, args, 0, stream));
         order_eigenpairs<<<n, threads, 0, stream>>>(n, d.c, d.p, d.eps, c);
