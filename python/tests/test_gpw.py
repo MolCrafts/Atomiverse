@@ -6,7 +6,6 @@ from threading import Barrier
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_GPW")
@@ -171,3 +170,51 @@ def test_concurrent_run_and_forces_match_serial(h):
 
     with ThreadPoolExecutor(max_workers=start.parties) as pool:
         list(pool.map(solve, [False, True] * 9))
+
+
+def test_spectral_inputs(h):
+    from atomiverse.gpw import Bands, Dos, integrate_dos_to
+
+    for options in (
+        dict(k_mesh=(2, 0, 2)),
+        dict(k_points=[(0, 0, 0)]),
+        dict(n_beta=-1),
+        dict(degauss_ry=np.nan),
+    ):
+        with pytest.raises(ValueError):
+            GpwDft([h], 80, "PBE", **options)
+    method = GpwDft([h], 80, "PBE")
+    for spectrum in (Bands(), Dos()):
+        with pytest.raises(RuntimeError, match="build"):
+            spectrum.compute(method, hydrogen())
+    with pytest.raises(ValueError, match="size mismatch"):
+        integrate_dos_to([0.0, 1.0], [1.0], 0.5)
+
+
+def test_spectral_mesh_snapshot(h):
+    from atomiverse.gpw import Bands, Dos
+
+    frame = hydrogen()
+    method = GpwDft(
+        [h], 80, "PBE", k_points=[(0, 0, 0), (0.25, 0, 0)], k_point_weights=[1.0, 3.0]
+    )
+    method.build(frame)
+    dos = Dos()
+    dos.use_method_k_list = True
+    result = dos.compute(method, frame)
+    mesh = method.last_result
+    assert result.scf_converged and result.n_kpts == 2
+    assert mesh.k_weights == [0.25, 0.75]
+    assert len(mesh.eps_k) == 2 and not mesh.eps_k_beta
+    with pytest.raises(AttributeError):
+        mesh.k_weights = []
+    bands = Bands()
+    bands.n_bands = 2
+    bands.kfrac = [(0, 0, 0)]
+    path = bands.compute(method, frame)
+    assert path.scf_converged and len(path.eigenvalues_ha[0]) == 2
+    assert path.eigenvalues_ha[0] == pytest.approx(mesh.eps_k[0][:2], abs=1e-6)
+    dos.use_method_k_list = False
+    dos.compute(method, frame)
+    assert len(method.last_result.k_weights) == 4
+    assert mesh.k_weights == [0.25, 0.75]

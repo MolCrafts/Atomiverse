@@ -17,56 +17,108 @@ from benchmarks.scf.hf import HARTREE_IN_EV
 PINS = Path(__file__).resolve().parents[2] / "regressions/gpw/bands-dos/cp2k.json"
 
 
-def deck(case, pin, backend="cpu"):
-    method = {"cpu": "gpw", "cuda": "gpw.cuda"}[backend]
+def inputs(case, pin):
+    """Physical inputs shared by the native and Python participants."""
     na = case.startswith("na")
-    spin = int(case.startswith("uks"))
     if na:
-        model = (
-            "PADE 600 1e-6 80"
-            if "fine" in case or "tight" in case
-            else "PADE 150 1e-6 80"
-        )
-        kind = "GTH-PBE-q9 DZVP-MOLOPT-SR-GTH"
-        atoms = ["11 22.99 0 0 0", "11 22.99 2.1125 2.1125 2.1125"]
+        cutoff = 600 if "fine" in case or "tight" in case else 150
+        model = ("PADE", cutoff, 1e-6, 80)
+        kind = (11, "DZVP-MOLOPT-SR-GTH", "GTH-PBE-q9")
+        atoms = [(22.99, 0, 0, 0), (22.99, 2.1125, 2.1125, 2.1125)]
         x = z = 4.225
     else:
-        model = "PBE 150 1e-8 60"
-        kind = "GTH-PBE-q4 DZVP-MOLOPT-GTH"
+        model = ("PBE", 150, 1e-8, 60)
+        kind = (14, "DZVP-MOLOPT-GTH", "GTH-PBE-q4")
         z = 5.43
         x = z / math.sqrt(2) if "archive" in case else 3.83959
         atoms = [
-            f"14 28.085 {a * x} {b * x} {c * z}"
+            (28.085, a * x, b * x, c * z)
             for a, b, c in [(0, 0, 0), (0.5, 0.5, 0.5), (0.5, 0, 0.25), (0, 0.5, 0.75)]
         ]
-    eps = "1e-12" if "tight" in case else "1e-7"
-    occ = 9 if na else 8
-    mesh = pin["weight_kfrac"]
-    options = ["full" if len(mesh) == 2 else "inversion", str(len(mesh))]
-    for row in mesh:
-        options.extend(map(str, row))
-    if len(mesh) == 2:
-        # Independent input weights. The CP2K quadrature above checks normalization.
-        a, b = {"si-weighted": (1, 3), "si-moderate": (2, 3), "si-changed": (3, 1)}[
+    weights = []
+    points = []
+    if len(pin["weight_kfrac"]) == 2:
+        # Independent inputs. CP2K supplies the normalized reference only.
+        weights = {"si-weighted": [1, 3], "si-moderate": [2, 3], "si-changed": [3, 1]}[
             case
         ]
-        options.append(f"general 2 0 0 0 {a} 0.25 0.25 0.25 {b}")
-    samples = 0
-    if "path" in case:
-        samples = (3 if na else 4) + int("long" in case)
+        points = [(0, 0, 0), (0.25, 0.25, 0.25)]
+    samples = ((3 if na else 4) + int("long" in case)) if "path" in case else 0
     return (
-        " ".join(
-            [
-                f"{method} {model} {spin} {len(atoms)}",
-                f"{x} 0 0 0 {x} 0 0 0 {z}",
-                *atoms,
-                f"{kind} {eps} 6 1e-4 1 default default 0 0 2 2 2 {2 * occ} 0 0 0 0",
-                *options,
-                f"spectra {samples} {16 if na else 12} {occ} {occ} {0.02 if na else 0}",
-            ]
-        )
-        + "\n"
+        model,
+        kind,
+        atoms,
+        (x, x, z),
+        dict(
+            eps_default=1e-12 if "tight" in case else 1e-7,
+            k_mesh=(2, 2, 2),
+            k_points=points,
+            k_point_weights=weights,
+            n_alpha=8 if case.startswith("uks") else 0,
+            n_beta=8 if case.startswith("uks") else 0,
+            degauss_ry=0.02 if na else 0,
+            extra_bands=4 if na else 0,
+            mix=0.4 if na else 0.5,
+        ),
+        samples,
+        16 if na else 12,
     )
+
+
+def deck(case, pin, backend="cpu"):
+    method = {"cpu": "gpw", "cuda": "gpw.cuda"}[backend]
+    model, kind, atoms, (x, y, z), settings, samples, levels = inputs(case, pin)
+    number, basis, potential = kind
+    occ = 9 if number == 11 else 8
+    mesh = pin["weight_kfrac"]
+    points = settings["k_points"]
+    fields = [
+        method,
+        *model,
+        int(bool(settings["n_alpha"])),
+        len(atoms),
+        x,
+        0,
+        0,
+        0,
+        y,
+        0,
+        0,
+        0,
+        z,
+    ]
+    for atom in atoms:
+        fields.extend([number, *atom])
+    fields.extend(
+        [
+            potential,
+            basis,
+            settings["eps_default"],
+            6,
+            1e-4,
+            1,
+            "default",
+            "default",
+            0,
+            0,
+            *settings["k_mesh"],
+            2 * occ,
+            0,
+            0,
+            0,
+            0,
+            "full" if points else "inversion",
+            len(mesh),
+        ]
+    )
+    for row in mesh:
+        fields.extend(row)
+    if points:
+        fields.extend(["general", len(points)])
+        for point, w in zip(points, settings["k_point_weights"], strict=True):
+            fields.extend([*point, w])
+    fields.extend(["spectra", samples, levels, occ, occ, settings["degauss_ry"]])
+    return " ".join(map(str, fields)) + "\n"
 
 
 def run(binary, case, pin, backend):
@@ -295,13 +347,22 @@ if __name__ == "__main__":
             for kind in ("mesh", "path"):
                 cases[f"{name}-archive-{kind}"] = cases[f"{name}-{kind}"]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("binary", type=Path)
+    parser.add_argument(
+        "binary", type=Path, help="Native client path or python for atomiverse.gpw"
+    )
     parser.add_argument("--backend", choices=("cpu", "cuda"), default="cpu")
     parser.add_argument("cases", nargs="*", help=", ".join(cases))
     parser.add_argument(
         "--cpu-records", type=Path, help="CPU JSON lines for FP64 parity"
     )
     args = parser.parse_args()
+    participant = run
+    if str(args.binary) == "python":
+        if args.backend != "cpu":
+            parser.error("The GPW Python participant requires the CPU backend")
+        from benchmarks.periodic.gpw_spectra_python import run_python
+
+        participant = run_python
     cpu = {}
     if args.cpu_records:
         for line in args.cpu_records.read_text().splitlines():
@@ -323,7 +384,7 @@ if __name__ == "__main__":
     failed = False
     with ThreadPoolExecutor(max_workers=1 if args.backend == "cuda" else 8) as pool:
         jobs = {
-            c: pool.submit(run, args.binary, c, cases[c], args.backend)
+            c: pool.submit(participant, args.binary, c, cases[c], args.backend)
             for c in args.cases or cases
         }
         for case, job in jobs.items():
