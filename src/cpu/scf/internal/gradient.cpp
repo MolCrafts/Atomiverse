@@ -12,6 +12,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/grid.h"
+#include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/internal/dispersion.h"
 #include "atomiverse/cpu/scf/internal/ecp_integrals.h"
 #include "atomiverse/cpu/scf/internal/external_field.h"
@@ -24,6 +25,7 @@
 #include <optional>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <omp.h>
@@ -182,6 +184,7 @@ static void accumulate_xc_gradient(
     const auto grid_atoms = integrals.elemental_atoms();
     const MolecularGrid grid(grid_atoms.data(), natm, grid_level, n_radial,
                              n_angular);
+    const internal::BeckeGrid becke(grid_atoms.data(), natm, grid_level);
     // PySCF grad/rks.py get_vxc_full_response (MGGA), _tau_grad_dot_,
     // and grad/uks.py: contract AO Hessians with gradient-density products.
     // Copyright 2014-2019 The PySCF Developers, Apache-2.0.
@@ -510,26 +513,30 @@ static void accumulate_xc_gradient(
         // dE_xc/dR_A|weight = sum_g (dW_g/dR_A) * f(g), where the public
         // provider and the built-in mathematical kernels both supply energy per
         // volume. Energy integration and weight response use that same f directly.
-        {
-            std::vector<double> dw(static_cast<size_t>(natm) * 3);
-            for (int g = 0; g < G; ++g) {
-                const int P = grid.points[start + g].parent_atom;
-                if (P < 0 || P >= natm)
-                    continue;
-                const double rho = rho_a_arr(g) + rho_b_arr(g);
-                if (rho < 1e-20)
-                    continue;
-                becke_weight_derivative(
-                    grid_atoms.data(), natm, grid.points[start + g].x,
-                    grid.points[start + g].y, grid.points[start + g].z, P,
-                    grid_level, dw.data());
-                // dW_g/dR_A uses the signed quadrature volume, even when
-                // the partitioned weight vanishes.
-                const double scale = grid.points[start + g].volume;
-                const double f_xc = energy_density(g);
-                for (int A = 0; A < natm; ++A)
-                    for (int d = 0; d < 3; ++d)
-                        local(A, d) += scale * dw[A * 3 + d] * f_xc;
+        if (natm > 1) {
+            // The response scratch scales as atoms² per point. Use smaller
+            // tiles than the AO block and retain the density screen.
+            constexpr int tile = 32;
+            std::array<GridPoint, tile> points;
+            std::array<double, tile> energy;
+            std::vector<double> dw(static_cast<size_t>(tile) * natm * 3);
+            for (int g = 0; g < G;) {
+                int count = 0;
+                for (; g < G && count < tile; ++g) {
+                    const auto& point = grid.points[start + g];
+                    if (point.parent_atom < 0 || point.parent_atom >= natm
+                        || rho_a_arr(g) + rho_b_arr(g) < 1e-20)
+                        continue;
+                    points[count] = point;
+                    energy[count++] = energy_density(g);
+                }
+                // response includes the signed volume and parent motion.
+                becke.response(points.data(), count, dw.data());
+                for (int i = 0; i < count; ++i)
+                    for (int A = 0; A < natm; ++A)
+                        for (int d = 0; d < 3; ++d)
+                            local(A, d) +=
+                                dw[(i * natm + A) * 3 + d] * energy[i];
             }
         }
     };
