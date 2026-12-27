@@ -103,3 +103,21 @@ def test_invalid_requests():
     sim = MD(units="metal").set_observer(obs)
     with pytest.raises(ValueError, match="already registered"):
         sim.set_observer(obs)
+
+
+def test_run_keeps_independent_totals_and_writes_last_prefix_in_source_units():
+    frame = cell([1, 2, 1], [0.25, -0.75, 0.5])
+    first = ElectrodeChargeObserver([1, 3, 2])
+    last = ElectrodeChargeObserver([2])
+    sim = MD(device="cpu", units="si").set_observer(first).set_observer(last)
+    sim.set_integrator(VelocityVerlet(1e-16))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    sim.run(frame, 0)
+    assert "electrode_charge" not in frame.meta
+    sim.run(frame, 1)
+    charge = 0.75 * 1.602176634e-19
+    assert first.total_charges == pytest.approx([charge, 0, -charge], rel=1e-12, abs=0)
+    assert last.total_charge(0) == pytest.approx(-charge, rel=1e-12, abs=0)
+    assert frame.meta["electrode_charge"] == pytest.approx(
+        [-0.75, 0, 0], rel=1e-12, abs=0
+    )

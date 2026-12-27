@@ -483,6 +483,17 @@ PYTHONDONTWRITEBYTECODE=1 python3 regressions/md/electrode-observables/pin_elect
     python3 -B regressions/md/electrode-observables/check_electrode_charge.py
 ```
 
+The replay defaults to `--device cpu`. Use `--device cuda` to probe the
+same public entry point or `--device both` to compare independent trajectories
+in FP64. A missing device implementation fails the probe. The paired replay
+requires relative agreement within \(10^{-9}\) for nonzero entries. Empty
+groups and padding must be exactly zero. Each sample checks every indexed
+getter and the full snapshot separately from the three Frame entries.
+
+To test sensitivity, swap entries 3 and 4 (zero-based) of the third record's
+`totals` without changing `prefix`. The replay must reject the snapshot.
+Separately swap entries 0 and 1 of its `prefix` alone to check Frame publication.
+
 The pin printed these records.
 
 ```jsonl
