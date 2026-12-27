@@ -1,12 +1,11 @@
 """All-electron restricted CC2 with DIIS and Jacobi amplitude updates."""
 
 from benchmarks.framework.specification import Check, Method, Row
-from benchmarks.scf.hf import eight_water_chain, row, systems
+from benchmarks.scf.hf import eight_water_chain, participants, row, systems
 
 _rhf = row("RHF", "sto3g.energy", "energy", "STO-3G", ["h2", "water"])
-_cpu, _cuda, _oracle, _ = _rhf.participants
-_cuda.available = False
-_cuda.unavailable_reason = "CUDA CC2 is not implemented"
+_systems = [*_rhf.systems, eight_water_chain(), *systems("water_chain16")]
+_participants = [p for p in participants("CC2", "STO-3G", "energy", "hcore") if p.engine != "gpu4pyscf"]
 
 SPEC = Method(
     id="cc2",
@@ -18,9 +17,9 @@ SPEC = Method(
             task="energy",
             model={**_rhf.model, "correlation": "CC2",
                    "cc2": {"diis": mode == "diis", "tol": 1e-12, "max_iter": 100}},
-            systems=[*_rhf.systems, eight_water_chain(), *systems("water_chain16")],
-            participants=[_cpu, _cuda, _oracle],
-            reference=_oracle.id,
+            systems=_systems,
+            participants=_participants,
+            reference=_rhf.reference,
             checks=[
                 Check(observable=name, unit="Ha", atol=1e-6,
                       justification="Closed-shell PySCF RCCSD(cc2=True) at the archived CC2 tolerance.")

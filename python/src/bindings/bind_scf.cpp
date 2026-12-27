@@ -657,12 +657,11 @@ void bind_scf(nb::module_& m) {
         .def_ro("diis", &CC2::diis)
         .def_ro("tol", &CC2::tol)
         .def_ro("max_iter", &CC2::max_iter)
-        .def("converged", [](const CC2& self) { return self.converged(); })
+        .def("converged", &CC2::converged)
         .def("run", &run_ci<CC2>, nb::arg("frame"),
-             "Run fresh RHF and CC2. Return CC2Result in Hartree and write the "
-             "total "
-             "to frame.meta['energy'] in Frame units. Raises ValueError if "
-             "amplitudes fail to converge.");
+             "Run fresh RHF and CC2. Return CC2Result in Hartree and write "
+             "the total to frame.meta['energy'] in Frame units. Raises "
+             "ValueError if amplitudes fail to converge.");
 
     using FullCI = ATV::cpu::scf::FCI<RHF>;
     using ATV::cpu::scf::FCIResult;
