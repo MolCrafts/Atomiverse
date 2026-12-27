@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -362,6 +363,7 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
     for (const auto& [t, v] : node)
         cluster_of_tag_.emplace(t, cluster_id.at(find(v)));
     cluster_seen_.assign(static_cast<std::size_t>(n_clusters), 0);
+    index_paths_();
     rows_cache_.clear();
     // Independent projections cannot preserve a shared atom's other bonds.
     if (algorithm_ == Algorithm::Rattle) {
@@ -402,6 +404,55 @@ void DistanceConstraints::destroy(const cpu::DestroyContext& ctx) {
     ShakeChain::unlink(head, this);
 }
 
+// The cluster is connected by construction. Walk a degree-one endpoint
+// without reordering the constraints used for drift and virial.
+void DistanceConstraints::index_paths_() {
+    path_rows_.clear();
+    path_start_.clear();
+    if (algorithm_ != Algorithm::Rattle)
+        return;
+    for (int c = 0; c + 1 < static_cast<int>(cluster_offset_.size()); ++c) {
+        const int first = cluster_offset_[c], last = cluster_offset_[c + 1];
+        if (last - first <= 3)
+            continue;
+        struct Incident {
+            int a = -1, b = -1;
+        };
+        std::unordered_map<TagInt, Incident> edges;
+        bool branch = false;
+        for (int k = first; k < last; ++k) {
+            for (auto tag : {constraints_[k].ti, constraints_[k].tj}) {
+                auto& edge = edges[tag];
+                if (edge.a < 0)
+                    edge.a = k;
+                else if (edge.b < 0)
+                    edge.b = k;
+                else
+                    branch = true;
+            }
+        }
+        if (branch)
+            continue;
+        auto endpoint =
+            std::find_if(edges.begin(), edges.end(),
+                         [](const auto& pair) { return pair.second.b < 0; });
+        if (endpoint == edges.end())
+            continue;
+        if (path_start_.empty())
+            path_start_.assign(cluster_offset_.size() - 1, -1);
+        path_start_[c] = static_cast<int>(path_rows_.size());
+        auto tag = endpoint->first;
+        int k = endpoint->second.a;
+        while (k >= 0) {
+            path_rows_.push_back({k - first, 0, 0, 0});
+            const auto& edge = constraints_[k];
+            tag = edge.ti == tag ? edge.tj : edge.ti;
+            const auto next = edges.at(tag);
+            k = next.a == k ? next.b : next.a;
+        }
+    }
+}
+
 void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {
     if (!rows_cache_.stale(ctx))
         return;
@@ -437,12 +488,16 @@ void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {
     std::sort(clusters.begin(), clusters.end());
 
     local_offset_.assign(1, 0);
+    if (!path_rows_.empty())
+        local_path_start_.resize(constraints_.size());
     local_i_.clear();
     local_j_.clear();
     local_d2_.clear();
     local_imi_.clear();
     local_imj_.clear();
     for (int c : clusters) {
+        if (!path_rows_.empty())
+            local_path_start_[local_i_.size()] = path_start_[c];
         cluster_seen_[static_cast<std::size_t>(c)] = 0;
         for (int k = cluster_offset_[static_cast<std::size_t>(c)];
              k < cluster_offset_[static_cast<std::size_t>(c) + 1]; ++k) {
@@ -602,7 +657,7 @@ template <class Equation, class Apply>
 ATV_RATTLE_INLINE inline double
 DistanceConstraints::project_cluster_(int begin, int end, bool position,
                                       int& iter, Equation equation,
-                                      Apply apply) const {
+                                      Apply apply) {
     const auto bond = [&](int k) ATV_RATTLE_INLINE {
         return ATV::md::internal::RattleBond{local_i_[k], local_j_[k]};
     };
@@ -628,6 +683,57 @@ DistanceConstraints::project_cluster_(int begin, int end, bool position,
         && !(position
              && bond(begin).forms_star(bond(begin + 1), bond(begin + 2))))
         return solve.template operator()<3>();
+    if (!position && end - begin > 3 && !path_rows_.empty()
+        && local_path_start_[begin] >= 0) {
+        // LDL^T of J M^-1 J^T. Geometry stays fixed during refinement.
+        auto* path = path_rows_.data() + local_path_start_[begin];
+        constexpr double failure = std::numeric_limits<double>::infinity();
+        double worst = 0;
+        const int n = end - begin;
+        for (iter = 0; iter < max_iter_; ++iter) {
+            worst = 0;
+            ProjectionRow previous{};
+            for (int t = 0; t < n; ++t) {
+                auto& a = path[t];
+                const int k = begin + a.offset;
+                const auto row = equation(k);
+                if (!std::isfinite(row.error))
+                    return failure;
+                worst = std::max(worst, row.error);
+                if (iter == 0) {
+                    a.pivot = shared_mass(k, k) * row.coefficient(row);
+                    if (t) {
+                        const double off =
+                            shared_mass(k, begin + path[t - 1].offset)
+                            * row.coefficient(previous);
+                        a.lower = off / path[t - 1].pivot;
+                        a.pivot -= off * a.lower;
+                    }
+                    if (!(a.pivot > 0) || !std::isfinite(a.pivot))
+                        return failure;
+                    previous = row;
+                }
+                a.rhs = row.rhs;
+                if (t)
+                    a.rhs -= a.lower * path[t - 1].rhs;
+            }
+            if (worst <= tol_)
+                break;
+            for (int t = n - 1; t >= 0; --t) {
+                auto& a = path[t];
+                a.rhs /= a.pivot;
+                if (t + 1 < n)
+                    a.rhs -= path[t + 1].lower * path[t + 1].rhs;
+                if (!std::isfinite(a.rhs))
+                    return failure;
+            }
+            for (int t = 0; t < n; ++t) {
+                const int k = begin + path[t].offset;
+                apply(k, equation(k).direction, path[t].rhs);
+            }
+        }
+        return worst;
+    }
     return solve.template operator()<0>();
 }
 
