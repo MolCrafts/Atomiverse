@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
@@ -62,18 +63,30 @@ void for_each_canonical_block_pair(
     xt::xtensor<double, 2>& M, const std::vector<native::ShellBlock>& blocks,
     Kernel&& kernel) {
     const int nb = static_cast<int>(blocks.size());
-    double buf[kBlockBuf1e];
+    // Each canonical pair owns both matrix blocks. As in PySCF
+    // lib/gto/fill_int2c.c GTOint2c, distribute shell rows dynamically.
+    std::exception_ptr failure;
+#pragma omp parallel for schedule(dynamic, 1)
     for (int i = 0; i < nb; ++i) {
-        for (int j = 0; j <= i; ++j) {
-            const auto& A = blocks[static_cast<std::size_t>(i)];
-            const auto& B = blocks[static_cast<std::size_t>(j)];
-            const int nab = A.n_cart * B.n_cart;
-            for (int k = 0; k < nab; ++k)
-                buf[k] = 0.0;
-            kernel(A, B, buf);
-            scatter_block(M, A, B, buf, /*diag=*/(i == j));
+        double buf[kBlockBuf1e];
+        try {
+            for (int j = 0; j <= i; ++j) {
+                const auto& A = blocks[static_cast<std::size_t>(i)];
+                const auto& B = blocks[static_cast<std::size_t>(j)];
+                const int nab = A.n_cart * B.n_cart;
+                for (int k = 0; k < nab; ++k)
+                    buf[k] = 0.0;
+                kernel(A, B, buf);
+                scatter_block(M, A, B, buf, /*diag=*/(i == j));
+            }
+        } catch (...) {
+#pragma omp critical(one_electron_failure)
+            if (!failure)
+                failure = std::current_exception();
         }
     }
+    if (failure)
+        std::rethrow_exception(failure);
 }
 
 // Transplanted from libcint v6.2.0 src/cart2sph.c, s/p/d/f_bra_cart2spheric
