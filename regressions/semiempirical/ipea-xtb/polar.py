@@ -25,7 +25,9 @@ def compare(pin, device="cpu"):
     frame["atoms"] = atoms
     method = atv.IPEA(device=device)
     method.with_forces = True
-    if "IP_eV" in pin:
+    if "IP_eV" not in pin:
+        method.scc_tol = 1e-13
+    else:
         method.compute_vip = method.compute_vea = True
     atv.single_point(frame, method, device=device)
     residual = method.last_scc_residual()

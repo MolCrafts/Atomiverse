@@ -1,5 +1,8 @@
 #pragma once
+#include <algorithm>
+#include <array>
 #include <limits>
+#include <span>
 
 namespace ATV::cpu::semiempirical::internal {
 // Cartesian sign changes about the bounding-box center include mirrors,
@@ -8,6 +11,25 @@ namespace ATV::cpu::semiempirical::internal {
 struct Gfn1Symmetry {
     static constexpr double noise = 64 * std::numeric_limits<double>::epsilon();
     double center[3];
+    unsigned identify(std::span<const std::array<double, 3>> xyz,
+                      const int* type) {
+        const int n_at = static_cast<int>(xyz.size());
+        for (int k = 0; k < 3; ++k) {
+            auto [lo, hi] = std::minmax_element(
+                xyz.begin(), xyz.end(),
+                [k](const auto& a, const auto& b) { return a[k] < b[k]; });
+            center[k] = 0.5 * ((*lo)[k] + (*hi)[k]);
+        }
+        unsigned group = 0xff;
+        for (int i = 0; i < n_at && group != 1; ++i) {
+            unsigned row = 0;
+            for (int j = 0; j < n_at; ++j)
+                if (type[i] == type[j])
+                    row |= matches(xyz[i].data(), xyz[j].data());
+            group &= row;
+        }
+        return group;
+    }
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif

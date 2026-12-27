@@ -722,21 +722,7 @@ struct GFN1::Workspace {
         if (want_grad) {
             nuclear_gradient(sys, thermal.out, type, grad_ha_bohr, dEdh, dEdcn);
             internal::Gfn1Symmetry symmetry;
-            for (int k = 0; k < 3; ++k) {
-                auto [lo, hi] = std::minmax_element(
-                    sys.xyz.begin(), sys.xyz.end(),
-                    [k](const auto& a, const auto& b) { return a[k] < b[k]; });
-                symmetry.center[k] = 0.5 * ((*lo)[k] + (*hi)[k]);
-            }
-            unsigned group = 0xff;
-            for (int i = 0; i < n_at && group != 1; ++i) {
-                unsigned row = 0;
-                for (int j = 0; j < n_at; ++j)
-                    if (type[i] == type[j])
-                        row |= symmetry.matches(sys.xyz[i].data(),
-                                                sys.xyz[j].data());
-                group &= row;
-            }
+            const auto group = symmetry.identify(sys.xyz, type);
             for (int a = 0; a < n_at; ++a)
                 for (int k = 0; k < 3; ++k)
                     grad_ha_bohr[a][k] -= forces[a][k];

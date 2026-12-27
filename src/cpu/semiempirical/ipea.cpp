@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
 
+#include "gfn1_symmetry.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1038,14 +1039,17 @@ void IPEA::launch(const LaunchContext& ctx) {
             - kIpeaShiftEv;
     if (do_f) {
         const auto& gradient = w.gradient;
+        internal::Gfn1Symmetry symmetry;
+        const auto group = symmetry.identify(sys.xyz, type.data());
         const double fac = units::kHartreePerBohrInEvPerAngstrom;
         for (int a = 0; a < n_at; ++a) {
-            fx[a] +=
-                static_cast<AccReal>((forces[a][0] - gradient[a][0]) * fac);
-            fy[a] +=
-                static_cast<AccReal>((forces[a][1] - gradient[a][1]) * fac);
-            fz[a] +=
-                static_cast<AccReal>((forces[a][2] - gradient[a][2]) * fac);
+            double force[3];
+            for (int k = 0; k < 3; ++k)
+                force[k] = forces[a][k] - gradient[a][k];
+            symmetry.project(group, sys.xyz[a].data(), force);
+            fx[a] += static_cast<AccReal>(force[0] * fac);
+            fy[a] += static_cast<AccReal>(force[1] * fac);
+            fz[a] += static_cast<AccReal>(force[2] * fac);
         }
     }
 }
