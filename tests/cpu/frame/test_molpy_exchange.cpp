@@ -54,6 +54,29 @@ void column(molrs::FrameRef& fr, const char* block, const char* key,
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
 }
 
+TEST(MolpyExchange, MaterializeChecksDonatedIndexAgainstCurrentRows) {
+    using namespace ATV::cpu;
+    using enum internal::EmptyHost;
+    auto fr = tagged_chain();
+    TagIndex index{{80, 0}, {4, 1}, {91, 2}, {17, 3}};
+    const auto* node = &index.at(91);
+    auto first = internal::materialize(*fr, reject, std::move(index), "real");
+    EXPECT_EQ(&first.meta.get(kTagIndex).at(91), node);
+
+    std::int32_t tags[]{80, 4, 17, 91};
+    molrs::frame_set_column_i32(*fr, "atoms", "tag", {tags, 4});
+    auto second = internal::materialize(
+        *fr, reject, std::move(first.meta.get(kTagIndex)), "metal");
+    EXPECT_EQ(second.meta.get(kTagIndex).at(91), 3);
+    EXPECT_EQ(ATV::units::frame_profile(second), "metal");
+
+    tags[3] = 17;
+    molrs::frame_set_column_i32(*fr, "atoms", "tag", {tags, 4});
+    EXPECT_THROW(internal::materialize(*fr, reject,
+                                       std::move(second.meta.get(kTagIndex))),
+                 std::runtime_error);
+}
+
 TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
     using namespace ATV;
     auto fr = tagged_chain();
