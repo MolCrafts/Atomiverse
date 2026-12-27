@@ -200,6 +200,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "PairYukawa": ("atomiverse.potentials.pair", "Yukawa", "cpu::PairYukawa"),
     "ParallelRotationMove": ("atomiverse.montecarlo", "ParallelRotationMove", "cpu::mc::ParallelRotationMove"),
     "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT", "cpu::md::ParrinelloRahmanNPT"),
+    "PbSphere": ("atomiverse.potentials", "PbSphere", "cpu::PbSphere"),
     "Phonon": ("atomiverse.vibration", "Phonon", "cpu::vib::Phonon"),
     "PhononDispersion": ("atomiverse.vibration", "PhononDispersion", "cpu::vib::PhononDispersion"),
     "PhononDispersionResult": ("atomiverse.vibration", "PhononDispersionResult", "cpu::vib::PhononDispersionResult"),

@@ -177,6 +177,17 @@ void bind_potentials(nb::module_& m) {
         .value("NoCutoff", Gb::Mode::NoCutoff)
         .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
         .value("CutoffPeriodic", Gb::Mode::CutoffPeriodic);
+    nb::class_<cpu::PbSphere>(
+        m, "PbSphere",
+        "Linearized Poisson-Boltzmann reaction energy and forces for an "
+        "isolated fixed sphere. Center and radius use run lengths, kappa "
+        "inverse run lengths and both dielectrics relative permittivities. "
+        "Order is the highest degree. Supply finite charges strictly inside. "
+        "Includes self reaction, excludes direct Coulomb and surface energy.")
+        .def(nb::init<std::array<double, 3>, double, double, double, double,
+                      int>(),
+             nb::arg("center"), nb::arg("radius"), nb::arg("solute_dielectric"),
+             nb::arg("solvent_dielectric"), nb::arg("kappa"), nb::arg("order"));
     auto first = nb::class_<cpu::GbObc1>(
         m, "GbObc1",
         "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "
