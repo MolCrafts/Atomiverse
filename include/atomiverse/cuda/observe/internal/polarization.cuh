@@ -2,6 +2,7 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 #include <cstddef>
+#include <map>
 #include <memory>
 
 namespace ATV::cuda::md::internal {
@@ -31,12 +32,14 @@ class Polarization {
     template <class Finish, class Apply = std::nullptr_t>
     const Record<Result>* reduce(const LaunchContext& ctx, Finish finish,
                                  Apply apply = nullptr);
-    void retrieve();
-    void release();
+    void retrieve(const BuildContext& ctx);
+    void release(const DestroyContext& ctx);
 
     Result host{};
 
   private:
-    std::unique_ptr<Record<Result>, FreeDevice> device_;
+    // Each driver captures a stable address and may have a pending sample.
+    std::map<const Context*, std::unique_ptr<Record<Result>, FreeDevice>>
+        records_;
 };
 } // namespace ATV::cuda::md::internal

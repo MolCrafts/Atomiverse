@@ -29,8 +29,10 @@ class ClassicalPolarization : public cuda::Observer {
         moments_.prepare(ctx, true);
     }
     void launch(const LaunchContext& ctx) override;
-    void on_retrieve(const BuildContext&) override { moments_.retrieve(); }
-    void destroy(const DestroyContext&) override { moments_.release(); }
+    void on_retrieve(const BuildContext& ctx) override {
+        moments_.retrieve(ctx);
+    }
+    void destroy(const DestroyContext& ctx) override { moments_.release(ctx); }
 
     /// @brief Read the x polarization.
     /// @return Charge per area in run units.

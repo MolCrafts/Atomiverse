@@ -54,8 +54,10 @@ class FixDfield : public cuda::Potential {
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
-    void on_retrieve(const BuildContext&) override { moments_.retrieve(); }
-    void destroy(const DestroyContext&) override { moments_.release(); }
+    void on_retrieve(const BuildContext& ctx) override {
+        moments_.retrieve(ctx);
+    }
+    void destroy(const DestroyContext& ctx) override { moments_.release(ctx); }
 
     /// @brief Read the last retrieved field contribution.
     /// @return Energy in run units.

@@ -66,3 +66,22 @@ def test_run_unwraps_crossing_charge(device, argon_frame, n_atoms):
     sim.run(argon_frame, 1)
     assert max(argon_frame["atoms"]["iz"]) == 1
     assert field.last_Pz == pytest.approx((initial + 4 * n_atoms) / 6.8**3, abs=1e-12)
+
+
+def test_run_after_other_borrower_is_destroyed(device, argon_frame, n_atoms):
+    argon_frame["atoms"].insert("charge", np.ones(n_atoms))
+    field = FixDfield(0.25, 0, 0, device=device)
+    first = MD(dt=0.001, units="lj", device=device)
+    second = MD(dt=0.001, units="lj", device=device)
+    for driver in (first, second):
+        driver.set_neighbor(NeighborList(2.0, 0.5))
+        driver.set_evaluator(field)
+    del driver
+    first.run(argon_frame, 3)
+    twin = argon_frame.copy()
+    second.run(twin, 3)
+    del second
+    gc.collect()
+    first.run(argon_frame, 3)
+    np.testing.assert_allclose(argon_frame["atoms"]["vx"], twin["atoms"]["vx"], rtol=1e-9)
+    assert field.last_energy == pytest.approx(twin.meta["energy"], abs=1e-12)

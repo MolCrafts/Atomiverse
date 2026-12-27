@@ -85,6 +85,18 @@ TEST_F(ClassicalPolarization,
     EXPECT_EQ(observer.P(), ref.P());
 }
 
+TEST_F(ClassicalPolarization, DestroyPreservesOtherRuntimePendingSample) {
+    ATV::cuda::Context other;
+    other.host_box = runtime.host_box;
+    observer.build({runtime, device});
+    observer.launch({runtime, device, 0, 0});
+    observer.build({other, empty});
+    observer.launch({other, empty, 0, 0});
+    observer.destroy({other, empty});
+    observer.on_retrieve({runtime, device});
+    EXPECT_EQ(observer.P(), ref.P());
+}
+
 TEST_F(ClassicalPolarization, ConstructorMoveTransfersPendingSample) {
     observer.build({runtime, device});
     observer.launch({runtime, device, 0, 0});
