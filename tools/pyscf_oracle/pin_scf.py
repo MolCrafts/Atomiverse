@@ -674,6 +674,8 @@ def main() -> int:
         # RKS(xc='hf') (gw_exact asserts a DFT mean-field object).
         # Local import keeps `np` bound even though later branches also
         # `import numpy as np` (which makes np function-local in Python).
+        from unittest.mock import patch
+
         import numpy as np
         from pyscf.gw import gw_exact
         from pyscf import tdscf as tdscf_mod
@@ -682,15 +684,48 @@ def main() -> int:
         mf.xc = "hf"
         mf.conv_tol = args.conv_tol
         e = float(mf.kernel())
+        if not mf.converged:
+            raise RuntimeError("GWExact requires converged HF orbitals")
         nocc = int(mol.nelectron // 2)
         nvir = int(mf.mo_coeff.shape[1] - nocc)
         td = tdscf_mod.dRPA(mf)
-        td.nstates = max(1, nocc * nvir)
+        requested = nocc * nvir
+        if requested <= 0:
+            raise ValueError("GWExact needs occupied and virtual orbitals")
+        td.nstates = requested
         td.verbose = 0
         td.kernel()
+        if (len(td.e) != requested or len(td.xy) != requested
+                or np.size(td.converged) != requested or not np.all(td.converged)):
+            raise RuntimeError("Incomplete direct-RPA spectrum")
         ge = gw_exact.GWExact(mf, tdmf=td)
+        ge.eta = 1e-8
+        ge.linearized = False
         ge.verbose = 0
         ge.kernel()
+        if not ge.converged:
+            raise RuntimeError("Stock GWExact failed, refusing reference energies")
+        out["stock_qp_energy_ha"] = ge.mo_energy.tolist()
+        residuals = []
+        newton = gw_exact.newton
+
+        def strict_root(func, x0, *, tol, maxiter):
+            # Evaluate PySCF's own quasiparticle equation at each returned root.
+            out["stock_root_tol"] = tol
+            out["root_maxiter"] = maxiter
+            root = newton(func, x0, tol=1e-8, maxiter=maxiter)
+            residuals.append(float(abs(func(root))))
+            return root
+
+        with patch.object(gw_exact, "newton", strict_root):
+            ge.kernel()
+        if (not ge.converged or len(residuals) != nocc + nvir
+                or not np.all(np.asarray(residuals) < 1e-8)):
+            raise RuntimeError("GWExact root failure or excessive residual")
+        out.update(scf_converged=bool(mf.converged), drpa_converged=bool(np.all(td.converged)),
+                   gw_converged=bool(ge.converged), requested_states=requested,
+                   returned_states=len(td.e), eta_ha=ge.eta, linearized=ge.linearized,
+                   root_tol_override=1e-8, root_residuals_ha=residuals)
         qp = np.asarray(ge.mo_energy, dtype=float)
         homo = nocc - 1
         lumo = nocc
