@@ -154,12 +154,69 @@ Cross-check: unfrozen RMP2 on the same geometry/basis/cart/tol gives
 raises \(E_{\mathrm{corr}}\) by \(\sim 2.4\,\mathrm{mHa}\), as expected for
 excluding core correlation on a single first-row heavy atom.
 
+### Python frozen-core replay
+
+Pass `frozen=1` to `scf.MP2(rhf, frozen=1).run(frame)`. RHF still treats
+all ten electrons. Only the correlation step excludes O 1s, leaving four
+occupied and fourteen virtual orbitals. Use `frozen=0` for all five occupied
+orbitals. The archived C++ case is `frozen-core-mp2-h2o.cpp`.
+
+Run `python -m tools.pyscf_oracle.pin_rmp2` from the repository root.
+The last two records use the geometry and Cartesian basis above, a core
+Hamiltonian guess, eight threads, DIIS space 8 from cycle 1, no damping,
+energy tolerance 1e-12 Ha, gradient tolerance 1e-8 and at most 200 cycles.
+PySCF's `mp/mp2.py` selects active columns with `get_frozen_mask` before
+`RMP2.ao2mo` transforms the occupied–virtual pairs. Its `kernel` returns
+the unscaled spin contributions without retaining doubles amplitudes
+(`with_t2=False`). The following energies are in Hartree.
+
+| PySCF | Frozen | RHF | Total | Correlation | Opposite spin | Same spin |
+|---|---:|---:|---:|---:|---:|---:|
+| 2.15.1 | 1 | -76.01050498825717 | -76.19662452851021 | -0.18611954025304994 | -0.13848888173907623 | -0.047630658513973724 |
+| 2.15.1 | 0 | -76.01050498825711 | -76.19902658931797 | -0.1885216010608573 | -0.14021538629294913 | -0.04830621476790818 |
+
+With Atomiverse, molpy, PySCF and the benchmark dependencies installed,
+run this from the repository root. Both adapters start a fresh RHF.
+The frozen checks retain the historical total and correlation above and
+the spin pins from the public canonical RMP2 table below.
+
+```python
+from benchmarks.scf.bench_rmp2 import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row = SPEC.rows[0]
+water = row.systems[0]
+participants = {p.id: p for p in row.participants}
+keys = ("hf_energy_hartree", "energy_hartree", "correlation_energy_hartree",
+        "opposite_spin_energy_hartree", "same_spin_energy_hartree")
+pins = {
+    1: (-76.010504988257, -76.196624528375, -0.186119540118,
+        -0.1384888817393655, -0.04763065851424264),
+    0: (-76.01050498825711, -76.19902658931797, -0.1885216010608573,
+        -0.14021538629294913, -0.04830621476790818),
+}
+limits = (1e-8, 1e-6, 1e-6, 1e-6, 1e-6)
+cpu = {}
+for frozen, expected in pins.items():
+    model = {**row.model, "basis": "6-31G*", "frozen": frozen}
+    case = row.model_copy(update={"model": model, "systems": [water]})
+    for name, adapter in (("pyscf.cpu", pyscf_adapter), ("atv.cpu", atv_adapter)):
+        obs = adapter(case, water, participants[name], threads=8)()["observables"]
+        print(name, frozen, obs)
+        for key, pin, limit in zip(keys, expected, limits, strict=True):
+            assert abs(obs[key] - pin) <= limit, (name, frozen, key, obs[key], pin)
+        if name == "atv.cpu":
+            cpu[frozen] = obs
+assert abs(cpu[1][keys[0]] - cpu[0][keys[0]]) <= 1e-8
+assert cpu[1][keys[2]] - cpu[0][keys[2]] > 0.002
+# Substituting the all-electron energies must fail both frozen gates,
+# even without inspecting the reported frozen count.
+for i in (1, 2):
+    assert abs(cpu[0][keys[i]] - pins[1][i]) > limits[i]
+```
+
 ### Notes
 
-- Product regression `reg_frozen-core-mp2-h2o.cpp` asserts **only** the
-  hard-coded pins above — no live PySCF, no reading this file at ctest time.
-  Public path: `rhf.frozen = 1; auto r = rhf.mp2(frame);` (member, not a
-  Config bag).
 - PySCF's `frozen=1` freezes the lowest occupied spatial MO (O 1s on water);
   this matches the usual “frozen core” chemistry convention for H₂O (no
   core orbitals on H).
