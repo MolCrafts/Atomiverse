@@ -139,6 +139,11 @@ same geometry in Å. Use positive finite values for the dielectric and
 modified Bondi radius scale. C-PCM fixes x at zero and starts each sphere
 with 302 Lebedev points. A unit dielectric gives zero reaction field.
 
+Check both the cavity radii and the basis set for every element in your
+molecule. The cavity has radii only for H, He, C, N, O, F, Ne, P, S, Cl and Br.
+For example, STO-3G covers lithium, but `CPCM.run(frame)` raises `ValueError`
+for LiH because the cavity has no radius for lithium.
+
 ```python
 import molpy
 import numpy as np
