@@ -56,13 +56,14 @@ def replay(client):
                 [n for n in PINS if not n.startswith("analytic_")],
             )
         )
-    contributions = {}
+    observables = {}
     for name, pin in PINS.items():
         case = name.removeprefix("analytic_")
         dispersion, values = results[case]
         if case == name:
             compare(name, values, pin["values"], (5e-6, 5e-5, 5e-5))
-            contributions[f"{name} dispersion"] = [dispersion]
+            observables[f"{name} total"] = values
+            observables[f"{name} dispersion"] = [dispersion]
         for key, delta in pin.items():
             if key.startswith("minus_"):
                 control = key.removeprefix("minus_").removeprefix("analytic_")
@@ -71,8 +72,8 @@ def replay(client):
                 ]
                 label = f"{name} {key}"
                 compare(label, difference, delta, (1e-9, 5e-6, 2e-9))
-                contributions[label] = difference
-    return contributions, results
+                observables[label] = difference
+    return observables, results
 
 
 if __name__ == "__main__":
@@ -81,17 +82,28 @@ if __name__ == "__main__":
     cpu, cpu_grid = replay(sys.argv[1])
     if len(sys.argv) == 3:
         cuda, cuda_grid = replay(sys.argv[2])
-        # Totals include the electronic solver. Report every component,
-        # including the D2-off controls, separately from the increment gate.
+        # Print every electronic baseline before raising on any mismatch.
         for name, (_, reference) in cpu_grid.items():
             actual = cuda_grid[name][1]
             errors = [
                 abs(a - b) / abs(a) if a else (0.0 if b == 0 else None)
                 for a, b in zip(reference, actual, strict=True)
             ]
-            print(json.dumps({"grid": name, "cpu": reference, "cuda": actual,
-                              "relative_errors": errors}))
+            print(
+                json.dumps(
+                    {
+                        "grid": name,
+                        "cpu": reference,
+                        "cuda": actual,
+                        "relative_errors": errors,
+                    }
+                )
+            )
         for label, reference in cpu.items():
             for i, (a, b) in enumerate(zip(reference, cuda[label], strict=True)):
-                if not abs(a - b) <= 1e-9 * abs(a):
+                if not (
+                    math.isfinite(a)
+                    and math.isfinite(b)
+                    and abs(a - b) <= 1e-9 * abs(a)
+                ):
                     raise ValueError(f"{label}[{i}] CPU {a} vs CUDA {b}")

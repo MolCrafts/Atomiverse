@@ -89,9 +89,14 @@ enabled and link to `atomiverse`. The CUDA translation selects
 `ATV::cuda::gpw::GpwDft`. Run `check.py CPU_CLIENT CUDA_CLIENT` to check both
 against the same pins and limits. The paired replay also requires CUDA to match CPU within
 1e-9 relative for each dispersion energy and every energy, force and diagonal
-stress difference, including after minus before. A zero CPU component requires
-exact agreement. Grid totals include the electronic baseline and use the absolute
-limits above. The internal FP64 comparison uses a wrapped, asymmetric
+stress component in both totals and differences, including after minus before.
+All values must be finite. A zero CPU component requires exact agreement.
+The absolute CP2K limits above still apply independently.
+
+For a negative replay, add 1e-7 Ha to the total energy printed by the second
+client for every H₂ deck, leaving the dispersion field untouched. This common
+offset cancels in the differences and fits the absolute CP2K limit. The paired
+check must reject it at the total energy component (index 0). The internal FP64 comparison uses a wrapped, asymmetric
 H/O/H cell with a 38 Bohr cutoff and a relative limit of 1e-9 for energy,
 each Cartesian force and each of the six virial entries.
 
