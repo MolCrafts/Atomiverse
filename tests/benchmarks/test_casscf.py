@@ -2,7 +2,7 @@
 import pytest
 
 from benchmarks.scf.bench_casscf import SPEC
-from benchmarks.scf.hf import ScientificFailure, _correlation_observables
+from benchmarks.scf.hf import ScientificFailure, _correlation_totals
 
 
 def test_casscf_row_covers_full_space_and_orbital_optimization():
@@ -18,4 +18,4 @@ def test_casscf_row_covers_full_space_and_orbital_optimization():
 
 def test_casscf_accounting_rejects_error_below_oracle_tolerance():
     with pytest.raises(ScientificFailure):
-        _correlation_observables(-1, -1.25, -0.25 + 2e-12, accounting_atol=1e-12)
+        _correlation_totals(-1, -1.25, -0.25 + 2e-12, accounting_atol=1e-12)

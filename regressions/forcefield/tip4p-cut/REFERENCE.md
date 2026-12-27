@@ -62,3 +62,33 @@ Frame row adds its share of the fixed-point charge forces using the
 oxygen row resolved from tags at setup. The two passes cost linear work
 in the packed tile count for bounded bond shells, plus linear work and
 scratch space in atom count for site placement and redistribution.
+
+## Python replay
+
+From the repository root with Atomiverse and molpy installed, run
+`python -B regressions/forcefield/tip4p-cut/replay.py`. The client reads
+the shuffled atoms from the LAMMPS deck, converts topology tags to row
+indices and sorts the returned forces by tag. It checks all seven pins
+with the component bounds above. As a negative control it sets d to
+zero in the periodic case, requires a mismatch with that pin and checks
+the same output against the onsite pin.
+
+## Bulk comparison
+
+With both Python modules available, run from the repository root.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B benchmarks/compare/tip4p-cut/compare.py
+```
+
+The 32 × 32 × 16 periodic box contains 16,384 randomly oriented waters
+on a perturbed lattice at about 1 g/cm³. Both programs use LJ units
+with length 1 Å and energy 1 kcal/mol. Scaling charges by √332.06371
+gives the same electrostatic prefactor. The shifted LJ and unshifted
+Coulomb cutoffs are 9 Å and the neighbor skin is 1 Å. Bond and angle
+forces vanish and intramolecular pairs are excluded.
+
+The warm-up checks total energy, tag-ordered forces and six virials at
+the dimer tolerance. Five alternating single points time public
+`Evaluate.run(frame)` and LAMMPS `run 0 post no` including neighbor
+rebuilds. Input construction and comparison are outside the timers.

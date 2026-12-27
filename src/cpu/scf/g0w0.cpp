@@ -7,22 +7,22 @@
 /// replaces PySCF's 2× on a ½-normed closed-shell amplitude). Diagonal
 /// self-energy Σ_c(ω) is the spectral sum over RPA poles; the QP equation
 ///   ω = ε_p + Re Σ_c(ω) + v_x,p − v_mf,p
-/// is solved by Newton (for pure HF, v_x − v_mf cancels to ~0).
+/// is solved by secant iteration (for pure HF, v_x − v_mf cancels to ~0).
 
 #include "atomiverse/cpu/scf/g0w0.h"
 
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
-#include <vector>
+#include <utility>
 
-#include <xtensor/containers/xtensor.hpp>
+#include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
-#include "atomiverse/cpu/scf/internal/integrals.h"
-#include "atomiverse/cpu/scf/internal/orbital_hessian.h"
+#include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
@@ -32,65 +32,52 @@ namespace scf {
 namespace {
 
 constexpr double kEta = 1e-8;    ///< Spectral broadening [Hartree].
-constexpr double kQpeTol = 1e-8; ///< Newton residual on ω [Hartree].
+constexpr double kQpeTol = 1e-8; ///< QP residual on ω [Hartree].
 constexpr int kQpeMaxIter = 100;
 
-/// Diagonal correlation self-energy Re Σ_c,p(ω) [Hartree] at real ω.
-double sigma_c_diag(double omega, int p, int n_occ, int n_mo,
-                    const RealVector& eps, const RealVector& Om,
-                    const xt::xtensor<double, 3>& tdm) {
-    // tdm[s, m, p]  (n_exc × n_mo × n_mo stored as [s, first_mo, second_mo]
-    // with second index fixed to the orbital p under consideration).
-    const int n_exc = static_cast<int>(Om.size());
-    double re = 0.0;
-    for (int s = 0; s < n_exc; ++s) {
-        const double Os = Om(static_cast<std::size_t>(s));
-        for (int m = 0; m < n_occ; ++m) {
-            const double t =
-                tdm(static_cast<std::size_t>(s), static_cast<std::size_t>(m),
-                    static_cast<std::size_t>(p));
-            // 1/(ω + Ω_s − ε_m − iη) ; take real part
-            const double den_r = omega + Os - eps(static_cast<std::size_t>(m));
-            const double den2 = den_r * den_r + kEta * kEta;
-            re += (t * t) * den_r / den2;
+/// Solve the diagonal QP equation. RHF exchange cancels exactly against
+/// the exchange part of the mean field.
+bool solve_qp(double ep, std::size_t n_occ, const RealVector& eps,
+              const RealVector& Om, const RealMatrix& tdm, double& root) {
+    const auto residual = [&](double w) {
+        double sigma = 0.0;
+        for (std::size_t s = 0; s < Om.size(); ++s) {
+            for (std::size_t m = 0; m < eps.size(); ++m) {
+                const double d = w + (m < n_occ ? Om(s) : -Om(s)) - eps(m);
+                const double t = tdm(m, s);
+                sigma += t * t * d / (d * d + kEta * kEta);
+            }
         }
-        for (int m = n_occ; m < n_mo; ++m) {
-            const double t =
-                tdm(static_cast<std::size_t>(s), static_cast<std::size_t>(m),
-                    static_cast<std::size_t>(p));
-            const double den_r = omega - Os - eps(static_cast<std::size_t>(m));
-            const double den2 = den_r * den_r + kEta * kEta;
-            re += (t * t) * den_r / den2;
-        }
-    }
-    return re;
-}
+        return w - ep - sigma;
+    };
 
-/// Newton solve of ω − ε_p − (Σ_c(ω) + v_x − v_mf) = 0.
-bool solve_qp(double eps_p, double vx_m_vmf, int p, int n_occ, int n_mo,
-              const RealVector& eps, const RealVector& Om,
-              const xt::xtensor<double, 3>& tdm, double& omega_out) {
-    double w = eps_p;
-    constexpr double kH = 1e-6;
-    for (int it = 0; it < kQpeMaxIter; ++it) {
-        const double sig = sigma_c_diag(w, p, n_occ, n_mo, eps, Om, tdm);
-        const double f = w - eps_p - (sig + vx_m_vmf);
-        if (std::abs(f) < kQpeTol) {
-            omega_out = w;
-            return true;
-        }
-        const double sig_p = sigma_c_diag(w + kH, p, n_occ, n_mo, eps, Om, tdm);
-        const double dsig = (sig_p - sig) / kH;
-        const double df = 1.0 - dsig;
-        if (!(std::abs(df) > 1e-14))
-            return false;
-        w -= f / df;
+    // Near satellite poles finite-difference Newton can select a different
+    // root. Match GWExact's derivative-free scipy.optimize.newton seed and
+    // point ordering, checking the residual even on the last update.
+    double a = ep;
+    double b = ep * (1.0 + 1e-4) + (ep >= 0 ? 1e-4 : -1e-4);
+    double fa = residual(a);
+    double fb = residual(b);
+    if (std::abs(fb) < std::abs(fa)) {
+        std::swap(a, b);
+        std::swap(fa, fb);
     }
-    omega_out = w;
-    return std::abs(
-               w - eps_p
-               - (sigma_c_diag(w, p, n_occ, n_mo, eps, Om, tdm) + vx_m_vmf))
-           < 10.0 * kQpeTol;
+    for (int it = 0; it < kQpeMaxIter; ++it) {
+        if (!std::isfinite(fa) || !std::isfinite(fb) || fa == fb)
+            return false;
+        // Divide by the larger residual to keep the ratio bounded.
+        const bool use_b = std::abs(fb) > std::abs(fa);
+        const double ratio = use_b ? fa / fb : fb / fa;
+        root = ((use_b ? a : b) - ratio * (use_b ? b : a)) / (1.0 - ratio);
+        const double f = residual(root);
+        if (std::abs(root - b) <= kQpeTol && std::abs(f) < kQpeTol)
+            return true;
+        a = b;
+        fa = fb;
+        b = root;
+        fb = f;
+    }
+    return false;
 }
 
 } // namespace
@@ -109,10 +96,6 @@ G0W0Result G0W0<Method>::run() const {
     if (!det.restricted() || det.generalized())
         throw std::runtime_error(
             "G0W0::run: closed-shell RHF reference required (no fallback)");
-
-    const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri_ao =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
 
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix& C = det.coefficients(Spin::alpha);
@@ -138,84 +121,71 @@ G0W0Result G0W0<Method>::run() const {
             "G0W0::run: need at least one occupied and one virtual orbital "
             "(no fallback)");
 
-    // dRPA screening of W (α_hf = 0 Casida matrices).
-    const internal::OrbitalHessian hess{det, eri_ao};
-    if (hess.n_occ() != n_occ || hess.n_virt() != n_vir)
-        throw std::runtime_error("G0W0::run: Hessian occupation mismatch");
-
-    // Shared dRPA Hermitian reduction (α_hf = 0); G0W0 consumes Ω_s + X/Y.
-    const internal::DirectRpaResult rpa =
-        hess.direct_rpa(internal::Channel::singlet, /*alpha_hf=*/0.0);
-    const RealVector& Om = rpa.omega;
-    const RealMatrix& X = rpa.X;
-    const RealMatrix& Y = rpa.Y;
-    const int n_exc = static_cast<int>(Om.size());
-
-    // Full MO ERI (pq|rs) for transition densities and exchange.
-    const xt::xtensor<double, 4> eri = ao2mo_full(eri_ao, C, n_mo);
-
-    // tdm[s,p,q] = Σ_ia √2 (X+Y)_ia^s (ia|pq)
-    // Composite OV index matches OrbitalHessian: a·n_occ + i.
-    const double sqrt2 = std::sqrt(2.0);
-    xt::xtensor<double, 3> tdm = xt::zeros<double>(
-        {static_cast<std::size_t>(n_exc), static_cast<std::size_t>(n_mo),
-         static_cast<std::size_t>(n_mo)});
-    for (int s = 0; s < n_exc; ++s) {
-        for (int a = 0; a < n_vir; ++a) {
-            for (int i = 0; i < n_occ; ++i) {
-                const int ia = a * n_occ + i;
-                const double z = sqrt2
-                                 * (X(static_cast<std::size_t>(s),
-                                      static_cast<std::size_t>(ia))
-                                    + Y(static_cast<std::size_t>(s),
-                                        static_cast<std::size_t>(ia)));
-                const int aa = n_occ + a;
-                for (int p = 0; p < n_mo; ++p)
-                    for (int q = 0; q < n_mo; ++q)
-                        tdm(static_cast<std::size_t>(s),
-                            static_cast<std::size_t>(p),
-                            static_cast<std::size_t>(q)) +=
-                            z
-                            * eri(static_cast<std::size_t>(i),
-                                  static_cast<std::size_t>(aa),
-                                  static_cast<std::size_t>(p),
-                                  static_cast<std::size_t>(q));
-            }
-        }
+    // Coulomb-only singlet Casida reduction (PySCF CasidaTDDFT.gen_vind).
+    // A-B = D is diagonal. Reuse the full MO integrals needed below for
+    // sqrt(D) [D + 4(ia|jb)] sqrt(D), without forming exchange or X-Y.
+    const auto pack = mf.integral_view_();
+    auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo)
+                               : ao2mo_full(pack.eri_working(), C, n_mo);
+    const int nov = n_occ * n_vir;
+    RealVector scale = RealVector::from_shape({std::size_t(nov)});
+    for (int u = 0; u < nov; ++u) {
+        const double gap = eps_raw(n_occ + u % n_vir) - eps_raw(u / n_vir);
+        if (!(gap > 1e-10))
+            throw std::runtime_error("G0W0::run: nonpositive dRPA gap");
+        scale(u) = std::sqrt(gap);
     }
-
-    // PySCF QP equation: ω = ε_p + Re Σ_c(ω) + v_x,p − v_mf,p with
-    // v_mf = veff − J (exchange/XC only) and v_x the HF exchange self-energy.
-    // On a pure HF reference those two cancel analytically (and numerically
-    // to ~1e-15), so the correction is the correlation self-energy alone.
-    // Keep an explicit diagonal residual for audit / future KS G0W0:
-    //   v_x,p = −Σ_i (pi|pi),  v_mf,p = −Σ_i (pi|pi)  ⇒  Δ = 0.
-    RealVector eps = eps_raw;
-    std::vector<double> vx_m_vmf(static_cast<std::size_t>(n_mo), 0.0);
-    for (int p = 0; p < n_mo; ++p) {
-        double vx = 0.0;
-        for (int i = 0; i < n_occ; ++i)
-            vx -= eri(static_cast<std::size_t>(p), static_cast<std::size_t>(i),
-                      static_cast<std::size_t>(p), static_cast<std::size_t>(i));
-        const double vmf = vx; // HF: exchange piece of veff − J
-        vx_m_vmf[static_cast<std::size_t>(p)] = vx - vmf;
+    RealMatrix casida =
+        RealMatrix::from_shape({std::size_t(nov), std::size_t(nov)});
+    for (int v = 0; v < nov; ++v) {
+        for (int u = 0; u <= v; ++u) {
+            const double coupling =
+                eri(u / n_vir, n_occ + u % n_vir, v / n_vir, n_occ + v % n_vir);
+            casida(u, v) = casida(v, u) = 4 * scale(u) * coupling * scale(v);
+        }
+        const double gap = scale(v) * scale(v);
+        casida(v, v) += gap * gap;
+    }
+    auto [Om, modes] = xt::linalg::eigh(casida);
+    // Scale each eigenvector in place to sqrt(2) (X+Y).
+    for (int s = 0; s < nov; ++s) {
+        if (!(Om(s) > 1e-10))
+            throw std::runtime_error("G0W0::run: zero or imaginary dRPA pole");
+        Om(s) = std::sqrt(Om(s));
+        const double norm = std::sqrt(2.0 / Om(s));
+        for (int u = 0; u < nov; ++u)
+            modes(u, s) *= norm * scale(u);
     }
 
     G0W0Result out;
     out.n_occ = n_occ;
-    out.mf_energy_ha.resize(static_cast<std::size_t>(n_mo));
-    out.qp_energy_ha.resize(static_cast<std::size_t>(n_mo));
+    out.mf_energy_ha.assign(eps_raw.begin(), eps_raw.end());
+    out.qp_energy_ha = out.mf_energy_ha;
     out.converged = true;
+    // (ia|pm) = (ia|mp). Contract only m >= p and save each off-diagonal
+    // result in the redundant lower triangle of the MO tensor. Once Casida
+    // is built, its OV index can serve as the pole index in those slots.
+    RealMatrix pairs =
+        RealMatrix::from_shape({std::size_t(n_mo), std::size_t(nov)});
+    RealMatrix tdm =
+        RealMatrix::from_shape({std::size_t(n_mo), std::size_t(nov)});
     for (int p = 0; p < n_mo; ++p) {
-        out.mf_energy_ha[static_cast<std::size_t>(p)] =
-            eps(static_cast<std::size_t>(p));
-        double qp = eps(static_cast<std::size_t>(p));
-        const bool ok = solve_qp(eps(static_cast<std::size_t>(p)),
-                                 vx_m_vmf[static_cast<std::size_t>(p)], p,
-                                 n_occ, n_mo, eps, Om, tdm, qp);
-        if (!ok)
+        for (int u = 0; u < nov; ++u) {
+            const int i = u / n_vir, a = n_occ + u % n_vir;
+            for (int m = 0; m < p; ++m)
+                tdm(m, u) = eri(i, a, p, m);
+            for (int m = p; m < n_mo; ++m)
+                pairs(m, u) = eri(i, a, p, m);
+        }
+        linalg::internal::gemm('N', 'N', n_mo - p, nov, nov, 1.0,
+                               pairs.data() + p, n_mo, modes.data(), nov, 0.0,
+                               tdm.data() + p, n_mo);
+        for (int s = 0; s < nov; ++s)
+            for (int m = p + 1; m < n_mo; ++m)
+                eri(s / n_vir, n_occ + s % n_vir, m, p) = tdm(m, s);
+        if (!solve_qp(eps_raw(p), n_occ, eps_raw, Om, tdm,
+                      out.qp_energy_ha[static_cast<std::size_t>(p)]))
             out.converged = false;
-        out.qp_energy_ha[static_cast<std::size_t>(p)] = qp;
     }
 
     const int homo = n_occ - 1;

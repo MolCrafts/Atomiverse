@@ -41,8 +41,8 @@ class VoronoiVolume {
     /// @param frame System snapshot; positions [Å], orthorhombic box.
     /// @return Per-row cell volumes [Å³] (size = frame nlocal); their sum
     ///         equals the box volume.
-    /// @throws std::invalid_argument on an empty frame, a non-orthorhombic
-    ///         box, or a degenerate (non-positive) box edge.
+    /// @throws std::invalid_argument on an empty frame, a nonfinite position,
+    ///         a non-orthorhombic box, or a non-positive box edge.
     /// @throws std::runtime_error on coincident sites (separation < 1e-6 Å).
     std::vector<double> volumes(const Frame& frame) const;
 };

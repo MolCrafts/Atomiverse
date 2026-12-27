@@ -1,7 +1,58 @@
 # semiempirical/dftb2
 
-One case; every section below is run by `atv_regressions --case semiempirical/dftb2` and keeps its own oracle record.
+## Molecular water NVE
 
+DFTB+ 26.1, mio-1-1. From the repository root, with DFTB+ on PATH and
+SK pointing to the parameter directory, regenerate and replay with
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python tools/tb_oracle/pin_dftb2_bomd.py --sk-dir "$SK" --output regressions/semiempirical/dftb2/bomd.jsonl
+python -m regressions.semiempirical.dftb2.bomd
+```
+
+The comparison client reuses the public water setup with first-order
+ASPC and mixing 0.8. The charge predictor seeds the iterative solve and
+leaves the residual test unchanged. With DFTB+ on PATH, run
+
+```sh
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=4 MKL_NUM_THREADS=4 PYTHONPATH=. python benchmarks/compare/dftb2-bomd-dftbplus/time_md.py --sk-dir "$SK" --waters 128
+```
+
+Each pair times nine full states including the initial force evaluation
+on a finite cluster of waters spaced 3.2 Å apart. The CPU clock covers
+MD calls and Frame reads. The DFTB+ clock covers process startup, solver
+and trajectory output. Input generation and postprocessing are excluded.
+
+The first line of the pin identifies the ordered parameter files and both inputs under
+`tools/tb_oracle/inputs/dftbplus` (h2o_mio_bomd/dftb_in.hsd and
+h2o_mio_scc/geo.gen). The processed deck retains the masses, velocities,
+KeepStationary=No and no thermostat. Zero kelvin prints as a Fermi floor
+of 1e-8 Ha, negligible for the closed shell. See DFTB+ tag 26.1,
+src/dftbp/md/velocityverlet.F90 (VelocityVerlet_next) and
+dftbplus/main.F90 (processScc, getGradients, getNextMdStep).
+Match md.out MD step to geo_end.xyz MD iter, including zero and the last
+full velocity. Use Potential Energy, MD Kinetic Energy and Total MD Energy
+in Hartree times 27.211386245988. Skip the XYZ population column.
+
+### Absolute bounds fixed from the reference
+
+Over 0.8 fs at 0.1, 0.05 and 0.025 fs, tightening 1e-10 to 1e-12 e
+and repeating gave maximum printed changes of zero in position and
+energies and one last digit in velocity and force. Allow half a printed
+unit (5e-9 XYZ or 5e-11 Ha) plus twice that observed change per
+observable, uniformly over components. Inputs are exact at printed
+precision. For conversion and propagation use the following conservative
+additional budgets. A relative 1e-7 length allowance spans Bohr values
+0.529177210903 to 0.529177249 Å. At 1 Å and a local stiffness scale of
+100 eV/Å² (the reference changes about 0.1 eV/Å in 0.002 Å), allow
+1e-5 eV/Å. With acceleration factor below 9700 for H, over 0.0008 ps
+this gives 8e-5 Å/ps and 3.2e-8 Å including 1 ppm mass/time conversion
+on forces below 0.41 eV/Å. Allow 3e-7 eV for potential (three bonds,
+below 0.5 eV/Å), 3e-7 eV for kinetic (first variation of mv²/2 at
+the printed velocities) and their sum for total. Separately check the
+endpoint total drift to 5e-9 eV including two energy roundings.
+DFTB+ drifts are −644, −161 and −40 times 1e-10 Ha, well resolved.
+Require successive absolute drift ratios between 3.5 and 4.5.
 
 ## H2O SCC-DFTB2 (mio-1-1 static SK)
 
@@ -40,15 +91,8 @@ Same twin as `tools/tb_oracle/inputs/dftbplus/h2o_mio_scc/`.
 | Quantity | Value | Source |
 | -------- | ----- | ------ |
 | Total energy (DFTB+) | **−110.9590 eV** (−4.0776668457 Ha) | DFTB+ 24.1, re-run 2026-07-29 |
-| ATV absolute tol | **0.05 eV** | covers residual ~0.037 eV |
+| ATV absolute tol | **1e-4 eV** | against −110.9589675208 eV |
 | Force vs FD | **1×10⁻⁵ eV/Å** | analytic SCC gradient |
-
-### Residual vs DFTB+ (~0.037 eV)
-
-Order-of-magnitude and sign match after real mio tables (sketch era was
-~−94.5 eV). Remaining meV-scale gap is under investigation (single-shell
-Hubbard U from Us vs DFTB+ shell handling, mixer, onsite SPE). H₂ still
-matches DFTB+ to ~1e-8 eV (`dftb2-dftbplus-energy-pin`).
 
 ### Re-run oracle
 
@@ -1311,3 +1355,82 @@ externally pinned water. Energy, charges and every force component must agree
 within 1e-10 in their native eV, e and eV/Å units. Unsupported-element rejection
 must leave the method retryable. These are internal consistency checks that
 supplement the unchanged DFTB+ oracle; they are not new external evidence.
+
+## Polar multi-k SCC-DFTB2
+
+DFTB+ 26.1 (conda nompi 101), mio-1-1, neutral restricted water in the
+24-atom 7 Å cube of `dftb2-ewald-gamma`. The processed input selects
+Relatively Robust diagonalization and the banner reports six Anderson
+vectors. Both calculations start from neutral atoms with mixing 0.3,
+200 iterations at most and SCC and Ewald tolerances of 1e-11. No D3 or
+third-order term enters. The three fractional x coordinates are −1/3, 0,
+1/3 with equal weights. At zero temperature each point has 32 occupied
+bands. The highest occupied and lowest empty levels over the entire mesh
+are −0.264175354232343 and 0.332203636659019 Ha.
+
+Run from the repository root with DFTB+ on PATH, `MIO` set to the
+mio-1-1 directory and `TMPDIR` set to a writable scratch directory.
+
+```sh
+I=tools/tb_oracle/inputs/dftbplus
+R=regressions/semiempirical/dftb2
+python tools/tb_oracle/pin_dftb2_k.py --executable "$(command -v dftb+)" \
+  --sk-dir "$MIO" --input "$I/dftb2-kpoints/polar.hsd" \
+  --geometry "$I/dftb2-ewald-gamma/geo.gen" --scratch "$TMPDIR" \
+  --output "$R/dftb2-k-pin.json"
+python "$R/dftb2_k.py"
+```
+
+The [tagged pin](dftb2-k-pin.json) records input and ordered SKF hashes,
+forces in atom-major xyz triples and the full column-major stress tensor
+in native and electronic units. Conversion uses 27.211386245988 eV/Ha
+and 0.529177210903 Å/bohr. Regenerating the tables in scratch with
+`tools/gen_dftb_mio_tables.py` reproduced both checked-in headers.
+
+| DFTB+ output | Ha |
+| --- | ---: |
+| results.tag mermin_energy (zero temperature) | −32.6358422295459 |
+| detailed.out Energy SCC | 0.1379630988 |
+| detailed.out Repulsive energy | 0.6186556656 |
+
+The total is −888.0665083712996 eV. Absolute bounds are 1e-6 eV for
+both public solves, 1e-5 eV/Å per force and 1e-5 eV/Å³ per stress entry.
+The SCC and repulsive diagnostics use 1e-3 eV. Require max |Δq| above
+0.1 e and SCC residual at most 1e-11 e. Compare all entries for folded
+and full meshes within 1e-10 in their respective units, and repeat with
+the real-space cutoff raised from 10 to 14 Å within 1e-7.
+Γ alone and a DFTB+ mesh with weights (1/4, 1/2, 1/4) must miss the
+energy bound. The latter gives −888.0647309533357 eV.
+
+At fixed fractional coordinates and k points, differentiate the two DFTB+
+energy pairs at h = ±1e-4 using −[E(h)−E(−h)]/(2hΩ). Simple xy shear
+adds hy to x. Symmetric shear adds hy/2 to x and hx/2 to y. Both recover
+the printed xy stress (0.00016365765 eV/Å³) within the stress bound.
+The analytic kernel varies xy and yx together by the full step, so its
+combined bond, self-image and Ewald derivative needs a factor of 1/2
+for shear only.
+
+DFTB+ 26.1 source under `src/dftbp` uses `readKPoints` in
+`dftbplus/parser.F90`, `unpackHS_cmplx_kpts` in `dftb/sparse2dense.F90`,
+`getDensityMatrix_cmplx` and `getEDensityMatrix_cmplx` in
+`dftb/densitymatrix.F90`, and `addStress` in `dftb/coulomb.F90`.
+For each k, Atomiverse tests that S − 1e-12 I is positive definite and
+caches the Cholesky factor of the unshifted overlap S = LL†. LAPACK
+ZHEGST reduces H to L⁻¹ H L⁻†. For its eigenvectors Y, solving L†C = Y
+gives HC = SC diag(ε) and C†SC = I without forming an inverse or
+diagonalizing S. The restricted occupied columns
+give P = 2CC† and W = 2C diag(ε) C†. BLAS forms these products.
+Only diag(PS) enters the Mulliken populations, so contracting rows with
+conjugated overlap rows takes quadratic work. Diagonalization remains
+cubic per k and iteration, with quadratic storage per k.
+As in the restricted Γ solve, the restricted mesh retains the eigenpairs
+that produced the accepted Mulliken populations. The band sum and Pulay
+density W use those eigenpairs, so P, W and the reported charges all
+describe the same iterate. This saves one diagonalization per k after
+convergence without changing the charge residual or mixing rule.
+
+The CPU Anderson mixer divides its residual Gram block by the largest
+absolute entry before solving the constrained Pulay system. This positive
+scalar leaves the minimum of the squared residual under Σ c = 1 unchanged.
+It keeps the pivot test relative to the residual scale as charges converge.
+The SCC stopping decision still uses the original charge residual in e.
