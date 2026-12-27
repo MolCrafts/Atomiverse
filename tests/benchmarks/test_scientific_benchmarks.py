@@ -265,6 +265,12 @@ def test_roadmap_command_updates_only_the_evidence_block(tmp_path, monkeypatch):
     assert cli.main() == 0
 
 
+def test_catalog_maps_every_method_row():
+    from benchmarks import __main__ as cli
+
+    assert cli.catalog_check(cli.methods())["capabilities"]
+
+
 @pytest.mark.parametrize("text", ["rows = [", 'chapter = "dft.md"\n'])
 def test_catalog_error_names_the_capability_file(text, tmp_path, monkeypatch):
     from benchmarks import __main__ as cli
