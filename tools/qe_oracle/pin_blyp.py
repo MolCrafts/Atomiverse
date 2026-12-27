@@ -22,14 +22,18 @@ def main():
     for (row, _), (control, _) in zip(cases[::2], cases[1::2], strict=True):
         deck = (ROOT / row.model["oracle_input"]).read_text()
         pbe = (ROOT / control.model["oracle_input"]).read_text()
-        if (deck != pbe.replace("input_dft='pbe'", "input_dft='blyp'")
-                or row.model["oracle_assets"] != control.model["oracle_assets"]):
+        if (
+            deck != pbe.replace("input_dft='pbe'", "input_dft='blyp'")
+            or row.model["oracle_assets"] != control.model["oracle_assets"]
+        ):
             raise ValueError(f"{row.id}: mismatched PBE control")
     records = []
     for row, system in [*cases, bulk_silicon(32, "blyp")]:
         settings = deck_settings(row, system)
         (qe,) = (p for p in row.participants if p.id == "qe.cpu")
-        result = oracle_adapter(row, system, qe, int(os.environ["OMP_NUM_THREADS"]))()
+        result = oracle_adapter(
+            row, system, qe, int(os.environ["OMP_NUM_THREADS"]), population=True
+        )()
         meta = result["metadata"]
         del meta["binary_path"], meta["requested_threads"]
         if (
@@ -39,7 +43,9 @@ def main():
             or result["observables"]["electrons"] != row.model["expected_electrons"]
         ):
             raise ValueError(f"{row.id}: unexpected QE settings {meta}")
-        line = json.dumps(dict(case=row.id, settings=settings, **result), allow_nan=False)
+        line = json.dumps(
+            dict(case=row.id, settings=settings, **result), allow_nan=False
+        )
         print(line, flush=True)
         records.append(line)
     args.output.write_text("\n".join(records) + "\n")

@@ -610,7 +610,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     return run
 
 
-def oracle_adapter(row: Row, system: System, participant: Participant, threads: int):
+def oracle_adapter(
+    row: Row, system: System, participant: Participant, threads: int, *, population=False
+):
     from benchmarks.periodic.cases import ROOT
 
     qe = participant.engine == "qe"
@@ -668,7 +670,7 @@ def oracle_adapter(row: Row, system: System, participant: Participant, threads: 
             details["xc"] = check_qe_xc(output, model["xc"])
             version, observables = qe_observables(
                 output, system, fermi_dirac=model["fermi_dirac"],
-                population=model["xc"] in QE_LOCAL_XC or model["xc"] in {"BLYP", "PBE"},
+                population=model["xc"] in QE_LOCAL_XC or population,
                 metadata=details,
             )
             details["iterations"] = int(_required(

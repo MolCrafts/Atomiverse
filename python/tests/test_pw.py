@@ -260,8 +260,11 @@ class TestPwKnobDefaults:
         assert pw.qe_pw92
         with pytest.raises(AttributeError):
             pw.qe_pw92 = False
-        with pytest.raises(ValueError, match="qe_pw92"):
-            PW(**args, xc="LSDA", qe_pw92=True)
+        blyp = PW(**args, xc="BLYP")
+        assert blyp.xc == "BLYP" and not blyp.qe_pw92
+        for name in ("LSDA", "BLYP"):
+            with pytest.raises(ValueError, match="qe_pw92"):
+                PW(**args, xc=name, qe_pw92=True)
 
     def test_spin_defaults_to_restricted(self) -> None:
         """Default is restricted, multiplicity 1 (pw_solver.h:126,130)."""

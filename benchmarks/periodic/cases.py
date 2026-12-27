@@ -430,7 +430,12 @@ def method_spec(method: str) -> Method:
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
                     label=f"{method.upper()} {system.label} / {xc}{weight_label}{grid_label}",
-                    capability="dft.pw.blyp" if xc == "BLYP" else "dft.gpw.plus-u" if plus_u else "dft.pw.pz81" if local_pw else f"dft.{method}.periodic",
+                    capability=(
+                        "dft.pw.blyp" if xc == "BLYP"
+                        else "dft.gpw.plus-u" if plus_u
+                        else "dft.pw.pz81" if local_pw
+                        else f"dft.{method}.periodic"
+                    ),
                     task="energy_forces" if plus_u else "energy_forces_stress",
                     model={
                         "method": method,
