@@ -15,6 +15,17 @@ for method in adc2 adc2x; do
     python tools/pyscf_oracle/pin_scf.py "$method" --geom h2co-stretched --basis sto-3g \
         --cart --charge 0 --spin 0 --nstates 4 --conv-tol 1e-12
 done
+python tools/pyscf_oracle/pin_scf.py adc2 --geom h2co-short --basis sto-3g \
+    --cart --nstates 8 --conv-tol 1e-12
+# Retain small independent Davidson directions in the extended searches.
+export PYSCF_CONFIG_FILE=$(mktemp)
+echo 'lib_linalg_helper_davidson_lindep = 1e-28' > "$PYSCF_CONFIG_FILE"
+for request in h2co-short:12 h2co:32; do
+    python tools/pyscf_oracle/pin_scf.py adc2x --geom "${request%:*}" --basis sto-3g --cart \
+        --nstates "${request#*:}" --conv-tol 1e-12
+done
+rm "$PYSCF_CONFIG_FILE"
+unset PYSCF_CONFIG_FILE
 python regressions/scf/adc/ee_adc2.py
 ```
 
@@ -39,12 +50,23 @@ of −112.353990369522 and −0.117214030417 Ha respectively.
 
 For `h2co-stretched`, only the oxygen z coordinate changes to 1.30 Å.
 PySCF 2.15.1 gives RHF −112.342107380222 Ha and MP2 correlation
-−0.132132374753 Ha. The last two records give the four ordered roots
+−0.132132374753 Ha. Records five and six give the four ordered roots
 for each method. Check requests for one through four states against
 these spectra with the same tolerances. In particular, ADC(2)-x must
 return 2.208710689, 8.394659416 and 10.172424599 eV within tolerance
 when asked for three states. Previously that request exhausted the
 iteration budget even though the four-state request converged.
+
+For `h2co-short`, move oxygen to z = 1.15 Å. The third roots from
+PySCF 2.15.1 are 14.458243684 eV and 12.352655992 eV. Check every
+prefix through eight and twelve roots respectively. The eight-root
+PySCF ADC(2)-x search missed S8 and returned 17.178881300 eV.
+Its twelve-root search resolves both S8 (17.146656126 eV) and S9
+(17.178882514 eV). The last record covers the 1.21 Å geometry with
+32 ADC(2)-x roots. Compare both 16 and 32 states against this spectrum,
+including S16 (19.968631899 eV) and S32 (26.100886920 eV). The extended
+searches use a smaller linear dependence cutoff because PySCF reported
+unconverged roots at its default. All energy and residual tolerances stand.
 
 ### Multi-root Davidson restart
 

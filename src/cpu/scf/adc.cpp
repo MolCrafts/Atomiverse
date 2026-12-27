@@ -27,7 +27,6 @@
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/views/xview.hpp>
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -537,12 +536,7 @@ void matvec_(const xt::xtensor<double, 2>& Mss, const MoBlocks& bl,
     }
 }
 
-/// Dense non-symmetric eigenproblem for the Davidson-projected subspace.
-/// NOTE: kept as a local extern "C" binding because the ADC Davidson path
-/// (davidson_adc_ / ea_adc2 projected solves) still calls dgeev with right
-/// eigenvectors inline — those uses are out of scope for scf-review-01, which
-/// only hoists the eigenvalue-only `dgeev_real_sorted_` below onto the shared
-/// `linalg::eig_nonsymmetric`.
+// EA still calls LAPACK directly for its projected solve.
 extern "C" void dgeev_(const char* jobvl, const char* jobvr, const int* n,
                        double* a, const int* lda, double* wr, double* wi,
                        double* vl, const int* ldvl, double* vr, const int* ldvr,
@@ -690,34 +684,16 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             W.push_back(std::move(s));
         }
         const int m = static_cast<int>(V.size());
-        // Project directly into the column-major buffer overwritten by dgeev.
-        std::vector<double> A(static_cast<std::size_t>(m * m));
+        // Project M onto the orthonormal basis, A = Vᵀ W.
+        auto A = linalg::RealMatrix::from_shape(
+            {static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
         for (int i = 0; i < m; ++i)
-            for (int j = 0; j < m; ++j) {
-                double d = 0.0;
-                for (int p = 0; p < dim; ++p)
-                    d += V[static_cast<std::size_t>(i)]
-                          [static_cast<std::size_t>(p)]
-                         * W[static_cast<std::size_t>(j)]
-                            [static_cast<std::size_t>(p)];
-                A[static_cast<std::size_t>(i + j * m)] = d;
-            }
-        std::vector<double> wr(static_cast<std::size_t>(m));
-        std::vector<double> wi(static_cast<std::size_t>(m));
-        std::vector<double> vr(static_cast<std::size_t>(m * m));
-        std::vector<double> vl(1);
-        char jobvl = 'N', jobvr = 'V';
-        int ldvl = 1, ldvr = m, info = 0, lwork = -1;
-        double wkopt = 0.0;
-        dgeev_(&jobvl, &jobvr, &m, A.data(), &m, wr.data(), wi.data(),
-               vl.data(), &ldvl, vr.data(), &ldvr, &wkopt, &lwork, &info);
-        lwork = static_cast<int>(wkopt);
-        std::vector<double> work(static_cast<std::size_t>(lwork));
-        dgeev_(&jobvl, &jobvr, &m, A.data(), &m, wr.data(), wi.data(),
-               vl.data(), &ldvl, vr.data(), &ldvr, work.data(), &lwork, &info);
-        if (info != 0)
-            throw std::runtime_error(std::string(api)
-                                     + ": Davidson projected dgeev failed");
+            for (int j = 0; j < m; ++j)
+                A(i, j) = std::inner_product(V[i].begin(), V[i].end(),
+                                             W[j].begin(), 0.0);
+        linalg::RealVector wr, wi;
+        linalg::RealMatrix vr;
+        linalg::eig_nonsymmetric(A, wr, wi, &vr, api);
 
         // Sort real Ritz pairs
         std::vector<int> idx;
@@ -749,8 +725,7 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             std::vector<double> x(static_cast<std::size_t>(dim), 0.0);
             std::vector<double> Mx(static_cast<std::size_t>(dim), 0.0);
             for (int j = 0; j < m; ++j) {
-                const double c =
-                    vr[static_cast<std::size_t>(j + k * m)]; // col k
+                const double c = vr(j, k);
                 for (int p = 0; p < dim; ++p) {
                     x[static_cast<std::size_t>(p)] +=
                         c
@@ -790,8 +765,6 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             residuals.push_back(std::move(res));
         }
         if (residuals.empty()) {
-            ATV_DEBUG_CAT("scf", "{} Davidson iterations={} roots={}", api,
-                          cycle + 1, requested);
             roots.resize(static_cast<std::size_t>(requested));
             return roots;
         }

@@ -18,6 +18,9 @@ assert [(pin["geom"], pin["method"], pin["nstates"]) for pin in pins] == [
     ("h2co", "adc2x", 6),
     ("h2co-stretched", "adc2", 4),
     ("h2co-stretched", "adc2x", 4),
+    ("h2co-short", "adc2", 8),
+    ("h2co-short", "adc2x", 12),
+    ("h2co", "adc2x", 32),
 ]
 # Preserve the original short runs as diagnostics, including the skipped S3.
 for pin, archived in zip(
@@ -33,7 +36,7 @@ for pin, archived in zip(
         [pin["s1_ev"], *pin["excitation_ha"][1:]], archived, atol=1e-10, rtol=0
     )
 for pin in pins[2:]:
-    distance = 1.21 if pin["geom"] == "h2co" else 1.30
+    distance = {"h2co": 1.21, "h2co-stretched": 1.30, "h2co-short": 1.15}[pin["geom"]]
     frame = molpy.Frame()
     atoms = molpy.Block()
     atoms.insert("x", np.zeros(4))
@@ -56,7 +59,9 @@ for pin in pins[2:]:
         assert abs(rhf.energy() + 112.353990369522) <= 1e-6
     assert pin["converged"] and pin["adc_converged"]
     solve = getattr(adc, pin["method"])
-    for n in range(1, pin["nstates"] + 1):
+    # Exercise the half and full singles count against the same wide search.
+    counts = (16, 32) if pin["nstates"] == 32 else range(1, pin["nstates"] + 1)
+    for n in counts:
         result = solve(n_states=n)
         roots = np.array(result.energy_ev)
         assert roots.shape == (n,) and np.isfinite(roots).all()

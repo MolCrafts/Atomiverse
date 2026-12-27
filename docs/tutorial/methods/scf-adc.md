@@ -62,6 +62,9 @@ includes first-order interactions between double excitations.
 To try a stretched C–O bond, change `1.21` to `1.30` in the z coordinates
 and rerun the example. The three ADC(2)-x energies are approximately
 2.209, 8.395 and 10.172 eV. With `n_states=4` the next energy is 10.247 eV.
+At a shorter C–O distance of 1.15 Å, the third and fourth ADC(2)-x
+states lie only 0.00168 eV apart. Compare `adc.adc2x(3).energy_ev` with
+`adc.adc2x(8).energy_ev[:3]` after rerunning RHF at that distance.
 Both methods use neighbouring states to resolve close levels. Only the
 requested states must meet the Davidson residual threshold of 1e-8.
 
