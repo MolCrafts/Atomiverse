@@ -147,11 +147,15 @@ molpy and the benchmark dependencies, with QE 7.6 `pw.x` on PATH.
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
 python -m benchmarks.periodic.pw_python
 python -m benchmarks.periodic.pw_python --bulk
+python -m benchmarks.periodic.pw_python --bulk 32
 ```
 
 The first command selects the seven `dft.pw.periodic` catalogue rows. The
 second measures a separate 16-atom displaced diamond cell with 40 bands.
-Both use the explicit QE grids. For collinear spin calculations, QE uses
+The third repeats that cell along y with 80 bands. It currently fails
+the energy check because native PW and QE use different PW92 coefficients.
+The client stops before timing if the independent energy check fails.
+All three commands use the explicit QE grids. For collinear spin calculations, QE uses
 two channels (`nspin=2`). The initial electron imbalance sets the PW
 multiplicity (imbalance plus one) and QE starting magnetization (imbalance
 divided by the electron count). The native campaign retains its own grid

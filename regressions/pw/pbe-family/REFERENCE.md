@@ -692,13 +692,14 @@ derivative follow `PW/src/gradcorr.f90` and `PW/src/stres_gradcorr.f90`.
 ## Public Python PW
 
 Regenerate the seven [catalogue pins](qe-periodic-python.jsonl) and the
-separate [Si₁₆ pin](qe-si16.jsonl) from the repository root with QE 7.6
+separate [Si₁₆](qe-si16.jsonl) and [Si₃₂](qe-si32.jsonl) pins from the repository root with QE 7.6
 `pw.x` on PATH and the Python benchmark dependencies installed.
 
 ```bash
 export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
 python -m tools.pw_oracle.periodic > regressions/pw/pbe-family/qe-periodic-python.jsonl
 python -m tools.pw_oracle.periodic --bulk > regressions/pw/pbe-family/qe-si16.jsonl
+python -m tools.pw_oracle.periodic --bulk 32 > regressions/pw/pbe-family/qe-si32.jsonl
 ```
 
 The six Si₂ and H₃ inputs above, the
@@ -706,7 +707,11 @@ The six Si₂ and H₃ inputs above, the
 and [displaced diamond](qe-inputs/si2-rks-pbesol/si16.in) specify Γ and
 equal smooth and dense FFT grids. Si₁₆ doubles a conventional 5.43 Å
 diamond cell along x and displaces one atom by 0.08 Å. It uses 64 electrons,
-40 bands and an 80 × 40 × 40 grid. Water has four fixed bands, the H₃
+40 bands and an 80 × 40 × 40 grid. [Si₃₂](qe-inputs/si2-rks-pbesol/si32.in)
+replicates this displaced cell along y, with 128 electrons, 80 bands and an
+80 × 80 × 40 grid. QE 7.6 prints a total energy of −250.20968539 Ry.
+The same absolute energy limit of 1e-5 Ha applies to the entire cell.
+Water has four fixed bands, the H₃
 hydrogen potential and `tests/data/pw/O_ONCV_PBE-1.2.upf`. The deck lists
 O first while the positions are H, O, H. Providers match by atomic number.
 The H and Si GTH files match the local radii and coefficients and the Si
