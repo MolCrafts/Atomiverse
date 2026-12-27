@@ -610,6 +610,12 @@ void bind_pw(nb::module_& m) {
             "n_elec_occ", [](const PWResult& r) { return r.n_elec_occ; },
             "Electron count sum(w f) recovered from the occupations of the "
             "last iteration, including fixed occupations.")
+        .def_ro("n_dn", &PWResult::n_dn,
+                "Spin-down electrons, fixed beta count for fixed spin, half "
+                "the total if restricted.")
+        .def_ro("scf_occupations", &PWResult::scf_occupations,
+                "Unweighted last SCF occupations in spin, k, band order for "
+                "smeared collinear runs. Empty otherwise.")
         .def_prop_ro(
             "e_entropy", [](const PWResult& r) { return r.e_entropy; },
             "The -TS term [Ry] already included in `energy`. Nonzero only "

@@ -78,7 +78,10 @@ struct PWResult {
     double magnetization = 0;
     double e_fermi = 0;    ///< Fermi level [Ry] (0 if fixed occupations).
     double n_elec_occ = 0; ///< \(\sum w f\) after last iteration.
-    double e_entropy = 0;  ///< \(-TS\) contribution included in energy [Ry].
+    double n_dn = 0; ///< Spin-down electrons (half the count if restricted).
+    std::vector<double>
+        scf_occupations; ///< Last smeared collinear SCF, spin/k/band order, unweighted. Empty otherwise.
+    double e_entropy = 0; ///< \(-TS\) contribution included in energy [Ry].
     /// @brief Total Monkhorst–Pack k-points of this run (`k_mesh`³ set).
     int n_kpts = 0;
     /// @brief k-points owned by THIS rank under the round-robin MPI

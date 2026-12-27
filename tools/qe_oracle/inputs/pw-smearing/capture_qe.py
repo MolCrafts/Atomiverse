@@ -180,3 +180,23 @@ print(
     len(spectra),
     "spectra from actual QE routines",
 )
+
+tails = [line.split()[1:] for line in result.stdout.splitlines() if line.startswith("TAIL ")]
+sums = [line.split()[1:] for line in result.stdout.splitlines() if line.startswith("SUM ")]
+if len(tails) != 16 or len(sums) != 2:
+    raise RuntimeError("incomplete QE MP1 tails")
+lines = [
+    header[0],
+    "#pragma once",
+    "namespace qe_mp1 {",
+    "struct Point { double x, weight, occupation, entropy; };",
+    "inline constexpr Point points[][8] = {",
+]
+for start in (0, 8):
+    lines.append("{")
+    lines.extend("{" + ", ".join(row) + "}," for row in tails[start : start + 8])
+    lines.append("},")
+lines.extend(["};", "inline constexpr double sums[][2] = {"])
+lines.extend("{" + ", ".join(row) + "}," for row in sums)
+lines.extend(["};", "} // namespace qe_mp1", ""])
+args.header.with_name("pw_mp1_qe_pins.h").write_text("\n".join(lines))

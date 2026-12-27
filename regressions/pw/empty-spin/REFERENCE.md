@@ -165,17 +165,27 @@ presence of each occupation sign against the pin. The separate Python
 client checks public observables only. A passing public energy cannot
 certify the sign of an exponentially small occupation.
 
-## Signed MP1 forces and frozen bands
+## Extreme MP1 tails
 
-For x = (ε−μ)/σ, QE 7.6 `Modules/wgauss.f90` and `Modules/w1gauss.f90`
-use g = exp(−min(x², 200))/√π. The spin weight is ½ erfc(x) − xg/2
-and the entropy contribution to −σS uses S = (1−2x²)g/4. At x ≥ √200
-the erfc term is zero. At x ≤ −√200 it contributes one. The shared
-electronic search finds μ for both spin spectra. The collinear PW MP1
-fill corrects the remote occupations and weighted entropy in one linear
-pass and checks the weighted count to 1e−7 electrons. The correction is
-far below the search tolerance on these decks. The shared law used by
-other methods and higher MP orders is unchanged.
+Collapsed H₂ solutions do not qualify. At .002 Ry on the mesh, QE 7.6
+gives minority populations of −6.33629430860281e−85 for PBE H,
+−6.7404011627099e−85 for PBEsol H and −8.80836972966704e−85 for PBE H₂.
+Use `replay.py` for the direct SCF population, electron count, entropy energy
+and unweighted occupations. The printed QE entropy contribution rounds to
+zero here. The absolute entropy-energy limit is 2e−5 Ry (the free-energy
+limit in Ry). Check every minority occupation sign alongside the absolute
+occupation gate. The independent final-band witness remains `check.py`.
+
+For x = (ε − μ)/σ, QE 7.6 `wgauss(-x,1)` and `-w1gauss(-x,1)` reduce to
+f = G − xg/2 and s = (1/4 − x²/2)g, with g = exp(−min(200,x²))/√π.
+G is erfc(x)/2 strictly below √200 and zero otherwise. One linear pass
+computes both terms after the shared chemical-potential search, weighting
+each spin orbital once for N and −σΣws. The count must agree within 1e−10.
+Only collinear PW MP1 uses this convention. The shared mathematical law
+keeps its exact empty tail. See the [routine pins](../../../tools/qe_oracle/inputs/pw-smearing/README.md)
+for comparisons at identical x, independent of SCF and μ differences.
+
+## Signed MP1 forces and frozen bands
 
 As in QE's `PW/src/c_bands.f90` and `KS_Solvers/Davidson/cegterg.f90`,
 each spin and k point has its own trial space. The frozen solve rebuilds
