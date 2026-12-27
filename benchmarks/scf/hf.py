@@ -679,6 +679,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             mf.level_shift = row.model["level_shift"]
             mf.chkfile = None
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
+        oracle_controls = ("init_guess_breaksym", "direct_scf_tol", "max_memory")
+        for field in oracle_controls:
+            if field in row.model:
+                setattr(mf, field, row.model[field])
         if system.id == "h2_broken":
             mf.init_guess_breaksym = "mix"
         correlation = None
@@ -901,6 +905,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
+            for field in oracle_controls:
+                if field in row.model:
+                    settings[field] = getattr(mf, field)
             if row.task == "polarizability":
                 settings["max_step_difference"] = sensitivity
             if row.model.get("x2c"):

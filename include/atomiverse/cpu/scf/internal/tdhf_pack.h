@@ -5,7 +5,8 @@
 ///
 /// TDA (Hirata & Head-Gordon 1999, DOI 10.1016/S0009-2614(99)01149-5):
 /// drop B and solve the Hermitian A X = ω X (CIS on an HF reference), with
-/// A·v = ½(σ₊(v) + σ₋(v)) assembled from the kernel's two σ products.
+/// A·V contracted directly on each block of new trial vectors. Thick
+/// restart rotates the retained Ritz vectors and cached products together.
 ///
 /// TDHF/RPA (Dreuw & Head-Gordon 2005, DOI 10.1021/cr0505627; Szabo &
 /// Ostlund §7): [[A,B],[−B,−A]](X;Y) = ω(X;Y), solved for real orbitals via
@@ -15,7 +16,7 @@
 /// block (triplet instability ⇒ imaginary ω) and throws — no fallback.
 ///
 /// Small rotation spaces and full RPA spectra solve densely. Other requests
-/// run a deterministic matrix-free Davidson over σ± products only (the RPA
+/// run a deterministic matrix-free Davidson (the RPA
 /// path is the reduced-subspace scheme of Stratmann, Scuseria & Frisch,
 /// J. Chem. Phys. 109, 8218 (1998), DOI 10.1063/1.477483: (A−B) is
 /// eigen-decomposed only in the m-dimensional subspace).

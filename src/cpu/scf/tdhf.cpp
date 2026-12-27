@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -67,7 +68,7 @@ constexpr double kDavidsonResTol = 1e-9;
 /// Davidson expansion-vector survival threshold after orthogonalization.
 constexpr double kNewDirTol = 1e-10;
 
-double vdot(const RealVector& a, const RealVector& b) {
+double vdot(const auto& a, const auto& b) {
     double s = 0.0;
     for (std::size_t r = 0; r < a.size(); ++r)
         s += a(r) * b(r);
@@ -76,9 +77,9 @@ double vdot(const RealVector& a, const RealVector& b) {
 
 /// Two modified-Gram-Schmidt passes of t against the orthonormal set V;
 /// returns the surviving norm (0 ⇒ no new direction) and normalizes t.
-double orthonormalize_against(RealVector& t, const std::vector<RealVector>& V) {
+double orthonormalize_against(RealVector& t, auto&& V) {
     for (int pass = 0; pass < 2; ++pass)
-        for (const RealVector& v : V) {
+        for (const auto& v : V) {
             const double proj = vdot(v, t);
             for (std::size_t r = 0; r < t.size(); ++r)
                 t(r) -= proj * v(r);
@@ -270,6 +271,9 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     // near-degenerate frontier. With neither Coulomb nor exchange the
     // triplet diagonal is exactly the independent-particle gap.
     const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.0);
+    for (int r = 0; r < n; ++r)
+        if (!std::isfinite(gaps(r)) || !std::isfinite(diag(r)))
+            throw std::runtime_error("TDHFPack::tda: nonfinite diagonal");
     const double cutoff = gaps(seed_indices(gaps, k).back()) + 1e-3; // Ha
     // Interactions can push a frontier excitation above an uncoupled
     // state outside the gap window. Seed both sectors exactly once.
@@ -278,128 +282,136 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
         seeds(idx) = true;
     const int max_iter = 300;
 
-    std::vector<RealVector> V, W; // orthonormal subspace and A·V products
-    auto append = [&](RealVector&& direction) {
-        RealVector y = hessian_.sigma_A(direction, ch_, alpha_hf_);
-        if (fxc_)
-            y += fxc_->apply(direction);
-        W.push_back(std::move(y));
-        V.push_back(std::move(direction));
-    };
-    for (int idx = 0; idx < n; ++idx) {
-        if (!seeds(idx))
-            continue;
-        RealVector b = xt::zeros<double>({static_cast<std::size_t>(n)});
-        b(idx) = 1.0;
-        append(std::move(b));
-    }
+    using linalg::internal::gemm;
+    const int seed_count = std::count(seeds.begin(), seeds.end(), true);
+    const int cap = std::min(n, std::max(60, seed_count + 11 * k));
+    const int guards =
+        cap < n ? std::min(cap - k, std::max(2 * k, cap / 4)) : k;
+    RealMatrix V = xt::zeros<double>({n, cap}), W = xt::empty<double>({n, cap});
+    RealMatrix projected = xt::zeros<double>({cap, cap});
+    RealMatrix X = xt::empty<double>({n, guards}),
+               AX = xt::empty<double>({n, guards});
+    std::vector<double> norms(k);
+    int m = 0, first = 0;
+    for (int r = 0; r < n; ++r)
+        if (seeds(r))
+            V(r, m++) = 1.0;
 
-    const int max_subspace =
-        std::min(n, std::max(60, static_cast<int>(V.size()) + 11 * k));
     for (int iter = 0; iter < max_iter; ++iter) {
-        const int m = static_cast<int>(V.size());
-        RealMatrix H = xt::zeros<double>(
-            {static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
-        for (int p = 0; p < m; ++p)
-            for (int q = p; q < m; ++q) {
-                const double s = 0.5
-                                 * (vdot(V[static_cast<std::size_t>(p)],
-                                         W[static_cast<std::size_t>(q)])
-                                    + vdot(V[static_cast<std::size_t>(q)],
-                                           W[static_cast<std::size_t>(p)]));
-                H(p, q) = s;
-                H(q, p) = s;
+        hessian_.sigma_A(V, W, first, m, ch_, alpha_hf_);
+        if (fxc_)
+            for (int j = first; j < m; ++j)
+                xt::view(W, xt::all(), j) +=
+                    fxc_->apply(xt::view(V, xt::all(), j));
+
+        // Only the new columns of VᵀW change. Symmetrize explicitly for
+        // finite-difference XC, where the two projections can differ.
+        gemm('T', 'N', m, m - first, n, 1., V.data(), n, &W(0, first), n, 0.,
+             &projected(0, first), cap);
+        if (fxc_)
+            gemm('T', 'N', m - first, first, n, 1., &V(0, first), n, W.data(),
+                 n, 0., &projected(first, 0), cap);
+        for (int j = first; j < m; ++j)
+            for (int i = 0; i <= j; ++i) {
+                double value = projected(i, j);
+                if (fxc_)
+                    value = 0.5 * (value + projected(j, i));
+                if (!std::isfinite(value))
+                    throw std::runtime_error(
+                        "TDHFPack::tda: nonfinite projection");
+                projected(i, j) = projected(j, i) = value;
             }
+        RealMatrix H = xt::view(projected, xt::range(0, m), xt::range(0, m));
+        // In a complete basis the symmetric finite-difference XC operator
+        // is V H Vᵀ. Test its residual using V H in place of the raw,
+        // slightly nonsymmetric products. RHF always checks the direct A·X.
+        if (fxc_ && m == n)
+            gemm('N', 'N', n, n, n, 1., V.data(), n, H.data(), n, 0., W.data(),
+                 n);
         auto [w, S] = xt::linalg::eigh(H);
+        const bool restart = cap < n && m + k > cap;
+        const int keep = restart ? guards : k;
+        gemm('N', 'N', n, keep, m, 1., V.data(), n, S.data(), m, 0., X.data(),
+             n);
+        gemm('N', 'N', n, keep, m, 1., W.data(), n, S.data(), m, 0., AX.data(),
+             n);
 
-        // Ritz vectors + residuals for the k lowest roots.
-        // Thick restart as in stability.cpp. Rotate the cached products
-        // with the basis so retaining nearby roots costs no kernel calls.
-        const bool restart = m == max_subspace && m < n;
-        const int keep = restart ? 2 * k : k;
-        std::vector<RealVector> x, ax, res;
-        x.reserve(keep);
-        res.reserve(k);
-        if (restart)
-            ax.reserve(keep);
-        bool all_conv = true;
-        for (int s = 0; s < keep; ++s) {
-            RealVector xs = xt::zeros<double>({static_cast<std::size_t>(n)});
-            RealVector as = xt::zeros<double>({static_cast<std::size_t>(n)});
-            for (int p = 0; p < m; ++p) {
-                const double c = S(p, s);
-                for (int r = 0; r < n; ++r) {
-                    xs(r) += c * V[static_cast<std::size_t>(p)](r);
-                    as(r) += c * W[static_cast<std::size_t>(p)](r);
-                }
-            }
-            if (s < k) {
-                res.emplace_back(as - w(s) * xs);
-                if (std::sqrt(vdot(res.back(), res.back())) >= kDavidsonResTol)
-                    all_conv = false;
-            }
-            x.push_back(std::move(xs));
-            if (restart)
-                ax.push_back(std::move(as));
-        }
-
-        if (restart && !all_conv) {
-            V.swap(x);
-            W.swap(ax);
-        }
-        const auto initial_size = V.size();
-        if (!all_conv && m < n) {
-            for (int s = 0; s < k; ++s) {
-                if (std::sqrt(vdot(res[static_cast<std::size_t>(s)],
-                                   res[static_cast<std::size_t>(s)]))
-                    < kDavidsonResTol)
-                    continue;
-                if (static_cast<int>(V.size()) >= max_subspace)
-                    break;
-                RealVector t = xt::zeros<double>({static_cast<std::size_t>(n)});
-                for (int r = 0; r < n; ++r) {
-                    double denom = w(s) - diag(r);
-                    if (std::abs(denom) < 1e-8)
-                        denom = (denom < 0.0) ? -1e-8 : 1e-8;
-                    t(r) = res[static_cast<std::size_t>(s)](r) / denom;
-                }
-                if (orthonormalize_against(t, V) > 0.0) {
-                    append(std::move(t));
-                }
-            }
-        }
-        // Finite-difference XC can leave a residual inside the current
-        // span. Complete the basis one independent direction at a time
-        // if none of the preconditioned corrections survived projection.
-        if (!all_conv && m < n && V.size() == initial_size) {
+        double worst = 0.;
+        for (int s = 0; s < k; ++s) {
+            double squared = 0.;
             for (int r = 0; r < n; ++r) {
-                RealVector t = xt::zeros<double>({static_cast<std::size_t>(n)});
-                t(r) = 1.0;
-                if (orthonormalize_against(t, V) > 0.0) {
-                    append(std::move(t));
-                    break;
-                }
+                const double residual = AX(r, s) - w(s) * X(r, s);
+                squared += residual * residual;
             }
+            if (!std::isfinite(squared))
+                throw std::runtime_error("TDHFPack::tda: nonfinite residual");
+            norms[s] = std::sqrt(squared);
+            worst = std::max(worst, norms[s]);
         }
-
-        // At full dimension H is the complete symmetrized operator,
-        // including for finite-difference XC products.
-        if (all_conv || m == n) {
+        if (worst < kDavidsonResTol) {
             Roots out;
-            out.omega = xt::zeros<double>({static_cast<std::size_t>(k)});
-            out.X = xt::zeros<double>(
-                {static_cast<std::size_t>(k), static_cast<std::size_t>(n)});
-            out.Y = xt::zeros<double>(
-                {static_cast<std::size_t>(k), static_cast<std::size_t>(n)});
-            for (int s = 0; s < k; ++s) {
-                out.omega(s) = w(s);
-                RealVector& xs = x[static_cast<std::size_t>(s)];
-                const double xn = std::sqrt(vdot(xs, xs));
-                for (int r = 0; r < n; ++r)
-                    out.X(s, r) = xs(r) / xn;
-            }
+            out.omega = xt::view(w, xt::range(0, k));
+            out.X = xt::transpose(xt::view(X, xt::all(), xt::range(0, k)));
+            out.Y = xt::zeros<double>({k, n});
             return out;
         }
+
+        if (restart) {
+            // A(VS) = (AV)S. The retained projection is diagonal in the
+            // Ritz basis, and there is room for a full correction block.
+            m = keep;
+            std::copy_n(X.data(), X.size(), V.data());
+            std::copy_n(AX.data(), AX.size(), W.data());
+            projected.fill(0.);
+            for (int j = 0; j < m; ++j)
+                projected(j, j) = w(j);
+        }
+        first = m;
+        // Try unpreconditioned residuals if the projected corrections
+        // collapse. Each surviving direction joins both Gram-Schmidt passes.
+        auto append = [&](RealVector& t) {
+            auto basis =
+                std::views::iota(0, m) | std::views::transform([&](int j) {
+                    return xt::view(V, xt::all(), j);
+                });
+            if (orthonormalize_against(t, basis) > 0.) {
+                xt::view(V, xt::all(), m) = t;
+                ++m;
+            }
+        };
+        for (bool precondition : {true, false}) {
+            for (int s = 0; s < k && m < cap; ++s) {
+                if (norms[s] < kDavidsonResTol)
+                    continue;
+                RealVector t = xt::view(AX, xt::all(), s)
+                               - w(s) * xt::view(X, xt::all(), s);
+                if (precondition)
+                    for (int r = 0; r < n; ++r) {
+                        double denom = w(s) - diag(r);
+                        if (std::abs(denom) < 1e-8)
+                            denom = denom < 0.0 ? -1e-8 : 1e-8;
+                        t(r) /= denom;
+                    }
+                append(t);
+            }
+            if (m > first)
+                break;
+        }
+        // A finite-difference XC residual can lie entirely in the span.
+        // Complete its symmetric projection with independent coordinates.
+        if (fxc_ && m == first && m < cap) {
+            RealVector t = xt::zeros<double>({n});
+            for (int r = 0; r < n && m == first; ++r) {
+                t.fill(0.);
+                t(r) = 1.;
+                append(t);
+            }
+        }
+        if (m == first)
+            throw std::runtime_error("TDHFPack::tda: Davidson stagnated above "
+                                     "residual tolerance at dimension "
+                                     + std::to_string(m) + " of "
+                                     + std::to_string(n));
     }
     throw std::runtime_error(
         "TDHFPack::tda: Davidson did not converge in 300 iterations "
@@ -785,9 +797,13 @@ ExcitedStatesResult TDA<Method>::run(int n_states,
             "TDA::run: no SCF result — call run(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-    const internal::OrbitalHessian hessian{det, eri};
+    const auto* cache =
+        pack.spherical() ? nullptr : mf.post_hf_coulomb_cache_();
+    xt::xtensor<double, 4> scratch;
+    if (!cache && !pack.ERI.size())
+        scratch = pack.eri_working();
+    const internal::OrbitalHessian hessian{
+        det, pack.ERI.size() ? pack.ERI : scratch, cache};
     const internal::TDHFPack tdhf_pack{hessian, internal_channel(channel)};
     return excited_states_result(det, pack, tdhf_pack.tda(n_states), channel,
                                  /*tda_flag=*/true);

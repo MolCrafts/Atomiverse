@@ -9,6 +9,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/uhf.h"
+#include "atomiverse/cpu/units/frame.h"
 
 using ATV::cpu::scf::BasisSet;
 using ATV::cpu::scf::UHF;
@@ -44,6 +45,22 @@ TEST(UHF, InitialDensityUsesProjectedSpinSeedsAndClearsEmptyChannels) {
     // PySCF 2.15.1, minao-second-row line 2, normalized 1s.
     EXPECT_NEAR(seed.P_alpha(0, 0) * overlap(0, 0), 1.0568334711605107, 1e-9);
     EXPECT_DOUBLE_EQ(seed.P_alpha(0, 0), seed.P_beta(0, 0));
+    ATV::cpu::Frame oh(2);
+    ATV::units::annotate(oh, "electronic");
+    oh.span(ATV::kAtom_atomic_number)[0] = 8;
+    oh.span(ATV::kAtom_atomic_number)[1] = 1;
+    for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+        oh.span(key)[0] = oh.span(key)[1] = 0;
+    oh.span(ATV::kAtom_z)[1] = 0.96966;
+    UHF radical{BasisSet::Def2SVP, 5, 4};
+    radical.init_guess = sodium.init_guess;
+    const auto spherical = radical.initial_density(oh, &overlap);
+    ASSERT_EQ(overlap.shape()[0], 19u);
+    // PySCF 2.15.1 UHF.get_init_guess, OH, def2-SVP, breaksym=0.
+    EXPECT_NEAR(spherical.P_alpha(0, 0) * overlap(0, 0), 1.0819260541158786,
+                1e-9);
+    EXPECT_DOUBLE_EQ(spherical.P_alpha(0, 0), spherical.P_beta(0, 0));
+
     frame.span(ATV::kAtom_atomic_number)[0] = 1;
     UHF hydrogen{BasisSet::STO3G, 1, 0};
     hydrogen.init_guess = sodium.init_guess;

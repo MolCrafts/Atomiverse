@@ -31,6 +31,32 @@ namespace {
 namespace pwt = atv_test::planewave;
 } // namespace
 
+TEST(PwSetup, SeedStrainedSpinDensityMatchesMillerIndicesAndScalesVolume) {
+    PWSetup reference, strained;
+    reference.ions.vol_bohr = 8;
+    strained.ions.vol_bohr = 16;
+    reference.gv0.g.resize(2);
+    reference.gv0.h = {0, 1};
+    reference.gv0.k = reference.gv0.l = {0, 0};
+    strained.gv0.g.resize(3);
+    strained.gv0.h = {1, 0, 1};
+    strained.gv0.k = {0, 0, 1};
+    strained.gv0.l = {0, 0, 0};
+    PWWorkspace initial, sample;
+    using C = std::complex<AccReal>;
+    initial.nspin = 2;
+    initial.rho_spin_G = {xt::xarray<C>{C(.25), C(0, .1)},
+                          xt::xarray<C>{C(-.01), C(0, -.02)}};
+    sample.rho_G = xt::zeros<C>({3});
+    sample.rho_spin_G.resize(2, sample.rho_G);
+    seed_strained_spin_density(reference, initial.density(), strained, sample);
+    EXPECT_EQ(sample.rho_spin_G[0][0], C(0, .05));
+    EXPECT_EQ(sample.rho_spin_G[1][0], C(0, -.01));
+    EXPECT_EQ(sample.rho_spin_G[1][1], C(-.005));
+    EXPECT_EQ(sample.rho_G[1], C(.12));
+    EXPECT_EQ(sample.rho_G[2], C{});
+}
+
 TEST(PwSetup, SeedGthSpinDensityAddsTranslatedGaussianAndKeepsCharge) {
     const std::array<std::shared_ptr<const electronic::NormConservingPotential>,
                      1>

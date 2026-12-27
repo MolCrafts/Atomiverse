@@ -474,6 +474,27 @@ electrons = sum(2 * w * n for w, n in zip(mesh.k_weights, mesh.fixed_rks_columns
 print(path.gap_ha, electrons, curve.n_elec_to_vbm)
 ```
 
+To inspect a full Γ-centered mesh, reuse the silicon cell above.
+
+```python
+centered = gpw.GpwDft(
+    [si], 100, "PBE", k_mesh=(1, 1, 2),
+    k_gamma_centered=True, k_time_reversal=False,
+)
+centered.build(frame)
+result = centered.run(frame)
+assert result.converged
+print(result.k_frac, result.k_weights)  # z = 0 and 0.5, weights [0.5, 0.5]
+```
+
+By default, `k_gamma_centered=False` gives the ordinary Monkhorst–Pack
+mesh and `k_time_reversal=True` combines inversion pairs. On this mesh,
+the ordinary points at z = ±0.25 reduce to z = −0.25 with weight 1.
+Centering shifts even axes by half a mesh spacing. Both centered points
+here are their own inverses modulo a reciprocal lattice vector, so folding
+leaves their weights unchanged. Explicit `k_points` and `k_point_weights`
+override the mesh and keep every point. Leave centering off for explicit lists.
+
 For a custom path, set `bands.kfrac = [(0, 0, 0), (.5, 0, .5)]` before
 calling `compute`. A nonfinite coordinate raises `ValueError` before SCF
 and identifies the point by its zero-based index.

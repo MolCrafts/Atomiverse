@@ -1200,6 +1200,9 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
             std::rethrow_exception(failed);
         return;
     }
+    // Resident children stage history on the stream. Accept it only after
+    // all retrieval checks pass, borrowing Evaluate's outer scope if present.
+    EvaluationTransaction::Scope evaluation(evaluation_);
     for (auto* component : plan_->components()) {
         try {
             component->on_retrieve({context_, frame_});
@@ -1210,6 +1213,7 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
     }
     if (failed)
         std::rethrow_exception(failed);
+    evaluation.accept();
 }
 
 InputChange Backend::validate_inputs(const cpu::Frame& frame) const {
@@ -1380,6 +1384,7 @@ template class Driver<gpw::Phase, cuda::device_tag>;
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 template class Driver<nddo::Phase, cuda::device_tag>;
+template class Driver<scc::Phase, cuda::device_tag>;
 #endif
 
 } // namespace ATV
