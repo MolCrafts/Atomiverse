@@ -32,8 +32,10 @@
 #include "atomiverse/cpu/scf/internal/one_electron.h"
 #include "atomiverse/cpu/scf/internal/stability.h"
 #include "atomiverse/cpu/scf/internal/tda_gradient.h"
+#include "atomiverse/cpu/scf/internal/tda_nac.h"
 #include "atomiverse/cpu/scf/internal/unrestricted_casida.h"
 #include "atomiverse/cpu/scf/internal/xc_response_kernel.h"
+#include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/tdhf.h"
@@ -855,6 +857,26 @@ ExcitedStatesResult TDDFT<RKS>::run(int n_states,
     return out;
 }
 
+namespace {
+void copy_rhf_controls(const RHF& src, RHF& probe) {
+    probe.max_memory_mb = src.max_memory_mb;
+    probe.level_shift = src.level_shift;
+    probe.lindep_threshold = src.lindep_threshold;
+    probe.mixer = src.mixer;
+    probe.mixer_switch_tol = src.mixer_switch_tol;
+    probe.soscf = src.soscf;
+    probe.soscf_start = src.soscf_start;
+    probe.soscf_max_micro = src.soscf_max_micro;
+    probe.soscf_trust = src.soscf_trust;
+    probe.conv_tol_grad = src.conv_tol_grad;
+    probe.init_guess = src.init_guess;
+    probe.damping_factor = src.damping_factor;
+    probe.diis_max_vectors = src.diis_max_vectors;
+    probe.diis_start_iter = src.diis_start_iter;
+    probe.use_diis = src.use_diis;
+}
+} // namespace
+
 template <>
 std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
                                      bool analytic) const {
@@ -890,21 +912,7 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
     auto converge = [&src](RHF& probe, const Frame& geometry) {
         probe.set_threads(src.requested_threads_);
         probe.mpi = src.mpi;
-        probe.max_memory_mb = src.max_memory_mb;
-        probe.level_shift = src.level_shift;
-        probe.lindep_threshold = src.lindep_threshold;
-        probe.mixer = src.mixer;
-        probe.mixer_switch_tol = src.mixer_switch_tol;
-        probe.soscf = src.soscf;
-        probe.soscf_start = src.soscf_start;
-        probe.soscf_max_micro = src.soscf_max_micro;
-        probe.soscf_trust = src.soscf_trust;
-        probe.conv_tol_grad = src.conv_tol_grad;
-        probe.init_guess = src.init_guess;
-        probe.damping_factor = src.damping_factor;
-        probe.diis_max_vectors = src.diis_max_vectors;
-        probe.diis_start_iter = src.diis_start_iter;
-        probe.use_diis = src.use_diis;
+        copy_rhf_controls(src, probe);
         probe.run(geometry);
         if (probe.integral_view_().has_ecp)
             throw std::invalid_argument(
@@ -960,9 +968,8 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));
         const auto native = units::PhysicalUnits::from_style("electronic");
-        auto result = units::evaluate_in(frame, "electronic", [&](Frame& work) {
-            return nac_vectors(work, state_i, state_j);
-        });
+        auto work = units::convert(frame, "electronic");
+        auto result = nac_vectors(work, state_i, state_j);
         const auto one = native.length() / native.length();
         const units::Conversion inverse_length(one / native.length(),
                                                one / source.length());
@@ -972,32 +979,102 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
     }
     const RHF& src = *mf_;
 
-    if (state_i == state_j)
-        throw std::invalid_argument(
-            "TDA::nac_vectors: i and j must differ (no fallback)");
-    // d_ij = (F_i − F_j) / (E_j − E_i)  [1/Å] (force eV/Å over energy eV).
-    // Antisymmetry: d_ji = −d_ij exactly by construction (same F, E).
-    // Phase: only when state_i < state_j, flip so the first large component
-    // is non-negative; for state_i > state_j return −d_ji without re-phasing.
+    const int lo = std::min(state_i, state_j), hi = std::max(state_i, state_j);
     const bool swap = state_i > state_j;
-    const int lo = swap ? state_j : state_i;
-    const int hi = swap ? state_i : state_j;
-    // The common RHF force cancels between the two FD total forces.
-    auto Flo = forces(frame, lo, 2e-3, /*analytic=*/false);
-    auto Fhi = forces(frame, hi, 2e-3, /*analytic=*/false);
-    RHF r{src.basis, src.charge, src.tol, src.max_iter};
-    r.run(frame);
-    if (!r.converged())
-        throw std::runtime_error("TDA::nac_vectors: SCF did not converge");
-    auto es = TDA<RHF>{r}.run(hi + 1);
-    const double Elo = es.energy_ev[static_cast<std::size_t>(lo)];
-    const double Ehi = es.energy_ev[static_cast<std::size_t>(hi)];
-    const double dE = Ehi - Elo;
-    if (!(std::fabs(dE) > 1e-12))
-        throw std::runtime_error("TDA::nac_vectors: degenerate roots");
-    std::vector<double> d(Flo.size());
-    for (std::size_t k = 0; k < Flo.size(); ++k)
-        d[k] = (Flo[k] - Fhi[k]) / dE; // d_lo,hi
+    if (lo < 0 || lo == hi)
+        throw std::invalid_argument(
+            "TDA NAC: distinct nonnegative roots required");
+    if (src.periodic || src.ri != RI::None || src.coulomb != Coulomb::Direct
+        || src.mom != MomStyle::Off || src.is_cpmd() || src.is_xl_bomd()
+        || src.solvent_eps_ != 0 || src.mpi)
+        throw std::invalid_argument(
+            "TDA NAC requires molecular exact-integral Aufbau RHF");
+
+    // Keep the central shell storage alive. Each displaced solve owns its
+    // history, so neither a failed solve nor a prior run affects the next.
+    Frame work(frame);
+    int occupied = 0;
+    auto solve = [&](RHF& r) {
+        copy_rhf_controls(src, r);
+        r.ghost_atoms = src.ghost_atoms;
+        r.ecp = src.ecp;
+        r.x2c = src.x2c;
+        r.external_field = src.external_field;
+        r.point_charges = src.point_charges;
+        r.embed_self_energy = src.embed_self_energy;
+        r.d4 = src.d4;
+        r.requested_threads_ = src.requested_threads_;
+        r.compute_force = false;
+        r.run(work);
+        if (!r.converged())
+            throw std::runtime_error("TDA NAC: RHF did not converge");
+        // Use the same packed Coulomb integrals as this geometry's RHF
+        // solve. Direct builds without a cache still need the dense ERIs.
+        const auto* cache = r.post_hf_coulomb_cache_();
+        if (!cache)
+            r.materialize_eri_();
+        const auto pack = r.integral_view_();
+        const auto& det = r.determinant();
+        const internal::OrbitalHessian hessian{det, pack.ERI, cache};
+        if (hi >= hessian.n_ov())
+            throw std::invalid_argument("TDA NAC: root out of range");
+        if (occupied && occupied != hessian.n_occ())
+            throw std::runtime_error("TDA NAC: occupations changed");
+        occupied = hessian.n_occ();
+        const internal::TDHFPack solver{hessian, internal::Channel::singlet};
+        const auto roots =
+            solver.tda(hi + 1 + std::min(2, hessian.n_ov() - hi - 1));
+        for (size_t k = 0; k < roots.omega.size(); ++k)
+            if (!(roots.omega(k) > 0.001)
+                || (k && !(roots.omega(k) - roots.omega(k - 1) > 1e-6)))
+                throw std::runtime_error(
+                    "TDA NAC: unstable or unresolved roots");
+        const auto spin = SlaterDeterminant::Spin::alpha;
+        const auto& f = det.occupations(spin);
+        const auto& c = det.coefficients(spin);
+        RealMatrix ordered = xt::empty_like(c);
+        int i = 0, a = occupied;
+        for (size_t k = 0; k < f.size(); ++k) {
+            int col = f(k) > 0 ? i++ : a++;
+            for (size_t mu = 0; mu < c.shape()[0]; ++mu)
+                ordered(mu, col) = c(mu, k);
+        }
+        if (pack.spherical())
+            ordered = xt::linalg::dot(pack.c2s, ordered);
+        return std::pair{std::move(ordered), roots.X};
+    };
+    RHF center{src.basis, src.charge, src.tol, src.max_iter};
+    const auto [c, x] = solve(center);
+    const auto central = center.integral_view_();
+    auto difference = [&]() {
+        RHF displaced{src.basis, src.charge, src.tol, src.max_iter};
+        displaced.central_jk_ = center.post_hf_coulomb_cache_();
+        const auto [other, y] = solve(displaced);
+        const auto pack = displaced.integral_view_();
+        RealMatrix cross =
+            xt::empty<double>({central.shells.size(), pack.shells.size()});
+        for (size_t i = 0; i < central.shells.size(); ++i)
+            for (size_t j = 0; j < pack.shells.size(); ++j)
+                cross(i, j) =
+                    native::overlap(central.shells[i], pack.shells[j]);
+        const RealMatrix m = xt::linalg::dot(
+            xt::transpose(c), RealMatrix(xt::linalg::dot(cross, other)));
+        return internal::aligned_difference(
+            internal::cis_overlap(m, occupied, x, y), lo, hi);
+    };
+    constexpr double h = 0.002;
+    std::vector<double> d;
+    d.reserve(3 * work.nlocal());
+    for (int atom = 0; atom < work.nlocal(); ++atom) {
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            const auto x0 = frame.span(key)[atom];
+            work.span(key)[atom] = x0 + h;
+            const double plus = difference();
+            work.span(key)[atom] = x0 - h;
+            d.push_back((plus - difference()) / (4 * h));
+            work.span(key)[atom] = x0;
+        }
+    }
     // Phase fix on the ordered pair only.
     for (double& v : d) {
         if (std::fabs(v) > 1e-8) {
@@ -1016,9 +1093,8 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
 }
 
 template <>
-double TDA<RHF>::nac_strength(cpu::Frame& frame, int state_i, int state_j,
-                              double /*h*/) const {
-
+double TDA<RHF>::nac_strength(cpu::Frame& frame, int state_i,
+                              int state_j) const {
     auto d = nac_vectors(frame, state_i, state_j);
     double n2 = 0.0;
     for (double v : d)
@@ -1886,7 +1962,7 @@ std::vector<double> TDA<Method>::nac_vectors(cpu::Frame&, int, int) const {
 }
 
 template <typename Method>
-double TDA<Method>::nac_strength(cpu::Frame&, int, int, double) const {
+double TDA<Method>::nac_strength(cpu::Frame&, int, int) const {
     throw std::logic_error(
         "TDA::nac_strength: NAC strength is closed-shell RHF only (TDA<RHF>)");
 }

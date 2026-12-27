@@ -15,6 +15,11 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
+After a converged molecular ``RHF`` or ``UHF`` call to ``run(frame)`` or
+``forces(frame)``, ``charges, spins = method.mulliken()`` returns independent
+float64 arrays in Frame order. Charges are in e and spins count alpha
+minus beta electrons. An unavailable result raises ``RuntimeError``.
+
 By default CPU HF uses automatic exact J/K with eightfold integral caching
 within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include

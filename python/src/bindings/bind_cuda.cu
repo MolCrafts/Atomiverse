@@ -59,18 +59,21 @@
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
 #include "atomiverse/cuda/dynamics/fix_rattle.cuh"
 #include "atomiverse/cuda/dynamics/fix_shake.cuh"
+#include "atomiverse/cuda/dynamics/fix_wall_lj.cuh"
 #include "atomiverse/cuda/dynamics/gear_pc.cuh"
 #include "atomiverse/cuda/dynamics/md.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#include "atomiverse/cuda/dynamics/virtual_sites.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
 #include "cuda_perturbation.cuh"
 #include "dfield.h"
+#include "virtual_sites.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
@@ -116,6 +119,7 @@
 #endif
 #ifdef ATV_HAS_MINIMIZER
 #include "atomiverse/cuda/minimize/cg.cuh"
+#include "atomiverse/cuda/minimize/fire.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/minimize/sd.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
@@ -193,7 +197,7 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls) {
         [](Handle& self, Method& method) {
             self.require_configurable();
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
-                self.require_compatible(self.has_cg);
+                self.require_compatible(self.harmonic_only);
             self.driver.set_evaluator_ref(method);
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_electronic = true;
@@ -453,6 +457,7 @@ struct CudaMdHandle {
 #endif
     bool span_fixed = false; ///< `set_run_span` chose the ramp span
     python::SoftTerms soft_terms;
+    std::optional<cuda::md::VirtualSites> sites;
     using Profile = cuda::md::internal::PotentialProfile;
     std::vector<std::unique_ptr<Profile>> profiles;
     cuda::md::MD driver;
@@ -663,13 +668,14 @@ void bind_cuda_nemd(nb::module_& m) {
 #ifdef ATV_HAS_MINIMIZER
 struct CudaMinimizeHandle {
     cuda::minimizer::Minimize driver;
-    bool has_cg = false;
+    bool harmonic_only = false;
     bool has_electronic = false;
 
     // Nested electronic forces cannot predicate work after device convergence.
     static void require_compatible(bool conflict) {
         if (conflict)
-            throw nb::value_error("CUDA CG requires harmonic bonds only. Use "
+            throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
+                                  "only. Use "
                                   "SteepestDescent for electronic evaluators.");
     }
     bool ran = false;
@@ -681,13 +687,13 @@ struct CudaMinimizeHandle {
     cpu::task::TaskResult run(nb::object obj, BigInt steps) {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
-        // CUDA CG accepts only harmonic bonds, which never read 1-2,
+        // CUDA CG and FIRE accept only harmonic bonds, which never read 1-2,
         // 1-3 or 1-4 exclusion shells.
         using cpu::internal::SpecialList;
         auto work = cpu::internal::materialize(
             *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
             {}, cpu::internal::FixedAtoms::reject,
-            has_cg ? SpecialList::omit : SpecialList::build);
+            harmonic_only ? SpecialList::omit : SpecialList::build);
         BigInt iterations;
         {
             nb::gil_scoped_release release;
@@ -703,6 +709,10 @@ struct CudaMinimizeHandle {
 
 void bind_cuda(nb::module_& m) {
     namespace cuda = ATV::cuda;
+    m.attr("_cuda_precision") =
+        cuda::kPrecisionMode == cuda::PrecisionMode::Double  ? "double"
+        : cuda::kPrecisionMode == cuda::PrecisionMode::Mixed ? "mixed"
+                                                             : "single";
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
@@ -820,6 +830,65 @@ void bind_cuda(nb::module_& m) {
     bind_cuda_nemd(m);
     ATV::python::bind_dfield<cuda::md::FixDfield>(m, "_CudaFixDfield", "cuda");
     nb::class_<CudaMdHandle> md(m, "_CudaMD");
+    using Sites = cuda::md::VirtualSites;
+    ATV::python::bind_virtual_sites<Sites>(m, "_CudaVirtualSites");
+    md.def(
+        "set_observer",
+        [](CudaMdHandle& self, const Sites& table) {
+            self.require_configurable();
+            if (self.sites)
+                throw nb::value_error(
+                    "Register only one table of virtual sites");
+            auto& snapshot = self.sites.emplace(table);
+            self.driver.set_observer(Sites::Place{snapshot});
+            self.driver.set_observer(Sites::Redistribute{snapshot});
+        },
+        nb::arg("comp"));
+    auto bind_wall = [&]<class Wall>(const char* name) {
+        nb::class_<Wall>(m, name, "Fixed planar LJ wall in run units.")
+            .def(nb::init<int, int, double, double, double, double>(),
+                 nb::arg("axis"), nb::arg("side"), nb::arg("wall_pos"),
+                 nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"))
+            .def_prop_ro("device", [](const Wall&) { return "cuda"; })
+            .def_prop_ro("last_reaction", &Wall::last_reaction,
+                         "Signed force on the wall along its axis.");
+        md.def(
+            "set_observer",
+            [](CudaMdHandle& self, Wall& face) {
+                self.require_configurable();
+                self.driver.set_observer_ref(face);
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>());
+    };
+    bind_wall.operator()<cuda::md::FixWallLJ93>("_CudaFixWallLJ93");
+    bind_wall.operator()<cuda::md::FixWallLJ126>("_CudaFixWallLJ126");
+
+    struct PostForce {
+        CudaMdHandle* handle;
+    };
+    md.def(
+        "on",
+        [](CudaMdHandle& self, ATV::md::Phase phase) {
+            self.require_configurable();
+            if (phase != ATV::md::Phase::post_force)
+                throw nb::value_error(
+                    "CUDA MD.on supports only post_force for FixEfield");
+            return PostForce{&self};
+        },
+        nb::arg("phase"), nb::keep_alive<0, 1>());
+    using Field = cuda::md::FixEfield;
+    nb::class_<PostForce>(m, "_CudaPostForce")
+        .def(
+            "add_efield",
+            [](PostForce& self, const cpu::task::FixEfieldParams& p,
+               int order) {
+                self.handle->require_configurable();
+                self.handle->driver.on(ATV::md::Phase::post_force)
+                    .add(Field{p.Ex, p.Ey, p.Ez}, order);
+                self.handle->requires_charge = true;
+            },
+            nb::arg("comp"),
+            nb::arg("order") = Field{0, 0, 0}.default_bindings().front().order);
     md.def(
         "set_evaluator",
         [](CudaMdHandle& self, cuda::md::FixDfield& field) {
@@ -1186,6 +1255,24 @@ void bind_cuda(nb::module_& m) {
             nb::arg("optimizer"), nb::keep_alive<1, 2>())
         .def(
             "set_optimizer",
+            [](CudaMinimizeHandle& self, const cpu::task::FIREParams& p) {
+                self.require_configurable();
+                self.require_compatible(self.has_electronic);
+                cuda::minimizer::FIRE fire;
+                fire.dt0 = p.dt0;
+                fire.dt_max = p.dt_max;
+                fire.n_min = p.n_min;
+                fire.f_inc = p.f_inc;
+                fire.f_dec = p.f_dec;
+                fire.alpha0 = p.alpha0;
+                fire.f_alpha = p.f_alpha;
+                fire.max_step = p.max_step;
+                self.driver.set_optimizer(std::move(fire));
+                self.harmonic_only = true;
+            },
+            nb::arg("optimizer"))
+        .def(
+            "set_optimizer",
             [](CudaMinimizeHandle& self, const ATV::python::PythonCG& p) {
                 self.require_configurable();
                 if (!p.fixed_fletcher_reeves)
@@ -1196,7 +1283,7 @@ void bind_cuda(nb::module_& m) {
                 self.driver.set_optimizer(cuda::minimizer::CG{
                     p.params.alpha0,
                     ATV::minimizer::CGFormula::FletcherReeves});
-                self.has_cg = true;
+                self.harmonic_only = true;
             },
             nb::arg("optimizer"))
         .def(

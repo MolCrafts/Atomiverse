@@ -15,12 +15,20 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
 #include "../../../examples/extensions/xc/scaled_slater.h"
 
 using namespace ATV;
+TEST(TDA, NacVectorsRejectsInvalidPairBeforeSolve) {
+    cpu::scf::RHF rhf(cpu::scf::BasisSet::STO3G);
+    cpu::scf::TDA<cpu::scf::RHF> cis{rhf};
+    cpu::Frame frame;
+    EXPECT_THROW(cis.nac_vectors(frame, 0, 0), std::invalid_argument);
+    EXPECT_THROW(cis.nac_vectors(frame, -1, 0), std::invalid_argument);
+}
 
 TEST(TDA, ForcesRejectsInvalidArgumentsBeforeReference) {
     cpu::Frame frame;

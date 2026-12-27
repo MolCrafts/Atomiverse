@@ -1,5 +1,6 @@
-"""Alternate public CPU MD and single-rank LAMMPS static water evaluations."""
+"""Alternate static water evaluations against single-rank LAMMPS or CPU MD."""
 
+import argparse
 import ctypes
 import json
 import os
@@ -11,7 +12,6 @@ from atomiverse.md import MD, FixEfield, FixWallLJ93, VirtualSites
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import CoulCut
-from lammps import lammps
 
 N = 23
 SPACING = 3.106
@@ -47,7 +47,9 @@ def water():
     return frame
 
 
-def compare(wall):
+def reference(wall):
+    from lammps import lammps
+
     lmp = lammps(cmdargs=["-screen", "none", "-log", "none"])
     assert lmp.version() == 20250722
     rows = 4 if wall else 3
@@ -89,15 +91,6 @@ thermo_modify norm no
 """)
     coords = np.ascontiguousarray(XYZ[:, :rows, :])
     lmp.scatter_atoms("x", 1, 3, coords.ctypes.data_as(ctypes.POINTER(ctypes.c_double)))
-    sim = MD(device="cpu", units="metal")
-    sim.enable_profiling("off")
-    sim.set_integrator(VelocityVerlet(0.001))
-    sim.set_neighbor(NeighborList(9.0, 1.0))
-    sim.set_evaluator(CoulCut(9.0, 0.0, 0.0, 0.0, coulomb=14.399645))
-    sites = VirtualSites()
-    for tag in range(1, 4 * COUNT, 4):
-        sites.add_weighted3(tag + 3, tag, tag + 1, tag + 2, ALPHA)
-    sim.set_observer(sites)
     if wall:
         lmp.commands_string("""
 pair_style coul/cut 9
@@ -105,7 +98,7 @@ pair_coeff * *
 fix load all wall/lj93 xlo -2.5 0.010338 3.6 12 units box pbc yes
 fix_modify load energy yes
 """)
-        sim.set_observer(FixWallLJ93(0, -1, -2.5, 0.010338, 3.6, 12.0))
+
     else:
         lmp.commands_string("""
 pair_style lj/cut/tip4p/cut 1 2 1 1 0.15 9 9
@@ -113,62 +106,113 @@ pair_coeff * * 0 1
 fix load all efield/tip4p 0.2 -0.1 0.05
 fix_modify load energy yes
 """)
+    return lmp
+
+
+def driver(wall, device):
+    sim = MD(device=device, units="metal")
+    sim.enable_profiling("off")
+    sim.set_integrator(VelocityVerlet(0.001))
+    sim.set_neighbor(NeighborList(9.0, 1.0))
+    sim.set_evaluator(CoulCut(9.0, 0.0, 0.0, 0.0, coulomb=14.399645))
+    sites = VirtualSites(device=device)
+    for tag in range(1, 4 * COUNT, 4):
+        sites.add_weighted3(tag + 3, tag, tag + 1, tag + 2, ALPHA)
+    sim.set_observer(sites)
+    if wall:
+        sim.set_observer(FixWallLJ93(0, -1, -2.5, 0.010338, 3.6, 12.0, device=device))
+    else:
         sim.on("post_force").add(FixEfield(0.2, -0.1, 0.05))
     sim.build()
-    cpu = []
-    oracle = []
+    return sim
+
+
+def compare(wall, device):
+    rows = 4 if wall else 3
+    sim = driver(wall, device)
+    lmp = reference(wall) if device == "cpu" else None
+    host = driver(wall, "cpu") if not lmp else None
+    elapsed = []
+    other = []
     for sample in range(6):
         frame = water()
         start = time.perf_counter()
         sim.run(frame, 0)
-        cpu.append(time.perf_counter() - start)
-        start = time.perf_counter()
-        lmp.command("run 0 post no")
-        if wall:
-            # A static M is an explicit row. Transfer its complete force by tag.
-            local = lmp.numpy.extract_atom("f")[: 4 * COUNT]
-            index = np.argsort(lmp.numpy.extract_atom("id")[: 4 * COUNT]).reshape(-1, 4)
-            load = local[index[:, 3]]
-            local[index[:, 0]] += (1 - ALPHA) * load
-            local[index[:, 1]] += 0.5 * ALPHA * load
-            local[index[:, 2]] += 0.5 * ALPHA * load
-            local[index[:, 3]] = 0.0
-        oracle.append(time.perf_counter() - start)
-        atoms = frame["atoms"]
-        f = np.column_stack([atoms["f" + key] for key in "xyz"])[
-            np.argsort(atoms["tag"])
-        ].reshape(-1, 4, 3)
-        ref = np.ctypeslib.as_array(lmp.gather_atoms("f", 1, 3)).reshape(-1, rows, 3)
-        np.testing.assert_array_equal(f[:, 3], 0.0)
-        np.testing.assert_allclose(f[:, :rows], ref, rtol=1e-8, atol=0)
-        np.testing.assert_allclose(
-            frame.meta["energy"], lmp.get_thermo("pe"), rtol=1e-8, atol=0
-        )
+        elapsed.append(time.perf_counter() - start)
+        if lmp:
+            start = time.perf_counter()
+            lmp.command("run 0 post no")
+            if wall:
+                # A static M is an explicit row. Transfer its complete force by tag.
+                local = lmp.numpy.extract_atom("f")[: 4 * COUNT]
+                index = np.argsort(lmp.numpy.extract_atom("id")[: 4 * COUNT]).reshape(
+                    -1, 4
+                )
+                load = local[index[:, 3]]
+                local[index[:, 0]] += (1 - ALPHA) * load
+                local[index[:, 1]] += 0.5 * ALPHA * load
+                local[index[:, 2]] += 0.5 * ALPHA * load
+                local[index[:, 3]] = 0.0
+            other.append(time.perf_counter() - start)
+            ref = np.ctypeslib.as_array(lmp.gather_atoms("f", 1, 3)).reshape(
+                -1, rows, 3
+            )
+            energy = lmp.get_thermo("pe")
+        else:
+            twin = water()
+            start = time.perf_counter()
+            host.run(twin, 0)
+            other.append(time.perf_counter() - start)
+            ref = forces(twin)
+            energy = twin.meta["energy"]
+        actual = forces(frame)
+        rtol = 1e-8 if lmp else 1e-9
+        np.testing.assert_array_equal(actual[:, 3], 0.0)
+        np.testing.assert_allclose(actual[:, : ref.shape[1]], ref, rtol=rtol, atol=0)
+        np.testing.assert_allclose(frame.meta["energy"], energy, rtol=rtol, atol=0)
     print(
         json.dumps(
             dict(
                 case="wall" if wall else "field",
+                device=device,
                 waters=COUNT,
                 atoms=4 * COUNT,
-                oracle_atoms=rows * COUNT,
-                version=lmp.version(),
+                reference_atoms=ref.shape[1] * COUNT,
+                reference="LAMMPS" if lmp else "cpu",
+                version=lmp.version() if lmp else None,
                 threads=os.environ["OMP_NUM_THREADS"],
                 cutoff=9,
                 skin=1,
                 steps=0,
-                cpu=cpu[1:],
-                oracle=oracle[1:],
-                t_s=min(cpu[1:]),
-                t_oracle_s=min(oracle[1:]),
+                samples=elapsed[1:],
+                reference_samples=other[1:],
+                t_s=min(elapsed[1:]),
+                t_reference_s=min(other[1:]),
             )
         ),
         flush=True,
     )
-    lmp.close()
+    if lmp:
+        lmp.close()
+
+
+def forces(frame):
+    atoms = frame["atoms"]
+    return np.column_stack([atoms["f" + key] for key in "xyz"])[
+        np.argsort(atoms["tag"])
+    ].reshape(-1, 4, 3)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--device",
+        choices=("cpu", "cuda"),
+        default="cpu",
+        help="Compare CPU with LAMMPS or CUDA with CPU.",
+    )
+    args = parser.parse_args()
     print(json.dumps({"load_before": os.getloadavg()}), flush=True)
-    compare(False)
-    compare(True)
+    compare(False, args.device)
+    compare(True, args.device)
     print(json.dumps({"load_after": os.getloadavg()}))
