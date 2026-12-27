@@ -68,3 +68,69 @@ if __name__ == "__main__":
                 dict(version=pin["version"], delta=(values[1] - values[0]).tolist())
             )
         )
+
+    import subprocess
+    import sys
+
+    from pin_generalized_reptation import energies
+
+    def squared(graph):
+        i, j = np.asarray(graph["bonds"]).T
+        xyz = np.asarray(graph["xyz"])
+        v = xyz[i] - xyz[j]
+        v -= DECK["box"] * np.rint(v / DECK["box"])
+        return np.sum(v * v)
+
+    def correction(old, new):
+        return (squared(new) - squared(old)) / (2 * DECK["sigma"] ** 2)
+
+    before, after = DECK["before"], DECK["after"]
+    # Prescribed MIC vectors (-0.9,0,0) and (0.2,1.2,0.4).
+    np.testing.assert_allclose(
+        [correction(before, after), correction(after, before)],
+        [0.415, -0.415],
+        rtol=0,
+        atol=1e-12,
+    )
+    old = before
+    energy = energies(DECK, old, "Reference")[2]
+    counts = [0, 0]
+    errors = []
+    output = subprocess.check_output([sys.argv[1]], text=True)
+    for line in output.splitlines():
+        if not line.startswith("trial "):
+            continue
+        values = np.fromstring(line[6:], sep=" ")
+        accepted, ratio, trial = values[:3]
+        graph = dict(
+            xyz=values[3:18].reshape(5, 3),
+            bonds=values[18:24].astype(int).reshape(3, 2),
+            angles=values[24:].astype(int).reshape(1, 3),
+        )
+        if "omit-angle" in sys.argv:
+            graph["angles"] = old["angles"]
+        expected = energies(DECK, graph, "Reference")[2]
+        np.testing.assert_allclose(trial - energy, expected - energy, rtol=1e-9, atol=0)
+        if "invert" in sys.argv:
+            ratio = -ratio
+        np.testing.assert_allclose(ratio, correction(old, graph), rtol=0, atol=1e-12)
+        errors.append(
+            [
+                abs((trial - expected) / (expected - energy)),
+                abs(ratio - correction(old, graph)),
+            ]
+        )
+        counts[int(accepted)] += 1
+        if accepted:
+            old, energy = graph, expected
+    assert min(counts) > 0
+    print(
+        json.dumps(
+            dict(
+                version=pin["version"],
+                rejected=counts[0],
+                accepted=counts[1],
+                max_errors=np.max(errors, axis=0).tolist(),
+            )
+        )
+    )
