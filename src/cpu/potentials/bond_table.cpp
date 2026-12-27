@@ -18,12 +18,12 @@ std::vector<double> curvature(const std::vector<double>& x,
                               double right) {
     const auto n = x.size();
     std::vector<double> upper(n), rhs(n);
-    auto slope = [&](size_t i) {
+    auto slope = [&](std::size_t i) {
         return (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
     };
     upper[0] = 0.5;
     rhs[0] = 3 * (slope(0) - left) / (x[1] - x[0]);
-    for (size_t i = 1; i + 1 < n; ++i) {
+    for (std::size_t i = 1; i + 1 < n; ++i) {
         double a = x[i] - x[i - 1], b = x[i + 1] - x[i];
         double diag = 2 * (a + b) - a * upper[i - 1];
         upper[i] = b / diag;
@@ -32,7 +32,7 @@ std::vector<double> curvature(const std::vector<double>& x,
     rhs.back() =
         (6 * (right - slope(n - 2)) / (x.back() - x[n - 2]) - rhs[n - 2])
         / (2 - upper[n - 2]);
-    for (size_t i = n - 1; i > 0; --i)
+    for (std::size_t i = n - 1; i > 0; --i)
         rhs[i - 1] -= upper[i - 1] * rhs[i];
     return rhs;
 }
@@ -47,13 +47,13 @@ BondTable::BondTable(
         || (!fp.empty() && fp.size() != radii.size()))
         throw std::invalid_argument("BondTable: supply matching tables per "
                                     "type and at least three lookup points");
-    for (size_t t = 0; t < radii.size(); ++t) {
+    for (std::size_t t = 0; t < radii.size(); ++t) {
         const auto &x = radii[t], &e = energies[t], &f = forces[t];
         const auto n = x.size();
         if (n < 2 || e.size() != n || f.size() != n)
             throw std::invalid_argument(
                 "BondTable: supply at least two matching samples");
-        for (size_t i = 0; i < n; ++i)
+        for (std::size_t i = 0; i < n; ++i)
             if (!std::isfinite(x[i]) || x[i] < 0 || (i && x[i] <= x[i - 1])
                 || !std::isfinite(e[i]) || !std::isfinite(f[i]))
                 throw std::invalid_argument(
@@ -76,7 +76,7 @@ BondTable::BondTable(
         Grid grid{x.front(), step, 1 / step, {}};
         auto& v = grid.entries;
         v.resize(points);
-        size_t i = 0;
+        std::size_t i = 0;
         for (int k = 0; k < points; ++k) {
             double r = grid.lo + k * step;
             while (i + 2 < n && x[i + 1] < r)
@@ -96,7 +96,7 @@ BondTable::BondTable(
         }
         v.back().de = 2 * v[points - 2].de - v[points - 3].de;
         v.back().df = 2 * v[points - 2].df - v[points - 3].df;
-        for (auto p : v)
+        for (const auto& p : v)
             if (!std::isfinite(p.de) || !std::isfinite(p.df))
                 throw std::invalid_argument("BondTable: resampling overflow");
         grids_.push_back(std::move(grid));
