@@ -28,3 +28,28 @@ TEST(VoronoiVolume, VolumesRejectCoincidentImages) {
     }
     EXPECT_THROW(ATV::cuda::VoronoiVolume{}.volumes(f), std::runtime_error);
 }
+
+TEST(VoronoiVolume, VolumesPreserveThinPeriodicCells) {
+    ATV::cpu::Frame f(2);
+    f.box = ATV::cpu::Box::orthorhombic(1000, 1, 1);
+    for (int i = 0; i < 2; ++i) {
+        f.span(ATV::kAtom_x)[i] = 100 * i;
+        f.span(ATV::kAtom_y)[i] = 0;
+        f.span(ATV::kAtom_z)[i] = 0;
+    }
+    auto v = ATV::cuda::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(v.size(), 2u);
+    for (double value : v)
+        EXPECT_NEAR(value, 500, 1e-9);
+}
+
+TEST(VoronoiVolume, VolumesRejectCandidateOverflow) {
+    ATV::cpu::Frame f(514);
+    f.box = ATV::cpu::Box::orthorhombic(100, 100, 100);
+    for (int i = 0; i < 514; ++i) {
+        f.span(ATV::kAtom_x)[i] = i * 0.001;
+        f.span(ATV::kAtom_y)[i] = 0;
+        f.span(ATV::kAtom_z)[i] = 0;
+    }
+    EXPECT_THROW(ATV::cuda::VoronoiVolume{}.volumes(f), std::runtime_error);
+}

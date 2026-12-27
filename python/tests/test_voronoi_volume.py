@@ -10,6 +10,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_MD")
 import atomiverse as av
 from atomiverse import units
+from atomiverse._binding import _cpp
 from atomiverse.md import VoronoiVolume
 
 
@@ -25,24 +26,39 @@ def snapshot(points, lengths=(10, 4, 4), style="metal"):
     return frame
 
 
-def test_volumes_fcc():
+@pytest.fixture(
+    params=[
+        "cpu",
+        pytest.param(
+            "cuda",
+            marks=pytest.mark.skipif(
+                not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA"
+            ),
+        ),
+    ]
+)
+def method(request):
+    return VoronoiVolume(device=request.param)
+
+
+def test_volumes_fcc(method):
     basis = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
     points = np.vstack([basis + shift for shift in product(range(2), repeat=3)]) * 4.07
     assert av.VoronoiVolume is VoronoiVolume
     for rows in (points, np.random.default_rng(42).permutation(points)):
-        volumes = av.VoronoiVolume().volumes(snapshot(rows, [8.14] * 3))
+        volumes = method.volumes(snapshot(rows, [8.14] * 3))
         assert len(volumes) == 32 and min(volumes) > 0
         np.testing.assert_allclose(volumes, 16.85478575, rtol=1e-9, atol=0)
         np.testing.assert_allclose(sum(volumes), 539.353144, rtol=1e-10, atol=0)
 
 
-def test_volumes_follow_input_rows():
+def test_volumes_follow_input_rows(method):
     points = np.array([[0, 2, 2], [2, 2, 2], [5, 2, 2]])
     expected = np.array([56, 40, 64])
     for order in permutations(range(3)):
         rows = list(order)
         frame = snapshot(points[rows])
-        volumes = VoronoiVolume().volumes(frame)
+        volumes = method.volumes(frame)
         assert len(volumes) == 3 and min(volumes) > 0
         np.testing.assert_allclose(volumes, expected[rows], rtol=0, atol=1e-9)
         np.testing.assert_allclose(sum(volumes), 160, rtol=1e-10, atol=0)
@@ -50,29 +66,29 @@ def test_volumes_follow_input_rows():
             np.testing.assert_array_equal(np.asarray(frame["atoms"][axis]), values)
 
 
-def test_volumes_periodic_images_in_nanometers():
+def test_volumes_periodic_images_in_nanometers(method):
     frame = snapshot([[1, 0, 0], [0.2, -0.4, 0], [0.5, 0, 0.4]], [1, 0.4, 0.4], "nano")
     np.testing.assert_allclose(
-        VoronoiVolume().volumes(frame), [56, 40, 64], rtol=0, atol=1e-9
+        method.volumes(frame), [56, 40, 64], rtol=0, atol=1e-9
     )
     assert frame.meta["units_style"] == "nano"
     np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [1, 0.2, 0.5])
     np.testing.assert_allclose(frame.box.lengths, [1, 0.4, 0.4])
 
 
-def test_volumes_single_site():
-    assert VoronoiVolume().volumes(snapshot([[1, 2, 3]])) == pytest.approx([160])
+def test_volumes_single_site(method):
+    assert method.volumes(snapshot([[1, 2, 3]])) == pytest.approx([160])
 
 
-def test_volumes_reject_invalid_geometry():
+def test_volumes_reject_invalid_geometry(method):
     with pytest.raises(ValueError, match="empty frame"):
-        VoronoiVolume().volumes(snapshot(np.empty((0, 3))))
+        method.volumes(snapshot(np.empty((0, 3))))
     with pytest.raises(ValueError, match="box edges"):
-        VoronoiVolume().volumes(snapshot([[0, 0, 0]], None))
+        method.volumes(snapshot([[0, 0, 0]], None))
     frame = snapshot([[0, 0, 0]])
     frame.box = molpy.Box.from_lengths_tilts([4, 4, 4], [0.2, 0, 0])
     with pytest.raises(ValueError, match="orthorhombic"):
-        VoronoiVolume().volumes(frame)
+        method.volumes(frame)
 
 
 @pytest.mark.parametrize(
@@ -83,17 +99,17 @@ def test_volumes_reject_invalid_geometry():
         ([[0, 0, 0], [1, 0, 0], [0, 0, -np.inf]], 2),
     ],
 )
-def test_volumes_reject_nonfinite_coordinates(points, row):
+def test_volumes_reject_nonfinite_coordinates(method, points, row):
     with pytest.raises(ValueError, match=rf"coordinates must be finite at row {row}$"):
-        VoronoiVolume().volumes(snapshot(points))
+        method.volumes(snapshot(points))
 
 
-def test_volumes_require_coordinates():
+def test_volumes_require_coordinates(method):
     with pytest.raises(RuntimeError, match="atoms.z"):
-        VoronoiVolume().volumes(snapshot([[1, 2]]))
+        method.volumes(snapshot([[1, 2]]))
 
 
 @pytest.mark.parametrize("distance", [0, 10, 5e-7])
-def test_volumes_reject_coincident_images(distance):
+def test_volumes_reject_coincident_images(method, distance):
     with pytest.raises(RuntimeError, match=r"coincident sites \(rows 0, 1\)"):
-        VoronoiVolume().volumes(snapshot([[0, 0, 0], [distance, 0, 0]]))
+        method.volumes(snapshot([[0, 0, 0], [distance, 0, 0]]))
