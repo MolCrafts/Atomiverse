@@ -121,3 +121,29 @@ def test_tilted_trans_torsion(tagged):
         driver.run(tagged)
         assert bias.last_cv() == pi
         assert tagged.meta["energy"] == pytest.approx((pi + 0.5) ** 2)
+
+
+@needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize("image", [0, 20])
+def test_trans_after_bond_subtraction(image):
+    # x = y + z exactly, but D.x - C.x rounds. Move C by a lattice
+    # vector as well, so both adjacent bonds require minimum imaging.
+    t = -5 * 2**-53
+    trans = 0.5 + t
+    frame = molpy.Frame()
+    frame.box = molpy.Box.cube(20.0)
+    frame.meta["units_style"] = "metal"
+    bias = av.HarmonicBias(av.DihedralCV(1, 2, 3, 4), 2, 0.5)
+    driver = av.Evaluate(units="metal").set_evaluator(bias)
+    for x in (np.nextafter(trans, 0), trans, np.nextafter(trans, 1)):
+        atoms = molpy.Block()
+        atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+        atoms.insert("mass", np.ones(4))
+        xyz = [(1, 1, 0), (0, 0, 0), (2 + image, 0, 2), (x, -0.5 + t, 1)]
+        for axis, values in zip("xyz", zip(*xyz)):
+            atoms.insert(axis, np.array(values, float))
+        frame["atoms"] = atoms
+        driver.run(frame)
+        expected = -pi if x > trans else pi
+        assert bias.last_cv() == expected
+        assert bias.last_bias_energy() == (expected - 0.5) ** 2

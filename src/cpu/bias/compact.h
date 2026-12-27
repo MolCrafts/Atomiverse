@@ -14,13 +14,13 @@
 
 namespace ATV::cpu::bias::internal {
 
-// Resolve cancellation in a·(b×c) with a nonoverlapping expansion.
-// Each of the six signed products contributes at most four doubles.
-inline double expanded_triple(const double* a, const double* b,
-                              const double* c) {
-    double parts[24];
+// Nonoverlapping components, least significant first.
+template <int Capacity>
+struct Expansion {
+    double parts[Capacity];
     int size = 0;
-    auto add = [&](double x) {
+
+    void add(double x) {
         int kept = 0;
         for (int i = 0; i < size; ++i) {
             // Knuth TwoSum, growing from the least significant part.
@@ -34,38 +34,75 @@ inline double expanded_triple(const double* a, const double* b,
         if (x != 0)
             parts[kept++] = x;
         size = kept;
-    };
+    }
+};
+
+// Recover the lattice index from the translation already selected by
+// Box::min_image. Rounding the raw fractional bond would change the
+// selected image in skew cells.
+inline double expanded_triple(const double r[][3], const Box& box,
+                              const double bonds[3][3]) {
+    Expansion<8> exact[3][3]; // two endpoints and three split products
+    for (int i = 0; i < 3; ++i) {
+        Vec3 shift{};
+        for (int d = 0; d < 3; ++d)
+            shift[d] = (r[i + 1][d] - r[i][d]) - bonds[i][d];
+        const auto image = box.to_fractional(shift);
+        for (int d = 0; d < 3; ++d) {
+            auto& component = exact[i][d];
+            component.add(r[i + 1][d]);
+            component.add(-r[i][d]);
+            for (int j = 0; j < 3; ++j) {
+                const double n = -std::nearbyint(image[j]);
+                if (n == 0)
+                    continue;
+                const double h = box.cell()(d, j), high = n * h;
+                component.add(std::fma(n, h, -high));
+                component.add(high);
+            }
+        }
+    }
+    // Each nonzero component occupies at least one distinct binary64
+    // bit position, from the smallest subnormal through the largest power.
+    Expansion<2098> sum;
     auto product = [&](double x, double y, double z) {
         const double xy = x * y;
         for (double factor : {std::fma(x, y, -xy), xy}) {
             const double high = factor * z;
-            add(std::fma(factor, z, -high));
-            add(high);
+            sum.add(std::fma(factor, z, -high));
+            sum.add(high);
         }
     };
     for (int i = 0; i < 3; ++i) {
-        const int j = (i + 1) % 3, k = (i + 2) % 3;
-        product(a[i], b[j], c[k]);
-        product(-a[i], b[k], c[j]);
+        for (int sign : {1, -1}) {
+            const auto& a = exact[0][i];
+            const auto& b = exact[1][(i + 3 + sign) % 3];
+            const auto& c = exact[2][(i + 3 - sign) % 3];
+            for (int x = 0; x < a.size; ++x)
+                for (int y = 0; y < b.size; ++y)
+                    for (int z = 0; z < c.size; ++z)
+                        product(sign * a.parts[x], b.parts[y], c.parts[z]);
+        }
     }
-    return size ? parts[size - 1] : 0.0;
+    return sum.size ? sum.parts[sum.size - 1] : 0.0;
 }
 
-inline double torsion_sine(const dihedral_geom::Geometry& t) {
-    const double a[] = {t.b1x, t.b1y, t.b1z};
-    const double b[] = {t.b2x, t.b2y, t.b2z};
-    const double c[] = {t.b3x, t.b3y, t.b3z};
-    double triple = a[0] * t.n2x + a[1] * t.n2y + a[2] * t.n2z;
-    // At most five roundings per monomial (including the dot sum).
-    // Bound their absolute errors even when the normal itself cancels.
-    double scale = 0;
+inline double torsion_sine(const dihedral_geom::Geometry& t,
+                           const double r[][3], const Box& box) {
+    const double bonds[3][3] = {
+        {t.b1x, t.b1y, t.b1z}, {t.b2x, t.b2y, t.b2z}, {t.b3x, t.b3y, t.b3z}};
+    double triple = t.b1x * t.n2x + t.b1y * t.n2y + t.b1z * t.n2z;
+    // Include the pre-image scale: translation can cancel most of a
+    // bond or introduce error along an otherwise zero Cartesian axis.
+    double scale = 1;
     for (int i = 0; i < 3; ++i) {
-        const int j = (i + 1) % 3, k = (i + 2) % 3;
-        scale +=
-            std::abs(a[i]) * (std::abs(b[j] * c[k]) + std::abs(b[k] * c[j]));
+        double length = 0;
+        for (int d = 0; d < 3; ++d)
+            length += std::abs(r[i + 1][d] - r[i][d]) + std::abs(bonds[i][d]);
+        scale *= length;
     }
-    if (std::abs(triple) <= 4 * std::numeric_limits<double>::epsilon() * scale)
-        triple = expanded_triple(a, b, c);
+    if (std::abs(triple) <= 16 * std::numeric_limits<double>::epsilon() * scale)
+        triple = expanded_triple(r, box, bonds);
     return triple * t.b2_len * t.n1_inv * t.n2_inv;
 }
 
@@ -126,13 +163,15 @@ Tuple compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
         r[i][1] = y[row];
         r[i][2] = z[row];
     }
-    if (!ATV::bias::internal::evaluate</*CrossProductAngle=*/true,
-                                       torsion_sine>(
+    if (!ATV::bias::internal::evaluate</*CrossProductAngle=*/true>(
             r,
             [&](double& dx, double& dy, double& dz) {
                 frame.box.min_image(dx, dy, dz);
             },
-            derivatives, result.geometry))
+            derivatives, result.geometry,
+            [&](const auto& t, const auto& positions) {
+                return torsion_sine(t, positions, frame.box);
+            }))
         throw std::runtime_error(
             N == 2   ? "DistanceCV: zero separation"
             : N == 3 ? "AngleCV: zero bond length"

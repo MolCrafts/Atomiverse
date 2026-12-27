@@ -91,7 +91,8 @@ not expose a per-restraint virial. Zero torque implies W_ab = W_ba.
 The deck uses the lower triangle to avoid cancellation in near-planar yz.
 The implementation uses the triangle with smaller sum of absolute terms
 for each shear. In the tilted cell the last endpoint is displaced by one
-lattice vector. In `chain` the final offset from j spans more than half the
+lattice vector except in `tilted_trans_subtraction`, where translating D
+would round its coordinates. In `chain` the final offset from j spans more than half the
 cell along x, so it must be obtained by adding the last two imaged bonds.
 
 ### Specialization and closed forms
@@ -179,11 +180,18 @@ center across the cut. The previous normal-cross calculation returned
 
 For CPU bias, (n1 × n2) · v = |v|² u · (v × w) for the successive imaged
 bonds u, v, w. Use the latter determinant times |v|/(|n1||n2|) as the
-sine in atan2. Each determinant term incurs at most five binary64
-roundings. Four machine epsilons times the sum of absolute monomials
-bounds the error including rounding of that sum. Inside this bound,
-split each product with FMA and accumulate its parts with TwoSum.
-The leading nonzero part gives the sign, with an empty expansion giving
-+0. The bound selects extra precision only. No angular interval is
-treated as planar. This takes constant work and at most 24 stack doubles
-for the expansion.
+sine in atan2. For each bond take the sum of its original and imaged
+1-norms. If the determinant magnitude is within 16 machine epsilons
+times the product of these scales, recompute it from the endpoints.
+Recover the integer translation from the difference between the raw
+and selected bonds in fractional coordinates. Expand each component of
+Rᵢ₊₁ − Rᵢ − Hn with TwoSum and split products with FMA before forming
+the determinant. The leading nonzero part gives the sign. An empty
+expansion gives +0. The filter selects extra precision only and the
+work and storage are constant per torsion.
+
+In `tilted_trans_subtraction` all four stored points satisfy x = y + z.
+Subtracting C from D rounds the x component. OpenMM Reference
+8.6.1.dev-b399af4 gives +π and 6.978011747499565 eV for k = 2 eV/rad²
+and center 0.5 rad. Increasing D.x by one representable step makes
+the determinant negative, while decreasing it makes it positive.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "atomiverse/core/dihedral_geom.h"
+#include <type_traits>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_CV_HD __host__ __device__
@@ -48,10 +49,11 @@ ATV_CV_HD inline double dot(const double* a, const double* b) {
 
 // Distance and angle share the vertex-to-first leg. A collinear angle
 // retains its value and zero gradients, as in the dense CV protocol.
-template <bool CrossProductAngle = false, auto TorsionSine = nullptr, int N,
-          class MinImage>
+template <bool CrossProductAngle = false, int N, class MinImage,
+          class TorsionSine = decltype(nullptr)>
 ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
-                        bool derivatives, Geometry& out) {
+                        bool derivatives, Geometry& out,
+                        TorsionSine torsion_sine = nullptr) {
     static_assert(N >= 2 && N <= 4);
     auto& a = out.offset[0];
     auto& b = out.offset[2];
@@ -63,8 +65,8 @@ ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
                                  r[3][1], r[3][2], image, t))
             return false;
         double sine = t.sin_phi;
-        if constexpr (TorsionSine != nullptr)
-            sine = TorsionSine(t);
+        if constexpr (!std::is_same_v<TorsionSine, decltype(nullptr)>)
+            sine = torsion_sine(t, r);
         // Choose +pi for either signed zero on the negative real axis.
         out.value = atan2(sine == 0 ? 0.0 : sine, t.cos_phi);
         if (!derivatives)

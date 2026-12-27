@@ -30,7 +30,8 @@ void bind_bias(nb::module_& m) {
              "tag_k"_a);
     nb::class_<DihedralCV>(
         m, "DihedralCV",
-        "Signed torsion in radians for four ordered atom tags.")
+        "Signed torsion in radians for four ordered atom tags. Exactly planar "
+        "trans gives +pi after minimum imaging.")
         .def(nb::init<TagInt, TagInt, TagInt, TagInt>(), "tag_i"_a, "tag_j"_a,
              "tag_k"_a, "tag_l"_a);
     nb::class_<HarmonicBias, ATV::cpu::Component>(
