@@ -195,6 +195,16 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     CASSCF(Method& mf, int ncas_in, int nelecas_in, double orb_tol_in,
            int max_macro_in);
 
+    /// @brief Optimize common orbitals for the lowest Ms=0 roots.
+    /// @param mf Borrowed closed-shell RHF reference.
+    /// @param ncas_in Active spatial orbitals.
+    /// @param nelecas_in Even number of active electrons.
+    /// @param weights Nonnegative root weights summing to one (dimensionless).
+    /// @param orb_tol_in Packed antisymmetric Fock norm tolerance [Hartree].
+    /// @param max_macro_in Maximum orbital iterations.
+    CASSCF(Method& mf, int ncas_in, int nelecas_in, std::vector<double> weights,
+           double orb_tol_in = 1e-8, int max_macro_in = 500);
+
     /// @brief Drop the orbital plan while its stage storage is alive.
     ~CASSCF() override;
 
@@ -291,6 +301,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
                         const PriorEnergy& prior);
 
     Method* mf_ = nullptr;
+    std::vector<double> weights_;
     std::unique_ptr<Loop> loop_;
     int executed_ = 0;
 };

@@ -353,7 +353,8 @@ void internal::casscf_core_active_curvature(const CasscfIntegrals& mo,
 CasscfCycle::CasscfCycle(const internal::IntegralView& view,
                          const SlaterDeterminant& det, double e_scf_ha,
                          int ncas_in, int nelecas_in,
-                         CasscfCycle::Source source)
+                         CasscfCycle::Source source,
+                         std::span<const double> fractions)
     : ints(view), e_scf(e_scf_ha), ncas(ncas_in), nelecas(nelecas_in) {
     using Spin = SlaterDeterminant::Spin;
     const auto* cache = std::get_if<const internal::ExactJK*>(&source);
@@ -400,6 +401,11 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
             + " exceeds n_mo - ncore=" + std::to_string(n_mo - ncore));
     }
     ci.prepare(ncas, n_act, n_act);
+    weights = fractions;
+    if (weights.size() > ci.ground.c.size())
+        throw std::invalid_argument(
+            "CASSCF: more weights than active determinants");
+    root_energies.resize(weights.empty() ? 1 : weights.size());
     C = coefficients;
     const int nvirt = n_mo - ncore - ncas;
     const auto a = static_cast<std::size_t>(ncas);
@@ -424,7 +430,15 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
     g_act.resize({a, a, a, a});
     h_mo.resize({n, n});
     grad.resize(pairs.size());
-    if (!pairs.empty()) {
+    if (!weights.empty()) {
+        accepted_density.resize({a, a});
+        if (weights.size() > 1) {
+            root = ci.ground;
+            root_density.resize({a, a});
+            root_pair_density.resize({a, a, a, a});
+        }
+    }
+    if (!pairs.empty() || !weights.empty()) {
         active_density.resize({a, a});
         active_pair_density.resize({a, a, a, a});
         fock.resize({n, n});
@@ -608,12 +622,35 @@ void CasscfCycle::casci() {
     }
     ci.assemble(h_eff, g_act, e_core);
     ci.diagonalize();
-    e_cas = ci.ground.energy;
+    root_energies[0] = e_cas = ci.ground.energy;
+    if (weights.empty())
+        return;
+
+    // DSYEVD leaves each eigenvector contiguous. Contract each independently
+    // so that the ensemble contains no transition density terms.
+    make_rdm12(ci.ground, ncas, active_density, active_pair_density);
+    e_cas *= weights[0];
+    active_density *= weights[0];
+    active_pair_density *= weights[0];
+    const auto dim = ci.ground.c.size();
+    for (std::size_t r = 1; r < weights.size(); ++r) {
+        root_energies[r] = ci.eigenvalues[r];
+        if (!weights[r])
+            continue;
+        e_cas += weights[r] * root_energies[r];
+        std::copy_n(ci.matrix.data() + r * dim, dim, root.c.data());
+        make_rdm12(root, ncas, root_density, root_pair_density);
+        for (std::size_t i = 0; i < root_density.size(); ++i)
+            active_density.data()[i] += weights[r] * root_density.data()[i];
+        for (std::size_t i = 0; i < root_pair_density.size(); ++i)
+            active_pair_density.data()[i] +=
+                weights[r] * root_pair_density.data()[i];
+    }
 }
 
 xt::xtensor<double, 2> CasscfCycle::ao_density() {
     // Full active space skips the orbital gradient and its RDM construction.
-    if (pairs.empty())
+    if (pairs.empty() && weights.empty())
         make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     using linalg::internal::gemm;
     const int ao = static_cast<int>(C.shape(0));
@@ -641,7 +678,8 @@ void CasscfCycle::gradient() {
         return;
     }
 
-    make_rdm12(ci.ground, ncas, active_density, active_pair_density);
+    if (weights.empty())
+        make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     if (mo) {
         internal::casscf_fock(*mo, active_density, active_pair_density, ncore,
                               integrals, packed_density, fock);
@@ -662,6 +700,10 @@ void CasscfCycle::gradient() {
         gmax = std::max(gmax, std::abs(grad[k]));
     }
 
+    // PySCF packs F - F^T, half of the rotation derivative used here.
+    orbital_gradient_norm = 0.5
+                            * std::sqrt(std::inner_product(
+                                grad.begin(), grad.end(), grad.begin(), 0.0));
     if (bfgs) {
         bfgs->update(*this);
         have_step = true;
@@ -688,6 +730,20 @@ void CasscfCycle::gradient() {
         K *= 0.5;
         have_step = true;
         return;
+    }
+    if (!weights.empty()) {
+        if (have_accepted) {
+            energy_change = std::abs(e_cas - accepted_energy);
+            double delta2 = 0;
+            for (std::size_t i = 0; i < active_density.size(); ++i) {
+                const double d =
+                    active_density.data()[i] - accepted_density.data()[i];
+                delta2 += d * d;
+            }
+            density_change = std::sqrt(delta2);
+        }
+        std::copy_n(active_density.data(), active_density.size(),
+                    accepted_density.data());
     }
     std::size_t unstable = m;
     if (!have_accepted) {
@@ -729,7 +785,7 @@ void CasscfCycle::gradient() {
         // large symmetry-breaking rotations from this local model.
         const double eps = std::numeric_limits<double>::epsilon();
         const double noise = std::sqrt(eps * ss * yy);
-        if (ss <= local_limit * local_limit && sy < -noise)
+        if (weights.empty() && ss <= local_limit * local_limit && sy < -noise)
             signed_model = true;
         if (signed_model || sy > noise) {
             for (std::size_t k = 0; k < m; ++k)
