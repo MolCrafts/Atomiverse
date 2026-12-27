@@ -2508,10 +2508,11 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double scc_tol,
     // same bond terms as the gradient (no multi-SCC strain-FD product path).
     if (with_forces || with_stress) {
         double stress_buf[6] = {0, 0, 0, 0, 0, 0};
-        analytic_forces_3ob(n_at, n_ao, res.n_occ, el, ao0, Z, xb, yb, zb,
-                            out_dq, *res.C, *res.eps, fx, fy, fz, with_forces,
-                            with_stress ? stress_buf : nullptr, f.box.volume(),
-                            nullptr, dV, P);
+        internal::ForceScratch3ob scratch(n_ao, res.n_occ);
+        analytic_forces_3ob(scratch, n_at, n_ao, res.n_occ, el, ao0, Z, xb, yb,
+                            zb, out_dq, *res.C, *res.eps, fx, fy, fz,
+                            with_forces, with_stress ? stress_buf : nullptr,
+                            f.box.volume(), nullptr, dV, P);
         if (with_stress) {
             for (int v = 0; v < 6; ++v) {
                 out_stress[static_cast<std::size_t>(v)] = stress_buf[v];

@@ -103,7 +103,7 @@ reference program is implemented.
 | AM1-BCC / ABCG2 | CPU and CUDA match SQM 19 Mulliken and AmberTools 26.0/26.1 corrected charges for phenol and acetate within 6e-4 e per atom (`semiempirical/am1-bcc`) | CUDA covers FP64 closed-shell CHNO with host molpy correction. Full CUDA GAFF parameterization remains open |
 | DFTB0 | CPU and CUDA C++ `run`, `forces` and `Evaluate` vs [DFTB+ 26.1](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/dftb0/REFERENCE.md) | CUDA Python binding |
 | DFTB2 | `semiempirical/dftb2` passed; concrete SCC Driver and Frame entry points are present | Native CUDA implementation; multi-k external pins and the variant limits above |
-| DFTB3 | `semiempirical/dftb3` passed | Standard parameter/Hamiltonian closure and external E/F pins; current mixed-set snapshots are not DFTB+ values |
+| DFTB3 | Molecular 3ob-3-1 with DampXH passes DFTB+ 26.1 energy, charge and force pins in `semiempirical/dftb3` | Periodic Ewald γ and periodic DFTB+ validation |
 | GFN0 | CPU and CUDA `Evaluate` passed five xTB 6.8.0 cases including ammonium in `semiempirical/gfn0-xtb/public.cpp`. FP64 energy, charges and signed forces also agree across backends on displaced geometries | Further elements and fractional occupations |
 | GFN1 | `semiempirical/gfn1-xtb` passed | CUDA and further element/variant coverage |
 | GFN2 | `semiempirical/gfn2-xtb` passed | Resolve earlier failure records against reproducible inputs; close external full-vector force accuracy before refactoring or CUDA promotion |
@@ -113,9 +113,9 @@ reference program is implemented.
 GFN2's existing `gfn2-xtb-forces` section compares energy at `1e-2 eV`, one
 external force component at `0.35 eV/Å`, and two energy-FD components at
 `0.25 eV/Å`. Passing these unchanged gates does not establish tight agreement
-of the complete force vector. DFTB3's current mio-style/3ob-derivative mixed
-parameter check is explicitly an internal snapshot. These evidence limits,
-rather than absence of the code paths, account for the partial markers.
+of the complete force vector. The historical DFTB3 MioSketch snapshots combine
+mio-style tables with 3ob Hubbard derivatives. They serve only as internal
+checks. The external molecular pins use 3ob throughout.
 
 For NDDO, the [executed OpenMOPAC fixture record](https://github.com/MolCrafts/Atomiverse/blob/dev/tools/tb_oracle/inputs/mopac/live-23.2.5/README.md)
 contains inputs, outputs, versions, hashes, extraction and independent oracle
@@ -237,7 +237,8 @@ and memory claims come from the force captures above.
 
 - Elements beyond H/C/N/O in shipped SK / xTB tables (mio-1-1 P/S and
   xtb's all-element tables; AM1 NDDO rows are broader).
-- DFTB3 is not a DFTB+ Hamiltonian until γ^h and, under PBC, Ewald γ land.
+- Molecular DFTB3 uses DampXH (γ^h) with exponent 4. Periodic MioSketch
+  still truncates γ at the Slater–Koster cutoff and needs Ewald summation.
 - D3 is two-body and orthorhombic; the ATM three-body term and a general
   cell are still open. On-site correction (`OnSiteCorrection`) is open.
 - TD-DFTB Casida is closed-shell MioSketch at Γ; 3ob and a collinear

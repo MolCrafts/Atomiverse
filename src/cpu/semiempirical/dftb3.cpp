@@ -636,8 +636,6 @@ constexpr const char* kDftbSkSetHowto =
 
 } // namespace
 
-void DFTB3::build(const BuildContext& /*ctx*/) {}
-
 void DFTB3::launch(const LaunchContext& ctx) {
     evaluate(ctx.frame, with_forces && ctx.forces_requested, true,
              ctx.runtime.exec.runtime);

@@ -59,6 +59,14 @@ class Dftb3Scc {
              std::vector<double> distance_bohr,
              const std::vector<int>& species);
 
+    /// @brief Reserve molecular pair storage for a fixed atom count.
+    explicit Dftb3Scc(int atoms);
+    /// @brief Refill every pair from the current 3ob parameters and geometry.
+    void refresh(const std::vector<double>& u_ha,
+                 const std::vector<double>& du_ha,
+                 const std::vector<double>& distance_bohr,
+                 const std::vector<int>& species);
+
     /// @brief Number of atoms.
     int size() const { return n_; }
 

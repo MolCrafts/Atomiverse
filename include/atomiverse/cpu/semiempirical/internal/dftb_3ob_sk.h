@@ -32,14 +32,21 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
                              int za, int zb, double dx, double dy, double dz,
                              double r, linalg::RealMatrix dH0[3],
                              linalg::RealMatrix dS[3], int ia0, int ib0);
+// Weighted density and the three Cartesian derivatives of one s+p block.
+struct ForceScratch3ob {
+    linalg::RealMatrix W, dH0[3], dS[3];
+    std::vector<double> scaled;
+    ForceScratch3ob(int orbitals, int occupied);
+};
+
 void analytic_forces_3ob(
-    int n_at, int n_ao, int n_occ, const std::vector<const Dftb3obElement*>& el,
-    const std::vector<int>& ao0, const std::vector<int>& Z,
-    const std::vector<double>& x_b, const std::vector<double>& y_b,
-    const std::vector<double>& z_b, const std::vector<double>& dq,
-    const linalg::RealMatrix& C, const linalg::RealVector& eps, AccReal* fx,
-    AccReal* fy, AccReal* fz, bool want_forces,
-    double* stress_voigt /* nullable, length 6 */, double vol_a3,
-    const Dftb3Scc* third, const std::vector<double>& dV,
+    ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ,
+    const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
+    const std::vector<int>& Z, const std::vector<double>& x_b,
+    const std::vector<double>& y_b, const std::vector<double>& z_b,
+    const std::vector<double>& dq, const linalg::RealMatrix& C,
+    const linalg::RealVector& eps, AccReal* fx, AccReal* fy, AccReal* fz,
+    bool want_forces, double* stress_voigt /* nullable, length 6 */,
+    double vol_a3, const Dftb3Scc* third, const std::vector<double>& dV,
     const linalg::RealMatrix& P);
 } // namespace ATV::cpu::semiempirical::internal

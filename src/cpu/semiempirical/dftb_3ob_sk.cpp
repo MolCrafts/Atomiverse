@@ -360,6 +360,16 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
     }
 }
 
+ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied)
+    : scaled(static_cast<std::size_t>(orbitals) * occupied) {
+    const auto m = static_cast<std::size_t>(orbitals);
+    W.resize({m, m});
+    for (int i = 0; i < 3; ++i) {
+        dH0[i].resize({4, 4});
+        dS[i].resize({4, 4});
+    }
+}
+
 /// Closed-form nuclear gradient (+ optional intensive stress) for **restricted**
 /// SCC-DFTB2/3 on 3ob tables. Internally Ha/Bohr; writes Frame forces in eV/Å and
 /// stress in eV/Å³ Voigt (xx,yy,zz,xy,xz,yz), mechanical convention
@@ -373,14 +383,14 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
 ///
 /// @param vol_a3 Cell volume Ω [Å³]; only read when `stress_voigt` is non-null.
 void analytic_forces_3ob(
-    int n_at, int n_ao, int n_occ, const std::vector<const Dftb3obElement*>& el,
-    const std::vector<int>& ao0, const std::vector<int>& Z,
-    const std::vector<double>& x_b, const std::vector<double>& y_b,
-    const std::vector<double>& z_b, const std::vector<double>& dq,
-    const linalg::RealMatrix& C, const linalg::RealVector& eps, AccReal* fx,
-    AccReal* fy, AccReal* fz, bool want_forces,
-    double* stress_voigt /* nullable, length 6 */, double vol_a3,
-    const Dftb3Scc* third, const std::vector<double>& dV,
+    ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ,
+    const std::vector<const Dftb3obElement*>& el, const std::vector<int>& ao0,
+    const std::vector<int>& Z, const std::vector<double>& x_b,
+    const std::vector<double>& y_b, const std::vector<double>& z_b,
+    const std::vector<double>& dq, const linalg::RealMatrix& C,
+    const linalg::RealVector& eps, AccReal* fx, AccReal* fy, AccReal* fz,
+    bool want_forces, double* stress_voigt /* nullable, length 6 */,
+    double vol_a3, const Dftb3Scc* third, const std::vector<double>& dV,
     const linalg::RealMatrix& P) {
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx =
@@ -392,11 +402,8 @@ void analytic_forces_3ob(
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
 
-    linalg::RealMatrix W = xt::zeros<double>({n_ao, n_ao});
-    {
-        std::vector<double> scaled;
-        weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
-    }
+    auto& [W, dH0, dS, scaled] = scratch;
+    weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
 
     // Ha/Bohr → eV/Å: F_eV_A = F_Ha_Bohr * kHa2eV / kBohr2A
     const double fscale =
@@ -407,14 +414,6 @@ void analytic_forces_3ob(
     // O(N²·n_ao²): 141 MB of memset for every bond in a 1088-atom cell.
     // `set_block_derivative` assigns every element it reads back, so the
     // scratch needs neither the size nor the zeroing.
-    constexpr int kSkBlock = 4;
-    linalg::RealMatrix dH0[3] = {xt::zeros<double>({kSkBlock, kSkBlock}),
-                                 xt::zeros<double>({kSkBlock, kSkBlock}),
-                                 xt::zeros<double>({kSkBlock, kSkBlock})};
-    linalg::RealMatrix dS[3] = {xt::zeros<double>({kSkBlock, kSkBlock}),
-                                xt::zeros<double>({kSkBlock, kSkBlock}),
-                                xt::zeros<double>({kSkBlock, kSkBlock})};
-
     // ∂E/∂ε in Voigt order [Ha] (strain is dimensionless), before −1/Ω.
     double dE_de[6] = {0, 0, 0, 0, 0, 0};
 

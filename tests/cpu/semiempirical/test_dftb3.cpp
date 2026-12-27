@@ -39,6 +39,16 @@ int count_substr(const std::string& hay, const std::string& needle) {
 
 } // namespace
 
+TEST(DFTB3, BuildRejectsOddMolecularOccupation) {
+    auto frame = qm::make_h2();
+    frame.span(kAtom_atomic_number)[0] = 8;
+    cpu::Context ctx;
+    DFTB3 method{DftbSkSet::ThreeOb};
+    method.hubbard_du_ha = basis_data::k3obHubbardDerivsHa;
+    qm::expect_throw_has<std::invalid_argument>(
+        [&] { method.build({ctx, frame}); }, {"even electron count"});
+}
+
 TEST(DFTB3, ProvidesForceFollowsWithForces) {
     DFTB3 three{DftbSkSet::Unset};
     EXPECT_TRUE(three.provides_force());

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 #include <string>
 
 #include "atomiverse/cpu/component/semiempirical.h"
@@ -109,9 +110,13 @@ class DFTB3 : public cpu::Semiempirical {
     /// @return Results on frame in its unit style.
     void forces(Frame& frame);
 
-    /// @brief No-op; DFTB3 allocates no per-run workspace in `build`.
-    /// @param ctx Driver build context (unused).
+    /// @brief Prepare molecular matrices, force scratch and the nested SCC plan.
+    /// @param ctx Driver frame and parent runtime.
     void build(const BuildContext& ctx) override;
+
+    /// @brief Release the molecular plan and its storage.
+    /// @param ctx Driver teardown context.
+    void destroy(const DestroyContext& ctx) override;
 
     /// @brief One SCC-DFTB3 evaluation; writes `kEnergy` [eV] to `frame`.
     ///
@@ -141,6 +146,8 @@ class DFTB3 : public cpu::Semiempirical {
     int last_scc_iterations() const { return scc_iterations_; }
 
   private:
+    struct Molecular;
+    std::shared_ptr<Molecular> workspace_;
     void evaluate(Frame&, bool, bool, Runtime*);
     void molecular(Frame&, bool, bool, Runtime*);
     double energy_ = 0;
