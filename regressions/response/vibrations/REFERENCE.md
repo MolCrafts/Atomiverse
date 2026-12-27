@@ -438,29 +438,8 @@ of each row, projected mode counts (1, 6, 1, 0, 1), imaginary counts
 negative control substitute row 4's `s_rot` for row 1's while keeping the
 original input. Replay must reject O₂ against the PySCF `S_rot` pin.
 
-For matched timings use the cubic network from
-`benchmarks/perf/vibration/rrho.cpp`. The default side of 10 gives
-1,000 carbons at 1 Å spacing with 2,700 nearest-neighbour springs
-(k = 4 eV/Å²), 2,994 internal modes and proper rotation group order 24.
-Use 298.15 K, 1.01325 bar and a singlet. PySCF receives the analytic
-blocks above. Atomiverse includes 6N displaced force evaluations.
-Both solve the full projected spectrum directly, with no iterative
-convergence threshold. The timed calls include thermal analysis and
-exclude imports, input generation and serialization.
-
-```sh
-export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
-PYTHONPATH=".:$PYTHONPATH" python "$V/time_rrho.py" cpu pyscf > host.jsonl
-python "$V/time_rrho.py" cuda cpu > device.jsonl
-python "$V/time_rrho.py" --check host.jsonl device.jsonl
-```
-
-Install PySCF 2.15.1 in the host environment. Omit the device file for a
-host-only check. Trial zero warms each solver. The checker compares every
-trial against PySCF and device results against CPU at the same bounds,
-then reports the best wall time in seconds from five measured trials.
-Keep the two CPU times separate. To compare across hosts, multiply the
-CUDA time by the host CPU time divided by the CPU time on the GPU machine.
+For matched timings and the full-spectrum comparison, see the
+[RRHO benchmark](../../../benchmarks/compare/rrho/README.md).
 
 After diagonalization each CUDA thread converts one eigenvalue to a
 signed wavenumber. Only positive modes contribute to the three sums

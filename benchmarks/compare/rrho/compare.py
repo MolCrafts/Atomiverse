@@ -4,10 +4,14 @@ import argparse
 import json
 import os
 from pathlib import Path
+import sys
 from time import perf_counter
 
 import numpy as np
 
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "regressions/response/vibrations"))
 from check_rrho import ATTRS, FIELDS, compare, spring_system
 
 
