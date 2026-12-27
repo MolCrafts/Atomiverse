@@ -96,7 +96,7 @@ def snapshot(frame, mc):
         for key in block.keys():
             state[name, key] = np.copy(block[key])
     for key, value in frame.meta.items():
-        if key == "energy" or "virial" in key or "force" in key:
+        if key.startswith(("energy", "stress")) or "virial" in key or "force" in key:
             state["meta", key] = np.copy(value)
     state["mc"] = mc.current_energy()
     assert state["mc"] == state["meta", "energy"]
