@@ -35,7 +35,9 @@ Choose one optimizer. For a fixed cell use one of the following.
     or displacement cap. Each run starts along the force.
 ``FIRE(dt0, dt_max, …)``
     Damped dynamics with no line search — a fictitious unit-mass trajectory
-    whose velocity is steered towards the force. Cheap per step and robust far
+    whose velocity is steered towards the force. Each run starts at rest.
+    The per-atom drift cap preserves inertia and the physical velocities
+    on the frame stay unchanged. Cheap per step and robust far
     from the minimum. Its defaults are ASE's and assume forces of order 1 in
     the run's force unit (they were tuned for eV/Å; in ``units real`` the
     same physical force is 23× larger in kcal/mol/Å, and ``max_step`` caps
