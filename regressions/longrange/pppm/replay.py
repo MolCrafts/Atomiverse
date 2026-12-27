@@ -178,7 +178,9 @@ def replay(case, ref, witness, cpu):
             evaluator.run(fresh)
             evaluated = snapshot(fresh)
             oracle = pin(frozen) if cpu is None else baseline["oracle"]
-            if oracle["version"] != 20250722 or oracle["name"] != key:
+            if oracle["version"] != 20250722 or any(
+                oracle[k] != v for k, v in frozen.items() if k not in ("atoms", "cell")
+            ):
                 raise ValueError(key)
             np.testing.assert_array_equal(oracle["grid"], p.mesh)
             compare(key, state, evaluated, external=False)

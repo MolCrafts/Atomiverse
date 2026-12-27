@@ -36,7 +36,9 @@ def atomiverse(lengths, xyz, v, charges, rate, device):
     md.set_neighbor(av.NeighborList(CUTOFF, SKIN))
     md.set_evaluator(av.CoulLong(p.alpha, CUTOFF))
     md.set_evaluator(p)
-    md.set_thermo(1)
+    md.set_thermo(
+        1, keywords=["step", "pe", "ke", "temp", "press"] if device == "cuda" else None
+    )
     if rate:
         md.set_deform("erate", rate, DT, axis=0)
     start = perf_counter()

@@ -89,9 +89,22 @@ client at `./cpu_pppm`, run from the repository root
 ```sh
 export OMP_NUM_THREADS=1
 export PYTHONPATH=".:${PYTHONPATH:-}"
-python -m regressions.longrange.pppm.replay ./cpu_pppm
+python -m regressions.longrange.pppm.replay ./cpu_pppm > cpu.out
+grep '^{' cpu.out > cpu.jsonl
 python benchmarks/compare/pppm-lammps/compare.py
 ```
+
+For FP64 CUDA, use the CUDA extension and companion with the CPU records.
+
+```sh
+python -m regressions.longrange.pppm.replay ./cuda_pppm cpu.jsonl
+```
+
+The second argument selects CUDA and supplies the frozen LAMMPS records,
+so this pass needs no LAMMPS installation. MD requests `pe` and `press`
+every step to activate virial evaluation. Both Python drivers are checked
+against the corresponding CPU snapshots, including all six virials. The
+CUDA companion independently checks the mesh after each segment.
 
 Lines beginning with `{` are JSON records. The replay checks each stored
 input against `tools/lammps_oracle/pin_pppm.py` and calls its `pin` function
