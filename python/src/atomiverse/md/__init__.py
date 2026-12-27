@@ -477,6 +477,9 @@ class MD:
         solver must occur in the Frame.
         ``ElectrodeChargeObserver`` sums current charges by distinct ``type_id``
         at step end, with or without a solver. Absent types give zero.
+        The observer returns totals in the driver's run units. The first
+        three totals in ``frame.meta["electrode_charge"]`` use the Frame's
+        source units.
         These live components require a charge column and cannot be serialized
         into an MPI task.
         """
@@ -729,7 +732,8 @@ class MD:
 
         Raises ``RuntimeError`` before any compute if an electrostatic
         evaluator or ``ElectrodeChargeObserver`` is registered and *frame*
-        has no per-atom ``charge`` column [e]. After import, a missing column
+        has no per-atom ``charge`` column. Supply charges in the Frame's
+        source units. After import, a missing column
         is indistinguishable from deliberate zeros.
         Insert an explicit zero column to mean zero.
 

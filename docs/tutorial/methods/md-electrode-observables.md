@@ -721,5 +721,11 @@ print(obs.electrode_type(3), obs.total_charge(3))  # 2 0.5
 
 `total_charges` returns a snapshot of all `n_electrodes` totals. Indices
 start at zero. The Frame entry `frame.meta["electrode_charge"]` holds only
-the first three totals, padded with zeros for shorter lists. Use a local
-driver because this observer cannot be serialized into an MPI task.
+the first three totals, padded with zeros for shorter lists.
+
+Both getters use the driver's run units. Frame metadata uses the Frame's
+source units. Here both use `metal`, so all charges are in elementary
+charges (e). With the same Frame and an `si` driver, the getters return
+coulombs and the metadata stays in e.
+
+Use a local driver because this observer cannot be serialized into an MPI task.

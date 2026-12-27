@@ -985,9 +985,10 @@ void bind_md(nb::module_& m) {
     using Charge = cpu::ElectrodeChargeObserver;
     nb::class_<Charge, cpu::Component>(
         m, "ElectrodeChargeObserver",
-        "Sum atoms.charge [e] at each step end for distinct atoms.type_id "
-        "values in request order. Missing types contribute zero. No solver "
-        "required.")
+        "Sum atoms.charge at each step end for distinct atoms.type_id "
+        "values in request order. Getters use the driver's run units. Frame "
+        "metadata uses the Frame's source units. Missing types contribute "
+        "zero. No solver required.")
         .def(
             "__init__",
             [](Charge* self, std::vector<int> types) {
@@ -1002,11 +1003,13 @@ void bind_md(nb::module_& m) {
         .def_prop_ro("n_electrodes", &Charge::n_electrodes,
                      "Number of requested types.")
         .def_prop_ro("total_charges", &Charge::total_charges,
-                     "Snapshot of the latest totals [e] in request order.")
+                     "Snapshot of the latest totals in request order, in the "
+                     "driver's run units.")
         .def("electrode_type", &Charge::electrode_type, nb::arg("e"),
              "Atom type at zero-based electrode index e.")
         .def("total_charge", &Charge::total_charge, nb::arg("e"),
-             "Latest total [e] at zero-based electrode index e.");
+             "Latest total in the driver's run units at zero-based "
+             "electrode index e.");
 
     using Elastance = cpu::ElastanceObserver;
     nb::class_<Elastance, cpu::Component>(
