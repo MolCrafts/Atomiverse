@@ -367,15 +367,13 @@ def SteepestDescent(
 ):
     """Move each mobile atom by alpha times its acceleration, even uphill.
 
-    Alpha is positive in squared run time units. For in-process CPU runs,
+    Alpha is positive in squared run time units. For local runs,
     max_step optionally bounds each displacement norm in run length units.
     Supply positive mobile masses and optionally scalar int32 atoms.fixed
     (1 for an anchor, 0 for a mobile atom) on a single rank.
     """
-    if device == "cuda" and max_step is not None:
-        raise ValueError("max_step requires device='cpu'")
     native = backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")
-    return native(alpha, max_step) if device == "cpu" else native(alpha)
+    return native(alpha, max_step)
 
 
 LBFGS = _cpp.LBFGS

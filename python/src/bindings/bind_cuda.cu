@@ -39,6 +39,7 @@
 #include <array>
 #include <memory>
 #include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 #include <optional>
@@ -692,7 +693,9 @@ struct CudaMinimizeHandle {
         using cpu::internal::SpecialList;
         auto work = cpu::internal::materialize(
             *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
-            {}, cpu::internal::FixedAtoms::reject,
+            {},
+            harmonic_only ? cpu::internal::FixedAtoms::reject
+                          : cpu::internal::FixedAtoms::import_mask,
             harmonic_only ? SpecialList::omit : SpecialList::build);
         BigInt iterations;
         {
@@ -1233,7 +1236,8 @@ void bind_cuda(nb::module_& m) {
 #ifdef ATV_HAS_MINIMIZER
     nb::class_<cuda::minimizer::SteepestDescent, cuda::Component>(
         m, "_CudaSteepestDescent")
-        .def(nb::init<double>(), nb::arg("alpha"));
+        .def(nb::init<double, std::optional<double>>(), nb::arg("alpha"),
+             nb::arg("max_step") = nb::none());
     nb::class_<CudaMinimizeHandle> opt(m, "_CudaMinimize");
     ATV::python::bind_units(
         opt,
