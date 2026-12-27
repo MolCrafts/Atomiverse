@@ -1,8 +1,9 @@
 /// @brief Fourier bending on two minimum-image legs.
 /// Port of LAMMPS src/EXTRA-MOLECULE/angle_fourier.cpp and src/angle.cpp
 /// (c7ae612a9497437412cb787b78769570f48653dd). Copyright (2003) Sandia Corporation. GNU GPL.
-#include "atomiverse/cpu/potentials/angle_fourier.h"
+#include "atomiverse/core/internal/angle_fourier.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
 #include <atomic>
@@ -17,20 +18,8 @@ namespace cpu {
 AngleFourier::AngleFourier(const std::vector<double>& K,
                            const std::vector<double>& C0,
                            const std::vector<double>& C1,
-                           const std::vector<double>& C2) {
-    if (K.empty() || C0.size() != K.size() || C1.size() != K.size()
-        || C2.size() != K.size())
-        throw std::invalid_argument(
-            "AngleFourier: supply four nonempty tables of equal length");
-    coeffs_.reserve(K.size());
-    for (std::size_t t = 0; t < K.size(); ++t) {
-        if (!std::isfinite(K[t]) || !std::isfinite(C0[t])
-            || !std::isfinite(C1[t]) || !std::isfinite(C2[t]))
-            throw std::invalid_argument(
-                "AngleFourier: coefficients must be finite");
-        coeffs_.push_back({K[t], C0[t], C1[t], C2[t]});
-    }
-}
+                           const std::vector<double>& C2)
+    : coeffs_(ATV::internal::fourier_rows(K, C0, C1, C2)) {}
 
 void AngleFourier::build(const BuildContext& ctx) {
     cache_.flat.reserve(4ULL * ctx.frame.capacity()

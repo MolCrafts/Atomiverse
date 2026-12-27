@@ -1,3 +1,4 @@
+::: ATV::cuda::AngleFourier
 ::: ATV::cuda::AngleCharmm
 ::: ATV::cuda::BandOperation
 ::: ATV::cuda::BondFeneExpand
