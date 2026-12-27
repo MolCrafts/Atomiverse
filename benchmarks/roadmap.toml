@@ -563,11 +563,11 @@ reason = "Hermite tiles through g have CPU Rys comparisons and contracted PySCF 
 id = "hf.ecp"
 chapter = "hartree-fock.md"
 label = "Effective core potentials"
-scope = "ECP model and semi-numerical force scope not migrated."
+scope = "Python RHF with explicit def2-ECP, spherical def2-SVP, total energy and valence electron count."
 rows = []
-cpu = "pending_migration"
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "ECP model and semi-numerical force scope not migrated."
+reason = "Public CPU RHF energies and electron counts for I₂ and AuH checked against PySCF 2.15.1 in regressions/scf/relativistic. Live campaign and force qualification remain pending."
 
 [[capabilities]]
 id = "hf.x2c"
@@ -872,6 +872,16 @@ cuda = "implemented"
 reason = "Tagged harmonic bands match the analytic pin in regressions/path/replica-storage. Native timing cases are path.replica-cpu and path.replica-cuda."
 
 [[capabilities]]
+id = "optimization.path.ci-neb"
+chapter = "optimization.md"
+label = "CI-NEB"
+scope = "Python NEB with tagged harmonic or Class2 bonds, Cartesian interpolation and band L-BFGS."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic projection, climbing barrier and budget controls in regressions/path/chain-of-states."
+
+[[capabilities]]
 id = "excited-states.ip-adc2"
 chapter = "excited-states.md"
 label = "Closed-shell IP-ADC(2)"
@@ -1040,6 +1050,16 @@ cuda = "implemented"
 reason = "Archived analytical dimer and isolated MetalWalls checks in regressions/md/polarizable. No live benchmark row exists."
 
 [[capabilities]]
+id = "longrange.ewald"
+chapter = "force-fields.md"
+label = "Periodic direct Ewald"
+scope = "Single-rank Python Evaluate with CoulLong and KSpaceEwald in neutral and charged orthogonal and triclinic cells."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "CPU energy, forces and six virials against LAMMPS 20250722 in regressions/longrange/ewald. CUDA implementation exists, with the corresponding public replay pending. No live catalog row."
+
+[[capabilities]]
 id = "longrange.ewald-2d"
 chapter = "force-fields.md"
 label = "Open-z point-charge Ewald"
@@ -1178,3 +1198,13 @@ rows = []
 cpu = "implemented"
 cuda = "implemented"
 reason = "Public CPU histories against LAMMPS in regressions/md/berendsen. The liquid timing client in benchmarks/compare/berendsen runs separately from scientific rows."
+
+[[capabilities]]
+id = "sampling.remd-python"
+chapter = "sampling.md"
+label = "Temperature replica exchange in Python"
+scope = "Single-rank Remd with BondHarmonic, alternating adjacent exchanges, per-run counters and cold-slot geometry."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Canonical harmonic dimer and controlled decisions in regressions/path/replica-exchange. No live benchmark row."

@@ -103,12 +103,20 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
                 double dz = z_ptr[i] - z_ptr[j];
                 f.box.min_image(dx, dy, dz);
 
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double dr = r - r0_[type];
-
-                energy_total += K_[type] * dr * dr;
-
-                const double fpair = -double(2) * K_[type] * dr / r;
+                const double rsq = dx * dx + dy * dy + dz * dz;
+                const double k = K_[type];
+                double fpair;
+                if (r0_[type] == 0) {
+                    // The Cartesian gradient exists even at coincidence.
+                    energy_total += k * rsq;
+                    fpair = -2 * k;
+                } else {
+                    const double r = std::sqrt(rsq);
+                    const double dr = r - r0_[type];
+                    energy_total += k * dr * dr;
+                    // LAMMPS assigns zero force when the direction is undefined.
+                    fpair = r > 0 ? -2 * k * dr / r : 0;
+                }
                 const double fx_val = fpair * dx;
                 const double fy_val = fpair * dy;
                 const double fz_val = fpair * dz;
