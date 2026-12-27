@@ -45,6 +45,7 @@
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
+::: ATV::cpu::scf::EOMIPCCSDResult
 ::: ATV::cpu::scf::FCI
 ::: ATV::cpu::scf::FCIResult
 ::: ATV::cpu::scf::G0W0

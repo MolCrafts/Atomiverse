@@ -1594,6 +1594,14 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_tot", &CCSDResult::e_tot)
         .def_ro("iterations", &CCSDResult::iterations)
         .def_ro("converged", &CCSDResult::converged);
+    using ATV::cpu::scf::EOMIPCCSDResult;
+    nb::class_<EOMIPCCSDResult>(m, "EOMIPCCSDResult")
+        .def_ro("energy_ev", &EOMIPCCSDResult::energy_ev)
+        .def_ro("residual_norm_ha", &EOMIPCCSDResult::residual_norm_ha)
+        .def_ro("e_corr_ha", &EOMIPCCSDResult::e_corr_ha)
+        .def_ro("e_ccsd_ha", &EOMIPCCSDResult::e_ccsd_ha)
+        .def_ro("ccsd_iterations", &EOMIPCCSDResult::ccsd_iterations)
+        .def_ro("converged", &EOMIPCCSDResult::converged);
     using RestrictedCCSD =
         ReferenceRun<ATV::cpu::scf::CCSD<RHF>, MethodHandle<RHF>>;
     nb::class_<RestrictedCCSD>(
@@ -1616,6 +1624,16 @@ void bind_scf(nb::module_& m) {
             [](const RestrictedCCSD& self) { return self.solver.max_iter; })
         .def("converged",
              [](const RestrictedCCSD& self) { return self.solver.converged(); })
+        .def(
+            "cvs_eom_ip_ccsd",
+            [](RestrictedCCSD& self, nb::object frame, int core, int states) {
+                return self.invoke(frame, [&](auto& work) {
+                    return self.solver.cvs_eom_ip_ccsd(work, core, states);
+                });
+            },
+            nb::arg("frame"), nb::arg("n_core"), nb::arg("n_states") = 1,
+            "Ionize from the lowest n_core occupied orbitals. Return spatial "
+            "roots in eV and projected right residuals in Hartree.")
         .def("run", &RestrictedCCSD::run<>, nb::arg("frame"),
              "Run fresh RHF and CCSD. Return CCSDResult in Hartree and publish "
              "the total in Frame units.");

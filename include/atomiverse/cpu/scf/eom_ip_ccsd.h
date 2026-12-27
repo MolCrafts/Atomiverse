@@ -17,7 +17,7 @@ namespace scf {
 /// @brief EOM-IP-CCSD ionization potentials on a closed-shell
 ///        RHF → CCSD reference.
 struct EOMIPCCSDResult {
-    /// @brief Ionization potentials ω = E_CCSD(N) − E(N−1) [eV], ascending
+    /// @brief Ionization potentials ω = E(N−1) − E_CCSD(N) [eV], ascending
     ///        (dense non-symmetric eigen-solve of the spin-orbital EOM-IP
     ///        Jacobian; spin-degenerate roots are de-duplicated).
     std::vector<double> energy_ev;
@@ -30,6 +30,8 @@ struct EOMIPCCSDResult {
     int ccsd_iterations = 0;
     /// @brief True when CCSD amplitudes converged and EOM roots were obtained.
     bool converged = false;
+    /// @brief Normalized projected right residuals [Ha], empty for ordinary IP.
+    std::vector<double> residual_norm_ha;
 };
 
 } // namespace scf

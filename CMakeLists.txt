@@ -844,6 +844,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/tda_nac.cpp
         src/cpu/scf/internal/mp2_gradient.cpp
         src/cpu/scf/internal/ccsd_gradient.cpp
+        src/cpu/scf/internal/cvs_eom_ip.cpp
         src/cpu/scf/internal/eom_ccsd_common.cpp
         src/cpu/scf/internal/cc_diis.cpp
         src/cpu/scf/internal/ci_engine.cpp
