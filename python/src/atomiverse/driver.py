@@ -99,6 +99,7 @@ class Evaluate:
         self.device = device
         self._gasteiger = None
         self._has_terms = False
+        self._harmonic_only = False
         self._charge_source: str | None = None
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
@@ -135,6 +136,11 @@ class Evaluate:
                 self._built = False
                 return self
         self._cpp.set_evaluator(method)
+        self._harmonic_only = (
+            has_domain("potentials")
+            and isinstance(method, _cpp.BondHarmonic)
+            and (not self._has_terms or self._harmonic_only)
+        )
         self._has_terms = True
         if self.device == "cpu" and self._charge_source is None:
             if (

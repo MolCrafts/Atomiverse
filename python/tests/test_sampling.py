@@ -264,3 +264,26 @@ def test_bidirectional_work_uses_endpoint_specific_bond_tables(bonded_frame, dev
             (2.75, 3.25), rel=1e-9
         )
     assert (forward.work, reverse.work) == pytest.approx((0.25, -0.25), rel=1e-9)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_bidirectional_work_matches_independent_runs_with_shared_atom(frame, device):
+    bonds = molpy.Block()
+    for key, values in (("atomi", [0, 1]), ("atomj", [1, 0]), ("type_id", [1, 2])):
+        bonds.insert(key, np.array(values, dtype=np.uint32))
+    frame["bonds"] = bonds
+    endpoints = [
+        av.Evaluate(device, units="real").set_evaluator(
+            av.BondHarmonic([0, k, 2], [0, 1, 0.5])
+        )
+        for k in (1, 3)
+    ]
+    before = frame.copy()
+    expected = []
+    for endpoint in endpoints:
+        snapshot = frame.copy()
+        endpoint.run(snapshot)
+        expected.append(snapshot.meta["energy"])
+    record = next(bidirectional_work(*endpoints, [(0, frame)], [], temperature=300))
+    assert (record.energy_a, record.energy_b) == pytest.approx(expected, rel=1e-9)
+    _assert_unchanged(frame, before)

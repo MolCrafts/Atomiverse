@@ -28,11 +28,13 @@ Feed each source's (snapshot_id, Frame) pairs to
 `atomiverse.sampling.bidirectional_work` with two real-unit Evaluate
 drivers. At each endpoint, the harmonic bond arithmetic takes linear
 time in the number of bonds. The public `Evaluate` path also
-imports the Frame at each endpoint. During import, `build_special_list()`
+imports the Frame once per snapshot for harmonic endpoints. Both native
+drivers run on independent Frames and return only their energies, avoiding
+two exports of the force and coordinate columns. Other evaluators retain
+separate imports. During import, `build_special_list()`
 visits neighbors up to three bonds away and sorts each shell by row.
 For independent dimers each atom has just one neighbor, so the topology
-preparation also takes linear time. Each endpoint evaluates a separate
-copy with any previous energy removed.
+preparation also takes linear time. Each endpoint starts with a fresh energy accumulator.
 
 Retain canonical energies and compare signed
 work $(U_B-U_A)/RT$ for A and its negative for B. Match every endpoint,

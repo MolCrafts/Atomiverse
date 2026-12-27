@@ -8,6 +8,7 @@
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "capture_stats.h"
 #include "deform_setter.h"
+#include "endpoint_energies.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "respa_schedule.h"
@@ -587,6 +588,7 @@ void bind_cuda(nb::module_& m) {
     bind_nddo_method<cuda::semiempirical::PM3>(m, "_CudaPM3", "cuda");
 #endif
     nb::class_<CudaEvaluateHandle> eval(m, "_CudaEvaluate");
+    ATV::python::bind_endpoint_energies(eval);
     ATV::python::bind_units(
         eval, [](CudaEvaluateHandle& h) -> cuda::Evaluate& { return h.driver; },
         [](const CudaEvaluateHandle& h, const char*) {

@@ -114,16 +114,27 @@ def bidirectional_work(
             elif current != topology:
                 raise ValueError("snapshot atom identity or topology changed")
 
-            energies = []
-            for endpoint in (a, b):
-                snapshot = frame.copy()
-                if "energy" in snapshot.meta:
-                    del snapshot.meta["energy"]
-                endpoint.run(snapshot)
-                if "energy" not in snapshot.meta:
-                    raise ValueError("each endpoint must compute potential energy")
-                energies.append(float(snapshot.meta["energy"]))
-            ua, ub = energies
+            if (
+                type(a) is Evaluate
+                and type(b) is Evaluate
+                and a._harmonic_only
+                and b._harmonic_only
+            ):
+                for endpoint in (a, b):
+                    if not endpoint._built:
+                        endpoint.build()
+                ua, ub = a._cpp._endpoint_energies(b._cpp, frame)
+            else:
+                energies = []
+                for endpoint in (a, b):
+                    snapshot = frame.copy()
+                    if "energy" in snapshot.meta:
+                        del snapshot.meta["energy"]
+                    endpoint.run(snapshot)
+                    if "energy" not in snapshot.meta:
+                        raise ValueError("each endpoint must compute potential energy")
+                    energies.append(float(snapshot.meta["energy"]))
+                ua, ub = energies
             work = (ub - ua if direction == "forward" else ua - ub) / kt
             if not all(map(isfinite, (ua, ub, work))):
                 raise ValueError("nonfinite endpoint energy or reduced work")

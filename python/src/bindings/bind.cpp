@@ -48,6 +48,7 @@
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "damped_coulomb_setters.h"
+#include "endpoint_energies.h"
 #include "frame_guards.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -336,6 +337,7 @@ NB_MODULE(_atomiverse, m) {
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
+    ATV::python::bind_endpoint_energies(evaluate);
     auto install = [](EvaluateHandle& self, auto pair) {
         self.driver.set_evaluator(std::move(pair));
     };
