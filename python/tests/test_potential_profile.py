@@ -44,14 +44,12 @@ def capacitor(unboxed_capacitor):
 )
 def test_run_samples_uniform_slabs(capacitor, style, gap):
     capacitor.meta["units_style"] = style
-    capacitor["atoms"].insert("charge", np.array([1.0, -1.0]))
     profile = PotentialProfile(n_bins=20, z_min=0.0, z_max=20.0)
     assert (profile.n_bins, profile.z_min, profile.z_max, profile.dz) == (20, 0, 20, 1)
     sim = MD(units=style)
     sim.set_integrator(VelocityVerlet(0.001))
     sim.set_evaluator(FixEfield(0.0, 0.0, 0.0))
     sim.set_observer(profile)
-    sim.run(capacitor, 1)
 
     z = np.arange(20) + 0.5
     left, right = z - 5, z - 14
@@ -69,23 +67,23 @@ def test_run_samples_uniform_slabs(capacitor, style, gap):
         / 2
     )
     assert [profile.z_center(i) for i in range(20)] == list(z)
-    assert profile.rho == pytest.approx(rho, abs=1e-12, rel=0)
-    assert profile.field == pytest.approx(field, abs=1e-12, rel=0)
-    assert profile.field[9] == pytest.approx(gap, abs=1e-14, rel=0)
-    snapshot = profile.psi
-    assert snapshot == pytest.approx(psi, abs=1e-12, rel=0)
-    assert profile.potential_drop == pytest.approx(-9 * gap, abs=1e-12, rel=0)
-    assert capacitor.meta["potential_drop"] == pytest.approx(-9 * gap, abs=1e-12, rel=0)
+    for sign in (1, -1):
+        capacitor["atoms"].insert("charge", np.array([sign, -sign], dtype=float))
+        sim.run(capacitor, 1)
+        if sign == 1:
+            snapshot = profile.psi
+        else:
+            del sim
+            gc.collect()
 
-    capacitor["atoms"].insert("charge", np.array([-1.0, 1.0]))
-    sim.run(capacitor, 1)
-    del sim
-    gc.collect()
-    assert profile.rho == pytest.approx(-rho, abs=1e-12, rel=0)
-    assert profile.field == pytest.approx(-field, abs=1e-12, rel=0)
-    assert profile.psi == pytest.approx(-psi, abs=1e-12, rel=0)
-    assert profile.potential_drop == pytest.approx(9 * gap, abs=1e-12, rel=0)
-    assert capacitor.meta["potential_drop"] == pytest.approx(9 * gap, abs=1e-12, rel=0)
+        assert profile.rho == pytest.approx(sign * rho, abs=1e-12, rel=0)
+        assert profile.field == pytest.approx(sign * field, abs=1e-12, rel=0)
+        assert profile.field[9] == pytest.approx(sign * gap, abs=1e-14, rel=0)
+        assert profile.psi == pytest.approx(sign * psi, abs=1e-12, rel=0)
+        drop = pytest.approx(-9 * sign * gap, abs=1e-12, rel=0)
+        assert profile.potential_drop == drop
+        assert capacitor.meta["potential_drop"] == drop
+
     del profile
     assert snapshot == pytest.approx(psi, abs=1e-12, rel=0)
 

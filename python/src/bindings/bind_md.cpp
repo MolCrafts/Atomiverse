@@ -573,7 +573,7 @@ struct MdHandle {
     /// True once a `run()` has completed; see `require_configurable_`.
     bool ran_ = false;
     std::vector<std::string> unmirrored_;
-    /// True when a local evaluator or observer requires charges. `require_charge_column` ORs this with the mirror scan.
+    /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
 };
 
@@ -918,33 +918,30 @@ void bind_md(nb::module_& m) {
                      "T_C1 [temperature] at the last predicted state "
                      "(configurational thermostat only).");
 
-    nb::class_<cpu::PotentialProfile, cpu::Component>(
+    using cpu::PotentialProfile;
+    nb::class_<PotentialProfile, cpu::Component>(
         m, "PotentialProfile",
         "Sample planar Poisson profiles at each step of local MD. Supply "
         "atoms.charge and an orthorhombic box with finite, positive xy area. "
         "Use finite bounds and a finite, positive bin width. Bins cover "
-        "[z_min, z_max) "
-        "in run lengths. Field and potential start at zero on the left. "
-        "Each profile read returns a list snapshot in run units.")
+        "[z_min, z_max) in run lengths. Field and potential start at zero "
+        "on the left. Each profile read returns a list snapshot in run units.")
         .def(nb::init<int, double, double>(), nb::arg("n_bins"),
              nb::arg("z_min"), nb::arg("z_max"))
-        .def_prop_ro("n_bins", &cpu::PotentialProfile::n_bins,
-                     "Number of bins.")
-        .def_prop_ro("z_min", &cpu::PotentialProfile::z_min,
-                     "Left edge [length].")
-        .def_prop_ro("z_max", &cpu::PotentialProfile::z_max,
-                     "Right edge [length].")
-        .def_prop_ro("dz", &cpu::PotentialProfile::dz, "Bin width [length].")
-        .def("z_center", &cpu::PotentialProfile::z_center, nb::arg("i"),
+        .def_prop_ro("n_bins", &PotentialProfile::n_bins, "Number of bins.")
+        .def_prop_ro("z_min", &PotentialProfile::z_min, "Left edge [length].")
+        .def_prop_ro("z_max", &PotentialProfile::z_max, "Right edge [length].")
+        .def_prop_ro("dz", &PotentialProfile::dz, "Bin width [length].")
+        .def("z_center", &PotentialProfile::z_center, nb::arg("i"),
              "Center [length] of zero-based bin i.")
-        .def_prop_ro("rho", &cpu::PotentialProfile::rho,
+        .def_prop_ro("rho", &PotentialProfile::rho,
                      "Charge density [charge/volume].")
-        .def_prop_ro("field", &cpu::PotentialProfile::field,
+        .def_prop_ro("field", &PotentialProfile::field,
                      "Center field [potential/length].")
-        .def_prop_ro("psi", &cpu::PotentialProfile::psi,
+        .def_prop_ro("psi", &PotentialProfile::psi,
                      "Center potential [potential].")
         .def_prop_ro(
-            "potential_drop", &cpu::PotentialProfile::potential_drop,
+            "potential_drop", &PotentialProfile::potential_drop,
             "Right minus left edge potential, also in Frame metadata.");
 
     using BO = cpu::md::ConstPotBO;
@@ -1566,8 +1563,7 @@ void bind_md(nb::module_& m) {
              nb::keep_alive<1, 2>(),
              "Fifth-order Gear predictor-corrector, borrowed. Not mirrored "
              "into the MPI task payload.")
-        .def("set_observer",
-             &MdHandle::set_local_observer_<cpu::PotentialProfile>,
+        .def("set_observer", &MdHandle::set_local_observer_<PotentialProfile>,
              nb::arg("comp"), nb::keep_alive<1, 2>(),
              "Borrow a planar potential profile for local MD.")
         .def("set_observer", &MdHandle::set_local_observer_<BO>,
