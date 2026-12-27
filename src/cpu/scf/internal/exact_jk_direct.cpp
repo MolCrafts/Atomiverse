@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "exact_jk_contraction.h"
+#include "rys_pair.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -343,6 +344,8 @@ void ExactJK::prepare_direct(double available_bytes) {
         bucket.pairs.push_back(i);
         bucket.schwarz = std::max(bucket.schwarz, p.schwarz);
     }
+    // Products refer to the final shell order, including the cached prefix.
+    direct_products_ = std::make_shared<const RysProducts>(pairs_, omega_);
 }
 
 void ExactJK::compute_direct(std::span<const JKRequest> requests,
@@ -463,6 +466,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     }
     direct_j_.assign(std::size_t(n_) * n_ * mj, 0.);
     direct_k_.assign(std::size_t(n_) * n_ * mk, 0.);
+    const auto& products = direct_products_->pairs;
     std::vector<Profile> statistics(profile ? nt : 0);
     if (profile)
         profile->workspace_s = elapsed_ms(start) * .001;
@@ -566,7 +570,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                             native::rys_eri_erf_block(A, B, C, D, omega_,
                                                       integral);
                         else
-                            native::eri_block(A, B, C, D, integral);
+                            products[bra_bucket.pairs[left]].accumulate(
+                                products[ket_bucket.pairs[right]], integral);
                     } else if (stats) {
                         ++stats->reused;
                     }

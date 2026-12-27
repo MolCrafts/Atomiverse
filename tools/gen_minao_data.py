@@ -35,7 +35,7 @@ def render():
         numbers = ", ".join(f"{x:.18e}" for x in values)
         lines.append(f"static const double {name}[{len(values)}] = {{{numbers}}};")
 
-    for z, (symbol, basis) in enumerate(fetch_basis("ano", ELEMENTS[1:10]).items(), 1):
+    for z, (symbol, basis) in enumerate(fetch_basis("ano", ELEMENTS[1:18]).items(), 1):
         prefix = f"{symbol}_{z}"
         lines.extend(["", f"// ── {symbol} (Z={z}) " + "─" * 45])
         shells, occupations = [], []

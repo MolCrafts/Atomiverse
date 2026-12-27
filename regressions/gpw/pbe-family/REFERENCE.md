@@ -352,3 +352,44 @@ two SCF contractions cost O(mk²) per tile. The force projection costs
 O(mkq) for q active derivative columns along one axis. The tile sums
 partition the original quadrature, with rounding differences from the
 order of matrix multiplication and reduction.
+
+### Python Monkhorst–Pack meshes
+
+`python_k_mesh.jsonl` records CP2K 2026.2 FORCE_EVAL energies (Ha) and
+ordered forces (Ha/Bohr) for the displaced diamond Si₄ inputs
+`si4-rks-kpoints-pbe.inp` and `si4-rks-centered-kpoints-pbe.inp` in
+`benchmarks/periodic/fixtures/`. Use the environment above to refresh and replay.
+
+```bash
+D=regressions/gpw/pbe-family
+PYTHONPATH=. python "$D/python_k_mesh.py" --pin > "$D/python_k_mesh.jsonl"
+PYTHONPATH=. python "$D/python_k_mesh.py"
+```
+
+Both decks use PBE, DZVP-MOLOPT-GTH, GTH-PBE-q4, one 100 Ry grid,
+CORE_PPL GRID, EPS_DEFAULT 1e−12 and a full 1×1×2 grid without crystal
+symmetry. CP2K uses EPS_SCF 1e−10 and Broyden mixing (α = 0.4, history 8).
+The Python replay uses the periodic benchmark's DIIS depth 8, energy
+tolerance 1e−10 Ha and residual tolerance 1e−5 Ha. Both allow 200 iterations.
+
+In CP2K v2026.2, `kpoint_methods.F:kpoint_initialize` calls the generators
+in `cryssym.F`. For one-based index i on an axis with n subdivisions,
+`full_grid_gen` uses (2i − n − 1 + s)/(2n), where s is 1 on even axes
+with Γ centering and 0 otherwise. Each point has weight 1/K. For this
+real restricted Hamiltonian, H(−k) = H(k)*, so inversion partners contribute
+conjugate densities. Combining their weights preserves real observables.
+The ordinary z pair ±0.25 folds to −0.25 with weight 1. The centered points
+0 and 0.5 are self-paired and retain weight 0.5 each.
+
+The replay checks 16 electrons from the weighted occupied columns and
+compares both full and folded calculations to the same full-grid pin.
+For the returned results and Frame fields, absolute limits are 5e−6 Ha
+on energy and 5e−5 Ha/Bohr on every force component, with zero relative
+tolerance. Swapping centering must fail both limits. The native periodic
+benchmark checks diagonal stress separately.
+
+For both sampling choices, the ordinary grid gave maximum errors of
+1.90e−6 Ha and 1.78e−7 Ha/Bohr. The centered grid gave 1.91e−6 Ha
+and 2.36e−7 Ha/Bohr (upper bounds rounded up). Comparing each calculation
+with the other grid gave energy errors above 0.0266 Ha and maximum force
+errors above 0.00129 Ha/Bohr in both directions.

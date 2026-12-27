@@ -30,7 +30,10 @@ def main():
     p.add_argument(
         "--water", action="store_true", help="Time the polar force/stress case"
     )
+    p.add_argument("--gamma", action="store_true", help="Use only Γ for water")
     args = p.parse_args()
+    if args.gamma and not args.water:
+        p.error("--gamma requires --water")
     threads = int(os.environ["OMP_NUM_THREADS"])
     if int(os.environ["OPENBLAS_NUM_THREADS"]) != threads:
         p.error("Set matching OpenMP and BLAS thread counts")
@@ -47,6 +50,10 @@ def main():
         mesh = (3, 1, 1)
         points = "-0.3333333333333333 0 0 2\n    0 0 0 1"
         weights = [2 / 3, 1 / 3]
+        if args.gamma:
+            mesh = (1, 1, 1)
+            points = "0 0 0 1"
+            weights = [1]
     else:
         # Shift the second fcc sublattice so that forces are nonzero.
         fcc = np.array([[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]])

@@ -62,13 +62,10 @@ void apply_strain_voigt(cpu::Frame& frame, int voigt, double h) {
         F(2, 2) += static_cast<AccReal>(h);
     else if (voigt == 3) {
         F(0, 1) += static_cast<AccReal>(h);
-        F(1, 0) += static_cast<AccReal>(h);
     } else if (voigt == 4) {
         F(0, 2) += static_cast<AccReal>(h);
-        F(2, 0) += static_cast<AccReal>(h);
     } else if (voigt == 5) {
         F(1, 2) += static_cast<AccReal>(h);
-        F(2, 1) += static_cast<AccReal>(h);
     }
     Mat3 cell = frame.box.cell();
     Mat3 cell_new;

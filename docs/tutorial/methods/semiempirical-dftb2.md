@@ -20,9 +20,11 @@ arguments with an explicit SK set such as `DftbSkSet::MioSketch`) with public me
 `u_eff`, …), bound into `cpu::Evaluate` at `evaluate::Phase::evaluate`. No
 `*Config` bag, no `make_*` / `build_*` factory. `run(frame)` overwrites energy
 [eV] and charges [e], preserving forces; `forces(frame)` also overwrites
-forces [eV/Å]. `stress(frame)` returns intensive stress [eV/Å³] and writes
-the extensive virial on `kStress` [eV, Voigt `(xx,yy,zz,xy,xz,yz)`]. When
-mounted in Evaluate, the method accumulates the requested energy, force and
+forces [eV/Å]. In electronic units, `stress(frame)` returns intensive
+stress [eV/Å³] and writes
+the extensive virial on `kStress` [eV, Voigt `(xx,yy,zz,xy,xz,yz)`]. Other
+unit styles use their own pressure and energy units. `last_stress()`
+always reports eV/Å³. When mounted in Evaluate, the method accumulates the requested energy, force and
 supported stress contributions. +U has no cell-stress implementation; direct
 `stress(frame)` rejects it. Mulliken data are also read back
 through `last_mulliken_dq()` / `last_mulliken_spin()`. Linear-response
@@ -685,6 +687,21 @@ residual below 1e-11 e. Forces have shape (24, 3) in eV/Å. The returned
 stress contains xx, yy, zz, xy, xz, yz in eV/Å³. Use the shear values
 directly as tensor entries. The virial on the Frame includes the cell
 volume. Set `k_time_reversal = False` to evaluate all three points.
+
+To evaluate the same cell at Γ only, continue with the same frame and method.
+
+```python
+d.k_mesh = (1, 1, 1)
+xx, yy, zz, xy, xz, yz = d.stress(frame)
+sigma = np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
+print(d.last_energy(), sigma)
+```
+
+Expect about −888.059399 eV and xy ≈ 0.000126 eV/Å³. A simple shear
+that adds h times y to x in both the cell and atomic positions gives
+xy = −(dE/dh)/V at h = 0. Changing y by h times x at the same time
+would measure twice that value. This convention also applies to molecular
+virials and the optional D3 correction.
 
 ### Method
 

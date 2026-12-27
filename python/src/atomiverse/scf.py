@@ -30,11 +30,13 @@ combinations raise in the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
 For RKS and UKS, ``method.init_guess = "minao"`` projects neutral atomic
-densities into the target basis. Spherical bases such as def2-SVP use the
-projection for all-electron systems with real centers H through F when
-orthogonalization retains every direction. Other spherical cases start
-from the core Hamiltonian. Set ``method.init_guess = "hcore"`` explicitly
-to reproduce that starting point when comparing different SCF solutions.
+densities into the target basis. With a spherical basis such as def2-SVP,
+projection requires an all-electron system, real centers from H through Cl
+and full rank after orthogonalization. The target basis must independently
+cover every atom. If the basis is available but projection is unsupported,
+RKS and UKS start from the core Hamiltonian. For HF methods, a MINAO
+request with a spherical basis always falls back to the core Hamiltonian.
+Set ``method.init_guess = "hcore"`` to request that starting point explicitly.
 
 For RHF, UHF, ROHF, GHF, RKS and UKS, set ``method.ecp = "def2-ECP"``
 before ``run(frame)`` to replace the tabulated cores. Atoms without an
