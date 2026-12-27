@@ -17,12 +17,19 @@ struct ScatterSum {
             atomicAdd(whole + i, x);
             return;
         }
-        double coarse = nearbyint(x * 0x1p12) * 0x1p-12;
-        // +0.5 rounds to the first unrepresentable positive signed tick.
-        const double ticks = (x - coarse) * 0x1p76;
-        if (ticks == 0x1p63)
-            coarse += 0x1p-12;
-        const long long low = ticks == 0x1p63 ? LLONG_MIN : llrint(ticks);
+        // Screened tails fit directly in the signed fractional word.
+        // Keep the positive half-tick boundary on the split path.
+        double coarse = 0;
+        long long low;
+        if (fabs(x) < 0x1p-13) {
+            low = __double2ll_rn(x * 0x1p76);
+        } else {
+            coarse = nearbyint(x * 0x1p12) * 0x1p-12;
+            const double ticks = (x - coarse) * 0x1p76;
+            if (ticks == 0x1p63)
+                coarse += 0x1p-12;
+            low = ticks == 0x1p63 ? LLONG_MIN : llrint(ticks);
+        }
         if (low) {
             const auto old =
                 atomicAdd(fraction + i, static_cast<unsigned long long>(low));
