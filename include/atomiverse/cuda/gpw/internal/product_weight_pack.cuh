@@ -64,6 +64,7 @@ class ProductWeightPackDevice {
     ProductWeightPackDevice& operator=(const ProductWeightPackDevice&) = delete;
 
     /// @brief Allocate V (ncells column-major nb×nb matrices).
+    /// Pass two null tables for compact-grid matrix operations only.
     void build(cudaStream_t stream, int nb, const DevicePrimRef* d_prims,
                const DevicePrimContrib* d_contribs, int ncells = 1);
 
@@ -97,7 +98,7 @@ class ProductWeightPackDevice {
     /// @brief Zero internal V then scatter product integrals into V_μν.
     ///
     /// Twin of host scatter: V(μ,ν) += k · w_grid · acc · ca · cb.
-    /// Sequential product order (host-identical; not atomicAdd).
+    /// Products accumulate in parallel with FP64 atomics.
     ///
     /// @param d_geom  Device product geometry (ua/ub/k), length nprod.
     /// @param d_acc   Bare ∫ V·shape per product, length nprod.

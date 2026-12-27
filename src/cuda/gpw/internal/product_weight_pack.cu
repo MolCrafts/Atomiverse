@@ -155,36 +155,29 @@ __global__ void group_max_mag_kernel(DeviceProduct* __restrict__ prods,
     }
 }
 
-/// @brief Sequential product loop matching host scatter order.
-///
-/// One thread walks all products so V accumulation is bit-identical to the
-/// host twin (atomicAdd over shared (μ,ν) is non-associative and can thrash
-/// dual-channel O₂ UKS DIIS). Throughput is fine for Γ product lists.
+/// @brief Products sharing an AO pair contribute to the same cell matrix.
 __global__ void
 scatter_acc_kernel(const DeviceProductGeom* __restrict__ geom,
                    const DevicePrimRef* __restrict__ prims,
                    const DevicePrimContrib* __restrict__ contribs,
                    const double* __restrict__ acc, int nprod, int nb,
                    double w_grid, double* __restrict__ V) {
-    if (blockIdx.x != 0 || threadIdx.x != 0)
+    const int ip = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
+    if (ip >= nprod || acc[ip] == 0.0)
         return;
-    for (int ip = 0; ip < nprod; ++ip) {
-        const double ig = acc[ip];
-        if (ig == 0.0)
-            continue;
-        const DeviceProductGeom g = geom[ip];
-        double* cell_V = V + static_cast<size_t>(g.cell) * nb * nb;
-        const DevicePrimRef A = prims[g.ua];
-        const DevicePrimRef B = prims[g.ub];
-        const double sw = g.k * w_grid * ig;
-        for (int i = 0; i < A.cn; ++i) {
-            const DevicePrimContrib ca = contribs[A.cbeg + i];
-            const double cas = ca.coeff * sw;
-            for (int j = 0; j < B.cn; ++j) {
-                const DevicePrimContrib cb = contribs[B.cbeg + j];
-                // V(μ,ν) column-major index μ + ν·nb
-                cell_V[ca.mu + cb.mu * nb] += cas * cb.coeff;
-            }
+    const double ig = acc[ip];
+    const DeviceProductGeom g = geom[ip];
+    double* cell_V = V + static_cast<size_t>(g.cell) * nb * nb;
+    const DevicePrimRef A = prims[g.ua];
+    const DevicePrimRef B = prims[g.ub];
+    const double sw = g.k * w_grid * ig;
+    for (int i = 0; i < A.cn; ++i) {
+        const DevicePrimContrib ca = contribs[A.cbeg + i];
+        const double cas = ca.coeff * sw;
+        for (int j = 0; j < B.cn; ++j) {
+            const DevicePrimContrib cb = contribs[B.cbeg + j];
+            // V(μ,ν) column-major index μ + ν·nb
+            atomicAdd(cell_V + ca.mu + cb.mu * nb, cas * cb.coeff);
         }
     }
 }
@@ -223,9 +216,10 @@ void ProductWeightPackDevice::build(cudaStream_t stream, int nb,
     if (nb < 1)
         throw std::invalid_argument(
             "ProductWeightPackDevice::build: nb must be >= 1");
-    if (!d_prims || !d_contribs || ncells < 1)
+    if ((d_prims == nullptr) != (d_contribs == nullptr) || ncells < 1)
         throw std::invalid_argument(
-            "ProductWeightPackDevice::build: empty primitive tables or cells");
+            "ProductWeightPackDevice::build: incomplete primitive tables or "
+            "invalid cell count");
     stream_ = stream;
     nb_ = nb;
     d_prims_ = d_prims;
@@ -242,6 +236,8 @@ void ProductWeightPackDevice::pack_weights(const double* d_P,
     ensure_built_();
     if (nprod <= 0 || d_P == nullptr || d_geom == nullptr || d_prods == nullptr)
         return;
+    if (!d_prims_)
+        throw std::logic_error("pack_weights requires primitive tables");
     const int blocks = (nprod + kBlock - 1) / kBlock;
     pack_weights_kernel<<<blocks, kBlock, 0, stream_>>>(
         d_P, d_geom, d_prims_, d_contribs_, d_prods, nprod, nb_, eps_drop);
@@ -267,11 +263,13 @@ void ProductWeightPackDevice::scatter_acc_(const DeviceProductGeom* d_geom,
     ensure_built_();
     if (nprod <= 0)
         return;
+    if (!d_prims_)
+        throw std::logic_error("scatter_acc requires primitive tables");
     if (zero_first)
         check_cuda(cudaMemsetAsync(d_V_, 0, v_bytes_, stream_), "zero d_V");
-    // Single-thread sequential twin of host scatter (see kernel comment).
-    scatter_acc_kernel<<<1, 1, 0, stream_>>>(d_geom, d_prims_, d_contribs_,
-                                             d_acc, nprod, nb_, w_grid, d_V_);
+    const int blocks = (nprod + kBlock - 1) / kBlock;
+    scatter_acc_kernel<<<blocks, kBlock, 0, stream_>>>(
+        d_geom, d_prims_, d_contribs_, d_acc, nprod, nb_, w_grid, d_V_);
     check_cuda(cudaGetLastError(), "scatter_acc_kernel");
 }
 

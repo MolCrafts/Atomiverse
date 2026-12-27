@@ -95,6 +95,7 @@ extern "C" cudaError_t CUDARTAPI cudaProfilerStop(void);
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <exception>
 #include <functional>
+#include <future>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -1665,7 +1666,7 @@ GpwDft::assemble_geometry_(std::vector<GpwAtom> atoms) const {
     if (ngrids > 1)
         tables = GpwGridTables::products;
     else if (!kpath)
-        tables = GpwGridTables::compact_and_products;
+        tables = GpwGridTables::compact;
     GpwGeometry geometry(std::move(atoms), {cell_[0], cell_[1], cell_[2]},
                          cutoff_ry, eps_default, !nonperiodic, tables, ngrids,
                          ngrids == 1 ? cutoff_ry : rel_cutoff,
@@ -1709,12 +1710,17 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
     if (this->borrowed_backend_)
         throw std::logic_error(
             "cuda::gpw::GpwDft: standalone entry while mounted on a parent");
-    const auto assembly = assemble_geometry_(prepare_(geometry));
+    // CPU basis assembly is independent of CUDA context and module loading.
+    // Keep driver setup on the caller's thread (and its selected device).
+    auto assembling =
+        std::async(std::launch::async, &GpwDft::assemble_geometry_, this,
+                   prepare_(geometry));
     GpwWorkspace workspace;
     cuda::Driver<ATV::gpw::Phase>::build();
     cpu::Frame scratch(geometry);
     try {
         this->setup_pass(scratch);
+        const auto assembly = assembling.get();
         auto& ctx = this->backend_->context();
         const bool resident = uses_resident_forces();
         solve_(assembly, workspace, guess_C, guess_P, guess_P_beta, ctx,
@@ -1938,13 +1944,6 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
     }
 
     const auto& pset = geometry.products;
-    const DeviceProductTables product_tables(pset, /*bloch=*/false, stream);
-    const int nprod_tot = std::accumulate(product_tables.counts.begin(),
-                                          product_tables.counts.end(), 0);
-    if (nprod_tot < 1)
-        throw std::runtime_error(
-            "cuda::gpw::GpwDft::run: empty product list after build_products "
-            "(basis/radius screening dropped every pair)");
     CanonicalOrth orth(S, lindep_threshold);
     if (orth.s_min < -1e-8)
         throw std::runtime_error(
@@ -1989,18 +1988,27 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
 
     // Single-grid chain (RKS/UKS) vs multi-grid chain (RKS only).
     std::unique_ptr<KsChainDevice> ks_sg;
+    std::unique_ptr<const DeviceProductTables> tables;
     std::unique_ptr<ProductMultigridWorkspace> ks_mg;
+    ProductWeightPackDevice wpack;
     if (use_mg) {
-        ks_mg = std::make_unique<ProductMultigridWorkspace>(mg, product_tables,
-                                                            eps, stream);
+        tables =
+            std::make_unique<const DeviceProductTables>(pset, false, stream);
+        if (std::accumulate(tables->counts.begin(), tables->counts.end(), 0)
+            < 1)
+            throw std::runtime_error(
+                "cuda::gpw::GpwDft::run: empty product list after "
+                "build_products (basis/radius screening dropped every pair)");
+        wpack.build(stream, nb, tables->prims.as<DevicePrimRef>(),
+                    tables->contribs.as<DevicePrimContrib>());
+        ks_mg = std::make_unique<ProductMultigridWorkspace>(mg, *tables, eps,
+                                                            stream);
     } else {
+        wpack.build(stream, nb, nullptr, nullptr);
         ks_sg = std::make_unique<KsChainDevice>(to_coll(grid), stream);
         if (uks)
             ks_sg->prepare_compact_uks(geometry.cbg, nb, kxc);
     }
-    ProductWeightPackDevice wpack;
-    wpack.build(stream, nb, product_tables.prims.as<DevicePrimRef>(),
-                product_tables.contribs.as<DevicePrimContrib>());
 
     // T / Vpp on device for mid-SCF energy pieces without downloading P.
     EnergyWorkspace energies(stream);

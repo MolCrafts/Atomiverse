@@ -173,8 +173,8 @@ TEST(ProductWeightPackDevice, ScatterAccMatchesHostScatter) {
     g.ub = 1;
     g.k = 0.8;
     g.cell = 1;
-    std::vector<DeviceProductGeom> geom = {g};
-    std::vector<double> acc = {2.5};
+    std::vector<DeviceProductGeom> geom(513, g);
+    std::vector<double> acc(geom.size(), 2.5);
     const double w_grid = 0.125;
 
     std::vector<double> V_host;
@@ -188,15 +188,16 @@ TEST(ProductWeightPackDevice, ScatterAccMatchesHostScatter) {
 
     DeviceProductGeom* d_geom = nullptr;
     double* d_acc = nullptr;
-    check_cuda(cudaMalloc(&d_geom, sizeof(DeviceProductGeom)), "geom");
-    check_cuda(cudaMalloc(&d_acc, sizeof(double)), "acc");
-    check_cuda(cudaMemcpy(d_geom, &g, sizeof(g), cudaMemcpyHostToDevice),
+    check_cuda(cudaMalloc(&d_geom, geom.size() * sizeof(g)), "geom");
+    check_cuda(cudaMalloc(&d_acc, acc.size() * sizeof(double)), "acc");
+    check_cuda(cudaMemcpy(d_geom, geom.data(), geom.size() * sizeof(g),
+                          cudaMemcpyHostToDevice),
                "H2D geom");
-    check_cuda(
-        cudaMemcpy(d_acc, acc.data(), sizeof(double), cudaMemcpyHostToDevice),
-        "H2D acc");
+    check_cuda(cudaMemcpy(d_acc, acc.data(), acc.size() * sizeof(double),
+                          cudaMemcpyHostToDevice),
+               "H2D acc");
 
-    pack.scatter_acc(d_geom, d_acc, 1, w_grid);
+    pack.scatter_acc(d_geom, d_acc, static_cast<int>(geom.size()), w_grid);
     std::vector<double> V_dev(8);
     pack.download_V(V_dev.data());
 
@@ -220,12 +221,8 @@ TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct) {
 
     cudaStream_t stream;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
-    // Dummy tables (required by build).
-    std::vector<DevicePrimRef> prims = {{0, 1}};
-    std::vector<DevicePrimContrib> contribs = {{0, 1.0}};
-    const PrimitiveTables tables(prims, contribs);
     ProductWeightPackDevice pack;
-    pack.build(stream, nb, tables.prims, tables.contribs);
+    pack.build(stream, nb, nullptr, nullptr);
 
     double *d_P = nullptr, *d_M = nullptr;
     check_cuda(cudaMalloc(&d_P, 4 * sizeof(double)), "P");
