@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import molpy
@@ -39,6 +40,8 @@ def evaluate(case, driver_type, device="cpu"):
     if driver_type is MD:
         driver.set_integrator(VelocityVerlet(0.001))
         driver.enable_profiling("off")
+        if device == "cuda":
+            driver.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
         driver.run(frame, 0)
     else:
         driver.run(frame)
