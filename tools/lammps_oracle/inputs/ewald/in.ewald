@@ -1,0 +1,19 @@
+units lj
+atom_style charge
+atom_modify map array
+boundary p p p
+region box {region} units box
+create_box 1 box
+mass 1 1
+{atoms}
+pair_style coul/long {cutoff}
+pair_coeff * *
+pair_modify table {bits} tabinner 1.5
+kspace_style ewald 1e-10
+kspace_modify gewald {alpha} kmax/ewald {k} {k} {k}
+compute total all pressure NULL virial
+compute realpart all pressure NULL pair
+compute reciprocal all pressure NULL kspace
+thermo_style custom step vol pe ecoul elong c_total c_realpart c_reciprocal
+thermo_modify norm no format float %.17g
+run 0

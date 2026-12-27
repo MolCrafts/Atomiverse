@@ -66,6 +66,21 @@ cpu::Frame frame_at(const std::vector<std::array<double, 3>>& pos_ang,
     return f;
 }
 
+// At 12 bohr S12 = exp(-72). Only the second alpha MO is occupied.
+struct PromotedOccupation {
+    SyntheticSystem sys{{{0, 0, 0}, {0, 0, 12}}};
+    cpu::Frame frame =
+        frame_at({{0, 0, 0}, {0, 0, 12 * units::kBohrInAngstrom}}, {1, 1});
+
+    PromotedOccupation() {
+        cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}};
+        cpu::linalg::RealVector eps = {-1., 1.};
+        cpu::linalg::RealVector alpha = {0., 1.}, beta = {1., 0.};
+        sys.det = std::make_shared<SlaterDeterminant>(C, eps, alpha, 1, C, eps,
+                                                      beta, 1);
+    }
+};
+
 } // namespace
 
 /// Single s AO: S = 1 exactly, so q = Z − P_00 to 1e-12. Restricted
@@ -183,4 +198,20 @@ TEST(Lowdin, LowdinChargeRejectsUnmatchedShellAndNotReadyOutputs) {
     *sys.ready = false;
     EXPECT_THROW(cpu::lowdin_charge(sys.handle(), frame),
                  std::invalid_argument);
+}
+
+TEST(Lowdin, LowdinChargeFollowsPromotedOccupation) {
+    PromotedOccupation state;
+    const auto q = cpu::lowdin_charge(state.sys.handle(), state.frame);
+    ASSERT_EQ(q.size(), 2u);
+    EXPECT_NEAR(q[0], 0., 1e-12);
+    EXPECT_NEAR(q[1], 0., 1e-12);
+}
+
+TEST(Lowdin, LowdinSpinFollowsPromotedOccupation) {
+    PromotedOccupation state;
+    const auto spin = cpu::lowdin_spin(state.sys.handle(), state.frame);
+    ASSERT_EQ(spin.size(), 2u);
+    EXPECT_NEAR(spin[0], -1., 1e-12);
+    EXPECT_NEAR(spin[1], 1., 1e-12);
 }

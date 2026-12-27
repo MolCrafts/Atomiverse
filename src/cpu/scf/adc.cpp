@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/scf/adc.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <numeric>
@@ -54,7 +55,9 @@ xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& ovvo,
                                const RealVector& eps) {
     const int nocc = static_cast<int>(ovvo.shape(0));
     const int nvir = static_cast<int>(ovvo.shape(1));
-    auto t2 = xt::xtensor<double, 4>::from_shape({nocc, nocc, nvir, nvir});
+    auto t2 = xt::xtensor<double, 4>::from_shape(
+        {std::size_t(nocc), std::size_t(nocc), std::size_t(nvir),
+         std::size_t(nvir)});
     for (int i = 0; i < nocc; ++i) {
         for (int j = 0; j < nocc; ++j) {
             for (int a = 0; a < nvir; ++a) {
@@ -1282,11 +1285,12 @@ xt::xtensor<double, 2> compute_mij_ip_(const xt::xtensor<double, 4>& t2,
     // Keep the two exchange permutations distinct so that the skew check
     // in ip_adc_roots still sees any asymmetry in the input integrals.
     const int width = nocc * nvir;
-    auto direct = xt::xtensor<double, 2>::from_shape({core, width});
-    auto exchange = xt::xtensor<double, 2>::from_shape({core, width});
-    auto v = xt::xtensor<double, 2>::from_shape({core, width});
-    auto w = xt::xtensor<double, 2>::from_shape({core, width});
-    auto z = xt::xtensor<double, 2>::from_shape({core, width});
+    const std::array panel{std::size_t(core), std::size_t(width)};
+    auto direct = xt::xtensor<double, 2>::from_shape(panel);
+    auto exchange = xt::xtensor<double, 2>::from_shape(panel);
+    auto v = xt::xtensor<double, 2>::from_shape(panel);
+    auto w = xt::xtensor<double, 2>::from_shape(panel);
+    auto z = xt::xtensor<double, 2>::from_shape(panel);
     xt::xtensor<double, 2> shared = xt::zeros<double>({core, core});
     for (int d = 0; d < nvir; ++d) {
         for (int i = 0; i < core; ++i) {

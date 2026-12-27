@@ -15,6 +15,7 @@ from atomiverse.units import from_style
 threads = os.environ["OMP_NUM_THREADS"]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--system", choices=("lattice", "villin"), default="lattice")
+parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
 args = parser.parse_args()
 
 side = 37
@@ -52,7 +53,8 @@ else:
 print(json.dumps({"system": args.system, "box_A": box.tolist()}))
 n = len(xyz)
 pin = (
-    Path(__file__).resolve().parents[3] / "regressions/multiscale/gb_obc2/openmm.jsonl"
+    Path(__file__).resolve().parents[3]
+    / f"regressions/multiscale/gb_{args.model}/openmm.jsonl"
 )
 with pin.open() as stream:
     k = json.loads(next(stream))["K"]
@@ -69,7 +71,8 @@ atoms.insert("charge", q)
 for key, col in zip("xyz", xyz.T):
     atoms.insert(key, col.copy())
 frame["atoms"] = atoms
-gb = av.GbObc2(radii, scales, av.GbObc2.Mode.CutoffPeriodic, 10, factor, 78.3 * factor)
+model = av.GbObc1 if args.model == "obc1" else av.GbObc2
+gb = model(radii, scales, model.Mode.CutoffPeriodic, 10, factor, 78.3 * factor)
 driver = (
     av.Evaluate(units="real").set_neighbor(av.NeighborList(10, 0.5)).set_evaluator(gb)
 )
@@ -79,15 +82,28 @@ cpu_setup = perf_counter() - start
 start = perf_counter()
 system = mm.System()
 system.setDefaultPeriodicBoxVectors(*np.diag(box / 10))
-force = mm.GBSAOBCForce()
+if args.model == "obc1":
+    from openmm.app.internal.customgbforces import GBSAOBC1Force
+
+    force = GBSAOBC1Force(
+        solventDielectric=78.3, soluteDielectric=1, SA="ACE", cutoff=1.0, kappa=0
+    )
+else:
+    force = mm.GBSAOBCForce()
+    force.setSolventDielectric(78.3)
+    force.setSoluteDielectric(1.0)
+    force.setSurfaceAreaEnergy(2.25936)
 force.setNonbondedMethod(force.CutoffPeriodic)
 force.setCutoffDistance(1.0)
-force.setSolventDielectric(78.3)
-force.setSoluteDielectric(1.0)
-force.setSurfaceAreaEnergy(2.25936)
 for charge, t in zip(q, kind):
     system.addParticle(12)
-    force.addParticle(charge, radii[t] / 10, scales[t])
+    params = [float(charge), radii[t] / 10, scales[t]]
+    if args.model == "obc1":
+        force.addParticle(params)
+    else:
+        force.addParticle(*params)
+if args.model == "obc1":
+    force.finalize()
 system.addForce(force)
 context = mm.Context(
     system,
@@ -99,7 +115,16 @@ print(
     json.dumps(
         {
             "atoms": n,
+            "model": args.model,
+            "skin_nm": 0.05,
+            "solute": 1,
+            "solvent": 78.3,
+            "dielectric_scale": factor,
+            "convergence": "single point, no iteration thresholds",
             "threads": int(threads),
+            "platform": context.getPlatform().getName(),
+            "precision": "Atomiverse FP64, OpenMM CPU float GBSA buffers",
+            "cutoff_nm": 1.0,
             "atomiverse": av.__version__,
             "openmm": mm.version.full_version,
             "cpu_setup_s": cpu_setup,
@@ -115,16 +140,14 @@ samples = []
 for step in range(6):
     # Move even and odd types in opposite directions, below half the skin.
     xyz[:, 0] += 0.0037 * (2 * (kind % 2) - 1)
-    # Evaluate can sort rows. Supply the input type and coordinate by tag.
-    tags = np.asarray(frame["atoms"]["tag"])
-    frame["atoms"].insert("type_id", kind[tags].astype(np.uint64))
-    frame["atoms"].insert("x", xyz[tags, 0])
+    frame["atoms"].insert("x", xyz[:, 0].copy())
     start = perf_counter()
     driver.run(frame)
     energy = frame.meta["energy"] * 4.184
     forces = (
         np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")]) * 41.84
     )
+    virial = np.asarray(frame.meta["stress"]) * 4.184
     cpu = perf_counter() - start
 
     context.setPositions(xyz / 10)
@@ -134,7 +157,12 @@ for step in range(6):
     ref_forces = state.getForces(asNumpy=True).value_in_unit(
         mm.unit.kilojoules_per_mole / mm.unit.nanometer
     )
+    # Six wrapped force moments cost a tensor reduction. Periodic image
+    # corrections are unavailable from getState, so do not use them as pins.
+    moments = (xyz.T @ ref_forces / 10)[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]
     oracle = perf_counter() - start
+    if not (np.isfinite(virial).all() and np.isfinite(moments).all()):
+        raise ValueError("nonfinite force moment")
     delta = forces - ref_forces[np.asarray(frame["atoms"]["tag"])]
     print(
         json.dumps(

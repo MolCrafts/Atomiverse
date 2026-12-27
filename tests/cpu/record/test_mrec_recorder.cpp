@@ -23,7 +23,6 @@
 #include <filesystem>
 #include <stdexcept>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -42,7 +41,11 @@
 #include "cpu/minimize/minimize_output_helpers.h"
 #endif
 
+#include "mrec_helpers.h"
+
 using namespace ATV;
+using atv_test::fresh_tmp_store;
+using atv_test::remove_store;
 
 namespace {
 
@@ -80,19 +83,6 @@ void mount_lj(cpu::md::MD& sim) {
         .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
-}
-
-/// @brief Fresh tmp store path for one test, pre-cleaned.
-std::string fresh_tmp_store(const char* name) {
-    const auto p = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove_all(p, ec);
-    return p.string();
-}
-
-void remove_store(const std::string& path) {
-    std::error_code ec;
-    std::filesystem::remove_all(path, ec);
 }
 
 } // namespace
@@ -438,7 +428,7 @@ TEST(MrecRecorder, SetupOutputWritesInitialStateOfZeroStepRun) {
 
 TEST(MrecRecorder, FinalOutputWritesEarlyStopStateOnce) {
     namespace mo = atv_test::minimize_output;
-    const std::string path = mo::fresh_tmp("atv_min_mrec_stop.mrec");
+    const std::string path = fresh_tmp_store("atv_min_mrec_stop.mrec");
     StepLog rec{path, 3, 0, false};
     {
         cpu::Frame frame = mo::make_frame();
@@ -453,8 +443,7 @@ TEST(MrecRecorder, FinalOutputWritesEarlyStopStateOnce) {
     // Step 6 is on cadence and written by the loop; the forced final write
     // of step 6 is skipped (LAMMPS `last_dump`).
     EXPECT_EQ(rec.steps, (std::vector<std::int64_t>{0, 3, 6}));
-    std::error_code ec;
-    std::filesystem::remove_all(path, ec);
+    remove_store(path);
 }
 
 #endif // ATV_HAS_MINIMIZER

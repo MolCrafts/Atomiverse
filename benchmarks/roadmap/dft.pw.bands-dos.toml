@@ -1,0 +1,8 @@
+chapter = "dft.md"
+label = "Plane-wave Si2 bands and DOS"
+scope = "Eight-band LSDA paths and unshifted meshes with fixed and FD occupations, including constrained distorted Si2."
+rows = ["pw.si2.fixed.bands-dos", "pw.si2.fd.bands-dos", "pw.si2.spin-fixed.bands-dos", "pw.si2.spin-fd.bands-dos", "pw.si2.spin-m2.bands-dos"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public CPU Bands and Dos compared with QE 7.6 XML and dos.x. CUDA needs resident multi-k SCF."

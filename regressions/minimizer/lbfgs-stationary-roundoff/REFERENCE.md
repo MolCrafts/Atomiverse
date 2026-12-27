@@ -1,0 +1,43 @@
+# Stationary L-BFGS origin
+
+From the repository root, run the independent closed form and the public
+Python example (the latter needs Atomiverse and molpy).
+
+```sh
+python3 -B regressions/minimizer/lbfgs-stationary-roundoff/pin.py
+python3 -B regressions/minimizer/lbfgs-stationary-roundoff/replay.py
+```
+
+The input in `replay.py` places a bonded pair at (5,5,5) and (6,5,5) Å in
+a 20 Å cube. In metal units take harmonic coefficient K = 57/200 eV/Å²,
+rest length 2 Å, full bonded LJ weight, well depth 1 eV, σ = (19/40)^(1/6) Å
+and cutoff 1.5 Å. For r in Å below the cutoff, x = (19/40)/r⁶ and
+xc = 152/3645 at cutoff. The shifted energy and derivatives are
+
+- U = K(r−2)² + 4(x²−x−xc²+xc) eV
+- U′ = 2K(r−2) + 24x(1−2x)/r eV/Å
+- U″ = 2K + 24x(26x−7)/r² eV/Å²
+
+At r = 1 Å the two slopes are −0.57 and +0.57 eV/Å. Both Cartesian
+forces vanish and positive radial curvature gives a local minimum.
+`pin.py` evaluates the rational expressions exactly and rounds once for display.
+
+```json
+{"python": "3.12.3", "energy_eV": "-0.55265203945499124079625019522392890273802736333855", "slope_eV_A": 0.0, "curvature_eV_A2": 61.56}
+```
+
+Require unchanged coordinates, energy within 1e−12 eV, each finite force
+component within 1e−9 eV/Å and `force_converged` after two measurements.
+The criterion uses 1e−9 for both force and both displacement limits and
+1e−13 eV for the energy change.
+
+With no curvature pairs, p = −g. The predicted unit-step drop −g·p must
+fit within 4ε|U|, the projected Wolfe energy resolution. A separate component
+cap guards against large constant energy offsets. At r = 1 the LJ slope
+has sensitivity |24(1−4x)| = 21.6 to x. Allowing ten double epsilons of
+relative error in x from forming σ and its powers gives about 103ε in
+the slope. Rounding up to 128ε leaves room for the final arithmetic.
+This is a conservative scale for this cancellation, not a force tolerance.
+The guard uses the global slope and maximum component already available,
+so it costs constant work and no extra reductions. The ordinary force phase
+remeasures the unchanged origin. Only the criterion can declare convergence.
