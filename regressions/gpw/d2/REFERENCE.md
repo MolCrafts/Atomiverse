@@ -106,6 +106,14 @@ error means a nonzero CUDA result for a zero CPU reference. Compare the
 off, wrapped_off and water_off rows with a D2-disabled solver before
 attributing a discrepancy to dispersion.
 
+Water also tests the electronic force with nonlocal GTH projectors. For
+each projector center the Γ operator is O†hO, where O sums the overlaps
+over periodic images. Both backends differentiate those same sums.
+CUDA setup stores the coefficients of P in −2 Re[(∂O)†hO] for the AO
+center and their negatives for the projector center. The resident force
+kernel contracts these sparse terms with the final density. Selecting one
+nearest projector image instead breaks even the water-off comparison.
+
 CUDA uses the same wrapped positions, positive translations and species
 parameters. On the solver stream a histogram, CUB exclusive scan and
 scatter group the primary sites into bins at least one cutoff wide.

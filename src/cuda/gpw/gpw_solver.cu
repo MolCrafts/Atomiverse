@@ -2356,17 +2356,14 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
                                  const gaussian_core::Model& core_overlap,
                                  cudaStream_t stream) {
     using cpu::gpw::internal::deriv_bf;
-    using cpu::gpw::internal::vpp_images;
-    // Geometry-only work, performed before iteration zero. The coefficients
-    // below exactly match the old AO Pulay expression and image convention;
-    // neither density P nor energy-weighted density W exists on the host here.
+    // Precompute geometry terms only. P and W remain on the device.
     const auto& atoms = geometry.atoms;
     const auto& basis = geometry.ao.basis;
     const auto& radii = geometry.ao.radii;
     const double rmax = geometry.ao.rmax;
     const int nb = geometry.ao.nb();
     const int na = static_cast<int>(atoms.size());
-    const bool periodic = !nonperiodic, analytic_loc = !local_pp_on_grid;
+    const bool periodic = !nonperiodic;
     const auto& grid = geometry.grid;
     if (geometry.cbg.npts != grid.npts())
         throw std::logic_error(
@@ -2394,7 +2391,6 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
     int images[3];
     pair_image_counts(cell_, periodic, std::max(2 * rmax, drmax + rmax),
                       images);
-    const auto centers = cpu::gpw::internal::vpp_centers(atoms, analytic_loc);
     std::vector<internal::AoForceEntry> entries;
     // Reserve a small streaming prefix, never a Nat*nb*nb tensor.
     entries.reserve(
@@ -2407,30 +2403,18 @@ GpwDft::prepare_force_workspace_(const GpwGeometry& geometry,
                     const double reach = derivative_radius[mu][k] + radii[nu];
                     contracted_ST_periodic(derivative[mu][k], basis[nu], cell_,
                                            images, reach, overlap, kinetic);
-                    const double v =
-                        !centers.empty()
-                            ? vpp_images(derivative[mu][k], basis[nu], centers,
-                                         cell_, images, reach, analytic_loc)
-                            : 0;
-                    const double s = 2 * overlap, p = -2 * kinetic - 2 * v;
+                    const double s = 2 * overlap, p = -2 * kinetic;
                     if (s != 0 || p != 0)
                         entries.push_back({3 * a + k, mu + nu * nb, s, p});
                 }
-            // Exact-zero absence of a GTH operator is not numerical screening.
-            if (!cpu::gpw::internal::has_vpp_operator(atoms[a], analytic_loc))
-                continue;
-            const std::vector<const GpwAtom*> only = {&atoms[a]};
-            for (int mu = 0; mu < nb; ++mu)
-                for (int nu = 0; nu < nb; ++nu) {
-                    const double reach = derivative_radius[mu][k] + radii[nu];
-                    const double p =
-                        2
-                        * vpp_images(derivative[mu][k], basis[nu], only, cell_,
-                                     images, reach, analytic_loc);
-                    if (p != 0)
-                        entries.push_back({3 * a + k, mu + nu * nb, 0, p});
-                }
         }
+    // The local potential is on the grid. For the nonlocal part, both
+    // bra and ket must use the SCF's periodic projector image sums.
+    cpu::gpw::internal::gamma_projector_force_terms(
+        geometry, derivative, owner, 1e-12,
+        [&](int atom, int axis, int mu, int nu, double p) {
+            entries.push_back({3 * atom + axis, mu + nu * nb, 0, p});
+        });
     std::vector<GridBasisFunction> derivative_flat(3 * basis.size());
     for (int mu = 0; mu < nb; ++mu)
         for (int k = 0; k < 3; ++k)
