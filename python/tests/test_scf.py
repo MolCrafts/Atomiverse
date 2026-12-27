@@ -633,6 +633,7 @@ def test_delta_scf_optional_lowdin_and_result_lifetime():
         assert result.lowdin_charge[0] == pytest.approx(q, abs=1e-7)
         assert result.lowdin_spin[0] == pytest.approx(spin, abs=1e-7)
 
+
 @pytest.mark.skipif(not _HAS_HF, reason="requires ATV_BUILD_HF")
 class TestEcp:
     def test_selector_validates_before_changing_family(self):
