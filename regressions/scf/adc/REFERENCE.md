@@ -346,8 +346,15 @@ Oracle protocol: `docs/tutorial/appendix-pyscf-oracle.md` (offline pin only;
 ```bash
 bash tools/setup_pyscf_env.sh   # once
 ~/work/.x86_64/bin/python tools/pyscf_oracle/pin_scf.py ea-adc2 \
-    --geom h2 --basis sto-3g --nstates 2 --conv-tol 1e-12
+    --geom h2 --basis sto-3g --cart --nstates 2 --conv-tol 1e-12
 ```
+
+For new EA pins the adapter checks RHF and every requested Davidson root,
+sets energy and residual thresholds to 1e-12, and requests full transition
+moments. It sorts the signed energies and spin-summed pole strengths together.
+Retain the H₂ bounds below. For additional roots use absolute energy error
+at most 1e-7 Ha and for isolated roots compare dimensionless pole strengths
+with an absolute tolerance of 1e-7.
 
 ### Pinned values
 
@@ -369,6 +376,62 @@ The pin is the PySCF strict-EA-ADC(2) root above, not an experimental EA.
 
 - EA-ADC(2) EA0: \(|\omega_{\mathrm{ours}}-\mathrm{pin}| < 10^{-4}\,\mathrm{eV}\).
 - \(E_{\mathrm{RHF}}\) and MP2 \(E_{\mathrm{corr}}\): \(10^{-6}\) Ha.
+
+### Signed roots and pole strengths from Python
+
+`ea_adc2.jsonl` records PySCF 2.15.1 output in the order below. Set the
+Davidson dependence cutoff below the squared residual tolerance to keep
+independent corrections near convergence. Every requested root must converge.
+Run the pin commands in a PySCF environment and the replay with Atomiverse.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export PYSCF_CONFIG_FILE="$(mktemp)"
+echo 'lib_linalg_helper_davidson_lindep = 1e-28' > "$PYSCF_CONFIG_FILE"
+pin_ea() {
+    python tools/pyscf_oracle/pin_scf.py ea-adc2 --cart --conv-tol 1e-12 "$@"
+}
+pin_ea --geom h2 --basis sto-3g --nstates 2
+pin_ea --geom water --basis sto-3g --nstates 3
+pin_ea --geom water --charge 2 --basis sto-3g --nstates 3
+pin_ea --geom h2co --basis 6-31g --nstates 5
+pin_ea --geom h2co --basis sto-3g --nstates 6
+rm "$PYSCF_CONFIG_FILE"
+unset PYSCF_CONFIG_FILE
+python regressions/scf/adc/ea_adc2.py
+```
+
+Keep the H₂ EA0 and reference energy gates above. Require every other
+root within \(10^{-7}\) Ha and every isolated spin-summed strength within
+\(10^{-7}\) absolute. Water with charge +2 tests negative roots. Formaldehyde
+in STO-3G requests six roots from only four virtual orbitals. The replay
+must fail with either `--control sign` or `--control strength`.
+
+For \(o\) occupied and \(v\) virtual orbitals, use PySCF
+`radc_ea.get_imds` and `matvec` conventions. Let \(P\) swap particles in
+\(B_{ibc,a}=(ic|ab)\), \(G=2I-P\) and
+\(S=(I+P)/2+\sqrt{3}(I-P)/2\). Since \(S^2=G\) commutes with the
+2p–1h diagonal, transforming by \(\mathrm{diag}(I,S)\) gives symmetric
+couplings \(SB\) and \((SB)^T\). A unit Ritz vector \(y\) represents
+\(U=(y_1,S^{-1}y_2)\) in the original metric. The occupied doubles
+transition in `get_trans_moments_orbital` includes the antisymmetric
+part, so \(-t G S^{-1}=-t S\). Combine this with \(-t_1^{(2)}\) from
+`radc_amplitudes.compute_amplitudes` and the virtual identity plus
+quadratic doubles correction to obtain \(2\|TU\|^2\). Packing the coupling
+once costs \(O(ov^3)\) storage and each matrix application costs
+\(O(ov^3)\) work. Only small or near-complete solves form a dense matrix.
+
+A converged residual alone can miss a disconnected symmetry sector.
+For linear CO₂ at 1.4 Å bond length in STO-3G, compare the partial
+spectrum and strengths with all 180 roots in the Python binding test.
+At convergence count roots below a shift \(x\) just below the highest
+requested energy. Retain low doubles explicitly in \(A\) and eliminate
+the positive block \(D-xI\) of the remaining doubles. By congruence the
+negative eigenvalue count of \(A-xI-C^T(D-xI)^{-1}C\) equals that of
+the full shifted operator, where \(C\) couples the blocks. If roots are
+missing, restart with the Ritz vectors and negative directions \(u\)
+extended by \(-(D-xI)^{-1}Cu\). This check costs \(O(ov^4)\) for the
+contraction plus a diagonalization of order at most \(v+n_{states}\).
 
 ### Performance
 
@@ -412,6 +475,13 @@ and `cvs_ip_adc2`. It also checks repeated projections and the identity
 projection onto all occupied orbitals. Run with `--ordinary-as-cvs` for a
 negative control. Exit 2 indicates a numerical mismatch on water.
 
+With the HF Python extension and matching molpy installed, run
+`python regressions/scf/adc/ip_adc2.py` from the project root. The client
+reads `ip_adc2.jsonl`, the six PySCF outputs below compacted with `jq -c .`.
+It checks each spectrum, the all-occupied projection, repeated CVS calls and
+the unchanged Frame energy. The core weights are PySCF diagnostics only.
+Adding `--ordinary-as-cvs` must fail with a water core IP mismatch.
+
 Both inputs are neutral singlets in Cartesian STO-3G. Positions in Å are
 O(0,0,0.1173), H(0,±0.7572,−0.4692) for water and C(0,0,0),
 O(0,0,1.21), H(0,±0.943,−0.587) for formaldehyde. RHF tolerance,
@@ -432,7 +502,8 @@ The pin checks every printed convergence flag before selecting the lowest
 ```bash
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 pin_ip_adc() {
-    python tools/pyscf_oracle/pin_scf.py ip-adc2 --basis sto-3g --cart --conv-tol 1e-12 "$@"
+    set -o pipefail
+    python tools/pyscf_oracle/pin_scf.py ip-adc2 --basis sto-3g --cart --conv-tol 1e-12 "$@" | jq -ce .
 }
 pin_ip_adc --geom water --nstates 5 --ip-space 55
 pin_ip_adc --geom water --nstates 1 --ip-space 19 --ncvs 1
@@ -457,12 +528,60 @@ three sectors while keeping both exchange partners. The dimension is
 d = c + vc(2o−c). All occupied orbitals contribute to MP2 and to the
 internal contraction in M. Only its two external indices are projected.
 
+For each virtual d, the CPU packs the columns (l,e) of the one-hole
+intermediate with l running over all occupied orbitals and e over all
+virtuals. In row i define E = (t[l,i,d,e] − t[i,l,d,e])/4,
+A = t[i,l,d,e]/2 − E, V = (id|el), W = (ie|dl) and Z = (ld|ei).
+Collecting the coefficients of each integral in PySCF `get_imds` gives
+the correction A Vᵀ + V Aᵀ + E Wᵀ + Z Eᵀ. Three matrix products per d
+suffice because the first two terms are transposes. Keeping W and Z
+separate preserves the check for asymmetric input. The work is O(c²ov²)
+with O(cov + c²) temporary storage.
+
 The dense CPU calculation fills the signed blocks directly. With
 B[(a,j,k),i] = (ja|ki), exchange P swapping j and k, and diagonal
 D = εⱼ + εₖ − εₐ, the blocks are −M, −Bᵀ(2I−P), −B and −D.
 These are the columns of the projected PySCF action. After zeroing d²
 entries, filling the blocks costs O(cd). The nonsymmetric dense solve
 costs O(d³) time and O(d²) storage.
+
+### Low roots and integral reuse
+
+For a few low roots, use the same similarity transform S described below.
+Let A = −M, U = SB and L = −D. For x below the smallest diagonal of L,
+L − xI is positive definite. By block elimination, the number of eigenvalues
+below x equals the number below x of A − Uᵀ(L − xI)⁻¹U. Each count costs
+O(dc² + c³) with O(dc) space. Bisection to a bracket width of 1e-13 Ha
+retains multiplicities. Use the dense operator if the estimated work of
+50 counts per root exceeds the dense cost, if negative roots need filtering,
+or if the requested roots cannot all be bracketed safely below the first
+pole. This includes uncoupled satellites at the pole.
+
+For a cached RHF Coulomb tensor, the CPU transform follows the block
+selection in PySCF `adc/radc_ao2mo.py:transform_integrals_incore`. Two
+pair contractions share the (ia|AO pair) intermediate and produce (ia|pj)
+for all p and occupied j. This takes O(N⁵) work. Each half transform has ovN(N+1)/2
+elements and the output has ovNo elements for o occupied,
+v virtual and N total orbitals in a square basis.
+
+Bound the discarded Cartesian Frobenius norm a using the Schwarz bound Q
+of each shell pair. Give a pair weight w = mQ², with m counting ordered
+Cartesian AO pairs. For pairs excluded entirely, replace Q by the screening
+threshold and sum their weights into D. With R the retained weight sum,
+a² = D(2R+D) + Σ wᵢwⱼ, where the sum covers ordered retained pairs i,j
+whose product QᵢQⱼ fell below threshold. Each term bounds the squared
+norm of its discarded quartet. Sorting by Q and accumulating prefix sums
+costs O(N² log N). Let p and q be the largest Gram eigenvalues of the
+occupied and virtual coefficient blocks in Cartesian coordinates.
+The errors in the ovvo and ovoo tensors are at
+most δ = apq and b = ap√(pq). Let G be the cached ovvo Frobenius norm and
+g twice the positive occupied–virtual gap. The MP2 energy and symmetrized
+M correction are bilinear contractions of ovvo with its denominator-scaled
+copy. Exchange has norm one, so 2I−P has norm three. Expanding both factors
+bounds either change by 3δ(2G+δ)/g. The symmetric coupling contributes at
+most √3 b to the operator norm. By the symmetric eigenvalue perturbation
+bound, reuse the cache only when their sum is at most 1e-8 Ha. Otherwise
+transform the original working integrals.
 
 ### Device algorithm and comparison
 

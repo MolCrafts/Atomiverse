@@ -605,7 +605,23 @@ void grade(int m) {
     }
     auto frame = molecule(kModernPins[m ? 5 : 2]);
     rejects([&] { Gpu charged{1}; }, "charged constructor rejected");
-    rejects([&] { Gpu spin{0, 3}; }, "open-shell constructor rejected");
+    if (m)
+        rejects([&] { Gpu spin{0, 3}; }, "RM1 open-shell constructor rejected");
+    else {
+        rejects([&] { Gpu spin{0, 0}; }, "AM1 zero multiplicity rejected");
+        rejects([&] { Gpu spin{0, 34}; }, "AM1 open-shell constructor rejects "
+                                          "more than 32 unpaired electrons");
+        Gpu incompatible{0, 2};
+        rejects([&] { incompatible.run(frame); },
+                "AM1 doublet rejected for even electron count",
+                "CUDA NDDO multiplicity is inconsistent with electron parity");
+        // A neutral triplet is valid for CH2, but H has only one electron.
+        Gpu triplet{0, 3};
+        cpu::Frame hydrogen(1);
+        hydrogen.span(kAtom_atomic_number)[0] = 1;
+        rejects([&] { triplet.run(hydrogen); }, "AM1 triplet H rejected",
+                "CUDA NDDO multiplicity requires more electrons");
+    }
     {
         Gpu first_failure{0, 1, 1000, 1e-10, 1e-12};
         frame.span(kAtom_atomic_number)[0] = 9;

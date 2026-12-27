@@ -6,14 +6,15 @@ and loaded sideways at the other. Beam theory gives the deflection of the end,
 
     F L^3 / (3 E I) + F L / (kappa G A).
 
-The script solves the same beam with linear and quadratic tetrahedra on three
-meshes. A linear tetrahedron has one strain for its whole volume, so it cannot
-bend and the beam comes out too stiff; the quadratic one agrees with beam
-theory on the coarsest mesh.
+The script solves the same beam with linear and quadratic tetrahedra and
+hexahedra on three meshes. The edges of a linear element stay straight, so it
+cannot bend and the beam comes out too stiff: much too stiff for tetrahedra,
+less so for hexahedra. The quadratic elements agree with beam theory on the
+coarsest mesh.
 
 It shows the parts of ``atomiverse.finite_element`` (an element, a weak form
 and a linear solver, each set on its own) and the mesh as a ``molpy.Frame``.
-It exits nonzero if the finest quadratic mesh is more than 0.1 % off.
+It exits nonzero if a finest quadratic mesh is more than 0.1 % off.
 
 Run with an Atomiverse that carries the ``fem`` module::
 
@@ -31,7 +32,9 @@ import numpy as np
 from atomiverse.finite_element import (
     BandCholesky,
     Elasticity,
+    LinearHexahedron,
     LinearTetrahedron,
+    QuadraticHexahedron,
     QuadraticTetrahedron,
     StaticProblem,
 )
@@ -53,13 +56,10 @@ def beam_theory() -> float:
     )
 
 
-def mesh(element, across: int) -> tuple[np.ndarray, np.ndarray]:
-    """Cut the beam into cubes and every cube into six tetrahedra.
-
-    Returns the node positions, numbered along the beam, and the node rows of
-    each element.
-    """
-    cells = np.array([10 * across, across, across])
+def cells(element) -> np.ndarray:
+    """Node positions of the elements that fill the unit cube."""
+    if len(element.faces()) == 6:  # a hexahedron
+        return element.nodes()[None]
     # One tetrahedron per order in which the three axes are walked.
     tetrahedra = []
     for axes in itertools.permutations(range(3)):
@@ -67,33 +67,40 @@ def mesh(element, across: int) -> tuple[np.ndarray, np.ndarray]:
         if np.linalg.det(edges) < 0:
             edges = edges[[0, 2, 1]]
         tetrahedra.append(element.nodes() @ edges)
-    origins = np.stack(np.meshgrid(*map(np.arange, cells), indexing="ij"), axis=-1)
-    points = origins.reshape(-1, 1, 1, 3) + np.array(tetrahedra)
-    # Nodes sit on a grid that is `order` times finer than the cells.
+    return np.array(tetrahedra)
+
+
+def mesh(element, across: int) -> tuple[np.ndarray, np.ndarray]:
+    """Cut the beam into cubes, and every cube into six tetrahedra if need be.
+
+    Returns the node positions [m], numbered along the beam, and the node rows
+    of each element.
+    """
+    count = np.array([10 * across, across, across])
+    origins = np.stack(np.meshgrid(*map(np.arange, count), indexing="ij"), axis=-1)
+    points = origins.reshape(-1, 1, 1, 3) + cells(element)
+    # Nodes sit on a grid that is `order` times finer than the cubes.
     grid = np.rint(element.order() * points).astype(np.int64).reshape(-1, 3)
     unique, rows = np.unique(grid, axis=0, return_inverse=True)
-    position = unique * np.array([LENGTH, WIDTH, WIDTH]) / (element.order() * cells)
+    position = unique * np.array([LENGTH, WIDTH, WIDTH]) / (element.order() * count)
     return position, rows.reshape(-1, len(element.nodes())).astype(np.uint64)
 
 
-def end_load(
-    element, position: np.ndarray, rows: np.ndarray, across: int
-) -> np.ndarray:
+def end_load(element, position: np.ndarray, rows: np.ndarray) -> np.ndarray:
     """Spread FORCE evenly over the end x = LENGTH."""
     load = np.zeros(len(position))
-    per_triangle = FORCE / (2 * across**2)
     for face in element.faces():
         nodes = rows[:, [node for node, _ in face]]
         on_end = np.all(position[nodes, 0] == LENGTH, axis=1)
         for node, share in face:
-            np.add.at(load, rows[on_end, node], per_triangle * share)
-    return load
+            np.add.at(load, rows[on_end, node], share)
+    return FORCE * load / load.sum()  # the faces on the end are equally large
 
 
 def deflection(element, across: int) -> tuple[int, float]:
     """Solve one mesh; return its number of elements and the deflection [m]."""
     position, rows = mesh(element, across)
-    load = end_load(element, position, rows, across)
+    load = end_load(element, position, rows)
     clamped = (position[:, 0] == 0).astype(np.int32)
 
     nodes = molpy.Block()
@@ -120,15 +127,21 @@ def main() -> int:
     exact = beam_theory()
     print(f"beam theory: {1e3 * exact:.4f} mm\n")
     print(f"{'element':<22} {'elements':>8} {'deflection':>13} {'error':>9}")
-    error = float("nan")
-    for element in (LinearTetrahedron(), QuadraticTetrahedron()):
+    passed = True
+    for element in (
+        LinearTetrahedron(),
+        LinearHexahedron(),
+        QuadraticTetrahedron(),
+        QuadraticHexahedron(),
+    ):
         for across in (1, 2, 4):
             count, end = deflection(element, across)
             error = end / exact - 1
             print(
                 f"{type(element).__name__:<22} {count:>8} {1e3 * end:>10.4f} mm {error:>+9.2%}"
             )
-    return 0 if abs(error) < 1e-3 else 1
+        passed = passed and (element.order() == 1 or abs(error) < 1e-3)
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

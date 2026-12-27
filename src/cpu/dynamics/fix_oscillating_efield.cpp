@@ -22,9 +22,10 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx) {
     last_Ex_ = Ex0 * oscillation;
     last_Ey_ = Ey0 * oscillation;
     last_Ez_ = Ez0 * oscillation;
-    const double force_ex = field_units_(last_Ex_);
-    const double force_ey = field_units_(last_Ey_);
-    const double force_ez = field_units_(last_Ez_);
+    const auto& field_units = ctx.runtime.units.electric_field;
+    const double force_ex = field_units(last_Ex_);
+    const double force_ey = field_units(last_Ey_);
+    const double force_ez = field_units(last_Ez_);
 
     // Unwrapped energy needs orthorhombic image · L (LAMMPS domain->unmap).
     if (!f.box.is_orthorhombic()) {

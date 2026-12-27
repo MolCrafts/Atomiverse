@@ -13,6 +13,49 @@ surface tension.
 
 Case: `ctest -R '^md/npt$'` — sources and oracle record in [`regressions/md/npt/`](../../../regressions/md/npt/). One section of the case per `##` heading below: `atv_regressions --case md/npt --section <name>`.
 
+## Choose the thermostat chains in Python
+
+`mtchain` sets the number of links that thermostat the atoms. `mpchain`
+sets the number that thermostat the cell rates. A length of one removes
+the coupling to subsequent links. With all axes enabled, the barostat
+uses the mean pressure. This example lets x and z respond independently
+and keeps the y length fixed. All parameters use reduced Lennard-Jones units.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(6.0)
+atoms = molpy.Block()
+for axis, x, v in zip("xyz", [1.2, 0.2, 0.2], [0.4, -0.3, 0.1]):
+    atoms.insert(axis, np.array([2., 2. + x]))
+    atoms.insert("v" + axis, np.array([v, -v]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+
+md = av.MD(device="cpu", units="lj")
+md.set_neighbor(av.NeighborList(2.5, 0.3))
+md.set_evaluator(av.PairLJCut(1., 1., 2.5, energy_shift=False))
+md.set_integrator(av.NoseHooverNH(
+    1., 0.05, 0.005, 0.1, 0.002,  # T, damping time, P, damping time, dt
+    mtchain=3, mpchain=1, couple_axis=(True, False, True),
+))
+md.run(frame, 0)
+md.run(frame, 1)
+md.run(frame, 19)
+print(frame.box.lengths, frame.meta["conserved"])
+```
+
+Keep the same driver and unedited frame between calls to continue the
+chain history. Step zero evaluates the initial forces. Read the extended
+energy after integration begins. The four-atom comparison in
+`benchmarks/compare/lammps-units/mtk.py` exercises both chain lengths
+against LAMMPS, including the first two steps and a continuous 20-step run.
+
 ## Common setup
 
 - **Barostat:** MTK NPT (Martyna, Tobias, Klein, *J. Chem. Phys.* **101**,

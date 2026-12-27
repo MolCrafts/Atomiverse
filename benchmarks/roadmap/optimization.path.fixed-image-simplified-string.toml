@@ -1,0 +1,7 @@
+chapter = "optimization.md"
+label = "Fixed-image simplified string"
+scope = "Python StringMethod with fixed Cartesian endpoints, uniform arc redistribution and final physical forces."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic Müller–Brown image energies and shifted callback control in regressions/path/chain-of-states."

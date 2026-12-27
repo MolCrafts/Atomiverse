@@ -2,8 +2,11 @@
 /// @brief CUDA Langevin thermostat — LAMMPS-equivalent `fix langevin`.
 #pragma once
 
+#include "atomiverse/core/langevin.h"
+
 #include "atomiverse/cuda/component/thermostat.cuh"
 
+#include "atomiverse/cuda/component/timestep_protocol.cuh"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -44,19 +47,31 @@ namespace md {
 ///
 /// @see cpu::md::FixLangevin for the CPU reference + LAMMPS audit
 ///      verdict table.
-class FixLangevin : public cuda::Thermostat {
+class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer {
   public:
+    cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
+    bool timestep_required() const override { return false; }
+    void set_timestep(double dt) override {
+        ATV::md::internal::validate_langevin_timestep(dt);
+        if (dt != dt_) {
+            dt_ = dt;
+            ++epoch_;
+        }
+    }
+
     /// @brief Construct Langevin thermostat.
     /// @param T_start Ramp start temperature [K].
     /// @param T_stop  Ramp end temperature [K]. `< 0` ⇒ no ramp,
     ///                folds to `T_start`.
     /// @param damp    Damping time constant [fs]. γ = 1/damp.
-    /// @param dt      Timestep [fs].
+    /// @param dt      Timestep in run time units if no component publishes one.
+    ///                The integrator's published timestep overrides dt for the
+    ///                random force (full VelocityVerlet step or outer rRESPA step).
     /// @param seed    RNG seed (reproducible across rank counts).
     FixLangevin(double T_start, double T_stop, double damp, double dt,
                 std::uint32_t seed)
-        : T_start_(T_start), T_stop_(T_stop < 0 ? T_start : T_stop),
-          damp_(damp), dt_(dt), seed_(seed), T_live_(T_start) {}
+        : ramp_(T_start, T_stop), damp_(damp), dt_(dt), seed_(seed),
+          T_live_(T_start) {}
 
     /// @brief Set the temperature-ramp run span `[nfirst, nlast]`
     ///        (MD-step indices), mirroring LAMMPS
@@ -65,18 +80,21 @@ class FixLangevin : public cuda::Thermostat {
     /// @param nlast  Last MD step index of the run.
     /// @return `*this`, chainable.
     FixLangevin& set_run_span(std::int64_t nfirst, std::int64_t nlast) {
-        nfirst_ = nfirst;
-        nlast_ = nlast;
+        ramp_.set_run_span(nfirst, nlast);
         ++epoch_;
         return *this;
     }
 
-    /// @return Live thermostat setpoint [K], updated before each launch.
+    /// @brief Setup uses the current step. Each Verlet or outer rRESPA
+    /// step uses its end temperature, including the final ramp endpoint.
+    /// @return Live thermostat setpoint [temperature], updated before each launch.
     double T_target() const noexcept { return T_live_; }
 
     std::string name() const override { return "fix_langevin"; }
     Role role() const override { return 0; }
     /* role via Thermostat base */
+    /// @brief Apply setup and production forces on the outermost level.
+    bool supports_respa() const override { return true; }
     /// @brief Writes drag + random forces; the Thermostat kind stays
     ///        energy/force-false so only this concrete overrides.
     bool provides_force() const override { return true; }
@@ -103,13 +121,10 @@ class FixLangevin : public cuda::Thermostat {
     }
 
   private:
-    double T_start_;
-    double T_stop_;
+    ATV::md::internal::LangevinRamp ramp_;
     double damp_;
     double dt_;
     std::uint32_t seed_;
-    std::int64_t nfirst_ = 0;
-    std::int64_t nlast_ = 0;
     double T_live_;
     std::uint64_t epoch_ = 0;
 };

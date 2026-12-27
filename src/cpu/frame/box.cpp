@@ -2,14 +2,16 @@
 /// @brief Cell mutation, triclinic geometry and exact minimum images.
 #include "atomiverse/cpu/frame/box.h"
 
+#include "atomiverse/cpu/frame/internal/minimum_image.h"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
 namespace ATV::cpu {
+using internal::MicMatrix;
 namespace {
-using MicMatrix = std::array<long double, 9>;
 
 // Reorthogonalized modified Gram-Schmidt, only on cold 3x3 geometry changes.
 void mic_qr(const MicMatrix& basis, MicMatrix& q, MicMatrix& r) {
@@ -36,7 +38,9 @@ void mic_qr(const MicMatrix& basis, MicMatrix& q, MicMatrix& r) {
     }
 }
 
-void mic_reduce(const Mat3& cell, MicMatrix& q, MicMatrix& r) {
+} // namespace
+
+void internal::mic_reduce(const Mat3& cell, MicMatrix& q, MicMatrix& r) {
     MicMatrix basis;
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j)
@@ -68,7 +72,6 @@ void mic_reduce(const Mat3& cell, MicMatrix& q, MicMatrix& r) {
         }
     }
 }
-} // namespace
 
 Box& Box::operator=(const Box& other) noexcept {
     if (this == &other)
@@ -82,6 +85,7 @@ Box& Box::operator=(const Box& other) noexcept {
     mic_q_ = other.mic_q_;
     mic_r_ = other.mic_r_;
     ortho_ = other.ortho_;
+    periodic_ = other.periodic_;
     bump_revision_();
     return *this;
 }
@@ -131,8 +135,14 @@ void Box::set_cell(const Mat3& cell) {
             }
         }
     }
-    if (!zero && !positive_diagonal)
-        mic_reduce(cell, mic_q, mic_r);
+    if (!zero && !positive_diagonal) {
+        if (volume() > 0 && periodic_ != std::array<bool, 3>{true, true, true})
+            throw std::invalid_argument(
+                "Box: open axes require an orthorhombic cell");
+        internal::mic_reduce(cell, mic_q, mic_r);
+    }
+    if (zero || volume() == 0)
+        periodic_.fill(!zero);
     cell_ = cell;
     inv_cell_ = inverse;
     face_heights_ = heights;
@@ -252,7 +262,13 @@ void Box::min_image_triclinic_(double& dx, double& dy,
                 break;
         }
     };
-    search(search, 2);
+    // For any nonzero integer offset n, its last nonzero coordinate k
+    // gives |(R n)_k| >= R_kk. If the seed's L1 residual is below half
+    // that lower bound, no other image can be as close in Euclidean norm.
+    const auto lower = std::min({mic_r_[0], mic_r_[4], mic_r_[8]});
+    const auto l1 = std::abs(y[0]) + std::abs(y[1]) + std::abs(y[2]);
+    if (2 * l1 >= lower)
+        search(search, 2);
     long double result[3]{};
     for (int d = 0; d < 3; ++d)
         for (int i = 0; i < 3; ++i)

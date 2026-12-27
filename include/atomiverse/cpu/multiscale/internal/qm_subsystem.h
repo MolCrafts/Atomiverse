@@ -20,8 +20,9 @@ namespace internal {
 
 /// @brief Resolved link bond (user-frame rows + private-frame H index).
 struct ResolvedLink {
-    int qm_row = -1;    ///< User-frame row of QM host.
-    int mm_row = -1;    ///< User-frame row of MM partner.
+    int qm_row = -1; ///< User-frame row of QM host.
+    int mm_row = -1; ///< User-frame row of MM partner.
+    TagInt qm_tag, mm_tag;
     int fqm_h_row = -1; ///< Private QM frame row of link H.
 };
 
@@ -54,6 +55,9 @@ class QmSubsystem {
 
     /// @brief Link-H scale g ∈ (0,1). Parameter, not a region list.
     double link_scale = 0.709;
+
+    /// @brief Reconstruct a compact mechanical QM region across cell faces.
+    bool image_molecule = false;
 
     double& embed_cutoff() { return embed_cutoff_; }
     double embed_cutoff() const { return embed_cutoff_; }
@@ -122,7 +126,8 @@ class QmSubsystem {
 
     int n_qm_real_ = 0;
     int n_fqm_ = 0;
-    int built_n_qm_ = -1; ///< Frozen QM count after first build.
+    std::vector<TagInt>
+        qm_tags_; ///< Prepared model order, stable across row moves.
 
     std::unique_ptr<Frame> qm_frame_;
     std::vector<EmbeddingSite> sites_;
