@@ -539,3 +539,36 @@ def test_hessian_rejects_invalid_device_or_cuda_output() -> None:
     else:
         with pytest.raises(ValueError, match="unavailable"):
             Hessian(device="cuda")
+
+
+def test_run_from_cartesian_owns_result_without_building_plan(ar_dimer_frame):
+    driver = Hessian()
+    stretch = np.array([0, 0, 1, 0, 0, -1])
+    exact = _K_EV_PER_A2 * np.outer(stretch, stretch)
+    matrix = np.zeros((6, 12))[:, ::2]
+    matrix[:] = exact
+    result = driver.run_from_cartesian(ar_dimer_frame, matrix)
+    matrix[:] = 0
+    np.testing.assert_array_equal(result.hessian, exact)
+    np.testing.assert_allclose(result.frequencies, [_NU_ANALYTIC_CM1], rtol=1e-12, atol=0)
+    assert result.zpe == result.g_tot == result.s_tot == 0
+    driver.run_from_cartesian(ar_dimer_frame, -exact)
+    assert driver.last_result().n_imaginary == 1
+    assert result.n_imaginary == 0
+    np.testing.assert_array_equal(result.hessian, exact)
+    driver.set_evaluator(LJCut(_EPS_EV, _SIGMA_A, _CUTOFF_A))
+    driver.set_neighbor(NeighborList(_CUTOFF_A, _SKIN_A))
+    assert driver.run(ar_dimer_frame).zpe > 0
+
+
+def test_run_from_cartesian_rejects_invalid_input(ar_dimer_frame):
+    driver = Hessian()
+    with pytest.raises(TypeError):
+        driver.run_from_cartesian(ar_dimer_frame, np.eye(6, dtype=np.float32))
+    with pytest.raises(ValueError, match="3N"):
+        driver.run_from_cartesian(ar_dimer_frame, np.eye(5))
+    for bad in (np.triu(np.ones((6, 6))), np.full((6, 6), np.nan), np.full((6, 6), np.inf)):
+        with pytest.raises(ValueError, match="finite and symmetric"):
+            driver.run_from_cartesian(ar_dimer_frame, bad)
+    with pytest.raises(RuntimeError, match="no vibrational analysis"):
+        driver.last_result()

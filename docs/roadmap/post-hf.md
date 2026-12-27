@@ -16,12 +16,12 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | RMP2 | ✓ | ✓ | Canonical O(N⁵). Python `scf.MP2(rhf).run(frame)` runs fresh RHF and correlation on the backend of the supplied `RHF` or `CudaRHF`. `scf.CudaMP2` requires `CudaRHF`. Both match PySCF within 1e-6 Ha for all five [benchmark](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/scf/bench_rmp2.py) energies on water and the eight-water chain in STO-3G. `cuda::scf::MP2{cuda_rhf}.run(Frame&)` consumes device RHF orbitals/ERIs for energy; occupied tiling, cuBLAS contractions and CUB spin-channel reduction. Dense reference limit 215 AOs; timed by `benchmarks/perf/scf/mp2.cu` |
 | UMP2 | ✓ | ✓ | All-electron energy via `MP2<UHF>{uhf}.run(frame, &guess)` and `cuda::scf::MP2{cuda_uhf}.run(frame, &guess)`. UHF, same-spin, opposite-spin, correlation and total energies match tight PySCF 2.15.1 pins for O₂, OH and H₂O⁺ in Cartesian STO-3G (FP64, 1e-9 relative, 1e-12 Ha for zero). See `regressions/scf/mp2/REFERENCE.md`. CUDA contracts device orbitals and integrals on the GPU. UHF still polls convergence on the host. |
 | ROMP2 | ✓ | ○ | UMP2 on ROHF reference |
-| Frozen-core MP2 | ✓ | ✓ | `MP2::frozen = N`; CUDA canonical RHF energy, pinned by frozen-core water / 6-31G*. CPU RI-MP2 combination reachable |
+| Frozen-core MP2 | ✓ | ✓ | `MP2::frozen = N`; CUDA canonical RHF energy, pinned by frozen-core water / 6-31G*. CPU RI-MP2 combination reachable with a fitted RHF reference. The Python replay checks canonical `scf.MP2(rhf, frozen=1).run(frame)` against PySCF spin components and an all-electron control. [evidence](../../regressions/scf/mp2) |
 | RI-MP2 | ✓ | ○ | Closed-shell RHF with RI-J or RI-JK, def2-universal-jkfit and optional frozen core. Five energies pinned to PySCF DFRMP2. [evidence](../../regressions/scf/ri-mp2) |
-| SCS-MP2 / SOS-MP2 | ✓ | ✓ | `MP2::os_scale` / `ss_scale`; CUDA canonical RHF energy, SCS water external pins and spin-channel kernel checks |
+| SCS-MP2 / SOS-MP2 | ✓ | ✓ | `MP2::os_scale` / `ss_scale`; CUDA canonical RHF energy, SCS water external pins and spin-channel kernel checks Python `scf.MP2(rhf, os_scale=1.2, ss_scale=1/3)` on CPU, (1.3, 0) for SOS. PySCF water pins within 1e-8 Ha. CUDA Python accepts unit scales only. [evidence](../../regressions/scf/mp2) |
 | RMP2 / UMP2 analytic gradient | ✓ | ○ | Lagrangian + Z-vector |
 | ROMP2 gradient | ○ | ○ | |
-| MP2 Hessian | ○ | ○ | |
+| MP2 Hessian | ✓ | ○ | Cartesian all-electron RHF-MP2. Hessian<MP2<RHF>> and Python scf.MP2Hessian differentiate analytic forces at ±0.0001 Bohr. Water and distorted water in STO-3G and 6-31G match PySCF 2.15.1 within 1e-5 Ha/Bohr² per element. See regressions/scf/mp2/REFERENCE.md. [evidence](../../regressions/scf/mp2) |
 | RMP3 | ✓ | ○ | Closed-shell. The [scientific benchmark](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/scf/bench_rmp3.py) compares the public CPU entry `scf.MP3(rhf).run(frame)` against PySCF RHF and NumPy spatial MP3 diagrams on single and eight-water STO-3G systems. |
 | RMP4(SDTQ) | ✓ | ○ | Closed-shell |
 | Local / DLPNO / F12 MP2 | ○ | ○ | |
@@ -53,9 +53,9 @@ CIS excitation energies live under
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| CASCI | ✓ | ○ | Dense FCI in active space |
+| CASCI | ✓ | ○ | Dense FCI in active space on fixed RHF orbitals. Python `CASCI(rhf).run(frame, ncas, nelecas)` returns active, total and correlation energies in Hartree. [evidence](../../regressions/scf/multireference) |
 | CASSCF | ✓ | ○ | `cpu::scf::CASSCF<Method>` : `cpu::Driver<mc::Phase>` (not `MeanFieldMethod`, no `HF` tag). Stages `rotate → casci → gradient → check`, mounted with `on(phase).add` in the constructor. max \|g\| is published on `ConvergenceMetrics::residual`; `OrbitalGradientConverged` decides; the method does not assign convergence. `CASSCF{mf, ncas, nelecas}` — `orb_tol` defaults to `max(mf.tol, 1e-8)` [Hartree], `max_macro = 50`. Explicit overload `CASSCF{mf, ncas, nelecas, orb_tol, max_macro}`. `ncas`, `nelecas`, `orb_tol`, and `max_macro` are const after construction. The reference is not owned. `run(Frame&)` drives the reference SCF, overwrites `kEnergy` with the correlated total [eV], and returns `CASSCFResult` [Hartree] (`e_casscf`, `e_corr`, `ncas`, `nelecas`, `ncore`, `iterations`, `converged`). `run(const Frame&)` writes nothing. There is no `forces(Frame&)`. `provides_energy()` and `requires_full_frame()` are true; `provides_force()` is false. Nested `on(phase).add` accumulates `kEnergy` and refuses a force request. Closed-shell RHF only. No CUDA path. Pinned in `scf/multireference`: H₂/STO-3G CAS(2,2) (ncore = nvirt = 0, one CI pass) and H₂O/STO-3G CAS(2,2) (ncore = 4, nvirt = 1, orbital step). Tutorial: [multireference](../tutorial/methods/scf-multireference.md#call) |
-| SC-NEVPT2 | ✓ | ○ | On closed-shell CASSCF |
+| SC-NEVPT2 | ✓ | ○ | On closed-shell CASSCF with all eight classes. Python returns the total and the PT2 correction relative to CASSCF. [evidence](../../regressions/scf/multireference) |
 | State-averaged CAS / RAS / GAS / DMRG | ○ | ○ | |
 | CASPT2 / PC-NEVPT2 / QD-NEVPT2 | ○ | ○ | |
 | CASSCF analytic gradient | ○ | ○ | |

@@ -12,7 +12,7 @@ independent oscillations, the **normal modes**, each with one characteristic
 frequency; those frequencies are reported as **wavenumbers** (a frequency
 divided by the speed of light, the unit spectroscopy quotes, [cm⁻¹]).
 
-``Hessian`` builds the matrix by CENTRAL FINITE DIFFERENCES — it moves each
+``Hessian.run(frame)`` builds the matrix by CENTRAL FINITE DIFFERENCES — it moves each
 coordinate a little either way and takes the difference of the forces,
 rather than differentiating the energy expression analytically. Concretely
 it displaces every Cartesian coordinate by ``±h`` (``h`` is fixed at 1e-3 Å),
@@ -24,8 +24,8 @@ source's, so an electronic-structure evaluator on a large molecule is
 expensive by construction.
 
 =========================================  ==============================
-``Hessian(...)``                           the finite-difference driver
-``HessianResult``                          what ``run()`` returns
+``Hessian(...)``                           the molecular vibration driver
+``HessianResult``                          the result of either path
 =========================================  ==============================
 
 The mode count is the PROJECTED one
@@ -44,8 +44,17 @@ geometry is a saddle point and not a minimum — comes back as a NEGATIVE
 wavenumber (the universal ``imaginary_freq=False`` chemistry convention),
 and ``n_imaginary`` counts them.
 
-A force source is required
---------------------------
+Using a supplied Hessian
+------------------------
+Call ``Hessian().run_from_cartesian(frame, hessian_ev_ang2)`` with a finite,
+symmetric float64 NumPy array of shape (3N, 3N) in eV/Å². Order coordinates
+as x, y, z for each atom in Frame order. The driver uses standard masses
+from ``atomic_number`` and returns mass-weighted modes in columns. This
+call leaves the force plan unbuilt and skips thermochemistry. Its zero
+thermochemistry fields are placeholders.
+
+Finite differences require a force source
+-----------------------------------------
 The force slot has no default: a run
 with nothing registered raises ``RuntimeError``, because the Hessian of no
 potential is not a physical zero. A pair style additionally needs a
@@ -169,7 +178,8 @@ def Hessian(
     Set temperature in K, pressure in bar, spin multiplicity and rotational
     symmetry number for RRHO. Attach BondHarmonic, AngleHarmonic, PairLJCut
     or CoulLong plus KSpaceEwald. Pair terms require a NeighborList.
-    CPU also accepts AM1 and optional TSV and XYZ output paths. CUDA uses
+    CPU also supports run_from_cartesian(frame, hessian_ev_ang2) for supplied
+    symmetric float64 curvature in eV/Å². It accepts AM1 and optional TSV and XYZ output paths. CUDA uses
     metal units. run(frame) preserves the frame and returns HessianResult.
     """
     native = backend_type(device, "Hessian", "_CudaHessian")
@@ -180,7 +190,7 @@ def Hessian(
     return native(temperature, pressure, multiplicity, symmetry_number, frequency_tsv, mode_xyz_prefix)
 
 
-#: Result of ``Hessian.run()`` — ``cpu::vib::HessianResult``: wavenumbers
+#: Result of either Hessian method — ``cpu::vib::HessianResult``: wavenumbers
 #: [cm^-1], Cartesian Hessian [eV/A^2], normal modes, and rigid-rotor /
 #: harmonic-oscillator (RRHO) thermochemistry [Hartree, Hartree/K] taken
 #: relative to an electronic energy of zero.

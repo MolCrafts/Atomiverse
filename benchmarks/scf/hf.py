@@ -165,8 +165,9 @@ def _correlation_totals(hf, total, correlation):
 def _correlation_observables(hf, total, correlation, **components):
     values = _correlation_totals(hf, total, correlation)
     if components.keys() not in ({"opposite_spin_energy_hartree", "same_spin_energy_hartree"},
-                                 {"second_order_energy_hartree", "third_order_energy_hartree"}):
-        raise ScientificFailure("Expected a complete MP2 spin or MP3 order decomposition")
+                                 {"second_order_energy_hartree", "third_order_energy_hartree"},
+                                 {"casscf_correlation_hartree", "pt2_hartree"}):
+        raise ScientificFailure("Expected a complete MP2, MP3 or NEVPT2 decomposition")
     values.update({name: float(value) for name, value in components.items()})
     if (not all(math.isfinite(values[name]) for name in components)
             or abs(values["correlation_energy_hartree"]
@@ -309,7 +310,25 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 solver.init_guess = row.model["init_guess"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
-            if correlation_method == "CCSD":
+            if row.task == "hessian" and correlation_method == "MP2":
+                correlation = post_hf_cls(solver)
+                solver.set_threads(threads)
+                h = np.asarray(scf.MP2Hessian(correlation).run(frame))
+                if (h.shape != (xyz.size, xyz.size) or not np.isfinite(h).all()
+                        or not np.array_equal(h, h.T)):
+                    raise ScientificFailure("Invalid MP2 Hessian")
+                for axis, key in enumerate("xyz"):
+                    if not np.array_equal(frame["atoms"][key], xyz[:, axis]):
+                        raise ScientificFailure("Hessian displaced the input geometry")
+                observed = dict(row.model, iterations=int(solver.iterations()), converged=solver.converged())
+                return {"observables": {"hessian": (h * BOHR_IN_ANGSTROM**2 / HARTREE_IN_EV).tolist()},
+                        "metadata": {**meta, "resolved_settings": observed}}
+            if correlation_method == "NEVPT2":
+                correlation = post_hf_cls(solver)
+                result = correlation.run(frame, row.model["ncas"], row.model["nelecas"])
+                if not result.converged:
+                    raise NotConverged("CASSCF orbital optimization failed")
+            elif correlation_method == "CCSD":
                 correlation = post_hf_cls(solver, **row.model["ccsd"])
                 result = correlation.run(frame)
                 if not result.converged or not correlation.converged():
@@ -343,15 +362,20 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             hf_energy = float(solver.energy())
             if not solver.converged() or not np.isfinite(hf_energy):
                 raise NotConverged(f"{name} did not return a finite converged SCF")
-            # Full CI leaves the reference energy on the Frame.
-            energy = hf_energy if correlation_method in (None, "FCI") else float(result.e_tot)
+            # Full CI and NEVPT2 leave the reference energy on the Frame.
+            energy = hf_energy if correlation_method in (None, "FCI", "NEVPT2") else float(result.e_tot)
             frame_energy = float(frame.meta["energy"])
             if not np.isfinite(frame_energy) or abs(frame_energy / HARTREE_IN_EV - energy) > 1e-10:
                 raise ScientificFailure("Frame energy does not match the solver Hartree total")
             observables = {"energy_hartree": energy}
             if row.task == "spin_square":
                 observables["spin_square"] = _checked_spin_square(system, energy, solver.spin_square())
-            if correlation_method == "CCSD":
+            if correlation_method == "NEVPT2":
+                observables = _correlation_observables(
+                    hf_energy, result.e_nevpt2, result.e_nevpt2 - hf_energy,
+                    casscf_correlation_hartree=result.e_casscf - hf_energy,
+                    pt2_hartree=result.e_corr)
+            elif correlation_method == "CCSD":
                 observables = _correlation_totals(hf_energy, energy, result.e_corr)
             elif correlation_method == "UCCSD":
                 if not result.converged or not 0 <= correlation.residual_max <= correlation.residual_l2 < 1e-10:
@@ -412,7 +436,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
             if row.model.get("x2c"):
                 observed.update(x2c=solver.x2c, xuncontract=False)
-            if correlation_method == "CCSD":
+            if correlation_method == "NEVPT2":
+                observed.update(correlation="NEVPT2", ncas=result.ncas, nelecas=result.nelecas,
+                                ncore=result.ncore, nvirt=result.nvirt, orbital_tol=max(solver.tol, 1e-8),
+                                casscf_energy_tol=solver.tol, active_density_tol=3 * max(solver.tol, 1e-8))
+            elif correlation_method == "CCSD":
                 observed.update(correlation="CCSD", frozen=0, amplitude_iterations=result.iterations,
                                 diis=correlation.diis, amplitude_max_iter=correlation.max_iter,
                                 amplitude_max_abs_tol=correlation.tol)
@@ -483,7 +511,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["entrypoint_path"] = getattr(engine_scf, "__file__", None)
-    post_hf = mp2 or mp3 or cc or fci or uccsd or sci
+    mrpt = importlib.import_module("pyscf.mrpt") if correlation_method == "NEVPT2" else None
+    if mrpt is not None:
+        mcscf = importlib.import_module("pyscf.mcscf")
+    post_hf = mp2 or mp3 or cc or fci or uccsd or sci or mrpt
     if post_hf is not None:
         path = Path(post_hf.__file__).resolve()
         meta["binaries_sha256"][str(path)] = file_hash(path)
@@ -511,6 +542,12 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
 
     def run():
         _ = limits
+        if row.task == "hessian" and correlation_method == "MP2":
+            from benchmarks.scf.bench_mp2_hessian import pyscf_hessian
+            result = pyscf_hessian(system, row.model)
+            observed = dict(row.model, iterations=result["iterations"], converged=result["converged"])
+            return {"observables": {"hessian": result["hessian"]},
+                    "metadata": {**meta, "resolved_settings": observed}}
         mol = gto.M(atom=list(zip(system.atomic_numbers, system.positions_angstrom)), basis=row.model["basis"],
                     charge=system.charge, spin=system.spin, unit="Angstrom", cart=row.model["cartesian"], verbose=0)
         mf = cls(mol)
@@ -563,7 +600,46 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             observables = {"energy_hartree": energy}
             if row.task == "spin_square":
                 observables["spin_square"] = _checked_spin_square(system, energy, float(mf.spin_square()[0]))
-            if cc is not None:
+            if mrpt is not None:
+                mc = mcscf.CASSCF(mf, row.model["ncas"], row.model["nelecas"])
+                mc.conv_tol = row.model["conv_tol"]
+                mc.conv_tol_grad = max(mf.conv_tol, 1e-8)
+                mc.fcisolver.conv_tol = 1e-14
+                mc.max_cycle_macro = 50
+                mc.chkfile = None
+                macros = []
+                mc.callback = lambda env: macros.append(env["imacro"])
+                mc.kernel()
+                if not mc.converged:
+                    raise NotConverged("PySCF CASSCF orbital optimization failed")
+                correlation = mrpt.NEVPT(mc)
+                # Follow NEVPT.kernel's single-root canonicalization, fixing
+                # the free orientation of degenerate core/virtual orbitals
+                # before PySCF constructs its spatial projectors.
+                mo, ci, eps = correlation.canonicalize(
+                    correlation.mo_coeff, ci=correlation.load_ci(), cas_natorb=True)
+                for start, stop in ((0, mc.ncore), (mc.ncore + mc.ncas, len(eps))):
+                    while start < stop:
+                        end = start + 1
+                        while end < stop and eps[end] - eps[start] <= 1e-10:
+                            end += 1
+                        for k in range(start, end - 1):
+                            block = mo[:, k:end]
+                            norms = np.linalg.norm(block, axis=1)
+                            pivot = np.argmax(norms >= 0.5 * norms.max())
+                            rotation, _ = np.linalg.qr(block[pivot, :, None], mode="complete")
+                            block[:] = block @ rotation
+                        start = end
+                correlation.mo_coeff, correlation.ci, correlation.mo_energy = mo, ci, eps
+                correlation.canonicalized = True
+                pt2 = correlation.kernel()
+                if not correlation.converged:
+                    raise NotConverged("PySCF NEVPT2 failed")
+                total = mc.e_tot + pt2
+                observables = _correlation_observables(
+                    energy, total, total - energy,
+                    casscf_correlation_hartree=mc.e_tot - energy, pt2_hartree=pt2)
+            elif cc is not None:
                 controls = row.model["ccsd"]
                 if mol.nao == mol.nelec[0]:
                     # No virtual orbitals means no excitation amplitudes.
@@ -676,7 +752,13 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     raise ScientificFailure("Expected stabilizing PySCF water solvation")
                 observables.update(solvent_hartree=dg, solvent_hartree_per_water=dg / system.atomic_numbers.count(8))
                 settings.update(cavity="SWIG", tesserae=len(mf.with_solvent.surface["grid_coords"]))
-            if cc is not None:
+            if mrpt is not None:
+                settings.update(correlation="pyscf.mrpt.NEVPT", ncas=mc.ncas, nelecas=sum(mc.nelecas),
+                                ncore=mc.ncore, nvirt=mol.nao - mc.ncore - mc.ncas,
+                                orbital_tol=mc.conv_tol_grad, macrocycles=max(macros, default=0),
+                                casscf_energy_tol=mc.conv_tol, active_density_tol=3 * mc.conv_tol_grad,
+                                checkpoint=False)
+            elif cc is not None:
                 settings.update(correlation="pyscf.cc.CCSD", frozen=0, checkpoint=False)
                 if correlation is None:
                     settings.update(amplitude_iterations=0, analytic_empty_virtual_space=True)

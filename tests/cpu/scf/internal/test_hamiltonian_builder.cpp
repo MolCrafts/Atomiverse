@@ -166,6 +166,21 @@ TEST(HamiltonianBuilder, StepBuildsPureKsFockFromLiteralJAndGridVxc) {
     }
 }
 
+TEST(HamiltonianBuilder, StepRetainsSmallKsCoulombIncrements) {
+    const Fixture& fx = fixture();
+    const auto view = fx.ints.view();
+    auto hb = prepared(false, 0.0);
+    const int n = fx.ints.n_basis;
+    RealMatrix P = xt::zeros<double>({n, n});
+    // Seed the direct engine, then change only the first s occupation.
+    hb.step(view, true, false, XCType::PBE, -1.0, P, P);
+    P(0, 0) = 2e-15;
+    const auto r = hb.step(view, true, false, XCType::PBE, -1.0, P, P);
+    const double expected = fx.eri(0, 0, 0, 0) * P(0, 0);
+    ASSERT_GT(expected, 1e-16);
+    EXPECT_NEAR(r.J(0, 0), expected, expected * 1e-10);
+}
+
 TEST(HamiltonianBuilder, StepScalesExactExchangeOfHybrid) {
     const Fixture& fx = fixture();
     const auto view = fx.ints.view();
@@ -236,8 +251,7 @@ TEST(HamiltonianBuilder, PrepareResolvesSmallRestrictedKsDensityIncrements) {
     const auto view = fx.ints.view();
     internal::HamiltonianBuilder hb;
     hb.prepare(view, false, GridLevel::SG0, 50, 110, &fx.grid, RI::None,
-               AuxBasis::Def2JKFIT, Coulomb::Direct, 10, 1e-9, 0.0, false,
-               true);
+               AuxBasis::Def2JKFIT, Coulomb::Direct, 10, 1e-9, 0.0, false);
     // For a single occupied AO, J_00 = P_00 (00|00) even when the
     // increment is smaller than the ordinary direct screening cutoff.
     RealMatrix delta = xt::zeros<double>(view.Hcore.shape()), J, K;

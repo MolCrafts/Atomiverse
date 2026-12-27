@@ -1,15 +1,18 @@
 chapter = "post-hf.md"
 label = "Canonical molecular RMP2 energy"
-scope = "Fresh RHF and all-electron canonical MP2 for water and eight waters in Cartesian STO-3G; total, reference, correlation and spin-channel energies against live PySCF."
+scope = "Fresh RHF and all-electron canonical MP2 for water and eight waters in Cartesian STO-3G and frozen-core MP2 for eleven waters in Cartesian 6-31G*; total, reference, correlation and spin-channel energies against live PySCF."
 rows = [
     "rmp2.sto3g.energy",
+    "rmp2.631gs.frozen.energy",
 ]
 cpu_rows = [
     "rmp2.sto3g.energy",
+    "rmp2.631gs.frozen.energy",
 ]
 cuda_rows = [
     "rmp2.sto3g.energy",
+    "rmp2.631gs.frozen.energy",
 ]
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public MP2 and CudaMP2 reproduce all five PySCF energy components for water and the eight-water chain within 1e-6 Ha."
+reason = "Public MP2 and CudaMP2 reproduce all five PySCF energy components for water and the eight- and eleven-water chains within 1e-6 Ha."

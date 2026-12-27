@@ -43,7 +43,7 @@ struct HessianHandle {
         if (!ran_)
             throw std::runtime_error(
                 "last_result(): no vibrational analysis has run yet on this "
-                "Hessian. Call run(frame) first — it returns the same object.");
+                "Hessian. Run an analysis first.");
         return driver.last_result();
     }
 
@@ -67,7 +67,9 @@ struct HessianHandle {
 
   private:
     bool built_ = false; ///< Has the execution plan been compiled?
-    bool ran_ = false;   ///< Has a run() completed at least once?
+
+  protected:
+    bool ran_ = false; ///< Has either analysis completed successfully?
 };
 
 template <class Bond, class Angle, class Coul, class Handle>
