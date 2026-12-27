@@ -329,7 +329,7 @@ class DistanceConstraints : public cpu::Constraint,
 
     /// @brief Iterate a cluster and return the last measured residual.
     template <class Equation, class Apply>
-    double project_cluster_(int begin, int end, bool coupled, int& iter,
+    double project_cluster_(int begin, int end, bool position, int& iter,
                             Equation equation, Apply apply) const;
 
     /// @brief Project positions, with a half-step impulse only after drift.

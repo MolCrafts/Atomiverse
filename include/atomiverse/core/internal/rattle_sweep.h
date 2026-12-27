@@ -2,29 +2,51 @@
 /// @brief Coupled position and velocity corrections for a constraint cluster.
 #pragma once
 #include <cmath>
+#include <limits>
 
 namespace ATV::md::internal {
+#if defined(__CUDACC__) || defined(__HIPCC__)
+#define ATV_RATTLE_HD __host__ __device__
+#elif defined(__GNUC__)
+#define ATV_RATTLE_HD [[gnu::always_inline]]
+#else
+#define ATV_RATTLE_HD
+#endif
+
+struct RattleBond {
+    int i, j;
+
+    // Keep sequential position impulses for a three-arm star, since
+    // moving the center changes every arm.
+    ATV_RATTLE_HD bool forms_star(RattleBond b, RattleBond c) const {
+        const auto center = [&](int k) {
+            return (b.i == k || b.j == k) && (c.i == k || c.j == k);
+        };
+        return center(i) || center(j);
+    }
+
+    // Signed inverse mass of the shared endpoint, zero for disjoint rows.
+    template <class T>
+    ATV_RATTLE_HD T shared_mass(RattleBond b, T imi, T imj) const {
+        return imi * ((i == b.i) - (i == b.j))
+               + imj * ((j == b.j) - (j == b.i));
+    }
+};
+
 // Each row measures along r and updates along direction. Solve small coupled
 // blocks together, as in LAMMPS FixRattle::vrattle3 and vrattle3angle.
 // The position Jacobian need not be symmetric after drift.
 template <class Equation, class Apply, class SharedMass>
-#if defined(__CUDACC__) || defined(__HIPCC__)
-__host__ __device__
-#elif defined(__GNUC__)
-[[gnu::always_inline]]
-#endif
-    inline double rattle_sweep(int begin, int end, bool coupled, double tol,
-                               Equation equation, Apply apply,
-                               SharedMass shared_mass) {
-    // Residuals are nonnegative. Preserve fmax's single-NaN rule without
-    // spilling the coupled rows across a host libm call.
-    const auto max_error = [](double a, double b) {
-        return a > b || b != b ? a : b;
-    };
+ATV_RATTLE_HD inline double rattle_sweep(int begin, int end, bool coupled,
+                                         double tol, Equation equation,
+                                         Apply apply, SharedMass shared_mass) {
+    constexpr double failure = std::numeric_limits<double>::infinity();
     if (coupled && end - begin == 2) {
         const int p = begin, q = p + 1;
         const auto a = equation(p), b = equation(q);
-        const double worst = max_error(a.error, b.error);
+        if (!std::isfinite(a.error) || !std::isfinite(b.error))
+            return failure;
+        const double worst = a.error > b.error ? a.error : b.error;
         if (worst <= tol)
             return worst;
         const double shared = shared_mass(p, q);
@@ -42,7 +64,11 @@ __host__ __device__
     if (coupled && end - begin == 3) {
         const int p = begin, q = p + 1, t = p + 2;
         const auto a = equation(p), b = equation(q), c = equation(t);
-        const double worst = max_error(a.error, max_error(b.error, c.error));
+        if (!std::isfinite(a.error) || !std::isfinite(b.error)
+            || !std::isfinite(c.error))
+            return failure;
+        const double ab_error = a.error > b.error ? a.error : b.error;
+        const double worst = ab_error > c.error ? ab_error : c.error;
         if (worst <= tol)
             return worst;
 
@@ -78,7 +104,9 @@ __host__ __device__
     double worst = 0;
     for (int k = begin; k < end; ++k) {
         const auto row = equation(k);
-        worst = max_error(worst, row.error);
+        if (!std::isfinite(row.error))
+            return failure;
+        worst = worst > row.error ? worst : row.error;
         if (row.error <= tol)
             continue;
         const double denom = shared_mass(k, k) * row.coefficient(row);
@@ -87,4 +115,5 @@ __host__ __device__
     }
     return worst;
 }
+#undef ATV_RATTLE_HD
 } // namespace ATV::md::internal

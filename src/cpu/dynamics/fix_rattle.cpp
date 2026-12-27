@@ -600,17 +600,14 @@ struct ProjectionRow {
 
 template <class Equation, class Apply>
 ATV_RATTLE_INLINE inline double
-DistanceConstraints::project_cluster_(int begin, int end, bool coupled,
+DistanceConstraints::project_cluster_(int begin, int end, bool position,
                                       int& iter, Equation equation,
                                       Apply apply) const {
+    const auto bond = [&](int k) ATV_RATTLE_INLINE {
+        return ATV::md::internal::RattleBond{local_i_[k], local_j_[k]};
+    };
     const auto shared_mass = [&](int p, int q) ATV_RATTLE_INLINE {
-        // Signed inverse mass of the shared endpoint, zero for disjoint rows.
-        return local_imi_[p]
-                   * ((local_i_[p] == local_i_[q])
-                      - (local_i_[p] == local_j_[q]))
-               + local_imj_[p]
-                     * ((local_j_[p] == local_j_[q])
-                        - (local_j_[p] == local_i_[q]));
+        return bond(p).shared_mass(bond(q), local_imi_[p], local_imj_[p]);
     };
     // The topology stays fixed through all Newton corrections and the
     // residual check. Select the coupled block once per cluster.
@@ -625,9 +622,11 @@ DistanceConstraints::project_cluster_(int begin, int end, bool coupled,
         }
         return worst;
     };
-    if (coupled && end - begin == 2)
+    if (end - begin == 2)
         return solve.template operator()<2>();
-    if (coupled && end - begin == 3)
+    if (end - begin == 3
+        && !(position
+             && bond(begin).forms_star(bond(begin + 1), bond(begin + 2))))
         return solve.template operator()<3>();
     return solve.template operator()<0>();
 }
@@ -686,18 +685,9 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
                 }
             }
         }
-        // In a branched star a center displacement changes every arm.
-        // Preserve the sequential drift impulses used by the device:
-        // even sub-tolerance differences in x feed forces and NPT virials.
-        const auto center = [&](int i) {
-            return (local_i_[k0 + 1] == i || local_j_[k0 + 1] == i)
-                   && (local_i_[k0 + 2] == i || local_j_[k0 + 2] == i);
-        };
-        const bool star =
-            k1 - k0 == 3 && (center(local_i_[k0]) || center(local_j_[k0]));
         int iter = 0;
         const double worst = project_cluster_(
-            k0, k1, !star, iter,
+            k0, k1, /*position=*/true, iter,
             [&](int q) ATV_RATTLE_INLINE {
                 const int i = local_i_[q], j = local_j_[q];
                 std::array<double, 3> r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
@@ -780,7 +770,7 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
         const int k1 = local_offset_[static_cast<std::size_t>(c) + 1];
         int iter = 0;
         const double worst = project_cluster_(
-            k0, k1, /*coupled=*/true, iter,
+            k0, k1, /*position=*/false, iter,
             [&](int q) ATV_RATTLE_INLINE {
                 const int i = local_i_[q], j = local_j_[q];
                 std::array<double, 3> r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};

@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -170,6 +171,20 @@ TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse) {
     for (int i : {8, 9})
         EXPECT_NEAR(f.span(kAtom_vx)[i], share * 0.1, 1e-12);
     EXPECT_DOUBLE_EQ(f.span(kAtom_vy)[9], -0.3);
+}
+
+TEST(FixRattle, LaunchFinalIntegrateRejectsNonfiniteResidual) {
+    // One invalid methyl arm among satisfied rows, then the isolated O-H row.
+    for (int atom : {1, 2, 3, 9}) {
+        auto f = make_clusters();
+        auto rattle = make_rattle();
+        cpu::Context ctx;
+        rattle.build({ctx, f});
+        f.span(kAtom_vx)[atom] = std::numeric_limits<double>::quiet_NaN();
+        EXPECT_THROW(
+            rattle.launch({ctx, f, slot_of(md::Phase::final_integrate), 0}),
+            std::runtime_error);
+    }
 }
 
 TEST(FixRattle, LaunchFinalIntegrateSolvesSharedEndpointInOneCorrection) {

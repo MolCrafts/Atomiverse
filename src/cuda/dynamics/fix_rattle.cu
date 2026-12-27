@@ -511,17 +511,13 @@ __device__ double project_rows(Positions p, mixed_t* vx, mixed_t* vy,
                                const mixed_t* ref, mixed_t inv_dt, mixed_t tol,
                                const cuda::Box& box, mixed_t* lambda, int k0,
                                int k1) {
-    const auto center = [&](int i) {
-        return (pair[k0 + 1].x == i || pair[k0 + 1].y == i)
-               && (pair[k0 + 2].x == i || pair[k0 + 2].y == i);
+    const auto bond = [&](int k) {
+        return ATV::md::internal::RattleBond{pair[k].x, pair[k].y};
     };
-    // Keep sequential drift impulses for three arms sharing a center.
-    const bool star =
-        Position && k1 - k0 == 3 && (center(pair[k0].x) || center(pair[k0].y));
+    const bool star = Position && k1 - k0 == 3
+                      && bond(k0).forms_star(bond(k0 + 1), bond(k0 + 2));
     const auto shared_mass = [&](int a, int b) {
-        const auto u = pair[a], v = pair[b];
-        return imi[a] * ((u.x == v.x) - (u.x == v.y))
-               + imj[a] * ((u.y == v.y) - (u.y == v.x));
+        return bond(a).shared_mass(bond(b), imi[a], imj[a]);
     };
     const auto equation = [&](int k) {
         const auto r = bond_vector(p, pair[k], box);
