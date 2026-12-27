@@ -1115,15 +1115,14 @@ void DistanceConstraints::build(const BuildContext& ctx) {
     state_->lambda = upload(std::vector<mixed_t>(table.size(), mixed_t(0)));
     state_->acceleration =
         upload(std::vector<mixed_t>(3 * f.n_atoms(), mixed_t(0)));
-    const auto resident_blocks = [](auto kernel, int n) {
+    const auto resident_blocks = [](auto kernel, int requested) {
         int device, sms, resident;
         ATV_CUDA_CHECK(cudaGetDevice(&device));
         ATV_CUDA_CHECK(cudaDeviceGetAttribute(
             &sms, cudaDevAttrMultiProcessorCount, device));
         ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
             &resident, kernel, cuda::kDefaultBlock, 0));
-        const int blocks =
-            std::min(sms * resident, cuda::grid_size(n, cuda::kDefaultBlock));
+        const int blocks = std::min(sms * resident, requested);
         if (!blocks)
             throw std::runtime_error(
                 "Constraint cooperative grid cannot reside on this device");
@@ -1164,7 +1163,9 @@ void DistanceConstraints::build(const BuildContext& ctx) {
                     width = std::max(width, int(batch.size()));
                 }
                 auto& colors = state_->colors;
-                colors.blocks = resident_blocks(colored_project, width);
+                colors.blocks = resident_blocks(
+                    colored_project,
+                    cuda::grid_size(width, cuda::kDefaultBlock));
                 colors.count = batches.size();
                 colors.size = rows.size();
                 colors.rows = upload(rows);
@@ -1222,7 +1223,6 @@ void DistanceConstraints::build(const BuildContext& ctx) {
     for (int c = 0; c < n_clusters; ++c) {
         if (offset[c + 1] - offset[c] <= molecular_limit)
             continue;
-        l.blocks = resident_blocks(project_grid, n);
         if (n > std::numeric_limits<int>::max() / 2)
             throw std::overflow_error(
                 "LINCS incidence exceeds CSR index range");
@@ -1278,9 +1278,10 @@ void DistanceConstraints::build(const BuildContext& ctx) {
                 device_malloc(&l.impulse, l.count * sizeof(Direction)));
         }
         ATV_CUDA_CHECK(device_malloc(&l.residual, n * sizeof(mixed_t)));
-        l.blocks = std::min(
-            sms * resident,
-            std::max({l.blocks, l.ncomponents, l.nwide_rows, l.nwide_atoms}));
+        l.blocks = resident_blocks(
+            project_grid,
+            std::max({cuda::grid_size(n, cuda::kDefaultBlock), l.ncomponents,
+                      l.nwide_rows, l.nwide_atoms}));
 #ifndef ATV_GPU_HIP
         ATV_CUDA_CHECK(
             cudaStreamCreateWithFlags(&state_->side, cudaStreamNonBlocking));
