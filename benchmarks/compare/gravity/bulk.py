@@ -27,7 +27,10 @@ neighbor 0.3 bin
 neigh_modify every 1 delay 0 check yes
 timestep 0.002
 fix integrate all nve""")
-        if not isolated:
+        # Without a neighbor list local MD preserves stored coordinates.
+        if isolated:
+            sim.command("neigh_modify once yes")
+        else:
             sim.commands_string("pair_style lj/cut 2.5\npair_coeff * * 1 1")
         if prepare:
             sim.commands_string("""lattice fcc 0.8
