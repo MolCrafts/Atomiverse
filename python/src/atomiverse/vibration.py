@@ -1,4 +1,4 @@
-"""Harmonic vibrational analysis (mirrors the ``cpu/vibration/`` backend dir).
+"""Harmonic vibrational analysis.
 
 What this computes
 ------------------
@@ -46,7 +46,7 @@ and ``n_imaginary`` counts them.
 
 A force source is required
 --------------------------
-The force slot takes any bound energy/force source and has NO default: a run
+The force slot has no default: a run
 with nothing registered raises ``RuntimeError``, because the Hessian of no
 potential is not a physical zero. A pair style additionally needs a
 ``NeighborList``; an electronic-structure evaluator does not::
@@ -149,15 +149,36 @@ These names exist on an extension built with the ``vib`` module
 
 from __future__ import annotations
 
-from atomiverse._binding import _cpp, require_domain
+from atomiverse._binding import _cpp, backend_type, require_domain
 
 require_domain(__name__, "vib")
 
-#: Central finite-difference Hessian driver — ``cpu::vib::Hessian``.
-#: ``Hessian(temperature=298.15 [K], pressure=1.01325 [bar],
-#: multiplicity=1, symmetry_number=1, frequency_tsv="", mode_xyz_prefix="")``
-#: — all defaulted; the two empty paths mean "write no files".
-Hessian = _cpp.Hessian
+
+def Hessian(
+    temperature: float = 298.15,
+    pressure: float = 1.01325,
+    multiplicity: int = 1,
+    symmetry_number: int = 1,
+    frequency_tsv: str = "",
+    mode_xyz_prefix: str = "",
+    *,
+    device: str = "cpu",
+):
+    """Compute molecular modes with a 0.001 Å displacement on CPU or CUDA.
+
+    Set temperature in K, pressure in bar, spin multiplicity and rotational
+    symmetry number for RRHO. Attach BondHarmonic, AngleHarmonic, PairLJCut
+    or CoulLong plus KSpaceEwald. Pair terms require a NeighborList.
+    CPU also accepts AM1 and optional TSV and XYZ output paths. CUDA uses
+    metal units. run(frame) preserves the frame and returns HessianResult.
+    """
+    native = backend_type(device, "Hessian", "_CudaHessian")
+    if device == "cuda":
+        if frequency_tsv or mode_xyz_prefix:
+            raise ValueError("CUDA Hessian does not support frequency_tsv or mode_xyz_prefix")
+        return native(temperature, pressure, multiplicity, symmetry_number)
+    return native(temperature, pressure, multiplicity, symmetry_number, frequency_tsv, mode_xyz_prefix)
+
 
 #: Result of ``Hessian.run()`` — ``cpu::vib::HessianResult``: wavenumbers
 #: [cm^-1], Cartesian Hessian [eV/A^2], normal modes, and rigid-rotor /

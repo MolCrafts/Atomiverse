@@ -120,6 +120,37 @@ cpu::vib::HessianResult H = vib.run(frame);
 
 ## Numerical Hessians
 
+For an argon dimer at the Lennard-Jones minimum, the projection leaves one
+stretch. Select the device when constructing the driver. Omit `device` for
+CPU. The input frame stays unchanged.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 3.4 * 2 ** (1 / 6)]))
+atoms.insert("atomic_number", np.full(2, 18, dtype=np.uint32))
+frame["atoms"] = atoms
+driver = av.Hessian(device="cuda")
+driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
+driver.set_neighbor(av.NeighborList(8.5, 1.0))
+print(driver.run(frame).frequencies)  # cm⁻¹
+```
+
+Use metal units and leave both file paths empty for CUDA. For a bonded
+molecule, add `BondHarmonic` and `AngleHarmonic` through separate
+`set_evaluator` calls using the frame topology. For a neutral periodic
+system, supply `atoms.charge` and pair `CoulLong` with `KSpaceEwald` at
+the same splitting parameter. This holds the cell fixed and still projects
+out molecular rotations. Use phonons for a crystal spectrum.
+
 Computing an *analytic* Hessian is possible but involves second-derivative
 integrals; Atomiverse instead takes the numerically robust route of
 **finite-differencing the analytic gradient**. Each nuclear coordinate is
