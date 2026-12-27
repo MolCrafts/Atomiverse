@@ -11,8 +11,11 @@
 #include <cmath>
 
 namespace ATV::cuda::internal {
+// Spread sparse bonded work over more SMs than a full-size force block.
+inline constexpr int kAngleBlock = 64;
+
 template <bool Endpoint>
-__global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_angle_k(
+__global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
     const pos_t* __restrict__ x, const pos_t* __restrict__ y,
     const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
     fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault,
@@ -122,7 +125,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_angle_k(
     // pointers are uniform, so skipping the collective is safe.
     if (energy || stress != nullptr) {
         using Reduce =
-            cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;
+            cub::BlockReduce<::cuda::std::array<acc_t, 7>, kAngleBlock>;
         __shared__ typename Reduce::TempStorage reduction;
         const auto out =
             Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
@@ -150,8 +153,8 @@ inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K,
     if (na == 0)
         return;
 
-    int block = kDefaultBlock;
-    int grid = grid_size(static_cast<int>(na));
+    constexpr int block = kAngleBlock;
+    int grid = grid_size(na, block);
     constexpr int shmem = 0;
     harmonic_angle_k<Endpoint><<<grid, block, shmem, stream>>>(
         f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz,
