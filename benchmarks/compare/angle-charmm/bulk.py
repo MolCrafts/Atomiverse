@@ -243,6 +243,7 @@ if __name__ == "__main__":
     ANGLE_TYPES = 2 if args.style == "harmonic" else 1
     ANGLE_IDS = np.arange(len(TRIPLES), dtype=np.uint64) % ANGLE_TYPES
     mode = args.mode
+    started = perf_counter()
     result = (
         atomiverse(mode, args.style)
         if mode not in ("prepare", "lammps", "check-lammps")
@@ -250,6 +251,7 @@ if __name__ == "__main__":
     )
     if result:
         elapsed, energy, angle = result
+        outside_run = perf_counter() - started - elapsed
         print(
             json.dumps(
                 dict(
@@ -261,6 +263,7 @@ if __name__ == "__main__":
                     threads=os.environ["OMP_NUM_THREADS"],
                     load=os.getloadavg(),
                     t_s=elapsed,
+                    outside_run_s=outside_run,
                     energy=energy,
                     angle=angle,
                 ),
