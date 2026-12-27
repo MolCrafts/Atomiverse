@@ -221,3 +221,7 @@ __all__ = [
     "kDftbSpinConstantsPbeHa",
     "kDftbSpinConstantsLdaHa",
 ]
+
+if hasattr(_cpp, "QmmmOniom"):
+    QmmmOniom = _cpp.QmmmOniom
+    __all__.append("QmmmOniom")

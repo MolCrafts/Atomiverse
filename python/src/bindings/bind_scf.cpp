@@ -79,6 +79,7 @@
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
     && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
 #endif
 #include "atomiverse/cpu/observe/multipole.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
@@ -717,6 +718,18 @@ void bind_scf(nb::module_& m) {
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
     bind_single_point(rhf);
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmOniom;
+    nb::borrow<nb::class_<QmmmOniom, ATV::cpu::Component>>(m.attr("QmmmOniom"))
+        .def(
+            "set_engine",
+            [](QmmmOniom& self, MethodHandle<RHF>& engine) -> QmmmOniom& {
+                return self.set_engine_ref(engine.method);
+            },
+            nb::arg("engine"), nb::rv_policy::reference_internal,
+            nb::keep_alive<1, 2>(),
+            "Borrow a restricted Hartree-Fock engine for the vacuum model.");
+#endif
     bind_rhf_polarizability(rhf, [](RHF& method, ATV::cpu::Frame& work) {
         method.run(work);
         return ATV::cpu::scf::Polarizability<RHF>{method}.run();

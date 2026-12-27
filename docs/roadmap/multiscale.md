@@ -42,7 +42,7 @@ link cuts derived from mask × bonds.
 | Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [evidence](../../regressions/multiscale/qmmm) |
 | Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` |
-| Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` |
+| Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` QmmmOniom with vacuum RHF and classical subtraction [evidence](../../regressions/multiscale/oniom) |
 | Link atoms | ✓ | ○ | |
 | QM/MM MD | ✓ | ○ | Same composition as AIMD |
 | QM/MM geometry opt | ◐ | ○ | Same composition as Minimize; no external pin, self-pinned case removed |

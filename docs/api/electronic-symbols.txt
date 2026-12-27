@@ -19,6 +19,7 @@
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
 ::: ATV::cpu::QmmmMechanical
+::: ATV::cpu::QmmmOniom
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::BasisSet

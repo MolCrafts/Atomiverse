@@ -190,6 +190,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "PressureConverged": ("atomiverse.minimizer", "PressureConverged"),
     "QEq": ("atomiverse.md", "QEq"),
     "QmmmMechanical": ("atomiverse.scf", "QmmmMechanical", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_POTENTIALS"),
+    "QmmmOniom": ("atomiverse.semiempirical", "QmmmOniom", "ATV_BUILD_POTENTIALS"),
     "QuadraticHexahedron": ("atomiverse.finite_element", "QuadraticHexahedron"),
     "QuadraticTetrahedron": ("atomiverse.finite_element", "QuadraticTetrahedron"),
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),

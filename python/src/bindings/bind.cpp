@@ -16,6 +16,9 @@
     && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
 #endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#endif
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
@@ -343,6 +346,12 @@ NB_MODULE(_atomiverse, m) {
                 if (dynamic_cast<ATV::cpu::QmmmMechanical*>(&method)) {
                     self.qm_mask = true;
                     self.requires_charge = true;
+                }
+#endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+                if (auto* term = dynamic_cast<ATV::cpu::QmmmOniom*>(&method)) {
+                    self.qm_mask = true;
+                    self.requires_charge |= term->with_coulomb();
                 }
 #endif
             },
