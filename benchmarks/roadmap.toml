@@ -195,10 +195,12 @@ id = "post-hf.rccsd.energy"
 chapter = "post-hf.md"
 label = "Canonical molecular restricted CCSD energy"
 scope = "All-electron RHF and CCSD energies for H2 and water in Cartesian STO-3G with Jacobi and DIIS, plus the zero-virtual helium limit."
-rows = []
+rows = ["rccsd.sto3g.jacobi.energy", "rccsd.sto3g.diis.energy"]
+cpu_rows = ["rccsd.sto3g.jacobi.energy", "rccsd.sto3g.diis.energy"]
+cuda_rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "PySCF 2.15.1 energy pins and a standalone public client are archived in regressions/scf/coupled-cluster. No live benchmark row exists."
+reason = "CPU Python compares Jacobi and DIIS with PySCF. Native CUDA evidence remains in regressions/scf/coupled-cluster."
 
 [[capabilities]]
 id = "post-hf.fci.energy"
