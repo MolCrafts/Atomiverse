@@ -286,7 +286,7 @@ void bind_single_point(
                                              ? ATV::cpu::scf::InitGuess::Hcore
                                              : ATV::cpu::scf::InitGuess::MINAO;
             },
-            "Initial density policy; no converged state is reused.")
+            "Initial guess when no compatible converged density is available.")
         .def_prop_rw(
             "damping",
             [](const Handle& self) { return self.method.damping_factor; },

@@ -206,7 +206,10 @@ maximum number of pairs independently. A full history replaces its oldest
 pair. A depth of 1 leaves no second pair for extrapolation.
 
 Each call to `run` starts with an empty history and reads the current
-controls. For example, compare two schedules on the same water molecule.
+controls. A compatible converged density can still seed the next run.
+To compare iteration counts from the same initial guess, construct a fresh
+method for each schedule. This example shows how to change the schedule
+on an existing method.
 
 ```python
 import molpy

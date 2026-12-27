@@ -1330,8 +1330,8 @@ density. The final energy includes PySCF's extra check (`conv_check=True`).
 
 Compile `rhf_diis.cpp` as a C++20 client linked to the HF-enabled
 `atomiverse` target. With the matching Python extension installed, run
-`./rhf_diis | python regressions/scf/rhf/check_diis.py`. The client reuses
-one RHF method across the grid. The checker requires the same occupations
+`./rhf_diis | python regressions/scf/rhf/check_diis.py`. Each grid point starts
+from a fresh RHF method. The checker requires the same occupations
 (five doubly occupied orbitals) and convergence within 200 cycles. Both
 use normalized spherical AOs in the printed label order, with p functions
 x, y, z and d functions xy, yz, z², xz, x²−y² (see

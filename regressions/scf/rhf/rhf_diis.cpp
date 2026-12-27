@@ -16,13 +16,13 @@ int main() {
         frame.span(kAtom_z)[i] = i == 0 ? .1173 : -.4692;
     }
     frame.box = cpu::Box::cubic(40.);
-    RHF rhf{BasisSet::Def2SVP, 0, 1e-12, 200};
-    rhf.init_guess = InitGuess::Hcore;
-    rhf.conv_tol_grad = 1e-8;
-    rhf.damping_factor = 0.;
     std::cout << std::setprecision(17);
     for (int space : {2, 8}) {
         for (int start : {1, 4}) {
+            RHF rhf{BasisSet::Def2SVP, 0, 1e-12, 200};
+            rhf.init_guess = InitGuess::Hcore;
+            rhf.conv_tol_grad = 1e-8;
+            rhf.damping_factor = 0.;
             rhf.diis_max_vectors = space;
             rhf.diis_start_iter = start;
             rhf.run(frame);
