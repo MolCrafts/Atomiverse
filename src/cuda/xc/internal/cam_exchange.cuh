@@ -27,6 +27,10 @@ __device__ inline Exchange exchange(double r, double sigma,
     const double slope =
         beta * (2 + 6 * beta * x * (h - x / sqrt(1 + x * x))) / (d * d);
     const double e = -r43 * f;
+    if (cam.beta == 0)
+        return {(1 - cam.alpha) * e,
+                -(1 - cam.alpha) * (4. / 3) * root * (f - x * x * slope),
+                -(1 - cam.alpha) * slope / (2 * r43)};
     const double a = cam.mu * sqrt(-e / (18 * units::pi)) / r;
     double attenuation, g;
     if (a >= electronic::internal::kItyhSeriesStart) {

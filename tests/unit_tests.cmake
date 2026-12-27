@@ -780,6 +780,7 @@ atv_unit_test(cuda/semiempirical/test_gfn0.cu REQUIRES CUDA SEMIEMPIRICAL EVALUA
 atv_unit_test(cuda/semiempirical/test_gfn1.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE)
 atv_unit_test(cuda/units/test_electronic_frame.cu)
 atv_unit_test(cuda/vibration/test_hessian.cu REQUIRES CUDA VIB POTENTIALS)
+atv_unit_test(cuda/xc/internal/test_blyp.cu REQUIRES "HF|PW")
 atv_unit_test(cuda/xc/test_xc_cam.cu REQUIRES "HF|PW")
 atv_unit_test(cuda/xc/test_xc_lsda.cu REQUIRES PW OWN_EXE LINK CUDA::cufft)
 atv_unit_test(cuda/xc/test_xc_pade.cu REQUIRES GPW PW)
