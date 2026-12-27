@@ -256,7 +256,7 @@ struct MdHandle {
         unmirrored_.push_back(integrator.name());
     }
 
-    void set_local_observer_(const cpu::md::FixSettle& fix) {
+    void set_settle(const cpu::md::FixSettle& fix) {
         require_configurable_("set_observer");
         unmirrored_.push_back(fix.name());
         driver.set_observer(cpu::md::FixSettle(fix));
@@ -1827,12 +1827,8 @@ void bind_md(nb::module_& m) {
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Elastance>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
-        .def(
-            "set_observer",
-            [](MdHandle& self, const cpu::md::FixSettle& fix) {
-                self.set_local_observer_(fix);
-            },
-            nb::arg("comp"), "Copy the water list for local execution.")
+        .def("set_observer", &MdHandle::set_settle, nb::arg("comp"),
+             "Copy the water list for local execution.")
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {

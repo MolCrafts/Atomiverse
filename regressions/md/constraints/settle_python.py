@@ -94,14 +94,14 @@ def replay():
     height = np.sqrt(OH**2 - half**2)
     triangle = np.array([bisector * height, -axis * half, axis * half])
     boost = np.array([0.002, -0.001, 0.0015])
-    for origin, drift, length in (
-        (5, np.zeros(3), 24),
-        (5, boost, 90),
-        (70, boost, 90),
+    x = 5 + triangle
+    spin = np.cross(0.003 * axis, triangle)
+    for origin, drift, length, rotation in (
+        (5, np.zeros(3), 24, np.cross(0.003 * axis, x - 5)),
+        (5, boost, 90, spin),
+        (70, boost, 90, spin),
     ):
-        x = origin + triangle
-        spin = np.cross(0.003 * axis, triangle if length == 90 else x - origin)
-        sim, frame = prepare(x, spin + drift, length=length)
+        sim, frame = prepare(origin + triangle, rotation + drift, length=length)
         sim.run(frame, 10)
         v = columns(frame, "v")
         error, residual = check_constraints(columns(frame, ""), v, HH)
