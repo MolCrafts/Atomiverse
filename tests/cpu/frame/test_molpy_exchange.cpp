@@ -54,6 +54,27 @@ void column(molrs::FrameRef& fr, const char* block, const char* key,
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
 }
 
+TEST(MolpyExchange, FromMolpyPreservesInterleavedBondSlots) {
+    using namespace ATV;
+    auto fr = tagged_chain();
+    column(*fr, "bonds", "atomi", {2, 0, 2, 2});
+    column(*fr, "bonds", "atomj", {3, 1, 0, 1});
+    column(*fr, "bonds", "type_id", {5, 6, 7, 8});
+    const auto f = cpu::from_molpy(*fr);
+    ASSERT_EQ(f.span(kAtom_num_bond)[2], 3);
+    ASSERT_EQ(f.span(kAtom_num_bond)[0], 1);
+    EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 4);
+    EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 6);
+    const std::array<TagInt, 3> partners{17, 80, 4};
+    const std::array<int, 3> types{5, 7, 8};
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(f.span(kAtom_bond_atom)(2, i), partners[i]);
+        EXPECT_EQ(f.span(kAtom_bond_type)(2, i), types[i]);
+    }
+    EXPECT_EQ(f.span(kAtom_nspecial)(2, 0), 3);
+    EXPECT_EQ(f.span(kAtom_nspecial)(3, 1), 3);
+}
+
 TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
     using namespace ATV;
     auto fr = tagged_chain();

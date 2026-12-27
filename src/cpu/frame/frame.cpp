@@ -1011,7 +1011,9 @@ void Frame::build_special_list() {
         }
     }
 
-    std::vector<std::vector<int>> rows(static_cast<std::size_t>(n));
+    // Keep all shells in one buffer until the widest row is known.
+    std::vector<int> rows;
+    rows.reserve(adjacency.size());
     auto counts = span(kAtom_nspecial);
     // Stamp visits by root so a three-bond search touches only its local
     // neighborhood. Each shell keeps the original row order, even when
@@ -1040,17 +1042,18 @@ void Frame::build_special_list() {
             std::sort(pending.begin() + begin, pending.end());
             counts(root, depth - 1) = static_cast<int>(pending.size()) - 1;
         }
-        rows[root].assign(pending.begin() + 1, pending.end());
+        rows.insert(rows.end(), pending.begin() + 1, pending.end());
         widest = std::max(widest, counts(root, 2));
     }
 
     grow_maxspecial(widest);
     const TagInt* tags = span(kAtom_tag).data();
     auto values = span(kAtom_special);
+    counts = span(kAtom_nspecial);
+    auto next = rows.begin();
     for (int row = 0; row < n; ++row) {
-        const auto& src = rows[row];
-        for (std::size_t i = 0; i < src.size(); ++i)
-            values(row, static_cast<int>(i)) = tags[src[i]];
+        for (int i = 0; i < counts(row, 2); ++i)
+            values(row, i) = tags[*next++];
     }
 }
 
