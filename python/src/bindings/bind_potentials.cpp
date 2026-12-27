@@ -1194,6 +1194,9 @@ void bind_potentials(nb::module_& m) {
             "per dihedral type, its k-th entry multiplying cos^k(phi). Row t "
             "is used for dihedrals whose `dihedrals` block `type_id` equals t "
             "(the raw id, no offset): 1-based ids leave row 0 unused but it "
-            "must be present. The CUDA kernel takes at most five entries "
+            "must be present. Supply a row for every referenced raw ID. An "
+            "empty "
+            "or all-zero row disables its contribution. The CUDA kernel takes "
+            "at most five entries "
             "(cos^0..cos^4, LAMMPS multi/harmonic).");
 }

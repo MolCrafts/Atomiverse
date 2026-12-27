@@ -64,3 +64,45 @@ TEST(DihedralMultiHarmonic, LaunchBooksEnergyToItsOwnTerm) {
         {std::vector<double>{0.5, 0.0, 0.0, 0.0, 0.0}}};
     pot_test::expect_energy_booked_to_term(c, kEnergyDihedral);
 }
+
+TEST(DihedralMultiHarmonic,
+     LaunchRejectsUncoveredTypesBeforeWritingAndRetries) {
+    auto f = pot_test::make_all_trans_alkane(5, 20);
+    cpu::Context ctx;
+    cpu::LaunchContext launch{ctx, f, 0, 0};
+    cpu::DihedralMultiHarmonic term({{2., 1.}});
+    term.build({ctx, f});
+    f.meta.get(kEnergy) = 7;
+    f.meta.get(kEnergyDihedral) = 3;
+    f.span(kAtom_fx)[0] = 11;
+    f.span(kAtom_z)[0] += 0.2;
+    for (int bad : {-1, 1}) {
+        f.span(kAtom_dihedral_type)(2, 0) = bad;
+        EXPECT_THROW(term.launch(launch), std::invalid_argument);
+        EXPECT_EQ(f.meta.get(kEnergy), 7);
+        EXPECT_EQ(f.meta.get(kEnergyDihedral), 3);
+        EXPECT_EQ(f.span(kAtom_fx)[0], 11);
+    }
+    f.span(kAtom_dihedral_type)(2, 0) = 0;
+    term.launch(launch);
+    EXPECT_GT(f.meta.get(kEnergy), 9);
+    term.destroy({ctx, f});
+
+    cpu::DihedralMultiHarmonic empty({});
+    empty.build({ctx, f});
+    EXPECT_THROW(empty.launch(launch), std::invalid_argument);
+    empty.destroy({ctx, f});
+}
+
+TEST(DihedralMultiHarmonic, LaunchAcceptsZeroAndEmptyRowsWithActiveRows) {
+    auto f = pot_test::make_all_trans_alkane(6, 20);
+    f.span(kAtom_dihedral_type)(2, 0) = 1;
+    f.span(kAtom_dihedral_type)(3, 0) = 2;
+    cpu::Context ctx;
+    cpu::DihedralMultiHarmonic term({{2.}, {0., 0.}, {}});
+    term.build({ctx, f});
+    f.meta.get(kEnergy) = 0;
+    term.launch({ctx, f, 0, 0});
+    EXPECT_EQ(f.meta.get(kEnergy), 2);
+    term.destroy({ctx, f});
+}

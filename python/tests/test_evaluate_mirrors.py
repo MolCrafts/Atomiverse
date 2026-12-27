@@ -240,3 +240,15 @@ def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
         for name, keys in endpoints.items():
             resolved = [returned[f[name]["atom" + key][0]] for key in keys]
             np.testing.assert_array_equal(resolved, tags[rows[:len(keys)]])
+
+
+def test_multi_harmonic_requires_a_row_for_the_raw_type():
+    f = _frame("dihedrals")
+    with pytest.raises(ValueError, match="raw type_id 1 outside Cn table of size 1"):
+        Evaluate(device="cpu", units="lj").set_evaluator(
+            dihedral.MultiHarmonic([[2.0]])
+        ).run(f)
+    Evaluate(device="cpu", units="lj").set_evaluator(
+        dihedral.MultiHarmonic([[0.0], [2.0]])
+    ).run(f)
+    assert f.meta["energy"] == 2.0

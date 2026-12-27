@@ -5,8 +5,11 @@
 #include "atomiverse/core/dihedral_geom.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -48,12 +51,20 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
     // Tuple cache: tag→local hash resolution happens only when row
     // indices may have moved (migration / halo full rebuild), not every
     // step. Layout: {i1, i2, i3, i4, type} per dihedral (i2 = owner).
-    if (cache_.stale(ctx)) {
+    const bool rebuild = cache_.stale(ctx);
+    constexpr auto valid = std::numeric_limits<long long>::lowest();
+    long long invalid = valid;
+    if (rebuild) {
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         for (int i2 = 0; i2 < nlocal; ++i2) {
             const int nd = num_dihedral[i2];
             for (int m = 0; m < nd; ++m) {
+                const int type = dihedral_type(i2, m);
+                if (type < 0 || static_cast<std::size_t>(type) >= Cn_.size()) {
+                    invalid = std::max(invalid, static_cast<long long>(type));
+                    continue;
+                }
                 const int i1 = rv.resolve(dihedral_atom(i2, 3 * m + 0));
                 const int i3 = rv.resolve(dihedral_atom(i2, 3 * m + 1));
                 const int i4 = rv.resolve(dihedral_atom(i2, 3 * m + 2));
@@ -65,13 +76,45 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
                 cache_.flat.push_back(i2);
                 cache_.flat.push_back(i3);
                 cache_.flat.push_back(i4);
-                cache_.flat.push_back(dihedral_type(i2, m));
+                cache_.flat.push_back(type);
             }
         }
-        cache_.mark_built(ctx);
         drops_.dropped += cache_.dropped_at_build;
     }
-    cache_.require_complete(ctx, "DihedralMultiHarmonic");
+    // Even ranks with a current or empty cache must join the same verdict.
+    // Combine both errors in the usual completeness reduction.
+#ifdef ATV_HAS_MPI
+    if (multi_rank_dd(ctx.runtime)) {
+        long long errors[] = {cache_.dropped_at_build != 0, invalid};
+        MPI_Allreduce(MPI_IN_PLACE, errors, 2, MPI_LONG_LONG_INT, MPI_MAX,
+                      ctx.runtime.md.dd->cart_comm);
+        if (errors[0]) {
+            cache_.clear();
+            throw std::runtime_error(
+                "DihedralMultiHarmonic: bonded partner is absent from "
+                "owned/ghost rows; "
+                "check topology tags and increase the communication halo");
+        }
+        invalid = errors[1];
+    } else
+#endif
+        if (cache_.dropped_at_build) {
+        try {
+            cache_.require_complete(ctx, "DihedralMultiHarmonic");
+        } catch (...) {
+            cache_.clear();
+            throw;
+        }
+    }
+    if (invalid != valid) {
+        cache_.clear();
+        throw std::invalid_argument(
+            "DihedralMultiHarmonic: raw type_id " + std::to_string(invalid)
+            + " outside Cn table of size " + std::to_string(Cn_.size())
+            + ". Supply a row for every referenced nonnegative type_id.");
+    }
+    if (rebuild)
+        cache_.mark_built(ctx);
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 5;
     if (n_tuples == 0)
         return;
@@ -104,8 +147,6 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
             const int i3 = tup[5 * t + 2];
             const int i4 = tup[5 * t + 3];
             const int type = tup[5 * t + 4];
-            if (type < 0 || static_cast<std::size_t>(type) >= Cn_.size())
-                continue;
             // All-zero Cn contributes exactly zero energy and force — the
             // type is owned by the other member of a hybrid dihedral split.
             if (!active_[static_cast<std::size_t>(type)])
