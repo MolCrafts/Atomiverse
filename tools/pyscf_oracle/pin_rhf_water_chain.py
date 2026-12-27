@@ -39,6 +39,9 @@ def solve(waters, settings):
     def check(state):
         delta = abs(state["e_tot"] - state["last_hf_e"])
         density = state["norm_ddm"]
+        # Finish on the physical Fock once DIIS differences approach roundoff.
+        if density < math.sqrt(settings.density_tol):
+            mf.diis_start_cycle = mf.max_cycle
         residual = math.sqrt(2) * state["norm_gorb"]
         history.append(
             {
