@@ -105,6 +105,24 @@ TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
         EXPECT_EQ(f.span(key)(1, 0), 9);
 }
 
+TEST(MolpyExchange, FromMolpyKeepsBondOrderForInterleavedOwners) {
+    using namespace ATV;
+    auto fr = tagged_chain();
+    column(*fr, "bonds", "atomi", {1, 0, 1});
+    column(*fr, "bonds", "atomj", {3, 1, 2});
+    column(*fr, "bonds", "type_id", {2, 5, 0});
+    const auto f = cpu::from_molpy(*fr);
+    ASSERT_TRUE(f.has_bonded());
+    ASSERT_EQ(f.meta.get(kBondPerAtom), 2);
+    ASSERT_EQ(f.span(kAtom_num_bond)[1], 2);
+    EXPECT_EQ(f.span(kAtom_bond_atom)(1, 0), 17);
+    EXPECT_EQ(f.span(kAtom_bond_type)(1, 0), 2);
+    EXPECT_EQ(f.span(kAtom_bond_atom)(1, 1), 91);
+    EXPECT_EQ(f.span(kAtom_bond_type)(1, 1), 0);
+    EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 4);
+    EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
+}
+
 TEST(MolpyExchange, FromMolpyRejectsInvalidTopology) {
     using namespace ATV;
     for (auto block : {"bonds", "angles", "dihedrals", "impropers"}) {

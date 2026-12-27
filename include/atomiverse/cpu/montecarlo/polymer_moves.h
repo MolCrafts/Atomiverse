@@ -134,10 +134,13 @@ class ParallelRotationMove : public PolymerClosureMove {
                          double max_angle);
 };
 
-/// Exchange the spatial sites of two selected, unbonded atoms. Their tag,
-/// force-field type, charge and mass travel together; composition is fixed.
+/// @brief Swap positions and periodic images while preserving identity and topology.
+/// Both atoms must be unbonded or each have one bond of the same type to a
+/// common third atom. Neither may occur in an angle, dihedral or improper.
 class AtomIdentityExchangeMove : public Mover {
   public:
+    /// @brief Draw uniformly from a fixed list on each trial.
+    /// @param pairs Pairs of distinct owned atom tags (dimensionless).
     explicit AtomIdentityExchangeMove(std::vector<std::array<TagInt, 2>> pairs);
     std::string name() const override { return "atom_identity_exchange"; }
     std::vector<DefaultBinding> default_bindings() const override;
@@ -145,6 +148,8 @@ class AtomIdentityExchangeMove : public Mover {
     void launch(const LaunchContext& ctx) override;
 
   private:
+    bool requires_tag_index() const override { return true; }
+    void build(const BuildContext& ctx) override;
     std::vector<std::array<TagInt, 2>> pairs_;
 };
 
