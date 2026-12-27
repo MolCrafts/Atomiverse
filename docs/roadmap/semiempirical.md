@@ -18,6 +18,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | ---------- | :-: | :--: | ----- |
 | AM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; CUDA E/q/ΔHf/analytic F for neutral CHNO in FP64 (see NDDO UHF below). Broader existing CPU s/p coverage is retained; external full-force pins cover CHNO |
 | RM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; shipped table is H/C/N/O/P/S, not all published RM1 elements. CUDA E/q/ΔHf/analytic F is neutral closed-shell CHNO FP64 only |
+| Molecular NDDO SCF convergence | ✓ | ✓ | AM1/RM1/MNDO/PM3 on neutral closed-shell CHNO. CUDA FP64 uses a conditional graph with one terminal metrics read per SCF loop. Twelve OpenMOPAC 23.2.5 fixtures check energy, charges, heat of formation, forces and the first successful iteration budget on each backend. Setup, publication and parent-driver synchronization remain separate. |
 | NDDO one-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: shared parameters, Hcore/Fock, charges and electronic-energy reduction; primitive checks and complete `semiempirical/am1` external/CPU comparisons pass on GH200. Native SCF SE-only linkage passes without HF/PW/GPW/MD/Minimize |
 | NDDO two-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: analytic-STO Hcore, core repulsion, ERI, direct Fock and analytic pair derivatives without a global ERI cache; CPU comparisons, GH200 memcheck and racecheck pass |
 | MNDO | ✓ | ✓ | `semiempirical/mndo`: neutral closed-shell CHNO E/q/ΔHf/analytic F, native composition and Python pass CPU/GH200 external and cross-backend gates; no heavier-element pair corrections |
@@ -206,9 +207,8 @@ end-to-end speedup**; lower allocation traffic is the accepted benefit.
 Medians pool three runs per revision, twenty warm calls per mode/run. Backend
 SCF counts differ; these are complete-call measurements, not a kernel-only
 speedup or a portable GPU advantage. The benchmark report contains the full
-3–48 atom cold/fixed/moving table and iteration statistics. CUDA production
-remains unchanged: a candidate library eigensolver failed complete AM1
-acceptance and was rejected without changing scientific tolerances.
+3–48 atom cold/fixed/moving table and iteration statistics. These measurements predate the conditional graph. The earlier benchmark
+rejected a candidate library eigensolver on complete AM1 acceptance.
 
 For each method, a full-process Nsight capture verifies the **48-atom,
 twenty-call moving resident force interval**: no H2D copies, only
