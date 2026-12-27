@@ -81,6 +81,7 @@ Box& Box::operator=(const Box& other) noexcept {
     face_heights_ = other.face_heights_;
     mic_q_ = other.mic_q_;
     mic_r_ = other.mic_r_;
+    mic_interior_sq_ = other.mic_interior_sq_;
     ortho_ = other.ortho_;
     bump_revision_();
     return *this;
@@ -138,6 +139,16 @@ void Box::set_cell(const Mat3& cell) {
     face_heights_ = heights;
     mic_q_ = mic_q;
     mic_r_ = mic_r;
+    // For the highest nonzero coordinate j of an integer vector m,
+    // |(Rm)_j| >= Rjj. A quarter of that separation leaves a factor
+    // of two before any tie, even with double precision norm rounding.
+    // Disable the shortcut when its squared radius is outside normal range.
+    const long double radius = std::min({mic_r[0], mic_r[4], mic_r[8]}) / 4;
+    const long double limit = radius * radius;
+    mic_interior_sq_ = limit >= std::numeric_limits<double>::min()
+                               && limit <= std::numeric_limits<double>::max()
+                           ? static_cast<double>(limit)
+                           : 0.0;
     ortho_ = positive_diagonal;
     inv_lx_ = positive_diagonal ? inverse(0, 0) : 0;
     inv_ly_ = positive_diagonal ? inverse(1, 1) : 0;
@@ -183,18 +194,6 @@ std::pair<Vec3, Vec3> Box::cartesian_bounds(const Vec3& lo,
 void Box::min_image_triclinic_(double& dx, double& dy,
                                double& dz) const noexcept {
     const long double input[3] = {dx, dy, dz};
-    // For the highest nonzero coordinate j of an integer vector m,
-    // |(Rm)_j| >= Rjj. Stay well inside half that separation so
-    // roundoff near a Voronoi face cannot decide a tie.
-    const long double radius = std::min({mic_r_[0], mic_r_[4], mic_r_[8]}) / 4;
-    const long double limit = radius * radius;
-    const auto inside = [limit](const long double (&v)[3]) {
-        return std::isnormal(limit)
-               && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] < limit;
-    };
-    if (inside(input))
-        return;
-
     long double y[3]{}, nearest[3]{};
     for (int i = 0; i < 3; ++i)
         for (int d = 0; d < 3; ++d)
@@ -273,7 +272,7 @@ void Box::min_image_triclinic_(double& dx, double& dy,
     };
     // The same separation bound applies about any lattice point. In QR
     // coordinates y is now the displacement from the nearest-plane seed.
-    if (!inside(y))
+    if (!(y[0] * y[0] + y[1] * y[1] + y[2] * y[2] < mic_interior_sq_))
         search(search, 2);
     // Integer column operations preserve the zero shift. Avoid introducing
     // spurious Cartesian components by passing through Q twice.

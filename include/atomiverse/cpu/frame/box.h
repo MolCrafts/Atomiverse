@@ -154,7 +154,7 @@ class Box {
                 dy -= cell_(1, 1) * std::nearbyint(dy / cell_(1, 1));
             if (cell_(2, 2) > 0)
                 dz -= cell_(2, 2) * std::nearbyint(dz / cell_(2, 2));
-        } else {
+        } else if (!(dx * dx + dy * dy + dz * dz < mic_interior_sq_)) {
             min_image_triclinic_(dx, dy, dz);
         }
     }
@@ -317,6 +317,7 @@ class Box {
     Mat3 cell_{};
     Mat3 inv_cell_{};
     double inv_lx_{0.0}, inv_ly_{0.0}, inv_lz_{0.0};
+    double mic_interior_sq_{0.0};
     Vec3 face_heights_{};
     // Private QR of a lattice-equivalent reduced basis; public H never rotates.
     std::array<long double, 9> mic_q_{};

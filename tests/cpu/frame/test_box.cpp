@@ -626,7 +626,10 @@ TEST(Box, MinImageHandlesExtremeIntegerShear) {
     EXPECT_NEAR(z, -.2, 1e-13);
     // Public cell and coordinate system remain untouched by private reduction.
     EXPECT_DOUBLE_EQ(box.cell()(0, 1), 1e16);
-    Box assigned = Box::cubic(2);
+    // Assignment must replace the larger cell's interior bound too.
+    Mat3 large = Mat3::diagonal(64, 64, 64);
+    large(0, 1) = 1;
+    Box assigned(large);
     assigned = box;
     x = 1.25;
     y = -2.51;
