@@ -1,9 +1,11 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA SCF methods.
 #include "atomiverse/cuda/scf/ccsd.cuh"
+#include "atomiverse/cuda/scf/dftd4.cuh"
 #include "atomiverse/cuda/scf/npa.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
+#include "bind_d4.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -144,6 +146,7 @@ void synchronize() {
 } // namespace
 
 void bind_cuda_scf(nb::module_& m) {
+    bind_d4<ATV::cuda::scf::D4>(m, "CudaD4");
     using ATV::cuda::scf::MP2;
     using ATV::cuda::scf::RHF;
     using ATV::cuda::scf::UHF;

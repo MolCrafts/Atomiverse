@@ -337,6 +337,10 @@ from atomiverse._scf_names import *  # noqa: F403
 
 __all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
 
+if hasattr(_cpp, "CudaD4"):
+    CudaD4 = _cpp.CudaD4
+    __all__.append("CudaD4")
+
 if hasattr(_cpp, "QmmmMechanical"):
     QmmmMechanical = _cpp.QmmmMechanical
     __all__.append("QmmmMechanical")
