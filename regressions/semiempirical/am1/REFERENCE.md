@@ -476,3 +476,59 @@ potential energy. These supplement each backend's conservation test and the
 existing external full-force fixtures. Exactly constant sampled energy is
 rejected for this excited fixture, rather than presented as a zero refinement
 ratio. Drivers are destroyed before moving or destroying their bound Frames.
+
+## Python AM1 NVE and matched SQM single points
+
+From the repository root with the native Python package installed, use
+one thread for the replay. The pin command requires the conda AmberTools
+installation so it can record the package build alongside the executable hash.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export TMPDIR="${TMPDIR:-/tmp}"
+python -B regressions/semiempirical/am1/python_bomd.py --samples "$TMPDIR/am1-samples.jsonl"
+python -B tools/sqm_oracle/pin_am1_bomd.py --sqm "$AMBERHOME/bin/sqm" \
+    --samples "$TMPDIR/am1-samples.jsonl" --output "$TMPDIR/am1-bomd-sqm.jsonl"
+python -B regressions/semiempirical/am1/python_bomd.py \
+    --reference tools/sqm_oracle/outputs/am1-bomd-sqm.jsonl
+```
+
+The first command checks the two fixed-duration trajectories above. The last
+command **fails the SQM comparison**. It checks the same 42 sample times
+and positions (1e-10 Å coordinate tolerance), all nine force components
+(1e-5 eV/Å each) and the potential changes from the common origin (1e-6 eV).
+The pin generator reads only coordinates and times. It runs the original
+`tools/sqm_oracle/inputs/am1-water/sqm.in` once at zero and replaces only
+coordinates thereafter. Each JSON line preserves the complete deck, hashes,
+cycle count, total SCF energy and three printed gradient lines.
+
+The Python trajectory uses metal units, multiplying Å/fs by 1000 for the
+Frame and dividing fs by 1000 for Velocity Verlet. The independent kinetic
+check uses the unrounded physical factor
+`(1e-3 / 6.02214076e23) * 1e10 / 1.602176634e-19` for amu (Å/fs)² in eV.
+The archived 103.6427 is rounded. In the current code the default LJ
+conversion is unity, so a literal replay of that C++ scale would not describe
+these physical velocities. The initial OpenMOPAC 23.2.5 energy
+−348.56200724457074 eV and forces passed at 1e-6 eV and 1e-5 eV/Å.
+Maximum sampled drifts at 0.1 and 0.05 fs were 1.01556438e-5 and
+2.53708976e-6 eV respectively, with ratio 0.249821.
+
+AmberTools 26.0 (SQM 19, build cuda_None_nompi_py312h6f73be3_101)
+printed the following at time zero.
+
+```text
+ Total SCF energy    =      -8038.16227920 kcal/mol  (     -348.56087243 eV)
+QMMM: Atm      1:     3.97153242963652   -1.90982990151728   -0.20535805392657
+```
+
+As in `tools/sqm_oracle/README.md`, multiply the printed gradient by
+−1/23.061. Oxygen Fx is −0.1722185694 eV/Å versus −0.1703189427 for
+OpenMOPAC. Over the two trajectories the maximum force error was
+0.0025677221 eV/Å and the maximum error in U(t)−U(0) was 6.5307353e-5 eV.
+Subtracting the initial energy cannot reconcile these geometry-dependent
+differences. The native analytic Slater overlap and SQM STO-6G expansion
+also differ in how their derivatives enter the force. For algorithm context
+see AmberClassic 76b00b2e9d7dc41ab1ce7c7aa2fe52b3608ec002,
+`src/sqm/qm2_h1elec.F90`, `qm2_scf.F90` and
+`qm2_get_qm_forces.F90` (functions named after the files). This reference
+revision is independent of the installed binary.

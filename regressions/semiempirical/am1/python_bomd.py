@@ -83,6 +83,8 @@ def compare(rows, path):
     for row, ref in zip(rows, refs, strict=True):
         if (row["dt_fs"], row["time_fs"]) != (ref["dt_fs"], ref["time_fs"]):
             raise ValueError("missing or out-of-order SQM sample")
+        if np.shape(ref["xyz"]) != (3, 3):
+            raise ValueError("incomplete SQM coordinates")
         near(row["xyz"], ref["xyz"], 1e-10)
         du.append(
             abs(
@@ -93,6 +95,14 @@ def compare(rows, path):
         forces = np.asarray(ref["forces"])
         if forces.shape != (3, 3):
             raise ValueError("incomplete SQM forces")
+        # Check the sign independently of any differences between Hamiltonians.
+        gradients = np.array(
+            [line.split()[-3:] for line in ref["raw"][2:]], dtype=float
+        )
+        if gradients.shape != forces.shape or not np.allclose(
+            gradients, -23.061 * forces, atol=1e-13, rtol=0
+        ):
+            raise ValueError("SQM gradient sign or conversion mismatch")
         df.append(np.abs(forces - row["forces"]))
     energy, force = np.max(du), np.max(df)
     print(

@@ -218,6 +218,44 @@ double E_eV = frame.meta.get(ATV::kEnergy);
 
 Like Gaussian SCF, bind it with `.on(phase).add(...)` (or `set_evaluator`).
 
+## A short AM1 water trajectory
+
+Use the same Frame, evaluator and driver for each interval. In metal units,
+a 0.1 fs step takes 0.0001 ps and a velocity of 0.01 Å/fs becomes 10 Å/ps.
+This isolated water molecule starts with zero total momentum.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame({"atoms": {
+    "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+    "mass": np.array([16., 1., 1.]),
+    "x": np.array([0., .96, -.24]),
+    "y": np.array([0., 0., .93]),
+    "z": np.array([0., 0., .1]),
+    "vx": np.array([-7./16, 10., -3.]),
+    "vy": np.array([-10./16, 2., 8.]),
+    "vz": np.array([-1./16, 0., 1.]),
+}})
+frame.meta["units_style"] = "metal"
+method = av.AM1(device="cpu", max_iter=400, density_tol=1e-10, energy_tol=1e-12)
+md = av.MD(device="cpu", units="metal")
+md.set_evaluator(method)
+md.set_integrator(av.VelocityVerlet(0.1 / 1000))
+for sample in range(21):
+    md.run(frame, 0 if sample == 0 else 5)
+    assert method.last_result().converged
+    print(sample * 0.5, frame.meta["energy"] + frame.meta["kinetic"])
+```
+
+The first call prepares the forces. The columns give time in fs and total
+energy in eV. Halve the step and take ten steps per interval to check the
+drift over the same 10 fs. This checks short-time integration. The AM1
+conventions used here and in AmberTools SQM give different water forces,
+even at the initial geometry.
+
 ## Geometry optimization
 
 Same `Minimize` preset as classical or RHF — only the force component changes:
