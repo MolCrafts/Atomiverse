@@ -1782,11 +1782,8 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
         int ng = 0;
     };
     std::vector<KState> kstates(static_cast<std::size_t>(n_kpts));
-    auto bind_k = [&](PWWorkspace& target, int ik) {
-        target.bind(prob.mesh.point(static_cast<std::size_t>(ik)));
-    };
     for (int ik = 0; ik < n_kpts; ++ik) {
-        bind_k(ws, ik);
+        ws.bind(prob.mesh.point(ik));
         davidson.step(ws);
         auto& ks = kstates[static_cast<std::size_t>(ik)];
         ks.ng = ws.n_g;
@@ -1906,7 +1903,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
     {
         std::vector<KbMoments> mo;
         for (int ik = 0; ik < n_kpts; ++ik) {
-            bind_k(ws, ik);
+            ws.bind(prob.mesh.point(ik));
             const auto& ks = kstates[static_cast<std::size_t>(ik)];
             const AccReal w =
                 prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
@@ -1964,7 +1961,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
         std::vector<AccReal> dv_hxc_r(static_cast<std::size_t>(nr));
         std::vector<AccReal> dv_scr_r(static_cast<std::size_t>(nr));
         std::vector<Cx> dn_g(static_cast<std::size_t>(ng0));
-        std::vector<Cx> rhs, hpsi_tmp;
+        std::vector<Cx> rhs;
 
         ResponseMixer response_mixer(static_cast<std::size_t>(nr), 1, mix_beta,
                                      method.pulay_depth);
@@ -1990,13 +1987,12 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
                 std::fill(dn_new.begin(), dn_new.end(), AccReal(0));
 
                 for (int ik = 0; ik < n_kpts; ++ik) {
-                    bind_k(ws, ik);
+                    ws.bind(prob.mesh.point(ik));
                     const auto& ks = kstates[static_cast<std::size_t>(ik)];
                     const int ngk = ks.ng;
                     const AccReal w =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     rhs.resize(static_cast<std::size_t>(ngk));
-                    hpsi_tmp.resize(static_cast<std::size_t>(ngk));
 
                     // Projector: bands with f ≥ thr (valence for insulators;
                     // partially occupied near E_F for metals). Empty extra
@@ -2094,7 +2090,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
                     std::vector<AccReal> rho_mu(static_cast<std::size_t>(nr),
                                                 AccReal(0));
                     for (int ik = 0; ik < n_kpts; ++ik) {
-                        bind_k(ws, ik);
+                        ws.bind(prob.mesh.point(ik));
                         const auto& ks = kstates[static_cast<std::size_t>(ik)];
                         const int ngk = ks.ng;
                         const AccReal w =
@@ -2215,7 +2211,7 @@ dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method,
             {
                 std::vector<KbMoments> mo_psi, mo_dpsi;
                 for (int ik = 0; ik < n_kpts; ++ik) {
-                    bind_k(ws, ik);
+                    ws.bind(prob.mesh.point(ik));
                     const auto& ks = kstates[static_cast<std::size_t>(ik)];
                     const AccReal w =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
