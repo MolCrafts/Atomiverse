@@ -1,12 +1,13 @@
 # Singlet CIS derivative couplings
 
-From the repository root use PySCF 2.15.1 with NumPy and SciPy for the first
-command and the HF Python package with molpy for the second. Use one OpenMP
+From the repository root use PySCF 2.15.1 with NumPy and SciPy for the first two
+commands and the HF Python package with molpy for the last. Use one OpenMP
 and one BLAS thread. The input geometries (Å) and printed results are in
 `pins.jsonl`, one record per molecule and ordered pair.
 
 ```sh
 python tools/pyscf_oracle/pin_tda_nac.py > regressions/scf/tddft/tda-nac/pins.jsonl
+PYTHONPATH=. python regressions/scf/tddft/tda-nac/check_overlap.py
 python regressions/scf/tddft/tda-nac/check.py
 ```
 
@@ -62,7 +63,8 @@ U = √2 X the overlap is
 
     det(B)² Σia,jb UI,ia UJ,jb [(B⁻¹)ji Wab + 2 Lai Tjb].
 
-The pin driver compares this contraction with explicit spin determinants
+Only explicit determinants generate the pins. The separate replay in
+`check_overlap.py` compares this contraction with explicit spin determinants
 to 2e-13 absolute. One LU factorization and matrix products cost
 O(n³ + k ov(o+v) + k²ov) for n = o+v orbitals and k roots. The production
 matcher uses the unique entry above 0.8 in absolute value in each requested

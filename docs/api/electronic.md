@@ -82,7 +82,8 @@ For two distinct zero-based excited singlets, use
 `nac_strength` with the same arguments. The vector is an owned float64
 array of shape `(N, 3)`. The strength is its Euclidean norm. Both use
 inverse Frame length (Å⁻¹ for `electronic`). The C++ vector is flattened
-in atom order. Both calls solve fresh molecular RHF at each geometry,
+in atom order. C++ callers should omit the former unused fourth argument
+to `nac_strength`. Both calls solve fresh molecular RHF at each geometry,
 leaving the Frame and retained reference unchanged. See the
 [water example](../tutorial/electronic-excitations.md#singlet-derivative-couplings)
 for phase and root tracking.

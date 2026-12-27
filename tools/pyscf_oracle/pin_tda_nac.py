@@ -59,26 +59,8 @@ def solve(z, r, tight, records, basis="sto-3g"):
     return mol, mf.mo_coeff, e, x
 
 
-def overlap(left, right, direct):
-    mol, c, _, x = left
-    other, d, _, y = right
-    m = np.ascontiguousarray(c.T @ gto.intor_cross("int1e_ovlp", mol, other) @ d)
+def determinant_overlap(m, x, y):
     _, o, v = x.shape
-    if not direct:
-        b = m[:o, :o]
-        inv = np.linalg.inv(b)
-        l = m[o:, :o] @ inv
-        t = inv @ m[:o, o:]
-        w = m[o:, o:] - l @ m[:o, o:]
-        return (
-            2
-            * np.linalg.det(b) ** 2
-            * (
-                np.einsum("kia,sia->ks", x, inv.T @ y @ w.T)
-                + 2
-                * np.outer(np.einsum("kia,ai->k", x, l), np.einsum("kia,ia->k", y, t))
-            )
-        )
     ref = (1 << o) - 1
     strings = [ref]
     signs = []
@@ -91,18 +73,18 @@ def overlap(left, right, direct):
     )
     # Equal-spin substitutions and the two opposite-spin substitutions.
     pairs = h[0, 0] * h[1:, 1:] + np.outer(h[1:, 0], h[0, 1:])
-    exact = 2 * (x.reshape(4, -1) * signs) @ pairs @ (y.reshape(4, -1) * signs).T
-    np.testing.assert_allclose(exact, overlap(left, right, False), atol=2e-13, rtol=0)
-    return exact
+    return 2 * (x.reshape(4, -1) * signs) @ pairs @ (y.reshape(4, -1) * signs).T
 
 
-def stencil(z, r, steps, tight=False, direct=True, basis="sto-3g"):
+def stencil(z, r, steps, tight=False, overlap=determinant_overlap, basis="sto-3g"):
     records = []
-    origin = solve(z, r, tight, records, basis)
-    if direct:
-        np.testing.assert_allclose(
-            overlap(origin, origin, True), np.eye(4), atol=1e-12, rtol=0
-        )
+    mol, c, energies, x = solve(z, r, tight, records, basis)
+
+    def matrix_at(other, d, y):
+        m = c.T @ gto.intor_cross("int1e_ovlp", mol, other) @ d
+        return overlap(np.ascontiguousarray(m), x, y)
+
+    np.testing.assert_allclose(matrix_at(mol, c, x), np.eye(4), atol=1e-12, rtol=0)
     derivatives = []
     minimum = 1.0
     assignments = set()
@@ -111,8 +93,8 @@ def stencil(z, r, steps, tight=False, direct=True, basis="sto-3g"):
         for delta in np.eye(r.size).reshape(-1, *r.shape) * h:
             aligned = []
             for displaced in (r + delta, r - delta):
-                other = solve(z, displaced, tight, records, basis)
-                matrix = overlap(origin, other, direct)
+                other, d, _, y = solve(z, displaced, tight, records, basis)
+                matrix = matrix_at(other, d, y)
                 _, idx = linear_sum_assignment(-abs(matrix))
                 assignments.add(tuple(idx.tolist()))
                 matrix = matrix[:, idx]
@@ -123,7 +105,7 @@ def stencil(z, r, steps, tight=False, direct=True, basis="sto-3g"):
         derivatives.append(values)
     cycles, grad, residual, gaps = np.array(records).T
     return np.array(derivatives), dict(
-        energies_Ha=origin[2].tolist(),
+        energies_Ha=energies.tolist(),
         min_gap_Ha=min(gaps),
         min_overlap=minimum,
         assignments=sorted(assignments),

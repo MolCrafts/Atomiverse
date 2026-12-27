@@ -857,6 +857,26 @@ ExcitedStatesResult TDDFT<RKS>::run(int n_states,
     return out;
 }
 
+namespace {
+void copy_rhf_controls(const RHF& src, RHF& probe) {
+    probe.max_memory_mb = src.max_memory_mb;
+    probe.level_shift = src.level_shift;
+    probe.lindep_threshold = src.lindep_threshold;
+    probe.mixer = src.mixer;
+    probe.mixer_switch_tol = src.mixer_switch_tol;
+    probe.soscf = src.soscf;
+    probe.soscf_start = src.soscf_start;
+    probe.soscf_max_micro = src.soscf_max_micro;
+    probe.soscf_trust = src.soscf_trust;
+    probe.conv_tol_grad = src.conv_tol_grad;
+    probe.init_guess = src.init_guess;
+    probe.damping_factor = src.damping_factor;
+    probe.diis_max_vectors = src.diis_max_vectors;
+    probe.diis_start_iter = src.diis_start_iter;
+    probe.use_diis = src.use_diis;
+}
+} // namespace
+
 template <>
 std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
                                      bool analytic) const {
@@ -892,21 +912,7 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
     auto converge = [&src](RHF& probe, const Frame& geometry) {
         probe.set_threads(src.requested_threads_);
         probe.mpi = src.mpi;
-        probe.max_memory_mb = src.max_memory_mb;
-        probe.level_shift = src.level_shift;
-        probe.lindep_threshold = src.lindep_threshold;
-        probe.mixer = src.mixer;
-        probe.mixer_switch_tol = src.mixer_switch_tol;
-        probe.soscf = src.soscf;
-        probe.soscf_start = src.soscf_start;
-        probe.soscf_max_micro = src.soscf_max_micro;
-        probe.soscf_trust = src.soscf_trust;
-        probe.conv_tol_grad = src.conv_tol_grad;
-        probe.init_guess = src.init_guess;
-        probe.damping_factor = src.damping_factor;
-        probe.diis_max_vectors = src.diis_max_vectors;
-        probe.diis_start_iter = src.diis_start_iter;
-        probe.use_diis = src.use_diis;
+        copy_rhf_controls(src, probe);
         probe.run(geometry);
         if (probe.integral_view_().has_ecp)
             throw std::invalid_argument(
@@ -989,20 +995,7 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
     Frame work(frame);
     int occupied = 0;
     auto solve = [&](RHF& r) {
-        r.conv_tol_grad = src.conv_tol_grad;
-        r.use_diis = src.use_diis;
-        r.diis_max_vectors = src.diis_max_vectors;
-        r.diis_start_iter = src.diis_start_iter;
-        r.damping_factor = src.damping_factor;
-        r.init_guess = src.init_guess;
-        r.mixer = src.mixer;
-        r.mixer_switch_tol = src.mixer_switch_tol;
-        r.level_shift = src.level_shift;
-        r.lindep_threshold = src.lindep_threshold;
-        r.soscf = src.soscf;
-        r.soscf_start = src.soscf_start;
-        r.soscf_max_micro = src.soscf_max_micro;
-        r.soscf_trust = src.soscf_trust;
+        copy_rhf_controls(src, r);
         r.ghost_atoms = src.ghost_atoms;
         r.ecp = src.ecp;
         r.x2c = src.x2c;
@@ -1010,7 +1003,6 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
         r.point_charges = src.point_charges;
         r.embed_self_energy = src.embed_self_energy;
         r.d4 = src.d4;
-        r.max_memory_mb = src.max_memory_mb;
         r.requested_threads_ = src.requested_threads_;
         r.compute_force = false;
         r.run(work);
@@ -1096,9 +1088,8 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
 }
 
 template <>
-double TDA<RHF>::nac_strength(cpu::Frame& frame, int state_i, int state_j,
-                              double /*h*/) const {
-
+double TDA<RHF>::nac_strength(cpu::Frame& frame, int state_i,
+                              int state_j) const {
     auto d = nac_vectors(frame, state_i, state_j);
     double n2 = 0.0;
     for (double v : d)
@@ -1947,7 +1938,7 @@ std::vector<double> TDA<Method>::nac_vectors(cpu::Frame&, int, int) const {
 }
 
 template <typename Method>
-double TDA<Method>::nac_strength(cpu::Frame&, int, int, double) const {
+double TDA<Method>::nac_strength(cpu::Frame&, int, int) const {
     throw std::logic_error(
         "TDA::nac_strength: NAC strength is closed-shell RHF only (TDA<RHF>)");
 }

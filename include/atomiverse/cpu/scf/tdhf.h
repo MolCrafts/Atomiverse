@@ -121,10 +121,9 @@ class TDA {
     /// @param frame Geometry in run units, left unchanged.
     /// @param state_i Zero-based singlet root.
     /// @param state_j Distinct zero-based singlet root.
-    /// @param h Unused. The overlap stencil has a fixed step of 0.002 Å.
     /// @return Norm in inverse run length (native Å⁻¹).
-    double nac_strength(cpu::Frame& frame, int state_i = 0, int state_j = 1,
-                        double h = 2e-3) const;
+    double nac_strength(cpu::Frame& frame, int state_i = 0,
+                        int state_j = 1) const;
 
   private:
     const Method* mf_ = nullptr;
