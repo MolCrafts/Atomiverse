@@ -34,6 +34,7 @@
 #include "atomiverse/cuda/semiempirical/rm1_solver.cuh"
 #include "nddo_bindings.h"
 #endif
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <nanobind/stl/map.h>
@@ -64,6 +65,7 @@
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
+#include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
 #include "dfield.h"
 #ifdef ATV_HAS_CLASS2
@@ -116,6 +118,19 @@
 #include "python_cg.h"
 #endif
 
+#ifdef ATV_HAS_MD
+namespace ATV::python {
+// Python CUDA MD mounts only classical fixed-charge terms. Native drivers
+// with assigning evaluators use the device column or their FP64 result.
+struct ElectrodeBoundary {
+    static void prepare(cuda::ElectrodeChargeObserver& observer,
+                        cpu::Frame& frame) {
+        if constexpr (std::is_same_v<cuda::force_t, float>)
+            observer.fixed_input_ = frame.span(kAtom_charge).data();
+    }
+};
+} // namespace ATV::python
+#endif
 using namespace ATV;
 namespace {
 namespace cuda = ATV::cuda;
@@ -427,6 +442,7 @@ struct CudaMdHandle {
     bool span_fixed = false; ///< `set_run_span` chose the ramp span
     python::SoftTerms soft_terms;
     cuda::md::MD driver;
+    std::vector<cuda::ElectrodeChargeObserver*> electrodes;
     bool requires_charge = false;
     bool ran = false;
     void require_configurable() const {
@@ -440,6 +456,17 @@ struct CudaMdHandle {
         if (steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         auto frame = borrow_molpy_frame(obj);
+        if (!electrodes.empty()) {
+            if (!has_molpy_column(*frame, "atoms", "type_id"))
+                throw std::runtime_error(
+                    "ElectrodeChargeObserver requires atoms.type_id. Add a "
+                    "UInt column of atom types before run().");
+            if (!has_molpy_column(*frame, "atoms", "charge"))
+                throw std::runtime_error(
+                    "ElectrodeChargeObserver requires atoms.charge. Add "
+                    "charges in the Frame's source units before run(), "
+                    "including explicit zeros.");
+        }
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
             throw std::runtime_error("Coulomb evaluation requires a charge "
                                      "column in frame['atoms']");
@@ -473,6 +500,8 @@ struct CudaMdHandle {
                 *work = std::move(incoming);
         }
         cpu::Frame& target = fresh ? *fresh : *work;
+        if (!electrodes.empty())
+            python::ElectrodeBoundary::prepare(*electrodes.front(), target);
         {
             nb::gil_scoped_release release;
 #ifdef ATV_HAS_IO
@@ -505,6 +534,16 @@ struct CudaMdHandle {
         if (fresh) {
             work = std::move(fresh);
             frame_owner = obj;
+        }
+        if (steps && !electrodes.empty()) {
+            const auto& totals = electrodes.back()->total_charges();
+            MetaF64x3 prefix{};
+            std::copy_n(totals.begin(), std::min(totals.size(), std::size_t{3}),
+                        prefix.begin());
+            if (work->meta.contains(kElectrodeCharge.key))
+                work->meta.get(kElectrodeCharge) = prefix;
+            else
+                work->meta.insert(kElectrodeCharge, prefix);
         }
         cpu::to_molpy(*work, *frame);
         const auto returned = cpu::from_molpy(*frame);
@@ -556,6 +595,15 @@ void bind_cuda_nemd(nb::module_& m) {
                      "T_C1 [temperature] at the last predicted state "
                      "(configurational thermostat only).");
 
+    using Charge = cuda::ElectrodeChargeObserver;
+    nb::class_<Charge, cuda::Component>(m, "_CudaElectrodeChargeObserver",
+                                        "Local end-of-step charge sums in "
+                                        "driver units, published on retrieval.")
+        .def(nb::init<std::vector<int>>(), nb::arg("electrode_types"))
+        .def_prop_ro("n_electrodes", &Charge::n_electrodes)
+        .def_prop_ro("total_charges", &Charge::total_charges)
+        .def("electrode_type", &Charge::electrode_type, nb::arg("e"))
+        .def("total_charge", &Charge::total_charge, nb::arg("e"));
     using Observer = cuda::ConfigurationalTemperature;
     nb::class_<Observer, cuda::Component>(
         m, "_CudaConfigurationalTemperature",
@@ -851,6 +899,19 @@ void bind_cuda(nb::module_& m) {
             nb::arg("integrator"), nb::keep_alive<1, 2>(),
             "Borrow a live CUDA GearPC: its diagnostics stay readable on the "
             "Python object after each run().")
+        .def(
+            "set_observer",
+            [](CudaMdHandle& self, cuda::ElectrodeChargeObserver& observer) {
+                self.require_configurable();
+                if (std::find(self.electrodes.begin(), self.electrodes.end(),
+                              &observer)
+                    != self.electrodes.end())
+                    throw std::invalid_argument(
+                        "ElectrodeChargeObserver already registered");
+                self.driver.set_observer_ref(observer);
+                self.electrodes.push_back(&observer);
+            },
+            nb::arg("observer"), nb::keep_alive<1, 2>())
         .def(
             "set_observer",
             [](CudaMdHandle& self, cuda::ConfigurationalTemperature& observer) {

@@ -85,6 +85,8 @@ _CONFIGURATIONAL_TEMPERATURE_TYPES = _device_types(
     "ConfigurationalTemperature", "_CudaConfigurationalTemperature"
 )
 
+_ELECTRODE_TYPES = _device_types("ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")
+
 # Escape-hatch phase builder dispatch
 _PHASE_DISPATCH: dict[type, str] = {
     _cpp.PairLJCut: "add_pair_lj_cut",
@@ -504,7 +506,9 @@ class MD:
         three totals in ``frame.meta["electrode_charge"]`` use the Frame's
         source units. A zero-step run takes no sample. When several charge
         observers are registered, the last one supplies the Frame entry.
-        These components require a local CPU driver and a charge column.
+        Use the same device for the charge observer and the local MD driver.
+        CUDA Python MD samples fixed charges and publishes on run return.
+        The solver and its response observers require a local CPU driver.
         They cannot be serialized into an MPI task. For CUDA, use the C++
         ``ATV::cuda::md::ConstPotBO`` component.
         """
@@ -521,11 +525,12 @@ class MD:
         if local and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
-        if type(component) in (
+        if type(component) in _ELECTRODE_TYPES:
+            self._require_same_device("ElectrodeChargeObserver", _ELECTRODE_TYPES[type(component)])
+        elif type(component) in (
             _cpp.ChargeChargeAutocorr,
             _cpp.ConstPotBO,
             _cpp.ElastanceObserver,
-            _cpp.ElectrodeChargeObserver,
         ):
             self._require_same_device(type(component).__name__, "cpu")
         elif not local and not configurational and type(component) not in (
@@ -869,6 +874,17 @@ _MD_EVALUATORS = (
 if has_domain("kspace"):
     _MD_EVALUATORS += (_cpp.PairLJPME,)
 
+def ElectrodeChargeObserver(electrode_types, *, device: str = "cpu"):
+    """Sum charges for distinct type IDs at the end of each local MD step.
+
+    Match the MD device. Read total_charges in run units after run returns.
+    CUDA Python MD supports fixed charges on one GPU.
+    """
+    return backend_type(device, "ElectrodeChargeObserver", "_CudaElectrodeChargeObserver")(
+        electrode_types
+    )
+
+
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.
 
@@ -884,7 +900,7 @@ def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     )(every)
 
 
-__all__ = ["ConfigurationalTemperature", "FixEfield", "MD", "PhaseBuilder"]
+__all__ = ["ConfigurationalTemperature", "ElectrodeChargeObserver", "FixEfield", "MD", "PhaseBuilder"]
 __all__ += [name for name in vars(_names) if not name.startswith("_")]
 
 if hasattr(_cpp, "Remd"):

@@ -739,8 +739,9 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 units.annotate(frame, "metal")
 
-obs = ElectrodeChargeObserver([5, 9, 7, 2])
-sim = MD(device="cpu", units="metal")
+device = "cuda"  # use "cpu" for a local CPU run
+obs = ElectrodeChargeObserver([5, 9, 7, 2], device=device)
+sim = MD(device=device, units="metal")
 sim.set_integrator(VelocityVerlet(0.1))
 sim.set_evaluator(FixEfield(0, 0, 0))
 sim.set_observer(obs)
@@ -761,3 +762,9 @@ charges (e). With the same Frame and an `si` driver, the getters return
 coulombs and the metadata stays in e.
 
 Use a local driver because this observer cannot be serialized into an MPI task.
+
+CUDA Python MD measures fixed charges on one GPU. It refreshes the charge
+input between runs and preserves double precision for these sums even in
+mixed and single precision. Native CUDA MD with a charge solver samples
+the current device charges at their stored precision. Read the observer
+after the run returns.

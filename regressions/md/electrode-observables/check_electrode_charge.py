@@ -29,7 +29,7 @@ def replay(device, pins):
             frame["atoms"] = atoms
             frame.box = molpy.Box.cube(40.0)
             units.annotate(frame, "metal")
-            obs = ElectrodeChargeObserver(order)
+            obs = ElectrodeChargeObserver(order, device=device)
             sim = MD(device=device, units="metal").set_observer(obs)
             sim.set_integrator(VelocityVerlet(0.1))
             sim.set_evaluator(FixEfield(0, 0, 0))

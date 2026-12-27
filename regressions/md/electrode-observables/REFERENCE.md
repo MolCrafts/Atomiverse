@@ -502,3 +502,10 @@ The pin printed these records.
 {"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [-0.8, 0.19999999999999998, 0.0, 0.4, -0.5, 0.7], "prefix": [-0.8, 0.19999999999999998, 0.0]}
 {"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [-0.4, 0.2, -1.0, 0.1, -0.9, 0.6, 0.3, -0.7], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [0.6, -0.30000000000000004, 0.0, -0.7, 0.5, -0.9], "prefix": [0.6, -0.30000000000000004, 0.0]}
 ```
+
+CUDA sorts the E requested IDs once with their original output indices.
+Each owned atom binary-searches this table. Matching lanes in a warp
+reduce by output index and atomically add their FP64 partials. Each
+selected row contributes exactly once, so this computes the same sum in
+O(N log(E + 1)) work per step. CUDA Python MD keeps one additional O(N)
+FP64 column for fixed charges when the force column is narrower.
