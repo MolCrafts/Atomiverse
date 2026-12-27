@@ -12,16 +12,19 @@ from _domains import needs
 pytestmark = needs("ATV_BUILD_HF", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_POTENTIALS")
 
 
-def helium(mask):
+def helium(mask, omit=None):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
     for key, values in dict(
         x=[0.0, 3.0], y=[0.0, 0.0], z=[0.0, 0.0], charge=[0.2, -0.2]
     ).items():
-        atoms.insert(key, np.array(values))
-    atoms.insert("atomic_number", np.array([2, 2], np.uint64))
-    atoms.insert("type_id", np.array([1, 1], np.uint64))
+        if key != omit:
+            atoms.insert(key, np.array(values))
+    if omit != "atomic_number":
+        atoms.insert("atomic_number", np.array([2, 2], np.uint64))
+    if omit != "type_id":
+        atoms.insert("type_id", np.array([1, 1], np.uint64))
     if mask is not None:
         atoms.insert("qm", np.array(mask))
     frame["atoms"] = atoms
@@ -167,3 +170,54 @@ def test_evaluate_refreshes_borrowed_inputs_between_calls():
     frame["atoms"].insert("charge", np.array([0.2, 0.4]))
     driver.run(frame)
     assert coupling.last_coul_energy() == pytest.approx(-1.5 * energy)
+
+
+@pytest.fixture
+def mechanical_minimize():
+    from atomiverse.minimizer import LBFGS, Minimize
+
+    driver = Minimize(units="metal")
+    driver.set_optimizer(LBFGS())
+    coupling = av.QmmmMechanical([], 5.0)
+    coupling.set_engine(av.RHF("STO-3G"))
+    return driver.set_evaluator(coupling)
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_minimize_retains_coupling_and_refreshes_frame(mechanical_minimize):
+    frame = helium(np.array([1, 0], np.uint64))
+    frame["atoms"].insert("fixed", np.array([0, 1], np.int32))
+    gc.collect()
+    mechanical_minimize.run(frame, 0)
+    energy = frame.meta["energy"]
+    assert frame["atoms"]["fx"][0] > 0
+    frame["atoms"]["x"][0] = 0.2
+    mechanical_minimize.run(frame, 0)
+    assert frame.meta["energy"] < energy
+    np.testing.assert_array_equal(frame["atoms"]["fixed"], [0, 1])
+    np.testing.assert_array_equal(frame["atoms"]["qm"], [1, 0])
+
+
+@needs("ATV_BUILD_MINIMIZER")
+@pytest.mark.parametrize(
+    "field", ["type_id", "atomic_number", "charge", "qm", "invalid"]
+)
+def test_minimize_requires_mechanical_columns(mechanical_minimize, field):
+    mask = (
+        None
+        if field == "qm"
+        else np.array([2 if field == "invalid" else 1, 0], np.uint64)
+    )
+    with pytest.raises(RuntimeError, match="qm" if field == "invalid" else field):
+        mechanical_minimize.run(helium(mask, field), 0)
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_minimize_rejects_unrequested_qm():
+    from atomiverse.minimizer import LBFGS, Minimize
+
+    driver = Minimize(units="metal")
+    driver.set_optimizer(LBFGS())
+    driver.set_evaluator(av.RHF("STO-3G"))
+    with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
+        driver.run(helium(np.array([1, 0], np.uint64)), 0)
