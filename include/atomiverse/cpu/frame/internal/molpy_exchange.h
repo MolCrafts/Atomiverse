@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 #include <string_view>
 
@@ -15,6 +16,7 @@ enum class EmptyHost { reject, allow };
 /// before using it. A run profile requests conversion after validation.
 Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   TagIndex index = {},
-                  std::optional<std::string_view> run_profile = std::nullopt);
+                  std::optional<std::string_view> run_profile = std::nullopt,
+                  std::array<bool, 3> reflecting = {});
 
 } // namespace ATV::cpu::internal

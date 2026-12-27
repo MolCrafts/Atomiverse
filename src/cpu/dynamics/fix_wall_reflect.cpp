@@ -18,9 +18,9 @@ FixWallReflect::FixWallReflect(int axis, int side, double wall_pos)
 }
 
 void FixWallReflect::build(const BuildContext& ctx) {
-    if (ctx.frame.box.volume() != 0)
+    if (ctx.frame.box.periodic()[axis_])
         throw std::invalid_argument(
-            "FixWallReflect: omit the periodic box from the Frame");
+            "FixWallReflect: make the wall axis nonperiodic");
 }
 
 void FixWallReflect::launch(const LaunchContext& ctx) {

@@ -299,6 +299,8 @@ struct MdHandle {
         }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
+        if constexpr (std::is_same_v<Observer, cpu::md::FixWallReflect>)
+            reflecting_[observer.axis()] = true;
         if constexpr (std::is_same_v<Observer, cpu::PotentialProfile>)
             unmirrored_coulomb_ = true;
     }
@@ -544,7 +546,8 @@ struct MdHandle {
                 "use frame[\"atoms\"].insert(\"mass\", masses).");
         require_charge_column(*frame);
         cpu::Frame incoming =
-            cpu::from_molpy_for_run(*frame, driver.units().name());
+            cpu::internal::materialize(*frame, cpu::internal::EmptyHost::reject,
+                                       {}, driver.units().name(), reflecting_);
         const bool continued = work && frame_owner.is(frame_obj);
         std::unique_ptr<cpu::Frame> fresh;
         if (!continued) {
@@ -592,7 +595,8 @@ struct MdHandle {
         cpu::to_molpy(out, *frame);
         // As the next call will read it (converted to the run units).
         written_back.capture(
-            cpu::from_molpy_for_run(*frame, driver.units().name()),
+            cpu::internal::materialize(*frame, cpu::internal::EmptyHost::reject,
+                                       {}, driver.units().name(), reflecting_),
             cpu::FrameInputSnapshot::state_input);
 #ifdef ATV_HAS_IO
         for (auto& rec : mrec_owned)
@@ -610,6 +614,7 @@ struct MdHandle {
     std::vector<std::string> unmirrored_;
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
+    std::array<bool, 3> reflecting_{};
     bool requires_mass_ = false;
     bool observe_charge_ = false;
 };

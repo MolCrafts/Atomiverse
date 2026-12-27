@@ -21,6 +21,14 @@ TEST(FixWallReflect, ConstructorRejectsInvalidFace) {
                  std::invalid_argument);
 }
 
+TEST(FixWallReflect, BuildAcceptsPeriodicLateralAxes) {
+    cpu::Frame frame(1);
+    frame.box = cpu::Box(Mat3::cubic(8), {true, true, false});
+    cpu::Context ctx;
+    FixWallReflect wall(2, 1, 8);
+    EXPECT_NO_THROW(wall.build({ctx, frame}));
+}
+
 TEST(FixWallReflect, BuildRejectsPeriodicCell) {
     cpu::Frame frame(1);
     frame.box = cpu::Box::cubic(8);

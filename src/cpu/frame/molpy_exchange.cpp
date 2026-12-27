@@ -217,7 +217,8 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 
 Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             TagIndex index,
-                            std::optional<std::string_view> run_profile) try {
+                            std::optional<std::string_view> run_profile,
+                            std::array<bool, 3> reflecting) try {
     validate_exchange_schema(src);
     auto x = require_f64(src, "atoms", "x", empty_host);
     auto y = require_f64(src, "atoms", "y", empty_host);
@@ -380,16 +381,22 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                     throw std::runtime_error(
                         "cpu::from_molpy: nonzero box origin is unsupported; "
                         "translate positions and set origin to zero");
-            for (const auto periodic : box_data.pbc)
-                if (!periodic)
-                    throw std::runtime_error("cpu::from_molpy: a defined cell "
-                                             "requires periodicity on "
-                                             "all three axes");
+            std::array<bool, 3> periodic{};
+            for (int d = 0; d < 3; ++d) {
+                periodic[d] = box_data.pbc[d];
+                if (!periodic[d] && !reflecting[d])
+                    throw std::runtime_error(
+                        "cpu::from_molpy: a defined cell requires periodicity "
+                        "or a reflecting wall on each axis");
+                if (periodic[d] && reflecting[d])
+                    throw std::invalid_argument(
+                        "FixWallReflect: make the wall axis nonperiodic");
+            }
             Mat3 cell;
             for (int i = 0; i < 3; ++i)
                 for (int j = 0; j < 3; ++j)
                     cell(i, j) = static_cast<AccReal>(cell_values[i * 3 + j]);
-            frame.box.set_cell(cell);
+            frame.box = Box(cell, periodic);
         }
     }
     internal::decode_molpy_meta(src, frame.meta);
@@ -499,8 +506,7 @@ void to_molpy(const Frame& src, molrs::FrameRef& dst,
             dst, ::rust::Slice<const double>(h.data(), h.size()),
             ::rust::Slice<const double>(
                 std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
-            ::rust::Slice<const bool>(
-                std::array<bool, 3>{true, true, true}.data(), 3));
+            ::rust::Slice<const bool>(src.box.periodic().data(), 3));
     }
 
     auto entries = internal::encode_molpy_meta(src.meta);

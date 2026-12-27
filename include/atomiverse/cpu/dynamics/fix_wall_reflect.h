@@ -8,7 +8,7 @@ namespace ATV::cpu::md {
 
 /// @brief Reflect all owned atoms across one fixed plane after the Verlet drift.
 /// Register faces in the desired order. Each acts once per step, only on
-/// strict crossings. The Frame must have no periodic cell.
+/// strict crossings. The normal axis must be nonperiodic.
 class FixWallReflect final : public Component {
   public:
     /// @brief Define one specular boundary in run units.
@@ -20,6 +20,10 @@ class FixWallReflect final : public Component {
     /// @brief Identify this component.
     /// @return Component name.
     std::string name() const override { return "fix_wall_reflect"; }
+    /// @brief Cartesian normal.
+    /// @return Axis index (0, 1 or 2).
+    int axis() const noexcept { return axis_; }
+
     /// @brief Account for the reflection as a fix.
     /// @return Modify profile category.
     ProfileCategory profile_category() const override {
@@ -30,7 +34,7 @@ class FixWallReflect final : public Component {
     std::vector<DefaultBinding> default_bindings() const override {
         return {ATV::make_binding(ATV::md::Phase::post_integrate, 0)};
     }
-    /// @brief Reject periodic cells.
+    /// @brief Reject a periodic wall normal.
     /// @param ctx Frame and runtime at setup.
     void build(const BuildContext& ctx) override;
     /// @brief Mirror overshoot and reverse normal velocity.
