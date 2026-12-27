@@ -116,6 +116,15 @@ __global__ void store_k(cuda::fixed_t* f, cuda::ForceFault* fault, int row,
 
 } // namespace
 
+TEST(VelocityVerlet, GraphEpochTracksBorrowedTimestepExactly) {
+    ATV::cuda::md::VelocityVerlet verlet(.001);
+    const auto epoch = verlet.graph_epoch();
+    verlet = ATV::cuda::md::VelocityVerlet(std::nextafter(.001, .002));
+    EXPECT_NE(verlet.graph_epoch(), epoch);
+    verlet = ATV::cuda::md::VelocityVerlet(.001);
+    EXPECT_EQ(verlet.graph_epoch(), epoch);
+}
+
 TEST(VelocityVerlet, LaunchWrapsAndCountsImagesInOrthorhombicCell) {
     cpu::Frame host = movers(cpu::Box::orthorhombic(10.0, 9.0, 8.0));
     double expected[2][3];

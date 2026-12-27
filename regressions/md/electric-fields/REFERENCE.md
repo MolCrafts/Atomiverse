@@ -56,11 +56,21 @@ FP64 device versus host. The historical cases below retain their own gates.
 Run `python tools/lammps_oracle/pin_efield.py --continuation` with single-rank
 LAMMPS 20250722 to reproduce [25 records](continuation-lammps.jsonl).
 Compile [continuation.cpp](continuation.cpp) as C++20 against Atomiverse
-with MD enabled and run `./continuation`. The first 42 records use the force
+with MD enabled, or as CUDA C++20 with `EFIELD_CUDA` defined. Run
+`./continuation` for each build. The first 42 records use the force
 slot and the next 42 use post-force. Each group tests edits to each amplitude,
 period, phase, timestep and all six together, plus an unchanged schedule.
 Match by case and observation. Compare `repeat` with `boundary` and both
 `remount` and the corrected invalid-period `retry` with `direct`.
+
+From this directory, run `python check_continuation.py` for the Python
+replay or `python check_continuation.py cuda` for both devices and FP64
+parity. Each record starts from the three-ion input above. Python copies
+the integrator specification, so the C++ client alone changes its timestep
+in place. The device driver publishes the new clock before checking force
+revisions. The captured Verlet kernels also identify the timestep by its
+exact bits, since their drift and impulse coefficients may change even
+when a force kernel is in a separate graph.
 
 In LAMMPS `src/run.cpp`, `Run::command` defaults to `pre yes`. In
 `src/verlet.cpp`, `Verlet::setup` calls `FixEfield::setup`, which samples

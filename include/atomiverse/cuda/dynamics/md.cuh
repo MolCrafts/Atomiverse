@@ -181,6 +181,8 @@ class MD : public cuda::Driver<ATV::md::Phase> {
                 step_counter_ = 0;
                 live_ = true;
             } else {
+                // Publish the effective dt before load samples force revisions.
+                prepare_clocks_(this->backend_->context().units);
                 this->flush_new_mounts_(&frame);
                 this->backend_->refresh_inputs(frame);
             }

@@ -108,16 +108,31 @@ TEST(FixOscillatingEfield, LaunchSamplesConstantLimitInRealUnits) {
 TEST(FixOscillatingEfield, GraphEpochTracksAllScheduleParameters) {
     FixOscillatingEfield field(1, 2, 3, 4, 5, 6);
     const auto original = field.graph_epoch();
+    EXPECT_EQ(field.graph_epoch(), original);
     field.Ex0 = -field.Ex0;
     field.Ey0 = -field.Ey0;
     EXPECT_NE(field.graph_epoch(), original);
 
+    const auto edited = field.graph_epoch();
+    field = FixOscillatingEfield(1, 2, 3, 4, 5, 6);
+    EXPECT_GT(field.graph_epoch(), edited);
     for (auto* p : {&field.Ex0, &field.Ey0, &field.Ez0, &field.period,
                     &field.dt, &field.phase}) {
         const auto before = field.graph_epoch();
         *p += .125;
         EXPECT_NE(field.graph_epoch(), before);
     }
+}
+
+TEST(FixOscillatingEfield, GraphEpochRejectsInvalidEditsBeforeObservation) {
+    FixOscillatingEfield field(1, 2, 3, 4, 5, 6);
+    const auto original = field.graph_epoch();
+    field.Ex0 = 7;
+    field.period = 0;
+    EXPECT_THROW(field.graph_epoch(), std::invalid_argument);
+    field.Ex0 = 1;
+    field.period = 4;
+    EXPECT_EQ(field.graph_epoch(), original);
 }
 
 TEST(FixOscillatingEfield, LaunchRejectsInvalidSchedules) {

@@ -242,7 +242,9 @@ If two drivers borrow the same field and run in turn, each uses its own
 unit style to convert the shared amplitudes into forces and energy.
 
 This local Python example changes the phase at step 3. The two ions have
-explicit charges in elementary charge units and start at rest.
+explicit charges in elementary charge units and start at rest. Use an
+orthorhombic cell and the same `device` (`"cpu"` by default or `"cuda"`)
+for the field and MD. This schedule uses velocity Verlet without rRESPA.
 
 ```python
 import molpy
@@ -262,8 +264,11 @@ frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(20.)
 frame["atoms"] = atoms
 
-field = FixOscillatingEfield(0.1, -0.05, 0.2, period=0.008, dt=0.001, phase=0.37)
-sim = MD(dt=0.001, units="metal")
+device = "cpu"
+field = FixOscillatingEfield(
+    0.1, -0.05, 0.2, period=0.008, dt=0.001, phase=0.37, device=device
+)
+sim = MD(dt=0.001, units="metal", device=device)
 sim.set_neighbor(NeighborList(3., 0.5))
 sim.set_evaluator(field)
 sim.run(frame, 3)

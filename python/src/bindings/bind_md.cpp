@@ -110,6 +110,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "charging_work.h"
 #include "dfield.h"
+#include "oscillating_efield.h"
 #include "qeq.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
@@ -886,22 +887,8 @@ void bind_md(nb::module_& m) {
                      "Potential energy from stored positions in run units.");
 
     using Wave = cpu::md::FixOscillatingEfield;
-    nb::class_<Wave>(
-        m, "FixOscillatingEfield",
-        "Uniform cosine field on charged atoms in an orthorhombic box. "
-        "Edit amplitudes (run field units), period (run time) or phase "
-        "(radians) between local CPU MD runs. The integrator supplies dt.")
-        .def(nb::init<double, double, double, double, double, double>(),
-             nb::arg("Ex0"), nb::arg("Ey0"), nb::arg("Ez0"), nb::arg("period"),
-             nb::arg("dt"), nb::arg("phase") = 0.)
-        .def_rw("Ex0", &Wave::Ex0)
-        .def_rw("Ey0", &Wave::Ey0)
-        .def_rw("Ez0", &Wave::Ez0)
-        .def_rw("period", &Wave::period)
-        .def_rw("phase", &Wave::phase)
-        .def_ro("dt", &Wave::dt, "Effective timestep in run time units.")
-        .def("set_timestep", &Wave::set_timestep, nb::arg("dt"),
-             "Set a positive timestep when no integrator publishes one.");
+    ATV::python::bind_oscillating_efield<Wave>(m, "FixOscillatingEfield",
+                                               "cpu");
 
     nb::class_<cpu::task::FixEfieldParams>(
         m, "FixEfield",

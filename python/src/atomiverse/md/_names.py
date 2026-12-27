@@ -6,6 +6,7 @@
 from atomiverse._binding import _cpp
 from ._charging_work import ChargingWork as ChargingWork
 from ._dfield import FixDfield as FixDfield
+from ._oscillating_efield import FixOscillatingEfield as FixOscillatingEfield
 from ._qeq import QEq as QEq
 from ._sites import FixWallLJ126 as FixWallLJ126
 from ._sites import FixWallLJ93 as FixWallLJ93
@@ -19,7 +20,6 @@ ElastanceObserver = _cpp.ElastanceObserver
 FixGravity = _cpp.FixGravity
 FixLincs = _cpp.FixLincs
 FixLineForce = _cpp.FixLineForce
-FixOscillatingEfield = _cpp.FixOscillatingEfield
 FixPlaneForce = _cpp.FixPlaneForce
 FixRattle = _cpp.FixRattle
 FixSettle = _cpp.FixSettle

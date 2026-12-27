@@ -8,7 +8,6 @@
 #include "atomiverse/cuda/dynamics/fix_efield.cuh"
 #include "atomiverse/cuda/dynamics/fix_oscillating_efield.cuh"
 
-#include <bit>
 #include <cmath>
 #include <stdexcept>
 #include <type_traits>
@@ -21,7 +20,6 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstdint>
-#include <cstring>
 
 namespace ATV {
 namespace cuda {
@@ -121,12 +119,6 @@ __global__ void efield_subtract_k(const force_t* __restrict__ charge,
     fz[i] -= qi * ez;
 }
 
-std::uint64_t bits_of(double v) {
-    std::uint64_t b = 0;
-    std::memcpy(&b, &v, sizeof b);
-    return b;
-}
-
 template <class Schedule>
 void launch_field(const LaunchContext& ctx, double ex, double ey, double ez,
                   Schedule schedule) {
@@ -162,19 +154,18 @@ void FixOscillatingEfield::set_timestep(double timestep) {
 }
 
 std::uint64_t FixOscillatingEfield::graph_epoch() const {
-    // Rotate between parameters so two sign changes cannot simply cancel.
-    std::uint64_t h = bits_of(Ex0);
-    for (double value : {Ey0, Ez0, period, dt, phase})
-        h = std::rotl(h, 17) * 0x9E3779B97F4A7C15ull ^ bits_of(value);
-    return h;
+    ATV::md::internal::validate_oscillating_field(*this);
+    return amplitude_revision_.observe(Ex0, Ey0, Ez0)
+           + clock_revision_.observe(period, dt, phase);
 }
 
 void FixOscillatingEfield::launch(const LaunchContext& ctx) {
     ATV::md::internal::validate_oscillating_field(*this);
     const bool advanced = ATV::md::internal::field_after_drift(
         ctx.stage, ctx.initializing_forces);
+    const auto& convert = ctx.runtime.units.electric_field;
     launch_field(
-        ctx, field_units_(Ex0), field_units_(Ey0), field_units_(Ez0),
+        ctx, convert(Ex0), convert(Ey0), convert(Ez0),
         Cosine{ctx.initializing_forces ? nullptr : ctx.runtime.device_step,
                ctx.step, advanced, dt, period, phase});
 }

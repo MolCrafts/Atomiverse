@@ -3,8 +3,8 @@
 #pragma once
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
-#include "atomiverse/core/unit_system.h"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 
@@ -41,19 +41,17 @@ class FixOscillatingEfield : public cuda::Potential,
     void set_timestep(double timestep) override;
     bool graph_capturable() const override { return true; }
     /// @brief Identify schedule changes at a run boundary.
-    /// @return Hash of the six captured field parameters.
+    /// @return Generation of the force at the completed step.
     std::uint64_t graph_epoch() const override;
     std::vector<DefaultBinding> default_bindings() const override {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
-    }
-    void build(const BuildContext& ctx) override {
-        field_units_ = ctx.runtime.units.electric_field;
     }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
 
   private:
-    units::Conversion field_units_;
+    mutable ATV::internal::ForceArgumentRevision amplitude_revision_;
+    mutable ATV::internal::ForceArgumentRevision clock_revision_;
 };
 
 } // namespace ATV::cuda::md

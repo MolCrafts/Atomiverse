@@ -77,6 +77,7 @@
 #include "atomiverse/cuda/dynamics/fix_dfield.cuh"
 #include "atomiverse/cuda/dynamics/fix_efield.cuh"
 #include "atomiverse/cuda/dynamics/fix_langevin.cuh"
+#include "atomiverse/cuda/dynamics/fix_oscillating_efield.cuh"
 #include "atomiverse/cuda/dynamics/fix_rattle.cuh"
 #include "atomiverse/cuda/dynamics/fix_shake.cuh"
 #include "atomiverse/cuda/dynamics/fix_spring_self.cuh"
@@ -105,6 +106,7 @@
 #endif
 #include "cuda_perturbation.cuh"
 #include "dfield.h"
+#include "oscillating_efield.h"
 #include "virtual_sites.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
@@ -1021,6 +1023,8 @@ void bind_cuda(nb::module_& m) {
         },
         nb::arg("evaluator"));
     bind_cuda_nemd(m);
+    ATV::python::bind_oscillating_efield<cuda::md::FixOscillatingEfield>(
+        m, "_CudaFixOscillatingEfield", "cuda");
     ATV::python::bind_dfield<cuda::md::FixDfield>(m, "_CudaFixDfield", "cuda");
 #ifndef ATV_GPU_HIP
     ATV::python::bind_qeq<cuda::md::QEq>(m, "_CudaQEq");
@@ -1114,6 +1118,8 @@ void bind_cuda(nb::module_& m) {
             self.requires_charge = true;
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
+    bind_cuda_evaluator<CudaMdHandle, cuda::md::FixOscillatingEfield,
+                        RequiredColumns::Charge>(md);
     ATV::python::bind_units(
         md, [](CudaMdHandle& h) -> cuda::md::MD& { return h.driver; },
         [](const CudaMdHandle& h, const char*) { h.require_configurable(); });

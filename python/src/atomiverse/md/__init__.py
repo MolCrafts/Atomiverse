@@ -679,8 +679,6 @@ class MD:
         """
         if isinstance(component, _cpp.FixGravity) and self.device != "cpu":
             raise ValueError("FixGravity requires local CPU MD")
-        if isinstance(component, _cpp.FixOscillatingEfield) and self.device != "cpu":
-            raise ValueError("FixOscillatingEfield requires local CPU MD")
         method_device = getattr(component, "device", None)
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")

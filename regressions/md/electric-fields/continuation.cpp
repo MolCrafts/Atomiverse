@@ -1,28 +1,46 @@
 /// Moving schedule edits after three steps of the LAMMPS electric field deck.
 #include "field_deck.h"
+#include <cmath>
 #include <iomanip>
+#include <numbers>
 
 #include "atomiverse/core/log.h"
+#ifdef EFIELD_CUDA
+#include "atomiverse/cuda/dynamics/fix_efield.cuh"
+#include "atomiverse/cuda/dynamics/fix_oscillating_efield.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
+#else
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#endif
 
 namespace {
-using Wave = cpu::md::FixOscillatingEfield;
+using namespace ATV;
+#ifdef EFIELD_CUDA
+namespace backend = ATV::cuda;
+#else
+namespace backend = ATV::cpu;
+#endif
+
+using Wave = backend::md::FixOscillatingEfield;
 
 void replay(std::string_view name, md::Phase phase, std::string_view mode) {
     cpu::Frame f(3);
     prepare_ions(f, name);
     Wave field(.1, -.05, .2, .008, .001, .37);
-    cpu::md::VelocityVerlet verlet(.001);
-    cpu::md::MD sim;
+    backend::md::VelocityVerlet verlet(.001);
+    backend::md::MD sim;
     sim.set_units("metal");
-    sim.set_neighbor(cpu::md::NeighborList<>{3., .01});
+#ifndef EFIELD_CUDA
+    sim.set_neighbor(backend::md::NeighborList<>{3., .01});
+#endif
     sim.set_integrator_ref(verlet);
     // Keep the force stage populated even while remounting a post-force bias.
-    sim.set_evaluator(cpu::md::FixEfield{0., 0., 0.});
+    sim.set_evaluator(backend::md::FixEfield{0., 0., 0.});
     auto mount = [&] {
         if (phase == md::Phase::force)
             sim.set_evaluator_ref(field);
@@ -64,7 +82,7 @@ void replay(std::string_view name, md::Phase phase, std::string_view mode) {
     if (all || name == "period")
         field.period = .013;
     if (all || name == "dt")
-        verlet = cpu::md::VelocityVerlet{.002};
+        verlet = backend::md::VelocityVerlet{.002};
     if (mode == "remount")
         mount();
     if (mode == "split") {
@@ -83,10 +101,15 @@ void replay(std::string_view name, md::Phase phase, std::string_view mode) {
         throw std::runtime_error("Stale field timestep");
     const double kick =
         .5 * h * units::from_style("metal").velocity_impulse.scale() / 40.;
-    const double half = v + kick * field.field_x(3);
+    auto field_x = [&](int n) {
+        return field.Ex0
+               * std::cos(2 * std::numbers::pi * n * h / field.period
+                          + field.phase);
+    };
+    const double half = v + kick * field_x(3);
     i = ion_row(f, 1);
     if (!(std::abs(f.span(kAtom_x)[i] - (x + h * half)) <= 1e-12
-          && std::abs(f.span(kAtom_vx)[i] - (half + kick * field.field_x(4)))
+          && std::abs(f.span(kAtom_vx)[i] - (half + kick * field_x(4)))
                  <= 1e-12))
         throw std::runtime_error("Wrong first-kick position or velocity");
     write_state(f, name, 4, mode, true);

@@ -22,6 +22,8 @@
 #include "atomiverse/cuda/component/integrator.cuh"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 
+#include <bit>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -58,6 +60,11 @@ class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider {
     ///        step, the innermost level also drifts.
     bool supports_respa() const override { return true; }
     bool graph_capturable() const override { return true; }
+    /// @brief Identify the timestep captured in both Verlet kicks and drift.
+    /// @return Exact bit pattern of the timestep in run time units.
+    std::uint64_t graph_epoch() const override {
+        return std::bit_cast<std::uint64_t>(dt_);
+    }
     Role role() const override { return 0; }
 
     /// @brief Structural role — the time-step integrator.
