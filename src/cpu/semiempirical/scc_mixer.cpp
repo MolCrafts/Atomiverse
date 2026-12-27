@@ -54,9 +54,13 @@ bool ChargeMixer::pulay_coefficients() {
             B[i * dim + j] = dot;
             scale = std::max(scale, std::abs(dot));
         }
-    if (!(scale > 0.0))
+    if (!(scale > 0.0) || !std::isfinite(scale))
         return false;
     for (std::size_t i = 0; i < m; ++i) {
+        // A common Gram scale changes only the Lagrange multiplier.
+        // Keep small, independent residuals comparable to the unit border.
+        for (std::size_t j = 0; j < m; ++j)
+            B[i * dim + j] /= scale;
         B[i * dim + m] = -1.0;
         B[m * dim + i] = -1.0;
     }
@@ -68,7 +72,7 @@ bool ChargeMixer::pulay_coefficients() {
         for (std::size_t r = col + 1; r < dim; ++r)
             if (std::abs(B[r * dim + col]) > std::abs(B[piv * dim + col]))
                 piv = r;
-        if (std::abs(B[piv * dim + col]) < 1e-14 * std::max(scale, 1.0))
+        if (std::abs(B[piv * dim + col]) < 1e-14)
             return false;
         if (piv != col) {
             for (std::size_t c = 0; c < dim; ++c)

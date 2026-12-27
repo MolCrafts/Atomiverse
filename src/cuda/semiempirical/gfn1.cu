@@ -262,7 +262,7 @@ __global__ void residual(System s, double beta) {
 // discard only the oldest residual on a rank-deficient history.
 __device__ bool coefficients(State& st) {
     int m = st.count;
-    double a[depth + 1][depth + 2] = {}, scale = 1;
+    double a[depth + 1][depth + 2] = {}, scale = 0;
     for (int i = 0; i < m; ++i) {
         for (int j = 0; j < m; ++j) {
             a[i][j] = st.gram[(st.first + i) % depth][(st.first + j) % depth];
@@ -270,13 +270,19 @@ __device__ bool coefficients(State& st) {
         }
         a[m][i] = a[i][m] = -1;
     }
+    // Normalize only the local Gram copy. The ring stores raw dot products.
+    if (!(scale > 0) || !isfinite(scale))
+        return false;
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < m; ++j)
+            a[i][j] /= scale;
     a[m][m + 1] = -1;
     for (int c = 0; c <= m; ++c) {
         int p = c;
         for (int r = c + 1; r <= m; ++r)
             if (fabs(a[r][c]) > fabs(a[p][c]))
                 p = r;
-        if (fabs(a[p][c]) < 1e-14 * scale)
+        if (fabs(a[p][c]) < 1e-14)
             return false;
         for (int j = c; j <= m + 1; ++j) {
             double tmp = a[p][j];
