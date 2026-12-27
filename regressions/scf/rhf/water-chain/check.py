@@ -4,17 +4,16 @@ import json
 import sys
 from pathlib import Path
 
-import molpy
 import numpy as np
-from atomiverse import scf
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
-from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
 
 def check_forces(case, actual, results):
     expected = np.asarray(case["forces_au"])
     waters = case["waters"]
+    if expected.shape != (3 * waters, 3) or not np.isfinite(expected).all():
+        raise ValueError("Invalid reference forces")
     if actual.shape != expected.shape or not np.isfinite(actual).all():
         raise ValueError("Expected finite forces for every atom and axis")
     # Reflection in y fixes every O. Reflection about the midpoint
@@ -25,6 +24,8 @@ def check_forces(case, actual, results):
         if waters % 2:
             center = 3 * (waters // 2)
             zero[center : center + 3, 0] = True
+    if (expected[~zero] == 0).any():
+        raise ValueError("Zero denominator outside a symmetry plane")
     diff = abs(actual - expected)
     relative = diff[~zero] / abs(expected[~zero])
     worst = tuple(np.argwhere(~zero)[relative.argmax()])
@@ -58,6 +59,10 @@ def check_forces(case, actual, results):
 
 
 def check(case, method):
+    import molpy
+    from atomiverse import scf
+    from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
+
     numbers, positions = zip(*case["atoms_angstrom"], strict=True)
     waters = case["waters"]
     frame = molpy.Frame()
@@ -105,6 +110,8 @@ def check(case, method):
 
 
 if __name__ == "__main__":
+    from atomiverse import scf
+
     if sys.argv[1:] not in ([], ["cpu"], ["cuda"]):
         sys.exit("usage: check.py [cpu|cuda]")
     method = scf.CudaRHF if sys.argv[1:] == ["cuda"] else scf.RHF
