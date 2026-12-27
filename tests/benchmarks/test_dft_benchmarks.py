@@ -166,6 +166,12 @@ def test_spherical_gga_family(spec, task, xc, ingredients):
     expected = [("water", 0, 0)]
     if spec is UKS:
         expected = [("h2_plus", 1, 1), ("o2_triplet", 0, 2)]
+        if xc == "PBEsol":
+            expected.append(("water7_oh", 0, 1))
+            chain = item.systems[-1]
+            assert chain.atomic_numbers == [8, 1, 1] * 7 + [8, 1]
+            parent = systems("water_chain16")[0]
+            assert chain.positions_angstrom == parent.positions_angstrom[:23]
     elif task == "forces":
         expected.append(("water_asymmetric", 0, 0))
     assert [(s.id, s.charge, s.spin) for s in item.systems] == expected
@@ -214,6 +220,8 @@ def test_ks_acceptance_system_coverage(spec, task, suffix):
             expected = {"wb97m_water" if spec is RKS else "wb97m_water_cation"}
         elif spec is UKS:
             expected = {"h2_plus", "o2_triplet"}
+            if item.model["xc"] == "PBEsol" and item.model["basis"] == "def2-SVP":
+                expected.add("water7_oh")
         elif task == "energy":
             expected = {"water"}
         elif item.model["basis"] == "def2-SVP":

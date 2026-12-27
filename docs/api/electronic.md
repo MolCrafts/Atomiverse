@@ -7,6 +7,10 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+The [GPW Python example](../tutorial/methods/gpw-uks.md#python-spin-populations)
+sets `GpwDft(..., n_alpha=2, n_beta=1)` and reads the signed per-atom
+`mulliken_spin` in electrons from `last_result` after `forces(frame)`.
+
 For the correlation energy and full singlet spectrum, see the
 [Direct RPA Python example](../tutorial/methods/scf-green-function.md#direct-rpa-in-python).
 
@@ -237,3 +241,4 @@ single dimensionless ⟨S²⟩. On both classes, `spin_contamination()` returns
 ⟨S²⟩ − S(S + 1) for S = |Nα − Nβ|/2. Both calls raise `RuntimeError`
 when the result is unavailable.
 See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestricted-calculation).
+[GFN1 temperature, occupations and energy units](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature)

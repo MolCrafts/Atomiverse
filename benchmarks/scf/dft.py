@@ -373,6 +373,12 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     "diis_start_cycle",
                 ]
             }
+            if row.model["method"] == "UKS" and row.task in {"energy", "forces"}:
+                resolved.update(
+                    n_alpha=kwargs["n_alpha"],
+                    n_beta=kwargs["n_beta"],
+                    spin_square=float(solver.spin_square()),
+                )
             if row.model["method"] == "ROKS":
                 spin_error = float(solver.spin_contamination())
                 if not abs(spin_error) <= 1e-10:
@@ -474,9 +480,34 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     raise ScientificFailure("WB97M requires VV10 disabled")
                 solver.grids.alignment = row.model["alignment"]
                 solver.grids.build(sort_grids=row.model["sort_grids"])
+            spin_state = {}
+            if row.model["method"] == "UKS" and row.task in {"energy", "forces"}:
+                # Observe the physical Fock before and after PySCF's extra cycle
+                # without changing its convergence criterion or rebuilding J/XC.
+                solver.callback = lambda env: spin_state.update(
+                    cycle_gradient_norm=float(env["norm_gorb"]),
+                    cycle_energy_change=float(env["e_tot"] - env["last_hf_e"]),
+                )
+                solver.post_kernel = lambda env: spin_state.update(
+                    final_gradient_norm=float(env["norm_gorb"])
+                )
             energy = float(solver.kernel())
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
+            if spin_state:
+                spin_state.update(
+                    n_alpha=mol.nelec[0],
+                    n_beta=mol.nelec[1],
+                    spin_square=float(solver.spin_square()[0]),
+                    occupations=solver.mo_occ.tolist(),
+                    frontier_hartree=[
+                        {
+                            "homo": float(e[occ > 0].max()) if occ.any() else None,
+                            "lumo": float(e[occ == 0].min()) if not occ.all() else None,
+                        }
+                        for e, occ in zip(solver.mo_energy, solver.mo_occ)
+                    ],
+                )
             observables = {"energy_hartree": energy}
             if row.task in {"forces", "hessian"}:
                 gradient = solver.nuc_grad_method()
@@ -551,6 +582,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     )
                 observables["forces_hartree_per_bohr"] = forces.tolist()
             resolved = {
+                **spin_state,
                 "xc": solver.xc,
                 "grid_level": solver.grids.level,
                 "alignment": solver.grids.alignment,

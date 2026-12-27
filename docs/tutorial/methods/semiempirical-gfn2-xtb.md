@@ -812,9 +812,6 @@ analytical Hessian). Primary ratio is GFN1.
 - **GFN2 tols are loose.** The 150 cm⁻¹ / 1.0 eV/Å² GFN2 tols sit far
   above the measured \(\Delta\omega\le 5.4\) cm⁻¹ / \(0.104\) eV/Å²; the gate
   does not resolve GFN2 \(\omega\) at the GFN1 level.
-- **GFN1 energy kernel hole.** GFN1 \(\lvert\Delta E\rvert=2.767\) meV on
-  this water (CH₄ energy residual 10.2 meV on
-  [`gfn1-xtb-organic`](semiempirical-gfn1-xtb.md#gfn1-xtb-organic)) is
-  kernel/D3/intcut, not a missing Hessian term. It does not move GFN1
-  \(\omega\) past 10 cm⁻¹.
+- For the current GFN1 energy and gradient pins see the
+  [thermal comparison](semiempirical-gfn1-xtb.md#electronic-temperature).
 - No IR intensities.

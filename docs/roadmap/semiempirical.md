@@ -58,7 +58,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB-D3 triclinic cell | ○ | ○ | `d3_periodic` throws unless the box is orthorhombic |
 | SK beyond H/C/N/O | ○ | ○ | mio-1-1 ships P and S; in-tree tables are H/C/N/O and throw |
 | On-site correction | ○ | ○ | DFTB+ `OnSiteCorrection` |
-| Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only |
+| Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only (DFTB+ 26.1 polar water pins for forces and all nine stress entries use mio-1-1). [evidence](../../regressions/semiempirical/dftb2) |
 | Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB2 analytic gradient / stress | ✓ | ○ | Supported molecular/periodic variants; +U derivatives remain unavailable; external multi-k and periodic-stress evidence is limited as above |
 | TD-DFTB | ✓ | ○ | Closed-shell Γ mio excitation energies via DFTB2.td_casida. DFTB+ 26.1 H₄ and H₂O singlets and triplets within 1e-4 eV. Gradients, 3ob and open shells remain open. [evidence](../../regressions/semiempirical/td-dftb) |
@@ -69,7 +69,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | GFN0 | ✓ | ✓ | Isolated closed-shell H/C/N/O with integer occupations. FP64 Evaluate publishes energy and EEQ charges with or without analytic forces. FD Hessian evidence covers CPU only · CPU Python Evaluate replays five xTB 6.8.0 cases. [evidence](../../regressions/semiempirical/gfn0-xtb) |
-| GFN1 | ✓ | ○ | H/C/N/O; analytic G; FD Hessian; integer occ; existing xtb cases pass |
+| GFN1 | ✓ | ◐ | Closed-shell H/C/N/O free energies, analytic forces, occupations and charges compared through CPU and CUDA Evaluate with xtb 6.8.0 at 0, 300, 10000 and 20000 K. CUDA Evaluate uses a resident SCC graph with dense matrices. FP64 energy and each force component agree to 1e-9 relative on all 16 cases, including exact symmetry zeros. CPU coverage also includes integer occupations and a water FD Hessian comparison against xtb 6.7.1. [evidence](../../regressions/semiempirical/gfn1-xtb) |
 | GFN2 | ✓ | ○ | Closed-shell H/C/N/O, integer occupations. Python single_point passes four xtb 6.8.0 energy and full-vector checks, superseding the earlier component-only assessment below. Water FD Hessian checked against xtb 6.7.1. [evidence](../../regressions/semiempirical/gfn2-xtb) Two additional xtb 6.8.0 checks cover energies, charges and signed forces for Gly24 and Gly53 aldehydes. |
 | GFN2 AES (quadrupole) + self-consistent D4 | ✓ | ○ | Joint AES and D4 SCC gradient. All 45 force components within 0.001 eV/Å of xtb 6.8.0 on water, rotated stretched water and nonplanar formamide. [evidence](../../regressions/semiempirical/gfn2-xtb) |
 | IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA, CHNO only. Polar energies, signed forces and isolated NVE trajectories through Python vs xtb 6.8.0. [evidence](../../regressions/semiempirical/ipea-xtb) Python methane Cartesian Hessian and projected frequencies vs xtb 6.8.0 |
