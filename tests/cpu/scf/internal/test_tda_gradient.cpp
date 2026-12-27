@@ -22,7 +22,7 @@ TEST(TdaGradient, CisAdjointDividesByOrbitalGapWithoutInteraction) {
 TEST(CisDerivative, WeightIncludesOrderedTransitionExchange) {
     // One promotion 0 -> 1: change in interaction is J01+K01-J00
     // for a singlet. Off-diagonal quartets have multiplicity two or four.
-    const RealMatrix ground = {{2, 0}, {0, 0}};
+    const xt::xtensor<double, 2> ground = {{2, 0}, {0, 0}};
     const internal::CisDerivative cis{RealMatrix{{-1, 0}, {0, 1}},
                                       RealMatrix{{0, 0}, {1, 0}}};
     EXPECT_DOUBLE_EQ(cis.weight(ground, 0, 0, 0, 0), -1);

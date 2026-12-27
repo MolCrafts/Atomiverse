@@ -124,7 +124,7 @@ std::vector<double> tda_analytic_forces(const Frame& frame,
     const RealMatrix ground = 2.0 * dot(co, xt::transpose(co));
     const RealMatrix total = ground + cis.relaxed;
     const IntegralDerivPack deriv{pack};
-    RealMatrix grad = deriv.dV_nuc;
+    xt::xtensor<double, 2> grad = deriv.dV_nuc;
     for (int a = 0; a < frame.nlocal(); ++a)
         for (int d = 0; d < 3; ++d)
             for (int i = 0; i < n; ++i)

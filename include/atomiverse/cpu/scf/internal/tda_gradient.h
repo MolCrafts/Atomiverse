@@ -29,7 +29,8 @@ struct CisDerivative {
     RealMatrix transition; ///< Cv U Co^T for the unit-normalized root U.
 
     /// Extra coefficient of (ij|kl), averaged over all eight permutations.
-    double weight(const RealMatrix& ground, int i, int j, int k, int l) const {
+    double weight(const xt::xtensor<double, 2>& ground, int i, int j, int k,
+                  int l) const {
         const auto& t = transition;
         const auto& d = relaxed;
         const auto cross = [&](int a, int b, int c, int e) {
