@@ -595,6 +595,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
 
     std::vector<double> roots(static_cast<std::size_t>(nroots), 0.0);
 
+    linalg::RealMatrix projection;
+    int retained = 0;
     for (int cycle = 0; cycle < max_cycle; ++cycle) {
         // Compute missing W = M V
         while (W.size() < V.size()) {
@@ -607,13 +609,25 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         // Project M onto the orthonormal basis, A = Vᵀ W.
         auto A = linalg::RealMatrix::from_shape(
             {static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
-        for (int i = 0; i < m; ++i)
-            for (int j = 0; j < m; ++j)
-                A(i, j) = std::inner_product(V[i].begin(), V[i].end(),
-                                             W[j].begin(), 0.0);
+        for (int i = 0; i < retained; ++i)
+            for (int j = 0; j < retained; ++j)
+                A(i, j) = projection(i, j);
+        // Both borders are needed for a nonsymmetric operator. Traverse
+        // short slices so each basis slice stays hot across dot products.
+        constexpr int slice = 1024;
+        for (int begin = 0; begin < dim; begin += slice) {
+            const int end = std::min(begin + slice, dim);
+            for (int i = 0; i < m; ++i)
+                for (int j = i < retained ? retained : 0; j < m; ++j)
+                    A(i, j) = std::inner_product(
+                        V[i].begin() + begin, V[i].begin() + end,
+                        W[j].begin() + begin, begin ? A(i, j) : 0.0);
+        }
+        projection = std::move(A);
+        retained = m;
         linalg::RealVector wr, wi;
         linalg::RealMatrix vr;
-        linalg::eig_nonsymmetric(A, wr, wi, &vr, api);
+        linalg::eig_nonsymmetric(projection, wr, wi, &vr, api);
 
         // Sort real Ritz pairs
         std::vector<int> idx;
@@ -644,17 +658,14 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             // Ritz vector x = V c
             std::vector<double> x(static_cast<std::size_t>(dim), 0.0);
             std::vector<double> Mx(static_cast<std::size_t>(dim), 0.0);
-            for (int j = 0; j < m; ++j) {
-                const double c = vr(j, k);
-                for (int p = 0; p < dim; ++p) {
-                    x[static_cast<std::size_t>(p)] +=
-                        c
-                        * V[static_cast<std::size_t>(j)]
-                           [static_cast<std::size_t>(p)];
-                    Mx[static_cast<std::size_t>(p)] +=
-                        c
-                        * W[static_cast<std::size_t>(j)]
-                           [static_cast<std::size_t>(p)];
+            for (int begin = 0; begin < dim; begin += slice) {
+                const int end = std::min(begin + slice, dim);
+                for (int j = 0; j < m; ++j) {
+                    const double c = vr(j, k);
+                    for (int p = begin; p < end; ++p) {
+                        x[p] += c * V[j][p];
+                        Mx[p] += c * W[j][p];
+                    }
                 }
             }
             // residual r = Mx - θ x
@@ -696,6 +707,7 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         if (m + static_cast<int>(residuals.size()) > limit) {
             V.clear();
             W.clear();
+            retained = 0; // Ritz rotation changes both V and W.
             for (int r = 0; r < nroots; ++r) {
                 V.push_back(std::move(ritz[r]));
                 W.push_back(std::move(images[r]));

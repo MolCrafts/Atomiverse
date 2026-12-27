@@ -73,6 +73,13 @@ unconverged roots at its default. All energy and residual tolerances stand.
 
 ### Multi-root Davidson restart
 
+When the basis grows from m to m+b columns, the leading m-by-m block
+of Vᵀ M V is unchanged. Compute both new borders independently because
+M is nonsymmetric. This takes D(2mb+b²) products in dimension D and
+O((m+b)²) storage for the projection. A restart rotates the basis and
+invalidates the entire block. Slicing the vectors for cache reuse keeps
+the summation order for each dot product and Ritz vector component.
+
 Residuals cannot reach a symmetry sector absent from the initial guesses.
 Both variants seed the lowest singles diagonals up to half the Davidson
 space, reserving the rest for corrections. The iterative solver refines
