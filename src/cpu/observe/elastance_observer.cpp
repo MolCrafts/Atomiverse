@@ -12,7 +12,7 @@ namespace ATV {
 namespace cpu {
 
 void ElastanceObserver::build(const BuildContext&) {
-    int n = conp_->n_electrode();
+    const int n = conp_->n_electrode();
     if (!conp_->matrix_ready_ || n < 1
         || n > std::numeric_limits<int>::max() / 3)
         throw std::runtime_error("ElastanceObserver requires a built "

@@ -230,6 +230,7 @@ void ConstPotBO::destroy(const DestroyContext&) {
     }
     slab_.reset();
     decltype(site_pairs_){}.swap(site_pairs_);
+    partials_.clear();
     aspc_.reset();
     last_iters_ = 0;
     last_used_predictor_ = false;

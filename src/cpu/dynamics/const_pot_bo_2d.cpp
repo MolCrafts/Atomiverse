@@ -3,6 +3,10 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 extern "C" void dpotrf_(const char*, const int*, double*, const int*, int*);
 extern "C" void dpotrs_(const char*, const int*, const int*, const double*,
                         const int*, double*, const int*, int*);
@@ -61,6 +65,13 @@ void ConstPotBO::prepare_slab_(const Frame& frame) {
                                        frame.box.length(2), 0);
     slab_.emplace(lx_, ly_, alpha_, cutoff_, accuracy_,
                   *std::min_element(eta_vec_.begin(), eta_vec_.end()));
+    int blocks = 1;
+#ifdef _OPENMP
+    blocks = std::min(omp_get_max_threads(), frame.nlocal());
+#endif
+    partials_.resize(blocks);
+    for (auto& p : partials_)
+        p.forces.resize(frame.nlocal());
     positions_.resize(frame.nlocal());
     widths_.resize(frame.nlocal());
     cached_sites_.resize(Q_.size());
@@ -181,31 +192,59 @@ void ConstPotBO::launch_slab_(const LaunchContext& ctx) {
     PairTotals totals;
     auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
          fz = frame.span(kAtom_fz);
-    auto add = [&](int i, int j, const electrodes::internal::SlabPair& p) {
-        double w = qqrd2e_ * q[i] * q[j] * (i == j ? .5 : 1);
-        totals.energy += w * p.value;
-        for (int c = 0; c < 6; ++c)
-            totals.virial.v[c] += w * p.virial[c];
-        if (i != j && ctx.forces_requested) {
-            fx[i] += w * p.force[0];
-            fy[i] += w * p.force[1];
-            fz[i] += w * p.force[2];
-            fx[j] -= w * p.force[0];
-            fy[j] -= w * p.force[1];
-            fz[j] -= w * p.force[2];
+    // Disjoint row stripes with private force buffers avoid atomics on the
+    // electrodes. Point overlap errors are reported outside the OpenMP region.
+    const int blocks = static_cast<int>(partials_.size());
+    bool overlap = false;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(|| : overlap)                               \
+    num_threads(blocks) if (blocks > 1)
+#endif
+    for (int block = 0; block < blocks; ++block) {
+        auto& part = partials_[block];
+        part.energy = 0;
+        part.virial.fill(0);
+        std::fill(part.forces.begin(), part.forces.end(), Kernel::Position{});
+        auto add = [&](int i, int j, const electrodes::internal::SlabPair& p) {
+            double w = qqrd2e_ * q[i] * q[j] * (i == j ? .5 : 1);
+            part.energy += w * p.value;
+            for (int c = 0; c < 6; ++c)
+                part.virial[c] += w * p.virial[c];
+            if (i != j && ctx.forces_requested)
+                for (int c = 0; c < 3; ++c) {
+                    part.forces[i][c] += w * p.force[c];
+                    part.forces[j][c] -= w * p.force[c];
+                }
+        };
+        for (int i = block; i < m; i += blocks)
+            for (int j = 0; j <= i; ++j)
+                add(elec_atoms_[i], elec_atoms_[j],
+                    site_pairs_[size_t(i) * (i + 1) / 2 + j]);
+        try {
+            for (int i = block; i < count; i += blocks)
+                if (!widths_[i])
+                    for (int j = 0; j < count; ++j)
+                        if (widths_[j] || j <= i)
+                            add(i, j,
+                                slab_->pair(positions_[i], positions_[j], 0,
+                                            widths_[j], i == j));
+        } catch (const std::invalid_argument&) {
+            overlap = true;
         }
-    };
-    for (int i = 0; i < m; ++i)
-        for (int j = 0; j <= i; ++j)
-            add(elec_atoms_[i], elec_atoms_[j],
-                site_pairs_[size_t(i) * (i + 1) / 2 + j]);
-    for (int i = 0; i < count; ++i)
-        if (!widths_[i])
-            for (int j = 0; j < count; ++j)
-                if (widths_[j] || j <= i)
-                    add(i, j,
-                        slab_->pair(positions_[i], positions_[j], 0, widths_[j],
-                                    i == j));
+    }
+    if (overlap)
+        throw std::invalid_argument("ConstPotBO: coincident point ions");
+    for (const auto& part : partials_) {
+        totals.energy += part.energy;
+        for (int c = 0; c < 6; ++c)
+            totals.virial.v[c] += part.virial[c];
+        if (ctx.forces_requested)
+            for (int i = 0; i < count; ++i) {
+                fx[i] += part.forces[i][0];
+                fy[i] += part.forces[i][1];
+                fz[i] += part.forces[i][2];
+            }
+    }
     totals.flush_to(ctx);
 }
 } // namespace ATV::cpu::md

@@ -1362,7 +1362,8 @@ void bind_md(nb::module_& m) {
         "End-of-step diagnostics of the registered constant-potential solver.")
         .def(nb::init<BO*>(), nb::arg("solver"), nb::keep_alive<1, 2>())
         .def_prop_ro("last_condition", &Elastance::last_condition,
-                     "Spectral condition of the SPD elastance matrix.")
+                     "Spectral condition of elastance, restricted to neutral "
+                     "modes for slabs.")
         .def_prop_ro("last_capacitance", &Elastance::last_capacitance,
                      "Last integral capacitance [e/V].");
 

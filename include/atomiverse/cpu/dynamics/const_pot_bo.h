@@ -8,7 +8,6 @@
 /// `kAtom_charge`. Not a Driver category and not part of `KSpace*`.
 #pragma once
 
-#include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -20,6 +19,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/dynamics/electrode_rows.h"
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
+#include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 
 namespace ATV {
 namespace cpu {
@@ -148,10 +148,15 @@ class ConstPotBO : public cpu::Component {
 
     std::string name() const override { return "const_pot_bo"; }
 
+    /// @brief The slab contributes all Coulomb forces.
+    /// @return True for the four-argument constructor.
+    bool provides_force() const override { return alpha_ > 0; }
+    /// @brief The slab contributes electrostatic energy.
+    /// @return True for the four-argument constructor.
+    bool provides_energy() const override { return alpha_ > 0; }
+
     /// @brief Declares the mid-step charge rewrite; `launch` posts
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
-    bool provides_force() const override { return alpha_ > 0; }
-    bool provides_energy() const override { return alpha_ > 0; }
     bool updates_owned_charges() const override { return true; }
 
     std::vector<DefaultBinding> default_bindings() const override {
@@ -297,6 +302,12 @@ class ConstPotBO : public cpu::Component {
     std::vector<Kernel::Position> positions_, cached_sites_;
     std::vector<double> widths_;
     std::vector<electrodes::internal::SlabPair> site_pairs_;
+    struct SlabPartial {
+        double energy;
+        std::array<double, 6> virial;
+        std::vector<Kernel::Position> forces;
+    };
+    std::vector<SlabPartial> partials_;
     double lx_ = 0, ly_ = 0;
     void prepare_slab_(const Frame&);
     void refresh_slab_(const Frame&);
