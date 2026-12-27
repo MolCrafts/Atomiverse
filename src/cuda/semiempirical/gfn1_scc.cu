@@ -55,6 +55,21 @@ __global__ void contract(IpeaShells map, int shells, const double* q,
     }
 }
 
+__global__ void prepare_inverse(int n, double* factor, double* x,
+                                const int* info, int* error) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n * n)
+        return;
+    bool diagonal = i % (n + 1) == 0;
+    x[i] = diagonal ? 1. : 0.;
+    // Keep the triangular solve finite after a rejected factorization.
+    if (*info || (diagonal && (!(factor[i] > 0.) || !isfinite(factor[i])))) {
+        factor[i] = x[i];
+        if (diagonal)
+            atomicCAS(error, 0, -2);
+    }
+}
+
 __global__ void add_potential(int n, const int* shell, const double* v,
                               const double* overlap, const double* h0,
                               double* h) {
@@ -80,6 +95,26 @@ Gfn1Scc::Gfn1Scc(int atoms, int orbitals, IpeaShells ipea)
         throw std::invalid_argument(
             "GFN1: inconsistent H/C/N/O basis dimensions");
     shells_ = ipea.count ? ipea.count : 2 * atoms;
+}
+
+void Gfn1Scc::orthogonalize(cusolverDnHandle_t solver, cublasHandle_t blas,
+                            const double* overlap, double* factor,
+                            double** batch, double* x, int* info, int* error,
+                            cudaStream_t stream) const {
+    ATV_CUDA_CHECK(cudaMemcpyAsync(factor, overlap, sizeof(double) * n_ * n_,
+                                   cudaMemcpyDeviceToDevice, stream));
+    if (cusolverDnDpotrfBatched(solver, CUBLAS_FILL_MODE_LOWER, n_, batch, n_,
+                                info, 1)
+        != CUSOLVER_STATUS_SUCCESS)
+        throw std::runtime_error("SCC: overlap factorization failed");
+    prepare_inverse<<<grid_size(n_ * n_), kDefaultBlock, 0, stream>>>(
+        n_, factor, x, info, error);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    constexpr double one = 1;
+    if (cublasDtrsm(blas, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
+                    CUBLAS_DIAG_NON_UNIT, n_, n_, &one, factor, n_, x, n_)
+        != CUBLAS_STATUS_SUCCESS)
+        throw std::runtime_error("SCC: overlap triangular solve failed");
 }
 
 void Gfn1Scc::hamiltonian(const double* q, const double* gamma,

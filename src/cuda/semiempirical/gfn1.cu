@@ -270,15 +270,6 @@ __global__ void dispersion(System s) {
         atomicAdd(&s.state->nuclear, total[3] + s.g.repulsion[i]);
     }
 }
-__global__ void inverse_root(System s, const double* u, double* scaled) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= s.n * s.n)
-        return;
-    double x = s.eps[i / s.n];
-    if (!(x > 0) || !isfinite(x))
-        atomicCAS(&s.state->error, 0, -2);
-    scaled[i] = x > 0 ? u[i] / sqrt(x) : 0;
-}
 // Accumulate the new Gram row while the shell residual is in registers.
 // Each block contributes one partial per live history entry.
 constexpr int shell_threads = 64;
@@ -611,10 +602,14 @@ struct internal::Gfn1Workspace {
     std::optional<internal::Gfn1Filling> filling;
     std::optional<internal::Gfn1Scc> scc;
     cublasHandle_t blas{};
+    cusolverDnHandle_t solver{};
+    double** factor_batch;
     SccDriver loop;
     int* info;
     double *u, *x, *h, *tmp, *p, *w, *c, *orth, *scratch;
     ~Gfn1Workspace() {
+        if (solver)
+            cusolverDnDestroy(solver);
         if (blas)
             cublasDestroy(blas);
         for (auto ptr : allocations)
@@ -824,6 +819,10 @@ struct internal::Gfn1Workspace {
         // GEMM its scratch before capture, including for split-K reductions.
         constexpr size_t blas_bytes = 4 << 20;
         check(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
+        if (cusolverDnCreate(&solver) != CUSOLVER_STATUS_SUCCESS
+            || cusolverDnSetStream(solver, stream) != CUSOLVER_STATUS_SUCCESS)
+            throw std::runtime_error("SCC: cannot initialize overlap solver");
+        factor_batch = allocate(1, &u);
         eigen.build(n, u, s.eps, stream);
         using Phase = ATV::scc::Phase;
         loop.on(Phase::shift).add(SccStage{"scc_shift", [this, stream] {
@@ -887,10 +886,9 @@ struct internal::Gfn1Workspace {
         s.g.update(s.atoms, s.n, stream);
         reference_weights<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
         dispersion<false><<<s.atoms, kDefaultBlock, 0, stream>>>(s);
-        eigen.launch(s.n, s.g.overlap, u, s.eps, stream, info, &s.state->error);
-        inverse_root<<<grid_size(s.n * s.n), kDefaultBlock, 0, stream>>>(s, u,
-                                                                         tmp);
-        product(tmp, u, x, CUBLAS_OP_N, CUBLAS_OP_T);
+        // Reuse the orbital buffer for L until the first SCC diagonalization.
+        scc->orthogonalize(solver, blas, s.g.overlap, u, factor_batch, x, info,
+                           &s.state->error, stream);
         loop.solve(stream);
         if (!s.g.ipea.count)
             scc->electronic_energy(

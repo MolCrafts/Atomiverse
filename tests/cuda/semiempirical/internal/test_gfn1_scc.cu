@@ -17,6 +17,8 @@ class Gfn1Scc : public ::testing::Test {
         double h0[16] = {-1, 0.5, 0, 0, 0.5};
         double p[16] = {1, 0.25, 0, 0, 0.25};
         double entropy = 2;
+        double* batch;
+        int info, error;
         double v[2], h[16], charge, energy, free_energy;
     } host{}, *d = nullptr;
     void SetUp() override {
@@ -24,6 +26,7 @@ class Gfn1Scc : public ::testing::Test {
         host.h0[15] = -0.5;
         host.p[15] = 0.75;
         ASSERT_EQ(cudaMalloc(&d, sizeof(Data)), cudaSuccess);
+        host.batch = d->h;
         ASSERT_EQ(cudaMemcpy(d, &host, sizeof(Data), cudaMemcpyHostToDevice),
                   cudaSuccess);
     }
@@ -34,6 +37,37 @@ TEST_F(Gfn1Scc, ConstructorRejectsInconsistentShellCounts) {
     EXPECT_THROW(Scc(2, 2), std::invalid_argument);
     EXPECT_THROW(Scc(1, 3), std::invalid_argument);
     EXPECT_THROW(Scc(1, 6), std::invalid_argument);
+}
+
+TEST_F(Gfn1Scc, OrthogonalizeProducesMetricIdentityAndRetainsFailure) {
+    cusolverDnHandle_t solver;
+    cublasHandle_t blas;
+    ASSERT_EQ(cusolverDnCreate(&solver), CUSOLVER_STATUS_SUCCESS);
+    ASSERT_EQ(cublasCreate(&blas), CUBLAS_STATUS_SUCCESS);
+    for (double coupling : {0.25, 1., 0.25}) {
+        host.s[1] = host.s[4] = coupling;
+        ASSERT_EQ(cudaMemcpy(d, &host, sizeof(Data), cudaMemcpyHostToDevice),
+                  cudaSuccess);
+        Scc(1, 4).orthogonalize(solver, blas, d->s, d->h, &d->batch, d->p,
+                                &d->info, &d->error, nullptr);
+        int previous = host.error;
+        ASSERT_EQ(cudaMemcpy(&host, d, sizeof(Data), cudaMemcpyDeviceToHost),
+                  cudaSuccess);
+        EXPECT_EQ(host.error, coupling == 1. ? -2 : previous);
+        if (coupling == 1.)
+            continue;
+        for (int i = 0; i < 4; ++i)
+            for (int j = 0; j < 4; ++j) {
+                double dot = 0;
+                for (int k = 0; k < 4; ++k)
+                    for (int l = 0; l < 4; ++l)
+                        dot += host.p[4 * i + k] * host.s[4 * l + k]
+                               * host.p[4 * j + l];
+                EXPECT_NEAR(dot, i == j ? 1. : 0., 1e-14);
+            }
+    }
+    cublasDestroy(blas);
+    cusolverDnDestroy(solver);
 }
 
 TEST_F(Gfn1Scc, HamiltonianAppliesAtomicCubicShiftToBothShells) {
