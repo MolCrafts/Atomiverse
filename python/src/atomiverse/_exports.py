@@ -209,6 +209,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "set_units": ("atomiverse.md", "set_units", "Driver::set_units default"),
     "single_point": ("atomiverse.driver", "single_point", "cpu::single_point"),
     "SoftCorePerturbation": ("atomiverse.perturbation", "SoftCorePerturbation", "two cpu::Evaluate endpoints"),
+    "SpeciesDensityProfile": ("atomiverse.md", "SpeciesDensityProfile", "cpu::SpeciesDensityProfile"),
     "Stability": ("atomiverse.scf", "Stability", "cpu::scf::Stability<RHF>"),
     "StabilityResult": ("atomiverse.scf", "StabilityResult", "cpu::scf::StabilityResult"),
     "StateTransitions": ("atomiverse.montecarlo", "StateTransitions", "cpu::mc::StateTransitions"),

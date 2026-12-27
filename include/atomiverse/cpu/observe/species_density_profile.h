@@ -16,6 +16,8 @@
 /// al., JPCC 115, 16613 (2011) (graphite + CG IL interfacial profiles).
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -37,13 +39,13 @@ namespace cpu {
 class SpeciesDensityProfile : public Observer {
   public:
     /// @brief Construct a planar per-species density-profile observer.
-    /// @param species_types Atom type ids, one entry per species; must be
+    /// @param species_types Atom type ids, distinct, one entry per species; must be
     ///        non-empty (e.g. `{cation_type, anion_type}`).
     /// @param n_bins Number of bins along \(z\) (must be \(> 0\)).
     /// @param z_min Left edge of the binning window [Å].
     /// @param z_max Right edge of the binning window [Å] (\(> z_{\min}\)).
-    /// @throws std::invalid_argument on empty type list, non-positive bin
-    ///         count, or an inverted/empty window.
+    /// @throws std::invalid_argument on empty or duplicate type list, non-positive bin
+    ///         count, or a nonfinite or nonpositive bin width.
     SpeciesDensityProfile(std::vector<int> species_types, int n_bins,
                           double z_min, double z_max)
         : types_(std::move(species_types)), n_bins_(n_bins), z_min_(z_min),
@@ -54,10 +56,16 @@ class SpeciesDensityProfile : public Observer {
         if (n_bins_ <= 0)
             throw std::invalid_argument(
                 "SpeciesDensityProfile: n_bins must be > 0");
-        if (!(z_max_ > z_min_))
-            throw std::invalid_argument(
-                "SpeciesDensityProfile: z_max must be > z_min");
+        for (auto it = types_.begin(); it != types_.end(); ++it)
+            if (std::find(types_.begin(), it, *it) != it)
+                throw std::invalid_argument(
+                    "SpeciesDensityProfile: species types must be distinct");
         dz_ = (z_max_ - z_min_) / static_cast<double>(n_bins_);
+        if (!(dz_ > 0) || !std::isfinite(dz_))
+            throw std::invalid_argument(
+                "SpeciesDensityProfile: need finite z_min < z_max and positive "
+                "finite bin width");
+        counts_.assign(types_.size(), 0);
         const std::size_t cells =
             types_.size() * static_cast<std::size_t>(n_bins_);
         density_.assign(cells, 0.0);
@@ -97,6 +105,8 @@ class SpeciesDensityProfile : public Observer {
     /// @param i Bin index in \([0, n_{\mathrm{bins}})\).
     /// @return \(z_i = z_{\min} + (i+\tfrac12)\Delta z\).
     double z_center(int i) const {
+        if (i < 0 || i >= n_bins_)
+            throw std::out_of_range("SpeciesDensityProfile: bin out of range");
         return z_min_ + (static_cast<double>(i) + 0.5) * dz_;
     }
 
