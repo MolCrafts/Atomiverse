@@ -15,7 +15,7 @@ root = Path(__file__).resolve().parents[3]
 sys.path.extend(
     map(str, [root / "regressions/multiscale/qmmm", root / "tools/openmm_oracle"])
 )
-from compare_mechanical import DECK, evaluate  # noqa: E402
+from compare_mechanical import AU, DECK, EV, HA, evaluate  # noqa: E402
 from pin_qmmm_mechanical import cross_context  # noqa: E402
 
 water = np.array(DECK["xyz_A"][:3])
@@ -64,6 +64,9 @@ print(
             platform="CPU",
             basis="STO-3G",
             conv_tol=1e-12,
+            gradient_tol=1e-6,
+            density_check=False,
+            openmm_precision="CPU mixed",
             geometries=len(frames),
         )
     )
@@ -72,10 +75,12 @@ times = {"cpu": [], "oracle": []}
 for _ in range(5):
     for backend in times:
         cycles = []
+        totals = []
         start = perf_counter()
         for row in frames:
             if backend == "cpu":
-                cycles.append(evaluate(row, True, True, deck, budget=0)[-1])
+                _, forces, energy, _, count = evaluate(row, True, True, deck, budget=0)
+                cycles.append(count)
             else:
                 r = row["xyz_A"]
                 cap = (1 - g) * r[0] + g * r[n]
@@ -88,14 +93,30 @@ for _ in range(5):
                 mf.conv_tol = 1e-12
                 mf.kernel()
                 assert mf.converged
-                mf.nuc_grad_method().kernel()
+                qm_force = -mf.nuc_grad_method().kernel() * AU
                 cycles.append(mf.cycles)
                 ctx.setPositions(r / 10)
-                ctx.getState(energy=True, forces=True)
+                state = ctx.getState(energy=True, forces=True)
+                kj = openmm.unit.kilojoule_per_mole
+                energy = (
+                    mf.e_tot * HA + state.getPotentialEnergy().value_in_unit(kj) / EV
+                )
+                forces = state.getForces(asNumpy=True).value_in_unit(
+                    kj / openmm.unit.nanometer
+                ) / (10 * EV)
+                forces[:n] += qm_force[:n]
+                forces[0] += (1 - g) * qm_force[n]
+                forces[n] += g * qm_force[n]
+            totals.append((energy, float(np.max(abs(forces)))))
         times[backend].append(perf_counter() - start)
         print(
             json.dumps(
-                dict(backend=backend, cycles=cycles, seconds=times[backend][-1])
+                dict(
+                    backend=backend,
+                    cycles=cycles,
+                    energy_maxforce=totals,
+                    seconds=times[backend][-1],
+                )
             ),
             flush=True,
         )
