@@ -408,6 +408,8 @@ TEST(NativeIntegrals, ElectronicPotentialMatchesFullNuclearBlocksThroughG) {
     std::vector<std::array<double, 3>> probes(17);
     for (std::size_t i = 0; i < probes.size(); ++i)
         probes[i] = {0.24 * i, -0.12 * i, 0.07 * i};
+    // Include whole SIMD batches beyond the large-argument Boys cutoff.
+    probes.insert(probes.end(), 16, {5.0, -1.0, 0.5});
     const auto actual =
         scf::internal::electronic_potential(shells, density, nullptr, probes);
     ASSERT_EQ(actual.size(), probes.size());

@@ -1408,10 +1408,15 @@ using Batch = xsimd::batch<double>;
 void probe_boys(int order, Batch x, Batch* f) {
     if (xsimd::all(x >= Batch(order + 0.5))) {
         const Batch inv = Batch(0.5) / x;
-        f[0] = Batch(0.5) * xsimd::sqrt(Batch(units::pi) / x)
-               * xsimd::erf(xsimd::sqrt(x));
+        // Extending the Boys integral to infinity omits a relative tail
+        // Q(m + 1/2, x) <= Q(8.5, 64) < 5e-19 for every supported order.
+        static_assert(max_order <= 8);
+        const bool far = xsimd::all(x >= Batch(64.0));
+        f[0] = Batch(0.5) * xsimd::sqrt(Batch(units::pi) / x);
+        if (!far)
+            f[0] *= xsimd::erf(xsimd::sqrt(x));
         if (order) {
-            const Batch ex = xsimd::exp(-x);
+            const Batch ex = far ? Batch(0.0) : xsimd::exp(-x);
             for (int m = 0; m < order; ++m)
                 f[m + 1] = (Batch(2 * m + 1) * f[m] - ex) * inv;
         }
