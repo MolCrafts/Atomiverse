@@ -1,14 +1,26 @@
-/// @file cpu/observe/internal/lowdin.h
-/// @brief Löwdin charges for callers that know the resolved ECP family.
 #pragma once
 
-#include <string_view>
-
 #include "atomiverse/cpu/observe/lowdin.h"
+#include "atomiverse/cpu/scf/basis_data/basis_table.h"
 
 namespace ATV::cpu::internal {
 
-std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs,
-                                  const Frame& frame, std::string_view ecp);
+// One fixed determinant. Retain the metric with the solve, never Frame data.
+// Rebuild the AO-to-atom map for every observation.
+class LowdinAnalysis {
+  public:
+    explicit LowdinAnalysis(
+        const scf::MeanFieldOutputs& outputs,
+        const std::vector<scf::basis_data::AtomEcp>* ecp = nullptr);
+    std::vector<double> charge(const Frame& frame) const;
+    std::vector<double> spin(const Frame& frame) const;
+
+  private:
+    scf::MeanFieldOutputs outputs;
+    const std::vector<scf::basis_data::AtomEcp>* table;
+    scf::RealMatrix transform_;
+    std::vector<double> populations(const Frame& frame,
+                                    const scf::RealMatrix& density) const;
+};
 
 } // namespace ATV::cpu::internal
