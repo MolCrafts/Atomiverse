@@ -556,7 +556,7 @@ static void setup_pw_problem_impl(
     if (rank0)
         ATV_DEBUG("[pw]   V_loc(G=0)={}", ws.V_loc_G[0].real());
 
-    // gv0 is the density sphere (4*ecut) and its dimensions already cover
+    // gv0 is the density sphere (at least 4*ecut) and its dimensions already cover
     // every density Fourier index. They also avoid aliasing G-G' between
     // retained wavefunctions; a second doubling only oversamples the XC grid.
     ws.fft_nx = gv0.nx;

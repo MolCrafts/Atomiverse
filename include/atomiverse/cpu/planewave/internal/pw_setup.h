@@ -65,7 +65,7 @@ struct PWStrainReference {
 /// the independent PWWorkspace owns all writable SCF buffers.
 struct PWSetup {
     PWIons ions;
-    GVectorList gv0; ///< Γ-centred density sphere at four times the PW cutoff.
+    GVectorList gv0; ///< Γ-centred density sphere at the resolved cutoff.
     std::vector<std::complex<AccReal>> V_loc_G;
     PWKMesh mesh;
     int n_bands = 0;

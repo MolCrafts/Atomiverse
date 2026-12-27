@@ -11,8 +11,16 @@ from benchmarks.periodic.pw_python import ROOT, catalogue, compare, solve
 if __name__ == "__main__":
     (base,) = (pair for pair in catalogue() if pair[0].id == "pw.si2-rks.pbesol")
     pins = ROOT / "regressions/pw/density-cutoff/pins.jsonl"
-    for line in pins.read_text().splitlines():
-        pin = json.loads(line)
+    records = [json.loads(line) for line in pins.read_text().splitlines()]
+    if [pin["case"] for pin in records] != [
+        "default",
+        "explicit",
+        "dense",
+        "skew",
+        "automatic",
+    ]:
+        raise ValueError("Incomplete QE density cutoff pins")
+    for pin in records:
         row, system = base
         if pin["case"] == "skew":
             cell = np.array(row.model["cell_vectors_angstrom"], dtype=float)

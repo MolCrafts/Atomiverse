@@ -117,7 +117,7 @@ atoms.insert("z", np.array([1.1, 2.1]))
 frame["atoms"] = atoms
 
 si = UpfPseudopotential("regressions/pw/nlcc/Si.upf")
-pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE")
+pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE", ecutrho_ry=72)
 pw.fft_grid = [48] * 3
 pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-9, 250
 pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 3
@@ -128,6 +128,12 @@ stress = pw.stress(frame)
 print(pw.last_result.energy_ha, pw.last_result.e_entropy / 2)
 print(forces, stress)
 ```
+
+Here the 12 Ry orbital basis stays fixed while the density cutoff rises
+from the default 48 Ry to 72 Ry. To check density convergence, vary
+`ecutrho_ry` and compare the forces and stress. An explicit `fft_grid`
+must fit the new density sphere on every axis. Omit the grid assignment
+to let PW size the mesh and pad the XC quadrature automatically.
 
 The first line gives the free energy and its −TS contribution in Hartree.
 Keep the same method and geometry for both derivatives to reuse the SCF
