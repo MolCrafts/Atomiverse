@@ -75,9 +75,8 @@ struct CasscfCycle {
     /// @return Spin-summed AO density in electrons.
     xt::xtensor<double, 2> ao_density();
 
-    /// @brief max |g_pq| from the last `gradient` [Hartree].
-    /// @return Orbital-gradient residual. A large sentinel before the
-    ///         first gradient, so a missed stage does not look converged.
+    /// @brief Orbital residual after `gradient` [Hartree].
+    /// @return max |g_pq| without weights, or the packed Fock norm with weights.
     double residual() const {
         return weights.empty() ? gmax : orbital_gradient_norm;
     }

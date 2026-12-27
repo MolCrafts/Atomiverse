@@ -159,9 +159,10 @@ The objective is \(\bar E=\sum_r w_r E_r\). The same weights combine
 the individual density matrices. `e_casscf` and the Frame energy report
 the weighted total in Hartree and Frame units respectively. `e_corr` is
 the weighted total minus RHF in Hartree. `density` includes the common core.
-The weighted overload defaults to 500 macroiterations and a packed
-antisymmetric Fock norm below 1e-8 Ha. It also requires an energy change
-below 1e-12 Ha and density change below three times the orbital tolerance.
+The weighted overload defaults to `max_macro=500` and `orb_tol=1e-8` Ha.
+When there are nonredundant orbital rotations, convergence also requires
+an energy change below 1e-12 Ha and a density change below three times
+the orbital tolerance.
 The optimizer retries uphill steps with a smaller rotation. Omitting
 `weights` keeps the single-state algorithm and its original defaults.
 
@@ -169,10 +170,16 @@ The optimizer retries uphill steps with a smaller rotation. Omitting
 
 `cpu::scf::CASSCF<RHF>` is `cpu::Driver<mc::Phase>`, the same preset shape as
 `cpu::md::MD`. The constructor mounts `rotate`, `casci`, `gradient`, and
-`check` with `on(phase).add`. max |g| is published on
-`ConvergenceMetrics::residual`. `OrbitalGradientConverged` decides. The method
-does not assign convergence. `ncas`, `nelecas`, `orb_tol`, and `max_macro` are
-constructor arguments and are const after construction.
+`check` with `on(phase).add`. `OrbitalGradientConverged` requires
+`ConvergenceMetrics::residual` to be below `orb_tol` in Hartree.
+
+- Without `weights`, the residual is the largest absolute orbital gradient
+  component, \(\max_{pq}|g_{pq}|\), where \(g_{pq}=2(F_{pq}-F_{qp})\).
+- With `weights`, the residual is `orbital_gradient_norm`, the Euclidean norm
+  of the packed antisymmetric generalized Fock matrix \(F-F^T\). Each
+  nonredundant orbital pair contributes once.
+
+`ncas`, `nelecas`, `orb_tol`, and `max_macro` are fixed at construction.
 For active spaces with multiple electrons of the same spin, the orbital
 gradient includes both orderings of each electron pair in the two-electron
 density matrix. This affects CASSCF orbital optimization and the NEVPT2
