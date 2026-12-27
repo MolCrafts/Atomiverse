@@ -44,8 +44,14 @@ class PairZBL final : public Potential, public NeighborConsumer {
     void launch(const LaunchContext& ctx) override;
 
   private:
+    struct Interval {
+        double center_sq, inverse_sq;
+        std::array<double, 10> energy;
+    };
+    std::vector<Interval> intervals_;
     struct Entry {
         double scale, inverse_length, a, b, c;
+        int offset = -1;
     };
     static constexpr int stride = 119;
     double inner_, cutoff_;

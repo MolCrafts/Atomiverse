@@ -1,6 +1,5 @@
 // LAMMPS stable_22Jul2025 pair_zbl.cpp (set_coeff, compute) and pair_zbl_const.h.
 #include "atomiverse/cpu/potentials/pair_zbl.h"
-#include <atomic>
 #include <cmath>
 #include <stdexcept>
 
@@ -19,24 +18,8 @@ constexpr double decay[] = {0.20162, 0.40290, 0.94229, 3.19980};
 // interaction to the run's Coulomb scale after cancellation.
 constexpr double metal_scale = 14.399645;
 
-// Universal screening phi(x), x = r/a. Centering each interval bounds
-// |decay * dx| by 0.05. Even the derivative remainder is below 6e-18
-// relative before rounding. Use direct exponentials beyond the table.
+constexpr int bins = 1024;
 struct Screening {
-    static constexpr int bins = 32;
-    std::array<std::array<double, 10>, 64 * bins> coefficients{};
-    Screening() {
-        for (size_t i = 0; i < coefficients.size(); ++i) {
-            const double center = (i + 0.5) / bins;
-            for (int m = 0; m < 4; ++m) {
-                double term = weights[m] * std::exp(-decay[m] * center);
-                for (int n = 0; n < 10; ++n) {
-                    coefficients[i][n] += term;
-                    term *= -decay[m] / (n + 1);
-                }
-            }
-        }
-    }
     struct Derivatives {
         double value, slope, first_moment, second_moment;
     };
@@ -54,25 +37,7 @@ struct Screening {
         }
         return {value, slope, first, second};
     }
-    std::pair<double, double> value_and_slope(double r, double inv,
-                                              bool endpoint) const {
-        const double x = r * inv;
-        if (endpoint || x >= 64) {
-            const auto d = direct(r, inv);
-            return {d.value, d.slope};
-        }
-        const int i = static_cast<int>(x * bins);
-        const double dx = x - (i + 0.5) / bins;
-        const auto& c = coefficients[i];
-        double value = c[9], slope = 0;
-        for (int n = 8; n >= 0; --n) {
-            slope = std::fma(slope, dx, value);
-            value = std::fma(value, dx, c[n]);
-        }
-        return {value, slope * inv};
-    }
 };
-const Screening screening;
 } // namespace
 PairZBL::PairZBL(double inner, double outer) : inner_(inner), cutoff_(outer) {
     if (!(inner > 0 && inner < outer && std::isfinite(outer * outer)))
@@ -92,6 +57,15 @@ void PairZBL::build(const BuildContext& ctx) {
     const double r = cutoff_, h = r - inner_;
     // Include every possible incoming species after domain migration.
     table_.resize(stride * stride);
+    intervals_.clear();
+    bool present[stride]{};
+    if (ctx.frame.has(kAtom_atomic_number.block, kAtom_atomic_number.key)) {
+        const auto z = ctx.frame.span(kAtom_atomic_number);
+        for (int i = 0; i < ctx.frame.nlocal(); ++i)
+            if (z[i] > 0 && z[i] < stride)
+                present[z[i]] = true;
+    }
+    const double width = r * r / bins;
     double powers[stride];
     for (int i = 1; i < stride; ++i)
         powers[i] = std::pow(i, 0.23);
@@ -107,13 +81,69 @@ void PairZBL::build(const BuildContext& ctx) {
                               * (s.second_moment + 2 * s.first_moment * q
                                  + 2 * s.value * q * q)
                               * q;
-            const Entry e{k, inv, (-3 * d + h * dd) / (h * h),
-                          (2 * d - h * dd) / (h * h * h),
-                          -v + (h / 2) * d - (h * h / 12) * dd};
+            Entry e{k, inv, (-3 * d + h * dd) / (h * h),
+                    (2 * d - h * dd) / (h * h * h),
+                    -v + (h / 2) * d - (h * h / 12) * dd};
             if (!std::isfinite(e.a) || !std::isfinite(e.b)
                 || !std::isfinite(e.c))
                 throw std::invalid_argument(
                     "zbl switch cannot be represented for these radii");
+            if (present[i] && present[j] && inv * r <= 64
+                && std::isfinite(1 / width)) {
+                e.offset = static_cast<int>(intervals_.size());
+                intervals_.resize(intervals_.size() + bins);
+                // Expand in u = (r² - y)/y. Avoid the pole, the bin
+                // containing the switch onset and the cancelling endpoint.
+                for (int b = 64; b < bins; ++b) {
+                    if ((b + 1) * width > (r - h / 64) * (r - h / 64))
+                        break;
+                    if (b * width <= inner_ * inner_
+                        && (b + 1) * width >= inner_ * inner_)
+                        continue;
+                    auto& bin = intervals_[e.offset + b];
+                    const double y = (b + 0.5) * width, radius = std::sqrt(y);
+                    bin.center_sq = y;
+                    bin.inverse_sq = 1 / y;
+                    auto& c = bin.energy;
+                    // Each screened Coulomb term satisfies
+                    // 4(1+u) f'' + 6 f' = (lambda * radius)^2 f.
+                    for (int m = 0; m < 4; ++m) {
+                        const double l = decay[m] * inv * radius;
+                        double prev = k * weights[m] * std::exp(-l) / radius;
+                        double cur = -0.5 * (1 + l) * prev;
+                        c[0] += prev;
+                        c[1] += cur;
+                        for (int n = 2; n < 10; ++n) {
+                            const double next =
+                                (l * l * prev - (n - 1) * (4 * n - 2) * cur)
+                                / (4 * n * (n - 1));
+                            c[n] += next;
+                            prev = cur;
+                            cur = next;
+                        }
+                    }
+                    c[0] += e.c;
+                    if (radius <= inner_)
+                        continue;
+                    const double t = radius - inner_;
+                    c[0] += t * t * t * (e.a / 3 + t * (e.b / 4));
+                    // Integrate y/2 times (A t² + B t³)/r using
+                    // the binomial series for r and 1/r.
+                    double root = radius, reciprocal = 1 / radius;
+                    for (int n = 0; n < 9; ++n) {
+                        const double slope =
+                            n == 0
+                                ? t * t * (e.a + t * e.b) / radius
+                                : (n == 1 ? e.b * y : 0)
+                                      + (e.a - 3 * inner_ * e.b) * root
+                                      + inner_ * inner_ * (e.a - inner_ * e.b)
+                                            * reciprocal;
+                        c[n + 1] += 0.5 * y * slope / (n + 1);
+                        root *= (0.5 - n) / (n + 1);
+                        reciprocal *= (-0.5 - n) / (n + 1);
+                    }
+                }
+            }
             table_[i * stride + j] = table_[j * stride + i] = e;
         }
 }
@@ -124,22 +154,36 @@ void PairZBL::launch(const LaunchContext& ctx) {
         if (z[i] <= 0 || z[i] >= stride)
             throw std::invalid_argument(
                 "zbl requires atoms.atomic_number in 1..118");
-    std::atomic<bool> singular{false};
     struct Kernel {
-        const StorageReal *x, *y, *height;
-        std::atomic<bool>& singular;
         const Entry* table;
         const int* z;
-        double inner, rc2, direct_from, conversion;
+        const Interval* intervals;
+        double inner, rc2, index_scale, conversion;
         double cutoff_sq() const { return rc2; }
         const Entry* row(int i) const { return table + stride * z[i]; }
         bool singular_at_zero(int, int) const { return true; }
         md::PairTerm operator()(const Entry* row, const md::PairSite& p,
                                 const md::PairChunk&) const {
             const auto& e = row[z[p.j]];
+            if (e.offset >= 0) {
+                const auto& bin =
+                    intervals[e.offset
+                              + std::min(bins - 1,
+                                         static_cast<int>(p.r2 * index_scale))];
+                if (bin.inverse_sq != 0) {
+                    const double u = (p.r2 - bin.center_sq) * bin.inverse_sq;
+                    double value = bin.energy[9], slope = 0;
+                    for (int n = 8; n >= 0; --n) {
+                        slope = std::fma(slope, u, value);
+                        value = std::fma(value, u, bin.energy[n]);
+                    }
+                    return {-2 * bin.inverse_sq * slope * conversion,
+                            value * conversion};
+                }
+            }
             const double r = std::sqrt(p.r2), q = 1 / r;
-            const auto [s0, slope] = screening.value_and_slope(
-                r, e.inverse_length, r >= direct_from);
+            const auto s = Screening::direct(r, e.inverse_length);
+            const double s0 = s.value, slope = s.slope;
             const double t = std::max(0., r - inner);
             const double derivative =
                 e.scale * (slope - s0 * q) * q + t * t * (e.a + t * e.b);
@@ -147,73 +191,20 @@ void PairZBL::launch(const LaunchContext& ctx) {
                 e.scale * s0 * q + e.c + t * t * t * (e.a / 3 + (e.b / 4) * t);
             return {-q * derivative * conversion, energy * conversion};
         }
-        // LAMMPS PairZBL::compute tests the cutoff and scatters in one
-        // pass. Keep PairLoop's row partition and thread-local force rows.
-        void walk(const md::PairRows& list, int begin, int end,
-                  md::ForceRows out, md::PairAcc& acc, bool forces,
-                  bool virial) const {
-            for (int ii = begin; ii < end; ++ii) {
-                const int i = list.ilist[ii];
-                const auto* ri = row(i);
-                const double xi = x[i], yi = y[i], zi = height[i];
-                double fx = 0, fy = 0, fz = 0;
-                const int off = list.firstneigh[i];
-                for (int k = 0; k < list.numneigh[i]; ++k) {
-                    const int j = list.neighbors[off + k];
-                    const double dx = xi - x[j], dy = yi - y[j],
-                                 dz = zi - height[j];
-                    const double r2 = dx * dx + dy * dy + dz * dz;
-                    if (r2 >= rc2)
-                        continue;
-                    if (r2 == 0) {
-                        singular.store(true, std::memory_order_relaxed);
-                        continue;
-                    }
-                    const auto term =
-                        (*this)(ri, {j, off + k, k, r2, dx, dy, dz}, {});
-                    acc.energy += term.energy;
-                    const double a = dx * term.fpair, b = dy * term.fpair,
-                                 c = dz * term.fpair;
-                    if (forces) {
-                        fx += a;
-                        fy += b;
-                        fz += c;
-                        out.fx[j] -= a;
-                        out.fy[j] -= b;
-                        out.fz[j] -= c;
-                    }
-                    if (virial)
-                        acc.virial.add_pair(dx, dy, dz, a, b, c);
-                }
-                if (forces) {
-                    out.fx[i] += fx;
-                    out.fy[i] += fy;
-                    out.fz[i] += fz;
-                }
-            }
-        }
     };
     const auto& units = ctx.runtime.units;
     const double angstrom = units.length_from_angstrom(1.);
-    // Energy vanishes cubically. In the last 1/64 of the switch,
-    // interpolation roundoff is amplified by roughly 64^3 or more.
-    const Kernel kernel{f.span(kAtom_x),
-                        f.span(kAtom_y),
-                        f.span(kAtom_z),
-                        singular,
-                        table_.data(),
+    const Kernel kernel{table_.data(),
                         z.data(),
+                        intervals_.data(),
                         inner_,
                         cutoff_ * cutoff_,
-                        cutoff_ - (cutoff_ - inner_) / 64,
+                        bins / (cutoff_ * cutoff_),
                         units.two_charge_force() * angstrom * angstrom
                             / metal_scale};
     const auto* list = md::PairLoop::covering_list(ctx, kernel.rc2);
     if (!list)
         throw std::runtime_error("zbl requires a NeighborList covering outer");
-    const auto totals = loop_.run(ctx, md::PairRows::of(*list), kernel);
-    if (singular.load(std::memory_order_relaxed))
-        throw std::runtime_error("zbl requires noncoincident nuclei");
-    totals.flush_to(ctx);
+    loop_.run(ctx, md::PairRows::of(*list), kernel).flush_to(ctx);
 }
 } // namespace ATV::cpu
