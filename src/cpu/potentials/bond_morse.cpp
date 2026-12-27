@@ -84,7 +84,6 @@ void BondMorse::launch(const LaunchContext& ctx) {
             return std::pair{lo, hi + 1};
         },
         [&](int c, int begin, int end, md::ForceRows rows) {
-            double energy = 0;
             md::Voigt6 virial;
             const bool force = ctx.forces_requested,
                        stress = ctx.stress_requested;
@@ -143,7 +142,7 @@ void BondMorse::launch(const LaunchContext& ctx) {
                     scatter(bond[0], bond[1], dx[k], dy[k], dz[k], scale[k]);
                 }
             }
-            energy = xsimd::reduce_add(sum);
+            double energy = xsimd::reduce_add(sum);
             for (; t < end; ++t) {
                 const int i = tuples[3 * t], j = tuples[3 * t + 1];
                 const auto& p = coeffs_[tuples[3 * t + 2]];

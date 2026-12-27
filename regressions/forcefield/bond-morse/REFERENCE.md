@@ -27,12 +27,18 @@ At overlap U is retained and **F** is zero. The
 [Bond::ev_tally](https://github.com/lammps/lammps/blob/stable_22Jul2025_update4/src/bond.cpp)
 virial is the outer product of **d** and **F**. Each resolved bond
 contributes once. Caching endpoint rows and coefficient indices keeps
-the force pass linear in the number of bonds.
+the force pass linear in the number of bonds. Within each force chunk,
+xsimd batches the distance, exponential and force multiplier calculations.
+An overlap uses a safe denominator and a zero multiplier. Endpoint updates
+retain tuple order so shared atoms receive every contribution. The energy
+sums reduce across lanes before adding the scalar remainder and use the
+same 1e-8 relative tolerance as the scalar calculation.
 
 The replay converts one-based types and endpoints to zero-based Frame
 types and rows. Both Evaluate and zero-step MD check compressed and
 stretched oblique dimers, axial equilibrium, a periodic crossing, a
-two-type chain and overlap. Each energy, force and virial component
+two-type chain and overlap. A nine-bond chain combines overlap, equilibrium
+and oblique displacements across vector batches and a scalar remainder. Each energy, force and virial component
 must be finite and within 1e-8 relative error, with exact zeros.
 Doubling only the second depth must fail the mixed-chain energy check.
 

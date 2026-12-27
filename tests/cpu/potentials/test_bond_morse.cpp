@@ -102,6 +102,30 @@ TEST_F(BondMorse, LaunchRefreshesMixedTopologyWithSharedEndpoint) {
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 12 * std::log(2.));
 }
 
+TEST_F(BondMorse, LaunchMasksOverlapWithinBatchesAndIncludesRemainder) {
+    cpu::Frame pairs{18};
+    pairs.box = cpu::Box::cubic(16);
+    pairs.rebuild_tag_index(0, 18);
+    for (int i = 0; i < 18; ++i) {
+        pairs.span(kAtom_x)[i] = i > 1 && i % 2 ? 3 : 0;
+        pairs.span(kAtom_y)[i] = pairs.span(kAtom_z)[i] = 0;
+        pairs.span(kAtom_fx)[i] = 0;
+        if (i % 2)
+            pairs.add_bond(i - 1, i, 0);
+    }
+    cpu::BondMorse term{{2}, {std::log(2.)}, {2}};
+    term.build({ctx, pairs});
+    term.launch({ctx, pairs, 0, 0, true, true});
+    // One overlap contributes 18 and eight stretched bonds contribute 1/2 each.
+    EXPECT_NEAR(pairs.meta.get(kEnergyBond), 22., 1e-12);
+    EXPECT_NEAR(pairs.meta.get(kStress)[0], -24 * std::log(2.), 1e-12);
+    for (int i = 0; i < 18; ++i) {
+        const double expected = i < 2 ? 0. : (i % 2 ? -1. : 1.) * std::log(2.);
+        EXPECT_NEAR(pairs.span(kAtom_fx)[i], expected, 1e-14);
+    }
+    term.destroy({ctx, pairs});
+}
+
 TEST_F(BondMorse, LaunchIsReproduciblePerThreadCount) {
     auto chain = atv_test::potentials::jittered_chain(8193, 1., 21.);
     chain.add_bond(8192, 0, 0);
