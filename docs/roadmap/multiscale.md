@@ -40,7 +40,7 @@ link cuts derived from mask × bonds.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Mechanical embedding | ✓ | ○ | `QmmmMechanical` RHF, link projection and OpenMM cross forces [evidence](../../regressions/multiscale/qmmm) |
-| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` |
+| Electrostatic embedding | ✓ | ○ | `QmmmElectrostatic` Python Evaluate with RHF, RKS or nuclear charges [evidence](../../regressions/multiscale/qmmm_electrostatic) |
 | Polarizable embedding | ✓ | ○ | `QmmmPolarizable` |
 | Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` |
 | Link atoms | ✓ | ○ | |

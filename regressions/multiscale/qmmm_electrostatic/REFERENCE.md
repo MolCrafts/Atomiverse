@@ -44,3 +44,23 @@ nonzero energy and force component, exact zeros as listed, and at most
 1e-9 eV/Å for both the norm of the independently summed forces and the
 component's residual norm. Reversing the first site's charge must fail
 against line 1. These pins alone establish no Atomiverse result.
+
+## Public replay
+
+With the HF Python package installed, run from the repository root.
+
+```sh
+python regressions/multiscale/qmmm_electrostatic/compare.py
+```
+
+The client checks the Frame returned by `Evaluate.run`, including a charge
+reversal against the repulsion pin. It also drives RHF/STO-3G at a
+1e-12 Hartree energy tolerance with the PySCF 2.14.0 water geometry and
+gradients from [the electronic case](../qmmm/qmmm_es_h2o_pyscf.cpp).
+
+The nuclear engine partitions the selected sites among workers. Each
+worker computes the inverse separation once per pair, accumulates the
+site reaction locally and stores the opposite contributions in a private
+array of nuclear forces. Summing these arrays recovers the gradient of
+the same interaction group. For M selected sites, N capped nuclei and T
+workers this takes O(MN + TN) work and O(M + TN) storage after selection.
