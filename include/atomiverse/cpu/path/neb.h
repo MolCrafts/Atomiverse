@@ -88,6 +88,8 @@ class NebCoupling : public cpu::PathCoupling {
     int climbing_image() const { return climb_idx_; }
 
   private:
+    friend class EvaluatedBand;
+    bool undefined_tangent_ = false;
     double k_;
     bool climbing_;
     int climb_after_;
@@ -133,6 +135,7 @@ class BandLBFGS : public cpu::Optimizer {
     double max_force() const { return max_force_; }
 
   private:
+    friend class EvaluatedBand;
     int memory_;
     double max_step_;
     double ftol_;

@@ -49,6 +49,7 @@ _BASE_MAPPING: tuple[tuple[str, str, str], ...] = (
     ("NoseHoover", "atomiverse.md.thermostat", "NoseHoover"),
     ("InitVelocity", "atomiverse.md", "InitVelocity"),
     ("Minimize", "atomiverse.minimizer", "Minimize"),
+    ("NEB", "atomiverse.path", "NEB"),
     ("LBFGS", "atomiverse.minimizer", "LBFGS"),
     ("ForceConverged", "atomiverse.minimizer", "ForceConverged"),
     ("MinimizeResult", "atomiverse.minimizer", "MinimizeResult"),
@@ -167,6 +168,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.md.thermostat": ("ATV_BUILD_MD",),
     "atomiverse.recorder": ("ATV_BUILD_MD",),
     "atomiverse.minimizer": ("ATV_BUILD_MINIMIZER",),
+    "atomiverse.path": ("ATV_BUILD_PATH",),
     "atomiverse.neighbor": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.potentials": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.potentials.pair": ("ATV_BUILD_POTENTIALS",),
@@ -190,6 +192,7 @@ _DEEP_MODULES: tuple[str, ...] = (
     "atomiverse.md.integrator",
     "atomiverse.md.thermostat",
     "atomiverse.minimizer",
+    "atomiverse.path",
     "atomiverse.neighbor",
     "atomiverse.potentials",
     "atomiverse.potentials.pair",
@@ -227,14 +230,14 @@ class TestDeepModulesImportable:
 
 class TestTopLevelIdentity:
     def test_mapping_table_matches_compiled_surface(self) -> None:
-        """The base has 66 entries: 14 core rows, 7 Monte Carlo, 8 NDDO
+        """The base has 67 entries including NEB, 14 core rows, 7 Monte Carlo, 8 NDDO
         semiempirical (AM1/RM1/MNDO/PM3 + results), Evaluate and
         single_point, 2 vibration, 7 finite-element, 8 geometry-optimization,
         11 force-field catalogue rows, the typed-LJ trio (PairLJCutCoulLong,
         LJTypeCoeff, R4TypeCoeff), AngleCosine, FixEfield, ChargingWork, and the Amber/GAFF
         ImproperCvff of atomiverse.forcefield; a PW build contributes two
         types (PW, PWResult), GPW three and an HF build the four concrete SCF methods."""
-        expected = 66 + (3 if _HAS_GPW else 0) + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
+        expected = 67 + (3 if _HAS_GPW else 0) + (2 if _HAS_PW else 0) + (4 if _HAS_HF else 0)
         assert len(_MAPPING) == expected
 
     @pytest.mark.parametrize(
@@ -356,6 +359,7 @@ _DOMAIN_NAMES: dict[str, str] = {
     "PairLJCut": "ATV_BUILD_POTENTIALS",
     "MD": "ATV_BUILD_MD",
     "Minimize": "ATV_BUILD_MINIMIZER",
+    "NEB": "ATV_BUILD_PATH",
     "MC": "ATV_BUILD_MC",
     "Hessian": "ATV_BUILD_VIB",
     "StaticProblem": "ATV_BUILD_FEM",
