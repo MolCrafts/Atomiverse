@@ -64,6 +64,15 @@ TEST(PbSphere, LaunchRejectsInvalidRowsBeforePublication) {
     f.span(kAtom_x)[1] = 0;
     f.span(kAtom_charge)[1] = std::numeric_limits<double>::infinity();
     EXPECT_THROW(pb.launch({ctx, f, 0, 0}), std::invalid_argument);
+
+    // 4² + 4² + 7² = 9², but the normalized norm can round below one.
+    PbSphere sphere({}, 9, 1, 2, 1, 3);
+    sphere.build({ctx, f});
+    f.span(kAtom_charge)[1] = 1;
+    f.span(kAtom_x)[1] = 4;
+    f.span(kAtom_y)[1] = 4;
+    f.span(kAtom_z)[1] = 7;
+    EXPECT_THROW(sphere.launch({ctx, f, 0, 0}), std::invalid_argument);
     EXPECT_EQ(f.meta.get(kEnergy), 0);
     EXPECT_EQ(f.span(kAtom_fx)[0], 0);
 }

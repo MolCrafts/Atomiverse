@@ -70,14 +70,14 @@ void PbSphere::launch(const LaunchContext& ctx) {
     const int n = f.nlocal();
     const auto q = f.span(kAtom_charge);
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
-    auto position = [&](int i) {
-        return std::array{(x[i] - center_[0]) / radius_,
-                          (y[i] - center_[1]) / radius_,
-                          (z[i] - center_[2]) / radius_};
-    };
+    // Normalizing first can round a boundary point into the interior.
+    const long double radius = radius_;
     for (int i = 0; i < n; ++i) {
-        auto [a, b, c] = position(i);
-        if (!std::isfinite(q[i]) || !(std::hypot(a, b, c) < 1))
+        const long double dx = static_cast<long double>(x[i]) - center_[0];
+        const long double dy = static_cast<long double>(y[i]) - center_[1];
+        const long double dz = static_cast<long double>(z[i]) - center_[2];
+        if (!std::isfinite(q[i])
+            || !(dx * dx + dy * dy + dz * dz < radius * radius))
             throw std::invalid_argument("PbSphere: supply finite charges and "
                                         "positions strictly inside the sphere");
     }
@@ -103,7 +103,9 @@ void PbSphere::launch(const LaunchContext& ctx) {
         // Normalized regular solid harmonics. Carry the three Cartesian
         // derivatives only when contracting the finished moments.
         auto sweep = [&]<bool gradient>(int i) {
-            const auto u = position(i);
+            const std::array u{(x[i] - center_[0]) / radius_,
+                               (y[i] - center_[1]) / radius_,
+                               (z[i] - center_[2]) / radius_};
             const Complex xy(u[0], u[1]);
             const double r2 = std::norm(xy) + u[2] * u[2];
             std::array<double, 3> force{};
@@ -179,9 +181,9 @@ void PbSphere::launch(const LaunchContext& ctx) {
         }
         pass.store(tid, partial, virial);
     }
-    const double energy = pass.energy();
-    f.meta.get(kEnergy) += 0.5 * scale_ * energy;
-    f.meta.get(kEnergyPair) += 0.5 * scale_ * energy;
+    const double energy = 0.5 * scale_ * pass.energy();
+    f.meta.get(kEnergy) += energy;
+    f.meta.get(kEnergyPair) += energy;
     if (ctx.stress_requested)
         pass.virial().flush_to(f.meta.get(kStress));
 }

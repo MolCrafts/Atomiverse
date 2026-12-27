@@ -838,9 +838,16 @@ run lengths (Å here), and `kappa` is the exterior inverse Debye length
 (Å⁻¹ here). Zero selects an unscreened solvent. Use positive relative
 permittivities and leave the global dielectric at one. All finite charges
 must be on one rank and strictly inside the sphere at every evaluation.
-Coordinates are used as supplied, without periodic images. Increase the
-maximum degree `order` until energy and forces stabilize, especially near
-the boundary. Order zero keeps only the monopole.
+
+`PbSphere` uses the coordinates it receives without adding periodic images.
+When you add a neighbor list for direct Coulomb interactions, the driver
+wraps charges into the primary cell before evaluation. The cavity center
+stays fixed. Translate the center and all charges together so the charges
+remain in the same primary image as the center throughout the run. Placing
+the entire sphere inside the cell ensures this.
+
+Increase the maximum degree `order` until energy and forces stabilize,
+especially near the boundary. Order zero keeps only the monopole.
 
 The fixed cavity can absorb momentum, so forces need not sum to zero.
 The extensive virial in `frame.meta["stress"]` uses displacements from
