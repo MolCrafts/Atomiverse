@@ -26,6 +26,17 @@ def test_catalogue_selects_only_declared_rows_and_checks_decks():
             assert [z for z, _, _ in row.model["nc_potentials"]] == [8, 1]
 
 
+def test_deck_settings_separates_spin_channels_from_spin_imbalance():
+    row, system = next(pair for pair in pw_python.catalogue() if pair[1].spin)
+    # Double the electron count and imbalance at fixed starting polarization.
+    # Keep the deck's five bands by reserving two empty bands.
+    doubled = row.model_copy(deep=True)
+    doubled.model.update(expected_electrons=6, extra_bands=2)
+    settings = pw_python.deck_settings(doubled, system.model_copy(update={"spin": 2}))
+    assert settings["nspin"] == 2
+    assert settings["starting_magnetization(1)"] == 1 / 3
+
+
 def test_catalogue_rejects_ambiguous_case(monkeypatch):
     row, _ = next(pw_python.catalogue())
     monkeypatch.setattr(pw_python.SPEC, "rows", [*pw_python.SPEC.rows, row])

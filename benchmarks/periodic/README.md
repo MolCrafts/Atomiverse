@@ -151,7 +151,10 @@ python -m benchmarks.periodic.pw_python --bulk
 
 The first command selects the seven `dft.pw.periodic` catalogue rows. The
 second measures a separate 16-atom displaced diamond cell with 40 bands.
-Both use the explicit QE grids. The native campaign retains its own grid
+Both use the explicit QE grids. For collinear spin calculations, QE uses
+two channels (`nspin=2`). The initial electron imbalance sets the PW
+multiplicity (imbalance plus one) and QE starting magnetization (imbalance
+divided by the electron count). The native campaign retains its own grid
 policy. An independent `PW.run` checks energy before five alternating pairs
 of fresh Python and QE processes. Each Python process for derivatives calls
 `forces` then `stress` on the same object. JSON Lines on stdout report

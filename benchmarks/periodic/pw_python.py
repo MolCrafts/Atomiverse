@@ -60,7 +60,7 @@ def deck_settings(row, system):
     )
     if model["fermi_dirac"]:
         bands += model["extra_bands"]
-        settings.update(nbnd=bands, degauss=model["degauss_ry"], nspin=1 + system.spin)
+        settings.update(nbnd=bands, degauss=model["degauss_ry"], nspin=2 if system.spin else 1)
         if fields["smearing"] != "fermi-dirac":
             raise ValueError("Expected Fermi-Dirac smearing")
     if system.spin:
