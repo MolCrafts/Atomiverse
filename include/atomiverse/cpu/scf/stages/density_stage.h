@@ -36,8 +36,8 @@ class DensityStage : public cpu::Component {
   public:
     /// @brief Construct the density stage from method flags and wired state.
     /// @param restricted        True for closed-shell (α mirrors β).
-    /// @param is_hf             True for Hartree-Fock (energy uses the OLD
-    ///                          density); false for Kohn-Sham (NEW density).
+    /// @param is_hf             True for Hartree-Fock, false for Kohn-Sham.
+    ///                          Both evaluate energy at the incoming density.
     /// @param damping           Fraction of the OLD density retained when DIIS
     ///                          is inactive (PySCF convention), dimensionless.
     /// @param C_alpha           α MO coefficients (read).

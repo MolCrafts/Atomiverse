@@ -189,14 +189,10 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
         P_beta_next = restricted ? P_alpha_new : P_beta_new;
     }
 
-    // 6. Energy evaluation — the four-branch functional, shared verbatim with
-    // the fixed-density (Car-Parrinello) evaluation. The HF branches read the
-    // density the Fock was built from (`P_alpha`/`P_beta`, OLD); the KS
-    // branches read this iteration's output (`P_alpha_new`/`P_beta_new`).
+    // J and the grid energy were built from the incoming density.
     const internal::MeanFieldEnergy e = internal::mean_field_energy_at_density(
         restricted, is_hf, Hcore_cm, F_alpha, F_beta, J_, P_alpha, P_beta,
-        P_alpha_new, P_beta_new, e_xc_grid_, e_exact_exchange_, v_nuc_,
-        e_solvent_, e_pcm_fock_half_);
+        e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
 
     // Publish: new density (old-in/new-out) and the branch energies.
     P_alpha_ = P_alpha_next;
