@@ -192,6 +192,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "StringMethod": ("atomiverse.path", "StringMethod"),
     "TDA": ("atomiverse.scf", "TDA"),
     "TDDFT": ("atomiverse.scf", "TDDFT"),
+    "TDHF": ("atomiverse.scf", "TDHF"),
     "Thermo": ("atomiverse.recorder", "Thermo"),
     "TorsionMove": ("atomiverse.montecarlo", "TorsionMove"),
     "TorsionTerm": ("atomiverse.potentials.dihedral", "TorsionTerm"),

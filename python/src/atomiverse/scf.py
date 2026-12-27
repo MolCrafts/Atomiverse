@@ -124,6 +124,11 @@ Constructors
     force units. No Frame fields change. With analytic=False the central
     difference step h uses Frame length units.
 
+``TDHF(rhf).run(n_states, channel=ExcitationChannel.singlet)``
+    Full response including de-excitations on the retained RHF reference.
+    Request 1 through the number of occupied–virtual pairs. The result uses
+    the same units as CIS. An unstable channel raises ``RuntimeError``.
+
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``
     gives the lowest singlet and triplet roots in Hartree, stability flags
