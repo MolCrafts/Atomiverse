@@ -7,6 +7,9 @@
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
+#if defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER)
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#endif
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #endif
@@ -115,7 +118,6 @@
 #include "atomiverse/cuda/potentials/pair_coul_soft.cuh"
 #include "atomiverse/cuda/potentials/pair_damped_coulomb.cuh"
 #include "atomiverse/cuda/potentials/pair_dpd.cuh"
-#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_soft.cuh"
 #include "atomiverse/cuda/potentials/pair_mie_cut.cuh"
@@ -138,6 +140,7 @@
 #include "atomiverse/cuda/minimize/cell_relax.cuh"
 #include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/fire.cuh"
+#include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/minimize/sd.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
@@ -222,7 +225,7 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls) {
         [](Handle& self, Method& method) {
             self.require_configurable();
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
-                self.require_compatible(self.harmonic_only);
+                self.require_electronic_compatible();
             self.driver.set_evaluator_ref(method);
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_electronic = true;
@@ -245,6 +248,29 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
     bind_cuda_evaluator<Handle, cuda::semiempirical::PM3>(cls);
 #endif
 }
+#if defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER)
+template <class Handle>
+void bind_cuda_lj_cut(nb::class_<Handle>& cls) {
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const cpu::task::PairLJCutParams& p) {
+            self.require_configurable();
+            if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
+                self.require_pair_compatible();
+            auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff}
+                                : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
+            if (!p.r4.empty())
+                lj.set_r4_attraction(p.r4);
+            lj.set_special_bonds(p.s12, p.s13, p.s14)
+                .set_energy_shift(p.energy_shift)
+                .set_tail_correction(p.tail);
+            self.driver.set_evaluator(std::move(lj));
+            if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
+                self.has_pair = true;
+        },
+        nb::arg("evaluator"));
+}
+#endif
 #ifdef ATV_HAS_MD
 template <class Handle>
 void bind_cuda_classical(nb::class_<Handle>& cls) {
@@ -280,20 +306,7 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
             self.driver.set_evaluator_ref(pair);
             self.requires_charge |= coulomb;
         });
-    cls.def(
-        "set_evaluator",
-        [](Handle& self, const cpu::task::PairLJCutParams& p) {
-            self.require_configurable();
-            auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff}
-                                : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
-            if (!p.r4.empty())
-                lj.set_r4_attraction(p.r4);
-            lj.set_special_bonds(p.s12, p.s13, p.s14)
-                .set_energy_shift(p.energy_shift)
-                .set_tail_correction(p.tail);
-            self.driver.set_evaluator(std::move(lj));
-        },
-        nb::arg("evaluator"));
+    bind_cuda_lj_cut(cls);
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutCoulLongParams& p) {
@@ -729,14 +742,30 @@ void bind_cuda_nemd(nb::module_& m) {
 #ifdef ATV_HAS_MINIMIZER
 struct CudaMinimizeHandle {
     cuda::minimizer::Minimize driver;
-    bool harmonic_only = false;
+    enum class Plan { Unset, Steepest, Harmonic, LBFGS };
+    Plan plan = Plan::Unset;
+    bool has_pair = false;
     bool has_electronic = false;
+
+    void require_pair_compatible() const {
+        if (plan == Plan::Harmonic || plan == Plan::Steepest || has_electronic)
+            throw nb::value_error("CUDA Minimize requires LBFGS for PairLJCut");
+    }
+    void require_electronic_compatible() const {
+        require_compatible(plan == Plan::Harmonic || plan == Plan::LBFGS
+                           || has_pair);
+    }
+    void require_no_pair() const {
+        if (has_pair)
+            throw nb::value_error("CUDA Minimize requires LBFGS for PairLJCut");
+    }
 
     // Nested electronic forces cannot predicate work after device convergence.
     static void require_compatible(bool conflict) {
         if (conflict)
             throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
-                                  "only, as does AnisotropicCellRelax. Use "
+                                  "only, as does AnisotropicCellRelax. LBFGS "
+                                  "requires classical forces. Use "
                                   "SteepestDescent for electronic evaluators.");
     }
     bool ran = false;
@@ -754,7 +783,8 @@ struct CudaMinimizeHandle {
         auto work = cpu::internal::materialize(
             *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
             {}, cpu::internal::FixedAtoms::reject,
-            harmonic_only ? SpecialList::omit : SpecialList::build);
+            has_pair || has_electronic ? SpecialList::build
+                                       : SpecialList::omit);
         BigInt iterations;
         {
             nb::gil_scoped_release release;
@@ -1365,7 +1395,9 @@ void bind_cuda(nb::module_& m) {
             [](CudaMinimizeHandle& self,
                cuda::minimizer::SteepestDescent& optimizer) {
                 self.require_configurable();
+                self.require_no_pair();
                 self.driver.set_optimizer_ref(optimizer);
+                self.plan = CudaMinimizeHandle::Plan::Steepest;
             },
             nb::arg("optimizer"), nb::keep_alive<1, 2>())
         .def(
@@ -1374,6 +1406,7 @@ void bind_cuda(nb::module_& m) {
                const cpu::task::AnisotropicCellRelaxParams& p) {
                 self.require_configurable();
                 self.require_compatible(self.has_electronic);
+                self.require_no_pair();
                 cuda::minimizer::AnisotropicCellRelax cell{p.P_target,
                                                            p.alpha0};
                 cell.max_scale = p.max_scale;
@@ -1382,7 +1415,18 @@ void bind_cuda(nb::module_& m) {
                 cell.relax_y = p.relax_y;
                 cell.relax_z = p.relax_z;
                 self.driver.set_optimizer(std::move(cell));
-                self.harmonic_only = true;
+                self.plan = CudaMinimizeHandle::Plan::Harmonic;
+            },
+            nb::arg("optimizer"))
+        .def(
+            "set_optimizer",
+            [](CudaMinimizeHandle& self, const cpu::task::LBFGSParams& p) {
+                self.require_configurable();
+                self.require_compatible(self.has_electronic);
+                cuda::minimizer::LBFGS optimizer{p.memory, p.alpha0, p.max_ls};
+                optimizer.line_search();
+                self.driver.set_optimizer(std::move(optimizer));
+                self.plan = CudaMinimizeHandle::Plan::LBFGS;
             },
             nb::arg("optimizer"))
         .def(
@@ -1390,6 +1434,7 @@ void bind_cuda(nb::module_& m) {
             [](CudaMinimizeHandle& self, const cpu::task::FIREParams& p) {
                 self.require_configurable();
                 self.require_compatible(self.has_electronic);
+                self.require_no_pair();
                 cuda::minimizer::FIRE fire;
                 fire.dt0 = p.dt0;
                 fire.dt_max = p.dt_max;
@@ -1400,7 +1445,7 @@ void bind_cuda(nb::module_& m) {
                 fire.f_alpha = p.f_alpha;
                 fire.max_step = p.max_step;
                 self.driver.set_optimizer(std::move(fire));
-                self.harmonic_only = true;
+                self.plan = CudaMinimizeHandle::Plan::Harmonic;
             },
             nb::arg("optimizer"))
         .def(
@@ -1412,10 +1457,11 @@ void bind_cuda(nb::module_& m) {
                         "CUDA CG requires fixed_fletcher_reeves=True. "
                         "The CPU line search is unavailable.");
                 self.require_compatible(self.has_electronic);
+                self.require_no_pair();
                 self.driver.set_optimizer(cuda::minimizer::CG{
                     p.params.alpha0,
                     ATV::minimizer::CGFormula::FletcherReeves});
-                self.harmonic_only = true;
+                self.plan = CudaMinimizeHandle::Plan::Harmonic;
             },
             nb::arg("optimizer"))
         .def(
@@ -1446,6 +1492,8 @@ void bind_cuda(nb::module_& m) {
             nb::arg("criterion"))
         .def("run", &CudaMinimizeHandle::run, nb::arg("frame"),
              nb::arg("max_iter"));
+    bind_cuda_lj_cut(opt);
+    bind_cuda_neighbor(opt);
     bind_cuda_evaluators(opt);
 #endif
 }

@@ -723,8 +723,9 @@ if(ATV_BUILD_GPU)
             src/cuda/record/pressure_series.cu
             src/cuda/dynamics/barostat.cu
         )
-        # The CUDA `*.mrec` recorder appends through cpu::MrecWriter, so
-        # it follows the same IO gate.
+    endif()
+    # Both MD and Minimize can record through cpu::MrecWriter.
+    if(ATV_BUILD_MD OR ATV_BUILD_MINIMIZER)
         if(ATV_BUILD_IO)
             list(APPEND ATOMIVERSE_SRCS src/cuda/record/mrec_recorder.cu)
         endif()

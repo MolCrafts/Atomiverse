@@ -315,12 +315,23 @@ first measurement has no energy difference yet. The second lets
 `ForceConverged` check the measured energy change, displacement and forces
 against your tolerances. Allow at least two iterations for this check.
 If the criterion asks to continue, a nonzero descent direction goes through
-the usual line search. An exhausted search still stops with
+the usual line search. On CPU an exhausted strong Wolfe search after retry stops with
 `converged=False` and `stop_reason="lbfgs_line_search_failed"`.
 
 For a runnable Python example with a bonded pair at its exact minimum, run
 `python3 -B regressions/minimizer/lbfgs-stationary-roundoff/replay.py`
-from the checkout with Atomiverse and molpy installed.
+from the checkout with Atomiverse and molpy installed. Pass `--device cuda`
+with a double-precision CUDA build to compare both devices. The example
+pairs `LBFGS(memory=5, alpha0=1.0, max_ls=40)` with `NeighborList`,
+`PairLJCut`, `BondHarmonic` and `ForceConverged`. It also changes the
+spring constant to check that a real residual moves the atoms.
+
+Python `Minimize(device="cuda")` enables Armijo backtracking for `LBFGS`.
+The first trial uses `alpha0` with the 0.1 Å component cap. Each rejection
+halves the step. Exhausting `max_ls` or reaching the step floor without
+acceptance restores the origin and raises `RuntimeError`. Electronic
+evaluators require `SteepestDescent`. In C++, call `line_search()` on
+the CUDA optimizer before installation to opt into this policy.
 
 The first argument is the **mode**, not a tolerance:
 
