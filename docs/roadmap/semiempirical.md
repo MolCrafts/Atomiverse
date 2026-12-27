@@ -46,7 +46,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CPU and CUDA C++ match DFTB+ 26.1 on H₂, water, CO and a 128-atom urea cluster with mio-1-1. FP64 parity includes the weak forces in six aligned waters. CPU Python verifies all three outputs from one forces(frame) call on the same five decks. [evidence](../../regressions/semiempirical/dftb0) |
-| DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald |
+| DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald (mio). Both sets support neutral and charged closed-shell clusters with analytic forces and Mulliken populations. [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB3 | ✓ | ○ | Neutral closed-shell CHNO molecules with 3ob-3-1. DFTB+ 26.1 pins cover energy, gross charges and signed nuclear forces. Periodic MioSketch remains an undamped mixed set. No spin, stress, k mesh or dispersion. [evidence](../../regressions/semiempirical/dftb3) |
 | DFTB3 γ^h (DampXH) | ✓ | ○ | Molecular 3ob exponent 4 on X–H and H–H, including both directed Hubbard derivatives and their force contributions. [evidence](../../regressions/semiempirical/dftb3) |
 | DFTB3 Ewald γ | ○ | ○ | Periodic γ cut at the SK sphere; DFTB2 γ is Ewald |

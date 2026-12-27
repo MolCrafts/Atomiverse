@@ -72,6 +72,7 @@ def test_charged_cluster_retry_and_reuse(hydrogen, sk):
         method.run(hydrogen)
     method.max_scc = 100
     for z, length in [(8, 0.98), (6, 1.12)]:
+        atoms = hydrogen["atoms"]
         atoms["atomic_number"][0] = z
         atoms["x"][1] = length
         forces = method.forces(hydrogen)
