@@ -31,3 +31,25 @@ TEST(PwSubspace, ComputeYlmGivesNormalizedCubicHarmonicsThroughF) {
         EXPECT_NEAR(got[m], want[m], 1e-15) << "m=" << m;
     EXPECT_THROW(compute_ylm(x, y, z, r, 4, got.data()), std::invalid_argument);
 }
+
+TEST(PwSubspace, InitSubspaceCompletesReflectedKineticPairs) {
+    GVectorList modes{};
+    modes.g.resize(7);
+    modes.ekin = {0, 1, 1, 2, 2, 3, 3};
+    const std::array partner{0, 2, 1, 4, 3, 6, 5};
+    using Complex = std::complex<ATV::AccReal>;
+    std::vector<Complex> basis;
+    // Four lowest modes split the second pair. Both directions must survive.
+    ASSERT_EQ(init_subspace(modes, {}, {}, {}, 1, basis, nullptr, partner), 5);
+    for (int a = 0; a < 5; ++a) {
+        const auto* v = basis.data() + 7 * a;
+        for (int i = 0; i < 7; ++i)
+            EXPECT_EQ(v[i], std::conj(v[partner[i]]));
+        for (int b = 0; b < 5; ++b) {
+            Complex overlap{};
+            for (int i = 0; i < 7; ++i)
+                overlap += std::conj(v[i]) * basis[7 * b + i];
+            EXPECT_LT(std::abs(overlap - Complex(a == b)), 1e-14);
+        }
+    }
+}

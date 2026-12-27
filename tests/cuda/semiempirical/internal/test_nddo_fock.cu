@@ -86,13 +86,13 @@ class NddoFock : public ::testing::TestWithParam<bool> {
         ASSERT_EQ(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking),
                   cudaSuccess);
         ASSERT_EQ(cudaMalloc(&atoms, sizeof(descriptors)), cudaSuccess);
-        ASSERT_EQ(cudaMalloc(&data, (4 * nn + 5) * sizeof(double)),
+        ASSERT_EQ(cudaMalloc(&data, (5 * nn + 5) * sizeof(double)),
                   cudaSuccess);
         dp = data;
         ds = dp + nn;
         dh = ds + nn;
         df = dh + nn;
-        dq = df + nn;
+        dq = df + 2 * nn;
         de = dq + 4;
         ASSERT_EQ(cudaMemcpyAsync(atoms, descriptors.data(),
                                   sizeof(descriptors), cudaMemcpyHostToDevice,
@@ -159,9 +159,29 @@ TEST_P(NddoFock, OneCenterFockMatchesCpuForIndependentSpinDensity) {
     }
 }
 
+TEST_P(NddoFock, OneCenterFockBatchesDistinctSpinPlanes) {
+    // Use the contiguous P and spin fixture planes as independent inputs.
+    const auto first = cpu::NDDOFockBuilder{}.add_one_center(
+        system, packed_h, packed_p, packed_p);
+    const auto second = cpu::NDDOFockBuilder{}.add_one_center(
+        system, packed_h, packed_p, packed_spin);
+    gpu::one_center_fock(4, n, atoms, dh, dp, dp, df, stream, 1.0, true);
+    std::vector<double> actual(2 * nn);
+    ASSERT_EQ(cudaMemcpyAsync(actual.data(), df, 2 * nn * sizeof(double),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    for (int j = 0; j < n; ++j)
+        for (int i = 0; i < n; ++i) {
+            const auto k = cpu::packed_index(i, j);
+            EXPECT_NEAR(actual[j * n + i], first[k], 2e-13);
+            EXPECT_NEAR(actual[nn + j * n + i], second[k], 2e-13);
+        }
+}
+
 TEST_P(NddoFock, AtomicChargesMatchCpu) {
-    const auto expected =
-        cpu::atomic_charges_from_packed_density(system, packed_p);
+    std::array<double, 4> expected{};
+    cpu::atomic_charges_from_packed_density(system, packed_p, expected);
     gpu::atomic_charges(4, n, atoms, dp, dq, stream);
     std::array<double, 4> actual{};
     ASSERT_EQ(cudaMemcpyAsync(actual.data(), dq, sizeof(actual),

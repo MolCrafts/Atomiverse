@@ -13,6 +13,7 @@ from benchmarks.scf.hf import CapabilityUnavailable
 
 def test_dft_declarations_require_live_oracle_and_full_force_vectors():
     rows = RKS.rows + UKS.rows
+    assert PYSCF_XC["OptB88VdW"] == "GGA_X_OPTB88_VDW,LDA_C_PW"
     assert len({item.id for item in rows}) == len(rows)
     assert {item.model["xc"] for item in rows} == {
         "LSDA",
@@ -20,6 +21,7 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "PBEsol",
         "RevPBE",
         "RPBE",
+        "OptB88VdW",
         "PW86PBE",
         "PBE0",
         "BLYP",
@@ -81,7 +83,7 @@ def test_functionals_distinguish_vwn5_and_vwn_rpa_without_double_hybrid_aliases(
     assert PYSCF_XC["LSDA"] == "LDA_X,LDA_C_VWN"
     assert PYSCF_XC["PW86PBE"] == "GGA_X_PW86,GGA_C_PBE"
     assert "LDA_C_VWN_RPA" in PYSCF_XC["B3LYP"]
-    assert "0.25*HF" in PYSCF_XC["PBE0"]
+    assert PYSCF_XC["PBE0"] == "0.25*HF + 0.75*GGA_X_PBE,GGA_C_PBE"
     with pytest.raises(ValueError, match="unsupported"):
         row("RKS", "B2PLYP", "energy", ["water"])
 
@@ -116,6 +118,74 @@ def test_standard_cam_uses_the_independent_full_functional():
         assert {item.model["basis"] for item in cam} == {"STO-3G", "def2-SVP"}
         assert {item.task for item in cam} == {"energy", "forces"}
         assert all(item.model["pyscf_xc"] == "HYB_GGA_XC_CAM_B3LYP" for item in cam)
+
+
+@pytest.mark.parametrize(
+    "xc,ingredients",
+    [
+        ("PBEsol", "GGA_X_PBE_SOL,GGA_C_PBE_SOL"),
+        ("RevPBE", "GGA_X_PBE_R,GGA_C_PBE"),
+        ("RPBE", "GGA_X_RPBE,GGA_C_PBE"),
+    ],
+)
+@pytest.mark.parametrize("spec", [RKS, UKS], ids=["rks", "uks"])
+@pytest.mark.parametrize("task", ["energy", "forces"])
+def test_spherical_gga_family(spec, task, xc, ingredients):
+    rows = {item.id: item for item in spec.rows}
+    item = rows[f"{spec.id}.{xc.lower()}.def2svp.{task}"]
+    assert item.task == task
+    assert (
+        item.model.items()
+        >= {
+            "method": spec.id.upper(),
+            "xc": xc,
+            "pyscf_xc": ingredients,
+            "basis": "def2-SVP",
+            "cartesian": False,
+            "small_rho_cutoff": 0.0,
+            "init_guess": "minao",
+            "conv_tol": 1e-12,
+            "conv_tol_grad": 1e-8,
+            "max_cycle": 200,
+            "damping": 0.0,
+            "diis_space": 8,
+            "diis_start_cycle": 1,
+        }.items()
+    )
+    expected = [("water", 0, 0)]
+    if spec is UKS:
+        expected = [("h2_plus", 1, 1), ("o2_triplet", 0, 2)]
+    elif task == "forces":
+        expected.append(("water_asymmetric", 0, 0))
+    assert [(s.id, s.charge, s.spin) for s in item.systems] == expected
+    assert all("acceptance" in s.tiers and "smoke" not in s.tiers for s in item.systems)
+    assert all(check.rtol == 0 for check in item.checks)
+    cpu = next(p for p in item.participants if p.id == "atv.cpu")
+    assert cpu.required and cpu.available and cpu.backend == "cpu"
+    assert cpu.entrypoint == "benchmarks.scf.dft:atv_adapter"
+
+
+def test_pbe0_covers_both_spins_bases_and_full_force_arrays():
+    rows = [item for item in RKS.rows + UKS.rows if item.model["xc"] == "PBE0"]
+    assert {item.id for item in rows} == {
+        f"{method}.pbe0.{basis}.{task}"
+        for method in ("rks", "uks")
+        for basis in ("sto3g", "def2svp")
+        for task in ("energy", "forces")
+    }
+    for item in rows:
+        expected = ["h2_plus", "o2_triplet"]
+        checks = {"energy_hartree": (1e-8, 0)}
+        if item.model["method"] == "RKS":
+            expected = ["water"]
+            if item.task == "forces":
+                expected += [
+                    "h2_stretched" if item.model["cartesian"] else "water_asymmetric"
+                ]
+        if item.task == "forces":
+            checks["forces_hartree_per_bohr"] = (1e-6, 0)
+        assert sorted(system.id for system in item.systems) == sorted(expected)
+        assert {c.observable: (c.atol, c.rtol) for c in item.checks} == checks
 
 
 @pytest.mark.parametrize("spec", [RKS, UKS])

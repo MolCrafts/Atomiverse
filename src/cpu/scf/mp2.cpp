@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -28,7 +29,8 @@ namespace scf {
 
 namespace {
 
-template <typename LoadRow, typename StoreRow = std::nullptr_t>
+template <bool skip_zero_rows = false, typename LoadRow,
+          typename StoreRow = std::nullptr_t>
 void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
                          const xt::xtensor<double, 2>& Cv, double* out,
                          LoadRow load_row, StoreRow store_row = nullptr) {
@@ -53,11 +55,19 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
 #endif
         for (std::size_t row = 0; row < rows; ++row) {
             load_row(row, ao.data());
-            // The row's AO matrix is symmetric. In row-major storage the
+            double* dest = pack_output ? product.data() : out + row * stride;
+            if constexpr (skip_zero_rows) {
+                static_assert(!pack_output);
+                if (std::all_of(ao.begin(), ao.end(),
+                                [](double v) { return v == 0.; })) {
+                    std::fill_n(dest, stride, 0.);
+                    continue;
+                }
+            }
+            // In row-major storage the
             // two GEMMs form AO * Cv and then Co^T * (AO * Cv).
             gemm('N', 'N', nv, n, n, 1.0, Cv.data(), nv, ao.data(), n, 0.0,
                  av.data(), nv);
-            double* dest = pack_output ? product.data() : out + row * stride;
             gemm('N', 'T', nv, no, n, 1.0, av.data(), nv, Co.data(), no, 0.0,
                  dest, nv);
             if constexpr (pack_output)
@@ -72,58 +82,128 @@ void restore_pair_row(std::size_t n, const double* packed, double* ao) {
             ao[a * n + b] = ao[b * n + a] = *packed++;
 }
 
-} // namespace
+using Matrix = xt::xtensor<double, 2>;
+using Tensor = xt::xtensor<double, 4>;
 
-namespace internal {
-/// @brief Four-index AO→MO transform to chemist (p q | r s) with independent
-///        coefficient blocks per index (OrbitalHessian::transform_block_ pattern).
-xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao,
-                                   const xt::xtensor<double, 2>& C0,
-                                   const xt::xtensor<double, 2>& C1,
-                                   const xt::xtensor<double, 2>& C2,
-                                   const xt::xtensor<double, 2>& C3) {
-    const xt::xtensor<double, 2>* Cs[4] = {&C3, &C2, &C1, &C0};
-    // Round 0 reads eri_ao directly and writes a fresh work tensor; later
-    // rounds iterate on `cur`. Dropping the old `cur = eri_ao` entry copy
-    // saves one full N⁴ materialization per call (contraction order unchanged).
-    xt::xtensor<double, 4> cur;
-    for (int round = 0; round < 4; ++round) {
-        const xt::xtensor<double, 4>& src = (round == 0) ? eri_ao : cur;
-        const auto sh = src.shape();
-        auto flat = xt::reshape_view(src, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-        xt::xtensor<double, 4> next =
-            xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
-        cur = xt::transpose(next, {3, 0, 1, 2});
-    }
-    return cur; // (C0, C1, C2, C3) → (i, a, j, b) when C0=CoL, C1=CvL, …
+Matrix cached_half(const internal::ExactJK& cache, const Matrix& Co,
+                   const Matrix& Cv) {
+    const auto n = Co.shape(0), np = n * (n + 1) / 2;
+    auto pair_ov = Matrix::from_shape({np, Co.shape(1) * Cv.shape(1)});
+    transform_pair_rows<true>(np, Co, Cv, pair_ov.data(),
+                              [&](std::size_t pair, double* ao) {
+                                  cache.unpack_coulomb_cache_row(pair, ao);
+                              });
+    // Transpose tiles that fit in L1 instead of striding through an
+    // entire half transform for each occupied-virtual product.
+    const auto nov = pair_ov.shape(1);
+    auto half = Matrix::from_shape({nov, np});
+    constexpr std::size_t tile = 32;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (nov >= 64)
+#endif
+    for (std::size_t ov = 0; ov < nov; ov += tile)
+        for (std::size_t pair = 0; pair < np; pair += tile)
+            for (std::size_t i = ov; i < std::min(ov + tile, nov); ++i)
+                for (std::size_t j = pair; j < std::min(pair + tile, np); ++j)
+                    half(i, j) = pair_ov(j, i);
+    return half;
 }
 
-} // namespace internal
+// Contract the two leading AO indices directly. Keep a panel of occupied
+// orbitals to reuse each AO slab across multiple columns of the first GEMM.
+Matrix dense_half(const Tensor& eri, const Matrix& Co, const Matrix& Cv) {
+    const auto n = Co.shape(0), no = Co.shape(1), nv = Cv.shape(1);
+    if (eri.shape() != std::array{n, n, n, n})
+        throw std::invalid_argument("UMP2: inconsistent AO dimensions");
+    if (n == 0 || n > std::numeric_limits<int>::max() / n / n)
+        throw std::overflow_error("UMP2: AO dimensions exceed BLAS range");
+    auto half = Matrix::from_shape({no * nv, n * n});
+    using linalg::internal::gemm;
+    const int width = static_cast<int>(n * n * n);
+    const int pair = static_cast<int>(n * n);
+    constexpr std::size_t panel = 16;
+    auto slab = Matrix::from_shape({std::min(no, panel), n * n * n});
+    for (std::size_t i = 0; i < no; i += panel) {
+        const auto count = std::min(panel, no - i);
+        gemm('N', 'T', width, count, n, 1., eri.data(), width, Co.data() + i,
+             no, 0., slab.data(), width);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (count >= 4)
+#endif
+        for (std::size_t k = 0; k < count; ++k)
+            gemm('N', 'T', pair, nv, n, 1., slab.data() + k * width, pair,
+                 Cv.data(), nv, 0., half.data() + (i + k) * nv * pair, pair);
+    }
+    return half;
+}
 
-namespace {
-/// @brief Same-spin UMP2 channel: ¼ Σ | (ia|jb) − (ib|ja) |² / Δ.
-double same_spin_corr_(const xt::xtensor<double, 4>& ovov,
-                       const xt::xtensor<double, 1>& eps, int n_occ,
-                       int n_vir) {
-    if (n_occ < 2 || n_vir < 2)
-        return 0.0;
-    double e = 0.0;
-    for (int i = 0; i < n_occ; ++i) {
-        for (int j = 0; j < n_occ; ++j) {
-            for (int a = 0; a < n_vir; ++a) {
-                for (int b = 0; b < n_vir; ++b) {
-                    const double iajb = ovov(i, a, j, b);
-                    const double ibja = ovov(i, b, j, a);
-                    const double t = iajb - ibja;
-                    const double denom = mp_denominator(
-                        eps(i), eps(j), eps(n_occ + a), eps(n_occ + b));
-                    e += t * t / denom;
-                }
+Tensor finish_ovov(const Matrix& half, std::size_t no, std::size_t nv,
+                   const Matrix& Co, const Matrix& Cv, bool packed) {
+    const auto n = Co.shape(0);
+    auto ovov = Tensor::from_shape({no, nv, Co.shape(1), Cv.shape(1)});
+    transform_pair_rows(no * nv, Co, Cv, ovov.data(),
+                        [&](std::size_t ov, double* ao) {
+                            const auto* row = half.data() + ov * half.shape(1);
+                            if (packed)
+                                restore_pair_row(n, row, ao);
+                            else
+                                std::copy_n(row, n * n, ao);
+                        });
+    return ovov;
+}
+
+struct SpinBlock {
+    Matrix occ, vir;
+    const xt::xtensor<double, 1>& eps;
+    bool same_spin() const { return occ.shape(1) >= 2 && vir.shape(1) >= 2; }
+    bool active() const { return occ.size() && vir.size(); }
+};
+
+struct Channel {
+    double energy = 0;
+    double error = 0;
+};
+
+Channel contract_channel(const Matrix& half, const SpinBlock& left,
+                         const SpinBlock& right, bool packed,
+                         double omitted_norm) {
+    const auto no = left.occ.shape(1), nv = left.vir.shape(1);
+    const auto nj = right.occ.shape(1), nb = right.vir.shape(1);
+    const auto* l = left.eps.data();
+    const auto* r = right.eps.data();
+    // Check both extremes before the parallel sum. Every denominator is
+    // monotone in each argument, and NaNs must never enter minmax_element.
+    for (const auto* spin : {&left, &right})
+        for (double e : spin->eps)
+            if (!std::isfinite(e))
+                throw std::invalid_argument("UMP2: nonfinite orbital energy");
+    const auto [ilo, ihi] = std::minmax_element(l, l + no);
+    const auto [jlo, jhi] = std::minmax_element(r, r + nj);
+    const auto [alo, ahi] = std::minmax_element(l + no, l + no + nv);
+    const auto [blo, bhi] = std::minmax_element(r + nj, r + nj + nb);
+    mp_denominator(*ilo, *jlo, *ahi, *bhi);
+    const double gap = -mp_denominator(*ihi, *jhi, *alo, *blo);
+    const bool same = &left == &right;
+    const auto block = finish_ovov(half, no, nv, right.occ, right.vir, packed);
+    double sum = 0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(+ : sum) schedule(static) if (no * nv >= 64)
+#endif
+    for (std::size_t ia = 0; ia < no * nv; ++ia) {
+        const auto i = ia / nv, a = ia % nv;
+        for (std::size_t j = 0; j < nj; ++j) {
+            const auto* row = block.data() + (ia * nj + j) * nb;
+            const double base = l[i] + r[j] - l[no + a];
+            for (std::size_t b = 0; b < nb; ++b) {
+                const double t = same ? row[b] - block(i, b, j, a) : row[b];
+                sum += t * t / (base - r[nj + b]);
             }
         }
     }
-    return 0.25 * e;
+    const double energy = same ? 0.25 * sum : sum;
+    // (I - exchange)/2 is an orthogonal projection in the gap-weighted norm.
+    const double delta = omitted_norm / std::sqrt(gap);
+    return {energy, delta * (2 * std::sqrt(-energy) + delta)};
 }
 
 // Transform with alternating coefficient blocks (A,B,A,B). Equal blocks
@@ -193,29 +273,40 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI,
 
 } // namespace
 
+namespace internal {
+/// @brief Four-index AO→MO transform to chemist (p q | r s) with independent
+///        coefficient blocks per index (OrbitalHessian::transform_block_ pattern).
+xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao,
+                                   const xt::xtensor<double, 2>& C0,
+                                   const xt::xtensor<double, 2>& C1,
+                                   const xt::xtensor<double, 2>& C2,
+                                   const xt::xtensor<double, 2>& C3) {
+    const xt::xtensor<double, 2>* Cs[4] = {&C3, &C2, &C1, &C0};
+    // Round 0 reads eri_ao directly and writes a fresh work tensor; later
+    // rounds iterate on `cur`. Dropping the old `cur = eri_ao` entry copy
+    // saves one full N⁴ materialization per call (contraction order unchanged).
+    xt::xtensor<double, 4> cur;
+    for (int round = 0; round < 4; ++round) {
+        const xt::xtensor<double, 4>& src = (round == 0) ? eri_ao : cur;
+        const auto sh = src.shape();
+        auto flat = xt::reshape_view(src, {sh[0] * sh[1] * sh[2], sh[3]});
+        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
+        xt::xtensor<double, 4> next =
+            xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
+        cur = xt::transpose(next, {3, 0, 1, 2});
+    }
+    return cur; // (C0, C1, C2, C3) → (i, a, j, b) when C0=CoL, C1=CvL, …
+}
+
+} // namespace internal
+
 xt::xtensor<double, 4> ao2mo_cached_ov(const internal::ExactJK& cache,
                                        const xt::xtensor<double, 2>& Co,
                                        const xt::xtensor<double, 2>& Cv,
                                        const xt::xtensor<double, 2>& left,
                                        const xt::xtensor<double, 2>& right) {
-    const auto n = Co.shape(0), no = Co.shape(1), nv = Cv.shape(1);
-    const auto np = n * (n + 1) / 2;
-    const auto nov = no * nv;
-    const xt::xtensor<double, 2> half = [&] {
-        auto pair_ov = xt::xtensor<double, 2>::from_shape({np, nov});
-        transform_pair_rows(np, Co, Cv, pair_ov.data(),
-                            [&](std::size_t pair, double* ao) {
-                                cache.unpack_coulomb_cache_row(pair, ao);
-                            });
-        return xt::xtensor<double, 2>(xt::transpose(pair_ov));
-    }();
-    auto result = xt::xtensor<double, 4>::from_shape(
-        {no, nv, left.shape(1), right.shape(1)});
-    transform_pair_rows(nov, left, right, result.data(),
-                        [&](std::size_t ov, double* ao) {
-                            restore_pair_row(n, half.data() + ov * np, ao);
-                        });
-    return result;
+    return finish_ovov(cached_half(cache, Co, Cv), Co.shape(1), Cv.shape(1),
+                       left, right, true);
 }
 
 xt::xtensor<double, 4> ao2mo_ovov(const xt::xtensor<double, 4>& ERI,
@@ -426,9 +517,10 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
 
 MP2Result ump2_energy(const internal::IntegralView& ints,
                       const SlaterDeterminant& det, double e_scf_ha,
-                      double os_scale, double ss_scale) {
+                      double os_scale, double ss_scale,
+                      const internal::ExactJK* cached_jk) {
     using Spin = SlaterDeterminant::Spin;
-    if (ints.ERI.size() == 0) {
+    if (ints.ERI.size() == 0 && !cached_jk) {
         throw std::invalid_argument("ump2_energy: ERI is not materialized; "
                                     "call internal::IntegralWorkspace{..., "
                                     "compute_eri=true}.");
@@ -457,62 +549,88 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
         throw std::invalid_argument(
             "ump2_energy: n_electrons exceeds MO count on a spin channel.");
     }
-    // Each empty channel contributes zero, including when all are empty.
-    double e_ss = 0.0;
-    double e_os = 0.0;
-
-    // Same-spin αα / ββ.
-    if (n_occ_a >= 2 && n_vir_a >= 2) {
-        xt::xtensor<double, 2> Co =
-            xt::view(Ca, xt::all(), xt::range(0, n_occ_a));
-        xt::xtensor<double, 2> Cv =
-            xt::view(Ca, xt::all(), xt::range(n_occ_a, n_mo_a));
-        const xt::xtensor<double, 4> ovov =
-            internal::ao2mo_block(ints.ERI, Co, Cv, Co, Cv);
-        e_ss += same_spin_corr_(ovov, eps_a, n_occ_a, n_vir_a);
-    }
-    if (n_occ_b >= 2 && n_vir_b >= 2) {
-        xt::xtensor<double, 2> Co =
-            xt::view(Cb, xt::all(), xt::range(0, n_occ_b));
-        xt::xtensor<double, 2> Cv =
-            xt::view(Cb, xt::all(), xt::range(n_occ_b, n_mo_b));
-        const xt::xtensor<double, 4> ovov =
-            internal::ao2mo_block(ints.ERI, Co, Cv, Co, Cv);
-        e_ss += same_spin_corr_(ovov, eps_b, n_occ_b, n_vir_b);
-    }
-
-    // Opposite-spin αβ: Σ (i_a a_a | j_b b_b)² / Δ  (no exchange).
-    if (n_occ_a > 0 && n_occ_b > 0 && n_vir_a > 0 && n_vir_b > 0) {
-        xt::xtensor<double, 2> Coa =
-            xt::view(Ca, xt::all(), xt::range(0, n_occ_a));
-        xt::xtensor<double, 2> Cva =
-            xt::view(Ca, xt::all(), xt::range(n_occ_a, n_mo_a));
-        xt::xtensor<double, 2> Cob =
-            xt::view(Cb, xt::all(), xt::range(0, n_occ_b));
-        xt::xtensor<double, 2> Cvb =
-            xt::view(Cb, xt::all(), xt::range(n_occ_b, n_mo_b));
-        const xt::xtensor<double, 4> ovov_ab =
-            internal::ao2mo_block(ints.ERI, Coa, Cva, Cob, Cvb);
-        for (int i = 0; i < n_occ_a; ++i) {
-            for (int j = 0; j < n_occ_b; ++j) {
-                for (int a = 0; a < n_vir_a; ++a) {
-                    for (int b = 0; b < n_vir_b; ++b) {
-                        const double v = ovov_ab(i, a, j, b);
-                        const double denom = mp_denominator(eps_a(i), eps_b(j),
-                                                            eps_a(n_occ_a + a),
-                                                            eps_b(n_occ_b + b));
-                        e_os += v * v / denom;
-                    }
-                }
+    if ((ints.ERI.size() == 0
+         && Ca.shape(0) != static_cast<std::size_t>(ints.n_basis))
+        || Ca.shape(0) != Cb.shape(0) || eps_a.size() != Ca.shape(1)
+        || eps_b.size() != Cb.shape(1))
+        throw std::invalid_argument("UMP2: inconsistent spin dimensions");
+    const SpinBlock alpha{xt::view(Ca, xt::all(), xt::range(0, n_occ_a)),
+                          xt::view(Ca, xt::all(), xt::range(n_occ_a, n_mo_a)),
+                          eps_a};
+    const SpinBlock beta{xt::view(Cb, xt::all(), xt::range(0, n_occ_b)),
+                         xt::view(Cb, xt::all(), xt::range(n_occ_b, n_mo_b)),
+                         eps_b};
+    const bool opposite = alpha.active() && beta.active();
+    const auto evaluate = [&](const Tensor* eri, const internal::ExactJK* cache,
+                              double omitted) {
+        const auto norm = [&](const SpinBlock& spin) {
+            if (!omitted || !spin.active())
+                return 1.;
+            const auto squared = [&](const Matrix& C) {
+                return ints.spherical() ? coefficient_norm_squared(
+                                              xt::linalg::dot(ints.c2s, C))
+                                        : coefficient_norm_squared(C);
+            };
+            return std::sqrt(squared(spin.occ) * squared(spin.vir));
+        };
+        const double na = norm(alpha), nb = norm(beta);
+        const auto half = [&](const SpinBlock& spin) {
+            return eri ? dense_half(*eri, spin.occ, spin.vir)
+                       : cached_half(*cache, spin.occ, spin.vir);
+        };
+        Channel aa, ab, bb;
+        if (alpha.same_spin() || opposite) {
+            const auto rows = half(alpha);
+            if (alpha.same_spin())
+                aa = contract_channel(rows, alpha, alpha, !eri,
+                                      omitted * na * na);
+            if (opposite)
+                ab = contract_channel(rows, alpha, beta, !eri,
+                                      omitted * na * nb);
+        }
+        if (beta.same_spin())
+            bb = contract_channel(half(beta), beta, beta, !eri,
+                                  omitted * nb * nb);
+        const double ss = aa.energy + bb.energy;
+        const double corr = os_scale * ab.energy + ss_scale * ss;
+        const double total = e_scf_ha + corr;
+        const double ss_error = aa.error + bb.error;
+        const double error =
+            std::abs(os_scale) * ab.error + std::abs(ss_scale) * ss_error;
+        const auto certified = [](double value, double bound) {
+            // Reserve half the relative tolerance. Only exact cache rows
+            // can certify a computed zero without assuming symmetry.
+            return std::isfinite(value) && bound <= 5e-10 * std::abs(value);
+        };
+        const bool safe = certified(ss, ss_error)
+                          && certified(ab.energy, ab.error)
+                          && certified(corr, error) && certified(total, error);
+        return std::pair{MP2Result{corr, total, false, 0, ab.energy, ss}, safe};
+    };
+    if (ints.ERI.size() == 0) {
+        if (auto schwarz = cached_jk->coulomb_cache_screening_bound()) {
+            const double n = ints.n_ao_cart();
+            // Refine once before transforming if the AO norm alone exceeds
+            // the absolute zero tolerance. The MO energy test still decides.
+            std::optional<internal::ExactJK> refined;
+            if (n * n * *schwarz > 1e-12) {
+                refined.emplace(ints, *cached_jk, 1e-13 / (n * n));
+                schwarz = refined->coulomb_cache_screening_bound();
             }
+            const auto [result, safe] = evaluate(
+                nullptr, refined ? &*refined : cached_jk, n * n * *schwarz);
+            if (safe)
+                return result;
         }
     }
-
-    const double e_corr = os_scale * e_os + ss_scale * e_ss;
-    const double e_tot = e_scf_ha + e_corr;
-    if (!std::isfinite(e_corr) || !std::isfinite(e_tot))
+    const auto [result, safe] =
+        ints.ERI.size() ? evaluate(&ints.ERI, nullptr, 0.) : [&] {
+            const auto dense = ints.eri_working();
+            return evaluate(&dense, nullptr, 0.);
+        }();
+    if (!safe)
         throw std::invalid_argument("ump2_energy: nonfinite energy.");
-    return {e_corr, e_tot, /*ri=*/false, /*frozen=*/0, e_os, e_ss};
+    return result;
 }
 
 MP2Result romp2_energy(const internal::IntegralView& ints,

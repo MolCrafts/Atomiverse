@@ -41,8 +41,10 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -64,6 +66,7 @@
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/fix_spring_self.h"
+#include "atomiverse/cpu/dynamics/fix_viscous.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
@@ -81,6 +84,11 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#ifdef ATV_HAS_FEM
+#include "atomiverse/cpu/multiscale/continuum_tie.h"
+#include "atomiverse/cpu/multiscale/elastic_solid.h"
+#include "atomiverse/cpu/multiscale/molpy_exchange.h"
+#endif
 #include "atomiverse/cpu/observe/charge_autocorr.h"
 #include "atomiverse/cpu/observe/elastance_observer.h"
 #include "atomiverse/cpu/observe/electrode_charge.h"
@@ -145,6 +153,10 @@ struct MdHandle {
     std::unique_ptr<cpu::Frame> work;
     std::vector<TagInt> import_tags;      ///< molpy row order, by tag
     cpu::FrameInputSnapshot written_back; ///< the molpy.Frame as run() left it
+#ifdef ATV_HAS_FEM
+    bool has_solid = false;                ///< the frame carries a solid too
+    cpu::FrameInputSnapshot solid_written; ///< that solid as run() left it
+#endif
 
     std::optional<cpu::md::VirtualSites> sites;
     python::SoftTerms soft_terms;
@@ -223,6 +235,7 @@ struct MdHandle {
     template <typename Wall>
     void set_wall(Wall& wall) {
         require_configurable_("set_evaluator");
+        requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
         if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>) {
             if (!attached_springs_.insert(&wall).second)
                 throw std::invalid_argument(
@@ -300,6 +313,44 @@ struct MdHandle {
         driver.set_observer_ref(observer);
         if constexpr (std::is_same_v<Observer, cpu::PotentialProfile>)
             unmirrored_coulomb_ = true;
+    }
+
+#ifdef ATV_HAS_FEM
+    /// @brief Borrow a component that couples the atoms to a solid.
+    template <typename Coupling>
+    void set_solid_(Coupling& coupling) {
+        set_local_observer_(coupling);
+        has_solid = true;
+    }
+
+    /// The solid of a molpy.Frame, which is not converted between units.
+    cpu::Frame read_solid_(const molrs::FrameRef& frame) const {
+        const auto style = molrs::frame_get_meta(frame, "units_style");
+        if (std::string(style.string_value) != driver.units().name())
+            throw std::invalid_argument(
+                "MD.run: a solid is not converted between units; give the "
+                "frame in the units of the run, "
+                + std::string(driver.units().name()));
+        return cpu::solid_from_molpy(frame);
+    }
+
+    /// Columns whose edit means another solid. Loads, holds and velocities may
+    /// change between two calls of the same trajectory.
+    static bool solid_shape_(std::string_view block,
+                             const cpu::ColumnRef& column) {
+        return block != "nodes" || column.key.size() == 1
+               || (column.key.size() == 2 && column.key[0] == 'u');
+    }
+#endif
+
+    /// The atoms of a molpy.Frame, in the units of the run.
+    cpu::Frame read_atoms_(const molrs::FrameRef& frame) const {
+        std::span<const std::string_view> elsewhere;
+#ifdef ATV_HAS_FEM
+        if (has_solid)
+            elsewhere = cpu::kSolidBlocks;
+#endif
+        return cpu::from_molpy_for_run(frame, driver.units().name(), elsewhere);
     }
 
     template <typename Params, typename Component>
@@ -537,14 +588,29 @@ struct MdHandle {
         auto frame = borrow_molpy_frame(frame_obj);
         if (charging_work)
             require_charging_work_inputs(*frame, driver.units().name());
+        if (requires_velocity_) {
+            for (const char* key : {"vx", "vy", "vz"})
+                if (!has_molpy_column(*frame, "atoms", key))
+                    throw std::invalid_argument(
+                        std::string("FixViscous: supply atoms.") + key
+                        + " in run units, even for zero velocity");
+        }
         if (requires_mass_ && !has_molpy_column(*frame, "atoms", "mass"))
             throw std::runtime_error(
                 "FixGravity requires atoms.mass in run units. Before run(), "
                 "use frame[\"atoms\"].insert(\"mass\", masses).");
         require_charge_column(*frame);
-        cpu::Frame incoming =
-            cpu::from_molpy_for_run(*frame, driver.units().name());
-        const bool continued = work && frame_owner.is(frame_obj);
+        bool continued = work && frame_owner.is(frame_obj);
+#ifdef ATV_HAS_FEM
+        cpu::Frame solid;
+        if (has_solid) {
+            solid = read_solid_(*frame);
+            continued = continued
+                        && solid_written.changes(solid, solid_shape_)
+                               == InputChange::None;
+        }
+#endif
+        cpu::Frame incoming = read_atoms_(*frame);
         std::unique_ptr<cpu::Frame> fresh;
         if (!continued) {
             // A new address: the driver tears the previous run down (it
@@ -574,6 +640,11 @@ struct MdHandle {
         cpu::Frame& target = fresh ? *fresh : *work;
         if (fresh)
             remember_import_order_(target);
+#ifdef ATV_HAS_FEM
+        for (auto& [name, block] : solid.blocks)
+            if (name != "atoms")
+                target.blocks.insert_or_assign(name, std::move(block));
+#endif
         {
             nb::gil_scoped_release release;
             driver.run(target, n_steps);
@@ -589,10 +660,15 @@ struct MdHandle {
         out.restore_import_order(import_tags.data(),
                                  static_cast<int>(import_tags.size()));
         cpu::to_molpy(out, *frame);
+#ifdef ATV_HAS_FEM
+        if (has_solid) {
+            cpu::solid_to_molpy(out, *frame);
+            solid_written.capture(cpu::solid_from_molpy(*frame), solid_shape_);
+        }
+#endif
         // As the next call will read it (converted to the run units).
-        written_back.capture(
-            cpu::from_molpy_for_run(*frame, driver.units().name()),
-            cpu::FrameInputSnapshot::state_input);
+        written_back.capture(read_atoms_(*frame),
+                             cpu::FrameInputSnapshot::state_input);
 #ifdef ATV_HAS_IO
         for (auto& rec : mrec_owned)
             rec->flush();
@@ -610,6 +686,7 @@ struct MdHandle {
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
     bool requires_mass_ = false;
+    bool requires_velocity_ = false;
     bool observe_charge_ = false;
 };
 
@@ -1030,8 +1107,10 @@ void bind_md(nb::module_& m) {
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
-        "Gaussian electrode solve before forces at fixed potential or charge. "
-        "Configure groups before running. Each type must occur in the Frame. "
+        "CPU Gaussian electrode solve before forces at fixed potential or "
+        "charge. "
+        "Register each electrode type once before running. Each type must "
+        "occur among owned atoms in the Frame. "
         "A solver can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
         .def(
@@ -1541,6 +1620,17 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Viscous = cpu::md::FixViscous;
+    nb::class_<Viscous>(
+        m, "FixViscous",
+        "Add -gamma * velocity to each owned force. Gamma has units of "
+        "force per velocity. Optional scales map positive type_id values "
+        "to dimensionless factors. Supply vx, vy and vz, including zeros.")
+        .def(nb::init<double, const std::map<int, double>&>(), nb::arg("gamma"),
+             nb::arg("scales") = nb::dict())
+        .def_prop_ro("device", [](const Viscous&) { return "cpu"; });
+    md.def("set_evaluator", &MdHandle::set_wall<Viscous>, nb::arg("viscous"),
+           nb::keep_alive<1, 2>());
     using Spring = cpu::md::FixSpringSelf;
     nb::class_<Spring>(
         m, "FixSpringSelf",
@@ -1730,6 +1820,24 @@ void bind_md(nb::module_& m) {
             nb::arg("comp"), nb::keep_alive<1, 2>(),
             "ConfigurationalTemperature observer, borrowed. Not mirrored "
             "into the MPI task payload.")
+#ifdef ATV_HAS_FEM
+        .def(
+            "set_observer",
+            [](MdHandle& self, cpu::ContinuumTie& tie) {
+                self.set_solid_(tie);
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>(),
+            "Springs between atoms and a solid, borrowed. The frame carries "
+            "the solid. Not mirrored into the MPI task payload.")
+        .def(
+            "set_observer",
+            [](MdHandle& self, cpu::ElasticSolid& solid) {
+                self.set_solid_(solid);
+            },
+            nb::arg("comp"), nb::keep_alive<1, 2>(),
+            "Elastic solid, borrowed. The frame carries its mesh. Not "
+            "mirrored into the MPI task payload.")
+#endif
         .def(
             "set_observer",
             [](MdHandle& self, const cpu::task::InitVelocityParams& p) {

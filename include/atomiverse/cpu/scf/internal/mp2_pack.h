@@ -57,15 +57,17 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
 /// Matches raw (unprojected) PySCF `mp.UMP2`. No frozen core.
 /// Optional `os_scale` / `ss_scale` apply Grimme SCS/SOS scaling to the
 /// unscaled channels (defaults 1 / 1 = plain UMP2).
-/// @param ints     Integral pack with the ERI tensor materialized.
+/// @param ints     Integral pack with ERIs or shells for dense fallback.
 /// @param det      Converged unrestricted determinant (independent α/β MOs).
 /// @param e_scf_ha Converged UHF total energy [Hartree].
 /// @param os_scale Opposite-spin scale (dimensionless).
 /// @param ss_scale Same-spin scale (dimensionless).
+/// @param cached_jk Optional UHF Coulomb cache for this geometry and basis.
 /// @return UMP2 correlation and total energies [Hartree].
 MP2Result ump2_energy(const internal::IntegralView& ints,
                       const SlaterDeterminant& det, double e_scf_ha,
-                      double os_scale = 1.0, double ss_scale = 1.0);
+                      double os_scale = 1.0, double ss_scale = 1.0,
+                      const internal::ExactJK* cached_jk = nullptr);
 
 /// @brief ROHF-MP2 (PySCF convention): UMP2 on ROHF spatial MOs with
 ///        semi-canonical spin-Fock diagonal orbital energies

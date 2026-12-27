@@ -343,6 +343,10 @@ void bind_semiempirical(nb::module_& m) {
     nb::class_<IPEA, cpu::Component>(
         m, "IPEA",
         "Closed-shell H/C/N/O IPEA-xTB. Use single_point(frame, method). "
+        "For isolated NVE dynamics, set with_forces=True before "
+        "MD.set_evaluator "
+        "and use metal units (ps, angstrom, eV). SCC failure raises "
+        "RuntimeError. "
         "Set with_forces for analytic forces, compute_vip or compute_vea "
         "for vertical ionization energy or electron affinity (eV).")
         .def(nb::init<int, int>(), nb::arg("charge") = 0,
@@ -565,7 +569,8 @@ void bind_semiempirical(nb::module_& m) {
             },
             nb::arg("frame"),
             "Overwrite energy, charges and extensive virial [eV]; return "
-            "intensive Voigt stress [eV/A^3].")
+            "intensive Voigt stress (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
+            "Multi-k shear components are tensor entries.")
         .def("last_energy", &DFTB2::last_energy,
              "Total energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,
