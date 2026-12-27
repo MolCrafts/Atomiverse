@@ -998,9 +998,9 @@ void bind_md(nb::module_& m) {
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
-        "Gaussian constant-potential charge solve before forces. Configure "
-        "groups before running. Each type must occur in the Frame. A solver "
-        "can be attached to only one live MD driver.")
+        "Gaussian electrode solve before forces at fixed potential or charge. "
+        "Configure groups before running. Each type must occur in the Frame. "
+        "A solver can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
         .def(
             "add_electrode",
@@ -1017,6 +1017,24 @@ void bind_md(nb::module_& m) {
             nb::arg("type"), nb::arg("psi"), nb::arg("eta"),
             nb::rv_policy::reference_internal,
             "Add a type at psi [V] with its own width [1/Å].")
+        .def(
+            "add_electrode_charge",
+            [](BO& bo, int type, double q_total) -> BO& {
+                return bo.add_electrode_charge(type, q_total);
+            },
+            nb::arg("type"), nb::arg("q_total"),
+            nb::rv_policy::reference_internal,
+            "Set a finite total charge [e] for this type and return self. "
+            "Any fixed charge takes precedence over neutrality projection.")
+        .def("electrode_potential", &BO::electrode_potential, nb::arg("group"),
+             "Potential [V] by zero-based registration order. A fixed-charge "
+             "group reads zero until the first solve, then its floating "
+             "potential.")
+        .def_prop_ro("delta_psi", &BO::delta_psi,
+                     "Last registered potential minus the first [V].")
+        .def_prop_ro("solve_residual", &BO::solve_residual,
+                     "Infinity norm of the last AQ + b - Psi in run energy per "
+                     "charge units.")
         .def_rw("electroneutrality", &BO::electroneutrality,
                 "Project total electrode charge to zero by default.")
         .def_rw("global_electroneutrality", &BO::global_electroneutrality,

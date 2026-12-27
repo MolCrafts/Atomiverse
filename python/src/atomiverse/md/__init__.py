@@ -482,7 +482,13 @@ class MD:
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
         Register each observer instance once. Each type selected by the
-        solver must occur in the Frame.
+        solver must occur in the Frame and be registered once. Use
+        ``add_electrode_charge(type, q_total)`` for a prescribed total [e].
+        This disables neutrality projection even with mixed controls.
+        After ``run(frame, 0)`` or a step, read site charges from
+        ``frame["atoms"]["charge"]`` and floating potentials [V] from
+        ``electrode_potential(group)`` in zero-based registration order.
+
         ``ElectrodeChargeObserver`` sums current charges by distinct ``type_id``
         at step end, with or without a solver. Absent types give zero.
         The observer returns totals in the driver's run units. The first

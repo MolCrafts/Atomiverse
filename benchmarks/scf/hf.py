@@ -191,6 +191,19 @@ def _cis_observables(channel, count, energy, strength, moments):
             f"{channel}_gram": np.add.reduceat(products, starts).tolist()}
 
 
+def _checked_forces(row: Row, system: System, forces, *, oracle: bool):
+    """Validate analytic forces in Ha/Bohr after each adapter converts its result."""
+    np = importlib.import_module("numpy")
+    if forces.shape != (len(system.atomic_numbers), 3) or not np.isfinite(forces).all():
+        raise ScientificFailure("Invalid independent analytic force" if oracle else "Invalid analytic force array")
+    if row.model["nonzero_force"] and float(np.linalg.norm(forces)) < 1e-8:
+        raise ScientificFailure("Independent nonzero-force workload returned all zeros" if oracle
+                                else "Nonzero-force workload returned an all-zero force")
+    if row.model["method"] == "GHF" and np.max(np.abs(forces.sum(axis=0))) > 1e-8:
+        raise ScientificFailure("GHF net force exceeds 1e-8 Ha/Bohr")
+    return forces.tolist()
+
+
 def _checked_spin_square(system: System, energy: float, s2: float) -> float:
     if not math.isfinite(s2):
         raise ScientificFailure("Nonfinite spin squared")
@@ -246,6 +259,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     backend_info = scf.cuda_backend_info() if participant.backend == "cuda" else scf.backend_info()
     meta = _metadata("atomiverse", module, threadpoolctl, threads, backend=participant.backend,
                      backend_info=backend_info, integral_strategy="auto_s8" if participant.backend == "cpu" else "device_dense")
+    if participant.backend == "cpu":
+        meta.update(git_commit=getattr(module, "__git_commit__", None),
+                    git_dirty=getattr(module, "__git_dirty__", None))
     if "ri" in row.model:
         meta["actual_engine_config"].update(integral_strategy="RI-" + row.model["ri"],
                                             aux_basis=row.model["aux_basis"])
@@ -361,11 +377,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     second_order_energy_hartree=result.e_corr_mp2, third_order_energy_hartree=result.e_corr_mp3)
             if row.task == "forces":
                 forces = force_ev_a * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
-                if forces.shape != (len(system.atomic_numbers), 3) or not np.isfinite(forces).all():
-                    raise ScientificFailure("Invalid analytic force array")
-                if row.model["nonzero_force"] and float(np.linalg.norm(forces)) < 1e-8:
-                    raise ScientificFailure("Nonzero-force workload returned an all-zero force")
-                observables["forces_hartree_per_bohr"] = forces.tolist()
+                observables["forces_hartree_per_bohr"] = _checked_forces(row, system, forces, oracle=False)
             if row.model["neel"]:
                 if not hasattr(solver, "spin_density_block"):
                     raise BindingMissing("GHF spin_density_block is required to certify noncollinearity")
@@ -586,11 +598,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 if cp is not None:
                     forces = cp.asnumpy(forces)
                 forces = np.asarray(forces, dtype=float)
-                if not np.isfinite(forces).all() or forces.shape != (len(system.atomic_numbers), 3):
-                    raise ScientificFailure("Invalid independent analytic force")
-                if row.model["nonzero_force"] and float(np.linalg.norm(forces)) < 1e-8:
-                    raise ScientificFailure("Independent nonzero-force workload returned all zeros")
-                observables["forces_hartree_per_bohr"] = forces.tolist()
+                observables["forces_hartree_per_bohr"] = _checked_forces(row, system, forces, oracle=True)
             if row.model["neel"]:
                 dm = mf.make_rdm1()
                 if cp is not None:

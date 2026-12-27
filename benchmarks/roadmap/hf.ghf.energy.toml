@@ -1,6 +1,6 @@
 chapter = "hartree-fock.md"
 label = "GHF molecular energy"
-scope = "Native stored-ERI GHF: STO-3G H2 collapse/noncollinear H3 and def2-SVP H2 collapse; direct spinor strategy is unavailable."
+scope = "Real GHF with automatic exact J/K on STO-3G H2 and noncollinear H3 and def2-SVP H2."
 rows = [
     "ghf.sto3g.collapse.energy",
     "ghf.sto3g.noncollinear.energy",

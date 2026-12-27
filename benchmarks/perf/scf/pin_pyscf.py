@@ -33,7 +33,8 @@ HF_ENERGY_SIZES = {
 # Gradients are pinned where the case's forces option is meaningful and cheap.
 HF_FORCE = {("RHF", "water", "sto3g"): (1, 4), ("RHF", "water", "def2svp"): (1, 4),
             ("UHF", "o2", "sto3g"): (1,), ("UHF", "o2", "def2svp"): (1,),
-            ("ROHF", "o2", "sto3g"): (1,), ("ROHF", "o2", "def2svp"): (1,)}
+            ("ROHF", "o2", "sto3g"): (1,), ("ROHF", "o2", "def2svp"): (1,),
+            ("GHF", "h2", "sto3g"): (1,), ("GHF", "h3", "sto3g"): (1,)}
 MP2_SIZES = (1, 2, 4, 8)
 HARTREE_PER_BOHR_TO_EV_PER_A = 27.211386245988 / 0.529177210903
 
