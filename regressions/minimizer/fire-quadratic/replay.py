@@ -11,14 +11,21 @@ from atomiverse.potentials.bond import Harmonic
 
 here = Path(__file__).resolve().parent
 deck = json.loads((here / "input.json").read_text())
-paths = {"free": [], "small": [], "mixed": []}
+counts = {"free": 5, "small": 2, "mixed": 3}
+paths = {case: [] for case in counts}
 for line in (here / "REFERENCE.md").read_text().splitlines():
     fields = line.split()
     if fields and fields[0] in paths and fields[2:3] == ["q"]:
-        path = paths[fields[0]]
-        assert int(fields[1]) == len(path)
+        case, move = fields[:2]
+        path = paths[case]
+        if int(move) != len(path):
+            raise AssertionError(f"{case}: expected move {len(path)}, got {move}")
         path.append([float(Fraction(q)) for q in fields[3 : fields.index("E")]])
-assert list(map(len, paths.values())) == [5, 2, 3]
+for case, count in counts.items():
+    if len(paths[case]) != count:
+        raise AssertionError(
+            f"{case}: expected {count} checkpoints, got {len(paths[case])}"
+        )
 
 
 def replay(case, cap, budgets, *, early=False):
@@ -96,8 +103,13 @@ def replay(case, cap, budgets, *, early=False):
         print(
             json.dumps(row, default=lambda a: a.tolist(), allow_nan=False), flush=True
         )
-        assert result.iterations == step and result.converged == early
-        assert result.stop_reason == ("force_converged" if early else "")
+        termination = (result.iterations, result.converged, result.stop_reason)
+        target = (step, early, "force_converged" if early else "")
+        if termination != target:
+            raise AssertionError(
+                f"{case} budget {budget}: expected (iterations, converged, reason) "
+                f"{target}, got {termination}"
+            )
         for key, value in expected.items():
             np.testing.assert_allclose(
                 actual[key],

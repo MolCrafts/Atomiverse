@@ -161,6 +161,7 @@ python3 -B pin.py input.json
 python3 -B replay.py
 ```
 
+Checkpoint order, counts and termination checks also run under `python -O`.
 Compare the ten free, small and mixed lines with the first output block
 above. The replay reads their archived offsets and calls
 `Minimize(device="cpu", units="metal").run(frame, budget)` on fresh frames.
