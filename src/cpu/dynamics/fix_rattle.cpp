@@ -761,13 +761,13 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
 
 void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
     cpu::Frame& f = ctx.frame;
-    // The drift impulse has consumed the old directions. Velocities change
-    // during projection, but every correction and residual uses the same
-    // minimum-image bonds of the corrected positions.
-    snapshot_(ctx);
+    const auto* __restrict x = f.span(kAtom_x).data();
+    const auto* __restrict y = f.span(kAtom_y).data();
+    const auto* __restrict z = f.span(kAtom_z).data();
     auto* __restrict vx = f.span(kAtom_vx).data();
     auto* __restrict vy = f.span(kAtom_vy).data();
     auto* __restrict vz = f.span(kAtom_vz).data();
+    const cpu::Box& box = f.box;
     const int max_iter = max_iter_;
     const int n_clusters = static_cast<int>(local_offset_.size()) - 1;
     int most_iters = 0;
@@ -783,8 +783,8 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
             k0, k1, /*coupled=*/true, iter,
             [&](int q) ATV_RATTLE_INLINE {
                 const int i = local_i_[q], j = local_j_[q];
-                const std::array<double, 3> r{ref_sx_[q], ref_sy_[q],
-                                              ref_sz_[q]};
+                std::array<double, 3> r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
+                box.min_image(r[0], r[1], r[2]);
                 const double rv = r[0] * (vx[i] - vx[j])
                                   + r[1] * (vy[i] - vy[j])
                                   + r[2] * (vz[i] - vz[j]);
