@@ -1156,7 +1156,10 @@ TEST(ConstPotBO, LaunchRefreshesNeutralSlabAfterSiteMotion) {
     bo.launch({ctx, f, 0, 0});
     double old = bo.last_matrix()[1];
     f.span(kAtom_z)[1] += 1;
+    const auto before = allocations;
     bo.launch({ctx, f, 0, 1});
+    const auto count = allocations - before;
+    EXPECT_EQ(count, 0u);
     EXPECT_LT(bo.last_matrix()[1], old);
     EXPECT_NEAR(bo.total_charge(0) + bo.total_charge(1), 0, 1e-12);
     EXPECT_NEAR(bo.constrained_residual(), 0, 1e-12);

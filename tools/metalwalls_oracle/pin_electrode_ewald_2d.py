@@ -31,7 +31,7 @@ for line in sys.stdin:
     if (
         r["inputs"] != [box, atoms]
         or r["units"] != "metal"
-        or not r["mpmath"]
+        or r["mpmath"] != "1.4.1"
         or r["settings"]
         != [
             [70, 3, 9, "0.5"],

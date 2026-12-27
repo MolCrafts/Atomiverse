@@ -69,13 +69,21 @@ def run(box, rows, alpha=0.5, cutoff=10, steps=0):
 
 
 def check(actual, expected):
+    max_relative = max_zero = 0.0
     for key, value in actual.items():
         ref = np.asarray(expected[key])
         tol = np.where(
             ref == 0, 1e-12, np.abs(ref) * (1e-8 if key == "forces" else 1e-9)
         )
-        if not np.all(abs(np.asarray(value) - ref) <= tol):
+        error = abs(np.asarray(value) - ref)
+        if error.shape != ref.shape or not np.all(error <= tol):
             raise AssertionError((key, value, ref, tol))
+        nz = ref != 0
+        max_relative = max(
+            max_relative, float(np.max(error[nz] / abs(ref[nz]), initial=0))
+        )
+        max_zero = max(max_zero, float(np.max(error[~nz], initial=0)))
+    return {"max_relative": max_relative, "max_zero": max_zero}
 
 
 if __name__ == "__main__":
@@ -84,14 +92,26 @@ if __name__ == "__main__":
         box, atoms = case["inputs"]
         rows = np.array(atoms, float)
         _, data = run(box, rows)
-        check(data, case["values"])
+        base = check(data, case["values"])
         shifted = rows.copy()
         shifted[:, :3] += [0.5, 0.25, 1]
         shifted[0, 0] += box[0]
-        check(run([*box[:2], box[2] * 2], shifted, 0.63, 15)[1], case["values"])
+        translated = check(
+            run([*box[:2], box[2] * 2], shifted, 0.63, 15)[1], case["values"]
+        )
         if case["name"] == "plates":
             positions, moving = run(box, rows, steps=1)
             assert np.any(positions[-1] != rows[-1, :3])
             rows[:, :3] = positions
             check(moving, run(box, rows)[1])
-        print(json.dumps({"case": case["name"], "ok": True}))
+        print(
+            json.dumps(
+                {
+                    "case": case["name"],
+                    "ok": True,
+                    "base": base,
+                    "translated": translated,
+                    "values": {k: np.asarray(v).tolist() for k, v in data.items()},
+                }
+            )
+        )
