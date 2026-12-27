@@ -70,6 +70,7 @@ def test_run_retries_failed_selection_like_fresh_ladder():
     with pytest.raises(RuntimeError, match="missing tag"):
         h.run(frame, 1)
     assert h.exchange_attempts() == 0
+    atoms = frame["atoms"]
     atoms.insert("tag", np.array([73, 11], dtype=np.int32))
     frame["atoms"] = atoms
     h.run(frame, 1)
