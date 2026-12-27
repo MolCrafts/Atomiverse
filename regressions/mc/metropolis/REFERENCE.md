@@ -1,6 +1,7 @@
 # mc/metropolis
 
-One case; every section below is run by `atv_regressions --case mc/metropolis` and keeps its own oracle record.
+The C++ cases are archived. The Widom and grand-canonical sections include
+standalone Python replays that run from the repository root.
 
 
 ## Reference — NPT (isothermal–isobaric) MC of the truncated-and-shifted LJ vapor
@@ -221,20 +222,50 @@ panels is converged far below the statistical tolerance.
 | ε/k_B, σ | 120 K, 3.4 Å (argon-flavoured) |
 | T* | 1.5 (supercritical — no phase boundary anywhere near) |
 | Box | L = 12σ, V = 1728σ³ |
-| z·σ³ | 0.010 and 0.030 (⟨N⟩ ≈ 18 and 55) |
+| z·σ³ | 0.010 and 0.030 (⟨N⟩ ≈ 18 and 57) |
 | Moves | 50% single-particle translation, 50% insert/delete |
 
 ### Tolerance
 
-5× the standard error of the block-averaged ⟨N⟩ (correlation-inflated:
-samples 10 sweeps apart decorrelate over ~⟨N⟩ sweeps) **plus** the magnitude
-of the first *neglected* term of the activity expansion, `3·b₃·z³·V`. The
-third cluster integral obeys `b₃ = 2b₂² − B₃/2` (Hill §15-3); at T* = 1.5 the
-LJ third virial coefficient B₃ is positive and partially cancels, so
-`|b₃| ≤ 2.5·b₂²` is a safe bound (b₂*² ≈ 3.17, B₃* ≈ +2). At zσ³ = 0.03 this
-allows ~1.1 atoms on ⟨N⟩ ≈ 57 — and the *measured* excess over the
-second-order prediction, ≈ +1.1 atoms, is exactly this third-order physics
-showing up with the predicted sign and size. At zσ³ = 0.01 the allowance
-shrinks to 0.04 atoms and the statistical term dominates. Fixed seeds make
-the run deterministic; the check is against the analytic value, never
-against our own previous output.
+After 50,000 equilibration trials, record the population every ten trials
+for 40,000 samples. For mean M and population variance S² = mean(N²) − M²,
+use the archived correlation estimate SE = √(S²/40000) √(1 + M/10).
+Each chain must satisfy both checks independently.
+
+- |M − Npred| ≤ 5 SE + A, with Npred = 1728 (z* − 2 B₂* z*²).
+- Cumulative insertion and deletion acceptance ratios must each exceed 0.01,
+  including equilibration.
+
+The allowance A = 7.5 B₂*² z*³ V* accounts for the first omitted term
+3 b₃ z³ V. The archive uses |b₃| ≤ 2.5 B₂² from b₃ = 2 b₂² − B₃/2
+(Hill §15-3), with B₂*² ≈ 3.17 and B₃* ≈ +2 at this temperature.
+
+### Generate the pins and replay the chains
+
+With Python, molpy and Atomiverse with MC enabled, run
+
+```sh
+python -B regressions/mc/metropolis/gcmc_population_pin.py
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B regressions/mc/metropolis/gcmc_population.py
+```
+
+The first command needs only the Python standard library. Python 3.12.3
+gave B₂* = −1.7801271385956514 with 200,000 Simpson panels and
+−1.78012713859563 with 400,000 (required relative agreement 1e−12).
+The pins use the first value. In the archived `lj` convention k_B = h = mvv2e = 1,
+m = 39.948 and T = 180, so Λ = 0.0047046388726666956 and the total chemical
+potential is μ = T log((z*/σ³) Λ³).
+
+| z* | μ | Npred | A | Initial N | Seed |
+|---|---|---|---|---|---|
+| 0.010 | −4383.740748487518 | 17.895211939098658 | 0.041068330079159054 | 14 | 97 |
+| 0.030 | −4185.990536527259 | 57.37690745188791 | 1.1088449121372943 | 45 | 98 |
+
+The second command starts each chain on a simple cubic lattice at
+floor(0.8 Npred). Each public `GCMC` driver keeps one Frame between calls
+to `run`. The translation limit is 0.4σ and the neighbor skin is 1.0.
+Each JSON line reports one chain. A translation-only control repeats each
+seed and schedule with exchange disabled. It must keep its initial population,
+make zero exchange attempts and miss the population bound. Expect
+`"passed": false` for both controls. An incomplete run or nonfinite result
+fails the replay even for a control.
