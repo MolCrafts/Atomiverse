@@ -218,3 +218,21 @@ The density, derivative integrals and native derivative J/K contractions
 still use double precision. This experiment rules out promotion of the
 final contractions alone as a remedy. It does not isolate which earlier
 operation limits the accuracy.
+
+### Extended SCF energy traces
+
+The precision command now also passes an extended density operand to
+PySCF 2.15.1 `scf.hf.energy_tot` for both electronic energy traces.
+The convergence callback computes the absolute change before rounding
+the energy and change separately for JSON. Subtracting the serialized
+energies can therefore give a different change. The SCF density used for
+J/K and the derivative integrals remain double precision.
+
+With eight OpenMP threads initially, one OpenBLAS and MKL thread and
+16 workers, the one- and eight-thread direct and cached sweep passed
+only for the dimer. All nine long chains converged but failed the force
+gate. The worst relative discrepancy for 30 waters was 4.23405e-7.
+The compact eight-thread cached run passed its canonical check after
+41 cycles. The one-thread cached run needed a check beyond the budget
+of 200 and was rejected. The other three compact observations disagreed
+by up to 5.31056e-9 relative. These runs do not certify replacement pins.
