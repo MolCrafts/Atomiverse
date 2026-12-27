@@ -89,7 +89,8 @@ TEST(PbSphere, LaunchReducesScreenedMomentsAndHonorsOutputRequests) {
         arena.flush();
         EXPECT_NEAR(f.meta.get(kEnergy), -k * (0.5 + 0.25 / 7) / 4, 1e-12);
         EXPECT_NEAR(f.meta.get(kStress)[0], derivatives ? k / 56 : 0, 1e-12);
-        for (double fx : f.span(kAtom_fx))
-            EXPECT_NEAR(fx, derivatives ? k / (56 * 64) : 0, 1e-12);
+        for (int i = 0; i < f.nlocal(); ++i)
+            EXPECT_NEAR(f.span(kAtom_fx)[i], derivatives ? k / (56 * 64) : 0,
+                        1e-12);
     }
 }
