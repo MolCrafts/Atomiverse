@@ -61,13 +61,13 @@ def solve(row, repeats, forces):
     np.testing.assert_allclose(
         frame.meta["energy"], result.e_total * HARTREE_IN_EV, atol=1e-10, rtol=0
     )
-    data = dict(
-        settings=settings,
-        seconds=elapsed,
-        iterations=result.iters,
-        energy_hartree=result.e_total,
-        spin=result.mulliken_spin,
-    )
+    data = {
+        "settings": settings,
+        "seconds": elapsed,
+        "iterations": result.iters,
+        "energy_hartree": result.e_total,
+        "spin": result.mulliken_spin,
+    }
     if forces:
         published = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
         np.testing.assert_array_equal(published, f)
@@ -84,14 +84,12 @@ def timing(row, repeats, cp2k, runs):
     deck = deck.replace("MULTIPLICITY 2", f"MULTIPLICITY {copies + 1}").replace(
         "MAX_SCF 200", "MAX_SCF 100"
     )
-    for section in ("CELL", "TOPOLOGY"):
-        keyword = f"MULTIPLE_UNIT_CELL {repeats} {repeats} {repeats}"
-        if section == "CELL":
-            deck = deck.replace("&END CELL", keyword + "\n  &END CELL")
-        else:
-            deck = deck.replace(
-                "&END SUBSYS", f"&TOPOLOGY\n   {keyword}\n  &END TOPOLOGY\n &END SUBSYS"
-            )
+    deck = deck.replace("FILE_NAME ../", "FILE_NAME ")
+    keyword = f"MULTIPLE_UNIT_CELL {repeats} {repeats} {repeats}"
+    deck = deck.replace("&END CELL", keyword + "\n  &END CELL")
+    deck = deck.replace(
+        "&END SUBSYS", f"&TOPOLOGY\n   {keyword}\n  &END TOPOLOGY\n &END SUBSYS"
+    )
     for _ in range(runs):
         cpu = solve(row, repeats, True)
         with TemporaryDirectory() as cwd:
@@ -106,14 +104,14 @@ def timing(row, repeats, cp2k, runs):
             raise RuntimeError(output[-2000:])
         print(
             json.dumps(
-                dict(
-                    atoms=3 * copies,
-                    threads=os.environ["OMP_NUM_THREADS"],
-                    load=os.getloadavg(),
-                    cpu=cpu,
-                    cp2k_seconds=elapsed,
-                    cp2k_steps=int(steps[0]),
-                    cp2k=[
+                {
+                    "atoms": 3 * copies,
+                    "threads": os.environ["OMP_NUM_THREADS"],
+                    "load": os.getloadavg(),
+                    "cpu": cpu,
+                    "cp2k_seconds": elapsed,
+                    "cp2k_steps": int(steps[0]),
+                    "cp2k": [
                         line.strip()
                         for line in output.splitlines()
                         if any(
@@ -128,7 +126,7 @@ def timing(row, repeats, cp2k, runs):
                             )
                         )
                     ],
-                )
+                }
             ),
             flush=True,
         )
@@ -156,7 +154,7 @@ def main():
         pin = pins[name]
         if row.model["oracle_input_sha256"] != pin["original_input_sha256"]:
             raise ValueError(f"{name}: CP2K input changed")
-        record = dict(case=name, cp2k=pin["engine_version"])
+        record = {"case": name, "cp2k": pin["engine_version"]}
         for call in ("run", "forces"):
             data = solve(row, 1, call == "forces")
             checks = {
