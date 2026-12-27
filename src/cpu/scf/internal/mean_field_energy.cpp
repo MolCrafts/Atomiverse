@@ -3,8 +3,6 @@
 
 #include "atomiverse/cpu/scf/internal/mean_field_energy.h"
 
-#include "energy_sum.h"
-
 #include <xtensor/core/xmath.hpp>
 #include <xtensor/reducers/xreducer.hpp>
 
@@ -19,20 +17,6 @@ MeanFieldEnergy mean_field_energy_at_density(
     const RealMatrix& P_alpha, const RealMatrix& P_beta, double e_xc_grid,
     double e_exact_exchange, double v_nuc, double e_solvent,
     double e_pcm_fock_half) {
-    if (restricted && !is_hf) {
-        EnergySum core, coulomb;
-        core.add_products(Hcore.data(), P_alpha.data(), P_alpha.size());
-        coulomb.add_products(J.data(), P_alpha.data(), P_alpha.size());
-        const double one = core.value();
-        const double repulsion = 0.5 * coulomb.value();
-        core.add(repulsion);
-        core.add(e_exact_exchange);
-        core.add(e_xc_grid);
-        core.add(v_nuc);
-        core.add(e_solvent);
-        return {core.value(), one, repulsion};
-    }
-
     double E_one = xt::sum(Hcore * P_alpha)();
     if (!restricted)
         E_one += xt::sum(Hcore * P_beta)();
@@ -45,7 +29,9 @@ MeanFieldEnergy mean_field_energy_at_density(
     }
 
     // KS uses J directly, so the solvent term needs no Fock correction.
-    const double E_J = 0.5 * xt::sum(J * (P_alpha + P_beta))();
+    const double E_J = 0.5
+                       * (restricted ? xt::sum(J * P_alpha)()
+                                     : xt::sum(J * (P_alpha + P_beta))());
     return {E_one + E_J + e_exact_exchange + e_xc_grid + v_nuc + e_solvent,
             E_one, E_J};
 }

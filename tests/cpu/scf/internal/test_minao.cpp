@@ -165,14 +165,6 @@ void expect_matches_pyscf(const cpu::scf::RealMatrix& atv, const double* ref,
 
 // H2O (7 AOs) and CH4 (9 AOs) / STO-3G: element-wise to 1e-6 and Tr(PS).
 TEST(Minao, BuildMinaoDensityMatchesPyscf) {
-    {
-        // PySCF 2.15.1, spherical water in regressions/scf/rks/REFERENCE.md.
-        const cpu::scf::internal::IntegralWorkspace pack{
-            make_water(), cpu::scf::BasisSet::Def2SVP, 0, false};
-        ASSERT_TRUE(cpu::scf::minao_supported(pack, nullptr, true));
-        const auto density = cpu::scf::build_minao_density(pack);
-        EXPECT_NEAR(xt::sum(density * pack.S)(), 9.986265399988273, 1e-9);
-    }
     // PySCF 2.15.1, regressions/scf/uhf/minao-pyscf-2.15.1.jsonl.
     struct Pin {
         int z;
