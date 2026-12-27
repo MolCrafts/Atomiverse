@@ -337,8 +337,7 @@ int main(int argc, char** argv) {
             PW peer({provider}, 12, 1, cpu::xc::XCType::PBE);
             provider.reset();
             controls(peer);
-            if (peer.potentials.front().get()
-                != method.potentials.front().get())
+            if (peer.potentials.front() != method.potentials.front())
                 throw std::runtime_error(
                     "independent methods did not share provider");
             auto changed = reference;

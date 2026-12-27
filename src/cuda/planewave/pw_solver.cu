@@ -221,9 +221,7 @@ PW::PW(std::vector<
     cpu::pw::internal::validate_dispersion(dispersion, xc);
     if (!std::holds_alternative<std::monostate>(dispersion))
         dispersion_device_ = std::make_unique<internal::PeriodicDispersion>();
-    if (!cpu::pw::internal::has_nonnull_providers(potentials))
-        throw std::invalid_argument(
-            "cuda::pw::PW: non-null norm-conserving potentials are required");
+    cpu::pw::internal::validate_nc_providers(potentials, "cuda::pw::PW");
     this->on(ATV::pw::Phase::veff).add_ref(loop_->veff_stage);
     this->on(ATV::pw::Phase::diagonalize).add_ref(loop_->diag_stage);
     this->on(ATV::pw::Phase::density).add_ref(loop_->density_stage);
