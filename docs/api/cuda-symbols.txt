@@ -1,4 +1,5 @@
 ::: ATV::cuda::AngleCharmm
+::: ATV::cuda::AngleCosineSquared
 ::: ATV::cuda::BandOperation
 ::: ATV::cuda::ChelpgCharges
 ::: ATV::cuda::ChelpgCharges::fit

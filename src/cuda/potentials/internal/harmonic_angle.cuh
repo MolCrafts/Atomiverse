@@ -1,6 +1,8 @@
 /// Port of LAMMPS src/MOLECULE/angle_charmm.cpp and src/angle.cpp
 /// (e8c4c278a8). Copyright (2003) Sandia Corporation. GNU GPL.
 /// Harmonic bend from LAMMPS src/MOLECULE/angle_harmonic.cpp (e8c4c278a8).
+/// Squared cosine derivative from LAMMPS src/MOLECULE/angle_cosine_squared.cpp
+/// (c7ae612a9497437412cb787b78769570f48653dd).
 #pragma once
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -14,7 +16,7 @@ namespace ATV::cuda::internal {
 // Spread sparse bonded work over more SMs than a full-size force block.
 inline constexpr int kAngleBlock = 64;
 
-template <bool Endpoint>
+template <bool Endpoint, bool CosineSquared = false>
 __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
     const pos_t* __restrict__ x, const pos_t* __restrict__ y,
     const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
@@ -55,18 +57,26 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
         force_t cos_theta =
             (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) / rt;
         cos_theta = fmin(fmax(cos_theta, force_t(-1)), force_t(1));
-        force_t theta = acos(cos_theta);
-        force_t dtheta = theta - theta0[type];
-
-        const force_t kd = K[type] * dtheta;
-        v = acc_t(kd * dtheta);
-
-        // LAMMPS angle_harmonic.cpp floors only the force denominator.
-        // Divide by the squared lengths directly to limit cancellation
-        // between the two projections on nearly parallel legs.
-        const force_t sine =
-            fmax(force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
-        const force_t a = -force_t(2) * kd / sine;
+        // The squared cosine table stores cos(theta0). Its derivative
+        // stays finite at either collinear limit.
+        force_t a;
+        if constexpr (CosineSquared) {
+            if (rij2 == 0 || rkj2 == 0)
+                raise_force_fault(fault, ForceFault::kConversion, j);
+            const force_t delta = cos_theta - theta0[type];
+            const force_t kd = K[type] * delta;
+            v = acc_t(kd * delta);
+            a = force_t(2) * kd;
+        } else {
+            const force_t dtheta = acos(cos_theta) - theta0[type];
+            const force_t kd = K[type] * dtheta;
+            v = acc_t(kd * dtheta);
+            // LAMMPS floors only the harmonic bend denominator.
+            const force_t sine =
+                fmax(force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
+            a = -force_t(2) * kd / sine;
+        }
+        // Divide directly to limit cancellation on nearly parallel legs.
         const force_t a11 = a * cos_theta / rij2;
         const force_t a22 = a * cos_theta / rkj2;
         const force_t a12 = -a / rt;
@@ -142,7 +152,7 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
     adds.check(fault);
 }
 
-template <bool Endpoint>
+template <bool Endpoint, bool CosineSquared = false>
 inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K,
                                   const force_t* theta0,
                                   const force_t* Kub = nullptr,
@@ -156,7 +166,7 @@ inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K,
     constexpr int block = kAngleBlock;
     int grid = grid_size(na, block);
     constexpr int shmem = 0;
-    harmonic_angle_k<Endpoint><<<grid, block, shmem, stream>>>(
+    harmonic_angle_k<Endpoint, CosineSquared><<<grid, block, shmem, stream>>>(
         f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz,
         f.force_fault,
         energy_term(f.scalars, EnergyKind::Angle, ctx.energy_requested),

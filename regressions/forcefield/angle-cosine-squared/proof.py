@@ -1,5 +1,6 @@
 """Compare local public Evaluate and MD step zero with the LAMMPS pins."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from atomiverse.md import MD
 from atomiverse.potentials.angle import CosineSquared
 
 
-def evaluate(case, driver, scale=1.0):
+def evaluate(case, driver, device, scale=1.0, swap=False):
     frame = molpy.Frame()
     frame.meta["units_style"] = case["units"]
     frame.box = molpy.Box.cube(float(case["side"]))
@@ -27,11 +28,11 @@ def evaluate(case, driver, scale=1.0):
     rows = np.arange(len(case["tags"]) - 2, dtype=np.uint64)
     for i, key in enumerate(("atomi", "atomj", "atomk")):
         angles.insert(key, rows + i)
-    angles.insert("type_id", rows)
+    angles.insert("type_id", rows[::-1].copy() if swap else rows)
     frame["angles"] = angles
 
     stiffness, degrees = np.atleast_2d(case["params"]).T
-    sim = driver(device="cpu", units="metal")
+    sim = driver(device=device, units="metal")
     sim.set_evaluator(
         CosineSquared((scale * stiffness).tolist(), np.deg2rad(degrees).tolist())
     )
@@ -55,7 +56,7 @@ def evaluate(case, driver, scale=1.0):
     }
 
 
-def compare(case, result):
+def compare(case, result, rtol=1e-8):
     for key, value in result.items():
         ref = np.asarray(case[key])
         got = np.asarray(value)
@@ -65,12 +66,18 @@ def compare(case, result):
             or not np.isfinite(ref).all()
         ):
             raise AssertionError((case["id"], key, got, ref))
-        tolerance = np.where(ref == 0, 1e-12, 1e-8 * np.abs(ref))
+        if case["id"] == "cosine/squared-equilibrium":
+            np.testing.assert_equal(got, np.zeros_like(ref))
+        tolerance = np.where(ref == 0, 1e-12, rtol * np.abs(ref))
         if np.any(np.abs(got - ref) > tolerance):
             raise AssertionError((case["id"], key, got, ref))
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--device", choices=("cpu", "cuda", "both"), default="cpu")
+    args = parser.parse_args()
+    devices = ("cpu", "cuda") if args.device == "both" else (args.device,)
     cases = [
         json.loads(line)
         for line in Path(__file__)
@@ -86,24 +93,46 @@ if __name__ == "__main__":
         if case["id"] == "cosine/squared-equilibrium":
             np.testing.assert_equal(case["energy"], 0.0)
         for driver in (Evaluate, MD):
-            result = evaluate(case, driver)
-            print(
-                json.dumps(
-                    {
-                        "id": case["id"],
-                        "driver": driver.__name__,
-                        "oracle": case["version"],
-                        **result,
-                    }
-                ),
-                flush=True,
-            )
-            compare(case, result)
-    acute = next(c for c in cases if c["id"] == "cosine/squared-acute")
-    wrong = evaluate(acute, Evaluate, scale=2)
-    try:
-        compare(acute, wrong)
-    except AssertionError:
-        print(json.dumps({"negative_control": "double K rejected"}))
-    else:
-        raise AssertionError("Comparison accepted twice the stiffness")
+            cpu = None
+            for device in devices:
+                result = evaluate(case, driver, device)
+                print(
+                    json.dumps(
+                        {
+                            "id": case["id"],
+                            "driver": driver.__name__,
+                            "device": device,
+                            "oracle": case["version"],
+                            **result,
+                        }
+                    ),
+                    flush=True,
+                )
+                compare(case, result)
+                if device == "cpu":
+                    cpu = result
+                elif cpu is not None:
+                    compare({"id": case["id"], **cpu}, result, 1e-9)
+                if case["id"] in ("cosine/squared-acute", "cosine/squared-chain"):
+                    swap = case["id"].endswith("chain")
+                    wrong = evaluate(
+                        case, driver, device, scale=1 if swap else 2, swap=swap
+                    )
+                    try:
+                        compare(case, wrong)
+                    except AssertionError:
+                        print(
+                            json.dumps(
+                                {
+                                    "negative_control": "swap types"
+                                    if swap
+                                    else "double K",
+                                    "driver": driver.__name__,
+                                    "device": device,
+                                }
+                            )
+                        )
+                    else:
+                        raise AssertionError(
+                            "Comparison accepted incorrect coefficients"
+                        )

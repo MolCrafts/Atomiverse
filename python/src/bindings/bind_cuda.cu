@@ -58,6 +58,7 @@
 #include "atomiverse/core/sllod_flow.h"
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cuda/dynamics/barostat.cuh"
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
@@ -82,6 +83,7 @@
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
 #include "atomiverse/cuda/potentials/angle_charmm.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#include "atomiverse/cuda/potentials/angle_cosine_squared.cuh"
 #ifndef ATV_GPU_HIP
 #include "atomiverse/cuda/electrodes/charging_work.cuh"
 #include "charging_work.h"
@@ -880,6 +882,14 @@ void bind_cuda(nb::module_& m) {
         nb::arg("evaluator"));
     eval.def(
         "set_evaluator",
+        [](CudaEvaluateHandle& self, const cpu::AngleCosineSquared& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(
+                cuda::AngleCosineSquared{p.K(), p.theta0()});
+        },
+        nb::arg("evaluator"));
+    eval.def(
+        "set_evaluator",
         [](CudaEvaluateHandle& self, const cpu::task::AngleHarmonicParams& p) {
             self.require_configurable();
             self.driver.set_evaluator(cuda::AngleHarmonic{p.K, p.theta0});
@@ -1171,6 +1181,14 @@ void bind_cuda(nb::module_& m) {
                 self.require_configurable();
                 self.driver.set_angle(
                     cuda::AngleCharmm{p.K(), p.theta0(), p.Kub(), p.r0()});
+            },
+            nb::arg("evaluator"))
+        .def(
+            "set_evaluator",
+            [](CudaMdHandle& self, const cpu::AngleCosineSquared& p) {
+                self.require_configurable();
+                self.driver.set_angle(
+                    cuda::AngleCosineSquared{p.K(), p.theta0()});
             },
             nb::arg("evaluator"))
         .def(

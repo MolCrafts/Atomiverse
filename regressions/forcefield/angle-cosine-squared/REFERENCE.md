@@ -21,3 +21,21 @@ For both public drivers require finite results and relative error at most
 Parallel and antiparallel arms have zero cosine gradient, the equilibrium
 parallel pair also has zero energy, and planar triples have no out-of-plane
 forces or virial. An axis-aligned arm has no longitudinal force.
+
+Run `python regressions/forcefield/angle-cosine-squared/proof.py --device both`
+with an FP64 CUDA build to compare both drivers against the pins and CUDA
+against CPU (1e-9 relative, 1e-12 absolute for exact zeros). The equilibrium
+case requires exact zeros throughout. Doubling K on the acute case and
+swapping the chain types must each fail comparison.
+
+The device specializes the harmonic angle kernel for one thread per triple.
+For independently imaged legs u and v, let c be their clamped cosine,
+d = c − cos θ₀ and r = |u||v|. Differentiating Kd² gives the first force
+2Kd(cu/|u|² − v/r). Exchange u and v for the other endpoint and balance
+both at the center. This takes linear work without a sine denominator.
+The kernel reuses the fixed-point deposits and block virial reductions.
+
+For periodic liquid trimers, run `benchmarks/compare/angle-charmm/bulk.py`
+with `--style cosine/squared --atoms 50001` in a scratch directory. Use
+`prepare`, then `check-lammps`, `check-cpu`, `check-cuda` and the matching
+`lammps`, `cpu`, `cuda` modes from that directory.
