@@ -1030,6 +1030,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
             internal::periodic_d2(frame, *d2));
     if (dispersion_term_)
         internal::add_dispersion_energy(dispersion_term_->energy_ha, result_);
+    // Keep only the identity here. The first derivative request extracts
+    // bands lazily from this solve, including after an energy-only run.
+    final_state_ =
+        std::make_unique<internal::FinalStateCache>(internal::FinalStateCache{
+            internal::solve_key(frame, *this), std::nullopt});
     return result_;
 }
 
@@ -1116,14 +1121,10 @@ void PW::evaluate_(const Frame& frame,
                    internal::FinalBandState* analytic_state) {
     if (frame.nlocal() == 0 && (forces_out || stress_out))
         throw std::invalid_argument("PW derivatives require a nonempty frame");
-    // Standalone forces() then stress() at the same geometry and settings
-    // share one SCF and one final-band extraction; nested solves always run.
-    auto key = internal::solve_key(frame, *this);
-    if (nested_active_ || !final_state_ || !(final_state_->key == key)) {
+    // Nested requests always execute the parent stages.
+    if (nested_active_ || !final_state_
+        || !(final_state_->key == internal::solve_key(frame, *this)))
         run(frame);
-        final_state_ = std::make_unique<internal::FinalStateCache>(
-            internal::FinalStateCache{std::move(key), std::nullopt});
-    }
     if (stress_out && !result_.converged)
         throw std::runtime_error("PW stress: unconverged reference SCF");
     electronic_derivatives_(frame, forces_out, stress_out, analytic_state);

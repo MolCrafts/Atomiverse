@@ -2393,6 +2393,10 @@ search and fractional occupations are what carry an electronic entropy.
 
 ### Forces and cell stress
 
+Keep the same `pw` instance for successive energy, force and stress calls.
+With unchanged geometry, species, cell and settings, derivative calls can
+reuse the preceding SCF. Calling `pw.run(frame)` explicitly starts a fresh solve.
+
 ```python
 forces = pw.forces(frame)   # (n_atoms, 3) [eV/Å]; also writes fx/fy/fz
 print(frame.meta["energy"])  # [eV] — the SCF that produced those forces

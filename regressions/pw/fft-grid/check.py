@@ -52,12 +52,13 @@ def main():
     pw.smearing = "none"
     pw.tol = 1e-9
     pw.max_iter = 200
+    initial = pw.run(frame)
     forces = np.asarray(pw.forces(frame)) * (0.529177210903 / 27.211386245988)
     first = pw.last_result
     stress = np.asarray(pw.stress(frame))
     second = pw.last_result
-    if not first.converged or not second.converged:
-        raise RuntimeError(f"Unconverged PW solve: {first}, {second}")
+    if not (initial.converged and first.converged and second.converged):
+        raise RuntimeError(f"Unconverged PW solve: {initial}, {first}, {second}")
 
     actual = {
         "energy": first.energy_ha,
@@ -73,7 +74,7 @@ def main():
             {
                 "qe": pin["version"],
                 "grid": list(pw.fft_grid),
-                "iterations": [first.iterations, second.iterations],
+                "iterations": [initial.iterations, first.iterations, second.iterations],
                 "actual": actual,
                 "stress_energy_ha": second.energy_ha,
                 "delta": delta,
@@ -82,6 +83,7 @@ def main():
             allow_nan=False,
         )
     )
+    np.testing.assert_allclose(initial.energy_ha, first.energy_ha, rtol=0, atol=1e-9)
     np.testing.assert_allclose(second.energy_ha, first.energy_ha, rtol=0, atol=1e-9)
     np.testing.assert_allclose(
         second.energy_ha, pin["energy"], rtol=0, atol=LIMITS["energy"]

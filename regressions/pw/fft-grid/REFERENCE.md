@@ -17,10 +17,10 @@ PYTHONPATH=".:$PYTHONPATH" python regressions/pw/fft-grid/check.py
 [QE input](../../../tools/qe_oracle/inputs/pw-fft-grid/si2-skew.in) cell rows
 into Frame columns. It sets `pw.fft_grid` from `nr1`, `nr2`, and `nr3` in axis
 order and requires the smooth grid (`nr1s`, `nr2s`, `nr3s`) to match.
-Both solves use restricted Γ-point PBE, GTH-PBE-q4,
+All three calls use restricted Γ-point PBE, GTH-PBE-q4,
 eight electrons in four fixed-occupation bands and 8/32 Ry wave/density
 cutoffs. The PW density tolerance is 1e-9 with a 200-iteration cap.
-Both calls must converge and agree in energy within 1e-9 Ha.
+The calls to `run`, `forces` and `stress` must converge and agree in energy within 1e-9 Ha.
 
 ## External reference
 
@@ -87,5 +87,9 @@ all k points. The periodic convolution therefore cannot wrap a potential
 coefficient onto a different requested difference. This reduces each
 transform to O(M log M) for the compact volume M. Density accumulation,
 XC quadrature and the final independent residual check retain the requested
-mesh. For timing, the periodic benchmark requests both derivatives from
-one SCF, matching QE with both printing flags enabled.
+mesh. The public replay requests energy and then both derivatives from the same
+method and frame. After each SCF the solver records its existing solve key
+in O(N) time and storage for N atoms. Matching geometry, species, cell
+and solver settings let derivative requests use the accepted workspace
+and extract final bands lazily. Changing even one grid axis invalidates
+that match. Explicit runs and nested evaluations still execute the SCF.
