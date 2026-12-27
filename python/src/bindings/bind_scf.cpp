@@ -53,9 +53,10 @@
 #ifdef ATV_HAS_HF
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
-#include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_uccsd.h"
+#include "scf_headers.h"
 #include "xc_names.h"
 
 #include <cmath>
@@ -68,20 +69,6 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
-#include "atomiverse/cpu/scf/adc.h"
-#include "atomiverse/cpu/scf/basis_set.h"
-#include "atomiverse/cpu/scf/ecp_potential.h"
-#include "atomiverse/cpu/scf/g0w0.h"
-#include "atomiverse/cpu/scf/ghf.h"
-#include "atomiverse/cpu/scf/gradient_result.h"
-#include "atomiverse/cpu/scf/post_hf.h"
-#include "atomiverse/cpu/scf/response.h"
-#include "atomiverse/cpu/scf/rhf.h"
-#include "atomiverse/cpu/scf/rks.h"
-#include "atomiverse/cpu/scf/rohf.h"
-#include "atomiverse/cpu/scf/tdhf.h"
-#include "atomiverse/cpu/scf/uhf.h"
-#include "atomiverse/cpu/scf/uks.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #ifdef _OPENMP
 #include <omp.h>
@@ -646,35 +633,6 @@ void bind_scf(nb::module_& m) {
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
-    using RestrictedCCSD = ATV::cpu::scf::CCSD<RHF>;
-    using ATV::cpu::scf::CCSDResult;
-    nb::class_<CCSDResult>(
-        m, "CCSDResult",
-        "Restricted CCSD energies in Hartree and amplitude convergence.")
-        .def_ro("e_corr", &CCSDResult::e_corr)
-        .def_ro("e_tot", &CCSDResult::e_tot)
-        .def_ro("iterations", &CCSDResult::iterations)
-        .def_ro("converged", &CCSDResult::converged);
-    nb::class_<RestrictedCCSD>(
-        m, "CCSD",
-        "All-electron closed-shell CCSD. Disable DIIS for Jacobi updates.")
-        .def(
-            "__init__",
-            [](RestrictedCCSD* self, MethodHandle<RHF>& rhf, bool diis,
-               double tol, int max_iter) {
-                new (self) RestrictedCCSD(rhf.method, diis, 0, tol, max_iter);
-            },
-            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
-            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
-        .def_ro("diis", &RestrictedCCSD::diis)
-        .def_ro("tol", &RestrictedCCSD::tol)
-        .def_ro("max_iter", &RestrictedCCSD::max_iter)
-        .def("converged",
-             [](const RestrictedCCSD& self) { return self.converged(); })
-        .def("run", &run_ci<RestrictedCCSD>, nb::arg("frame"),
-             "Run fresh RHF and CCSD. Return CCSDResult in Hartree and publish "
-             "the total in Frame units.");
-
     using FullCI = ATV::cpu::scf::FCI<RHF>;
     using ATV::cpu::scf::FCIResult;
     nb::class_<FCIResult>(m, "FCIResult",
@@ -834,6 +792,34 @@ void bind_scf(nb::module_& m) {
             [](const MethodHandle<UHF>& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).");
     bind_single_point(uhf);
+    using ATV::cpu::scf::CCSDResult;
+    using Uccsd = ATV::cpu::scf::CCSD<UHF>;
+    nb::class_<CCSDResult>(m, "CCSDResult", "CCSD energies in Hartree.")
+        .def_ro("e_corr", &CCSDResult::e_corr)
+        .def_ro("e_tot", &CCSDResult::e_tot)
+        .def_ro("iterations", &CCSDResult::iterations)
+        .def_ro("converged", &CCSDResult::converged);
+    using RestrictedCCSD = ATV::cpu::scf::CCSD<RHF>;
+    nb::class_<RestrictedCCSD>(
+        m, "CCSD",
+        "All-electron closed-shell CCSD. Disable DIIS for Jacobi updates.")
+        .def(
+            "__init__",
+            [](RestrictedCCSD* self, MethodHandle<RHF>& rhf, bool diis,
+               double tol, int max_iter) {
+                new (self) RestrictedCCSD(rhf.method, diis, 0, tol, max_iter);
+            },
+            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
+            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
+        .def_ro("diis", &RestrictedCCSD::diis)
+        .def_ro("tol", &RestrictedCCSD::tol)
+        .def_ro("max_iter", &RestrictedCCSD::max_iter)
+        .def("converged",
+             [](const RestrictedCCSD& self) { return self.converged(); })
+        .def("run", &run_ci<RestrictedCCSD>, nb::arg("frame"),
+             "Run fresh RHF and CCSD. Return CCSDResult in Hartree and publish "
+             "the total in Frame units.");
+    bind_uccsd<Uccsd, MethodHandle<UHF>>(m, "UCCSD");
 
     using ATV::cpu::scf::ROHF;
     nb::class_<MethodHandle<ROHF>, ATV::cpu::DriverNode> rohf(

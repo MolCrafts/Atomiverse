@@ -67,6 +67,7 @@ import molpy
 import atomiverse as av
 from atomiverse._binding import _cpp, extension_available
 from _domains import needs
+from _public_names import PUBLIC_NAMES
 
 # Capability probes are short-circuited on ``extension_available()``: the
 # missing-extension sentinel raises ImportError (not AttributeError) from
@@ -78,18 +79,19 @@ _HAS_KSPACE: bool = extension_available() and hasattr(_cpp, "KSpacePME")
 _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 _HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 
+
+def _names_of(*modules: str) -> tuple[str, ...]:
+    """The pinned public names whose deep path is in one of ``modules``."""
+    return tuple(name for name, row in PUBLIC_NAMES.items() if row[0] in modules)
+
+
 # The concrete Gaussian SCF methods (spec py-scf-single-point).
-_SCF_METHODS: tuple[str, ...] = (
-    "Stability", "StabilityResult",
-    "TDA", "TDDFT", "UKSTDA", "ExcitationChannel", "ExcitedStatesResult",
-    "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
-    "ADC", "IPADC2Result",
-    "CCSD", "CCSDResult",
-    "FCI", "FCIResult",
-    "G0W0", "G0W0Result",
-    "SelectedCI", "SelectedCIResult",
+_CUDA_SCF_METHODS: tuple[str, ...] = tuple(
+    name for name in _names_of("atomiverse.scf") if name.startswith("Cuda")
 )
-_CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2")
+_SCF_METHODS: tuple[str, ...] = tuple(
+    name for name in _names_of("atomiverse.scf") if name not in _CUDA_SCF_METHODS
+)
 
 # ── Shared surface definitions ──────────────────────────────────────
 
@@ -100,271 +102,40 @@ _CANONICAL_NEW_NAMES: tuple[str, ...] = (
     "DihedralMultiHarmonic",
 )
 
-# The public top-level names (``atomiverse._PUBLIC``), the same on every
-# build. Compile-optional object types (``PW`` / ``PWResult``, ``KSpacePME``)
-# are NOT among them: they are reachable through the lazy ``__getattr__`` +
-# their deep module when the extension carries them, and raise a
-# build-flag-naming AttributeError when it does not. The Gaussian CPU/CUDA
-# methods are among the public candidates; __all__ filters them by availability.
-_CANONICAL_ALL: frozenset[str] = frozenset(
-    {
-        "MD",
-        "Remd",
-        "set_units",
-        "units_style",
-        "VelocityVerlet",
-        "Brownian",
-        "NVELimit",
-        "NoseHooverNH",
-        "ParrinelloRahmanNPT",
-        "NvtSllod",
-        "BerendsenBarostat",
-        "InitVelocity",
-        "NoseHoover",
-        "Langevin",
-        "CSVR",
-        "Minimize",
-        "NEB",
-        "BasinHopping",
-        "SteepestDescent",
-        "LBFGS",
-        "CG",
-        "FIRE",
-        "IsotropicCellRelax",
-        "AnisotropicCellRelax",
-        "TriclinicCellRelax",
-        "JointIsotropicRelax",
-        "ForceConverged",
-        "PressureConverged",
-        "StressConverged",
-        "MinimizeResult",
-        "PairLJCut",
-        "PairLJCutCoulLong",
-        "GbObc2",
-        "BondClass2",
-        "BondClass2Coeff",
-        "AngleClass2",
-        "AngleClass2Coeff",
-        "DihedralClass2",
-        "ImproperClass2",
-        "DihedralClass2Coeff",
-        "ImproperClass2Coeff",
-        "PairLJClass2CoulLong",
-        "LJTypeCoeff",
-        "R4TypeCoeff",
-        "PairCoulDSF",
-        "PairCoulWolf",
-        "PairCoulCut",
-        "PairGaussianCoul",
-        "CoulLong",
-        "NeighborList",
-        "BondHarmonic",
-        "AngleHarmonic",
-        "AngleCharmm",
-        "DihedralMultiHarmonic",
-        "Thermo",
-        "XYZ",
-        "MC",
-        "KMC",
-        "Widom",
-        "WidomPotential",
-        "NptMC",
-        "GCMC",
-        "TranslateMove",
-        "VolumeMove",
-        "InsertDeleteMove",
-        "MoveSelector",
-        "TorsionMove",
-        "EndMerRotationMove",
-        "LibrationMove",
-        "DimerFlipMove",
-        "PivotMove",
-        "ReptationMove",
-        "GeneralizedReptationMove",
-        "CBMCMove",
-        "ExtendedCBMCMove",
-        "ConRotMove",
-        "ParallelRotationMove",
-        "AtomIdentityExchangeMove",
-        "StateTransitions",
-        "LinearKineticSolver",
-        "AM1",
-        "RM1",
-        "MNDO",
-        "PM3",
-        "AM1Result",
-        "RM1Result",
-        "MNDOResult",
-        "PM3Result",
-        "AM1BCCCharges",
-        "IPEA",
-        "GasteigerCharges",
-        "DFTB0",
-        "DFTB2",
-        "DftbBoundary",
-        "DftbSkSet",
-        "DftbSpinConstant",
-        "kDftbSpinConstantsPbeHa",
-        "kDftbSpinConstantsLdaHa",
-        "single_point",
-        "Evaluate",
-        "SoftCorePerturbation",
-        "TDA",
-        "TDDFT",
-        "UKSTDA",
-        "ExcitationChannel",
-        "ExcitedStatesResult",
-        "Stability",
-        "StabilityResult",
-        "RHF",
-        "UHF",
-        "ROHF",
-        "GHF",
-        "MP2",
-        "MP2Result",
-        "MP3",
-        "MP3Result",
-        "ADC",
-        "IPADC2Result",
-        "CCSD",
-        "CCSDResult",
-        "FCI",
-        "FCIResult",
-        "G0W0",
-        "G0W0Result",
-        "SelectedCI",
-        "SelectedCIResult",
-        "RKS",
-        "UKS",
-        "CudaMP2",
-        "CudaRHF",
-        "CudaRKS",
-        "CudaUHF",
-        "Hessian",
-        "HessianResult",
-        "Phonon",
-        "PhononResult",
-        "PhononDispersion",
-        "PhononDispersionResult",
-        "StaticProblem",
-        "LinearTetrahedron",
-        "QuadraticTetrahedron",
-        "Elasticity",
-        "Conduction",
-        "ConjugateGradient",
-        "BandCholesky",
-        # Force-field catalogue growth (spec py-pair-styles): six pair
-        # styles and four bonded styles, all unconditional — they are
-        # plain `cpu/potentials/` components with no build flag of their
-        # own, exactly like PairLJCut / BondHarmonic beside them.
-        "PairMorse",
-        "PairBuck",
-        "PairBorn",
-        "PairYukawa",
-        "PairWCA",
-        "PairDpd",
-        "BondFene",
-        "BondFeneExpand",
-        "DihedralCharmm",
-        "DihedralFourier",
-        "TorsionTerm",
-        "ImproperHarmonic",
-        # NVT SLLOD (CPU + CUDA) and the coarse-grained polymer-electrolyte
-        # pair: the cosine bending angle and the uniform electric field.
-        "NvtSllod",
-        "AngleCosine",
-        "FixEfield",
-        "ChargingWork",
-        "QEq",
-        # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).
-        "ImproperCvff",
-        # Thermostatted NEMD of molten salts (spec nemd-thermostats, CPU):
-        # the Gear integrator, its two thermostat kinds, the
-        # configurational-temperature observer and the FFT-free Ewald
-        # reciprocal half that supplies its curvature.
-        "GearPC",
-        "GaussThermostat",
-        "ConfigurationalThermostat",
-        "ConfigurationalTemperature",
-        "ConstPotBO",
-        "ChargeChargeAutocorr",
-        "ElastanceObserver",
-        "Ewald2D",
-        "KSpaceEwald",
-    }
-)
+# The public top-level names (``atomiverse._PUBLIC``) are pinned in
+# ``_public_names.py``, the same on every build. Compile-optional object types
+# (``PW`` / ``PWResult``, ``KSpacePME``) are NOT among them: they are reachable
+# through the lazy ``__getattr__`` + their deep module when the extension
+# carries them, and raise a build-flag-naming AttributeError when it does not.
+# The Gaussian CPU/CUDA methods are among the public candidates; __all__
+# filters them by availability.
 
-#: The force-field catalogue growth of spec py-pair-styles. C++ class
-#: names verbatim (``cpu::PairMorse``, ``cpu::PairBuck``, ``cpu::PairBorn``,
-#: ``cpu::PairYukawa``, ``cpu::PairWCA``, ``cpu::PairDpd``,
-#: ``cpu::BondFene``, ``cpu::DihedralCharmm``, ``cpu::ImproperHarmonic``) —
-#: including the capitalization: ``PairWCA`` and ``PairDpd`` are spelled the
-#: way their headers spell them, not normalized to ``PairWca`` / ``PairDPD``.
-_PAIR_STYLE_NAMES: tuple[str, ...] = (
-    "PairMorse",
-    "PairBuck",
-    "PairBorn",
-    "PairYukawa",
-    "PairWCA",
-    "PairDpd",
-    "BondFene",
-    "BondFeneExpand",
-    "DihedralCharmm",
-    "ImproperHarmonic",
+#: The real-space force-field catalogue (spec py-pair-styles). C++ class names
+#: verbatim, including the capitalization: ``PairWCA`` and ``PairDpd`` are
+#: spelled the way their headers spell them, not normalized to ``PairWca`` /
+#: ``PairDPD``. Names with a flag of their own (class2) are not in every build.
+_PAIR_STYLE_NAMES: tuple[str, ...] = tuple(
+    name
+    for name in _names_of(
+        "atomiverse.potentials.angle",
+        "atomiverse.potentials.bond",
+        "atomiverse.potentials.dihedral",
+        "atomiverse.potentials.improper",
+        "atomiverse.potentials.pair",
+    )
+    if len(PUBLIC_NAMES[name]) == 2
 )
 
 #: Public Monte Carlo driver, convenience constructors, movers and event model.
-_MC_NAMES: tuple[str, ...] = (
-    "MC",
-    "KMC",
-    "Widom",
-    "WidomPotential",
-    "NptMC",
-    "GCMC",
-    "TranslateMove",
-    "VolumeMove",
-    "InsertDeleteMove",
-    "MoveSelector",
-    "TorsionMove",
-    "EndMerRotationMove",
-    "LibrationMove",
-    "DimerFlipMove",
-    "PivotMove",
-    "ReptationMove",
-    "GeneralizedReptationMove",
-    "CBMCMove",
-    "ExtendedCBMCMove",
-    "ConRotMove",
-    "ParallelRotationMove",
-    "AtomIdentityExchangeMove",
-    "StateTransitions",
-    "LinearKineticSolver",
-)
+_MC_NAMES: tuple[str, ...] = _names_of("atomiverse.montecarlo")
 
 #: Molecular and periodic vibration exports.
-_VIB_NAMES: tuple[str, ...] = (
-    "Hessian",
-    "HessianResult",
-    "Phonon",
-    "PhononResult",
-    "PhononDispersion",
-    "PhononDispersionResult",
-)
+_VIB_NAMES: tuple[str, ...] = _names_of("atomiverse.vibration")
 
-#: The geometry-optimization growth of spec py-minimize-full: the two new
-#: optimizers, the four variable-cell relaxers and the two cell-relax
-#: criteria. C++ class names verbatim (``cpu::minimizer::*`` /
-#: ``cpu::PressureConverged``), all unconditional.
-_MINIMIZE_NEW_NAMES: tuple[str, ...] = (
-    "CG",
-    "FIRE",
-    "IsotropicCellRelax",
-    "AnisotropicCellRelax",
-    "TriclinicCellRelax",
-    "JointIsotropicRelax",
-    "PressureConverged",
-    "StressConverged",
-)
+#: Optimizers, variable-cell relaxers and criteria (spec py-minimize-full).
+#: C++ class names verbatim (``cpu::minimizer::*`` / ``cpu::PressureConverged``),
+#: all unconditional.
+_MINIMIZE_NAMES: tuple[str, ...] = _names_of("atomiverse.minimizer")
 
 _DEAD_PACKAGE_ATTRS: tuple[str, ...] = (
     "GeometryOptimizer",
@@ -434,12 +205,11 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 171
-        assert set(av._PUBLIC) == set(_CANONICAL_ALL)
+        assert set(av._PUBLIC) == set(PUBLIC_NAMES)
 
     def test_all_is_the_carried_subset(self) -> None:
         """``__all__`` keeps exactly the public names this extension carries."""
-        carried = {n for n in _CANONICAL_ALL if hasattr(av, n)}
+        carried = {n for n in PUBLIC_NAMES if hasattr(av, n)}
         assert set(av.__all__) == carried
 
     def test_star_import_works_on_this_build(self) -> None:
@@ -579,10 +349,16 @@ class TestScfSurface:
     def test_scf_module_exports_methods_and_backend_queries(self) -> None:
         """SCF exports the carried methods and their documented backend queries."""
         scf = importlib.import_module("atomiverse.scf")
-        expected = {*_SCF_METHODS, "backend_info", "RESPCharges"}
+        expected = {
+            *_SCF_METHODS,
+            "CCSDResult",
+            "RESPCharges",
+            "UCCSD",
+            "backend_info",
+        }
         if _HAS_CUDA_HF:
             expected.update(
-                (*_CUDA_SCF_METHODS, "cuda_backend_info", "cuda_synchronize")
+                (*_CUDA_SCF_METHODS, "CudaUCCSD", "cuda_backend_info", "cuda_synchronize")
             )
         assert set(scf.__all__) == expected
 
@@ -741,7 +517,7 @@ class TestVibrationSurface:
 
 @needs("ATV_BUILD_MINIMIZER")
 class TestMinimizerSurface:
-    """The two extra optimizers, four cell relaxers and two criteria.
+    """The optimizers, cell relaxers and criteria.
 
     Same contract as the Monte Carlo / vibration surfaces, not the PW one:
     ``ATV_BUILD_MINIMIZER`` defaults ON
@@ -752,13 +528,13 @@ class TestMinimizerSurface:
     ``cpu::StressConverged``.
     """
 
-    @pytest.mark.parametrize("name", _MINIMIZE_NEW_NAMES)
+    @pytest.mark.parametrize("name", _MINIMIZE_NAMES)
     def test_minimize_name_is_identity_reexport(self, name: str) -> None:
         """``av.<Name>`` IS ``atomiverse.minimizer.<Name>``."""
         minimizer = importlib.import_module("atomiverse.minimizer")
         assert getattr(av, name) is getattr(minimizer, name)
 
-    @pytest.mark.parametrize("name", _MINIMIZE_NEW_NAMES)
+    @pytest.mark.parametrize("name", _MINIMIZE_NAMES)
     def test_minimize_name_is_in_all(self, name: str) -> None:
         """Unconditional names belong in the static ``__all__``."""
         assert name in av.__all__
@@ -769,7 +545,7 @@ class TestMinimizerSurface:
 
 @needs("ATV_BUILD_POTENTIALS")
 class TestPairStyleSurface:
-    """The six pair styles and four bonded styles are static names.
+    """The pair and bonded styles are static names.
 
     No capability probe and no build-flag ``AttributeError`` path: a
     real-space style is part of ``ATV_BUILD_POTENTIALS``

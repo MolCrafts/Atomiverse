@@ -68,8 +68,8 @@ the correlation energy and amplitude iteration count are both zero.
 does not assign convergence. `diis`, `frozen`, `tol`, and `max_iter` are
 constructor arguments (`true`, `0`, `1e-10`, `100`) and are const after
 construction. `diis = false` is Jacobi, the same fixed point. The reference
-is not owned and must outlive the CCSD object. The reference must be a
-closed-shell RHF. Calling `forces` with `frozen != 0` throws.
+is not owned and must outlive the CCSD object. The restricted examples use a
+closed-shell RHF reference. Calling `forces` with `frozen != 0` throws.
 
 Frame in is positions [Å] and species in `kAtom_atomic_number`. `run(Frame&)` drives
 the reference SCF, then overwrites `kEnergy` with the correlated total [eV].
@@ -93,7 +93,7 @@ const cpu::scf::GradientResult grad = ccsd.forces(frame);
 // grad.forces [eV/Å], grad.energy [eV]; frame kAtom_f* and kEnergy overwritten
 ```
 
-`CCSD::run` and `CC2::run` solve the closed-shell **spatial-orbital**
+With RHF, `CCSD::run` and `CC2::run` solve the closed-shell **spatial-orbital**
 amplitude equations (\(n_o^2 n_v^2\) storage) with amplitude DIIS. CC2's
 doubles residual is the `cc.cc2` branch of `rccsd.update_amps` (full
 singles; \(T_2\) at most linear in \(T_2\)). `ccsd_t` and the EOM amplitude
@@ -130,7 +130,7 @@ for the PySCF 2.15.1 checks on H₂ and water and the analytic helium limit. See
 [roadmap](../../roadmap/post-hf.md) for requirements. The sections below
 describe archived cases.
 
-CUDA CCSD accepts at most **215 Cartesian atomic orbitals**. For a basis
+Restricted CUDA CCSD accepts at most **215 Cartesian atomic orbitals**. For a basis
 of size \(N\), the dense electron repulsion integrals require \(N^4\)
 entries, and their count must fit in a signed 32-bit integer. The RHF
 reference checks the Cartesian count even when using spherical functions.
@@ -162,8 +162,7 @@ limit, use a smaller basis or system.
   `python <pyscf fair-bench> --method <m> --geom <g> --basis sto-3g --repeat 3 -- <section binary>`).
   These minimal systems are startup-dominated, so \(r\) is not a reliable
   large-\(N\) predictor.
-- **Common scope:** single-reference, closed-shell RHF only (open-shell
-  throws — no silent fallback); canonical MO integrals; no DF/CD/F12/local CC;
+- **Scope of these archived examples:** single-reference, closed-shell RHF, canonical MO integrals; no DF/CD/F12/local CC;
   see the [post-HF](../../roadmap/post-hf.md) and
   [excited states](../../roadmap/excited-states.md) roadmaps.
 
@@ -237,8 +236,12 @@ python <pyscf pin> ccsd \
 
 ### Limitations
 
-- Energy only on closed-shell RHF; no UCCSD, no λ / density, no Hessian.
-- Higher CC / local / open-shell remain ○ (`docs/roadmap/post-hf.md`).
+The H₂ example uses a restricted reference. For open-shell ground-state
+energies, pass a UHF reference to CCSD as in the
+[triplet O₂ example](../../api/electronic.md#uccsd-ground-state-energy).
+UCCSD treats all electrons (`frozen=0`) and provides neither triples
+corrections nor gradients. The example does not compute λ amplitudes,
+a density or a Hessian.
 
 ## ccsd-grad-h2o-sto3g — CCSD nuclear gradient, H₂O / STO-3G {#ccsd-grad-h2o-sto3g}
 
@@ -451,7 +454,7 @@ python <pyscf pin> ccsd-t \
 ### Limitations
 
 - Energy only; no UCCSD(T) / ROCCSD(T); no Hessian.
-- Higher CC / local / open-shell / CCSD(T) gradient remain ○ — see
+- For higher and local CC methods and CCSD(T) gradients, see
   `docs/roadmap/post-hf.md`, `docs/roadmap/excited-states.md`.
 
 ### References
