@@ -74,3 +74,18 @@ for line in pins:
 assert not remaining
 PY
 ```
+
+## Moving-grid contraction
+
+For each block let S contain every Cartesian AO that passes the existing
+radial screen at any point in the block. Stack the AO values and their three
+first derivatives in B. The product B P[S,S] gives both the value and
+derivative contractions for each spin. Omitted columns contribute zero
+under the same screen, including for second derivatives. The matrix cost
+is O(points × |S|²) per block and spin.
+
+An AO at center A depends on the displacement of a grid point from A.
+For a point attached to atom P, its spatial derivative therefore contributes
+with opposite signs to P and A, cancelling when A = P. Contract the density,
+gradient and kinetic-energy terms once and apply both signs. The separate
+Becke partition derivative still acts on all atoms.
