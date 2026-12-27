@@ -74,7 +74,6 @@
 ::: ATV::cuda::scf::TkatchenkoScheffler
 ::: ATV::cuda::scf::XDM
 ::: ATV::cuda::semiempirical::AM1BCCCharges
-::: ATV::cpu::semiempirical::basis_data::k3obHubbardDerivsHa
 ::: ATV::cuda::semiempirical::DFTB0
 ::: ATV::cuda::semiempirical::GFN0
 ::: ATV::dispersion::d2_element
