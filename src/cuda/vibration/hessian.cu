@@ -373,19 +373,12 @@ struct Workspace {
         const double* values = host + (freq_offset - supplied_elements);
         std::stable_sort(order.begin(), order.end(),
                          [&](int a, int b) { return values[a] < values[b]; });
-        for (int j = 0; j < m; ++j)
+        for (int j = 0; j < m; ++j) {
             output.frequencies(j) = values[order[j]];
-
-        // Keep row-major destination lines hot across adjacent sorted modes.
-        constexpr int tile = 32;
-        const double* modes = host + (size_t(n) * n - supplied_elements);
-        for (int col = 0; col < m; col += tile)
-            for (int row = 0; row < n; row += tile)
-                for (int j = col; j < std::min(col + tile, m); ++j) {
-                    const double* mode = modes + size_t(order[j]) * n;
-                    for (int i = row; i < std::min(row + tile, n); ++i)
-                        output.normal_modes(i, j) = mode[i];
-                }
+            for (int i = 0; i < n; ++i)
+                output.normal_modes(i, j) =
+                    host[size_t(n) * n - supplied_elements + order[j] * n + i];
+        }
     }
 };
 } // namespace
