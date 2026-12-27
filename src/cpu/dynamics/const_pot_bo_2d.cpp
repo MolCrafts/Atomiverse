@@ -75,7 +75,13 @@ void ConstPotBO::prepare_slab_(const Frame& frame) {
     positions_.resize(frame.nlocal());
     widths_.resize(frame.nlocal());
     cached_sites_.resize(Q_.size());
-    site_pairs_.resize(Q_.size() * (Q_.size() + 1) / 2);
+    // Append whole mixed rows to the fixed triangular electrode table.
+    // Bound the extra storage even when the liquid is much larger than the plates.
+    constexpr size_t budget =
+        (512u << 20) / sizeof(electrodes::internal::SlabPair);
+    const size_t m = Q_.size(), ions = positions_.size() - m;
+    const size_t rows = ions ? std::min(m, budget / ions) : 0;
+    site_pairs_.resize(m * (m + 1) / 2 + rows * ions);
     A_work_.resize(A_.size());
     matrix_ready_ = false;
     refresh_slab_(frame);
@@ -141,18 +147,24 @@ void ConstPotBO::launch_slab_(const LaunchContext& ctx) {
     auto q = frame.span(kAtom_charge);
     const int m = n_electrode(), count = frame.nlocal();
     const double mean = neutrality_target_ / m;
+    const size_t ions = count - m;
+    const size_t triangle = size_t(m) * (m + 1) / 2;
+    const size_t cached = ions ? (site_pairs_.size() - triangle) / ions : 0;
+    auto* mixed = site_pairs_.data() + triangle;
 #ifdef _OPENMP
 #pragma omp parallel for if (m > 16)
 #endif
     for (int i = 0; i < m; ++i) {
         b_[i] = 0;
+        size_t ion = 0;
         for (int j = 0; j < count; ++j)
-            if (!widths_[j])
-                b_[i] += qqrd2e_ * q[j]
-                         * slab_
-                               ->pair(cached_sites_[i], positions_[j],
-                                      eta_vec_[i], 0, false)
-                               .value;
+            if (!widths_[j]) {
+                auto pair = slab_->pair(cached_sites_[i], positions_[j],
+                                        eta_vec_[i], 0, false);
+                b_[i] += qqrd2e_ * q[j] * pair.value;
+                if (size_t(i) < cached)
+                    mixed[i * ions + ion++] = pair;
+            }
         Q_[i] = psi_vec_[i] - b_[i];
         for (int j = 0; j < m; ++j)
             Q_[i] -= mean * A_[size_t(i) * m + j];
@@ -220,14 +232,25 @@ void ConstPotBO::launch_slab_(const LaunchContext& ctx) {
             for (int j = 0; j <= i; ++j)
                 add(elec_atoms_[i], elec_atoms_[j],
                     site_pairs_[size_t(i) * (i + 1) / 2 + j]);
+        // Consume each mixed row in the same orientation and ion order as b.
+        for (int i = block; ions && i < m; i += blocks) {
+            size_t ion = 0;
+            for (int j = 0; j < count; ++j)
+                if (!widths_[j])
+                    add(elec_atoms_[i], j,
+                        size_t(i) < cached
+                            ? mixed[i * ions + ion++]
+                            : slab_->pair(cached_sites_[i], positions_[j],
+                                          eta_vec_[i], 0, false));
+        }
         try {
             for (int i = block; i < count; i += blocks)
                 if (!widths_[i])
-                    for (int j = 0; j < count; ++j)
-                        if (widths_[j] || j <= i)
+                    for (int j = 0; j <= i; ++j)
+                        if (!widths_[j])
                             add(i, j,
-                                slab_->pair(positions_[i], positions_[j], 0,
-                                            widths_[j], i == j));
+                                slab_->pair(positions_[i], positions_[j], 0, 0,
+                                            i == j));
         } catch (const std::invalid_argument&) {
             overlap = true;
         }
