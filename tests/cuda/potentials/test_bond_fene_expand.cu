@@ -67,7 +67,7 @@ TEST(BondFeneExpand, LaunchClampsWithoutFault) {
     bond.destroy({in.context, in.frame});
     EXPECT_NEAR(host.span(kAtom_fx)[2], -180, 1e-10);
     EXPECT_NEAR(host.meta.get(kEnergy),
-                -33.75 * (std::log(5. / 9) + std::log(0.1)), 1e-10);
+                -33.75 * std::log(5. / 9) - 13.5 * std::log(0.1), 1e-10);
 }
 
 TEST(BondFeneExpand,

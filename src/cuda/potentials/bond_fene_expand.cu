@@ -57,8 +57,9 @@ fene_expand_k(Frame::Atoms a, BondList bonds, int count, int capacity,
                     radial += 12 * c.four_eps * b * (b - 0.5) / s;
                 }
                 const double factor = radial / r;
-                const force_t fx = factor * dx, fy = factor * dy,
-                              fz = factor * dz;
+                // Keep the projection in double through fixed-point scaling.
+                const double fx = factor * dx, fy = factor * dy,
+                             fz = factor * dz;
                 adds.add(0, a.fx, i, fx, fault);
                 adds.add(1, a.fy, i, fy, fault);
                 adds.add(2, a.fz, i, fz, fault);
