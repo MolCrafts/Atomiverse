@@ -9,7 +9,7 @@ import molpy
 import numpy as np
 
 
-def trial(pin, seed, order, bending):
+def setup(pin, seed, order, bending):
     box = pin["box_A"]
     points = np.array(pin["xyz_A"], dtype=float)[order]
     atoms = molpy.Block()
@@ -41,9 +41,17 @@ def trial(pin, seed, order, bending):
             av.BondHarmonic([pin["bond_K_eV_per_A2"]], [pin["bond_length_A"]])
         )
     mc.set_mover(av.PivotMove(paths=[pin["path"]], max_angle=pin["max_angle_rad"]))
+    return frame, mc
+
+
+def trial(pin, seed, order, bending):
+    frame, mc = setup(pin, seed, order, bending)
+    box = pin["box_A"]
+    rows = np.argsort(order)
     if bending:
         mc.run(frame, 0)
         before = snapshot(frame, mc)
+        assert before["mc"] == 0
     steps = mc.run(frame, 1)
     assert steps == mc.attempts() == mc.attempts("displace") == 1, seed
     accepted = mc.accepts()
@@ -62,7 +70,8 @@ def trial(pin, seed, order, bending):
     assert np.all((xyz >= 0) & (xyz < box)), seed
     result = xyz + box * images
     initial = np.asarray(pin["xyz_A"])
-    assert np.array_equal(result[:2], initial[:2]), (seed, "fixed fragment moved")
+    fixed = slice(0, 2) if pin["path"][0] == pin["tags"][1] else slice(2, None)
+    assert np.array_equal(result[fixed], initial[fixed]), (seed, "fixed fragment moved")
     i, j = np.asarray(pin["bonds"]).T
     assert np.all(np.abs(result[i] - result[j]) < box / 2), (seed, "broken image")
     expected = 0.0
@@ -90,7 +99,7 @@ def snapshot(frame, mc):
         if key == "energy" or "virial" in key or "force" in key:
             state["meta", key] = np.copy(value)
     state["mc"] = mc.current_energy()
-    assert state["mc"] == state["meta", "energy"] == 0
+    assert state["mc"] == state["meta", "energy"]
     return state
 
 
