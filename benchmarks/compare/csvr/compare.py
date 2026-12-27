@@ -9,7 +9,14 @@ from time import perf_counter
 
 import numpy as np
 
-from tools.lammps_oracle.pin_csvr import BLOCKS, STEPS, bath, initial
+from tools.lammps_oracle.pin_csvr import (
+    BLOCKS,
+    DAMPING,
+    STEPS,
+    TEMPERATURE,
+    bath,
+    initial,
+)
 
 DT = 0.002
 
@@ -75,7 +82,7 @@ def trajectory(case, seed, lengths, x, v, types, masses, epsilon):
     sim.set_evaluator(av.PairLJCut(epsilon, 1.0, 2.5, energy_shift=True))
     sim.set_integrator(av.VelocityVerlet(DT))
     group = {"types": [2], "bias": "com"} if case == "B" else {}
-    sim.set_thermostat(CSVR(1.0, 0.010, DT, seed, **group))
+    sim.set_thermostat(CSVR(TEMPERATURE, DAMPING, DT, seed, **group))
     return sim, frame
 
 
@@ -163,8 +170,8 @@ def timing():
         threads=1,
         ranks=1,
         dt=DT,
-        T=1.0,
-        tau=0.010,
+        T=TEMPERATURE,
+        tau=DAMPING,
         warmup=WARM,
         steps=count,
         cutoff=2.5,

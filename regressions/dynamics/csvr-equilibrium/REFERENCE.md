@@ -22,7 +22,10 @@ Opposite velocities cancel pairwise. A thermostats all 16 atoms. B adds
 drift (0.5, −0.25, 0.125) to type 2 and thermostats only those eight atoms
 relative to their center of mass. Measure K = Σ m |v − u|² / 2 after
 rescaling, with u zero in A and the mass-weighted group velocity in B.
-Reading velocities avoids the cached temperature from before rescaling.
+LAMMPS evaluates variable `K` after each sampled run as half the trace
+of a separate kinetic tensor (`compute sample all temp` in A and
+`compute sample hot temp/com` in B). This avoids the thermostat's cached
+pre-rescaling temperature. Atomiverse uses the returned Frame velocities.
 
 | Case | f = 3Nᵍ − 3 | Exact mean | Exact variance | LAMMPS first seed | CPU first seed |
 | --- | ---: | ---: | ---: | ---: | ---: |

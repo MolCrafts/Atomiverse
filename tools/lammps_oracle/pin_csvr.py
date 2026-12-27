@@ -9,6 +9,8 @@ import numpy as np
 DECK = Path(__file__).parent / "inputs/csvr/in.equilibrium"
 STEPS = range(300, 13001, 100)
 BLOCKS = 64
+TEMPERATURE = 1.0
+DAMPING = 0.010
 
 
 def initial(case):
@@ -30,11 +32,12 @@ def initial(case):
 
 
 def bath(case, seed):
+    settings = f"{TEMPERATURE} {TEMPERATURE} {DAMPING} {seed}"
     if case == "A":
-        return f"fix bath all temp/csvr 1 1 0.010 {seed}"
+        return f"fix bath all temp/csvr {settings}"
     return f"""group hot type 2
 compute hotT hot temp/com
-fix bath hot temp/csvr 1 1 0.010 {seed}
+fix bath hot temp/csvr {settings}
 fix_modify bath temp hotT"""
 
 
@@ -52,24 +55,19 @@ def pin(case, seed):
         sim.commands_string(DECK.read_text())
         if sim.create_atoms(16, None, types.tolist(), x.ravel(), v.ravel()) != 16:
             raise RuntimeError("incomplete initial state")
-        sim.commands_string(
-            f"fix integrate all nve\n{bath(case, seed)}\nrun 200 post no"
-        )
-        masses = np.array(
-            [sim.extract_atom("mass")[t] for t in sim.gather_atoms("type", 0, 1)]
-        )
+        # Sample a separate compute after end_of_step, never the bath's cached T.
+        measure = "all temp" if case == "A" else "hot temp/com"
+        sim.commands_string(f"""fix integrate all nve
+{bath(case, seed)}
+compute sample {measure}
+variable K equal 0.5*(c_sample[1]+c_sample[2]+c_sample[3])
+run 200 post no""")
         energy = []
         for step in STEPS:
             sim.command("run 100 pre no post no")
             if sim.get_thermo("step") != step:
                 raise RuntimeError("missing CSVR sample")
-            velocity = np.array(sim.gather_atoms("v", 1, 3)).reshape(16, 3)
-            if case == "B":
-                hot = velocity[8:]
-                hot -= np.average(hot, axis=0, weights=masses[8:])
-                energy.append(0.5 * np.dot(masses[8:], (hot**2).sum(axis=1)))
-            else:
-                energy.append(0.5 * np.dot(masses, (velocity**2).sum(axis=1)))
+            energy.append(sim.extract_variable("K"))
         return dict(
             version=sim.version(), case=case, seed=seed, steps=list(STEPS), K=energy
         )
