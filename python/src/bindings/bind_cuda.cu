@@ -25,6 +25,7 @@
 #include "nddo_bindings.h"
 #endif
 #include <array>
+#include <limits>
 #include <memory>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/string.h>
@@ -656,6 +657,9 @@ void bind_cuda(nb::module_& m) {
         nb::arg("evaluator"));
     bind_cuda_nemd(m);
     nb::class_<CudaMdHandle> md(m, "_CudaMD");
+    md.attr("_integration_epsilon") =
+        std::numeric_limits<cuda::mixed_t>::epsilon();
+    md.attr("_force_epsilon") = std::numeric_limits<cuda::force_t>::epsilon();
     ATV::python::bind_units(
         md, [](CudaMdHandle& h) -> cuda::md::MD& { return h.driver; },
         [](const CudaMdHandle& h, const char*) { h.require_configurable(); });
