@@ -26,9 +26,13 @@ ElectrodeChargeObserver::ElectrodeChargeObserver(std::vector<int> types,
             "ElectrodeChargeObserver: need at least one electrode type");
     if (every_ < 0)
         throw std::invalid_argument("capture_every must be nonnegative");
-    auto sorted = electrode_types_;
-    std::sort(sorted.begin(), sorted.end());
-    if (std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end())
+    lookup_.reserve(electrode_types_.size());
+    for (std::size_t i = 0; i < electrode_types_.size(); ++i)
+        lookup_.emplace_back(electrode_types_[i], i);
+    std::sort(lookup_.begin(), lookup_.end());
+    if (std::adjacent_find(lookup_.begin(), lookup_.end(),
+                           [](auto a, auto b) { return a.first == b.first; })
+        != lookup_.end())
         throw std::invalid_argument(
             "ElectrodeChargeObserver requires distinct types");
 }
@@ -68,12 +72,23 @@ void ElectrodeChargeObserver::launch(const LaunchContext& ctx) {
     const std::size_t ne = electrode_types_.size();
     totals_.assign(ne, 0.0);
 
-    for (int i = 0; i < n; ++i) {
-        const int ti = type[i];
-        for (std::size_t e = 0; e < ne; ++e) {
-            if (ti == electrode_types_[e]) {
-                totals_[e] += static_cast<double>(q[i]);
-                break; // one type per electrode; types are exclusive
+    // A short linear scan is cheaper for the usual two plates.
+    if (ne >= 64) {
+        for (int i = 0; i < n; ++i) {
+            const auto it = std::lower_bound(
+                lookup_.begin(), lookup_.end(), type[i],
+                [](const auto& entry, int id) { return entry.first < id; });
+            if (it != lookup_.end() && it->first == type[i])
+                totals_[it->second] += static_cast<double>(q[i]);
+        }
+    } else {
+        for (int i = 0; i < n; ++i) {
+            const int ti = type[i];
+            for (std::size_t e = 0; e < ne; ++e) {
+                if (ti == electrode_types_[e]) {
+                    totals_[e] += static_cast<double>(q[i]);
+                    break; // one type per electrode; types are exclusive
+                }
             }
         }
     }

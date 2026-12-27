@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
@@ -87,6 +88,7 @@ class ElectrodeChargeObserver : public Observer {
   private:
     std::vector<int> electrode_types_;
     std::vector<double> totals_;
+    std::vector<std::pair<int, std::size_t>> lookup_;
     BigInt every_;
     std::vector<BigInt> steps_;
     std::vector<double> charges_;

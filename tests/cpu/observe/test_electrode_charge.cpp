@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -82,6 +83,14 @@ TEST(ElectrodeChargeObserver, LaunchSumsChargePerElectrodeType) {
     cpu::LaunchContext lc{ctx, frame, 0, 0};
     obs.launch(lc);
 
+    std::vector<int> reversed(100);
+    std::iota(reversed.rbegin(), reversed.rend(), 2);
+    ElectrodeChargeObserver large(reversed);
+    large.launch(lc);
+    EXPECT_EQ(large.total_charge(99), -0.5);
+    EXPECT_EQ(large.total_charge(98), 2.);
+    EXPECT_EQ(large.total_charge(0), 0.);
+    obs.launch(lc);
     EXPECT_EQ(obs.n_electrodes(), 2u);
     EXPECT_NEAR(obs.total_charge(0), 0.5, 1e-12);
     EXPECT_NEAR(obs.total_charge(1), -0.5, 1e-12);
