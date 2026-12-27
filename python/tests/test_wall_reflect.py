@@ -83,3 +83,23 @@ def test_run_slab_preserves_open_axis_and_lateral_images():
     frame.box = molpy.Box.cube(8)
     with pytest.raises(ValueError, match="nonperiodic"):
         sim.run(frame, 0)
+
+
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_run_ewald_slab_allows_only_z_walls(argon_frame, n_atoms, axis):
+    from atomiverse import Ewald2D, NeighborList
+
+    argon_frame.box = molpy.Box.cube(8, pbc=[d != axis for d in range(3)])
+    charges = np.zeros(n_atoms)
+    charges[:2] = [1, -1]
+    argon_frame["atoms"].insert("charge", charges)
+    driver = MD(dt=0.001, units="lj")
+    driver.set_neighbor(NeighborList(3, 0.2))
+    driver.set_evaluator(Ewald2D(1.5, 3))
+    driver.set_observer(FixWallReflect(axis, -1, 0))
+    if axis == 2:
+        driver.run(argon_frame, 0)
+        assert np.isfinite(argon_frame.meta["energy"])
+    else:
+        with pytest.raises(ValueError, match="Ewald2D: make x and y periodic"):
+            driver.run(argon_frame, 0)

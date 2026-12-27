@@ -385,6 +385,11 @@ axes. For example, `frame.box = molpy.Box.cube(8, pbc=[False, True, True])`
 before the first run below keeps y and z periodic. The x wall stays at 1.
 The Frame retains these boundary flags across runs.
 
+With `Ewald2D`, keep x and y periodic so the neighbor list includes the
+lateral images required by the reciprocal sum. Use
+`frame.box = molpy.Box.cube(8, pbc=[True, True, False])` and put reflecting
+walls only on z, for example `md.set_observer(FixWallReflect(2, -1, 0))`.
+
 This particle lands exactly on the upper x face at the first step. Its
 velocity reverses only on the second step, when it crosses. MD needs a
 force source, so the example uses a zero field for free flight.
