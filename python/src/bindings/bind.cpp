@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
@@ -228,6 +229,7 @@ NB_MODULE(_atomiverse, m) {
 #endif
     struct EvaluateHandle {
 #ifdef ATV_HAS_POTENTIALS
+        double energy_a = 0;
         ATV::python::SoftTerms soft_terms;
         bool requires_charge = false;
 #endif
@@ -288,6 +290,15 @@ NB_MODULE(_atomiverse, m) {
                 self.requires_charge = true;
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, const ATV::cpu::PairGaussianCoul& method) {
+                self.driver.set_evaluator(ATV::cpu::PairGaussianCoul{
+                    method.pair_cutoff(), method.eta_by_type(),
+                    method.include_self()});
+                self.requires_charge = true;
+            },
+            nb::arg("method"))
 #endif
         .def(
             "set_evaluator",
@@ -323,13 +334,12 @@ NB_MODULE(_atomiverse, m) {
                     throw std::runtime_error("Coulomb evaluation requires a "
                                              "charge column in frame['atoms']");
 #endif
-                auto work = ATV::cpu::from_molpy_for_run(
-                    *frame, self.driver.units().name());
-                {
-                    nb::gil_scoped_release release;
-                    self.driver.run(work);
-                }
-                ATV::cpu::to_molpy(work, *frame);
+                ATV::cpu::internal::evaluate_molpy(
+                    *frame, self.driver.units().name(),
+                    [&](ATV::cpu::Frame& work) {
+                        nb::gil_scoped_release release;
+                        self.driver.run(work);
+                    });
 #ifdef ATV_HAS_POTENTIALS
                 soft_run.success = true;
 #endif
@@ -339,6 +349,28 @@ NB_MODULE(_atomiverse, m) {
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
+    // Local FEP only. Equal-order operations retain registration order, so
+    // both pairs see the same neighbor rows and only B reaches the Frame.
+    evaluate
+        .def("_separate_endpoints",
+             [](EvaluateHandle& self) {
+                 struct EndpointEnergy final : ATV::cpu::Component {
+                     double& energy;
+                     explicit EndpointEnergy(double& value) : energy(value) {}
+                     std::string name() const override {
+                         return "endpoint_energy";
+                     }
+                     void launch(const ATV::cpu::LaunchContext& ctx) override {
+                         energy = ctx.frame.meta.get(ATV::kEnergy);
+                     }
+                 };
+                 auto slot = self.driver.on(ATV::evaluate::Phase::evaluate);
+                 slot.add(EndpointEnergy{self.energy_a}, 0);
+                 slot.add(ATV::cpu::ZeroForces{}, 0);
+                 slot.add(ATV::cpu::ZeroEnergy{}, 0);
+                 slot.add(ATV::cpu::ZeroStress{}, 0);
+             })
+        .def_ro("_energy_a", &EvaluateHandle::energy_a);
     auto install = [](EvaluateHandle& self, auto pair) {
         self.driver.set_evaluator(std::move(pair));
     };
