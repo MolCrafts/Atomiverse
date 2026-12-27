@@ -31,6 +31,10 @@ namespace {
 
 using Cplx = std::complex<double>;
 
+// A complex AO tile and its real counterpart occupy 24 KiB together.
+// Keep the complex tile hot while streaming the image cells in order.
+constexpr std::size_t kBlochTile = 1024;
+
 constexpr double kTwoPi = 6.283185307179586476925286766559;
 
 // Per-axis Bloch phase table e^{2 pi i kappa_d t} for t in [-m, m], indexed
@@ -408,11 +412,16 @@ CplxMatrix
 phase_bloch_potential(int nb, const std::vector<std::vector<double>>& potential,
                       std::span<const std::complex<double>> phases) {
     CplxMatrix V = xt::zeros<Cplx>({nb, nb});
-    for (std::size_t c = 0; c < phases.size(); ++c) {
-        const auto phase = std::conj(phases[c]);
-        const auto& Vc = potential[c];
-        for (std::size_t e = 0; e < V.size(); ++e)
-            V.data()[e] += phase * Vc[e];
+#pragma omp parallel for schedule(static) if (V.size() > kBlochTile            \
+                                                  && !omp_in_parallel())
+    for (std::size_t begin = 0; begin < V.size(); begin += kBlochTile) {
+        const auto end = std::min(begin + kBlochTile, V.size());
+        for (std::size_t c = 0; c < phases.size(); ++c) {
+            const auto phase = std::conj(phases[c]);
+            const auto& Vc = potential[c];
+            for (std::size_t e = begin; e < end; ++e)
+                V.data()[e] += phase * Vc[e];
+        }
     }
     return V;
 }
@@ -428,12 +437,17 @@ void accumulate_bloch_density_stack(
             throw std::invalid_argument(
                 "Bloch density stack: incompatible cell matrix size");
     const auto* values = P.data();
-    for (std::size_t c = 0; c < density_stack.size(); ++c) {
-        const auto phase = phases[c];
-        for (std::size_t e = 0; e < P.size(); ++e)
-            density_stack[c][e] += weight
-                                   * (values[e].real() * phase.real()
-                                      - values[e].imag() * phase.imag());
+#pragma omp parallel for schedule(static) if (P.size() > kBlochTile            \
+                                                  && !omp_in_parallel())
+    for (std::size_t begin = 0; begin < P.size(); begin += kBlochTile) {
+        const auto end = std::min(begin + kBlochTile, P.size());
+        for (std::size_t c = 0; c < density_stack.size(); ++c) {
+            const auto phase = phases[c];
+            for (std::size_t e = begin; e < end; ++e)
+                density_stack[c][e] += weight
+                                       * (values[e].real() * phase.real()
+                                          - values[e].imag() * phase.imag());
+        }
     }
 }
 
