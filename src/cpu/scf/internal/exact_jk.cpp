@@ -51,11 +51,11 @@ double resident_mb() {
 }
 // Visit each symmetry-unique AO quartet once. Block-pair order is not AO-pair
 // order, so only a diagonal block quartet needs the ab >= cd filter.
-// `bound(bra, ket)` scales the Schwarz product by the largest density element
-// the quartet can touch (1 for cache construction).
-template <typename Consume, typename Bound>
-void visit_quartets(const ShellBlockPairList& pairs, int left,
-                    Consume&& consume, Bound&& bound, double omega,
+// A fixed-basis displacement leaves quartets of four stationary shells
+// unchanged. Read those in working AO order, after screening the new pairs.
+void visit_quartets(const ShellBlockPairList& pairs, int left, double* eri,
+                    double omega, const double* central,
+                    std::span<const char> stationary,
                     const std::vector<RealMatrix>* transforms = nullptr,
                     const std::vector<int>* starts = nullptr) {
     const auto& bra = pairs.pairs[left];
@@ -67,19 +67,23 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
         const auto& ket = pairs.pairs[right];
         // erf(ω r)/r ≤ 1/r in Fourier space, so Coulomb Schwarz bounds the
         // attenuated quartets too.
-        if (bra.schwarz * ket.schwarz * bound(bra, ket) < pairs.threshold)
+        if (bra.schwarz * ket.schwarz < pairs.threshold)
             continue;
         const auto& C = pairs.blocks[ket.si];
         const auto& D = pairs.blocks[ket.sj];
-        const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
-        std::fill_n(block, size, 0.0);
-        if (omega > 0)
-            native::rys_eri_erf_block(A, B, C, D, omega, block);
-        else
-            native::eri_block(A, B, C, D, block);
         std::array<int, 4> dims{A.n_cart, B.n_cart, C.n_cart, D.n_cart};
         std::array<int, 4> offsets{A.ao_start, B.ao_start, C.ao_start,
                                    D.ao_start};
+        const bool reuse = central && stationary[bra.si] && stationary[bra.sj]
+                           && stationary[ket.si] && stationary[ket.sj];
+        if (!reuse) {
+            const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
+            std::fill_n(block, size, 0.0);
+            if (omega > 0)
+                native::rys_eri_erf_block(A, B, C, D, omega, block);
+            else
+                native::eri_block(A, B, C, D, block);
+        }
         if (transforms) {
             // Transform one shell quartet, never a dense n^4 intermediate.
             // Each axis is a small contraction with the existing basis map.
@@ -89,6 +93,11 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
             for (int axis = 0; axis < 4; ++axis) {
                 const auto& T = (*transforms)[shells[axis]];
                 const int old_dim = dims[axis], new_dim = T.shape()[1];
+                offsets[axis] = (*starts)[shells[axis]];
+                if (reuse) {
+                    dims[axis] = new_dim;
+                    continue;
+                }
                 int before = 1, after = 1;
                 for (int i = 0; i < axis; ++i)
                     before *= dims[i];
@@ -105,7 +114,6 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
                         }
                 std::copy_n(scratch, before * new_dim * after, block);
                 dims[axis] = new_dim;
-                offsets[axis] = (*starts)[shells[axis]];
             }
         }
         for (int ia = 0; ia < dims[0]; ++ia) {
@@ -121,10 +129,12 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
                         const int d = offsets[3] + id;
                         if (c < d || (left == right && ab < pair_index(c, d)))
                             continue;
-                        const double v =
-                            block[((ia * dims[1] + ib) * dims[2] + ic) * dims[3]
-                                  + id];
-                        consume(a, b, c, d, v);
+                        const auto index = pair_index(ab, pair_index(c, d));
+                        eri[index] =
+                            reuse ? central[index]
+                                  : block[((ia * dims[1] + ib) * dims[2] + ic)
+                                              * dims[3]
+                                          + id];
                     }
                 }
             }
@@ -276,22 +286,28 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
                     offset += ns;
                 }
             }
-            const auto unit = [](const ShellBlockPair&, const ShellBlockPair&) {
-                return 1.0;
-            };
+            const auto* ref = ints.central_jk;
+            std::vector<char> stationary;
+            if (ref && ref->cached() && ref->omega_ == omega_ && ref->n_ == n_
+                && ref->pairs_.threshold == threshold
+                && ref->pairs_.blocks.size() == pairs_.blocks.size()) {
+                for (std::size_t i = 0; i < pairs_.blocks.size(); ++i) {
+                    const auto& block = pairs_.blocks[i];
+                    const auto& old = ref->pairs_.blocks[i];
+                    stationary.push_back(
+                        std::equal(block.center, block.center + 3, old.center));
+                }
+            }
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
             for (int left = 0; left < static_cast<int>(pairs_.pairs.size());
                  ++left)
-                visit_quartets(
-                    pairs_, left,
-                    [&](int a, int b, int c, int d, double v) {
-                        eri_[pair_index(pair_index(a, b), pair_index(c, d))] =
-                            v;
-                    },
-                    unit, omega_, transforms.empty() ? nullptr : &transforms,
-                    transforms.empty() ? nullptr : &starts);
+                visit_quartets(pairs_, left, eri_.data(), omega_,
+                               stationary.empty() ? nullptr : ref->eri_.data(),
+                               stationary,
+                               transforms.empty() ? nullptr : &transforms,
+                               transforms.empty() ? nullptr : &starts);
         }
     } else {
         n_ = ints.n_ao_cart();

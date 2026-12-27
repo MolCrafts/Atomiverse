@@ -1048,6 +1048,7 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
     const auto central = center.integral_view_();
     auto difference = [&]() {
         RHF displaced{src.basis, src.charge, src.tol, src.max_iter};
+        displaced.central_jk_ = center.post_hf_coulomb_cache_();
         const auto [other, y] = solve(displaced);
         const auto pack = displaced.integral_view_();
         RealMatrix cross =

@@ -74,6 +74,14 @@ The diagonal force difference lacks the off-diagonal overlap information.
 
 ## Integral reuse and timing
 
+For a fixed basis, (ab|cd) depends only on the four shell centers.
+After screening the displaced geometry, copy surviving quartets with
+four stationary centers from the central RHF cache in working AO order.
+Recompute all other surviving quartets. Moving m of n shells requires at
+most n⁴ − (n − m)⁴ integral evaluations before symmetry and screening,
+with O(n⁴) packed storage traffic. The central solve stays alive throughout
+the stencil. Without a central cache, each displacement builds from scratch.
+
 Each geometry uses its own RHF packed Coulomb cache for both occupied–virtual
 integral transformations when available. This retains RHF Schwarz screening
 and avoids a second integral build and an additional 8n⁴ bytes for n working
