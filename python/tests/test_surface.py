@@ -310,7 +310,7 @@ class TestPWSurface:
             av.PW(ecut_ry=8.0, k_mesh=1)
 
     @pytest.mark.skipif(_HAS_PW, reason="extension built with ATV_BUILD_PW")
-    @pytest.mark.parametrize("name", ("PW", "PWResult"))
+    @pytest.mark.parametrize("name", ("PW", "PWResult", "DfptPhonon", "DfptPhononResult"))
     def test_pw_types_absent_without_backend(self, name: str) -> None:
         """A PW-disabled wheel exports no pretend plane-wave object types."""
         assert not hasattr(av, name)
@@ -352,6 +352,9 @@ class TestScfSurface:
         expected = {
             *_SCF_METHODS,
             "CCSDResult",
+            "DeltaScfResult",
+            "Hessian",
+            "MomStyle",
             "RESPCharges",
             "UCCSD",
             "backend_info",

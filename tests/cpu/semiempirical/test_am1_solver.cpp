@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -53,4 +54,13 @@ TEST(AM1, ForcesMatchAcrossUnitStyles) {
         EXPECT_NEAR(result.meta.get(kEnergy), native.meta.get(kEnergy), 1.e-8);
         EXPECT_NEAR(result.span(kAtom_fx)[0], native.span(kAtom_fx)[0], 1.e-7);
     }
+}
+
+TEST(AM1, RunNestedErasedRejectsStandaloneTriplet) {
+    auto frame = make_native_h2();
+    cpu::semiempirical::AM1 method(0, 3);
+    cpu::Context ctx;
+    EXPECT_THROW(method.run_nested_erased(ctx, frame, -1),
+                 std::invalid_argument);
+    EXPECT_FALSE(method.built());
 }

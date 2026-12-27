@@ -516,6 +516,16 @@ class TestChainContinuation:
     def n_atoms(self) -> int:
         return _NVT_N_ATOMS
 
+    def test_zero_trials_republish_chain_after_frame_edit(self, argon_frame: "molpy.Frame") -> None:
+        sim = _nvt_handle()
+        sim.run(argon_frame, 0)
+        original = np.array(argon_frame["atoms"]["x"], copy=True)
+        argon_frame["atoms"].insert("x", original + 0.25)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], original + 0.25)
+        sim.run(argon_frame, 0)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], original)
+        assert sim.attempts() == sim.accepts() == 0
+
     def test_attempts_accumulate_across_runs(self, argon_frame: "molpy.Frame") -> None:
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS // 2)
@@ -618,6 +628,29 @@ class TestNptMc:
             "an accepted volume move must change the molpy Frame box"
         )
         assert volume_after == pytest.approx(sim.current_volume(), rel=1.0e-10)
+
+    def test_run_continues_accepted_box_and_counts(
+        self, npt_frame: "molpy.Frame"
+    ) -> None:
+        split = _npt_handle()
+        whole = _npt_handle()
+        reference = _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
+        assert whole.run(reference, 100) == 100
+        assert split.run(npt_frame, 40) == 40
+        assert split.attempts() == 40
+        assert split.accepts("box") > 0
+        assert npt_frame.box.volume() == pytest.approx(
+            split.current_volume(), rel=1e-10
+        )
+        assert split.run(npt_frame, 60) == 60
+        assert split.attempts() == 100
+        for verb in ("displace", "box"):
+            assert split.attempts(verb) == whole.attempts(verb)
+            assert split.accepts(verb) == whole.accepts(verb)
+        assert split.current_energy() == whole.current_energy()
+        assert npt_frame.box.volume() == pytest.approx(
+            reference.box.volume(), rel=1e-10
+        )
 
     def test_no_grand_canonical_verbs(self, npt_frame: "molpy.Frame") -> None:
         """Insert/delete belong to μVT — NPT never proposes them."""
@@ -855,6 +888,36 @@ def _linear_polymer_frame(chains, extra_bonds=()):
     frame["bonds"] = bonds
     frame.box = molpy.Box.cube(30.0)
     return frame
+
+
+@pytest.mark.parametrize("stiffness, accepted", [(0.0, True), (1e6, False)])
+def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
+    from atomiverse import AngleCosine, PivotMove
+    import molpy
+
+    frame = _linear_polymer_frame([[(28, 5, 5), (29, 5, 5), (0, 5, 5), (1, 5, 5)]])
+    atoms = frame["atoms"]
+    atoms.insert("tag", np.array([77, 42, 18, 7], dtype=np.int32))
+    atoms.insert("ix", np.array([0, 0, 1, 1], dtype=np.int32))
+    angle = molpy.Block()
+    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+        angle.insert(key, np.array([value], dtype=np.uint32))
+    frame["angles"] = angle
+    mc = MC(1.0, 191, units="lj")
+    mc.set_evaluator(AngleCosine([stiffness]))
+    mc.set_mover(PivotMove(paths=[(42, 18)], max_angle=np.pi))
+    mc.run(frame, 0)
+    keys = ("x", "y", "z", "ix", "iy", "iz")
+    before = np.column_stack([frame["atoms"][key] for key in keys])
+    assert mc.run(frame, 1) == mc.attempts("displace") == 1
+    assert mc.accepts("displace") == accepted
+    after = np.column_stack([frame["atoms"][key] for key in keys])
+    np.testing.assert_array_equal(after[:2], before[:2])
+    if accepted:
+        assert np.all(np.any(after[2:] != before[2:], axis=1))
+    else:
+        np.testing.assert_array_equal(after, before)
+    assert mc.current_energy() == frame.meta["energy"] == 0.0
 
 
 # draws.cpp in regressions/mc/metropolis/local_closure replays the path,

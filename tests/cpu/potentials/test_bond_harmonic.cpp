@@ -25,6 +25,48 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
+TEST(BondHarmonic, ConstructorRequiresEqualTableLengths) {
+    EXPECT_THROW(cpu::BondHarmonic({3}, {}), std::invalid_argument);
+    EXPECT_THROW(cpu::BondHarmonic({}, {1}), std::invalid_argument);
+    EXPECT_NO_THROW(cpu::BondHarmonic({}, {}));
+}
+
+TEST(BondHarmonic, LaunchRejectsUnrepresentedTypesBeforeAccumulation) {
+    for (int type : {-1, 1, 17, 0}) {
+        SCOPED_TRACE(type);
+        auto f = pot_test::jittered_chain(3, 1.0, 12.0);
+        f.span(kAtom_bond_type)(1, 0) = type;
+        // Type zero is missing only when both tables are empty.
+        std::vector<double> table(type == 0 ? 0 : 1, 1.0);
+        cpu::BondHarmonic bond(table, table);
+        cpu::Context ctx;
+        cpu::md::ChunkForces arena;
+        ctx.md.chunk_forces = &arena;
+        bond.build({ctx, f});
+        f.meta.get(kEnergy) = 7;
+        f.meta.get(kEnergyBond) = 2;
+        for (int k = 0; k < 6; ++k)
+            f.meta.get(kStress)[k] = k + 1;
+        for (int i = 0; i < 3; ++i)
+            f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 5;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            EXPECT_THROW(bond.launch({ctx, f, 0, 0, true, true}),
+                         std::invalid_argument);
+            EXPECT_FALSE(arena.pending());
+            EXPECT_EQ(f.meta.get(kEnergy), 7);
+            EXPECT_EQ(f.meta.get(kEnergyBond), 2);
+            for (int k = 0; k < 6; ++k)
+                EXPECT_EQ(f.meta.get(kStress)[k], k + 1);
+            for (int i = 0; i < 3; ++i) {
+                EXPECT_EQ(f.span(kAtom_fx)[i], 5);
+                EXPECT_EQ(f.span(kAtom_fy)[i], 5);
+                EXPECT_EQ(f.span(kAtom_fz)[i], 5);
+            }
+        }
+        bond.destroy({ctx, f});
+    }
+}
+
 TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
     cpu::Frame fresh = pot_test::make_all_trans_alkane(20, 50.0);
 
@@ -56,6 +98,30 @@ TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
     EXPECT_NEAR(fresh.meta.get(kEnergy), v_expected, 1.0e-9)
         << "end-atom shifted by " << dr
         << " Å along bond axis should give K*Δr² = " << v_expected;
+}
+
+TEST(BondHarmonic, LaunchUsesNearestImageAcrossTiltedFace) {
+    for (double tilt : {4.0, 14.0}) {
+        auto f = pot_test::jittered_chain(3, 1.0, 20.0);
+        auto cell = Mat3::diagonal(20, 20, 20);
+        cell(0, 1) = tilt;
+        f.box.set_cell(cell);
+        // The first bond is interior. Subtracting b from the second gives (0,-3,0).
+        for (int i = 0; i < 3; ++i) {
+            f.span(kAtom_x)[i] = i == 2 ? 2 + tilt : 2 * i;
+            f.span(kAtom_y)[i] = i == 2 ? 17 : 0;
+            f.span(kAtom_z)[i] = 0;
+        }
+        cpu::Context ctx;
+        cpu::BondHarmonic bond({2.0}, {1.0});
+        cpu::BuildContext build{ctx, f};
+        cpu::LaunchContext launch{ctx, f, 0, 0};
+        bond.build(build);
+        f.meta.get(kEnergy) = 0;
+        bond.launch(launch);
+        bond.destroy({ctx, f});
+        EXPECT_NEAR(f.meta.get(kEnergy), 2 * (1 + 4), 1e-12);
+    }
 }
 
 TEST(BondHarmonic,
@@ -93,6 +159,27 @@ TEST(BondHarmonic, LaunchForceMatchesEnergyGradient) {
     pot_test::expect_force_matches_energy_gradient(
         "cpu::BondHarmonic", [] { return cpu::BondHarmonic({1.0}, {1.5}); },
         1e-6);
+}
+
+TEST(BondHarmonic, LaunchIncludesPartnersOutsideEachOwnerRange) {
+    constexpr int n = 2 * cpu::md::ForcePass::kMinTermsPerThread + 1;
+    auto frame = pot_test::jittered_chain(n, 1.0, 2 * n);
+    for (int i = 0; i < n; ++i) {
+        frame.span(kAtom_x)[i] = i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+    }
+    // The chain is at rest. The extra bond reaches back from the last
+    // owner to the first row, outside the last chunk's owner range.
+    frame.add_bond(n - 1, 0, 0);
+    cpu::Context ctx;
+    cpu::md::ChunkForces arena;
+    ctx.md.chunk_forces = &arena;
+    cpu::BondHarmonic bond({1.0}, {1.0});
+    bond.build({ctx, frame});
+    const auto result = pot_test::evaluate_with_arena(bond, ctx, arena, frame);
+    EXPECT_EQ(result.fx.front(), 2 * (n - 2));
+    EXPECT_EQ(result.fx.back(), -2 * (n - 2));
+    bond.destroy({ctx, frame});
 }
 
 TEST(BondHarmonic, LaunchIsBitReproduciblePerThreadCount) {

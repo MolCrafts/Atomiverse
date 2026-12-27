@@ -2,6 +2,7 @@
 /// @brief molpy.Frame <-> canonical CPU block Frame.
 
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -18,6 +20,7 @@
 #include <vector>
 
 #include "../io/molpy_meta.h"
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "rust/cxx.h"
@@ -39,23 +42,30 @@ std::string as_string(const rust::String& value) {
     return {value.data(), value.size()};
 }
 
-void validate_columns(const molrs::FrameRef& src, const char* block,
-                      std::initializer_list<std::string_view> allowed) {
+void validate_columns(
+    const molrs::FrameRef& src, const char* block,
+    std::initializer_list<std::string_view> allowed,
+    internal::FixedAtoms fixed = internal::FixedAtoms::reject) {
     if (!molrs::frame_has_block(src, block))
         return;
     for (const rust::String& raw : molrs::frame_block_columns(src, block)) {
         const std::string column = as_string(raw);
+        if (fixed == internal::FixedAtoms::import_mask && column == "fixed")
+            continue;
         if (!contains(column, allowed))
             throw std::runtime_error("cpu::from_molpy: unsupported column '"
                                      + std::string(block) + "." + column + "'");
     }
 }
 
-void validate_exchange_schema(const molrs::FrameRef& src) {
+void validate_exchange_schema(const molrs::FrameRef& src,
+                              std::span<const std::string_view> elsewhere,
+                              internal::FixedAtoms fixed) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
-                      {"atoms", "bonds", "angles", "dihedrals", "impropers"}))
+                      {"atoms", "bonds", "angles", "dihedrals", "impropers"})
+            && std::ranges::find(elsewhere, block) == elsewhere.end())
             throw std::runtime_error("cpu::from_molpy: unsupported block '"
                                      + block + "'");
     }
@@ -77,7 +87,8 @@ void validate_exchange_schema(const molrs::FrameRef& src) {
                       "fz",      "mass",        "charge",  "atomic_number",
                       "type_id", "type",        "element", "formal_charge",
                       "h_count", "is_aromatic", "tag",     "ix",
-                      "iy",      "iz"});
+                      "iy",      "iz"},
+                     fixed);
     validate_columns(
         src, "bonds",
         {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
@@ -145,9 +156,7 @@ void copy_optional_f64(const molrs::FrameRef& src, const char* key,
         throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
                                  + std::string(key)
                                  + "' has the wrong dtype or row count");
-    T* out = destination.data();
-    for (int i = 0; i < n; ++i)
-        out[i] = static_cast<T>(values[i]);
+    std::copy_n(values.data(), n, destination.data());
 }
 
 int checked_int(std::uint64_t value, std::string_view field) {
@@ -190,7 +199,7 @@ rust::Vec<std::uint64_t> endpoint_rows(const molrs::FrameRef& src,
 
 std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
                                   const char* key, int n,
-                                  const std::vector<TagInt>& tags) {
+                                  std::span<const TagInt> tags) {
     const auto rows = endpoint_rows(src, block, key, n, tags.size());
     std::vector<TagInt> result;
     result.reserve(rows.size());
@@ -201,19 +210,26 @@ std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
 
 template <typename T>
 void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
-    std::vector<double> values(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-        values[static_cast<std::size_t>(i)] = static_cast<double>(source[i]);
-    molrs::frame_set_column_f64(
-        dst, "atoms", key,
-        ::rust::Slice<const double>(values.data(), values.size()));
+    const auto size = static_cast<std::size_t>(n);
+    if constexpr (std::is_same_v<T, double>) {
+        molrs::frame_set_column_f64(dst, "atoms", key,
+                                    ::rust::Slice<const double>(source, size));
+    } else {
+        const std::vector<double> values(source, source + n);
+        molrs::frame_set_column_f64(
+            dst, "atoms", key,
+            ::rust::Slice<const double>(values.data(), size));
+    }
 }
 
 } // namespace
 
-Frame internal::materialize(const molrs::FrameRef& src,
-                            EmptyHost empty_host) try {
-    validate_exchange_schema(src);
+Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
+                            TagIndex index,
+                            std::optional<std::string_view> run_profile,
+                            std::span<const std::string_view> elsewhere,
+                            FixedAtoms fixed, SpecialList special) try {
+    validate_exchange_schema(src, elsewhere, fixed);
     auto x = require_f64(src, "atoms", "x", empty_host);
     auto y = require_f64(src, "atoms", "y", empty_host);
     auto z = require_f64(src, "atoms", "z", empty_host);
@@ -223,14 +239,9 @@ Frame internal::materialize(const molrs::FrameRef& src,
             "cpu::from_molpy: required atom columns have inconsistent rows");
 
     Frame frame(n);
-    StorageReal* px = frame.span(kAtom_x).data();
-    StorageReal* py = frame.span(kAtom_y).data();
-    StorageReal* pz = frame.span(kAtom_z).data();
-    for (int i = 0; i < n; ++i) {
-        px[i] = static_cast<StorageReal>(x[i]);
-        py[i] = static_cast<StorageReal>(y[i]);
-        pz[i] = static_cast<StorageReal>(z[i]);
-    }
+    std::copy_n(x.data(), n, frame.span(kAtom_x).data());
+    std::copy_n(y.data(), n, frame.span(kAtom_y).data());
+    std::copy_n(z.data(), n, frame.span(kAtom_z).data());
 
     // The two identity columns are optional here and travel only when the
     // source carries them: a coarse-grained frame has types and no species,
@@ -257,15 +268,27 @@ Frame internal::materialize(const molrs::FrameRef& src,
     copy_optional_f64(src, "mass", frame.span(kAtom_mass), n);
     copy_optional_f64(src, "charge", frame.span(kAtom_charge), n);
 
+    if (fixed == FixedAtoms::import_mask && has_column(src, "atoms", "fixed")) {
+        const auto values = molrs::frame_column_i32(src, "atoms", "fixed");
+        if (values.size() != x.size())
+            throw std::runtime_error(
+                "Supply one int32 atoms.fixed value per atom");
+        frame.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core,
+                                              0, kColNone, kDynamicFieldId});
+        auto mask = frame.span(ATV::minimizer::kAtomFixed);
+        for (int i = 0; i < n; ++i) {
+            ATV::minimizer::internal::require_fixed_value(values[i]);
+            mask[i] = values[i];
+        }
+    }
+
     if (has_column(src, "atoms", "tag")) {
         auto tags = molrs::frame_column_i32(src, "atoms", "tag");
         if (tags.size() != static_cast<std::size_t>(n))
             throw std::runtime_error(
                 "cpu::from_molpy: optional field 'atoms.tag' has the wrong "
                 "dtype or row count");
-        TagInt* destination = frame.span(kAtom_tag).data();
-        for (int i = 0; i < n; ++i)
-            destination[i] = static_cast<TagInt>(tags[i]);
+        std::copy_n(tags.data(), n, frame.span(kAtom_tag).data());
     }
 
     // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
@@ -287,27 +310,42 @@ Frame internal::materialize(const molrs::FrameRef& src,
             image(i, d) = values[i];
     }
 
-    frame.clear_tag_index();
-    frame.rebuild_tag_index(0, n);
-    if (frame.meta.get(kTagIndex).size() != x.size())
-        throw std::runtime_error(
-            "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
-    const TagInt* atom_tags = frame.span(kAtom_tag).data();
-    const std::vector<TagInt> tags(atom_tags, atom_tags + n);
+    // A match at every row also proves uniqueness. Never infer identity
+    // from the input object, which molpy callers may edit between runs.
+    bool matches = index.size() == x.size();
+    if (matches) {
+        const auto tags = frame.span(kAtom_tag);
+        const auto& previous = index;
+        const int team = device::team_for(n, 4096);
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)      \
+    reduction(&& : matches)
+        for (int i = 0; i < n; ++i) {
+            const auto it = previous.find(tags[i]);
+            matches = matches && it != previous.end() && it->second == i;
+        }
+    }
+    if (matches) {
+        frame.meta.get(kTagIndex).swap(index);
+    } else {
+        frame.rebuild_tag_index(0, n);
+        if (frame.meta.get(kTagIndex).size() != x.size())
+            throw std::runtime_error(
+                "cpu::from_molpy: duplicate atom tag; supply unique atom tags");
+    }
     const int nb = topology_rows(src, "bonds");
     if (nb > 0) {
-        const auto owners =
-            endpoint_rows(src, "bonds", "atomi", nb, tags.size());
+        // Molpy already gives us owner rows. Size the fresh Frame once,
+        // then append in input order without resolving each tag back to a row.
+        const auto owners = endpoint_rows(src, "bonds", "atomi", nb, x.size());
         const auto partners =
-            endpoint_rows(src, "bonds", "atomj", nb, tags.size());
+            endpoint_rows(src, "bonds", "atomj", nb, x.size());
         const auto kind = topology_column(src, "bonds", "type_id", nb);
-        // The new Frame still has molpy row order. Size the bond columns
-        // once before resolving spans, then append in source order.
-        std::vector<int> slots(n);
+        std::vector<int> degrees(n);
         int width = 0;
         for (auto row : owners)
-            width = std::max(width, ++slots[row]);
+            width = std::max(width, ++degrees[row]);
         frame.grow_bond_per_atom(width);
+        const auto tags = frame.span(kAtom_tag);
         auto counts = frame.span(kAtom_num_bond);
         auto atoms = frame.span(kAtom_bond_atom);
         auto types = frame.span(kAtom_bond_type);
@@ -320,6 +358,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
     }
     const int na = topology_rows(src, "angles");
     if (na > 0) {
+        const std::span<const TagInt> tags(frame.span(kAtom_tag).data(),
+                                           x.size());
         auto atomi = endpoint_tags(src, "angles", "atomi", na, tags);
         auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
         auto atomk = endpoint_tags(src, "angles", "atomk", na, tags);
@@ -330,6 +370,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
     }
     const int nd = topology_rows(src, "dihedrals");
     if (nd > 0) {
+        const std::span<const TagInt> tags(frame.span(kAtom_tag).data(),
+                                           x.size());
         auto atomi = endpoint_tags(src, "dihedrals", "atomi", nd, tags);
         auto atomj = endpoint_tags(src, "dihedrals", "atomj", nd, tags);
         auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
@@ -341,6 +383,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
     }
     const int ni = topology_rows(src, "impropers");
     if (ni > 0) {
+        const std::span<const TagInt> tags(frame.span(kAtom_tag).data(),
+                                           x.size());
         auto atomi = endpoint_tags(src, "impropers", "atomi", ni, tags);
         auto atomj = endpoint_tags(src, "impropers", "atomj", ni, tags);
         auto atomk = endpoint_tags(src, "impropers", "atomk", ni, tags);
@@ -350,7 +394,8 @@ Frame internal::materialize(const molrs::FrameRef& src,
             frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k],
                                checked_int(kind[k], "topology type_id"));
     }
-    frame.build_special_list();
+    if (special == SpecialList::build)
+        frame.build_special_list();
 
     if (molrs::frame_has_box(src)) {
         const auto box_data = molrs::frame_box(src);
@@ -374,14 +419,18 @@ Frame internal::materialize(const molrs::FrameRef& src,
         }
     }
     internal::decode_molpy_meta(src, frame.meta);
-    (void)ATV::units::frame_profile(frame); // Validate declared styles.
+    const auto profile = ATV::units::frame_profile(frame);
+    if (run_profile && profile != *run_profile)
+        return ATV::units::convert(std::move(frame), *run_profile);
     return frame;
 } catch (const ::rust::Error& e) {
     throw std::runtime_error(std::string("cpu::from_molpy: ") + e.what());
 }
 
-Frame from_molpy(const molrs::FrameRef& src) {
-    return internal::materialize(src, internal::EmptyHost::reject);
+Frame from_molpy(const molrs::FrameRef& src,
+                 std::span<const std::string_view> elsewhere) {
+    return internal::materialize(src, internal::EmptyHost::reject, {},
+                                 std::nullopt, elsewhere);
 }
 
 Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
@@ -389,14 +438,10 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile) {
 }
 
 Frame from_molpy_for_run(const molrs::FrameRef& src,
-                         std::string_view target_profile) {
-    auto work = from_molpy(src);
-    // The materializer requires a source declaration; matching run units
-    // avoid a second traversal of the newly materialized buffers.
-    if (ATV::units::has_frame_units(work)
-        && ATV::units::frame_profile(work) != target_profile)
-        return ATV::units::convert(std::move(work), target_profile);
-    return work;
+                         std::string_view target_profile,
+                         std::span<const std::string_view> elsewhere) {
+    return internal::materialize(src, internal::EmptyHost::reject, {},
+                                 target_profile, elsewhere);
 }
 
 void to_molpy(const Frame& src, molrs::FrameRef& dst,

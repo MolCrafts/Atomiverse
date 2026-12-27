@@ -10,6 +10,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
+#include "atomiverse/semiempirical/nddo_parameters.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
 
 namespace ATV {
@@ -77,22 +78,18 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     }
 
     n_electrons = static_cast<int>(electrons);
-    const int unpaired = multiplicity - 1;
-    if ((electrons + unpaired) % 2 != 0) {
-        throw std::runtime_error(
-            "NDDO multiplicity is inconsistent with the electron count");
-    }
-    const auto alpha = (electrons + unpaired) / 2;
-    if (alpha > electrons || alpha > n_orbitals) {
-        throw std::runtime_error(
-            "NDDO spin electron count is outside AO capacity");
-    }
-    n_alpha = static_cast<int>(alpha);
+    constexpr auto capacity = "NDDO spin electron count is outside AO capacity";
+    n_alpha =
+        ATV::semiempirical::internal::nddo_alpha_count<std::runtime_error>(
+            electrons, multiplicity - 1, n_orbitals, capacity,
+            "NDDO multiplicity is inconsistent with the electron count",
+            capacity);
     n_beta = n_electrons - n_alpha;
 }
 
-std::vector<double> atomic_populations_from_packed_density(
-    const NDDOSystem& system, const std::vector<double>& packed_density) {
+void atomic_charges_from_packed_density(
+    const NDDOSystem& system, const std::vector<double>& packed_density,
+    std::span<double> charges) {
     const std::size_t expected =
         static_cast<std::size_t>(system.n_orbitals)
         * static_cast<std::size_t>(system.n_orbitals + 1) / 2u;
@@ -101,27 +98,16 @@ std::vector<double> atomic_populations_from_packed_density(
             "packed density size does not match NDDOSystem");
     }
 
-    std::vector<double> populations(system.atoms.size(), 0.0);
+    if (charges.size() != system.atoms.size())
+        throw std::invalid_argument("charge count does not match NDDOSystem");
     for (std::size_t a = 0; a < system.atoms.size(); ++a) {
         const auto& atom = system.atoms[a];
         double q = 0.0;
         for (int ao = atom.first_ao; ao <= atom.last_ao; ++ao) {
             q += packed_density[packed_index(ao, ao)];
         }
-        populations[a] = q;
+        charges[a] = atom.core_charge - q;
     }
-    return populations;
-}
-
-std::vector<double>
-atomic_charges_from_packed_density(const NDDOSystem& system,
-                                   const std::vector<double>& packed_density) {
-    auto populations =
-        atomic_populations_from_packed_density(system, packed_density);
-    for (std::size_t i = 0; i < populations.size(); ++i) {
-        populations[i] = system.atoms[i].core_charge - populations[i];
-    }
-    return populations;
 }
 
 std::vector<double> initial_diagonal_density_guess(const NDDOSystem& system) {

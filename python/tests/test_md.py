@@ -90,6 +90,13 @@ class TestComponentConstruction:
 
 
 class TestMDDriverBuild:
+    def test_set_evaluator_lists_supported_types(self):
+        with pytest.raises(TypeError, match="PairLJCut") as exc:
+            MD(units="lj").set_evaluator(object())
+        supported = str(exc.value).split("Supported: ")[1].split(", ")
+        assert {"PairLJSoft", "PairCoulSoft", "ChargingWork", "FixOscillatingEfield"} <= set(supported)
+        assert supported.count("PairLJPME") == int(_HAS_KSPACE)
+
     def test_dt_shorthand_builds(self, full_lj_md):
         full_lj_md.build()
 
@@ -529,6 +536,22 @@ class TestThermostatsAndNpt:
         sim.set_neighbor(NeighborList(cutoff))
         sim.set_evaluator(LJCut(0.0104, 3.4, cutoff))
         return sim
+
+    def test_langevin_continues_noise_with_integrator_timestep(self, argon_frame):
+        def trajectory(chunks, thermostat_dt):
+            frame = _independent_argon_frame(argon_frame)
+            sim = MD(device="cpu", units="metal")
+            sim.set_integrator(VelocityVerlet(_FS))
+            sim.set_thermostat(Langevin(80, 80, 0.1, thermostat_dt, 42))
+            for steps in chunks:
+                sim.run(frame, steps)
+            return np.stack([frame["atoms"][k] for k in ("vx", "vy", "vz", "fx", "fy", "fz")])
+
+        expected = trajectory([7], _FS)
+        assert np.any(expected)
+        np.testing.assert_allclose(
+            trajectory([0, 3, 4], 2 * _FS), expected, rtol=1e-9, atol=0, equal_nan=False
+        )
 
     def test_langevin_nvt_smoke(self, argon_frame):
         sim = self._lj_nvt(Langevin(10.0, 10.0, 100.0 * _FS, 0.001 * _FS, 7))

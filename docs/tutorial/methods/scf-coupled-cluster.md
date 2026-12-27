@@ -24,6 +24,41 @@ a fresh SCF on it (`cpu/scf/post_hf.h`, mirroring `pyscf.cc.CCSD(mf)`):
   `cpu::Driver<cc::Phase>` (`update → mix → energy → check`). `eom_cc2`
   roots are [`eom-cc2-h2`](scf-eom-cc.md#eom-cc2-h2).
 
+### Python energy
+
+For H₂ at 0.74 Å, supply a molpy Frame in electronic units and a
+closed-shell RHF reference. The Python energy method
+correlates every occupied orbital.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = scf.RHF("STO-3G", tol=1e-12)
+method = scf.CCSD(rhf, diis=True, tol=1e-10, max_iter=100)
+result = method.run(frame)
+print(rhf.energy(), result.e_corr, result.e_tot)  # Hartree
+print(result.iterations, method.converged(), frame.meta["energy"])  # total in eV
+```
+
+Each call runs RHF afresh and publishes the correlated total (about
+−1.137284 Ha here) in Frame units. Set `diis=False` for Jacobi updates.
+The amplitude tolerance bounds the largest absolute change before mixing.
+Exhausting the iteration cap raises `ValueError`. With no virtual orbitals,
+the correlation energy and amplitude iteration count are both zero.
+
 ### Call
 
 `cpu::scf::CCSD<RHF>` is `cpu::Driver<cc::Phase>`, the same preset shape as

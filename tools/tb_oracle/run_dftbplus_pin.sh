@@ -13,7 +13,7 @@ if [[ "$SK_KIND" == "3ob" ]]; then
 else
   SK="$ATV_DFTBPLUS_SK_MIO"
 fi
-WORKDIR=$(mktemp -d /tmp/atv-dftbplus-XXXX)
+WORKDIR=$(mktemp -d "${TMPDIR:-/tmp}/atv-dftbplus-XXXXXX")
 trap 'rm -rf "$WORKDIR"' EXIT
 cp -a "$CASE_DIR/." "$WORKDIR/"
 cd "$WORKDIR"
@@ -27,7 +27,7 @@ fi
 rm -f detailed.out results.tag
 dftb+
 if [[ -f results.tag ]]; then
-  grep -E 'total_energy|mermin_energy|forces' results.tag
+  cat results.tag
 fi
 if [[ -f detailed.out ]]; then
   cat detailed.out
