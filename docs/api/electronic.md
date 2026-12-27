@@ -78,6 +78,8 @@ correction.
 
 ::: ATV::cpu::lowdin_spin
 
+## Spin-conserving UHF excitations
+
 Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
@@ -109,6 +111,8 @@ mf.run(frame)
 roots = av.UHFTDA(mf).run(n_states=3)
 print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
 ```
+
+## Excited-state results and methods
 
 ::: ATV::cpu::scf::ExcitationChannel
 
