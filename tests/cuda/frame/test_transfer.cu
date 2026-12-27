@@ -180,8 +180,9 @@ TEST(Transfer, ThrowIfForceFaultReportsSccResidualAlone) {
     cuda::ForceFault fault{};
     fault.kinds = cuda::ForceFault::kScc;
     fault.scc_status = -5;
-    ATV_CUDA_CHECK(cudaMemcpy(device.force_fault, &fault, sizeof(fault),
-                              cudaMemcpyHostToDevice));
+    ASSERT_EQ(cudaMemcpy(device.force_fault, &fault, sizeof(fault),
+                         cudaMemcpyHostToDevice),
+              cudaSuccess);
     try {
         cuda::throw_if_force_fault(device);
         ADD_FAILURE() << "Expected an SCC fault";
