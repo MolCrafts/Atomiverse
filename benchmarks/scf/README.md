@@ -68,17 +68,18 @@ nonzero analytic-force tasks have separate rows. Inputs live in
 | RHF | H2/water; STO-3G, Cartesian 6-31G*, spherical def2-SVP; 16-water STO-3G chain | CPU automatic exact J/K; optional CUDA energy, STO-3G forces |
 | UHF | H2+ doublet and O2 triplet; distinct Hcore/MINAO starts; STO-3G and def2-SVP | CPU automatic exact J/K; optional CUDA STO-3G MINAO energy/forces |
 | ROHF | H2+ and O2 triplet, STO-3G and def2-SVP energy/forces | CPU automatic exact J/K; CUDA not implemented |
-| GHF | H2 collapse in STO-3G/def2-SVP; noncollinear H3/STO-3G energy and spin-mixing gate | Required native CPU automatic exact J/K; CUDA is an explicit gap |
+| GHF | H2 collapse in STO-3G/def2-SVP; STO-3G forces on stretched H2 and noncollinear H3, with H3 energy and spin-mixing checks | Required native CPU automatic exact J/K; CUDA is an explicit gap |
 
 GHF uses the same J/K engine for nonsymmetric spin-off-diagonal exchange.
 H3 uses the declared localized 120-degree Neel seed, constructed during each
 solve, and requires a noncollinear converged density as well as agreement with
 live PySCF.
 
-PySCF's native `GHF.nuc_grad_method()` is unimplemented. This benchmark therefore
-does not invent a GHF force oracle from archived values or a custom derivative.
-That force capability remains an explicit catalog migration gap. Other HF
-capabilities, including periodic/spinor methods, response and integral/solver
+PySCF 2.15.1 supplies the native analytic gradient through
+`GHF.nuc_grad_method().kernel()`. The force rows compare its negative with
+`GHF.forces(frame)` in Ha/Bohr and check the energy from the same solve.
+Run `python -m tools.pyscf_oracle.pin_ghf` to print the independent values.
+Other HF capabilities, including periodic/spinor methods, response and integral/solver
 infrastructure, also remain explicit gaps in [`../roadmap/`](../roadmap/).
 Ordinary molecular rows do not silently certify those broader capabilities.
 

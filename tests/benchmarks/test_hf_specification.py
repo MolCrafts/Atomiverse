@@ -70,9 +70,9 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
         [tmp_path / name for name in native] + [nested / "libgvhf.dylib"])
 
 
-def test_hf_matrix_has_four_methods_and_twenty_six_distinct_scientific_rows():
-    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 11, "uhf": 8, "rohf": 4, "ghf": 3}
-    assert len({r.id for r in ROWS}) == 26
+def test_hf_matrix_has_four_methods_and_twenty_eight_distinct_scientific_rows():
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 11, "uhf": 8, "rohf": 4, "ghf": 5}
+    assert len({r.id for r in ROWS}) == 28
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)
         assert {r.model["method"] for r in method.rows} == {method.id.upper()}
@@ -99,7 +99,9 @@ def test_cpu_hf_has_one_automatic_exact_strategy():
             assert cpu[0].id == "atv.cpu" and cpu[0].required and cpu[0].available
             assert cpu[0].options == {"max_memory_mb": 4000.0}
     assert all(not participant(row, "atv.cuda").available for row in GHF.rows)
-    assert not any(r.task == "forces" for r in GHF.rows)
+    forces = [r for r in GHF.rows if r.task == "forces"]
+    assert {s.id for r in forces for s in r.systems} == {"h3_triangle", "h2_stretched"}
+    assert all(r.capability == "hf.ghf.gradient" for r in forces)
 
 
 def test_spin_square_checks_broken_branch_and_absolute_error():
@@ -143,7 +145,7 @@ def test_device_rhf_includes_cartesian_and_spherical_g_energy_and_forces():
 
 def test_force_workloads_have_separate_rows_nonzero_inputs_and_physical_units():
     force_rows = [r for r in ROWS if r.task == "forces"]
-    assert {r.model["method"] for r in force_rows} == {"RHF", "UHF", "ROHF"}
+    assert {r.model["method"] for r in force_rows} == {"RHF", "UHF", "ROHF", "GHF"}
     for row in force_rows:
         assert row.model["nonzero_force"] is True
         force = checks(row)["forces_hartree_per_bohr"]
@@ -181,8 +183,9 @@ def test_water_chain_matches_canonical_atoms_coordinates_and_112_ao_count():
     assert checks(row)["energy_hartree"].atol == 1e-6
 
 
-def test_noncollinear_h3_is_a_separate_seed_and_density_gate():
-    row = next(r for r in GHF.rows if r.model["neel"])
+@pytest.mark.parametrize("task", ["energy", "forces"])
+def test_noncollinear_h3_is_a_separate_seed_and_density_gate(task):
+    row = next(r for r in GHF.rows if r.model["neel"] and r.task == task)
     system = row.systems[0]
     assert system.id == "h3_triangle" and system.atomic_numbers == [1, 1, 1]
     assert system.spin == 1 and "smoke" not in system.tiers

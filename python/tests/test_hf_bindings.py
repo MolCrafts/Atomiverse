@@ -89,6 +89,21 @@ def test_cpu_hf_public_methods_and_energy_only_frame_roundtrip(name, args):
             method.spin_density_block("up", "beta")
 
 
+def test_ghf_forces_publish_energy_forces_and_spin_density():
+    frame = h2_frame(0.90)
+    method = scf.GHF("STO-3G", n_electrons=2, spin_rotation=0.0)
+    forces = np.asarray(method.forces(frame))
+    assert method.converged() and method.iterations() > 0
+    assert np.isfinite(method.energy()) and np.isfinite(forces).all()
+    assert frame.meta["energy"] == pytest.approx(method.energy() * 27.211386245988, abs=1e-8)
+    columns = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
+    np.testing.assert_allclose(forces, columns, atol=1e-8, rtol=0)
+    ab = np.asarray(method.spin_density_block("alpha", "beta"))
+    ba = np.asarray(method.spin_density_block("beta", "alpha"))
+    np.testing.assert_allclose(ab, ba.T, atol=1e-14)
+    np.testing.assert_allclose(ab, 0, atol=1e-14)
+
+
 def test_ghf_density_requires_converged_result():
     method = scf.GHF("STO-3G", n_electrons=2, spin_rotation=0.0)
     assert method.spin_rotation == 0.0
