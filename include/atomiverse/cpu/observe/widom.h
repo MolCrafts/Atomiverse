@@ -22,10 +22,14 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/observe/internal/widom_grid.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
 namespace ATV {
+namespace cuda {
+class Widom;
+}
 namespace cpu {
 
 /// @brief Test-particle interaction model for Widom ΔU.
@@ -108,16 +112,17 @@ class Widom : public Observer {
     long long n_insertions() const { return n_insertions_; }
 
   private:
+    // Share the snapshot RNG and running statistics.
+    friend class cuda::Widom;
     double boltz_ = 1.0; ///< The run's boltz, cached at build().
     void validate_params_() const;
-    double delta_u_(const Frame& frame, double x, double y, double z) const;
-    void accumulate_frame_(const Frame& frame);
+    void validate_snapshot_(const Frame& frame) const;
+    void accumulate_frame_(const Frame& frame, bool snapshot);
 
     double v_shift_ = 0; ///< Hard LJ at cutoff [energy].
     std::mt19937_64 rng_{1};
     long long n_insertions_ = 0;
-    double min_du_ = 0;     ///< Lowest finite insertion energy.
-    double scaled_sum_ = 0; ///< Σ exp(−β (ΔU − min_du_))
+    observe::internal::WidomWeights weights_{};
 };
 
 } // namespace cpu

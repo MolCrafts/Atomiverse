@@ -98,6 +98,14 @@ length gives the displacement. Dividing consecutive coordinate changes
 by α gives the direction. Require exact representable displacements and
 zeros, and at most 1e-11 relative error for nonzero directions.
 
+Append `--device cuda` for a paired FP64 replay. The full six-atom
+energy, forces and virial must match between devices to 1e-9 relative
+with exact zeros. The diagonal virial is \((8+2u_i)(-A_i u_i)\) in eV.
+All off-diagonal components vanish because each bond lies on a single
+axis. After the pinned stationary records the same plan must report
+force convergence at step two (the first available energy difference)
+even for a budget of \(2^{40}\).
+
 ## Live OpenMM comparison
 
 With OpenMM's CPU platform installed, run either input from the repository root.
@@ -126,3 +134,7 @@ direction is zero. This takes linear work and storage per step.
 Each run includes the initial and final evaluations and result retrieval.
 Before the five alternating timings and after each pair, compare final
 coordinates, forces and energy to 1e-9 relative with exact zeros.
+
+Append `--cuda` to either comparison to alternate the CPU and CUDA
+drivers without importing OpenMM. Each pair starts at the same coordinates
+and uses the same retrieval and comparison as the OpenMM run.

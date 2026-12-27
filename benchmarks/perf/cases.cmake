@@ -24,6 +24,7 @@ atv_perf_cases(SOURCES minimize/distance_cuda.cu REQUIRES CUDA MINIMIZER POTENTI
 atv_perf_cases(SOURCES minimize/internal_coordinates_cpu.cpp REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/minimize_cpu.cpp REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES multiscale/qmmm_mechanical.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES path/replica_cpu.cpp REQUIRES PATH POTENTIALS)
 atv_perf_cases(SOURCES path/replica_cuda.cu REQUIRES CUDA PATH POTENTIALS)
@@ -62,4 +63,5 @@ atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp semiempirical/nddo_ener
 atv_perf_cases(SOURCES semiempirical/nddo_uhf.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_uhf_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
+atv_perf_cases(SOURCES vibration/hessian_lj_cpu.cpp REQUIRES VIB POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES vibration/rrho.cpp REQUIRES VIB POTENTIALS FP64)

@@ -39,9 +39,9 @@ struct BandsResult {
     double gap_ha =
         0; ///< \(E_\mathrm{cbm}-E_\mathrm{vbm}\) [Hartree] (0 if metallic).
     int vbm_k = 0;    ///< k-index of VBM on the path.
-    int cbm_k = 0;    ///< k-index of CBM on the path.
+    int cbm_k = 0;    ///< k-index of CBM (-1 if occupied only).
     int vbm_band = 0; ///< Band index of VBM (0-based).
-    int cbm_band = 0; ///< Band index of CBM (0-based).
+    int cbm_band = 0; ///< Band index of CBM (0-based, -1 if occupied only).
     /// @brief SCF Fermi level [Hartree] when metallic smear is on (0 if fixed occ).
     double e_fermi_ha = 0;
     bool scf_converged = false; ///< Whether the preceding SCF converged.
@@ -70,7 +70,7 @@ class Bands {
     ///        Must cover occupied spectrum so the gap / path is defined. GPW
     ///        diagonalizes the full AO spectrum; this only caps the report.
     int n_bands = 12;
-    /// @brief Fractional (crystal) k-list. Empty → `set_diamond_path(4)`.
+    /// @brief Finite fractional (crystal) k-list. Empty → `set_diamond_path(4)`.
     std::vector<std::array<double, 3>> kfrac;
 
     /// @brief FCC/diamond high-symmetry path Γ–X–W–L–Γ–K (fractional of the
@@ -213,9 +213,9 @@ void gaussian_dos(const std::vector<double>& evals,
                   std::vector<double>& energy, std::vector<double>& dos,
                   double spin_degeneracy = 2.0);
 
-/// @brief Trapezoid \(\int_{-\infty}^{E_\mathrm{cut}} D(E)\,dE\) on a uniform grid.
+/// @brief Trapezoid \(\int_{-\infty}^{E_\mathrm{cut}} D(E)\,dE\) on a strictly increasing grid.
 ///
-/// @param energy  Bin centres (ascending, uniform spacing).
+/// @param energy  Finite bin centres (strictly increasing, spacing may vary).
 /// @param dos     \(D(E)\) at each bin.
 /// @param e_cut   Upper integration limit (same units as `energy`).
 /// @return Integrated electron count (states / cell).

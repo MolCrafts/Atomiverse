@@ -10,7 +10,7 @@ def test_fci_row_matches_closed_shell_pin_inputs():
     assert row.model["correlation"] == "FCI" and row.model["cartesian"]
     assert [(s.id, s.charge, s.spin) for s in row.systems] == [
         ("he", 0, 0), ("h2", 0, 0), ("water", 0, 0), ("water_dication", 2, 0)]
-    assert [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
+    assert [p.id for p in row.participants] == ["atv.cpu", "atv.cuda", "pyscf.cpu"]
     assert {c.observable: c.atol for c in row.checks} == {
         "energy_hartree": 1e-8, "hf_energy_hartree": 1e-8, "correlation_energy_hartree": 1e-8}
 

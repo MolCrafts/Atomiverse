@@ -472,8 +472,10 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void evaluate(const cpu::LaunchContext& qm_ctx) override;
     cpu::EmbeddingEngine* as_embedding() override { return this; }
     void reset_history() override;
-    void set_embedding_sites(std::vector<cpu::EmbeddingSite> sites) override {
-        point_charges = std::move(sites);
+    std::vector<cpu::EmbeddingSite>&
+    embedding_sites(std::size_t capacity) override {
+        point_charges.reserve(capacity);
+        return point_charges;
     }
     void set_site_self_energy(bool enabled) override {
         embed_self_energy = enabled;

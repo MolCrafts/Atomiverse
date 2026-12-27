@@ -233,3 +233,26 @@ TEST(CiEngine, CiMatrixUsesBetaMinorOrderAndSymmetricShiftedEntries) {
     const auto one = scf::ci_matrix({0}, {1, 2}, make_h2(), make_g2(), 0);
     EXPECT_EQ(one(1, 1), -0.5);
 }
+
+TEST(CiEngine, MakeRdm12IncludesBothOrdersOfSameSpinSpectator) {
+    // Single excitation 1 -> 2 with orbital 0 occupied in both determinants.
+    for (bool alpha : {true, false}) {
+        scf::CiSolution sol;
+        sol.alphas = sol.betas = {0};
+        (alpha ? sol.alphas : sol.betas) = {3, 5};
+        sol.c = {0.6, 0.8};
+        xt::xtensor<double, 2> one;
+        xt::xtensor<double, 4> two;
+        scf::make_rdm12(sol, 3, one, two);
+        const auto* one_data = one.data();
+        const auto* two_data = two.data();
+        scf::make_rdm12(sol, 3, one, two);
+        EXPECT_EQ(one_data, one.data());
+        EXPECT_EQ(two_data, two.data());
+        EXPECT_NEAR(one(2, 1), 0.48, 1e-14);
+        EXPECT_DOUBLE_EQ(two(2, 1, 0, 0), 0.48);
+        EXPECT_DOUBLE_EQ(two(0, 0, 2, 1), 0.48);
+        EXPECT_DOUBLE_EQ(two(2, 0, 0, 1), -0.48);
+        EXPECT_DOUBLE_EQ(two(0, 1, 2, 0), -0.48);
+    }
+}

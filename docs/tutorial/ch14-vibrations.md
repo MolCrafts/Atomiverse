@@ -120,6 +120,37 @@ cpu::vib::HessianResult H = vib.run(frame);
 
 ## Numerical Hessians
 
+For an argon dimer at the Lennard-Jones minimum, the projection leaves one
+stretch. Select the device when constructing the driver. Omit `device` for
+CPU. The input frame stays unchanged.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 3.4 * 2 ** (1 / 6)]))
+atoms.insert("atomic_number", np.full(2, 18, dtype=np.uint32))
+frame["atoms"] = atoms
+driver = av.Hessian(device="cuda")
+driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
+driver.set_neighbor(av.NeighborList(8.5, 1.0))
+print(driver.run(frame).frequencies)  # cm⁻¹
+```
+
+Use metal units and leave both file paths empty for CUDA. For a bonded
+molecule, add `BondHarmonic` and `AngleHarmonic` through separate
+`set_evaluator` calls using the frame topology. For a neutral periodic
+system, supply `atoms.charge` and pair `CoulLong` with `KSpaceEwald` at
+the same splitting parameter. This holds the cell fixed and still projects
+out molecular rotations. Use phonons for a crystal spectrum.
+
 Computing an *analytic* Hessian is possible but involves second-derivative
 integrals; Atomiverse instead takes the numerically robust route of
 **finite-differencing the analytic gradient**. Each nuclear coordinate is
@@ -267,17 +298,60 @@ Pressure follows the run units. In metal units, pass 1.01325 bar for
 one atmosphere. Each successful call replaces `driver.last_result()`.
 Copy the returned result to keep an earlier spectrum and its corrections.
 
+### Configuring a fixed-cell Hessian
+
+`ATV::cuda::vib::Hessian` displaces each Cartesian coordinate by ±0.001 Å
+in metal units and holds the cell fixed. It projects out molecular
+translations and rotations. Use it for molecular modes, without cell
+strain or lattice vibrations. Dense indexing allows 1 through 15,446 atoms.
+Device memory can lower that limit because matrix storage grows quadratically.
+
+Choose forces from `BondHarmonic`, `AngleHarmonic`, `PairLJCut`, `CoulLong`
+and `KSpaceEwald`. For direct Ewald, use the same splitting parameter for
+`CoulLong` and `KSpaceEwald`. If any force uses `PairLJCut` or `CoulLong`,
+mount a `NeighborList` explicitly with `set_neighbor`. The list cutoff
+must cover the largest pair cutoff before adding the skin. The driver
+rejects other evaluators, unsupported phase orders and missing or
+undersized lists during setup.
+
+For example, compile this CUDA C++20 program with the vibration, potential
+and neighbor modules enabled and link it to `atomiverse`. It prints the
+stretch frequency in cm⁻¹ for an argon dimer at the Lennard-Jones minimum.
+Both cutoffs are 8 Å and the neighbor skin is 0.5 Å.
+
+```cpp
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "atomiverse/cuda/vibration/hessian.cuh"
+#include <cmath>
+#include <iostream>
+
+int main() {
+    ATV::cpu::Frame frame(2);
+    frame.box = ATV::cpu::Box::cubic(24);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(ATV::kAtom_tag)[i] = i + 1;
+        frame.span(ATV::kAtom_atomic_number)[i] = 18;
+        frame.span(ATV::kAtom_mass)[i] = 39.948;
+    }
+    constexpr double sigma = 3.4;
+    frame.span(ATV::kAtom_x)[1] = std::pow(2.0, 1.0 / 6.0) * sigma;
+
+    ATV::cuda::vib::Hessian driver;
+    driver.set_neighbor(ATV::cuda::NeighborList{8.0, 0.5});
+    driver.set_evaluator(ATV::cuda::PairLJCut{0.0103, sigma, 8.0});
+    const auto result = driver.run(frame);
+    std::cout << result.frequencies(0) << '\n';
+}
+```
+
 ### Replaying the oxygen spring example
 
 For a fixed-geometry check, use the [standalone Hessian client](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/response/vibrations/REFERENCE.md#finite-differences-and-projected-modes-harmonic-bonds)
 built as `fd_gpu`. It calls `ATV::cuda::vib::Hessian(350, 2.5, 3, 2)` for
 triplet oxygen at 350 K and 2.5 bar. The two sites are 1.25 Å apart.
 The zero-rest-length spring has curvature 4 eV/Å².
-
-The CUDA Hessian accepts `BondHarmonic` in metal units and uses a displacement
-of 0.001 Å. Dense matrix indexing limits the input to 1 through 15,446 atoms.
-Available device memory can lower that limit because matrix storage grows
-quadratically with the atom count.
 
 ```bash
 ./fd_gpu --rrho <<'EOF'

@@ -6,13 +6,14 @@ import pytest
 
 from benchmarks.__main__ import capabilities
 from benchmarks.scf.bench_rks import SPEC as RKS
+from benchmarks.scf.bench_roks import SPEC as ROKS
 from benchmarks.scf.bench_uks import SPEC as UKS
 from benchmarks.scf.dft import PYSCF_XC, atv_adapter, row, systems
 from benchmarks.scf.hf import CapabilityUnavailable
 
 
 def test_dft_declarations_require_live_oracle_and_full_force_vectors():
-    rows = RKS.rows + UKS.rows
+    rows = RKS.rows + UKS.rows + ROKS.rows
     assert PYSCF_XC["OptB88VdW"] == "GGA_X_OPTB88_VDW,LDA_C_PW"
     assert len({item.id for item in rows}) == len(rows)
     assert {item.model["xc"] for item in rows} == {
@@ -29,6 +30,11 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "CAMB3LYP",
         "WB97M",
     }
+    assert {
+        item.id: [system.id for system in item.systems]
+        for item in rows
+        if any(system.id == "water_chain16" for system in item.systems)
+    } == {"rks.pbe0.def2svp.energy": ["water", "water_chain16"]}
     for item in rows:
         reference = next(p for p in item.participants if p.id == item.reference)
         assert reference.required and reference.role == "oracle"
@@ -45,6 +51,11 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
                 "grid_electrons": 1e-8,
                 "grid_xc_hartree": 1e-8,
             }
+        if item.task == "hessian":
+            assert item.model["step_bohr"] == 1e-4
+            assert item.model["grid_response"]
+            assert item.checks[1].observable == "hessian_ev_a2"
+            assert item.checks[1].atol == 0.02
         if item.task == "forces":
             assert item.model["grid_response"]
             assert any(
@@ -182,6 +193,8 @@ def test_pbe0_covers_both_spins_bases_and_full_force_arrays():
                 expected += [
                     "h2_stretched" if item.model["cartesian"] else "water_asymmetric"
                 ]
+            elif item.id == "rks.pbe0.def2svp.energy":
+                expected.append("water_chain16")
         if item.task == "forces":
             checks["forces_hartree_per_bohr"] = (1e-6, 0)
         assert sorted(system.id for system in item.systems) == sorted(expected)

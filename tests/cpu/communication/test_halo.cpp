@@ -477,6 +477,15 @@ TEST(Halo, DeriveUniformRoundsIsRankConsistent) {
 // Halo::setup
 // ═════════════════════════════════════════════════════════════════════════
 
+TEST(Halo, SetupOmitsOpenAxisImages) {
+    const auto dd = split_x_dd(0);
+    cpu::comm::Halo list;
+    const cpu::Box slab(test_box().cell(), {true, true, false});
+    list.setup(dd, slab, kHaloCutoff, 0);
+    EXPECT_EQ(list.maxneed(2), 0);
+    EXPECT_EQ(list.size(), 4u);
+}
+
 TEST(Halo, SetupExpandsOneFacePairPerAxis) {
     const DomainDecomposition dd = split_x_dd(/*rank=*/0);
     cpu::comm::Halo list;

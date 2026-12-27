@@ -12,6 +12,16 @@
 #include "atomiverse/cpu/driver/driver_node.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#ifdef ATV_HAS_HF
+#include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
+#endif
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#endif
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
@@ -30,7 +40,7 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "damped_coulomb_setters.h"
-#include "frame_guards.h"
+#include "endpoint_energies.h"
 #include "potential_headers.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
@@ -39,14 +49,17 @@
 #endif
 #endif
 #include "atv_source_stamp.h"
+#include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
 #include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
@@ -54,6 +67,10 @@
 #endif
 
 namespace nb = nanobind;
+
+#ifdef ATV_HAS_PATH
+void bind_bias(nb::module_& m);
+#endif
 
 #ifdef ATV_HAS_POTENTIALS
 void bind_potentials(nb::module_& m);
@@ -95,7 +112,8 @@ void bind_semiempirical(nb::module_& m);
 #endif
 #if defined(ATV_HAS_CUDA)                                                      \
     && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD)                  \
-        || defined(ATV_HAS_MINIMIZER))
+        || defined(ATV_HAS_MINIMIZER)                                          \
+        || (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
 void bind_cuda(nb::module_& m);
 #endif
 #ifdef ATV_HAS_HF
@@ -198,6 +216,9 @@ NB_MODULE(_atomiverse, m) {
     else
         m.attr("__git_dirty__") = nb::bool_(ATV_SOURCE_DIRTY == 1);
     nb::class_<ATV::cpu::Component>(m, "_Component");
+#ifdef ATV_HAS_PATH
+    bind_bias(m);
+#endif
     nb::class_<ATV::cpu::DriverNode>(m, "_DriverNode");
     m.def("_single_point_component",
           [](nb::object frame_obj, ATV::cpu::Component& evaluator) {
@@ -218,10 +239,13 @@ NB_MODULE(_atomiverse, m) {
     m.def("_gas_type_id", &ATV::cpu::semiempirical::GasteigerCharges::type_id);
 #endif
     struct EvaluateHandle {
+        bool qm_mask = false;
+        bool requires_charge = false;
 #ifdef ATV_HAS_POTENTIALS
+        using EndpointWork = ATV::cpu::internal::HarmonicEndpointWork;
+        std::vector<ATV::cpu::task::BondHarmonicParams> springs;
         double energy_a = 0;
         ATV::python::SoftTerms soft_terms;
-        bool requires_charge = false;
 #endif
 #ifdef ATV_HAS_MD
         bool charging_work = false;
@@ -268,6 +292,12 @@ NB_MODULE(_atomiverse, m) {
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::semiempirical::DFTB2& method) {
+                self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::DFTB3& method) {
                 self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
@@ -321,6 +351,25 @@ NB_MODULE(_atomiverse, m) {
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::Component& method) {
                 self.driver.set_evaluator_ref(method);
+#ifdef ATV_HAS_HF
+                if (dynamic_cast<ATV::cpu::QmmmElectrostatic*>(&method)) {
+                    self.qm_mask = true;
+                    self.requires_charge = true;
+                }
+#endif
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+                if (dynamic_cast<ATV::cpu::QmmmMechanical*>(&method)) {
+                    self.qm_mask = true;
+                    self.requires_charge = true;
+                }
+#endif
+#if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
+                if (auto* term = dynamic_cast<ATV::cpu::QmmmOniom*>(&method)) {
+                    self.qm_mask = true;
+                    self.requires_charge |= term->with_coulomb();
+                }
+#endif
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def("build", [](EvaluateHandle& self) { self.driver.build(); })
@@ -340,17 +389,42 @@ NB_MODULE(_atomiverse, m) {
                     require_charging_work_inputs(*frame,
                                                  self.driver.units().name());
 #endif
+#endif
                 if (self.requires_charge
                     && !has_molpy_column(*frame, "atoms", "charge"))
                     throw std::runtime_error("Coulomb evaluation requires a "
                                              "charge column in frame['atoms']");
-#endif
+                // The capsule has already been checked. Keep molpy's NumPy
+                // views alive until their data has crossed into the Frame.
+                using View = nb::ndarray<nb::numpy, const double, nb::ndim<1>,
+                                         nb::c_contig, nb::device::cpu>;
+                std::vector<View> owners;
+                ATV::cpu::internal::AtomViews views;
+                if (self.qm_mask) {
+                    for (const char* field : {"type_id", "atomic_number"})
+                        if (!has_molpy_column(*frame, "atoms", field))
+                            throw std::runtime_error(
+                                std::string("QM/MM requires atoms.") + field);
+                    nb::object atoms = obj["atoms"];
+                    for (const char* key :
+                         {"x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz",
+                          "mass", "charge"}) {
+                        View view;
+                        if (nb::cast<bool>(atoms.attr("__contains__")(key))
+                            && nb::try_cast(atoms[key], view, false)) {
+                            views.emplace(key, std::span<const double>(
+                                                   view.data(), view.size()));
+                            owners.push_back(std::move(view));
+                        }
+                    }
+                }
                 ATV::cpu::internal::evaluate_molpy(
                     *frame, self.driver.units().name(),
                     [&](ATV::cpu::Frame& work) {
                         nb::gil_scoped_release release;
                         self.driver.run(work);
-                    });
+                    },
+                    self.qm_mask, views);
 #ifdef ATV_HAS_POTENTIALS
                 soft_run.success = true;
 #endif
@@ -360,6 +434,8 @@ NB_MODULE(_atomiverse, m) {
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS
     bind_potentials(m);
+    ATV::python::bind_endpoint_energies(m, evaluate,
+                                        "_CpuHarmonicEndpointWork");
     // Local FEP only. Equal-order operations retain registration order, so
     // both pairs see the same neighbor rows and only B reaches the Frame.
     evaluate
@@ -397,6 +473,12 @@ NB_MODULE(_atomiverse, m) {
             self.driver.set_evaluator_ref(pair);
             self.requires_charge |= coulomb;
         });
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairMieCut& pair) {
+            self.driver.set_evaluator_ref(pair);
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pCut& pair) {
@@ -464,6 +546,7 @@ NB_MODULE(_atomiverse, m) {
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::BondHarmonicParams& p) {
             self.driver.set_evaluator(ATV::cpu::BondHarmonic{p.K, p.r0});
+            self.springs.push_back(p);
         },
         nb::arg("evaluator"));
     evaluate.def(
@@ -578,7 +661,8 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #if defined(ATV_HAS_CUDA)                                                      \
     && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD)                  \
-        || defined(ATV_HAS_MINIMIZER))
+        || defined(ATV_HAS_MINIMIZER)                                          \
+        || (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
     bind_cuda(m);
 #endif
 #ifdef ATV_HAS_HF
