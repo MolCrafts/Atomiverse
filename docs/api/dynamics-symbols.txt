@@ -66,6 +66,7 @@
 ::: ATV::cpu::PairTable
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::HRemd
+::: ATV::cpu::path::MECP
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Pimd::set_local_pile
 ::: ATV::cpu::path::Remd

@@ -11,7 +11,7 @@ namespace ATV {
 namespace {
 struct PythonMECP {
     cpu::path::MECP method;
-    nb::object prototype;
+    nb::object prototype, surface_a, surface_b;
     std::vector<double> buffer;
     bool ready = false;
 
@@ -23,9 +23,10 @@ struct PythonMECP {
             throw std::runtime_error("MECP already running");
     }
 
-    auto callback(nb::callable fn) {
+    auto callback(nb::object& slot, nb::callable fn) {
         idle();
-        return [this, fn = std::move(fn)](cpu::Frame& point) {
+        slot = std::move(fn);
+        return [this, &slot](cpu::Frame& point) {
             nb::gil_scoped_acquire acquire;
             auto copy = prototype.attr("copy")();
             auto ref = borrow_molpy_frame(copy);
@@ -36,7 +37,7 @@ struct PythonMECP {
                     *ref, key.block, key.key,
                     ::rust::Slice<const double>(buffer.data(), buffer.size()));
             }
-            fn(copy);
+            slot(copy);
             for (auto key : {"fx", "fy", "fz"})
                 if (!nb::cast<bool>(copy["atoms"].attr("__contains__")(key)))
                     throw std::invalid_argument(
@@ -88,9 +89,37 @@ struct PythonMECP {
     }
 };
 
+// A surface can close over its search. Expose both owned references to
+// Python's cycle collector, including when the callbacks live at module scope.
+int traverse_mecp(PyObject* self, visitproc visit, void* arg) {
+    Py_VISIT(Py_TYPE(self));
+    if (nb::inst_ready(self)) {
+        auto* search = nb::inst_ptr<PythonMECP>(self);
+        Py_VISIT(search->surface_a.ptr());
+        Py_VISIT(search->surface_b.ptr());
+        Py_VISIT(search->prototype.ptr());
+    }
+    return 0;
+}
+
+int clear_mecp(PyObject* self) {
+    if (nb::inst_ready(self)) {
+        auto* search = nb::inst_ptr<PythonMECP>(self);
+        search->surface_a.reset();
+        search->surface_b.reset();
+        search->prototype.reset();
+    }
+    return 0;
+}
+
 void bind_mecp(nb::module_& m) {
+    static PyType_Slot slots[] = {
+        {Py_tp_traverse, reinterpret_cast<void*>(traverse_mecp)},
+        {Py_tp_clear, reinterpret_cast<void*>(clear_mecp)},
+        {0, nullptr}};
+
     nb::class_<PythonMECP>(
-        m, "MECP",
+        m, "MECP", nb::type_slots(slots),
         "Local smooth crossing search. gap_tol is energy, force_tol is "
         "energy/length, max_step is total displacement in Frame units.")
         .def(nb::init<double, double, double, int>(), nb::arg("gap_tol") = 1e-6,
@@ -99,14 +128,14 @@ void bind_mecp(nb::module_& m) {
         .def(
             "set_surface_a",
             [](PythonMECP& s, nb::callable fn) {
-                s.method.set_surface_a(s.callback(std::move(fn)));
+                s.method.set_surface_a(s.callback(s.surface_a, std::move(fn)));
             },
             nb::arg("fn"),
             "Write energy and fx, fy, fz on the surface A snapshot.")
         .def(
             "set_surface_b",
             [](PythonMECP& s, nb::callable fn) {
-                s.method.set_surface_b(s.callback(std::move(fn)));
+                s.method.set_surface_b(s.callback(s.surface_b, std::move(fn)));
             },
             nb::arg("fn"),
             "Write energy and fx, fy, fz on the surface B snapshot.")

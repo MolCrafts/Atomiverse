@@ -115,3 +115,21 @@ def test_run_propagates_exception_and_invalidates_old_result(frame, search):
         _ = search.energy_a
     search.set_surface_b(flat)
     assert search.run(frame, 0) == 0
+
+
+def test_callback_cycle_is_collectible():
+    import gc
+    import weakref
+
+    class Surface:
+        def __call__(self, point):
+            flat(point)
+
+    method = MECP()
+    surface = Surface()
+    surface.search = method
+    reference = weakref.ref(surface)
+    method.set_surface_a(surface)
+    del surface, method
+    gc.collect()
+    assert reference() is None

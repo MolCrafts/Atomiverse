@@ -34,3 +34,10 @@ Exact output of the independent pin:
 {"python": "3.12.3", "case": "fixed", "inputs": {"h": [2, 4, 6, 2, 4, 6], "a": [1, 2, 0, 1, 0, 0], "b": 3, "fixed": [1, 0, 0]}, "q": ["2/3", "2/3", "0", "1", "0", "0"], "energy_a": "7/3", "energy_b": "7/3", "gap": "0", "projected_force_squared": "0"}
 {"python": "3.12.3", "case": "curved", "inputs": {"h": [2, 4, 6], "gap": "x-1-y^2"}, "q": ["1", "0", "0"], "energy_a": "1", "energy_b": "1", "gap": "0", "projected_force_squared": "0"}
 ```
+
+When the predicted and measured merit changes are both within roundoff
+of the surface energies, subtracting absolute energies can hide descent.
+For the line search only, estimate the changes in E₀ and c by contracting
+the actual displacement with the endpoint averages of g and n respectively.
+This trapezoidal integral is exact for quadratic surfaces. Convergence
+always uses the returned energies and forces directly.

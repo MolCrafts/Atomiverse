@@ -44,5 +44,5 @@ triclinic cell updates require an evaluator with triclinic support.
 | Fixed-image simplified string | ✓ | ○ | [evidence](../../regressions/path/chain-of-states) |
 | IRC | ✓ | ○ | |
 | Eigenvector-following TS | ○ | ○ | |
-| MECP / conical intersection | ○ | ○ | |
+| MECP / conical intersection | ◐ | ○ | Smooth two-surface MECP. Conical intersections remain open. [evidence](../../regressions/path/mecp) |
 | Basin / minima hopping | ◐ | ○ | Single-rank fixed-cell Metropolis basin hopping in C++ and Python. MD escape trajectories for minima hopping remain open. Analytic double well in regressions/minimizer/basin-hopping. [evidence](../../regressions/minimizer/basin-hopping) |
