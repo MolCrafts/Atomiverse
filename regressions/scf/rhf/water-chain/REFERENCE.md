@@ -146,3 +146,51 @@ components requires independent higher-precision analytic gradients.
 PySCF's libcint interface uses double-precision inputs and outputs.
 Increasing precision after the derivative contractions cannot recover
 digits lost there.
+
+### Isolating nuclear repulsion
+
+PySCF 2.15.1 can evaluate `grad_nuc` in extended precision without
+changing the electronic calculation. On the second sweep, replacing
+only this term changed a 30-water projected force component by up to
+5.2230e-9 relative to the total component. The one-thread direct and
+cached observations still differed by 6.6021e-7 relative. All chains
+from 22 through 30 waters missed the 1e-9 limit after the correction.
+
+To repeat this diagnostic, run the following from the regression
+directory with the precision sweep as `precision.jsonl`. The coordinates
+are promoted after conversion to Bohr to hold the geometry fixed.
+The correction has the sign of the old gradient minus the new one
+because force is minus gradient. It is common to both observations
+and leaves their absolute difference unchanged up to rounding.
+This isolates sensitivity to nuclear arithmetic. It cannot restore
+precision lost in the electronic derivatives or the original sum.
+
+```python
+from pathlib import Path
+
+import numpy as np
+import pyscf
+from pyscf import gto, lib
+from pyscf.grad import rhf
+
+from check import check_forces, observations
+
+study = observations(Path("precision.jsonl"), True)
+for waters in range(22, 31):
+    direct = study[waters, None, "direct", 1]
+    cached = study[waters, None, "cached", 1]
+    mol = gto.M(atom=direct["atoms_angstrom"], basis="sto-3g",
+                cart=True, symmetry="C2v", verbose=0)
+    nuclear = rhf.grad_nuc(mol)
+    coords = mol.atom_coords().astype(np.longdouble)
+    with lib.temporary_env(mol, atom_coords=lambda: coords):
+        extended = rhf.grad_nuc(mol)
+    assert np.finfo(extended.dtype).nmant > 52
+    delta = rhf.symmetrize(mol, (nuclear - extended).astype(float))
+    corrected = np.asarray(direct["forces_au"]) + delta
+    shift, spread = {}, {}
+    check_forces(direct, corrected, shift)
+    check_forces(dict(direct, forces_au=corrected),
+                 np.asarray(cached["forces_au"]) + delta, spread)
+    print(pyscf.__version__, waters, shift["max_relative"], spread["max_relative"])
+```
