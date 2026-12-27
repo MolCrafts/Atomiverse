@@ -653,18 +653,21 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         // On restart, apply the same basis change to the cached images.
         const bool has_image = W.size() == V.size();
         auto& v = V.back();
-        for (std::size_t j = 0; j + 1 < V.size(); ++j) {
-            double dot = 0.0;
-            for (int i = 0; i < dim; ++i)
-                dot += V[j][static_cast<std::size_t>(i)]
-                       * v[static_cast<std::size_t>(i)];
-            for (int i = 0; i < dim; ++i)
-                v[static_cast<std::size_t>(i)] -=
-                    dot * V[j][static_cast<std::size_t>(i)];
-            if (has_image)
+        // A nearly dependent correction loses orthogonality on the first
+        // pass. Reproject before normalizing its small remaining component.
+        for (int pass = 0; pass < 2; ++pass)
+            for (std::size_t j = 0; j + 1 < V.size(); ++j) {
+                double dot = 0.0;
                 for (int i = 0; i < dim; ++i)
-                    W.back()[i] -= dot * W[j][i];
-        }
+                    dot += V[j][static_cast<std::size_t>(i)]
+                           * v[static_cast<std::size_t>(i)];
+                for (int i = 0; i < dim; ++i)
+                    v[static_cast<std::size_t>(i)] -=
+                        dot * V[j][static_cast<std::size_t>(i)];
+                if (has_image)
+                    for (int i = 0; i < dim; ++i)
+                        W.back()[i] -= dot * W[j][i];
+            }
         double nrm = 0.0;
         for (double x : v)
             nrm += x * x;
