@@ -247,6 +247,14 @@ Require finite values, |E − E_ref| ≤ 10⁻⁶ Ha and |F + gradient_ref| ≤
 differences. These retain the molecular energy gate above and the
 [analytic force gate](../../gpw/d4/REFERENCE.md) with isolated inputs.
 
+With the HF-enabled Python package and molpy installed, run the same
+checks from the repository root with
+`python regressions/scf/dispersion/d4-molecular.py`. The replay calls
+`atomiverse.scf.D4(charge=charge, s9=s9)` on the XYZ geometry and prints
+the energy and forces for each pin. As a negative control, forcing
+`s9=0` for both cluster evaluations must fail the ATM energy check by
+about 2.70 × 10⁻⁵ Ha.
+
 The reference follows dftd4 `disp.f90:get_dispersion`,
 `model/d4.f90:get_atomic_c6`, `damping/rational.f90:get_dispersion_derivs`
 and `damping/atm.f90:get_atm_dispersion_derivs`. For R distinct element
