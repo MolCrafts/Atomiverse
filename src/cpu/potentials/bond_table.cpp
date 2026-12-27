@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cmath>
 #include <stdexcept>
+#include <string_view>
 
 namespace ATV::cpu {
 namespace {
@@ -114,19 +115,13 @@ void BondTable::compute(const LaunchContext& ctx) {
     const auto bond_atom = f.span(kAtom_bond_atom);
     const auto bond_type = f.span(kAtom_bond_type);
 
-    // Single source of truth for owned/ghost counts + bounded tag→local
-    // resolution. `n_local` = owners to iterate; `n_force` = owners + ghosts,
-    // the extent the chunk force buffers and the reduction touch (NOT
-    // `Frame::n_total()`, which is the global atom count in multi-rank).
-    // `resolve()` returns -1 for any tag that is absent or maps outside
-    // `[0, n_force)`; incomplete topology fails collectively before evaluation.
     const md::ResolveView rv(ctx);
     const int nlocal = rv.n_local();
 
     // Tuple cache: tag→local hash resolution happens only when row
     // indices may have moved (migration / halo full rebuild), not every
     // step. Layout: {i, j, type} per bond.
-    int invalid_type = 0;
+    std::string_view issue;
     const bool rebuild = cache_.stale(ctx);
     if (rebuild) {
         cache_.flat.clear();
@@ -146,7 +141,7 @@ void BondTable::compute(const LaunchContext& ctx) {
                 const int type = bond_type(i, m);
                 if (type < 0
                     || static_cast<std::size_t>(type) >= grids_.size()) {
-                    invalid_type = 1;
+                    issue = "supply a table for every zero-based bond type";
                     continue;
                 }
                 const TagInt partner = bond_atom(i, m);
@@ -159,28 +154,20 @@ void BondTable::compute(const LaunchContext& ctx) {
                     ++cache_.dropped_at_build;
                     continue;
                 }
+                if (cache_.flat.size() + 3 > cache_.flat.capacity()) {
+                    issue = "topology exceeds setup capacity, restart with an "
+                            "expanded Frame";
+                    continue;
+                }
                 cache_.flat.push_back(i);
                 cache_.flat.push_back(j);
                 cache_.flat.push_back(type);
             }
         }
     }
-#ifdef ATV_HAS_MPI
-    // A peer may be rebuilding even when our own cache is current.
-    if (multi_rank_dd(ctx.runtime))
-        MPI_Allreduce(MPI_IN_PLACE, &invalid_type, 1, MPI_INT, MPI_MAX,
-                      ctx.runtime.md.dd->cart_comm);
-#endif
-    if (invalid_type) {
-        cache_.clear();
-        throw std::invalid_argument(
-            "BondTable: supply a table for every raw bond type "
-            "(0 <= type < tables.size())");
-    }
-    cache_.require_complete(ctx, "BondTable");
-    if (rebuild) {
+    cache_.require_complete(ctx, "BondTable", issue);
+    if (rebuild)
         cache_.mark_built(ctx);
-    }
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 3;
     std::atomic<bool> invalid{false};
     const int* __restrict tup = cache_.flat.data();
@@ -189,8 +176,6 @@ void BondTable::compute(const LaunchContext& ctx) {
     const StorageReal* __restrict y_ptr = f.span(kAtom_y);
     const StorageReal* __restrict z_ptr = f.span(kAtom_z);
 
-    // Open this launch's chunks of the Runtime's accumulators once, before
-    // the parallel region (see md::ForcePass).
     md::ForcePass forces(ctx);
     const bool do_virial = ctx.stress_requested; // LAMMPS vflag
 
@@ -201,9 +186,6 @@ void BondTable::compute(const LaunchContext& ctx) {
         * std::min(
             {f.box.face_height(0), f.box.face_height(1), f.box.face_height(2)});
 
-    // Stiff bonds contribute significantly to the stress tensor. Each chunk
-    // keeps its own energy and virial and stores them once; ForcePass sums
-    // the chunks in order (deterministic for a given thread count).
     forces.for_each_chunk(
         n_tuples, rv.n_force(), md::ForcePass::kMinTermsPerThread,
         [&](int begin, int end) {
