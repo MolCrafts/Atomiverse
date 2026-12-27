@@ -1,11 +1,13 @@
 chapter = "post-hf.md"
 label = "Closed-shell molecular RI-MP2 energy"
-scope = "Fitted RHF and all-electron RI-MP2 for water and eight waters with spherical def2-SVP and def2-universal-jkfit."
+scope = "Fitted RHF and RI-MP2 for water (all-electron and frozen core) and eight waters (all-electron) with spherical def2-SVP and def2-universal-jkfit."
 rows = [
     "ri_mp2.def2svp.energy",
+    "ri_mp2.def2svp.frozen.energy",
 ]
 cpu_rows = [
     "ri_mp2.def2svp.energy",
+    "ri_mp2.def2svp.frozen.energy",
 ]
 cpu = "implemented"
 cuda = "not_implemented"

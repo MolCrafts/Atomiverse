@@ -16,6 +16,7 @@ from benchmarks.scf.bench_open_shell_mp2 import SPEC as OPEN_SHELL_MP2
 from benchmarks.scf.bench_polarizability import SPEC as POLARIZABILITY
 from benchmarks.scf.bench_rhf import SPEC as RHF
 from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
+from benchmarks.scf.bench_ri_mp2 import SPEC as RI_MP2
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
 from benchmarks.scf.bench_rohf import SPEC as ROHF
 from benchmarks.scf.bench_uhf import SPEC as UHF
@@ -32,6 +33,16 @@ def participant(row, name):
 
 def checks(row):
     return {c.observable: c for c in row.checks}
+
+
+def test_ri_mp2_water_freezes_only_the_oxygen_core():
+    full, frozen = RI_MP2.rows
+    assert full.model["frozen"] == 0
+    assert frozen.model == {**full.model, "frozen": 1}
+    assert frozen.systems == [full.systems[0]]
+    assert frozen.systems[0].atomic_numbers == [8, 1, 1]
+    assert checks(frozen) == checks(full)
+    assert all(c.atol == 1e-8 and c.rtol == 0 for c in frozen.checks)
 
 
 def test_open_shell_mp2_tight_relative_gate_only_on_uhf_oxygen():

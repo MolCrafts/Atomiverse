@@ -122,10 +122,11 @@ use an amplitude tolerance of 1e-10. Atomiverse checks the largest unmixed
 change, while PySCF checks the packed norm and a 1e-10 Ha energy change.
 
 `--method ri_mp2` compares fresh RI-JK RHF and RI-MP2 calls for water and
-eight waters in spherical def2-SVP. Both programs use def2-universal-jkfit
+eight waters in spherical def2-SVP. The water case also runs with the oxygen
+1s orbital frozen in MP2. Both programs use def2-universal-jkfit
 throughout. Each of the five energies above must agree with PySCF DFRMP2
 within 1e-8 Ha. The [water pins](../../regressions/scf/ri-mp2/REFERENCE.md)
-also cover frozen core, exact exchange and def2-TZVP.
+also cover exact exchange and def2-TZVP.
 
 `--method fci` compares fresh closed-shell RHF and full CI for He, H₂,
 water and the water dication in Cartesian STO-3G. Each RHF, total and
