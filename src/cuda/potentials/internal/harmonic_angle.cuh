@@ -52,79 +52,82 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
 
         force_t rij2 = rij_x * rij_x + rij_y * rij_y + rij_z * rij_z;
         force_t rkj2 = rkj_x * rkj_x + rkj_y * rkj_y + rkj_z * rkj_z;
-        const force_t rt = sqrt(rij2) * sqrt(rkj2);
-
-        force_t cos_theta =
-            (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) / rt;
-        cos_theta = fmin(fmax(cos_theta, force_t(-1)), force_t(1));
-        // The squared cosine table stores cos(theta0). Its derivative
-        // stays finite at either collinear limit.
-        force_t a;
-        if constexpr (CosineSquared) {
-            if (rij2 == 0 || rkj2 == 0)
-                raise_force_fault(fault, ForceFault::kConversion, j);
-            const force_t delta = cos_theta - theta0[type];
-            const force_t kd = K[type] * delta;
-            v = acc_t(kd * delta);
-            a = force_t(2) * kd;
+        if (CosineSquared && (rij2 == 0 || rkj2 == 0)) {
+            // A faulted lane still participates in the block reduction.
+            raise_force_fault(fault, ForceFault::kConversion, j);
         } else {
-            const force_t dtheta = acos(cos_theta) - theta0[type];
-            const force_t kd = K[type] * dtheta;
-            v = acc_t(kd * dtheta);
-            // LAMMPS floors only the harmonic bend denominator.
-            const force_t sine =
-                fmax(force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
-            a = -force_t(2) * kd / sine;
+            const force_t rt = sqrt(rij2) * sqrt(rkj2);
+
+            force_t cos_theta =
+                (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) / rt;
+            cos_theta = fmin(fmax(cos_theta, force_t(-1)), force_t(1));
+            // The squared cosine table stores cos(theta0). Its derivative
+            // stays finite at either collinear limit.
+            force_t a;
+            if constexpr (CosineSquared) {
+                const force_t delta = cos_theta - theta0[type];
+                const force_t kd = K[type] * delta;
+                v = acc_t(kd * delta);
+                a = force_t(2) * kd;
+            } else {
+                const force_t dtheta = acos(cos_theta) - theta0[type];
+                const force_t kd = K[type] * dtheta;
+                v = acc_t(kd * dtheta);
+                // LAMMPS floors only the harmonic bend denominator.
+                const force_t sine = fmax(
+                    force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
+                a = -force_t(2) * kd / sine;
+            }
+            // Divide directly to limit cancellation on nearly parallel legs.
+            const force_t a11 = a * cos_theta / rij2;
+            const force_t a22 = a * cos_theta / rkj2;
+            const force_t a12 = -a / rt;
+
+            force_t fi_x = a11 * rij_x + a12 * rkj_x;
+            force_t fi_y = a11 * rij_y + a12 * rkj_y;
+            force_t fi_z = a11 * rij_z + a12 * rkj_z;
+
+            force_t fk_x = a22 * rkj_x + a12 * rij_x;
+            force_t fk_y = a22 * rkj_y + a12 * rij_y;
+            force_t fk_z = a22 * rkj_z + a12 * rij_z;
+
+            if constexpr (Endpoint) {
+                // The two wrapped legs select the molecular image. Never wrap
+                // their difference again, even beyond half the cell.
+                const force_t dx = rkj_x - rij_x, dy = rkj_y - rij_y,
+                              dz = rkj_z - rij_z;
+                const force_t r = sqrt(dx * dx + dy * dy + dz * dz);
+                const force_t dr = r - r0[type], spring = Kub[type] * dr;
+                const force_t q = r > 0 ? -force_t(2) * spring / r : 0;
+                v += acc_t(spring * dr);
+                fi_x -= q * dx;
+                fi_y -= q * dy;
+                fi_z -= q * dz;
+                fk_x += q * dx;
+                fk_y += q * dy;
+                fk_z += q * dz;
+            }
+
+            adds.add(0, fx, i, fi_x, fault);
+            adds.add(1, fy, i, fi_y, fault);
+            adds.add(2, fz, i, fi_z, fault);
+            adds.add(3, fx, k, fk_x, fault);
+            adds.add(4, fy, k, fk_y, fault);
+            adds.add(5, fz, k, fk_z, fault);
+            adds.add(6, fx, j, -(fi_x + fk_x), fault);
+            adds.add(7, fy, j, -(fi_y + fk_y), fault);
+            adds.add(8, fz, j, -(fi_z + fk_z), fault);
+
+            // Angle virial (LAMMPS ev_tally convention):
+            //   v_ab = r_ij_a·F_i_b + r_kj_a·F_k_b  (atom j contributes
+            //   nothing extra thanks to translation invariance.)
+            my_v[0] = acc_t(rij_x * fi_x + rkj_x * fk_x);
+            my_v[1] = acc_t(rij_y * fi_y + rkj_y * fk_y);
+            my_v[2] = acc_t(rij_z * fi_z + rkj_z * fk_z);
+            my_v[3] = acc_t(rij_x * fi_y + rkj_x * fk_y);
+            my_v[4] = acc_t(rij_x * fi_z + rkj_x * fk_z);
+            my_v[5] = acc_t(rij_y * fi_z + rkj_y * fk_z);
         }
-        // Divide directly to limit cancellation on nearly parallel legs.
-        const force_t a11 = a * cos_theta / rij2;
-        const force_t a22 = a * cos_theta / rkj2;
-        const force_t a12 = -a / rt;
-
-        force_t fi_x = a11 * rij_x + a12 * rkj_x;
-        force_t fi_y = a11 * rij_y + a12 * rkj_y;
-        force_t fi_z = a11 * rij_z + a12 * rkj_z;
-
-        force_t fk_x = a22 * rkj_x + a12 * rij_x;
-        force_t fk_y = a22 * rkj_y + a12 * rij_y;
-        force_t fk_z = a22 * rkj_z + a12 * rij_z;
-
-        if constexpr (Endpoint) {
-            // The two wrapped legs select the molecular image. Never wrap
-            // their difference again, even beyond half the cell.
-            const force_t dx = rkj_x - rij_x, dy = rkj_y - rij_y,
-                          dz = rkj_z - rij_z;
-            const force_t r = sqrt(dx * dx + dy * dy + dz * dz);
-            const force_t dr = r - r0[type], spring = Kub[type] * dr;
-            const force_t q = r > 0 ? -force_t(2) * spring / r : 0;
-            v += acc_t(spring * dr);
-            fi_x -= q * dx;
-            fi_y -= q * dy;
-            fi_z -= q * dz;
-            fk_x += q * dx;
-            fk_y += q * dy;
-            fk_z += q * dz;
-        }
-
-        adds.add(0, fx, i, fi_x, fault);
-        adds.add(1, fy, i, fi_y, fault);
-        adds.add(2, fz, i, fi_z, fault);
-        adds.add(3, fx, k, fk_x, fault);
-        adds.add(4, fy, k, fk_y, fault);
-        adds.add(5, fz, k, fk_z, fault);
-        adds.add(6, fx, j, -(fi_x + fk_x), fault);
-        adds.add(7, fy, j, -(fi_y + fk_y), fault);
-        adds.add(8, fz, j, -(fi_z + fk_z), fault);
-
-        // Angle virial (LAMMPS ev_tally convention):
-        //   v_ab = r_ij_a·F_i_b + r_kj_a·F_k_b  (atom j contributes
-        //   nothing extra thanks to translation invariance.)
-        my_v[0] = acc_t(rij_x * fi_x + rkj_x * fk_x);
-        my_v[1] = acc_t(rij_y * fi_y + rkj_y * fk_y);
-        my_v[2] = acc_t(rij_z * fi_z + rkj_z * fk_z);
-        my_v[3] = acc_t(rij_x * fi_y + rkj_x * fk_y);
-        my_v[4] = acc_t(rij_x * fi_z + rkj_x * fk_z);
-        my_v[5] = acc_t(rij_y * fi_z + rkj_y * fk_z);
     }
 
     // Reduce energy and six virial components in one CUB collective.

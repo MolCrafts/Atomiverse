@@ -75,13 +75,25 @@ TEST(AngleCosineSquared, LaunchHandlesEmptyAndCollinearTriples) {
 }
 
 TEST(AngleCosineSquared, LaunchRejectsZeroArm) {
-    auto host = chains_frame();
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-        host.span(key)[0] = host.span(key)[1];
+    cpu::Frame host(4);
+    host.box = cpu::Box::cubic(kBondedBox);
+    for (int i = 0; i < 4; ++i) {
+        host.span(kAtom_tag)[i] = i;
+        host.span(kAtom_mass)[i] = 1;
+    }
+    host.rebuild_tag_index(0, 4);
+    host.span(kAtom_x)[2] = 1;
+    host.span(kAtom_y)[3] = 1;
+    host.add_angle(0, 1, 2, 0); // coincident first and central atoms
+    host.add_angle(2, 1, 3, 0); // right angle in the same block
     ChainsDeviceInput input(host);
-    cuda::AngleCosineSquared angle({1, 2}, {2, 1});
+    cuda::AngleCosineSquared angle({2}, {0});
     angle.build({input.context, input.frame});
     angle.launch({input.context, input.frame, 0, 0});
+    double energy;
+    ATV_CUDA_CHECK(cudaMemcpy(&energy, &input.frame.scalars->energy_angle,
+                              sizeof(energy), cudaMemcpyDeviceToHost));
+    EXPECT_EQ(energy, 2);
     EXPECT_THROW(cuda::to_cpu(input.frame, host), std::runtime_error);
     angle.destroy({input.context, input.frame});
 }
