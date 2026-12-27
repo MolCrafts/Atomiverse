@@ -48,7 +48,7 @@ def test_run_keeps_temporary_face_across_exact_contact():
 
 def test_run_rejects_open_axis_without_wall(argon_frame):
     argon_frame.box = molpy.Box.cube(8, pbc=[True, True, False])
-    driver = MD(units="lj")
+    driver = MD(dt=0.001, units="lj")
     driver.set_evaluator(FixEfield(0, 0, 0))
     with pytest.raises(RuntimeError, match="requires periodicity"):
         driver.run(argon_frame, 0)
