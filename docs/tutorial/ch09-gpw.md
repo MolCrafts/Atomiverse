@@ -270,12 +270,10 @@ physical Hamiltonian. Single-grid Γ RKS forces stay on
 that stream. Other force paths, multi-k orbital output and stress still
 involve host work.
 
-**Host callbacks use the slow path.** Registering a criterion that implements
-only `verdict()` or an extra phase component selects synchronous dispatch.
-The driver retrieves current metrics on every iteration so host callbacks
-can decide when to stop. Built-in criteria stay on the device by default.
-A custom criterion can enqueue a vote on the driver stream through
-[`device_policy()`](../api/workflow.md). The driver checks every
+**CUDA GPW requires device votes.** SCF setup rejects extra phase components
+and criteria that implement only `verdict()`. For a custom criterion, use
+[`device_policy()`](../api/workflow.md) to enqueue a vote on the driver stream.
+Write the vote only when the enable flag is set. The driver checks every
 convergence requirement and reports the first stop in registration order.
 
 ## Using GPW in workflows

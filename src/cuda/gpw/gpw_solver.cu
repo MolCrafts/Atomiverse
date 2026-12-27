@@ -780,11 +780,10 @@ class GpwStage final : public cuda::Component {
 class GpwConverged final : public cuda::Criterion {
   public:
     ScfControl* device = nullptr;
-    bool gate = false;
     std::string name() const override { return "gpw_converged"; }
     bool contributes_to_convergence() const override { return true; }
     Verdict verdict(const cuda::LoopState&) override {
-        return gate ? Verdict::Converged : Verdict::Continue;
+        throw std::logic_error("GPW convergence requires device dispatch");
     }
     DevicePolicy device_policy() const override {
         return [this](const ConvergenceMetrics*, BigInt, const int*,
@@ -1043,7 +1042,6 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     } restore{ctx, ctx.loop, *loop_};
     status_.reset();
     metrics_ = ConvergenceMetrics{};
-    loop_->criterion.gate = false;
     ctx.loop.status = &status_;
     ctx.loop.metrics = &metrics_;
     const int cap = budget < 0 ? max_iter : std::min(budget, max_iter);
@@ -1058,24 +1056,24 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     check_cuda(cudaMemcpyAsync(device, &host, sizeof(host),
                                cudaMemcpyHostToDevice, stream),
                "initialize SCF control");
-    bool resident = true;
-    // Extra phase components can request a host stop or publish side effects.
-    // They must run exactly once per completed iteration.
     for (const auto& slot : this->plan_.slots)
         for (const auto& entry : slot.ops)
             if (entry.component != &loop_->ks_stage
                 && entry.component != &loop_->eigen_stage)
-                resident = false;
+                throw std::invalid_argument(
+                    "CUDA GPW: remove extra SCF phase component "
+                    + entry.component->name());
     std::vector<Contribution> votes;
     std::vector<cuda::Criterion::DevicePolicy> policies;
     for (auto* policy : criteria_) {
         policies.push_back(policy->device_policy());
-        resident &= static_cast<bool>(policies.back());
+        if (!policies.back())
+            throw std::invalid_argument(
+                "CUDA GPW: implement device_policy() for " + policy->name());
         votes.push_back(
             {Verdict::Continue, policy->contributes_to_convergence()});
     }
-    if (resident)
-        slots.upload(votes, stream, "initialize criterion votes");
+    slots.upload(votes, stream, "initialize criterion votes");
     if (cap > 0 && std::getenv("ATV_GPW_CUDA_TRACE")) {
         check_cuda(ATV::cuda::device_malloc(&records.p, sizeof(ScfTrace)
                                                             * ScfWindow::chunk),
@@ -1084,72 +1082,47 @@ void GpwDft::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget) {
     }
 #ifndef ATV_GPU_HIP
     GraphRing ks_graph, advance_graph;
-    if (resident && cap > 0) {
+    if (cap > 0) {
         capture_phase(ks_graph, loop_->ks_build, device, false, stream);
         capture_phase(advance_graph, loop_->advance, device, true, stream);
     }
 #endif
     std::optional<ScfWindow> window;
-    if (resident && cap > 0)
+    if (cap > 0)
         window.emplace(stream);
-    ScfTrace row{};
-    auto retrieve = [&] {
-        if (!resident && loop_->trace)
-            check_cuda(
-                cudaMemcpyAsync(&row,
-                                loop_->trace + result_.iters % ScfWindow::chunk,
-                                sizeof(row), cudaMemcpyDeviceToHost, stream),
-                "retrieve SCF trace");
-        check_cuda(cudaMemcpyAsync(&host, device, sizeof(host),
-                                   cudaMemcpyDeviceToHost, stream),
-                   "retrieve SCF control");
-        check_cuda(cudaStreamSynchronize(stream), "sync SCF control");
-        if (host.error)
-            throw std::runtime_error("GPW eigensolver info="
-                                     + std::to_string(host.error));
-        metrics_ = host.metrics;
-    };
     const bool owned = this->backend_ && &this->backend_->context() == &ctx
                        && &this->backend_->frame() == &frame;
-    result_.iters = 0;
-    for (int iter = 0; iter < cap; ++iter) {
-        if (resident && iter % ScfWindow::chunk == 0 && !window->acquire())
+    for (BigInt iter = 0; iter < cap; ++iter) {
+        if (iter % ScfWindow::chunk == 0 && !window->acquire())
             break;
         mutable_outer_status().reset();
         if (owned)
             this->step_once(iter);
         else
             this->step_borrowed_(ctx, frame, iter);
-        if (resident) {
-            DispatchGuard guard{*this};
-            auto* entries = slots.as<Contribution>();
-            for (std::size_t i = 0; i < policies.size(); ++i)
-                policies[i](&device->metrics, iter, &device->enabled,
-                            &entries[i].vote, stream);
-            compose<<<1, 1, 0, stream>>>(device, entries,
-                                         static_cast<int>(policies.size()));
-            check_cuda(cudaGetLastError(), "GPW compose");
-            if ((iter + 1) % ScfWindow::chunk == 0 || iter + 1 == cap)
-                window->submit(device, loop_->trace);
-        } else {
-            // Preserve the existing synchronous contract for host-only policies.
-            retrieve();
-            if (loop_->trace)
-                row.print(iter);
-            result_.iters = iter + 1;
-            result_.e_total = host.previous;
-            loop_->criterion.gate = host.retain;
-            if (this->poll_criteria_(iter, frame, ctx) != Verdict::Continue)
-                break;
-        }
+        DispatchGuard guard{*this};
+        auto* entries = slots.as<Contribution>();
+        for (std::size_t i = 0; i < policies.size(); ++i)
+            policies[i](&device->metrics, iter, &device->enabled,
+                        &entries[i].vote, stream);
+        compose<<<1, 1, 0, stream>>>(device, entries,
+                                     static_cast<int>(policies.size()));
+        check_cuda(cudaGetLastError(), "GPW compose");
+        if ((iter + 1) % ScfWindow::chunk == 0 || iter + 1 == cap)
+            window->submit(device, loop_->trace);
     }
-    if (resident) {
-        retrieve();
-        if (window)
-            window->finish();
-        result_.iters = static_cast<int>(host.completed);
-        this->publish_verdict_(host.decision);
-    }
+    check_cuda(cudaMemcpyAsync(&host, device, sizeof(host),
+                               cudaMemcpyDeviceToHost, stream),
+               "retrieve SCF control");
+    check_cuda(cudaStreamSynchronize(stream), "sync SCF control");
+    if (host.error)
+        throw std::runtime_error("GPW eigensolver info="
+                                 + std::to_string(host.error));
+    metrics_ = host.metrics;
+    if (window)
+        window->finish();
+    result_.iters = static_cast<int>(host.completed);
+    this->publish_verdict_(host.decision);
     result_.converged = this->converged();
 }
 

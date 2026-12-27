@@ -172,6 +172,26 @@ TEST(GpwDft, RunRejectsUnsupportedSettingsAfterBuild) {
     expect_run_rejected<std::invalid_argument>(method, frame);
 }
 
+TEST(GpwDft, RunRejectsUnsupportedScfExtensionsBeforeDispatch) {
+    struct HostOnly final : ATV::cuda::Criterion {
+        std::string name() const override { return "host_only"; }
+        ATV::Verdict verdict(const ATV::cuda::LoopState&) override {
+            ADD_FAILURE() << "host policy polled during CUDA GPW";
+            return ATV::Verdict::Stop;
+        }
+    } extension;
+    for (bool criterion : {true, false}) {
+        auto frame = h2_frame();
+        auto method = frame_method();
+        method.build(frame);
+        if (criterion)
+            method.add_criterion_ref(extension);
+        else
+            method.on(ATV::gpw::Phase::ks_build).add_ref(extension);
+        expect_run_rejected<std::invalid_argument>(method, frame);
+    }
+}
+
 TEST(GpwDft, RunRejectsInvalidResidualTolerance) {
     for (double invalid : invalid_residual_tolerances()) {
         auto frame = h2_frame();

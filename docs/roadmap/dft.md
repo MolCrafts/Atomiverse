@@ -488,8 +488,8 @@ Complete-method solves stay outside unit tests: archived cases go to
   evaluates energy, residuals, DIIS and stopping criteria on the GPU for
   Γ RKS, coupled Γ UKS and multi-k calculations. The driver keeps at most
   two chunks of four iterations in flight and reports the first terminal
-  iteration. Host-only criteria and extra phase components require
-  synchronous iteration. All 27 CPU/CUDA pairs passed the CP2K 2026.2
+  iteration. SCF setup rejects host-only criteria and extra phase
+  components. All 27 CPU/CUDA pairs passed the CP2K 2026.2
   checks. Multigrid force and stress differences above 1e−9 relative
   stayed within the corresponding CPU replay ranges.
 - [ ] `gpw-cuda-residency`: implement device cold start, retain SCF grid
