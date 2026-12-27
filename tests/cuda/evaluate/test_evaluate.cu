@@ -14,7 +14,10 @@
 namespace {
 using namespace ATV;
 
-__global__ void publish_probe_result(cuda::Frame frame, int* workspace) {
+__global__ void publish_probe_result(cuda::Frame frame, int* workspace,
+                                     bool fault) {
+    if (fault)
+        frame.force_fault->kinds = cuda::ForceFault::kConversion;
     *workspace = 1;
     frame.scalars->energy = 7.0;
     frame.atoms.x[0] = 2.0;
@@ -44,7 +47,7 @@ class FailingEvaluator : public cuda::Component {
         ++launches;
         publish_probe_result<<<1, 1, 0,
                                static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
-            ctx.frame, workspace);
+            ctx.frame, workspace, device_fault);
         ATV_CUDA_CHECK(cudaGetLastError());
         if (fail_launch)
             throw std::runtime_error("evaluate launch failure");
@@ -56,6 +59,7 @@ class FailingEvaluator : public cuda::Component {
         if (fail_destroy)
             throw std::runtime_error("evaluate destroy failure");
     }
+    bool device_fault = false;
     bool fail_build = false, fail_launch = false, fail_destroy = false;
     int builds = 0, launches = 0, destroys = 0;
     int* workspace = nullptr;
@@ -77,6 +81,22 @@ std::uint64_t site_calls(const Profile& profile, const std::string& component) {
 
 /// @brief Parameter: true = the build fails, false = the launch fails.
 class Evaluate : public ::testing::TestWithParam<bool> {};
+
+TEST(Evaluate, RunRejectsDeviceFaultBeforePublishingResults) {
+    FailingEvaluator component;
+    cuda::Evaluate evaluator;
+    evaluator.set_evaluator_ref(component);
+    evaluator.build();
+    cpu::Frame frame(1);
+    frame.box = cpu::Box::cubic(10);
+    frame.meta.get(kEnergy) = 99.0;
+    component.device_fault = true;
+    EXPECT_THROW(evaluator.run(frame), std::runtime_error);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 99.0);
+    component.device_fault = false;
+    ASSERT_NO_THROW(evaluator.run(frame));
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 7.0);
+}
 
 TEST_P(Evaluate, RunDiscardsFailedPassAndRetriesSameComponent) {
     FailingEvaluator component;

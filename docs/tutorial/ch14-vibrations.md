@@ -145,6 +145,41 @@ writes the `kAtom_fx/fy/fz` columns; everything else the driver supplies. On ret
 the frame carries the equilibrium geometry again — the displacements are
 transparent to the caller.
 
+## Using a supplied Cartesian Hessian
+
+Consider a spring with stiffness 4 eV/Å² joining H and O at equilibrium
+along x. Its energy depends on the difference of the two x displacements,
+so its curvature is the outer product of the stretch vector times 4.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 1.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("atomic_number", np.array([1, 8], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(50.0)
+
+stretch = np.array([1., 0., 0., -1., 0., 0.])
+h = 4.0 * np.outer(stretch, stretch)
+result = av.Hessian().run_from_cartesian(frame, h)
+print(result.frequencies)  # about [1071.01917] cm⁻¹
+print(result.normal_modes.shape)  # (6, 1)
+```
+
+Supply a finite symmetric float64 matrix in eV/Å² with xyz coordinates
+grouped by atom. The driver looks up IUPAC 2013 masses by atomic number
+(H through Ar) and projects out rigid motions. Divide each atom's three
+rows of a mass-weighted mode by the square root of its mass in amu to get
+Cartesian displacements. This path skips force evaluation and RRHO.
+The zero thermochemistry fields are placeholders.
+
 ## Computing water vibrations
 
 The recipe mirrors AIMD and geometry optimization: construct the driver,

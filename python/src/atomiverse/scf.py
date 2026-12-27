@@ -117,6 +117,14 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``Hessian(ks).run(frame)``
+    Keep an RKS or UKS reference and return its symmetric Cartesian energy
+    Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
+    is written to the frame. Both signs of every displacement inherit
+    the core potential ``ks.ecp`` and the orbital shift ``ks.level_shift``
+    (default zero Hartree). An unconverged SCF raises ``RuntimeError``. For UKS, both spin diagnostics describe the restored
+    reference after success and raise ``RuntimeError`` after a failed call.
+
 ``TDA(mf).run(n_states, channel=ExcitationChannel.singlet)``
     Tamm-Dancoff excitation energies (eV) on a converged RKS reference.
     Triplets have zero transition dipoles and oscillator strengths.
@@ -158,6 +166,11 @@ Constructors
     units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
     of the lowest occupied orbitals from the correlation sum.
 
+``MP2Hessian(mp2).run(frame)``
+    Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
+    in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
+    and write the original geometry's total energy in Frame units.
+
 ``SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)``
     Run fresh molecular RHF and one adaptive variational ground state.
     The result holds Hartree energies, sorted spin masks and amplitudes.
@@ -167,6 +180,14 @@ Constructors
     ``cvs_ip_adc2(n_core, n_states=1)``. Both return ``IPADC2Result`` with
     ascending ``energy_ev`` and all-electron ``e_corr_mp2_ha``. Neither reruns
     RHF or changes the Frame energy.
+    Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
+    spin-summed pole strengths in ``EAADC2Result.spec_factor``.
+
+``CC2(rhf, diis=True, tol=1e-10, max_iter=100)``
+    Each ``run(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
+    with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.
+    The Frame receives the total in its own units. No gradients are computed.
+    Set ``diis=False`` for Jacobi. Failure to converge raises ``ValueError``.
 
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
@@ -188,7 +209,14 @@ Constructors
     reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
 
-``FCI(rhf)``
+``NEVPT2(rhf).run(frame, ncas, nelecas)``
+    Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
+    orbitals and an even electron count. Returned energies are in Hartree,
+    with e_corr relative to e_casscf. Frame retains the RHF energy.
+
+``FCI(rhf)`` / ``CudaFCI(rhf)``
+    ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
+    ``CudaFCI`` requires ``CudaRHF``. Both keep the reference alive.
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
     determinants). The returned ``FCIResult`` has read-only attributes
@@ -220,6 +248,11 @@ memory snapshots are not peak-memory measurements.
 also accept ``PW86PBE`` and ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+Molecular ``xc="OptB88VdW"`` combines optB88 exchange with original PW92
+local correlation (LibXC 139 and 12). It includes no nonlocal vdW-DF
+correlation, dispersion correction or exact exchange. Set
+``method.grid = "MatchPySCF"`` for the level-3 molecular reference grid.
 
 For molecular RKS and UKS, ``xc="PW86PBE"`` pairs original PW86 exchange
 with PBE correlation. Use ``forces(frame)`` for analytic forces including
@@ -278,6 +311,9 @@ from atomiverse._scf_names import *  # noqa: F403
 
 __all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
 
+if hasattr(_cpp, "QmmmMechanical"):
+    QmmmMechanical = _cpp.QmmmMechanical
+    __all__.append("QmmmMechanical")
 
 class TDA(_cpp.TDA):
     """Tamm-Dancoff response on a retained RHF (CIS) or RKS reference.
@@ -294,6 +330,14 @@ class TDA(_cpp.TDA):
 
 if hasattr(_cpp, "CudaRHF"):
 
+    class FCI(_cpp.FCI):
+        """Full configuration interaction on the supplied RHF reference's backend."""
+
+        def __new__(cls, rhf):
+            if isinstance(rhf, CudaRHF):
+                return CudaFCI(rhf)
+            return super().__new__(cls)
+
     class MP2(_cpp.MP2):
         """MP2 on the supplied RHF reference, including fitted CPU references."""
 
@@ -304,17 +348,21 @@ if hasattr(_cpp, "CudaRHF"):
                 return CudaMP2(rhf, frozen=frozen)
             return super().__new__(cls)
 
+    CudaFCI = _cpp.CudaFCI
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
+    CudaRTTDHF = _cpp.CudaRTTDHF
     CudaUHF = _cpp.CudaUHF
     CudaUCCSD = _cpp.CudaUCCSD
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
     __all__ += [
+        "CudaFCI",
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",
+        "CudaRTTDHF",
         "CudaUHF",
         "CudaUCCSD",
         "cuda_backend_info",

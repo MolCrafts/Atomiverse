@@ -1,7 +1,5 @@
 # Restricted open-shell Kohn–Sham DFT (ROKS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Restricted open-shell Kohn–Sham keeps a spin-pure high-spin open-shell
 determinant — exact \(\langle S^2\rangle = S(S+1)\) — where UHF/UKS break
 spin symmetry. One spatial MO set has closed / open / virtual spaces with
@@ -13,9 +11,74 @@ functional on that constrained RO density. It is the KS analogue of
 `cpu::scf::ROKS{basis, n_alpha, n_beta, xc}` (members `tol`, `max_iter`) with
 `run(frame)` for the energy and `forces(frame)` → `GradientResult` [eV/Å].
 
-Both sections run on CPU: the energy and the analytic gradient of triplet O₂.
+## Triplet oxygen in Python
 
-Case: `ctest -R '^scf/roks$'` — sources and oracle record in [`regressions/scf/roks/`](../../../regressions/scf/roks/). One section of the case per `##` heading below: `atv_regressions --case scf/roks --section <name>`.
+Use nine alpha and seven beta electrons for neutral triplet O₂. The counts
+must sum to the nuclear charge minus the molecular charge, with at least as
+many alpha as beta electrons. The default functional is LSDA and the default
+grid is `MatchPySCF`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import ROKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+method = ROKS("STO-3G", n_alpha=9, n_beta=7, tol=1e-12, max_iter=200)
+forces = method.forces(frame)
+if not method.converged():
+    raise RuntimeError("O₂ SCF did not converge")
+print(method.energy(), frame.meta["energy"])  # Ha, eV
+print(forces)  # eV/Å, also in atoms.fx, atoms.fy and atoms.fz
+print(method.spin_contamination())  # near zero for a pure triplet
+```
+
+For energy alone, use `method.run(frame)` in place of `method.forces(frame)`.
+If `run()` or `forces()` fails, `spin_contamination()` raises `RuntimeError`
+until a new solve converges.
+
+Each call performs its own SCF. After convergence, `spin_contamination()`
+returns the occupied-orbital overlap deviation from the pure-spin value.
+For the triplet, add 2 to this deviation to obtain ⟨S²⟩.
+
+With the Python extension, benchmark dependencies and PySCF installed,
+run the live energy and force comparisons from the source root.
+
+```python
+from benchmarks.framework.comparison import compare_values
+from benchmarks.scf.bench_roks import SPEC
+from benchmarks.scf.dft import atv_adapter, pyscf_adapter
+
+for row in SPEC.rows:
+    oxygen = next(s for s in row.systems if s.id == "o2_triplet")
+    participants = {p.id: p for p in row.participants}
+    cpu = atv_adapter(row, oxygen, participants["atv.cpu"], threads=1)
+    oracle = pyscf_adapter(row, oxygen, participants[row.reference], threads=1)
+    actual = cpu()["observables"]
+    expected = oracle()["observables"]
+    for check in row.checks:
+        key = check.observable
+        result = compare_values(actual[key], expected[key], check.atol, check.rtol)
+        print(row.id, key, result)
+        assert result["pass"]
+```
+
+For a larger workload, select `o2_water16` in the example. It places O₂
+4 Å from the first oxygen in a chain of 16 water molecules along the x axis.
+
+The live comparison includes PySCF moving-grid response and checks
+energy within 1e-8 Ha and each force within 1e-6 Ha/Bohr. The
+[archived case](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/roks/REFERENCE.md)
+uses PySCF's default gradient convention as described below.
 
 ## Common setup and oracle
 
@@ -27,7 +90,7 @@ Case: `ctest -R '^scf/roks$'` — sources and oracle record in [`regressions/scf
 | Spin | triplet, \(\langle S^2\rangle = 2\) exactly |
 | `conv_tol` | \(1\times 10^{-12}\), `max_iter = 200` |
 | Oracle | PySCF **2.14.0** `dft.ROKS`, offline (`docs/tutorial/appendix-pyscf-oracle.md`); never in ctest |
-| Build | `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build environment `buildenv-gcc/2026.03-mpich`) |
+| Build | `-DATV_BUILD_HF=ON -DATV_BUILD_PYTHON=ON` |
 
 ```cpp
 cpu::Frame frame(2);   // O₂ along z
@@ -36,7 +99,7 @@ frame.span(kAtom_z)[0] = 0.0;
 frame.span(kAtom_z)[1] = 1.2075;
 frame.box = cpu::Box::cubic(20.0);
 
-cpu::scf::ROKS roks{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, cpu::scf::XCType::LSDA};
+cpu::scf::ROKS roks{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, cpu::xc::XCType::LSDA};
 roks.tol = 1e-12;
 roks.max_iter = 200;
 ```
@@ -63,20 +126,13 @@ roks.run(frame);   // O₂ r = 1.2075 Å
 | \(E_{\mathrm{ROKS}}\) | **−147.193715448518** | **1e-6** |
 | \(\langle S^2\rangle\) | 2.0 (exact high-spin) | identity |
 
-#### Speed
-
-| Twin | \(T_{\mathrm{PySCF}}\) | \(T_{\mathrm{ATV}}\) | \(r\) | ≤10× |
-| ---- | ---------------------: | -------------------: | ----: | ---- |
-| `rohf` | 0.45 s | 0.59 s | **1.31** | ✓ |
-
 ## roks-grad-o2-sto3g — ROKS analytic gradient, triplet O₂ / LSDA / STO-3G {#roks-grad-o2-sto3g}
 
 ### Summary
 
 ROKS analytic nuclear forces on high-spin O₂. `ROKS::forces` returns a
-`GradientResult` in eV/Å; the section converts to Ha/Bohr for the pin
-(PySCF `dft.ROKS.nuc_grad_method`). Fair wall
-\(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} = 1.117\). The ROHF counterpart is
+`GradientResult` in eV/Å. Convert to Ha/Bohr for the pin
+(PySCF `dft.ROKS.nuc_grad_method`). The ROHF counterpart is
 the `o2_rohf_grad` section of [scf/rohf](scf-rohf.md).
 
 ### Method
@@ -136,43 +192,20 @@ this system (LDA grid response). Atomiverse analytic matches that FD value to
 \(\sim 7\times 10^{-9}\) Ha/Bohr and sits \(\sim 1.005\times 10^{-5}\) from
 the PySCF analytic pin. A wrong \(W\) still fails by \(\ge 10^{-1}\).
 
-Oracle re-pin:
+To regenerate the default-response pin, run
 
 ```bash
-python <pyscf pin> roks \
-    --geom o2 --basis sto-3g --spin 2 --xc LDA,VWN --conv-tol 1e-12 --grad
+python tools/pyscf_oracle/pin_scf.py roks --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --xc LDA,VWN --conv-tol 1e-12 --grad
 ```
-
-### Performance
-
-Login node, `OMP_NUM_THREADS=4`, `OMP_PROC_BIND=close`, median of \(n=3\).
-
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| `roks_grad` (SCF + analytic grad) | **0.1767** | **0.1974** | **1.117** | ✓ | matched method |
-
-Gate: \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\).
-
-```bash
-python <pyscf fair-bench> --method roks_grad --geom o2 \
-    --basis sto-3g --spin 2 --xc LDA,VWN --repeat 3 -- <section binary>
-```
-
-**Twin caveats.** The section binary includes full element-wise +
-translational checks; the PySCF side is SCF + `nuc_grad_method` only. Walls
-are short (\(\sim 0.2\) s), so OS jitter can be material at this scale. The
-energy section `roks-o2-sto3g` uses a **ROHF** twin (\(r\sim 1.31\)); do not
-conflate that with this matched `roks_grad` pair.
 
 ### Limitations
 
-- Single textbook case: O₂ triplet, STO-3G cart, LSDA only; no hybrid ROKS
-  gradient, no GGA/meta-GGA force pin.
+- Archived pin for triplet O₂, STO-3G cart, LSDA only; no hybrid ROKS
+  gradient or GGA/meta-GGA force pin.
 - The grid-response residual vs PySCF analytic forces the \(2\times 10^{-5}\)
   gate rather than a hard \(1\times 10^{-5}\) match to analytic PySCF.
 - `ROKS::mp2()`, `fci()`, SOSCF, level shift, density fitting throw /
   unsupported (header contract).
-- CUDA ROKS / ROKS forces: not available.
 - No Hessian / vibrational analysis on the ROKS density (the ROHF Hessian is
   [`rohf-hessian-o2`](scf-rohf.md#rohf-hessian-o2)).
 

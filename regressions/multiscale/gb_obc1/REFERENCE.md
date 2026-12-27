@@ -74,3 +74,23 @@ python "$d/compare.py" "$d/evaluate_python.py" --model obc1 --evaluator obc2
 For timing, run `OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py --model obc1`.
 The 50,653-site lattice uses the OpenMM CPU platform for timing.
 The accuracy comparison uses Reference because CPU uses float buffers.
+
+## CUDA Python replay
+
+Use the [three-pass cluster traversal](../gb_obc2/REFERENCE.md#cuda-comparison)
+with the OBC-I polynomial and directed screening derivatives above. The
+strict cutoff excludes the boundary even when the neighbor list contains
+the pair. The client checks each channel against Reference at the bounds
+above and against the FP64 CPU result at 1e-9 relative, allowing 1e-10
+absolute only for analytical zeros.
+
+```sh
+d=regressions/multiscale/gb_obc2
+python "$d/compare.py" "$d/evaluate_python.py" --model obc1 --device cuda
+GB_PERMUTE=1 python "$d/compare.py" "$d/evaluate_python.py" --model obc1 --device cuda
+python "$d/repeated_evaluate.py" --model obc1 --device cuda
+OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py --model obc1 --cuda
+```
+
+Adding `--evaluator obc2` to the first comparison must fail on the
+contained pair. The repeated replay also rejects swapped types at fixed tags.

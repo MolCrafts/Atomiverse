@@ -33,6 +33,7 @@
 /// @endcode
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -54,6 +55,9 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 
+namespace internal {
+class PolarResponse;
+}
 struct RhfLoopState;
 class MP2;
 template <class Method>
@@ -189,6 +193,13 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param frame System state [Å, Z]. Not written.
     void run(const cpu::Frame& frame);
 
+#ifndef ATV_GPU_HIP
+    /// @brief Run energy-only RHF and solve static singlet CPHF.
+    /// @param frame Geometry in run units. Receives the RHF energy.
+    /// @return Symmetric 3 × 3 dipole polarizability in atomic units.
+    xt::xtensor<double, 2> polarizability(cpu::Frame& frame);
+#endif
+
     /// @brief Analytic nuclear forces after a device SCF.
     /// @param frame Geometry [Å, Z]; forces [eV/Å] and energy [eV] written.
     /// @return Forces [eV/Å] and energy [eV].
@@ -227,6 +238,9 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     friend class TkatchenkoScheffler;
     cpu::scf::GradientResult ts_reference_(cpu::Frame& frame);
     friend class MP2;
+    friend class RTTDHF;
+    using AfterSCF = std::function<void(const SCFWorkspace&)>;
+    void run_(cpu::Frame& frame, const AfterSCF& after);
     friend class CCSD<RHF>;
     friend class internal::EspFit;
     friend class SelectedCI;
@@ -256,13 +270,15 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
                     Correlation* correlation = nullptr, bool accumulate = false,
                     SelectedCI* selected = nullptr,
                     internal::IpRequest* ip = nullptr,
-                    internal::EspFit* esp = nullptr);
+                    internal::EspFit* esp = nullptr, const AfterSCF& after = {},
+                    internal::PolarResponse* response = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
 
     /// @brief Build or rebuild the private integral workspace at `frame`.
-    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
+    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
+                   bool response_reference, internal::PolarResponse* response);
 
     /// @brief Sync, destroy components, shut the backend down. Does not
     ///        retrieve: `to_cpu` would overwrite host positions, forces,

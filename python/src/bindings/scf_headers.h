@@ -3,6 +3,7 @@
 ///        `.gitattributes` merges this file line by line (merge=union).
 #pragma once
 // clang-format off
+#include "atomiverse/cpu/observe/esp_charges.h"
 #include "atomiverse/cpu/observe/internal/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
@@ -19,6 +20,8 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rks.h"
 #include "atomiverse/cpu/scf/rohf.h"
+#include "atomiverse/cpu/scf/roks.h"
+#include "atomiverse/cpu/scf/rt_td.h"
 #include "atomiverse/cpu/scf/rpa.h"
 #include "atomiverse/cpu/scf/solvent.h"
 #include "atomiverse/cpu/scf/tdhf.h"

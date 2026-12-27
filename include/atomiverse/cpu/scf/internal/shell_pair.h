@@ -7,6 +7,7 @@
 #include <array>
 #include <vector>
 
+#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
@@ -14,6 +15,15 @@
 namespace ATV {
 namespace cpu {
 namespace scf {
+
+namespace internal {
+inline native::ShellBlock shell_block(const native::Shell& sh, int start) {
+    return {sh.n_prim, sh.alpha,
+            sh.coeff,  {sh.center[0], sh.center[1], sh.center[2]},
+            sh.l,      n_cart_of(sh.l),
+            start};
+}
+} // namespace internal
 
 // ── Shell-block pair list (libcint/PySCF approach) ────────────────────
 

@@ -759,7 +759,8 @@ const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const {
 
 template <typename D>
 const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const {
-    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>) {
+    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>
+                  || std::is_same_v<D, RKS>) {
         if (ri == RI::None && coulomb == Coulomb::Direct && fock_stage_
             && ints_ERI_.size() == 0) {
             const auto& engine = fock_stage_->hamiltonian_.coulomb_engine();
@@ -1291,7 +1292,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         eig_beta_ = eig0;
     } // end !generalized guess flow
 
-    mix_stage_->reset();
+    mix_stage_->reset(use_diis, diis_start_iter, diis_max_vectors);
     converged_stage_->reset();
     soscf_active_ = false; // per-run SOSCF latch + stepper state
     if (soscf_stepper_)
@@ -1379,8 +1380,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         }
     }
 
-    ATV_INFO("[scf] iterations={} loop_ms={:.3f}", executed,
-             elapsed_ms(loop_start));
+    ATV_INFO("[scf] iterations={} loop_ms={:.3f} level_shift_ha={}", executed,
+             elapsed_ms(loop_start), level_shift);
     if (!host)
         teardown_pass();
     else

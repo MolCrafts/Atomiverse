@@ -21,7 +21,8 @@ namespace scf {
 xt::xtensor<double, 4>
 internal::IntegralWorkspace::eri_dense(const ShellList& shells) {
     const int n = shells.n_basis;
-    xt::xtensor<double, 4> ERI = xt::zeros<double>({n, n, n, n});
+    // The unscreened eightfold scatter assigns every entry, including zeros.
+    auto ERI = xt::xtensor<double, 4>::from_shape({n, n, n, n});
 
     // Group the per-AO shell list into libcint-style l-blocks (s → n_cart=1,
     // p → 3, d → 6, …) so the amortized Rys/xsimd native::eri_block kernel

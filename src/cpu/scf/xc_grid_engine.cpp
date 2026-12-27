@@ -11,6 +11,7 @@
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/xc_density.h"
+#include "internal/energy_sum.h"
 
 #include <omp.h>
 
@@ -151,6 +152,7 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
         for (int s = 0; s < nspin; ++s)
             Vt[s][tid].assign(Ns * Ns, 0.0);
         Scratch w;
+        internal::EnergySum restricted_energy;
         // Static block ownership + fixed-order thread reduction: deterministic
         // for a given thread count.
 #pragma omp for schedule(static)
@@ -239,8 +241,12 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
             }
             functional.evaluate(batch, ATV::electronic::XcOrder::First, out);
 
+            if (restricted)
+                restricted_energy.add_products(wt, w.f.data(), n);
+            else
+                for (int g = 0; g < ng; ++g)
+                    e_t[tid] += wt[g] * w.f[g];
             for (int g = 0; g < ng; ++g) {
-                e_t[tid] += wt[g] * w.f[g];
                 na_t[tid] += wt[g] * ra[g];
                 nb_t[tid] += wt[g] * rb[g];
             }
@@ -296,17 +302,25 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
                             + w.V[j + static_cast<std::size_t>(i) * m];
             }
         }
+        if (restricted)
+            e_t[tid] = restricted_energy.value();
     }
 
     XCGridResult result;
+    internal::EnergySum energy;
     result.E_xc = 0.0;
     result.n_alpha_integrated = 0.0;
     result.n_beta_integrated = 0.0;
     for (int t = 0; t < nt; ++t) {
-        result.E_xc += e_t[t];
+        if (restricted)
+            energy.add(e_t[t]);
+        else
+            result.E_xc += e_t[t];
         result.n_alpha_integrated += na_t[t];
         result.n_beta_integrated += nb_t[t];
     }
+    if (restricted)
+        result.E_xc = energy.value();
     for (int s = 0; s < nspin; ++s) {
         xt::xtensor<double, 2> V = xt::zeros<double>({Ns, Ns});
         for (int t = 0; t < nt; ++t)
