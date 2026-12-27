@@ -1,5 +1,48 @@
 # gpw/rks
 
+## Isolated single-grid forces
+
+Use the [public Python water example](../../../docs/tutorial/ch09-gpw.md#isolated-forces-in-python)
+and repeat with the first hydrogen at (5.7886, 5.1100, 5.4343) Å.
+The single grid uses 400 Ry, EPS_DEFAULT 1e-8 and DIIS with energy
+and commutator tolerances of 1e-10 Ha. Compare both geometries with
+CP2K's four-grid OT pins at the absolute bounds below. Compare the two
+single-grid solvers at 1e-9 relative for energy and each force entry.
+Run the periodic control on the original geometry and require it to fail
+the isolated-versus-periodic distance test below.
+
+The product integration stencil uses modulo indices even for a single
+image pair. The isolated single-grid path instead clips each orbital and
+its derivatives at the box faces. CPU panels and the device sparse grid
+use the same Gaussian windows. In the derivative contraction each warp
+visits one point and shares the density projection across the retained
+Cartesian derivatives of each orbital. This computes
+\(-2 w V_g (P\chi_g)_u \partial_A\chi_{gu}\) in quadratic work in the
+active basis size per point. The isolated device DIIS solve regularizes
+the residual Gram matrix relative to its diagonal to preserve small
+residuals without changing the stopping test.
+
+For standalone single-grid isolated RKS, each exact cell midplane
+reflection \(R\) with element-preserving permutation \(p\) acts on the
+entire force field as \(F_i\gets(F_i+R F_{p(i)})/2\). This projects
+the finite-grid quadrature onto the symmetry of the isolated restricted
+state. The grid includes one face but omits its opposite. Matching all
+sites costs \(O(N\log N)\) after retrieval and uses no force threshold.
+In water, the x reflection exchanges H atoms and fixes O, while the y
+reflection fixes all three nuclei. The displaced case has neither mirror.
+All components, including exact zeros, enter the parity check.
+
+Run `python tools/cp2k_oracle/pin_gpw_mt.py tools/cp2k_oracle/inputs/h2o_forces_mt_shift.inp`.
+CP2K 2026.2 printed the following total in Ha and ordered forces in Ha/Bohr.
+
+```text
+ENERGY| Total FORCE_EVAL ( QS ) energy [hartree] -17.210217599942382
+FORCES| Atomic forces [hartree/bohr]
+1 -0.00848112174 -0.0115448685 -0.0947825851
+2  0.0549896806   0.00957341549 0.0468237118
+3 -0.0465034648   0.00197207406 0.0481085695
+```
+
 ## Four-grid isolated GPW through GpwDft
 
 These CP2K 2026.2 records are separate from the historical water pins below.

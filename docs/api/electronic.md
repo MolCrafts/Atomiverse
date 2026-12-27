@@ -7,6 +7,11 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+For isolated Γ-point forces, see [the Python MT example](../tutorial/ch09-gpw.md#isolated-forces-in-python).
+`GpwDft` and `CudaGpwDft` accept `nonperiodic=True` and publish forces in
+the Frame. Their Python `forces(frame)` calls return an independent array
+in eV/Å.
+
 The [GPW Python example](../tutorial/methods/gpw-uks.md#python-spin-populations)
 sets `GpwDft(..., n_alpha=2, n_beta=1)` and reads the signed per-atom
 `mulliken_spin` in electrons from `last_result` after `forces(frame)`.

@@ -1787,6 +1787,8 @@ GpwResult& GpwDft::forces(cpu::Frame& frame) {
             [&](cpu::Frame& native) -> GpwResult& { return forces(native); });
     std::vector<std::array<double, 3>> force;
     standalone_(frame, nullptr, nullptr, nullptr, &force, nullptr);
+    if (nonperiodic)
+        cpu::gpw::internal::project_mt_reflections(frame, force);
     auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy),
          fz = frame.span(kAtom_fz);
     for (int i = 0; i < frame.nlocal(); ++i) {

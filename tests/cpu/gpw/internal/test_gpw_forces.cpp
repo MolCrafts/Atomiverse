@@ -114,6 +114,31 @@ struct ShadowDensityCase {
 
 } // namespace
 
+TEST(GpwForces, ProjectMtReflectionsRequiresExactSpeciesAndCoordinatePairs) {
+    auto frame = make_h2();
+    frame.box = cpu::Box::cubic(10.);
+    frame.span(kAtom_x)[0] = 4;
+    frame.span(kAtom_x)[1] = 6;
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_y)[i] = 5;
+        frame.span(kAtom_z)[i] = 3;
+    }
+    const std::vector<std::array<double, 3>> raw{{1., 2., 3.}, {5., 6., 7.}};
+    auto force = raw;
+    ATV::cpu::gpw::internal::project_mt_reflections(frame, force);
+    const std::vector<std::array<double, 3>> projected{{-2., 0., 5.},
+                                                       {2., 0., 5.}};
+    EXPECT_EQ(force, projected);
+    frame.span(kAtom_y)[0] = 5.001;
+    force = raw;
+    ATV::cpu::gpw::internal::project_mt_reflections(frame, force);
+    EXPECT_EQ(force, raw);
+    frame.span(kAtom_y)[1] = 5.001;
+    frame.span(kAtom_atomic_number)[1] = 8;
+    ATV::cpu::gpw::internal::project_mt_reflections(frame, force);
+    EXPECT_EQ(force, raw);
+}
+
 TEST(GpwForces, VppImagesSelectsNearestProjectorAcrossHalfCell) {
     internal::GpwAtom center;
     center.nonlocal.push_back({0, 0.5, 1, {2.5}});

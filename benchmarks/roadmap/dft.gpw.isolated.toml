@@ -4,4 +4,4 @@ scope = "Isolated Gamma RKS water and H2 with four grids, PBE, DZVP-MOLOPT-GTH a
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"
-reason = "The standalone benchmarks.periodic.isolated comparison drives GpwDft on CPU. CUDA rejects MT boundaries."
+reason = "The standalone benchmarks.periodic.isolated comparison drives GpwDft on CPU. CudaGpwDft accepts one grid only."

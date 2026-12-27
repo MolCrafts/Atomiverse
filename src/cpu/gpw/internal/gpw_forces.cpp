@@ -20,6 +20,7 @@
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <stdexcept>
 #include <vector>
 
@@ -55,6 +56,52 @@ namespace ATV {
 namespace cpu {
 namespace gpw {
 namespace internal {
+
+// Average the full vector field with each exact reflection of the cell
+// and tagged nuclei. The three projectors commute. Work in the Frame's
+// original coordinates so conversion to Bohr cannot break an exact pair.
+void project_mt_reflections(const Frame& frame,
+                            std::vector<std::array<double, 3>>& forces) {
+    using Site = std::pair<int, std::array<double, 3>>;
+    const auto z = frame.span(kAtom_atomic_number);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto w = frame.span(kAtom_z);
+    const int n = frame.nlocal();
+    std::map<Site, int> sites;
+    for (int i = 0; i < n; ++i)
+        if (!sites.emplace(Site{z[i], {x[i], y[i], w[i]}}, i).second)
+            return;
+    std::vector<int> mirror(n);
+    for (int d = 0; d < 3; ++d) {
+        const double edge = frame.box.cell()(d, d);
+        bool symmetry = true;
+        for (const auto& [site, i] : sites) {
+            auto reflected = site;
+            reflected.second[d] = edge - site.second[d];
+            const auto match = sites.find(reflected);
+            if (match == sites.end()
+                || edge - reflected.second[d] != site.second[d]) {
+                symmetry = false;
+                break;
+            }
+            mirror[i] = match->second;
+        }
+        if (!symmetry)
+            continue;
+        for (int i = 0; i < n; ++i) {
+            const int j = mirror[i];
+            if (j < i)
+                continue;
+            for (int k = 0; k < 3; ++k) {
+                const double sign = k == d ? -1. : 1.;
+                const double mean = .5 * (forces[i][k] + sign * forces[j][k]);
+                forces[i][k] = mean;
+                forces[j][k] = sign * mean;
+            }
+        }
+    }
+}
 
 namespace {
 

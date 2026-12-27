@@ -49,6 +49,12 @@ namespace cpu {
 namespace gpw {
 namespace internal {
 
+/// @brief Project isolated closed-shell forces onto exact cell reflections.
+/// @param frame Orthorhombic cell and element-tagged positions [Å].
+/// @param forces Atomic forces [Ha/Bohr] in Frame order, updated in place.
+void project_mt_reflections(const Frame& frame,
+                            std::vector<std::array<double, 3>>& forces);
+
 /// @brief Center derivative of one contracted Gaussian along axis k.
 GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k);
 

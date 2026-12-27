@@ -5901,8 +5901,9 @@ GpwResult& GpwDft::forces(Frame& frame) {
         throw std::runtime_error(
             "GpwDft::forces: SCF did not converge — raise max_iter or loosen "
             "tol; forces at an unconverged density are not a gradient");
-    const std::vector<std::array<double, 3>> F =
-        internal::gpw_forces_from_scf(*geometry_, *this, res, workspace_);
+    auto F = internal::gpw_forces_from_scf(*geometry_, *this, res, workspace_);
+    if (nonperiodic && ngrids == 1 && !is_uks())
+        internal::project_mt_reflections(frame, F);
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
     AccReal* __restrict fz = frame.span(kAtom_fz);

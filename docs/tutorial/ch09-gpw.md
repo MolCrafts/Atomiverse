@@ -187,6 +187,52 @@ const int    n    = r.iters;
 Set `nonperiodic = false` for a periodic cell. Use `dft.forces(f)` to
 request forces with the SCF calculation.
 
+### Isolated forces in Python
+
+Pass `nonperiodic=True` to use Martyna–Tuckerman electrostatics. The
+orthorhombic box still defines the integration grid. Centre the molecule
+and leave at least 15% of each edge between every nucleus and either
+face. Increase the padding until the forces are stable. The margin only
+checks nuclear positions, so diffuse basis functions may need more space.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.gpw import GpwDft, Kind
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+xyz = np.array([[5., 5., 5.], [5.7586, 5., 5.5043], [4.2414, 5., 5.5043]])
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+    atoms.insert("f" + axis, np.zeros(3))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(10.)
+kinds = [Kind(8, "DZVP-MOLOPT-GTH", "GTH-PBE-q6"),
+         Kind(1, "DZVP-MOLOPT-GTH", "GTH-PBE-q1")]
+method = GpwDft(kinds, 400., "PBE", nonperiodic=True, max_iter=200,
+                tol=1e-10, residual_tol=1e-10)
+method.build(frame)
+forces = method.forces(frame)
+print(method.last_result.e_total, forces)  # Hartree and eV/Å
+```
+
+To use the device solver, import `CudaGpwDft` from `atomiverse.gpw`
+and use it in place of `GpwDft`. Keep the single density grid, restricted
+closed shell, default Γ point, grid local potential and DIIS. The
+isolated calculation uses the same `Kind` objects and Frame. Call
+`run(frame)` for energy alone and check the returned `converged` flag.
+The Python stress operation requires periodic boundaries.
+
+Standalone single-grid isolated restricted forces assume a symmetry-preserving
+electronic state. When reflection across a cell midplane exactly permutes
+the nuclei by element, the solver averages the forces with their reflection.
+This removes directional bias from clipping on the finite grid. A nucleus
+on that plane then has zero force normal to it. This convention does not
+describe a symmetry-broken electronic state.
+
 ### How DIIS stops
 
 The first KS build establishes the energy reference. On later builds,
@@ -203,7 +249,7 @@ request takes precedence, and all convergence requirements must agree.
 If another requirement needs another iteration, it starts from the same
 density. The final energy uses the physical KS matrix at that density.
 
-Only multigrid Γ-point RKS regularizes the DIIS residual Gram matrix
+Multigrid Γ-point RKS and isolated single-grid CUDA RKS regularize the DIIS residual Gram matrix
 $B$. Both backends solve $(B + 2^{-26} \operatorname{diag}(B))c =
 \lambda \mathbf{1}$ with $\sum_i c_i = 1$. The diagonal shift limits
 roundoff amplification when residuals are nearly dependent. If the
