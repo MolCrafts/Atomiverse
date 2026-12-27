@@ -2113,8 +2113,8 @@ virial (stress) observer that supplies it — you never register that yourself.
 
 There are two routes, and they are mutually exclusive.
 
-**Berendsen — a barostat beside the integrator.** Keep `VelocityVerlet` and a
-thermostat, then add `set_barostat(BerendsenBarostat(P, tau_P, dt))`. Once per
+**Berendsen — a barostat beside the integrator.** Keep `VelocityVerlet` and an
+optional thermostat, then add `set_barostat(BerendsenBarostat(P, tau_P, dt))`. Once per
 step it rescales the cell edges and every atom position by one isotropic
 factor that drives the instantaneous pressure toward `P` with relaxation time
 `tau_P` [time] (LAMMPS `Pdamp`). The optional `bulk_modulus` (β [pressure],
@@ -2123,6 +2123,41 @@ rescale and slower relaxation. Its default is LAMMPS's **10.0**, in the run's
 pressure unit.
 Berendsen relaxes pressure smoothly and is a good equilibration tool, but it
 does not sample a rigorous NPT distribution.
+
+The pressure uses the final velocities and the force virial at the volume
+before remapping. Excess pressure expands the box. The volume multiplier
+`1 + dt * (pressure - P) / (tau_P * bulk_modulus)` is limited to [0.5, 2].
+Positions scale about zero. Subtract the current lower box bound from
+LAMMPS coordinates before comparing them. Remapping keeps velocities and
+forces unchanged, including the force for the next half-kick. Continue on
+the same unedited frame to retain that force.
+
+This reduced-unit pair relaxes toward a pressure of 1.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(8.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+for axis, second in zip("xyz", [2.01, 1.3, 1.2]):
+    atoms.insert(axis, np.array([1.0, second]))
+    atoms.insert("v" + axis, np.array([0.1, -0.1]))
+frame["atoms"] = atoms
+sim = av.MD(device="cpu", units="lj")
+sim.set_integrator(av.VelocityVerlet(0.002))
+sim.set_neighbor(av.NeighborList(2.5, 0.3))
+sim.set_evaluator(av.PairLJCut(1, 1, 2.5))
+sim.set_barostat(av.BerendsenBarostat(1.0, 0.5, 0.002, bulk_modulus=3.0))
+sim.run(frame, 2)
+sim.run(frame, 6)
+print(frame.box.lengths)
+```
 
 **MTK — an NPT integrator in place of the plain one.** `NoseHooverNH` and
 `ParrinelloRahmanNPT` are Martyna-Tobias-Klein integrators: the position and
