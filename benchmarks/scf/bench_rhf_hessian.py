@@ -10,7 +10,10 @@ _DECK = Path(__file__).resolve().parents[2] / "regressions/response/vibrations/r
 _small = hf.row("RHF", "631gs.hessian", "hessian", "6-31G*", [])
 _small.systems = [System(**case, tiers=["acceptance"]) for case in json.loads(_DECK.read_text())]
 _chain = hf.row("RHF", "sto3g.hessian", "hessian", "STO-3G", ["water_chain16"], guess="minao")
-for _row in (_small, _chain):
+_eight = hf.row("RHF", "631gs.hessian.minao", "hessian", "6-31G*", [], guess="minao")
+_eight.systems = [hf.eight_water_chain()]
+_rows = [_small, _eight, _chain]
+for _row in _rows:
     _row.capability = "hf.rhf.hessian"
     _row.cuda_only = False
     _row.participants = [p for p in _row.participants if p.backend == "cpu"]
@@ -20,17 +23,4 @@ for _row in (_small, _chain):
         justification="Every unprojected Cartesian second derivative against PySCF RHF CPHF.",
     ))
 
-SPEC = Method(id="rhf_hessian", rows=[_small, _chain])
-
-
-def checked_matrix(matrix, natoms):
-    import numpy as np
-
-    if matrix.shape != (3 * natoms, 3 * natoms) or not np.isfinite(matrix).all():
-        raise hf.ScientificFailure("Invalid RHF Cartesian Hessian")
-    if np.max(np.abs(matrix - matrix.T)) > 1e-6:
-        raise hf.ScientificFailure("RHF Hessian violates permutation symmetry")
-    for axis in range(3):
-        if np.max(np.abs(matrix[:, axis::3].sum(axis=1))) > 1e-6:
-            raise hf.ScientificFailure(f"RHF Hessian violates translation along {'xyz'[axis]}")
-    return matrix.tolist()
+SPEC = Method(id="rhf_hessian", rows=_rows)

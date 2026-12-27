@@ -23,9 +23,21 @@ of 1e-12 and 1e-10. PySCF uses `conv_tol_cpscf=1e-12`. Atomiverse solves
 the singlet response in density form in `cpu/scf/internal/cphf_pack.cpp`.
 The total energy must agree within 1e-8 Ha. Convert eV/Å² to Ha/Bohr² by
 multiplying by the squared Bohr radius in Å and dividing by eV per Hartree.
-The absolute limit is 1e-6 Ha/Bohr² on each raw entry, the antisymmetric
+The absolute limit is 1e-6 Ha/Bohr² on each returned entry, the antisymmetric
 part H − Hᵀ and each of the three Cartesian translation residuals.
-No projection or averaging precedes comparison.
+Before returning the matrix, Atomiverse averages each off-diagonal pair
+as (Hᵢⱼ + Hⱼᵢ)/2 in `cphf_pack.cpp`. The symmetry check therefore tests
+the public result, not the unsymmetrized CPHF assembly. The benchmark
+compares the unprojected matrices without further averaging.
+
+Run the eight-water chain (24 atoms, 152 Cartesian 6-31G* orbitals) with
+both Python packages installed. Each repeat starts fresh from MINAO,
+runs Atomiverse then PySCF, and reports SCF iterations and wall times.
+The final record gives the best time for each engine.
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python -m benchmarks.compare.rhf_hessian --system water_chain8 --repeat 5
+```
 
 For the independent frequency replay build with HF and VIB enabled.
 With Ninja, GCC and OpenBLAS in `build/hf`, reuse its public compile and link flags.
