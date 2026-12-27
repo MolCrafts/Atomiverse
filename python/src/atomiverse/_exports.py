@@ -41,6 +41,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "ConRotMove": ("atomiverse.montecarlo", "ConRotMove", "cpu::mc::ConRotMove"),
     "ConstPotBO": ("atomiverse.md", "ConstPotBO", "cpu::md::ConstPotBO"),
     "CoulLong": ("atomiverse.longrange", "CoulLong", "cpu::CoulLong"),
+    "CPCM": ("atomiverse.scf", "CPCM", "cpu::scf::WithSolvent<RHF>"),
     "CSVR": ("atomiverse.md.thermostat", "CSVR", "cpu::md::FixCSVR"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2", "cuda::scf::MP2"),
     "CudaRHF": ("atomiverse.scf", "CudaRHF", "cuda::scf::RHF"),

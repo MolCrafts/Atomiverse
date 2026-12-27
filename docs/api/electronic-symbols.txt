@@ -41,6 +41,7 @@
 ::: ATV::cpu::scf::TkatchenkoScheffler
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UKS
+::: ATV::cpu::scf::WithSolvent
 ::: ATV::cpu::scf::XDM
 ::: ATV::cpu::semiempirical::AM1
 ::: ATV::cpu::semiempirical::AM1BCCCharges
