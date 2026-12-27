@@ -18,7 +18,27 @@ python3 -B regressions/mc/metropolis/npt_volume.py
 The first command prints the analytic pin read by the second.
 
 ```json
-{"reference": "Frenkel & Smit 2e section 5.4, McQuarrie 12-30", "python": "3.12.16", "units": "lj", "N": 125, "sigma": 3.4, "epsilon": 120.0, "T": 180.0, "P": 0.09067779360879301, "rc": 8.5, "panels": 200000, "B2": -69.9661170553623, "B2_reduced": -1.7801271385956217, "quadrature_difference": 0.0, "signature": 1985.0505050505049, "mean": 241370.59900444333, "competing_mean": 239385.5484993928, "width": 22282.136656024693, "initial_volume": 212406.12712391012, "dv_max": 21588.842685751133}
+{
+  "reference": "Frenkel & Smit 2e section 5.4, McQuarrie 12-30",
+  "python": "3.12.16",
+  "units": "lj",
+  "N": 125,
+  "sigma": 3.4,
+  "epsilon": 120.0,
+  "T": 180.0,
+  "P": 0.09067779360879301,
+  "rc": 8.5,
+  "panels": 200000,
+  "B2": -69.9661170553623,
+  "B2_reduced": -1.7801271385956217,
+  "quadrature_difference": 0.0,
+  "signature": 1985.0505050505049,
+  "mean": 241370.59900444333,
+  "competing_mean": 239385.5484993928,
+  "width": 22282.136656024693,
+  "initial_volume": 212406.12712391012,
+  "dv_max": 21588.842685751133
+}
 ```
 
 ### Volume measure and reference moments

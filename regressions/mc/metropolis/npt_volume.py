@@ -9,16 +9,12 @@ import atomiverse as av
 import molpy
 import numpy as np
 
-PIN = json.loads(
-    next(
-        line
-        for line in Path(__file__)
-        .with_name("REFERENCE.md")
-        .read_text(encoding="utf-8")
-        .splitlines()
-        if line.startswith('{"reference": "Frenkel & Smit')
-    )
-)
+archive = Path(__file__).with_name("REFERENCE.md").read_text(encoding="utf-8")
+section = archive.partition("## Reference — NPT ")[2].partition("\n## ")[0]
+PIN = json.loads(section.partition("```json")[2].partition("```")[0])
+if PIN.get("reference") != "Frenkel & Smit 2e section 5.4, McQuarrie 12-30":
+    raise ValueError("unexpected NPT reference in REFERENCE.md")
+
 N = PIN["N"]
 MEAN = PIN["mean"]
 BATCHES = 40
