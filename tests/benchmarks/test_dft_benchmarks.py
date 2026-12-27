@@ -166,6 +166,11 @@ def test_spherical_gga_family(spec, task, xc, ingredients):
     expected = [("water", 0, 0)]
     if spec is UKS:
         expected = [("h2_plus", 1, 1), ("o2_triplet", 0, 2)]
+        if xc == "PBEsol":
+            expected.append(("water7_oh", 0, 1))
+            chain = item.systems[-1]
+            assert chain.atomic_numbers == [8, 1, 1] * 7 + [8, 1]
+            assert len(chain.positions_angstrom) == 23
     elif task == "forces":
         expected.append(("water_asymmetric", 0, 0))
     assert [(s.id, s.charge, s.spin) for s in item.systems] == expected
