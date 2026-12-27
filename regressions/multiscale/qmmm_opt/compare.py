@@ -41,6 +41,6 @@ if __name__ == "__main__":
         check(
             row,
             params if final or "budget" in snapshot else deck | snapshot,
-            1,
+            0,
             raw if final else None,
         )
