@@ -87,8 +87,6 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     const int charge;
     /// @brief Density residual Frobenius tolerance [dimensionless].
     const double tol;
-    /// @brief Optional tighter occupied-virtual gradient limit [Ha]. Zero disables it.
-    double conv_tol_grad = 0;
     /// @brief Maximum SCF iterations [dimensionless].
     const int max_iter;
     /// @brief Virtual-orbital level shift λ [Hartree], both spins (0 = off).
@@ -181,9 +179,6 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
                 "nested energy is on the parent Frame");
         return energy_ha_;
     }
-    /// @brief Spin expectation after standalone run or forces.
-    /// @return Total spin squared in units of hbar squared.
-    double spin_square() const;
     /// @brief SCF iterations of the most recent solve.
     int iterations() const { return iterations_; }
     /// @brief True when the last force assembly used `launch_uhf_forces_sp`.
