@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -83,14 +84,18 @@ TEST(DFTB0, ForcesFactorizeForSeparatedDimers) {
         frame.span(kAtom_y)[i] = 20.0 * (i / 2);
         frame.span(kAtom_z)[i] = 0;
     }
-    method.forces(frame);
+    const auto check_dimers = [&] {
+        method.forces(frame);
+        for (int i = 0; i < 2 * count; ++i) {
+            EXPECT_NEAR(frame.span(kAtom_fx)[i], pair.span(kAtom_fx)[i % 2],
+                        1e-10);
+            EXPECT_NEAR(frame.span(kAtom_fy)[i], 0, 1e-10);
+            EXPECT_NEAR(frame.span(kAtom_fz)[i], 0, 1e-10);
+            EXPECT_NEAR(frame.span(kAtom_charge)[i], 0, 1e-10);
+        }
+    };
+    check_dimers();
     // Move one bond across the density tile boundary in the same workspace.
     std::swap(frame.span(kAtom_y)[1], frame.span(kAtom_y)[2 * count - 1]);
-    method.forces(frame);
-    for (int i = 0; i < 2 * count; ++i) {
-        EXPECT_NEAR(frame.span(kAtom_fx)[i], pair.span(kAtom_fx)[i % 2], 1e-10);
-        EXPECT_NEAR(frame.span(kAtom_fy)[i], 0, 1e-10);
-        EXPECT_NEAR(frame.span(kAtom_fz)[i], 0, 1e-10);
-        EXPECT_NEAR(frame.span(kAtom_charge)[i], 0, 1e-10);
-    }
+    check_dimers();
 }
