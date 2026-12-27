@@ -9,6 +9,7 @@ skip_module_unless("ATV_BUILD_MD")
 
 from atomiverse import Evaluate
 from atomiverse.md import MD, FixWallMorse
+from atomiverse.md.integrator import VelocityVerlet
 
 
 def test_constructor():
@@ -29,6 +30,7 @@ def test_set_evaluator_retains_each_face(driver_type, argon_frame):
     driver.set_evaluator(FixWallMorse(1, -1, -1, 1, 1, 2, 3))
     gc.collect()
     if driver_type is MD:
+        driver.set_integrator(VelocityVerlet(0.001))
         driver.run(argon_frame, 0)
     else:
         driver.run(argon_frame)
