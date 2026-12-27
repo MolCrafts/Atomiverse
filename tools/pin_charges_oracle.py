@@ -208,7 +208,7 @@ def main():
     oh = scf.UHF(gto.M(atom="O 0 0 0; H 0 0 0.96966", basis="sto-3g",
                        cart=True, unit="Angstrom", spin=1))
     auh = scf.RHF(gto.M(atom="Au 0 0 0; H 0 0 1.524", basis="def2-svp",
-                        ecp={"Au": "def2-ecp"}, unit="Angstrom"))
+                        ecp={"Au": "def2-svp"}, unit="Angstrom"))
     for method in (*water, oh, auh):
         method.conv_tol = mf.conv_tol
         method.kernel()
