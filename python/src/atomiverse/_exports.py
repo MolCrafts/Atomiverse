@@ -92,6 +92,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "GthPseudopotential": ("atomiverse.pw", "GthPseudopotential", "cpu::pw::GthPseudopotential"),
     "Hessian": ("atomiverse.vibration", "Hessian", "cpu::vib::Hessian"),
     "HessianResult": ("atomiverse.vibration", "HessianResult", "cpu::vib::HessianResult"),
+    "HRemd": ("atomiverse.path", "HRemd", "cpu::path::HRemd", "md"),
     "ImproperClass2": ("atomiverse.potentials.improper", "Class2", "cpu::ImproperClass2", "class2"),
     "ImproperClass2Coeff": ("atomiverse.potentials.improper", "Class2Coeff", "ATV::ImproperClass2Coeff", "class2"),
     "ImproperCvff": ("atomiverse.potentials.improper", "Cvff", "cpu::ImproperCvff"),

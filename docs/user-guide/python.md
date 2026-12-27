@@ -2489,6 +2489,52 @@ argument optional and already at its C++ default:
 | Temperature | K |
 | Force | eV/Å |
 
+## Hamiltonian replica exchange
+
+`atomiverse.HRemd` runs a ladder of harmonic springs at one temperature.
+It is the same class as `atomiverse.path.HRemd` and requires both the MD and path modules.
+Each replica has just one potential, `0.5 * lambda * (r - center)**2`.
+The minimum-image distance `r` joins two atoms identified by distinct tags.
+Provide a finite positive `atoms.mass` for every atom, including those outside
+the selected pair. If a tag or mass is missing, correct the Frame and retry
+the first call on the same ladder.
+Supply at least two positive spring constants with different adjacent values.
+In `metal` units the center is in Å, stiffnesses in eV/Å², temperature in K
+and both the timestep and CSVR coupling time in ps.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import HRemd
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([73, 11], dtype=np.int32))
+atoms.insert("mass", np.full(2, 39.948))
+atoms.insert("x", np.array([0.0, 4.0]))
+for axis in "yz":
+    atoms.insert(axis, np.zeros(2))
+frame["atoms"] = atoms
+
+ladder = HRemd(73, 11, center=4.0, lambdas=[1.0, 4.0, 16.0],
+               temperature=300.0, dt=0.001, steps_per_exchange=800,
+               seed=11, thermostat_tau=0.1, units="metal")
+ladder.run(frame, n_exchanges=2)
+print(ladder.exchange_accepts(), ladder.exchange_attempts(), frame.meta["energy"])
+```
+
+Each call starts with even pairs such as (0, 1) and (2, 3), then alternates
+with odd pairs such as (1, 2). Counters accumulate across calls. The Frame receives
+slot zero's coordinates in input tag order and its potential energy under
+`lambdas[0]`, including after a swap. The virial describes the final coordinates.
+The kinetic energy and kinetic tensor use the final velocities after CSVR,
+even when slot zero rejects a swap or sits out the last round.
+The bath keeps its accumulated heat, so `conserved` equals `energy + kinetic + thermostat_energy`.
+Replica velocities stay internal.
+Continue on that unchanged Frame or construct a new ladder for new inputs.
+
 ## Free and trapped ring polymers
 
 Build the `path` and `md` modules together. Each atom describes one independent

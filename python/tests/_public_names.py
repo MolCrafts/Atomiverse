@@ -93,6 +93,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "GpwResult": ("atomiverse.gpw", "GpwResult"),
     "Hessian": ("atomiverse.vibration", "Hessian"),
     "HessianResult": ("atomiverse.vibration", "HessianResult"),
+    "HRemd": ("atomiverse.path", "HRemd", "ATV_BUILD_MD"),
     "ImproperClass2": ("atomiverse.potentials.improper", "Class2", "ATV_BUILD_CLASS2"),
     "ImproperClass2Coeff": ("atomiverse.potentials.improper", "Class2Coeff", "ATV_BUILD_CLASS2"),
     "ImproperCvff": ("atomiverse.potentials.improper", "Cvff"),
