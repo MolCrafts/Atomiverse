@@ -683,6 +683,15 @@ void bind_potentials(nb::module_& m) {
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"),
              nb::arg("delta"));
 
+    nb::class_<cpu::BondMorse, cpu::Component>(
+        m, "BondMorse",
+        "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
+        "positive D0 [energy], alpha [inverse length] and r0 [length] per "
+        "zero-based bond type in run units. At overlap the force is zero.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>>(),
+             nb::arg("D0"), nb::arg("alpha"), nb::arg("r0"));
+
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",
         "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"

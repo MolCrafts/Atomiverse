@@ -26,6 +26,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "BondFene": ("atomiverse.potentials.bond", "Fene", "cpu::BondFene"),
     "BondFeneExpand": ("atomiverse.potentials.bond", "FeneExpand", "cpu::BondFeneExpand"),
     "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic", "cpu::BondHarmonic"),
+    "BondMorse": ("atomiverse.potentials.bond", "Morse", "cpu::BondMorse"),
     "Brownian": ("atomiverse.md.integrator", "Brownian", "cpu::md::Brownian"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove", "cpu::mc::CBMCMove"),
     "CG": ("atomiverse.minimizer", "CG", "cpu::minimizer::CG"),

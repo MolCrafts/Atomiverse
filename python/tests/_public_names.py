@@ -28,6 +28,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "BondFene": ("atomiverse.potentials.bond", "Fene"),
     "BondFeneExpand": ("atomiverse.potentials.bond", "FeneExpand"),
     "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic"),
+    "BondMorse": ("atomiverse.potentials.bond", "Morse"),
     "Brownian": ("atomiverse.md.integrator", "Brownian"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove"),
     "CG": ("atomiverse.minimizer", "CG"),
