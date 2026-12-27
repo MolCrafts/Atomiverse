@@ -56,12 +56,15 @@ together. Separate RATTLE observers must constrain disjoint sets of atoms.
 A nonfinite position or velocity residual fails the projection, even if
 every other constraint is within tolerance.
 
-For an open chain, register the bond type once as in the example below.
-The edges may appear in any order and either orientation. For four or more
-edges the direct chain solver projects all velocities together, then checks
-every bond against `tolerance`. Allow at least two iterations for a correction
-and its check. Position corrections still use iterative sweeps and may need
-a larger budget. A closing edge or a branch prevents the chain solve.
+For an open chain, register each bond type once. Bonds may appear in any
+order and either orientation. Choose `max_iter` for both projection stages.
+Position corrections use iterative sweeps on both backends.
+
+On CPU, the direct solver projects velocities together for an open chain
+of four or more bonds. Allow at least two iterations for one correction
+and a check of every bond against `tolerance`. A branch or closing bond
+rules out this solve. On CUDA, long chains use iterative velocity sweeps
+and may need more iterations. See the [SHAKE / RATTLE roadmap entry](../../roadmap/molecular-dynamics.md#3-constraints-and-virtual-sites).
 
 This example starts an unequal-mass dimer with a slightly stretched bond
 and a radial velocity. With a complete frame on one CPU rank or one GPU, the first
