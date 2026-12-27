@@ -151,7 +151,7 @@ void bind_cuda_scf(nb::module_& m) {
         m, "CudaRHF",
         "Restricted Hartree-Fock on CUDA 12.4+. The final unshifted "
         "check counts toward max_iter. level_shift is in Hartree. "
-        "unsupported device envelopes throw.");
+        "Unsupported device envelopes throw.");
     rhf.def(
         "__init__",
         [](CudaHfHandle<RHF>* self, const std::string& basis, int charge,

@@ -247,9 +247,13 @@ Constructors
     from ``rhf.energy()`` in Hartree. The Frame retains the RHF energy
     in its own units.
 
-``CudaRHF`` / ``CudaUHF`` take the same constructor arguments as ``RHF`` /
-``UHF``. They forward the existing public CUDA methods; unsupported basis,
-element or force envelopes raise without a CPU fallback. ``run`` computes
+``CudaRHF(basis, charge=0, tol=1e-9, max_iter=100, level_shift=0.0)``
+requires CUDA 12.4 or later. The optional shift is in Hartree. The initial
+cycle and final unshifted check both count toward ``max_iter``. Read
+``iterations()`` for the completed count even after budget exhaustion.
+
+For both ``CudaRHF`` and ``CudaUHF``, unsupported basis, element or force
+envelopes raise without a CPU fallback. ``run`` computes
 energy only, ``forces`` explicitly computes analytic forces, and both complete
 ``cudaDeviceSynchronize`` before returning. CUDA nonconvergence raises and
 does not publish the failed candidate to the supplied Frame.
