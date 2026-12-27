@@ -96,3 +96,13 @@ in O(N) time and storage for N atoms. Matching geometry, species, cell
 and solver settings let derivative requests use the accepted workspace
 and extract final bands lazily. Changing even one grid axis invalidates
 that match. Explicit runs and nested evaluations still execute the SCF.
+
+Within each Davidson solve the nonlocal operator is constant. The solver
+packs P magnetic projector components as columns of B once for each
+k point. For a block of C orbitals Ψ it forms B†Ψ, scales each row by
+its signed coupling D, and adds B D B†Ψ to HΨ. This sums the original
+rank-one contributions in two matrix products, with O(G P C) work and
+O(G P + P C) scratch for G plane waves. Reflection-symmetric real Bloch
+functions use the real inner product of interleaved components. General
+complex states use the Hermitian inner product. The independent residual
+check still applies each projector separately.

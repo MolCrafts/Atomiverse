@@ -228,17 +228,19 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors) {
         AtomicOrbitals orbitals(3);
         for (auto& atom : orbitals)
             atom.push_back({0, xt::ones<AccReal>({ng})});
-        KBProjectors projectors(1);
-        projectors[0].push_back({0, .3, {}, xt::zeros<Complex>({1, ng})});
+        KBProjectors projectors(2);
+        projectors[0].push_back({0, .4, {}, xt::zeros<Complex>({1, ng})});
+        projectors[1].push_back({0, -.1, {}, xt::zeros<Complex>({1, ng})});
         ws.bind({modes, projectors, orbitals});
         DavidsonSolver solver(3, 1e-11, 8);
         solver.prepare(ws);
         for (int variant = 0; variant < 3; ++variant) {
             SCOPED_TRACE(variant);
-            // The final projector singles out one of a conjugate pair.
+            // The final variant singles out one of a conjugate pair.
             // It breaks time reversal even though the sphere is closed.
             const double shift = variant == 2 ? .3 : 0.;
-            projectors[0][0].beta_G(0, 0) = variant == 2 ? 1. : 0.;
+            for (auto& atom : projectors)
+                atom[0].beta_G(0, 0) = variant == 2 ? 1. : 0.;
             const double amplitude = variant == 0 ? 0. : .4;
             for (int x = 0; x < 8; ++x)
                 ws.V_eff_r[x] =
