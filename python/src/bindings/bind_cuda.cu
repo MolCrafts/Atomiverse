@@ -11,6 +11,7 @@
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "respa_schedule.h"
+#include "units_binding.h"
 // The NDDO solvers are one client of the CUDA drivers, not their gate: a
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
@@ -88,7 +89,6 @@
 #include "atomiverse/cuda/record/pressure_series.cuh"
 #include "radial_setters.h"
 #include "torsion_setters.h"
-#include "units_binding.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
 #endif

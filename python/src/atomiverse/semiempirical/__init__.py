@@ -51,6 +51,7 @@ from .gasteiger import GasteigerCharges
 
 require_domain(__name__, "am1")
 
+
 def GFN1(
     charge: int = 0, multiplicity: int = 1, electronic_temperature: float = 0,
     *, device: str = "cpu",
