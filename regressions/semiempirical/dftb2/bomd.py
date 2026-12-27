@@ -27,6 +27,7 @@ class WaterMD:
     def __init__(self, positions, dt_fs):
         n = len(positions) // 3
         self.frame = molpy.Frame()
+        self.frame.box = molpy.Box.cube(float(np.ptp(positions) + 20))
         self.frame.meta["units_style"] = "metal"
         atoms = molpy.Block()
         for axis, x, v in zip("xyz", positions.T, VELOCITY.T):
