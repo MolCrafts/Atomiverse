@@ -545,9 +545,10 @@ class TestPwSpinPolarized:
     """One unpaired electron: the open-shell guard must be reachable from
     Python, not just from C++."""
 
-    def test_lsda_mp1_signed_minority_free_energy(self) -> None:
+    @pytest.mark.parametrize("model", ["LSDA", "PBE"])
+    def test_mp1_signed_minority_free_energy(self, model: str) -> None:
         case = (Path(__file__).resolve().parents[2] / "regressions/pw/empty-spin"
-                / "pins/lsda-mp-atom-mesh-0.04")
+                / f"pins/{model.lower()}-mp-atom-mesh-0.04")
         pin = json.loads((case / "pin.json").read_text())
         frame = _h_atom_frame()
         for axis, value in zip("xyz", (1.2, 1.1, 1.0)):
@@ -555,7 +556,7 @@ class TestPwSpinPolarized:
         frame.box = molpy.Box(molpy.core.Cell.matrix(
             [[4.21, .3, .2], [0., 4., .1], [0., 0., 3.8]]
         ))
-        pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=6, k_mesh=2, xc="LSDA")
+        pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=6, k_mesh=2, xc=model)
         pw.spin_polarized = True
         pw.multiplicity = 2
         pw.smearing = "methfessel_paxton"
