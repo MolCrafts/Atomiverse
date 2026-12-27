@@ -848,6 +848,8 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp
+        src/cpu/scf/rt_td.cpp
+        src/cpu/scf/internal/rt_propagator.cpp
         src/cpu/scf/cisd.cpp
         src/cpu/scf/adc.cpp
         src/cpu/scf/g0w0.cpp
@@ -927,6 +929,8 @@ if(ATV_BUILD_HF)
         target_sources(atomiverse PRIVATE
             src/cuda/observe/hirshfeld.cu
             src/cuda/scf/rhf.cu
+            src/cuda/scf/rt_td.cu
+            src/cuda/scf/rt_moments.cu
             src/cuda/observe/esp_charges.cu
             src/cuda/scf/rks.cu
             src/cuda/scf/lsda_grid.cu
