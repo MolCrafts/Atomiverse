@@ -5,7 +5,7 @@ separation ``r``; the total is the sum over all pairs. Every style here is
 *truncated* at a cutoff ``r_c`` [length] — pairs farther apart are skipped — which
 is what keeps the sum affordable at scale and is defensible because these
 interactions are short-ranged. ``r_c`` is an explicit constructor argument
-except for :data:`WCA`, which derives it from σ, and :data:`LJExpand`,
+except for :data:`Table`, which defaults to the last radius, :data:`WCA`, which derives it from σ, and :data:`LJExpand`,
 which adds delta to the nominal cutoff.
 
 Except for :data:`LJExpand`, whose LAMMPS shift can leave a jump,

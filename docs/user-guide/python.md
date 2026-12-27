@@ -2296,14 +2296,14 @@ combined load before SHAKE or RATTLE, even at zero steps. See the
 Unsupported components passed to `sim.on(phase).add(...)` raise `TypeError`.
 
 The `set_evaluator` slot is plural, so a force field is several calls. Install a
-`NeighborList` covering the largest cutoff for `PairLJCut`, `PairMieCut`
+`NeighborList` covering the largest cutoff for `PairLJCut`, `PairMieCut`, `PairTable`
 and the real-space electrostatic styles. A bonded style reads the matching topology
 block of the frame (`bonds`, `angles`, `dihedrals`, `impropers`) and indexes
 its parameters by that block's `type_id`.
 
 Every pair style is truncated at a cutoff `r_c` [Å] — pairs farther apart are
-skipped — and `r_c` is an explicit argument everywhere except `PairWCA`, which
-derives it from `sigma`. "**Shifted at the cutoff**" in the table below means the
+skipped — and `r_c` is an explicit argument everywhere except for `PairWCA` (derived
+from `sigma`) and `PairTable` (defaults to the last radius). "**Shifted at the cutoff**" in the table below means the
 style subtracts the constant `U(r_c)` from every pair energy it does count, so
 the energy reaches zero *continuously* at `r_c` rather than jumping there. A
 constant has zero derivative, so this leaves the force untouched — the force
@@ -2334,6 +2334,7 @@ own.
 | `set_evaluator` | `CoulLong(alpha, cutoff)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
 | `set_evaluator` | `PairMieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
+| `set_evaluator` | `PairTable(radii, energy, force, length)` | [Linear pair tables](#linear-pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `PairMorse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
 | `set_evaluator` | `PairBuck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
 | `set_evaluator` | `PairBorn(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
@@ -2533,6 +2534,62 @@ driver.set_evaluator(Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
 driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
+
+#### Linear pair tables
+
+Use `av.PairTable` (also `atomiverse.potentials.pair.Table`) with local
+`Evaluate` or `MD`. Supply at least two increasing positive radii, energies
+and radial forces in the run's units. Positive force means repulsion.
+The three columns must be finite and equally long. For example, evaluate
+two particles at distance 2 in reduced units.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.neighbor import NeighborList
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 6.0]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 4.0))
+frame["atoms"] = atoms
+
+pair = av.PairTable([1, 3], [1, 9], [2, 12], length=2)
+driver = av.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])  # 4.0 and [-5.5, 5.5]
+```
+
+`length` is the number of internal nodes (at least two), equally spaced
+in squared distance. Energy and force divided by radius are interpolated
+independently on that grid. For LAMMPS R tables supply evenly spaced
+radii. Set `rsq=True` for RSQ tables to regenerate radii from the endpoints.
+An RSQ table with matching length and full range uses the columns directly.
+Otherwise clamped cubic splines in radius resample both columns. Endpoint
+energy slopes are minus the supplied radial forces. Optional
+`fprime=(left, right)` gives force slopes in energy per length squared.
+Omit it to use the two endpoint secants.
+
+An active pair below the first radius raises an error. The optional
+`cutoff` must exceed the first radius and cannot exceed the last.
+Pairs at or beyond it contribute zero. Pass `special=(0, 0, 0.5)`
+to exclude 1–2 and 1–3 pairs before checking distances and halve 1–4
+contributions. Each weight is in [0, 1] and defaults to one.
+
+For typed coefficients use `av.PairTable(coeffs, length)`. Map every
+unordered pair of zero-based `atoms.type_id` values through the largest
+type exactly once to `(radii, energy, force, cutoff, fprime, rsq)`.
+Use `None` for default cutoff or slopes. There is no mixing. Cover the
+largest radius returned by `pair.cutoff` with the neighbor list.
 
 #### Mie pairs
 
