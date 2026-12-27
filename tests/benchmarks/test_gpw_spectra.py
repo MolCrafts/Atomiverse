@@ -10,6 +10,7 @@ from benchmarks.periodic.gpw_spectra import (
     classify_failures,
     deck,
     gaussian_window,
+    group_cases,
     parity,
 )
 from benchmarks.scf.hf import HARTREE_IN_EV
@@ -152,6 +153,20 @@ def test_gaussian_window_counts_half_a_peak_at_the_cutoff():
     assert gaussian_window(levels, [0.75, 0.25], grid[::2], 0)[1] == pytest.approx(
         4 * bound
     )
+
+
+def test_group_cases_separates_only_the_known_na_inputs():
+    matched = [
+        "na-tight-path",
+        "na-tight-long-path",
+        "na-tight-mesh",
+        "na-fine-mesh",
+        "si-changed",
+    ]
+    known = ["na-mesh", "na-path", "na-long-path", "na-fine-path"]
+    cases = known + matched
+    assert group_cases(cases, "matched") == matched
+    assert group_cases(cases, "na-discrepancies") == known
 
 
 def test_classify_failures_keeps_historical_na_errors_fatal():

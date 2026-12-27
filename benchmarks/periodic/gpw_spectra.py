@@ -340,17 +340,32 @@ def check(case, records, pin):
     }
 
 
+# These inputs reproduce gpw-na-coarse-spectrum. Partition by input before
+# running either client so unexpected results cannot change group membership.
+NA_DISCREPANCIES = {
+    "na-mesh": {"energy", "levels"},
+    "na-path": {"energy", "levels"},
+    "na-long-path": {"energy", "levels"},
+    "na-fine-path": {"levels"},
+}
+
+
+def group_cases(cases, group):
+    """Keep the pin order and separate the known Na inputs before comparison."""
+    return [
+        name
+        for name in cases
+        if (name in NA_DISCREPANCIES) == (group == "na-discrepancies")
+    ]
+
+
 def classify_failures(case, report):
     """Label historical misses and apply the finite-window Si policy."""
-    historical = {
-        "na-mesh": {"energy", "levels"},
-        "na-path": {"energy", "levels"},
-        "na-long-path": {"energy", "levels"},
-        "na-fine-path": {"levels"},
-        "si-changed": {"integral"},
-    }
     failures = set(report["failures"])
-    report["historical_failures"] = sorted(historical.get(case, set()) & failures)
+    historical = (
+        {"integral"} if case == "si-changed" else NA_DISCREPANCIES.get(case, set())
+    )
+    report["historical_failures"] = sorted(historical & failures)
     if case == "si-changed":
         failures.discard("integral")
     report["matched_failures"] = sorted(failures)
@@ -383,7 +398,18 @@ if __name__ == "__main__":
     parser.add_argument(
         "--cpu-records", type=Path, help="CPU JSON lines for FP64 parity"
     )
+    parser.add_argument(
+        "--group",
+        choices=("matched", "na-discrepancies"),
+        help="Run a fixed subset of the decks with the same checks as the full run",
+    )
     args = parser.parse_args()
+    if args.group:
+        if args.cases:
+            parser.error("Choose either --group or individual case names")
+        args.cases = group_cases(cases, args.group)
+        if not args.cases:
+            parser.error("No cases in the requested group")
     participant = run
     if str(args.binary) == "python":
         if args.backend != "cpu":

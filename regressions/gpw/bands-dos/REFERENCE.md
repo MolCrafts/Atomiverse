@@ -552,6 +552,19 @@ the native client. Both clients emit one JSON record per case. The raw
 the discrepancies below. `si-archive-*` and `uks-archive-*` retain the archived
 transverse length of 5.43/√2 Å. Matched Si cases use exactly 3.83959 Å.
 
+To check the matched inputs separately, run both clients with the same group.
+
+```sh
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft --group matched > matched.jsonl
+python3 -m benchmarks.periodic.gpw_spectra python --group matched --cpu-records matched.jsonl
+```
+
+Repeat with `--group na-discrepancies` for `na-mesh`, `na-path`,
+`na-long-path` and `na-fine-path`. Each command still fails on any missed
+Na gate. Group membership depends only on the input name. The matched group
+includes the tight Na paths and mesh, the fine Na mesh and the 3:1 Si mesh.
+Omitting the group and case names runs every input.
+
 ### Observable and gates
 
 Quickstep's `qs_band_structure.F` (`do_calculate_band_structure`,
