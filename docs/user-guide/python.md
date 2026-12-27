@@ -1033,8 +1033,9 @@ forces = rhf.forces(frame)            # (N, 3) numpy array [eV/Å]
 fz = np.asarray(frame["atoms"]["fz"]) # same values written back to the frame
 ```
 
-The constructor fixes `basis`, `charge`, the α/β counts and `xc` where applicable.
-You can change `tol` and `max_iter` between runs.
+Set `tol` and `max_iter` when you construct the method. Both properties are
+read-only. To change either value, construct a new instance with the same
+basis, charge, spin counts and functional where applicable.
 
 | Method | Signature |
 | --- | --- |
@@ -1044,11 +1045,14 @@ You can change `tol` and `max_iter` between runs.
 | `UKS` | `UKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)` |
 | `ROKS` | `ROKS(basis, n_alpha, n_beta, xc="LSDA", charge=0, tol=1e-8, max_iter=100)` |
 
-`basis` is one of `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`, `def2-SVP`,
-`def2-TZVP`, `aug-cc-pVDZ`; `xc` is one of `LSDA`, `PBE`, `PBEsol`,
-`RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`, `B3LYP`, `PBE0`, `B2PLYP`. An
-unsupported name raises `ValueError` listing the supported ones — there is
-no fallback basis or functional.
+Examples of `basis` names include `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`,
+`def2-SVP`, `def2-TZVP` and `aug-cc-pVDZ`.
+
+The `ROKS`, `RKS` and `UKS` constructors accept these `xc` names.
+`LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`,
+`B3LYP`, `PBE0`, `B2PLYP`, `CAMB3LYP` and `PADE`. Only `RKS` and `UKS` also
+accept `PW86PBE` and `WB97M`. An unsupported basis or functional name raises
+`ValueError` with the list of accepted names.
 
 For original PW86 exchange with PBE correlation, select
 `RKS("STO-3G", xc="PW86PBE")` or, for triplet oxygen,
