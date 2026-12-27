@@ -665,3 +665,40 @@ TEST(KDiis, StepKeepsResidualMetricNonnegativeForSignedWeights) {
     for (const auto& h : mixed)
         EXPECT_NEAR(h(0, 0).real(), 1.0, 1e-14);
 }
+
+TEST(Kpoints, OccupiedDensityKRetainsConjugatePhaseAcrossEmptyBands) {
+    CplxMatrix c = {{1., 5., 2.}, {0., 9., 1.}};
+    c(1, 0) = Cplx(0, 1);
+    const std::array occ{2., 1e-14, .5};
+    const auto p = ATV::cpu::gpw::internal::occupied_density_k(c, occ);
+    EXPECT_EQ(p(0, 0), Cplx(4, 0));
+    EXPECT_EQ(p(1, 1), Cplx(2.5, 0));
+    EXPECT_EQ(p(0, 1), Cplx(1, -2));
+    EXPECT_EQ(p(1, 0), Cplx(1, 2));
+}
+
+TEST(Kpoints, ForEachKPropagatesFirstLocalFailureInMeshOrder) {
+    std::array<int, 5> visited{};
+    EXPECT_THROW(ATV::cpu::gpw::internal::for_each_k(
+                     1, 5, 2,
+                     [&](int ik) {
+                         visited[ik] = 1;
+                         if (ik == 1)
+                             throw std::invalid_argument("first");
+                         throw std::runtime_error("later");
+                     }),
+                 std::invalid_argument);
+    EXPECT_EQ(visited, (std::array{0, 1, 0, 1, 0}));
+}
+
+TEST(KDiis, StepEvictsOldestResidualBeforeReusingLocalProducts) {
+    KDiis diis(2, {1.});
+    const CplxMatrix a = {{2., 0.}, {0., 0.}};
+    const CplxMatrix b = {{0., 0.}, {0., 1.}};
+    const CplxMatrix c = {{3., 0.}, {0., 0.}};
+    diis.step({a}, {a});
+    diis.step({b}, {b});
+    const auto out = diis.step({c}, {c});
+    EXPECT_NEAR(out[0](0, 0).real(), .3, 1e-14);
+    EXPECT_NEAR(out[0](1, 1).real(), .9, 1e-14);
+}

@@ -30,6 +30,7 @@
 
 #include <array>
 #include <complex>
+#include <exception>
 #include <functional>
 #include <map>
 #include <span>
@@ -48,6 +49,26 @@ namespace internal {
 
 /// @brief Complex dense matrix (row-major), the k-space sibling of RealMatrix.
 using CplxMatrix = xt::xtensor<std::complex<double>, 2>;
+
+/// Run independent local Bloch operations and propagate failures in mesh order.
+template <class Op>
+void for_each_k(int first, int nk, int stride, Op op) {
+    std::vector<std::exception_ptr> errors(nk);
+#pragma omp parallel for schedule(static)
+    for (int ik = first; ik < nk; ik += stride) {
+        try {
+            op(ik);
+        } catch (...) {
+            errors[ik] = std::current_exception();
+        }
+    }
+    for (const auto& error : errors)
+        if (error)
+            std::rethrow_exception(error);
+}
+
+/// Bloch density C diag(f) C† for the supplied occupied or fractional bands.
+CplxMatrix occupied_density_k(const CplxMatrix& C, std::span<const double> occ);
 
 /// @brief One sampled k-point: fractional coordinates and quadrature weight.
 struct KPoint {
@@ -327,6 +348,7 @@ class KDiis {
     Reducer sum_;
     std::vector<std::vector<CplxMatrix>> h_hist_;
     std::vector<std::vector<CplxMatrix>> e_hist_;
+    std::vector<std::vector<double>> local_gram_;
 };
 
 } // namespace internal

@@ -1128,26 +1128,9 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     };
 
     // Density from band occupations f_b ∈ [0, 2] (closed-shell band form).
-    auto density_from_occ = [&](const CplxMatrix& C,
-                                const std::vector<double>& occ) {
-        const int m = static_cast<int>(C.shape(1));
-        CplxMatrix P = xt::zeros<Cplx>({nb, nb});
-        const int nfill = std::min(m, static_cast<int>(occ.size()));
-        for (int o = 0; o < nfill; ++o) {
-            const double fo = occ[static_cast<std::size_t>(o)];
-            if (!(fo > 1e-14))
-                continue;
-            for (int i = 0; i < nb; ++i) {
-                const Cplx ci = fo * C(i, o);
-                for (int j = 0; j < nb; ++j)
-                    P(i, j) += ci * std::conj(C(j, o));
-            }
-        }
-        return P;
-    };
     auto density_from_fixed = [&](const CplxMatrix& C, int n_occ) {
         std::vector<double> occ(static_cast<std::size_t>(n_occ), 2.0);
-        return density_from_occ(C, occ);
+        return internal::occupied_density_k(C, occ);
     };
 
     // Solve μ from the full (k,band) spectrum; return per-k band occupations.
@@ -1207,7 +1190,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     // budget-capped SGCP corrector from H0 would give garbage forces). The
     // smear path re-expands Cocc_k from H0 below, but the evaluator exposes
     // no smearing, so the SGCP corrector never reaches it.
-    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
+    internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
         const CplxMatrix H0k = T_k[static_cast<std::size_t>(ik)]
                                + Vnl_k[static_cast<std::size_t>(ik)];
         auto [eps0, C0k] =
@@ -1254,7 +1237,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
             P_k[static_cast<std::size_t>(ik)] =
                 density_from_fixed(C0k, cfg.n_occ);
         }
-    }
+    });
 
     auto ctrace = [&](const CplxMatrix& P, const CplxMatrix& M) {
         double s = 0.0;
@@ -1447,8 +1430,9 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                         + static_cast<std::size_t>(o)] = C(mu, o);
             res.C_occ_k[static_cast<std::size_t>(ik)] = std::move(occ);
             if (use_smear) {
-                res.P_k[static_cast<std::size_t>(ik)] = density_from_occ(
-                    C, occ_store[static_cast<std::size_t>(ik)]);
+                res.P_k[static_cast<std::size_t>(ik)] =
+                    internal::occupied_density_k(
+                        C, occ_store[static_cast<std::size_t>(ik)]);
             } else {
                 // XL-BOMD payload: P_k from final MOs (occ = 2) so the
                 // auxiliary tracks the SCF fixed point, not mixed DIIS dens.
@@ -1722,7 +1706,8 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         }
         auto dens_from_cocc = [&](const CplxMatrix& C, int ik) {
             if (use_smear)
-                return density_from_occ(C, occ_k[static_cast<std::size_t>(ik)]);
+                return internal::occupied_density_k(
+                    C, occ_k[static_cast<std::size_t>(ik)]);
             return density_from_fixed(C, cfg.n_occ);
         };
         // Subspace-canonicalize C† H C → (ε, U), C ← C U; fill metallic f.
@@ -2113,16 +2098,18 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 res.e_total = e_total;
                 // k-resolved commutator residual (local k).
                 err_norm = 0.0;
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                    const CplxMatrix e = internal::k_diis_error(
-                        H_k[static_cast<std::size_t>(ik)],
-                        P_k[static_cast<std::size_t>(ik)],
-                        S_k[static_cast<std::size_t>(ik)],
-                        orth[static_cast<std::size_t>(ik)].X);
-                    for (const Cplx v : e)
+                internal::for_each_k(
+                    layout.rank, nk, layout.nprocs, [&](int ik) {
+                        auto e = internal::k_diis_error(
+                            H_k[static_cast<std::size_t>(ik)],
+                            P_k[static_cast<std::size_t>(ik)],
+                            S_k[static_cast<std::size_t>(ik)],
+                            orth[static_cast<std::size_t>(ik)].X);
+                        (*err_k)[ik] = std::move(e);
+                    });
+                for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
+                    for (const Cplx v : (*err_k)[ik])
                         err_norm = std::max(err_norm, std::abs(v));
-                    (*err_k)[static_cast<std::size_t>(ik)] = e;
-                }
 #ifdef ATV_HAS_MPI
                 if (layout.active) {
                     double global_err = err_norm;
@@ -2167,13 +2154,16 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                     H_k = diis.step(H_k, *err_k);
             };
             DiagonalizeStage::Op diag_op = [&, evals_k, C_k_local]() {
-                for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                    auto [eps, C] = internal::diagonalize_k(
-                        H_k[static_cast<std::size_t>(ik)],
-                        orth[static_cast<std::size_t>(ik)]);
-                    (*evals_k)[static_cast<std::size_t>(ik)] = std::move(eps);
-                    (*C_k_local)[static_cast<std::size_t>(ik)] = std::move(C);
-                }
+                internal::for_each_k(
+                    layout.rank, nk, layout.nprocs, [&](int ik) {
+                        auto [eps, C] = internal::diagonalize_k(
+                            H_k[static_cast<std::size_t>(ik)],
+                            orth[static_cast<std::size_t>(ik)]);
+                        (*evals_k)[static_cast<std::size_t>(ik)] =
+                            std::move(eps);
+                        (*C_k_local)[static_cast<std::size_t>(ik)] =
+                            std::move(C);
+                    });
 #ifdef ATV_HAS_MPI
                 if (layout.active && use_smear) {
                     std::vector<double> pack(static_cast<std::size_t>(nk * nb),
@@ -2225,19 +2215,23 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 if (use_smear) {
                     auto occ_k = fill_metallic(*evals_k, last_mu, last_n_elec,
                                                last_entropy);
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                        mix_density(
-                            ik, density_from_occ(
+                    internal::for_each_k(
+                        layout.rank, nk, layout.nprocs, [&](int ik) {
+                            mix_density(
+                                ik,
+                                internal::occupied_density_k(
                                     (*C_k_local)[static_cast<std::size_t>(ik)],
                                     occ_k[static_cast<std::size_t>(ik)]));
-                    }
+                        });
                 } else {
-                    for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
-                        mix_density(
-                            ik, density_from_fixed(
+                    internal::for_each_k(
+                        layout.rank, nk, layout.nprocs, [&](int ik) {
+                            mix_density(
+                                ik,
+                                density_from_fixed(
                                     (*C_k_local)[static_cast<std::size_t>(ik)],
                                     cfg.n_occ));
-                    }
+                        });
                 }
             };
             return std::make_tuple(std::move(ks), std::move(mix_op),
@@ -2371,26 +2365,9 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                      m_min, n_need, cfg.extra_bands);
 
     // Spin density from spinor occupations f_b ∈ [0, 1] (factor 1, not 2).
-    auto density_from_occ = [&](const CplxMatrix& C,
-                                const std::vector<double>& occ) {
-        const int m = static_cast<int>(C.shape(1));
-        CplxMatrix P = xt::zeros<Cplx>({nb, nb});
-        const int nfill = std::min(m, static_cast<int>(occ.size()));
-        for (int o = 0; o < nfill; ++o) {
-            const double fo = occ[static_cast<std::size_t>(o)];
-            if (!(fo > 1e-14))
-                continue;
-            for (int i = 0; i < nb; ++i) {
-                const Cplx ci = fo * C(i, o);
-                for (int j = 0; j < nb; ++j)
-                    P(i, j) += ci * std::conj(C(j, o));
-            }
-        }
-        return P;
-    };
     auto density_spin = [&](const CplxMatrix& C, int n_occ) {
         std::vector<double> occ(static_cast<std::size_t>(n_occ), 1.0);
-        return density_from_occ(C, occ);
+        return internal::occupied_density_k(C, occ);
     };
 
     std::vector<double> weights(static_cast<std::size_t>(nk));
@@ -2667,10 +2644,12 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                           + static_cast<std::size_t>(o)] = Cb(mu, o);
             res.C_occ_k_beta[static_cast<std::size_t>(ik)] = std::move(occ_b);
             if (use_smear) {
-                res.P_k[static_cast<std::size_t>(ik)] = density_from_occ(
-                    Ca, occ_a_store[static_cast<std::size_t>(ik)]);
-                res.P_k_beta[static_cast<std::size_t>(ik)] = density_from_occ(
-                    Cb, occ_b_store[static_cast<std::size_t>(ik)]);
+                res.P_k[static_cast<std::size_t>(ik)] =
+                    internal::occupied_density_k(
+                        Ca, occ_a_store[static_cast<std::size_t>(ik)]);
+                res.P_k_beta[static_cast<std::size_t>(ik)] =
+                    internal::occupied_density_k(
+                        Cb, occ_b_store[static_cast<std::size_t>(ik)]);
             } else {
                 // XL-BOMD dual-spin payload: P_k^σ from final MOs (occ = 1).
                 res.P_k[static_cast<std::size_t>(ik)] = density_spin(Ca, n_a);
@@ -3010,7 +2989,7 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         auto dens_from_cocc = [&](const CplxMatrix& C, int n_int,
                                   const std::vector<double>& f) {
             if (use_smear)
-                return density_from_occ(C, f);
+                return internal::occupied_density_k(C, f);
             return density_spin(C, n_int);
         };
 
@@ -3821,10 +3800,10 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                     for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
                         mix_density(
                             ik,
-                            density_from_occ(
+                            internal::occupied_density_k(
                                 (*Ca_local)[static_cast<std::size_t>(ik)],
                                 occ_a[static_cast<std::size_t>(ik)]),
-                            density_from_occ(
+                            internal::occupied_density_k(
                                 (*Cb_local)[static_cast<std::size_t>(ik)],
                                 occ_b[static_cast<std::size_t>(ik)]));
                     }

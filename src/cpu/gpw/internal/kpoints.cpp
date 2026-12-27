@@ -1303,6 +1303,32 @@ natural_orbitals_k(const CplxMatrix& P_k, const CplxMatrix& S_k,
     return diagonalize_k(linalg::c_mul(S_k, linalg::c_mul(P_k, S_k)), orth);
 }
 
+CplxMatrix occupied_density_k(const CplxMatrix& C,
+                              std::span<const double> occ) {
+    const auto nb = C.shape(0);
+    const auto nfill = std::min(C.shape(1), occ.size());
+    std::size_t active = 0;
+    for (double f : occ.first(nfill))
+        if (f > 1e-14)
+            ++active;
+    if (!active)
+        return xt::zeros<Cplx>({nb, nb});
+    // Pack only contributing columns. The left factor carries the occupation
+    // once, preserving the scalar contraction's screening and phase convention.
+    CplxMatrix weighted = CplxMatrix::from_shape({nb, active});
+    CplxMatrix adjoint = CplxMatrix::from_shape({active, nb});
+    for (std::size_t i = 0; i < nb; ++i) {
+        std::size_t b = 0;
+        for (std::size_t o = 0; o < nfill; ++o) {
+            if (!(occ[o] > 1e-14))
+                continue;
+            weighted(i, b) = occ[o] * C(i, o);
+            adjoint(b++, i) = std::conj(C(i, o));
+        }
+    }
+    return linalg::c_mul(weighted, adjoint);
+}
+
 CplxMatrix k_diis_error(const CplxMatrix& H, const CplxMatrix& P,
                         const CplxMatrix& S, const CplxMatrix& X) {
     const CplxMatrix comm = linalg::c_mul(H, linalg::c_mul(P, S))
@@ -1317,36 +1343,47 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H,
     while (static_cast<int>(h_hist_.size()) > max_vectors_) {
         h_hist_.erase(h_hist_.begin());
         e_hist_.erase(e_hist_.begin());
+        local_gram_.erase(local_gram_.begin());
+        for (auto& row : local_gram_)
+            row.erase(row.begin());
     }
     const int m = static_cast<int>(h_hist_.size());
-    if (m < 2)
-        return h_hist_.back();
+    local_gram_.emplace_back(m);
 
     const int nk = static_cast<int>(H.size());
     const int dim = m + 1;
     xt::xtensor<double, 2> B = xt::zeros<double>({dim, dim});
+    // Only the newest residual has changed. Keep the rank-local triangle
+    // so the reducer still receives the same unreduced block at each step.
+    const int newest = m - 1;
+#pragma omp parallel for schedule(static)
+    for (int j = 0; j < m; ++j) {
+        double val = 0.0;
+        for (int ik = 0; ik < nk; ++ik) {
+            const CplxMatrix& ei =
+                e_hist_[newest][static_cast<std::size_t>(ik)];
+            const CplxMatrix& ej = e_hist_[static_cast<std::size_t>(j)]
+                                          [static_cast<std::size_t>(ik)];
+            // Empty (zero-size) slots are non-owned k under MPI RR —
+            // their contribution is Allreduced in from the owner rank.
+            if (ei.size() == 0 || ej.size() == 0)
+                continue;
+            double s = 0.0;
+            const std::size_t nn = ei.size();
+            const Cplx* pi = ei.data();
+            const Cplx* pj = ej.data();
+            for (std::size_t t = 0; t < nn; ++t)
+                s += (std::conj(pi[t]) * pj[t]).real();
+            val += std::abs(weights_[static_cast<std::size_t>(ik)]) * s;
+        }
+        local_gram_[newest][j] = val;
+    }
+    if (m < 2)
+        return h_hist_.back();
     for (int i = 0; i < m; ++i)
         for (int j = 0; j <= i; ++j) {
-            double val = 0.0;
-            for (int ik = 0; ik < nk; ++ik) {
-                const CplxMatrix& ei = e_hist_[static_cast<std::size_t>(i)]
-                                              [static_cast<std::size_t>(ik)];
-                const CplxMatrix& ej = e_hist_[static_cast<std::size_t>(j)]
-                                              [static_cast<std::size_t>(ik)];
-                // Empty (zero-size) slots are non-owned k under MPI RR —
-                // their contribution is Allreduced in from the owner rank.
-                if (ei.size() == 0 || ej.size() == 0)
-                    continue;
-                double s = 0.0;
-                const std::size_t nn = ei.size();
-                const Cplx* pi = ei.data();
-                const Cplx* pj = ej.data();
-                for (std::size_t t = 0; t < nn; ++t)
-                    s += (std::conj(pi[t]) * pj[t]).real();
-                val += std::abs(weights_[static_cast<std::size_t>(ik)]) * s;
-            }
-            B(i, j) = val;
-            B(j, i) = val;
+            B(i, j) = local_gram_[i][j];
+            B(j, i) = B(i, j);
         }
     // The caller owns the distribution and supplies its matching reduction.
     // Only the residual block is reduced, never the Lagrange row/column.

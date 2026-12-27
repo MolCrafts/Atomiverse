@@ -318,7 +318,7 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
     const int n_occ_min =
         uks ? std::max(method.n_alpha, method.n_beta) : method.n_occ;
 
-    for (int ik = 0; ik < nk; ++ik) {
+    internal::for_each_k(0, nk, 1, [&](int ik) {
         internal::KOrth orth(S_k[static_cast<std::size_t>(ik)],
                              method.lindep_threshold);
         auto diag_channel = [&](const std::vector<double>& v_eff,
@@ -351,7 +351,7 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
             diag_channel(veff, alpha,
                          out.eigenvalues_ha[static_cast<std::size_t>(ik)]);
         }
-    }
+    });
 
     // Gap character for fixed-occupation paths only (metallic: E_F is the pin).
     if (!use_smear) {
