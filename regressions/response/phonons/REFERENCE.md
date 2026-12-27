@@ -46,6 +46,37 @@ At ⅛ the unsigned translations 1 and 3 incorrectly cancel in the
 monatomic sum, giving the ¼ frequencies after Hermitian projection.
 The raw spring tests retain \(2\,10^{-13}\) eV/Å².
 
+### Refined finite differences
+
+The Python 3.12.3 pin also prints the diagonal blocks in eV/Å².
+For \(K=\mathrm{diag}(k_x,k_y,k_z)\), the two incident bonds give
+\(2K\) on site and \(-K\) at each periodic neighbour. All other entries vanish.
+
+| Block | xx | yy | zz |
+| --- | --- | --- | --- |
+| On site | 0.006700631105124666 | 0.0012959140677088346 | 0.0012959140677088346 |
+| Neighbour | −0.003350315552562333 | −0.0006479570338544173 | −0.0006479570338544173 |
+
+Use \(h=2^{-14}\) Å and `richardson=True` for the FP64 check in
+`test_refined_force_constants`. Require absolute error at most
+\(2\,10^{-13}\) eV/Å² on every Hessian entry and relative error at most
+\(10^{-9}\) on each nonzero entry. Apply the same relative bound to all
+nonzero folded and interpolated wavenumbers. Retain the absolute
+\(10^{-4}\) cm⁻¹ bound for translations and the original default-step test.
+
+For a single bond the leading longitudinal error in the central difference
+is \(h^2 V^{(4)}(d)/6\), where
+\(V^{(4)}(d)=24\epsilon(2\cdot13\cdot14\cdot15s^2-7\cdot8\cdot9s)/d^4\).
+It doubles on site. Halving the step reduces this term by four but
+amplifies force roundoff as \(1/h\). For smooth forces combine the two
+matrices as \((4\Phi(h)-\Phi(2h))/3\) to cancel the quadratic term.
+This takes two sweeps over the same equilibrium coordinates and one
+quadratic matrix update before symmetrization. The coarse matrix occupies
+the mass-weighting buffer until the update, so the dense storage and
+single cubic diagonalization are unchanged.
+
+### Image convention
+
 For interpolation, minimize \(|r_j-r_i+H(R+Sm)|\) over integer \(m\),
 where \(H\) has unit lattice vectors as columns and \(S\) is diagonal
 with the repeats. Average \(\exp(2\pi i q\cdot(R+Sm))\) over tied minima.

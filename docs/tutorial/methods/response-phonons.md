@@ -49,7 +49,7 @@ atoms.insert("atomic_number", np.array([6, 14], dtype=np.uint32))
 atoms.insert("mass", np.array([12.011, 28.085]))
 unit["atoms"] = atoms
 
-driver = av.Phonon(na=4, nb=1, nc=1)
+driver = av.Phonon(na=4, nb=1, nc=1, displacement=2**-14, richardson=True)
 driver.set_evaluator(LJCut(1.0, 64.0 / 1.2, 96.0))
 driver.set_neighbor(NeighborList(96.0, 0.3))
 result = driver.run(unit)
@@ -59,6 +59,15 @@ path.qfrac = [[q, 0, 0] for q in (0, 1/8, 1/4, 1/2)]
 bands = path.compute(result, unit)
 print(bands.frequencies_cm)
 ```
+
+Choose a positive finite `displacement` in Å (default 0.001). The example
+uses a step that is exactly representable at every chain site.
+With `richardson=True`, the driver combines central differences at the
+requested step and twice that step. This cancels the leading truncation
+error for smooth forces and costs 12N displaced evaluations instead of
+the default 6N. Both choices use one final diagonalization. Check that
+neither step crosses a force discontinuity, and compare nearby step sizes
+to detect roundoff or noise in the forces.
 
 Configure the driver before the first run. Repeats default to one on each
 axis. The Python force source is `LJCut` (ε in eV, σ and cutoff in Å).
@@ -90,7 +99,7 @@ independent chain spectra.
 
 ### Force constants and dynamical matrix
 
-Central differences with \(h = 10^{-3}\) Å (`kHessianStepAngstrom`, the same
+By default the driver uses central differences with \(h = 10^{-3}\) Å (`kHessianStepAngstrom`, the same
 step as the molecular Hessian):
 
 \[
@@ -195,8 +204,7 @@ budget: e2e ≤ 60 s single-rank CPU (PASS; twin ≪ 1 s).
   branches; near-zero acoustics at Γ are an acceptance check, not imposed).
 - Molecular thermochemistry / IR / free-molecule TR projection stay on
   `cpu::vib::Hessian`.
-- No public `*Config` bags or `make_*` / `build_*` factories; no CUDA phonon
-  path; no MPI multi-rank FD scaling gate.
+- The archived case has no multi-rank scaling gate.
 - SW optical \(\omega\) is systematically stiffer than experimental Si
   (~520 cm⁻¹); compare SW literature, not Raman experiment.
 
@@ -361,7 +369,7 @@ D_{i\alpha,j\beta}
 `Hessian` (`setup` → `displace` → `force` → `accumulate` → … → `diagonalize`);
 `expand_supercell` (when \(n_a n_b n_c > 1\)) → `DisplaceStep` /
 `HessianAccumulator` / `Symmetrize` / `MassWeighting` / `PhononDiagonalizer`.
-Termination is \(6N_\mathrm{sc}\) displacements + one finalize pass. The
+The default calculation takes \(6N_\mathrm{sc}\) displacements + one finalize pass. The
 crystal path uses `PhononDiagonalizer` (full \(3N\)) instead of the molecular
 TR projector + thermochemistry.
 

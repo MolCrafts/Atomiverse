@@ -129,7 +129,10 @@ def test_refined_force_constants(n, expected):
     phonon = driver(displacement=2**-14, richardson=True)
     for _ in range(2):
         result = phonon.run(unit)
-        np.testing.assert_allclose(result.hessian, hessian, atol=2e-13, rtol=0)
+        actual = result.hessian
+        np.testing.assert_allclose(actual, hessian, atol=2e-13, rtol=0)
+        nonzero = hessian != 0
+        np.testing.assert_allclose(actual[nonzero], hessian[nonzero], rtol=1e-9, atol=0)
         check_spectrum(result.frequencies, folded, rtol=1e-9)
         check_spectrum(path.compute(result, unit).frequencies_cm, expected, rtol=1e-9)
 

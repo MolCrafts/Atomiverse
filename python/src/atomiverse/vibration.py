@@ -147,6 +147,8 @@ converts internally on its way to the frequencies.)
 Scope
 -----
 For crystals, use ``Phonon(na, nb, nc)`` with LJCut and NeighborList.
+Set ``displacement`` in Å (default 0.001) and optionally ``richardson=True``
+to combine steps h and 2h for smooth forces at twice the displacement cost.
 Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
 including translations. Assign unit reciprocal coordinates to
 ``PhononDispersion().qfrac`` and call ``compute(result, frame)`` on that
