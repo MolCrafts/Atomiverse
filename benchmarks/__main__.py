@@ -38,25 +38,35 @@ def methods() -> list[Method]:
     return specs
 
 
+def capabilities() -> list[dict]:
+    """One file per capability, named after its ID: benchmarks/roadmap/<id>.toml."""
+    required = {"chapter", "label", "scope", "rows", "cpu", "cuda", "reason"}
+    found = []
+    for path in sorted((ROOT / "benchmarks/roadmap").glob("*.toml")):
+        try:
+            entry = tomllib.loads(path.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as error:
+            raise ValueError(f"{path.name}: {error}") from error
+        wrong = (entry.keys() - {"cpu_rows", "cuda_rows"}) ^ required
+        if wrong:
+            raise ValueError(f"{path.name}: missing or unknown keys: {sorted(wrong)}")
+        found.append({"id": path.stem, **entry})
+    return found
+
+
 def catalog_check(specs: list[Method]) -> dict:
-    path = ROOT / "benchmarks/roadmap.toml"
-    data = tomllib.loads(path.read_text())
-    if data.get("schema") != "atomiverse.benchmark-catalog/1":
-        raise ValueError("unsupported roadmap catalog schema")
-    capabilities = data["capabilities"]
-    lookup = {c["id"]: c for c in capabilities}
-    if len(lookup) != len(capabilities):
-        raise ValueError("duplicate capability IDs")
+    data = {"schema": "atomiverse.benchmark-catalog/1", "capabilities": capabilities()}
+    lookup = {c["id"]: c for c in data["capabilities"]}
     rows = {r.id: r for m in specs for r in m.rows}
     for row in rows.values():
         if row.capability not in lookup or row.id not in lookup[row.capability]["rows"]:
             raise ValueError(f"{row.id}: missing roadmap mapping")
-    for capability in capabilities:
+    for capability in data["capabilities"]:
         if not (ROOT / "docs/roadmap" / capability["chapter"]).is_file():
-            raise ValueError(f"missing roadmap chapter: {capability['chapter']}")
+            raise ValueError(f"{capability['id']}: missing roadmap chapter: {capability['chapter']}")
         for row_id in capability["rows"]:
             if row_id not in rows or rows[row_id].capability != capability["id"]:
-                raise ValueError(f"{row_id}: orphan or conflicting catalog row")
+                raise ValueError(f"{capability['id']}: {row_id}: orphan or conflicting catalog row")
     return data
 
 

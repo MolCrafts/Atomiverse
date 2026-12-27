@@ -836,9 +836,6 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
         std::function<void(const linalg::RealMatrix& P, linalg::RealMatrix& H,
                            double& e_total)>
             build_H,
-        std::function<std::pair<linalg::RealVector, linalg::RealMatrix>(
-            const linalg::RealMatrix& H_ext, const linalg::RealMatrix& C_prev)>
-            diag,
         GpwResult& res);
 
     /// @brief Γ UKS DIIS: wire dual-spin Ops, drive stages.

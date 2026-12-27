@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -153,15 +154,63 @@ double basis_function_radius(const GridBasisFunction& bf, double eps) {
     return rc;
 }
 
+namespace {
+// Both pointwise and tiled storage use exactly the same unwrapped window,
+// primitive factors and per-image cutoff.
+struct GaussianWindow {
+    long lo[3], width[3];
+    std::array<std::vector<double>, 3> axis;
+    GaussianWindow(const UniformGrid& grid, const GridBasisFunction& bf,
+                   bool periodic, double eps) {
+        const double rc = basis_function_radius(bf, eps);
+        const double c[3] = {bf[0].center[0], bf[0].center[1], bf[0].center[2]};
+        const auto& n = grid.n;
+
+        long hi[3];
+        for (int d = 0; d < 3; ++d) {
+            const double dx = grid.L[d] / n[d];
+            const long ih = static_cast<long>(std::ceil(rc / dx));
+            const long ic = static_cast<long>(std::floor(c[d] / dx));
+            lo[d] = ic - ih;
+            hi[d] = ic + ih;
+            if (!periodic) { // isolated: clamp to the box, no wrap
+                lo[d] = std::max(0L, lo[d]);
+                hi[d] = std::min(n[d] - 1L, hi[d]);
+            }
+            width[d] = hi[d] - lo[d] + 1;
+        }
+        const auto [nx, ny, nz] = width;
+        if (nx <= 0 || ny <= 0 || nz <= 0)
+            return;
+
+        // Like multigrid's collocate_one, factor each Cartesian Gaussian
+        // into three unwrapped axis tables. Contract primitives in order
+        // along a contiguous z row before applying the per-image cutoff.
+
+        for (int d = 0; d < 3; ++d) {
+            axis[d].reserve(bf.size() * width[d]);
+            for (const auto& p : bf) {
+                for (long t = lo[d]; t <= hi[d]; ++t) {
+                    const double x = grid.origin[d]
+                                     + grid.L[d] * static_cast<double>(t) / n[d]
+                                     - p.center[d];
+                    double v = std::exp(-p.alpha * x * x);
+                    for (int l = 0; l < p.l[d]; ++l)
+                        v *= x;
+                    axis[d].push_back(v);
+                }
+            }
+        }
+    }
+};
+} // namespace
+
 CompactBasisGrid
 build_compact_basis_grid(const UniformGrid& grid,
                          const std::vector<GridBasisFunction>& basis,
                          bool periodic, double eps) {
     const int nb = static_cast<int>(basis.size());
     const long n0 = grid.n[0], n1 = grid.n[1], n2 = grid.n[2];
-    const double dx0 = grid.L[0] / n0, dx1 = grid.L[1] / n1,
-                 dx2 = grid.L[2] / n2;
-
     // The bucket index identifies the basis function. Scatter buckets in
     // ascending order so images of the same function remain adjacent.
     struct Sample {
@@ -173,76 +222,32 @@ build_compact_basis_grid(const UniformGrid& grid,
 #pragma omp parallel for schedule(dynamic, 8)
     for (int u = 0; u < nb; ++u) {
         auto& out = per_u[static_cast<std::size_t>(u)];
-        const double rc = basis_function_radius(basis[u], eps);
-        const double c[3] = {basis[u][0].center[0], basis[u][0].center[1],
-                             basis[u][0].center[2]};
-        // Γ-point periodic image sum χ_u(r) = Σ_T φ_u(r − T): enumerate the
-        // UNWRAPPED window [ic−ih, ic+ih] of grid cells within rc of the
-        // center, evaluate each at its true (unwrapped) coordinate — so the
-        // image offset is carried by the raw displacement — then wrap the
-        // storage index into [0,n). When the window is wider than the box
-        // (2·rc ≥ L, e.g. a thin cell) multiple unwrapped cells map to the
-        // same grid point; the duplicate samples are coalesced below to
-        // give the multi-image χ_u.
-        const long n[3] = {n0, n1, n2};
-        const double dx[3] = {dx0, dx1, dx2};
-        long lo[3], hi[3];
-        for (int d = 0; d < 3; ++d) {
-            const long ih = static_cast<long>(std::ceil(rc / dx[d]));
-            const long ic = static_cast<long>(std::floor(c[d] / dx[d]));
-            lo[d] = ic - ih;
-            hi[d] = ic + ih;
-            if (!periodic) { // isolated: clamp to the box, no wrap
-                lo[d] = std::max(0L, lo[d]);
-                hi[d] = std::min(n[d] - 1, hi[d]);
-            }
-        }
-        if (hi[0] < lo[0] || hi[1] < lo[1] || hi[2] < lo[2])
+        const auto& bf = basis[u];
+        const GaussianWindow window(grid, bf, periodic, eps);
+        const auto& [lo, width, axis] = window;
+        const auto [nx, ny, nz] = width;
+        if (nx <= 0 || ny <= 0 || nz <= 0)
             continue;
-        // Cartesian Gaussians separate on the orthorhombic grid. Tabulate
-        // each primitive on unwrapped axes, then contract contiguous z rows
-        // before screening so cancelling primitives share one cutoff.
-        const auto np = basis[u].size();
-        std::vector<double> axis[3];
-        for (int d = 0; d < 3; ++d) {
-            const long length = hi[d] - lo[d] + 1;
-            axis[d].resize(length * np);
-            for (std::size_t q = 0; q < np; ++q) {
-                const auto& p = basis[u][q];
-                for (long t = 0; t < length; ++t) {
-                    const double x =
-                        grid.origin[d]
-                        + grid.L[d] * static_cast<double>(lo[d] + t) / n[d]
-                        - p.center[d];
-                    double value = std::exp(-p.alpha * x * x);
-                    for (int l = 0; l < p.l[d]; ++l)
-                        value *= x;
-                    axis[d][q * length + t] = value;
-                }
-            }
-        }
-        const long nz = hi[2] - lo[2] + 1;
         std::vector<double> row(nz);
-        for (long i = lo[0]; i <= hi[0]; ++i) {
-            const long ii = ((i % n0) + n0) % n0;
-            for (long j = lo[1]; j <= hi[1]; ++j) {
-                const long jj = ((j % n1) + n1) % n1;
+        for (long i = 0; i < nx; ++i) {
+            const long ii = ((lo[0] + i) % n0 + n0) % n0;
+            for (long j = 0; j < ny; ++j) {
+                const long jj = ((lo[1] + j) % n1 + n1) % n1;
                 const long base = (ii * n1 + jj) * n2;
                 std::fill(row.begin(), row.end(), 0.0);
-                for (std::size_t q = 0; q < np; ++q) {
+                for (std::size_t p = 0; p < bf.size(); ++p) {
                     const double xy =
-                        basis[u][q].coeff
-                        * axis[0][q * (hi[0] - lo[0] + 1) + (i - lo[0])]
-                        * axis[1][q * (hi[1] - lo[1] + 1) + (j - lo[1])];
+                        bf[p].coeff * axis[0][p * nx + i] * axis[1][p * ny + j];
+                    const double* z = axis[2].data() + p * nz;
                     for (long k = 0; k < nz; ++k)
-                        row[k] += xy * axis[2][q * nz + k];
+                        row[k] += xy * z[k];
                 }
-                for (long k = lo[2]; k <= hi[2]; ++k) {
-                    const long kk = ((k % n2) + n2) % n2;
-                    const long g = base + kk;
-                    const double val = row[k - lo[2]];
+                long kk = (lo[2] % n2 + n2) % n2;
+                for (double val : row) {
                     if (std::fabs(val) > eps)
-                        out.push_back({g, val});
+                        out.push_back({base + kk, val});
+                    if (++kk == n2)
+                        kk = 0;
                 }
             }
         }
@@ -343,7 +348,8 @@ build_compact_basis_grid(const UniformGrid& grid,
 namespace {
 // Grow-only flat chunk pool for integrate_potential (CSR + dense-phi paths).
 // Levels / SCF iters reuse capacity; only the active nc·nn prefix is zeroed.
-// Entry points are not nested concurrent (one integrate at a time per process).
+// Each caller owns its pool. OpenMP workers share the returned pointer
+// and accumulate into disjoint chunks for that call.
 struct IntegratePartPool {
     std::vector<double> data;
     double* ensure(long nc, std::size_t nn) {
@@ -355,9 +361,10 @@ struct IntegratePartPool {
         return data.data();
     }
 };
-IntegratePartPool g_cbg_integrate_part;
-IntegratePartPool g_cbg_integrate_part_b; // dual-spin β accumulators
-IntegratePartPool g_dense_integrate_part;
+thread_local IntegratePartPool g_cbg_integrate_part;
+thread_local IntegratePartPool
+    g_cbg_integrate_part_b; // dual-spin β accumulators
+thread_local IntegratePartPool g_dense_integrate_part;
 
 // Symmetrize a packed nb×nb upper-triangle matrix (incl. diagonal) into a full
 // symmetric matrix in place. Used after triangle-only integrate accumulate.
@@ -372,12 +379,12 @@ inline void symmetrize_packed(double* V, int nbasis) {
 // Pack neighbouring points as columns of a local basis matrix X. Only
 // functions present in the tile enter the contraction. Keep the CSR walk
 // when padding would more than double the number of basis pairs.
-struct BasisTile {
+struct SparseBasisTile {
     static constexpr int width = 64;
     std::vector<int> index, active;
     std::vector<double> x, y, matrix;
 
-    explicit BasisTile(int nb) : index(nb, -1) {}
+    explicit SparseBasisTile(int nb) : index(nb, -1) {}
 
     bool pack(const CompactBasisGrid& grid, long first, int count) {
         for (int u : active)
@@ -448,19 +455,240 @@ inline void accumulate_outer_upper_dual_packed(double* Va, double* Vb,
         }
     }
 }
+
+using internal::BasisTile;
+
+// Keep the point dimension contiguous for BLAS. Edge tiles are unpadded.
+constexpr int extent[3] = {4, 4, 8};
+template <class Basis>
+struct PanelTasks {
+    struct Segment {
+        int tile, start, length;
+        long offset;
+    };
+    struct Image {
+        int u;
+        std::array<Segment, 3> spans;
+    };
+    const UniformGrid& grid;
+    Basis basis;
+    double eps;
+    std::vector<GaussianWindow> windows;
+    std::vector<std::vector<Image>> jobs;
+    int counts[3];
+
+    PanelTasks(const UniformGrid& g, int nb, Basis get, double threshold)
+        : grid(g), basis(get), eps(threshold) {
+        for (int d = 0; d < 3; ++d)
+            counts[d] = (grid.n[d] - 1) / extent[d] + 1;
+        jobs.resize(static_cast<std::size_t>(counts[0]) * counts[1]
+                    * counts[2]);
+        windows.reserve(nb);
+        for (int u = 0; u < nb; ++u) {
+            const auto& win = windows.emplace_back(grid, basis(u), true, eps);
+            std::array<std::vector<Segment>, 3> segments;
+            for (int d = 0; d < 3; ++d) {
+                const long n = grid.n[d];
+                for (long i = 0; i < win.width[d];) {
+                    const int g = ((win.lo[d] + i) % n + n) % n;
+                    const int start = g % extent[d];
+                    const int length = std::min(
+                        {win.width[d] - i, n - g, long(extent[d] - start)});
+                    segments[d].push_back({g / extent[d], start, length, i});
+                    i += length;
+                }
+            }
+            for (auto x : segments[0])
+                for (auto y : segments[1])
+                    for (auto z : segments[2])
+                        jobs[(static_cast<long>(x.tile) * counts[1] + y.tile)
+                                 * counts[2]
+                             + z.tile]
+                            .push_back({u, {x, y, z}});
+        }
+    }
+
+    // Derivatives share the original tile's point indices.
+    void evaluate(long t, BasisTile& panel, bool store_points) const {
+        const int first[3] = {int(t / counts[2] / counts[1]) * extent[0],
+                              int(t / counts[2] % counts[1]) * extent[1],
+                              int(t % counts[2]) * extent[2]};
+        int size[3];
+        for (int d = 0; d < 3; ++d)
+            size[d] = std::min(extent[d], grid.n[d] - first[d]);
+        const int m = size[0] * size[1] * size[2];
+        if (store_points) {
+            panel.points.resize(m);
+            auto point = panel.points.begin();
+            for (int i = 0; i < size[0]; ++i)
+                for (int j = 0; j < size[1]; ++j) {
+                    const long base =
+                        ((long(first[0]) + i) * grid.n[1] + first[1] + j)
+                            * grid.n[2]
+                        + first[2];
+                    std::iota(point, point + size[2], base);
+                    point += size[2];
+                }
+        }
+        panel.functions.clear();
+        panel.values.clear();
+        const auto& images = jobs[t];
+        // Images are grouped by AO. Only keep columns surviving screening.
+        for (std::size_t a = 0; a < images.size();) {
+            const int u = images[a].u;
+            const auto& bf = basis(u);
+            const auto& [lo, width, axis] = windows[u];
+            double column[extent[0] * extent[1] * extent[2]]{};
+            bool active = false;
+            do {
+                const auto& [x, y, z] = images[a++].spans;
+                for (int i = 0; i < x.length; ++i)
+                    for (int j = 0; j < y.length; ++j) {
+                        double row[extent[2]]{};
+                        for (std::size_t p = 0; p < bf.size(); ++p) {
+                            const double xy =
+                                bf[p].coeff
+                                * axis[0][p * width[0] + x.offset + i]
+                                * axis[1][p * width[1] + y.offset + j];
+                            const double* zz =
+                                axis[2].data() + p * width[2] + z.offset;
+                            for (int k = 0; k < z.length; ++k)
+                                row[k] += xy * zz[k];
+                        }
+                        double* dst =
+                            column
+                            + ((x.start + i) * size[1] + y.start + j) * size[2]
+                            + z.start;
+                        for (int k = 0; k < z.length; ++k)
+                            if (std::abs(row[k]) > eps) {
+                                dst[k] += row[k];
+                                active = true;
+                            }
+                    }
+            } while (a < images.size() && images[a].u == u);
+            if (active) {
+                panel.functions.push_back(u);
+                panel.values.insert(panel.values.end(), column, column + m);
+            }
+        }
+    }
+};
+
+// Project onto any requested AO rows, including derivatives whose support
+// extends beyond that of the corresponding undifferentiated function.
+struct PanelProjection {
+    std::vector<double> local, projected;
+    void apply(const BasisTile& tile, const std::vector<int>& rows, int nb,
+               const std::vector<double>& density) {
+        const int m = tile.points.size(), k = tile.functions.size(),
+                  n = rows.size();
+        local.resize(static_cast<std::size_t>(k) * n);
+        projected.resize(m * n);
+        for (int j = 0; j < n; ++j) {
+            const double* row =
+                density.data() + static_cast<std::size_t>(rows[j]) * nb;
+            for (int i = 0; i < k; ++i)
+                local[static_cast<std::size_t>(j) * k + i] =
+                    row[tile.functions[i]];
+        }
+        linalg::internal::gemm('N', 'N', m, n, k, 1., tile.values.data(), m,
+                               local.data(), k, 0., projected.data(), m);
+    }
+};
 } // namespace
+
+CompactBasisGrid
+internal::periodic_basis_panels(const UniformGrid& grid,
+                                const std::vector<GridBasisFunction>& basis,
+                                double eps) {
+    auto get = [&](int u) -> const auto& { return basis[u]; };
+    const PanelTasks tasks(grid, basis.size(), get, eps);
+    CompactBasisGrid result;
+    result.npts = grid.npts();
+    result.weight = grid.weight();
+    result.tiles.resize(tasks.jobs.size());
+#pragma omp parallel for schedule(dynamic, 8)
+    for (long t = 0; t < static_cast<long>(result.tiles.size()); ++t)
+        tasks.evaluate(t, result.tiles[t], true);
+    return result;
+}
+
+std::vector<std::array<double, 3>> internal::panel_forces(
+    const UniformGrid& grid, const CompactBasisGrid& cbg,
+    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+    const std::vector<double>& density, const std::vector<double>& potential,
+    double eps) {
+    const int nb = derivatives.size();
+    std::vector<std::array<double, 3>> result(nb);
+    const device::ChunkedRange range(
+        cbg.tiles.size(), device::block_reduce_chunks(nb * sizeof(double)));
+    for (int d = 0; d < 3; ++d) {
+        auto get = [&](int u) -> const auto& { return derivatives[u][d]; };
+        const PanelTasks tasks(grid, nb, get, eps);
+        std::vector<double> partial(range.chunks() * nb);
+#pragma omp parallel for schedule(dynamic, 1)
+        for (long c = 0; c < range.chunks(); ++c) {
+            PanelProjection work;
+            BasisTile grad;
+            for (long t = range.begin(c); t < range.end(c); ++t) {
+                const auto& tile = cbg.tiles[t];
+                if (tile.functions.empty())
+                    continue;
+                tasks.evaluate(t, grad, false);
+                if (grad.functions.empty())
+                    continue;
+                work.apply(tile, grad.functions, nb, density);
+                const auto m = tile.points.size();
+                for (std::size_t j = 0; j < grad.functions.size(); ++j) {
+                    double sum = 0;
+                    for (std::size_t i = 0; i < m; ++i)
+                        sum += grad.values[j * m + i]
+                               * potential[tile.points[i]]
+                               * work.projected[j * m + i];
+                    partial[c * nb + grad.functions[j]] -= 2 * cbg.weight * sum;
+                }
+            }
+        }
+        for (long c = 0; c < range.chunks(); ++c)
+            for (int u = 0; u < nb; ++u)
+                result[u][d] += partial[c * nb + u];
+    }
+    return result;
+}
 
 std::vector<double> collocate_density(const CompactBasisGrid& cbg, int nbasis,
                                       const std::vector<double>& P) {
     std::vector<double> rho(static_cast<std::size_t>(cbg.npts), 0.0);
+    if (!cbg.tiles.empty()) {
+#pragma omp parallel
+        {
+            PanelProjection work;
+#pragma omp for schedule(dynamic, 8)
+            for (long t = 0; t < static_cast<long>(cbg.tiles.size()); ++t) {
+                const auto& tile = cbg.tiles[t];
+                if (tile.functions.empty())
+                    continue;
+                work.apply(tile, tile.functions, nbasis, P);
+                const auto m = tile.points.size();
+                double acc[extent[0] * extent[1] * extent[2]]{};
+                for (std::size_t j = 0; j < tile.functions.size(); ++j)
+                    for (std::size_t i = 0; i < m; ++i)
+                        acc[i] +=
+                            tile.values[j * m + i] * work.projected[j * m + i];
+                for (std::size_t i = 0; i < m; ++i)
+                    rho[tile.points[i]] = acc[i];
+            }
+        }
+        return rho;
+    }
     const long na = static_cast<long>(cbg.gidx.size());
 #pragma omp parallel
     {
-        BasisTile tile(nbasis);
+        SparseBasisTile tile(nbasis);
 #pragma omp for schedule(dynamic, 1)
-        for (long first = 0; first < na; first += BasisTile::width) {
-            const int count =
-                static_cast<int>(std::min<long>(BasisTile::width, na - first));
+        for (long first = 0; first < na; first += SparseBasisTile::width) {
+            const int count = static_cast<int>(
+                std::min<long>(SparseBasisTile::width, na - first));
             if (tile.pack(cbg, first, count)) {
                 // rho = diag(X^T P X). Use the same symmetric upper triangle as CSR.
                 const int n = static_cast<int>(tile.active.size());
@@ -574,7 +802,8 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
                                         const std::vector<double>& V_r) {
     const std::size_t nn = static_cast<std::size_t>(nbasis) * nbasis;
     std::vector<double> V(nn, 0.0);
-    const long na = static_cast<long>(cbg.gidx.size());
+    const long na = static_cast<long>(cbg.tiles.empty() ? cbg.gidx.size()
+                                                        : cbg.tiles.size());
     const double w = cbg.weight;
     // Reproducible reduction: fixed partition of active points into chunks,
     // one nb² accumulator each, folded in ascending chunk order.
@@ -587,14 +816,54 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
     double* part = g_cbg_integrate_part.ensure(nc, nn);
 #pragma omp parallel
     {
-        BasisTile tile(nbasis);
+        SparseBasisTile tile(nbasis);
 #pragma omp for schedule(dynamic, 1)
         for (long c = 0; c < nc; ++c) {
             double* Vloc = &part[static_cast<std::size_t>(c) * nn];
             const long alo = range.begin(c), ahi = range.end(c);
-            for (long first = alo; first < ahi; first += BasisTile::width) {
+            if (!cbg.tiles.empty()) {
+                std::vector<double> weighted, local;
+                for (long t = alo; t < ahi; ++t) {
+                    const auto& tile = cbg.tiles[t];
+                    const int m = tile.points.size(), n = tile.functions.size();
+                    if (!n)
+                        continue;
+                    double v[extent[0] * extent[1] * extent[2]];
+                    for (int i = 0; i < m; ++i)
+                        v[i] = w * V_r[tile.points[i]];
+                    // Each GEMM covers a dense diagonal block and the rows below
+                    // it. Weight just this strip of columns (the potential is signed).
+                    constexpr int block = 48;
+                    weighted.resize(m * std::min(block, n));
+                    local.resize(static_cast<std::size_t>(n)
+                                 * std::min(block, n));
+                    for (int first = 0; first < n; first += block) {
+                        const int cols = std::min(block, n - first);
+                        const int rows = n - first;
+                        const double* values = tile.values.data() + first * m;
+                        for (int j = 0; j < cols; ++j)
+                            for (int i = 0; i < m; ++i)
+                                weighted[j * m + i] = v[i] * values[j * m + i];
+                        linalg::internal::gemm('T', 'N', rows, cols, m, 1.,
+                                               values, m, weighted.data(), m,
+                                               0., local.data(), rows);
+                        for (int j = 0; j < cols; ++j) {
+                            const int u = tile.functions[first + j];
+                            double* row =
+                                Vloc + static_cast<std::size_t>(u) * nbasis;
+                            for (int i = j; i < rows; ++i)
+                                row[tile.functions[first + i]] +=
+                                    local[static_cast<std::size_t>(j) * rows
+                                          + i];
+                        }
+                    }
+                }
+                continue;
+            }
+            for (long first = alo; first < ahi;
+                 first += SparseBasisTile::width) {
                 const int count = static_cast<int>(
-                    std::min<long>(BasisTile::width, ahi - first));
+                    std::min<long>(SparseBasisTile::width, ahi - first));
                 if (tile.pack(cbg, first, count)) {
                     // Add the upper triangle of X diag(w V) X^T.
                     const int n = static_cast<int>(tile.active.size());

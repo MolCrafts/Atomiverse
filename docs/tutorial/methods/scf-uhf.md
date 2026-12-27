@@ -162,9 +162,57 @@ OMP_NUM_THREADS=1 python <pyscf fair-bench> \
 | ---- | -------------------------: | -----------------------: | ----------------------------------------: | ---- | ------ |
 | N₂ UHF/STO-3G ΔSCF IMOM (`delta_scf`) | **0.0283** | **0.2217** | **7.83** | ✓ | ATV path = RHF warm-start + ground UHF + IMOM UHF (**three** SCF loops); PySCF twin = RHF + `mom_occ_` UHF; micro-system walls are noisy |
 
+### Excited-state Löwdin populations in Python
+
+To see where the promoted electron changes the spin distribution, request
+ordinary Löwdin populations on the converged determinant. This example
+promotes the fourth occupied alpha orbital of water into its first virtual
+orbital. Indices start at zero.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([16., 1., 1.]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0., .7572, -.7572]))
+atoms.insert("z", np.array([.1173, -.4692, -.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.)
+
+uhf = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
+uhf.conv_tol_grad = 1e-9
+root = uhf.with_lowdin().delta_scf(frame, 3, 5, style="imom")
+print(root.delta_e_ev, root.lowdin_charge, root.lowdin_spin)
+```
+
+The call to `with_lowdin()` returns the same UHF instance and enables
+populations for subsequent `delta_scf` calls. Use `uhf.with_lowdin(False)`
+to turn them off again. Pass `lowdin=True` or `lowdin=False` to
+`delta_scf` to override the setting for one call. Both population fields
+are `None` when disabled, which is the default.
+
+Each call starts a fresh ground-state calculation, so you can repeat an
+open-shell promotion on the same instance. For atoms with an effective
+core potential, the charge uses the nuclear charge minus the number of
+replaced core electrons. For example, neutral Rb with def2-ECP has nine
+explicit electrons and a net charge of zero.
+
+Oxygen carries about +0.01227 e and an alpha minus beta population of
+−0.57439 electrons. The two hydrogens balance both totals. Tighten
+`conv_tol_grad` when resolving small population changes. On this root
+the default orbital tolerance at `tol=1e-12` leaves about 3 × 10⁻⁷
+electrons of uncertainty in the oxygen spin compared with the PySCF pin.
+Use `style="mom"` to update the occupied reference each cycle.
+
 ### Limitations
 
-- **Scope:** UHF ΔSCF / MOM / IMOM energy differences only. No ΔSCF forces,
+- **Scope:** UHF ΔSCF / MOM / IMOM energies and Löwdin populations. No ΔSCF forces,
   NAC, state-averaged SCF, or multi-root automatic search.
 - **Spin purity:** a closed-shell α single excitation yields a spin-contaminated
   Ms=0 determinant; not a pure singlet without spin purification / ROKS /

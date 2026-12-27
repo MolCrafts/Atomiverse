@@ -675,3 +675,98 @@ prints got / want / tol and exits non-zero. ≤ 60 s, single node.
   force component for the independently known grid pruning/response difference.
 - **consumer:** external `ScaledSlater` subclass; public headers only, same
   molecular grid/Fock/analytic-force implementation as built-in XC. One CPU thread.
+
+## Molecular KS acceptance matrix
+
+From the repository root with PySCF 2.15.1 and the benchmark dependencies installed, run
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python -m tools.pyscf_oracle.pin_ks
+```
+
+Each row and system identify the inputs in `benchmarks/scf/bench_rks.py`,
+`benchmarks/scf/bench_uks.py`
+and `benchmarks/systems/{dft,hf}.json`. The adapter in `benchmarks/scf/dft.py`
+uses MINAO, level 3 quadrature without density removal, energy tolerance
+1e-12 Ha and orbital gradient tolerance 1e-8. WB97M omits VV10 and dispersion.
+The force vectors are the negative PySCF gradients with full grid response,
+in input order. Compare every component within 1e-6 Ha/Bohr and every total
+energy within 1e-8 Ha, including force calls. The LSDA water grid diagnostics
+use absolute tolerances of 1e-8 electrons and 1e-8 Ha.
+
+To check both spin modes, start in a clean checkout with an HF-enabled Python
+build at `$B`. Set `$OUT` to a new absolute directory outside the checkout.
+Attestation can relink the extension, so copy it afterwards.
+
+```sh
+python -m benchmarks attest-build --build-dir "$B" --out "$OUT/receipt.json"
+cp -R python "$OUT/python"
+cp "$B"/_atomiverse*.so "$OUT/python/src/atomiverse/"
+export PYTHONPATH="$OUT/python/src:${PYTHONPATH:-}"
+python - "$OUT" <<'PY'
+import sys
+from pathlib import Path
+
+from benchmarks.__main__ import catalog_check, methods
+from benchmarks.framework.execution import run_campaign
+from benchmarks.framework.reporting import report, roadmap_status
+from benchmarks.scf.bench_rks import SPEC as RKS
+from benchmarks.scf.bench_uks import SPEC as UKS
+
+out = Path(sys.argv[1])
+catalog = catalog_check(methods())
+selected = [RKS, UKS]
+ids = {row.capability for method in selected for row in method.rows}
+catalog["capabilities"] = [c for c in catalog["capabilities"] if c["id"] in ids]
+for cap in catalog["capabilities"]:
+    assert sorted(cap["rows"]) == sorted(cap["cpu_rows"])
+
+bundle = run_campaign(
+    selected, tier="acceptance", threads=8, repeats=1, warmup=1, timeout=600,
+    build_receipt=out / "receipt.json", out=out / "acceptance",
+    root=Path.cwd(), catalog=catalog,
+)
+report(bundle, out / "acceptance", snapshot=False)
+for status in roadmap_status(bundle):
+    if status["backend"] == "cpu":
+        print(status["capability_id"], status["mark"], status["reason"])
+        assert status["mark"] == "✓"
+PY
+python -m benchmarks validate --input "$OUT/acceptance/results.json"
+```
+
+PySCF 2.15.1 output, restricted to the identifiers and observables for this method
+
+```jsonl
+{"row": "rks.wb97m.def2tzvppd.energy", "system": "wb97m_water", "energy_hartree": -76.47872177441538}
+{"row": "rks.wb97m.def2tzvppd.forces", "system": "wb97m_water", "energy_hartree": -76.47872177441525, "forces_hartree_per_bohr": [[-0.008736238132627916, 0.00038104217315604316, 0.0027763763185764123], [0.010433974493417875, 0.003332010102165217, -0.0025664696903750506], [-0.0016977363608075002, -0.0037130522753230366, -0.00020990662819975192]]}
+{"row": "rks.lsda.sto3g.energy", "system": "water", "energy_hartree": -74.73203885387369, "grid_electrons": 10.000000203604417, "grid_xc_hartree": -8.875977902713592}
+{"row": "rks.pbe.sto3g.energy", "system": "water", "energy_hartree": -75.22556669754537}
+{"row": "rks.pbesol.sto3g.energy", "system": "water", "energy_hartree": -74.96521729694445}
+{"row": "rks.revpbe.sto3g.energy", "system": "water", "energy_hartree": -75.29411437973256}
+{"row": "rks.rpbe.sto3g.energy", "system": "water", "energy_hartree": -75.31429668996138}
+{"row": "rks.pw86pbe.sto3g.energy", "system": "water", "energy_hartree": -75.34113157357292}
+{"row": "rks.blyp.sto3g.energy", "system": "water", "energy_hartree": -75.27744748266494}
+{"row": "rks.b3lyp.sto3g.energy", "system": "water", "energy_hartree": -75.31252188646765}
+{"row": "rks.pbe0.sto3g.energy", "system": "water", "energy_hartree": -75.24570061440456}
+{"row": "rks.camb3lyp.sto3g.energy", "system": "water", "energy_hartree": -75.27970067275126}
+{"row": "rks.pbe.sto3g.forces", "system": "h2_stretched", "energy_hartree": -1.1352051691613916, "forces_hartree_per_bohr": [[-1.6366301958205767e-18, -1.7322086416303927e-18, 0.09204168999304674], [1.6366301958205763e-18, 1.7322086416303929e-18, -0.09204168999304674]]}
+{"row": "rks.pbe.sto3g.forces", "system": "water", "energy_hartree": -75.22556669754545, "forces_hartree_per_bohr": [[1.5866472549076041e-16, 1.6566609195578508e-15, 0.11962207052688711], [-1.1063046839219282e-16, 0.05262093297607917, -0.05981103526344311], [-5.012808283950983e-17, -0.052620932976079615, -0.05981103526344578]]}
+{"row": "rks.pbe0.sto3g.forces", "system": "h2_stretched", "energy_hartree": -1.1351795877872861, "forces_hartree_per_bohr": [[-3.134321782031712e-19, 3.2208143277404305e-19, 0.10060382085346686], [3.13432178203171e-19, -3.220814327740426e-19, -0.10060382085346697]]}
+{"row": "rks.pbe0.sto3g.forces", "system": "water", "energy_hartree": -75.24570061440456, "forces_hartree_per_bohr": [[6.395196128733881e-17, -3.0600522116230877e-15, 0.09995115547312716], [-8.290033618525148e-17, 0.04233091680996681, -0.049975577736566024], [1.7212678657535735e-17, -0.042330916809962815, -0.04997557773656247]]}
+{"row": "rks.camb3lyp.sto3g.forces", "system": "h2_stretched", "energy_hartree": -1.1368725622826465, "forces_hartree_per_bohr": [[-7.585484034887372e-19, 3.469815749737842e-19, 0.1011672516564408], [7.585484034887368e-19, -3.4698157497378406e-19, -0.10116725165644114]]}
+{"row": "rks.camb3lyp.sto3g.forces", "system": "water", "energy_hartree": -75.2797006727513, "forces_hartree_per_bohr": [[9.104652242212395e-17, 3.469446951953614e-16, 0.10091729273179606], [1.6229395175300312e-17, 0.04477657660026413, -0.05045864636589692], [-1.1421653038264311e-16, -0.044776576600265905, -0.05045864636589692]]}
+{"row": "rks.pbesol.sto3g.forces", "system": "water_asymmetric", "energy_hartree": -74.95612841908854, "forces_hartree_per_bohr": [[-0.052890327671473836, 0.05059528818975689, -0.045415696761442526], [0.07222110137770121, -0.0053807591032351, 0.003386466934255039], [-0.019330773706229376, -0.045214529086525346, 0.042029229827184045]]}
+{"row": "rks.revpbe.sto3g.forces", "system": "water_asymmetric", "energy_hartree": -75.28696309012899, "forces_hartree_per_bohr": [[-0.05353884103943385, 0.04606076458884267, -0.04122880299717435], [0.07498644436155666, -0.003804357797803304, 0.0018761726817539959], [-0.02144760332212603, -0.04225640679103959, 0.03935263031542169]]}
+{"row": "rks.rpbe.sto3g.forces", "system": "water_asymmetric", "energy_hartree": -75.30738757910967, "forces_hartree_per_bohr": [[-0.053673767582399834, 0.04558372405719169, -0.04078678163750116], [0.07529186253106324, -0.0036030907317479155, 0.0016842054712349341], [-0.02161809494866329, -0.04198063332544244, 0.039102576166266]]}
+{"row": "rks.pw86pbe.sto3g.forces", "system": "water_asymmetric", "energy_hartree": -75.33383026620511, "forces_hartree_per_bohr": [[-0.05306983391564468, 0.045715670586129686, -0.04092566055393476], [0.07516238826648469, -0.003978140072207648, 0.0020358064076868576], [-0.022092554350842564, -0.04173753051392337, 0.038889854146249236]]}
+{"row": "rks.pbe.def2svp.energy", "system": "water", "energy_hartree": -76.27200096169615}
+{"row": "rks.pbe.def2svp.forces", "system": "water", "energy_hartree": -76.27200096169632, "forces_hartree_per_bohr": [[1.8690916078769237e-16, 2.087110943330244e-15, 0.022932255068022656], [-2.1153833993821266e-17, 0.010650141689516612, -0.011466127534013326], [-1.5967413977581363e-16, -0.010650141689517945, -0.011466127534012216]]}
+{"row": "rks.pbe.def2svp.forces", "system": "water_asymmetric", "energy_hartree": -76.24668376597091, "forces_hartree_per_bohr": [[-0.021318577671144756, 0.0793487075959014, -0.07256236184709719], [0.018109734744767403, -0.02325258142984965, 0.021005610286820908], [0.0032088429263745777, -0.056096126166055305, 0.051556751560272174]]}
+{"row": "rks.pbe0.def2svp.energy", "system": "water", "energy_hartree": -76.2762643652696}
+{"row": "rks.pbe0.def2svp.forces", "system": "water", "energy_hartree": -76.27626436526972, "forces_hartree_per_bohr": [[1.4322723386824472e-16, 1.2221457041708783e-15, 0.008160623187188243], [-7.823872467085204e-17, 0.0024304294409516203, -0.00408031159358857], [-6.106530404858509e-17, -0.0024304294409525085, -0.004080311593590791]]}
+{"row": "rks.pbe0.def2svp.forces", "system": "water_asymmetric", "energy_hartree": -76.24531945077077, "forces_hartree_per_bohr": [[-0.017463650242445006, 0.09400836267775725, -0.08613779627029094], [0.009823431379443637, -0.029509401426968118, 0.026943645480869693], [0.007640218863001147, -0.06449896125078491, 0.05919415078942114]]}
+{"row": "rks.camb3lyp.def2svp.energy", "system": "water", "energy_hartree": -76.3297588141098}
+{"row": "rks.camb3lyp.def2svp.forces", "system": "water", "energy_hartree": -76.32975881410977, "forces_hartree_per_bohr": [[-2.2109155478640745e-17, -1.5273026921863411e-15, 0.009991268653463337], [1.60012327414698e-16, 0.004814037150388195, -0.004995634326729226], [-1.4136316421361806e-16, -0.004814037150387307, -0.004995634326729004]]}
+{"row": "rks.camb3lyp.def2svp.forces", "system": "water_asymmetric", "energy_hartree": -76.29902804015828, "forces_hartree_per_bohr": [[-0.017939331770627343, 0.09248182882214184, -0.08472224645091764], [0.01208786675035678, -0.029121553177627435, 0.026537666241182256], [0.005851465020268565, -0.06336027564451396, 0.05818458020973649]]}
+```

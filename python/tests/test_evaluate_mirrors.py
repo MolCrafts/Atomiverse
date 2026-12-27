@@ -68,12 +68,25 @@ def test_set_evaluator_uses_frame_types(topology, term):
     np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-12)
 
 
+def test_harmonic_bond_rejects_mismatched_tables_at_attachment():
+    with pytest.raises(ValueError, match="K and r0 must have the same length"):
+        Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [1]))
+
+
+def test_harmonic_bond_rejects_missing_type_at_run():
+    driver = Evaluate(units="lj").set_evaluator(bond.Harmonic([3], [1]))
+    with pytest.raises(ValueError, match="bond type"):
+        driver.run(_frame("bonds"))
+
+
 @pytest.mark.parametrize("rest", [0, 1.2])
-@pytest.mark.parametrize("offset", [(0, 0, 0), (0.75, 0.5, 0.25)])
-def test_harmonic_bond_force_and_virial(rest, offset):
+@pytest.mark.parametrize(
+    "origin,offset", [(4, (0, 0, 0)), (4, (0.75, 0.5, 0.25)), (11.75, (0.75, 0.5, 0.25))]
+)
+def test_harmonic_bond_force_and_virial(rest, origin, offset):
     f = _frame("bonds")
-    for key, delta in zip("xyz", offset):
-        f["atoms"].insert(key, np.array([4.0, 4 + delta, 5, 6]))
+    for key, start, delta in zip("xyz", (origin, 4, 4), offset):
+        f["atoms"].insert(key, np.array([float(start), (start + delta) % 12, 5, 6]))
     Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [0, rest])).run(f)
 
     r = np.linalg.norm(offset)
@@ -191,3 +204,64 @@ def test_pppm_rejects_invalid_mesh():
 
     with pytest.raises(ValueError, match="mesh"):
         KSpacePPPM(0.35, mesh=(16, 0, 16))
+
+
+@needs_neighbor
+@pytest.mark.parametrize("explicit", [True, False])
+def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
+    from atomiverse import GbObc2
+
+    f = _frame(charges=[0.1, -0.3, 0.4, -0.2])
+    f.meta["units_style"] = "real"
+    atoms = f["atoms"]
+    tags = np.array([81, 4, 32, 17] if explicit else range(4), dtype=np.int32)
+    if explicit:
+        atoms.insert("tag", tags.copy())
+    columns = {
+        "x": np.array([10.0, 2.0, 8.0, 3.0]),
+        "vx": np.array([1.0, 2.0, 3.0, 4.0]),
+        "type_id": np.array([1, 0, 0, 1], dtype=np.uint64),
+        "atomic_number": np.array([6, 8, 1, 7], dtype=np.uint64),
+        "mass": np.array([12.0, 16.0, 1.0, 14.0]),
+        "ix": np.array([1, -2, 3, 0], dtype=np.int32),
+    }
+    for key, values in columns.items():
+        atoms.insert(key, values.copy())
+    endpoints = {"bonds": "ij", "angles": "ijk", "dihedrals": "ijkl", "impropers": "ijkl"}
+    rows = [2, 0, 3, 1]
+    for name, keys in endpoints.items():
+        block = molpy.Block()
+        for i, key in enumerate(keys):
+            block.insert("atom" + key, np.array([rows[i]], dtype=np.uint64))
+        block.insert("type_id", np.array([1], dtype=np.uint64))
+        f[name] = block
+
+    for fresh in (True, False, True):
+        if fresh:
+            gb = GbObc2([1.5, 1.7], [0.8, 0.9], GbObc2.Mode.CutoffPeriodic, 5)
+            driver = Evaluate(units="real").set_neighbor(NeighborList(5, 0.5))
+            driver.set_evaluator(gb)
+        charges = -np.array(f["atoms"]["charge"])
+        f["atoms"].insert("charge", charges.copy())
+        driver.run(f)
+        if fresh:
+            assert not np.array_equal(gb.radius_tags, tags)
+        returned = np.asarray(f["atoms"]["tag"])
+        np.testing.assert_array_equal(returned, tags)
+        for key, values in {**columns, "charge": charges}.items():
+            np.testing.assert_array_equal(f["atoms"][key], values)
+        for name, keys in endpoints.items():
+            resolved = [returned[f[name]["atom" + key][0]] for key in keys]
+            np.testing.assert_array_equal(resolved, tags[rows[:len(keys)]])
+
+
+def test_multi_harmonic_requires_a_row_for_the_raw_type():
+    f = _frame("dihedrals")
+    with pytest.raises(ValueError, match="raw type_id 1 outside Cn table of size 1"):
+        Evaluate(device="cpu", units="lj").set_evaluator(
+            dihedral.MultiHarmonic([[2.0]])
+        ).run(f)
+    Evaluate(device="cpu", units="lj").set_evaluator(
+        dihedral.MultiHarmonic([[0.0], [2.0]])
+    ).run(f)
+    assert f.meta["energy"] == 2.0

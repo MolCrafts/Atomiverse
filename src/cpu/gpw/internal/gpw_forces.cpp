@@ -186,7 +186,8 @@ GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k) {
 ///        here as well double-counts and differentiates the wrong functional.
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                   const std::vector<const GpwAtom*>& centers, const double L[3],
-                  const int m[3], double reach, bool with_local) {
+                  const int m[3], double reach, bool with_local,
+                  bool with_nonlocal) {
     if (centers.empty() || a.empty() || b.empty())
         return 0.0;
     const double* ac = a[0].center;
@@ -232,6 +233,8 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                                 v += cc
                                      * gth_local_sr(pp, qq, apos, C.rloc,
                                                     C.cloc);
+                            if (!with_nonlocal)
+                                continue;
                             for (const auto& ch : C.nonlocal)
                                 v += cc * gth_nonlocal(pp, qq, apos, ch);
                         }
@@ -508,7 +511,16 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
         profile ? ForceClock::now() : ForceClock::time_point{};
     // ── AO-basis Pulay terms (periodic image sums) ──────────────────────────
     // Use P_tot for kinetic / V_pp (spin-independent operators).
-    const auto centers = vpp_centers(atoms, analytic_loc);
+    // Differentiate O† h O with the same projector images as assemble_gamma.
+    // Each dO is contracted once per AO and projector, independent of the ket.
+    add_nonlocal_kb_k_forces(geometry, dphi, owner,
+                             std::span<const RealMatrix>(&Ptot, 1),
+                             /*screen=*/1e-12, forces);
+    std::vector<const GpwAtom*> all;
+    if (analytic_loc)
+        for (const auto& atom : atoms)
+            if (!atom.cloc.empty())
+                all.push_back(&atom);
     // Each task owns one force component. Keep its integral accumulation
     // order fixed; integral scratch is local or thread-local.
 #pragma omp parallel for collapse(2) schedule(static, 1)
@@ -527,32 +539,27 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                                            mimg, reach, s, t);
                     f += 2.0 * (*W_use)(mu, nu) * s; // + W dS (+U fold inside)
                     f -= 2.0 * Ptot(mu, nu) * t;     // - P dT
-                    if (!centers.empty())
+                    if (analytic_loc)
                         f -= 2.0 * Ptot(mu, nu)
-                             * vpp_images(dmu, basis[nu], centers,
+                             * vpp_images(dmu, basis[nu], all,
                                           geometry.cell.data(), mimg, reach,
-                                          analytic_loc);
+                                          true, false);
                 }
             }
-            if (!has_vpp_operator(atoms[A], analytic_loc)) {
-                forces[A][k] = f;
-                continue;
-            }
-            const std::vector<const GpwAtom*> onlyA = {&atoms[A]};
-            // GTH operator-center derivative (∂_C, trans. inv.): +2 Σ_{μ,ν} P dμ·v_A·ν.
-            for (int mu = 0; mu < nb; ++mu) {
-                const GridBasisFunction& dmu = dphi[mu][k];
-                const double rdmu = drad[mu][k];
-                for (int nu = 0; nu < nb; ++nu) {
-                    const double reach =
-                        rdmu + radii[static_cast<std::size_t>(nu)];
-                    f += 2.0 * Ptot(mu, nu)
-                         * vpp_images(dmu, basis[nu], onlyA,
-                                      geometry.cell.data(), mimg, reach,
-                                      analytic_loc);
+            // Translating a local potential reverses the two AO derivatives.
+            if (analytic_loc && !atoms[A].cloc.empty()) {
+                const std::vector<const GpwAtom*> onlyA = {&atoms[A]};
+                for (int mu = 0; mu < nb; ++mu) {
+                    for (int nu = 0; nu < nb; ++nu) {
+                        const double reach = drad[mu][k] + radii[nu];
+                        f += 2.0 * Ptot(mu, nu)
+                             * vpp_images(dphi[mu][k], basis[nu], onlyA,
+                                          geometry.cell.data(), mimg, reach,
+                                          true, false);
+                    }
                 }
             }
-            forces[A][k] = f;
+            forces[A][k] += f;
         }
     }
 
@@ -571,6 +578,12 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
             for (int axis = 0; axis < 3; ++axis)
                 forces[atom][axis] -=
                     ga[atom][axis] + (uks ? gb[atom][axis] : 0);
+    } else if (!cbg.tiles.empty()) {
+        const auto ao_forces =
+            panel_forces(grid, cbg, dphi, Ptot_vec, veff, eps);
+        for (int u = 0; u < nb; ++u)
+            for (int d = 0; d < 3; ++d)
+                forces[owner[u]][d] += ao_forces[u][d];
     } else {
         // g -> active index into cbg (for the grid term's Pχ lookup).
         std::vector<long> g2a(static_cast<std::size_t>(ng), -1);
@@ -1210,7 +1223,7 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
 
     // Overlap and kinetic Pulay terms. Nonlocal force uses the same
     // separable Bloch projector overlaps as the SCF operator.
-    internal::add_nonlocal_kb_k_forces(geometry, dphi, owner, P_k,
+    internal::add_nonlocal_kb_k_forces(geometry, dphi, owner, std::span(P_k),
                                        /*screen=*/1e-12, forces);
     for (int k = 0; k < 3; ++k) {
 #pragma omp parallel

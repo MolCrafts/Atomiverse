@@ -1,0 +1,34 @@
+chapter = "dft.md"
+label = "PW periodic energy, full forces and six-component stress"
+scope = "Gamma Si2 RKS and skew H3 UKS with Fermi–Dirac smearing, PBEsol/revPBE/RPBE/PW86PBE and PBE controls, displaced NC-UPF Si2, plus skew H2O with H GTH and O NC-UPF at fixed PBE occupations, against live QE 7.6."
+rows = [
+    "pw.si2-rks.pbesol",
+    "pw.si2-rks.revpbe",
+    "pw.si2-rks.rpbe",
+    "pw.si2-rks.pw86pbe",
+    "pw.si2-rks.pbe",
+    "pw.h3-uks.pbesol",
+    "pw.h3-uks.revpbe",
+    "pw.h3-uks.rpbe",
+    "pw.h3-uks.pw86pbe",
+    "pw.h3-uks.pbe",
+    "pw.h2o-rks.pbe",
+    "pw.nc-upf-kb-force.pbe",
+]
+cuda_rows = [
+    "pw.si2-rks.pbesol",
+    "pw.si2-rks.revpbe",
+    "pw.si2-rks.rpbe",
+    "pw.si2-rks.pw86pbe",
+    "pw.si2-rks.pbe",
+    "pw.h3-uks.pbesol",
+    "pw.h3-uks.revpbe",
+    "pw.h3-uks.rpbe",
+    "pw.h3-uks.pw86pbe",
+    "pw.h3-uks.pbe",
+    "pw.h2o-rks.pbe",
+    "pw.nc-upf-kb-force.pbe",
+]
+cpu = "implemented"
+cuda = "implemented"
+reason = "CPU and CUDA public-method acceptance use the same inputs and original periodic tolerances."
