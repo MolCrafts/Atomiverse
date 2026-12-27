@@ -117,6 +117,12 @@ Constructors
     After ``rhf.run(frame)``, request the lowest CIS roots. The returned
     ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
     and dimensionless strengths. Triplet moments and strengths vanish.
+
+``TDHF(rhf).run(n_states, channel=ExcitationChannel.singlet)``
+    Full response including de-excitations on the retained RHF reference.
+    Request 1 through the number of occupied–virtual pairs. The result uses
+    the same units as CIS. An unstable channel raises ``RuntimeError``.
+
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``
     gives the lowest singlet and triplet roots in Hartree, stability flags

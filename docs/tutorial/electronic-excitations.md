@@ -156,9 +156,19 @@ singlet = cis.run(1)
 triplet = cis.run(1, av.ExcitationChannel.triplet)
 print(singlet.energy_ev, singlet.oscillator_strength, singlet.transition_dipole_au)
 print(triplet.energy_ev)
+
+response = av.TDHF(rhf)
+full = response.run(1)
+print("CIS and TDHF singlet energies (eV)", singlet.energy_ev, full.energy_ev)
+print("TDHF triplet (eV)", response.run(1, av.ExcitationChannel.triplet).energy_ev)
 ```
 
-`TDA` keeps the reference alive and reads its latest solve. Request between
+Both `TDA` and `TDHF` keep the RHF reference alive and read its latest solve.
+Full TDHF includes de-excitations and returns `tda=False` and `alda=False`.
+If the selected channel has an unstable A+B block, `TDHF.run` raises
+`RuntimeError`. Check the reference with `av.Stability(rhf).run()`.
+
+Request between
 one and the number of occupied times virtual orbitals. Larger spaces use
 Davidson, which can raise `RuntimeError` if its subspace fills before convergence.
 Each `ExcitedStatesResult` returns independent NumPy arrays of ascending energies
