@@ -57,21 +57,21 @@ def compare(pin, line):
     mf = scf.UHF(mol)
     mf.direct_scf_tol = pin["direct_scf_tol"]
     close(mf.make_rdm1(coeff, occ), dm, 1e-12)
-    close(mf.mulliken_pop(mol, dm, s=metric, verbose=0)[1], q, 1e-8)
-    close(scf.uhf.mulliken_spin_pop(mol, dm, s=metric, verbose=0)[1], spin, 1e-8)
     occupied = [c[:, f > 0] for c, f in zip(coeff, occ, strict=True)]
-    close(mf.spin_square(occupied, metric)[0], pin["spin_square"], 1e-9)
+    root = np.linalg.cholesky(metric)
     distances = []
     for c, ref in zip(occupied, pin["occupied"], strict=True):
         singular = np.linalg.svd(c.T @ metric @ ref, compute_uv=False)
         close(singular, 1, 1e-9)
         # Evaluate the small distance without subtracting nearly equal norms.
-        root = np.linalg.cholesky(metric)
         x, y = root.T @ c, root.T @ ref
         distance = np.linalg.norm(x @ x.T - y @ y.T)
         close(distance, 0, 1e-8)
         distances.append(distance)
 
+    close(mf.mulliken_pop(mol, dm, s=metric, verbose=0)[1], q, 1e-8)
+    close(scf.uhf.mulliken_spin_pop(mol, dm, s=metric, verbose=0)[1], spin, 1e-8)
+    close(mf.spin_square(occupied, metric)[0], pin["spin_square"], 1e-9)
     vhf = mf.get_veff(mol, dm)
     close(mf.energy_tot(dm, vhf=vhf), pin["energy_ha"], 1e-8)
     gradient = np.linalg.norm(mf.get_grad(coeff, occ, mf.get_fock(vhf=vhf, dm=dm)))
