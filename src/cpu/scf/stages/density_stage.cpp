@@ -143,8 +143,8 @@ void DensityStage::launch(const cpu::LaunchContext& ctx) {
     const RealMatrix& Hcore_cm = Hcore_;
     const RealMatrix& F_alpha = F_alpha_;
     const RealMatrix& F_beta = F_beta_;
-    const RealMatrix P_alpha = P_alpha_; // OLD α density
-    const RealMatrix P_beta = P_beta_;   // OLD β density
+    const RealMatrix& P_alpha = P_alpha_; // OLD α density
+    const RealMatrix& P_beta = P_beta_;   // OLD β density
     const int n = n_basis_;
     const double damping = damping_;
     const bool restricted = restricted_;
