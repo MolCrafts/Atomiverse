@@ -28,6 +28,58 @@ def trajectory(pin):
     return sim, pull
 
 
+def check(frame, pull, pin, mode):
+    actual = [
+        *pull.force,
+        pull.projected_force,
+        pull.next_target,
+        pull.distance,
+        pull.accumulated_work,
+        *pull.com,
+        pull.current_target,
+        pull.last_energy,
+        frame.meta["energy"],
+        *frame.meta["stress"],
+    ]
+    expected = [
+        *pin["vector"],
+        *pin["com"],
+        pin["vector"][4] - pin["speed"] * 0.01,
+        pin["energy"],
+        pin["check"],
+        *(np.array(pin["pressure"]) * 16**3),
+    ]
+    atoms = frame["atoms"]
+    order = np.argsort(atoms["tag"])
+    np.testing.assert_array_equal(atoms["tag"][order], [1, 2, 3])
+    for prefix, key in (("f", "f"), ("", "x"), ("v", "v"), ("i", "image")):
+        values = np.column_stack([atoms[prefix + d] for d in "xyz"])[order].ravel()
+        if key == "image":
+            np.testing.assert_array_equal(values, pin[key])
+        else:
+            actual.extend(values)
+            expected.extend(pin[key])
+    np.testing.assert_allclose(
+        actual, expected, rtol=1e-8, atol=0, equal_nan=False, verbose=True
+    )
+    ref = np.array(expected)
+    print(
+        json.dumps(
+            dict(
+                version=pin["version"],
+                group=pin["group"],
+                step=pin["step"],
+                mode=mode,
+                max_relative=float(
+                    np.max(
+                        np.abs((np.array(actual) - ref) / np.where(ref == 0, 1, ref))
+                    )
+                ),
+            )
+        )
+    )
+
+
 def replay():
     for line in PINS.read_text().splitlines():
         pin = json.loads(line)
@@ -53,39 +105,7 @@ def replay():
             start = frame.copy()
         sim.run(frame, step - previous)
         previous = step
-        actual = [
-            *pull.force,
-            pull.projected_force,
-            pull.next_target,
-            pull.distance,
-            pull.accumulated_work,
-            *pull.com,
-            pull.current_target,
-            pull.last_energy,
-            frame.meta["energy"],
-            *frame.meta["stress"],
-        ]
-        expected = [
-            *pin["vector"],
-            *pin["com"],
-            pin["vector"][4] - pin["speed"] * 0.01,
-            pin["energy"],
-            pin["check"],
-            *(np.array(pin["pressure"]) * 16**3),
-        ]
-        atoms = frame["atoms"]
-        order = np.argsort(atoms["tag"])
-        np.testing.assert_array_equal(atoms["tag"][order], [1, 2, 3])
-        for prefix, key in (("f", "f"), ("", "x"), ("v", "v"), ("i", "image")):
-            values = np.column_stack([atoms[prefix + d] for d in "xyz"])[order].ravel()
-            if key == "image":
-                np.testing.assert_array_equal(values, pin[key])
-            else:
-                actual.extend(values)
-                expected.extend(pin[key])
-        np.testing.assert_allclose(
-            actual, expected, rtol=1e-8, atol=0, equal_nan=False, verbose=True
-        )
+        check(frame, pull, pin, "split")
         if step == 2:
             other, reset = trajectory(pin)
             other.run(frame.copy(), 0)
@@ -95,26 +115,7 @@ def replay():
         if step == 6:
             whole, continuous = trajectory(pin)
             whole.run(start, 6)
-            np.testing.assert_allclose(
-                continuous.accumulated_work, pull.accumulated_work, rtol=1e-8, atol=0
-            )
-        ref = np.array(expected)
-        print(
-            json.dumps(
-                dict(
-                    version=pin["version"],
-                    group=pin["group"],
-                    step=step,
-                    max_relative=float(
-                        np.max(
-                            np.abs(
-                                (np.array(actual) - ref) / np.where(ref == 0, 1, ref)
-                            )
-                        )
-                    ),
-                )
-            )
-        )
+            check(start, continuous, pin, "whole")
 
 
 if __name__ == "__main__":
