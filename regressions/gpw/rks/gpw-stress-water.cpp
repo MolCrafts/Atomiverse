@@ -83,7 +83,7 @@ int run() {
     eval.method().stress_strain_h = 2e-3;
 
     cpu::Evaluate driver;
-    driver.set_units("electronic");
+    driver.set_units("metal");
     driver.on(evaluate::Phase::evaluate).add_ref(eval);
     driver.enable_profiling(ATV::ProfileLevel::off);
     driver.build();

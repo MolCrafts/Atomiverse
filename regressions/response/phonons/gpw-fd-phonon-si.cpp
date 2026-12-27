@@ -98,7 +98,7 @@ int run() {
     constexpr double h = 5e-3;
     {
         cpu::Evaluate evaluate;
-        evaluate.set_units("electronic");
+        evaluate.set_units("metal");
         evaluate.on(evaluate::Phase::evaluate).add_ref(method);
         evaluate.enable_profiling(ATV::ProfileLevel::off);
         evaluate.build();
