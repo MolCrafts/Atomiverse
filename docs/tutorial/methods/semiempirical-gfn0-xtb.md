@@ -2,7 +2,7 @@
 
 GFN0-xTB (Pracht, Caldeweyher, Ehlert, Grimme, ChemRxiv 2019) is the
 non-self-consistent member of the GFN-xTB family: one electronegativity
-equilibration (EEQ) solve and one extended-Hückel diagonalization of a CN- and
+equilibration (EEQ) solve and one occupied-subspace solve for a CN- and
 charge-shifted Hamiltonian, plus classical repulsion, two-body D4(BJ) and a
 polar-bond short-range correction. It is **not** SCC-DFTB and not a DFTB3
 successor.
@@ -14,6 +14,11 @@ isolated, closed-shell molecule containing H, C, N and O. Occupations are
 integers. The net molecular charge in units of the elementary charge is
 fixed at construction and defaults to zero. Choose a charge that gives a
 positive even valence electron count.
+
+For large CUDA calculations, GFN0 forms the occupied density directly
+with trace-correcting matrix products. If the density fails the electron
+count or idempotency check, the device diagonalizes the Hamiltonian.
+Both paths use the same integer occupations and analytic force expression.
 
 This example evaluates distorted water with coordinates in Å. The selector
 returns a concrete native method. Its read-only `device` must match the

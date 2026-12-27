@@ -23,7 +23,8 @@ __global__ void seed_density(System s) {
         return;
     const int row = i % s.m, col = i / s.m;
     const double h = s.h[row >= col ? i : row * s.m + col];
-    const double x = 0.5 * (double(row == col) - h / s.eps[0]);
+    const double x =
+        0.5 * (double(row == col) - h / (s.eps[0] > 0 ? s.eps[0] : 1.));
     s.p[i] = x;
     if (row == col)
         atomicAdd(s.eps + 1, x);
