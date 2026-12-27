@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "regressions/semiempirical/dftb2"))
 from dftb2_k import DECK, method, water_cell
 
 sys.path.insert(0, str(ROOT / "tools/tb_oracle"))
-from pin_dftb2_k import HA, tagged
+from pin_dftb2_k import BOHR, HA, tagged
 
 
 def main():
@@ -94,6 +94,18 @@ def main():
             )[-1]
             tag = (work / "results.tag").read_text()
             energy = tagged(tag, "mermin_energy", ())[0] * HA
+            reference_force = (
+                np.reshape(tagged(tag, "forces", (3, n)), (n, 3)) * HA / BOHR
+            )
+            forces = np.column_stack(
+                [frame["atoms"][key] for key in ("fx", "fy", "fz")]
+            )
+            reference_stress = (
+                np.reshape(tagged(tag, "stress", (3, 3)), (3, 3), order="F")
+                * HA
+                / BOHR**3
+            )
+            stress = np.asarray(d.last_stress())[[[0, 3, 4], [3, 1, 5], [4, 5, 2]]]
             samples.append((cpu, oracle))
             print(
                 json.dumps(
@@ -109,6 +121,8 @@ def main():
                         oracle_residual=float(residual),
                         energy_eV=d.last_energy(),
                         oracle_eV=energy,
+                        max_force_error_eV_A=np.max(abs(forces - reference_force)),
+                        max_stress_error_eV_A3=np.max(abs(stress - reference_stress)),
                     )
                 ),
                 flush=True,

@@ -1377,3 +1377,9 @@ give P = 2CC† and W = 2C diag(ε) C†. BLAS forms these products.
 Only diag(PS) enters the Mulliken populations, so contracting rows with
 conjugated overlap rows takes quadratic work. Diagonalization remains
 cubic per k and iteration, with quadratic storage per k.
+
+The CPU Anderson mixer divides its residual Gram block by the largest
+absolute entry before solving the constrained Pulay system. This positive
+scalar leaves the minimum of the squared residual under Σ c = 1 unchanged.
+It keeps the pivot test relative to the residual scale as charges converge.
+The SCC stopping decision still uses the original charge residual in e.
