@@ -37,7 +37,7 @@ def geometry(case):
 SYSTEMS = [geometry(name) for name in ("h2_074", "h2_090", "h2o", "co", "chno128")]
 PARTICIPANTS = [
     Participant(
-        id="cpu",
+        id="atv.cpu",
         engine="atomiverse",
         role="atv",
         backend="cpu",

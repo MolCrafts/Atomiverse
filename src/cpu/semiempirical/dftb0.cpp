@@ -6,6 +6,10 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -209,14 +213,31 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
             n_ao, n_occ, c, eigen->eigenvalues().data()};
         const auto size = density.n * density.occ;
         double *sc = scratch.data(), *low = sc + size, *r = low + size;
+        // Each pass has n² * occ inner iterations. Give a worker enough
+        // compensated products to amortize team startup. Static ranges keep
+        // output writes contiguous and leave each dot product in order.
+#ifdef _OPENMP
+        constexpr std::ptrdiff_t products_per_worker = 32768;
+        const int workers = static_cast<int>(std::clamp<std::ptrdiff_t>(
+            size * density.n / products_per_worker, 1, omp_get_max_threads()));
+#endif
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
+#endif
         for (std::ptrdiff_t i = 0; i < size; ++i)
             density.residual(i, H0.data(), S.data(), sc, low, r);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
+#endif
         for (std::ptrdiff_t i = 0; i < size; ++i)
             density.correction(i, sc, low, r, P.data(), W.data());
         dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, P.data(), &n_ao,
                &zero, sc, &n_ao);
         dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, W.data(), &n_ao,
                &zero, low, &n_ao);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
+#endif
         for (std::ptrdiff_t i = 0; i < density.n * density.n; ++i)
             density.contract(i, sc, low, P.data(), W.data());
     }

@@ -1,9 +1,11 @@
 """DFTB0 catalogue, pin format and component gates."""
 
+import tomllib
+
 import numpy as np
 import pytest
 
-from benchmarks.__main__ import catalog_check, methods
+from benchmarks.__main__ import ROOT, methods
 from benchmarks.framework.comparison import compare_values
 from benchmarks.semiempirical.bench_dftb0 import SPEC, check_net_force
 from tools.tb_oracle.dftb0 import transcript
@@ -22,7 +24,14 @@ Total Forces
 
 
 def test_catalog_maps_each_observable():
-    catalog_check(methods())
+    assert [m for m in methods() if m.id == "dftb0"] == [SPEC]
+    catalog = tomllib.loads((ROOT / "benchmarks/roadmap.toml").read_text())
+    mappings = {c["id"]: c["rows"] for c in catalog["capabilities"]}
+    for row in SPEC.rows:
+        assert mappings[row.capability] == [row.id]
+        assert [key for key, ids in mappings.items() if row.id in ids] == [
+            row.capability
+        ]
     assert {row.capability: row.checks[0].observable for row in SPEC.rows} == {
         f"dftb0-{key}": key for key in ("energy", "charges", "forces")
     }
