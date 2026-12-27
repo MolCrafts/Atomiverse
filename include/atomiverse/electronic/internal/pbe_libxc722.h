@@ -236,12 +236,14 @@ ATV_PBE_HD inline PbeSpinValue pbe_libxc722(double a, double b, double aa,
     constexpr double power = 4. / 3, norm = 1.92366105093153631976;
     const double up = power * (p < .5 ? std::log(u) : endpoint_log1p(z));
     const double down = power * (q < .5 ? std::log(v) : endpoint_log1p(-z));
-    const double f = norm * (std::expm1(up) + std::expm1(down));
+    // The same cancellation also amplifies rounding in f through PW92.
+    const auto up_exp = pbe_exponential(up), down_exp = pbe_exponential(down);
+    const double f = norm * (up_exp.minus_one + down_exp.minus_one);
     // Differentiate the same log1p expression on the majority branch.
     // Replacing exp(up)/(1+z) by cbrt(p) loses bits in the PBE cancellation.
     const double df = norm
-                      * ((p >= .5 ? power * std::exp(up) / (1 + z) : 0)
-                         - (q >= .5 ? power * std::exp(down) / (1 - z) : 0));
+                      * ((p >= .5 ? power * up_exp.value / (1 + z) : 0)
+                         - (q >= .5 ? power * down_exp.value / (1 - z) : 0));
     // At most one spin fraction is below 1/2. Keep its direct derivative
     // separate until after applying the PW92 product rule.
     const double minority = norm

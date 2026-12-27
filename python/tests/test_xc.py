@@ -66,9 +66,10 @@ if extension_available() and hasattr(_cpp, "xc_pbe_spin_grid"):
         np.testing.assert_array_equal(raw[:6], out[:6])
 
     def test_spin_grid_raw_minority_potential():
-        grid = np.zeros((8, 1))
-        grid[0, 0] = 2.4
+        grid = np.zeros((8, 2))
+        grid[0] = [2.4, 0.5]
         raw = xc.xc_pbe_spin_grid(
             "PBE", grid, xc.SpinDensityPolicy.RawFunctional, analytic
         )
         assert raw[7, 0] == pytest.approx(-0.345873482951379, abs=1e-12)
+        assert raw[7, 1] == pytest.approx(-0.28238133842994895, abs=1e-12)

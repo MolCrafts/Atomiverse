@@ -12,17 +12,18 @@ cc -std=c11 -O2 tools/libxc_oracle/pin_spin_pbe.c -lxc -lm -o "$B/pin"
 diff "$D/libxc.jsonl" "$B/libxc.jsonl"
 ```
 
-The public Python endpoint tests also use two zero-gradient points.
+The public Python endpoint tests also use three zero-gradient points.
 Replay them with the same pin executable.
 
 ```sh
-printf 'dilute 0 6e-7 0 0 0\npolarized 2.4 0 0 0 0\n' | "$B/pin"
+printf 'dilute 0 6e-7 0 0 0\npolarized 2.4 0 0 0 0\nspin 0.5 0 0 0 0\n' | "$B/pin"
 ```
 
 For `dilute`, LibXC 7.2.2 prints beta-beta sigma partials
 -664196.95724638703 (101) and 664197.88870807656 (130).
 Their sum is 0.9314616895280778. For `polarized`, the corresponding
-beta potentials are 0 and -0.34587348295137899 Ha.
+beta potentials are 0 and -0.34587348295137899 Ha. At `spin` they are
+0 and -0.28238133842994895 Ha.
 
 Here `B` is a disposable build directory. The archived C++ probe is an
 opt-in CMake target outside CTest. In a configured CPU environment run
