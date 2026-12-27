@@ -42,6 +42,7 @@ def system(
     seed=1327,
     *,
     pair=False,
+    types=1,
     units="lj",
     dt=DT,
     thermostat_dt=None,
@@ -55,7 +56,7 @@ def system(
     atoms = molpy.Block()
     atoms.insert("tag", np.arange(1, len(x) + 1, dtype=np.int32))
     atoms.insert("mass", mass.copy())
-    atoms.insert("type_id", mass.astype(np.uint64))
+    atoms.insert("type_id", np.broadcast_to(types, len(x)).astype(np.uint64))
     for axis, pos, vel in zip("xyz", x.T, v.T, strict=True):
         atoms.insert(axis, pos.copy())
         atoms.insert("v" + axis, vel.copy())
@@ -133,24 +134,27 @@ def trajectories(pins):
             pin["mvv2e"],
         ) != (20250722, drag, step, DT, 1, 1, 1):
             raise ValueError("unexpected Verlet pin")
-        result = advance(*system(*args, 0 if drag else None, pair=True), step)
+        result = advance(
+            *system(*args, 0 if drag else None, pair=True, types=[1, 2, 1]), step
+        )
         worst = max(worst, compare(result, pin, 1e-8))
         if step == 0:
             setup.append(result["f"])
     reference = np.subtract(pins[5]["f"], initial["f"])
     worst = max(worst, compare(dict(f=setup[1] - setup[0]), dict(f=reference), 1e-8))
     reject(
-        advance(*system(*args, 0, damp=1.1, pair=True), 0)["f"] - setup[0],
+        advance(*system(*args, 0, damp=1.1, pair=True, types=[1, 2, 1]), 0)["f"]
+        - setup[0],
         reference,
         1e-8,
     )
-    continued = system(*args, 1, pair=True, thermostat_dt=2 * DT)
+    continued = system(*args, 1, pair=True, types=[1, 2, 1], thermostat_dt=2 * DT)
     prefix = 0
     boundary = 0.0
     for chunk in (0, 3, 4, 5):
         prefix += chunk
         state = advance(*continued, chunk)
-        fresh = advance(*system(*args, 1, pair=True), prefix)
+        fresh = advance(*system(*args, 1, pair=True, types=[1, 2, 1]), prefix)
         boundary = max(boundary, compare(state, fresh, 1e-9))
         if prefix == 7:
             state["f"][0] += 1
