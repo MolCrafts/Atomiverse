@@ -11,6 +11,8 @@ import numpy as np
 
 from tools.lammps_oracle.pin_csvr import BLOCKS, STEPS, bath, initial
 
+DT = 0.002
+
 
 def moments(samples):
     """Rows are independent trajectories. Columns are observations within one run."""
@@ -71,9 +73,9 @@ def trajectory(case, seed, lengths, x, v, types, masses, epsilon):
     sim = av.MD(device="cpu", units="lj")
     sim.set_neighbor(av.NeighborList(2.5, 0.3))
     sim.set_evaluator(av.PairLJCut(epsilon, 1.0, 2.5, energy_shift=True))
-    sim.set_integrator(av.VelocityVerlet(0.002))
+    sim.set_integrator(av.VelocityVerlet(DT))
     group = {"types": [2], "bias": "com"} if case == "B" else {}
-    sim.set_thermostat(CSVR(1.0, 0.010, 0.002, seed, **group))
+    sim.set_thermostat(CSVR(1.0, 0.010, DT, seed, **group))
     return sim, frame
 
 
@@ -99,6 +101,12 @@ def sample(case, seed):
     return energy
 
 
+def quiet_worker():
+    # Native MD prints a summary after each chunk. Keep the parent JSON stream clean.
+    with open(os.devnull, "w") as sink:
+        os.dup2(sink.fileno(), 1)
+
+
 def compare(path):
     import atomiverse as av
 
@@ -107,7 +115,7 @@ def compare(path):
     if len(records) != 2 * BLOCKS:
         raise ValueError("expected both complete CSVR cases")
     passed = True
-    with ProcessPoolExecutor(max_workers=16) as pool:
+    with ProcessPoolExecutor(max_workers=16, initializer=quiet_worker) as pool:
         for i, case in enumerate(("A", "B")):
             oracle = []
             for b, row in enumerate(records[i * BLOCKS : (i + 1) * BLOCKS]):
@@ -145,7 +153,6 @@ def timing():
     from lammps import lammps
     from benchmarks.compare.berendsen.compare import (
         ARGS,
-        DT,
         STEPS as count,
         WARM,
         liquid,

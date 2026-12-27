@@ -46,3 +46,33 @@ to their sample standard deviation divided by 8. Require each engine
 within five of its own SE of the exact value and their difference within
 five times the quadrature sum of their SEs. Reject incomplete samples,
 nonfinite values and zero uncertainty.
+
+## Archived LAMMPS 20250722 output
+
+[The JSON Lines pin](equilibrium.jsonl) contains all 128 blocks in seed
+order. Each line pairs the measured K array with its step array. To use
+it without installing LAMMPS, run the following from the root.
+
+```sh
+OMP_NUM_THREADS=1 python -B -m benchmarks.compare.csvr.compare regressions/dynamics/csvr-equilibrium/equilibrium.jsonl
+```
+
+| Case | LAMMPS mean ± SE | LAMMPS variance ± SE |
+| --- | ---: | ---: |
+| A | 22.50604042 ± 0.04786384 | 22.15867971 ± 0.29994686 |
+| B | 10.47636281 ± 0.03557252 | 10.64300146 ± 0.19289286 |
+
+The comparison uses `MD(device="cpu", units="lj")` and
+`CSVR(1.0, 0.010, 0.002, seed)`, adding `types=[2], bias="com"` for B.
+It checks the accumulated step count from `MD.profile()` while continuing
+the same unedited Frame. This force-free check complements the separate
+[constrained mixture](../shake-csvr/REFERENCE.md).
+
+For timing, install both packages in one environment and run
+`OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B -m benchmarks.compare.csvr.compare --timing`.
+This uses the Berendsen benchmark's equilibrated 50,000-atom liquid
+at density 0.8442. Alternating tags have types 1 and 2, all with unit
+mass and identical shifted LJ interactions (ε = σ = 1, cutoff 2.5,
+skin 0.3). Each trial starts fresh, warms up for 20 steps and times
+100 more with seed 7311 and the same thermostat settings as above.
+Each pair in the trials array lists CPU seconds then LAMMPS seconds.
