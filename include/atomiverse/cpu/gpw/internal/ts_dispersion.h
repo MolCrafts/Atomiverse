@@ -20,8 +20,6 @@
 #include <array>
 #include <vector>
 
-#include "atomiverse/cpu/gpw/basis_data/ts_tables.h"
-
 namespace ATV {
 namespace cpu {
 namespace gpw {
