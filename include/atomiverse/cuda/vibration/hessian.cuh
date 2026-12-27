@@ -13,7 +13,13 @@ struct PhaseTraits<ATV::vib::Phase> {
 
 namespace vib {
 /// @brief Central differences and projected molecular modes for fixed-cell classical forces.
-/// Uses metal units. RRHO corrections use zero electronic energy.
+/// In metal units, displace Cartesian coordinates by ±0.001 Å with the cell
+/// held fixed. The driver projects out molecular translations and rotations.
+/// Use BondHarmonic, AngleHarmonic, PairLJCut, CoulLong or KSpaceEwald.
+/// For PairLJCut or CoulLong, call set_neighbor with a cuda::NeighborList
+/// whose cutoff covers the largest pair cutoff, excluding the skin.
+/// Build rejects other evaluators, unsupported phase orders and missing or
+/// undersized lists. RRHO corrections use zero electronic energy.
 class Hessian final : public Driver<ATV::vib::Phase> {
   public:
     /// @brief Bind displacement, accumulator clearing and central differences.

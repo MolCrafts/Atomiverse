@@ -19,6 +19,7 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
+#include <xtensor/core/xnoalias.hpp>
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/core/units.h"
@@ -171,28 +172,31 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     // Displacements are complete. The 3N force buffer covers DORMQR
     // on either side and is free again before soft-mode refinement.
     auto& work = ws_->f_plus;
-    auto apply_q = [&](char side, char trans, Matrix& matrix) {
-        if (cxxlapack::ormqr<xt::blas_index_t>(
-                side, trans, dim, matrix.shape()[1], n_tr, qr.data(), dim,
-                tau.data(), matrix.data(), dim, work.data(), dim)
+    Matrix h = ws_->hessian_mw;
+    auto apply_q = [&](char side, char trans, int cols) {
+        if (cxxlapack::ormqr<xt::blas_index_t>(side, trans, dim, cols, n_tr,
+                                               qr.data(), dim, tau.data(),
+                                               h.data(), dim, work.data(), dim)
             != 0)
             throw std::runtime_error("Hessian: rigid basis transform failed");
     };
-    Matrix h = ws_->hessian_mw;
-    apply_q('L', 'T', h);
-    apply_q('R', 'N', h);
+    apply_q('L', 'T', dim);
+    apply_q('R', 'N', dim);
     auto [force_const_au, projected] = xt::linalg::eigh(
         xt::view(h, xt::range(n_tr, dim), xt::range(n_tr, dim)));
 
-    // Lift eigenvectors v to Q [0; v] without materializing U.
-    Matrix mode = xt::zeros<double>({dim, dim - n_tr});
-    xt::view(mode, xt::range(n_tr, dim), xt::all()) = projected;
-    apply_q('L', 'N', mode);
+    // The eigensolve consumed the projected block. Reuse the first
+    // n_modes columns of h to lift and refine Q [0; v] in place.
+    const int n_modes = dim - n_tr;
+    auto mode = xt::view(h, xt::all(), xt::range(0, n_modes));
+    xt::view(h, xt::range(0, n_tr), xt::range(0, n_modes)) = 0.0;
+    xt::noalias(xt::view(h, xt::range(n_tr, dim), xt::range(0, n_modes))) =
+        projected;
+    apply_q('L', 'N', n_modes);
 
     // ── Force constants -> wavenumbers ─────────────────────────────────
     // freq_au = sqrt(force_const_au); imaginary modes (lambda<0) reported
     // as negative wavenumbers (imaginary_freq=False convention).
-    const int n_modes = static_cast<int>(force_const_au.size());
     const double au2cm = nist::au2wavenumber();
     ws_->frequencies = xt::zeros<double>({n_modes});
     // Projection and eigensolve introduce absolute errors on the scale of
