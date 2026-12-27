@@ -53,3 +53,25 @@ For reactions and all six virial components run the
 [fixed-atom client](../fixed-atom/REFERENCE.md) in both languages.
 Both anchor systems use α = 9 and mass 12 in reduced units (s = 3/4).
 Apply the original fixed-atom tolerances and require force_converged.
+
+For the CPU executable named `sd`, check every printed state in order
+from the repository root. The checker rejects missing and extra states.
+
+```sh
+./sd | python -B regressions/minimizer/sd/check.py
+```
+
+With the Python package and molpy installed, run the public CPU replay
+from the repository root.
+
+```sh
+python -B regressions/minimizer/sd/replay.py
+```
+
+Three unit-mass particles share a fixed anchor at the well center. Each
+starts displaced along just one axis and its zero-rest-length spring has
+K = Aⱼⱼ/2. This reproduces the three independent force components and their
+total energy in reduced units. Only x moves in the capped case, so clipping
+also matches the single-particle well. The replay checks the same trajectory
+records, then both coupled and independent anchor minima, including images,
+reaction forces and the extensive virial Σ rᵢ ⊗ Fᵢ from the pinned states.

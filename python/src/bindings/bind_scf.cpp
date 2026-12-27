@@ -56,6 +56,7 @@
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_rt_td.h"
 #include "bind_uccsd.h"
 #include "scf_headers.h"
 #include "xc_names.h"
@@ -71,8 +72,10 @@
 #include <utility>
 #include <variant>
 
+#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/observe/multipole.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #ifdef _OPENMP
@@ -228,9 +231,17 @@ void bind_single_point(
              "frame.meta['energy']. Same error surface as run().")
         .def(
             "energy", [](const Handle& self) { return self.method.energy(); },
-            "Total energy (electronic + nuclear repulsion) of the most recent "
-            "run [Hartree]; frame.meta['energy'] carries the same number in "
-            "eV. 0.0 before the first run.")
+            std::is_same_v<Method, ATV::cpu::scf::RKS>
+                ? "Total KS energy (electronic + nuclear repulsion) [Hartree]. "
+                  "After b2plyp(frame), energy() retains the hybrid KS "
+                  "reference "
+                  "and frame.meta['energy'] holds the correlated total (e_tot) "
+                  "in the frame's units. 0.0 before the first run."
+                : "Total energy (electronic + nuclear repulsion) of the most "
+                  "recent "
+                  "run [Hartree]; frame.meta['energy'] carries the same number "
+                  "in "
+                  "eV. 0.0 before the first run.")
         .def(
             "converged",
             [](const Handle& self) { return self.method.converged(); },
@@ -474,6 +485,18 @@ auto run_ci(Method& method, nb::object frame, Args... args) {
 }
 
 } // namespace
+
+void mount_rhf_multipoles(ATV::cpu::Evaluate& driver,
+                          ATV::cpu::DriverNode& node) {
+    auto& rhf = dynamic_cast<MethodHandle<ATV::cpu::scf::RHF>&>(node).method;
+    if (!rhf.ghost_atoms.empty() || !rhf.ecp.empty()
+        || !ATV::cpu::scf::internal::default_orbital_ecp(rhf.basis).empty())
+        throw std::invalid_argument("Multipoles require all-electron RHF "
+                                    "without ghosts or ECP defaults");
+    driver.set_evaluator_ref(node);
+    driver.on(ATV::evaluate::Phase::finalize)
+        .add(ATV::cpu::MultipoleObserver{rhf.result_handle()});
+}
 #endif // ATV_HAS_HF
 
 /// @brief Register the Gaussian SCF classes on the `_atomiverse` module.
@@ -494,6 +517,59 @@ void bind_scf(nb::module_& m) {
     using ATV::cpu::scf::RKS;
     using ATV::cpu::scf::UHF;
     using ATV::cpu::scf::UKS;
+
+    using ATV::cpu::scf::D4;
+    constexpr D4 defaults{};
+    nb::class_<D4>(
+        m, "D4",
+        "Isolated D4 with BJ damping. Charge is in e, a2 in Bohr. "
+        "Requires distinct atomic positions. PBE defaults with ATM off "
+        "(s9=1 enables ATM).")
+        .def(nb::init<double, double, double, double, double, double, double,
+                      double, double>(),
+             nb::kw_only(), nb::arg("s6") = defaults.s6,
+             nb::arg("s8") = defaults.s8, nb::arg("a1") = defaults.a1,
+             nb::arg("a2") = defaults.a2, nb::arg("ga") = defaults.ga,
+             nb::arg("gc") = defaults.gc, nb::arg("wf") = defaults.wf,
+             nb::arg("charge") = defaults.charge, nb::arg("s9") = defaults.s9)
+        .def_ro("s6", &D4::s6)
+        .def_ro("s8", &D4::s8)
+        .def_ro("a1", &D4::a1)
+        .def_ro("a2", &D4::a2)
+        .def_ro("ga", &D4::ga)
+        .def_ro("gc", &D4::gc)
+        .def_ro("wf", &D4::wf)
+        .def_ro("charge", &D4::charge)
+        .def_ro("s9", &D4::s9)
+        .def(
+            "energy",
+            [](const D4& d4, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
+                nb::gil_scoped_release release;
+                return d4.energy(work);
+            },
+            nb::arg("frame"),
+            "Dispersion energy [Ha] for atomic numbers and Å coordinates. "
+            "Ignores the box.")
+        .def(
+            "forces",
+            [](const D4& d4, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
+                std::vector<double> values;
+                {
+                    nb::gil_scoped_release release;
+                    const auto forces = d4.forces(work);
+                    values.reserve(3 * forces.size());
+                    for (const auto& row : forces)
+                        values.insert(values.end(), row.begin(), row.end());
+                }
+                return to_matrix_array(values, work.nlocal(), 3);
+            },
+            nb::arg("frame"),
+            "Analytic forces [Ha/Bohr] in Frame order as a new (N, 3) array. "
+            "Leaves the Frame unchanged.");
 
     nb::class_<ATV::cpu::scf::D3Zero, ATV::cpu::Component>(
         m, "D3Zero",
@@ -797,6 +873,22 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_ss", &MP2Result::e_corr_ss)
         .def_ro("frozen", &MP2Result::frozen)
         .def_ro("ri", &MP2Result::ri);
+    using ATV::scf::RTSample;
+    using ATV::scf::RTTrajectory;
+    nb::class_<RTSample>(m, "RTSample",
+                         "A dipole and density diagnostics in atomic units.")
+        .def_ro("time", &RTSample::time)
+        .def_ro("dipole", &RTSample::dipole)
+        .def_ro("electrons", &RTSample::electrons)
+        .def_ro("hermiticity", &RTSample::hermiticity)
+        .def_ro("idempotency", &RTSample::idempotency)
+        .def_ro("density", &RTSample::density,
+                "Column-major complex AO density, empty between snapshots.");
+    nb::class_<RTTrajectory>(m, "RTTrajectory",
+                             "Pre-kick, post-kick and completed-step samples.")
+        .def_ro("nao", &RTTrajectory::nao)
+        .def_ro("samples", &RTTrajectory::samples);
+    bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>>(m, "RTTDHF");
     bind_restricted_mp<ATV::cpu::scf::MP2<RHF>, MethodHandle<RHF>, nullptr,
                        true>(
         m, "MP2",
@@ -839,6 +931,34 @@ void bind_scf(nb::module_& m) {
         .def_ro("frozen", &MP3Result::frozen);
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
+
+    using Nevpt = ATV::cpu::scf::NEVPT2<RHF>;
+    using ATV::cpu::scf::NEVPT2Result;
+    nb::class_<NEVPT2Result>(
+        m, "NEVPT2Result",
+        "SC-NEVPT2 energies in Hartree and active-space dimensions.")
+        .def_ro("e_casscf", &NEVPT2Result::e_casscf)
+        .def_ro("e_corr", &NEVPT2Result::e_corr)
+        .def_ro("e_nevpt2", &NEVPT2Result::e_nevpt2)
+        .def_ro("ncore", &NEVPT2Result::ncore)
+        .def_ro("ncas", &NEVPT2Result::ncas)
+        .def_ro("nelecas", &NEVPT2Result::nelecas)
+        .def_ro("nvirt", &NEVPT2Result::nvirt)
+        .def_ro("converged", &NEVPT2Result::converged);
+    nb::class_<Nevpt>(
+        m, "NEVPT2",
+        "State-specific strongly contracted NEVPT2 on closed-shell RHF.")
+        .def(
+            "__init__",
+            [](Nevpt* self, MethodHandle<RHF>& rhf) {
+                new (self) Nevpt(rhf.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("run", &run_ci<Nevpt, int, int>, nb::arg("frame"), nb::arg("ncas"),
+             nb::arg("nelecas"),
+             "Run fresh RHF and CASSCF with ncas orbitals and nelecas "
+             "electrons (even). Return energies in Hartree, e_corr relative to "
+             "CASSCF. Frame retains RHF energy in its units.");
 
     using ATV::cpu::scf::CASCIResult;
     using RestrictedCASCI = ATV::cpu::scf::CASCI<RHF>;
@@ -1303,8 +1423,7 @@ void bind_scf(nb::module_& m) {
         "recipe mapping the density to an energy (named by `xc`). "
         "'Restricted' means closed shell: alpha and beta electrons share one "
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
-        "reference energy; the scaled MP2 correlation correction is a "
-        "separate calculation and is not included here. "
+        "reference energy. Use b2plyp(frame) for the correlated total. "
         "WB97M excludes VV10 and dispersion corrections.");
     rks.def(
            "__init__",
@@ -1342,6 +1461,25 @@ void bind_scf(nb::module_& m) {
                 return self.method.grid_xc_energy();
             },
             "Integrated semilocal XC energy [Hartree].");
+    rks.def(
+        "b2plyp",
+        [](MethodHandle<RKS>& self, nb::object frame) {
+            if (self.method.xc != ATV::cpu::xc::XCType::B2PLYP)
+                throw std::invalid_argument(
+                    "b2plyp requires RKS with xc='B2PLYP'");
+            self.completed = false;
+            ATV::cpu::scf::MP2<RKS> mp2{self.method};
+            mp2.os_scale = mp2.ss_scale =
+                ATV::cpu::xc::hybrid_pt2_fraction(self.method.xc);
+            auto result = run_ci(mp2, frame);
+            self.completed = true;
+            return result;
+        },
+        nb::arg("frame"),
+        "Solve closed-shell B2PLYP once and return an MP2Result in Hartree. "
+        "energy() retains the hybrid KS reference. e_corr is 0.27 times "
+        "the sum of unscaled e_corr_os and e_corr_ss. The Frame receives "
+        "e_tot in its own units. Requires xc='B2PLYP' and SCF convergence.");
     bind_single_point(rks);
     bind_ks_grid(rks);
 

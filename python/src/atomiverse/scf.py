@@ -188,6 +188,11 @@ Constructors
     reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
 
+``NEVPT2(rhf).run(frame, ncas, nelecas)``
+    Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
+    orbitals and an even electron count. Returned energies are in Hartree,
+    with e_corr relative to e_casscf. Frame retains the RHF energy.
+
 ``FCI(rhf)``
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
@@ -220,6 +225,11 @@ memory snapshots are not peak-memory measurements.
 also accept ``PW86PBE`` and ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+Molecular ``xc="OptB88VdW"`` combines optB88 exchange with original PW92
+local correlation (LibXC 139 and 12). It includes no nonlocal vdW-DF
+correlation, dispersion correction or exact exchange. Set
+``method.grid = "MatchPySCF"`` for the level-3 molecular reference grid.
 
 For molecular RKS and UKS, ``xc="PW86PBE"`` pairs original PW86 exchange
 with PBE correlation. Use ``forces(frame)`` for analytic forces including
@@ -307,6 +317,7 @@ if hasattr(_cpp, "CudaRHF"):
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
+    CudaRTTDHF = _cpp.CudaRTTDHF
     CudaUHF = _cpp.CudaUHF
     CudaUCCSD = _cpp.CudaUCCSD
     cuda_backend_info = _cpp.cuda_hf_backend_info
@@ -315,6 +326,7 @@ if hasattr(_cpp, "CudaRHF"):
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",
+        "CudaRTTDHF",
         "CudaUHF",
         "CudaUCCSD",
         "cuda_backend_info",

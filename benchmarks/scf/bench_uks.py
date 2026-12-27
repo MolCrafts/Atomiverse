@@ -7,7 +7,17 @@ SPEC = Method(
     id="uks",
     rows=[
         row("UKS", xc, task, ["h2_plus", "o2_triplet"])
-        for xc in ["LSDA", "PBE", "PBEsol", "RevPBE", "RPBE", "PW86PBE", "PBE0", "CAMB3LYP"]
+        for xc in [
+            "LSDA",
+            "PBE",
+            "PBEsol",
+            "RevPBE",
+            "RPBE",
+            "OptB88VdW",
+            "PW86PBE",
+            "PBE0",
+            "CAMB3LYP",
+        ]
         for task in ["energy", "forces"]
     ]
     + [

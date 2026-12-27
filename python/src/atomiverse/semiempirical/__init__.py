@@ -150,6 +150,16 @@ DFTB2 = _cpp.DFTB2
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
+#: Neutral closed-shell DFTB3. For molecular 3ob set hubbard_du_ha explicitly.
+DFTB3 = _cpp.DFTB3
+#: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
+k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
+
+#: Closed-shell GFN2-xTB for isolated H/C/N/O molecules. Set
+#: ``method.with_forces = True`` before ``single_point(frame, method)``
+#: to publish analytic forces alongside energy and Mulliken charges.
+GFN2 = _cpp.GFN2
+
 #: Cluster vs lattice Hamiltonian — DFTB+'s `C` vs `S` geometry. These are
 #: different Hamiltonians, not an approximation of one another: a large empty
 #: box is NOT a way to get an isolated molecule once γ is Ewald-summed.
@@ -188,6 +198,9 @@ __all__ = [
     "DFTB2",
     "TdDftbChannel",
     "TdDftbResult",
+    "DFTB3",
+    "k3obHubbardDerivsHa",
+    "GFN2",
     "DftbBoundary",
     "DftbSkSet",
     "DftbSpinConstant",

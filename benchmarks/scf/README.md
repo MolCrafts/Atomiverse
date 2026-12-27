@@ -95,9 +95,24 @@ Use a fresh output directory for each campaign. Examples below do not submit
 jobs or provision hardware.
 
 `--method rmp2` compares complete RHF-to-canonical-MP2 calls on Cartesian
-STO-3G water and an eight-water chain. The smoke tier covers one water. Each
+STO-3G water and an eight-water chain. The performance tier also runs
+eleven waters in Cartesian 6-31G* with one frozen occupied orbital per water
+(`rmp2.631gs.frozen.energy`). The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
+
+For large CPU RMP2 runs on Linux with glibc 2.35 or newer and transparent
+huge pages enabled in `madvise` mode, request huge pages for large allocations.
+This can reduce page faults when the cached integral transform first writes
+its temporary arrays. Set the tunable before starting Python so both
+Atomiverse and PySCF workers inherit it. The kernel decides whether to grant
+the request. Repeat without the setting to check the effect on your host.
+
+```bash
+GLIBC_TUNABLES=glibc.malloc.hugetlb=1 python -m benchmarks run \
+  --method rmp2 --tier performance --system water_chain11 \
+  --threads 8 --repeats 5 --warmup 1 --out build/rmp2-huge-pages
+```
 
 `--method rccsd` compares fresh RHF plus all-electron CCSD in Cartesian
 STO-3G with PySCF for He, H₂, water and the 16-water chain. Jacobi and
@@ -224,6 +239,23 @@ python -m benchmarks run --method rks --method uks --tier acceptance \
   --out dft-acceptance
 ```
 
+The PBE0/def2-SVP energy row also exercises the 16-water chain in
+[`hf.json`](../systems/hf.json). Run it with both Python packages installed
+and a fresh output directory.
+
+```sh
+python -m benchmarks run --method rks --tier performance --system water_chain16 \
+  --threads 8 --repeats 1 --warmup 0 --timeout 300 --no-snapshot \
+  --out build/rks-chain16
+```
+
+This case calls `RKS.run(frame)` on 48 atoms (384 spherical AOs). It checks
+the Frame energy against the method total within 1e-10 Ha and compares the
+total with live PySCF within 1e-8 Ha. Both solvers must converge within 200
+cycles with energy and gradient tolerances of 1e-12 Ha and 1e-8.
+See the [reference record](../../regressions/scf/rks/REFERENCE.md) for the
+grid and direct J/K settings.
+
 The water row `rks.lsda.sto3g.energy` also compares `grid_electrons` and
 `grid_xc_hartree` with PySCF at the converged density. Absolute tolerances
 are 1e-8 electrons and 1e-8 Ha respectively.
@@ -232,6 +264,10 @@ The rows name their XC ingredients explicitly: LSDA uses VWN5; B3LYP uses
 VWN-RPA; PBE0 includes 25% exact exchange. Standard CAM-B3LYP uses libxc
 functional 433 on the reference side, including short-range ITYH-B88 and
 VWN5. PBEsol, revPBE and RPBE use their explicit exchange/correlation pairs.
+The `optb88vdw.sto3g` energy and force rows use `GGA_X_OPTB88_VDW,LDA_C_PW`
+for water (asymmetric for forces), H₂⁺ and triplet O₂. This semilocal pair
+excludes nonlocal correlation, dispersion corrections and exact exchange.
+See the [point and molecular pins](../../regressions/scf/optb88-molecular/REFERENCE.md).
 Both engines use the declared
 MatchPySCF/level-3 quadrature. Native `RKS.grid` and `UKS.grid` accept `SG0`,
 `SG1` and `MatchPySCF`; this benchmark explicitly selects `MatchPySCF` rather

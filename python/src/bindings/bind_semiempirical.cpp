@@ -44,7 +44,9 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/gfn0.h"
+#include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
@@ -91,7 +93,7 @@ void dftb_run(Method& dftb, nb::object frame_obj) {
     cpu::to_molpy(work, *fref);
 }
 
-/// @brief Solve and also return the forces as an (n_atoms, 3) array [eV/Å].
+/// @brief Solve and also return the forces as an (n_atoms, 3) array in Frame units.
 template <class Method>
 ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
     if (cpu::task::LauncherGate{}.active())
@@ -381,6 +383,29 @@ void bind_semiempirical(nb::module_& m) {
             return std::vector<double>(q.begin(), q.end());
         });
 
+    using cpu::semiempirical::GFN2;
+    nb::class_<GFN2, cpu::Component>(
+        m, "GFN2",
+        "Closed-shell molecular GFN2-xTB for H/C/N/O. Use single_point(frame, "
+        "method).")
+        .def(nb::init<int>(), nb::arg("charge") = 0)
+        .def_ro("charge", &GFN2::charge, "Net molecular charge [e].")
+        .def_rw("scc_tol", &GFN2::scc_tol,
+                "Maximum population and multipole change in atomic units.")
+        .def_rw("max_scc", &GFN2::max_scc,
+                "SCC iteration limit. Exhaustion raises RuntimeError.")
+        .def_rw("mix_beta", &GFN2::mix_beta,
+                "Anderson mixing factor in (0, 1].")
+        .def_rw("with_forces", &GFN2::with_forces,
+                "Request analytic forces in Frame units (default False).")
+        .def_prop_ro("last_energy", &GFN2::last_energy, "Total energy [eV].")
+        .def_prop_ro("last_scc_residual", &GFN2::last_scc_residual,
+                     "Final maximum SCC change in atomic units.")
+        .def_prop_ro("last_scc_iterations", &GFN2::last_scc_iterations,
+                     "SCC iterations in the last solve.")
+        .def_prop_ro("last_mulliken_dq", &GFN2::last_mulliken_dq,
+                     "Mulliken charges [e] in Frame order.");
+
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
     nb::enum_<DftbBoundary>(
         m, "DftbBoundary",
@@ -467,6 +492,32 @@ void bind_semiempirical(nb::module_& m) {
         .def_ro("n_atoms", &TdDftbResult::n_atoms)
         .def_ro("channel", &TdDftbResult::channel)
         .def_ro("coupling_scale", &TdDftbResult::coupling_scale);
+
+    using cpu::semiempirical::DFTB3;
+    m.attr("k3obHubbardDerivsHa") =
+        nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
+    nb::class_<DFTB3>(m, "DFTB3",
+                      "Neutral closed-shell CHNO. Choose threeob for molecular "
+                      "DampXH and assign hubbard_du_ha explicitly. Pass the "
+                      "method to Evaluate.set_evaluator for a driver run.")
+        .def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
+        .def_rw("hubbard_du_ha", &DFTB3::hubbard_du_ha,
+                "Hubbard derivatives by atomic number [Ha].")
+        .def_rw("scc_tol", &DFTB3::scc_tol, "Maximum charge residual [e].")
+        .def_rw("max_scc", &DFTB3::max_scc, "Iteration budget.")
+        .def_rw("mix_beta", &DFTB3::mix_beta, "Anderson relaxation in (0,1].")
+        .def("run", &dftb_run<DFTB3>, nb::arg("frame"),
+             "Replace energy and gross charges, preserving forces.")
+        .def("forces", &dftb_forces<DFTB3>, nb::arg("frame"),
+             "Replace energy, charges and forces. Return (N,3) forces in Frame "
+             "units.")
+        .def("last_scc_iterations", &DFTB3::last_scc_iterations,
+             "Last SCC iteration count.")
+        .def("last_scc_residual", &DFTB3::last_scc_residual,
+             "Last maximum charge residual [e].")
+        .def("last_energy", &DFTB3::last_energy, "Total energy [eV].")
+        .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy [eV].")
+        .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy [eV].");
 
     // No Python base: DFTB2's cpu::Component base is not its first base
     // (Driver<scc::Phase> is), and nanobind's base cast applies no pointer

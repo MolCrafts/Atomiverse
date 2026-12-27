@@ -342,6 +342,28 @@ def water_frame():
     return frame
 
 
+def test_mp2_frozen_water_publishes_canonical_spin_sum():
+    frame = water_frame()
+    rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
+    rhf.init_guess = "hcore"
+    rhf.conv_tol_grad = 1e-8
+    result = scf.MP2(rhf, frozen=1).run(frame)
+
+    assert rhf.converged()
+    assert result.frozen == 1 and not result.ri
+    for energy in (result.e_corr, result.e_corr_os, result.e_corr_ss):
+        assert np.isfinite(energy) and energy < 0
+    assert result.e_corr == pytest.approx(result.e_corr_os + result.e_corr_ss, abs=1e-10)
+    hf_energy = rhf.energy()
+    assert result.e_tot == pytest.approx(hf_energy + result.e_corr, abs=1e-10)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(result.e_tot, abs=1e-10)
+
+    all_electron = scf.MP2(rhf, frozen=0).run(frame)
+    assert rhf.converged()
+    assert rhf.energy() == pytest.approx(hf_energy, abs=1e-8)
+    assert result.e_corr - all_electron.e_corr > 0.002
+
+
 def test_rhf_damping_rejects_invalid_fractions_without_changing_state():
     method = scf.RHF("STO-3G")
     assert method.damping == 0.0
@@ -756,6 +778,38 @@ def test_selected_ci_pruning_and_correlation_in_real_units():
     assert result.coefficients.shape == (1, 1)
     assert result.e_tot - rhf.energy() == pytest.approx(result.e_corr, abs=1e-12)
     assert frame.meta["energy"] == pytest.approx(result.e_tot * 627.5094740631, rel=1e-7)
+
+
+def test_nevpt2_full_space_identity_and_reference_lifetime():
+    method = scf.NEVPT2(scf.RHF("STO-3G", tol=1e-12))
+    gc.collect()
+    result = method.run(h2_frame(), ncas=2, nelecas=2)
+    assert isinstance(result, scf.NEVPT2Result)
+    assert result.converged and result.e_corr == 0
+    assert result.e_nevpt2 == result.e_casscf
+    assert (result.ncore, result.ncas, result.nelecas, result.nvirt) == (0, 2, 2, 0)
+    for name in ("e_corr", "e_nevpt2", "e_casscf", "ncore", "ncas", "nelecas", "nvirt", "converged"):
+        with pytest.raises(AttributeError):
+            setattr(result, name, getattr(result, name))
+
+
+def test_nevpt2_external_space_retains_rhf_on_frame():
+    frame = water_frame()
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    result = scf.NEVPT2(rhf).run(frame, 2, 2)
+    assert result.converged and (result.ncore, result.nvirt) == (4, 1)
+    assert np.isfinite(result.e_corr) and result.e_corr < 0
+    assert result.e_nevpt2 == result.e_casscf + result.e_corr
+    assert frame.meta["energy"] == pytest.approx(rhf.energy() * 27.211386245988, abs=1e-8)
+
+
+def test_nevpt2_rejects_invalid_reference_and_active_space():
+    with pytest.raises(TypeError):
+        scf.NEVPT2(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+    method = scf.NEVPT2(scf.RHF("STO-3G"))
+    for dimensions in [(0, 2), (2, 1), (3, 2), (2, 4), (2**31 - 1, 0)]:
+        with pytest.raises(ValueError):
+            method.run(h2_frame(), *dimensions)
 
 
 def test_adc_retains_completed_rhf_and_preserves_frame():

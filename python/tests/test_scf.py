@@ -502,6 +502,42 @@ def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    def test_b2plyp_water(self) -> None:
+        frame = _h2o_pyscf_frame()
+        method = RKS("STO-3G", "B2PLYP", tol=1e-12)
+        result = method.b2plyp(frame)
+        assert method.converged()
+        assert result.frozen == 0 and not result.ri
+        # PySCF 2.15.1, regressions/scf/rks/REFERENCE.md
+        full = result.e_corr_os + result.e_corr_ss
+        assert method.energy() == pytest.approx(-75.198832360592, abs=1e-6, rel=0)
+        assert result.e_corr_os == pytest.approx(-0.042201144205, abs=1e-6, rel=0)
+        assert result.e_corr_ss == pytest.approx(-0.002525235581, abs=1e-6, rel=0)
+        assert full == pytest.approx(-0.044726379786, abs=1e-6, rel=0)
+        assert result.e_corr == pytest.approx(-0.012076122542, abs=1e-6, rel=0)
+        assert result.e_tot == pytest.approx(-75.210908483134, abs=1e-6, rel=0)
+        assert abs(result.e_corr - 0.27 * full) < 1e-12
+        assert abs(result.e_tot - method.energy() - result.e_corr) < 1e-12
+        assert abs(frame.meta["energy"] / _HARTREE_IN_EV - result.e_tot) < 1e-12
+
+    def test_b2plyp_rejects_other_functionals(self) -> None:
+        with pytest.raises(ValueError, match="B2PLYP"):
+            RKS("STO-3G", "B3LYP").b2plyp(_h2o_pyscf_frame())
+
+    def test_b2plyp_requires_convergence(self) -> None:
+        frame = _h2o_pyscf_frame()
+        frame.meta["energy"] = 1.0
+        method = RKS("STO-3G", "B2PLYP", max_iter=1)
+        with pytest.raises(ValueError, match="did not converge"):
+            method.b2plyp(frame)
+        assert not method.converged()
+        assert frame.meta["energy"] == 1.0
+
+    def test_optb88_molecular_selector(self) -> None:
+        method = RKS(basis="STO-3G", xc="OptB88VdW")
+        assert method.xc == "OptB88VdW"
+        assert method.grid == "MatchPySCF"
+
     def test_pw86pbe_molecular_dispatch(self) -> None:
         assert RKS(basis="STO-3G", xc="PW86PBE").xc == "PW86PBE"
 
@@ -538,6 +574,13 @@ class TestRKS:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUKS:
+    def test_optb88_molecular_selector(self) -> None:
+        method = UKS(basis="STO-3G", xc="OptB88VdW", n_alpha=9, n_beta=7)
+        assert method.grid == "SG0"
+        method.grid = "MatchPySCF"
+        assert method.xc == "OptB88VdW"
+        assert method.grid == "MatchPySCF"
+
     def test_pw86pbe_molecular_dispatch(self) -> None:
         solver = UKS(basis="STO-3G", n_alpha=9, n_beta=7, xc="PW86PBE")
         assert solver.xc == "PW86PBE"
@@ -1107,3 +1150,95 @@ class TestCPCM:
         assert gas.converged() and vacuum.converged()
         assert vacuum.e_solvent() == 0
         assert vacuum.energy() == pytest.approx(gas.energy(), abs=1e-9)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestD4:
+    def test_constructor(self):
+        import atomiverse as av
+        from atomiverse.scf import D4
+
+        assert av.D4 is D4
+        defaults = D4()
+        params = {
+            "s6": 1,
+            "s8": 0.95948085,
+            "a1": 0.38574991,
+            "a2": 4.80688534,
+            "ga": 3,
+            "gc": 2,
+            "wf": 6,
+            "charge": 0,
+            "s9": 0,
+        }
+        custom = D4(**{key: i for i, key in enumerate(params, 2)})
+        for i, (key, value) in enumerate(params.items(), 2):
+            assert getattr(defaults, key) == value
+            assert getattr(custom, key) == i
+            with pytest.raises(AttributeError):
+                setattr(custom, key, value)
+
+    def test_forces_preserve_geometry_and_outlive_frame(self):
+        from atomiverse.scf import D4
+
+        xyz = [(0, 0, 0), (0.76, 0, 0.59), (-0.75, 0, 0.58)]
+        frame = _make_frame([8, 1, 1], [16, 1, 1], xyz)
+        d4 = D4(s9=1)
+        assert d4.energy(frame) < 0
+        forces = d4.forces(frame)
+        assert forces.shape == (3, 3)
+        assert forces.dtype == np.float64
+        for i, axis in enumerate("xyz"):
+            np.testing.assert_array_equal(frame["atoms"][axis], np.asarray(xyz)[:, i])
+        assert "fx" not in frame["atoms"]
+        assert "energy" not in frame.meta
+        reverse = d4.forces(_make_frame([1, 1, 8], [1, 1, 16], xyz[::-1]))
+        del frame, d4
+        gc.collect()
+        assert np.any(forces)
+        np.testing.assert_allclose(forces, reverse[::-1], atol=1e-15, rtol=0)
+
+    def test_single_atom(self):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([1], [1], [(0, 0, 0)])
+        assert D4().energy(frame) == 0
+        np.testing.assert_array_equal(D4().forces(frame), np.zeros((1, 3)))
+
+    def test_coincident_atoms(self):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([1, 1, 8], [1, 1, 16], [(0, 0, 0), (0, 0, 0), (0, 1, 0)])
+        d4 = D4()
+        for method in (d4.energy, d4.forces):
+            with pytest.raises(RuntimeError, match="D4: coincident atomic positions"):
+                method(frame)
+
+    def test_empty_frame_rejected_by_exchange(self):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([], [], [])
+        d4 = D4()
+        for method in (d4.energy, d4.forces):
+            with pytest.raises(RuntimeError, match="atoms.x.*missing or empty"):
+                method(frame)
+
+    def test_frame_length_units(self):
+        from atomiverse.scf import D4
+
+        angstrom = _make_frame([1, 1], [1, 1], [(0, 0, 0), (1, 0, 0)])
+        si = _make_frame([1, 1], [1, 1], [(0, 0, 0), (1e-10, 0, 0)])
+        si.meta["units_style"] = "si"
+        d4 = D4()
+        assert d4.energy(si) == pytest.approx(d4.energy(angstrom), abs=1e-15)
+        np.testing.assert_allclose(d4.forces(si), d4.forces(angstrom), atol=1e-15, rtol=0)
+
+    @pytest.mark.parametrize("z", [0, 95])
+    def test_unsupported_species(self, z):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([z], [1], [(0, 0, 0)])
+        d4 = D4()
+        for method in (d4.energy, d4.forces):
+            with pytest.raises(RuntimeError, match=f"D4: element Z={z} "):
+                method(frame)
