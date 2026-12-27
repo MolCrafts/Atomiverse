@@ -479,12 +479,13 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     }
 }
 
-TEST(DeviceIntegrals, LaunchEriSpSharesContractedKetAcrossPartialBraTile) {
+TEST(DeviceIntegrals, LaunchEriSpSharesProductsAcrossPartialPairTiles) {
     PrimitiveQuartet storage(0);
-    constexpr int shells = 10, n = 28, primitives = 2;
+    constexpr int shells = 9, n = 25, primitives = 3;
     std::array<double, shells * primitives> alpha{}, coeff{};
     std::array<double, shells * 3> center{};
-    std::array<int, shells> angular{}, start{};
+    std::array<int, shells> angular{};
+    std::array<int, shells + 1> start{};
     std::vector<int> owner, cart;
     for (int s = 0; s < shells; ++s) {
         angular[s] = s == 0 ? 0 : 1;
@@ -496,14 +497,16 @@ TEST(DeviceIntegrals, LaunchEriSpSharesContractedKetAcrossPartialBraTile) {
         center[3 * s] = 0.13 * s;
         center[3 * s + 1] = 0.31 * (s % 3);
         center[3 * s + 2] = -0.24 * (s % 4);
-        alpha[2 * s] = 0.41 + 0.02 * s;
-        alpha[2 * s + 1] = 1.15 + 0.03 * s;
-        coeff[2 * s] = 0.78;
-        coeff[2 * s + 1] = -0.23;
+        alpha[primitives * s] = 0.41 + 0.02 * s;
+        alpha[primitives * s + 1] = 1.15 + 0.03 * s;
+        coeff[primitives * s] = 0.78;
+        coeff[primitives * s + 1] = -0.23;
+        alpha[primitives * s + 2] = 0.7;
+        coeff[primitives * s + 2] = 0.15;
     }
-    // Screen only the tight-tight ket product. The other three products
-    // still contribute to the same contracted integral.
-    alpha[2 * 8 + 1] = alpha[2 * 9 + 1] = 500.0;
+    start[shells] = n;
+    // Screen the tight-tight product of shells 7 and 8.
+    alpha[primitives * 7 + 1] = alpha[primitives * 8 + 1] = 500.0;
     double* eri = nullptr;
     std::vector<double> got(n * n * n * n);
     storage.allocate(eri, got.size());
@@ -517,24 +520,25 @@ TEST(DeviceIntegrals, LaunchEriSpSharesContractedKetAcrossPartialBraTile) {
     ATV_CUDA_CHECK(cudaStreamSynchronize(storage.stream));
     const auto block = [&](int s) -> cpu::scf::native::ShellBlock {
         return {primitives,
-                &alpha[2 * s],
-                &coeff[2 * s],
+                &alpha[primitives * s],
+                &coeff[primitives * s],
                 {center[3 * s], center[3 * s + 1], center[3 * s + 2]},
                 angular[s],
                 angular[s] ? 3 : 1,
                 start[s]};
     };
-    // Both p pairs lie past triangular pair 255. Include s/s and s/p pairs
+    // 325 AO pairs leave the last ket alone. Include s/s and s/p pairs
     // in the first tile and check the reflected stores in each case.
-    for (auto [a, b] : {std::pair{0, 0}, std::pair{0, 8}, std::pair{7, 8}}) {
+    for (auto [a, b] :
+         {std::pair{0, 0}, std::pair{0, 8}, std::pair{7, 8}, std::pair{8, 8}}) {
         std::array<double, 81> ref{};
-        cpu::scf::native::eri_block(block(a), block(b), block(8), block(9),
+        cpu::scf::native::eri_block(block(a), block(b), block(8), block(8),
                                     ref.data());
         int index = 0;
         for (int i = start[a]; i < start[a + 1]; ++i)
             for (int j = start[b]; j < start[b + 1]; ++j)
-                for (int k = start[8]; k < start[9]; ++k)
-                    for (int l = start[9]; l < n; ++l) {
+                for (int k = start[8]; k < n; ++k)
+                    for (int l = start[8]; l < n; ++l) {
                         const double value = got[i + n * (j + n * (k + n * l))];
                         EXPECT_NEAR(value, ref[index++], 2e-12);
                         EXPECT_EQ(value, got[l + n * (k + n * (j + n * i))]);

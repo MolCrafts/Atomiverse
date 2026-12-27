@@ -238,11 +238,13 @@ double. For G probes and M sites the products cost O(G M²) time and
 the design occupies O(G M) space. The SVD cutoff and minimum-norm solve
 also apply to coincident sites.
 
-For uniform s/p contractions the CUDA RHF integral build shares the ket
-Gaussian products within each block of bra pairs. A product stores γ,
-1/(2γ), U, U−A, U−B and exp(−αβ |A−B|² / γ). Each lane computes a bra
-product once per primitive pair and reuses it across ket primitives.
-Products beyond the shared tile are evaluated directly. Each product also
+For uniform s/p contractions the CUDA RHF integral build shares Gaussian
+products across a tile of 128 bra pairs and two ket pairs. A product stores γ,
+1/(2γ), U, U−A, U−B and exp(−αβ |A−B|² / γ). Each row supplies one
+bra primitive product per column in each pass. The two rows read both
+products before the block advances. Each ket caches up to 16 products,
+broadcast across its row, and evaluates further products directly.
+Inactive lanes still participate in loading and both barriers. Each product also
 stores the nonnegative decay exponent αβ |A−B|² / γ. The [MP2 screening
 bound](../mp2/REFERENCE.md) applies to the sum of the two exponents.
 When the bra exponent alone exceeds the cutoff, the lane skips the entire
@@ -441,7 +443,7 @@ results in electronic units (rounded to 12 decimal places).
 ### CUDA evaluation of the molecular potential
 
 For the s/p RHF density, index each AO pair by \(j(j+1)/2+i\) with
-\(i \le j\). Each block fixes one ket pair and sorts a tile of bra pairs
+\(i \le j\). Each block sorts a tile of bra pairs once for both ket rows
 by their two Cartesian components to reduce divergence in the Hermite
 recurrence. Only bra indices at most the ket index contribute. Each
 quartet writes all eight symmetry equivalents, so the dense tensor and

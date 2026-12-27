@@ -213,7 +213,9 @@ them there. Its dense design matrix requires eight bytes per retained
 probe per atom, in addition to the RHF and solver workspaces.
 
 Use `ATV::cuda::ChelpgCharges` for a Cartesian probe grid. Both CUDA fits
-require restricted HF. In addition to the configured convergence criteria,
+require restricted HF. The CUDA s/p integral build shares Gaussian products
+within a thread block. The full four-index tensor still needs storage proportional
+to the fourth power of the number of atomic orbitals. In addition to the configured convergence criteria,
 the orbital gradient norm must reach `1e-11` or less within the iteration budget.
 
 After a successful fit, `method.energy()` (Hartree) and `method.iterations()`
