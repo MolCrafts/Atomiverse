@@ -827,7 +827,10 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
 
     // Build R^0_{t,u,v} by recurrence. Table up to (Lx, Ly, Lz).
     //   R^m_{t+1,u,v} = t*R^{m+1}_{t-1,u,v} + PC_x*R^{m+1}_{t,u,v}
-    double R_tab[kRDim][kRDim][kRDim][kRDim] = {};
+    // Each level writes every in-bounds entry with t+u+v <= Ltot-m.
+    // Its dependencies at m+1 have at least one fewer index step, so
+    // the recurrence never reads the unused part of this table.
+    double R_tab[kRDim][kRDim][kRDim][kRDim];
 
     // Initialize: R^m_{0,0,0}
     for (int m = 0; m <= Ltot; ++m)
