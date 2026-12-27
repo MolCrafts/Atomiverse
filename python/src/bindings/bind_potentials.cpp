@@ -120,7 +120,9 @@ void bind_potentials(nb::module_& m) {
         "In metal units cutoff is in Å and eta_by_type holds inverse widths "
         "in Å⁻¹ indexed by type_id. Nonpositive entries denote points. "
         "Cover every type or pass [] for all points. Gaussian self energy "
-        "is included by default. Charges come from the frame.")
+        "is included by default. Charges come from the frame. Choose "
+        "device='cpu' or 'cuda' on Evaluate. Registration copies the "
+        "parameters.")
         .def(nb::init<double, std::vector<double>, bool>(), nb::arg("cutoff"),
              nb::arg("eta_by_type"), nb::arg("include_self") = true)
         .def_prop_ro("cutoff",
