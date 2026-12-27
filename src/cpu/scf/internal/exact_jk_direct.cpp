@@ -6,7 +6,7 @@
 // JKOperator_write_back; lib/vhf/optimizer.c: shell/block prescreening.
 // Copyright 2014-2022 The PySCF Developers. All Rights Reserved.
 // Adaptation: ATV column-major outputs; conservative maximum bounds at both
-// block and shell levels; interleaved channels and 16 bounded 64-AO tiles.
+// block and shell levels; interleaved channels and 16 bounded 32-AO tiles.
 // Value integrals, Rys roots and attenuation remain in the existing evaluator.
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -24,7 +24,7 @@
 
 namespace ATV::cpu::scf::internal {
 namespace {
-constexpr int ao_block_size = 64, tile_limit = 16;
+constexpr int ao_block_size = 32, tile_limit = 16;
 template <class T>
 struct MatrixView {
     T* data;
@@ -264,7 +264,7 @@ void ExactJK::Tiles::locate(std::span<const int> needed,
 
 void ExactJK::prepare_direct(double available_bytes) {
     const int ns = pairs_.blocks.size();
-    // CVHFshls_block_partition: do not cut a shell, roughly 64 AOs/block.
+    // CVHFshls_block_partition: do not cut a shell, smaller tiles spread heavy buckets across workers.
     std::vector<int> block_shells{0};
     block_ao_.push_back(0);
     for (int s = 1; s < ns; ++s) {
@@ -294,18 +294,34 @@ void ExactJK::prepare_direct(double available_bytes) {
     std::stable_sort(
         pairs_.pairs.begin(), pairs_.pairs.end(),
         [](const auto& a, const auto& b) { return a.schwarz > b.schwarz; });
-    std::size_t prefix = 0, flags = 0;
+    const auto width_of = [&](const ShellBlockPair& p) -> std::size_t {
+        return pairs_.blocks[p.si].n_cart * pairs_.blocks[p.sj].n_cart;
+    };
+    std::size_t prefix = 0, flags = 0, rows = 0;
     for (const auto& pair : pairs_.pairs) {
-        const std::size_t width =
-            pairs_.blocks[pair.si].n_cart * pairs_.blocks[pair.sj].n_cart;
+        const auto width = width_of(pair);
         const auto count = width * (prefix + width);
-        const auto bytes = count * sizeof(double) + quartet_rows_.size() + 1
-                           + 2 * sizeof(QuartetRow);
+        const auto bytes =
+            count * sizeof(double) + rows + 1 + sizeof(QuartetRow);
         if (bytes > available_bytes)
             break;
         available_bytes -= bytes;
+        flags += ++rows;
+        prefix += width;
+    }
+    // Group the admitted prefix by tile, retaining descending Schwarz
+    // order within each tile. The triangle size is permutation invariant.
+    const auto tile = [&](const ShellBlockPair& p) {
+        return shell_block_[p.si] * nb + shell_block_[p.sj];
+    };
+    std::stable_sort(
+        pairs_.pairs.begin(), pairs_.pairs.begin() + rows,
+        [&](const auto& a, const auto& b) { return tile(a) < tile(b); });
+    quartet_rows_.reserve(rows);
+    prefix = 0;
+    for (std::size_t i = 0; i < rows; ++i) {
+        const auto width = width_of(pairs_.pairs[i]);
         quartet_rows_.push_back({prefix, width, {}});
-        flags += quartet_rows_.size();
         prefix += width;
     }
     quartet_ready_.resize(flags);
@@ -317,8 +333,7 @@ void ExactJK::prepare_direct(double available_bytes) {
     std::vector<int> bucket_ids(nb * nb, -1);
     for (int i = 0; i < static_cast<int>(pairs_.pairs.size()); ++i) {
         const auto& p = pairs_.pairs[i];
-        const int a = shell_block_[p.si], b = shell_block_[p.sj],
-                  key = a * nb + b;
+        const int a = shell_block_[p.si], b = shell_block_[p.sj], key = tile(p);
         if (bucket_ids[key] < 0) {
             bucket_ids[key] = pair_buckets_.size();
             pair_buckets_.push_back({a, b, 0., {}});
@@ -532,7 +547,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                         auto& ready =
                             quartet_ready_[exact_jk_detail::pair_index(hi, lo)];
                         reuse = ready;
-                        ready = 1;
+                        if (!reuse)
+                            ready = 1;
                     }
                     if (!reuse) {
                         std::fill_n(integral, dim[0] * dim[1] * dim[2] * dim[3],
