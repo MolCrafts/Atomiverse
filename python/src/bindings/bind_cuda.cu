@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/frame/types.cuh"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #endif
@@ -636,6 +637,7 @@ struct CudaMinimizeHandle {
 
 void bind_cuda(nb::module_& m) {
     namespace cuda = ATV::cuda;
+    m.attr("_cuda_force_fp32") = std::is_same_v<cuda::force_t, float>;
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP

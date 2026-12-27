@@ -81,44 +81,48 @@ def test_harmonic_bond_rejects_missing_type_at_run():
         driver.run(_frame("bonds"))
 
 
-@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
-@pytest.mark.parametrize("rest", [0, 1.2])
+def _bond_geometry(device):
+    if device == "cuda" and _cpp._cuda_force_fp32:
+        # r = 3/4 and (r - rest) / r = -1/2 are exact even in float32.
+        return 1.125, (0.5, 0.5, 0.25)
+    return 1.2, (0.75, 0.5, 0.25)
+
+
 @pytest.mark.parametrize(
-    "origin,offset", [(4, (0, 0, 0)), (4, (0.75, 0.5, 0.25)), (11.75, (0.75, 0.5, 0.25))]
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
 )
-def test_harmonic_bond_force_and_virial(device, rest, origin, offset):
+@pytest.mark.parametrize("positive_rest", [False, True])
+@pytest.mark.parametrize("origin,coincident", [(4, True), (4, False), (11.75, False)])
+def test_harmonic_bond_force_and_virial(device, positive_rest, origin, coincident):
+    rest, offset = _bond_geometry(device)
+    if not positive_rest:
+        rest = 0
+    if coincident:
+        offset = (0, 0, 0)
     f = _frame("bonds")
     for key, start, delta in zip("xyz", (origin, 4, 4), offset):
         f["atoms"].insert(key, np.array([float(start), (start + delta) % 12, 5, 6]))
-    Evaluate(device=device, units="lj").set_evaluator(bond.Harmonic([0, 3], [0, rest])).run(f)
-    rtol = 1e-12 if device == "cpu" else 1e-9
+    Evaluate(device=device, units="lj").set_evaluator(
+        bond.Harmonic([0, 3], [0, rest])
+    ).run(f)
 
     r = np.linalg.norm(offset)
     energy = 3 * (r - rest) ** 2
     force = 6 * (r - rest) * np.array(offset) / r if r else np.zeros(3)
-    virial = -np.outer(offset, force)
-    for key in ("energy", "energy_bond"):
-        assert f.meta[key] == pytest.approx(energy, rel=rtol, abs=0)
-    forces = np.column_stack([f["atoms"][key] for key in ("fx", "fy", "fz")])
-    expected = np.zeros((4, 3))
-    expected[:2] = force, -force
-    np.testing.assert_allclose(forces, expected, rtol=rtol, atol=0)
-    np.testing.assert_allclose(
-        f.meta["stress"],
-        virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]],
-        rtol=rtol,
-        atol=0,
-    )
+    _assert_bond_result(f, device, energy, force, offset, 0)
 
 
 @needs("ATV_BUILD_MD")
-@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"]
+)
 @pytest.mark.parametrize("types", [(1, 2), (2, 1)])
 def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
     from atomiverse.md import MD
 
     f = _frame()
-    d = np.array([0.75, 0.5, 0.25])
+    length, offset = _bond_geometry(device)
+    d = np.array(offset)
     for key, delta in zip("xyz", d):
         f["atoms"].insert(key, np.array([4.0, 4.0, 4 + delta, 6.0]))
         f["atoms"].insert("v" + key, np.zeros(4))
@@ -127,7 +131,7 @@ def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
     for key, values in zip(("atomi", "atomj", "type_id"), ([0, 1], [1, 2], types)):
         bonds.insert(key, np.array(values, dtype=np.uint64))
     f["bonds"] = bonds
-    k, rest = [0, 3, 4], [0, 0, 1.2]
+    k, rest = [0, 3, 4], [0, 0, length]
     driver = MD(device=device, units="lj", dt=0.001)
     driver.set_evaluator(bond.Harmonic(k, rest))
     if device == "cuda":
@@ -138,16 +142,23 @@ def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
     r = np.linalg.norm(d)
     energy = k[first] * rest[first] ** 2 + k[second] * (r - rest[second]) ** 2
     force = 2 * k[second] * (r - rest[second]) * d / r
-    expected = np.zeros((4, 3))
-    expected[1:3] = force, -force
-    virial = -np.outer(d, force)
+    _assert_bond_result(f, device, energy, force, d, 1)
+
+
+def _assert_bond_result(f, device, energy, force, offset, start):
     rtol = 1e-12 if device == "cpu" else 1e-9
+    virial = -np.outer(offset, force)
+    expected = np.zeros((4, 3))
+    expected[start : start + 2] = force, -force
     for key in ("energy", "energy_bond"):
         assert f.meta[key] == pytest.approx(energy, rel=rtol, abs=0)
     forces = np.column_stack([f["atoms"][key] for key in ("fx", "fy", "fz")])
     np.testing.assert_allclose(forces, expected, rtol=rtol, atol=0)
     np.testing.assert_allclose(
-        f.meta["stress"], virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]], rtol=rtol, atol=0
+        f.meta["stress"],
+        virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]],
+        rtol=rtol,
+        atol=0,
     )
 
 
@@ -271,7 +282,12 @@ def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
     }
     for key, values in columns.items():
         atoms.insert(key, values.copy())
-    endpoints = {"bonds": "ij", "angles": "ijk", "dihedrals": "ijkl", "impropers": "ijkl"}
+    endpoints = {
+        "bonds": "ij",
+        "angles": "ijk",
+        "dihedrals": "ijkl",
+        "impropers": "ijkl",
+    }
     rows = [2, 0, 3, 1]
     for name, keys in endpoints.items():
         block = molpy.Block()
@@ -296,7 +312,7 @@ def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
             np.testing.assert_array_equal(f["atoms"][key], values)
         for name, keys in endpoints.items():
             resolved = [returned[f[name]["atom" + key][0]] for key in keys]
-            np.testing.assert_array_equal(resolved, tags[rows[:len(keys)]])
+            np.testing.assert_array_equal(resolved, tags[rows[: len(keys)]])
 
 
 def test_multi_harmonic_requires_a_row_for_the_raw_type():
