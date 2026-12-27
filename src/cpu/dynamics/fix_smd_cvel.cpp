@@ -24,6 +24,7 @@ FixSmdCvel::FixSmdCvel(double K, double velocity,
             throw std::invalid_argument(
                 "FixSmdCvel: use finite anchor coordinates");
 }
+
 void FixSmdCvel::set_timestep(double dt) {
     if (!std::isfinite(dt) || dt <= 0)
         throw std::invalid_argument(
@@ -32,6 +33,7 @@ void FixSmdCvel::set_timestep(double dt) {
         throw std::runtime_error("FixSmdCvel: cannot change the live timestep");
     dt_ = dt;
 }
+
 void FixSmdCvel::build(const BuildContext& ctx) {
     if (owner_)
         throw std::runtime_error(
@@ -48,23 +50,30 @@ void FixSmdCvel::build(const BuildContext& ctx) {
     tags_.clear();
     rows_.clear();
     const int n = owned_count(ctx);
-    for (int i = 0; i < n; ++i) {
-        if (type_) {
-            if (f.span(kAtom_type)[i] != *type_)
-                continue;
-            const auto tag = f.span(kAtom_tag)[i];
-            const auto& index = f.meta.get(kTagIndex);
-            auto it = index.find(tag);
-            if (it == index.end() || it->second != i)
-                throw std::invalid_argument(
-                    "FixSmdCvel: supply unique atom tags");
-            tags_.push_back(tag);
-            rows_.push_back(i);
-        }
+    const auto add_mass = [&](int i) {
         if (!std::isfinite(mass[i]) || mass[i] <= 0)
             throw std::invalid_argument(
                 "FixSmdCvel: supply finite positive masses");
         total += mass[i];
+    };
+    if (type_) {
+        const auto types = f.span(kAtom_type);
+        const auto tags = f.span(kAtom_tag);
+        const auto& index = f.meta.get(kTagIndex);
+        for (int i = 0; i < n; ++i) {
+            if (types[i] != *type_)
+                continue;
+            const auto it = index.find(tags[i]);
+            if (it == index.end() || it->second != i)
+                throw std::invalid_argument(
+                    "FixSmdCvel: supply unique atom tags");
+            tags_.push_back(tags[i]);
+            rows_.push_back(i);
+            add_mass(i);
+        }
+    } else {
+        for (int i = 0; i < n; ++i)
+            add_mass(i);
     }
     if (!std::isfinite(total) || total <= 0)
         throw std::invalid_argument(
@@ -75,12 +84,14 @@ void FixSmdCvel::build(const BuildContext& ctx) {
     accumulated_work_ = 0;
     owner_ = &ctx.runtime;
 }
+
 void FixSmdCvel::destroy(const DestroyContext& ctx) {
     if (owner_ == &ctx.runtime) {
         owner_ = nullptr;
         dt_ = 0;
     }
 }
+
 void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step) {
     auto& f = ctx.frame;
     const int n = type_ ? static_cast<int>(rows_.size()) : owned_count(ctx);

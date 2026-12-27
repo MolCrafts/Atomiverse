@@ -247,10 +247,11 @@ struct MdHandle {
     void set_wall(Wall& wall) {
         require_configurable_("set_evaluator");
         requires_velocity_ |= std::is_same_v<Wall, cpu::md::FixViscous>;
-        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>) {
+        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>
+                      || std::is_same_v<Wall, cpu::md::FixSmdCvel>) {
             if (!attached_springs_.insert(&wall).second)
-                throw std::invalid_argument(
-                    "FixSpringSelf already attached to MD");
+                throw std::invalid_argument(wall.name()
+                                            + " already attached to MD");
             springs_.push_back(&wall);
         }
         driver.on(ATV::md::Phase::post_force)
@@ -288,8 +289,8 @@ struct MdHandle {
     const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
     std::set<const cpu::Component*> electrode_observers_;
 
-    inline static std::set<const cpu::md::FixSpringSelf*> attached_springs_;
-    std::vector<const cpu::md::FixSpringSelf*> springs_;
+    inline static std::set<const cpu::Bias*> attached_springs_;
+    std::vector<const cpu::Bias*> springs_;
 
     ~MdHandle() {
         for (auto* spring : springs_)
