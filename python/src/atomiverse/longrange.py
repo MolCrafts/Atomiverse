@@ -6,6 +6,11 @@ charge column. Install it once with a NeighborList in Evaluate or local
 MD. Use ``LJPart.real`` or ``LJPart.reciprocal`` to inspect one contribution.
 See the Python guide for a two-type example.
 
+``Ewald2D(alpha, cutoff, accuracy=1e-16)`` is the complete Coulomb term
+for a neutral orthorhombic slab periodic in xy and open in z. Use it alone
+with a half neighbor list in local Evaluate or fixed-cell MD. Preserve
+the ``iz`` image counts across runs to track physical heights.
+
 In a periodic cell the Coulomb sum ``sum q_i q_j / r_ij`` converges only
 conditionally: ``1/r`` falls off too slowly to truncate at a cutoff. An
 *Ewald split* fixes that by writing the sum as two absolutely convergent
@@ -77,7 +82,7 @@ If all atoms are uncharged, supply an explicit column of zeros.
 this module raises ``MissingDomainError`` naming ``ATV_BUILD_POTENTIALS``.
 The mesh solvers need FFTW3 and are their own module, ``kspace``: on an
 extension built without ``ATV_BUILD_KSPACE=ON`` this module still exports
-``CoulLong`` and ``KSpaceEwald``, and asking for a mesh solver or LJ-PME enum
+``Ewald2D``, ``CoulLong`` and ``KSpaceEwald``. Asking for a mesh solver or LJ-PME enum
 raises ``AttributeError`` naming the flag.
 For the cutoff (non-Ewald) Coulomb style see
 :data:`atomiverse.potentials.pair.CoulCut`.
@@ -103,8 +108,9 @@ CoulLong = _cpp.CoulLong
 #: ``cpu::KSpaceEwald(alpha [1/Å], accuracy = 1e-5)``. Not carried by the MPI
 #: task wire.
 KSpaceEwald = _cpp.KSpaceEwald
+Ewald2D = _cpp.Ewald2D
 
-__all__ = ["CoulLong", "KSpaceEwald"]
+__all__ = ["CoulLong", "Ewald2D", "KSpaceEwald"]
 _KSPACE_EXPORTS = ("KSpacePME", "KSpacePPPM", "LJMix", "LJPart", "PairLJPME")
 
 if has_domain("kspace"):

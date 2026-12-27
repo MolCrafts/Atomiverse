@@ -43,8 +43,10 @@ class SccStep : public cpu::Component {
 /// @brief Charge-residual requirement. Does not recompute the residual.
 class SccResidual : public cpu::Criterion {
   public:
-    SccResidual(const double& residual, const double& tol)
-        : residual_(residual), tol_(tol) {}
+    SccResidual(const double& residual, const double& tol,
+                const double* energy_change = nullptr, double energy_tol = 0)
+        : residual_(residual), tol_(tol), energy_change_(energy_change),
+          energy_tol_(energy_tol) {}
 
     bool contributes_to_convergence() const override { return true; }
     std::string name() const override { return "scc_residual"; }
@@ -58,12 +60,15 @@ class SccResidual : public cpu::Criterion {
         if (!std::isfinite(residual_) || residual_ < 0.0)
             throw std::runtime_error(
                 "SCC: invalid or unpublished charge residual");
-        return residual_ < tol_;
+        return residual_ < tol_
+               && (!energy_change_ || *energy_change_ < energy_tol_);
     }
 
   private:
     const double& residual_;
     const double& tol_;
+    const double* energy_change_;
+    double energy_tol_;
 };
 
 } // namespace internal

@@ -156,5 +156,30 @@ TEST_P(NddoTwoElectron, TwoCenterFockScalesRestrictedSpinWithoutDensityCopy) {
         EXPECT_NEAR(actual[i], expected[i], 3e-12);
 }
 
+TEST_P(NddoTwoElectron, TwoCenterFockContractsBothSpinPlanes) {
+    // Use the fixture's consecutive spin and core planes as distinct inputs.
+    ASSERT_GE(np * 100, 2 * nn);
+    ASSERT_EQ(cudaMemsetAsync(tiles, 0, 2 * nn * sizeof(double), stream),
+              cudaSuccess);
+    gpu::two_center_fock(na, n, atoms, dx, dy, dz, dp, ds, tiles, status,
+                         stream, 1.0, true);
+    std::vector<double> actual(2 * nn);
+    ASSERT_EQ(cudaMemcpyAsync(actual.data(), tiles, 2 * nn * sizeof(double),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    auto zero = packed_h;
+    std::fill(zero.begin(), zero.end(), 0.);
+    for (int k = 0; k < 2; ++k) {
+        const auto expected = cpu::NDDOFockBuilder{}.add_two_center(
+            system, hx.data(), hy.data(), hz.data(), zero, packed_p,
+            k ? packed_h : packed_spin);
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i < n; ++i)
+                EXPECT_NEAR(actual[k * nn + j * n + i],
+                            expected[cpu::packed_index(i, j)], 1e-11);
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(AM1AndRM1, NddoTwoElectron, ::testing::Bool());
 } // namespace

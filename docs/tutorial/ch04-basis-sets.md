@@ -295,9 +295,6 @@ cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
 rhf.run(frame); // H2O: 24 spherical AOs (25 Cartesian)
 ```
 
-Analytic gradients for spherical bases are not yet available; `forces()`
-refuses rather than return an incomplete derivative.
-
 Water RHF/def2-SVP energies agree with PySCF to \(\sim10^{-13}\,\mathrm{Ha}\)
 in the spherical convention. The Cartesian 6d energy for the same primitive
 set differs by about \(1.2\,\mathrm{mHa}\): that is a **different basis**, not
@@ -328,9 +325,42 @@ rhf.ecp = "def2-ECP";
 rhf.run(i2_frame); // I2, r = 2.666 Å → E ≈ −593.316 Ha
 ```
 
-All-electron I₂ RHF energies are of order \(-10^4\,\mathrm{Ha}\); the ECP
-calculation retains the chemically relevant valence space. Analytic ECP
-gradients are not yet implemented.
+For def2-SVP, select the family explicitly before the solve. Use the
+original atomic numbers in the Frame. The solver subtracts the core
+electrons once and uses the resulting charges for nuclear repulsion.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([53, 53], dtype=np.uint32))
+atoms.insert("mass", np.array([126.90, 126.90]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 2.666]))  # Å
+frame["atoms"] = atoms
+
+rhf = RHF("def2-SVP", tol=1e-12, max_iter=200)
+rhf.ecp = "def2-ECP"
+rhf.run(frame)
+assert rhf.converged() and rhf.electron_count == 50
+print(rhf.energy(), frame.meta["energy"])  # Hartree, eV
+```
+
+Setting `rhf.ecp = ""` restores the basis default. Both def2-TZVPPD
+variants select def2-ECP automatically. Atoms without a family entry,
+such as hydrogen in AuH, retain all electrons. The orbital basis still
+needs data for every element. For open shells, specify spin counts
+after core removal and molecular charge. The read-only `electron_count`
+is zero before the first solve.
+
+The gradient includes the analytic derivative of the ECP matrix. The
+comparisons below test total energies only.
 
 | Quantity | Engine | PySCF |
 |---|---:|---:|
@@ -400,6 +430,38 @@ non-relativistic.
 
 ### Practice
 
+For stretched HCl, select the contracted spin-free X2C-1e Hamiltonian
+when constructing RHF. The read-only `rhf.x2c` flag defaults to `False`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([17, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([35.45, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.35]))
+frame["atoms"] = atoms
+
+rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
+forces = rhf.forces(frame)
+print(rhf.x2c, rhf.converged(), rhf.energy(), forces)
+```
+
+Use `rhf.run(frame)` for energy alone. Both calls write the total in eV to
+`frame.meta["energy"]` and expose it in Hartree through `rhf.energy()`.
+The force array and the `fx`, `fy`, `fz` columns contain the negative energy
+gradient in eV/Å. The basis must be all-electron on every center. For
+example, def2-TZVPPD on iodine selects an ECP and raises `RuntimeError`.
+
+In C++, set the flag before the calculation.
+
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2TZVP};
 rhf.x2c = true;
@@ -415,7 +477,6 @@ Pulay term stay non-relativistic. The call returns `GradientResult`
 (`forces` [eV/Å], `energy` [eV]) and writes the same numbers onto the
 Frame (`kAtom_fx/fy/fz`, `kEnergy`). `energy()` remains Hartree.
 `Hessian<RHF>::run` and `Hessian<UHF>::run` throw when `x2c` is true.
-There is no `x2c` member on `cuda::scf::RHF`.
 
 ```cpp
 cpu::Frame frame(2);

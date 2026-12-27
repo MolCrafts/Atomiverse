@@ -51,6 +51,10 @@ void PotentialProfile::launch(const LaunchContext& ctx) {
     const double Lx = f.box.length(0);
     const double Ly = f.box.length(1);
     const double area = Lx * Ly;
+    if (!std::isfinite(area) || area <= 0.0)
+        throw std::invalid_argument(
+            "PotentialProfile: set frame.box to an orthorhombic box with "
+            "finite, positive xy area");
     const double inv_area_dz = 1.0 / (area * dz_);
     const double four_pi_ke =
         4.0 * units::pi * ctx.runtime.units.coulomb_constant();

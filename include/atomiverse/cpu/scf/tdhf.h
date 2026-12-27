@@ -93,17 +93,13 @@ class TDA {
     run(int n_states,
         ExcitationChannel channel = ExcitationChannel::singlet) const;
 
-    /// @brief Nuclear forces on TDA root `state` [eV/Å].
-    ///
-    /// Closed-shell RHF only (`TDA<RHF>`). Default path is analytic CIS
-    /// (`pyscf.grad.tdrhf` shape: integral derivatives + Z-vector). Set
-    /// `analytic` false for a central difference of the TDA energy with
-    /// step `h` [Å].
-    /// @param frame Geometry [Å]. Mutated and restored on the FD path.
-    /// @param state Excited root index (0-based).
-    /// @param h Finite-difference step [Å]. Ignored when `analytic` is true.
-    /// @param analytic True (default) for the analytic CIS gradient.
-    /// @return Per-atom forces, 3N interleaved (fx, fy, fz) [eV/Å].
+    /// @brief Total forces −∇(E_RHF + ω) for an isolated singlet CIS root.
+    /// Solves a fresh canonical all-electron vacuum RHF at the given geometry.
+    /// @param frame Geometry in Frame units. No Frame results are published.
+    /// @param state Zero-based excited root index.
+    /// @param h Central difference step in Frame length units, ignored for analytic forces.
+    /// @param analytic Use integral derivatives and one adjoint solve when true.
+    /// @return Interleaved (fx,fy,fz) per atom in Frame force units.
     std::vector<double> forces(cpu::Frame& frame, int state = 0,
                                double h = 1e-3, bool analytic = true) const;
 

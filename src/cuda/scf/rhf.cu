@@ -12,6 +12,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
+#include <algorithm>
 #include <array>
 #include <exception>
 #include <optional>
@@ -200,6 +201,9 @@ struct RhfLoopState {
     EngineSlot slot;
     std::optional<internal::PointCharges> embedding;
     SCFWorkspace reference;
+    // The bare gradient belongs to exactly one detached vacuum reference.
+    std::optional<cpu::scf::GradientResult> bare;
+    std::vector<double> positions;
     ~RhfLoopState() {
         if (reference.C)
             internal::free_workspace_device(reference);
@@ -473,6 +477,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     this->status_.reset();
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx
                           && &this->backend_->frame() == &frame;
+    loop_->bare.reset();
     loop_->populations.reset();
     site_forces_.clear();
     const bool post_hf = correlation || selected || ip;
@@ -578,9 +583,10 @@ template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
                                    bool, MP2*, bool, SelectedCI*,
                                    internal::IpRequest*, internal::EspFit*);
 #ifndef ATV_GPU_HIP
-template int RHF::drive_loop_<CCSD>(cuda::Context&, cuda::Frame&, int, bool,
-                                    bool, CCSD*, bool, SelectedCI*,
-                                    internal::IpRequest*, internal::EspFit*);
+template int RHF::drive_loop_<CCSD<RHF>>(cuda::Context&, cuda::Frame&, int,
+                                         bool, bool, CCSD<RHF>*, bool,
+                                         SelectedCI*, internal::IpRequest*,
+                                         internal::EspFit*);
 template int RHF::drive_loop_<internal::FCIDevice>(
     cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*, bool,
     SelectedCI*, internal::IpRequest*, internal::EspFit*);
@@ -677,6 +683,28 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
     }
 }
 
+cpu::scf::GradientResult RHF::ts_reference_(cpu::Frame& frame) {
+    // Recomputing the large bare gradient introduces independent atomic
+    // reduction error into the small total-minus-bare dispersion force.
+    if (energy_available_ && loop_->bare
+        && loop_->analyze == bool(loop_->populations)
+        && frame.nlocal() == host_Z_.size()
+        && std::equal(host_Z_.begin(), host_Z_.end(),
+                      frame.span(kAtom_atomic_number).data())) {
+        auto pos = loop_->positions.begin();
+        bool same = true;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            auto column = frame.span(key);
+            same &=
+                std::equal(column.data(), column.data() + frame.nlocal(), pos);
+            pos += frame.nlocal();
+        }
+        if (same)
+            return *loop_->bare;
+    }
+    return forces(frame);
+}
+
 cpu::scf::GradientResult RHF::forces(cpu::Frame& frame) {
     if (ATV::units::needs_conversion(frame, "electronic"))
         return ATV::units::evaluate_in(
@@ -712,6 +740,16 @@ cpu::scf::GradientResult RHF::forces(cpu::Frame& frame) {
         result.embedding_forces(i, 0) = site.fx;
         result.embedding_forces(i, 1) = site.fy;
         result.embedding_forces(i, 2) = site.fz;
+    }
+    if (point_charges.empty() && basis == cpu::scf::BasisSet::STO3G
+        && loop_->reference.device_sp_shells) {
+        loop_->positions.clear();
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            auto column = frame.span(key);
+            loop_->positions.insert(loop_->positions.end(), column.data(),
+                                    column.data() + natm);
+        }
+        loop_->bare = result;
     }
     return result;
 }

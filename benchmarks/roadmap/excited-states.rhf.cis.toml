@@ -1,0 +1,16 @@
+chapter = "excited-states.md"
+label = "Closed-shell RHF CIS"
+scope = "Singlet and triplet energies, transition dipoles and oscillator strengths for Cartesian CH2O/6-31G*, CH4/STO-3G and an eight-water chain in STO-3G."
+rows = [
+    "rhf-cis.methane",
+    "rhf-cis.formaldehyde",
+    "rhf-cis.water",
+]
+cpu_rows = [
+    "rhf-cis.methane",
+    "rhf-cis.formaldehyde",
+    "rhf-cis.water",
+]
+cpu = "implemented"
+cuda = "pending_migration"
+reason = "Public Python RHF and TDA against live PySCF, with aligned dipole checks in regressions/scf/tddft/cis."

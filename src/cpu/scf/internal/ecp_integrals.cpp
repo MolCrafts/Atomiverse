@@ -681,19 +681,27 @@ xt::xtensor<double, 2> EcpIntegrals::matrix() {
     const int n = static_cast<int>(shells_.size());
     xt::xtensor<double, 2> U = xt::zeros<double>({n, n});
     const auto blocks = blocks_from_shells(shells_);
-    for (const auto& center : centers_) {
-        for (std::size_t a = 0; a < blocks.size(); ++a) {
+    // Each worker owns its angular caches and whole lower-triangle rows.
+    // Start with the longest rows and keep center accumulation in input order.
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+    {
+        EcpIntegrals worker(shells_, centers_);
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic)
+#endif
+        for (int a = static_cast<int>(blocks.size()) - 1; a >= 0; --a) {
             const auto& A = blocks[a];
-            for (std::size_t b = 0; b <= a; ++b) {
+            for (int b = 0; b <= a; ++b) {
                 const auto& B = blocks[b];
-                BlockRadials radial;
-                for (int ia = 0; ia < A.n_cart; ++ia) {
-                    const int i = A.ao_start + ia;
-                    for (int ib = 0; ib < B.n_cart; ++ib) {
-                        const int j = B.ao_start + ib;
-                        if (j <= i)
-                            U(i, j) += pair_center(shells_[i], shells_[j],
-                                                   center, radial);
+                for (const auto& center : centers_) {
+                    BlockRadials radial;
+                    for (int i = A.ao_start; i < A.ao_start + A.n_cart; ++i) {
+                        const int end = std::min(B.ao_start + B.n_cart, i + 1);
+                        for (int j = B.ao_start; j < end; ++j)
+                            U(i, j) += worker.pair_center(
+                                shells_[i], shells_[j], center, radial);
                     }
                 }
             }
