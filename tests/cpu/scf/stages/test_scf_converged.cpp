@@ -148,9 +148,11 @@ TEST(ScfConverged, ResetEnablesDensityChangeForOneRun) {
     auto lc = at_stage(rt, fr, scf::Phase::check);
     EXPECT_THROW(crit.reset(&density, -1.), std::invalid_argument);
     crit.reset(&density, 1e-5);
+    EXPECT_TRUE(std::isinf(crit.density_change()));
     crit.launch(lc);
     density(1, 0) = density(0, 1) = 8e-6;
     crit.launch(lc);
+    EXPECT_NEAR(crit.density_change(), std::sqrt(2.) * 8e-6, 1e-20);
     EXPECT_EQ(crit.verdict(state), Verdict::Continue);
     crit.launch(lc);
     EXPECT_EQ(crit.verdict(state), Verdict::Converged);

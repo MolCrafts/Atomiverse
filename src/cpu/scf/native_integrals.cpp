@@ -1133,9 +1133,8 @@ void kinetic_block(const ShellBlock& A, const ShellBlock& B, double* out) {
             double S1d[3][(kMaxLOrbital + 1) * (kMaxLOrbital + 2 + 1)];
             for (int d = 0; d < 3; ++d) {
                 const double dd = A.center[d] - B.center[d];
-                const double Pd = (aa * A.center[d] + ab * B.center[d]) / gamma;
-                const double PA = Pd - A.center[d];
-                const double PB = Pd - B.center[d];
+                const double PA = -ab / gamma * dd;
+                const double PB = aa / gamma * dd;
                 const double S00 = sqrt_pi_g * std::exp(-mu * dd * dd);
                 os_overlap_1d(PA, PB, inv2g, S00, imax, jmax_k, S1d[d]);
             }
@@ -1197,11 +1196,11 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
             const double K_AB = std::exp(-mu * R2_AB);
             const double prefactor_pq = 2.0 * units::pi / gamma * K_AB;
 
-            double P_c[3], PA[3], PB[3];
+            double PA[3], PB[3];
             for (int d = 0; d < 3; ++d) {
-                P_c[d] = (aa * A.center[d] + ab * B.center[d]) / gamma;
-                PA[d] = P_c[d] - A.center[d];
-                PB[d] = P_c[d] - B.center[d];
+                const double dd = A.center[d] - B.center[d];
+                PA[d] = -ab / gamma * dd;
+                PB[d] = aa / gamma * dd;
             }
 
             // E_full[d][ai][bj][t] — Hermite expansion of xA^ai * xB^bj.
@@ -1229,7 +1228,7 @@ void nuclear_block(const ShellBlock& A, const ShellBlock& B, const Atom* atoms,
             for (int c = 0; c < natm; ++c) {
                 double PC[3];
                 for (int d = 0; d < 3; ++d)
-                    PC[d] = P_c[d] - atoms[c].pos[d];
+                    PC[d] = (A.center[d] - atoms[c].pos[d]) + PA[d];
                 const double PC2 =
                     PC[0] * PC[0] + PC[1] * PC[1] + PC[2] * PC[2];
                 const double T = gamma * PC2;

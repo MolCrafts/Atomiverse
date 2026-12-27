@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/scf/internal/gradient.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
+#include "fixed_density_helpers.h"
 
 using namespace ATV;
 using cpu::scf::BasisSet;
@@ -203,4 +204,26 @@ TEST(ScfGradient, XcContributionPreservesInversionAcrossScreenedBlocks) {
     for (int a = 0; a < 2; ++a)
         for (int d = 0; d < 3; ++d)
             EXPECT_NEAR(grad(a, d), -grad(3 - a, d), 1e-10);
+}
+
+TEST(ScfGradient, ComputeAtDensityMatchesTranslatedHeHGradient) {
+    const atv_test::FixedHeH heh;
+    const IntegralWorkspace p{heh.frame, BasisSet::STO3G, 1,   false, {},
+                              {},        false,           true};
+    const cpu::linalg::RealMatrix fock{
+        {-1.5032491087893955, -0.8793862252700737},
+        {-0.8793862252700737, -0.7201714916078346}};
+    const auto result =
+        make_grad(cpu::scf::SpinType::Restricted)
+            .compute_at_density(heh.frame, p, heh.occupied, fock, {}, {}, 0.);
+    for (int a = 0; a < 2; ++a) {
+        const double gradient =
+            a == 0 ? 0.012100790749812518 : -0.012100790749812407;
+        EXPECT_NEAR(result.forces(a, 0),
+                    -units::convert(gradient, units::Force::HartreePerBohr,
+                                    units::Force::eVPerAngstrom),
+                    1e-11);
+        EXPECT_NEAR(result.forces(a, 1), 0., 1e-12);
+        EXPECT_NEAR(result.forces(a, 2), 0., 1e-12);
+    }
 }
