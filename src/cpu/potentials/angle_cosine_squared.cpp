@@ -4,19 +4,16 @@
 /// src/angle.cpp (ev_tally), c7ae612a9497437412cb787b78769570f48653dd.
 /// Copyright (2003) Sandia Corporation. GNU General Public License.
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
+
 #include <algorithm>
 #include <atomic>
-#include <utility>
-
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
-
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+#include <utility>
 
 namespace ATV {
 namespace cpu {
@@ -41,33 +38,27 @@ void AngleCosineSquared::build(const BuildContext& ctx) {
     for (int j = 0; j < ctx.frame.nlocal(); ++j)
         count += counts[j];
     cache_.flat.reserve(4 * count);
-    int n_threads = 1;
-#ifdef _OPENMP
-    n_threads = omp_get_max_threads();
-#endif
     if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(n_threads, ctx.frame.capacity());
+        arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
 void AngleCosineSquared::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-    const auto num_angle = f.span(kAtom_num_angle);
-    const auto angle_atom = f.span(kAtom_angle_atom);
-    const auto angle_type = f.span(kAtom_angle_type);
-
-    const md::ResolveView rv(ctx);
-    const int nlocal = rv.n_local();
-
     // Layout {i, j, k, type} per angle, j = centre/owner (LAMMPS anglelist
     // order i1, i2, i3).
     if (cache_.stale(ctx)) {
+        const auto num_angle = f.span(kAtom_num_angle);
+        const auto angle_atom = f.span(kAtom_angle_atom);
+        const auto angle_type = f.span(kAtom_angle_type);
+        const md::ResolveView rv(ctx);
+        const int nlocal = rv.n_local();
         cache_.flat.clear();
         cache_.rows = 0;
         cache_.dropped_at_build = 0;
         for (int j = 0; j < nlocal; ++j) {
             const int na = num_angle[j];
             for (int m = 0; m < na; ++m) {
-                const int i = rv.resolve(angle_atom(j, 2 * m + 0));
+                const int i = rv.resolve(angle_atom(j, 2 * m));
                 const int k = rv.resolve(angle_atom(j, 2 * m + 1));
                 if (i < 0 || k < 0) {
                     ++cache_.dropped_at_build;
@@ -182,12 +173,11 @@ void AngleCosineSquared::launch(const LaunchContext& ctx) {
     if (invalid.load(std::memory_order_relaxed))
         throw std::runtime_error("AngleCosineSquared: zero-length angle arm");
     const double energy_total = forces.energy();
-    const md::Voigt6 vir = forces.virial();
 
     f.meta.get(kEnergy) += energy_total;
     f.meta.get(kEnergyAngle) += energy_total;
     if (do_virial)
-        vir.flush_to(f.meta.get(kStress));
+        forces.virial().flush_to(f.meta.get(kStress));
 
     drops_.evaluated += static_cast<std::uint64_t>(n_tuples);
 }
