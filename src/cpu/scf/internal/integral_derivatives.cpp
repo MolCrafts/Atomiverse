@@ -673,7 +673,6 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                                       const SlaterDeterminant& det,
                                       MeanFieldType method, SpinType spin,
                                       xc::XCType xc_type) {
-    const auto t_total = LogClock::now();
     const int natm = static_cast<int>(integrals.atoms.size());
     if (spin == SpinType::Generalized) {
         if (method != MeanFieldType::HF)
@@ -810,8 +809,6 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         }
         for (const auto& Gl : grad_local)
             grad += Gl;
-        ATV_DEBUG("[gradient] two_e GHF canonical done ms={:.1f}",
-                  elapsed_ms(t_total));
         return;
     }
 
