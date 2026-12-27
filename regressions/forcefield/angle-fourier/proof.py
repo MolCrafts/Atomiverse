@@ -1,5 +1,6 @@
 """Replay Fourier angle pins through local drivers and perturb C2 and C0 separately."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.potentials.angle import Fourier
 
 
-def evaluate(case, driver_type):
+def evaluate(case, driver_type, device="cpu"):
     frame = molpy.Frame()
     frame.meta["units_style"] = case["units"]
     frame.box = molpy.Box.cube(float(case["side"]))
@@ -33,7 +34,7 @@ def evaluate(case, driver_type):
     ):
         angles.insert(key, column.copy())
     frame["angles"] = angles
-    driver = driver_type(device="cpu", units=case["units"])
+    driver = driver_type(device=device, units=case["units"])
     driver.set_evaluator(Fourier(*np.atleast_2d(case["params"]).T.tolist()))
     if driver_type is MD:
         driver.set_integrator(VelocityVerlet(0.001))
@@ -55,6 +56,9 @@ def evaluate(case, driver_type):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    device = parser.parse_args().device
     for line in (
         Path(__file__).with_name("lammps-20250722.jsonl").read_text().splitlines()
     ):
@@ -63,7 +67,11 @@ if __name__ == "__main__":
             case["energy"], case["energy"], np.ravel(case["forces"]), case["virial"]
         ]
         for driver in (Evaluate, MD):
-            actual = evaluate(case, driver)
+            actual = evaluate(case, driver, device)
+            if device == "cuda":
+                np.testing.assert_allclose(
+                    actual, evaluate(case, driver), rtol=1e-9, atol=0, equal_nan=False
+                )
             np.testing.assert_allclose(
                 actual,
                 expected,
@@ -85,7 +93,7 @@ if __name__ == "__main__":
             )
             if case["id"] == "fourier-acute":
                 k, c0, c1, c2 = case["params"]
-                control = evaluate(dict(case, params=[k, c0, c1, 0]), driver)
+                control = evaluate(dict(case, params=[k, c0, c1, 0]), driver, device)
                 for label, part in (
                     ("energy", slice(0, 2)),
                     ("force", slice(2, -6)),
@@ -93,7 +101,9 @@ if __name__ == "__main__":
                 ):
                     if np.allclose(control[part], expected[part], rtol=1e-8, atol=0):
                         raise AssertionError(f"Missing C2 escaped the {label} check")
-                shifted = evaluate(dict(case, params=[k, c0 + 1, c1, c2]), driver)
+                shifted = evaluate(
+                    dict(case, params=[k, c0 + 1, c1, c2]), driver, device
+                )
                 np.testing.assert_allclose(
                     shifted[:2], expected[:2] + k, rtol=1e-8, atol=0
                 )

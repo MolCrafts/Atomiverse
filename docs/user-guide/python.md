@@ -2533,7 +2533,7 @@ print(frame.meta["energy_angle"])
 #### Fourier angles
 
 Use `atomiverse.potentials.angle.Fourier` (also `atomiverse.AngleFourier`)
-with local `Evaluate` or `MD` on a complete Frame. Register the evaluator
+with local `Evaluate` or `MD` on a complete Frame. Set `device="cuda"` on the driver for a single GPU. CUDA MD accepts one angle style per run. Register the evaluator
 directly. It has no MPI task serialization or force-field compiler entry.
 
 Each angle contributes `K (C0 + C1 cos θ + C2 cos 2θ)` with no implicit

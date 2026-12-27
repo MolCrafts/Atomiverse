@@ -60,3 +60,11 @@ for i in 1 2 3 4 5; do
     "$LMP" "$B" lammps --style fourier
 done
 ```
+
+Run `python regressions/forcefield/angle-fourier/proof.py --device cuda`
+for both drivers against the same pins and each CPU component (1e-9 relative,
+zero absolute tolerance in FP64). Each thread evaluates one live angle
+using the cosine derivative above. The block reduces energy and the six
+virial entries, including zero contributions from inactive lanes. Forces
+go to the three atoms through the fixed-point accumulator. For the liquid
+use `check-cuda` after `check-cpu`, then alternate `cuda` with `cpu`.

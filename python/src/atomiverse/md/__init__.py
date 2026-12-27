@@ -144,7 +144,7 @@ class MD:
         Timestep in the run's time unit. If provided, calls ``set_integrator(VelocityVerlet(dt))``.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA binds the same
-        pair, FENE and harmonic bond, harmonic and cosine angle,
+        pair, FENE and harmonic bond, harmonic, cosine and Fourier angle,
         multi-harmonic, CHARMM and Fourier dihedral, CVFF and harmonic
         improper, Coulomb/PME/PPPM, uniform
         electric field (``FixEfield``), neighbor list, Langevin,

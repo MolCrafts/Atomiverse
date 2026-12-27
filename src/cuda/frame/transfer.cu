@@ -569,6 +569,9 @@ void throw_if_force_fault(const Frame& d) {
     if (fault.kinds & ForceFault::kAccumulation)
         what += std::string(what.empty() ? "" : "; ")
                 + "a fixed-point force sum exceeded its range";
+    if (fault.kinds & ForceFault::kFourierAngle)
+        what += std::string(what.empty() ? "" : "; ")
+                + "AngleFourier requires two finite nonzero legs";
     if (fault.kinds & ForceFault::kSoftOverlap)
         what += std::string(what.empty() ? "" : "; ")
                 + "coincident interacting sites require positive softening";

@@ -3,6 +3,7 @@
 /// (c7ae612a9497437412cb787b78769570f48653dd). Copyright (2003) Sandia Corporation. GNU GPL.
 #pragma once
 
+#include "atomiverse/core/internal/angle_fourier.h"
 #include <string>
 #include <vector>
 
@@ -61,10 +62,7 @@ class AngleFourier : public Potential {
     void launch(const LaunchContext& ctx) final;
 
   private:
-    struct Coefficients {
-        double scale, c0, c1, c2;
-    };
-    std::vector<Coefficients> coeffs_;
+    std::vector<ATV::internal::FourierRow> coeffs_;
     md::DropTally drops_;
     /// @brief Resolved-tuple cache; rebuilt on migration / halo full rebuild.
     md::BondedTupleCache cache_;

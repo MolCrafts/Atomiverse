@@ -52,6 +52,7 @@
 #ifdef ATV_HAS_MD
 #include "atomiverse/core/sllod_flow.h"
 #include "atomiverse/core/unit_system.h"
+#include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cuda/dynamics/barostat.cuh"
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"
@@ -74,6 +75,7 @@
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#include "atomiverse/cuda/potentials/angle_fourier.cuh"
 #ifndef ATV_GPU_HIP
 #include "atomiverse/cuda/electrodes/charging_work.cuh"
 #include "charging_work.h"
@@ -844,6 +846,13 @@ void bind_cuda(nb::module_& m) {
         nb::arg("evaluator"));
     eval.def(
         "set_evaluator",
+        [](CudaEvaluateHandle& self, const cpu::AngleFourier& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::AngleFourier{p.rows()});
+        },
+        nb::arg("evaluator"));
+    eval.def(
+        "set_evaluator",
         [](CudaEvaluateHandle& self, const cpu::task::AngleCosineParams& p) {
             self.require_configurable();
             self.driver.set_evaluator(cuda::AngleCosine{p.K});
@@ -1112,6 +1121,13 @@ void bind_cuda(nb::module_& m) {
             [](CudaMdHandle& self, const cpu::task::AngleHarmonicParams& p) {
                 self.require_configurable();
                 self.driver.set_angle(cuda::AngleHarmonic{p.K, p.theta0});
+            },
+            nb::arg("evaluator"))
+        .def(
+            "set_evaluator",
+            [](CudaMdHandle& self, const cpu::AngleFourier& p) {
+                self.require_configurable();
+                self.driver.set_angle(cuda::AngleFourier{p.rows()});
             },
             nb::arg("evaluator"))
         .def(

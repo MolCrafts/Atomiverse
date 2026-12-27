@@ -1,3 +1,4 @@
+::: ATV::cuda::AngleFourier
 ::: ATV::cuda::BandOperation
 ::: ATV::cuda::ChelpgCharges
 ::: ATV::cuda::ChelpgCharges::fit
