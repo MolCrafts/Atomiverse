@@ -14,9 +14,40 @@ import numpy as np
 import pyscf
 from pyscf import gto, lib, scf
 from pyscf.grad import rhf
+from pyscf.scf import _vhf, jk
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from benchmarks.perf.scf.pin_pyscf import atoms
+
+
+def shell_gradient_jk(mol, dm):
+    """Accumulate PySCF derivative J and K over the shared k shell."""
+    opt = _vhf._VHFOpt(
+        mol,
+        "int2e_ip1",
+        "CVHFgrad_jk_prescreen",
+        dmcondname="CVHFnr_dm_cond1",
+        direct_scf_tol=1e-20,
+    )
+    opt.q_cond = rhf._calc_q_cond(mol, opt)
+    # Screening uses the full density. Never pass a rectangular slice to
+    # the native condition estimator, which expects a square AO matrix.
+    opt.set_dm(dm, mol._atm, mol._bas, mol._env)
+    opt._dmcondname = None
+    loc = mol.ao_loc_nr()
+    total = np.zeros((2, 3, mol.nao, mol.nao), dtype=np.longdouble)
+    for k in range(mol.nbas):
+        columns = dm[:, loc[k] : loc[k + 1]]
+        total -= jk.get_jk(
+            mol,
+            (columns, columns),
+            ("ijkl,lk->ij", "ijkl,jk->il"),
+            intor="int2e_ip1",
+            comp=3,
+            vhfopt=opt,
+            shls_slice=(0, mol.nbas, 0, mol.nbas, k, k + 1, 0, mol.nbas),
+        )
+    return total
 
 
 def solve(settings, waters, width=None):
@@ -152,6 +183,7 @@ def solve(settings, waters, width=None):
         extended = SimpleNamespace(**vars(np))
         extended.zeros = partial(np.zeros, dtype=np.longdouble)
         extended.einsum = partial(np.einsum, dtype=np.longdouble)
+        gradient.get_jk = shell_gradient_jk
         with lib.temporary_env(rhf, numpy=extended):
             electronic = gradient.grad_elec()
             # Change only the derivative J/K contraction, holding the
@@ -181,6 +213,7 @@ def solve(settings, waters, width=None):
             cached=mf.get_jk.__self__._eri is not None,
             reduction_bits=np.finfo(np.longdouble).nmant + 1,
             screening=mf.direct_scf_tol,
+            derivative_screening=1e-20,
             raw_au=raw.tolist(),
             alternate_jk_threads=alternate_threads,
             alternate_jk_au=(
