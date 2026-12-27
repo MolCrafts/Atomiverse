@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 
+#include "../../../src/cpu/semiempirical/gfn1_geometry.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 
 using namespace ATV;
@@ -102,26 +103,33 @@ TEST(GFN1, LaunchRejectsElectronCountsOutsideBasis) {
     }
 }
 
-TEST(GFN1, LaunchReusesThermalStorageAndRefreshesGeometry) {
+TEST(Gfn1, UpdateGeometryRefreshesMatricesInPlace) {
     auto f = qm::make_water();
-    cpu::Context ctx;
-    GFN1 g(0, 1, 10000);
-    g.with_forces = true;
-    g.build({ctx, f});
-    g.launch({ctx, f, 0, 0});
-    const auto* occupations = g.last_occupations().data();
-    const auto* charges = g.last_charges().data();
-    const auto initial = g.last_energy();
+    cpu::semiempirical::internal::Gfn1System sys;
+    const int* z = f.span(kAtom_atomic_number);
+    cpu::semiempirical::internal::prepare_basis(sys, z, f.nlocal(), 0);
     StorageReal* x = f.span(kAtom_x);
-    auto saved = x[1];
+    const auto saved = x[1];
+    const auto* overlap = sys.S.data();
+    const auto* hamiltonian = sys.H0.data();
+    const auto* gamma = sys.gamma.data();
+    const int h = sys.atom_sh0[1];
+    const int ao = sys.sh[h].ao0;
+    auto refresh = [&] {
+        cpu::semiempirical::internal::update_geometry(sys, x, f.span(kAtom_y),
+                                                      f.span(kAtom_z), z, 1.);
+        EXPECT_EQ(overlap, sys.S.data());
+        EXPECT_EQ(hamiltonian, sys.H0.data());
+        EXPECT_EQ(gamma, sys.gamma.data());
+        return std::array{sys.S(0, ao), sys.H0(0, ao), sys.gamma[h]};
+    };
+    const auto initial = refresh();
     x[1] += 0.1;
-    g.launch({ctx, f, 0, 1});
-    EXPECT_EQ(occupations, g.last_occupations().data());
-    EXPECT_EQ(charges, g.last_charges().data());
-    EXPECT_NE(g.last_energy(), initial);
+    const auto displaced = refresh();
     x[1] = saved;
-    g.launch({ctx, f, 0, 2});
-    EXPECT_NEAR(g.last_energy(), initial, 1e-12);
-    EXPECT_NEAR(g.last_electron_count(), 8., 1e-11);
-    g.destroy({ctx, f});
+    const auto restored = refresh();
+    for (std::size_t i = 0; i < initial.size(); ++i) {
+        EXPECT_NE(displaced[i], initial[i]);
+        EXPECT_NEAR(restored[i], initial[i], 1e-12);
+    }
 }

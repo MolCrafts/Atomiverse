@@ -4,7 +4,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/units/frame.h"
-#include "gfn1_basis.h"
+#include "gfn1_geometry.h"
 #include "gfn1_single_point.h"
 #include "gfn1_symmetry.h"
 
@@ -32,7 +32,6 @@ namespace cpu {
 namespace semiempirical {
 namespace {
 
-using basis_data::Gfn1Element;
 using basis_data::kGfn1D3a1;
 using basis_data::kGfn1D3a2;
 using basis_data::kGfn1D3k1;
@@ -40,6 +39,7 @@ using basis_data::kGfn1D3s6;
 using basis_data::kGfn1D3s8;
 using basis_data::kGfn1GExp;
 using basis_data::kGfn1RepKExp;
+using internal::Gfn1System;
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kA2Bohr = units::kAngstromInBohr;
@@ -136,21 +136,9 @@ double d3_cn(double r, double rcovab) {
     return 1.0 / (1.0 + ee);
 }
 
-struct Gfn1System {
-    int n_at = 0;
-    int n_ao = 0;
-    int n_sh = 0;
-    int n_occ = 0;
-    std::vector<const Gfn1Element*> el;
-    std::vector<std::array<double, 3>> xyz; // Bohr
-    std::vector<double> cn;
-    std::vector<Shell> sh;
-    std::vector<int> atom_sh0; // first shell of atom
-    linalg::RealMatrix S;
-    linalg::RealMatrix H0;
-    std::vector<double> gamma; // n_sh * n_sh
-};
+} // namespace
 
+namespace internal {
 void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge) {
     sys.n_at = n_at;
     sys.el.resize(static_cast<std::size_t>(n_at));
@@ -292,6 +280,9 @@ void update_geometry(Gfn1System& sys, const StorageReal* x,
     }
 }
 
+} // namespace internal
+
+namespace {
 double repulsive_e(const Gfn1System& sys) {
     double e = 0;
     for (int a = 0; a < sys.n_at; ++a) {

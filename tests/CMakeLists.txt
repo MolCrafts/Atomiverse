@@ -1076,11 +1076,11 @@ atv_unit_test(cuda/scf/internal/test_uhf_guess.cu REQUIRES HF)
 atv_unit_test(cuda/scf/internal/test_uhf_scf_cycle.cu REQUIRES HF)
 
 # ── cuda/semiempirical ────────────────────────────────────────────────
-atv_unit_test(cuda/semiempirical/internal/test_gfn1_residual.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_gfn1_filling.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_gfn1_scc.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_gfn1_geometry.cu REQUIRES SEMIEMPIRICAL)
 if(ATV_BUILD_CUDA)
+    atv_unit_test(cuda/semiempirical/internal/test_gfn1_residual.cu REQUIRES SEMIEMPIRICAL)
     atv_unit_test(cuda/semiempirical/test_gasteiger.cu REQUIRES SEMIEMPIRICAL)
     atv_unit_test(cuda/semiempirical/internal/test_gasteiger.cu REQUIRES SEMIEMPIRICAL)
     atv_unit_test(cuda/semiempirical/test_dftb0.cu REQUIRES SEMIEMPIRICAL EVALUATE)
