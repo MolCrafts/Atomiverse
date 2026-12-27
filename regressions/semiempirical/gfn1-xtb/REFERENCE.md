@@ -403,3 +403,50 @@ first order. Diagonalizing Xᵀ H X and back-transforming with X solves the
 same generalized eigenproblem H C = S C ε in the full orbital space.
 The correction costs three O(N³) matrix products and reuses the existing
 O(N²) scratch. The Jacobi and SCC stopping criteria stay unchanged.
+
+## Integer open shells
+
+`spin-pins.jsonl` contains native xtb 6.8.0 (103e542) API 20000 results.
+Run from the repository root with xtb on PATH and XTB_LIB set to the
+absolute path of libxtb.so.6.8.0. Keep the native iteration log separate
+from the JSON output.
+
+```bash
+set -eu
+out=regressions/semiempirical/gfn1-xtb/spin-pins.jsonl
+group=$(mktemp)
+trap 'rm -f "$group"' EXIT
+: > "$out"
+for spec in neutral-doublet:0:1 cation-doublet:1:1 neutral-triplet:0:2; do
+    IFS=: read -r deck charge uhf <<< "$spec"
+    python tools/tb_oracle/pin_gfn1_fermi.py --library "$XTB_LIB" \
+        --inputs "tools/tb_oracle/inputs/xtb/gfn1_spin/$deck" \
+        --temperatures-k 0 --charge "$charge" --uhf "$uhf" \
+        --accuracy 0.0001 --max-iter 500 --output "$group"
+    cat "$group" >> "$out"
+done
+python regressions/semiempirical/gfn1-xtb/check_spin.py
+```
+
+Following xtb src/scf_module.F90 (scf) and src/scc_core.f90 (occu,
+scc and dmat), u = multiplicity − 1 is the native unpaired count.
+The first (N − u)/2 orbitals have occupation two and the next u have
+occupation one. Both spins share C, so the total density is
+P = C diag(f) Cᵀ and the energy-weighted density is W = C diag(f ε) Cᵀ.
+One diagonalization per iteration suffices. The contractions cost
+O(A² k) for A basis functions and k occupied orbitals. Fixed occupations
+give zero entropy and no occupation derivative in the gradient.
+
+NO has a degenerate singly occupied and empty π pair even off axis.
+Compare spin-summed observables, never the orientation of an eigenvector.
+Bent NH₂ and distorted H₂O⁺ give independent gapped doublets. Both
+degenerate O₂ frontier orbitals are singly occupied. Bent CH₂ tests
+promotion and H₂ has no beta electrons.
+
+Both calculations request 0 K and allow 500 iterations. Native accuracy
+0.0001 gives thresholds of 1e-10 Eh and 2e-9 e. Atomiverse requires
+maximum shell residual below 1e-11 e. The replay checks energy within
+1e-4 eV, every signed force (negative gradient) within 1e-4 eV/Å,
+each charge and occupation within 1e-5 e and electron totals within
+1e-9 e. Integer occupations and zero entropy must also match exactly.
+The same command replays the thermal archive including the methane gate.

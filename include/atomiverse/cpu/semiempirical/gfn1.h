@@ -26,8 +26,8 @@ namespace semiempirical {
 /// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8 only.
 ///
 /// Closed-form \(F=-\nabla A\) (Hellmann–Feynman + Pulay, CN/shell-poly
-/// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). Closed shell
-/// only. Frame energy and forces use the run units. The method reports
+/// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). Shared orbitals
+/// allow integer open shells. Frame energy and forces use the run units. The method reports
 /// energies in eV and entropy in units of the Boltzmann constant.
 ///
 /// Oracle: **xtb** (never OpenMOPAC / DFTB+). Pins:
@@ -52,12 +52,12 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEngine {
     double mix_beta = 0.4;
     /// @brief Net molecular charge [e] (subtracted from valence electron count).
     const int charge;
-    /// @brief Spin multiplicity 2S+1. Only 1 (closed shell) is supported.
+    /// @brief Spin multiplicity 2S+1. Values above 1 require integer filling.
     const int multiplicity;
     /// @brief When true, add analytic forces F=−∇A in run units on launch.
     bool with_forces = false;
 
-    /// @brief Electronic temperature [K]. At or below 0.1 K, fill integer pairs.
+    /// @brief Electronic temperature [K]. At or below 0.1 K, use integer filling.
     const double electronic_temperature;
 
     /// @brief GFN1-xTB.

@@ -12,14 +12,49 @@ tables, and oracle (xtb only).
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
-for an isolated closed-shell H/C/N/O molecule. The defaults are 0, 1 and
+for an isolated H/C/N/O molecule. The defaults are 0, 1 and
 0 K. The temperature must be finite and nonnegative. At or below 0.1 K the
-lowest orbitals hold integer pairs. Above that threshold the chemical
+occupations are integers. Above that threshold the chemical
 potential adjusts at every SCC iteration to conserve electron count.
 The solver measures it relative to the highest occupied orbital in units
 of \(k_B T\), so degenerate levels can share electrons even just above 0.1 K.
 If CPU SCC exhausts `max_scc`, the exception reports the maximum shell
 charge residual and `scc_tol` in scientific notation (electrons).
+
+### Integer open shells
+
+On CPU, set `multiplicity` to one plus the number of unpaired electrons
+(xtb's `--uhf` argument). For example, removing one electron from water
+leaves seven valence electrons in a doublet.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0., 0.96, -0.24]))
+atoms.insert("y", np.array([0., 0., 0.93]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(30.)
+method = av.GFN1(charge=1, multiplicity=2, device="cpu")
+forces = method.forces(frame)
+print(method.last_occupations())  # 2 2 2 1 0 0 0 0
+```
+
+Subtract the molecular charge from the neutral valence count to get N.
+For u unpaired electrons, (N − u)/2 orbitals hold pairs, followed by u
+singly occupied orbitals. Both counts must be nonnegative integers and
+their sum must fit the basis. The two spins share one orbital spectrum
+and one charge density. There is no spin polarization term. Use 0 to
+0.1 K inclusive for open shells. Their electronic entropy is zero.
+
+### Thermal singlets
 
 In Python, choose `device="cuda"` for the CUDA solver or omit the device
 argument for CPU. This water example uses Å and eV. The occupation and
@@ -114,7 +149,7 @@ and occupation spans before running the method again.
 
 ## Method
 
-Closed-shell internal energy on the public surface (internals in Hartree / Bohr):
+Internal energy on the public surface (internals in Hartree / Bohr):
 
 \[
 E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
@@ -207,10 +242,10 @@ stay OFF).
 
 - **H/C/N/O tables only.** Unsupported \(Z\) throws with a how-to; other GFN1
   elements are not in-tree (beyond-CHNO exists on GFN2 only).
-- **Closed-shell only.** `multiplicity != 1` throws.
+- CUDA and electronic temperatures above 0.1 K require a singlet.
 - **Halogen-bond correction** (xtb term) is not implemented; it is identically
   0 on CH₄ and H₂O.
-- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin, sTDA; no `libxtb` / runtime
+- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin polarization, sTDA; no `libxtb` / runtime
   `param_gfn1-xtb.txt` parser. GFN-FF is classical and outside this method.
 - Organic energy + analytic \(G\) do not make the whole GFN family closed.
 

@@ -349,13 +349,12 @@ struct ThermalScc {
     internal::SccResidual criterion{out.residual, tolerance};
     SccDriver scc;
 
-    void prepare(double kelvin) {
+    void prepare() {
         const int n = sys.n_ao;
         orbitals.emplace(n);
         energies.resize({static_cast<std::size_t>(n)});
         for (auto* matrix : {&H, &out.P, &out.W})
             matrix->resize(sys.S.shape());
-        filling.emplace(n, sys.n_occ, kelvin, sys.unpaired);
         ao_shift.resize(n);
         q_out.resize(sys.n_sh);
         q_at.resize(sys.n_at);
@@ -777,8 +776,10 @@ void GFN1::build(const BuildContext& ctx) {
         return;
     const int* type = f.span(kAtom_atomic_number);
     try {
-        prepare_basis(w.thermal.sys, type, n, charge, multiplicity);
-        w.thermal.prepare(electronic_temperature);
+        auto& sys = w.thermal.sys;
+        prepare_basis(sys, type, n, charge, multiplicity);
+        w.thermal.filling.emplace(sys.n_ao, sys.n_occ, electronic_temperature,
+                                  sys.unpaired);
     } catch (const std::logic_error&) {
         w.invalid_basis = std::current_exception();
         return;
@@ -794,7 +795,7 @@ void GFN1::build(const BuildContext& ctx) {
         w.energy = units::convert(1., to.energy(), from.energy());
         w.force = units::convert(1., to.force(), from.force());
     }
-
+    w.thermal.prepare();
     w.d3.resize(n);
     std::copy_n(type, n, w.d3.z.begin());
     w.grad_ha_bohr.resize(n);

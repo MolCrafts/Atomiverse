@@ -11,6 +11,10 @@ TEST(Gfn1Filling, ConstructorRejectsInvalidTemperatureAndCapacity) {
                  std::invalid_argument);
     EXPECT_THROW(Gfn1Filling(2, 3, 300), std::invalid_argument);
     EXPECT_THROW(Gfn1Filling(2, -1, 300), std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, 1, 0, -1), std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, 1, 0, std::numeric_limits<int>::max()),
+                 std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, 0, 0.1001, 2), std::invalid_argument);
 }
 
 TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs) {
@@ -87,4 +91,22 @@ TEST(Gfn1Filling, DensityOverwritesBothTrianglesWithNoOccupiedColumns) {
     empty.density(C, P, false);
     for (double value : P)
         EXPECT_EQ(value, 0.);
+}
+
+TEST(Gfn1Filling, DensityWeightsSinglesInBothContractions) {
+    Gfn1Filling f(3, 1, 0.1, 1);
+    f.fill({-1., 0.5, 1.});
+    EXPECT_EQ(f.active_columns(), 2);
+    EXPECT_EQ(f.entropy, 0.);
+    ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8, 0.},
+                                      {0.8, -0.6, 0.},
+                                      {0., 0., 1.}},
+                                 P, W;
+    f.density(C, P, false);
+    f.density(C, W, true);
+    EXPECT_NEAR(P(0, 0), 1.36, 1e-14);
+    EXPECT_NEAR(P(0, 1), 0.48, 1e-14);
+    EXPECT_NEAR(W(0, 0), -0.40, 1e-14);
+    EXPECT_NEAR(W(0, 1), -1.20, 1e-14);
+    EXPECT_EQ(W(2, 2), 0.);
 }

@@ -1,7 +1,7 @@
 /// @file tests/cpu/semiempirical/test_gfn1.cpp
 /// @brief Unit tests of `cpu::semiempirical::GFN1` (cpu/semiempirical/gfn1.h):
 ///        capability flags, the refusals of `launch()` (unsupported element,
-///        open shell), its published energy and its analytic forces.
+///        incompatible spin), its published energy and its analytic forces.
 ///        Pins live in regressions/semiempirical/gfn1-xtb and gfn1-xtb-forces;
 ///        table pins in basis_data/test_gfn1_tables.cpp.
 

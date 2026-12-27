@@ -1037,6 +1037,22 @@ class TestIPEA:
             av.single_point(frame, av.IPEA())
 
 
+def test_gfn1_integer_doublet():
+    frame = _make_water_frame(np.array([[0., 0., 0.], [.96, .12, .04], [-.21, .96, .15]]), 30)
+    method = av.GFN1(charge=1, multiplicity=2, electronic_temperature=0.1, device="cpu")
+    method.scc_tol = 1e-11
+    method.run(frame)
+    energy = frame.meta["energy"]
+    assert np.isfinite(method.forces(frame)).all()
+    assert frame.meta["energy"] == pytest.approx(energy, abs=1e-10)
+    np.testing.assert_array_equal(method.last_occupations(), [2, 2, 2, 1, 0, 0, 0, 0])
+    assert method.last_electron_count() == pytest.approx(7, abs=1e-9)
+    assert sum(method.last_charges()) == pytest.approx(1, abs=1e-9)
+    assert method.last_entropy() == 0
+    with pytest.raises(ValueError, match="open shells"):
+        av.GFN1(1, 2, 0.1001).run(frame)
+
+
 def test_gfn1_thermal_water():
     """Compare both public paths on the 10000 K xtb 6.8.0 water pin."""
     from atomiverse._binding import _cpp

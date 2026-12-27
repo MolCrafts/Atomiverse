@@ -123,8 +123,7 @@ ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
 
 template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device) {
-    nb::class_<Method, Base...>(m, name,
-                                "Closed-shell molecular GFN1-xTB for H/C/N/O.")
+    nb::class_<Method, Base...>(m, name, "Molecular GFN1-xTB for H/C/N/O.")
         .def_prop_ro("device", [device](const Method&) { return device; })
         .def_rw("with_forces", &Method::with_forces,
                 "Add analytic forces when mounted on a driver.")

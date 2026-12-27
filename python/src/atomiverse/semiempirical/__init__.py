@@ -60,9 +60,11 @@ def GFN1(
     charge: int = 0, multiplicity: int = 1, electronic_temperature: float = 0,
     *, device: str = "cpu",
 ):
-    """GFN1-xTB for isolated closed-shell H/C/N/O molecules on CPU or CUDA.
+    """GFN1-xTB for isolated H/C/N/O molecules.
 
-    Set electronic_temperature in kelvin (integer pairs through 0.1 K).
+    CPU accepts multiplicity = 1 + unpaired electrons through 0.1 K.
+    Shared orbitals have integer occupations. Higher temperatures (kelvin)
+    and CUDA require a singlet.
     run(frame) writes free energy. forces(frame) also returns analytic forces.
     Drivers borrow this instance. Set with_forces=True for mounted gradients.
     CUDA needs dense matrices that fit device memory and 32-bit indexing.
