@@ -141,9 +141,44 @@ def replay(name, budget):
     )
 
 
-for case in ("zero", "minimum"):
-    for limit in (0, 1, 8, 31, 32, 33, 64, 65, wide):
-        replay(case, limit)
+def masked_equilibrium(budget):
+    # One axial spring per direction. The constrained z spring stays compressed.
+    start = np.repeat([1.0, 5.0, 9.0], 2)[:, None] * np.ones(3)
+    start[1::2] += 2 * np.eye(3)
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(16)
+    atoms = molpy.Block()
+    for axis, column in zip("xyz", start.T, strict=True):
+        atoms.insert(axis, column.copy())
+    atoms.insert("mass", np.full(6, 12.0))
+    atoms.insert("tag", np.arange(1, 7, dtype=np.int32))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    kinds = np.arange(3, dtype=np.uint32)
+    bonds.insert("atomi", 2 * kinds)
+    bonds.insert("atomj", 2 * kinds + 1)
+    bonds.insert("type_id", kinds)
+    frame["bonds"] = bonds
+    opt = Minimize(device="cpu", units="metal")
+    opt.set_optimizer(AnisotropicCellRelax(alpha0=512, max_scale=0.125, relax_z=False))
+    opt.set_evaluator(Harmonic([2] * 3, [2.25, 1.75, 2.5]))
+    opt.add_criterion(StressConverged(stol=1e-12, check_z=False))
+    result = opt.run(frame, budget)
+    assert result.iterations == min(1, budget) and result.converged == bool(budget)
+    edges = np.array([18, 14, 16] if budget else [16] * 3)
+    np.testing.assert_array_equal(frame.box.matrix, np.diag(edges))
+    xyz = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+    np.testing.assert_array_equal(xyz, start * (edges / 16))
+    if budget:
+        assert frame.meta["energy"] == 0.5
+        np.testing.assert_array_equal(frame.meta["stress"], [0, 0, 4, 0, 0, 0])
+
+
+for limit in (0, 1, 8, 31, 32, 33, 64, 65, wide):
+    masked_equilibrium(limit)
+    replay("zero", limit)
+    replay("minimum", limit)
 for case in ("initial", "lj"):
     replay(case, 0)
 for case in (
