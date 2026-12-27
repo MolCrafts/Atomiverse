@@ -2312,6 +2312,42 @@ assert not np.any(frame.meta["stress"])
 assert all(not np.any(frame["atoms"][key]) for key in ("fx", "fy", "fz"))
 ```
 
+#### Multi-harmonic torsions
+
+`dihedral.MultiHarmonic(Cn)` reads row `Cn[t]` for the raw dihedral
+`type_id` **t**. Entry **k** multiplies **cos(φ)ᵏ** in the run's energy
+units. Supply a row for every referenced ID. The CPU evaluator raises
+`ValueError` for an out-of-range ID before accumulating any torsions.
+An empty or all-zero row contributes zero and still requires valid atom
+partners. For one-based IDs, keep row zero as padding.
+
+This example uses one active torsion and one disabled torsion.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import Evaluate
+from atomiverse.potentials import dihedral
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+for key, values in zip("xyz", ([4, 5, 6, 6, 7], [4, 4, 5, 6, 6], [4, 4, 4, 5, 6])):
+    atoms.insert(key, np.array(values, dtype=float))
+atoms.insert("type_id", np.zeros(5, dtype=np.uint64))
+frame["atoms"] = atoms
+torsions = molpy.Block()
+for i, key in enumerate("ijkl"):
+    torsions.insert("atom" + key, np.array([i, i + 1], dtype=np.uint64))
+torsions.insert("type_id", np.array([1, 2], dtype=np.uint64))
+frame["dihedrals"] = torsions
+
+rows = [[0] * 5, [0.5, -1.3, 0.8, 0.4, -0.2], [0] * 5]
+Evaluate(device="cpu", units="lj").set_evaluator(dihedral.MultiHarmonic(rows)).run(frame)
+print(frame.meta["energy"])
+```
+
 #### Weighted CHARMM torsions
 
 Use `DihedralCharmm(K, n, delta, weights, lj14)` with `Evaluate` or `MD` to
