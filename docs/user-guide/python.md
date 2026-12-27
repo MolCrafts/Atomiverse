@@ -728,6 +728,57 @@ For example, it skips the M–M interaction when the O–O distance is at
 least `cut_coul + 2 * qdist` (9.30 Å here). Increasing the neighbor skin
 cannot change this internal check.
 
+## Periodic Lennard-Jones dispersion
+
+Use `PairLJPME` with the `kspace` module for unshifted 12–6 Lennard-Jones
+interactions with long-range dispersion. The default `LJPart.full` includes
+both the real and mesh terms. No charge column is needed.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+for axis, end in zip("xyz", [3.4, 2.2, 2.1]):
+    atoms.insert(axis, np.array([2.0, end]))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+frame["atoms"] = atoms
+
+rows = [av.LJTypeCoeff(0, 0, 0.7, 1.1), av.LJTypeCoeff(1, 1, 1.3, 0.95)]
+pair = av.PairLJPME(rows, cutoff=4, alpha=0.67, mesh=(24, 24, 24),
+                    mix=av.LJMix.arithmetic)
+driver = av.Evaluate(units="lj")
+driver.set_neighbor(av.NeighborList(4, 0.3)).set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy"], frame.meta["stress"])
+```
+
+Supply one diagonal row per zero-based type, with epsilon in energy units
+and sigma in length units. Epsilon mixes geometrically. Sigma uses the
+geometric mean by default or the arithmetic mean above. An explicit
+cross row such as `av.LJTypeCoeff(0, 1, 1.6, 1.05)` overrides both means.
+Use one cutoff below half the shortest periodic box edge and positive
+`alpha` in inverse length units. Each mesh dimension must cover the spline
+order (3–7, default 5). The box may deform while remaining orthorhombic.
+Keep the mesh, atom population, types and topology fixed.
+
+Keep every bonded pair with a nonunit weight inside the real-space cutoff.
+Only pairs inside that cutoff receive a special-bond correction. The
+reciprocal contribution stays unchanged. Within the cutoff,
+`special=(0, 0, 0.5)` excludes 1–2 and 1–3 interactions and halves 1–4
+interactions. All three weights default to one and must lie in [0, 1].
+
+To inspect the split, run separate evaluations with
+`part=av.LJPart.real` and `part=av.LJPart.reciprocal`. The latter includes
+the self and zero-mode terms. Their energies, forces and extensive virials
+sum to the full result. Use the same pair and neighbor settings with local
+single-rank `MD.set_evaluator` and `MD.set_neighbor`. Each driver owns its
+FFT plans. The MPI launcher cannot serialize this evaluator.
+
 ## OBC-I and OBC-II implicit solvent
 
 Use `GbObc1` (Amber `igb=2`, zero salt) or `GbObc2` with `Evaluate`
@@ -763,9 +814,22 @@ print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
 print(dict(zip(gb.radius_tags, gb.born_radii)))
 ```
 
+For a single CUDA device, reuse the frame above with a solvent from
+`atomiverse.potentials.cuda`. Mount it on an `Evaluate` driver with the
+same device. Both models share the CPU mode enum and constructor units.
+
+```python
+from atomiverse.potentials import cuda
+
+gb = cuda.GbObc1([1.5, 1.7], [0.8, 0.9], cuda.GbObc1.Mode.CutoffPeriodic, 10.0)
+driver = av.Evaluate(device="cuda", units="real")
+driver.set_neighbor(av.NeighborList(10.0, 0.5)).set_evaluator(gb).run(frame)
+print(frame.meta["energy"], dict(zip(gb.radius_tags, gb.born_radii)))
+```
+
 The default `Mode.NoCutoff` uses all pairs without images and needs no
 neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
-need a positive cutoff and a half list whose interaction cutoff is at least
+need a positive cutoff and a neighbor list whose interaction cutoff is at least
 the solvent cutoff. The Verlet skin does not count toward this minimum.
 OBC-I excludes pairs exactly at the cutoff, so equal cutoffs work with
 zero skin. For OBC-II, replace both occurrences of `GbObc1`
@@ -1065,6 +1129,35 @@ unit of energy the solver works in, 1 Ha = 27.211386 eV — while
 write-back contract as MD. `run()` computes **no** forces: after it, a
 frame's `fx`/`fy`/`fz` are whatever they were on the way in (zeros for a
 fresh frame), so call `forces()` when you want them.
+
+**Closed-shell B2PLYP energy.** Call `b2plyp(frame)` directly. It solves
+the hybrid KS reference once, then computes all-electron canonical MP2 on
+those orbitals. A different functional or an unconverged reference raises
+`ValueError`. Ordinary `run(frame)` and `energy()` give the KS reference alone.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+xyz = np.array([[0, 0, 0.1173], [0, 0.7572, -0.4692], [0, -0.7572, -0.4692]])
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+rks = scf.RKS("STO-3G", xc="B2PLYP", tol=1e-12)
+result = rks.b2plyp(frame)
+print(rks.energy(), result.e_corr, result.e_tot)  # Hartree
+print(frame.meta["energy"])  # correlated total in eV
+```
+
+The returned `MP2Result` reports unscaled `e_corr_os` and `e_corr_ss` in
+Hartree. Their sum times 0.27 gives `e_corr`, already included in `e_tot`.
+This correction is energy-only. KS forces omit it.
 
 **When is it converged?** `tol` is the threshold on |ΔE|, the change in total
 energy between two successive iterations. `converged()` is `True` only when
@@ -1596,7 +1689,7 @@ leaves the previous selection in place.
 Near a stationary point the energy surface is well approximated by a
 quadratic form, and the matrix of its second derivatives with respect to the
 nuclear Cartesian coordinates — the **Hessian** — is what turns a single
-geometry into a spectrum. `Hessian` builds it by central finite differences:
+geometry into a spectrum. `Hessian.run(frame)` builds it by central finite differences:
 it displaces every Cartesian coordinate by ±h (h = 1e-3 Å), differences the
 forces the registered evaluator returns, symmetrizes, mass-weights, projects
 out the translations and rotations and diagonalizes the rest. That is **6N
@@ -1668,7 +1761,14 @@ mismatch shifts every wavenumber, ν ~ m^−1/2). The table covers **Z = 1..18**
 (H..Ar) and has no fallback: anything else raises `ValueError` naming the
 atomic number.
 
-The force slot takes any bound source and has **no default** — a run with
+If you already have a Cartesian Hessian, pass it directly to
+`av.Hessian().run_from_cartesian(frame, hessian_ev_ang2)`. Supply a finite,
+symmetric float64 NumPy array of shape (3N, 3N) in eV/Å², ordered by atom
+with x, y, z together. This call needs no evaluator and leaves the force
+plan configurable. It skips thermochemistry, so all thermochemistry fields
+are zero placeholders. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
+
+For `run(frame)`, the force slot takes any bound source and has **no default** — a run with
 nothing registered raises `RuntimeError`, because the Hessian of no potential
 is not a physical zero. `PairLJCut` and the Coulomb styles need a
 `NeighborList`; the O(N²) pair styles and the electronic-structure evaluators
@@ -2349,6 +2449,31 @@ the forces without adding potential energy. At positive temperature the
 Gaussian kicks match the variance of LAMMPS uniform kicks, so individual
 trajectories differ between engines.
 
+#### Langevin temperature ramps with Verlet
+
+Run this example from the repository root. Set the full span before the
+first call, even if you start with a zero-step force evaluation. Setup
+uses 100 K. The first step uses 97.5 K and the eighth uses 80 K.
+Continuing on the same Frame preserves the clock. These temperatures
+are thermostat targets, so the measured kinetic temperature can differ.
+
+```python
+import atomiverse as av
+from examples.python.md_lj_argon import build_argon_frame
+
+frame = build_argon_frame()
+sim = av.MD(units="metal")
+sim.set_integrator(av.VelocityVerlet(0.001))
+sim.set_neighbor(av.NeighborList(6.8, 0.5))
+sim.set_evaluator(av.PairLJCut(0.0104, 3.4, 6.8))
+sim.set_thermostat(av.Langevin(100, 80, 0.1, 0.001, 42))
+sim.set_run_span(0, 8)
+sim.run(frame, 0)
+sim.run(frame, 3)
+sim.run(frame, 4)
+sim.run(frame, 1)
+```
+
 #### Langevin temperature ramps with rRESPA
 
 Run this example from the repository root to heat the argon lattice from
@@ -2376,7 +2501,18 @@ sim.run(frame, 100)
 The first `run` rejects a standalone `NoseHoover` thermostat under rRESPA.
 The `NoseHooverNH` integrator has its own level hooks.
 
-#### Harmonic bonds at zero separation
+#### Harmonic bond types and zero separation
+
+Pass equally long lists of force constants `K` and rest lengths `r0` to
+`bond.Harmonic`. The default CPU `Evaluate` raises `ValueError` at
+`set_evaluator` if the lengths differ. During `run`, Frame conversion raises
+`RuntimeError` if an unsigned bond `type_id` exceeds the maximum value of
+a C++ `int`. For types that fit in an `int`, evaluation raises `ValueError`
+if `type_id >= len(K)`.
+
+Type 0 uses the first entries. For one-based types, pad both lists at
+index 0. Empty lists can only describe a frame without bonds. Zero force
+constants and zero rest lengths are valid.
 
 For a zero-rest tether, let `d` be the minimum-image displacement from
 atom j to atom i. The energy is `K * dot(d, d)` and the force on i is

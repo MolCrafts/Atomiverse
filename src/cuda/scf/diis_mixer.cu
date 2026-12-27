@@ -188,7 +188,7 @@ void DIISMixer::measure_error_(const SolverContext& ctx, SCFWorkspace& ws) {
     const work_t zero = work_t(0);
     const work_t neg_one = work_t(-1);
 
-    if (scf.hermite) {
+    if (scf.orthonormal_diis()) {
         // In the orthonormal basis P' = 2 C'occ C'occ^T. Forming the
         // commutator here avoids transforming a noisy AO cancellation.
         const work_t two = 2;
@@ -234,7 +234,7 @@ void DIISMixer::transform_fock_(const SolverContext& ctx, SCFWorkspace& ws) {
     const int nn = n * n;
     const work_t one = work_t(1);
     const work_t zero = work_t(0);
-    if (!scf.hermite) {
+    if (!scf.orthonormal_diis()) {
         // ── F′ = Xᵀ F X → H / F_prime (EigenSolver input) ────────────────
         check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one,
                                 scf.work, n, scf.X, n, &zero, d_temp1_, n));
@@ -256,10 +256,11 @@ void DIISMixer::canonicalize(const SolverContext& ctx, SCFWorkspace& ws) {
 void DIISMixer::push_(const SolverContext& ctx, SCFWorkspace& scf, int slot) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     const int nn = scf.n * scf.n;
-    ATV_CUDA_CHECK(cudaMemcpyAsync(d_F_hist_ + static_cast<size_t>(slot) * nn,
-                                   scf.hermite ? scf.F_prime : scf.work,
-                                   static_cast<size_t>(nn) * sizeof(prec_t),
-                                   cudaMemcpyDeviceToDevice, stream));
+    ATV_CUDA_CHECK(
+        cudaMemcpyAsync(d_F_hist_ + static_cast<size_t>(slot) * nn,
+                        scf.orthonormal_diis() ? scf.F_prime : scf.work,
+                        static_cast<size_t>(nn) * sizeof(prec_t),
+                        cudaMemcpyDeviceToDevice, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_e_hist_ + static_cast<size_t>(slot) * nn,
                                    d_err_,
                                    static_cast<size_t>(nn) * sizeof(prec_t),
@@ -315,16 +316,16 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws,
                 condition_joint_gram<<<1, 64, 0, stream>>>(d_B_, m);
             }
             auto solver = static_cast<cusolverDnHandle_t>(cusolver_handle_);
-            if (!partner && scf.hermite) {
+            if (!partner && scf.orthonormal_diis()) {
                 normalize_gram<<<1, 64, 0, stream>>>(d_B_, m);
                 ATV_CUDA_CHECK(cudaGetLastError());
             }
             cuda::linalg::solve_pulay(solver, stream, d_B_, d_pulay_, d_c_,
                                       d_solver_work_, d_pivots_, d_info_, m,
                                       slot);
-            check_blas(cublasDgemv(handle, CUBLAS_OP_N, nn, m, &one, d_F_hist_,
-                                   nn, d_c_, 1, &zero,
-                                   scf.hermite ? scf.F_prime : scf.work, 1));
+            check_blas(cublasDgemv(
+                handle, CUBLAS_OP_N, nn, m, &one, d_F_hist_, nn, d_c_, 1, &zero,
+                scf.orthonormal_diis() ? scf.F_prime : scf.work, 1));
             if (partner)
                 check_blas(cublasDgemv(handle, CUBLAS_OP_N, nn, m, &one,
                                        partner->d_F_hist_, nn, d_c_, 1, &zero,

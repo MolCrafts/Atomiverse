@@ -7,9 +7,14 @@ from atomiverse._binding import _cpp
 
 ADC = _cpp.ADC
 backend_info = _cpp.hf_backend_info
+CASCI = _cpp.CASCI
+CASCIResult = _cpp.CASCIResult
 CCSD = _cpp.CCSD
 CCSDResult = _cpp.CCSDResult
 CPCM = _cpp.CPCM
+D4 = _cpp.D4
+DirectRPA = _cpp.DirectRPA
+DirectRPAResult = _cpp.DirectRPAResult
 DeltaScfResult = _cpp.DeltaScfResult
 D3Zero = _cpp.D3Zero
 ExcitationChannel = _cpp.ExcitationChannel
@@ -31,6 +36,9 @@ RHF = _cpp.RHF
 RKS = _cpp.RKS
 RKSTDA = _cpp.RKSTDA
 ROHF = _cpp.ROHF
+RTSample = _cpp.RTSample
+RTTDHF = _cpp.RTTDHF
+RTTrajectory = _cpp.RTTrajectory
 SelectedCI = _cpp.SelectedCI
 SelectedCIResult = _cpp.SelectedCIResult
 Stability = _cpp.Stability

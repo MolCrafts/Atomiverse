@@ -21,7 +21,10 @@ Response and many-body methods on HF/KS references. Legend:
 | Spin-flip TDA / TDDFT | ✓ | ○ | `SfTDA<UHF>::run` / `SfTDHF<UHF>::run` |
 | CIS/TDA analytic forces | ✓ | ○ | `TDA<RHF>::forces`. Analytic by default with optional central differences. Total forces on isolated RHF singlets through TDA.forces. First two roots of Cartesian water/STO-3G and formaldehyde/6-31G* against PySCF 2.15.1 within 1e-5 Ha/Bohr per component. [evidence](../../regressions/scf/tddft/cis-grad) |
 | TDA NAC vectors | ◐ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. No external pin; self-pinned cases removed |
-| Real-time / CVS / REW TDDFT | ○ | ○ | |
+| Real-time TDHF (RHF) | ◐ | ◐ | `RTTDHF::run(frame)` with fixed nuclei and an electric impulse. Frozen and self-consistent evolution. CUDA requires conditional graphs, unshifted molecular RHF through g and a dense ERI tensor with at most 215 Cartesian orbitals. H₂ and water STO-3G pins in `regressions/scf/rt-td`. |
+| Real-time TDDFT | ○ | ○ | |
+| CVS TDDFT | ○ | ○ | |
+| REW TDDFT | ○ | ○ | |
 
 ## 2. ADC
 
@@ -57,7 +60,7 @@ Response and many-body methods on HF/KS references. Legend:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | G0W0 (spectral) | ✓ | ○ | `G0W0<RHF>::run` (`pyscf.gw.gw_exact.GWExact`). Not an `RHF` member. Periodic GPW is `GpwDft::g0w0` and molecular Python uses `scf.G0W0(rhf).run()` after `rhf.run(frame)`. [evidence](../../regressions/scf/green-function) |
-| Direct RPA | ✓ | ✓ | `DirectRPA<RHF>::run` after standalone closed-shell RHF. Dense all-electron correlation and total energies, trace and complete singlet spectrum verified for Cartesian H₂ and water/STO-3G against PySCF 2.15.1 and between backends in FP64. |
+| Direct RPA | ✓ | ✓ | `DirectRPA<RHF>::run` after standalone closed-shell RHF. Dense all-electron correlation and total energies, trace and complete singlet spectrum verified for Cartesian H₂ and water/STO-3G against PySCF 2.15.1 and between backends in FP64. CPU Python exposes `DirectRPA(rhf).run()`. [evidence](../../regressions/scf/green-function) |
 | BSE@G0W0 | ✓ | ○ | `BSE<RHF>::run` |
 | One-shot GF2 | ✓ | ○ | `GF2<RHF>::run` |
 | Self-consistent GW / RPAX / SOSEX | ○ | ○ | |

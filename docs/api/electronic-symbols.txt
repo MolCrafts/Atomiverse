@@ -4,6 +4,7 @@
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector
+::: ATV::cpu::MultipoleObserver
 ::: ATV::cpu::pw::Bands
 ::: ATV::cpu::pw::BandsResult
 ::: ATV::cpu::lowdin_charge
@@ -18,10 +19,13 @@
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::BasisSet
+::: ATV::cpu::scf::CASCI
+::: ATV::cpu::scf::CASCIResult
 ::: ATV::cpu::scf::CCSD
 ::: ATV::cpu::scf::CCSDResult
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
+::: ATV::cpu::scf::D4
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::FCI
@@ -41,6 +45,7 @@
 ::: ATV::cpu::scf::RKS
 ::: ATV::cpu::scf::RKS::grid_electrons
 ::: ATV::cpu::scf::RKS::grid_xc_energy
+::: ATV::cpu::scf::RTTDHF
 ::: ATV::cpu::scf::SCFInitialGuess
 ::: ATV::cpu::scf::SelectedCI
 ::: ATV::cpu::scf::SelectedCIResult
@@ -55,16 +60,20 @@
 ::: ATV::cpu::scf::XDM
 ::: ATV::cpu::semiempirical::AM1
 ::: ATV::cpu::semiempirical::AM1BCCCharges
+::: ATV::cpu::semiempirical::basis_data::k3obHubbardDerivsHa
 ::: ATV::cpu::semiempirical::DFTB0
 ::: ATV::cpu::semiempirical::DFTB2
+::: ATV::cpu::semiempirical::DFTB3
 ::: ATV::cpu::semiempirical::GasteigerCharges
 ::: ATV::cpu::semiempirical::GFN0
 ::: ATV::cpu::semiempirical::GFN1
+::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::xc::has_pbe_correlation
 ::: ATV::cpu::xc::XCType
 ::: ATV::cuda::scf::ADC
+::: ATV::cuda::scf::RTTDHF
 ::: ATV::cuda::scf::SelectedCI
 ::: ATV::cuda::scf::TkatchenkoScheffler
 ::: ATV::cuda::scf::XDM
@@ -81,3 +90,5 @@
 ::: ATV::pw::Dispersion
 ::: ATV::pw::kD2PbeScale
 ::: ATV::pw::kD2QeCutoffBohr
+::: ATV::scf::RTSample
+::: ATV::scf::RTTrajectory
