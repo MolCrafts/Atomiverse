@@ -26,7 +26,7 @@ def test_constructor():
 def test_run_rejects_minimize_before_deposition(argon_frame):
     argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
     bias = av.Metadynamics1D(av.DistanceCV(10, 11), 0.1, 0.2, 300, pace=2)
-    opt = av.Minimize(units="metal")
+    opt = av.Minimize(units="lj")
     opt.set_optimizer(av.SteepestDescent(0.01))
     opt.set_evaluator(av.HarmonicBias(av.DistanceCV(10, 11), 1.0, 1.5))
     opt.set_evaluator(bias)
