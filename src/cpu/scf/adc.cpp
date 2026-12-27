@@ -733,8 +733,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
 
         // If repeated restarts stall a cluster of roots, retain a longer
         // correction history in the second half of the iteration budget.
-        const int limit = cycle < max_cycle / 2 ? max_space : 2 * max_space;
-        const bool restart = m + nroots > limit;
+        const int limit = cycle < max_cycle / 2 ? max_space : 3 * max_space;
+        const bool may_restart = m + nroots > limit;
         std::vector<std::vector<double>> ritz, images;
         std::vector<std::vector<double>> residuals;
         for (int r = 0; r < nroots; ++r) {
@@ -770,7 +770,7 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
                       * res[static_cast<std::size_t>(p)];
             }
             rn = std::sqrt(rn);
-            if (restart) {
+            if (may_restart) {
                 ritz.push_back(std::move(x));
                 images.push_back(std::move(Mx));
             }
@@ -792,7 +792,9 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
 
         // Right eigenvectors of a nonsymmetric projection need not be
         // orthogonal. Vᵀ M V assumes an orthonormal basis at every cycle.
-        if (restart) {
+        // Converged roots need no correction slots. Use the available
+        // space for the remaining residuals before discarding history.
+        if (m + static_cast<int>(residuals.size()) > limit) {
             V.clear();
             W.clear();
             for (int r = 0; r < nroots; ++r) {
