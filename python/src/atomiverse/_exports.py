@@ -31,6 +31,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "BondFeneExpand": ("atomiverse.potentials.bond", "FeneExpand", "cpu::BondFeneExpand"),
     "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic", "cpu::BondHarmonic"),
     "BondMorse": ("atomiverse.potentials.bond", "Morse", "cpu::BondMorse"),
+    "BondTable": ("atomiverse.potentials.bond", "Table", "cpu::BondTable"),
     "Brownian": ("atomiverse.md.integrator", "Brownian", "cpu::md::Brownian"),
     "CASCI": ("atomiverse.scf", "CASCI", "cpu::scf::CASCI<RHF>"),
     "CASCIResult": ("atomiverse.scf", "CASCIResult", "cpu::scf::CASCIResult"),

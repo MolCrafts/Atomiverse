@@ -730,6 +730,17 @@ void bind_potentials(nb::module_& m) {
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"),
              nb::arg("delta"));
 
+    using Samples = std::vector<std::vector<double>>;
+    using Slopes = std::vector<std::optional<std::array<double, 2>>>;
+    nb::class_<cpu::BondTable, cpu::Component>(
+        m, "BondTable",
+        "Linear lookup of spline-resampled energies and outward forces. "
+        "Supply rows per zero-based type in run units and optional endpoint "
+        "force derivatives (None per row uses secants).")
+        .def(nb::init<Samples, Samples, Samples, int, Slopes>(),
+             nb::arg("radii"), nb::arg("energies"), nb::arg("forces"),
+             nb::arg("points"), nb::arg("fp") = Slopes{});
+
     nb::class_<cpu::BondMorse, cpu::Component>(
         m, "BondMorse",
         "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
