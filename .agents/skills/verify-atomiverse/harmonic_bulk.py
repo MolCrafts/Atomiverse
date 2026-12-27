@@ -99,12 +99,13 @@ else:
     sim.set_thermo(0)
     start = time.perf_counter()
     sim.run(f, 3)
-
     warm = time.perf_counter() - start
+    if sim.profile()["steps"] != 3:
+        raise ValueError("Incomplete warm-up")
     start = time.perf_counter()
     sim.run(f, int(steps))
     elapsed = time.perf_counter() - start
-    if sim.profile()["steps"] != int(steps):
+    if sim.profile()["steps"] != 3 + int(steps):
         raise ValueError("Incomplete CPU run")
     e, b = f.meta["energy"], f.meta["energy_bond"]
 print(

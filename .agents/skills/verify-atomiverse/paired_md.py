@@ -339,6 +339,8 @@ def replay(args, work):
             env["LD_LIBRARY_PATH"] = f"{lmp}/lib:" + env.get("LD_LIBRARY_PATH", "")
         elif case == "pme":
             env["PYTHONPATH"] += f":{lmp}/lib/python3.12/site-packages"
+            if engine != "cpu":
+                env["LD_LIBRARY_PATH"] = f"{lmp}/lib:" + env.get("LD_LIBRARY_PATH", "")
         interval, records = child(
             [python, "-B", "-s", __file__, "worker", product, case, engine, str(steps)],
             env,
