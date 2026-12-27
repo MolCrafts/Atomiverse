@@ -56,6 +56,10 @@ struct DynamicsServices {
     bool constraints_by_type_known = false;
     /// SHAKE solvers borrowing the integrator's final drift, linked at build.
     md::DistanceConstraints* shake = nullptr;
+    /// RATTLE observers must own disjoint constraint clusters.
+    md::DistanceConstraints* rattle = nullptr;
+    /// The first run requested only setup and force evaluation.
+    bool setup_only = false;
     /// @brief Non-owning handle to the active neighbor pair list.
     ///
     /// Published by `NeighborList::build()` (and re-published on each

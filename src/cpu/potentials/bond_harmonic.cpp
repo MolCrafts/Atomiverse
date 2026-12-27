@@ -3,7 +3,7 @@
 
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/device/team.h"
-#include "atomiverse/cpu/potentials/resolve_view.h"
+#include "internal/local_partner.h"
 
 #include <algorithm>
 #include <cmath>
@@ -58,17 +58,9 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     int invalid_type = 0;
     const bool rebuild = cache_.stale(ctx);
     if (rebuild) {
+        const auto resolve = internal::local_partner(ctx, rv);
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
-        // For a complete local index, try the row implied by consecutive
-        // tags. Verify each hit against the live column so permutations and
-        // gaps still resolve correctly. Ghosts always use the runtime map.
-        const auto tags = f.span(kAtom_tag);
-        const bool local =
-            !multi_rank_dd(ctx.runtime) && nlocal == rv.n_force()
-            && f.meta.get(kTagIndex).size() == static_cast<std::size_t>(nlocal);
-        const std::uint64_t extent = local ? nlocal : 0;
-        const std::uint64_t first = nlocal ? tags[0] : 0;
         for (int i = 0; i < nlocal; ++i) {
             const int nb = num_bond[i];
             for (int m = 0; m < nb; ++m) {
@@ -77,12 +69,7 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
                     invalid_type = 1;
                     continue;
                 }
-                const TagInt partner = bond_atom(i, m);
-                const std::uint64_t row =
-                    static_cast<std::uint64_t>(partner) - first;
-                const int j = row < extent && tags[row] == partner
-                                  ? static_cast<int>(row)
-                                  : rv.resolve(partner);
+                const int j = resolve(bond_atom(i, m));
                 if (j < 0) {
                     ++cache_.dropped_at_build;
                     continue;

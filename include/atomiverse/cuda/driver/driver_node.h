@@ -31,8 +31,13 @@ class DriverNode {
     ///        for the call and restored before return.
     /// @param frame Parent device frame (energy / forces written here).
     /// @param budget Iteration budget; `< 0` uses `default_budget()`.
-    /// @return Iterations actually executed (≤ budget).
+    /// @return Iterations executed (≤ budget), or zero when the count
+    ///         remains on the device until retrieval.
     virtual int run_nested_erased(Context& ctx, Frame& frame, int budget) = 0;
+
+    /// @brief Finalize deferred results after the parent checks device faults.
+    /// @param ctx Parent context at the retrieval boundary.
+    virtual void retrieve_nested(Context& ctx) {}
 
     /// @brief Release this loop's attachment to the parent execution.
     /// Method-owned reusable workspace may survive this detach.

@@ -259,8 +259,9 @@ RealVector XcResponseKernel::apply(const RealVector& v) const {
     return out;
 }
 
-RealMatrix XcResponseKernel::dense() const {
-    const std::size_t nov = static_cast<std::size_t>(n_ov());
+RealMatrix XcResponseKernel::dense(std::span<const Transition> pairs) const {
+    const std::size_t nov =
+        pairs.empty() ? static_cast<std::size_t>(n_ov()) : pairs.size();
     RealMatrix K = xt::zeros<double>({nov, nov});
     if (!nov)
         return K;
@@ -291,28 +292,27 @@ RealMatrix XcResponseKernel::dense() const {
             // Accumulate Q^T (w H Q) without storing the full grid.
             products.resize(rows * nov);
             weighted.resize(rows * nov);
-            for (int a = 0; a < nv_; ++a) {
+            for (std::size_t p = 0; p < nov; ++p) {
+                const int a = pairs.empty() ? p / no_ : pairs[p].a;
+                const int i = pairs.empty() ? p % no_ : pairs[p].i;
                 const double* virt = mo.data() + (no_ + a) * rows;
-                for (int i = 0; i < no_; ++i) {
-                    const double* occ = mo.data() + i * rows;
-                    const std::size_t offset =
-                        static_cast<std::size_t>(a * no_ + i) * rows;
-                    double* q = products.data() + offset;
+                const double* occ = mo.data() + i * rows;
+                const std::size_t offset = p * rows;
+                double* q = products.data() + offset;
+                for (int g = 0; g < ng; ++g)
+                    q[g] = occ[g] * virt[g];
+                for (int d = 1; d < fields; ++d)
                     for (int g = 0; g < ng; ++g)
-                        q[g] = occ[g] * virt[g];
+                        q[d * ng + g] = occ[d * ng + g] * virt[g]
+                                        + occ[g] * virt[d * ng + g];
+                for (int c = 0; c < fields; ++c) {
+                    const double* hc = hessian.data() + c * rows;
+                    double* w = weighted.data() + offset + c * ng;
+                    for (int g = 0; g < ng; ++g)
+                        w[g] = hc[g] * q[g];
                     for (int d = 1; d < fields; ++d)
                         for (int g = 0; g < ng; ++g)
-                            q[d * ng + g] = occ[d * ng + g] * virt[g]
-                                            + occ[g] * virt[d * ng + g];
-                    for (int c = 0; c < fields; ++c) {
-                        const double* hc = hessian.data() + c * rows;
-                        double* w = weighted.data() + offset + c * ng;
-                        for (int g = 0; g < ng; ++g)
-                            w[g] = hc[g] * q[g];
-                        for (int d = 1; d < fields; ++d)
-                            for (int g = 0; g < ng; ++g)
-                                w[g] += hc[d * ng + g] * q[d * ng + g];
-                    }
+                            w[g] += hc[d * ng + g] * q[d * ng + g];
                 }
             }
             constexpr std::size_t tile = XCGridBasis::kBlockSize;

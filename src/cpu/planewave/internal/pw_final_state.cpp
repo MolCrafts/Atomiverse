@@ -97,9 +97,11 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     const bool spin = method.spin_polarized;
     const bool smear = method.smearing != electronic::Smearing::none;
     const int nk = static_cast<int>(mesh.kg.kpoints.size());
-    if (!trial_k.empty() && (spin || trial_k.size() != mesh.kg.kpoints.size()))
+    const int ns = spin ? 2 : 1;
+    if (!trial_k.empty()
+        && ((spin && !smear) || trial_k.size() != ns * mesh.kg.kpoints.size()))
         throw std::invalid_argument(
-            "PW final bands: invalid restricted k seeds");
+            "PW final bands: invalid spin/k seed count");
     if (nk < 1 || mesh.gv_k.size() != static_cast<std::size_t>(nk)
         || mesh.kg.weights.size() != static_cast<std::size_t>(nk)
         || ions.species.empty()
@@ -136,13 +138,13 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     if (final_band_count < 0 || (final_band_count && final_band_count < bands))
         throw std::invalid_argument(
             "PW final bands: requested bands omit filling states");
+    const auto scf_bands = static_cast<std::size_t>(bands);
     bands = std::max(bands, final_band_count);
     for (const auto& gv : mesh.gv_k)
         if (gv.count() < bands)
             throw std::invalid_argument(
                 "PW final bands: bands exceed full G basis");
     const auto mpi = layout();
-    const int ns = spin ? 2 : 1;
     const int occupied[2] = {spin ? na : ions.n_elec / 2, nb};
     FinalBandState result;
     if (!smear && spin)
@@ -162,7 +164,7 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     // with the shared final-solve margin (convergence.h).
     DavidsonSolver davidson(bands,
                             final_band_solve_target(target, !spin && !smear),
-                            kFinalSolveSweeps);
+                            kFinalSolveSweeps, spin && smear);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, AccReal(0));
     std::exception_ptr failure;
@@ -207,8 +209,15 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                     continue;
                 }
                 orbitals.bind(mesh.point(ik));
-                if (!trial_k.empty())
-                    orbitals.wfc = trial_k[ik];
+                if (!trial_k.empty()) {
+                    const auto& seed = trial_k[s * nk + ik];
+                    if (seed.dimension() != 2 || seed.shape(0) < scf_bands
+                        || seed.shape(1)
+                               != static_cast<std::size_t>(orbitals.n_g))
+                        throw std::invalid_argument(
+                            "PW final bands: invalid local seed shape");
+                    orbitals.wfc = seed;
+                }
                 davidson.step(orbitals);
                 ++result.local_band_solves;
                 if (orbitals.eigenvalues.size()

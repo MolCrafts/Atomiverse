@@ -10,8 +10,8 @@ python tools/lammps_oracle/pin_mie_cut.py > regressions/forcefield/mie-cut/lammp
 OMP_NUM_THREADS=1 python benchmarks/compare/mie-cut/replay.py
 ```
 
-The input templates are `tools/lammps_oracle/inputs/radial/in.dimer` and
-`tools/lammps_oracle/inputs/mie-cut/in.mixed`. Each line of
+The templates under `tools/lammps_oracle/inputs/` are `radial/in.dimer`,
+`mie-cut/in.mixed` and `mie-cut/in.special`. Each line of
 [lammps.jsonl](lammps.jsonl) gives the complete variable inputs and the
 printed `values` in LJ units. Atoms are [zero-based type, x, y, z] in tag
 order in a periodic cube of side 12 with unit masses. Typed coefficient rows
@@ -27,6 +27,13 @@ relative tolerance 1e-8 for nonzero references and absolute tolerance 1e-12
 for zeros. Require exact zeros for cut, outside and cross-cut. The image
 case crosses the periodic boundary. The close and near-minimum cases probe
 cancellation. The cluster exercises both orientations of an override.
+
+The four-site chain uses zero-based `bonds` rows, converted to one-based
+tags for LAMMPS. The first bond crosses the periodic boundary. The 1–3
+distance equals the cross cutoff of 2, while 2–4 remains inside it.
+With `bond_style zero`, the only energy comes from Mie pairs. Each shell
+is tested alone and together at weights 0.25, 0.5 and 0.75, with and
+without shifts. Both `chain-excluded` cases require exact zeros throughout.
 
 ## Algorithm
 
@@ -53,9 +60,9 @@ in the same traversal, linear in the number of neighbor entries.
 
 For close exponents or powers outside the normal floating-point range,
 the direct calculation uses x = σ/r, d = n−m and
-P = ε n exp((m/d) log1p(d/m)). For x ≤ 1, U = P x^m expm1(d log x)/d
-and −r U′ = P x^m + n U. For x > 1 factor out x^n instead, giving
-U = −P x^n expm1(−d log x)/d and −r U′ = P x^n + m U. This avoids
+P = ε n exp((m/d) log1p(d/m)). For x ≤ 1, U = P x^m expm1(d log x)/d.
+For x > 1 factor out x^n instead, giving
+U = −P x^n expm1(−d log x)/d. On both sides −r U′ = P x^n + m U. This avoids
 subtracting nearly equal powers and forming large reciprocal powers.
 Cutoff shifts and uncached special pairs use the same calculation.
 When x^k is outside the normal range, evaluate P x^k as
@@ -77,3 +84,13 @@ warms both engines once, then alternates runs with the same seeded positions,
 velocities and types, a displacement check each step, skin 0.3 and cutoff
 2.5. It times NVE steps including initial evaluation, excludes input
 generation and checks final potential energies after every pair of runs.
+
+Run `OMP_NUM_THREADS=1 python benchmarks/compare/mie-cut/replay.py --cuda`
+for double precision CUDA parity with both CPU drivers (relative tolerance
+1e-9, exact CPU zeros) and the same LAMMPS bounds. Each CUDA warp visits
+a packed neighbor tile and uses the resolved coefficient table above.
+Rebuilds gather type and row together. Shell weights match partner tags
+in the Frame special list before taking powers. The general case shares
+log₂(q)/2 between both powers and uses the same factored expression as
+CPU for ill-conditioned differences. Work scales with tile count for
+bounded shell sizes, with quadratic storage only in the number of types.

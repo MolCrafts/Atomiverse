@@ -425,7 +425,14 @@ For local Python `Evaluate` or `MD` runs, use `units="metal"` and supply both `t
 (UInt) and `charge` (in e). Each distinct electrode type takes one potential
 in volts. The evaluator ignores other types and leaves forces unchanged.
 Register it after any charge update. The MPI launcher cannot transport this
-evaluator.
+evaluator. Use the same `device` for the work and the driver. Choose `"cpu"`
+(the default) or `"cuda"` for a single GPU in a CUDA build.
+
+A common shift of \(c\) volts changes the work by \(-c\sum_g Q_g\) eV.
+Only the selected electrode charges enter this sum. The neutral plate pair
+below is invariant. If the electrodes carry +0.25 and −0.5 e, adding 2 V to
+both potentials raises the work by 0.5 eV even if spectator ions neutralize
+the cell.
 
 This example evaluates two plates without advancing the atoms. Each plate
 holds 0.4 e in magnitude, so the two contributions of −0.2 eV give −0.4 eV.
@@ -448,8 +455,9 @@ frame.meta["units_style"] = "metal"
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-work = ChargingWork(electrode_types=[1, 2], potential_V=[0.5, -0.5])
-md = MD(device="cpu", units="metal")
+device = "cpu"
+work = ChargingWork(electrode_types=[1, 2], potential_V=[0.5, -0.5], device=device)
+md = MD(device=device, units="metal")
 md.set_integrator(VelocityVerlet(0.001))
 md.set_evaluator(work)
 md.run(frame, 0)
@@ -461,8 +469,8 @@ For one evaluation without an integrator, use the same frame and potentials.
 ```python
 from atomiverse import Evaluate
 
-work = ChargingWork([1, 2], [0.5, -0.5])
-evaluation = Evaluate(device="cpu", units="metal")
+work = ChargingWork([1, 2], [0.5, -0.5], device=device)
+evaluation = Evaluate(device=device, units="metal")
 evaluation.set_evaluator(work)
 evaluation.run(frame)
 print(frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work)
@@ -802,9 +810,50 @@ source units. Here both use `metal`, so all charges are in elementary
 charges (e). With the same Frame and an `si` driver, the getters return
 coulombs and the metadata stays in e.
 
+### Retain charge samples and compute fluctuations
+
+With the Frame from the example above, choose a positive step stride.
+The default `capture_every=0` keeps only the current totals. Samples start
+at completed step zero. Reusing the same Frame preserves both cadence and
+history across runs, even when you replace its charge column. A different
+Frame starts a new history. Read the snapshots after the run. Use a separate
+observer for each live MD driver when capture is enabled.
+
+```python
+from molpy.compute import Correlator
+
+history = ElectrodeChargeObserver([5, 9, 7, 2], capture_every=2, device=device)
+run = MD(units="metal", device=device).set_observer(history)
+run.set_integrator(VelocityVerlet(0.1))
+run.set_evaluator(FixEfield(0, 0, 0))
+run.run(frame, 3)
+frame["atoms"].insert("charge", np.array([0.2, 0.2, -0.65, 0.25]))
+run.run(frame, 4)
+assert history.sample_steps == [0, 2, 4, 6]
+q = np.asarray(history.sample_charges, dtype=np.float64)
+cov = Correlator("product", 3, mean="subtract", reduction="per_item").compute(
+    a=q[:, :, None], dt=2 * 0.1
+).values
+print(cov[:, 0])  # type 5, lags 0 through 3 in e²
+print(cov[0] / (300 * 1.380649e-23 / 1.602176634e-19))  # e/V at 300 K
+```
+
+Each column follows the requested type order. Lag zero is the population
+variance. Dividing by the thermal energy gives only the fluctuation
+contribution to differential capacitance. Integral capacitance and the
+constant-potential response require separate calculations. For a finite
+window, slice the final rows before calling the correlator.
+
+History grows with the number of samples times the number of groups.
+Native callers using capture must call `observer.prepare(steps, continued)`
+before each run, passing false for a fresh trajectory. Native
+`sample_charges()` stores the rows consecutively.
+
 Use a local driver because this observer cannot be serialized into an MPI task.
 
-CUDA Python MD measures fixed charges on one GPU. It refreshes the charge
+CUDA Python MD captures fixed charges on one GPU. Each run needs device
+space for up to `ceil(steps / capture_every)` rows of double-precision
+totals and 64-bit step labels. Only completed rows return to the host. It refreshes the charge
 input between runs and preserves double precision for these sums even in
 mixed and single precision. Native CUDA MD with a charge solver samples
 the current device charges at their stored precision. Read the observer

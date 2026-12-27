@@ -61,7 +61,7 @@ mesh. Each calculation starts fully polarized and fills four bands per
 spin with a common chemical potential. The QE XML gives negative minority
 populations for all twelve H cases. H₂ has both positive and negative
 minority occupations and a positive weighted sum (+.0034024034023246445).
-The three .002 Ry mesh decks are signed tail controls.
+The three .002 Ry mesh decks below also test the far-tail convention.
 
 For GTH with an empty spin seed, use the Gaussian density of QE 7.6
 `upflib/gth.f90` (`gth_grid_for_rho`, `atmlength`, ABINIT group).
@@ -153,10 +153,13 @@ them against a third combined request. LSDA requires the analytic tensor
 witness. GGA uses numerical stress and extracts the final bands separately
 from the converged density. The final residual limit is 1e−10 Ha per band.
 The `fd` invocation runs independent full SCFs for both signs of each of
-six strains at each step. PBE-family MP1 starts each sample from the central
-spin density mapped by Miller index and scaled by the cell volume ratio.
-This keeps the .025 Ry H and .04 Ry H₂ controls on the same magnetic
-branch with fresh orbitals and mixing history for every strain. The `stress` invocation isolates one public call.
+six strains at each step. For PBE-family MP1, converge the central spin
+density first. Otherwise the H .025 Ry mesh can change magnetic state
+and the H₂ .04 Ry mesh can fail to converge in yz shear. Match Miller
+indices after kinetic sorting and scale both seed densities by Ω₀/Ω.
+New modes start at zero. This costs O(G log G) per strain. Each sample
+still rebuilds its cutoff sphere and converges its own SCF with fresh
+orbitals and mixing history. The `stress` invocation isolates one public call.
 The checker compares the minority population sign, exact emptiness and
 presence of each occupation sign against the pin. The separate Python
 client checks public observables only. A passing public energy cannot
@@ -181,6 +184,61 @@ each spin orbital once for N and −σΣws. The count must agree within 1e−10.
 Only collinear PW MP1 uses this convention. The shared mathematical law
 keeps its exact empty tail. See the [routine pins](../../../tools/qe_oracle/inputs/pw-smearing/README.md)
 for comparisons at identical x, independent of SCF and μ differences.
+
+## Signed MP1 forces and frozen bands
+
+As in QE's `PW/src/c_bands.f90` and `KS_Solvers/Davidson/cegterg.f90`,
+each spin and k point has its own trial space. The frozen solve rebuilds
+Hamiltonian images from the matching SCF vectors plus independent seeds.
+When atomic orbitals cannot supply B bands, the kinetic pool starts with
+B + 3⌈B^(2/3)⌉ low-energy modes, bounded by the plane-wave count and
+completed under reflection where applicable. In three dimensions the
+padding scales with the surface area of the kinetic sphere. This reduces
+the size of the projected matrix before the first Davidson expansion.
+For intermediate spin SCF steps, the band tolerance starts at 1e−3 Ha
+and tightens monotonically to one tenth of the density residual, down to
+the final target of 0.1 times the SCF tolerance. Acceptance requires that
+target and an independent seed pool. The frozen solve keeps its separate
+certification threshold.
+At a restart on sweep j (zero based), retain the corrections if the worst
+squared residual is at least r₀²(t²/r₀²)^(j/39), where t = 5e−11 Ha.
+The geometric schedule detects clusters that lose progress on a thin
+restart. Storage for m directions of length G is O(Gm + m²), with m
+bounded by G and the 40-sweep budget. The projected solve costs O(m³).
+An independent application of H checks every band to 1e−10 Ha and
+requires |‖ψ‖²−1| ≤ 1e−8.
+
+Run the force-only comparison after building the probe as above. Use
+the same names with `decks.py --stable` and the capture command above
+to regenerate the QE inputs.
+
+```bash
+case_dir=regressions/pw/empty-spin
+for name in {pbe,pbesol}-mp-atom-gamma-0.04 \
+            {pbe,pbesol}-mp-atom-mesh-{0.002,0.025,0.04} \
+            pbe-mp-pair-mesh-{0.002,0.04}
+do
+    python3 "$case_dir/forces.py" ./empty_probe "$case_dir/pins/$name/pin.json"
+done
+```
+
+The public Python forces and energy must agree with the independent
+`bands` invocation within 1e−9 in atomic units. All ten polarized pins
+pass the limits above, including every occupation sign and the weighted
+minority sign. Maximum errors are 1.09e−8 Ha, 4.47e−7 Ha/Bohr,
+1.22e−5 per occupation and 2.91e−6 in magnetization. At .002 Ry the QE
+minority counts are −6.33629430860281e−85 for PBE H, −6.7404011627099e−85
+for PBEsol H and −8.80836972966704e−85 for PBE H₂. The uncorrected
+fill reports zero for all three. The .04 Ry H₂ mesh can also stop in QE
+with a charge error. Only a converged polarized capture qualifies.
+
+The native sweep covers both functionals, H and H₂, Γ and 2×2×2, and
+all three widths. Across 864 bands the largest residual was 4.99e−11 Ha
+and every squared norm passed the 1e−8 limit. Seven captured QE
+solutions collapsed to zero moment (all six Γ H₂ cases and PBE H₂
+on the .025 Ry mesh). Seven more lacked converged QE references
+(Γ H at .002 and .025 Ry for both functionals and the three PBEsol H₂
+meshes). These fourteen cases test native certification only.
 
 ## Fourier support of the spin orbitals
 

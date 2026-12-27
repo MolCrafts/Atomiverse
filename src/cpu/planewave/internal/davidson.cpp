@@ -238,34 +238,22 @@ void apply_hamiltonian(const PWWorkspace& ws,
     const auto* beta = reinterpret_cast<const double*>(panel.beta.data());
     const int width = partner.empty() ? 2 : 1;
 
-    // Each worker owns disjoint output bands for both B†X and B D (B†X).
-    // The independent seed pool can exceed the prepacked panel width.
-    // Process it in waves so workers never share overlap storage.
+    // Give BLAS the full panel so it can reuse packed beta across bands
+    // without competing OpenMP teams. The seed pool may span several panels.
     const int capacity = static_cast<int>(panel.overlaps.size() / (width * np));
-    constexpr int block = 16;
-    for (int start = 0; start < columns; start += capacity) {
-        const int end = std::min(columns, start + capacity);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)                                      \
-    num_threads(workers) if (workers > 1 && end - start > block)
-#endif
-        for (int first = start; first < end; first += block) {
-            const int count = std::min(block, end - first);
-            const auto offset = static_cast<std::size_t>(first) * ng;
-            auto* coefficients =
-                panel.overlaps.data()
-                + static_cast<std::size_t>(first - start) * width * np;
-            gemm(adjoint, "N", &np, &count, &rows, one, beta, &rows,
-                 reinterpret_cast<const double*>(psi_g + offset), &rows, zero,
-                 coefficients, &np);
-            for (int b = 0; b < count; ++b)
-                for (int i = 0; i < np; ++i)
-                    for (int j = 0; j < width; ++j)
-                        coefficients[(b * np + i) * width + j] *=
-                            panel.coupling[i];
-            gemm("N", "N", &rows, &count, &np, one, beta, &rows, coefficients,
-                 &np, one, reinterpret_cast<double*>(Hpsi_g + offset), &rows);
-        }
+    auto* coefficients = panel.overlaps.data();
+    for (int first = 0; first < columns; first += capacity) {
+        const int count = std::min(capacity, columns - first);
+        const auto offset = static_cast<std::size_t>(first) * ng;
+        gemm(adjoint, "N", &np, &count, &rows, one, beta, &rows,
+             reinterpret_cast<const double*>(psi_g + offset), &rows, zero,
+             coefficients, &np);
+        for (int b = 0; b < count; ++b)
+            for (int i = 0; i < np; ++i)
+                for (int j = 0; j < width; ++j)
+                    coefficients[(b * np + i) * width + j] *= panel.coupling[i];
+        gemm("N", "N", &rows, &count, &np, one, beta, &rows, coefficients, &np,
+             one, reinterpret_cast<double*>(Hpsi_g + offset), &rows);
     }
 }
 
@@ -392,7 +380,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     // Bound the subspace: once another expansion would exceed this many
     // columns, restart from the current Ritz block and its cached images.
-    const int capacity = std::min(ng, std::max(n_sub, 8 * nb));
+    int capacity = std::min(ng, std::max(n_sub, 8 * nb));
     sub_vectors.reserve(static_cast<std::size_t>(capacity) * ng);
     auto& H_sub_vectors = applied_;
     H_sub_vectors.resize(static_cast<std::size_t>(n_sub) * ng);
@@ -409,7 +397,6 @@ void DavidsonSolver::step(PWWorkspace& ws,
     const int max_david = max_iter_;
     const AccReal tolerance2 = tol_ * tol_;
     AccReal initial_worst = 0;
-
     for (int idavid = 0; idavid < max_david; ++idavid) {
         // Compute H·v_j for new subspace vectors
         const auto offset = static_cast<std::size_t>(computed) * ng;
@@ -515,7 +502,7 @@ void DavidsonSolver::step(PWWorkspace& ws,
         // block forward after two corrections instead of converging empty
         // states of this temporary H. Stagnation and accepting sweeps still
         // use the full solver with independent seeds.
-        if (warm && idavid == 0)
+        if (idavid == 0)
             initial_worst = worst;
         if (!converge_trial && warm && idavid == 2 && worst < initial_worst)
             return;
@@ -525,8 +512,20 @@ void DavidsonSolver::step(PWWorkspace& ws,
         const int unconverged = static_cast<int>(
             std::count_if(residual_norm2.begin(), residual_norm2.end(),
                           [&](AccReal r2) { return r2 > tolerance2; }));
-        if (idavid < max_david - 1 && capacity < ng
-            && n_sub + unconverged > capacity) {
+        // A thin restart can repeatedly discard the nearby roots needed
+        // to resolve a cluster. If progress lags the geometric path to tol,
+        // retain those directions through the remaining sweeps. The basis remains
+        // bounded by the sphere and the original sweep budget.
+        const bool needs_restart = idavid < max_david - 1 && capacity < ng
+                                   && n_sub + unconverged > capacity;
+        if (needs_restart && adaptive_restart_) {
+            const AccReal fraction = AccReal(idavid) / (max_david - 1);
+            if (worst >= initial_worst
+                             * std::pow(tolerance2 / initial_worst, fraction))
+                capacity = ng;
+        }
+        // A thin restart needs no new H·ψ for its retained Ritz block.
+        if (needs_restart && capacity < ng) {
             sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
             H_sub_vectors.resize(static_cast<std::size_t>(nb) * ng);
             for (int b = 0; b < nb; ++b)

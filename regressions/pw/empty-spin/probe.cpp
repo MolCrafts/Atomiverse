@@ -7,11 +7,13 @@
 
 namespace ATV::cpu::pw::internal {
 struct StressProbe {
-    static void measure(PW& method, const Frame& frame, bool numerical) {
+    static void measure(PW& method, const Frame& frame, bool numerical,
+                        bool forces_only = false) {
         FinalBandState bands;
         std::vector<std::array<double, 3>> forces;
         std::array<double, 6> stress;
-        method.evaluate_(frame, &forces, &stress, numerical ? nullptr : &bands);
+        method.evaluate_(frame, &forces, forces_only ? nullptr : &stress,
+                         numerical ? nullptr : &bands);
         if (numerical) {
             const auto& setup = *method.setup_;
             const auto& ws = *method.workspace_;
@@ -30,8 +32,9 @@ struct StressProbe {
             for (double value : force)
                 std::cout << ' '
                           << value / units::kHartreePerBohrInEvPerAngstrom;
-        for (double value : stress)
-            std::cout << ' ' << value;
+        if (!forces_only)
+            for (double value : stress)
+                std::cout << ' ' << value;
         std::cout << std::endl;
         for (const auto& block : bands.local_blocks) {
             std::cout << "BLOCK " << block.ik << ' ' << block.spin << ' '
@@ -98,6 +101,10 @@ int main(int argc, char** argv) try {
     method.degauss = width;
     std::cout << std::setprecision(17);
     const std::string mode = argc == 2 ? argv[1] : "compare";
+    if (mode == "bands") {
+        cpu::pw::internal::StressProbe::measure(method, frame, false, true);
+        return 0;
+    }
     if (mode == "stress" || mode == "compare" || mode == "numerical") {
         auto fresh = cpu::pw::internal::copy_pw_params(method);
         auto input = frame;
@@ -129,7 +136,7 @@ int main(int argc, char** argv) try {
     }
     if (mode != "fd")
         throw std::invalid_argument(
-            "expected compare, numerical, stress or fd");
+            "expected bands, compare, numerical, stress or fd");
     for (double step : {2e-5, 1e-5}) {
         const auto stress = cpu::pw::pw_stress_fd(frame, method, step);
         std::cout << "FD " << step;

@@ -6,8 +6,6 @@ from itertools import product
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from lammps import lammps
-
 DECK = (Path(__file__).parent / "inputs/pppm/in.pppm").read_text()
 SITES = [
     (0, 0.125, 0.193),
@@ -51,6 +49,8 @@ def cases():
 
 
 def pin(case):
+    from lammps import lammps
+
     x, xy, xz, _, y, yz, _, _, z = case["cell"]
     bounds = f"0 {x} 0 {y} 0 {z}"
     region = (

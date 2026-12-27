@@ -530,8 +530,8 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
         // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
         // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
         const int n_bs = n_bands_eff;
-        std::vector<xt::xarray<std::complex<AccReal>>> wfc_sk(
-            static_cast<std::size_t>(2 * n_kpts));
+        auto& wfc_sk = ws.wfc_k;
+        wfc_sk.resize(static_cast<std::size_t>(2 * n_kpts));
         std::vector<std::vector<AccReal>> evals_sk(
             static_cast<std::size_t>(2 * n_kpts));
         xt::xarray<std::complex<AccReal>> rho_out[2];
@@ -542,15 +542,19 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
         AccReal n_dn = AccReal(0);
         AccReal entropy_sum = AccReal(0);
         int iter_log = 0;
-        // Keep the last local trial for the independent frozen sweep.
-        xt::xarray<std::complex<AccReal>>* last_trial = nullptr;
 
+        internal::BandTolerance band_tol{tol};
         bool trial_only = false;
         ensure_driver_built_(
             /*veff=*/
             update_spin_potential,
             /*diag=*/
             [&]() {
+                if (can_predict && iter_log + 1 < max_iter)
+                    davidson_->set_tolerance(band_tol.current());
+                else
+                    davidson_->set_tolerance(
+                        internal::band_residual_target(tol));
                 const auto saved_point = band_ws.point();
                 for (int s = 0; s < 2; ++s) {
                     // V_xc_σ / V_eff_σ live on the density G-sphere.
@@ -675,7 +679,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                         spin_density.accumulate_kpoint(band_ws, weight, nb,
                                                        occ);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
-                        last_trial = &wfc_sk[sk];
                     }
                     band_ws.bind(saved_point);
 
@@ -702,7 +705,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 // residual. Confirm convergence with independent seeds and
                 // always include them on the last allowed sweep.
                 const bool converged = convergence.step(residual);
-                loop_converged_ = converged && !trial_only;
+                loop_converged_ = converged && !trial_only
+                                  && (!can_predict || band_tol.at_target()
+                                      || iter_log + 1 == max_iter);
+                band_tol.tighten(residual);
                 trial_only =
                     can_predict && !converged && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
@@ -723,8 +729,6 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
             });
 
         const bool conv = drive_stage_loop_(max_iter, result_, frame);
-        if (last_trial)
-            ws.wfc = std::move(*last_trial);
         if (conv) {
             if (log_rank0)
                 ATV_INFO("[pw] converged iter={} energy_ry={:.8f} "
@@ -1004,8 +1008,12 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                         compact.bind(prob.mesh.point(ik));
                     auto& orbitals = ws.wfc_k[ik];
                     std::swap(band_ws.wfc, orbitals);
+                    // Bound corrections on improving warm predictors. Once
+                    // the band schedule reaches its target, fully converge
+                    // even trial bands before feeding them to Pulay.
                     davidson_->step(band_ws, &seeds[ik], trial_only,
-                                    &panels[ik], /*converge_trial=*/true);
+                                    &panels[ik],
+                                    /*converge_trial=*/band_tol.at_target());
                     // Accumulate density on the requested grid.
                     if (compact.fft) {
                         std::swap(compact.wfc, ws.wfc);
@@ -1217,6 +1225,8 @@ void PW::electronic_derivatives_(const Frame& frame,
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc)
+        || (xc == cpu::xc::XCType::BLYP
+            && smearing == electronic::Smearing::fermi_dirac)
         || (xc == cpu::xc::XCType::PZ81
             && (smearing == electronic::Smearing::none
                 || smearing == electronic::Smearing::fermi_dirac));
@@ -1293,6 +1303,8 @@ void PW::electronic_derivatives_(const Frame& frame,
     *forces_out = internal::pw_forces_from_bands(frame, setup.ions, setup.gv0,
                                                  setup.mesh.gv_k,
                                                  setup.mesh.kb_proj_k, bands);
+    if (!stress_out && analytic_state)
+        *analytic_state = bands;
 }
 
 PWResult& PW::forces(Frame& frame) {

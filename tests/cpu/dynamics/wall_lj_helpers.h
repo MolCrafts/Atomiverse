@@ -11,33 +11,33 @@
 namespace atv_test {
 using namespace ATV;
 
-template <class Wall>
-void invalid_wall() {
+template <class Wall, class... Extra>
+void invalid_wall(Extra... extra) {
     const auto inf = std::numeric_limits<double>::infinity();
-    EXPECT_THROW(Wall(-1, 1, 0, 1, 1, 2), std::invalid_argument);
-    EXPECT_THROW(Wall(3, 1, 0, 1, 1, 2), std::invalid_argument);
-    EXPECT_THROW(Wall(0, 0, 0, 1, 1, 2), std::invalid_argument);
-    EXPECT_THROW(Wall(0, 1, inf, 1, 1, 2), std::invalid_argument);
+    EXPECT_THROW(Wall(-1, 1, 0, 1, 1, extra..., 2), std::invalid_argument);
+    EXPECT_THROW(Wall(3, 1, 0, 1, 1, extra..., 2), std::invalid_argument);
+    EXPECT_THROW(Wall(0, 0, 0, 1, 1, extra..., 2), std::invalid_argument);
+    EXPECT_THROW(Wall(0, 1, inf, 1, 1, extra..., 2), std::invalid_argument);
     for (double value :
          {0., -1., inf, std::numeric_limits<double>::quiet_NaN()}) {
-        EXPECT_THROW(Wall(0, 1, 0, value, 1, 2), std::invalid_argument);
-        EXPECT_THROW(Wall(0, 1, 0, 1, value, 2), std::invalid_argument);
-        EXPECT_THROW(Wall(0, 1, 0, 1, 1, value), std::invalid_argument);
+        EXPECT_THROW(Wall(0, 1, 0, value, 1, extra..., 2),
+                     std::invalid_argument);
+        EXPECT_THROW(Wall(0, 1, 0, 1, value, extra..., 2),
+                     std::invalid_argument);
+        EXPECT_THROW(Wall(0, 1, 0, 1, 1, extra..., value),
+                     std::invalid_argument);
     }
 }
 
-template <class Wall>
-void wall_faces(int p, int q, double a, double b) {
+template <class Wall, class... Coeff>
+void check_faces(auto v, auto force_at, Coeff... coeff) {
     cpu::Context ctx;
     const ColKey<StorageReal> pos[] = {kAtom_x, kAtom_y, kAtom_z};
     const ColKey<AccReal> force[] = {kAtom_fx, kAtom_fy, kAtom_fz};
-    const auto v = [&](double d) {
-        return a / std::pow(d, p) - b / std::pow(d, q);
-    };
     for (int axis : {0, 1, 2})
         for (int side : {-1, 1}) {
-            Wall wall(axis, side, 8, 0.5, 2, 4);
-            for (double d : {1.5, 3., 4., 5.})
+            Wall wall(axis, side, 8, coeff..., 4);
+            for (double d : {1.5, 2., 3., 5., 4., 2.5})
                 for (bool want_f : {false, true})
                     for (bool want_w : {false, true}) {
                         cpu::Frame f(2);
@@ -52,10 +52,7 @@ void wall_faces(int p, int q, double a, double b) {
                         for (int k = 0; k < 6; ++k)
                             w[k] = 3;
                         wall.launch({ctx, f, 0, 0, want_f, want_w});
-                        const double g = d < 4 ? (p * a / std::pow(d, p)
-                                                  - q * b / std::pow(d, q))
-                                                     / d
-                                               : 0;
+                        const double g = d < 4 ? force_at(d) : 0;
                         EXPECT_NEAR(f.meta.get(kEnergy),
                                     1 + (d < 4 ? v(d) - v(4) : 0), 1e-12);
                         EXPECT_NEAR(wall.last_reaction(), side * g, 1e-12);
@@ -76,10 +73,23 @@ void wall_faces(int p, int q, double a, double b) {
 }
 
 template <class Wall>
-void rejected_slab() {
+void wall_faces(int p, int q, double a, double b) {
+    const auto v = [&](double d) {
+        return a / std::pow(d, p) - b / std::pow(d, q);
+    };
+    check_faces<Wall>(
+        v,
+        [&](double d) {
+            return (p * a / std::pow(d, p) - q * b / std::pow(d, q)) / d;
+        },
+        0.5, 2);
+}
+
+template <class Wall, class... Extra>
+void rejected_slab(Extra... extra) {
     cpu::Context ctx;
     cpu::Frame f(3);
-    Wall wall(2, 1, 6, 1, 1, 4);
+    Wall wall(2, 1, 6, 1, 1, extra..., 4);
     auto z = f.span(kAtom_z);
     z[0] = 5;
     z[2] = 7;

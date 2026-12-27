@@ -144,14 +144,54 @@ the metric for electron counts. Like `run`, `initial_density` reads the
 geometry in the Frame’s declared units. It ignores previous densities and
 leaves the Frame and any previous SCF result unchanged.
 
-MINAO projects occupied ANO-RCC orbitals onto a full-rank Cartesian
-all-electron basis. Each populated UHF spin channel starts with half the
+UHF projects occupied MINAO (ANO-RCC) orbitals onto a full-rank
+Cartesian or spherical all-electron basis. Each populated UHF spin
+channel starts with half the
 projected density. Ghosts contribute only target orbitals. Projection can
 lose norm, and changing the molecular charge leaves the neutral atomic
-occupations unchanged. Spherical or ECP targets use Hcore. A missing
+occupations unchanged. ECP targets and spherical
+targets with discarded overlap modes use Hcore. A missing
 auxiliary element also triggers a warning with its atomic number. The
 orbital basis must independently cover every atom. See the
 [HF roadmap](../roadmap/hartree-fock.md) for element coverage.
+
+### Selecting an open-shell state
+
+A chain of parallel OH radicals can converge to different determinants at
+the same spin projection. Start with a fresh method and match the guess,
+damping and DIIS history when comparing populations. This five-OH example
+uses spherical def2-SVP and the equal-spin MINAO start of PySCF UHF with
+`init_guess_breaksym = 0`. The first orbital filling sets the requested
+25 alpha and 20 beta electrons.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1] * 5, dtype=np.uint32))
+atoms.insert("x", np.repeat(1.5 * np.arange(5), 2))
+atoms.insert("y", np.zeros(10))
+atoms.insert("z", np.tile([0.0, 0.96966], 5))
+frame["atoms"] = atoms
+
+method = UHF("def2-SVP", 25, 20, tol=1e-12, max_iter=200)
+method.init_guess = "minao"
+method.damping = 0.0
+method.diis_start_cycle = 1
+method.diis_space = 6
+method.conv_tol_grad = 1e-10
+method.run(frame)
+if not method.converged():
+    raise RuntimeError("OH chain did not converge")
+charges, spins = method.mulliken()
+print(method.energy(), method.spin_square())  # about -375.933213 Ha and 8.804105
+print(charges, spins)
+```
 
 ### Theory
 

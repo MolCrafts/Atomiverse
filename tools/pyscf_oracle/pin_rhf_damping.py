@@ -30,11 +30,14 @@ def pin(row, system):
     energy = mf.kernel()
     if not mf.converged or not math.isfinite(energy):
         raise RuntimeError(f"{row.id} {system.id} failed to converge")
+    extra = {}
+    if row.task == "forces":
+        extra["gradient_Ha_Bohr"] = mf.nuc_grad_method().kernel().tolist()
     print(json.dumps(dict(pyscf=pyscf.__version__, row=row.id, system=system.id,
                           atoms_angstrom=atoms, charge=mol.charge, spin=mol.spin,
                           model=model, init_guess=mf.init_guess, level_shift=mf.level_shift,
                           converged=mf.converged, cycles=mf.cycles, history=history,
-                          energy_hartree=energy), allow_nan=False), flush=True)
+                          energy_hartree=energy, **extra), allow_nan=False), flush=True)
 
 
 if __name__ == "__main__":

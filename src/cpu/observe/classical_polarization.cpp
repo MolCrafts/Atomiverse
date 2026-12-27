@@ -15,15 +15,7 @@ namespace md {
 
 void ClassicalPolarization::launch(const cpu::LaunchContext& ctx) {
     auto& f = ctx.frame;
-    if (!f.box.is_orthorhombic()) {
-        throw std::runtime_error(
-            "ClassicalPolarization: triclinic boxes are not supported in this "
-            "foothold (need orthorhombic image unwrap)");
-    }
     const int n = owned_count(ctx);
-    const double lx = f.box.length(0);
-    const double ly = f.box.length(1);
-    const double lz = f.box.length(2);
     const double V = f.box.volume();
     if (!(V > 0.0)) {
         throw std::runtime_error(
@@ -40,15 +32,11 @@ void ClassicalPolarization::launch(const cpu::LaunchContext& ctx) {
 #pragma omp parallel for reduction(+ : mx, my, mz) schedule(static)
     for (int i = 0; i < n; ++i) {
         const double qi = static_cast<double>(q[i]);
-        const double xu =
-            static_cast<double>(x[i]) + static_cast<double>(image(i, 0)) * lx;
-        const double yu =
-            static_cast<double>(y[i]) + static_cast<double>(image(i, 1)) * ly;
-        const double zu =
-            static_cast<double>(z[i]) + static_cast<double>(image(i, 2)) * lz;
-        mx += qi * xu;
-        my += qi * yu;
-        mz += qi * zu;
+        const auto shift = f.box.to_cartesian(
+            {double(image(i, 0)), double(image(i, 1)), double(image(i, 2))});
+        mx += qi * (x[i] + shift[0]);
+        my += qi * (y[i] + shift[1]);
+        mz += qi * (z[i] + shift[2]);
     }
 
 #ifdef ATV_HAS_MPI

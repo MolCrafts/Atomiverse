@@ -1,0 +1,96 @@
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
+#include <gtest/gtest.h>
+#include <limits>
+#include <numeric>
+
+using ATV::cpu::semiempirical::internal::Gfn1Filling;
+
+TEST(Gfn1Filling, ConstructorRejectsInvalidTemperatureAndCapacity) {
+    EXPECT_THROW(Gfn1Filling(2, 1, -1), std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, 1, std::numeric_limits<double>::quiet_NaN()),
+                 std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, 3, 300), std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, -1, 300), std::invalid_argument);
+}
+
+TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs) {
+    Gfn1Filling f(2, 1, 0);
+    EXPECT_THROW(f.fill({0.}), std::invalid_argument);
+    EXPECT_THROW(f.fill({1., 0.}), std::invalid_argument);
+    EXPECT_THROW(f.fill({0., std::numeric_limits<double>::quiet_NaN()}),
+                 std::invalid_argument);
+}
+
+TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra) {
+    // An explicit positive width bypasses the GFN1 kelvin cutoff.
+    Gfn1Filling tiny(2, 1, Gfn1Filling::HartreeWidth{1e-8});
+    tiny.fill({0., 0.});
+    EXPECT_EQ(tiny.occ[0], 1.);
+    EXPECT_EQ(tiny.occ[1], 1.);
+    EXPECT_NEAR(tiny.ts_eh(), 4e-8 * std::log(2.), 1e-20);
+    // Four electrons share three degenerate p orbitals just above 0.1 K.
+    Gfn1Filling oxygen(4, 3, 0.1001);
+    oxygen.fill({-2., -1.5, -1.5, -1.5});
+    EXPECT_EQ(oxygen.occ[0], 2.);
+    for (int i = 1; i < 4; ++i)
+        EXPECT_NEAR(oxygen.occ[i], 4. / 3., 1e-13);
+    EXPECT_NEAR(std::accumulate(oxygen.occ.begin(), oxygen.occ.end(), 0.), 6.,
+                1e-13);
+
+    Gfn1Filling f(2, 1, 10000);
+    f.fill({0., 0.});
+    EXPECT_NEAR(f.occ[0], 1, 1e-13);
+    EXPECT_NEAR(f.occ[1], 1, 1e-13);
+    EXPECT_NEAR(f.entropy, 4 * std::log(2.), 1e-13);
+    EXPECT_GT(f.ts_eh(), 0);
+    f.fill({-0.01, 0.04});
+    EXPECT_GT(f.occ[0], 1);
+    EXPECT_LT(f.occ[0], 2);
+    EXPECT_NEAR(f.occ[0] + f.occ[1], 2, 1e-13);
+    // The absolute count is too large to resolve 1e-13 by subtraction.
+    Gfn1Filling large(864, 320, 300);
+    auto levels = ATV::cpu::linalg::RealVector::from_shape({864});
+    levels.fill(-1.);
+    large.fill(levels);
+    EXPECT_NEAR(std::accumulate(large.occ.begin(), large.occ.end(), 0.L), 640.,
+                1e-13);
+    Gfn1Filling uneven(4, 1, 10000);
+    uneven.fill({-0.12, -0.08, 0.01, 0.05});
+    EXPECT_NEAR(std::accumulate(uneven.occ.begin(), uneven.occ.end(), 0.), 2,
+                1e-13);
+}
+
+TEST(Gfn1Filling, FillKeepsIntegerLimitsEntropyFree) {
+    for (int pairs = 0; pairs <= 2; ++pairs) {
+        Gfn1Filling f(2, pairs, pairs == 1 ? 0.1 : 20000);
+        f.fill({0., 0.});
+        EXPECT_EQ(f.occ[0], pairs > 0 ? 2 : 0);
+        EXPECT_EQ(f.occ[1], pairs == 2 ? 2 : 0);
+        EXPECT_EQ(f.ts_eh(), 0);
+    }
+}
+
+TEST(Gfn1Filling, DensityUsesSignedFractionalWeights) {
+    Gfn1Filling f(2, 1, 10000);
+    const double e = ATV::units::kB_ev_per_k * 10000 * ATV::units::kEvInHartree
+                     * std::log(3.);
+    f.fill({-e, e});
+    ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8}, {0.8, -0.6}}, P, W;
+    f.density(C, P, false);
+    f.density(C, W, true);
+    EXPECT_EQ(P(1, 0), P(0, 1));
+    EXPECT_NEAR(P(0, 0), 0.86, 1e-13);
+    EXPECT_NEAR(P(0, 1), 0.48, 1e-13);
+    EXPECT_NEAR(W(0, 1), -0.96 * e, 1e-13);
+    EXPECT_NEAR(W(0, 0), -0.22 * e, 1e-13);
+}
+
+TEST(Gfn1Filling, DensityOverwritesBothTrianglesWithNoOccupiedColumns) {
+    Gfn1Filling empty(2, 0, 0);
+    empty.fill({-1., 1.});
+    ATV::cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}}, P = C;
+    P.fill(3.);
+    empty.density(C, P, false);
+    for (double value : P)
+        EXPECT_EQ(value, 0.);
+}
