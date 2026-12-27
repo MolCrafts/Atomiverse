@@ -16,12 +16,14 @@ PINS = Path(__file__).resolve().parents[3] / "regressions/md/viscous/lammps.json
 
 def replay(wrong_scale=False):
     records = list(map(json.loads, PINS.read_text().splitlines()))
-    assert [(p["case"], p["step"]) for p in records] == [
+    if [(p["case"], p["step"]) for p in records] != [
         (case, step) for case in ("drag", "lj-drag", "lj-control") for step in range(5)
-    ]
+    ]:
+        raise ValueError("Expected steps 0 through 4 for each viscous case")
     for pin in records:
         case, step = pin["case"], pin["step"]
-        assert pin["version"] == 20250722 and pin["units"] == "lj"
+        if pin["version"] != 20250722 or pin["units"] != "lj":
+            raise ValueError("Expected LAMMPS 20250722 checkpoints in LJ units")
         if step == 0:
             frame = molpy.Frame()
             frame.meta["units_style"] = "lj"

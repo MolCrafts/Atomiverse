@@ -40,7 +40,21 @@ sparse IDs. The uniform and dense loops take linear time in the owned atom
 count. Looking up an exceptional ID costs logarithmic time in the number
 of sparse overrides.
 
-For bulk timing, run `benchmarks/compare/viscous/bulk.py prepare liquid.npy`
-with LAMMPS. Alternate `cpu liquid.npy` and `lammps liquid.npy` in their
-respective environments five times with `OMP_NUM_THREADS=1`. Each run
-starts from the same equilibrated three-mass liquid and advances 100 steps.
+For bulk timing, start in a scratch directory with `repo` set to the
+absolute repository path. Use the LAMMPS environment to prepare the same
+48,668-atom liquid as the gravity benchmark.
+
+```sh
+export OMP_NUM_THREADS=1
+python "$repo/benchmarks/compare/gravity/bulk.py" prepare
+```
+
+Alternate the following commands five times using the respective Python
+interpreters. Both start from `gravity.npz` with masses 1 and 2, evaluate
+the initial forces before timing and advance 40 steps of 0.002 LJ time
+units with drag coefficients 0.4 and 0.6.
+
+```sh
+"$atomiverse_python" "$repo/benchmarks/compare/viscous/bulk.py" cpu gravity.npz
+"$lammps_python" "$repo/benchmarks/compare/viscous/bulk.py" lammps gravity.npz
+```
