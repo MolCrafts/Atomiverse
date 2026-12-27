@@ -14,18 +14,20 @@ ARCHIVE = Path(__file__).resolve().parents[3] / "tools/tb_oracle/inputs/mopac"
 
 
 def replay(name, pin, mult, device):
-    frame = frame_for(pin)
-    method = av.AM1(multiplicity=mult, device=device, max_iter=1000000 if name == "H" else 1000,
-                    density_tol=1e-10, energy_tol=1e-12)
     if device == "cuda":
         reference = replay(name, pin, mult, "cpu")
     samples = []
     pinned = "alpha" in pin
-    steps = ["cold run", "warm run", "warm forces"]
+    steps = ["cold forces", "cold run", "warm run", "warm forces"]
     if pinned:
         steps.append("restored forces")
     for step in [*steps, "retry forces"]:
-        if step == "restored forces":
+        if step.startswith("cold"):
+            frame = frame_for(pin)
+            method = av.AM1(multiplicity=mult, device=device,
+                            max_iter=1000000 if name == "H" else 1000,
+                            density_tol=1e-10, energy_tol=1e-12)
+        elif step == "restored forces":
             displaced = frame_for(pin)
             displaced["atoms"]["x"][0] += 0.05
             with np.testing.assert_raises_regex(RuntimeError, "did not converge"):
@@ -61,7 +63,7 @@ def replay(name, pin, mult, device):
         heat = result.heat_of_formation_kcal_mol
         populations = np.array([1 if e == "H" else Z[e] - 2 for e in pin["elements"]]) - charges
         if pinned:
-            if step == "cold run":
+            if step.startswith("cold"):
                 assert result.iterations > 2
                 method.max_iter = 2
             elif step != "retry forces":

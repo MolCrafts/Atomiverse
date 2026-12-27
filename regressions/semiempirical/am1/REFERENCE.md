@@ -574,8 +574,9 @@ count). It also checks that mounting the valid CH₂ triplet in
 `Evaluate` fails because unrestricted AM1 requires a standalone solve.
 
 The unrestricted replay is independent of the closed-shell cases in
-`python_nddo.py`. It compares cold and warm energies, warm forces and
-forces after recovery from a one-iteration failure. For every OpenMOPAC
+`python_nddo.py`. It checks both `forces()` and `run()` on fresh methods and
+Frames, then compares warm energies, warm forces and forces after recovery
+from a one-iteration failure. For every OpenMOPAC
 case, two iterations must fail from a cold start and suffice for both a
 warm energy and warm forces. Moving the first atom by +0.05 Å along x must
 exhaust the same budget. Restoring the original geometry must then recover
