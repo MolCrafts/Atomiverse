@@ -3,6 +3,7 @@
 #pragma once
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/frame/frame.h"
 
 #include <cstddef>
@@ -14,7 +15,7 @@ namespace pw {
 namespace internal {
 
 /// @brief Every input that selects one PW SCF solution: atom positions,
-///        atomic numbers and cell of the Frame, plus each mutable method knob.
+///        atomic numbers, provider slots and cell of the Frame, plus each mutable method knob.
 ///
 /// A derivative call whose key equals the previous call's key reuses that
 /// call's final state instead of another SCF (`PW::forces` then `PW::stress`).
@@ -38,7 +39,8 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method) {
     SolveKey key;
     const auto n = static_cast<std::size_t>(frame.nlocal());
     key.values.reserve(3 * n + 12);
-    key.integers.reserve(n + 12);
+    const bool slots = frame.has("atoms", kAtomPwSpecies.key);
+    key.integers.reserve((slots ? 2 : 1) * n + 12);
     const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
                z = frame.span(kAtom_z);
     const auto species = frame.span(kAtom_atomic_number);
@@ -46,6 +48,11 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method) {
         key.values.insert(key.values.end(),
                           {double(x[i]), double(y[i]), double(z[i])});
         key.integers.push_back(int(species[i]));
+    }
+    if (slots) {
+        const auto ids = frame.span(kAtomPwSpecies);
+        for (std::size_t i = 0; i < n; ++i)
+            key.integers.push_back(ids[i]);
     }
     for (int row = 0; row < 3; ++row)
         for (int column = 0; column < 3; ++column)
