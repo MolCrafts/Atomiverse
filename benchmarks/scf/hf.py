@@ -292,6 +292,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if correlation_method in ("FCI", "SelectedCI"):
                 correlation = post_hf_cls(solver, **row.model.get("ci", {}))
                 result = correlation.run(frame)
+            elif correlation_method == "CC2":
+                correlation = post_hf_cls(solver, **row.model["cc2"])
+                result = correlation.run(frame)
             elif post_hf_cls is not None:
                 if "ri" in row.model:
                     solver.ri = row.model["ri"]
@@ -331,6 +334,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise NotConverged("Native UCCSD failed the returned-amplitude check")
                 observables = _correlation_totals(hf_energy, result.e_tot, result.e_corr)
                 observables.update(residual_l2=correlation.residual_l2, residual_max=correlation.residual_max)
+            elif correlation_method == "CC2":
+                if not result.converged or not correlation.converged():
+                    raise NotConverged("Native CC2 amplitudes did not converge")
+                observables = _correlation_totals(hf_energy, result.e_tot, result.e_corr)
             elif correlation_method == "FCI":
                 observables = _correlation_totals(hf_energy, result.e_fci, result.e_corr)
             elif row.task == "cis":
@@ -380,6 +387,10 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
             if correlation_method == "FCI":
                 observed.update(correlation="FCI", frozen=0)
+            elif correlation_method == "CC2":
+                observed.update(correlation="CC2", cc2_iterations=result.iterations,
+                                cc2_diis=correlation.diis, cc2_tol=correlation.tol,
+                                cc2_max_iter=correlation.max_iter)
             elif correlation_method == "SelectedCI":
                 observed.update(selected)
             elif correlation is not None:
@@ -421,6 +432,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     correlation_method = row.model.get("correlation")
     ri = row.model.get("ri")
     mp2 = importlib.import_module("pyscf.mp.dfmp2" if ri else "pyscf.mp.mp2") if correlation_method == "MP2" else None
+    cc2 = importlib.import_module("pyscf.cc.rccsd") if correlation_method == "CC2" else None
     uccsd = importlib.import_module("pyscf.cc.uccsd") if correlation_method == "UCCSD" else None
     tdscf = importlib.import_module("pyscf.tdscf") if row.task == "cis" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
@@ -442,7 +454,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["entrypoint_path"] = getattr(engine_scf, "__file__", None)
-    post_hf = mp2 or mp3 or fci or uccsd or sci
+    post_hf = mp2 or mp3 or fci or cc2 or uccsd or sci
     if post_hf is not None:
         path = Path(post_hf.__file__).resolve()
         meta["binaries_sha256"][str(path)] = file_hash(path)
@@ -525,6 +537,18 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     raise NotConverged("PySCF UCCSD failed the returned-amplitude check")
                 observables = _correlation_totals(energy, correlation.e_tot, corr)
                 observables.update(residual_l2=norm, residual_max=float(np.max(np.abs(delta))))
+            elif cc2 is not None:
+                controls = row.model["cc2"]
+                correlation = cc2.RCCSD(mf)
+                correlation.cc2 = True
+                correlation.diis = controls["diis"]
+                correlation.diis_space = 8
+                correlation.conv_tol = correlation.conv_tol_normt = controls["tol"]
+                correlation.max_cycle = controls["max_iter"]
+                corr, _, _ = correlation.kernel()
+                if not correlation.converged:
+                    raise NotConverged("PySCF CC2 amplitudes did not converge")
+                observables = _correlation_totals(energy, correlation.e_tot, corr)
             elif fci is not None:
                 # Without molecular symmetry, singlet=False selects direct_spin1.
                 correlation = fci.FCI(mf, singlet=False)
@@ -614,6 +638,12 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 roots, diagnostics = pyscf_stability(mf, row.model, participant)
                 observables.update(roots)
                 settings.update(davidson=diagnostics, **participant.options)
+            elif cc2 is not None:
+                settings.update(correlation="pyscf.cc.rccsd.RCCSD", cc2=correlation.cc2,
+                                cc2_iterations=correlation.cycles, cc2_diis=correlation.diis,
+                                cc2_diis_space=correlation.diis_space, cc2_tol=correlation.conv_tol,
+                                cc2_norm_tol=correlation.conv_tol_normt, cc2_max_iter=correlation.max_cycle,
+                                checkpoint=False)
             elif sci is not None:
                 settings.update(selected, checkpoint=False)
             elif correlation is not None:

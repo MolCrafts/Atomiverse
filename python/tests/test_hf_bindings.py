@@ -225,6 +225,58 @@ def water_frame():
     return frame
 
 
+@pytest.mark.parametrize("diis", [True, False])
+@pytest.mark.parametrize("geometry,hf,corr,total", [
+    (h2_frame, -1.1167593073964255, -0.013138073589533015, -1.1298973809859585),
+    (water_frame, -74.96302313846289, -0.035668770408161674, -74.99869190887105),
+])
+def test_cpu_cc2_run_publishes_correlated_energy(geometry, hf, corr, total, diis):
+    import atomiverse as av
+
+    frame = geometry()
+    rhf = av.RHF("STO-3G", tol=1e-12, max_iter=200)
+    method = av.CC2(rhf, diis=diis, tol=1e-12)
+    assert (method.diis, method.tol, method.max_iter) == (diis, 1e-12, 100)
+    result = method.run(frame)
+    assert isinstance(result, av.CC2Result)
+    assert rhf.converged() and method.converged() and result.converged
+    assert rhf.iterations() > 0 and result.iterations > 0
+    # PySCF RCCSD(cc2=True), regressions/scf/coupled-cluster/REFERENCE.md.
+    assert (rhf.energy(), result.e_corr, result.e_tot) == pytest.approx((hf, corr, total), abs=1e-6)
+    assert result.e_tot == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8)
+    if geometry is water_frame:
+        assert abs(result.e_corr - (-0.03554565164691782)) > 1e-6
+    else:
+        for key, value in (("fx", 0.125), ("fy", -0.25), ("fz", 0.5)):
+            np.testing.assert_array_equal(np.asarray(frame["atoms"][key]), np.full(2, value))
+
+
+def test_cpu_cc2_keeps_reference_and_recomputes_geometry():
+    method = scf.CC2(scf.RHF("STO-3G", tol=1e-12))
+    gc.collect()
+    first = method.run(h2_frame())
+    assert method.run(water_frame()).e_tot != pytest.approx(first.e_tot)
+    assert method.run(h2_frame()).e_tot == pytest.approx(first.e_tot, abs=1e-12)
+    with pytest.raises(AttributeError):
+        method.diis = False
+    with pytest.raises(AttributeError):
+        first.e_tot = 0.0
+
+
+@pytest.mark.parametrize("controls,reason", [
+    ({"max_iter": 1}, "amplitudes did not converge"),
+    ({"max_iter": 0}, "max_iter"),
+    ({"tol": 0.0}, "tol"),
+])
+def test_cpu_cc2_failed_run_preserves_frame(controls, reason):
+    frame = water_frame()
+    frame.meta["energy"] = -314.15
+    with pytest.raises(ValueError, match=reason):
+        scf.CC2(scf.RHF("STO-3G"), **controls).run(frame)
+    assert frame.meta["energy"] == -314.15
+
+
 def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
     method = scf.FCI(scf.RHF("STO-3G", tol=1e-12))
     gc.collect()
