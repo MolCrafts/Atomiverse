@@ -1,14 +1,14 @@
-# Many-body classical potentials (EAM, Stillinger–Weber)
+# Many-body classical potentials (EAM, Stillinger–Weber, Tersoff)
 
 > The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
 
 Classical force styles whose energy does not decompose into independent pairs:
 the analytic embedded-atom method (Sutton–Chen, a long-range Finnis–Sinclair
-form) and the Stillinger–Weber two- plus three-body potential. Derivations and
+form), Stillinger–Weber and the Tersoff bond-order potential. Derivations and
 exercises live in [Many-Body Potentials](../ch16-many-body-potentials.md);
 backend availability is the [force-field roadmap](../../roadmap/force-fields.md).
 
-Both styles are CPU components mounted in a force slot and parameterized by
+EAM and Stillinger–Weber are mounted in a force slot and parameterized by
 lookup constructors that throw on an untabulated `(element, name)` pair:
 
 ```cpp
@@ -78,6 +78,51 @@ default. Pass `threebody=False` for the pair term alone. The neighbour
 cutoff must cover `sw.neighbor_cutoff` before adding the skin. Forces
 are in eV/Å. The six stress entries are extensive virials in eV, ordered
 xx, yy, zz, xy, xz, yz. Reusing the frame preserves the input row order.
+
+## Evaluate original Tersoff parameters
+
+Pass the contents of an original LAMMPS `tersoff` file and map each
+`atomic_number` to its file label. The example uses illustrative parameters
+to show the format. For a material calculation use a fitted table, for
+example `av.Tersoff(Path("SiC.tersoff").read_text(), {14: "Si", 6: "C"})`
+with `Path` from `pathlib`. Each ordered triple of selected labels must
+appear once. Comments start with `#` and records can span lines.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+text = """# i j k m gamma lambda3 c d h n beta lambda2 B R D lambda1 A
+Si Si Si 3 1 0.6 2 1 -0.4 1
+         1 1 5 3 0.25 2 30
+"""
+term = av.Tersoff(text, {14: "Si"}, shift=0.0)
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+xyz = np.array([[4., 4., 4.], [6., 4., 4.], [4.3, 6.1, 4.5]])
+for key, column in zip("xyz", xyz.T):
+    atoms.insert(key, column.copy())
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("atomic_number", np.full(3, 14, dtype=np.uint64))
+frame["atoms"] = atoms
+driver = av.Evaluate(device="cpu", units="metal")
+driver.set_neighbor(av.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
+```
+
+The optional shift adds a distance in Å to the radial arguments. Both
+physical and shifted distances must stay positive. The cutoff accounts
+for the shift and the largest environment radius. Add the skin separately.
+Use metal units only. Energy is in eV, forces in eV/Å and the extensive
+virial in eV follows xx, yy, zz, xy, xz, yz. The original form accepts
+m = 1 or 3 with positive d and D and positive n for radial records.
+Modified and ZBL variants require different equations.
 
 ## eam_cu — EAM copper: lattice constant and cohesive energy {#eam_cu}
 
