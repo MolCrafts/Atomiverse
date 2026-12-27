@@ -166,7 +166,8 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
                              const double L[3], const int m[3], double screen,
                              const std::vector<KPoint>& kpts,
                              std::vector<CplxMatrix>& S_k,
-                             std::vector<CplxMatrix>& T_k);
+                             std::vector<CplxMatrix>& T_k,
+                             double eps_default = 0);
 
 /// Add the analytic GTH short-range potential to each Bloch matrix.
 void add_local_k(std::vector<CplxMatrix>& matrices,

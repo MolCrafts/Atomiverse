@@ -1054,8 +1054,9 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         k_setup_clk_early = now;
     };
     std::vector<CplxMatrix> S_k, T_k;
-    internal::build_overlap_kinetic_k(basis, radii, cfg.cell_bohr().data(),
-                                      mimg, kBuildScreen, kpts, S_k, T_k);
+    internal::build_overlap_kinetic_k(
+        basis, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts, S_k,
+        T_k, cfg.local_pp_on_grid ? 0 : cfg.eps_default);
     k_setup_mark_early("ST_k");
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk),
                                   CplxMatrix(xt::zeros<Cplx>({nb, nb})));
@@ -2319,8 +2320,9 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         ++n_kpts_local;
 
     std::vector<CplxMatrix> S_k, T_k;
-    internal::build_overlap_kinetic_k(basis, radii, cfg.cell_bohr().data(),
-                                      mimg, kBuildScreen, kpts, S_k, T_k);
+    internal::build_overlap_kinetic_k(
+        basis, radii, cfg.cell_bohr().data(), mimg, kBuildScreen, kpts, S_k,
+        T_k, cfg.local_pp_on_grid ? 0 : cfg.eps_default);
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk),
                                   CplxMatrix(xt::zeros<Cplx>({nb, nb})));
     internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii,
@@ -5757,7 +5759,7 @@ GpwDft::overlap_k_atoms_(const std::vector<GpwAtom>& atoms) const {
         setup.basis, setup.radii, cell_.data(), setup.mimg, kBuildScreen,
         internal::sample_kpoints(k_mesh, k_time_reversal, k_points,
                                  k_point_weights, k_gamma_centered),
-        S_k, T_k);
+        S_k, T_k, local_pp_on_grid ? 0 : eps_default);
     return S_k;
 }
 

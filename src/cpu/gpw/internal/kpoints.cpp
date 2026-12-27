@@ -7,6 +7,7 @@
 #include <cmath>
 #include <complex>
 #include <exception>
+#include <map>
 #include <stdexcept>
 #include <string>
 
@@ -445,7 +446,28 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
                              const double L[3], const int m[3], double screen,
                              const std::vector<KPoint>& kpts,
                              std::vector<CplxMatrix>& S_k,
-                             std::vector<CplxMatrix>& T_k) {
+                             std::vector<CplxMatrix>& T_k, double eps_default) {
+    std::vector<std::vector<double>> support;
+    if (eps_default > 0) {
+        // CP2K qs_interactions.F init_interaction_radii_orb_basis takes
+        // the outermost shell radius per primitive, EPS_PGF_ORB = sqrt(EPS_DEFAULT).
+        using Key = std::array<double, 4>;
+        std::map<Key, double> radii_by_center;
+        for (const auto& bf : basis) {
+            for (const auto& p : bf) {
+                auto& r = radii_by_center[{p.center[0], p.center[1],
+                                           p.center[2], p.alpha}];
+                r = std::max(
+                    r, basis_function_radius({p}, std::sqrt(eps_default)));
+            }
+        }
+        for (const auto& bf : basis) {
+            auto& radii_ao = support.emplace_back();
+            for (const auto& p : bf)
+                radii_ao.push_back(radii_by_center.at(
+                    {p.center[0], p.center[1], p.center[2], p.alpha}));
+        }
+    }
     const int nb = static_cast<int>(basis.size());
     const int nk = static_cast<int>(kpts.size());
     S_k.assign(static_cast<std::size_t>(nk),
@@ -533,7 +555,28 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
         for (int im : live) {
             const Img& img = imgs[static_cast<std::size_t>(im)];
             double s_im = 0.0, t_im = 0.0;
-            contracted_ST_shift(a, b, img.T, s_im, t_im);
+            if (support.empty())
+                contracted_ST_shift(a, b, img.T, s_im, t_im);
+            else {
+                double r2 = 0;
+                for (int d = 0; d < 3; ++d) {
+                    double delta = ac[d] - bc[d] - img.T[d];
+                    r2 += delta * delta;
+                }
+                for (size_t u = 0; u < a.size(); ++u)
+                    for (size_t v = 0; v < b.size(); ++v) {
+                        double cutoff = support[i][u] + support[j][v];
+                        if (r2 > cutoff * cutoff)
+                            continue;
+                        auto q = b[v];
+                        for (int d = 0; d < 3; ++d)
+                            q.center[d] += img.T[d];
+                        double sv, tv;
+                        prim_ST(a[u], q, sv, tv);
+                        s_im += sv;
+                        t_im += tv;
+                    }
+            }
             for (int ik = 0; ik < nk; ++ik) {
                 const Cplx phase = phase_ik[static_cast<std::size_t>(ik)
                                                 * static_cast<std::size_t>(nimg)

@@ -4,13 +4,8 @@
 
 #include "atomiverse/cpu/gpw/bands_dos.h"
 
-#include "atomiverse/cpu/gpw/internal/collocate.h"
-#include "atomiverse/cpu/gpw/internal/kpoints.h"
-#include "atomiverse/cpu/gpw/internal/local_pp.h"
-#include "atomiverse/cpu/gpw/internal/periodic.h"
-#include "atomiverse/cpu/gpw/internal/poisson_fft.h"
-#include "atomiverse/cpu/gpw/internal/xc_grid.h"
-#include "atomiverse/cpu/gpw/internal/xc_grid_gga.h"
+#include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
+#include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
 
 #include <algorithm>
 #include <cmath>
@@ -58,15 +53,6 @@ struct MeshOverride {
 
 constexpr double kBuildScreen = 1e-12;
 
-std::vector<GridBasisFunction>
-flatten_basis(const std::vector<GpwAtom>& atoms) {
-    std::vector<GridBasisFunction> basis;
-    for (const auto& a : atoms)
-        for (const auto& bf : a.basis)
-            basis.push_back(bf);
-    return basis;
-}
-
 std::vector<KPoint>
 kpoints_from_frac(const std::vector<std::array<double, 3>>& kfrac,
                   const std::vector<double>& weights) {
@@ -100,30 +86,6 @@ std::vector<std::array<double, 3>> lerp_segment(const std::array<double, 3>& a,
     return pts;
 }
 
-XcOnGrid eval_xc(xc::XCType xc, const UniformGrid& grid,
-                 const std::vector<double>& rho) {
-    switch (xc) {
-    case xc::XCType::PBE:
-        return xc_grid_pbe(grid, rho);
-    case xc::XCType::PBEsol:
-        return xc_grid_pbesol(grid, rho);
-    case xc::XCType::RevPBE:
-        return xc_grid_revpbe(grid, rho);
-    case xc::XCType::RPBE:
-        return xc_grid_rpbe(grid, rho);
-    case xc::XCType::BLYP:
-        return xc_grid_blyp(grid, rho);
-    case xc::XCType::OptB88VdW:
-        return xc_grid_optb88_vdw(grid, rho);
-    case xc::XCType::PADE:
-        return xc_grid_pade(grid, rho);
-    default:
-        throw std::invalid_argument(
-            "GpwDft: XCType is not a GPW functional (PADE, PBE, PBEsol, "
-            "RevPBE, RPBE, BLYP, OptB88VdW)");
-    }
-}
-
 void reject_unsupported(const GpwDft& m) {
     if (m.nonperiodic)
         throw std::invalid_argument(
@@ -142,31 +104,6 @@ void reject_unsupported(const GpwDft& m) {
         throw std::invalid_argument(
             "gpw::Bands: dispersion on the band path is not product yet "
             "(clear d3/d3bj/d4/ts/xdm/mbd/vdw_df/vdw_df2/rvv10)");
-}
-
-XcOnGridSpin eval_xc_spin(xc::XCType xc, const UniformGrid& grid,
-                          const std::vector<double>& rho_a,
-                          const std::vector<double>& rho_b) {
-    switch (xc) {
-    case xc::XCType::PBE:
-        return xc_grid_pbe_spin(grid, rho_a, rho_b);
-    case xc::XCType::PBEsol:
-        return xc_grid_pbesol_spin(grid, rho_a, rho_b);
-    case xc::XCType::RevPBE:
-        return xc_grid_revpbe_spin(grid, rho_a, rho_b);
-    case xc::XCType::RPBE:
-        return xc_grid_rpbe_spin(grid, rho_a, rho_b);
-    case xc::XCType::BLYP:
-        return xc_grid_blyp_spin(grid, rho_a, rho_b);
-    case xc::XCType::OptB88VdW:
-        return xc_grid_optb88_vdw_spin(grid, rho_a, rho_b);
-    case xc::XCType::PADE:
-        return xc_grid_pade_lsd(grid, rho_a, rho_b);
-    default:
-        throw std::invalid_argument(
-            "GpwDft: XCType is not a GPW functional (PADE, PBE, PBEsol, "
-            "RevPBE, RPBE, BLYP, OptB88VdW)");
-    }
 }
 
 struct Edge {
@@ -253,10 +190,6 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
             return compute(method, native);
         });
-    internal::GpwDftAccess::set_cell(method,
-                                     internal::cell_from_box(frame.box));
-    const std::vector<GpwAtom> atoms =
-        internal::GpwDftAccess::atoms_from_frame(method, frame);
     if (n_bands < 2)
         throw std::invalid_argument(
             "gpw::Bands::compute: n_bands must be >= 2");
@@ -319,80 +252,18 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
         throw std::runtime_error(
             "gpw::Bands::compute: UKS SCF did not populate multi-k P_k_beta");
 
-    // ── 2. Geometry + freeze V_eff (RKS) or dual V_eff^σ (UKS) ─────────
-    const auto basis = flatten_basis(atoms);
-    const int nb = static_cast<int>(basis.size());
-    if (nb < 1)
-        throw std::runtime_error("gpw::Bands::compute: empty AO basis");
-
-    std::vector<double> radii(static_cast<std::size_t>(nb), 0.0);
-    double rmax = 0.0;
-    for (int i = 0; i < nb; ++i) {
-        radii[static_cast<std::size_t>(i)] = basis_function_radius(
-            basis[static_cast<std::size_t>(i)], method.eps_default);
-        rmax = std::max(rmax, radii[static_cast<std::size_t>(i)]);
-    }
-    int mimg[3] = {0, 0, 0};
-    pair_image_counts(method.cell_bohr().data(), /*periodic=*/true, 2.0 * rmax,
-                      mimg);
-
-    const UniformGrid grid =
-        make_uniform_grid(method.cell_bohr().data(), method.cutoff_ry);
-    std::vector<double> v_locsr;
-    const auto n_ion = cpu::gpw::internal::ionic_density(
-        grid, atoms, /*periodic=*/true,
-        method.local_pp_on_grid ? &v_locsr : nullptr);
-    if (!method.local_pp_on_grid)
-        v_locsr.resize(grid.npts());
-
-    std::vector<KPoint> scf_kpts = kpoints_from_frac(scf.k_frac, scf.k_weights);
-    const int nk_scf = static_cast<int>(scf_kpts.size());
-    const internal::KpointBasisGrid kbg_scf = internal::build_kpoint_basis_grid(
-        grid, basis, scf_kpts, method.eps_default);
-
-    std::vector<double> rho(static_cast<std::size_t>(grid.npts()), 0.0);
-    std::vector<double> rho_a, rho_b;
-    if (uks) {
-        rho_a.assign(static_cast<std::size_t>(grid.npts()), 0.0);
-        rho_b.assign(static_cast<std::size_t>(grid.npts()), 0.0);
-        for (int ik = 0; ik < nk_scf; ++ik) {
-            const double wk = scf_kpts[static_cast<std::size_t>(ik)].weight;
-            internal::collocate_density_k(
-                kbg_scf, ik, scf.P_k[static_cast<std::size_t>(ik)], wk, rho_a);
-            internal::collocate_density_k(
-                kbg_scf, ik, scf.P_k_beta[static_cast<std::size_t>(ik)], wk,
-                rho_b);
-        }
-        for (std::size_t g = 0; g < rho.size(); ++g)
-            rho[g] = rho_a[g] + rho_b[g];
-    } else {
-        for (int ik = 0; ik < nk_scf; ++ik) {
-            internal::collocate_density_k(
-                kbg_scf, ik, scf.P_k[static_cast<std::size_t>(ik)],
-                scf_kpts[static_cast<std::size_t>(ik)].weight, rho);
-        }
-    }
-
-    std::vector<double> n_tot(rho.size());
-    for (std::size_t g = 0; g < rho.size(); ++g)
-        n_tot[g] = rho[g] - n_ion[g];
-    const PoissonResult es = solve_poisson(grid, n_tot);
-
-    std::vector<double> veff, veff_a, veff_b;
-    if (uks) {
-        const XcOnGridSpin xc = eval_xc_spin(method.xc, grid, rho_a, rho_b);
-        veff_a.resize(rho.size());
-        veff_b.resize(rho.size());
-        for (std::size_t g = 0; g < rho.size(); ++g) {
-            veff_a[g] = es.v_r[g] + xc.vxc_a[g] + v_locsr[g];
-            veff_b[g] = es.v_r[g] + xc.vxc_b[g] + v_locsr[g];
-        }
-    } else {
-        const XcOnGrid xc = eval_xc(method.xc, grid, rho);
-        veff.resize(rho.size());
-        for (std::size_t g = 0; g < rho.size(); ++g)
-            veff[g] = es.v_r[g] + xc.vxc_r[g] + v_locsr[g];
-    }
+    // Freeze the same KS potential used for the accepted mesh orbitals.
+    const auto& geometry = internal::GpwDftAccess::geometry(method);
+    const auto& ws = internal::GpwDftAccess::workspace(method);
+    const auto& atoms = geometry.atoms;
+    const auto& basis = geometry.ao.basis;
+    const auto& radii = geometry.ao.radii;
+    const auto* mimg = geometry.ao.mimg;
+    const int nb = geometry.ao.nb();
+    const auto& grid = geometry.grid;
+    const auto& veff = ws.veff;
+    const auto& veff_a = ws.veff_a;
+    const auto& veff_b = ws.veff_b;
 
     // ── 3. NSCF diagonalization on the path ─────────────────────────────
     std::vector<double> path_w(path.size(),
@@ -401,8 +272,9 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
     const int nk = static_cast<int>(path_kpts.size());
 
     std::vector<CplxMatrix> S_k, T_k;
-    internal::build_overlap_kinetic_k(basis, radii, method.cell_bohr().data(),
-                                      mimg, kBuildScreen, path_kpts, S_k, T_k);
+    internal::build_overlap_kinetic_k(
+        basis, radii, method.cell_bohr().data(), mimg, kBuildScreen, path_kpts,
+        S_k, T_k, method.local_pp_on_grid ? 0 : method.eps_default);
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk),
                                   CplxMatrix(xt::zeros<Cplx>({nb, nb})));
     internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii,
