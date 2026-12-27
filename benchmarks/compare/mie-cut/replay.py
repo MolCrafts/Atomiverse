@@ -1,5 +1,6 @@
 """Replay the mie/cut archive through both public drivers."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import MieCut
 
 
-def evaluate(case, driver):
+def evaluate(case, driver, device="cpu"):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(12.0)
@@ -46,7 +47,7 @@ def evaluate(case, driver):
         )
     else:
         pair = MieCut(*rows, case["cutoff"], shift=case["shift"])
-    sim = driver(device="cpu", units="lj")
+    sim = driver(device=device, units="lj")
     sim.set_evaluator(pair)
     sim.set_neighbor(NeighborList(pair.cutoff, 0.3))
     if driver is MD:
@@ -65,6 +66,9 @@ def evaluate(case, driver):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cuda", action="store_true")
+    args = parser.parse_args()
     pins = (
         Path(__file__).resolve().parents[3]
         / "regressions/forcefield/mie-cut/lammps.jsonl"
@@ -83,7 +87,8 @@ if __name__ == "__main__":
             np.testing.assert_array_equal(ref, 0)
             bounds.fill(0)
         for driver in (MD, Evaluate):
-            result = evaluate(case, driver)
+            cpu = evaluate(case, driver)
+            result = evaluate(case, driver, "cuda") if args.cuda else cpu
             error = abs(result - ref)
             print(
                 json.dumps(
@@ -91,6 +96,8 @@ if __name__ == "__main__":
                         case=case["case"],
                         driver=driver.__name__,
                         lammps=case["version"],
+                        device="cuda" if args.cuda else "cpu",
+                        cpu=cpu.tolist(),
                         values=result.tolist(),
                         max_relative=max(
                             error[ref != 0] / abs(ref[ref != 0]), default=0
@@ -100,4 +107,5 @@ if __name__ == "__main__":
                 ),
                 flush=True,
             )
+            np.testing.assert_allclose(result, cpu, rtol=1e-9, atol=0)
             np.testing.assert_array_less(error, np.nextafter(bounds, np.inf))

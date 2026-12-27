@@ -26,7 +26,7 @@ DT = 0.002
 PARAMS = [[1.0, 1.0, 13.5, 5.25], [0.8, 0.95, 10.2, 6.3]]
 
 
-def cpu_run(side, kind, xyz, velocity, steps):
+def md_run(side, kind, xyz, velocity, steps, device="cpu"):
     count = len(kind)
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -39,7 +39,7 @@ def cpu_run(side, kind, xyz, velocity, steps):
         atoms.insert(key, xyz[:, i].copy())
         atoms.insert("v" + key, velocity[:, i].copy())
     frame["atoms"] = atoms
-    md = MD(device="cpu", units="lj")
+    md = MD(device=device, units="lj")
     md.enable_profiling("off")
     md.set_integrator(VelocityVerlet(DT))
     md.set_neighbor(NeighborList(CUTOFF, SKIN))
@@ -136,7 +136,7 @@ if __name__ == "__main__":
         }
         times = []
         for trial in range(-1, args.repeats):
-            cpu = cpu_run(side, kind, xyz, velocity, steps)
+            cpu = md_run(side, kind, xyz, velocity, steps)
             ref = oracle_run(sim, path, steps)
             np.testing.assert_allclose(cpu[1:], ref[1:], rtol=1e-8, atol=0)
             if trial < 0:  # Untimed warm-up for both engines.

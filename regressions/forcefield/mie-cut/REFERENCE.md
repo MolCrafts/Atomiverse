@@ -84,3 +84,13 @@ warms both engines once, then alternates runs with the same seeded positions,
 velocities and types, a displacement check each step, skin 0.3 and cutoff
 2.5. It times NVE steps including initial evaluation, excludes input
 generation and checks final potential energies after every pair of runs.
+
+Run `OMP_NUM_THREADS=1 python benchmarks/compare/mie-cut/replay.py --cuda`
+for double precision CUDA parity with both CPU drivers (relative tolerance
+1e-9, exact CPU zeros) and the same LAMMPS bounds. Each CUDA warp visits
+a packed neighbor tile and uses the resolved coefficient table above.
+Rebuilds gather type and row together. Shell weights match partner tags
+in the Frame special list before taking powers. The general case shares
+log₂(q)/2 between both powers and uses the same factored expression as
+CPU for ill-conditioned differences. Work scales with tile count for
+bounded shell sizes, with quadratic storage only in the number of types.

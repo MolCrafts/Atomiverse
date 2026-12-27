@@ -2536,6 +2536,11 @@ print(frame.meta["energy_angle"])
 
 #### Mie pairs
 
+For a local CUDA run, use `av.Evaluate(device="cuda", units="lj")` in the
+example below or pass the same evaluator to `av.MD(device="cuda", units="lj")`.
+Use one device and a neighbor list covering the largest pair cutoff.
+The typed form requires `atoms.type_id`. The uniform form ignores it.
+
 Use `PairMieCut(epsilon, sigma, n, m, cutoff)` for a uniform Mie potential.
 The unshifted well has depth `epsilon` in run energy units and crosses zero
 at `sigma` in run length units. Require finite values, `epsilon >= 0`,
