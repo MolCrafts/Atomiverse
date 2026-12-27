@@ -473,3 +473,41 @@ def test_adc_rejects_invalid_projection_and_root_counts():
     for count in (0, 3):
         with pytest.raises(ValueError):
             adc.cvs_ip_adc2(1, count)
+
+
+def test_ea_adc2_reads_latest_retained_reference():
+    import atomiverse
+
+    rhf = scf.RHF("STO-3G")
+    adc = scf.ADC(rhf)
+    with pytest.raises(RuntimeError, match="no SCF result"):
+        adc.ea_adc2()
+    rhf.run(h2_frame(0.9))
+    first = adc.ea_adc2()
+    assert isinstance(first, atomiverse.EAADC2Result)
+    for field in ("energy_ev", "spec_factor", "e_corr_mp2_ha"):
+        with pytest.raises(AttributeError):
+            setattr(first, field, getattr(first, field))
+    frame = h2_frame()
+    rhf.run(frame)
+    energy = frame.meta["energy"]
+    del rhf
+    gc.collect()
+    result = adc.ea_adc2(n_states=2)
+    assert len(result.energy_ev) == len(result.spec_factor) == 2
+    assert first.energy_ev[0] != pytest.approx(result.energy_ev[0])
+    assert result.energy_ev[0] < result.energy_ev[1]
+    assert result.spec_factor[0] > result.spec_factor[1] > 0
+    repeat = adc.ea_adc2()
+    assert repeat.energy_ev == pytest.approx(result.energy_ev[:1])
+    assert repeat.spec_factor == pytest.approx(result.spec_factor[:1])
+    assert frame.meta["energy"] == energy
+
+
+def test_ea_adc2_rejects_invalid_root_count():
+    rhf = scf.RHF("STO-3G")
+    rhf.run(h2_frame())
+    adc = scf.ADC(rhf)
+    for count in (-1, 0, 3):
+        with pytest.raises(ValueError, match="n_states"):
+            adc.ea_adc2(count)

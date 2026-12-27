@@ -553,6 +553,16 @@ void bind_scf(nb::module_& m) {
         m, "MP2", "Canonical MP2 on a CPU RHF reference.");
 
     using Adc = ATV::cpu::scf::ADC<RHF>;
+    using ATV::cpu::scf::EAADC2Result;
+    nb::class_<EAADC2Result>(
+        m, "EAADC2Result",
+        "Strict electron attachment on a closed-shell reference.")
+        .def_ro("energy_ev", &EAADC2Result::energy_ev,
+                "Signed E(N+1) - E(N) in eV, in ascending order.")
+        .def_ro("spec_factor", &EAADC2Result::spec_factor,
+                "Dimensionless spin-summed pole strengths in energy order.")
+        .def_ro("e_corr_mp2_ha", &EAADC2Result::e_corr_mp2_ha,
+                "MP2 correlation energy in Hartree.");
     using ATV::cpu::scf::IPADC2Result;
     nb::class_<IPADC2Result>(
         m, "IPADC2Result",
@@ -562,7 +572,7 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_corr_mp2_ha", &IPADC2Result::e_corr_mp2_ha,
                 "MP2 correlation energy in Hartree.");
     nb::class_<Adc>(m, "ADC",
-                    "IP-ADC(2) using the latest run of a retained closed-shell "
+                    "ADC(2) using the latest run of a retained closed-shell "
                     "RHF reference.")
         .def(
             "__init__",
@@ -570,6 +580,12 @@ void bind_scf(nb::module_& m) {
                 new (self) Adc(rhf.method);
             },
             nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "ea_adc2", &Adc::ea_adc2, nb::arg("n_states") = 1,
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Return the lowest n_states signed attachments and pole strengths. "
+            "For o occupied and v virtual orbitals request 1 to v + o*v*v "
+            "roots.")
         .def("ip_adc2", &Adc::ip_adc2, nb::arg("n_states") = 1,
              nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states ionizations, up to the occupied "
