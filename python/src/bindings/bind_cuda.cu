@@ -1,6 +1,7 @@
 /// @brief Native CUDA Python boundaries; scientific scheduling stays in Drivers.
 #include "atomiverse/core/profile.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cpu/task/task_spec.h"
@@ -578,7 +579,12 @@ struct CudaMinimizeHandle {
     cpu::task::TaskResult run(nb::object obj, BigInt steps) {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
-        auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
+        // CUDA CG accepts only harmonic bonds, which never read 1-2,
+        // 1-3 or 1-4 exclusion shells.
+        using cpu::internal::SpecialList;
+        auto work = cpu::internal::materialize(
+            *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
+            has_cg ? SpecialList::omit : SpecialList::build);
         BigInt iterations;
         {
             nb::gil_scoped_release release;
