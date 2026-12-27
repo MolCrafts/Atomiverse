@@ -77,6 +77,10 @@
 #include "atomiverse/cuda/dynamics/nose_hoover.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/dynamics/qeq.cuh"
+#include "qeq.h"
+#endif
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/dynamics/virtual_sites.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
@@ -950,6 +954,9 @@ void bind_cuda(nb::module_& m) {
         nb::arg("evaluator"));
     bind_cuda_nemd(m);
     ATV::python::bind_dfield<cuda::md::FixDfield>(m, "_CudaFixDfield", "cuda");
+#ifndef ATV_GPU_HIP
+    ATV::python::bind_qeq<cuda::md::QEq>(m, "_CudaQEq");
+#endif
     nb::class_<CudaMdHandle> md(m, "_CudaMD");
     md.attr("_integration_epsilon") =
         std::numeric_limits<cuda::mixed_t>::epsilon();
