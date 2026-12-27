@@ -19,6 +19,7 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "PBEsol",
         "RevPBE",
         "RPBE",
+        "PW86PBE",
         "PBE0",
         "BLYP",
         "B3LYP",
@@ -77,6 +78,7 @@ def test_gaussian_cuda_ks_cannot_fall_back_before_importing_native_runtime(monke
 
 def test_functionals_distinguish_vwn5_and_vwn_rpa_without_double_hybrid_aliases():
     assert PYSCF_XC["LSDA"] == "LDA_X,LDA_C_VWN"
+    assert PYSCF_XC["PW86PBE"] == "GGA_X_PW86,GGA_C_PBE"
     assert "LDA_C_VWN_RPA" in PYSCF_XC["B3LYP"]
     assert "0.25*HF" in PYSCF_XC["PBE0"]
     with pytest.raises(ValueError, match="unsupported"):
@@ -113,3 +115,38 @@ def test_standard_cam_uses_the_independent_full_functional():
         assert {item.model["basis"] for item in cam} == {"STO-3G", "def2-SVP"}
         assert {item.task for item in cam} == {"energy", "forces"}
         assert all(item.model["pyscf_xc"] == "HYB_GGA_XC_CAM_B3LYP" for item in cam)
+
+
+def test_uks_tddft_matches_spin_conserving_response_dimensions():
+    from benchmarks.scf.bench_uks_tddft import SPEC
+
+    oxygen, cluster = SPEC.rows
+    assert oxygen.model["n_states"] == 5
+    assert cluster.model["n_states"] == 24 * (31 - 24) + 22 * (31 - 22)
+    for item in SPEC.rows:
+        assert item.task == "tddft" and item.systems[0].spin == 2
+        assert item.model["method"] == "UKS" and item.model["xc"] == "LSDA"
+        assert {c.observable: c.atol for c in item.checks} == {
+            "energy_hartree": 1e-8,
+            "excitation_ev": 1e-4,
+        }
+
+
+def test_uks_tddft_standalone_report_uses_its_catalog_entry(monkeypatch, tmp_path):
+    import runpy
+    from unittest.mock import Mock
+
+    from benchmarks.scf import bench_uks_tddft
+
+    campaign = Mock()
+    campaign.return_value.summary = {"complete": True}
+    monkeypatch.setattr("benchmarks.framework.execution.run_campaign", campaign)
+    monkeypatch.setattr("benchmarks.framework.reporting.report", Mock())
+    monkeypatch.setattr("sys.argv", ["bench_uks_tddft", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_path(bench_uks_tddft.__file__, run_name="__main__")
+    assert exit_info.value.code == 0
+    entry, = campaign.call_args.kwargs["catalog"]["capabilities"]
+    assert entry["id"] == "excited-states.uks-tddft"
+    assert entry["chapter"] == "excited-states.md" and entry["scope"]
+    assert entry["cpu"] == "implemented" and entry["cuda"] == "not_implemented"

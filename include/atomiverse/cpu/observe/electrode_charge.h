@@ -1,13 +1,11 @@
 /// @file cpu/observe/electrode_charge.h
-/// @brief ElectrodeChargeObserver — per-electrode total charge \(Q_{\mathrm{tot}}\).
+/// @brief ElectrodeChargeObserver — per-electrode total charge Q.
 ///
 /// E1 map §8: electrode charge time series. Frame-immutable Observer that
 /// sums `kAtom_charge` over owned atoms whose `kAtom_type` matches each
 /// electrode type id. Does **not** solve constant-potential charges — it
 /// measures whatever is already on the Frame (fixed charges or a prior
 /// const-pot Component).
-///
-/// Units: elementary charge [e] on the public surface.
 ///
 /// Refs: MetalWalls electrode charge diagnostics (JOSS 10.21105/joss.02373);
 /// LAMMPS `compute reduce sum` on group charge (oracle twin for fixed-q).
@@ -31,7 +29,9 @@ namespace cpu {
 ///
 /// Construct with one atom type id per electrode (order = electrode index).
 /// Bind at MD `end_of_step` (default) after the charge source has written
-/// `kAtom_charge`. Parameters are ctor args / members — no public Config bag.
+/// `kAtom_charge`. Supply charges in the Frame's source units. Both
+/// `total_charge` and `total_charges` report totals in the driver's run
+/// units (coulombs for `si`, elementary charges for `metal`).
 class ElectrodeChargeObserver : public Observer {
   public:
     /// @brief Construct with one type id per electrode.
@@ -62,17 +62,17 @@ class ElectrodeChargeObserver : public Observer {
     std::size_t n_electrodes() const { return electrode_types_.size(); }
 
     /// @brief Atom type id for electrode `e`.
-    /// @param e Electrode index in \([0, n_{\mathrm{electrodes}})\)).
+    /// @param e Zero-based electrode index.
     /// @return Type id.
     int electrode_type(std::size_t e) const { return electrode_types_.at(e); }
 
-    /// @brief Total charge on electrode `e` from the last launch [e].
+    /// @brief Total charge on electrode `e` from the last launch.
     /// @param e Electrode index.
-    /// @return \(Q_{\mathrm{tot},e}\) [e].
+    /// @return Total charge in the driver's run units.
     double total_charge(std::size_t e) const { return totals_.at(e); }
 
-    /// @brief All electrode totals from the last launch [e].
-    /// @return Reference to length-`n_electrodes` vector.
+    /// @brief All electrode totals from the last launch.
+    /// @return Reference to the totals in the driver's run units, in electrode order.
     const std::vector<double>& total_charges() const { return totals_; }
 
   private:
