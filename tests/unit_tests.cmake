@@ -381,6 +381,7 @@ atv_unit_test(cpu/record/test_xyz_recorder.cpp REQUIRES IO MD NEIGHBOR POTENTIAL
 atv_unit_test(cpu/replica/test_replica_expansion.cpp REQUIRES PATH)
 atv_unit_test(cpu/replica/test_replica_set.cpp REQUIRES PATH)
 atv_unit_test(cpu/scf/basis_data/test_aug_ccpvdz.cpp REQUIRES HF)
+atv_unit_test(cpu/scf/basis_data/test_ccpvdz.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_def2_jkfit.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_def2_svp.cpp REQUIRES HF)
 atv_unit_test(cpu/scf/basis_data/test_def2_tzvp.cpp REQUIRES HF)
