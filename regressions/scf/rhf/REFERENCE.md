@@ -1219,6 +1219,17 @@ in pointer-sized arithmetic. For 215 one-function shells on distinct atoms,
 S = 1,093,360,140 and the final index is 3,280,080,419. The indexing test
 checks this boundary without allocating the tensor.
 
+For the CUDA quartet gradient, each Cartesian axis first combines the
+bra and ket Hermite coefficients as C(t) = Σᵢ₊ⱼ₌ₜ E_ab(i) (−1)ʲ E_cd(j).
+For example, the x derivative contracts R(t,u,v) with C_y(u) C_z(v)
+once per t, including one extra x order. Each center then contracts this
+projection with its x coefficients, replacing the differentiated pair's
+E by 2α E(raised) − l E(lowered) at the original exponent and normalization.
+The ket sign always follows the ket index. The three projections take
+O((L+1)³) work and O(L+1) thread storage for total degree L. They reuse
+the same Coulomb recurrence and avoid repeating the six-index sum for
+each shifted power.
+
 Remaining records give gto.cart2sph(normalized="sp"), shell descriptors,
 libcint contraction coefficients, and the first, middle and last AO tuples of
 Mole.intor_by_shell blocks in Cartesian and spherical order. Shell IDs

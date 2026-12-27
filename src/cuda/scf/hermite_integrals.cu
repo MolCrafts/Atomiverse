@@ -253,6 +253,70 @@ __device__ double eri(const Recurrence<small>& rec, const Power* a) {
     return value;
 }
 
+// Fold the ket sign into the ordinary coefficients. A center derivative
+// changes just one axis, so its other two contractions serve every center.
+template <bool small>
+__device__ void eri_gradient(const Recurrence<small>& rec, const Power* a,
+                             const Shell* sh, const double* alpha,
+                             double weight, double g[3][3]) {
+    HermitePair ab(rec.e[0], a[0], a[1]), cd(rec.e[1], a[2], a[3]);
+    double coeff[3][Recurrence<small>::degree];
+    int end[3];
+#pragma unroll
+    for (int d = 0; d < 3; ++d) {
+        end[d] = ab.end[d] + cd.end[d];
+        for (int t = 0; t <= end[d]; ++t) {
+            double c = 0;
+            for (int j = max(0, t - ab.end[d]); j <= min(t, cd.end[d]); ++j)
+                c += ab.e[d][t - j] * (j & 1 ? -cd.e[d][j] : cd.e[d][j]);
+            coeff[d][t] = c;
+        }
+    }
+#pragma unroll
+    for (int d = 0; d < 3; ++d) {
+        int u = (d + 1) % 3, v = (d + 2) % 3;
+        double projected[Recurrence<small>::degree + 1];
+        for (int t = 0; t <= end[d] + 1; ++t) {
+            double sum = 0;
+            for (int i = 0; i <= end[u]; ++i) {
+                double line = 0;
+                for (int j = 0; j <= end[v]; ++j) {
+                    int k = d == 0   ? index3(t, i, j)
+                            : d == 1 ? index3(j, t, i)
+                                     : index3(i, j, t);
+                    line += coeff[v][j] * rec.layer[0][k];
+                }
+                sum += coeff[u][i] * line;
+            }
+            projected[t] = sum;
+        }
+#pragma unroll
+        for (int h = 0; h < 3; ++h) {
+            if (sh[h].atom == sh[3].atom)
+                continue;
+            const auto& axes_pair = rec.e[h / 2][d];
+            int power = a[h].v[d], other = a[h ^ 1].v[d];
+            auto row = [&](int l) {
+                return h & 1 ? axes_pair[other][l] : axes_pair[l][other];
+            };
+            const auto& opposite = h == 2 ? ab : cd;
+            double grad = 0;
+            for (int i = 0; i <= power + other + 1; ++i) {
+                double c = 2 * alpha[h] * row(power + 1)[i];
+                if (power && i < power + other)
+                    c -= power * row(power - 1)[i];
+                double line = 0;
+                for (int j = 0; j <= opposite.end[d]; ++j) {
+                    double term = opposite.e[d][j] * projected[i + j];
+                    line += ((h == 2 ? i : j) & 1) ? -term : term;
+                }
+                grad += c * line;
+            }
+            g[h][d] += weight * grad;
+        }
+    }
+}
+
 struct FreeElectron {
     double s, t;
 };
@@ -534,22 +598,8 @@ __global__ void quartets(Basis b, const Tile* tiles, int count,
                            - 0.25 * (P(0, 2) * P(1, 3) + P(0, 3) * P(1, 2)));
                     if (weight == 0)
                         continue;
-                    int prim[3] = {i, j, m};
-                    for (int h = 0; h < 3; h++)
-                        // Its opposite contribution goes to the same atom.
-                        if (sh[h].atom != sh[3].atom)
-                            for (int d = 0; d < 3; d++) {
-                                int& power = a[h].v[d];
-                                int old = power++;
-                                double grad =
-                                    2 * b.alpha[prim[h]] * eri(rec, a);
-                                if (old) {
-                                    power = old - 1;
-                                    grad -= old * eri(rec, a);
-                                }
-                                power = old;
-                                g[h][d] += weight * grad;
-                            }
+                    double alpha[] = {b.alpha[i], b.alpha[j], b.alpha[m]};
+                    eri_gradient(rec, a, sh, alpha, weight, g);
                 }
             }
             __syncthreads();
