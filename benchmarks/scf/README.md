@@ -100,6 +100,19 @@ eleven waters in Cartesian 6-31G* with one frozen occupied orbital per water
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
 
+For large CPU RMP2 runs on Linux with glibc 2.35 or newer and transparent
+huge pages enabled in `madvise` mode, request huge pages for large allocations.
+This can reduce page faults when the cached integral transform first writes
+its temporary arrays. Set the tunable before starting Python so both
+Atomiverse and PySCF workers inherit it. The kernel decides whether to grant
+the request. Repeat without the setting to check the effect on your host.
+
+```bash
+GLIBC_TUNABLES=glibc.malloc.hugetlb=1 python -m benchmarks run \
+  --method rmp2 --tier performance --system water_chain11 \
+  --threads 8 --repeats 5 --warmup 1 --out build/rmp2-huge-pages
+```
+
 `--method ri_mp2` compares fresh RI-JK RHF and RI-MP2 calls for water and
 eight waters in spherical def2-SVP. Both programs use def2-universal-jkfit
 throughout. Each of the five energies above must agree with PySCF DFRMP2
