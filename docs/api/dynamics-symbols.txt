@@ -15,6 +15,7 @@
 ::: ATV::cpu::Ewald2D
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
+::: ATV::cpu::mc::GeneralizedReptationMove
 ::: ATV::cpu::md::Brownian
 ::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO

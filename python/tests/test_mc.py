@@ -1194,7 +1194,7 @@ def test_generalized_reptation_roundtrips_centered_angles(stiff):
 
 def test_generalized_reptation_rejects_nonuniform_angle_annotations():
     import molpy
-    from atomiverse import GeneralizedReptationMove
+    from atomiverse import BondHarmonic, GeneralizedReptationMove
 
     frame = _linear_polymer_frame(
         [[(1, 2, 3), (2, 2, 3), (3, 3, 3)], [(1, 5, 3), (2, 5, 3), (3, 6, 3)]]
@@ -1210,6 +1210,7 @@ def test_generalized_reptation_rejects_nonuniform_angle_annotations():
         angles.insert(key, np.array(values, dtype=np.uint32))
     frame["angles"] = angles
     driver = MC(1.0, 4)
+    driver.set_evaluator(BondHarmonic([0.5], [0.0]))
     driver.set_mover(GeneralizedReptationMove(1.0))
     with pytest.raises(ValueError, match="uniform topology annotations"):
         driver.run(frame, 1)

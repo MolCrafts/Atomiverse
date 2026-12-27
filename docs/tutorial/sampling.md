@@ -253,7 +253,7 @@ selection. The ensemble temperature controls the final Metropolis test.
 | `ExtendedCBMCMove` | First and last tags fixed. Regrow the flexible interior using conditional Gaussian draws. |
 | `ConRotMove` | Eight consecutive tags with a branch-free moving interior. Change one driver torsion, solve five dependent torsions, and hold the two tags at each end fixed. |
 | `ParallelRotationMove` | Six consecutive tags. Change one driver torsion and solve three dependent torsions. Translate the outgoing tail while preserving its orientation. |
-| `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Use it for a bond-only model that permits chain lengths to fluctuate. |
+| `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Allow chain lengths to fluctuate with or without uniform bending angles. |
 | `AtomIdentityExchangeMove` | Swap the sites of two unbonded atoms or two equivalent terminal atoms at fixed composition. |
 | `VolumeMove` | Isotropic box rescaling for NPT. Use Cartesian particles with compatible molecular geometry. |
 
@@ -332,6 +332,57 @@ bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
 specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
+
+### Transfer an end bead with bending angles
+
+Supply one angle at every interior bead or omit angles entirely. Each angle
+joins the two bonded neighbors with the center in `atomj`. Use one bond
+type, one angle type and uniform annotations within each block. Branches,
+rings, dihedrals and impropers are unsupported. Unbonded spectators stay
+outside the chain selection. The example starts with a trimer and a dimer.
+Connectivity columns refer to rows even when tags are sparse.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+xyz = np.array([[29.8, 5, 6], [0.7, 5, 6], [1.4, 6, 6],
+                [8, 29.7, 6], [9, 29.4, 6]])
+for key, values in zip("xyz", xyz.T):
+    atoms.insert(key, values.copy())
+atoms.insert("mass", np.ones(5))
+atoms.insert("tag", np.array([41, 17, 81, 6, 53], dtype=np.int32))
+frame["atoms"] = atoms
+for name, keys, rows in [
+    ("bonds", "ij", [(0, 1), (1, 2), (3, 4)]),
+    ("angles", "ijk", [(0, 1, 2)]),
+]:
+    block = molpy.Block()
+    for key, values in zip(keys, np.array(rows, dtype=np.uint32).T):
+        block.insert("atom" + key, values.copy())
+    block.insert("type_id", np.zeros(len(rows), dtype=np.uint32))
+    frame[name] = block
+
+mc = av.MC(1.0, 191)
+mc.set_evaluator(av.BondHarmonic([0.5], [0.8]))
+mc.set_evaluator(av.AngleHarmonic([0.4], [2.1]))
+mc.set_mover(av.GeneralizedReptationMove(bond_sigma=1.0))
+mc.run(frame, 100)
+print(mc.accepts(), mc.current_energy(), frame["angles"]["atomj"])
+```
+
+The mover draws two distinct endpoints uniformly. Same-chain pairs,
+dimer donors and vectors outside the minimum image count as rejections.
+With old bond vector (u) and new Cartesian Gaussian vector (v) of
+per-axis width (\sigma), the log acceptance exponent is
+((|v|^2-|u|^2)/(2\sigma^2)-\beta\Delta U). Bending enters through
+the energy change. An accepted transfer changes both connectivity blocks
+and preserves atom tags.
 
 ### Try a local closure move
 

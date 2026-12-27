@@ -21,7 +21,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores also support stationary side branches. Moving trees remain outside scope. [evidence](../../regressions/mc/cbmc) |
 | ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. Global root enumeration remains open. [evidence](../../regressions/mc/metropolis/local_closure) |
 | Intra-chain / inter-chain concerted rotation for semicrystalline interphases | ○ | ○ | Requires a defined topology and interphase ensemble |
-| Generalized reptation | ◐ | ○ | Bond-only linear homopolymers with variable chain lengths |
+| Generalized reptation | ✓ | ○ | Bond-only linear homopolymers with variable chain lengths Variable-length linear homopolymers with uniform bonds and optional complete bending angles [evidence](../../regressions/mc/generalized-reptation) |
 | Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [evidence](../../regressions/mc/metropolis/identity_exchange) |
 | Gibbs / Wang–Landau | ○ | ○ | |
 
