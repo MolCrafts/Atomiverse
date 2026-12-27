@@ -25,6 +25,7 @@ def pin(geometry, basis, cart, spin, *, diis_space=None, max_cycle=200):
         mf.diis_start_cycle = 1
         mf.damp = 0.0
         mf.max_memory = 4000
+        mf.direct_scf_tol = 1e-16
 
         def capture(env):
             extra.update(
@@ -51,6 +52,7 @@ def pin(geometry, basis, cart, spin, *, diis_space=None, max_cycle=200):
             raise RuntimeError(f"{geometry}: {extra}, published gradient {gradient}")
         extra.update(
             published_gradient=gradient,
+            direct_scf_tol=mf.direct_scf_tol,
             spin_square=mf.spin_square()[0],
             damping=mf.damp,
             diis_space=mf.diis_space,
