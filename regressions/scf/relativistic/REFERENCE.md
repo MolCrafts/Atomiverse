@@ -84,6 +84,25 @@ for row in SPEC.rows:
 ```
 
 
+### Contracted response
+
+In PySCF's `sfx2c1e_grad._gen_first_order_quantities`, the electronic
+eigenvectors respond to both branches of the modified Dirac spectrum.
+For $X C_L^+ = C_S^+$, any within-branch response $C^+ A$ cancels
+from $dC_S-X dC_L$, even at electronic degeneracies. We therefore solve
+
+$$
+dX C_L^+ = (C_S^- - X C_L^-) B,\qquad
+B_{pi}=\frac{(C_p^-)^T(dH-\epsilon_i^+ dM) C_i^+}
+{\epsilon_i^+-\epsilon_p^-}.
+$$
+
+The same $10^{-7}$ Ha gap cutoff applies. The coupling and gaps are
+shared across independent Cartesian derivatives. Each derivative costs
+$O(n^3)$ for $n$ orbitals and uses $O(n^2)$ scratch per worker.
+The energy calculation also uses cubic matrix products for both
+overlap projections, retaining the $10^{-14}$ eigenvalue cutoff.
+
 ### Nuclear integrals for the contracted gradient
 
 The CPU implementation uses the Rys recurrence from libcint v6.2.0
