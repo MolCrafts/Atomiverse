@@ -378,9 +378,9 @@ without masking a missing Z-vector or 2-RDM term (those errors are typically
 \(\ge 10^{-3}\) Ha/Bohr).
 
 Oracle re-pin:
-
+From the repository root, run the following command in a Python environment with PySCF 2.15.1 installed.
 ```bash
-python <pyscf pin> ump2 --geom o2 --basis sto-3g \
+python tools/pyscf_oracle/pin_scf.py ump2 --geom o2 --basis sto-3g \
     --spin 2 --conv-tol 1e-12 --grad
 ```
 
