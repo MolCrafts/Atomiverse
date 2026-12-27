@@ -735,6 +735,10 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         std::vector<std::vector<double>> ritz, images;
         std::vector<std::vector<double>> residuals;
         for (int r = 0; r < nroots; ++r) {
+            // Neighbouring Ritz pairs help resolve crossings, but their
+            // residuals must not veto a converged requested spectrum.
+            if (r == requested && residuals.empty())
+                break;
             const int k = idx[static_cast<std::size_t>(r)];
             roots[static_cast<std::size_t>(r)] =
                 wr[static_cast<std::size_t>(k)];
