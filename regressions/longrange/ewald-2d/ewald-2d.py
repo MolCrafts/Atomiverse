@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 import atomiverse as av
@@ -45,6 +46,9 @@ def run(frame, alpha, cutoff, accuracy, device, steps=None):
     else:
         sim.set_integrator(av.VelocityVerlet(0.001))
         sim.set_thermo(1)
+        if device == "cuda":
+            # Request the full virial tally. Only the Frame result is needed.
+            sim.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
         sim.run(frame, steps)
     atoms = frame["atoms"]
     order = np.argsort(atoms["tag"])
@@ -81,10 +85,7 @@ def check(label, values, device, cpu=None):
         parity = np.abs((values[~zero] - cpu[~zero]) / cpu[~zero])
         assert np.all(parity <= 1e-9), (label, parity)
         record["max_relative_to_cpu"] = float(parity.max())
-    print(
-        json.dumps(record),
-        flush=True,
-    )
+    print(json.dumps(record), flush=True)
 
 
 def crossing(rows, height, split, device):

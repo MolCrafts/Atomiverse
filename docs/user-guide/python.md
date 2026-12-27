@@ -598,6 +598,8 @@ less than half each planar period. There are no bonded exclusions or
 neutralizing background.
 
 ```python
+import os
+
 import atomiverse as av
 import molpy
 import numpy as np
@@ -626,7 +628,11 @@ md.set_neighbor(av.NeighborList(4.7, 0.2))
 md.set_evaluator(av.Ewald2D(1.35, 4.7, device=device))
 md.set_integrator(av.VelocityVerlet(0.001))
 md.set_thermo(1)
+if device == "cuda":
+    # Request the virial without keeping a pressure file.
+    md.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
 md.run(frame, 1)
+print(frame.meta["stress"])  # xx, yy, zz, xy, xz, yz (extensive virial)
 ```
 
 Keep the storage box periodic on all axes. Only x and y have electrostatic

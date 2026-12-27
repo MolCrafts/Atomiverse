@@ -170,6 +170,7 @@ and 1e−12 absolute for the reflection zeros identified above.
 Each JSON record gives the device, case, maximum relative error on nonzero
 components and values in pin order. Storage order is reversed before
 evaluation. Both vacuum heights are checked against the same pin.
+CUDA MD requests the virial with `set_pressure_series` and discards the series.
 The client reads the extensive configurational virial from
 `frame.meta["stress"]` directly. It also checks the reconstructed height
 before and after passing each crossing frame to a fresh `Evaluate`.
