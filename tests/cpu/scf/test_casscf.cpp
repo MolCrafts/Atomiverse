@@ -1,8 +1,10 @@
 /// @file tests/cpu/scf/test_casscf.cpp
 /// @brief Generalized Fock elements used by the orbital step.
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/casscf_fock.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
+#include "atomiverse/cpu/scf/internal/integrals.h"
 
 #include <cmath>
 #include <gtest/gtest.h>
@@ -17,12 +19,19 @@ TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients) {
     for (std::size_t i = 0; i < g.size(); ++i)
         g.data()[i] = i < 25 ? 0.0 : std::cos(i + 0.3);
     internal::CasscfIntegrals mo(g, 4, 2);
-    for (int core : {0, 1, 2}) {
+    const auto* inactive = mo.inactive.data();
+    ASSERT_NE(inactive, nullptr);
+    for (int core : {0, 1, 2, 0}) {
         for (std::size_t i = 0; i < C.size(); ++i)
             C.data()[i] = std::sin(i + 0.7 * core);
         mo.transform(h, C, core);
+        EXPECT_EQ(mo.inactive.data(), inactive);
         const auto full = ao2mo_full(g, C, 4);
         const auto bare = mo_hcore(h, C, 4);
+        double trace = 0;
+        for (int i = 0; i < core; ++i)
+            trace += bare(i, i);
+        EXPECT_NEAR(mo.bare_core_trace, trace, 1e-12);
         for (int p = 0; p < 4; ++p)
             for (int q = 0; q < 4; ++q) {
                 double expected = bare(p, q);
@@ -38,6 +47,44 @@ TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients) {
                     }
             }
     }
+}
+
+TEST(CasscfCycle, CasciReusesSetupStorageAndMatchesDenseGroundState) {
+    internal::IntegralWorkspace ints;
+    ints.Hcore = {{-1.0, 0.1, 0.2}, {0.1, 0.0, 0.3}, {0.2, 0.3, 1.0}};
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    ints.ERI(0, 0, 0, 0) = 0.25;
+    ints.V_nuc = 0.4;
+    SlaterDeterminant det(xt::eye<double>(3), {-1., 0., 1.}, {1., 0., 0.}, 1);
+    CasscfCycle cycle(ints.view(), det, 0., 2, 2);
+    const auto* coefficients = cycle.ci.c.data();
+    const auto* orbitals = cycle.C.data();
+    ASSERT_NE(coefficients, nullptr);
+    for (int pass = 0; pass < 2; ++pass) {
+        cycle.rotate();
+        cycle.casci();
+        cycle.gradient();
+        EXPECT_EQ(cycle.ci.c.data(), coefficients);
+        EXPECT_EQ(cycle.C.data(), orbitals);
+        auto expected =
+            dense_ci_solve(cycle.h_eff, cycle.g_act, ints.V_nuc, 1, 1);
+        EXPECT_NEAR(cycle.e_cas, expected.energy, 1e-12);
+        double overlap = 0;
+        for (std::size_t i = 0; i < expected.c.size(); ++i)
+            overlap += expected.c(i) * cycle.ci.c(i);
+        EXPECT_NEAR(std::abs(overlap), 1., 1e-12);
+    }
+}
+
+TEST(CasscfCycle, CasciHandlesOneDeterminantWithoutRotations) {
+    internal::IntegralWorkspace ints;
+    ints.Hcore = xt::ones<double>({1, 1});
+    ints.ERI = xt::ones<double>({1, 1, 1, 1});
+    SlaterDeterminant det(xt::eye<double>(1), {1.}, {1.}, 1);
+    CasscfCycle cycle(ints.view(), det, 0., 1, 2);
+    cycle.casci();
+    EXPECT_DOUBLE_EQ(cycle.e_cas, 3.);
+    EXPECT_DOUBLE_EQ(cycle.ci.c(0), 1.);
 }
 
 TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction) {

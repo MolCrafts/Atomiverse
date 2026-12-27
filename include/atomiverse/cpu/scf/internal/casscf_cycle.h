@@ -66,6 +66,10 @@ struct CasscfCycle {
     xt::xtensor<double, 2> K;
     std::optional<internal::CasscfIntegrals> mo;
     CiSolution ci;
+    xt::xtensor<double, 2> h_eff, hci, rotation, term, product;
+    xt::xtensor<double, 4> g_act;
+    std::vector<double> eigenvalues, work;
+    std::vector<int> iwork;
     std::vector<std::pair<int, int>> pairs;
     /// @brief SCF total stored at construction [Hartree].
     double e_scf = 0.0;

@@ -634,6 +634,12 @@ for system in row.systems:
         assert abs(total + 1.1372838344885028) <= 1e-10
 ```
 
+The cycle allocates the rectangular projection, orbital rotation buffers,
+determinant strings, dense Hamiltonian and LAPACK workspace before the
+first stage. Each CI solve overwrites the Hamiltonian with eigenvectors
+and takes the first column as the ground state. A single determinant
+needs only its diagonal energy, even when there are no orbital rotations.
+
 #### Partial integral transformation
 
 As in PySCF 2.15.1 `mcscf/mc_ao2mo.py` (`_ERIS`) and

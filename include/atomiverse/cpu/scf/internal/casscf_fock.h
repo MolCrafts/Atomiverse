@@ -18,13 +18,14 @@ struct CasscfIntegrals {
     /// Refresh the blocks for the current MO coefficients.
     void transform(const xt::xtensor<double, 2>& h,
                    const xt::xtensor<double, 2>& C, int core);
+    double bare_core_trace = 0;
     xt::xtensor<double, 2> inactive;
     xt::xtensor<double, 4> coulomb, exchange; // (pq|uv), (pu|qv)
 
   private:
     const xt::xtensor<double, 4>& eri;
     std::vector<std::vector<int>> partners;
-    xt::xtensor<double, 2> density, potential;
+    xt::xtensor<double, 2> density, potential, projected;
     xt::xtensor<double, 4> j, k, half;
 };
 

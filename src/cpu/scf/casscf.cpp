@@ -23,7 +23,6 @@
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
-#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/casscf_fock.h"
 #include "atomiverse/cpu/scf/internal/casscf_pack.h"
 
@@ -38,8 +37,11 @@
 #include <utility>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
+
+extern "C" void dsyevd_(const char*, const char*, const int*, double*,
+                        const int*, double*, double*, const int*, int*,
+                        const int*, int*);
 
 namespace ATV {
 namespace cpu {
@@ -56,6 +58,8 @@ internal::CasscfIntegrals::CasscfIntegrals(const xt::xtensor<double, 4>& ao,
     if (n > std::numeric_limits<int>::max() / a / a)
         throw std::overflow_error(
             "CASSCF: integral blocks exceed BLAS dimensions");
+    inactive.resize({m, m});
+    projected.resize({n, m});
     density.resize({n, n});
     potential.resize({n, n});
     j.resize({n, n, a, a});
@@ -90,7 +94,7 @@ void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h,
              density.data(), n);
     else
         density.fill(0);
-    potential = h;
+    std::copy_n(h.data(), h.size(), potential.data());
     j.fill(0);
     k.fill(0);
     // Share the sigma -> v projection between Coulomb and exchange.
@@ -125,7 +129,19 @@ void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h,
             potential(mu, nu) += 2 * direct;
         }
     }
-    inactive = mo_hcore(potential, C, m);
+    // C^T potential C, then reuse the rectangular intermediate for h C_core.
+    gemm('N', 'N', m, n, n, 1, C.data(), m, potential.data(), n, 0,
+         projected.data(), m);
+    gemm('N', 'T', m, m, n, 1, projected.data(), m, C.data(), m, 0,
+         inactive.data(), m);
+    bare_core_trace = 0;
+    if (core) {
+        gemm('N', 'N', core, n, n, 1, C.data(), m, h.data(), n, 0,
+             projected.data(), m);
+        for (int i = 0; i < core; ++i)
+            for (int mu = 0; mu < n; ++mu)
+                bare_core_trace += C(mu, i) * projected(mu, i);
+    }
     // Leave the active pair contiguous through both remaining rotations.
     auto rotate = [&](const auto& block, auto& result) {
         gemm('N', 'T', n * a * a, m, n, 1, block.data(), n * a * a, C.data(), m,
@@ -233,42 +249,6 @@ void internal::casscf_core_active_curvature(const CasscfIntegrals& mo,
     }
 }
 
-namespace {
-
-/// @brief exp(K) for antisymmetric K via scaled Taylor (same as SOSCF).
-xt::xtensor<double, 2> exp_antisymmetric(const xt::xtensor<double, 2>& K) {
-    const std::size_t m = K.shape(0);
-    double fro = 0.0;
-    for (std::size_t r = 0; r < m; ++r)
-        for (std::size_t c = 0; c < m; ++c)
-            fro += K(r, c) * K(r, c);
-    fro = std::sqrt(fro);
-    int s = 0;
-    double scaled = fro;
-    while (scaled > 0.25 && s < 60) {
-        scaled *= 0.5;
-        ++s;
-    }
-    xt::xtensor<double, 2> A = K / std::pow(2.0, s);
-    xt::xtensor<double, 2> U = xt::eye<double>(m);
-    xt::xtensor<double, 2> term = U;
-    for (int k = 1; k <= 30; ++k) {
-        term = xt::linalg::dot(term, A) / static_cast<double>(k);
-        U = U + term;
-        double t_max = 0.0;
-        for (std::size_t r = 0; r < m; ++r)
-            for (std::size_t c = 0; c < m; ++c)
-                t_max = std::max(t_max, std::abs(term(r, c)));
-        if (t_max < 1e-17)
-            break;
-    }
-    for (int k = 0; k < s; ++k)
-        U = xt::linalg::dot(U, U);
-    return U;
-}
-
-} // namespace
-
 CasscfCycle::CasscfCycle(const internal::IntegralView& view,
                          const SlaterDeterminant& det, double e_scf_ha,
                          int ncas_in, int nelecas_in)
@@ -314,7 +294,25 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
             "casscf_energy: ncas=" + std::to_string(ncas)
             + " exceeds n_mo - ncore=" + std::to_string(n_mo - ncore));
     }
-    ci_dimension(ncas, n_act, n_act);
+    const int nd = ci_dimension(ncas, n_act, n_act);
+    ci.alphas = enumerate_strings(ncas, n_act);
+    ci.betas = ci.alphas;
+    ci.c.resize({nd});
+    hci.resize({nd, nd});
+    h_eff.resize({ncas, ncas});
+    g_act.resize({ncas, ncas, ncas, ncas});
+    if (nd > 1) {
+        eigenvalues.resize(nd);
+        const int query = -1;
+        double size;
+        int isize, info;
+        dsyevd_("V", "L", &nd, hci.data(), &nd, eigenvalues.data(), &size,
+                &query, &isize, &query, &info);
+        if (info != 0)
+            throw std::runtime_error("CASSCF: CI workspace query failed");
+        work.resize(static_cast<int>(size));
+        iwork.resize(isize);
+    }
     C = coefficients;
     mo.emplace(ints.ERI, n_mo, ncas);
     const int nvirt = n_mo - ncore - ncas;
@@ -340,6 +338,9 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
 
     const auto m = pairs.size();
     const auto width = internal::casscf_row_width(ncas);
+    rotation.resize({n, n});
+    term.resize({n, n});
+    product.resize({n, n});
     act1.resize({a, a});
     act2.resize({a, a, a, a});
     F.resize({n, n});
@@ -358,21 +359,52 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
 void CasscfCycle::rotate() {
     if (!have_step)
         return;
-    C = xt::linalg::dot(accepted_C, exp_antisymmetric(K));
+    using linalg::internal::gemm;
+    // Scaled Taylor series for exp(K). Keep K intact for backtracking.
+    const int m = n_mo;
+    double norm = std::sqrt(
+        std::inner_product(K.data(), K.data() + K.size(), K.data(), 0.0));
+    int squares = 0;
+    while (norm > 0.25 && squares < 60) {
+        norm *= 0.5;
+        ++squares;
+    }
+    const double scale = std::ldexp(1.0, -squares);
+    rotation.fill(0);
+    term.fill(0);
+    for (int i = 0; i < m; ++i)
+        rotation(i, i) = term(i, i) = 1;
+    for (int k = 1; k <= 30; ++k) {
+        gemm('N', 'N', m, m, m, scale / k, K.data(), m, term.data(), m, 0,
+             product.data(), m);
+        std::swap(product, term);
+        double largest = 0;
+        for (std::size_t i = 0; i < term.size(); ++i) {
+            rotation.data()[i] += term.data()[i];
+            largest = std::max(largest, std::abs(term.data()[i]));
+        }
+        if (largest < 1e-17)
+            break;
+    }
+    for (int k = 0; k < squares; ++k) {
+        gemm('N', 'N', m, m, m, 1, rotation.data(), m, rotation.data(), m, 0,
+             product.data(), m);
+        std::swap(rotation, product);
+    }
+    gemm('N', 'N', m, C.shape(0), m, 1, rotation.data(), m, accepted_C.data(),
+         m, 0, C.data(), m);
     have_step = false;
 }
 
 void CasscfCycle::casci() {
     mo->transform(ints.Hcore, C, ncore);
-    const auto h = mo_hcore(ints.Hcore, C, n_mo);
-    double e_core = ints.V_nuc;
+    double e_core = ints.V_nuc + mo->bare_core_trace;
     for (int i = 0; i < ncore; ++i)
-        e_core += h(i, i) + mo->inactive(i, i);
+        e_core += mo->inactive(i, i);
 
     // Effective active Hamiltonian.
     const std::size_t na = static_cast<std::size_t>(ncas);
-    xt::xtensor<double, 2> h_eff = xt::zeros<double>({na, na});
-    xt::xtensor<double, 4> g_act = xt::zeros<double>({na, na, na, na});
+
     for (int u = 0; u < ncas; ++u) {
         const int U = ncore + u;
         for (int v = 0; v < ncas; ++v) {
@@ -381,7 +413,22 @@ void CasscfCycle::casci() {
             std::copy_n(&mo->coulomb(U, V, 0, 0), na * na, &g_act(u, v, 0, 0));
         }
     }
-    ci = dense_ci_solve(h_eff, g_act, e_core, n_act, n_act);
+    ci_matrix(ci.alphas, ci.betas, h_eff, g_act, e_core, hci);
+    const int nd = ci.c.size();
+    if (nd == 1) {
+        ci.energy = hci(0, 0);
+        ci.c(0) = 1;
+    } else {
+        const int lwork = work.size(), liwork = iwork.size();
+        int info;
+        dsyevd_("V", "L", &nd, hci.data(), &nd, eigenvalues.data(), work.data(),
+                &lwork, iwork.data(), &liwork, &info);
+        if (info != 0)
+            throw std::runtime_error("CASSCF: CI diagonalization failed");
+        ci.energy = eigenvalues.front();
+        // LAPACK returns the lowest eigenvector in the first column.
+        std::copy_n(hci.data(), nd, ci.c.data());
+    }
     e_cas = ci.energy;
 }
 

@@ -197,6 +197,19 @@ xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas,
     const auto nb = betas.size();
     const auto nd = alphas.size() * nb;
     auto matrix = xt::xtensor<double, 2>::from_shape({nd, nd});
+    ci_matrix(alphas, betas, h, g, v_shift, matrix);
+    return matrix;
+}
+
+void ci_matrix(const std::vector<std::uint64_t>& alphas,
+               const std::vector<std::uint64_t>& betas,
+               const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g,
+               double v_shift, xt::xtensor<double, 2>& matrix) {
+    const auto nb = betas.size();
+    const auto nd = alphas.size() * nb;
+    if (matrix.shape(0) != nd || matrix.shape(1) != nd)
+        throw std::invalid_argument(
+            "CI: incorrect determinant matrix dimensions");
     for (std::size_t i = 0; i < nd; ++i) {
         for (std::size_t j = i; j < nd; ++j) {
             const double value =
@@ -205,7 +218,6 @@ xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas,
             matrix(i, j) = matrix(j, i) = value;
         }
     }
-    return matrix;
 }
 
 CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
