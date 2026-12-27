@@ -91,10 +91,10 @@ class DistanceConstraints : public cuda::Constraint,
     std::vector<DefaultBinding> default_bindings() const override {
         if (!velocity_projection_)
             return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
-                    ATV::make_binding(ATV::md::Phase::post_force, 100)};
+                    ATV::make_binding(ATV::md::Phase::post_force, 120)};
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::post_force, 100),
+                ATV::make_binding(ATV::md::Phase::post_force, 120),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 200)};
     }
     void initialize_forces(const LaunchContext& ctx) override;

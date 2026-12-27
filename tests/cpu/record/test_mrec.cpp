@@ -18,7 +18,6 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -32,7 +31,11 @@
 #include "atomiverse/cpu/record/mrec_recorder.h"
 #include "atomiverse/molpy.hpp"
 
+#include "mrec_helpers.h"
+
 using namespace ATV;
+using atv_test::fresh_tmp_store;
+using atv_test::remove_store;
 
 namespace {
 
@@ -70,19 +73,6 @@ void mount_lj(cpu::md::MD& sim) {
         .add(cpu::md::NeighborList<>{kCutoff, kSkin}, -10);
     sim.on(ATV::md::Phase::force).add(cpu::PairLJCut{kEps, kSigma, kCutoff}, 0);
     sim.set_integrator(cpu::md::VelocityVerlet{kDt});
-}
-
-/// @brief Fresh tmp store path for one test, pre-cleaned.
-std::string fresh_tmp_store(const char* name) {
-    const auto p = std::filesystem::temp_directory_path() / name;
-    std::error_code ec;
-    std::filesystem::remove_all(p, ec);
-    return p.string();
-}
-
-void remove_store(const std::string& path) {
-    std::error_code ec;
-    std::filesystem::remove_all(path, ec);
 }
 
 } // namespace

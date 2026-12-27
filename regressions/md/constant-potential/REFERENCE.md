@@ -1,6 +1,6 @@
 # md/constant-potential
 
-One case; every section below is run by `atv_regressions --case md/constant-potential` and keeps its own oracle record.
+The historical sections preserve the former regression runner records. The constrained BO replay below is a standalone public MD client.
 
 
 ## Reference — constant-potential BO solve (parallel plate / madelung)
@@ -635,7 +635,7 @@ comparison driver `analyze.py`). Full derivation:
 MetalWalls-style per-electrode Gaussian charge widths on the
 constant-potential BO solve (public surface:
 `ConstPotBO::add_electrode(type, Psi, eta)`), with the published elastance
-elements (units: eV, Å, e; \(k = 14.399645\) eV·Å/e² = `units::coulomb`):
+elements (units: eV, Å, e; \(k = 14.3996454784878811182\) eV·Å/e²):
 
 - \(A_{ii} = k\sqrt{2/\pi}\,\eta_i\)
 - \(A_{ij} = k\,\mathrm{erf}(\eta_{ij} r_{ij})/r_{ij}\),
@@ -658,7 +658,7 @@ forms the same RHS `b_i = Ψ_i − V_i^{elyt}` that `ConstPotBO::build_rhs_` doe
 | \(d\) (case 1) | 4 Å | 7.558904498503081 bohr | ÷0.529177210903 |
 | \(\Delta\Psi\) | 1 V | 3.674932217565499e-02 Ha/e | ÷27.211386245988 V per Ha/e |
 | \(Q\) | e | e | MW `charges.out` header: 1 a.u. = 1 e — **no conversion** |
-| \(k=e^2/4\pi\varepsilon_0\) | 14.399645 eV·Å/e² | 1 Ha·bohr/e² | 27.211386245988 × 0.529177210903 = **14.399645478456184** |
+| \(k=e^2/4\pi\varepsilon_0\) | 14.3996454784878811182 eV·Å/e² | 1 Ha·bohr/e² | 27.211386245988 × 0.529177210903 = **14.399645478456184** |
 
 Dimensional cross-check (not a number match): MW returns a charge, whose atomic
 unit *is* the elementary charge, so the only conversion that can hide an error
@@ -676,11 +676,24 @@ width — see the provenance correction below), \(d = 4\) Å,
 \(\Delta\Psi = 1\) V, electroneutral:
 
 \[
-Q = \frac{\Delta\Psi}{A_{11}+A_{22}-2A_{12}} = \mathbf{0.037722100829787}\ e
+Q = \frac{\Delta\Psi}{A_{11}+A_{22}-2A_{12}} = \mathbf{0.037722099576314}\ e
 \]
 
-(\(A_{11}=22.737234510126967\), \(A_{22}=10.972237977347778\),
-\(A_{12}=3.599907138217925\), \(\eta_{12}=0.860091344088193\) Å⁻¹).
+(\(A_{11}=22.737235265665812\), \(A_{22}=10.972238341945857\),
+\(A_{12}=3.599907257839759\), \(\eta_{12}=0.860091344088193\) Å⁻¹).
+
+Reproduce the metal-unit pin with the Reed–Lanning–Madden closed form.
+The third site has zero charge, so it contributes no field. Python 3.12.16
+and mpmath 1.4.1 give `charges[1] = 0.03772209957631391040756` e for
+step 0 and step 2.
+
+```bash
+deck=tools/metalwalls_oracle/inputs/metalwalls/const-pot-bo-constrained
+python "$deck/pin_const_pot_bo.py" /dev/stdin <<'JSON'
+{"sites":[[0,0,18],[0,0,22],[1,1,21]],"ion_charge":0,"dx_per_step":0,
+ "cases":[{"id":"neutral","eta":[1.979,0.955],"psi":[0,1]}]}
+JSON
+```
 
 #### Why the MW twin needs an extrapolation
 
@@ -727,7 +740,11 @@ while \(\Delta S\) itself shrinks by 510×; that flatness is the evidence that
 the image model is right and that MW's isolated-limit elastance is
 26.5096590917 eV/e².
 
-#### Verdict: confirmed — residual is the truncated Coulomb constant
+#### Historical comparison with the rounded Coulomb constant
+
+The tables below retain the former ATV constant for comparison. The current
+metal-unit pin above agrees with the image-corrected MetalWalls charge
+to 1.1e-11 relative.
 
 | Quantity | Value |
 | --- | --- |
@@ -739,12 +756,8 @@ the image model is right and that MW's isolated-limit elastance is
 | \((k_{\rm exact}-k_{\rm ATV})/k_{\rm exact}\) | **3.3227e-08** |
 
 \(Q\propto 1/k\), so the −3.322e-08 offset is *entirely* the 8-digit truncation
-of `units::coulomb = 14.399645` (`include/atomiverse/core/units.h:140`) against
-27.211386245988 × 0.529177210903 = 14.399645478456184 eV·Å/e². Cancel that one
-constant and MetalWalls reproduces the pinned physics to **8e-12** — below the
-`matrix_inversion 1.0e-14` solver tolerance's own noise floor. The pin is kept
-unchanged: it is what ATV's own \(k\) produces, and the regression's 1e-9
-tolerance is a code-vs-its-own-closed-form check, not an oracle tolerance.
+of the former Coulomb constant relative to the atomic-unit conversion
+27.211386245988 × 0.529177210903 = 14.399645478456184 eV·Å/e².
 
 The same constant explains the offset for both shared-η twins, so the
 discrepancy budget is closed with no free parameter (MW at \(L=320\) Å,
@@ -762,7 +775,7 @@ per-electrode \(\eta_{ij}\) mixing rule, not just one lumped combination.
 
 | Check | Tol |
 | --- | --- |
-| \(Q_{\mathrm{top}}\) vs 0.037722100829787 e | rel ≤ 1e-9 |
+| \(Q_{\mathrm{top}}\) vs 0.037722099576314 e | rel ≤ 1e-9 |
 | \(\lvert\sum Q\rvert\) | ≤ 1e-12 e |
 
 #### Provenance correction (unit-convention slip in the pre-2026-07-29 note)
@@ -1012,7 +1025,7 @@ pair energy, every force by tag and all six virials. FP64 tolerance is
 1e-9 relative for every nonzero value and 1e-12 absolute in the reported
 units for exact zeros.
 
-Replay the same pins through CPU Python `Evaluate` from the repository
+Replay the same pins through Python `Evaluate` from the repository
 root with the native extension, molpy and mpmath available.
 
 ```sh
@@ -1021,9 +1034,20 @@ root with the native extension, molpy and mpmath available.
  python -B regressions/md/constant-potential/gaussian-coul-python.py
 ```
 
-The replay reads the independent JSON Lines directly, checks all 22
-evaluations against the bounds above, and checks the energy difference
-against the pinned diagonal. A final isolated type outside a nonempty
+The command above defaults to CPU. To compare both devices in one process, run
+
+```sh
+(cd tools/metalwalls_oracle/inputs/metalwalls/gaussian-electrode-charge &&
+ python -B pin_gaussian_coul.py cases.json) |
+ python -B regressions/md/constant-potential/gaussian-coul-python.py both
+```
+
+Use `cuda` in place of `both` for a single GPU replay. Each device checks
+22 evaluations against the bounds above, including the energy difference
+against the pinned diagonal. The paired run also checks CUDA directly
+against CPU. The five-site plate adds a total and pair energy check at
+1.938689719471535629908 eV, with the original 1e-9 eV absolute check after
+rescaling to the historical prefactor. An isolated type outside a nonempty
 table must raise even with self energy disabled.
 
 ### Geometry — toy \(Q\) vs point-charge \(A\)
@@ -2089,3 +2113,115 @@ site off the \(L/2\) tie rather than rely on that coincidence.
 - Boundary-condition decomposition:
   `tools/metalwalls_oracle/inputs/metalwalls/dipole-electrode-joint/ewald_check.py`.
 - Map: MetalWalls capability **E5** (`dipole-electrode-joint`).
+
+## Constrained Gaussian BO minimum through MD
+
+**Oracle** — analytic, Reed, Lanning and Madden, JCP 126, 084704 (2007),
+DOI 10.1063/1.2464084, and MetalWalls, JOSS 5, 2373 (2020), eq. 6.
+MetalWalls c8ad175d implements the potential and neutrality construction in
+`electrode_charge.F90` (`setup_b`, `apply_A`, `compute_hessian`),
+`matrix_inversion.f90` (`solve`, lines 519–558) and `coulomb_self.f90`
+(`energy`, lines 221–225). The prescribed-charge cases follow by
+constraining the same minimum.
+
+The deck and scalar pin generator live in
+`tools/metalwalls_oracle/inputs/metalwalls/const-pot-bo-constrained/`.
+The complete [printed pins](const-pot-bo-constrained.jsonl) include the
+inputs, Python 3.12.16 and mpmath 1.4.1 versions, and all force and virial
+components. Calculations use 80 decimal digits and metal units with
+\(k = 14.3996454784878811182\) eV Å/e². Initialization values are rounded here.
+
+| Case | Q₁ (e) | Q₂ (e) | ΔΨ (V) | Work (eV) | Total with self (eV) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| free | -0.084357979756707 | -0.067835395569815 | -0.9 | 0.03026416918308 | -0.090311429448837 |
+| neutral | 0.02075746913448 | -0.02075746913448 | -0.9 | -0.018681722221032 | -0.0038944739376934 |
+| global | -0.15191011358006 | -0.098089886419943 | -0.9 | 0.061719102222051 | -0.054621638233352 |
+| conq | 0.12 | -0.17 | -4.1668472804524 | 0 | 0.28560397660575 |
+| mixed | -0.044347532604488 | -0.17 | -2.399291453011 | 0.026608519562693 | 0.037275829662375 |
+| split | 0.16 | 0.16 | 0 | 0 | 0.93176410552 |
+
+For \(A=\left(\begin{smallmatrix}a&c\\c&d\end{smallmatrix}\right)\),
+the diagonal is \(k\eta_i\sqrt{2/\pi}\) and the coupling is
+\(k\operatorname{erf}(\eta_{12}r)/r\) with
+\(\eta_{12}^{-2}=\eta_1^{-2}+\eta_2^{-2}\). Set \(h=p-b\) where
+\(b_i=kq\operatorname{erf}(\eta_i r_{iq})/r_{iq}\) and only applied
+potentials enter \(p\). Minimize \(Q^TAQ/2-h^TQ\).
+
+- Free charges are \((dh_1-ch_2,ah_2-ch_1)/(ad-c^2)\).
+- At fixed sum \(T\), \(Q_1=[h_1-h_2+(d-c)T]/(a+d-2c)\) and
+  \(Q_2=T-Q_1\). Electrode neutrality uses zero, global uses −0.25 e.
+- Prescribed charges supersede neutrality. Their response is \(AQ+b\).
+  Mixed control gives \(Q_1=(h_1-cQ_2)/a\). Reflection symmetry splits
+  the single prescribed group equally in the last case.
+- Work is \(-p^TQ\). Each fixed-charge pair gives
+  \(F_{ij}=kQ_iq_j[\operatorname{erf}(x)-2x e^{-x^2}/\sqrt\pi]r_{ij}/r^3\),
+  with \(x=\eta_{ij}r\) or \(\eta_i r\) for a point ion. Sum
+  \(r_{ij}\otimes F_{ij}\) once per pair for the extensive virial.
+  Self energy contributes no virial.
+
+For fixed geometry the implementation factors A and the Schur matrix
+\(S=D^TA^{-1}D\) once and caches \(U=A^{-1}D\). Columns of D indicate
+prescribed groups, or one all-sites column enforces neutrality.
+Starting at \(Q_0=A^{-1}h\), solving \(S\lambda=t-D^TQ_0\) and adding
+\(U\lambda\) enforces the totals while satisfying stationarity.
+For m sites and at most m independent constraints setup costs O(m³)
+and storage O(m²). A primary-cell step with n ions costs O(m² + mn)
+before the separate neighbor-list walk.
+
+The client permutes rows, seeds both sites with 7 e and uses a 32 Å box.
+A mass of 1e30 keeps the trajectory ballistic to FP64 precision, so
+two 0.001 ps steps move the ion 0.25 Å along x. A 6 Å cutoff covers
+every pair. The separate electrode-force run omits the pair evaluator.
+Only applied groups enter ChargingWork. The checker uses 1e−9 relative
+per nonzero component and 1e−12 absolute for zeros and both constrained
+residuals in native units. The raw solve residual includes the neutrality
+shift and the raw charge residual is the absolute electrode sum.
+Reversing the first potential, dropping neutrality or moving BO to
+post_force must each fail the comparison.
+
+From the repository root, regenerate and compare the pins, then build the
+client using a temporary CMake project include with the usual dependencies.
+
+```sh
+deck=tools/metalwalls_oracle/inputs/metalwalls/const-pot-bo-constrained
+case_dir=regressions/md/constant-potential
+python -B "$deck/pin_const_pot_bo.py" "$deck/cases.json" > pins.jsonl
+diff "$case_dir/const-pot-bo-constrained.jsonl" pins.jsonl
+tmp=$(mktemp -d)
+cat > "$tmp/client.cmake" <<'CMAKE'
+add_executable(verify_bo "${CMAKE_SOURCE_DIR}/regressions/md/constant-potential/const-pot-bo-constrained.cpp")
+target_link_libraries(verify_bo PRIVATE atomiverse)
+target_compile_features(verify_bo PRIVATE cxx_std_20)
+CMAKE
+cmake -S . -B "$tmp/build" -DATV_BUILD_MD=ON -DCMAKE_PROJECT_Atomiverse_INCLUDE="$tmp/client.cmake"
+cmake --build "$tmp/build" --target verify_bo
+"$tmp/build/verify_bo" > "$tmp/result"
+python "$case_dir/check_const_pot_bo.py" "$tmp/result"
+```
+
+For the single-GPU replay, add
+`target_compile_definitions(verify_bo PRIVATE BO_CUDA)` to that project
+include and configure with `-DATV_BUILD_CUDA=ON` in double precision. Use
+the same checker and pins. To check both files and direct FP64 parity, run
+`python "$case_dir/check_const_pot_bo.py" cpu.out cuda.out`. Each file must
+contain 24 distinct finite records keyed by control, step and force mode.
+The same component bounds apply relative to CPU, with analytic zeros
+identified by the pin. The pressure output requests the full virial
+at initialization and on the reported step. The matched timing cases are
+`md.const-pot-bo-cpu` and `md.const-pot-bo-cuda`.
+
+The device solver assembles the lower triangle in FP64 and uses Cholesky
+and two triangular solves for each batch of right-hand sides. Warps share
+ion tiles across electrodes and sum disjoint ion strips into the potential
+and optional field with FP64 atomics. Only the first electrode counts the
+electrolyte charge. Each constrained site scatters to its indicator column
+for each response and once for the right-hand side, costing O(mc) and
+O(m) respectively. A cuBLAS matrix-vector product adds
+the response times the multipliers to the unconstrained charges in O(mc).
+The raw residual and group totals precede publication. Charging work
+binary-searches a sorted table of g applied types in O(log(g + 1)) per
+atom and adds one partial sum per atom block.
+The arithmetic and storage orders are those given above. When the
+electrodes move, rebuilding both factors costs O(m³) per step. The
+Gaussian pair evaluator reads each charge from the current Frame row,
+including on steps that reuse neighbor tiles.

@@ -6,6 +6,19 @@
 `atomiverse` with HF enabled. Run it without arguments. Older sections below
 retain historical commands for the retired regression runner.
 
+### Python energy replay
+
+With the HF extension and molpy installed, run
+`python regressions/scf/coupled-cluster/ccsd-python.py` from the repository
+root. The replay reads the H₂ and water pins below and the corresponding
+geometries from `benchmarks/systems/hf.json`. For Jacobi and DIIS it checks
+each energy within 1e-6 Ha, the total decomposition within 1e-12 Ha, and
+the Frame total within 1e-8 eV. Correlation energies must agree between
+modes within 1e-9 Ha. Fresh references must succeed at the reported cap
+and fail one iteration earlier. He/STO-3G has exactly zero correlation
+and zero amplitude iterations. The C++ client also checks the const Frame
+sentinel.
+
 ### CUDA energy comparison
 
 With CUDA enabled compile the same client as CUDA C++20. The paired check
@@ -437,6 +450,69 @@ print(e_corr)   # -0.049438563031963
 - \(|E_{\mathrm{corr,spatial}} - E_{\mathrm{corr,Jacobi}}| < 10^{-9}\,\mathrm{Ha}\)
 - all three paths report `converged == true`; runs in < 60 s; no live third-party call.
 
+
+## Python restricted CC2 on H₂ and water
+
+The public cases in `benchmarks/scf/bench_cc2.py` and
+`python/tests/test_hf_bindings.py` use the geometries below. Reproduce the
+PySCF 2.15.1 pins with one thread from the repository root.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for geom in h2 water; do
+    for mode in --cc2-diis --no-cc2-diis; do
+        python tools/pyscf_oracle/pin_scf.py cc2 --geom "$geom" --basis sto-3g --cart --conv-tol 1e-12 "$mode"
+    done
+done
+python tools/pyscf_oracle/pin_scf.py mp2 --geom water --basis sto-3g --cart --conv-tol 1e-12
+```
+
+Neutral singlets, all electrons, Cartesian STO-3G. RHF uses the one-electron
+guess, energy and gradient thresholds of 1e-12 and 1e-8, and 200 cycles.
+PySCF `cc.rccsd.RCCSD` with `cc2=True` uses 100 cycles and 1e-12 for
+both the energy change and packed amplitude increment norm. DIIS space
+is eight. All calculations converged. Energies are in Hartree.
+
+| Input | Update | RHF cycles | CC2 cycles | RHF | Correlation | Total |
+|---|---|---:|---:|---:|---:|---:|
+| h2 | DIIS | 1 | 1 | -1.1167593073964255 | -0.013138073589533015 | -1.1298973809859585 |
+| h2 | Jacobi | 1 | 1 | -1.1167593073964255 | -0.013138073589533015 | -1.1298973809859585 |
+| water | DIIS | 8 | 48 | -74.96302313846289 | -0.035668770408161674 | -74.99869190887105 |
+| water | Jacobi | 8 | 30 | -74.96302313846289 | -0.035668770408125036 | -74.99869190887101 |
+
+Compare each energy within 1e-6 Ha. Water must differ from the PySCF MP2
+correlation of -0.03554565164691782 Ha by more than 1e-6 Ha. The Python
+case also checks the sum to 1e-12 Ha, the Frame total to 1e-8 eV and the
+failure of a one-cycle water solve.
+
+### Doubles contraction
+
+For canonical RHF, PySCF 2.15.1 `cc/rccsd.py:update_amps` has zero
+off-diagonal Fock corrections in the CC2 doubles equation. Define
+\(i'=i+\sum_c t_i^c c\) and \(a'=a-\sum_k t_k^a k\), with the same
+substitutions for \(j,b\). The numerator is \((i'a'|j'b')\).
+Expanding the product gives the bare integral and the two permutations
+of the singles terms. Terms with two occupied substitutions give the
+dressed occupied ladder. Those with two virtual substitutions give the
+virtual ladder, counting the quartic term only in the occupied ladder.
+Applying these substitutions in order \(b,j,a,i\) uses four one-index
+contractions, each at most \(O(N^5)\), with \(O(N^4)\) storage.
+
+### Singles contraction
+
+With \(\tau_{ikcd}=t_{ikcd}+t_{ic}t_{kd}\), form two matrix products
+over all orbitals \(p\) using the spin combinations in PySCF
+`cc/rintermediates.py` and `cc/rccsd.py:update_amps`.
+
+- \(A_{ip}=\sum_{kcd}\tau_{ikcd}[2(kd|pc)-(kc|pd)]\)
+- \(B_{ap}=-\sum_{kld}\tau_{klad}[2(ld|kp)-(kd|lp)]\)
+
+The occupied columns of A give the transposed occupied Fock correction.
+The virtual columns of B give the virtual correction. By ERI symmetry
+the other columns supply the two three-index contractions in the singles
+numerator as \(A_{ia}+B_{ai}\). Both CC2 and CCSD reuse the packed
+integrals across iterations. Storage is fourth order and work per
+iteration for these terms is fifth order.
 
 ## H2 CC2/STO-3G — correlation + total energy pin
 

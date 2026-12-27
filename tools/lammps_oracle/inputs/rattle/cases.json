@@ -1,0 +1,8 @@
+{
+  "rotor": [4, 1, false, false],
+  "periodic": [11.6, 1, false, false],
+  "crossing": [11.99, 1, false, false],
+  "bent": [4, 1, true, false],
+  "triangle": [4, 1, true, true],
+  "startup": [4, 1.002, false, false]
+}

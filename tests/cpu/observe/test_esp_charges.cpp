@@ -49,6 +49,26 @@ TEST(ChelpgCharges, FitPotentialRecoversPointChargesOnGrid) {
     check_neutral(ChelpgCharges{}, 8485);
 }
 
+TEST(ChelpgCharges, FitPotentialResolvesOddSiteAndProbeCounts) {
+    const std::vector<double> expected{1.25, -0.75, 0.5, -1.5, 1.5};
+    cpu::Frame frame(5);
+    for (int a = 0; a < 5; ++a) {
+        frame.span(kAtom_atomic_number)[a] = 1;
+        frame.span(kAtom_x)[a] = 1.7 * a;
+        frame.span(kAtom_y)[a] = 0.3 * (a % 2);
+        frame.span(kAtom_z)[a] = 0.0;
+    }
+    const ChelpgCharges model{0.2};
+    auto grid = model.grid(frame);
+    ASSERT_GT(grid.size(), 10001u);
+    grid.resize(10001);
+    const auto v = point_charge_potential(frame, expected, grid);
+    const auto q = model.fit_potential(v, grid, frame, 1.0);
+    ASSERT_EQ(q.size(), expected.size());
+    for (std::size_t a = 0; a < q.size(); ++a)
+        EXPECT_NEAR(q[a], expected[a], 1e-9);
+}
+
 TEST(ChelpgCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) {
     check_inconsistent_samples(ChelpgCharges{});
 }

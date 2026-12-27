@@ -22,6 +22,7 @@ class UhfMinaoGuess {
     /// Allocate/upload only geometry-independent constants, before iter0.
     void build(const SCFWorkspace& ws, cudaStream_t stream);
     /// Pa=Pb=P_MINAO/2, retaining neutral atomic occupations for all charges.
+    /// A null beta_density requests the full restricted density in ws.P.
     /// With an unsupported element leaves the caller's zero densities intact.
     void seed(const SCFWorkspace& ws, prec_t* beta_density,
               cudaStream_t stream);

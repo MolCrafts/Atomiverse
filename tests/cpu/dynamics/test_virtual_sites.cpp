@@ -351,6 +351,22 @@ TEST(Redistribute, LaunchAddsOnlyRequestedNonlinearMoment) {
     }
 }
 
+TEST(Redistribute, LaunchPreservesZeroPlanarShear) {
+    auto f = water_parents(1);
+    f.span(kAtom_x)[1] = f.span(kAtom_x)[2] = .58;
+    f.span(kAtom_y)[1] = .76;
+    f.span(kAtom_y)[2] = -.76;
+    f.span(kAtom_z)[1] = f.span(kAtom_z)[2] = 0;
+    cpu::md::VirtualSites sites;
+    sites.add_out_of_plane3(4, 1, 2, 3, .1, .1, -.3);
+    sites.place(f);
+    f.span(kAtom_fz)[3] = -.052;
+    cpu::Context context;
+    cpu::md::VirtualSites::Redistribute(sites).launch(
+        {context, f, slot_of(md::Phase::post_force), 0, true, true});
+    EXPECT_EQ(f.meta.get(kStress)[3], 0);
+}
+
 TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraintsAndLangevin) {
     using namespace cpu::md;
     VirtualSites sites;

@@ -34,6 +34,8 @@ struct PWWorkspace {
     AtomicOrbitalView atom_wfc;
     std::span<const Vec3> atom_pos_bohr;
     std::span<const std::complex<AccReal>> V_loc_G;
+    /// Local potential including the TS response, if active [Ha].
+    std::vector<std::complex<AccReal>> ts_local_G;
     /// NLCC core density ρ_c(G) on the density sphere [Bohr⁻³]; empty
     /// without a core correction. Seen by XC only.
     std::span<const std::complex<AccReal>> core_G;
@@ -87,7 +89,7 @@ struct PWWorkspace {
 
     // Wavefunctions: wfc[b][ig] for band b, G-vector ig
     xt::xarray<std::complex<AccReal>> wfc;
-    /// Converged bands per k-point (restricted smearing): wfc_k[ik] has the
+    /// Converged bands per k-point (restricted SCF): wfc_k[ik] has the
     /// layout of `wfc` on that point's sphere. Kept for post-SCF density,
     /// force and stress evaluation without re-solving.
     std::vector<xt::xarray<std::complex<AccReal>>> wfc_k;

@@ -109,3 +109,12 @@ TEST(ChargeMixer, NextUsesLinearDampingAtDepthOneWithAliasedInput) {
     const auto& second = mixer.next(first, {3.0, 6.0});
     EXPECT_EQ(second, (std::vector<double>{2.0, 4.0}));
 }
+
+TEST(ChargeMixer, NextRetainsIndependentHistoryAtSmallResiduals) {
+    // Equal orthogonal residuals have equal minimizing weights at any scale.
+    ChargeMixer mixer(0.3, 6);
+    mixer.next({0.0, 0.0}, {1e-10, 0.0});
+    const auto& result = mixer.next({0.0, 0.0}, {0.0, 1e-10});
+    EXPECT_NEAR(result[0], 1.5e-11, 1e-24);
+    EXPECT_NEAR(result[1], 1.5e-11, 1e-24);
+}

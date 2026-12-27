@@ -24,15 +24,11 @@ static cpu::Frame at(double x, double y) {
 }
 
 int run() {
-    // Seed endpoints near the two MB wells; string with a path that initially
-    // goes through the published saddle so the energy max starts elevated.
     cpu::path::StringMethod sm(21, 0.002, 80, 0.2);
     sm.use_muller_brown();
     // Start: min A; end: min B (published stationary points)
     sm.run(at(-0.558, 1.442), at(0.623, 0.028));
 
-    // After evolution, either Emax near saddle or at least an elevated ridge
-    // image remains (skeleton gate — full climbing string is follow-on).
     const double Emax = sm.max_energy();
     const double E_saddle = -40.665;
     // Also check endpoints stayed near wells (string keeps ends fixed).
@@ -44,21 +40,14 @@ int run() {
         Emax, E_saddle, e0.span(kAtom_x)[0], e0.span(kAtom_y)[0],
         eN.span(kAtom_x)[0], eN.span(kAtom_y)[0]);
 
-    bool ok = true;
-    // Endpoints fixed at wells.
-    if (std::hypot(e0.span(kAtom_x)[0] + 0.558, e0.span(kAtom_y)[0] - 1.442)
-        > 1e-9)
-        ok = false;
-    if (std::hypot(eN.span(kAtom_x)[0] - 0.623, eN.span(kAtom_y)[0] - 0.028)
-        > 1e-9)
-        ok = false;
-    // Max energy must exceed both well bottoms by a clear margin.
-    if (!(Emax > -120.0))
-        ok = false;
-    // Prefer proximity to saddle when the string holds the ridge.
-    // Skeleton: accept if Emax within 40 of literature saddle OR Emax > -90.
-    if (!(std::fabs(Emax - E_saddle) < 40.0 || Emax > -90.0))
-        ok = false;
+    const bool ok =
+        std::hypot(e0.span(kAtom_x)[0] + 0.558, e0.span(kAtom_y)[0] - 1.442,
+                   e0.span(kAtom_z)[0])
+            < 1e-9
+        && std::hypot(eN.span(kAtom_x)[0] - 0.623, eN.span(kAtom_y)[0] - 0.028,
+                      eN.span(kAtom_z)[0])
+               < 1e-9
+        && std::fabs(Emax - E_saddle) < 15.0;
     if (!ok) {
         std::printf("FAIL\n");
         return 1;

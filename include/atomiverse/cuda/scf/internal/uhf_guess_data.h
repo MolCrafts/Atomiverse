@@ -6,8 +6,11 @@
 
 namespace ATV::cuda::scf::internal {
 
-/// Empty when any element lacks a MINAO table; UHF then starts from Hcore.
+/// Empty for unsupported elements. UHF then starts from Hcore.
 struct UhfMinaoData {
+    // Device auxiliary coverage is independent of the target STO-3G table.
+    static constexpr bool supports(int z) { return z >= 1 && z <= 9; }
+
     UhfMinaoData(const int* atomic_numbers, int natm);
     std::vector<double> alpha, coefficient, occupation;
     std::vector<int> primitive_offset{0}, angular, atom, ao_shell, ao_cart;

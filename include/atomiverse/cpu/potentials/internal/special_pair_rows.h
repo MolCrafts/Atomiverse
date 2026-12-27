@@ -46,6 +46,11 @@ class SpecialPairRows {
         Topology topology;
         double cutoff_sq() const { return kernel.cutoff_sq(); }
         int row(int i) const { return i; }
+        bool singular_at_zero(int i, int j) const
+            requires requires { kernel.singular_at_zero(i, j); }
+        {
+            return topology.scale(i, j) != 0 && kernel.singular_at_zero(i, j);
+        }
         md::PairTerm operator()(int i, const md::PairSite& p,
                                 const md::PairChunk&) const {
             const double sc = topology.scale(i, p.j);

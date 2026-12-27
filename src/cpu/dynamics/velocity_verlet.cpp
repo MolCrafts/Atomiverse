@@ -49,38 +49,47 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx) {
     // The team only once two workers each get enough owned rows to
     // amortize its overhead (`device::team_for`).
     constexpr int kRowsPerThread = 4096;
-    [[maybe_unused]] const int team = device::team_for(n, kRowsPerThread);
+    const int team = device::team_for(n, kRowsPerThread);
+    // Even an inactive OpenMP parallel region enters the runtime twice
+    // per step. Keep SIMD on the calling thread without entering a team.
+    const auto for_rows = [n, team](auto update) {
+        if (team == 1) {
+#pragma omp simd
+            for (int i = 0; i < n; ++i)
+                update(i);
+        } else {
+#pragma omp parallel for simd schedule(static) num_threads(team)
+            for (int i = 0; i < n; ++i)
+                update(i);
+        }
+    };
+
+    const auto kick = [&](int i) {
+        const double dtfm = dtf / sp_mass[i];
+        sp_vx[i] += dtfm * sp_fx[i];
+        sp_vy[i] += dtfm * sp_fy[i];
+        sp_vz[i] += dtfm * sp_fz[i];
+    };
 
     if (ctx.at(ATV::md::Phase::initial_integrate) && drift) {
         StorageReal* __restrict sp_x = f.span(kAtom_x);
         StorageReal* __restrict sp_y = f.span(kAtom_y);
         StorageReal* __restrict sp_z = f.span(kAtom_z);
 
-#pragma omp parallel for simd schedule(static)                                 \
-    num_threads(team) if (parallel : team > 1)
-        for (int i = 0; i < n; ++i) {
+        for_rows([&](int i) {
             if (sp_mass[i] == 0)
-                continue;
-            const double dtfm = dtf / sp_mass[i];
-            sp_vx[i] += dtfm * sp_fx[i];
-            sp_vy[i] += dtfm * sp_fy[i];
-            sp_vz[i] += dtfm * sp_fz[i];
+                return;
+            kick(i);
             sp_x[i] += dt * sp_vx[i];
             sp_y[i] += dt * sp_vy[i];
             sp_z[i] += dt * sp_vz[i];
-        }
+        });
     } else if (ctx.at(ATV::md::Phase::initial_integrate)
                || ctx.at(ATV::md::Phase::final_integrate)) {
-#pragma omp parallel for simd schedule(static)                                 \
-    num_threads(team) if (parallel : team > 1)
-        for (int i = 0; i < n; ++i) {
-            if (sp_mass[i] == 0)
-                continue;
-            const double dtfm = dtf / sp_mass[i];
-            sp_vx[i] += dtfm * sp_fx[i];
-            sp_vy[i] += dtfm * sp_fy[i];
-            sp_vz[i] += dtfm * sp_fz[i];
-        }
+        for_rows([&](int i) {
+            if (sp_mass[i] != 0)
+                kick(i);
+        });
     }
 }
 

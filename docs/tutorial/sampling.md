@@ -34,6 +34,187 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 - Regression reports: [method catalog](methods/catalog.md) (search `umbrella`,
   `metad`, `wham`, `gcmc`, `remd`).
 
+## Deposit hills on a tagged distance
+
+Use `Metadynamics1D` with a top-level `MD` driver on one rank. Only
+the top-level driver reserves space for hills before each run. Nested
+`MD` and other drivers, including `Minimize`, reject this bias during
+setup. For a fixed restraint, use `HarmonicBias`.
+
+Use a positive Gaussian height in run energy units and width
+in CV units. At its center a hill contributes its full height and zero
+force for any finite positive width, even when the squared width underflows.
+In metal units the example uses 0.1 eV and 0.2 Å at 300 K.
+A bias factor of 10 reduces successive heights according to the bias already
+present at the current distance. Set it to 1 for constant heights.
+
+This zero-timestep example keeps the atoms stationary to show the clock.
+With a pace of two, production calls 3, 5 and 7 add hills. Force setup and
+trial evaluations only read the history. Continue with the same MD object
+and Frame to keep the hills. A new Frame starts a fresh history.
+Register the bias once. Each registration advances the same deposition clock.
+Distance, angle and dihedral biases contribute to the configurational
+virial in `frame.meta["stress"]` (xx, yy, zz, xy, xz, yz in energy units).
+Build with `ATV_BUILD_PATH=ON` and `ATV_BUILD_MD=ON` and run without the
+MPI launcher. The bias owns a copy of the coordinate. For `AngleCV` and
+`DihedralCV`, give the width in radians. Torsion differences are unwrapped,
+so avoid crossing the signed angle boundary.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+for axis in "xyz":
+    atoms.insert(axis, np.array([4.0, 6.0 if axis == "x" else 4.0]))
+    atoms.insert("v" + axis, np.zeros(2))
+frame["atoms"] = atoms
+bias = av.Metadynamics1D(av.DistanceCV(1, 2), height=0.1, sigma=0.2,
+                          temperature=300, bias_factor=10, pace=2)
+md = av.MD(units="metal")
+md.set_integrator(av.VelocityVerlet(0.0))
+md.set_evaluator(bias)
+md.run(frame, 2)
+md.run(frame, 5)
+assert bias.n_hills() == 3
+print(bias.last_cv(), bias.last_bias_energy())
+```
+
+The equivalent C++ example borrows the bias for the lifetime of the driver.
+
+```cpp
+#include <iostream>
+#include <memory>
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/bias/distance_cv.h"
+#include "atomiverse/cpu/bias/metadynamics_1d.h"
+#include "atomiverse/cpu/dynamics/md.h"
+#include "atomiverse/cpu/dynamics/velocity_verlet.h"
+#include "atomiverse/cpu/frame/frame.h"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1;
+        frame.span(kAtom_x)[i] = 4 + 2 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 4;
+        frame.span(kAtom_vx)[i] = frame.span(kAtom_vy)[i] = frame.span(kAtom_vz)[i] = 0;
+    }
+    cpu::bias::Metadynamics1D bias(
+        std::make_unique<cpu::bias::DistanceCV>(1, 2), 0.1, 0.2, 300, 10, 2);
+    cpu::md::MD md;
+    md.set_units("metal");
+    md.set_integrator(cpu::md::VelocityVerlet{0.0});
+    md.set_evaluator_ref(bias);
+    md.build();
+    md.run(frame, 2);
+    md.run(frame, 5);
+    std::cout << bias.n_hills() << " hills at " << bias.last_cv()
+              << " angstrom, bias " << bias.last_bias_energy() << " eV\n";
+}
+```
+
+## Restrain a coordinate with a harmonic window
+
+Build with `ATV_BUILD_PATH=ON`. Select distinct atom **tags** in the order
+that defines the coordinate. Each selected tag must occur exactly once
+among locally owned atoms. Use a single rank. Reordering rows preserves
+the selection.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([17, 4, 81, 39], dtype=np.int32))
+atoms.insert("mass", np.full(4, 12.0))
+atoms.insert("atomic_number", np.full(4, 6, dtype=np.uint64))
+atoms.insert("type_id", np.zeros(4, dtype=np.uint64))
+atoms.insert("x", np.array([2., 2., 3., 3.]))
+atoms.insert("y", np.array([3., 2., 2., 2.]))
+atoms.insert("z", np.array([2., 2., 2., 3.]))
+frame["atoms"] = atoms
+
+cv = av.DihedralCV(17, 4, 81, 39)
+window = av.HarmonicBias(cv, k=2.5, center=0.0)
+driver = av.Evaluate(device="cpu", units="metal")
+driver.set_evaluator(window).run(frame)
+print(window.last_cv(), window.last_bias_energy())  # π/2 rad, about 3.084 eV
+```
+
+Use `av.DistanceCV(17, 4)` for a distance or `av.AngleCV(17, 4, 81)`
+for the angle at tag 4. Each bond uses the minimum image. Zero lengths
+and undefined torsion planes raise errors. Collinearity is judged from the
+stored coordinates and their lattice translations. Exactly collinear bonds give
+an angle of 0 or π and zero gradient. A small bend defines a plane and
+can produce a finite restoring force even very close to π. A planar
+torsion with two defined planes is valid.
+
+The window adds $k(ξ-ξ_0)^2/2$ to the energy. Use a positive `k` in run
+energy per squared coordinate unit. In metal units the coordinate and
+`center` use Å for distance or radians for angles and torsions. The signed
+torsion lies in (−π, π]. Exactly planar trans gives +π even when the
+plane is tilted or a bond crosses a periodic boundary. Coplanarity is
+judged from the stored coordinates and their lattice translations. A
+small displacement out of the plane can change the sign. A value just above −π can round to −π. The difference from the
+center is direct, so opposite sides of the cut can be nearly 2π apart.
+
+Each window copies its CV. Register multiple windows with repeated
+`set_evaluator` calls to add their energies, forces and virials. For dynamics
+use `md.set_evaluator(window)` on an `av.MD` driver with an integrator.
+After a run, `last_cv()` and `last_bias_energy()` describe the last
+evaluation of that window. The Frame reports the combined results.
+
+## Continuing a canonical chain
+
+Use zero trials to score the initial state. The first call reads the Frame.
+Later calls write results into the supplied Frame and continue from the
+last accepted state, even if you edit or replace the Frame. Construct a
+fresh MC handle to start from new coordinates.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([7, 31], dtype=np.int32))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+for axis, values in zip("xyz", ([1.25, 0.25], [4., 4.5], [4., 4.25])):
+    atoms.insert(axis, np.array(values))
+    atoms.insert("i" + axis, np.zeros(2, dtype=np.int32))
+frame["atoms"] = atoms
+
+mc = av.MC(0.5, 290417, units="lj")
+mc.set_neighbor(av.NeighborList(3, 0.3))
+mc.set_evaluator(av.PairLJCut(1, 1, 3, energy_shift=True))
+mc.set_mover(av.TranslateMove(2))
+for trials in (0, 1, 1):
+    mc.run(frame, trials)
+    print(mc.attempts(), mc.accepts(), mc.current_energy(), frame["atoms"]["ix"])
+```
+
+A rejected translation increments attempts and restores the coordinates
+and periodic images. To measure forces and virial, use Evaluate on a
+copy of the resolved state. MC requests energy only.
+
 ## Mixing polymer moves
 
 Pass one `MoveSelector` to `set_mover`. Each `add(mover, weight)` gives a
@@ -75,6 +256,20 @@ selection. The ensemble temperature controls the final Metropolis test.
 | `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Use it for a bond-only model that permits chain lengths to fluctuate. |
 | `AtomIdentityExchangeMove` | Swap the sites of two unbonded atoms or two equivalent terminal atoms at fixed composition. |
 | `VolumeMove` | Isotropic box rescaling for NPT. Use Cartesian particles with compatible molecular geometry. |
+
+For a branched chain, `PivotMove(paths=[(42, 18)], max_angle=math.pi)`
+keeps tag 42 fixed and rotates the entire fragment reached through tag 18.
+The mover follows bonds across periodic boundaries. Keep each bond shorter
+than half the box length so its image stays unambiguous. Supply topology
+as row indices in the Frame and use stable atom tags for the path.
+The runnable example in `regressions/mc/polymer-pivot-proof/replay.py`
+shows how to check wrapped coordinates, image counters and rejected moves.
+Run it from the repository root with the matching Python packages installed.
+
+```sh
+case_dir=regressions/mc/polymer-pivot-proof
+OMP_NUM_THREADS=1 python3 "$case_dir/replay.py" "$case_dir/pin.jsonl"
+```
 
 Both CBMC movers grow the segment one bead at a time. Each candidate uses
 full-frame energy with a provisional completion of the ungrown tail. The
@@ -227,11 +422,78 @@ mc.run(frame, 1)
 assert list(frame["atoms"]["x"]) == [5., 4., 2.]
 ```
 
+## Measure bidirectional work
+
+Prepare two fixed Hamiltonians and supply equilibrium samples drawn separately
+at the same temperature. Pair each snapshot ID with a molpy Frame.
+This example uses two illustrative dimer configurations in real units.
+For CUDA, set `device = "cuda"` for both endpoints. Both potentials must
+support the selected device. The CUDA Python build requires MD, minimization
+or semiempirical support to expose Evaluate. The harmonic example below
+requires `ATV_BUILD_MD=ON` for CUDA. When both endpoints contain only
+`BondHarmonic` terms, the iterator imports each snapshot once. CUDA reuses
+the bond tables for the iterator and computes both energies together.
+Keep atom order, bond types and connectivity fixed across both sample sets.
+Coordinates and the periodic cell may change between snapshots. Harmonic
+endpoints use the shortest Cartesian bond image even in a skew cell.
+Each term needs matching K and rest-length tables covering every raw bond type.
+At zero distance the energy is K times the squared rest length and the
+force is zero. Other evaluators run on separate copies of the snapshot. Each endpoint must
+compute potential energy. The iterator ignores any energy stored on the
+input and raises `ValueError` for charge-only evaluators such as `GasteigerCharges`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import BondHarmonic, Evaluate
+from atomiverse.sampling import bidirectional_work
+from atomiverse.units import annotate
+
+frame = molpy.Frame()
+annotate(frame, "real")
+frame.box = molpy.Box.cube(32.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([2.0, 4.0]))
+for key in ("y", "z", "mass"):
+    atoms.insert(key, np.ones(2))
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+other = frame.copy()
+other["atoms"]["x"][1] = 3.25
+samples_a = [(0, frame)]
+samples_b = [(0, other)]
+device = "cpu"
+
+a = Evaluate(device, units="real").set_evaluator(BondHarmonic([0., 0.5], [0., 0.]))
+b = Evaluate(device, units="real").set_evaluator(BondHarmonic([0., 1.0], [0., 0.]))
+
+for record in bidirectional_work(a, b, samples_a, samples_b, temperature=300.0):
+    print(record.source, record.snapshot_id, record.energy_a, record.energy_b, record.work)
+```
+
+Use the same device, unit style, atom order, identities and bonded tables
+throughout. Declare the unit style on every Frame with `annotate`. Supply tags
+to distinguish otherwise identical atoms. Use a unique integer or nonempty
+string ID per source. The optional `endpoint_a` and `endpoint_b` labels
+default to `"A"` and `"B"`. The record retains `step` and `trajectory_id`
+from Frame metadata. Each evaluation writes to a separate copy.
+
+Forward records from A carry $(U_B-U_A)/(k_B T)$, followed by reverse records
+from B with $(U_A-U_B)/(k_B T)$. Both keep the energies in A, B order.
+Pass the two work series and their actual counts to an external BAR estimator.
+
 ## Estimate an excess chemical potential from snapshots
 
 `Widom.sample(frame)` tries uniform ghost insertions without changing the host.
-Use a complete single-species snapshot with float64 coordinates and a fully
-periodic, zero-origin orthorhombic box. Declare `lj` units explicitly. All
+Nonfinite coordinates raise `ValueError` without changing the totals or advancing
+the random sequence. Use a complete single-species snapshot with finite float64
+coordinates and a fully periodic, zero-origin orthorhombic box.
+Declare `lj` units explicitly. All
 lengths, energies and temperatures are reduced, with $k_B = 1$.
 
 ```python
@@ -248,10 +510,18 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(12.0)
 
 w = av.Widom(temperature=298.15, diameter=2.0, n_trials=500_000,
-             seed=20260723, potential=av.WidomPotential.hard_sphere)
+             seed=20260723, potential=av.WidomPotential.hard_sphere,
+             device="cpu")
 w.sample(frame)
 print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
 ```
+
+Omit `device` for the CPU default. To run the same snapshot on a GPU with
+a CUDA build, replace `device="cpu"` with `device="cuda"`. The selector
+applies only to standalone sampling. Each call to `w.sample(frame)` transfers
+the coordinates, updates `w.n_insertions`, `w.boltzmann_avg` and `w.mu_ex`
+in place, and returns `None`. Both devices draw the same uniform sites from
+MT19937-64 in x, y, z order for a given seed and box.
 
 Here `diameter` is the minimum allowed center separation. For a cut-and-shifted
 Lennard-Jones interaction, use `av.Widom(temperature=1.0, epsilon=1.0,
@@ -334,6 +604,8 @@ Use `SoftCorePerturbation` to measure the instantaneous change in energy
 when a soft-core pair interaction changes from coupling A to B. The local
 driver builds one neighbor list for both couplings at the same coordinates.
 It clears the energy, forces and stress from A before evaluating B.
+Pass `device="cuda"` to `SoftCorePerturbation` to keep both evaluations on
+the GPU until retrieval. Omitting the keyword selects `"cpu"`.
 This example uses metal units, so distances are in Å and all five returned
 values are in eV. The coupling is dimensionless.
 
@@ -364,7 +636,7 @@ print(result.derivative_a, result.derivative_b)
 
 Here `delta_energy` is U(B) − U(A), about 0.00554636 eV. The derivatives
 are dU/dλ at A and B. The immutable result survives later calls. The pair
-coupling, Frame energy and forces remain at B. Reuse the window for later
+coupling, Frame energy, forces and stress remain at B. Reuse the window for later
 snapshots or reversed endpoints. Its pair cannot be mounted on another
 driver while the window owns it. Choose a neighbor cutoff covering the pair
 cutoff. A small skin suffices because the coordinates stay fixed.

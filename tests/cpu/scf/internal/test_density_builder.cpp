@@ -4,6 +4,7 @@
 ///        P = factor · C_occ C_occᵀ, and the zero matrix for no occupied
 ///        orbitals. Known answers on 2×2 / 3×3 inputs.
 
+#include <cmath>
 #include <cstddef>
 
 #include <gtest/gtest.h>
@@ -28,6 +29,18 @@ TEST(DensityBuilder, StepBuildsFactorTimesOccupiedProjector) {
     EXPECT_NEAR(P(0, 1), 0.0, 1e-12);
     EXPECT_NEAR(P(1, 0), 0.0, 1e-12);
     EXPECT_NEAR(P(1, 1), 0.0, 1e-12);
+}
+
+TEST(DensityBuilder, StepMirrorsProjectorAcrossPartialBlasTiles) {
+    constexpr int n = 39;
+    RealMatrix C = xt::zeros<double>({n, n});
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < 13; ++j)
+            C(i, j) = std::sin(i + 0.3 * j);
+    const auto P = DensityBuilder{}.step(C, 13, n, 2.);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < i; ++j)
+            EXPECT_EQ(P(i, j), P(j, i));
 }
 
 TEST(DensityBuilder, StepReturnsZeroForEmptyOccupation) {

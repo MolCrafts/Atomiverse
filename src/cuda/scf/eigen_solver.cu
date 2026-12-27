@@ -14,6 +14,8 @@
 #include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 
+#include "atomiverse/cuda/device/compat/cooperative_groups.h"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -27,7 +29,7 @@ namespace {
 constexpr int kThreads = 256;
 // Above one warp, batched syevj downloads the off-diagonal norm and
 // synchronizes the stream between sweeps on CUDA 13.
-constexpr int kLibraryLimit = 32;
+constexpr int kLibraryLimit = EigenSolver::library_limit;
 constexpr int kDenseLimit = EigenSolver::jacobi_limit;
 constexpr int kMaxPairs = (kDenseLimit + 1) / 2;
 constexpr int kMaxSweeps = 100;
@@ -45,10 +47,8 @@ void check_solver(cusolverStatus_t status, const char* operation) {
 
 __global__ void pack_lower_kernel(const double* H, double* C, int n,
                                   int* status) {
-    if (threadIdx.x == 0)
-        status[0] = status[1] = 0;
-    __syncthreads();
-    for (int ij = threadIdx.x; ij < n * n; ij += kThreads) {
+    const int ij = blockIdx.x * blockDim.x + threadIdx.x;
+    if (ij < n * n) {
         const int i = ij % n, j = ij / n;
         const double value = H[i >= j ? ij : j + i * n];
         C[ij] = value;
@@ -57,17 +57,17 @@ __global__ void pack_lower_kernel(const double* H, double* C, int n,
     }
 }
 
-/// @brief One CTA owns a full cyclic Jacobi solve; all convergence is device-side.
+/// @brief A cooperative grid owns a cyclic Jacobi solve; all convergence is device-side.
 ///
 /// A round contains disjoint coordinate pairs. Each unordered pair of pairs
 /// has one owner that loads its old 2x2 block, applies both rotations and
 /// writes it and its transpose. Those blocks never overlap, so no matrix
 /// ping-pong is needed. Eigenvector tasks own one row and one column
 /// pair. Barriers separate every round. CUB owns reductions and final sorting.
-/// When capacity permits, both evolving matrices stay in shared memory.
-template <bool SharedMatrices>
+/// Each block replicates the small rotation table before any tile changes.
 __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
-                                     double* eig, int n, int* status) {
+                                     double* eig, int n, int* status,
+                                     bool sorted) {
     using Reduce = cub::BlockReduce<double, kThreads>;
     using Sort = cub::BlockRadixSort<double, kThreads, 1, int>;
     __shared__ union {
@@ -79,20 +79,34 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
     __shared__ int permutation[kThreads];
     __shared__ double scale, threshold2;
     __shared__ int done;
-    extern __shared__ double matrices[];
-    // An odd FP64 leading dimension spreads cross-column pair accesses
-    // across shared banks. Only logical n*n entries enter the mathematics.
-    const int leading = SharedMatrices ? (n | 1) : n;
-    double* A = SharedMatrices ? matrices : work;
-    double* C = SharedMatrices ? matrices + n * leading : out;
+    const auto grid = cooperative_groups::this_grid();
+    const int leading = n;
+    double* A = work;
+    double* C = out;
     const int tid = threadIdx.x;
+    const int rank = blockIdx.x * kThreads + tid;
+    const int stride = gridDim.x * kThreads;
     const int nn = n * n;
-    if (tid == 0)
+    if (rank == 0)
         status[0] = status[1] = 0;
-    __syncthreads();
+
+    // At most one partial per lane. Replicate the final reduction so every
+    // block takes the same convergence branch without a host readback.
+    double* partials = work + nn;
+    auto reduce_grid = [&](double value, auto op) {
+        const double block = Reduce(storage.reduce).Reduce(value, op);
+        if (tid == 0)
+            partials[blockIdx.x] = block;
+        grid.sync();
+        const double part = tid < gridDim.x ? partials[tid] : 0.;
+        const double result = Reduce(storage.reduce).Reduce(part, op);
+        grid.sync();
+        return result;
+    };
+    grid.sync();
 
     double local_max = 0;
-    for (int ij = tid; ij < nn; ij += kThreads) {
+    for (int ij = rank; ij < nn; ij += stride) {
         const int i = ij % n, j = ij / n;
         const double value = H[i >= j ? ij : j + i * n];
         if (!isfinite(value))
@@ -100,23 +114,23 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
         else
             local_max = fmax(local_max, fabs(value));
     }
-    const double maximum =
-        Reduce(storage.reduce).Reduce(local_max, ::cuda::maximum<>{});
+    const double maximum = reduce_grid(local_max, ::cuda::maximum<>{});
     if (tid == 0)
         scale = maximum == 0 ? 1 : maximum;
     __syncthreads();
     if (*status != 0)
         return;
 
+    const auto add = [](double a, double b) { return a + b; };
     double local_norm2 = 0;
-    for (int ij = tid; ij < nn; ij += kThreads) {
+    for (int ij = rank; ij < nn; ij += stride) {
         const int i = ij % n, j = ij / n;
         const double value = H[i >= j ? ij : j + i * n] / scale;
         A[i + j * leading] = value;
         C[i + j * leading] = i == j ? 1 : 0;
         local_norm2 = fma(value, value, local_norm2);
     }
-    const double norm2 = Reduce(storage.reduce).Sum(local_norm2);
+    const double norm2 = reduce_grid(local_norm2, add);
     if (tid == 0)
         threshold2 = kRelativeTolerance * kRelativeTolerance * norm2;
     __syncthreads();
@@ -125,7 +139,7 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
     const int pairs = padded / 2;
     for (int sweep = 0; sweep <= kMaxSweeps; ++sweep) {
         double off2 = 0;
-        for (int ij = tid; ij < nn; ij += kThreads) {
+        for (int ij = rank; ij < nn; ij += stride) {
             const int i = ij % n, j = ij / n;
             const double value = A[i + j * leading];
             if (!isfinite(value))
@@ -133,7 +147,7 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
             else if (i != j)
                 off2 = fma(value, value, off2);
         }
-        const double off_norm2 = Reduce(storage.reduce).Sum(off2);
+        const double off_norm2 = reduce_grid(off2, add);
         if (tid == 0)
             done = off_norm2 <= threshold2;
         __syncthreads();
@@ -166,9 +180,9 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
                 cosine[tid] = c;
                 sine[tid] = s;
             }
-            __syncthreads();
+            grid.sync();
 
-            for (int task = tid; task < pairs * pairs; task += kThreads) {
+            for (int task = rank; task < pairs * pairs; task += stride) {
                 const int r = task / pairs, q = task % pairs;
                 if (r > q)
                     continue;
@@ -211,7 +225,7 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
             }
             // Rows are the fast dimension: adjacent lanes read/write adjacent
             // elements of the two eigenvector columns owned by this pair.
-            for (int task = tid; task < n * pairs; task += kThreads) {
+            for (int task = rank; task < n * pairs; task += stride) {
                 const int row = task % n, pair = task / n;
                 const int i = left[pair], j = right[pair];
                 const double x = i < n ? C[row + i * leading] : 0;
@@ -222,39 +236,74 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
                 if (j < n)
                     C[row + j * leading] = fma(sine[pair], x, cosine[pair] * y);
             }
-            __syncthreads();
+            grid.sync();
         }
     }
     if (!done) {
-        if (tid == 0)
+        if (rank == 0)
             *status = n + 1;
         return;
     }
 
+    grid.sync();
     double key[1] = {tid < n ? A[tid + tid * leading] * scale : HUGE_VAL};
     int column[1] = {tid};
-    if (tid < n && !isfinite(key[0]))
+    if (rank < n && !isfinite(key[0]))
         atomicExch(status, n + 2);
-    __syncthreads();
+    grid.sync();
     if (*status != 0)
         return;
+    if (!sorted) {
+        if (rank < n)
+            eig[tid] = key[0];
+        return;
+    }
     Sort(storage.sort).Sort(key, column);
     permutation[tid] = column[0];
-    if (tid < n)
+    if (rank < n)
         eig[tid] = key[0];
     __syncthreads();
     // The Jacobi work matrix is dead after sorting. Reuse it for the
     // eigenvector column permutation instead of a second n*n allocation.
-    for (int ij = tid; ij < nn; ij += kThreads) {
+    for (int ij = rank; ij < nn; ij += stride) {
         const int row = ij % n, col = ij / n;
         A[row + col * leading] = C[row + permutation[col] * leading];
     }
-    __syncthreads();
-    for (int ij = tid; ij < nn; ij += kThreads)
+    grid.sync();
+    for (int ij = rank; ij < nn; ij += stride)
         out[ij] = A[ij % n + (ij / n) * leading];
 }
 } // namespace
 
+int EigenSolver::jacobi_blocks(int n) {
+    int device = 0, per_sm = 0;
+    cudaDeviceProp props{};
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(cudaGetDeviceProperties(&props, device));
+    ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+        &per_sm, cyclic_jacobi_kernel, kThreads, 0));
+    const int tiles = (n * n + kThreads - 1) / kThreads;
+    const int blocks =
+        std::min({tiles, props.multiProcessorCount * per_sm, kThreads});
+    if (!props.cooperativeLaunch || blocks < 2)
+        throw std::runtime_error(
+            "CUDA SCF Jacobi requires a cooperative multi-block grid");
+    return blocks;
+}
+void EigenSolver::launch_jacobi(const SolverContext& ctx, SCFWorkspace& ws,
+                                int blocks, double* work, int* status,
+                                bool sorted) {
+    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    void* args[] = {&ws.H, &work, &ws.C, &ws.eig, &ws.n, &status, &sorted};
+#ifdef ATV_GPU_HIP
+    ATV_CUDA_CHECK(hipLaunchCooperativeKernel(
+        reinterpret_cast<void*>(cyclic_jacobi_kernel), blocks, kThreads, args,
+        0, stream));
+#else
+    ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(cyclic_jacobi_kernel, blocks,
+                                               kThreads, args, 0, stream));
+#endif
+}
 void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws) {
     if (d_info_)
         throw std::logic_error("CUDA SCF eigensolver: build called twice");
@@ -303,31 +352,8 @@ void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws) {
                 static_cast<std::size_t>(library_work_elements_)
                 * sizeof(double);
         } else {
-            int device = 0, shared_limit = 0;
-            cudaFuncAttributes attributes{};
-            ATV_CUDA_CHECK(cudaGetDevice(&device));
-            ATV_CUDA_CHECK(cudaDeviceGetAttribute(
-                &shared_limit, cudaDevAttrMaxSharedMemoryPerBlockOptin,
-                device));
-            ATV_CUDA_CHECK(
-                cudaFuncGetAttributes(&attributes, cyclic_jacobi_kernel<true>));
-            const auto matrix_bytes =
-                static_cast<std::size_t>(n_) * n_ * sizeof(double);
-            const auto requested =
-                2 * static_cast<std::size_t>(n_) * (n_ | 1) * sizeof(double);
-            if (attributes.sharedSizeBytes + requested
-                <= static_cast<std::size_t>(shared_limit)) {
-                // All instances configure the same device capacity. Their
-                // launches reserve only the matrices needed for that order.
-                ATV_CUDA_CHECK(cudaFuncSetAttribute(
-                    cyclic_jacobi_kernel<true>,
-                    cudaFuncAttributeMaxDynamicSharedMemorySize,
-                    shared_limit
-                        - static_cast<int>(attributes.sharedSizeBytes)));
-                shared_matrix_bytes_ = requested;
-            } else {
-                device_work_bytes_ = matrix_bytes;
-            }
+            jacobi_blocks_ = jacobi_blocks(n_);
+            device_work_bytes_ = (n_ * n_ + jacobi_blocks_) * sizeof(double);
         }
         if (device_work_bytes_ > 0)
             ATV_CUDA_CHECK(
@@ -370,7 +396,9 @@ void EigenSolver::launch(const SolverContext& ctx, SCFWorkspace& ws,
         auto handle = static_cast<cusolverDnHandle_t>(cusolver_handle_);
         check_solver(cusolverDnSetStream(handle, stream),
                      "cusolverDnSetStream");
-        pack_lower_kernel<<<1, kThreads, 0, stream>>>(ws.H, ws.C, n_, status);
+        ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, 2 * sizeof(int), stream));
+        pack_lower_kernel<<<(n_ * n_ + kThreads - 1) / kThreads, kThreads, 0,
+                            stream>>>(ws.H, ws.C, n_, status);
         ATV_CUDA_CHECK(cudaGetLastError());
         if (n_ <= kLibraryLimit) {
             auto params = static_cast<syevjInfo_t>(jacobi_params_);
@@ -387,15 +415,9 @@ void EigenSolver::launch(const SolverContext& ctx, SCFWorkspace& ws,
                                           library_work_elements_, status),
                          "cusolverDnDsyevd");
         }
-    } else if (shared_matrix_bytes_ != 0) {
-        cyclic_jacobi_kernel<true>
-            <<<1, kThreads, shared_matrix_bytes_, stream>>>(ws.H, nullptr, ws.C,
-                                                            ws.eig, n_, status);
-        ATV_CUDA_CHECK(cudaGetLastError());
     } else {
-        cyclic_jacobi_kernel<false><<<1, kThreads, 0, stream>>>(
-            ws.H, static_cast<double*>(d_work_), ws.C, ws.eig, n_, status);
-        ATV_CUDA_CHECK(cudaGetLastError());
+        launch_jacobi(ctx, ws, jacobi_blocks_, static_cast<double*>(d_work_),
+                      status, true);
     }
 }
 
@@ -413,7 +435,7 @@ void EigenSolver::destroy(const SolverContext&, SCFWorkspace&) {
     h_info_ = nullptr;
     d_info_ = nullptr;
     device_work_bytes_ = 0;
-    shared_matrix_bytes_ = 0;
+    jacobi_blocks_ = 0;
     library_work_elements_ = 0;
     n_ = 0;
 }

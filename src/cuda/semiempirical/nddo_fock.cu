@@ -45,26 +45,35 @@ __global__ void hcore_kernel(int n_atoms, int n, const NDDOAtom* atoms,
     }
 }
 
-__global__ void fock_kernel(int n, const NDDOAtom* atoms, const double* density,
-                            const double* spin_density, double* fock,
-                            double spin_scale) {
+__global__ void fock_kernel(int n, const NDDOAtom* atoms, const double* hcore,
+                            const double* density, const double* spin_density,
+                            double* fock, double spin_scale) {
     const auto& a = atoms[blockIdx.x];
-    // One warp per atom; 1 or 16 active lanes, each owning one Fock entry.
-    const int entry = threadIdx.x;
-    if (entry >= a.n_orbitals * a.n_orbitals)
+    const int i = threadIdx.y;
+    const int col = blockIdx.y * blockDim.x + threadIdx.x;
+    if (i >= a.n_orbitals || col >= n)
         return;
-    const int i = entry % a.n_orbitals;
-    const int j = entry / a.n_orbitals;
-    double sum = 0.0;
-    for (int k = 0; k < a.n_orbitals; ++k) {
-        for (int l = 0; l < a.n_orbitals; ++l) {
-            const std::size_t kl =
-                static_cast<std::size_t>(a.first_ao + l) * n + a.first_ao + k;
-            sum += density[kl] * integral(a, i, j, k, l)
-                   - spin_scale * spin_density[kl] * integral(a, k, j, l, i);
+    const int j = col - a.first_ao;
+    const int ij = col * n + a.first_ao + i;
+    const auto offset = static_cast<std::size_t>(blockIdx.z) * n * n;
+    const auto* ps = spin_density + offset;
+    double sum = 0;
+    // Only diagonal products and permutations of the same AO pair
+    // survive the one-center s/p selection rules.
+    if (i == j) {
+        for (int k = 0; k < a.n_orbitals; ++k) {
+            const int kk = (a.first_ao + k) * (n + 1);
+            sum += density[kk] * integral(a, i, i, k, k)
+                   - spin_scale * ps[kk] * integral(a, k, i, k, i);
         }
+    } else if (j >= 0 && j < a.n_orbitals) {
+        const int ji = (a.first_ao + i) * n + col;
+        const double exchange = integral(a, i, j, i, j);
+        sum = (density[ij] + density[ji]) * exchange
+              - spin_scale
+                    * (ps[ij] * exchange + ps[ji] * integral(a, j, j, i, i));
     }
-    fock[static_cast<std::size_t>(a.first_ao + j) * n + a.first_ao + i] += sum;
+    fock[offset + ij] = hcore[ij] + sum;
 }
 
 __global__ void charges_kernel(int n_atoms, int n, const NDDOAtom* atoms,
@@ -81,17 +90,8 @@ __global__ void charges_kernel(int n_atoms, int n, const NDDOAtom* atoms,
     charges[i] = q;
 }
 
-struct EnergyTerm {
-    const double* density;
-    const double* hcore;
-    const double* fock;
-    __host__ __device__ double operator()(int i) const {
-        return 0.5 * density[i] * (hcore[i] + fock[i]);
-    }
-};
-
 using EnergyIterator =
-    thrust::transform_iterator<EnergyTerm, thrust::counting_iterator<int>>;
+    thrust::transform_iterator<NddoEnergyTerm, thrust::counting_iterator<int>>;
 
 // CUB's integer item count bounds the matrix extent, before any multiplication.
 int matrix_elements(int n) {
@@ -118,18 +118,19 @@ void one_center_hcore(int n_atoms, int n, const NDDOAtom* atoms, double* hcore,
 void one_center_fock(int n_atoms, int n, const NDDOAtom* atoms,
                      const double* hcore, const double* density,
                      const double* spin_density, double* fock,
-                     cudaStream_t stream, double spin_scale) {
-    const int nn = matrix_elements(n);
+                     cudaStream_t stream, double spin_scale, bool both_spins) {
+    matrix_elements(n);
     if (n_atoms <= 0 || n_atoms > n || !atoms || !hcore || !density
         || !spin_density || !fock || fock == density || fock == spin_density)
         throw std::invalid_argument(
             "NDDO one-center Fock requires valid non-aliased device storage");
-    if (fock != hcore)
-        ATV_CUDA_CHECK(cudaMemcpyAsync(
-            fock, hcore, static_cast<std::size_t>(nn) * sizeof(double),
-            cudaMemcpyDeviceToDevice, stream));
-    fock_kernel<<<n_atoms, warp::kSubgroupSize, 0, stream>>>(
-        n, atoms, density, spin_density, fock, spin_scale);
+    if (both_spins && fock == hcore)
+        throw std::invalid_argument(
+            "Two spin Focks require separate Hcore storage");
+    const dim3 threads(32, 4);
+    fock_kernel<<<dim3(n_atoms, (n + 31) / 32, both_spins ? 2 : 1), threads, 0,
+                  stream>>>(n, atoms, hcore, density, spin_density, fock,
+                            spin_scale);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -148,7 +149,7 @@ void atomic_charges(int n_atoms, int n, const NDDOAtom* atoms,
 std::size_t electronic_energy_workspace_bytes(int n) {
     const int nn = matrix_elements(n);
     EnergyIterator input(thrust::counting_iterator<int>(0),
-                         EnergyTerm{nullptr, nullptr, nullptr});
+                         NddoEnergyTerm{nullptr, nullptr, nullptr});
     std::size_t bytes = 0;
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, input,
                                           static_cast<double*>(nullptr), nn));
@@ -163,7 +164,7 @@ void electronic_energy(int n, const double* density, const double* hcore,
         throw std::invalid_argument(
             "NDDO energy requires device storage and reusable CUB scratch");
     EnergyIterator input(thrust::counting_iterator<int>(0),
-                         EnergyTerm{density, hcore, fock});
+                         NddoEnergyTerm{density, hcore, fock});
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch, scratch_bytes, input, energy,
                                           nn, stream));
 }

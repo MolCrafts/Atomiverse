@@ -11,8 +11,22 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_MD")
 
 from atomiverse import NeighborList, PairLJCut
+from atomiverse._binding import _cpp
 from atomiverse.md import FixEfield, MD, PotentialProfile
 from atomiverse.md.integrator import VelocityVerlet
+
+
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
+def device(request):
+    return request.param
+
+
+def test_set_observer_accepts_profile_subclass(device):
+    class Slab(PotentialProfile):
+        pass
+
+    sim = MD(device=device, units="metal")
+    assert sim.set_observer(Slab(20, 0, 20)) is sim
 
 
 @pytest.fixture
@@ -42,11 +56,11 @@ def capacitor(unboxed_capacitor):
 @pytest.mark.parametrize(
     "style, gap", [("metal", 1.8095128179806), ("lj", 0.12566370614359174)]
 )
-def test_run_samples_uniform_slabs(capacitor, style, gap):
+def test_run_samples_uniform_slabs(capacitor, style, gap, device):
     capacitor.meta["units_style"] = style
     profile = PotentialProfile(n_bins=20, z_min=0.0, z_max=20.0)
     assert (profile.n_bins, profile.z_min, profile.z_max, profile.dz) == (20, 0, 20, 1)
-    sim = MD(units=style)
+    sim = MD(device=device, units=style)
     sim.set_integrator(VelocityVerlet(0.001))
     sim.set_evaluator(FixEfield(0.0, 0.0, 0.0))
     sim.set_observer(profile)
@@ -88,8 +102,8 @@ def test_run_samples_uniform_slabs(capacitor, style, gap):
     assert snapshot == pytest.approx(psi, abs=1e-12, rel=0)
 
 
-def test_run_requires_explicit_charges(capacitor):
-    sim = MD(units="metal")
+def test_run_requires_explicit_charges(capacitor, device):
+    sim = MD(device=device, units="metal")
     sim.set_integrator(VelocityVerlet(0.001))
     # Use a force source that has no charge requirement of its own.
     sim.set_neighbor(NeighborList(3.0))
@@ -103,10 +117,10 @@ def test_run_requires_explicit_charges(capacitor):
     assert capacitor.meta["potential_drop"] == 0
 
 
-def test_run_requires_box(unboxed_capacitor):
+def test_run_requires_box(unboxed_capacitor, device):
     frame = unboxed_capacitor
     frame["atoms"].insert("charge", np.array([1.0, -1.0]))
-    sim = MD(units="metal")
+    sim = MD(device=device, units="metal")
     sim.set_integrator(VelocityVerlet(0.001))
     sim.set_evaluator(FixEfield(0.0, 0.0, 0.0))
     sim.set_observer(PotentialProfile(20, 0, 20))
@@ -132,3 +146,27 @@ def test_run_requires_box(unboxed_capacitor):
 def test_constructor_rejects_invalid_bins(args):
     with pytest.raises(ValueError, match="PotentialProfile"):
         PotentialProfile(*args)
+
+
+def test_run_publishes_last_window_and_tracks_box_edits(capacitor, device):
+    # real and metal use the same charge, length and voltage units but
+    # different energy scales. The observer converts field and voltage.
+    capacitor.meta["units_style"] = "real"
+    capacitor["atoms"].insert("charge", np.array([1.0, -1.0]))
+    full = PotentialProfile(20, 0, 20)
+    left = PotentialProfile(3, 5, 8)
+    sim = MD(device=device, units="metal")
+    sim.set_integrator(VelocityVerlet(0.001))
+    sim.set_evaluator(FixEfield(0.0, 0.0, 0.0))
+    sim.set_observer(full).set_observer(left)
+    sim.run(capacitor, 0)
+    assert "potential_drop" not in capacitor.meta
+    for width in (10.0, 20.0):
+        capacitor.box = molpy.Box.ortho([width, 10.0, 20.0])
+        sim.run(capacitor, 2)
+        gap = 1.8095128179806 * 10 / width
+        assert full.potential_drop == pytest.approx(-9 * gap, abs=1e-12, rel=0)
+        assert left.field[1] == pytest.approx(gap, abs=1e-14, rel=0)
+        drop = pytest.approx(-2.5 * gap, abs=1e-12, rel=0)
+        assert left.potential_drop == drop
+        assert capacitor.meta["potential_drop"] == drop

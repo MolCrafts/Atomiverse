@@ -9,20 +9,14 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace {
 using namespace ATV::cpu::gpw;
 struct Width {
-#ifdef _OPENMP
     int saved = omp_get_max_threads();
     ~Width() { omp_set_num_threads(saved); }
     void set(int width) { omp_set_num_threads(width); }
-#else
-    void set(int) {}
-#endif
 };
 
 TEST(VdwDf, NonlocalVdwOnGridEnergyAgreesAcrossDemandAndThreadWidths) {

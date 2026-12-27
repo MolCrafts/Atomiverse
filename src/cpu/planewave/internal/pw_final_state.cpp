@@ -154,12 +154,13 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
             result.reference_spin_density_G.push_back(copy(channel));
     PWWorkspace ws, compact;
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     xc.configure_spin(method);
     VeffBuilder veff;
     // The independent recheck below rejects any band above `target`; solve
     // with the shared final-solve margin (convergence.h).
-    DavidsonSolver davidson(bands, final_band_solve_target(target),
+    DavidsonSolver davidson(bands,
+                            final_band_solve_target(target, !spin && !smear),
                             kFinalSolveSweeps);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, AccReal(0));
@@ -169,8 +170,7 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                                spin);
         xc.prepare(ws);
         veff.prepare(ws);
-        auto& orbitals =
-            spin ? prepare_band_workspace(ws, compact, mesh.gv_k) : ws;
+        auto& orbitals = prepare_band_workspace(ws, compact, mesh.gv_k);
         if (compact.fft)
             compact.wfc = std::move(ws.wfc);
         davidson.prepare(orbitals);
@@ -180,15 +180,20 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
             xc.step_spin(ws, method.xc);
         else
             xc.step(ws, method.xc);
-        FFTWBuffer<fftw_complex> residual_work(static_cast<std::size_t>(ws.nr));
+        // Fixed closed shells certify against the requested density grid.
+        // Other paths reuse the alias-free orbital grid for the scalar FFT.
+        auto& check = !spin && !smear ? ws : orbitals;
+        FFTWBuffer<fftw_complex> residual_work(
+            static_cast<std::size_t>(check.nr));
         for (int s = 0; s < ns; ++s) {
             ws.bind({grid.modes});
             if (spin)
                 ws.V_xc_G = ws.V_xc_spin_G[s];
-            // Certify against the original quadrature independently of the solve.
-            veff.step(ws);
-            if (compact.fft)
-                veff.step(ws, &compact);
+            // The orbital grid resolves every V_eff(G - G') matrix element.
+            // Reapply H independently below with the unpruned scalar FFT.
+            if (&check != &orbitals)
+                veff.step(ws);
+            veff.step(ws, &orbitals);
             for (int ik = mpi.rank; ik < nk; ik += mpi.size) {
                 FinalBandBlock block;
                 block.spin = s;
@@ -233,15 +238,15 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                     std::fill_n(block.occupations.begin(), occupied[s],
                                 spin ? 1 : 2);
                 }
-                if (compact.fft)
-                    ws.bind(mesh.point(ik));
-                std::vector<Complex> hpsi(ws.n_g);
+                check.bind(mesh.point(ik));
+                std::vector<Complex> hpsi(check.n_g);
                 for (int b = 0; b < bands; ++b) {
-                    const auto* c = orbitals.wfc.data()
-                                    + static_cast<std::size_t>(b) * ws.n_g;
-                    pw_apply_h(ws, c, hpsi.data(), residual_work.data());
+                    const auto* c =
+                        orbitals.wfc.data()
+                        + static_cast<std::size_t>(b) * orbitals.n_g;
+                    pw_apply_h(check, c, hpsi.data(), residual_work.data());
                     AccReal norm2 = 0, coefficient_norm2 = 0;
-                    for (int g = 0; g < ws.n_g; ++g) {
+                    for (int g = 0; g < orbitals.n_g; ++g) {
                         norm2 +=
                             std::norm(hpsi[g] - block.epsilon_ha[b] * c[g]);
                         coefficient_norm2 += std::norm(c[g]);

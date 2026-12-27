@@ -82,3 +82,22 @@ TEST(Widom, MuExIsNanWhenEveryInsertionOverlaps) {
     EXPECT_EQ(w.boltzmann_avg(), 0.0);
     EXPECT_TRUE(std::isnan(w.mu_ex()));
 }
+
+TEST(Widom, SampleBatchedPeriodicSitesMatchIndividualInsertions) {
+    // Four bins along each edge. Shift alternate hosts by a full period.
+    cpu::Frame host(64);
+    host.box = cpu::Box::cubic(8.0);
+    for (int i = 0; i < 64; ++i) {
+        host.span(kAtom_x)[i] = 2 * (i % 4) - 8 * (i % 2);
+        host.span(kAtom_y)[i] = 2 * (i / 4 % 4);
+        host.span(kAtom_z)[i] = 2 * (i / 16);
+    }
+    cpu::Widom batch(1., 1., 1., 2., 128, 42);
+    cpu::Widom direct(1., 1., 1., 2., 1, 42);
+    batch.sample(host);
+    for (int i = 0; i < 128; ++i)
+        direct.sample(host);
+    EXPECT_EQ(batch.n_insertions(), direct.n_insertions());
+    EXPECT_NEAR(batch.boltzmann_avg(), direct.boltzmann_avg(), 1e-14);
+    EXPECT_NEAR(batch.mu_ex(), direct.mu_ex(), 1e-14);
+}

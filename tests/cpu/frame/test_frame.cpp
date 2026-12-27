@@ -94,7 +94,7 @@ GhostContract folded(std::span<const GhostField> fields) {
 // ── Constructor: schema binding and defaults ───────────────────────────────
 
 TEST(Frame, ConstructorBindsEverySchemaColumnOnce) {
-    cpu::Frame frame(4);
+    cpu::Frame frame(16385);
     frame.reserve_topology(2, 1, 1, 6);
     std::set<std::string> keys;
     for (const auto& [key, column] : frame.block("atoms").columns()) {
@@ -122,7 +122,7 @@ TEST(Frame, ConstructorAllocatesDistinctTypeAndSpeciesColumns) {
 }
 
 TEST(Frame, ConstructorSeedsIdentityTags) {
-    constexpr int n = 100;
+    constexpr int n = 16385;
     cpu::Frame frame(n);
     for (int i = 0; i < n; ++i) {
         EXPECT_EQ(frame.span(ATV::kAtom_tag)[i], static_cast<std::int64_t>(i))
@@ -131,7 +131,7 @@ TEST(Frame, ConstructorSeedsIdentityTags) {
 }
 
 TEST(Frame, ConstructorZerosImage) {
-    constexpr int n = 100;
+    constexpr int n = 16385;
     cpu::Frame frame(n);
     for (int i = 0; i < n; ++i) {
         for (int d = 0; d < 3; ++d) {
@@ -490,6 +490,29 @@ TEST(Frame, GrowInvalidatesOutstandingSpans) {
     EXPECT_EQ(x2[0], StorageReal(1.0));
 }
 
+TEST(Frame, BuildSpecialListTraversesAcrossRootPartitions) {
+    constexpr int n = 4097;
+    cpu::Frame frame(n);
+    frame.rebuild_tag_index(0, n);
+    frame.grow_bond_per_atom(1);
+    for (int row = 0; row < n - 1; ++row)
+        frame.add_bond(row, row + 1, 0);
+    frame.build_special_list();
+
+    const auto counts = frame.span(kAtom_nspecial);
+    const auto values = frame.span(kAtom_special);
+    for (int row = 0; row < n; ++row) {
+        int slot = 0;
+        for (int depth = 1; depth <= 3; ++depth) {
+            if (row >= depth)
+                EXPECT_EQ(values(row, slot++), row - depth);
+            if (row + depth < n)
+                EXPECT_EQ(values(row, slot++), row + depth);
+            EXPECT_EQ(counts(row, depth - 1), slot);
+        }
+    }
+}
+
 TEST(Frame, AddBondInvalidatesTopologySpans) {
     cpu::Frame frame(2);
     frame.clear_tag_index();
@@ -615,10 +638,41 @@ TEST(Frame, AddBondRejectsUnknownEndpoint) {
 
 TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
     {
-        cpu::Frame frame(8);
+        cpu::Frame frame(6);
+        const std::array<TagInt, 6> tags{10, 70, 30, 40, 50, 60};
+        for (std::size_t i = 0; i < tags.size(); ++i)
+            frame.span(kAtom_tag)[i] = tags[i];
+        frame.clear_tag_index();
+        frame.rebuild_tag_index(0, 6);
+        frame.add_bond(10, 30, 0);
+        frame.add_bond(10, 70, 0);
+        frame.add_bond(30, 40, 0);
+        frame.add_bond(70, 40, 0);
+        frame.add_bond(40, 50, 0);
+        // Reciprocal records and self edges consume slots in both directions
+        // but must never duplicate a shell member or include the root.
+        frame.add_bond(50, 40, 0);
+        frame.add_bond(50, 50, 0);
+        frame.build_special_list();
+
+        const auto counts = frame.span(kAtom_nspecial);
+        const auto values = frame.span(kAtom_special);
+        EXPECT_EQ(counts(0, 0), 2);
+        EXPECT_EQ(counts(0, 1), 3);
+        ASSERT_EQ(counts(0, 2), 4);
+        for (int i = 0; i < 4; ++i)
+            EXPECT_EQ(values(0, i), tags[i + 1]);
+        EXPECT_EQ(counts(4, 2), 4);
+        EXPECT_EQ(values(4, 3), 10);
+        EXPECT_EQ(counts(5, 2), 0);
+    }
+    {
+        cpu::Frame frame(10);
+        frame.span(kAtom_tag)[9] = 19;
         frame.span(kAtom_tag)[1] = 11;
         frame.clear_tag_index();
-        frame.rebuild_tag_index(0, 8);
+        frame.rebuild_tag_index(0, 10);
+        frame.add_bond(8, 19, 0);
         // Diamond with a tail. Row 3 is reachable twice and row 6 is too far.
         frame.add_bond(0, 2, 0);
         frame.add_bond(0, 11, 0);
@@ -633,6 +687,10 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
         EXPECT_EQ(counts(0, 0), 2);
         EXPECT_EQ(counts(0, 1), 3);
         EXPECT_EQ(counts(0, 2), 4);
+        for (int shell = 0; shell < 3; ++shell)
+            EXPECT_EQ(counts(8, shell), 1);
+        EXPECT_EQ(values(8, 0), 19);
+        EXPECT_EQ(values(9, 0), 8);
         EXPECT_EQ(values(0, 0), 11);
         EXPECT_EQ(values(0, 1), 2);
         EXPECT_EQ(values(0, 2), 3);
@@ -687,6 +745,22 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
         for (int i = 0; i < 5; ++i)
             EXPECT_EQ(partners(0, i), expected[i]);
         EXPECT_EQ(counts(7, 2), 0);
+    }
+    {
+        cpu::Frame f(5);
+        f.rebuild_tag_index(0, f.nlocal());
+        f.add_bond(3, 1, 0);
+        f.add_bond(0, 3, 0);
+        f.build_special_list();
+        const auto counts = f.span(kAtom_nspecial);
+        for (int shell = 0; shell < 3; ++shell) {
+            EXPECT_EQ(counts(2, shell), 0);
+            EXPECT_EQ(counts(3, shell), 2);
+            EXPECT_EQ(counts(1, shell), shell == 0 ? 1 : 2);
+        }
+        const auto partners = f.span(kAtom_special);
+        EXPECT_EQ(partners(3, 0), 0);
+        EXPECT_EQ(partners(3, 1), 1);
     }
     {
         cpu::Frame frame(8);

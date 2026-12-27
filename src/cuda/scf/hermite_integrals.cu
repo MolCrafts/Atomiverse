@@ -7,12 +7,13 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/cub.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "cublas_dispatch.cuh"
+#include "internal/esp_fit.cuh"
 #include <algorithm>
-#include <array>
 #include <limits>
-#include <numeric>
+#include <type_traits>
 
 namespace ATV::cuda::scf::internal {
 namespace {
@@ -20,7 +21,7 @@ constexpr int threads = 128;
 constexpr int order = 4 * cpu::scf::kMaxLOrbital + 1;
 static_assert(order == 17);
 struct Shell {
-    int l, atom, count, offset, cart, ao, nc, ns;
+    int l, atom, count, offset, cart, ao, nc, ns, shape;
 };
 struct Power {
     int v[3];
@@ -44,18 +45,101 @@ __device__ int index3(int x, int y, int z) {
     return size_through(x + y + z - 1) + (y + z) * (y + z + 1) / 2 + z;
 }
 
+// Decode the two nested lower triangles without enumerating shell lists.
+__device__ void triangular(int index, int& row, int& col) {
+    row = int((sqrt(8.0 * index + 1) - 1) * 0.5);
+    col = index - row * (row + 1) / 2;
+}
+
+__device__ Tile quartet(int index) {
+    int ab, cd;
+    triangular(index, ab, cd);
+    Tile t{};
+    auto* h = t.shell;
+    triangular(ab, h[0], h[1]);
+    triangular(cd, h[2], h[3]);
+    t.multiplicity =
+        (h[0] == h[1] ? 1 : 2) * (h[2] == h[3] ? 1 : 2) * (ab == cd ? 1 : 2);
+    return t;
+}
+
+using SortKey = unsigned long long;
+__global__ void group_quartets(const Shell* shells, int count, SortKey* keys) {
+    int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= count)
+        return;
+    Tile t = quartet(index);
+    // Each shape has a representative shell number below 215.
+    SortKey key = 0;
+    int degree = 0;
+    for (int id : t.shell) {
+        key = (key << 8) | shells[id].shape;
+        degree += shells[id].l;
+    }
+    // At degree <= 3 the Cartesian product fits in a warp (at most 3^3).
+    // A signed n^4 index bounds the triangular quartet index to 29 bits.
+    keys[index] = (SortKey(degree > 3) << 63) | (key << 30) | unsigned(index);
+}
+
+constexpr int primitive_batch = 16;
+template <bool assign>
+__global__ void descriptors(Basis b, int np, int nq, const SortKey* keys,
+                            Tile* pairs, Tile* quartets, int* offsets,
+                            SortKey* ends, SortKey* packed, int* split) {
+    int index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index >= np + nq)
+        return;
+    bool pair = index < np;
+    Tile& t = pair ? pairs[index] : quartets[index - np];
+    if constexpr (!assign) {
+        if (pair) {
+            t = Tile{};
+            triangular(index / b.atoms, t.shell[0], t.shell[1]);
+            t.shell[2] = index % b.atoms;
+        } else {
+            int q = index - np;
+            if (q == 0 && (keys[q] >> 63))
+                *split = 0;
+            if (!(keys[q] >> 63) && (q + 1 == nq || (keys[q + 1] >> 63)))
+                *split = q + 1;
+            t = quartet(int(keys[q] & ((1u << 30) - 1)));
+            int size = 1;
+            SortKey primitives = 1;
+            for (int id : t.shell) {
+                size *= b.shells[id].nc;
+                primitives *= b.shells[id].count;
+            }
+            packed[q] = size;
+            ends[q] = ((size + threads - 1) / threads)
+                      * ((primitives + primitive_batch - 1) / primitive_batch);
+        }
+    }
+    for (int i = 0; i < (pair ? 3 : 4); ++i) {
+        int atom = pair && i == 2 ? t.shell[i] : b.shells[t.shell[i]].atom;
+        if constexpr (assign)
+            t.slot[i] = atomicAdd(offsets + atom, 1);
+        else
+            atomicAdd(offsets + atom + 1, 1);
+    }
+}
+
 // E excludes the common Gaussian product exponential. The two extra
 // ket powers serve the kinetic operator, the bra raise its derivative.
 using Axis = double[6][7][12];
+template <bool small = false>
 struct Recurrence {
-    Axis e[2][3];
-    double layer[2][size_through(order)], boys[order + 1];
+    using Row = std::conditional_t<small, double[5][5][6], Axis>;
+    static constexpr int degree = small ? 4 : order;
+    Row e[2][3];
+    double layer[2][size_through(degree)], boys[degree + 1];
 };
 
 struct Product {
     double p, center[3], factor;
-    __device__ Product(const Basis& b, Shell a, Shell c, int i, int j, Axis* e,
-                       bool kinetic) {
+    __device__ Product() = default;
+    template <class Row>
+    __device__ Product(const Basis& b, Shell a, Shell c, int i, int j, Row* e,
+                       int raise_a, int raise_c) {
         double x = b.alpha[i], y = b.alpha[j];
         p = x + y;
         double r2 = 0;
@@ -65,7 +149,7 @@ struct Product {
             r2 += (A - B) * (A - B);
         }
         factor = b.coeff[i] * b.coeff[j] * exp(-x * y * r2 / p);
-        int ni = a.l + 2, nj = c.l + (kinetic ? 3 : 2);
+        int ni = a.l + 1 + raise_a, nj = c.l + 1 + raise_c;
         for (int t = threadIdx.x; t < 3 * ni * nj; t += blockDim.x) {
             int d = t / (ni * nj), u = t / nj % ni, v = t % nj;
             double* row = e[d][u][v];
@@ -88,8 +172,10 @@ struct Product {
 
 // Roll the Boys order down. Within one layer all Cartesian triples
 // depend exclusively on the preceding layer.
-__device__ const double* coulomb(Recurrence& r, const Power* triples, int l,
-                                 double rho, const double* p, const double* q) {
+template <bool small>
+__device__ const double* coulomb(Recurrence<small>& r, const Power* triples,
+                                 int l, double rho, const double* p,
+                                 const double* q) {
     double delta[3], rr = 0;
     for (int d = 0; d < 3; d++) {
         delta[d] = p[d] - q[d];
@@ -129,7 +215,8 @@ __device__ const double* coulomb(Recurrence& r, const Power* triples, int l,
 struct HermitePair {
     const double* e[3];
     int end[3];
-    __device__ HermitePair(const Axis* axes, Power a, Power b) {
+    template <class Row>
+    __device__ HermitePair(const Row* axes, Power a, Power b) {
         for (int d = 0; d < 3; d++) {
             e[d] = axes[d][a.v[d]][b.v[d]];
             end[d] = a.v[d] + b.v[d];
@@ -152,7 +239,8 @@ struct HermitePair {
     }
 };
 
-__device__ double eri(const Recurrence& rec, const Power* a) {
+template <bool small>
+__device__ double eri(const Recurrence<small>& rec, const Power* a) {
     HermitePair ab(rec.e[0], a[0], a[1]), cd(rec.e[1], a[2], a[3]);
     double value = 0;
     for (int x = 0; x <= cd.end[0]; x++)
@@ -164,6 +252,70 @@ __device__ double eri(const Recurrence& rec, const Power* a) {
                              * ab.sum(rec.layer[0], x, y, z);
             }
     return value;
+}
+
+// Fold the ket sign into the ordinary coefficients. A center derivative
+// changes just one axis, so its other two contractions serve every center.
+template <bool small>
+__device__ void eri_gradient(const Recurrence<small>& rec, const Power* a,
+                             const Shell* sh, const double* alpha,
+                             double weight, double g[3][3]) {
+    HermitePair ab(rec.e[0], a[0], a[1]), cd(rec.e[1], a[2], a[3]);
+    double coeff[3][Recurrence<small>::degree];
+    int end[3];
+#pragma unroll
+    for (int d = 0; d < 3; ++d) {
+        end[d] = ab.end[d] + cd.end[d];
+        for (int t = 0; t <= end[d]; ++t) {
+            double c = 0;
+            for (int j = max(0, t - ab.end[d]); j <= min(t, cd.end[d]); ++j)
+                c += ab.e[d][t - j] * (j & 1 ? -cd.e[d][j] : cd.e[d][j]);
+            coeff[d][t] = c;
+        }
+    }
+#pragma unroll
+    for (int d = 0; d < 3; ++d) {
+        int u = (d + 1) % 3, v = (d + 2) % 3;
+        double projected[Recurrence<small>::degree + 1];
+        for (int t = 0; t <= end[d] + 1; ++t) {
+            double sum = 0;
+            for (int i = 0; i <= end[u]; ++i) {
+                double line = 0;
+                for (int j = 0; j <= end[v]; ++j) {
+                    int k = d == 0   ? index3(t, i, j)
+                            : d == 1 ? index3(j, t, i)
+                                     : index3(i, j, t);
+                    line += coeff[v][j] * rec.layer[0][k];
+                }
+                sum += coeff[u][i] * line;
+            }
+            projected[t] = sum;
+        }
+#pragma unroll
+        for (int h = 0; h < 3; ++h) {
+            if (sh[h].atom == sh[3].atom)
+                continue;
+            const auto& axes_pair = rec.e[h / 2][d];
+            int power = a[h].v[d], other = a[h ^ 1].v[d];
+            auto row = [&](int l) {
+                return h & 1 ? axes_pair[other][l] : axes_pair[l][other];
+            };
+            const auto& opposite = h == 2 ? ab : cd;
+            double grad = 0;
+            for (int i = 0; i <= power + other + 1; ++i) {
+                double c = 2 * alpha[h] * row(power + 1)[i];
+                if (power && i < power + other)
+                    c -= power * row(power - 1)[i];
+                double line = 0;
+                for (int j = 0; j <= opposite.end[d]; ++j) {
+                    double term = opposite.e[d][j] * projected[i + j];
+                    line += ((h == 2 ? i : j) & 1) ? -term : term;
+                }
+                grad += c * line;
+            }
+            g[h][d] += weight * grad;
+        }
+    }
 }
 
 struct FreeElectron {
@@ -188,30 +340,42 @@ __device__ FreeElectron free_electron(const Axis* e, Power a, Power b,
 using Reduce = cub::BlockReduce<double, threads>;
 // Slots for a tile are unique, sorted by original center at build.
 // The operator (or fourth ERI center) moves with its nucleus.
-template <int N>
-__device__ void publish(const Tile& tile, double (&g)[N][3], double* partial,
-                        int stride, Reduce::TempStorage& tmp) {
+template <int width = threads, int N>
+__device__ void
+publish(const Tile& tile, double (&g)[N][3], double* partial, int stride,
+        typename cub::BlockReduce<double, width>::TempStorage& tmp) {
     for (int d = 0; d < 3; d++) {
         double last = 0;
         for (int i = 0; i < N; i++) {
-            double sum = Reduce(tmp).Sum(g[i][d]);
+            double sum = cub::BlockReduce<double, width>(tmp).Sum(g[i][d]);
             if (threadIdx.x == 0) {
-                partial[HermiteIntegrals::derivative_index(d, stride,
-                                                           tile.slot[i])] = sum;
+                double* dst = partial
+                              + HermiteIntegrals::derivative_index(
+                                  d, stride, tile.slot[i]);
+                if constexpr (N == 3)
+                    atomicAdd(dst, sum);
+                else
+                    *dst = sum;
                 last -= sum;
             }
             __syncthreads();
         }
-        if (threadIdx.x == 0)
-            partial[HermiteIntegrals::derivative_index(d, stride,
-                                                       tile.slot[N])] = last;
+        if (threadIdx.x == 0) {
+            double* dst =
+                partial
+                + HermiteIntegrals::derivative_index(d, stride, tile.slot[N]);
+            if constexpr (N == 3)
+                atomicAdd(dst, last);
+            else
+                *dst = last;
+        }
     }
 }
 
 template <bool derivative>
 __global__ void pairs(Basis b, const Tile* tiles, double* s, double* t,
                       double* v, double* partial, int stride) {
-    __shared__ Recurrence rec;
+    __shared__ Recurrence<> rec;
     __shared__ Reduce::TempStorage tmp;
     Tile tile = tiles[derivative ? blockIdx.x : blockIdx.x * b.atoms];
     Shell a = b.shells[tile.shell[0]], c = b.shells[tile.shell[1]];
@@ -219,7 +383,7 @@ __global__ void pairs(Basis b, const Tile* tiles, double* s, double* t,
     double g[2][3] = {};
     for (int i = a.offset; i < a.offset + a.count; i++)
         for (int j = c.offset; j < c.offset + c.count; j++) {
-            Product ab(b, a, c, i, j, rec.e[0], true);
+            Product ab(b, a, c, i, j, rec.e[0], derivative, 2);
             double pref = ab.factor * pow(M_PI / ab.p, 1.5);
             for (int atom = first; atom < (derivative ? first + 1 : b.atoms);
                  atom++) {
@@ -342,13 +506,30 @@ __device__ void scatter(Basis b, const Tile& tile, const Shell* sh, int size,
     }
 }
 
-template <bool derivative>
-__global__ void quartets(Basis b, const Tile* tiles, int count, double* eri_out,
-                         double* scratch, int capacity, double* partial,
-                         int stride) {
-    __shared__ Recurrence rec;
-    __shared__ Reduce::TempStorage tmp;
-    for (int task = blockIdx.x; task < count; task += gridDim.x) {
+template <bool derivative, bool small>
+__global__ void quartets(Basis b, const Tile* tiles, int count,
+                         const SortKey* ends, const SortKey* packed,
+                         const int* split, double* partial, int stride) {
+    constexpr int width = small ? 32 : threads;
+    __shared__ Recurrence<small> rec;
+    __shared__ typename cub::BlockReduce<double, width>::TempStorage tmp;
+    int begin = small ? 0 : *split;
+    int limit_task = small ? *split : count;
+    if (begin == limit_task)
+        return;
+    SortKey tasks = ends[limit_task - 1];
+    SortKey offset = begin ? ends[begin - 1] : 0;
+    for (SortKey batch = offset + blockIdx.x; batch < tasks;
+         batch += gridDim.x) {
+        int task = begin, end = limit_task;
+        while (task < end) {
+            int mid = task + (end - task) / 2;
+            if (ends[mid] <= batch)
+                task = mid + 1;
+            else
+                end = mid;
+        }
+        SortKey local = batch - (task ? ends[task - 1] : 0);
         Tile tile = tiles[task];
         Shell sh[4];
         int l = derivative, size = 1;
@@ -361,78 +542,105 @@ __global__ void quartets(Basis b, const Tile* tiles, int count, double* eri_out,
         if constexpr (derivative) {
             if (sh[0].atom == sh[1].atom && sh[0].atom == sh[2].atom
                 && sh[0].atom == sh[3].atom) {
-                if (threadIdx.x < 12)
-                    partial[HermiteIntegrals::derivative_index(
-                        threadIdx.x / 4, stride, tile.slot[threadIdx.x % 4])] =
-                        0;
                 continue;
             }
         }
-        double* buf =
-            derivative ? nullptr : scratch + 2 * capacity * blockIdx.x;
-        if constexpr (!derivative)
-            for (int k = threadIdx.x; k < size; k += blockDim.x)
-                buf[k] = 0;
+        double value = 0;
         double g[3][3] = {};
-        for (int i = sh[0].offset; i < sh[0].offset + sh[0].count; i++)
-            for (int j = sh[1].offset; j < sh[1].offset + sh[1].count; j++) {
-                Product ab(b, sh[0], sh[1], i, j, rec.e[0], false);
-                for (int m = sh[2].offset; m < sh[2].offset + sh[2].count; m++)
-                    for (int n = sh[3].offset; n < sh[3].offset + sh[3].count;
-                         n++) {
-                        Product cd(b, sh[2], sh[3], m, n, rec.e[1], false);
-                        double pq = ab.p * cd.p, sum = ab.p + cd.p;
-                        coulomb(rec, b.simplex, l, pq / sum, ab.center,
-                                cd.center);
-                        double pref = 2 * M_PI * M_PI * sqrt(M_PI / sum)
-                                      * ab.factor * cd.factor / pq;
-                        for (int k = threadIdx.x; k < size; k += blockDim.x) {
-                            Power a[4];
-                            int ix[4], rem = k;
-                            for (int h = 0; h < 4; h++) {
-                                ix[h] = sh[h].cart + rem % sh[h].nc;
-                                a[h] = b.powers[ix[h]];
-                                rem /= sh[h].nc;
-                            }
-                            if constexpr (!derivative) {
-                                buf[k] += pref * eri(rec, a);
-                            } else {
-                                // Average exchange over both ket orders before
-                                // multiplying by the shell orbit size.
-                                auto P = [&](int u, int v) {
-                                    return b.p[ix[u] + ix[v] * b.nc];
-                                };
-                                double weight =
-                                    0.5 * tile.multiplicity * pref
-                                    * (P(0, 1) * P(2, 3)
-                                       - 0.25
-                                             * (P(0, 2) * P(1, 3)
-                                                + P(0, 3) * P(1, 2)));
-                                if (weight == 0)
-                                    continue;
-                                int prim[3] = {i, j, m};
-                                for (int h = 0; h < 3; h++)
-                                    for (int d = 0; d < 3; d++) {
-                                        int& power = a[h].v[d];
-                                        int old = power++;
-                                        double grad =
-                                            2 * b.alpha[prim[h]] * eri(rec, a);
-                                        if (old) {
-                                            power = old - 1;
-                                            grad -= old * eri(rec, a);
-                                        }
-                                        power = old;
-                                        g[h][d] += weight * grad;
-                                    }
-                            }
-                        }
-                        __syncthreads();
-                    }
+        const int chunks = (size + width - 1) / width;
+        const int start = int(local % chunks) * width;
+        const int stop = min(size, start + width);
+        const SortKey first = (local / chunks) * primitive_batch;
+        const SortKey primitives =
+            SortKey(sh[0].count) * sh[1].count * sh[2].count * sh[3].count;
+        const SortKey limit = primitives < first + primitive_batch
+                                  ? primitives
+                                  : first + primitive_batch;
+        // Decode the start once, then advance the four primitive indices
+        // together instead of dividing for every primitive.
+        SortKey q = first;
+        int n = sh[3].offset + q % sh[3].count;
+        q /= sh[3].count;
+        int m = sh[2].offset + q % sh[2].count;
+        q /= sh[2].count;
+        int j = sh[1].offset + q % sh[1].count;
+        int i = sh[0].offset + q / sh[1].count;
+        // The ket varies fastest. Keep the bra expansion in shared memory
+        // until the ket wraps, including batches starting inside a ket.
+        Product ab;
+        for (SortKey p = first; p < limit; ++p) {
+            if (p == first || (m == sh[2].offset && n == sh[3].offset))
+                ab = Product(b, sh[0], sh[1], i, j, rec.e[0], derivative,
+                             derivative);
+            Product cd(b, sh[2], sh[3], m, n, rec.e[1], derivative, 0);
+            double pq = ab.p * cd.p, sum = ab.p + cd.p;
+            coulomb(rec, b.simplex, l, pq / sum, ab.center, cd.center);
+            double pref =
+                2 * M_PI * M_PI * sqrt(M_PI / sum) * ab.factor * cd.factor / pq;
+            for (int k = start + threadIdx.x; k < stop; k += blockDim.x) {
+                Power a[4];
+                int ix[4], rem = k;
+                for (int h = 0; h < 4; h++) {
+                    ix[h] = sh[h].cart + rem % sh[h].nc;
+                    a[h] = b.powers[ix[h]];
+                    rem /= sh[h].nc;
+                }
+                if constexpr (!derivative) {
+                    value += pref * eri(rec, a);
+                } else {
+                    // Average exchange over both ket orders before
+                    // multiplying by the shell orbit size.
+                    auto P = [&](int u, int v) {
+                        return b.p[ix[u] + ix[v] * b.nc];
+                    };
+                    double weight =
+                        0.5 * tile.multiplicity * pref
+                        * (P(0, 1) * P(2, 3)
+                           - 0.25 * (P(0, 2) * P(1, 3) + P(0, 3) * P(1, 2)));
+                    if (weight == 0)
+                        continue;
+                    double alpha[] = {b.alpha[i], b.alpha[j], b.alpha[m]};
+                    eri_gradient(rec, a, sh, alpha, weight, g);
+                }
             }
+            __syncthreads();
+            if (++n == sh[3].offset + sh[3].count) {
+                n = sh[3].offset;
+                if (++m == sh[2].offset + sh[2].count) {
+                    m = sh[2].offset;
+                    if (++j == sh[1].offset + sh[1].count) {
+                        j = sh[1].offset;
+                        ++i;
+                    }
+                }
+            }
+        }
         if constexpr (derivative)
-            publish(tile, g, partial, stride, tmp);
-        else
-            scatter(b, tile, sh, size, buf, buf + capacity, eri_out);
+            publish<width>(tile, g, partial, stride, tmp);
+        else if (start + threadIdx.x < stop) {
+            auto* dst =
+                partial + (task ? packed[task - 1] : 0) + start + threadIdx.x;
+            if (primitives <= primitive_batch)
+                *dst = value;
+            else
+                atomicAdd(dst, value);
+        }
+        __syncthreads();
+    }
+}
+
+// A shell transform needs every Cartesian tuple in the contracted tile.
+__global__ void unpack(Basis b, const Tile* tiles, int count,
+                       const SortKey* packed, double* values, double* scratch,
+                       int capacity, double* output) {
+    for (int task = blockIdx.x; task < count; task += gridDim.x) {
+        Tile tile = tiles[task];
+        Shell sh[4];
+        for (int h = 0; h < 4; h++)
+            sh[h] = b.shells[tile.shell[h]];
+        SortKey offset = task ? packed[task - 1] : 0;
+        scatter(b, tile, sh, int(packed[task] - offset), values + offset,
+                scratch + capacity * blockIdx.x, output);
         __syncthreads();
     }
 }
@@ -471,16 +679,10 @@ void transform(cublasHandle_t handle, Basis b, double* temp, const double* src,
 }
 } // namespace
 
-struct HermiteIntegrals::Storage {
-    Basis b{};
-    cublasHandle_t handle{};
-    Tile *pair, *quartet;
-    int np, nq, capacity, blocks, stride, *offsets;
-    double *scratch, *temp, *partial;
-    void* reduction = nullptr;
-    size_t bytes = 0;
+namespace {
+struct TileStorage {
     std::vector<void*> allocations;
-    ~Storage() {
+    ~TileStorage() {
         for (auto ptr : allocations)
             cudaFree(ptr);
     }
@@ -496,6 +698,26 @@ struct HermiteIntegrals::Storage {
         allocate(ptr, v.size());
         ATV_CUDA_CHECK(cudaMemcpyAsync(ptr, v.data(), v.size() * sizeof(T),
                                        cudaMemcpyHostToDevice, stream));
+    }
+};
+
+} // namespace
+struct HermiteIntegrals::Storage : TileStorage {
+    Basis b{};
+    cublasHandle_t handle{};
+    Tile *pair, *quartet;
+    SortKey *ends, *packed;
+    int* split;
+    int np, nq, capacity, blocks, stride, *offsets;
+    double *scratch, *temp, *partial;
+    void* reduction = nullptr;
+    size_t bytes = 0;
+    template <bool derivative>
+    void evaluate_quartets(cudaStream_t stream) const {
+        quartets<derivative, true><<<4096, 32, 0, stream>>>(
+            b, quartet, nq, ends, packed, split, partial, stride);
+        quartets<derivative, false><<<4096, threads, 0, stream>>>(
+            b, quartet, nq, ends, packed, split, partial, stride);
     }
 };
 
@@ -530,7 +752,14 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
     for (int i = 0; i < ws.n_shells; i++) {
         int l = angular[i], nc = cpu::scf::n_cart_of(l),
             ns = spherical ? 2 * l + 1 : nc;
-        shells.push_back({l, atoms[i], count[i], offset[i], b.nc, ao, nc, ns});
+        int shape = i;
+        for (const auto& h : shells)
+            if (h.l == l && h.count == count[i]) {
+                shape = h.shape;
+                break;
+            }
+        shells.push_back(
+            {l, atoms[i], count[i], offset[i], b.nc, ao, nc, ns, shape});
         // Each degree in the simplex already follows the AO ordering.
         const auto first = triples.begin() + size_through(l - 1);
         powers.insert(powers.end(), first, first + nc);
@@ -543,62 +772,70 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
     s.upload(b.shells, shells, stream);
     s.upload(b.powers, powers, stream);
     s.upload(b.simplex, triples, stream);
-    std::vector<Tile> pair, quartet;
     size_t pairs_count = size_t(ws.n_shells) * (ws.n_shells + 1) / 2;
     size_t total = pairs_count * (pairs_count + 1) / 2;
     size_t slots = 3 * pairs_count * b.atoms + 4 * total;
     if (slots > std::numeric_limits<int>::max())
         throw std::overflow_error(
             "RHF derivative offsets for one axis exceed signed int");
-    quartet.reserve(total);
-    for (int i = 0; i < ws.n_shells; i++)
-        for (int j = 0; j <= i; j++) {
-            for (int atom = 0; atom < b.atoms; atom++)
-                pair.push_back({{i, j, atom}});
-            for (int k = 0; k <= i; k++)
-                for (int l = 0; l <= (i == k ? j : k); l++) {
-                    int mult = (i == j ? 1 : 2) * (k == l ? 1 : 2)
-                               * (i == k && j == l ? 1 : 2);
-                    quartet.push_back({{i, j, k, l}, {}, mult});
-                }
-        }
-    auto shape = [&](const Tile& t) {
-        std::array<int, 8> key{};
-        for (int i = 0; i < 4; i++) {
-            auto& h = shells[t.shell[i]];
-            key[i] = h.l;
-            key[i + 4] = h.count;
-        }
-        return key;
-    };
-    std::stable_sort(
-        quartet.begin(), quartet.end(),
-        [&](const Tile& a, const Tile& c) { return shape(a) < shape(c); });
-    std::vector<int> offsets(b.atoms + 1);
-    for (auto& t : pair)
-        for (int i = 0; i < 3; i++)
-            ++offsets[1 + (i == 2 ? t.shell[i] : atoms[t.shell[i]])];
-    for (auto& t : quartet)
-        for (int id : t.shell)
-            ++offsets[1 + atoms[id]];
-    std::partial_sum(offsets.begin(), offsets.end(), offsets.begin());
-    auto next = offsets;
-    for (auto& t : pair)
-        for (int i = 0; i < 3; i++)
-            t.slot[i] = next[i == 2 ? t.shell[i] : atoms[t.shell[i]]]++;
-    for (auto& t : quartet)
-        for (int i = 0; i < 4; i++)
-            t.slot[i] = next[atoms[t.shell[i]]]++;
-    s.stride = offsets.back();
-    s.np = pair.size();
-    s.nq = quartet.size();
-    s.upload(s.pair, pair, stream);
-    s.upload(s.quartet, quartet, stream);
-    s.upload(s.offsets, offsets, stream);
+    s.stride = slots;
+    s.np = pairs_count * b.atoms;
+    s.nq = total;
+    s.allocate(s.pair, s.np);
+    s.allocate(s.quartet, s.nq);
+    s.allocate(s.offsets, b.atoms + 1);
+    s.allocate(s.ends, s.nq);
+    int* next;
+    s.allocate(next, b.atoms + 1);
+    SortKey *keys, *sorted;
+    s.allocate(keys, total);
+    s.packed = keys;
+    s.allocate(s.split, 1);
+    s.allocate(sorted, total);
+    size_t sort_bytes = 0, atom_bytes = 0, batch_bytes = 0;
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortKeys(
+        nullptr, sort_bytes, keys, sorted, s.nq, 30, 64, stream));
+    ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(
+        nullptr, atom_bytes, s.offsets, s.offsets, b.atoms + 1, stream));
+    ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(nullptr, batch_bytes, s.ends,
+                                                 s.ends, s.nq, stream));
+    unsigned char* workspace;
+    s.allocate(workspace, std::max({sort_bytes, atom_bytes, batch_bytes}));
+    group_quartets<<<grid_size(s.nq, threads), threads, 0, stream>>>(
+        b.shells, s.nq, keys);
+    ATV_CUDA_CHECK(cub::DeviceRadixSort::SortKeys(
+        workspace, sort_bytes, keys, sorted, s.nq, 30, 64, stream));
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(s.offsets, 0, (b.atoms + 1) * sizeof(int), stream));
+    int blocks = grid_size(s.np + s.nq, threads);
+    descriptors<false><<<blocks, threads, 0, stream>>>(
+        b, s.np, s.nq, sorted, s.pair, s.quartet, s.offsets, s.ends, s.packed,
+        s.split);
+    ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(
+        workspace, atom_bytes, s.offsets, s.offsets, b.atoms + 1, stream));
+    ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(workspace, batch_bytes, s.ends,
+                                                 s.ends, s.nq, stream));
+    ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(
+        workspace, batch_bytes, s.packed, s.packed, s.nq, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(next, s.offsets, b.atoms * sizeof(int),
+                                   cudaMemcpyDeviceToDevice, stream));
+    descriptors<true><<<blocks, threads, 0, stream>>>(
+        b, s.np, s.nq, sorted, s.pair, s.quartet, next, s.ends, s.packed,
+        s.split);
     s.capacity = max_nc * max_nc * max_nc * max_nc;
     s.blocks = std::min(512, s.nq);
-    s.allocate(s.scratch, size_t(2) * s.capacity * s.blocks);
-    s.allocate(s.partial, 3 * slots);
+    s.allocate(s.scratch, spherical ? size_t(s.capacity) * s.blocks : 1);
+    // Sum shell-pair products, then their lower triangle including diagonal.
+    size_t squares = 0, fourths = 0;
+    for (const auto& h : shells) {
+        size_t square = h.nc * h.nc;
+        squares += square;
+        fourths += square * square;
+    }
+    size_t pair_entries = (size_t(b.nc) * b.nc + squares) / 2;
+    size_t packed_entries =
+        (pair_entries * pair_entries + (squares * squares + fourths) / 2) / 2;
+    s.allocate(s.partial, std::max(3 * slots, packed_entries));
     ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(
         nullptr, s.bytes, s.partial, ws.d_gradient, b.atoms, s.offsets,
         s.offsets + 1, stream));
@@ -641,8 +878,12 @@ void HermiteIntegrals::build(SCFWorkspace& ws, const std::vector<int>& angular,
                                            nn * sizeof(double),
                                            cudaMemcpyDeviceToDevice, stream));
     }
-    quartets<false><<<s.blocks, threads, 0, stream>>>(
-        b, s.quartet, s.nq, ws.ERI, s.scratch, s.capacity, nullptr, 0);
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(s.partial, 0, packed_entries * sizeof(double), stream));
+    s.evaluate_quartets<false>(stream);
+    unpack<<<s.blocks, threads, 0, stream>>>(
+        b, s.quartet, s.nq, s.packed, s.partial, s.scratch,
+        spherical ? s.capacity : 0, ws.ERI);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -654,10 +895,11 @@ void HermiteIntegrals::forces(const SCFWorkspace& ws,
         transform(s.handle, b, s.temp, ws.P, b.p, true);
         transform(s.handle, b, s.temp, ws.d_W, b.w, true);
     }
+    ATV_CUDA_CHECK(cudaMemsetAsync(s.partial, 0,
+                                   3ull * s.stride * sizeof(double), stream));
     pairs<true><<<s.np, threads, 0, stream>>>(b, s.pair, nullptr, nullptr,
                                               nullptr, s.partial, s.stride);
-    quartets<true><<<std::min(4096, s.nq), threads, 0, stream>>>(
-        b, s.quartet, s.nq, ws.ERI, s.scratch, s.capacity, s.partial, s.stride);
+    s.evaluate_quartets<true>(stream);
     ATV_CUDA_CHECK(cudaGetLastError());
     for (int d = 0; d < 3; d++)
         ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(
@@ -666,5 +908,232 @@ void HermiteIntegrals::forces(const SCFWorkspace& ws,
             stream));
     finish<<<b.atoms, 3, 0, stream>>>(b, ws.d_gradient);
     ATV_CUDA_CHECK(cudaGetLastError());
+}
+
+// One Cartesian shell product, independent of the sampling grid.
+struct EspPrimitive {
+    Shell a, b;
+    int i, j;
+};
+
+namespace {
+constexpr int pair_tile = 16;
+
+__global__ void esp_shells(SCFWorkspace w, Shell* shells) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= w.n_cart || w.d_ao_cart[i])
+        return;
+    int s = w.d_ao_shell[i], l = w.d_shell_L[s];
+    shells[s] = {l,
+                 w.d_shell_atom[s],
+                 w.d_nprim ? w.d_nprim[s] : w.n_prim,
+                 w.d_prim_off ? w.d_prim_off[s] : s * w.n_prim,
+                 i,
+                 0,
+                 (l + 1) * (l + 2) / 2,
+                 0};
+}
+
+// Count first, then scatter directly into angular groups. No host pair list.
+__global__ void esp_groups(const Shell* shells, int n, int* counters,
+                           EspPrimitive* pairs) {
+    int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= n)
+        return;
+    int i = int((sqrt(8. * k + 1) - 1) * .5);
+    Shell a = shells[i], b = shells[k - i * (i + 1) / 2];
+    int first = atomicAdd(counters + a.l + b.l, a.count * b.count);
+    if (pairs)
+        for (int p = 0; p < a.count; ++p)
+            for (int q = 0; q < b.count; ++q)
+                pairs[first + p * b.count + q] = {a, b, a.offset + p,
+                                                  b.offset + q};
+}
+
+__device__ Power esp_power(int l, int component) {
+    int yz = int((sqrt(8. * component + 1) - 1) * .5);
+    int z = component - yz * (yz + 1) / 2;
+    return {l - yz, yz - z, z};
+}
+
+__global__ void contract_esp(Basis basis, const EspPrimitive* pairs,
+                             double* data, int width) {
+    __shared__ Axis axes[3];
+    auto pair = pairs[blockIdx.x];
+    Shell a = pair.a, b = pair.b;
+    Product product(basis, a, b, pair.i, pair.j, axes, 0, 0);
+    double* row = data + size_t(blockIdx.x) * width;
+    if (threadIdx.x == 0) {
+        row[0] = product.p;
+        for (int d = 0; d < 3; ++d)
+            row[d + 1] = product.center[d];
+    }
+    for (int i = threadIdx.x + 4; i < width; i += blockDim.x)
+        row[i] = 0;
+    __syncthreads();
+    for (int k = threadIdx.x; k < a.nc * b.nc; k += blockDim.x) {
+        int i = k / b.nc, j = k % b.nc;
+        int r = a.cart + i, c = b.cart + j;
+        if (r < c)
+            continue;
+        double w = (basis.p[r + c * basis.nc]
+                    + (r == c ? 0 : basis.p[c + r * basis.nc]))
+                   * product.factor * (2 * units::pi / product.p);
+        HermitePair h(axes, esp_power(a.l, i), esp_power(b.l, j));
+        for (int x = 0; x <= h.end[0]; ++x)
+            for (int y = 0; y <= h.end[1]; ++y)
+                for (int z = 0; z <= h.end[2]; ++z)
+                    atomicAdd(row + 4 + index3(x, y, z),
+                              w * h.e[0][x] * h.e[1][y] * h.e[2][z]);
+    }
+}
+
+// Descending total degree permits an in-place Boys layer. Each source
+// has lower degree and therefore still belongs to the previous layer.
+template <int L>
+__device__ double evaluate_esp(const double* row, const double* point) {
+    double p = row[0], x = row[1] - point[0], y = row[2] - point[1],
+           z = row[3] - point[2];
+    double f[L + 1], r[size_through(L)];
+    boys_sequence(L, p * (x * x + y * y + z * z), f);
+    double scale = 1;
+    for (int m = 0; m <= L; m++) {
+        f[m] *= scale;
+        scale *= -2 * p;
+    }
+    r[0] = f[L];
+    for (int m = L - 1; m >= 0; --m) {
+        for (int l = L - m; l > 0; --l)
+            for (int i = l; i >= 0; --i)
+                for (int j = l - i; j >= 0; --j) {
+                    int k = l - i - j;
+                    int t = i ? i : j ? j : k;
+                    double d = i ? x : j ? y : z;
+                    int a = i > 0, b = !i && j, c = !i && !j;
+                    double v = d * r[index3(i - a, j - b, k - c)];
+                    if (t > 1)
+                        v += (t - 1)
+                             * r[index3(i - 2 * a, j - 2 * b, k - 2 * c)];
+                    r[index3(i, j, k)] = v;
+                }
+        r[0] = f[m];
+    }
+    double val = 0;
+    for (int i = 0; i < size_through(L); ++i)
+        val += row[4 + i] * r[i];
+    return val;
+}
+
+template <int L>
+__global__ void esp_tiles(const double* data, int count, const double* probes,
+                          int n, double* partial, int stride) {
+    constexpr int width = 4 + size_through(L);
+    __shared__ double tile[pair_tile * width];
+    int first = blockIdx.y * pair_tile, live = min(pair_tile, count - first);
+    for (int i = threadIdx.x; i < live * width; i += blockDim.x)
+        tile[i] = data[size_t(first) * width + i];
+    __syncthreads();
+    int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= n)
+        return;
+    double v = 0;
+    for (int i = 0; i < live; ++i)
+        v += evaluate_esp<L>(tile + i * width, probes + 3ull * k);
+    partial[size_t(k) * stride + blockIdx.y] = v;
+}
+__global__ void esp_segments(int* offsets, int n, int stride) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i <= n)
+        offsets[i] = i * stride;
+}
+} // namespace
+
+void EspFit::prepare_pairs(const SCFWorkspace& w) {
+    int n = w.n_shells * (w.n_shells + 1) / 2;
+    // Scratch lives only until the grouped primitive list is complete.
+    TileStorage scratch;
+    Shell* shells;
+    int* counters;
+    scratch.allocate(shells, w.n_shells);
+    scratch.allocate(counters, 9);
+    ATV_CUDA_CHECK(cudaMemsetAsync(counters, 0, sizeof(counts_), stream_));
+    esp_shells<<<(w.n_cart + threads - 1) / threads, threads, 0, stream_>>>(
+        w, shells);
+    esp_groups<<<(n + threads - 1) / threads, threads, 0, stream_>>>(
+        shells, n, counters, nullptr);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(counts_, counters, sizeof(counts_),
+                                   cudaMemcpyDeviceToHost, stream_));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
+    int starts[9], total = 0;
+    size_t words = 0;
+    for (int l = 0; l < 9; ++l) {
+        starts[l] = total;
+        total += counts_[l];
+        words += size_t(counts_[l]) * (4 + size_through(l));
+        stride_ += (counts_[l] + pair_tile - 1) / pair_tile;
+    }
+    ATV_CUDA_CHECK(device_malloc(&pairs_, sizeof(EspPrimitive) * total));
+    ATV_CUDA_CHECK(device_malloc(&descriptors_, sizeof(double) * words));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(counters, starts, sizeof(starts),
+                                   cudaMemcpyHostToDevice, stream_));
+    esp_groups<<<(n + threads - 1) / threads, threads, 0, stream_>>>(
+        shells, n, counters, pairs_);
+    batch_ = std::min(points_, std::max(1, (1 << 23) / stride_));
+    ATV_CUDA_CHECK(device_malloc(&partial_, sizeof(double) * batch_ * stride_));
+    ATV_CUDA_CHECK(device_malloc(&offsets_, sizeof(int) * (batch_ + 1)));
+    esp_segments<<<batch_ / threads + 1, threads, 0, stream_>>>(
+        offsets_, batch_, stride_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(nullptr, bytes_, partial_,
+                                                   potential_, batch_, offsets_,
+                                                   offsets_ + 1, stream_));
+    ATV_CUDA_CHECK(device_malloc(&reduction_, bytes_));
+}
+
+const double* EspFit::electronic_potential(const SCFWorkspace& w,
+                                           double* density) {
+    Basis b{};
+    b.alpha = w.d_shell_alpha;
+    b.coeff = w.d_shell_coeff;
+    b.pos = w.d_atom_pos;
+    b.nc = w.n_cart;
+    b.p = density;
+    auto pairs = pairs_;
+    auto data = descriptors_;
+    for (int l = 0; l < 9; ++l) {
+        int count = counts_[l], width = 4 + size_through(l);
+        if (!count)
+            continue;
+        contract_esp<<<count, threads, 0, stream_>>>(b, pairs, data, width);
+        pairs += count;
+        data += size_t(width) * count;
+    }
+    for (int start = 0; start < points_;) {
+        int n = std::min(batch_, points_ - start);
+        data = descriptors_;
+        auto partial = partial_;
+        auto group = [&]<int L>() {
+            int count = counts_[L];
+            for (int first = 0; first < count;) {
+                int live = std::min(count - first, 65535 * pair_tile);
+                int tiles = (live + pair_tile - 1) / pair_tile;
+                esp_tiles<L><<<dim3((n + threads - 1) / threads, tiles),
+                               threads, 0, stream_>>>(
+                    data, live, grid_d_ + 3ull * start, n, partial, stride_);
+                data += size_t(live) * (4 + size_through(L));
+                partial += tiles;
+                first += live;
+            }
+        };
+        [&]<size_t... L>(std::index_sequence<L...>) {
+            (group.template operator()<L>(), ...);
+        }(std::make_index_sequence<9>{});
+        ATV_CUDA_CHECK(cudaGetLastError());
+        ATV_CUDA_CHECK(cub::DeviceSegmentedReduce::Sum(
+            reduction_, bytes_, partial_, potential_ + start, n, offsets_,
+            offsets_ + 1, stream_));
+        start += n;
+    }
+    return potential_;
 }
 } // namespace ATV::cuda::scf::internal

@@ -1,6 +1,6 @@
 chapter = "molecular-dynamics.md"
 label = "Cartesian finite-difference Hessian"
-scope = "Harmonic bonds in metal units, central displacements of 0.001 Å."
+scope = "Metal units, 0.001 Å displacements. Harmonic bonds and angles, unshifted LJ, mixed exclusions and periodic Ewald."
 rows = []
 cpu = "implemented"
 cuda = "implemented"

@@ -17,11 +17,13 @@
 /// No public `*Config` bag; order is a constructor argument.
 #pragma once
 
-#include <deque>
 #include <vector>
 
 namespace ATV {
 namespace cpu {
+namespace md {
+class ConstPotBO;
+}
 namespace electrodes {
 
 /// @brief Always-Stable Predictor-Corrector (ASPC) for electrode charges [e].
@@ -60,7 +62,7 @@ class ChargeASPC {
 
     /// @brief Number of stored history vectors.
     /// @return History length.
-    int history_size() const { return static_cast<int>(history_.size()); }
+    int history_size() const { return count_; }
 
     /// @brief ASPC order \(K\).
     /// @return Order passed to the constructor.
@@ -75,11 +77,14 @@ class ChargeASPC {
 
   private:
     int K_;
-    std::deque<std::vector<double>> history_; ///< Newest last.
-    std::vector<double> omega_;               ///< ASPC coeffs, length K+1.
+    friend class md::ConstPotBO;
+    void prepare_(int dim);
+    void select_order_(int order);
+    std::vector<std::vector<double>> history_;
+    int count_ = 0;
+    int next_ = 0;
+    std::vector<double> omega_; ///< ASPC coeffs, length K+1.
     int dim_ = -1; ///< Established charge-vector length; -1 until first record.
-
-    void compute_coefficients_();
 };
 
 } // namespace electrodes

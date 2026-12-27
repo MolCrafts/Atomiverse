@@ -683,14 +683,10 @@ xt::xtensor<double, 2> EcpIntegrals::matrix() {
     const auto blocks = blocks_from_shells(shells_);
     // Each worker owns its angular caches and whole lower-triangle rows.
     // Start with the longest rows and keep center accumulation in input order.
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
         EcpIntegrals worker(shells_, centers_);
-#ifdef _OPENMP
 #pragma omp for schedule(dynamic)
-#endif
         for (int a = static_cast<int>(blocks.size()) - 1; a >= 0; --a) {
             const auto& A = blocks[a];
             for (int b = 0; b <= a; ++b) {

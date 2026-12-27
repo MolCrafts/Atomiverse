@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -10,6 +11,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
+#include "atomiverse/semiempirical/nddo_parameters.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
 
 namespace ATV {
@@ -26,8 +28,35 @@ double am1_core_charge(int z) noexcept {
     return p == nullptr ? 0.0 : p->core_charge;
 }
 
+namespace {
+// calpar.F90 dipole and quadrupole screening roots at 27.21 eV/Hartree
+// (same five secant updates as tests/semiempirical/calpar_helpers.h).
+const ATV::semiempirical::AM1Parameter& sqm_parameter(int z) {
+    static const auto table = [] {
+        std::array<ATV::semiempirical::AM1Parameter, 9> rows{};
+        auto set = [&](int number, double ad, double aq) {
+            auto& p = rows[number];
+            p = *ATV::semiempirical::am1_parameter(number);
+            p.sqm = true;
+            p.am = p.gss / p.hartree_ev();
+            p.ad = ad;
+            p.aq = aq;
+        };
+        set(1, 0.47217934582873944, 0.47217934582873944);
+        set(6, 0.6082945723474816, 0.6423492363023406);
+        set(7, 0.7820839642237007, 0.7883497899618732);
+        set(8, 0.9961066340133592, 0.9065222677054328);
+        return rows;
+    }();
+    if (z < 0 || z >= static_cast<int>(table.size()) || !table[z].sqm)
+        throw std::invalid_argument("AM1 SQM supports H, C, N and O only");
+    return table[z];
+}
+} // namespace
+
 NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
-                       ATV::semiempirical::SemiEmpiricalMethod method_in) {
+                       ATV::semiempirical::SemiEmpiricalMethod method_in,
+                       bool sqm) {
     if (multiplicity < 1) {
         throw std::runtime_error("NDDO multiplicity must be positive");
     }
@@ -43,7 +72,8 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     const int* __restrict sp_type = frame.span(kAtom_atomic_number);
     for (int i = 0; i < frame.nlocal(); ++i) {
         const int z = sp_type[i];
-        const auto* p = ATV::semiempirical::nddo_parameter(method_in, z);
+        const auto* p = sqm ? &sqm_parameter(z)
+                            : ATV::semiempirical::nddo_parameter(method_in, z);
         if (p == nullptr) {
             throw std::runtime_error(
                 std::string(method_name)
@@ -77,22 +107,18 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     }
 
     n_electrons = static_cast<int>(electrons);
-    const int unpaired = multiplicity - 1;
-    if ((electrons + unpaired) % 2 != 0) {
-        throw std::runtime_error(
-            "NDDO multiplicity is inconsistent with the electron count");
-    }
-    const auto alpha = (electrons + unpaired) / 2;
-    if (alpha > electrons || alpha > n_orbitals) {
-        throw std::runtime_error(
-            "NDDO spin electron count is outside AO capacity");
-    }
-    n_alpha = static_cast<int>(alpha);
+    constexpr auto capacity = "NDDO spin electron count is outside AO capacity";
+    n_alpha =
+        ATV::semiempirical::internal::nddo_alpha_count<std::runtime_error>(
+            electrons, multiplicity - 1, n_orbitals, capacity,
+            "NDDO multiplicity is inconsistent with the electron count",
+            capacity);
     n_beta = n_electrons - n_alpha;
 }
 
-std::vector<double> atomic_populations_from_packed_density(
-    const NDDOSystem& system, const std::vector<double>& packed_density) {
+void atomic_charges_from_packed_density(
+    const NDDOSystem& system, const std::vector<double>& packed_density,
+    std::span<double> charges) {
     const std::size_t expected =
         static_cast<std::size_t>(system.n_orbitals)
         * static_cast<std::size_t>(system.n_orbitals + 1) / 2u;
@@ -101,27 +127,16 @@ std::vector<double> atomic_populations_from_packed_density(
             "packed density size does not match NDDOSystem");
     }
 
-    std::vector<double> populations(system.atoms.size(), 0.0);
+    if (charges.size() != system.atoms.size())
+        throw std::invalid_argument("charge count does not match NDDOSystem");
     for (std::size_t a = 0; a < system.atoms.size(); ++a) {
         const auto& atom = system.atoms[a];
         double q = 0.0;
         for (int ao = atom.first_ao; ao <= atom.last_ao; ++ao) {
             q += packed_density[packed_index(ao, ao)];
         }
-        populations[a] = q;
+        charges[a] = atom.core_charge - q;
     }
-    return populations;
-}
-
-std::vector<double>
-atomic_charges_from_packed_density(const NDDOSystem& system,
-                                   const std::vector<double>& packed_density) {
-    auto populations =
-        atomic_populations_from_packed_density(system, packed_density);
-    for (std::size_t i = 0; i < populations.size(); ++i) {
-        populations[i] = system.atoms[i].core_charge - populations[i];
-    }
-    return populations;
 }
 
 std::vector<double> initial_diagonal_density_guess(const NDDOSystem& system) {

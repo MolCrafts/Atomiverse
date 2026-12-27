@@ -89,6 +89,53 @@ pseudopotential ships with the repository at
 `tests/data/pw/Si_lda_nc.upf` (for Si,
 $Z_{\mathrm{val}} = 4$).
 
+### Nonlinear core correction in Python
+
+For a scalar norm-conserving XML UPF, `core_correction="T"` must accompany
+one `PP_NLCC` density on the radial mesh. The provider reads it automatically.
+Exchange and correlation see the combined core and valence density. The
+Hartree term and the electron count still use only the valence density.
+
+Run this displaced silicon example from the repository root with PW enabled.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, UpfPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]
+))
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.0855))
+atoms.insert("x", np.array([1.4, 3.2]))
+atoms.insert("y", np.array([1.25, 2.45]))
+atoms.insert("z", np.array([1.1, 2.1]))
+frame["atoms"] = atoms
+
+si = UpfPseudopotential("regressions/pw/nlcc/Si.upf")
+pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE")
+pw.fft_grid = [48] * 3
+pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-9, 250
+pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 3
+forces = pw.forces(frame)
+if not pw.last_result.converged:
+    raise RuntimeError("Si SCF did not converge")
+stress = pw.stress(frame)
+print(pw.last_result.energy_ha, pw.last_result.e_entropy / 2)
+print(forces, stress)
+```
+
+The first line gives the free energy and its −TS contribution in Hartree.
+Keep the same method and geometry for both derivatives to reuse the SCF
+state. Forces are in eV/Å. Compression-positive stress is in eV/Å³ in
+`xx, yy, zz, xy, xz, yz` order. For fixed collinear occupations, replace
+the smearing assignment with `pw.spin_polarized, pw.multiplicity = True, 3`.
+This gives five spin-up and three spin-down electrons.
+
 ## Basis cutoff
 
 For lattice vectors $\mathbf{a}_i$ the reciprocal lattice is
@@ -244,6 +291,31 @@ share a chemical potential. The reported energy includes the entropy term.
 The resident Γ plan requires Fermi–Dirac filling or fixed collinear spin.
 See the [DFT roadmap](../roadmap/dft.md) for backend coverage.
 
+### Adding periodic dispersion
+
+To include Grimme D2, pass the model when constructing the method.
+For example, reuse the hydrogen frame above with PBE. There is just one
+atom, so its periodic images contribute energy and stress without a net
+D2 force on the atom.
+
+```python
+from atomiverse.pw import D2, GthPseudopotential, PW
+
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
+        ecut_ry=5.0, k_mesh=1, xc="PBE", dispersion=D2())
+pw.spin_polarized = True
+pw.multiplicity = 2
+pw.mix_beta = 0.5
+pw.max_iter = 60
+forces = pw.forces(frame)
+assert pw.last_result.converged
+print(pw.last_result.energy_ha, forces, pw.stress(frame))
+```
+
+`D2()` uses the PBE scale of 0.75 and a 200 Bohr image cutoff.
+For a shorter cutoff and custom C6 (Ry Bohr⁶) and radius (Bohr), see the
+[SiC example](../user-guide/python.md#periodic-grimme-d2).
+
 ## Silicon example
 
 The user-facing entry point is the concrete method `cpu::pw::PW` itself — a
@@ -286,6 +358,60 @@ immutable radial tables plus the batched local value/derivative operation.
 PW owns all transforms, force contractions and electronic iteration. The
 [independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/nc/README.md)
 demonstrates that extension without a new Driver or a copied solver.
+
+## Self-consistent TS dispersion
+
+Use `ATV::pw::TS{1e-8}` as the fifth PW constructor argument. The number
+is the absolute image-shell energy threshold in Hartree. Use restricted
+Γ-point PBE, Fermi–Dirac occupations and a norm-conserving UPF with an
+atomic density for each element (H through Ar).
+
+TS supports only ground-state PW solves. `Bands`, `Dos` and `DfptPhonon`
+reject a PW method configured with TS. On CUDA, use CUDA 12.4 or later
+and keep the built-in resident plan with a positive iteration budget.
+Adding components or supplying a custom convergence criterion disables
+that plan and causes the TS solve to fail. CUDA TS runs only as a
+standalone method. A parent driver rejects it during setup because
+rebuilding the periodic grid for moving ions requires a host wait.
+
+Python `CudaPW` uses resident SCF even when dispersion is off. Use
+`k_mesh=1`, positive `max_iter` and set `smearing="fermi_dirac"` before
+calling `run`, `forces` or `stress`. The default `"none"` is supported
+only for fixed spin occupations (`spin_polarized=True`) without TS.
+
+The dispersion potential changes the density during SCF. The explicit
+correction in
+`last_result().ts_energy_ha` is already included in the total energy.
+`ts_volumes` gives effective volumes in Bohr³ in atom order and
+`ts_ratios` divides them by the corresponding free-atom volumes.
+
+In Python, pass `dispersion=TS(shell_tolerance_ha=1e-8)` to
+`atomiverse.pw.PW` or `atomiverse.pw.CudaPW`. The same three fields are
+read-only on the result of `run(frame)` and on `solver.last_result`.
+Without TS the correction is zero and both site lists are empty.
+From the source root, run the asymmetric silicon example with
+
+```bash
+python regressions/pw/ts-dispersion/replay.py PW tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in
+```
+
+Replace `PW` with `CudaPW` for the device solve.
+
+For a runnable silicon example in C++, link this C++20 program against Atomiverse
+with PW enabled and run it from the source root with the repository root
+on the compiler include path. The example reads the same asymmetric Si₃
+deck used for the [QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation).
+
+```cpp
+#include "regressions/pw/ts-dispersion/case.h"
+
+int main() {
+    char program[] = "silicon";
+    char deck[] = "tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in";
+    char* args[] = {program, deck};
+    return replay<ATV::cpu::pw::PW>(2, args);
+}
+```
 
 ## Implementation outline
 
@@ -335,6 +461,53 @@ ranks.
 CPU↔CUDA agreement at identical settings is asserted end-to-end by
 `pw-cuda-lda-si` (`--device=both`), which also carries the
 ABINIT-class literature window.
+
+## Fixed triplet hydrogen on a k mesh
+
+For two electrons, multiplicity three puts both electrons in the alpha
+channel. The two occupied bands at each of eight equally weighted k points
+give a magnetization of two. Supply the cell vectors as **columns**.
+The following example uses a 6 Ry wavefunction cutoff and a 72³ density
+and XC grid. These small cutoffs are for reproducing the example.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import GthPseudopotential, PW
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.2, 2.8]))
+atoms.insert("y", np.array([1.1, 1.9]))
+atoms.insert("z", np.array([1.0, 1.6]))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
+))
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
+pw.spin_polarized = True
+pw.multiplicity = 3
+pw.fft_grid = (72, 72, 72)
+pw.tol = 1e-9
+pw.mix_beta = 0.35
+pw.max_iter = 250
+forces = np.asarray(pw.forces(frame)) * 0.529177210903 / 27.211386245988
+result = pw.last_result
+assert result.converged and result.magnetization == 2
+print(result.energy_ha, forces)  # Ha and Ha/Bohr
+```
+
+When comparing to Quantum ESPRESSO, record the initial spin density as
+well as the fixed magnetization. PW starts with zero beta density for
+this triplet. Use `starting_magnetization(1)=1.0` in QE 7.6 to match
+that initial polarization. The result agrees within 1e-5 Ha and 1e-4 Ha/Bohr.
+With that input omitted, QE reports convergence but prints a large SCF
+force correction and misses both limits. The two archived inputs in
+`regressions/pw/empty-spin/pins/` are `pbe-mesh-polarized` and `pbe-mesh`.
+The comparison covers unstrained energy and forces only.
 
 The following numerical material is retained from the source snapshot.
 It was not rerun for this editorial revision; match its input and provenance

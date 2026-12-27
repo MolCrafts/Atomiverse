@@ -49,9 +49,8 @@ struct IntegralDerivPack {
     ///
     /// The returned dS / dT / dV tensors have the same n_basis dimension as
     /// `pack.S`, so gradient contractions align regardless of basis.
-    /// Supports any l ≤ kMaxL — the primitive helpers delegate to
-    /// `native::overlap_prim_3d` / `kinetic_prim_3d` / `nuclear_prim`,
-    /// which handle s, p, and d shells identically.
+    /// CoreDerivatives shares the Cartesian recurrence for overlap, kinetic
+    /// and attraction derivatives for all orbital shells through kMaxL.
     ///
     /// For a spherical-convention pack (`pack.spherical()`, def2 family) the
     /// Cartesian derivative blocks are sandwiched down to the spherical AO
@@ -102,6 +101,10 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                                       MeanFieldType method, SpinType spin,
                                       xc::XCType xc_type);
 
+namespace internal {
+struct CisDerivative;
+}
+
 /// @brief Same contraction from explicit spin densities (no determinant).
 ///
 /// The Car–Parrinello force is taken at a propagated electronic state, which
@@ -118,14 +121,14 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
 /// @param method    HF or KS mean field (selects the exchange fraction).
 /// @param spin      Restricted or unrestricted spin treatment.
 /// @param xc_type   XC functional (KS hybrid exact-exchange fraction).
+/// @param cis Optional extra densities for the restricted singlet CIS gradient.
 /// @throws std::invalid_argument when `spin == SpinType::Generalized`.
-void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
-                                      const internal::IntegralView& integrals,
-                                      const xt::xtensor<double, 2>& P_total,
-                                      const xt::xtensor<double, 2>& P_alpha,
-                                      const xt::xtensor<double, 2>& P_beta,
-                                      MeanFieldType method, SpinType spin,
-                                      xc::XCType xc_type);
+void accumulate_two_electron_gradient(
+    xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
+    const xt::xtensor<double, 2>& P_total,
+    const xt::xtensor<double, 2>& P_alpha, const xt::xtensor<double, 2>& P_beta,
+    MeanFieldType method, SpinType spin, xc::XCType xc_type,
+    const internal::CisDerivative* cis = nullptr);
 
 // ── Second derivatives (hf-capability-gaps-13-cphf) ──────────────────
 
