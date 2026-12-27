@@ -150,8 +150,16 @@ void PathDriver::validate_components() const {
         throw std::invalid_argument("PathDriver cannot replay host criteria");
     require_force();
     require_optimizer();
+    bool batched = false, single = false;
     for (auto& binding : pending_) {
         auto& c = *binding.component;
+        if (binding.phase == slot_of(Phase::force)) {
+            batched |= dynamic_cast<const BandOperation*>(&c) != nullptr;
+            single |= typeid(c) == typeid(BondHarmonic);
+            if (batched && single)
+                throw std::invalid_argument(
+                    "Cannot mix single-image and batched path forces");
+        }
         bool supported =
             binding.phase == slot_of(Phase::force)
                 ? (dynamic_cast<const BandOperation*>(&c) != nullptr

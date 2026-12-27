@@ -189,3 +189,20 @@ projected force. The physical virial is the sum of position outer products
 with the **unprojected** OpenMM forces in this unwrapped cell. Compare
 energies, virials and nonzero force components to 1e−9 relative and
 projected zeros to 16 double epsilons. Frozen endpoint forces are exact.
+
+### CUDA band replay
+
+Run both commands above with `--device cuda` to check the same pins.
+The device stores each image in a separate slice of the replica slabs.
+Bond tiles accumulate fixed-point forces and reduce physical energy and
+virial by image. Harmonic bonds use the Class2 polynomial with zero cubic
+and quartic coefficients, with the Cartesian quadratic for zero rest length.
+The first maximum over interior energies selects the climber. Parallel
+reductions compute the spacing, tangent norm and normalized projection.
+The gradient and coordinates retained for publication precede the trial
+move. The two-loop recursion uses one spare ring slot, so failed curvature
+tests preserve the complete history. Each update also reduces the inner
+product for the next pass. A global maximum sets the displacement scale.
+Work per evaluation is O(MB + mMN) for B bonds per image. Device storage
+is O(B + mMN), including the shared topology. A conditional graph stops
+on the first terminal evaluation, even when a second chunk is queued.

@@ -444,7 +444,8 @@ void bind_path(nb::module_& m) {
     nb::class_<NEB>(m, "NEB",
                     "Cartesian nudged elastic band. Use matching tagged bond "
                     "Frames in one unit style. Spring is energy/length², ftol "
-                    "energy/length and max_step length. Unavailable devices "
+                    "energy/length and max_step length. CUDA supports up to "
+                    "65535 images. Unavailable devices "
                     "raise ValueError.")
         .def(nb::init<nb::object, int, double, bool, int, double, double, int,
                       std::string>(),

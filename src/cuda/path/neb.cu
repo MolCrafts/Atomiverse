@@ -137,9 +137,9 @@ __global__ void tangent(ReplicaBand band, Work w) {
     ::cuda::std::array<double, 3> sum{};
     if (i < w.n) {
         auto& a = band.frames[j].atoms;
-        double force[] = {decode_force<double>(a.fx[i]),
-                          decode_force<double>(a.fy[i]),
-                          decode_force<double>(a.fz[i])};
+        double force[] = {decode_force<double, true>(a.fx[i]),
+                          decode_force<double, true>(a.fy[i]),
+                          decode_force<double, true>(a.fz[i])};
         for (int d = 0; d < 3; ++d) {
             int k = 3 * (j * w.n + i) + d;
             double u = w.x[k + 3 * w.n] - w.x[k], v = w.x[k] - w.x[k - 3 * w.n];
