@@ -1,0 +1,21 @@
+Geometry = GenFormat {
+<<< "geo.gen"
+}
+Hamiltonian = DFTB {
+  SCC = Yes
+  SCCTolerance = 1e-12
+  MaxSCCIterations = 200
+  Filling = Fermi { Temperature = WIDTH }
+  MaxAngularMomentum {
+    H = "s"
+    O = "p"
+  }
+  SlaterKosterFiles = Type2FileNames {
+    Prefix = "SK_DIR/"
+    Separator = "-"
+    Suffix = ".skf"
+  }
+}
+Analysis { PrintForces = Yes }
+Options { WriteResultsTag = Yes }
+ParserOptions { ParserVersion = 15 }
