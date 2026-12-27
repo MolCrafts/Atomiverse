@@ -46,8 +46,9 @@ def test_run_keeps_temporary_face_across_exact_contact():
         assert [frame["atoms"][k][0] for k in ("x", "vx", "y", "vy")] == [x, vx, y, 0.5]
 
 
-def test_run_rejects_open_axis_without_wall(argon_frame):
+def test_run_rejects_open_axis_without_wall(argon_frame, n_atoms):
     argon_frame.box = molpy.Box.cube(8, pbc=[True, True, False])
+    argon_frame["atoms"].insert("charge", np.zeros(n_atoms))
     driver = MD(dt=0.001, units="lj")
     driver.set_evaluator(FixEfield(0, 0, 0))
     with pytest.raises(RuntimeError, match="requires periodicity"):
