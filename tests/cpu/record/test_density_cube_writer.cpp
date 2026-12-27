@@ -16,6 +16,8 @@
 #include <system_error>
 #include <utility>
 
+#include <unistd.h>
+
 #include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
@@ -41,7 +43,8 @@ TEST(DensityCubeWriter, LaunchWritesDensityIntegratingToElectronCount) {
     cpu::scf::RHF scf{cpu::scf::BasisSet::STO3G};
     auto handle = scf.result_handle();
 
-    auto tmp = std::filesystem::temp_directory_path() / "atv_rho_h2.cube";
+    const auto tmp = std::filesystem::temp_directory_path()
+                     / ("atv_rho_h2_" + std::to_string(::getpid()) + ".cube");
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
 
@@ -76,7 +79,8 @@ TEST(DensityCubeWriter, FinalOutputWritesEarlyStopState) {
     // 1e-6 precision.
     cube_test::expect_oracle_separates_iterations();
 
-    auto tmp = std::filesystem::temp_directory_path() / "atv_rho_steps.cube";
+    auto tmp = std::filesystem::temp_directory_path()
+               / ("atv_rho_steps_" + std::to_string(::getpid()) + ".cube");
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
     cpu::scf::RHF scf{cpu::scf::BasisSet::STO3G};

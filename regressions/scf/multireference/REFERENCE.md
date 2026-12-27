@@ -517,6 +517,35 @@ identity. H₂ must also agree with full CASCI within 1e-12 Ha. Reversing
 the opposite-spin double substitution sign must fail the water energy
 comparison even if the eigenvector passes the residual check.
 
+Replay the CPU Python row from the repository root with both packages
+available in the same interpreter.
+
+```python
+from benchmarks.scf.bench_fci import SPEC
+from benchmarks.scf.hf import atv_adapter, pyscf_adapter
+
+row, = SPEC.rows
+cpu, oracle = row.participants
+for system in row.systems:
+    actual = atv_adapter(row, system, cpu, 1)()["observables"]
+    reference = pyscf_adapter(row, system, oracle, 1)()["observables"]
+    print(system.id, actual, reference)
+    for check in row.checks:
+        name = check.observable
+        assert abs(actual[name] - reference[name]) <= check.atol
+    if system.id == "he":
+        assert actual["correlation_energy_hartree"] == 0.0
+```
+
+The row calls `scf.FCI(rhf).run(frame)` and PySCF's
+`fci.FCI(mf, singlet=False)`, which selects `direct_spin1` without symmetry.
+Both start from the core Hamiltonian and use RHF thresholds of 1e-12 Ha
+and 1e-8 for the orbital gradient. PySCF uses all D determinants in
+`pspace`. Compare RHF, total and correlation energies at **1e-8 Ha**
+absolute tolerance and verify the Frame energy against RHF in eV.
+The separate pin above checks normalization within 1e-10 and also
+exercises the iterative H₂ solve.
+
 ### CUDA full-space replay
 
 With CUDA enabled the same client runs both public methods. Compare each
@@ -542,3 +571,45 @@ visits every pair once in O(D³) work. A sweep without a pivot exceeding
 1e-14 Ha ends rotation on device. Exhausting 32 sweeps is an error.
 The minimum diagonal selects the column of V for the independent residual
 and population checks above. No determinant is discarded.
+
+## Public Python CASCI on fixed RHF orbitals
+
+Run `python regressions/scf/multireference/casci.py`. The absolute bound is
+1e-8 Ha per energy. The internal H₂ FCI versus CASCI bound stays 1e-12 Ha.
+Both inputs are neutral singlets in Cartesian STO-3G with coordinates in Å.
+H₂ lies on z at 0 and 0.74. Water has O at (0, 0, 0.1173) and H at
+(0, ±0.7572, −0.4692). Freeze zero and four spatial orbitals respectively.
+Water excludes one virtual orbital.
+
+Reproduce the pins with PySCF 2.15.1 from the repository root.
+
+```bash
+for geom in h2 water; do
+  python -B tools/pyscf_oracle/pin_scf.py casci --geom "$geom" --basis sto-3g --cart --charge 0 --spin 0 --ncas 2 --nelecas 2 --conv-tol 1e-12
+done
+python -B tools/pyscf_oracle/pin_scf.py fci --geom h2 --basis sto-3g --cart --charge 0 --spin 0 --conv-tol 1e-12
+```
+
+| PySCF 2.15.1 (Ha) | e_hf_ha | e_cas_ha | e_casci_ha | e_corr_ha |
+|---|---:|---:|---:|---:|
+| h2 | -1.1167593073964253 | -1.852388173569584 | -1.1372838344885028 | -0.020524527092077527 |
+| water | -74.96302313846287 | -1.6638811684638029 | -74.96427167302302 | -0.0012485345601476183 |
+
+H₂ FCI gave `e_fci_ha = -1.1372838344885028` in the four-determinant
+(1, 1) sector with residual 6.823133296902813e-16 Ha. Both RHF references
+and FCI converged.
+
+PySCF's `mcscf/casci.py` uses `h1e_for_cas` and `CASCI.get_h2eff` to
+separate the frozen shift from the active Hamiltonian. Atomiverse transforms
+only the first m = ncore + ncas columns. All core and active indices lie
+below m, so omitting the external virtuals preserves every term and reduces
+the final MO integral storage from nmo⁴ to m⁴ doubles. The shift includes
+nuclear repulsion. Subtracting it from the total gives the PySCF active
+energy. The Python replay checks RHF, active, total and correlation energies.
+
+When the RHF calculation retains its bare Coulomb cache, CASCI reads its
+canonical AO pair rows with the same Schwarz screening as RHF (1e-13).
+The two successive pair transforms contract each AO index with the retained
+coefficients. Pair symmetry avoids recomputing the other permutations.
+This avoids rebuilding the dense AO tensor. A calculation without a cache
+uses the materialized integrals instead.

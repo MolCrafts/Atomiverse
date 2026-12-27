@@ -44,6 +44,8 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/gfn0.h"
+#include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
 #include "atomiverse/cpu/semiempirical/rm1_solver.h"
@@ -205,6 +207,7 @@ void bind_semiempirical(nb::module_& m) {
     using cpu::semiempirical::DFTB2;
     using cpu::semiempirical::DftbBoundary;
     using cpu::semiempirical::DftbSkSet;
+    using cpu::semiempirical::GFN0;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
     bind_nddo_method<AM1>(m, "AM1", "cpu", true);
@@ -323,6 +326,44 @@ void bind_semiempirical(nb::module_& m) {
         "Hartree / kcal-mol detail (serial path only — under the MPI "
         "launcher the solve runs on the worker ranks and only the Frame "
         "comes back).");
+
+    nb::class_<GFN0, cpu::Component>(
+        m, "GFN0",
+        "Non-SCC GFN0-xTB for isolated closed-shell H/C/N/O molecules with "
+        "integer occupations. Pass the net charge in e. Evaluate in metal "
+        "units writes energy (eV) and replaces atom charges with Hamiltonian "
+        "EEQ charges (e) on every call.")
+        .def(nb::init<int>(), nb::arg("charge") = 0)
+        .def_ro("charge", &GFN0::charge, "Net molecular charge (e).")
+        .def_rw("with_forces", &GFN0::with_forces,
+                "Include analytic forces (eV/Å). Default is False.")
+        .def("last_energy", &GFN0::last_energy, "Last total energy (eV).");
+
+    using cpu::semiempirical::IPEA;
+    nb::class_<IPEA, cpu::Component>(
+        m, "IPEA",
+        "Closed-shell H/C/N/O IPEA-xTB. Use single_point(frame, method). "
+        "For isolated NVE dynamics, set with_forces=True before "
+        "MD.set_evaluator "
+        "and use metal units (ps, angstrom, eV). SCC failure raises "
+        "RuntimeError. "
+        "Set with_forces for analytic forces, compute_vip or compute_vea "
+        "for vertical ionization energy or electron affinity (eV).")
+        .def(nb::init<int, int>(), nb::arg("charge") = 0,
+             nb::arg("multiplicity") = 1)
+        .def_ro("charge", &IPEA::charge)
+        .def_ro("multiplicity", &IPEA::multiplicity)
+        .def_rw("with_forces", &IPEA::with_forces)
+        .def_rw("compute_vip", &IPEA::compute_vip)
+        .def_rw("compute_vea", &IPEA::compute_vea)
+        .def_rw("scc_tol", &IPEA::scc_tol)
+        .def_rw("max_scc", &IPEA::max_scc)
+        .def_rw("mix_beta", &IPEA::mix_beta)
+        .def("last_energy", &IPEA::last_energy)
+        .def("last_vip", &IPEA::last_vip)
+        .def("last_vea", &IPEA::last_vea)
+        .def("last_scc_residual", &IPEA::last_scc_residual)
+        .def("last_scc_iterations", &IPEA::last_scc_iterations);
 
     nb::class_<DFTB0, cpu::Component>(m, "DFTB0",
                                       "Non-SCC mio-1-1 tight binding for "
@@ -528,7 +569,8 @@ void bind_semiempirical(nb::module_& m) {
             },
             nb::arg("frame"),
             "Overwrite energy, charges and extensive virial [eV]; return "
-            "intensive Voigt stress [eV/A^3].")
+            "intensive Voigt stress (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
+            "Multi-k shear components are tensor entries.")
         .def("last_energy", &DFTB2::last_energy,
              "Total energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,

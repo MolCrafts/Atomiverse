@@ -55,8 +55,10 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     method_device = getattr(evaluator, "device", "cpu")
     if method_device != device:
         raise ValueError(f"Method device={method_device!r} does not match requested device={device!r}")
-    if device == "cuda":
-        evaluation = Evaluate(device="cuda", units=_cpp._frame_run_style(frame))
+    if device == "cuda" or (
+        has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2))
+    ):
+        evaluation = Evaluate(device=device, units=_cpp._frame_run_style(frame))
         evaluation.set_evaluator(evaluator)
         evaluation.run(frame)
         return
@@ -89,7 +91,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
 
 
 class Evaluate:
-    """One native energy/force evaluation with owned classical terms or borrowed methods.
+    """One native energy, force or charge evaluation with owned terms or borrowed methods.
 
     ``units`` is the run's LAMMPS ``units`` style (see
     :class:`atomiverse.MD`); default :func:`atomiverse.units_style`.
@@ -97,6 +99,9 @@ class Evaluate:
 
     def __init__(self, device: str = "cpu", units: str | None = None) -> None:
         self.device = device
+        self._gasteiger = None
+        self._has_terms = False
+        self._has_sw = False
         self._charge_source: str | None = None
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
@@ -120,10 +125,36 @@ class Evaluate:
         method_device = getattr(method, "device", None)
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
+        if self._gasteiger is not None:
+            raise ValueError("Gasteiger requires a separate Evaluate pass")
+        if has_domain("am1"):
+            from atomiverse.semiempirical.gasteiger import GasteigerCharges
+
+            if isinstance(method, GasteigerCharges):
+                if self._has_terms:
+                    raise ValueError("Gasteiger requires a separate Evaluate pass")
+                self._cpp.set_gasteiger()
+                self._gasteiger = method
+                self._built = False
+                return self
         self._cpp.set_evaluator(method)
+        self._has_terms = True
+        if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
+            self._has_sw = True
         if self.device == "cpu" and self._charge_source is None:
             if (
-                (has_domain("potentials") and isinstance(method, (_cpp.PairLJCutCoulLong, _cpp.PairCoulCut, _cpp.CoulLong)))
+                (
+                    has_domain("potentials")
+                    and isinstance(
+                        method,
+                        (
+                            _cpp.PairLJCutCoulLong,
+                            _cpp.PairLJCutTip4pCut,
+                            _cpp.PairCoulCut,
+                            _cpp.CoulLong,
+                        ),
+                    )
+                )
                 or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM)))
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
             ):
@@ -132,17 +163,28 @@ class Evaluate:
         return self
 
     def set_neighbor(self, component: object):
-        """Install the neighbor list. Coulomb and Lennard-Jones read it."""
+        """Install the neighbor list for short-range interactions.
+
+        For StillingerWeber, use the table's neighbor_cutoff in angstrom
+        and specify the skin separately. Evaluate keeps input row order
+        so that forces stay aligned with species and topology.
+        """
         self._cpp.set_neighbor(component)
         self._built = False
         return self
 
     def build(self) -> None:
+        if self._has_sw and self.units_style != "metal":
+            raise ValueError('StillingerWeber requires metal units. Set units="metal" on Evaluate.')
         self._cpp.build()
         self._built = True
 
     def run(self, frame: object) -> None:
         """Evaluate the mounted methods on *frame*.
+
+        On CPU the returned rows keep their input order across neighbor
+        sorting. Tags, forces and charges stay aligned with input types,
+        species, masses and topology when the frame is reused.
 
         A local soft pair belongs to one driver at a time. Change its
         ``lambda_`` between runs without registering it again. Read
@@ -155,7 +197,10 @@ class Evaluate:
             raise RuntimeError(
                 f"{self._charge_source} requires a charge column in frame['atoms']"
             )
-        self._cpp.run(frame)
+        if self._gasteiger is not None:
+            self._gasteiger._evaluate(self._cpp, frame)
+        else:
+            self._cpp.run(frame)
 
 
 __all__ = ["Evaluate", "single_point"]

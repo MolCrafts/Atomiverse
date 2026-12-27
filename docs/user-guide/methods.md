@@ -258,6 +258,9 @@ applies to lengths in run units and to angular increments in radians.
 Frame bonds, angles and signed proper torsions define the coordinates.
 Add evaluators for the physical energy terms you need. Use a fixed cell
 on one device with stable local atom rows and nonsingular geometry.
+For the CUDA example, use a device that supports cooperative launches
+when a fragment has more than 32 Cartesian components or internal
+coordinates. The solver distributes that fragment across resident blocks.
 Set the integer column `atoms.fixed` to 1 for anchors and 0 elsewhere.
 Anchors retain their reactions and contribute to the virial. Only mobile
 atoms enter the Cartesian convergence test.
@@ -478,3 +481,94 @@ Derived quantities are **Observer** components that any driver can carry: radial
 distribution functions, virial stress, Mulliken populations, and electron
 densities. Writing them out is a separate **Recorder** component (XYZ, cube,
 thermo). See [Chapter 13](../tutorial/ch13-observables.md).
+
+## Following a fixed-image string
+
+Use `StringMethod` to relax a fixed number of Cartesian images between
+two endpoints. Use the same cell, units and atom order at both ends.
+Match tags, species and force-field types when present. Unwrap periodic
+coordinates first. This example follows the dimensionless Müller–Brown
+surface between two wells. The Frame unit label serves only for exchange.
+The model uses x and y and sets the z force to zero.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import StringMethod
+
+
+def well(x, y):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    for key, value in zip("xyz", (x, y, 0.0)):
+        atoms.insert(key, np.array([value]))
+    frame["atoms"] = atoms
+    return frame
+
+
+path = StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
+path.use_muller_brown()
+updates = path.run(well(-0.558, 1.442), well(0.623, 0.028))
+peak = max(range(path.n_images), key=path.energy)
+print(updates, path.converged, path.max_energy(), path.image(peak)["atoms"]["x"])
+```
+
+Each update moves interior images along the perpendicular physical force,
+limiting the displacement to a quarter of the distance between the two
+neighbors when that distance is positive. It then redistributes the images
+at equal arc intervals along the resulting polyline. The endpoints stay
+fixed. The method stops after the first update whose input forces have
+maximum perpendicular norm below `f_tol`, or at `max_iter`. It reevaluates
+the final coordinates in either case. This example reaches the budget.
+Its peak is a sampled energy near the saddle. Locating a stationary point
+requires further refinement.
+
+For another potential, call [`set_force_fn`](../api/dynamics.md#fixed-image-strings)
+with a function that writes the energy and all three force columns on each
+Frame it receives.
+
+## Finding a barrier with climbing-image NEB
+
+This quartic bond has minima at lengths of 1 and 3 Å. Stretch it about its center
+using six images. The initial interpolation misses the saddle at 2 Å.
+Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2` for this example.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import BondClass2, BondClass2Coeff
+from atomiverse.path import NEB
+
+
+def endpoint(r):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+    atoms.insert("x", np.array([-r / 2, r / 2]))
+    atoms.insert("y", np.zeros(2))
+    atoms.insert("z", np.zeros(2))
+    atoms.insert("mass", np.ones(2))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    return frame
+
+
+band = NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
+band.set_evaluator(BondClass2([BondClass2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+band.run(endpoint(1), max_iter=250)
+if not band.converged:
+    raise RuntimeError("The band needs more iterations")
+saddle = band.images[band.climbing_image]
+print(saddle.meta["energy"] - band.images[0].meta["energy"])  # 1 eV
+```
+
+The endpoints stay fixed. Each image contains the physical energy and
+**projected** forces at the last evaluated positions. Inspect `converged`
+even when `run` returns the full budget. With `climbing=False` the band
+can converge with the saddle between images, underestimating the barrier.

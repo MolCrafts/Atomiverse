@@ -20,6 +20,43 @@ The sections cover CPU only and energies only: CIS(D) on formaldehyde, the
 full-valence CAS(2e,2o) family on H₂, and CASSCF(2,2) on H₂O (core and one
 virtual, so the orbital step runs), all in STO-3G.
 
+### Full CI from Python
+
+This example computes the ground-state energy of H₂ at 0.74 Å.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = scf.RHF("STO-3G", charge=0, tol=1e-12)
+result = scf.FCI(rhf).run(frame)
+print(result.e_fci, result.e_corr)  # about -1.137284 and -0.020525 Ha
+print(rhf.energy(), frame.meta["energy"])  # RHF in Ha and eV
+```
+
+Each call solves RHF afresh. Read the total from `FCIResult.e_fci` and
+the difference from RHF from `FCIResult.e_corr`. Both are read-only and
+in Hartree. The Frame retains the RHF energy in the Frame's units.
+
+FCI uses every orbital and electron of a closed-shell RHF reference.
+For M spatial orbitals and a electrons of each spin, there are
+`comb(M, a) ** 2` determinants. H₂ here has four. A failed SCF, more
+than 14 spatial orbitals or more than 2,000 determinants raises
+`ValueError` before any result is written to the Frame. For a smaller
+active space see CASCI below.
+
 ### Call
 
 `cpu::scf::CASSCF<RHF>` is `cpu::Driver<mc::Phase>`, the same preset shape as
@@ -135,6 +172,56 @@ reliable large-CAS / large-virtual-space predictor.
   its Applications in Electronic Structure Calculations*, Adv. Chem. Phys.
   **69**, 399 (1987). DOI
   [10.1002/9780470142943.ch7](https://doi.org/10.1002/9780470142943.ch7)
+
+## Variational selected CI {#selected-ci}
+
+Use `SelectedCI` for one ground state from a real, closed-shell molecular
+RHF reference with explicit Coulomb integrals. Each call runs RHF afresh,
+then selects alpha and beta occupation strings in the canonical orbital
+basis. The total includes nuclear repulsion and any reference dispersion.
+There is no perturbative correction.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RHF, SelectedCI
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))  # angstrom
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = RHF("STO-3G", tol=1e-12)
+ci = SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)
+state = ci.run(frame)
+print(state.e_tot, state.e_corr, state.residual)  # Hartree
+print(state.alpha, state.beta, state.coefficients)
+print(frame.meta["energy"])  # eV with electronic units
+```
+
+For this geometry the total is about −1.1372838345 Ha.
+`e_corr` is the total minus `rhf.energy()`. The array properties return
+independent copies. Entry `coefficients[i, j]` multiplies the determinant
+with masks `alpha[i]` and `beta[j]`. Bit zero represents the lowest MO.
+
+Selection compares weighted integrals to `select_cutoff` in Hartree.
+Pruning compares the row or column norm to `ci_coeff_cutoff`. Lowering
+both can enlarge the space. The limit is 56 spatial orbitals and
+`max_strings` per spin (default 512, range 1–4096). Increasing this
+capacity costs quadratic storage. Exceeding it raises an error.
+
+The adaptive tolerance starts at `start_tol=3e-4` Ha and decays by
+`tol_decay_rate=0.3`. The final Davidson solve uses `tol=1e-12` Ha,
+with a residual target of its square root. The denominator shift
+`level_shift` defaults to 0.001 Ha. Each solve uses up to `max_space=12`
+basis vectors and `max_cycle=100` iterations by default. Inspect
+`macrocycles`, `matvecs` and `workspace_bytes` to track the work.
 
 ## cisd-h2co-sto3g — CIS(D), H₂CO / STO-3G {#cisd-h2co-sto3g}
 
@@ -329,7 +416,36 @@ not exercised).
 
 ## casci-h2-sto3g — CASCI, H₂ / STO-3G {#casci-h2-sto3g}
 
-*No section of the case runs this variant.*
+For H₂ the two active spatial orbitals span the whole STO-3G basis.
+Run a fresh RHF calculation and keep its orbitals fixed during CI.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import CASCI, RHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+rhf = RHF("STO-3G", tol=1e-12)
+result = CASCI(rhf).run(frame, ncas=2, nelecas=2)
+print(result.e_cas, result.e_casci, result.e_corr, result.ncore)
+```
+
+All three energies are in Hartree. Subtract nuclear repulsion and the
+frozen-core energy from the total `e_casci` to obtain the active energy
+`e_cas`. Subtract the RHF total instead to obtain `e_corr`.
+The Frame retains the RHF energy in its own units (eV here).
+For N electrons, the lowest `ncore = (N - nelecas) // 2` orbitals stay
+doubly occupied. Choose an even `nelecas` from zero through N that fits
+the next `ncas` orbitals. The window must fit the RHF basis. Dense CI
+allows 1 to 14 active orbitals and at most 2000 determinants.
 
 CASCI expands all determinants with `nelecas` active electrons in the active
 orbitals, with orbitals frozen at RHF (no orbital optimization):
@@ -344,7 +460,7 @@ E_{\mathrm{corr}} = E_{\mathrm{CASCI}} - E_{\mathrm{RHF}}.
 \]
 
 `CASCI<RHF>{rhf}.run(frame, ncas, nelecas)` returns `CASCIResult{e_casci,
-e_corr, ncas, nelecas, ncore}` (`casci.h`; private pack
+e_corr, ncas, nelecas, ncore, e_cas}` (`casci.h`; private pack
 `internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Twin:
 `pyscf.mcscf.CASCI(mf, ncas=2, nelecas=2)` on the same RHF orbitals.
 

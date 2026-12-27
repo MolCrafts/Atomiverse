@@ -67,34 +67,6 @@ flatten_basis(const std::vector<GpwAtom>& atoms) {
     return basis;
 }
 
-/// GTH Gaussian ionic cores (same form as gpw_solver.cpp ionic_density).
-std::vector<double> ionic_density_grid(const UniformGrid& grid,
-                                       const std::vector<GpwAtom>& atoms,
-                                       bool periodic) {
-    const long ng = grid.npts();
-    std::vector<double> n(static_cast<std::size_t>(ng), 0.0);
-#pragma omp parallel for schedule(static)
-    for (long g = 0; g < ng; ++g) {
-        double r[3];
-        grid.point(g, r);
-        double s = 0.0;
-        for (const auto& a : atoms) {
-            const double s2 = a.rloc * a.rloc;
-            const double norm = a.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-            double dx = r[0] - a.pos[0], dy = r[1] - a.pos[1],
-                   dz = r[2] - a.pos[2];
-            if (periodic) {
-                dx -= grid.L[0] * std::nearbyint(dx / grid.L[0]);
-                dy -= grid.L[1] * std::nearbyint(dy / grid.L[1]);
-                dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
-            }
-            s += norm * std::exp(-(dx * dx + dy * dy + dz * dz) / (2.0 * s2));
-        }
-        n[static_cast<std::size_t>(g)] = s;
-    }
-    return n;
-}
-
 std::vector<KPoint>
 kpoints_from_frac(const std::vector<std::array<double, 3>>& kfrac,
                   const std::vector<double>& weights) {
@@ -360,10 +332,9 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
 
     const UniformGrid grid =
         make_uniform_grid(method.cell_bohr().data(), method.cutoff_ry);
-    const std::vector<double> n_ion =
-        ionic_density_grid(grid, atoms, /*periodic=*/true);
-    const std::vector<double> v_locsr =
-        local_pp_grid(grid, atoms, /*periodic=*/true);
+    std::vector<double> v_locsr;
+    const auto n_ion = cpu::gpw::internal::ionic_density(
+        grid, atoms, /*periodic=*/true, &v_locsr);
 
     std::vector<KPoint> scf_kpts = kpoints_from_frac(scf.k_frac, scf.k_weights);
     const int nk_scf = static_cast<int>(scf_kpts.size());

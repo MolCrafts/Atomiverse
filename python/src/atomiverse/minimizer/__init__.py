@@ -25,10 +25,11 @@ stack. Three work at fixed cell:
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
     surface from the last ``memory`` steps and backtracks along the resulting
     direction. The usual first choice; fastest near a minimum.
-``CG(alpha0)``
-    Polak-Ribière⁺ conjugate gradient: steepest descent plus a weighted memory
-    of the previous direction. Lower memory, and the better choice when
-    L-BFGS keeps discarding its curvature history.
+``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
+    Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
+    CPU run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
+    advance by ``alpha0`` times the search direction without a line search
+    or displacement cap. Each run starts along the force.
 ``FIRE(dt0, dt_max, …)``
     Damped dynamics with no line search — a fictitious unit-mass trajectory
     whose velocity is steered towards the force. Cheap per step and robust far
@@ -97,9 +98,9 @@ dispatch table (``atomiverse._dispatch``), exposed on each as
 ``_EVALUATOR_DISPATCH``. One exception applies only when this interpreter is
 hosted by the multi-rank MPI launcher: the configuration is re-sent to the
 worker ranks as a task payload each run, and that payload carries
-``PairLJCut``, the ``NeighborList`` and the seven optimizers only. A run
-configured with any other force source raises ``RuntimeError`` naming what it
-cannot carry, rather than optimizing with a term silently missing.
+``PairLJCut``, the ``NeighborList`` and the seven optimizers with CG limited
+to its default policy. Fixed Fletcher–Reeves and unsupported evaluators
+raise ``RuntimeError`` naming the components.
 
 Configuration is one-shot: the execution plan is compiled exactly once, so
 after the first completed :meth:`Minimize.run` every setter and
@@ -336,7 +337,7 @@ class Minimize:
         again re-runs that same compiled plan from the frame's current state.
 
         Under the MPI launcher this raises ``RuntimeError`` when the
-        configuration names a force source the task payload cannot carry; the
+        configuration names a component the task payload cannot carry; the
         message names the components. See the module docstring.
         """
         if not self._built:
@@ -369,8 +370,34 @@ PressureConverged = _cpp.PressureConverged
 StressConverged = _cpp.StressConverged
 MinimizeResult = _cpp.MinimizeResult
 
+
+class BasinHopping(_cpp.BasinHopping):
+    """Sample relaxed minima with a configured fixed-cell CPU Minimize.
+
+    The local minimizer must supply both energy and forces, even for zero hops.
+    Each run restarts the seed. Displace each coordinate uniformly within
+    ±displacement (run length units) and quench for at most max_iter steps.
+    Temperature uses run units (K in metal). The initial quench must converge.
+    A failed trial quench counts as a rejection with zero probability.
+
+    run(frame, hops) returns the accepted count and writes the best minimum.
+    Read current_energy and best_energy in run units, attempts, accepted,
+    last_probability and last_accepted after the run.
+    """
+
+    def __init__(
+        self, local: Minimize, temperature: float, displacement: float,
+        seed: int, max_iter: int,
+    ) -> None:
+        if not isinstance(local, Minimize) or local.device != "cpu":
+            raise TypeError("BasinHopping requires a CPU Minimize")
+        super().__init__(local._cpp, temperature, displacement, seed, max_iter)
+
+
+
 __all__ = [
     "Minimize",
+    "BasinHopping",
     "SteepestDescent",
     "LBFGS",
     "CG",
