@@ -1414,6 +1414,24 @@ void bind_scf(nb::module_& m) {
         "Return this UHF instance and enable excited-state Löwdin charge and "
         "spin for subsequent delta_scf calls. Pass False to disable.");
     bind_single_point(uhf);
+
+    using UHFTDA = ATV::cpu::scf::TDA<UHF>;
+    nb::class_<UHFTDA>(
+        m, "UHFTDA",
+        "Spin-conserving CIS on a retained UHF reference. Run mf.run(frame) "
+        "before requesting roots.")
+        .def(
+            "__init__",
+            [](UHFTDA* self, const MethodHandle<UHF>& mf) {
+                new (self) UHFTDA(mf.method);
+            },
+            nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def("run", &UHFTDA::run, nb::arg("n_states"),
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states roots above 0.001 Ha as an "
+             "ExcitedStatesResult. Dense limit of 512 singles across both "
+             "spins.");
+
     using ATV::cpu::scf::CCSDResult;
     using Uccsd = ATV::cpu::scf::CCSD<UHF>;
     nb::class_<CCSDResult>(m, "CCSDResult", "CCSD energies in Hartree.")

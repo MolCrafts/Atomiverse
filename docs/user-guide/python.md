@@ -1258,6 +1258,19 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
 
+### Spin-conserving UHF excitations
+
+After `mf.run(frame)` converges a UHF reference, call
+`response = av.UHFTDA(mf)` and `roots = response.run(n_states=3)`.
+The [triplet oxygen example](../api/electronic.md#spin-conserving-uhf-excitations)
+shows how to read the energies in eV, dimensionless oscillator strengths
+and transition dipoles in atomic units. You can request a different number
+of roots from the same reference. Each result owns its arrays.
+
+The dense solver accepts up to 512 singles across both spins and returns
+only roots above 0.001 Ha. The `channel` field is a placeholder for an
+unrestricted reference. It does not indicate spin purity.
+
 ### Spin-conserving UKS excitations
 
 To compute the lowest five Tamm–Dancoff excitations of triplet oxygen, use

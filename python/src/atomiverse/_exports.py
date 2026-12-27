@@ -235,6 +235,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "TranslateMove": ("atomiverse.montecarlo", "TranslateMove", "cpu::mc::TranslateMove"),
     "TriclinicCellRelax": ("atomiverse.minimizer", "TriclinicCellRelax", "cpu::minimizer::TriclinicCellRelax"),
     "UHF": ("atomiverse.scf", "UHF", "cpu::scf::UHF"),
+    "UHFTDA": ("atomiverse.scf", "UHFTDA", "cpu::scf::TDA<UHF>"),
     "UKS": ("atomiverse.scf", "UKS", "cpu::scf::UKS"),
     "UKSTDA": ("atomiverse.scf", "UKSTDA", "cpu::scf::TDA<UKS>"),
     "UKSTDDFT": ("atomiverse.scf", "UKSTDDFT", "cpu::scf::TDDFT<UKS>"),

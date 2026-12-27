@@ -230,6 +230,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "TranslateMove": ("atomiverse.montecarlo", "TranslateMove"),
     "TriclinicCellRelax": ("atomiverse.minimizer", "TriclinicCellRelax"),
     "UHF": ("atomiverse.scf", "UHF"),
+    "UHFTDA": ("atomiverse.scf", "UHFTDA"),
     "UKS": ("atomiverse.scf", "UKS"),
     "UKSTDA": ("atomiverse.scf", "UKSTDA"),
     "UKSTDDFT": ("atomiverse.scf", "UKSTDDFT"),
