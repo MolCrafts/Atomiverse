@@ -14,6 +14,7 @@ from benchmarks.periodic.gpw_spectra import (
     group_cases,
     parity,
     run,
+    spectral_cases,
 )
 from benchmarks.scf.hf import HARTREE_IN_EV
 from tools.cp2k_oracle.pin_gpw_bands_dos import parse_bands
@@ -190,6 +191,19 @@ def test_group_cases_separates_only_the_known_na_inputs():
     cases = known + matched
     assert group_cases(cases, "matched") == matched
     assert group_cases(cases, "na-discrepancies") == known
+
+
+def test_spectral_cases_checks_original_grid_runs_with_the_same_pins():
+    names = ("na-fine-mesh", "na-tight-path", "na-tight-long-path", "na-tight-mesh")
+    cases = {name: {"weight_kfrac": []} for name in (*names, "na-path", "si-path")}
+    runs = spectral_cases(cases, [])
+    assert runs.keys() == cases.keys() | {name + "-grid" for name in names}
+    for name in names:
+        grid = name + "-grid"
+        assert spectral_cases(cases, [name]) == {name: cases[name], grid: cases[name]}
+        analytic = deck(name, runs[name])
+        assert "analytic_local" in analytic
+        assert deck(grid, runs[grid]) == analytic.replace("analytic_local ", "")
 
 
 def test_classify_failures_keeps_historical_na_errors_fatal():

@@ -707,7 +707,11 @@ misses the 150 Ry energy by 0.640 Ha and levels by up to 0.031 Ha. The
 0.001 Ha on paths and 0.0001 Ha on meshes. Its interval is disjoint from
 the external energy gate. Both gates must pass on their respective configurations.
 
-The Na comparison against CP2K sets `local_pp_on_grid=False`. Integrate the compact GTH
+For `na-fine-mesh`, `na-tight-path`, `na-tight-long-path` and `na-tight-mesh`,
+the benchmark also prints a separate 600 Ry `-grid` record. Both treatments
+must pass the full comparison against the same CP2K pin and tolerances.
+
+The analytic Na comparison against CP2K sets `local_pp_on_grid=False`. Integrate the compact GTH
 short-range term analytically at a fixed ion with image phase
 \(\exp[2\pi i k\cdot(T_b-T_a)]\). For overlap, kinetic and pseudopotential
 images use the shell support at \(\sqrt{\epsilon_{default}}\) following

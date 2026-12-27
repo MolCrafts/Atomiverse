@@ -378,6 +378,20 @@ def group_cases(cases, group):
     ]
 
 
+def spectral_cases(cases, selected):
+    """Pair each previously passing sodium grid calculation with its analytic run."""
+    runs = {name: cases[name] for name in selected or cases}
+    for name in (
+        "na-fine-mesh",
+        "na-tight-path",
+        "na-tight-long-path",
+        "na-tight-mesh",
+    ):
+        if name in runs:
+            runs[name + "-grid"] = runs[name]
+    return runs
+
+
 def classify_failures(case, report):
     """Label historical misses and apply the finite-window Si policy."""
     failures = set(report["failures"])
@@ -437,6 +451,9 @@ if __name__ == "__main__":
         from benchmarks.periodic.gpw_spectra_python import run_python
 
         participant = run_python
+    if unknown := set(args.cases) - cases.keys():
+        parser.error(f"Unknown spectral cases: {sorted(unknown)}")
+    runs = spectral_cases(cases, args.cases)
     cpu = {}
     if args.cpu_records:
         for line in args.cpu_records.read_text().splitlines():
@@ -444,15 +461,12 @@ if __name__ == "__main__":
             if entry.get("backend", "cpu") != "cpu" or entry["case"] in cpu:
                 parser.error(f"Expected one CPU record for {entry['case']}")
             cpu[entry["case"]] = entry["records"]
-        if missing := set(args.cases or cases) - cpu.keys():
+        if missing := runs.keys() - cpu.keys():
             parser.error(f"Missing CPU cases: {sorted(missing)}")
-    if unknown := set(args.cases) - cases.keys():
-        parser.error(f"Unknown spectral cases: {sorted(unknown)}")
     failed = False
     with ThreadPoolExecutor(max_workers=1 if args.backend == "cuda" else 8) as pool:
         jobs = {
-            c: pool.submit(participant, c, cases[c], args.backend)
-            for c in args.cases or cases
+            c: pool.submit(participant, c, pin, args.backend) for c, pin in runs.items()
         }
         grid_jobs = {
             c: pool.submit(participant, c + "-grid", cases[c], args.backend)
@@ -461,7 +475,7 @@ if __name__ == "__main__":
         }
         for case, job in jobs.items():
             result = job.result()
-            pin = cases[case]
+            pin = runs[case]
             grid_energy = None
             if case in grid_jobs:
                 grid = grid_jobs[case].result()["records"]
