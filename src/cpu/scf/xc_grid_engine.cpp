@@ -21,10 +21,6 @@ namespace scf {
 namespace {
 using linalg::internal::gemm;
 
-int thread_count() { return omp_get_max_threads(); }
-
-int thread_index() { return omp_get_thread_num(); }
-
 /// Per-thread block scratch, grown on demand and reused across blocks.
 struct Scratch {
     std::vector<double> P[2];     // gathered m × m spin densities
@@ -142,7 +138,7 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
     const int nspin = restricted ? 1 : 2;
     const xt::xtensor<double, 2>* P[2] = {&P_alpha, &P_beta};
 
-    const int nt = thread_count();
+    const int nt = omp_get_max_threads();
     std::vector<std::vector<double>> Vt[2];
     for (int s = 0; s < nspin; ++s)
         Vt[s].assign(static_cast<std::size_t>(nt), {});
@@ -151,7 +147,7 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
 
 #pragma omp parallel
     {
-        const int tid = thread_index();
+        const int tid = omp_get_thread_num();
         for (int s = 0; s < nspin; ++s)
             Vt[s][tid].assign(Ns * Ns, 0.0);
         Scratch w;
