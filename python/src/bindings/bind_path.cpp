@@ -2,6 +2,7 @@
 #include "molpy_frame_bridge.h"
 
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
 
 #include <algorithm>
 #include <array>
@@ -330,6 +331,22 @@ void bind_path(nb::module_& m) {
                 s.method.use_muller_brown();
             },
             "Select the one-particle dimensionless Müller–Brown surface.")
+        .def(
+            "use_double_well",
+            [](PythonString& s) {
+                s.require_idle();
+                s.method.use_double_well();
+            },
+            "Sum (x*x-1)**2 + (y*y+z*z)/2 over particles in model units.")
+        .def(
+            "projected_force",
+            [](const PythonString& s, int i) {
+                s.require_idle();
+                return s.method.projected_force(i);
+            },
+            nb::arg("i"),
+            "Copy atom-major xyz forces normal to the string at interior "
+            "image i before the last update.")
         .def("set_force_fn", &PythonString::set_force_fn, nb::arg("fn"),
              "Fill meta['energy'] and atoms fx, fy, fz on each supplied Frame "
              "snapshot.")

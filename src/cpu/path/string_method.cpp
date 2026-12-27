@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/path/internal/string_surface.h"
 
 namespace ATV {
 namespace cpu {
@@ -17,41 +18,22 @@ namespace {
 void muller_brown_force(cpu::Frame& f) {
     if (f.nlocal() != 1)
         throw std::invalid_argument("Müller–Brown requires one particle");
-    constexpr double kA[4] = {-200.0, -100.0, -170.0, 15.0};
-    constexpr double kAa[4] = {-1.0, -1.0, -6.5, 0.7};
-    constexpr double kBb[4] = {0.0, 0.0, 11.0, 0.6};
-    constexpr double kCc[4] = {-10.0, -10.0, -6.5, 0.7};
-    constexpr double kX0[4] = {1.0, 0.0, -0.5, -1.0};
-    constexpr double kY0[4] = {0.0, 0.5, 1.5, 1.0};
-    const double x = f.span(kAtom_x)[0];
-    const double y = f.span(kAtom_y)[0];
-    double v = 0, dvdx = 0, dvdy = 0;
-    for (int k = 0; k < 4; ++k) {
-        const double dx = x - kX0[k];
-        const double dy = y - kY0[k];
-        const double e =
-            kA[k]
-            * std::exp(kAa[k] * dx * dx + kBb[k] * dx * dy + kCc[k] * dy * dy);
-        v += e;
-        dvdx += e * (2.0 * kAa[k] * dx + kBb[k] * dy);
-        dvdy += e * (kBb[k] * dx + 2.0 * kCc[k] * dy);
-    }
-    f.meta.get(kEnergy) = v;
-    f.span(kAtom_fx)[0] = -dvdx;
-    f.span(kAtom_fy)[0] = -dvdy;
-    f.span(kAtom_fz)[0] = 0;
+    const auto value = ATV::path::internal::muller_brown(f.span(kAtom_x)[0],
+                                                         f.span(kAtom_y)[0]);
+    f.meta.get(kEnergy) = value.energy;
+    f.span(kAtom_fx)[0] = value.fx;
+    f.span(kAtom_fy)[0] = value.fy;
+    f.span(kAtom_fz)[0] = value.fz;
 }
 
 void interpolate(cpu::Frame& f, const cpu::Frame& a, const cpu::Frame& b,
                  double t) {
     const int n = f.nlocal();
-    for (int i = 0; i < n; ++i) {
-        f.span(kAtom_x)[i] =
-            (1 - t) * a.span(kAtom_x)[i] + t * b.span(kAtom_x)[i];
-        f.span(kAtom_y)[i] =
-            (1 - t) * a.span(kAtom_y)[i] + t * b.span(kAtom_y)[i];
-        f.span(kAtom_z)[i] =
-            (1 - t) * a.span(kAtom_z)[i] + t * b.span(kAtom_z)[i];
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+        auto out = f.span(key);
+        const auto left = a.span(key), right = b.span(key);
+        for (int i = 0; i < n; ++i)
+            out[i] = (1 - t) * left[i] + t * right[i];
     }
 }
 
@@ -73,9 +55,25 @@ void StringMethod::validate_() const {
             "StringMethod: max_iter >= 1 and finite f_tol >= 0");
 }
 
-void StringMethod::set_force_fn(ForceFn fn) { force_ = std::move(fn); }
+void StringMethod::set_force_fn(ForceFn fn) {
+    double_well_ = false;
+    force_ = std::move(fn);
+}
 
-void StringMethod::use_muller_brown() { force_ = muller_brown_force; }
+void StringMethod::use_muller_brown() { set_force_fn(muller_brown_force); }
+
+void StringMethod::use_double_well() {
+    force_ = {};
+    double_well_ = true;
+}
+
+std::vector<double> StringMethod::projected_force(int i) const {
+    if (!ready_)
+        throw std::runtime_error("StringMethod: run first");
+    if (i < 1 || static_cast<size_t>(i) > projections_.size())
+        throw std::out_of_range("StringMethod: expected interior image");
+    return projections_[i - 1];
+}
 
 double StringMethod::max_energy() const {
     if (!ready_)
@@ -102,15 +100,18 @@ void StringMethod::reparameterize_() {
     const int N = n_images;
     auto& s = arc_;
     for (int i = 1; i < N; ++i) {
+        auto cur_x = images_[i].span(kAtom_x);
+        auto cur_y = images_[i].span(kAtom_y);
+        auto cur_z = images_[i].span(kAtom_z);
         double d2 = 0;
         const int n = images_[0].nlocal();
+        auto prev_x = images_[i - 1].span(kAtom_x);
+        auto prev_y = images_[i - 1].span(kAtom_y);
+        auto prev_z = images_[i - 1].span(kAtom_z);
         for (int a = 0; a < n; ++a) {
-            const double dx =
-                images_[i].span(kAtom_x)[a] - images_[i - 1].span(kAtom_x)[a];
-            const double dy =
-                images_[i].span(kAtom_y)[a] - images_[i - 1].span(kAtom_y)[a];
-            const double dz =
-                images_[i].span(kAtom_z)[a] - images_[i - 1].span(kAtom_z)[a];
+            const double dx = cur_x[a] - prev_x[a];
+            const double dy = cur_y[a] - prev_y[a];
+            const double dz = cur_z[a] - prev_z[a];
             d2 += dx * dx + dy * dy + dz * dz;
         }
         s[static_cast<size_t>(i)] =
@@ -135,6 +136,37 @@ void StringMethod::reparameterize_() {
 }
 
 void StringMethod::evaluate_() {
+    if (double_well_) {
+        const int n = images_.front().nlocal();
+        bool invalid = false;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)                                      \
+    reduction(|| : invalid) if (images_.size() * n >= 16384)
+#endif
+        for (auto& image : images_) {
+            const auto x = image.span(kAtom_x), y = image.span(kAtom_y),
+                       z = image.span(kAtom_z);
+            auto fx = image.span(kAtom_fx), fy = image.span(kAtom_fy),
+                 fz = image.span(kAtom_fz);
+            double energy = 0;
+            for (int a = 0; a < n; ++a) {
+                const auto value =
+                    ATV::path::internal::double_well(x[a], y[a], z[a]);
+                energy += value.energy;
+                fx[a] = value.fx;
+                fy[a] = value.fy;
+                fz[a] = value.fz;
+            }
+            image.meta.get(kEnergy) = energy;
+            // Each term is nonnegative and grows faster than its derivative.
+            invalid |= !std::isfinite(image.meta.get(kEnergy));
+        }
+        if (invalid)
+            throw std::invalid_argument(
+                "StringMethod requires finite double-well energy");
+        return;
+    }
+
     for (auto& image : images_) {
         // Missing output must never inherit an earlier evaluation.
         const double missing = std::numeric_limits<double>::quiet_NaN();
@@ -157,19 +189,26 @@ void StringMethod::evolve_once_() {
     double max_fperp = 0;
     evaluate_();
 
-    // Endpoints fixed.
+    bool invalid = false;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) reduction(max : max_fperp)           \
+    reduction(|| : invalid) if (images_.size() * images_[0].nlocal() >= 16384)
+#endif
     for (int i = 1; i < N - 1; ++i) {
         // Tangent from finite difference of neighbors.
         const int n = images_[0].nlocal();
-        auto& tau = tangent_;
+        auto& tau = projections_[i - 1];
+        auto next_x = images_[i + 1].span(kAtom_x);
+        auto next_y = images_[i + 1].span(kAtom_y);
+        auto next_z = images_[i + 1].span(kAtom_z);
+        auto prev_x = images_[i - 1].span(kAtom_x);
+        auto prev_y = images_[i - 1].span(kAtom_y);
+        auto prev_z = images_[i - 1].span(kAtom_z);
         double tnorm = 0;
         for (int a = 0; a < n; ++a) {
-            const double tx = images_[i + 1].span(kAtom_x)[a]
-                              - images_[i - 1].span(kAtom_x)[a];
-            const double ty = images_[i + 1].span(kAtom_y)[a]
-                              - images_[i - 1].span(kAtom_y)[a];
-            const double tz = images_[i + 1].span(kAtom_z)[a]
-                              - images_[i - 1].span(kAtom_z)[a];
+            const double tx = next_x[a] - prev_x[a];
+            const double ty = next_y[a] - prev_y[a];
+            const double tz = next_z[a] - prev_z[a];
             tau[static_cast<size_t>(3 * a + 0)] = tx;
             tau[static_cast<size_t>(3 * a + 1)] = ty;
             tau[static_cast<size_t>(3 * a + 2)] = tz;
@@ -182,21 +221,29 @@ void StringMethod::evolve_once_() {
         }
         // Project against the same evaluated band for every image.
         auto& im = images_[static_cast<size_t>(i)];
+        auto force_fx = im.span(kAtom_fx);
+        auto force_fy = im.span(kAtom_fy);
+        auto force_fz = im.span(kAtom_fz);
+        auto pos_x = im.span(kAtom_x);
+        auto pos_y = im.span(kAtom_y);
+        auto pos_z = im.span(kAtom_z);
+        auto dest_x = scratch_[i].span(kAtom_x);
+        auto dest_y = scratch_[i].span(kAtom_y);
+        auto dest_z = scratch_[i].span(kAtom_z);
         double fdot = 0;
         for (int a = 0; a < n; ++a) {
-            fdot +=
-                im.span(kAtom_fx)[a] * tau[static_cast<size_t>(3 * a)]
-                + im.span(kAtom_fy)[a] * tau[static_cast<size_t>(3 * a + 1)]
-                + im.span(kAtom_fz)[a] * tau[static_cast<size_t>(3 * a + 2)];
+            fdot += force_fx[a] * tau[static_cast<size_t>(3 * a)]
+                    + force_fy[a] * tau[static_cast<size_t>(3 * a + 1)]
+                    + force_fz[a] * tau[static_cast<size_t>(3 * a + 2)];
         }
         double fperp2 = 0;
         for (int a = 0; a < n; ++a) {
             const double fpx =
-                im.span(kAtom_fx)[a] - fdot * tau[static_cast<size_t>(3 * a)];
-            const double fpy = im.span(kAtom_fy)[a]
-                               - fdot * tau[static_cast<size_t>(3 * a + 1)];
-            const double fpz = im.span(kAtom_fz)[a]
-                               - fdot * tau[static_cast<size_t>(3 * a + 2)];
+                force_fx[a] - fdot * tau[static_cast<size_t>(3 * a)];
+            const double fpy =
+                force_fy[a] - fdot * tau[static_cast<size_t>(3 * a + 1)];
+            const double fpz =
+                force_fz[a] - fdot * tau[static_cast<size_t>(3 * a + 2)];
             fperp2 += fpx * fpx + fpy * fpy + fpz * fpz;
             tau[3 * a] = fpx;
             tau[3 * a + 1] = fpy;
@@ -204,21 +251,19 @@ void StringMethod::evolve_once_() {
         }
         const double norm = std::sqrt(fperp2);
         if (!std::isfinite(norm) || !std::isfinite(tnorm))
-            throw std::runtime_error(
-                "StringMethod: nonfinite projected update");
+            invalid = true;
         max_fperp = std::max(max_fperp, norm);
         // Bound a steep step to half the local spacing (a quarter chord).
         const double scale =
             norm > 0 && tnorm > 0 ? std::min(step, 0.25 * tnorm / norm) : step;
         for (int a = 0; a < n; ++a) {
-            scratch_[i].span(kAtom_x)[a] =
-                im.span(kAtom_x)[a] + scale * tau[3 * a];
-            scratch_[i].span(kAtom_y)[a] =
-                im.span(kAtom_y)[a] + scale * tau[3 * a + 1];
-            scratch_[i].span(kAtom_z)[a] =
-                im.span(kAtom_z)[a] + scale * tau[3 * a + 2];
+            dest_x[a] = pos_x[a] + scale * tau[3 * a];
+            dest_y[a] = pos_y[a] + scale * tau[3 * a + 1];
+            dest_z[a] = pos_z[a] + scale * tau[3 * a + 2];
         }
     }
+    if (invalid)
+        throw std::runtime_error("StringMethod: nonfinite projected update");
     images_.swap(scratch_);
     reparameterize_();
     converged_ = (max_fperp < f_tol);
@@ -227,7 +272,7 @@ void StringMethod::evolve_once_() {
 int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
     ready_ = false;
     validate_();
-    if (!force_)
+    if (!force_ && !double_well_)
         throw std::runtime_error("StringMethod: force function not set");
     const int n = start.nlocal();
     if (n <= 0 || n != end.nlocal() || n > std::numeric_limits<int>::max() / 3)
@@ -246,7 +291,9 @@ int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
                     static_cast<double>(i) / (n_images - 1));
     scratch_ = images_;
     arc_.assign(n_images, 0.);
-    tangent_.resize(3 * n);
+    projections_.resize(n_images - 2);
+    for (auto& values : projections_)
+        values.resize(3 * n);
     converged_ = false;
     int updates = 0;
     while (updates < max_iter && !converged_) {
