@@ -1647,6 +1647,9 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_excited", &DeltaScfResult::e_excited)
         .def_ro("delta_e_ev", &DeltaScfResult::delta_e_ev)
         .def_ro("converged", &DeltaScfResult::converged)
+        .def_ro("ground_iterations", &DeltaScfResult::ground_iterations)
+        .def_ro("particle_character", &DeltaScfResult::particle_character)
+        .def_ro("hole_character", &DeltaScfResult::hole_character)
         .def_ro("iterations", &DeltaScfResult::iterations);
     uhf.def(
         "delta_scf",
@@ -1972,6 +1975,35 @@ void bind_scf(nb::module_& m) {
         "scaled MP2 correlation correction. "
         "WB97M excludes VV10 and dispersion corrections.");
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
+    uks.def(
+        "delta_scf",
+        [](MethodHandle<UKS>& self, nb::handle frame, int from, int to) {
+            auto fref = borrow_molpy_frame(frame);
+            auto work = ATV::cpu::from_molpy(*fref);
+            DeltaScfResult result;
+            {
+                nb::gil_scoped_release release;
+                result = self.method.delta_scf(work, from, to);
+            }
+            self.mark_completed();
+            ATV::cpu::to_molpy(work, *fref);
+            return result;
+        },
+        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
+        "Promote an occupied alpha MO to a virtual MO (zero-based) with "
+        "frozen IMOM. Return energies in Ha and a vertical gap in eV.");
+    using SpinChannel = ATV::cpu::scf::SlaterDeterminant::Spin;
+    for (auto [name, spin] :
+         {std::pair{"occupations_alpha", SpinChannel::alpha},
+          std::pair{"occupations_beta", SpinChannel::beta}}) {
+        uks.def_prop_ro(
+            name,
+            [spin](const MethodHandle<UKS>& self) {
+                const auto& f = self.method.determinant().occupations(spin);
+                return to_vector_array({f.data(), f.size()});
+            },
+            "Snapshot of the converged spin occupations in MO order.");
+    }
 
     using ROKS = ATV::cpu::scf::ROKS;
     nb::class_<MethodHandle<ROKS>, ATV::cpu::DriverNode> roks(

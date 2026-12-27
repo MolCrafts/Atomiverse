@@ -129,6 +129,7 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
             + stop_reason() + ")");
     }
     const double e_gs = energy();
+    const int ground_iterations = iterations();
     SlaterDeterminant det_ex =
         determinant().with_occupation(Spin::alpha, from, to);
 
@@ -147,6 +148,7 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
             + stop_reason() + ")");
 
     DeltaScfResult out;
+    out.ground_iterations = ground_iterations;
     out.e_ground = e_gs;
     out.e_excited = energy();
     out.delta_e_ev = (out.e_excited - out.e_ground) * units::kHartreeInEv;
