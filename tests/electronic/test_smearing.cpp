@@ -153,6 +153,15 @@ TEST(Smearing, FindFermiLevelMatchesQe76AndStaysInsideInsulatingGap) {
     }
 }
 
+TEST(Smearing, FindFermiLevelResolvesTightFractionalCharge) {
+    constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
+    // A quarter-filled spin orbital has mu = epsilon - sigma log(3).
+    const auto mu = find_fermi_level({0}, {1}, .25, .1, fd, 1, 1, 2e-14);
+    EXPECT_NEAR(mu, -.1 * std::log(3.), 2e-14);
+    EXPECT_THROW(find_fermi_level({0}, {1}, .25, .1, fd, 1, 1, 0),
+                 std::invalid_argument);
+}
+
 TEST(Smearing, FindFermiLevelRejectsInvalidWidthAndOrder) {
     constexpr auto mp = ATV::electronic::Smearing::methfessel_paxton;
     EXPECT_THROW(find_fermi_level({0}, {1}, 1, 0, mp), std::invalid_argument);

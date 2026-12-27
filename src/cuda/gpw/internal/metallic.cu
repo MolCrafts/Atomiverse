@@ -13,7 +13,6 @@ namespace ATV::cuda::gpw::internal {
 namespace {
 using electronic::Smearing;
 constexpr int threads = 256;
-constexpr double tolerance = 1e-10;
 
 // The three lanes hold either bounds, (N,N',N''), or spin totals and -TS.
 struct Combine {
@@ -88,7 +87,7 @@ struct Law {
 
 struct Spectrum {
     int size, g, order;
-    double target, width;
+    double target, width, tolerance;
     Smearing kind;
     const double *levels, *weights;
     const int* spin;
@@ -230,10 +229,11 @@ __global__ void publish(const cuDoubleComplex* trial, cuDoubleComplex* matrix,
 
 Metallic::Metallic(int nao, std::span<const int> ranks,
                    std::span<const double> weights, double electrons,
-                   double sigma, Smearing kind, int order)
+                   double sigma, Smearing kind, int order, double count_tol)
     : nao_(nao), degeneracy_(ranks.size() == weights.size() ? 2 : 1),
-      order_(order), electrons_(electrons), sigma_(sigma), kind_(kind) {
-    if (nao < 1 || weights.empty()
+      order_(order), electrons_(electrons), sigma_(sigma),
+      count_tol_(count_tol), kind_(kind) {
+    if (nao < 1 || weights.empty() || !(count_tol > 0 && count_tol <= 1e-10)
         || ranks.size() * degeneracy_ != 2 * weights.size()
         || !(sigma > 0 && std::isfinite(sigma) && electrons > 0)
         || !(kind == Smearing::fermi_dirac
@@ -304,10 +304,9 @@ Metallic::Metallic(int nao, std::span<const int> ranks,
 }
 
 void Metallic::fill(cudaStream_t stream, const int* active) const {
-    Spectrum spectrum{offsets_.back(), degeneracy_,    order_,
-                      electrons_,      sigma_,         kind_,
-                      levels_.get(),   weights_.get(), spin_.get(),
-                      occ_.get(),      partial_.get()};
+    Spectrum spectrum{offsets_.back(), degeneracy_, order_,     electrons_,
+                      sigma_,          count_tol_,  kind_,      levels_.get(),
+                      weights_.get(),  spin_.get(), occ_.get(), partial_.get()};
 #ifndef ATV_GPU_HIP
     if (blocks_ > 1) {
         auto out = result_.get();

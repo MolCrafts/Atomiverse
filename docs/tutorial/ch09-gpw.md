@@ -552,6 +552,13 @@ once when summing `f_k` and, for UKS, `f_k_beta` to recover `n_elec_occ`.
 The first three entries of `stress(frame)` are compression-positive normal
 stresses in eV/Å³. Shear entries are placeholders.
 
+For precise derivatives, tighten `residual_tol` as well as `tol`. Below
+10⁻¹⁰ Ha the Fermi–Dirac solver also tightens the electron-count tolerance
+to avoid charge fluctuations in the last SCF iterations. For periodic
+metallic cells where inversion through the grid origin fixes every site,
+the forces vanish by symmetry. The implementation checks each spin
+density for inversion symmetry before applying this constraint.
+
 ## Questions for reflection
 
 Why are basis size and density cutoff independent convergence variables? What can a rigid-translation test expose that a single energy comparison cannot?

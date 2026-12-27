@@ -1102,6 +1102,8 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     if (cfg.smearing == ATV::electronic::Smearing::methfessel_paxton)
         smear_kind = ATV::electronic::Smearing::methfessel_paxton;
     const int mp_order = cfg.mp_order;
+    const double count_tol =
+        internal::filling_tolerance(smear_kind, n_elec, cfg.residual_tol);
     if (use_smear && m_min < cfg.n_occ + std::max(cfg.extra_bands, 0)
         && std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
         std::fprintf(stderr,
@@ -1242,7 +1244,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         const auto occ =
             internal::fill_metallic(initial_energies, {}, weights, n_elec,
                                     degauss_ha, smear_kind, mp_order, last_mu,
-                                    last_n_elec, last_entropy)
+                                    last_n_elec, last_entropy, count_tol)
                 .first;
         internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
             P_k[ik] = internal::occupied_density_k(P_k[ik], occ[ik]);
@@ -1421,10 +1423,11 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         std::vector<std::vector<double>> occ_store;
         if (use_smear) {
             double mu_tmp = last_mu, ne_tmp = last_n_elec, s_tmp = last_entropy;
-            occ_store = internal::fill_metallic(evals_store, {}, weights,
-                                                n_elec, degauss_ha, smear_kind,
-                                                mp_order, mu_tmp, ne_tmp, s_tmp)
-                            .first;
+            occ_store =
+                internal::fill_metallic(evals_store, {}, weights, n_elec,
+                                        degauss_ha, smear_kind, mp_order,
+                                        mu_tmp, ne_tmp, s_tmp, count_tol)
+                    .first;
             last_mu = mu_tmp;
             last_n_elec = ne_tmp;
             last_entropy = s_tmp;
@@ -1788,9 +1791,9 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
 #endif
             if (use_smear) {
                 auto filled =
-                    internal::fill_metallic(evals_k, {}, weights, n_elec,
-                                            degauss_ha, smear_kind, mp_order,
-                                            last_mu, last_n_elec, last_entropy)
+                    internal::fill_metallic(
+                        evals_k, {}, weights, n_elec, degauss_ha, smear_kind,
+                        mp_order, last_mu, last_n_elec, last_entropy, count_tol)
                         .first;
                 for (int ik = 0; ik < nk; ++ik) {
                     occ_k[static_cast<std::size_t>(ik)] =
@@ -2201,7 +2204,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                     auto occ_k = internal::fill_metallic(
                                      *evals_k, {}, weights, n_elec, degauss_ha,
                                      smear_kind, mp_order, last_mu, last_n_elec,
-                                     last_entropy)
+                                     last_entropy, count_tol)
                                      .first;
                     internal::for_each_k(
                         layout.rank, nk, layout.nprocs, [&](int ik) {
@@ -2344,6 +2347,8 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
     if (cfg.smearing == ATV::electronic::Smearing::methfessel_paxton)
         smear_kind = ATV::electronic::Smearing::methfessel_paxton;
     const int mp_order = cfg.mp_order;
+    const double count_tol =
+        internal::filling_tolerance(smear_kind, n_elec, cfg.residual_tol);
     if (use_smear && m_min < n_need + std::max(cfg.extra_bands, 0)
         && std::getenv("ATV_GPW_TRACE") && layout.rank == 0)
         std::fprintf(stderr,
@@ -2546,7 +2551,7 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
             double mu_tmp = last_mu, ne_tmp = last_n_elec, s_tmp = last_entropy;
             auto filled = internal::fill_metallic(
                 evals_a_store, evals_b_store, weights, n_elec, degauss_ha,
-                smear_kind, mp_order, mu_tmp, ne_tmp, s_tmp);
+                smear_kind, mp_order, mu_tmp, ne_tmp, s_tmp, count_tol);
             occ_a_store = std::move(filled.first);
             occ_b_store = std::move(filled.second);
             last_mu = mu_tmp;
@@ -3021,7 +3026,7 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
 #endif
             auto filled = internal::fill_metallic(
                 evals_a, evals_b, weights, n_elec, degauss_ha, smear_kind,
-                mp_order, last_mu, last_n_elec, last_entropy);
+                mp_order, last_mu, last_n_elec, last_entropy, count_tol);
             for (int ik = 0; ik < nk; ++ik) {
                 occ_a_k[static_cast<std::size_t>(ik)] =
                     std::move(filled.first[static_cast<std::size_t>(ik)]);
@@ -3725,7 +3730,7 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                     auto [occ_a, occ_b] = internal::fill_metallic(
                         *evals_a, *evals_b, weights, n_elec, degauss_ha,
                         smear_kind, mp_order, last_mu, last_n_elec,
-                        last_entropy);
+                        last_entropy, count_tol);
                     for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
                         mix_density(
                             ik,

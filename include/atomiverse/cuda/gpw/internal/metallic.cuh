@@ -20,7 +20,7 @@ class Metallic {
     /// Supply normalized quadrature weights and one retained rank per k/spin.
     Metallic(int nao, std::span<const int> ranks,
              std::span<const double> weights, double electrons, double sigma,
-             electronic::Smearing kind, int order);
+             electronic::Smearing kind, int order, double count_tol = 1e-10);
 
     /// Write device eigenvalues here directly or by stream-ordered D2D copy.
     double* levels(int block) const {
@@ -43,7 +43,7 @@ class Metallic {
     template <class T>
     using Device = std::unique_ptr<T, decltype(&cudaFree)>;
     int nao_, blocks_ = 1, degeneracy_, order_;
-    double electrons_, sigma_;
+    double electrons_, sigma_, count_tol_;
     electronic::Smearing kind_;
     std::vector<int> offsets_{0};
     Device<double> levels_{nullptr, cudaFree}, occ_{nullptr, cudaFree},

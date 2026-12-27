@@ -1304,7 +1304,9 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
             ranks.insert(ranks.end(), spins, static_cast<int>(o.X.shape(1)));
         metal = std::make_unique<internal::Metallic>(
             nb, ranks, weights, occupation * (occ_alpha + occ_beta),
-            0.5 * degauss, smearing, 1);
+            0.5 * degauss, smearing, 1,
+            cpu::gpw::internal::filling_tolerance(
+                smearing, occupation * (occ_alpha + occ_beta), residual_tol));
         check_cuda(ATV::cuda::device_malloc(&predicate.p, sizeof(int)),
                    "allocate filling predicate");
     }

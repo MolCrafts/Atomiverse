@@ -65,11 +65,13 @@ AccReal smear_entropy_spinor(AccReal eig, AccReal mu, AccReal degauss,
 /// @param kind    Smearing kind.
 /// @param mp_order MP order.
 /// @param spin_degen 2 for closed-shell band form, 1 for collinear spin-orbitals.
+/// @param count_tol Absolute electron-count tolerance, at most 1e-10.
 /// @return Fermi level \(\mu\).
 AccReal find_fermi_level(const std::vector<AccReal>& evals,
                          const std::vector<AccReal>& weights, AccReal n_elec,
                          AccReal degauss, Smearing kind, int mp_order = 1,
-                         AccReal spin_degen = AccReal(2));
+                         AccReal spin_degen = AccReal(2),
+                         AccReal count_tol = AccReal(1e-10));
 
 /// @brief Occupations, electron sum, and entropy sum for a spectrum at fixed \(\mu\).
 /// @return `{occupations, n_occ, entropy_sum}` where

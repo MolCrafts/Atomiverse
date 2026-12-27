@@ -8,6 +8,7 @@
 #include <cmath>
 #include <complex>
 #include <exception>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -160,12 +161,23 @@ CplxMatrix energy_weighted_from_occ(const std::vector<Cplx>& C_occ,
     return W;
 }
 
+double filling_tolerance(electronic::Smearing kind, double electrons,
+                         double residual_ha) {
+    if (kind != electronic::Smearing::fermi_dirac || residual_ha >= 1e-10)
+        return 1e-10;
+    // At the Hartree scale charge fluctuations should be smaller than
+    // the requested commutator residual. Allow roundoff in the weighted sum.
+    return std::min(
+        1e-10, std::max(16 * std::numeric_limits<double>::epsilon() * electrons,
+                        0.1 * residual_ha));
+}
+
 std::pair<std::vector<std::vector<double>>, std::vector<std::vector<double>>>
 fill_metallic(std::span<const std::vector<double>> alpha,
               std::span<const std::vector<double>> beta,
               std::span<const double> weights, double electrons, double sigma,
               ATV::electronic::Smearing kind, int order, double& mu,
-              double& count, double& entropy) {
+              double& count, double& entropy, double count_tol) {
     if (alpha.size() != weights.size()
         || (!beta.empty() && beta.size() != weights.size()))
         throw std::invalid_argument(
@@ -183,7 +195,8 @@ fill_metallic(std::span<const std::vector<double>> alpha,
             append(beta[k]);
     }
     mu = ATV::electronic::find_fermi_level(levels, band_weights, electrons,
-                                           sigma, kind, order, degeneracy);
+                                           sigma, kind, order, degeneracy,
+                                           count_tol);
     count = entropy = 0;
     std::vector<std::vector<double>> a(alpha.size()), b(beta.size());
     for (std::size_t k = 0; k < weights.size(); ++k) {

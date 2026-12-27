@@ -98,6 +98,11 @@ sample_kpoints(const int mesh[3], bool time_reversal,
                std::span<const std::array<double, 3>> points,
                std::span<const double> weights, bool gamma_centered = false);
 
+/// Bound charge noise in tight thermal SCF solves. Keep the QE count
+/// criterion for ordinary residuals and all non-FD laws.
+double filling_tolerance(electronic::Smearing kind, double electrons,
+                         double residual_ha);
+
 /// Solve one chemical potential for the retained spectra (Ha). Empty beta
 /// selects RKS. Return unweighted occupations, mu (Ha), weighted count and
 /// dimensionless entropy, in k-major, then spin-major reduction order.
@@ -106,7 +111,7 @@ fill_metallic(std::span<const std::vector<double>> alpha,
               std::span<const std::vector<double>> beta,
               std::span<const double> weights, double electrons, double sigma,
               ATV::electronic::Smearing kind, int order, double& mu,
-              double& count, double& entropy);
+              double& count, double& entropy, double count_tol = 1e-10);
 
 /// Energy-weighted density from flattened occupied Bloch orbitals.
 CplxMatrix

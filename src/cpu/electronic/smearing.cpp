@@ -174,7 +174,7 @@ AccReal nelec_of_mu(const std::vector<AccReal>& evals,
 AccReal find_fermi_level(const std::vector<AccReal>& evals,
                          const std::vector<AccReal>& weights, AccReal n_elec,
                          AccReal degauss, Smearing kind, int mp_order,
-                         AccReal spin_degen) {
+                         AccReal spin_degen, AccReal count_tol) {
     if (evals.empty())
         throw std::invalid_argument("find_fermi_level: empty spectrum");
     if (evals.size() != weights.size())
@@ -208,7 +208,9 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals,
     if (kind == Smearing::methfessel_paxton && mp_order < 1)
         throw std::invalid_argument("find_fermi_level: mp_order must be >= 1");
 
-    constexpr AccReal count_tol = kFermiCountTolerance;
+    if (!(count_tol > 0 && count_tol <= kFermiCountTolerance))
+        throw std::invalid_argument(
+            "find_fermi_level: count_tol must be in (0, 1e-10]");
     AccReal lo = emin - AccReal(10) * degauss;
     AccReal hi = emax + AccReal(10) * degauss;
     const auto count = [&](AccReal mu, Smearing mode) {
