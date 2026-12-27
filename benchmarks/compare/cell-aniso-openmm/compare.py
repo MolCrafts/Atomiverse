@@ -8,14 +8,17 @@ from time import perf_counter
 import atomiverse as av
 import molpy
 import numpy as np
-import openmm as mm
 from atomiverse.potentials.bond import Harmonic
-from openmm import unit
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--atoms", type=int, default=32768)
 parser.add_argument("--steps", type=int, default=100)
 parser.add_argument("--repeat", type=int, default=5)
+parser.add_argument(
+    "--device",
+    choices=("cpu", "cuda", "both"),
+    help="time only Atomiverse, alternating CPU and CUDA for both",
+)
 args = parser.parse_args()
 if args.atoms < 27 or args.steps < 1 or args.repeat < 1:
     parser.error("need at least 27 atoms and positive update and repetition counts")
@@ -41,13 +44,6 @@ kinds = (2 * axis + grid[end, axis] % 2).astype(np.uint32)
 rest = [7.25, 9.25, 6.75, 8.75, 7.5, 9.5]
 spring = 2.0
 
-start = perf_counter()
-opt = av.Minimize(device="cpu", units="metal")
-opt.set_optimizer(
-    av.AnisotropicCellRelax(P_target=target, alpha0=gain, max_scale=cap, relax_z=False)
-)
-opt.add_criterion(av.StressConverged(sigma_target=target, stol=stol, check_z=False))
-opt.set_evaluator(Harmonic([spring] * len(rest), rest))
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(length)
@@ -62,25 +58,6 @@ bonds.insert("atomi", begin.astype(np.uint32))
 bonds.insert("atomj", end.astype(np.uint32))
 bonds.insert("type_id", kinds)
 frame["bonds"] = bonds
-opt.build()
-cpu_setup = perf_counter() - start
-
-start = perf_counter()
-system = mm.System()
-for _ in xyz:
-    system.addParticle(12)
-bond = mm.HarmonicBondForce()
-bond.setUsesPeriodicBoundaryConditions(True)
-for i, j, kind in zip(begin.tolist(), end.tolist(), kinds, strict=True):
-    bond.addBond(i, j, rest[kind] / 10, 200 * spring * conversion)
-system.addForce(bond)
-context = mm.Context(
-    system,
-    mm.VerletIntegrator(0.001),
-    mm.Platform.getPlatformByName("CPU"),
-    {"Threads": str(threads)},
-)
-oracle_setup = perf_counter() - start
 settings = dict(
     atoms=len(xyz),
     bonds=len(kinds),
@@ -92,35 +69,100 @@ settings = dict(
     stol_bar=stol,
     active="xy",
     atomiverse=av.__version__,
-    openmm=mm.version.full_version,
-    platform=context.getPlatform().getName(),
 )
-print(
-    json.dumps(
-        dict(
-            settings,
-            cpu_setup_s=cpu_setup,
-            oracle_setup_s=oracle_setup,
-            load_before=os.getloadavg(),
-        )
-    ),
-    flush=True,
-)
-
-times = []
-for run in range(args.repeat + 1):  # warm both paths before measuring
-    frame.box = molpy.Box.cube(length)
-    for axis, column in zip("xyz", xyz.T, strict=True):
-        np.asarray(frame["atoms"][axis])[:] = column
+devices = ("cpu", "cuda") if args.device == "both" else (args.device or "cpu",)
+optimizers = {}
+for device in devices:
     start = perf_counter()
-    result = opt.run(frame, steps)
-    coords = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
-    forces = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
-    energy = frame.meta["energy"]
-    virial = np.asarray(frame.meta["stress"])
-    edges = np.asarray(frame.box.lengths)
-    cpu = perf_counter() - start
+    opt = av.Minimize(device=device, units="metal")
+    opt.set_optimizer(
+        av.AnisotropicCellRelax(
+            P_target=target, alpha0=gain, max_scale=cap, relax_z=False
+        )
+    )
+    opt.add_criterion(av.StressConverged(sigma_target=target, stol=stol, check_z=False))
+    opt.set_evaluator(Harmonic([spring] * len(rest), rest))
+    opt.build()
+    optimizers[device] = opt
+    settings[f"{device}_setup_s"] = perf_counter() - start
 
+if not args.device:
+    import openmm as mm
+    from openmm import unit
+
+    start = perf_counter()
+    system = mm.System()
+    for _ in xyz:
+        system.addParticle(12)
+    bond = mm.HarmonicBondForce()
+    bond.setUsesPeriodicBoundaryConditions(True)
+    for i, j, kind in zip(begin.tolist(), end.tolist(), kinds, strict=True):
+        bond.addBond(i, j, rest[kind] / 10, 200 * spring * conversion)
+    system.addForce(bond)
+    context = mm.Context(
+        system,
+        mm.VerletIntegrator(0.001),
+        mm.Platform.getPlatformByName("CPU"),
+        {"Threads": str(threads)},
+    )
+    oracle_setup = perf_counter() - start
+    settings.update(
+        openmm=mm.version.full_version,
+        platform=context.getPlatform().getName(),
+        oracle_setup_s=oracle_setup,
+    )
+
+print(json.dumps(dict(settings, load_before=os.getloadavg())), flush=True)
+times = []
+for run in range(args.repeat + 1):
+    measurements = {}
+    for device, opt in optimizers.items():
+        frame.box = molpy.Box.cube(length)
+        for axis, column in zip("xyz", xyz.T, strict=True):
+            np.asarray(frame["atoms"][axis])[:] = column
+        start = perf_counter()
+        result = opt.run(frame, steps)
+        coords = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+        forces = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+        energy = frame.meta["energy"]
+        virial = np.asarray(frame.meta["stress"])
+        edges = np.asarray(frame.box.lengths)
+        elapsed = perf_counter() - start
+        measurements[device] = elapsed
+        if result.iterations != steps or result.converged or result.stop_reason:
+            raise ValueError(f"{device}: unexpected termination")
+        if args.device == "both":
+            endpoint = (coords, forces, energy, virial, edges)
+            if device == "cpu":
+                reference_endpoint = tuple(np.copy(value) for value in endpoint)
+            else:
+                for value, ref in zip(endpoint, reference_endpoint, strict=True):
+                    np.testing.assert_allclose(value, ref, rtol=1e-9, atol=0)
+
+    residual = np.max(np.abs(virial[:2] * pressure_scale / edges.prod() - target))
+    np.testing.assert_array_equal(coords[:, 2], xyz[:, 2])
+    if edges[2] != length or virial[2] == 0:
+        raise ValueError("lost masked reaction")
+    if args.device:
+        if run:
+            print(
+                json.dumps(
+                    dict(
+                        settings,
+                        run=run,
+                        seconds=measurements,
+                        updates=result.iterations,
+                        energy_eV=energy,
+                        box_A=edges.tolist(),
+                        virial_eV=virial.tolist(),
+                        residual_bar=float(residual),
+                    )
+                ),
+                flush=True,
+            )
+        continue
+
+    cpu = measurements["cpu"]
     positions = xyz.copy()
     box = np.full(3, length)
     context.setPeriodicBoxVectors(*(np.diag(box) / 10))
@@ -149,16 +191,8 @@ for run in range(args.repeat + 1):  # warm both paths before measuring
     expected = np.r_[diagonal, 0, 0, 0]
     oracle = perf_counter() - start
 
-    # One initial force evaluation and one per update, with no line search.
-    if (
-        result.iterations != update
-        or update != steps
-        or result.converged
-        or converged
-        or result.stop_reason
-    ):
-        raise ValueError("unexpected termination")
-    residual = np.max(np.abs(virial[:2] * pressure_scale / edges.prod() - target))
+    if update != steps or converged:
+        raise ValueError("unexpected OpenMM termination")
     for actual, reference in (
         (residual, np.max(np.abs(excess))),
         (energy, potential),
@@ -170,9 +204,6 @@ for run in range(args.repeat + 1):  # warm both paths before measuring
         if not np.isfinite(actual).all() or not np.isfinite(reference).all():
             raise ValueError("nonfinite endpoint")
         np.testing.assert_allclose(actual, reference, rtol=1e-9, atol=0)
-    np.testing.assert_array_equal(coords[:, 2], xyz[:, 2])
-    if edges[2] != length or virial[2] == 0:
-        raise ValueError("lost masked reaction")
     if run:
         times.append((cpu, oracle))
         print(
@@ -195,6 +226,10 @@ for run in range(args.repeat + 1):  # warm both paths before measuring
             ),
             flush=True,
         )
+
+if args.device:
+    print(json.dumps(dict(load_after=os.getloadavg())))
+    raise SystemExit
 
 best_cpu, best_oracle = map(min, zip(*times, strict=True))
 speed = (
