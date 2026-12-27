@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "../frame/owned_order_helpers.h"
 #include "atomiverse/core/evaluation_history.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/respa.h"
@@ -958,4 +959,73 @@ TEST(Backend, RefreshInputsRestoresCheckpointAfterFailedRefresh) {
     EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 0.25);
     EXPECT_EQ(probe.invalidations, 2);
     backend.shutdown();
+}
+
+#ifdef ATV_HAS_NEIGHBOR
+TEST(Backend, RetrievePreservesHostIdentityAcrossOwnedPermutation) {
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 3; ++i) {
+        frame.span(kAtom_tag)[i] = 10 + i;
+        frame.span(kAtom_x)[i] = 2 + i;
+        frame.span(kAtom_type)[i] = i;
+        frame.span(kAtom_mass)[i] = 12 + i;
+        frame.span(kAtom_charge)[i] = 0.25 * i;
+    }
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 3);
+    frame.add_bond(10, 11, 3);
+    InputProbe probe;
+    probe.identity = true;
+    auto plan = input_plan(probe);
+    Session session;
+    auto& backend = session.backend;
+    backend.load(plan);
+    backend.materialize(frame);
+    backend.build_components();
+    backend.sync();
+    atv_test::cycle_owned_rows(backend.frame());
+    for (bool forces : {false, true}) {
+        for (int i = 0; i < 3; ++i)
+            frame.span(kAtom_fx)[i] = -1 - i;
+        backend.retrieve(frame, forces);
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(frame.span(kAtom_tag)[i], 10 + i);
+            EXPECT_EQ(frame.span(kAtom_x)[i], 2 + i);
+            EXPECT_EQ(frame.span(kAtom_type)[i], i);
+            EXPECT_EQ(frame.span(kAtom_mass)[i], 12 + i);
+            EXPECT_EQ(frame.span(kAtom_charge)[i], 0.25 * i);
+            EXPECT_EQ(frame.span(kAtom_image)[3 * i], 4 + i);
+            EXPECT_EQ(frame.span(kAtom_fx)[i], forces ? 1 + i : -1 - i);
+        }
+        EXPECT_EQ(frame.span(kAtom_bond_atom)(0, 0), 11);
+        EXPECT_EQ(frame.span(kAtom_bond_type)(0, 0), 3);
+    }
+    frame.span(kAtom_x)[0] = 5;
+    backend.refresh_inputs(frame);
+    EXPECT_TRUE(has_input_change(probe.seen, InputChange::Identity));
+    backend.retrieve(frame);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 5);
+}
+#endif
+
+TEST(Backend, RetrieveRejectsInvalidPopulationBeforeWriting) {
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(20);
+    frame.span(kAtom_tag)[0] = 10;
+    frame.span(kAtom_tag)[1] = 11;
+    Session session;
+    auto& backend = session.backend;
+    backend.materialize(frame);
+    cpu::Frame shorter(1);
+    EXPECT_THROW(backend.retrieve(shorter), std::invalid_argument);
+    frame.span(kAtom_x)[0] = 42;
+    for (std::int64_t tag : {11, 99}) {
+        ASSERT_EQ(cudaMemcpy(backend.frame().atoms.tag, &tag, sizeof(tag),
+                             cudaMemcpyHostToDevice),
+                  cudaSuccess);
+        EXPECT_THROW(backend.retrieve(frame), std::invalid_argument);
+        EXPECT_EQ(frame.span(kAtom_tag)[0], 10);
+        EXPECT_EQ(frame.span(kAtom_x)[0], 42);
+    }
 }

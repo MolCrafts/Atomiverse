@@ -26,6 +26,7 @@
 #include "atomiverse/cuda/frame/molpy_exchange.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/molpy.hpp"
+#include "owned_order_helpers.h"
 
 using namespace ATV;
 
@@ -158,3 +159,31 @@ TEST(MolpyExchange, ToMolpyRoundTripsFromMolpyColumns) {
 
     cuda::destroy(d);
 }
+
+#ifdef ATV_HAS_NEIGHBOR
+TEST(MolpyExchange, ToMolpyRestoresOwnedRowsBeforeWritingResults) {
+    auto fr = make_full_frame();
+    const std::uint64_t types[] = {2, 0, 1};
+    molrs::frame_set_column_u64(*fr, "atoms", "type_id",
+                                ::rust::Slice<const std::uint64_t>(types, 3));
+    auto device = cuda::from_molpy(*fr);
+    atv_test::cycle_owned_rows(device);
+    cuda::to_molpy(device, *fr);
+    cuda::destroy(device);
+
+    const auto tags = molrs::frame_column_i32(*fr, "atoms", "tag");
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(tags[i], 10 + i);
+        EXPECT_EQ(molrs::frame_column_u64(*fr, "atoms", "type_id")[i],
+                  types[i]);
+        EXPECT_EQ(molrs::frame_column_u64(*fr, "atoms", "atomic_number")[i],
+                  i + 1);
+        EXPECT_EQ(molrs::frame_column_f64(*fr, "atoms", "x")[i], 1.5 * i);
+        EXPECT_EQ(molrs::frame_column_f64(*fr, "atoms", "fx")[i], i + 1);
+        EXPECT_EQ(molrs::frame_column_i32(*fr, "atoms", "ix")[i], i + 4);
+    }
+    EXPECT_EQ(tags[molrs::frame_column_u64(*fr, "bonds", "atomi")[0]], 10);
+    EXPECT_EQ(tags[molrs::frame_column_u64(*fr, "bonds", "atomj")[0]], 11);
+    EXPECT_EQ(molrs::frame_column_u64(*fr, "bonds", "type_id")[0], 1);
+}
+#endif
