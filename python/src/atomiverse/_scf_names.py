@@ -6,6 +6,7 @@
 from atomiverse._binding import _cpp
 
 ADC = _cpp.ADC
+ADC2Result = _cpp.ADC2Result
 backend_info = _cpp.hf_backend_info
 CCSD = _cpp.CCSD
 CCSDResult = _cpp.CCSDResult

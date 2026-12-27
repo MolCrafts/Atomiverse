@@ -7,6 +7,7 @@ name: (deep module, name in it, C++ symbol[, product module when it is not the d
 
 COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "ADC": ("atomiverse.scf", "ADC", "cpu::scf::ADC<RHF>"),
+    "ADC2Result": ("atomiverse.scf", "ADC2Result", "cpu::scf::ADC2Result"),
     "AM1": ("atomiverse.semiempirical", "AM1", "cpu::semiempirical::AM1"),
     "AM1BCCCharges": ("atomiverse.semiempirical", "AM1BCCCharges", "cpu::semiempirical::AM1BCCCharges"),
     "AM1Result": ("atomiverse.semiempirical", "AM1Result", "cpu::semiempirical::AM1Result"),
