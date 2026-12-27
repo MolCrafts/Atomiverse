@@ -24,7 +24,7 @@ void Pimd::run(cpu::Frame& frame, int n_blocks) {
     const auto masses = frame.span(kAtom_mass);
     const double mass = masses[0];
     if (!(mass > 0) || !std::isfinite(mass)
-        || !std::all_of(masses.begin(), masses.begin() + n,
+        || !std::all_of(masses.data(), masses.data() + n,
                         [mass](double m) { return m == mass; }))
         throw std::invalid_argument(
             "Pimd: supply equal finite positive atom masses");
@@ -46,9 +46,7 @@ void Pimd::run(cpu::Frame& frame, int n_blocks) {
         mass_ = mass;
         spring_ = spring;
     } else if (owner_ != &frame || mass != mass_ || spring != spring_
-               || modes_->tags.size() != static_cast<std::size_t>(n)
-               || !std::equal(modes_->tags.begin(), modes_->tags.end(),
-                              frame.span(kAtom_tag).begin()))
+               || !modes_->matches(frame))
         throw std::invalid_argument(
             "Pimd: continue with the same Frame, atom order and parameters");
     modes_->advance(time);

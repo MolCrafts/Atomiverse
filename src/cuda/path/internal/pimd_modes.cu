@@ -59,7 +59,7 @@ __global__ void rotate(double* q, double* v, const double* rows, int width,
         q[i] = next;
         v[i] = row[2] * x + row[0] * u;
         if (i < width)
-            observation[i] = scale * next;
+            observation[1 + i] = scale * next;
         else
             squared = next * next;
     }
@@ -67,7 +67,7 @@ __global__ void rotate(double* q, double* v, const double* rows, int width,
     __shared__ Reduce::TempStorage tmp;
     const double sum = Reduce(tmp).Sum(squared);
     if (threadIdx.x == 0)
-        atomicAdd(observation + width, sum);
+        atomicAdd(observation, sum);
 }
 } // namespace
 
@@ -81,10 +81,10 @@ PimdModes::PimdModes(const cpu::Frame& frame, int beads, double mass,
     width_ = 3 * n;
     count_ = width_ * beads;
     auto ids = frame.span(kAtom_tag);
-    tags.assign(ids.begin(), ids.begin() + n);
-    host_.resize(2ULL * width_);
+    tags.assign(ids.data(), ids.data() + n);
+    host_.resize(2ULL * width_ + 1);
     const double root = std::sqrt(double(beads));
-    std::size_t index = 0;
+    std::size_t index = 1;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz}) {
         auto column = frame.span(key);
         for (int i = 0; i < n; ++i) {
@@ -100,10 +100,10 @@ PimdModes::PimdModes(const cpu::Frame& frame, int beads, double mass,
     v = q + count_;
     observation_ = v + count_;
     coefficients_ = observation_ + width_ + 1;
-    ATV_CUDA_CHECK(cudaMemcpy(q, host_.data(), width_ * sizeof(double),
+    ATV_CUDA_CHECK(cudaMemcpy(q, host_.data() + 1, width_ * sizeof(double),
                               cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(v, host_.data() + width_, width_ * sizeof(double),
-                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(v, host_.data() + 1 + width_,
+                              width_ * sizeof(double), cudaMemcpyHostToDevice));
     prepare<<<grid_size(beads), kDefaultBlock>>>(coefficients_, beads, mass,
                                                  spring, trap, 0, thermal);
     ATV_CUDA_CHECK(cudaGetLastError());
@@ -113,6 +113,24 @@ PimdModes::PimdModes(const cpu::Frame& frame, int beads, double mass,
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+bool PimdModes::matches(const cpu::Frame& frame) const {
+    const auto n = frame.nlocal();
+    if (tags.size() != static_cast<std::size_t>(n)
+        || !std::equal(tags.begin(), tags.end(), frame.span(kAtom_tag).data()))
+        return false;
+    // The retrieval buffer retains the input velocities after the centroid.
+    auto first = host_.begin() + 1;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz}) {
+        if (!std::equal(first, first + n, frame.span(key).data(),
+                        [](double x, StorageReal y) {
+                            return static_cast<StorageReal>(x) == y;
+                        }))
+            return false;
+        first += n;
+    }
+    return true;
+}
+
 void PimdModes::advance(double time) {
     if (time != interval_) {
         prepare<<<grid_size(beads_), kDefaultBlock>>>(
@@ -120,7 +138,7 @@ void PimdModes::advance(double time) {
         ATV_CUDA_CHECK(cudaGetLastError());
         interval_ = time;
     }
-    ATV_CUDA_CHECK(cudaMemsetAsync(observation_ + width_, 0, sizeof(double)));
+    ATV_CUDA_CHECK(cudaMemsetAsync(observation_, 0, sizeof(double)));
     rotate<<<grid_size(count_), kDefaultBlock>>>(
         q, v, coefficients_, width_, count_, 1 / std::sqrt(double(beads_)),
         observation_);
@@ -132,11 +150,11 @@ double PimdModes::retrieve(cpu::Frame& frame) {
     ATV_CUDA_CHECK(cudaMemcpy(host_.data(), observation_,
                               (width_ + 1) * sizeof(double),
                               cudaMemcpyDeviceToHost));
-    auto first = host_.begin();
+    auto first = host_.begin() + 1;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-        std::copy_n(first, frame.nlocal(), frame.span(key).begin());
+        std::copy_n(first, frame.nlocal(), frame.span(key).data());
         first += frame.nlocal();
     }
-    return host_[width_] / (count_ / 3);
+    return host_[0] / (count_ / 3);
 }
 } // namespace ATV::cuda::path::internal

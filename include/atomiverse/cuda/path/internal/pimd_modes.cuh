@@ -10,14 +10,15 @@ class PimdModes {
   public:
     PimdModes(const cpu::Frame& frame, int beads, double mass, double thermal,
               double spring, double trap, std::uint64_t seed);
+    bool matches(const cpu::Frame& frame) const;
     void advance(double time);
     double retrieve(cpu::Frame& frame);
 
     // Mode-major device rows, also used for prescribed-state impulse checks.
     double *q, *v;
-    std::vector<TagInt> tags;
 
   private:
+    std::vector<TagInt> tags;
     std::unique_ptr<double, decltype(&cudaFree)> storage_{nullptr, cudaFree};
     int beads_, width_, count_;
     double* observation_;
