@@ -69,6 +69,9 @@ def oracle_reference():
     mf.conv_tol_grad = 1e-11
     mf.max_cycle = 200
     if args.pair != "post-scf":
+        # Stop at the first iterate meeting all three gates, as in the CPU loop.
+        # PySCF otherwise takes an extra unmixed step after convergence.
+        mf.conv_check = False
         # norm_ddm is the Frobenius norm of the spin-summed AO density change.
         mf.check_convergence = lambda env: (
             abs(env["e_tot"] - env["last_hf_e"]) < 1e-12

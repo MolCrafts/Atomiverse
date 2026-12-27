@@ -1,6 +1,6 @@
 chapter = "multiscale.md"
 label = "Merz–Kollman ESP charges"
-scope = "C++ RHF/6-31G* water and supplied potentials. Python CPU grid and retained RHF fit."
+scope = "C++ and Python RHF/6-31G* water, ordered grids and supplied potentials. Python reuses CPU RHF and solves afresh on CUDA."
 rows = []
 cpu = "implemented"
 cuda = "implemented"

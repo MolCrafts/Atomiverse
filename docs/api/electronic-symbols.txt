@@ -1,4 +1,6 @@
 ::: ATV::cpu::ChelpgCharges
+::: ATV::cpu::ChelpgCharges::fit_potential
+::: ATV::cpu::ChelpgCharges::grid
 ::: ATV::cpu::gpw::Bands
 ::: ATV::cpu::gpw::BandsResult
 ::: ATV::cpu::gpw::Dos
@@ -11,6 +13,8 @@
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector
 ::: ATV::cpu::MKCharges
+::: ATV::cpu::MKCharges::fit_potential
+::: ATV::cpu::MKCharges::grid
 ::: ATV::cpu::MultipoleObserver
 ::: ATV::cpu::pw::Bands
 ::: ATV::cpu::pw::BandsResult

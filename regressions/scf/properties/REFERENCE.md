@@ -369,12 +369,25 @@ With P primitives per shell, each quartet still costs O(P⁴) work.
 
 With the HF extension installed, run
 `python regressions/scf/properties/h2o_esp.py` from the repository root.
-It uses one Cartesian RHF/6-31G* solve with the tight thresholds above.
-For each estimator it compares all ordered probe coordinates to the tight
-`.dat` file and the fitted charges to the corresponding `.residual` header
-using the bounds above. It also checks that both fits leave the RHF
-energy and iteration count unchanged. The C++ replay separately checks
-the supplied potentials and residuals.
+Both models reuse one converged CPU RHF/6-31G* reference. With CUDA
+enabled each model also performs a fresh solve through `fit`. The script
+compares ordered grids, charges and residuals using the pinned potential,
+including both ordinary and tight records through `fit_potential`.
+The electronic Frame takes eV/e, so the script multiplies Hartree/e by
+27.211386245988. Omitting this factor must fail the charge check.
+The standalone diagnostic below checks the actual molecular samples,
+stationarity and the sign and perturbation controls.
+
+For timings run `PYTHONPATH=. OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1
+python benchmarks/compare/esp-pyscf/compare.py --pair oracle` from the
+checkout with both packages installed. Use `--pair cuda` for the same
+lattice on the device. Each pair alternates five times after a warmup,
+with an independent solve per molecular fit and a separate neutral
+point-charge field for supplied samples. Omit `--pair` for the retained
+density diagnostic. The fresh runs require a spin-summed AO density
+change below 1e-12 in Frobenius norm in addition to the tight energy and
+gradient criteria. The timed PySCF loop stops at the first iterate meeting
+all three gates (conv_check=False omits the optional post-convergence step).
 
 ### CUDA replay and density convergence
 

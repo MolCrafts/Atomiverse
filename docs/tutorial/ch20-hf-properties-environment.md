@@ -263,6 +263,34 @@ Keep the geometry, species and atom order unchanged between the solve
 and the fit. The fit does not check that they match the density. Rerun RHF
 after any change. A failed or unconverged run makes the fit unavailable.
 
+To fit an external potential, pass one value per probe in the same order
+as the coordinates. The grid can also come from another program. The
+Python Frame must declare `units_style`. For the electronic style, use Å,
+eV/e and a total charge in e. Multiply Hartree/e samples by
+27.211386245988. This example continues with the water Frame above and
+recovers three known charges without an RHF calculation.
+
+```python
+sites = np.array([[0, 0, 0.1173], [0, 0.7572, -0.4692], [0, -0.7572, -0.4692]])
+for model in (scf.MKCharges(), scf.ChelpgCharges()):
+    grid = np.asarray(model.grid(frame))
+    radii = np.linalg.norm(grid[:, None] - sites, axis=2) * 1.8897261245650618
+    potential = (1 / radii) @ [-0.8, 0.4, 0.4]
+    print(model.fit_potential(potential * 27.211386245988, grid, frame, q_tot=0))
+```
+
+Use `scf.CudaMKCharges` or `scf.CudaChelpgCharges` with the same arguments
+for supplied samples. For molecular fits, pass a configured `CudaRHF`
+directly. Each call runs a fresh solve on a read-only copy of the Frame,
+clears any retained reference, and returns a list of charges that remains
+valid after the method is released.
+
+```python
+method = scf.CudaRHF("6-31G*", tol=1e-12, max_iter=200)
+for model in (scf.CudaMKCharges(), scf.CudaChelpgCharges()):
+    print(model.fit(method, frame), method.energy(), method.iterations())
+```
+
 With HF and CUDA enabled, pass the RHF method itself to `fit`. The method
 runs once and evaluates the potential from the density on the device.
 This C++20 example fits neutral H₂ and prints both charges in units of e.
@@ -310,7 +338,7 @@ retain a reference. To obtain populations too, use
 For an external potential, evaluate one sample
 per point in the order returned by `auto points = mk.grid(frame)`, then call
 `mk.fit_potential(samples, points, frame, 0.0)` for a neutral molecule.
-This skips RHF. With an unannotated Frame, use Å and Hartree/e.
+This skips RHF. With an unannotated native C++ Frame, use Å and Hartree/e.
 The dense design matrix needs eight device bytes per probe per atom,
 in addition to the solver workspace.
 

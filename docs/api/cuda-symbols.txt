@@ -4,6 +4,8 @@
 ::: ATV::cuda::BondFeneExpand
 ::: ATV::cuda::ChelpgCharges
 ::: ATV::cuda::ChelpgCharges::fit
+::: ATV::cuda::ChelpgCharges::fit_potential
+::: ATV::cuda::ChelpgCharges::grid
 ::: ATV::cuda::ElectrodeChargeObserver
 ::: ATV::cuda::Evaluate
 ::: ATV::cuda::gpw::GpwDft
@@ -16,6 +18,8 @@
 ::: ATV::cuda::md::FixSpringSelf
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit
+::: ATV::cuda::MKCharges::fit_potential
+::: ATV::cuda::MKCharges::grid
 ::: ATV::cuda::path::Pimd
 ::: ATV::cuda::PairMieCut
 ::: ATV::cuda::PathDriver
