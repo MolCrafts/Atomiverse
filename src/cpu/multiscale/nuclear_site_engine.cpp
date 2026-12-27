@@ -5,6 +5,7 @@
 #include <cmath>
 #include <omp.h>
 #include <stdexcept>
+#include <xsimd/xsimd.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
@@ -38,8 +39,11 @@ void NuclearSiteEngine::evaluate(const LaunchContext& ctx) {
     const auto species = f.span(kAtom_atomic_number);
     const int n = f.nlocal();
     const bool forces = ctx.forces_requested;
-    const int workers = std::min<std::size_t>(
-        threads_, std::max<std::size_t>(1, sites_.size()));
+    using Batch = xsimd::batch<double>;
+    constexpr auto width = Batch::size;
+    const auto batches = (sites_.size() + width - 1) / width;
+    const int workers =
+        std::min<std::size_t>(threads_, std::max<std::size_t>(1, batches));
     if (forces) {
         forces_.resize(sites_.size());
         std::fill_n(partial_.begin(), workers * n, EmbeddingForce{});
@@ -51,33 +55,54 @@ void NuclearSiteEngine::evaluate(const LaunchContext& ctx) {
 #pragma omp parallel for schedule(static)                                      \
     num_threads(workers) if (workers > 1) reduction(+ : energy)                \
     reduction(|| : invalid)
-    for (std::size_t j = 0; j < sites_.size(); ++j) {
-        const auto& site = sites_[j];
+    for (std::size_t b = 0; b < batches; ++b) {
+        const auto first = b * width;
+        const auto count = std::min(width, sites_.size() - first);
+        double sx[width], sy[width], sz[width], q[width];
+        for (std::size_t lane = 0; lane < width; ++lane) {
+            // Pad with a real position so distance checks remain valid.
+            const auto& site = sites_[first + (lane < count ? lane : 0)];
+            sx[lane] = site.x;
+            sy[lane] = site.y;
+            sz[lane] = site.z;
+            q[lane] = lane < count ? k * site.q : 0.;
+        }
+        const auto X = Batch::load_unaligned(sx);
+        const auto Y = Batch::load_unaligned(sy);
+        const auto Z = Batch::load_unaligned(sz);
+        const auto charge = Batch::load_unaligned(q);
         auto* local = partial_.data() + omp_get_thread_num() * n;
-        EmbeddingForce reaction{};
+        Batch sum(0.), rx(0.), ry(0.), rz(0.);
         for (int i = 0; i < n; ++i) {
-            const double dx = x[i] - site.x, dy = y[i] - site.y,
-                         dz = z[i] - site.z;
-            const double r2 = dx * dx + dy * dy + dz * dz;
-            if (!(r2 > 0) || !std::isfinite(r2)) {
+            const auto dx = Batch(x[i]) - X, dy = Batch(y[i]) - Y,
+                       dz = Batch(z[i]) - Z;
+            const auto r2 = dx * dx + dy * dy + dz * dz;
+            if (!xsimd::all((r2 > Batch(0.)) & xsimd::isfinite(r2))) {
                 invalid = true;
                 continue;
             }
-            const double inv = 1 / std::sqrt(r2);
-            const double pair = k * site.q * species[i] * inv;
-            energy += pair;
+            const auto inv = Batch(1.) / xsimd::sqrt(r2);
+            const auto pair = charge * Batch(species[i]) * inv;
+            sum += pair;
             if (forces) {
-                const double scale = pair * inv * inv;
-                local[i].fx += scale * dx;
-                local[i].fy += scale * dy;
-                local[i].fz += scale * dz;
-                reaction.fx -= scale * dx;
-                reaction.fy -= scale * dy;
-                reaction.fz -= scale * dz;
+                const auto scale = pair * inv * inv;
+                const auto ax = scale * dx, ay = scale * dy, az = scale * dz;
+                local[i].fx += xsimd::reduce_add(ax);
+                local[i].fy += xsimd::reduce_add(ay);
+                local[i].fz += xsimd::reduce_add(az);
+                rx -= ax;
+                ry -= ay;
+                rz -= az;
             }
         }
-        if (forces)
-            forces_[j] = reaction;
+        energy += xsimd::reduce_add(sum);
+        if (forces) {
+            rx.store_unaligned(sx);
+            ry.store_unaligned(sy);
+            rz.store_unaligned(sz);
+            for (std::size_t lane = 0; lane < count; ++lane)
+                forces_[first + lane] = {sx[lane], sy[lane], sz[lane]};
+        }
     }
     if (invalid || !std::isfinite(energy))
         throw std::invalid_argument(

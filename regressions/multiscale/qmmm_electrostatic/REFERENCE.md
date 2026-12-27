@@ -61,7 +61,9 @@ gradients from [the electronic case](../qmmm/qmmm_es_h2o_pyscf.cpp).
 The nuclear engine partitions the selected sites among workers. Each
 worker computes the inverse separation once per pair, accumulates the
 site reaction locally and stores the opposite contributions in a private
-array of nuclear forces. Summing these arrays recovers the gradient of
+array of nuclear forces. SIMD lanes represent independent sites. A partial
+batch repeats a valid position with zero charge in unused lanes. Reducing
+the lanes and summing the worker arrays recovers the gradient of
 the same interaction group. For M selected sites, N capped nuclei and T
 workers this takes O(MN + TN) work and O(M + TN) storage after selection.
 
@@ -71,7 +73,9 @@ The same water run must also match the axial PySCF 2.15.1
 a net force difference at most 1e-9 eV/Å.
 
 For the bare cross term, run the comparison below with OpenMM installed.
-It checks the 128 nuclei and 50,525 sites against OpenMM Reference before
+The default case uses 32 nuclei and 8,192 sites. Use `--bulk` for 128 nuclei
+and 50,525 sites. Both cases check the energy and every force component
+against OpenMM Reference at 1e-8 relative tolerance before
 alternating five coordinate updates and energy/force reads with OpenMM CPU.
 Both programs reuse their evaluator and neither solves an SCF problem.
 

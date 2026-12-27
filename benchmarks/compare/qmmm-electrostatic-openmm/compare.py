@@ -1,5 +1,6 @@
 """Compare bare embedding with OpenMM. Set OMP_NUM_THREADS for both engines."""
 
+import argparse
 import json
 import os
 from time import perf_counter
@@ -11,8 +12,18 @@ import openmm as mm
 from openmm import unit
 
 threads = int(os.environ["OMP_NUM_THREADS"])
-grid = np.indices((37, 37, 37)).reshape(3, -1).T - 18
-mask = np.all((grid >= [-2, -2, -4]) & (grid < [2, 2, 4]), axis=1)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--bulk", action="store_true", help="use 128 nuclei and 50,525 sites"
+)
+args = parser.parse_args()
+radius, half_depth = (18, 4) if args.bulk else (10, 1)
+grid = np.indices((2 * radius + 1,) * 3).reshape(3, -1).T - radius
+if not args.bulk:
+    # Keep the central 32 nuclei and their nearest 8,192 solvent sites.
+    grid = grid[np.argsort((grid**2).sum(axis=1), kind="stable")[:8224]]
+extent = np.array([2, 2, half_depth])
+mask = np.all((grid >= -extent) & (grid < extent), axis=1)
 rng = np.random.default_rng(804)
 xyz = grid * 3.1 + rng.uniform(-0.25, 0.25, grid.shape)
 qm = np.flatnonzero(mask)
