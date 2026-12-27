@@ -728,8 +728,17 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
     ATV::cuda::device_malloc(&scf.X, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.F_prime, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.ERI, n4 * sizeof(prec_t));
+
+    scf.device_sp_shells = !ragged_;
+    // Response needs a stable occupied subspace even for uniform s/p shells.
+    scf.polar_response = response != nullptr;
+    if (ragged_)
+        scf.hermite = std::make_shared<HermiteIntegrals>();
+
     // Reuse transform buffers for tile partials before the basis change.
-    const int workspace = ragged_ ? nn * cuda::grid_size(n, fock_columns) : nn;
+    const int tiles =
+        scf.orthonormal_diis() ? cuda::grid_size(n, fock_columns) : 1;
+    const int workspace = nn * tiles;
     ATV::cuda::device_malloc(&d_temp_, workspace * sizeof(prec_t));
     ATV::cuda::device_malloc(&d_T_, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&d_V_, workspace * sizeof(prec_t));
@@ -747,9 +756,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
         cudaHostGetDevicePointer(&d_ptr, scf.h_converged_mapped, 0);
         scf.d_converged = static_cast<int*>(d_ptr);
     }
-    scf.device_sp_shells = !ragged_;
-    // Response needs a stable occupied subspace even for uniform s/p shells.
-    scf.polar_response = response != nullptr;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(
         &scf.d_gradient, 3 * static_cast<std::size_t>(natm) * sizeof(double)));
@@ -778,7 +784,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                 scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
                 scf.d_ao_cart, n_shells, n, n_prim_, stream);
     } else {
-        scf.hermite = std::make_shared<HermiteIntegrals>();
         scf.hermite->build(scf, L_mol_, atom_of_mol_, nprim_, prim_off_,
                            spherical_, handle, d_T_, d_V_, stream);
     }
