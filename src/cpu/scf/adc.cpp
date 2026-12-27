@@ -650,44 +650,56 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         // correction history in the second half of the iteration budget.
         const int limit = cycle < max_cycle / 2 ? max_space : 3 * max_space;
         const bool may_restart = m + nroots > limit;
-        std::vector<std::vector<double>> ritz, images;
+        // Form all Ritz pairs while each slice of V and W is hot. Only
+        // restarts need the full vectors after forming the residuals.
+        const int width = may_restart ? dim : slice;
+        std::vector<std::vector<double>> ritz(nroots), images(nroots),
+            corrections(nroots);
+        std::vector<double> norms(nroots, 0.0);
+        for (int r = 0; r < nroots; ++r) {
+            roots[r] = wr(idx[r]);
+            ritz[r].resize(width);
+            images[r].resize(width);
+            corrections[r].resize(dim);
+        }
+        for (int begin = 0; begin < dim; begin += slice) {
+            const int count = std::min(slice, dim - begin);
+            const int offset = may_restart ? begin : 0;
+            for (int j = 0; j < m; ++j) {
+                const double* v = V[j].data() + begin;
+                const double* w = W[j].data() + begin;
+                for (int r = 0; r < nroots; ++r) {
+                    double* x = ritz[r].data() + offset;
+                    double* Mx = images[r].data() + offset;
+                    const double c = vr(j, idx[r]);
+                    for (int p = 0; p < count; ++p) {
+                        x[p] += c * v[p];
+                        Mx[p] += c * w[p];
+                    }
+                }
+            }
+            for (int r = 0; r < nroots; ++r) {
+                double* x = ritz[r].data() + offset;
+                double* Mx = images[r].data() + offset;
+                for (int p = 0; p < count; ++p) {
+                    const double value = Mx[p] - roots[r] * x[p];
+                    corrections[r][begin + p] = value;
+                    norms[r] += value * value;
+                }
+                if (!may_restart) {
+                    std::fill_n(x, count, 0.0);
+                    std::fill_n(Mx, count, 0.0);
+                }
+            }
+        }
         std::vector<std::vector<double>> residuals;
         for (int r = 0; r < nroots; ++r) {
             // Neighbours refine the search until all requested pairs converge.
             if (r == requested && residuals.empty())
                 break;
-            const int k = idx[static_cast<std::size_t>(r)];
-            roots[static_cast<std::size_t>(r)] =
-                wr[static_cast<std::size_t>(k)];
-            // Ritz vector x = V c
-            std::vector<double> x(static_cast<std::size_t>(dim), 0.0);
-            std::vector<double> Mx(static_cast<std::size_t>(dim), 0.0);
-            for (int begin = 0; begin < dim; begin += slice) {
-                const int end = std::min(begin + slice, dim);
-                for (int j = 0; j < m; ++j) {
-                    const double c = vr(j, k);
-                    for (int p = begin; p < end; ++p) {
-                        x[p] += c * V[j][p];
-                        Mx[p] += c * W[j][p];
-                    }
-                }
-            }
-            // residual r = Mx - θ x
-            std::vector<double> res(static_cast<std::size_t>(dim));
-            double rn = 0.0;
-            const double theta = roots[static_cast<std::size_t>(r)];
-            for (int p = 0; p < dim; ++p) {
-                res[static_cast<std::size_t>(p)] =
-                    Mx[static_cast<std::size_t>(p)]
-                    - theta * x[static_cast<std::size_t>(p)];
-                rn += res[static_cast<std::size_t>(p)]
-                      * res[static_cast<std::size_t>(p)];
-            }
-            rn = std::sqrt(rn);
-            if (may_restart) {
-                ritz.push_back(std::move(x));
-                images.push_back(std::move(Mx));
-            }
+            const double theta = roots[r];
+            auto& res = corrections[r];
+            const double rn = std::sqrt(norms[r]);
             if (rn <= tol)
                 continue;
             // preconditioned residual
