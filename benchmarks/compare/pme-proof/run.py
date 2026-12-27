@@ -109,6 +109,7 @@ def cpu(mesh, steps, device="cpu"):
         atoms.insert("v" + key, np.zeros(len(q)))
     frame["atoms"] = atoms
     md = MD(device=device, units="lj")
+    md.enable_profiling("components")
     md.set_neighbor(NeighborList(RC, SKIN))
     md.set_evaluator(CoulLong(ALPHA, RC, 1, 1, 1))
     md.set_evaluator(KSpacePME(ALPHA, SIDE / mesh, 12))

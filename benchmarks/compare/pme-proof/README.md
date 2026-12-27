@@ -47,3 +47,6 @@ discards one five-step warm-up round and prints five measured rounds. Each
 measured loop computes 100 steps with energy and virial requested every step.
 Compare the best MD profile loop time with the best LAMMPS loop time
 in seconds. The separate wall times include setup and extraction.
+The driver records component timings explicitly so the loop duration and
+completed step count are available even when profiling defaults to off.
+Component profiling disables CUDA graph capture.
