@@ -131,7 +131,10 @@ One neighbor build therefore suffices. Two walks over the same candidate
 pairs compute U(A), U′(A) and U(B), U′(B) with linear work in the list
 length. The first energy is saved before clearing the Frame accumulators,
 so the final forces and virial are those of B alone. On CUDA a stream-ordered
-device copy preserves A until retrieval. Each walk packs the same neighbor
+device copy preserves A until retrieval. The Python CUDA Evaluate driver
+issues the initial rebuild directly because the pass ends before a second
+skin check could reuse a conditional graph. A new call rebuilds from the
+current Frame. Each walk packs the same neighbor
 masks and evaluates the Beutler law on tiles. Slot identity distinguishes
 coincident atoms from padding and self pairs. At coincidence the softened
 force is zero. At a singular endpoint an interacting pair sets a fault that

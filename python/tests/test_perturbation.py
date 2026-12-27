@@ -116,3 +116,16 @@ def test_run_coincident_sites_require_softening(device, argon_frame, n_atoms, ch
     else:
         argon_frame["atoms"]["x"][1] += 1
         assert window.run(argon_frame, 0, 1).energy_b != result.energy_b
+
+
+def test_run_rebuilds_for_new_neighbors(device, argon_frame):
+    window = SoftCorePerturbation(
+        LJSoft(1, 1, 2), NeighborList(2, 0.3), units="lj", device=device
+    )
+    assert window.run(argon_frame, 0.2, 0.7) == (0,) * 5
+    atoms = argon_frame["atoms"]
+    for axis in "xyz":
+        atoms[axis][1] = atoms[axis][0]
+    atoms["x"][1] += 1.2
+    result = window.run(argon_frame, 0.2, 0.7)
+    assert result.energy_b < result.energy_a < 0

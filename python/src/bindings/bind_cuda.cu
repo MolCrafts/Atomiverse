@@ -333,7 +333,12 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
         "set_neighbor",
         [](Handle& self, const cpu::task::NeighborListParams& p) {
             self.require_configurable();
-            self.driver.set_neighbor(cuda::NeighborList{p.cutoff, p.skin});
+            cuda::NeighborList list{p.cutoff, p.skin};
+            // Evaluate rebuilds once per pass. There is no later step to
+            // reuse a conditional skin graph before teardown.
+            if constexpr (std::is_same_v<Handle, CudaEvaluateHandle>)
+                list.set_rebuild_on_request(true);
+            self.driver.set_neighbor(std::move(list));
         },
         nb::arg("neighbor"));
 }
