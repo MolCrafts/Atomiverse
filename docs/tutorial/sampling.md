@@ -27,7 +27,7 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 ## Practice pointers
 
 - `cpu::mc::MC` runs single-rank equilibrium sampling with `set_nvt`,
-  `set_npt` or `set_gcmc` and a mover. `cpu::mc::KMC` inherits
+  `set_npt`, `set_gcmc` or a custom `set_outcome` policy and a mover. `cpu::mc::KMC` inherits
   the run lifecycle and uses `set_event` and `set_solver` for continuous-time sampling.
 - Bias: `DistanceCV` / `AngleCV` / `DihedralCV` + `HarmonicBias` or
   `Metadynamics` / `Metadynamics1D`.
@@ -214,6 +214,68 @@ for trials in (0, 1, 1):
 A rejected translation increments attempts and restores the coordinates
 and periodic images. To measure forces and virial, use Evaluate on a
 copy of the resolved state. MC requests energy only.
+
+## Estimate a density of states with Wang–Landau
+
+A charged atom can occupy one site at 1 eV and two sites at 2 eV in
+this uniform field. Swap sites at fixed volume and population to estimate
+the relative number of configurations at each energy.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+for key, values in dict(
+    x=[1, 2, 2], y=[1, 1, 2], z=[1, 1, 1], charge=[1, 0, 0], mass=[1, 1, 1]
+).items():
+    atoms.insert(key, np.array(values, dtype=float))
+for key in ("ix", "iy", "iz"):
+    atoms.insert(key, np.zeros(3, dtype=np.int32))
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+frame["atoms"] = atoms
+mc = av.MC(seed=42, units="metal")
+mc.set_wang_landau(0.5, 2.5, 2, min_log_growth=1)
+mc.set_mover(av.AtomIdentityExchangeMove(pairs=[(1, 2), (1, 3), (2, 3)]))
+mc.set_evaluator(av.FixEfield(-1.0, 0.0, 0.0))
+mc.run(frame, 0)
+mc.run(frame, 200000)
+if mc.wang_landau_complete:
+    low, high = mc.wang_landau_log_dos
+    print(np.exp(high - low))  # about 2
+else:
+    print(mc.wang_landau_histogram)
+```
+
+Choose a window in the run's energy units. The lower edge is included,
+the upper edge excluded, and each internal edge belongs to the higher bin.
+Every bin must be reachable. In C++, install
+`mc.set_outcome(ATV::cpu::mc::WangLandau{0.5, 2.5, 2, 1, 0x1p-16, 0.8, 100, 1})`
+and read `mc.wang_landau().log_dos()`.
+
+The initial evaluation seeds the current bin without counting a visit.
+Each trial adds the log factor to the occupied bin, including after a
+rejection. Out-of-window moves roll back. The acceptance ratio uses the
+inverse density estimate and the mover's reverse-to-forward proposal
+ratio. No temperature is required.
+
+By default, the log factor starts at 1. Every 100 trials, the policy
+halves it and clears the histogram if every bin has at least 80% of the
+mean visits and has been visited. Short stages can freeze an inaccurate
+estimate. Here `min_log_growth=1` also requires the mean visits times
+the current log factor to reach one before refinement. Its default of
+zero selects the flatness check alone.
+
+At or below the terminal log factor (default 2⁻¹⁶), adaptation ends.
+Sampling continues with fixed weights and a cleared histogram. Repeated
+`run` calls continue the chain. Use a new MC instance to restart.
+The Python properties `wang_landau_current_bin` (zero-based),
+`wang_landau_refinements` and `wang_landau_log_factor` track progress.
+The histogram and log density properties return independent copies.
 
 ## Mixing polymer moves
 
