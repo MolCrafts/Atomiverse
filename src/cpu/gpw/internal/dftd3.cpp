@@ -853,7 +853,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
                                     double cn_cutoff, double pair_cutoff,
                                     double& energy,
                                     std::vector<std::array<double, 3>>& forces,
-                                    const D3ZeroDamping* zero) {
+                                    const D3ZeroDamping* zero, double width) {
     const auto n = z.size();
     energy = 0;
     std::fill(forces.begin(), forces.end(), std::array<double, 3>{});
@@ -952,6 +952,19 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
                 edisp = s6 * t6 + s8 * rr * t8;
                 gdisp =
                     -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
+            }
+            // xtb disp/cutoff.f90 smooth_cutoff. gdisp is the radial
+            // derivative divided by r. The CN response uses the switched value.
+            if (width > 0) {
+                const double r = std::sqrt(r2);
+                const double span = std::min(width, pair_cutoff);
+                if (r > pair_cutoff - span) {
+                    const double x = (pair_cutoff - r) / span;
+                    const double sw = x * x * x * (10 + x * (-15 + 6 * x));
+                    const double ds = -30 * x * x * (1 - x) * (1 - x) / span;
+                    gdisp = sw * gdisp + ds * edisp / r;
+                    edisp *= sw;
+                }
             }
             energy -= c6 * edisp;
             dedcn[i] -= di * edisp;

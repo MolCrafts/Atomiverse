@@ -95,19 +95,20 @@ void ov3d_grad(int lxa, int lya, int lza, double alpha, const double A[3],
     ds_dA[2] = Ix * Iy * dIz;
 }
 
-// Beyond this separation one Cartesian exp(-mu * dx²) rounds to zero
-// even in the subnormal range. Its derivative has the same factor.
-bool primitive_underflows(double alpha, double beta, double max_delta2) {
-    return alpha * beta * max_delta2 > 746. * (alpha + beta);
+// xtb 6.8.0 scf_module.F90: real-space and Gaussian product cutoffs.
+constexpr double kShortRangeBohr = 25.0;
+
+bool screen_primitive(double alpha, double beta, double r2) {
+    return alpha * beta * r2 > 25. * (alpha + beta);
 }
 
 void add_shell_block(const Shell& a, const double A[3], const Shell& b,
                      const double B[3], linalg::RealMatrix& S,
                      linalg::RealMatrix& H, double hij) {
-    double max_delta2 = 0;
+    double r2 = 0;
     for (int k = 0; k < 3; ++k) {
         const double delta = A[k] - B[k];
-        max_delta2 = std::max(max_delta2, delta * delta);
+        r2 += delta * delta;
     }
     int pa[3][3] = {}, pb[3][3] = {};
     for (int ia = 0; ia < a.nao; ++ia)
@@ -119,7 +120,7 @@ void add_shell_block(const Shell& a, const double A[3], const Shell& b,
             double sij = 0;
             for (const auto& p : a.prim)
                 for (const auto& q : b.prim) {
-                    if (primitive_underflows(p.a, q.a, max_delta2))
+                    if (screen_primitive(p.a, q.a, r2))
                         continue;
                     sij += p.c * q.c
                            * ov3d(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,
@@ -141,7 +142,7 @@ double gamma_ko(double r, double eta_a, double eta_b) {
 }
 
 double d3_cn(double r, double rcovab) {
-    if (r < 1e-14)
+    if (r < 1e-14 || r > kShortRangeBohr)
         return 0;
     const double ee = std::exp(-kGfn1D3k1 * (rcovab / r - 1.0));
     return 1.0 / (1.0 + ee);
@@ -314,7 +315,7 @@ double repulsive_e(const Gfn1System& sys) {
             const double dy = A[1] - B[1];
             const double dz = A[2] - B[2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (r < 1e-12)
+            if (r < 1e-12 || r > kShortRangeBohr)
                 continue;
             const double kexp =
                 std::sqrt(ea.alpha * eb.alpha) * std::pow(r, kGfn1RepKExp);
@@ -591,7 +592,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
             const double qg = q[static_cast<std::size_t>(i)]
                               * q[static_cast<std::size_t>(j)] * dgdR;
 
-            const double max_delta2 = std::max({dx * dx, dy * dy, dz * dz});
+            const double r2 = dx * dx + dy * dy + dz * dz;
             int pb[3][3] = {};
             for (int ib = 0; ib < sj.nao; ++ib)
                 cart_pow(sj.l, ib, pb);
@@ -601,7 +602,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
                     double ds[3] = {0, 0, 0};
                     for (const auto& p : si.prim) {
                         for (const auto& qq : sj.prim) {
-                            if (primitive_underflows(p.a, qq.a, max_delta2))
+                            if (screen_primitive(p.a, qq.a, r2))
                                 continue;
                             double sp = 0;
                             double dsp[3];
@@ -651,7 +652,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
             const double dy = A[1] - B[1];
             const double dz = A[2] - B[2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (r < 1e-14)
+            if (r < 1e-14 || r > kShortRangeBohr)
                 continue;
             const double dir[3] = {dx / r, dy / r, dz / r};
             const double rcov = ra + rb;
@@ -722,7 +723,8 @@ struct GFN1::Workspace {
         double e_disp = 0;
         std::fill(forces.begin(), forces.end(), std::array<double, 3>{});
         d3.evaluate(gpw::d3_molecular_reference(), kGfn1D3s6, kGfn1D3s8,
-                    kGfn1D3a1, kGfn1D3a2, 40., 94.2, e_disp, forces);
+                    kGfn1D3a1, kGfn1D3a2, kShortRangeBohr, 50., e_disp, forces,
+                    nullptr, 0.05);
         if (want_grad) {
             nuclear_gradient(sys, thermal.out, type, grad_ha_bohr, dEdh, dEdcn);
             internal::Gfn1Symmetry symmetry;
