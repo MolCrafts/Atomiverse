@@ -117,6 +117,13 @@ Constructors
     After ``rhf.run(frame)``, request the lowest CIS roots. The returned
     ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
     and dimensionless strengths. Triplet moments and strengths vanish.
+
+``TDA(rhf).forces(frame, state=0, h=1e-3, analytic=True)``
+    Solve fresh molecular RHF and return total forces on an isolated singlet.
+    State zero is the first excitation. The owned (N, 3) array uses Frame
+    force units. No Frame fields change. With analytic=False the central
+    difference step h uses Frame length units.
+
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``
     gives the lowest singlet and triplet roots in Hartree, stability flags

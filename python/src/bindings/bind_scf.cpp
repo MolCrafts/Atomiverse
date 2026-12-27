@@ -619,7 +619,8 @@ void bind_scf(nb::module_& m) {
             nb::rv_policy::move,
             "Cartesian transition moments in e Bohr, shape (n_states, 3).");
     nb::class_<CIS>(
-        m, "TDA", "CIS on a retained RHF reference. Call rhf.run(frame) first.")
+        m, "TDA",
+        "CIS on a retained RHF reference. Call rhf.run(frame) before TDA.run.")
         .def(
             "__init__",
             [](CIS* self, MethodHandle<RHF>& ref) {
@@ -630,7 +631,28 @@ void bind_scf(nb::module_& m) {
              nb::arg("channel") = ExcitationChannel::singlet,
              nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states roots (1 to n_occ * n_virt) of the "
-             "selected channel.");
+             "selected channel.")
+        .def(
+            "forces",
+            [](const CIS& self, nb::object frame, int state, double h,
+               bool analytic) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                std::vector<double> values;
+                {
+                    nb::gil_scoped_release release;
+                    values = self.forces(work, state, h, analytic);
+                }
+                return to_force_array(values);
+            },
+            nb::arg("frame"), nb::arg("state") = 0, nb::arg("h") = 1e-3,
+            nb::arg("analytic") = true,
+            "Compute total RHF plus singlet excitation forces for an isolated "
+            "zero-based root. "
+            "Returns an owned (N,3) float64 array in Frame force units without "
+            "writing Frame fields. "
+            "A fresh RHF is solved. Set analytic=False for central differences "
+            "with h in Frame length units.");
     using Stability = ATV::cpu::scf::Stability<RHF>;
     using ATV::cpu::scf::StabilityResult;
     nb::class_<StabilityResult>(

@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
+#include "atomiverse/cpu/scf/internal/tda_gradient.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
@@ -818,7 +819,8 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                                       const xt::xtensor<double, 2>& P_alpha_in,
                                       const xt::xtensor<double, 2>& P_beta_in,
                                       MeanFieldType method, SpinType spin,
-                                      xc::XCType xc_type) {
+                                      xc::XCType xc_type,
+                                      const internal::CisDerivative* cis) {
     const auto t_total = LogClock::now();
     const int natm = static_cast<int>(integrals.atoms.size());
     // The on-the-fly ERI-derivative engines index Cartesian AOs; n is the
@@ -852,10 +854,18 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     // This preserves the no-dERI-materialization charter (only the n×n density
     // is transformed). `P_total` below aliases the Cartesian density for a
     // spherical pack, or the original for a Cartesian pack (no transform).
+    internal::CisDerivative cart;
     xt::xtensor<double, 2> P_total_cart;
     if (integrals.spherical()) {
         const auto& c2s = integrals.c2s;
         const auto ct = xt::transpose(c2s);
+        if (cis) {
+            cart.relaxed =
+                xt::linalg::dot(c2s, xt::linalg::dot(cis->relaxed, ct));
+            cart.transition =
+                xt::linalg::dot(c2s, xt::linalg::dot(cis->transition, ct));
+            cis = &cart;
+        }
         P_total_cart = xt::linalg::dot(c2s, xt::linalg::dot(P_total_sph, ct));
         if (!restricted) {
             Pa = xt::linalg::dot(c2s, xt::linalg::dot(Pa, ct));
@@ -932,6 +942,10 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             D_max = std::max(max_abs(Pa), max_abs(Pb));
         if (D_max < 1.0)
             D_max = 1.0; // keep Schwarz conservative at startup
+    }
+    if (cis) {
+        const double t = xt::amax(xt::abs(cis->transition))();
+        D_max += 2 * D_max * xt::amax(xt::abs(cis->relaxed))() + 3 * t * t;
     }
     const double schwarz_tol = 1e-13;
 
@@ -1061,7 +1075,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                                 }
                             }
                             const double factor =
-                                factor_J + alpha_hf * factor_K;
+                                factor_J + alpha_hf * factor_K
+                                + (cis ? mult * cis->weight(P_total, i, j, k, l)
+                                       : 0.0);
                             const double factor_lr = beta_lr * factor_K;
                             if (std::abs(factor) + std::abs(factor_lr) < 1e-18)
                                 continue;

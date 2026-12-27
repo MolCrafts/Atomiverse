@@ -68,6 +68,15 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::scf::TDA
 
+`TDA<RHF>::forces(frame, state, h, analytic)` returns total forces for
+an isolated molecular singlet, ordered by atom then Cartesian component.
+The Python call `av.TDA(rhf).forces(frame)` selects the first singlet
+(index zero) and returns an owned array in Frame force units. It solves
+fresh RHF without publishing probe results. The reference must describe
+canonical all-electron vacuum RHF. The analytic calculation requires a
+packed Coulomb cache within the RHF memory budget. See the
+[example](../tutorial/electronic-excitations.md#forces-on-an-excited-state).
+
 For [open-shell LSDA](../user-guide/python.md#spin-conserving-uks-excitations),
 Python `atomiverse.scf.UKSTDA(mf)` retains the UKS reference.
 After convergence, `run(n_states)` returns an owned `ExcitedStatesResult`.
