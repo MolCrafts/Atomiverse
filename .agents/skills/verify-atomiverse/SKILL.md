@@ -21,20 +21,9 @@ when a required decision stops the replay. Launch below is only a wheel smoke ch
 ## Verifying the prerequisite procedure itself
 
 Run the [read-only replay](features/public-api-prerequisites.md#read-only-replay)
-and its decision controls. Report the replay outcome separately from product
-holds. Commit only on `autodev/verification`. Never queue or retry a dev merge
-for this skill.
-
-For documentation changes, run the scoped check after committing.
-
-```sh
-R=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-git rev-parse HEAD
-TACK_BASE=dev "$R/.tack/deps/merge.sh" check
-```
-
-If the task also requires a CPU build, submit this command from the
-verification worktree on testbox with `slug` set to the tooling item's name.
+first. It checks the handoffs without launching work on the product branches.
+For a CPU build required by the tooling task, submit the following from the
+verification worktree on testbox, with `slug` set to the tooling item's name.
 
 ```sh
 R=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
