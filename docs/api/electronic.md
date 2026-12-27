@@ -119,6 +119,10 @@ See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestr
 
 ::: ATV::cpu::pw::PW
 
+::: ATV::cpu::pw::BerryPolarization
+
+::: ATV::cpu::pw::BerryPolarizationResult
+
 ::: ATV::pw::Dispersion
 
 ::: ATV::pw::D3
