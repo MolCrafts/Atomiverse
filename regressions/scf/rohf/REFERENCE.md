@@ -258,7 +258,18 @@ to reproduce the live reference independently of Atomiverse.
 
 ```bash
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python - <<'PY'
-[object Object]
+import json
+import pyscf
+from benchmarks.scf.bench_rohf import SPEC
+from benchmarks.scf.hf import pyscf_adapter
+
+for row in SPEC.rows:
+    oracle = next(p for p in row.participants if p.id == row.reference)
+    for system in row.systems:
+        result = pyscf_adapter(row, system, oracle, 1)()
+        print(json.dumps(dict(program="PySCF", version=pyscf.__version__,
+                              row=row.id, system=system.id,
+                              observables=result["observables"]), allow_nan=False))
 PY
 ```
 
@@ -271,14 +282,65 @@ PY
 {"program": "PySCF", "version": "2.15.1", "row": "rohf.def2svp.forces", "system": "o2_triplet", "observables": {"energy_hartree": -149.47044122458985, "forces_hartree_per_bohr": [[-2.4772733750366295e-16, -1.55082914917554e-16, 0.1173379582638816], [2.477273375036588e-16, 1.5508291491756228e-16, -0.1173379582638816]]}}
 ```
 
-For a clean build with the extension on the Python path, run the full method
-selection. Each `ROHF.run(frame)` and `ROHF.forces(frame)` energy must agree
+Set `B` to the configured HF Python build directory and `D` to a fresh
+output directory outside the repository. Use a clean checkout with the
+matching extension and molpy on the Python path. Run the complete method
+directly to keep qualification independent of unrelated catalogue rows.
+The CPU tests the energy change and the DIIS error norm. PySCF tests the
+energy change and orbital gradient. Neither adapter sets a separate density
+threshold. Each `ROHF.run(frame)` and `ROHF.forces(frame)` energy must agree
 with live PySCF within 1e-8 Ha. Check every force component in atom order
 (x, y, z) within 1e-6 Ha/Bohr. Both relative tolerances are zero.
 
 ```bash
 python -m benchmarks attest-build --build-dir "$B" --out "$D/rohf-receipt.json"
-python -m benchmarks run --method rohf --tier acceptance --threads 1 --repeats 5 --warmup 1 \
-  --build-receipt "$D/rohf-receipt.json" --out "$D/rohf-acceptance" --no-snapshot
+python - "$D" <<'PY'
+from pathlib import Path
+import sys
+import tomllib
+from benchmarks.framework.execution import run_campaign
+from benchmarks.framework.reporting import roadmap_status
+from benchmarks.scf.bench_rohf import SPEC
+
+d = Path(sys.argv[1])
+bundle = run_campaign(
+    [SPEC], tier="acceptance", threads=1, repeats=5, warmup=1, timeout=300,
+    root=Path.cwd(), out=d / "rohf-acceptance",
+    catalog=tomllib.loads(Path("benchmarks/roadmap.toml").read_text()),
+    build_receipt=d / "rohf-receipt.json",
+)
+for capability in ("hf.rohf.energy", "hf.rohf.gradient"):
+    status = next(s for s in roadmap_status(bundle)
+                  if s["backend"] == "cpu" and s["capability_id"] == capability)
+    print(status)
+    assert status["mark"] == "✓"
+PY
 python -m benchmarks validate --input "$D/rohf-acceptance/results.json"
+```
+
+### Larger open-shell check
+
+For an independent 84-orbital case, use three parallel O₂ molecules in
+the maximum-spin state (27 α, 21 β). Use both spherical def2-SVP rows
+with the same settings. This additional input leaves the catalogue unchanged.
+In the pin script above, replace the loop over systems with
+`for system in [trimer]:` and select `SPEC.rows[2:]` after defining
+
+```python
+from benchmarks.framework.specification import System
+
+trimer = System(
+    id="o2_trimer", label="High-spin oxygen trimer", atomic_numbers=[8] * 6,
+    positions_angstrom=[[x, y, z]
+                        for x, y in [(0, 0), (3.6, 0), (1.8, 3.11769145)]
+                        for z in [0, 1.2075]],
+    charge=0, spin=6,
+)
+```
+
+PySCF 2.15.1 gave −448.411364514503 Ha on both calls and the following
+forces in Ha/Bohr, in the order above.
+
+```json
+[[0.0000032643781033847574,0.0000018846890079693424,0.11708971274958024],[0.0000032643780971675085,0.000001884689000863915,-0.11708971274953939],[-0.0000032643780931707056,0.00000188468900930161,0.1170897127496282],[-0.000003264378092282527,0.0000018846890013080042,-0.11708971274964419],[4.764058333617313e-16,-0.0000037693780559067136,0.11708971274909707],[-1.8785658753356556e-15,-0.000003769378056794892,-0.11708971274908286]]
 ```

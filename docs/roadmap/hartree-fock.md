@@ -33,8 +33,8 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 | `hf.rhf.gradient` | RHF analytic gradient | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
 | `hf.uhf.energy` | UHF molecular energy | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
 | `hf.uhf.gradient` | UHF analytic gradient | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.rohf.energy` | ROHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
-| `hf.rohf.gradient` | ROHF analytic gradient | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
+| `hf.rohf.energy` | ROHF molecular energy | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
+| `hf.rohf.gradient` | ROHF analytic gradient | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
 | `hf.ghf.energy` | GHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.ghf.gradient` | GHF analytic gradient | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Native CPU force exists; PySCF GHF.nuc_grad_method raises NotImplementedError. No custom derivative or archived golden is substituted as a live native oracle. |
 | `hf.complex.energy` | Complex spinor HF / X2C | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Public complex-spinor oracle/engine adapters remain to be migrated. |
