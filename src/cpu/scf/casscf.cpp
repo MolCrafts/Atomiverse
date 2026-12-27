@@ -495,8 +495,9 @@ void CasscfCycle::rotate() {
     double norm2 = 0;
     for (double x : K)
         norm2 += x * x;
+    rotation_norm = std::sqrt(norm2);
     int scale = 0;
-    for (double norm = std::sqrt(norm2); norm > 0.25 && scale < 60; norm *= 0.5)
+    for (double norm = rotation_norm; norm > 0.25 && scale < 60; norm *= 0.5)
         ++scale;
     double* term = first.data();
     double* next = second.data();
@@ -740,7 +741,9 @@ void CasscfCycle::gradient() {
                     active_density.data()[i] - accepted_density.data()[i];
                 delta2 += d * d;
             }
-            density_change = std::sqrt(delta2);
+            // Bound the full density movement in the orthonormal MO basis.
+            // Occupations lie in [0,2], so ||[K,D]||_F <= 2 ||K||_F.
+            density_change = std::sqrt(delta2) + 2 * rotation_norm;
         }
         std::copy_n(active_density.data(), active_density.size(),
                     accepted_density.data());

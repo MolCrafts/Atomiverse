@@ -11,6 +11,7 @@
 /// Nothing here sets a converged flag.
 #pragma once
 
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -103,6 +104,7 @@ struct CasscfCycle {
     xt::xtensor<double, 4> root_pair_density;
     double orbital_gradient_norm = 0;
     double energy_change = std::numeric_limits<double>::infinity();
+    double rotation_norm = 0;
     double density_change = std::numeric_limits<double>::infinity();
     xt::xtensor<double, 2> density, fock;
     xt::xtensor<double, 4> active_pair_density, pair_density;
