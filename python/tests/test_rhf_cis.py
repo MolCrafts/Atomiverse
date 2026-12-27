@@ -55,3 +55,40 @@ def test_run_retains_reference_and_returns_owned_arrays(cis):
     np.testing.assert_array_equal(triplet.oscillator_strength, 0)
     assert 0 < triplet.energy_ev[0] < energy[0]
     np.testing.assert_array_equal(cis.run(1).energy_ev, energy)
+
+
+@pytest.mark.parametrize("state", [-1, 1, 2**31 - 1])
+def test_forces_rejects_invalid_root(cis, state):
+    with pytest.raises(ValueError, match="state"):
+        cis.forces(h2_frame(), state=state)
+
+
+def test_forces_total_sign_units_and_ownership(cis):
+    frame = h2_frame()
+    force = cis.forces(frame, h=0)
+    assert force.dtype == np.float64 and force.shape == (2, 3)
+    assert force[1, 2] > 0
+    assert frame.meta["energy"] == -314.15
+    np.testing.assert_array_equal(frame["atoms"]["fz"], 0.5)
+    fd = cis.forces(frame, analytic=False, h=1e-4)
+    np.testing.assert_allclose(force, fd, atol=1e-5, rtol=0)
+    bohr = 0.529177210903
+    atomic = h2_frame(0.74 / bohr)
+    atomic.meta["units_style"] = "electron"
+    other = cis.forces(atomic)
+    del cis, atomic, frame
+    gc.collect()
+    np.testing.assert_allclose(other, force * bohr / 27.211386245988, atol=1e-8, rtol=0)
+    force[:] = np.nan
+    assert np.isfinite(fd).all()
+
+
+def test_forces_nonfirst_root_retains_reference():
+    td = av.TDA(av.RHF("6-31G", tol=1e-12))
+    gc.collect()
+    first = td.forces(h2_frame())
+    second = td.forces(h2_frame(), state=1)
+    assert not np.allclose(first, second)
+    np.testing.assert_allclose(
+        second, td.forces(h2_frame(), state=1, analytic=False, h=1e-4), atol=1e-5, rtol=0
+    )
