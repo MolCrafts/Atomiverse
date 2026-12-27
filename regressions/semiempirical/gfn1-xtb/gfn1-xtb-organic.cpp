@@ -20,7 +20,7 @@ namespace {
 
 // Offline xtb 6.7.1 --gfn 1, tetrahedral CH4 r(C-H)=1.09 Å (Ha * CODATA eV).
 constexpr double kPin_eV = -116.30778398;
-// 20 meV floor: 10.2 meV measured vs xtb 6.7.1 (see REFERENCE.md).
+// Preserve the archived gate alongside the tighter 6.8.0 thermal comparison.
 constexpr double kTol_eV = 0.02;
 
 cpu::Frame make_ch4() {
