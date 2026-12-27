@@ -178,3 +178,27 @@ def test_string_run_rejects_inconsistent_endpoints():
         end["atoms"][key] = np.array([1, 2], dtype=np.uint32)
         with pytest.raises(ValueError, match="identities"):
             string.run(start, end)
+
+
+def test_string_projected_force_is_an_interior_snapshot():
+    from atomiverse.path import StringMethod
+
+    string = StringMethod(3, step=0.125, max_iter=1)
+    string.use_double_well()
+    with pytest.raises(RuntimeError, match="run first"):
+        string.projected_force(1)
+    start, end = endpoint(-1.0), endpoint(1.0)
+    for frame in (start, end):
+        frame["atoms"]["y"] = np.array([0.5, 1.0])
+    string.run(start, end)
+    for i in (-1, 0, 2):
+        with pytest.raises(IndexError):
+            string.projected_force(i)
+    snapshot = string.projected_force(1)
+    snapshot[1] = 0
+    assert string.projected_force(1) == [0, -0.5, 0, 0, -1, 0]
+    np.testing.assert_array_equal(string.image(1)["atoms"]["fy"], [-0.4375, -0.875])
+    for frame in (start, end):
+        np.testing.assert_array_equal(frame["atoms"]["y"], [0.5, 1.0])
+    string.run(endpoint(-1.0), endpoint(1.0))
+    assert string.projected_force(1) == [0] * 6
