@@ -522,8 +522,8 @@ static void prepare_pairs(const ShellBlock& a, const ShellBlock& b,
             p.exponent = p.alpha[0] + p.alpha[1];
             for (int d = 0; d < 3; ++d)
                 p.center[d] =
-                    (p.alpha[0] * a.center[d] + p.alpha[1] * b.center[d])
-                    / p.exponent;
+                    a.center[d]
+                    + p.alpha[1] / p.exponent * (b.center[d] - a.center[d]);
             p.coefficient =
                 a.coeff[i] * b.coeff[j]
                 * std::exp(-p.alpha[0] * p.alpha[1] / p.exponent * r2);
@@ -1221,6 +1221,8 @@ static void rys_eri_block_deriv_three_center_canonical(
     }
 
     // Precompute ket geometry (invariant across bra primitives).
+    // Store P-A and Q-C directly. Subtracting absolute product centers
+    // loses the small displacements that drive the raised moments.
     struct KetPair {
         double akl, rkl[3], kcd_coeff;
     };
@@ -1239,7 +1241,7 @@ static void rys_eri_block_deriv_three_center_canonical(
                 ket_pairs[k].akl = akl;
                 for (int d = 0; d < 3; ++d)
                     ket_pairs[k].rkl[d] =
-                        (ac * C.center[d] + ad * D.center[d]) / akl;
+                        ad / akl * (D.center[d] - C.center[d]);
                 const double dCD[3] = {C.center[0] - D.center[0],
                                        C.center[1] - D.center[1],
                                        C.center[2] - D.center[2]};
@@ -1273,9 +1275,9 @@ static void rys_eri_block_deriv_three_center_canonical(
             const double cb = B.coeff[q];
             const double aij = aa + ab;
             const double rij[3] = {
-                (aa * A.center[0] + ab * B.center[0]) / aij,
-                (aa * A.center[1] + ab * B.center[1]) / aij,
-                (aa * A.center[2] + ab * B.center[2]) / aij,
+                ab / aij * (B.center[0] - A.center[0]),
+                ab / aij * (B.center[1] - A.center[1]),
+                ab / aij * (B.center[2] - A.center[2]),
             };
             const double dAB[3] = {
                 A.center[0] - B.center[0],
@@ -1317,9 +1319,9 @@ static void rys_eri_block_deriv_three_center_canonical(
                     omega > 0.0 ? 1.0 / (1.0 + a0 / (omega * omega)) : 1.0;
                 a0 *= theta;
                 const double rijkl[3] = {
-                    rij[0] - rkl[0],
-                    rij[1] - rkl[1],
-                    rij[2] - rkl[2],
+                    (A.center[0] - C.center[0]) + (rij[0] - rkl[0]),
+                    (A.center[1] - C.center[1]) + (rij[1] - rkl[1]),
+                    (A.center[2] - C.center[2]) + (rij[2] - rkl[2]),
                 };
                 const double rr = rijkl[0] * rijkl[0] + rijkl[1] * rijkl[1]
                                   + rijkl[2] * rijkl[2];
@@ -1349,12 +1351,12 @@ static void rys_eri_block_deriv_three_center_canonical(
                     bc.b00[irys] = tmp5;
                     bc.b10[irys] = tmp5 + tmp4 * akl;
                     bc.b01[irys] = tmp5 + tmp4 * aij;
-                    bc.c00x[irys] = (rij[0] - A.center[0]) - tmp2 * rijkl[0];
-                    bc.c00y[irys] = (rij[1] - A.center[1]) - tmp2 * rijkl[1];
-                    bc.c00z[irys] = (rij[2] - A.center[2]) - tmp2 * rijkl[2];
-                    bc.c0px[irys] = (rkl[0] - C.center[0]) + tmp3 * rijkl[0];
-                    bc.c0py[irys] = (rkl[1] - C.center[1]) + tmp3 * rijkl[1];
-                    bc.c0pz[irys] = (rkl[2] - C.center[2]) + tmp3 * rijkl[2];
+                    bc.c00x[irys] = rij[0] - tmp2 * rijkl[0];
+                    bc.c00y[irys] = rij[1] - tmp2 * rijkl[1];
+                    bc.c00z[irys] = rij[2] - tmp2 * rijkl[2];
+                    bc.c0px[irys] = rkl[0] + tmp3 * rijkl[0];
+                    bc.c0py[irys] = rkl[1] + tmp3 * rijkl[1];
+                    bc.c0pz[irys] = rkl[2] + tmp3 * rijkl[2];
                 }
 
                 // g0_2e_2d initializes the x and y seeds for every root.

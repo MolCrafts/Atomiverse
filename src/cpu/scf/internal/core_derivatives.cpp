@@ -41,9 +41,14 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A,
     int ac[kMaxNCartOrbital][3], bc[kMaxNCartOrbital][3];
     fill_cart_comps(A.l, ac);
     fill_cart_comps(B.l, bc);
-    double rr = 0;
-    for (int x = 0; x < 3; ++x)
-        rr += (A.center[x] - B.center[x]) * (A.center[x] - B.center[x]);
+    // Center the recurrence at A. For coincident shells, P-A is then
+    // exactly zero even for tight primitives far from the origin.
+    constexpr double origin[3]{};
+    double ab[3], rr = 0;
+    for (int x = 0; x < 3; ++x) {
+        ab[x] = B.center[x] - A.center[x];
+        rr += ab[x] * ab[x];
+    }
     Recurrence g;
     // CINT1e_loop: ket primitives outside, bra primitives inside.
     for (int jp = 0; jp < B.n_prim; ++jp)
@@ -53,8 +58,8 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A,
                 A.coeff[ip] * B.coeff[jp] * std::exp(-a * b / z * rr);
             double p[3];
             for (int x = 0; x < 3; ++x)
-                p[x] = (a * A.center[x] + b * B.center[x]) / z;
-            g.build(B.l + 2, A.l + B.l + 3, p, A.center, B.center, .5 / z,
+                p[x] = b / z * ab[x];
+            g.build(B.l + 2, A.l + B.l + 3, p, origin, ab, .5 / z,
                     fac * pi * std::sqrt(pi) / (z * std::sqrt(z)));
             for (int ia = 0; ia < A.n_cart; ++ia)
                 for (int ib = 0; ib < B.n_cart; ++ib) {
@@ -91,7 +96,10 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A,
                 const auto& C = nuclei[c];
                 if (C.Z == 0)
                     continue;
-                integrate(B.l + 1, order, z, p, A.center, B.center, C.pos,
+                double ac[3];
+                for (int x = 0; x < 3; ++x)
+                    ac[x] = C.pos[x] - A.center[x];
+                integrate(B.l + 1, order, z, p, origin, ab, ac,
                           -C.Z * 2 * pi / z * fac, [&](const Recurrence& root) {
                               for (int ia = 0; ia < A.n_cart; ++ia)
                                   for (int ib = 0; ib < B.n_cart; ++ib) {
