@@ -25,3 +25,15 @@ print(
         }
     )
 )
+for step in range(3):
+    moment = [Fraction((23 + 2 * step) * d, 16) for d in (5, -8, 12)]
+    print(
+        json.dumps(
+            {
+                "case": "tilted",
+                "step": step,
+                "dipole": list(map(str, moment)),
+                "polarization": [str(x / 960) for x in moment],
+            }
+        )
+    )

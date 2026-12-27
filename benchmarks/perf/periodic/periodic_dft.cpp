@@ -45,6 +45,8 @@ XCType functional(const std::string& name) {
         return XCType::PZ81;
     if (name == "LSDA")
         return XCType::LSDA;
+    if (name == "BLYP")
+        return XCType::BLYP;
     if (name == "PW86PBE")
         return XCType::PW86PBE;
     if (name == "PADE")

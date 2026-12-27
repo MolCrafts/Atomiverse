@@ -15,15 +15,16 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See `regressions/mc/metropolis/nvt_transaction/`. |
 | NPT-MC | ✓ | ○ | [evidence](../../regressions/mc/metropolis) |
 | GCMC (μVT) | ✓ | ○ | Single insertable species [evidence](../../regressions/mc/metropolis/gcmc_population.py) |
-| Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model [evidence](../../regressions/mc/kmc-clock-proof) |
+| Continuous-time kMC | ✓ | ✓ | Direct scheduler, user-supplied rates, discrete-state model [evidence](../../regressions/mc/kmc-clock-proof) Fixed StateTransitions and LinearKineticSolver on CUDA, including absorbing states and independent chains |
 | Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
 | Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers (pivot geometry and acceptance) [evidence](../../regressions/mc/polymer-pivot-proof) |
-| CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores also support stationary side branches. Moving trees remain outside scope. [evidence](../../regressions/mc/cbmc) |
-| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. Global root enumeration remains open. [evidence](../../regressions/mc/metropolis/local_closure) |
+| CBMC / fixed-endpoint CBMC | ✓ | ○ | [evidence](../../regressions/mc/cbmc) Flexible paths with stationary branches or rigid translations of singly attached trees. Both modes score complete trial frames on one rank. |
+| ConRot / parallel rotation | ✓ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. [evidence](../../regressions/mc/metropolis/local_closure) Uniform sampling of isolated roots with reverse counts and Jacobians. The default local mode retains its reversible branch. [evidence](../../regressions/mc/metropolis/complete_closure) |
 | Intra-chain / inter-chain concerted rotation for semicrystalline interphases | ○ | ○ | Requires a defined topology and interphase ensemble |
-| Generalized reptation | ◐ | ○ | Bond-only linear homopolymers with variable chain lengths |
+| Generalized reptation | ✓ | ○ | Variable-length linear homopolymers with uniform bonds and optional bending angles of one type at every interior bead [evidence](../../regressions/mc/generalized-reptation) |
 | Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [evidence](../../regressions/mc/metropolis/identity_exchange) |
-| Gibbs / Wang–Landau | ○ | ○ | |
+| Gibbs | ○ | ○ |  |
+| Wang–Landau density of states | ✓ | ○ | Fixed volume and population, uniform bins, three-site exchange with minimum stage growth [evidence](../../regressions/mc/wang-landau) |
 
 ## 2. Enhanced sampling
 

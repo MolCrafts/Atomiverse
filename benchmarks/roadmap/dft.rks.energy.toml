@@ -9,6 +9,7 @@ rows = [
     "rks.rpbe.sto3g.energy",
     "rks.optb88vdw.sto3g.energy",
     "rks.pw86pbe.sto3g.energy",
+    "rks.pw92.sto3g.energy",
     "rks.blyp.sto3g.energy",
     "rks.b3lyp.sto3g.energy",
     "rks.pbe0.sto3g.energy",
@@ -18,6 +19,7 @@ rows = [
     "rks.revpbe.def2svp.energy",
     "rks.rpbe.def2svp.energy",
     "rks.pbe0.def2svp.energy",
+    "rks.pw92.def2svp.energy",
     "rks.camb3lyp.def2svp.energy",
     "rks.wb97m.def2tzvppd.energy",
 ]
@@ -29,6 +31,7 @@ cpu_rows = [
     "rks.rpbe.sto3g.energy",
     "rks.optb88vdw.sto3g.energy",
     "rks.pw86pbe.sto3g.energy",
+    "rks.pw92.sto3g.energy",
     "rks.blyp.sto3g.energy",
     "rks.b3lyp.sto3g.energy",
     "rks.pbe0.sto3g.energy",
@@ -38,6 +41,7 @@ cpu_rows = [
     "rks.revpbe.def2svp.energy",
     "rks.rpbe.def2svp.energy",
     "rks.pbe0.def2svp.energy",
+    "rks.pw92.def2svp.energy",
     "rks.camb3lyp.def2svp.energy",
     "rks.wb97m.def2tzvppd.energy",
 ]

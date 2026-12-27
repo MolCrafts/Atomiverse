@@ -16,6 +16,8 @@
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
+#include <tuple>
 #include <xtensor-blas/xlinalg.hpp>
 
 // scipy.linalg.eigh's real default driver is DSYEVR (lower triangle).
@@ -65,7 +67,9 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum,
     dsyevr_(&job, &range, &lower, &n, a.data(), &n, &zero, &zero, &izero,
             &izero, &zero, &found, w.data(), v.data(), &n, support.data(),
             &worksize, &query, &iw, &query, &info);
-    if (info)
+    if (info
+        || !(worksize >= 26 * n && worksize <= std::numeric_limits<int>::max())
+        || iw < 10 * n)
         throw std::runtime_error("CDIIS: DSYEVR workspace query failed");
     const int nw = static_cast<int>(worksize);
     std::vector<double> work(nw);
@@ -73,10 +77,28 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum,
     dsyevr_(&job, &range, &lower, &n, a.data(), &n, &zero, &zero, &izero,
             &izero, &zero, &found, w.data(), v.data(), &n, support.data(),
             work.data(), &nw, iwork.data(), &iw, &info);
-    if (info || found != n || !std::all_of(w.begin(), w.end(), [](double x) {
-            return std::isfinite(x);
-        }))
-        throw std::runtime_error("CDIIS: DSYEVR failed or nonfinite spectrum");
+    if (info < 0)
+        throw std::runtime_error("CDIIS: invalid DSYEVR argument "
+                                 + std::to_string(-info));
+    const auto valid = [&] {
+        const auto ok = [](double x) { return std::isfinite(x); };
+        return w.size() == m + 1 && v.shape() == h.shape()
+               && std::all_of(w.begin(), w.end(), ok)
+               && std::all_of(v.data(), v.data() + v.size(), ok);
+    };
+    if (info || found != n || !valid()) {
+        // DSYEVR can fail on clustered near-zero modes even with found == n.
+        // Retry with divide and conquer on H, never its overwritten scratch.
+        try {
+            std::tie(w, v) = xt::linalg::eigh(h);
+            if (!valid())
+                throw std::runtime_error("incomplete or nonfinite eigenpairs");
+        } catch (const std::exception& error) {
+            throw std::runtime_error(
+                "CDIIS: DSYEVR info=" + std::to_string(info) + ", found="
+                + std::to_string(found) + "; DSYEVD: " + error.what());
+        }
+    }
     const bool dependent = std::any_of(
         w.begin(), w.end(), [](double x) { return std::abs(x) < 1e-14; });
     RealMatrix rhs = xt::zeros<double>({m + 1, std::size_t{1}});
@@ -104,7 +126,13 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum,
     return result;
 }
 
-DIISMixer::DIISMixer(int depth) : DIISMixer(depth, 0, 0) { source_ = false; }
+DIISMixer::DIISMixer(int depth, double relative_shift)
+    : DIISMixer(depth, 0, 0) {
+    if (!std::isfinite(relative_shift) || relative_shift < 0.)
+        throw std::invalid_argument("DIIS: invalid relative Gram shift");
+    source_ = false;
+    relative_shift_ = relative_shift;
+}
 
 DIISMixer::DIISMixer(int depth, int rollback, double damp)
     : max_vectors_(depth), rollback_(rollback), damp_(damp) {
@@ -225,6 +253,8 @@ DIISMixer::update(const RealMatrix& f, const RealMatrix& e, const RealMatrix* b,
                 gram(i, j) = gram(j, i) =
                     xt::sum(legacy_ea_[i] * legacy_ea_[j])()
                     + xt::sum(legacy_eb_[i] * legacy_eb_[j])();
+        for (int i = 0; i < m; ++i)
+            gram(i, i) *= 1. + relative_shift_;
         try {
             auto c = pulay_coefficients(gram);
             RealMatrix a = xt::zeros<double>(f.shape()),
@@ -329,8 +359,7 @@ DIISMixer::update(const RealMatrix& f, const RealMatrix& e, const RealMatrix* b,
 
 void DIISMixer::reset() {
     // Swap with a new owner to release capacities, including all physical slots.
-    const bool source = source_;
-    *this = DIISMixer(max_vectors_, rollback_, damp_);
-    source_ = source;
+    *this = source_ ? DIISMixer(max_vectors_, rollback_, damp_)
+                    : DIISMixer(max_vectors_, relative_shift_);
 }
 } // namespace ATV::cpu::linalg::internal

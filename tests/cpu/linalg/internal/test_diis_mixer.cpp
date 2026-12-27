@@ -1,24 +1,42 @@
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "cdiis_threads.h"
+#include <cmath>
 #include <gtest/gtest.h>
 using ATV::cpu::linalg::RealMatrix;
 using ATV::cpu::linalg::internal::DIISMixer;
 
-TEST(DIISMixer, CoupledSpinsUseOneCoefficientVector) {
+TEST(DIISMixer, StepUsesOneCoefficientVectorForCoupledSpins) {
     const cdiis_test::Threads threads;
-    DIISMixer mixer(2, 0, 0);
+    DIISMixer gpw(2);
+    DIISMixer gaussian(2, 0, 0);
     const RealMatrix first_a = {{1, 0}, {0, 1}};
     const RealMatrix first_b = {{10, 0}, {0, 10}};
     const RealMatrix second_a = {{3, 0}, {0, 3}};
     const RealMatrix second_b = {{30, 0}, {0, 30}};
     const RealMatrix e1 = {{1, 0}, {0, 0}};
     const RealMatrix e2 = {{0, 0}, {0, 2}};
-    mixer.step(first_a, e1, first_b, e2);
-    const auto [a, b] = mixer.step(second_a, e2, second_b, e1);
-    // The combined Gram matrix is diag(5,5): both weights are 1/2.
-    // Separate alpha/beta minimizations would instead use 4/5 and 1/5.
-    EXPECT_NEAR(a(0, 0), 2, 1e-14);
-    EXPECT_NEAR(b(0, 0), 20, 1e-14);
+    for (auto* mixer : {&gpw, &gaussian}) {
+        SCOPED_TRACE(mixer == &gpw ? "GPW" : "Gaussian");
+        mixer->step(first_a, e1, first_b, e2);
+        const auto [a, b] = mixer->step(second_a, e2, second_b, e1);
+        // The combined Gram matrix is diag(5,5): both weights are 1/2.
+        // Separate alpha/beta minimizations would instead use 4/5 and 1/5.
+        EXPECT_NEAR(a(0, 0), 2, 1e-14);
+        EXPECT_NEAR(b(0, 0), 20, 1e-14);
+    }
+}
+
+TEST(DIISMixer, StepRegularizesDependentResidualsByTheirOwnNorm) {
+    DIISMixer mixer(2, 0.25);
+    RealMatrix a = {{0.125}}, b = {{0.25}};
+    for (bool reset : {false, true}) {
+        SCOPED_TRACE(reset);
+        if (reset)
+            mixer.reset();
+        mixer.step(a, a);
+        // With the shift, the dependent residuals give weights (4/3,-1/3).
+        EXPECT_NEAR(mixer.step(b, b)(0, 0), 1. / 12., 1e-14);
+    }
 }
 
 TEST(DIISMixer, RejectsNonpositiveHistoryDepth) {
@@ -115,6 +133,68 @@ TEST(DIISMixer, GaussianEmptyAndSharedSpins) {
     const cdiis_test::Threads threads;
     check_group("empty");
 }
+TEST(DiisMixer, CdiisCoefficientsProjectsClusteredChainResiduals) {
+    // water_chain8_11_plus, physical history slots. OpenBLAS 0.3.26
+    // DSYEVR returned INFO=1 with all nine eigenvalues reported.
+    const RealMatrix gram = {{6.5453705170410111e-15, 1.117499502294787e-16,
+                              9.3214035874478423e-17, -9.7904996244329605e-13,
+                              2.8743769638578337e-13, 1.4078357360742183e-13,
+                              5.7313029810554127e-14, 3.2164725736731828e-14},
+                             {1.117499502294787e-16, 1.4618490584630189e-17,
+                              8.7364620457223162e-18, -8.3599587169955788e-14,
+                              5.6873207770602532e-15, 3.3094967424606004e-17,
+                              3.2346426990909922e-16, 2.5606471220273572e-16},
+                             {9.3214035874478423e-17, 8.7364620457223162e-18,
+                              5.6090493738198382e-18, -1.0962566242895461e-13,
+                              -7.7887071879156733e-15, -1.5796280458211128e-15,
+                              1.6501613325313172e-16, 2.4096709654100475e-16},
+                             {-9.7904996244329605e-13, -8.3599587169955788e-14,
+                              -1.0962566242895461e-13, 9.518487981364623e-08,
+                              1.4303673255611212e-08, 1.9286992351999798e-09,
+                              1.1267309117153963e-10, -1.8795824938565132e-12},
+                             {2.8743769638578337e-13, 5.6873207770602532e-15,
+                              -7.7887071879156733e-15, 1.4303673255611212e-08,
+                              5.6742677685759927e-09, 1.2023395956669398e-09,
+                              -2.0433692269582581e-11, -1.84427784813065e-12},
+                             {1.4078357360742183e-13, 3.3094967424606004e-17,
+                              -1.5796280458211128e-15, 1.9286992351999798e-09,
+                              1.2023395956669398e-09, 3.1052558765770457e-10,
+                              -6.4190415807371024e-12, 3.6725147477552267e-13},
+                             {5.7313029810554127e-14, 3.2346426990909922e-16,
+                              1.6501613325313172e-16, 1.1267309117153963e-10,
+                              -2.0433692269582581e-11, -6.4190415807371024e-12,
+                              1.9172971416373239e-12, 4.3322863687831645e-13},
+                             {3.2164725736731828e-14, 2.5606471220273572e-16,
+                              2.4096709654100475e-16, -1.8795824938565132e-12,
+                              -1.84427784813065e-12, 3.6725147477552267e-13,
+                              4.3322863687831645e-13, 1.9121900773110839e-13}};
+    ATV::cpu::linalg::RealVector spectrum;
+    bool projected = false;
+    const auto c = ATV::cpu::linalg::internal::cdiis_coefficients(
+        gram, &spectrum, &projected);
+    ASSERT_TRUE(projected);
+    ASSERT_EQ(spectrum.size(), 9u);
+    // SciPy 1.18.1 eigh(driver="evd") on the bordered matrix.
+    // Allow for roundoff at unit scale in the nearly null modes.
+    constexpr double expected[] = {
+        -2.8284271162333354, 1.18414311e-18, 3.19934655e-16,
+        4.23303125e-14,      9.97546974e-13, 2.93561125e-11,
+        3.07245410e-9,       8.10432263e-8,  2.828427133259047};
+    for (std::size_t i = 0; i < spectrum.size(); ++i)
+        EXPECT_NEAR(spectrum(i), expected[i], 5e-15);
+    ASSERT_EQ(c.size(), 8u);
+    double sum = 0.;
+    for (std::size_t i = 0; i < c.size(); ++i) {
+        ASSERT_TRUE(std::isfinite(c(i)));
+        sum += c(i);
+        double residual = 0.;
+        for (std::size_t j = 0; j < c.size(); ++j)
+            residual += gram(i, j) * c(j);
+        EXPECT_NEAR(residual, 0., 5e-15);
+    }
+    EXPECT_NEAR(sum, 1., 5e-14);
+}
+
 TEST(DIISMixer, GaussianSingularHistorySourcePolicy) {
     const cdiis_test::Threads threads;
     check_group("singular");

@@ -44,6 +44,8 @@ TEST(DfptPhonon, ComputeRejectsMethfesselPaxtonBeforeScfOrSupercellWork) {
             method.multiplicity = spin ? 2 : 1;
             method.smearing = ATV::electronic::Smearing::methfessel_paxton;
             method.degauss = .04;
+            if (!spin && path == 0)
+                method.mp_order = 2;
             DfptPhonon phonon;
             phonon.q_frac = q[path];
 
