@@ -28,10 +28,7 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass,
     const double sigma_v = std::sqrt(thermal_energy / mass);
     const auto n = initial.nlocal();
     for (int j = 0; j < beads; ++j) {
-        // Rows j and P-j form a cosine/sine pair. P/2 occurs only once.
-        const int k = std::min(j, beads - j);
-        const double angle = std::numbers::pi * k / beads;
-        const double link = 2 * std::sin(angle);
+        const double link = PimdModes::link(j, beads);
         const double a = trap + spring * link * link;
         frequency_[j] = std::sqrt(a / mass);
         if (!std::isfinite(frequency_[j]))
@@ -59,9 +56,18 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass,
     }
 }
 
+double PimdModes::link(int mode, int beads) {
+    // Rows j and P-j form a cosine/sine pair. P/2 occurs only once.
+    return 2
+           * std::sin(std::numbers::pi * std::min(mode, beads - mode) / beads);
+}
+
 void PimdModes::advance(double time) {
     if (!std::isfinite(time) || !std::isfinite(time * frequency_[beads_ / 2]))
         throw std::invalid_argument("Pimd: invalid elapsed time");
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (q.size() >= 16384)
+#endif
     for (int j = 0; j < beads_; ++j) {
         const double w = frequency_[j], phase = w * time;
         const double c = std::cos(phase), sine = std::sin(phase);

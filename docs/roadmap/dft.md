@@ -359,7 +359,8 @@ Complete-method solves stay outside unit tests: archived cases go to
   within the cutoff; displaced skew SiC off/on), totals and D2-only
   differences ([pins and method][pw-d2]). The Grimme 2006 C6/R0 table
   (Z = 1..86, QE `mm_dispersion.f90` values) lives in `core/dispersion` next
-  to D3. Not exposed to Python. Behaviour changes carried with it: the C
+  to D3. Python CPU PW takes `dispersion=atomiverse.pw.D2(...)`.
+  Behaviour changes carried with it: the C
   GTH-PBE-q4 potential row (Krack 2005, CP2K `GTH_POTENTIALS`); none in the
   solvers (the PR's CUDA Davidson Ritz restart was not merged).
 - [x] `pw-nlcc`: scalar NC nonlinear core correction (XML UPF `PP_NLCC`)
@@ -766,7 +767,8 @@ Complete-method solves stay outside unit tests: archived cases go to
 
 - [ ] `response-depth`: MP signed-weight DFPT projectors, metallic/spin
   response boundaries and analytic CPKS/Hessian; retain existing CPU scopes.
-- [ ] `analysis-cuda`: device bands/DOS, phonons, Berry polarization and
+- [ ] `analysis-cuda`: PW bands/DOS needs resident multi-k fixed and smeared SCF first.
+  Also pending are device phonons, Berry polarization and
   MLWF over an accepted reference state, with no implicit duplicate SCF.
 - [ ] `aimd-reuse`: density/orbital prediction and cache reuse across geometry
   edits; preserve trial rejection and accepted history. Check long-trajectory
@@ -920,7 +922,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | Meta-GGA (TPSS, r2SCAN, …) | ◐ | ○ | Molecular CPU grid engine carries the τ channel (ωB97M below); no other meta-GGA is wired |
 | ωB97M-V / ωB97M (no VV10) | ◐ | ○ | CPU Gaussian RKS/UKS `XCType::WB97M` (range-separated meta-GGA hybrid, erf ERIs, def2-TZVPPD + def2-ECP): energy and analytic forces against offline PySCF 2.15.1 pins (`tools/pyscf_oracle/wb97m_*_cpu.md`). VV10 nonlocal term not included; CUDA path not merged · Python RKS/UKS accept `xc="WB97M"` without VV10 or dispersion. [evidence](../../regressions/scf/wb97m) |
 | B3LYP | ✓ | ○ | Gaussian only; [scf/rks][scf-rks], `b3lyp-fused-jk-h2o`: energy |
-| PBE0 | ◐ | ○ | Current live matrix (campaign `2026-10-26-dft`): public RKS/UKS energies and full analytic forces, STO-3G/def2-SVP. Scoped numerical acceptance passes; formal source/build qualification remains open |
+| PBE0 | ✓ | ○ | Public RKS and UKS energies and full moving-grid forces on the eight STO-3G and spherical def2-SVP campaign rows, with PySCF exchange-disabled controls. [evidence](../../regressions/scf/pbe0) |
 | CAM-B3LYP | ◐ | ◐ | Current standard-model evidence: short-range ITYH-B88 and VWN5 replace the old B3LYP semi-local mixture; RKS/UKS energy/full-force pins include spherical def2-SVP. CPU and CUDA pass all 108 six-channel points and 30 standalone ITYH triples at 1e-12. Worst scaled CAM errors against LibXC are 9.49e-15 and 1.12e-14 respectively. CUDA also matches CPU on 302 switch and vacuum probes in all three precision modes. Periodic and device molecular CAM remain open |
 | Other RSH / screened hybrids | ○ | ○ | |
 | B2PLYP | ✓ | ○ | [scf/rks][scf-rks], `b2plyp-h2o`: hybrid KS + scaled RMP2 energy |
@@ -964,7 +966,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Γ / k-point UKS | ✓ | ◐ | CPU: [pw/collinear-spin][pw-spin], [gpw/uks][gpw-uks]; CUDA PW collinear subset. GPW covers Γ H₃ and single-grid two-k-point H₃. Multi-k multigrid UKS remains open on CUDA |
 | Periodic LDA / GGA | ✓ | ✓ | Cases above; no periodic hybrid / meta-GGA |
 | Periodic DFT+U | ◐ | ○ | [gpw/dft-plus-u][gpw-u]: CPU Γ UKS H₃ PBE net Mulliken matches CP2K 2026.2 for energy, EU, forces and printed occupations. Multi-k and stress remain gross only |
-| Periodic dispersion | ◐ | ◐ | See §3: method-dependent E/F/σ evidence; PW D3 and D2 run on CPU and CUDA; GPW XDM oracle and public-consumer gaps remain |
+| Periodic dispersion | ◐ | ◐ | See §3: method-dependent E/F/σ evidence; PW D3 and D2 run on CPU and CUDA; GPW XDM oracle and public-consumer gaps remain — Python CPU PW accepts D2 and reproduces nine QE 7.6 decks. [evidence](../../regressions/pw/d2-dispersion) |
 | Periodic RI-MP2 / SCS-MP2 (Γ) | ✓ | ○ | [gpw/periodic-mp2][gpw-mp2]: CP2K correlation-energy pins; declared CPU sections rechecked |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
 | Periodic dRPA / URPA | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
@@ -1083,7 +1085,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | OT minimizer | ✓ | ○ | [gpw/orbital-transformation][gpw-ot]; CPU DIIS/OT now share typed Driver execution, with current scoped lifecycle/MPI checks above. CUDA OT remains unsupported |
 | Multigrid collocation | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA MG energy CPU-twin slice exists |
 | Metallic smearing | ✓ | ◐ | [pw/smearing][pw-smear], [gpw/rks][gpw-rks]; current CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes. Broader settings and CUDA GPW metallic support remain open CPU PW LSDA MP1 with an empty minority seed now passes QE 7.6 energy, forces, stress and both strain checks at .025 and .04 Ry on Γ and 2×2×2. This supersedes the .04 Ry mesh failure in pw-analytic-stress-cpu-empty-spin. [evidence](../../regressions/pw/empty-spin) CPU collinear PW MP1 with an empty spin seed matches QE 7.6 for PBE, PBEsol, RevPBE and RPBE on H at Γ (.04 Ry) and 2×2×2 (.025 and .04 Ry), plus PBE H₂ on 2×2×2 (.04 Ry). Stress remains numerical. The .002 Ry GGA minority tails fail classification. |
-| Bands / DOS post-process | ✓ | ○ | [pw/bands-dos][pw-bands], [gpw/bands-dos][gpw-bands] |
+| Bands / DOS post-process | ✓ | ○ | [PW Si₂ paths and meshes][pw-bands] (QE 7.6, fixed and FD, restricted and collinear), [gpw/bands-dos][gpw-bands] |
 
 ## 7. Validation gaps
 

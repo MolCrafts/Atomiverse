@@ -174,10 +174,17 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input,
 
 double XDM::run(const Frame& frame, const SlaterDeterminant& det) {
     const auto input = internal::XDMInput(frame, det, basis_, references_);
-    const auto& [mol, shells, refs, columns, no] = input;
-    const auto [scale, sep, occupied, max_c, nodes] =
-        internal::XDMQuadrature(input, det);
-    const auto& centers = mol.atoms;
+    const auto quadrature = internal::XDMQuadrature(input, det);
+    // Plain names: Apple clang cannot capture a structured binding in OpenMP.
+    const auto& shells = input.shells;
+    const auto& refs = input.refs;
+    const int no = input.no;
+    const auto& scale = quadrature.scale;
+    const auto& sep = quadrature.sep;
+    const auto& occupied = quadrature.occupied;
+    const auto& max_c = quadrature.max_c;
+    const auto& nodes = quadrature.nodes;
+    const auto& centers = input.mol.atoms;
     const int n = frame.nlocal(), nao = shells.n_basis;
     // One radial shell per tile. Fixed tile ownership of sums makes the
     // final reduction independent of OpenMP scheduling and team size.
