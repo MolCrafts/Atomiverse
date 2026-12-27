@@ -10,10 +10,6 @@
 namespace ATV::cpu::minimizer {
 Verdict internal::EscapeMinimum::verdict(const LoopState& state) {
     const double e = state.frame.meta.get(kEnergy);
-    if (state.iteration % 1000 == 0)
-        std::fprintf(stderr, "step %ld e %g x %g v %g\n", long(state.iteration),
-                     e, state.frame.span(kAtom_x)[0],
-                     state.frame.span(kAtom_vx)[0]);
     if (!std::isfinite(e))
         return Verdict::Stop;
     if (e > previous) {
@@ -260,6 +256,7 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
                     dynamics.set_evaluator_ref(*c);
             }
             dynamics.add_criterion_ref(stop);
+            dynamics.build();
             dynamics.run(trial, steps_);
         }
         policy_.escaped = stop.remaining == 0;
