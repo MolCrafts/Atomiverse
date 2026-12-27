@@ -18,6 +18,7 @@
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include "atomiverse/cuda/vibration/internal/hessian.cuh"
 
 #include <algorithm>
 #include <array>
@@ -291,14 +292,8 @@ struct Workspace {
             solver_check(cusolverDnDormqr(solver, CUBLAS_SIDE_LEFT, CUBLAS_OP_N,
                                           n, m, r, qr, n, tau, modes, n,
                                           scratch, lwork, info + 4));
-            // The n² projection buffer holds m ceil(n / rows) triples.
-            auto* parts = reinterpret_cast<Curvature*>(weighted);
-            int blocks = grid_size(n, rows);
-            rayleigh_parts<<<dim3(blocks, m), kDefaultBlock, 0, stream>>>(
-                matrix, modes, inv, freq, n, m, parts);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            refine<<<m, kDefaultBlock, 0, stream>>>(parts, blocks, freq);
-            ATV_CUDA_CHECK(cudaGetLastError());
+            internal::refine_soft_modes(matrix, modes, inv, freq, n, m,
+                                        weighted, stream);
         }
         // The mass-weighted matrix is dead after projection. Reuse its
         // first three entries even for an atom with no internal modes.
@@ -319,6 +314,19 @@ struct Workspace {
     }
 };
 } // namespace
+
+void internal::refine_soft_modes(const double* matrix, const double* modes,
+                                 const double* inv, double* values, int n,
+                                 int m, double* scratch, cudaStream_t stream) {
+    // The n² projection buffer holds m ceil(n / rows) triples.
+    auto* parts = reinterpret_cast<Curvature*>(scratch);
+    int blocks = grid_size(n, rows);
+    rayleigh_parts<<<dim3(blocks, m), kDefaultBlock, 0, stream>>>(
+        matrix, modes, inv, values, n, m, parts);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    refine<<<m, kDefaultBlock, 0, stream>>>(parts, blocks, values);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
 
 struct Hessian::Pass final : Component {
     Workspace* ws = nullptr;

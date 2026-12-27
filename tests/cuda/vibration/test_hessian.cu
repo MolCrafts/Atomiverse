@@ -1,12 +1,13 @@
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/vibration/hessian.h"
+#include "atomiverse/cpu/vibration/nist_constants.h"
+#include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 #include "atomiverse/cuda/frame/types.cuh"
-#include "atomiverse/cuda/potentials/angle_harmonic.cuh"
 #include "atomiverse/cuda/potentials/bond_fene.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "atomiverse/cuda/vibration/hessian.cuh"
+#include "atomiverse/cuda/vibration/internal/hessian.cuh"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
@@ -73,44 +74,44 @@ TEST(Hessian, RunMatchesCpuForUnstableStretch) {
         }
 }
 
-#if !defined(ATV_CUDA_PRECISION_MIXED) && !defined(ATV_CUDA_PRECISION_SINGLE)
-TEST(Hessian, RunResolvesSoftModesOfEquilibriumAngle) {
-    cpu::Frame frame(3);
-    frame.box = cpu::Box::cubic(24);
-    constexpr int species[] = {6, 8, 1};
-    constexpr double xyz[][3] = {{6.2, 6.6, 5}, {5, 5, 5}, {3.4, 5, 6.2}};
-    for (int i = 0; i < 3; ++i) {
-        frame.span(kAtom_tag)[i] = 16 - 3 * i;
-        frame.span(kAtom_atomic_number)[i] = species[i];
-        frame.span(kAtom_mass)[i] = 10;
-        frame.span(kAtom_x)[i] = xyz[i][0];
-        frame.span(kAtom_y)[i] = xyz[i][1];
-        frame.span(kAtom_z)[i] = xyz[i][2];
-    }
-    frame.clear_tag_index();
-    frame.rebuild_tag_index(0, 3);
-    frame.ensure_bonded_storage();
-    frame.add_angle(16, 13, 10, 0);
-    frame.build_special_list();
-
-    // Only the bend is stiff. Both soft curvatures come from the FD stencil.
-    constexpr double theta = 2.0714510391994847;
-    cpu::vib::Hessian host(298.15, 1.01325, 1, 1, "", "");
-    host.on(vib::Phase::force).add(cpu::AngleHarmonic{{0.65}, {theta}});
-    host.build();
-    auto expected = host.run(frame);
-    ATV::cuda::vib::Hessian device;
-    device.set_evaluator(ATV::cuda::AngleHarmonic{{0.65}, {theta}});
-    auto actual = device.run(frame);
-    ASSERT_EQ(actual.frequencies.size(), 3u);
-    ASSERT_EQ(expected.frequencies.size(), 3u);
+TEST(Hessian, RefineSoftModesResolvesCurvatureAcrossRowBlocks) {
+    using thrust::raw_pointer_cast;
+    namespace nist = cpu::vib::nist;
+    constexpr int n = 36;
+    constexpr double k = 0x1p-32;
+    constexpr double unit = nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
+    // Each 2x2 block has diagonal 1 + delta and off-diagonal -1.
+    // Equal displacements cancel the stiff term across two row blocks.
+    thrust::device_vector<double> h(n * n), modes(3 * n), inv(n / 3, 0.5),
+        values(3), scratch(n * n);
     for (int i = 0; i < 2; ++i) {
-        ASSERT_GT(expected.frequencies(i), 0);
-        EXPECT_NEAR(actual.frequencies(i), expected.frequencies(i),
-                    1e-9 * expected.frequencies(i));
+        const int j = n - 3 + i;
+        const double delta = (i + 1) * k;
+        h[i * n + i] = h[j * n + j] = 1 + delta;
+        h[i * n + j] = h[j * n + i] = -1;
+        modes[i * n + i] = modes[i * n + j] = 1;
+        values[i] = delta * unit * 0.26;
     }
+    modes[2 * n] = 1;
+    modes[2 * n + n - 3] = -1;
+    // A stiff estimate must be left untouched, even with a small offset.
+    const double stiff = (2 + 2 * k) * unit / 4;
+    values[2] = stiff;
+
+    ATV::cuda::vib::internal::refine_soft_modes(
+        raw_pointer_cast(h.data()), raw_pointer_cast(modes.data()),
+        raw_pointer_cast(inv.data()), raw_pointer_cast(values.data()), n, 3,
+        raw_pointer_cast(scratch.data()), nullptr);
+    for (int i = 0; i < 2; ++i) {
+        const double expected =
+            nist::au2wavenumber() * std::sqrt((i + 1) * k * unit / 4);
+        const double actual = values[i];
+        ASSERT_GT(actual, 0);
+        EXPECT_NEAR(nist::au2wavenumber() * std::sqrt(actual), expected,
+                    1e-9 * expected);
+    }
+    EXPECT_EQ(static_cast<double>(values[2]), stiff);
 }
-#endif
 
 TEST(Hessian, RunMatchesCpuThermalCorrectionsForTripletOxygen) {
     cpu::Frame frame(2);
