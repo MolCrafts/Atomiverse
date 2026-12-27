@@ -38,10 +38,12 @@ if has_domain("md"):
     class Pimd(require_cpp().Pimd):
         """Propagate equal-mass free or trapped ring polymers in run units.
 
-        Select mode="rpmd" for physical-mass microcanonical production.
+        Physical-mass microcanonical RPMD production (mode="rpmd") currently
+        requires device="cpu".
         Supply unwrapped copies with initialize(beads) or start with identical
         copies of the centroid. Each block advances steps_per_block steps.
-        Pass device="cuda" for GPU propagation. Local PILE requires device="cpu".
+        For ordinary PIMD (mode="pimd"), pass device="cuda" for GPU propagation.
+        Local PILE requires device="cpu".
         CUDA accepts positive signed 64-bit steps_per_block values.
         Continue on the same unchanged Frame. Seeds are backend-specific.
         """
