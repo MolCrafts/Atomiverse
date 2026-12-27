@@ -103,5 +103,74 @@ void expect_half_one_four_weight_halves_energy_and_force(Make make) {
                 1e-10 * std::max(1.0, std::abs(fx0_full)));
 }
 
+/// Change the source without advancing its version. The new second row
+/// contains eight ordinary partners and one retained 1–4 after filtering.
+template <class Pair>
+void expect_filtered_source_change(Pair pair) {
+    using namespace ATV;
+    cpu::Frame f(13);
+    f.box = cpu::Box::cubic(40);
+    for (int i = 0; i < 13; ++i) {
+        f.span(kAtom_tag)[i] = i;
+        f.span(kAtom_charge)[i] = 1;
+        f.span(kAtom_x)[i] = i == 0 ? 0 : 2;
+    }
+    f.rebuild_tag_index(0, f.nlocal());
+    for (int i = 0; i < 3; ++i)
+        f.add_bond(i, i + 1, 0);
+    f.build_special_list();
+    cpu::md::PairList first;
+    first.inum = 1;
+    first.ilist = {4};
+    first.numneigh.assign(13, 0);
+    first.numneigh[4] = 1;
+    first.firstneigh.assign(13, 0);
+    first.neighbors = {0};
+    first.total_pairs = 1;
+    auto second = first;
+    second.inum = 2;
+    second.ilist.push_back(0);
+    second.firstneigh[0] = 1;
+    second.numneigh[0] = 11;
+    second.neighbors = {0, 1, 5, 6, 7, 3, 8, 9, 10, 11, 12, 2};
+    second.total_pairs = 12;
+    cpu::Context ctx;
+    for (double weight : {0.5, 1.0}) {
+        pair.set_special_bonds(0, 0, weight);
+        ctx.md.pair_list = &first;
+        pair.build({ctx, f});
+        zero_forces_energy(f);
+        f.meta.get(kStress).fill(0);
+        pair.launch({ctx, f, 0, 0, true, true});
+        const double energy = f.meta.get(kEnergy);
+        const double force = f.span(kAtom_fx)[0];
+        const double stress = f.meta.get(kStress)[0];
+        ASSERT_NE(energy, 0);
+        ASSERT_NE(stress, 0);
+        ctx.md.pair_list = &second;
+        auto check = [&](bool request) {
+            zero_forces_energy(f);
+            f.meta.get(kStress).fill(0);
+            pair.launch({ctx, f, 0, 0, true, request});
+            EXPECT_NEAR(f.meta.get(kEnergy), (9 + weight) * energy, 1e-12);
+            EXPECT_NEAR(f.span(kAtom_fx)[0], (9 + weight) * force, 1e-12);
+            EXPECT_NEAR(f.span(kAtom_fx)[3], -weight * force, 1e-12);
+            EXPECT_NEAR(f.meta.get(kStress)[0],
+                        request ? (9 + weight) * stress : 0, 1e-12);
+        };
+        check(false);
+        check(true);
+        // Migration can grow the owner count beyond the filter cache.
+        // Leave the new owners off the list to isolate the same pairs.
+        const int owners = f.capacity() + 1;
+        f.grow(owners);
+        f.set_nlocal(owners);
+        ++second.version;
+        check(true);
+        f.set_nlocal(13);
+        pair.destroy({ctx, f});
+    }
+}
+
 } // namespace potentials
 } // namespace atv_test
