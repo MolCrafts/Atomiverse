@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Fixed LJ 9-3 wall"
+scope = "Single-rank C++ and CPU Python Evaluate and MD with fixed planar faces in run units and signed per-face reactions."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "LAMMPS 20250722 cases in regressions/forcefield/wall-lj. No live benchmark row."

@@ -602,7 +602,10 @@ void bind_mc(nb::module_& m) {
              nb::arg("paths"), nb::arg("max_angle"));
     nb::class_<cpu::mc::AtomIdentityExchangeMove, cpu::Mover>(
         m, "AtomIdentityExchangeMove",
-        "Exchange the locations of two unbonded atoms.")
+        "Draw uniformly from fixed tag pairs and swap positions and images. "
+        "Both atoms must be unbonded or have a single bond of the same type "
+        "to a common third atom. Neither may occur in an angle, dihedral or "
+        "improper. Identities and topology stay fixed.")
         .def(nb::init<std::vector<std::array<TagInt, 2>>>(), nb::arg("pairs"));
     nb::class_<cpu::mc::ReptationMove, cpu::Mover>(
         m, "ReptationMove",
@@ -616,12 +619,13 @@ void bind_mc(nb::module_& m) {
         .def(nb::init<double>(), nb::arg("bond_sigma"));
     nb::class_<cpu::mc::CBMCMove, cpu::Mover>(
         m, "CBMCMove",
-        "Terminal configurational-bias regrowth on a flexible path.")
+        "Regrow a bonded path after its first tag. Side branches stay fixed.")
         .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
              nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
     nb::class_<cpu::mc::ExtendedCBMCMove, cpu::mc::CBMCMove>(
         m, "ExtendedCBMCMove",
-        "Fixed-endpoint configurational-bias regrowth on a flexible path.")
+        "Regrow a bonded path interior. Endpoints and side branches stay "
+        "fixed.")
         .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
              nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
 

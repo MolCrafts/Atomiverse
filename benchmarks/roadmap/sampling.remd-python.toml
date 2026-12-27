@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "Temperature replica exchange in Python"
+scope = "Single-rank Remd with BondHarmonic, alternating adjacent exchanges, per-run counters and cold-slot geometry."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Canonical harmonic dimer and controlled decisions in regressions/path/replica-exchange. No live benchmark row."

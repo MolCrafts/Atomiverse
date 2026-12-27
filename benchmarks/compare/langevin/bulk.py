@@ -1,0 +1,129 @@
+"""Time matched public Verlet calls from one equilibrated LJ liquid."""
+
+import json
+import os
+from time import perf_counter
+
+import atomiverse as av
+import numpy as np
+from lammps import lammps
+from replay import DT, system
+
+N = 36**3
+SIDE = (N / 0.8) ** (1 / 3)
+DECK = f"""
+clear
+units lj
+atom_style atomic
+atom_modify map array
+lattice sc 0.8
+region cell block 0 36 0 36 0 36
+create_box 1 cell
+create_atoms 1 box
+mass 1 1
+pair_style lj/cut 2.5
+pair_coeff * * 1 1
+pair_modify shift no
+neighbor 0.3 bin
+neigh_modify every 1 delay 0 check yes
+run_style verlet
+timestep {DT}
+fix integrate all nve
+fix bath all langevin 1 1 1 1327
+thermo 0
+thermo_style custom step pe ke
+thermo_modify norm no
+"""
+
+
+def benchmark(sim):
+    if (
+        sim.version() != 20250722
+        or sim.extract_setting("world_size") != 1
+        or os.getenv("OMP_NUM_THREADS") != "1"
+    ):
+        raise ValueError("Use LAMMPS 20250722 with one rank and one thread")
+    settings = dict(
+        lammps=sim.version(),
+        atomiverse=av.__version__,
+        atoms=N,
+        threads=1,
+        ranks=1,
+        dt=DT,
+        density=0.8,
+        cutoff=2.5,
+        skin=0.3,
+        delay=0,
+        every=1,
+        check=True,
+        T=1,
+        damp=1,
+        seed=1327,
+        integrator="Verlet",
+        thermo="endpoints",
+        warmup=300,
+        steps=100,
+    )
+    print(json.dumps(dict(**settings, load_before=os.getloadavg())), flush=True)
+    sim.commands_string(DECK + "velocity all create 1 5317\nrun 1000 post no")
+    initial = {k: sim.gather_atoms(k, 1, 3) for k in "xv"}
+    x, v = (np.ctypeslib.as_array(initial[k]).reshape(N, 3) for k in "xv")
+    times = []
+    # Reinitialize after warmup so both timed trajectories start at the same
+    # coordinates and velocities despite different random streams.
+    for steps in (300, 0, 100, 100, 100, 100, 100):
+        md, frame = system(x, v, np.ones(N), SIDE, 1, pair=True)
+        start = perf_counter()
+        md.run(frame, steps)
+        cpu = perf_counter() - start
+        profile = md.profile()
+        sim.commands_string(DECK)
+        for k, values in initial.items():
+            sim.scatter_atoms(k, 1, 3, values)
+        start = perf_counter()
+        sim.command(f"run {steps} post no")
+        oracle = perf_counter() - start
+        completed = int(sim.get_thermo("step"))
+        if profile["steps"] != steps or completed != steps:
+            raise ValueError((profile["steps"], completed, steps))
+        pe = frame.meta["energy"]
+        ref = sim.get_thermo("pe")
+        if not np.isfinite([pe, ref]).all():
+            raise ValueError("nonfinite liquid energy")
+        if not steps:
+            np.testing.assert_allclose(pe, ref, rtol=1e-8, atol=0)
+        if steps == 100:
+            times.append((cpu, oracle))
+        print(
+            json.dumps(
+                dict(
+                    **settings,
+                    actual_cpu=profile["steps"],
+                    actual_lammps=completed,
+                    cpu_s=cpu,
+                    oracle_s=oracle,
+                    cpu_loop_s=profile["loop_seconds"],
+                    cpu_pe=pe,
+                    oracle_pe=ref,
+                )
+            ),
+            flush=True,
+        )
+    cpu, oracle = np.min(times, axis=0)
+    print(
+        json.dumps(
+            dict(
+                **settings,
+                t_s=cpu,
+                t_oracle_s=oracle,
+                load_after=os.getloadavg(),
+                sites={s["key"]: s["total_s"] for s in profile["sites"]},
+            )
+        ),
+        flush=True,
+    )
+
+
+if __name__ == "__main__":
+    with lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
+        benchmark(sim)

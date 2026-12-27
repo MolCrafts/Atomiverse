@@ -68,13 +68,27 @@ selection. The ensemble temperature controls the final Metropolis test.
 | `LibrationMove`, `DimerFlipMove` | Three or four consecutive tags. Rotate the interior about the line through the exterior anchors. The affected bond angles must be flexible. |
 | `PivotMove` | Directed bond with an isotropic rotation axis through the first tag. The angles at the pivot must be flexible. |
 | `ReptationMove` | Whole linear homopolymer paths. Shift coordinates and draw a new end bond from a Cartesian Gaussian. |
-| `CBMCMove` | First tag fixed, remaining branch-free flexible segment grown toward a chain end. |
-| `ExtendedCBMCMove` | First and last tags fixed. Regrow the flexible branch-free interior using conditional Gaussian draws. |
+| `CBMCMove` | Keep the first tag fixed and grow the rest of the path. |
+| `ExtendedCBMCMove` | First and last tags fixed. Regrow the flexible interior using conditional Gaussian draws. |
 | `ConRotMove` | Eight consecutive tags with a branch-free moving interior. Change one driver torsion, solve five dependent torsions, and hold the two tags at each end fixed. |
 | `ParallelRotationMove` | Six consecutive tags. Change one driver torsion and solve three dependent torsions. Translate the outgoing tail while preserving its orientation. |
 | `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Use it for a bond-only model that permits chain lengths to fluctuate. |
-| `AtomIdentityExchangeMove` | Fixed list of pairs of unbonded atom tags. Swap their spatial sites at fixed composition. |
+| `AtomIdentityExchangeMove` | Swap the sites of two unbonded atoms or two equivalent terminal atoms at fixed composition. |
 | `VolumeMove` | Isotropic box rescaling for NPT. Use Cartesian particles with compatible molecular geometry. |
+
+For a branched chain, `PivotMove(paths=[(42, 18)], max_angle=math.pi)`
+keeps tag 42 fixed and rotates the entire fragment reached through tag 18.
+The mover follows bonds across periodic boundaries. Keep each bond shorter
+than half the box length so its image stays unambiguous. Supply topology
+as row indices in the Frame and use stable atom tags for the path.
+The runnable example in `regressions/mc/polymer-pivot-proof/replay.py`
+shows how to check wrapped coordinates, image counters and rejected moves.
+Run it from the repository root with the matching Python packages installed.
+
+```sh
+case_dir=regressions/mc/polymer-pivot-proof
+OMP_NUM_THREADS=1 python3 "$case_dir/replay.py" "$case_dir/pin.jsonl"
+```
 
 Both CBMC movers grow the segment one bead at a time. Each candidate uses
 full-frame energy with a provisional completion of the ungrown tail. The
@@ -83,6 +97,48 @@ reverse pool contains the old bead. The reference Gaussian densities and
 the Rosenbluth selection probabilities enter the proposal ratio once.
 Use energy evaluators whose scores are reproducible functions of the trial
 state. A draw with no valid reverse candidate is rejected.
+
+### Regrow a path with stationary branches
+
+Select an ordered path of distinct tags. Each consecutive pair must share
+exactly one bond. Extra bonds between selected tags, including a ring
+closure, are invalid. Other atoms stay put, even when bonded to moving
+beads. Their bonds can stretch and their interactions contribute to the
+trial energy. Use flexible bonds. A list of paths offers alternatives for
+one attempt and cannot move a fork as a unit.
+
+Here tag 4 stays fixed while tags 1 and 2 move. For terminal growth, use
+`av.CBMCMove([(0, 1, 2)], 4, 0.5, 1.0)` instead. Tag 3 then stays fixed
+as another off-path neighbor. The example uses reduced units.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([3., 4., 5., 6., 4.]))
+atoms.insert("y", np.array([4., 4., 4., 4., 5.]))
+atoms.insert("z", np.full(5, 4.0))
+atoms.insert("mass", np.ones(5))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1, 2, 1], dtype=np.uint32))
+bonds.insert("atomj", np.array([1, 2, 3, 4], dtype=np.uint32))
+bonds.insert("type_id", np.zeros(4, dtype=np.uint32))
+frame["bonds"] = bonds
+
+mc = av.MC(1.0, 191, units="lj")
+mc.set_evaluator(av.BondHarmonic([2.0], [1.0]))
+mc.set_mover(av.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0))
+mc.run(frame, 10)
+print(mc.accepts(), mc.current_energy(), frame["atoms"]["y"][4])
+```
+
+### Closure moves
 
 ConRot and parallel rotation use local deterministic closure followed by
 a reverse solve to verify the same branch. The acceptance correction is
@@ -95,6 +151,95 @@ bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
 specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
+
+### Try a local closure move
+
+For a linear chain, supply eight consecutive tags to `ConRotMove` or six
+to `ParallelRotationMove`. This example uses the default zero-based tags.
+The first move holds the two beads at each end fixed. The second translates
+the outgoing chain without rotating it.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+xyz = np.array([
+    [4, 4, 4], [5, 4, 4], [5, 5, 4.125], [6, 5, 4],
+    [6, 6, 4], [6, 6, 5], [7, 6, 5], [7, 7, 5],
+], dtype=float)
+atoms = molpy.Block()
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+atoms.insert("mass", np.ones(8))
+bonds = molpy.Block()
+bonds.insert("atomi", np.arange(7, dtype=np.uint32))
+bonds.insert("atomj", np.arange(1, 8, dtype=np.uint32))
+bonds.insert("type_id", np.zeros(7, dtype=np.uint32))
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(30.0)
+frame.meta["units_style"] = "lj"
+frame["atoms"], frame["bonds"] = atoms, bonds
+
+mc = av.MC(1.0, seed=1, units="lj")
+mc.set_evaluator(av.BondHarmonic([0.75], [1.0]))
+mc.set_mover(av.ConRotMove(paths=[list(range(8))], max_angle=0.2))
+mc.run(frame, 1)
+print(mc.attempts(), mc.attempts("displace"), mc.accepts("displace"))
+```
+
+To try parallel rotation, replace the mover with
+`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01)`.
+Both movers follow one local root. They do not enumerate every solution.
+Even at equal energy, a proposed displacement is accepted with probability
+`min(1, D_old / D_new)`, where `D` is the absolute determinant of the
+closure derivatives with respect to the dependent torsions. Failed closure
+counts as an attempt without a displacement. A rejected displacement restores
+the accepted coordinates and energy.
+
+## Exchange terminal sites
+
+Pass a fixed list of tag pairs. Each tag must identify exactly one owned
+atom. The mover rebuilds the tag index from the frame at setup, so a
+partially populated index is valid. Each trial draws one entry uniformly and
+swaps the two positions and all three image flags. Tags, types, species,
+masses, charges and bonds stay on their original rows. Each terminal must
+have exactly one bond to the same third atom, with matching bond types.
+Two unbonded atoms also qualify. Neither selected atom may occur in an
+angle, dihedral or improper. An invalid selection raises an error before
+the swap.
+
+Here the two bond lengths exchange places, so the harmonic energy stays
+at 2 eV and the move is accepted. Adding a field or other interactions can
+change the energy and the Metropolis acceptance probability.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
+atoms.insert("mass", np.array([1., 12., 2.]))
+atoms.insert("x", np.array([2., 4., 5.]))
+atoms.insert("y", np.full(3, 4.))
+atoms.insert("z", np.full(3, 4.))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1], dtype=np.uint32))
+bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
+bonds.insert("type_id", np.zeros(2, dtype=np.uint32))
+frame["bonds"] = bonds
+
+mc = av.MC(300., 42, units="metal")
+mc.set_mover(av.AtomIdentityExchangeMove(pairs=[(17, 83)]))
+mc.set_evaluator(av.BondHarmonic([2.], [1.]))
+mc.run(frame, 1)
+assert list(frame["atoms"]["x"]) == [5., 4., 2.]
+```
 
 ## Estimate an excess chemical potential from snapshots
 
@@ -195,3 +340,56 @@ exchange rescaling. Accumulated thermostat work stays with its temperature
 slot, so `conserved` is the sum of the final potential, kinetic and bath
 energies and may jump at an exchange. The Frame's velocities, forces and box retain their
 input values. Recompute forces before using them at the returned geometry.
+
+
+## Compare two couplings at fixed coordinates
+
+Use `SoftCorePerturbation` to measure the instantaneous change in energy
+when a soft-core pair interaction changes from coupling A to B. The local
+driver builds one neighbor list for both couplings at the same coordinates.
+It clears the energy, forces and stress from A before evaluating B.
+This example uses metal units, so distances are in Å and all five returned
+values are in eV. The coupling is dimensionless.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import NeighborList, SoftCorePerturbation
+from atomiverse.potentials.pair import LJSoft
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(50.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 3.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("atomic_number", np.full(2, 6, dtype=np.uint64))
+frame["atoms"] = atoms
+
+pair = LJSoft(epsilon=0.5, sigma=3, cutoff=8, alpha=0.5, p=1)
+window = SoftCorePerturbation(pair, NeighborList(8, 0.3), units="metal")
+result = window.run(frame, lambda_a=0, lambda_b=1)
+print(result.energy_a, result.energy_b, result.delta_energy)
+print(result.derivative_a, result.derivative_b)
+```
+
+Here `delta_energy` is U(B) − U(A), about 0.00554636 eV. The derivatives
+are dU/dλ at A and B. The immutable result survives later calls. The pair
+coupling, Frame energy and forces remain at B. Reuse the window for later
+snapshots or reversed endpoints. Its pair cannot be mounted on another
+driver while the window owns it. Choose a neighbor cutoff covering the pair
+cutoff. A small skin suffices because the coordinates stay fixed.
+
+Distinct sites can overlap while the softening term is positive. At zero
+separation the force vanishes, but the energy and coupling derivative can
+remain nonzero. At coupling 1 the softening vanishes, so an overlapping LJ
+pair or two overlapping charged sites raise `RuntimeError`.
+
+Both couplings must be finite and in [0, 1]. For p below 1 the derivative
+is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
+import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
+and include a per-atom `charge` column in elementary charges. Collect the
+energy differences over an ensemble for subsequent free-energy analysis.

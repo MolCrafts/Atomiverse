@@ -35,6 +35,9 @@ struct CoulSoftKernel {
         double qi;
     };
 
+    bool singular_at_zero(int j) const {
+        return law.offset == 0.0 && q[j] != 0.0;
+    }
     double cutoff_sq() const { return rc_sq; }
     Row row(int i) const { return {static_cast<double>(q[i])}; }
     bool skip(const Row& ri) const { return ri.qi == 0.0; }

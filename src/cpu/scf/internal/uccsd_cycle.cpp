@@ -1,0 +1,561 @@
+/// @brief Canonical UHF CCSD. Gauss & Stanton, JCP 103, 3561 (1995),
+/// Table III. Packed increments follow PySCF cc/uccsd.py::amplitudes_to_vector.
+#include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
+#include <cblas.h>
+#include <cmath>
+#include <numeric>
+#include <xtensor-blas/xlinalg.hpp>
+
+namespace ATV::cpu::scf {
+namespace internal {
+UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det,
+                       double reference, bool diis)
+    : e_scf(reference), use_diis(diis) {
+    using Spin = SlaterDeterminant::Spin;
+    if (ints.ERI.size() == 0) {
+        throw std::invalid_argument(
+            "UCCSD: ERI is not materialized; need compute_eri=true.");
+    }
+    if (det.restricted()) {
+        throw std::invalid_argument(
+            "UCCSD: requires an unrestricted (UHF) determinant — use "
+            "ccsd_solve for closed-shell RHF.");
+    }
+    if (det.generalized()) {
+        throw std::invalid_argument(
+            "UCCSD: GHF (spinor) reference is not supported.");
+    }
+    const auto& Ca = det.coefficients(Spin::alpha);
+    const auto& Cb = det.coefficients(Spin::beta);
+    const xt::xtensor<double, 1>& eps_a = det.orbital_energies(Spin::alpha);
+    const xt::xtensor<double, 1>& eps_b = det.orbital_energies(Spin::beta);
+    const int n_mo = static_cast<int>(Ca.shape(1));
+    if (static_cast<int>(Cb.shape(1)) != n_mo) {
+        throw std::invalid_argument(
+            "UCCSD: α and β MO counts differ — unsupported.");
+    }
+    const int na = det.n_electrons(Spin::alpha);
+    const int nb = det.n_electrons(Spin::beta);
+    const int nva = n_mo - na;
+    const int nvb = n_mo - nb;
+    if (nva < 0 || nvb < 0) {
+        throw std::invalid_argument("UCCSD: occupation exceeds MO count.");
+    }
+
+    auto finite = [](const auto& values) {
+        return std::all_of(values.begin(), values.end(),
+                           [](double x) { return std::isfinite(x); });
+    };
+    if (!std::isfinite(reference) || !finite(eps_a) || !finite(eps_b)
+        || !finite(Ca) || !finite(Cb) || !finite(ints.ERI)
+        || !finite(ints.Hcore))
+        throw std::invalid_argument("UCCSD: nonfinite reference");
+    solution.n_alpha = solution.n_occ_sp = na;
+    solution.n_beta = nb;
+    solution.n_vir_a = solution.n_vir_sp = nva;
+    solution.n_vir_b = nvb;
+    solution.no = na + nb;
+    solution.nv = nva + nvb;
+    for (auto spin : {Spin::alpha, Spin::beta}) {
+        for (int i = 0; i < n_mo; ++i)
+            if (det.occupations(spin)(i)
+                != (i < det.n_electrons(spin) ? 1. : 0.))
+                throw std::invalid_argument(
+                    "UCCSD: expected integer occupied-first orbitals");
+    }
+    // A fully polarized determinant can still have spin-flip excitations.
+    // EOM needs its Fock and ERI blocks even when T1 and T2 vanish.
+    trivial = (na == 0 || nva == 0) && (nb == 0 || nvb == 0);
+    if (solution.no == 0 || solution.nv == 0) {
+        return;
+    }
+    // Chemist MO ERIs for spin pairs: eri_στ(p,q,r,s) = (p_σ q_σ | r_τ s_τ).
+    // ⟨pq‖rs⟩ needs (pr|qs) = eri_στ(p,r,q,s) when p,r ∈ σ and q,s ∈ τ.
+    const xt::xtensor<double, 4> eri_aa = ao2mo_full(ints.ERI, Ca, n_mo);
+    const xt::xtensor<double, 4> eri_bb = ao2mo_full(ints.ERI, Cb, n_mo);
+    const xt::xtensor<double, 4> eri_ab =
+        ao2mo_block(ints.ERI, Ca, Ca, Cb, Cb); // (p_a q_a | r_b s_b)
+    // Spin-orbital list: occ [α|β], vir [α|β]. The block-spin gather below
+    // reads spin-pair ERIs directly, so it keeps its own inline
+    // antisymmetrization rather than the single-tensor antisym_eri.
+    const int no = na + nb;
+    const int nv = nva + nvb;
+    std::vector<SpinOrbital> so(static_cast<std::size_t>(no + nv));
+    for (int i = 0; i < na; ++i)
+        so[static_cast<std::size_t>(i)] = SpinOrbital{i, 0};
+    for (int i = 0; i < nb; ++i)
+        so[static_cast<std::size_t>(na + i)] = SpinOrbital{i, 1};
+    for (int a = 0; a < nva; ++a)
+        so[static_cast<std::size_t>(no + a)] = SpinOrbital{na + a, 0};
+    for (int a = 0; a < nvb; ++a)
+        so[static_cast<std::size_t>(no + nva + a)] = SpinOrbital{nb + a, 1};
+
+    auto chemist = [&](const SpinOrbital& p, const SpinOrbital& q,
+                       const SpinOrbital& r, const SpinOrbital& s) -> double {
+        // (pq|rs) with p,q same spin and r,s same spin.
+        if (p.spin != q.spin || r.spin != s.spin)
+            return 0.0;
+        if (p.spin == 0 && r.spin == 0)
+            return eri_aa(p.spat, q.spat, r.spat, s.spat);
+        if (p.spin == 0 && r.spin == 1)
+            return eri_ab(p.spat, q.spat, r.spat, s.spat);
+        if (p.spin == 1 && r.spin == 0)
+            return eri_ab(r.spat, s.spat, p.spat, q.spat);
+        return eri_bb(p.spat, q.spat, r.spat, s.spat);
+    };
+
+    auto g = [&](int p, int q, int r, int s) -> double {
+        // ⟨pq||rs⟩ = (pr|qs) − (ps|qr)
+        const SpinOrbital& P = so[static_cast<std::size_t>(p)];
+        const SpinOrbital& Q = so[static_cast<std::size_t>(q)];
+        const SpinOrbital& R = so[static_cast<std::size_t>(r)];
+        const SpinOrbital& S = so[static_cast<std::size_t>(s)];
+        double v = 0.0;
+        if (P.spin == R.spin && Q.spin == S.spin)
+            v += chemist(P, R, Q, S); // (pr|qs)
+        if (P.spin == S.spin && Q.spin == R.spin)
+            v -= chemist(P, S, Q, R); // (ps|qr)
+        return v;
+    };
+
+    const std::size_t No = static_cast<std::size_t>(no);
+    const std::size_t Nv = static_cast<std::size_t>(nv);
+    xt::xtensor<double, 4> oooo = xt::zeros<double>({No, No, No, No});
+    xt::xtensor<double, 4> ooov = xt::zeros<double>({No, No, No, Nv});
+    xt::xtensor<double, 4> oovv = xt::zeros<double>({No, No, Nv, Nv});
+    xt::xtensor<double, 4> ovov = xt::zeros<double>({No, Nv, No, Nv});
+    xt::xtensor<double, 4> ovvv = xt::zeros<double>({No, Nv, Nv, Nv});
+    xt::xtensor<double, 4> vvvv = xt::zeros<double>({Nv, Nv, Nv, Nv});
+
+    for (int p = 0; p < no; ++p) {
+        for (int q = 0; q < no; ++q) {
+            for (int r = 0; r < no; ++r) {
+                for (int s = 0; s < no; ++s)
+                    oooo(p, q, r, s) = g(p, q, r, s);
+                for (int s = 0; s < nv; ++s)
+                    ooov(p, q, r, s) = g(p, q, r, no + s);
+            }
+            for (int r = 0; r < nv; ++r)
+                for (int s = 0; s < nv; ++s)
+                    oovv(p, q, r, s) = g(p, q, no + r, no + s);
+        }
+    }
+    for (int p = 0; p < no; ++p) {
+        for (int q = 0; q < nv; ++q) {
+            for (int r = 0; r < no; ++r)
+                for (int s = 0; s < nv; ++s)
+                    ovov(p, q, r, s) = g(p, no + q, r, no + s);
+            for (int r = 0; r < nv; ++r)
+                for (int s = 0; s < nv; ++s)
+                    ovvv(p, q, r, s) = g(p, no + q, no + r, no + s);
+        }
+    }
+    for (int p = 0; p < nv; ++p)
+        for (int q = 0; q < nv; ++q)
+            for (int r = 0; r < nv; ++r)
+                for (int s = 0; s < nv; ++s)
+                    vvvv(p, q, r, s) = g(no + p, no + q, no + r, no + s);
+
+    // PySCF _ChemistsERIs._common_init_ uses the physical Fock at the
+    // accepted density. A converged DIIS extrapolate can have different
+    // eigenvalues even for the identical occupied projector.
+    const auto ha = mo_hcore(ints.Hcore, Ca, n_mo);
+    const auto hb = mo_hcore(ints.Hcore, Cb, n_mo);
+    auto fock = [&](int p, int q) {
+        if (so[p].spin != so[q].spin)
+            return 0.;
+        double value = (so[p].spin ? hb : ha)(so[p].spat, so[q].spat);
+        for (int i = 0; i < no; ++i)
+            value += g(p, i, q, i);
+        return value;
+    };
+    solution.eps_so.resize(no + nv);
+    solution.foo.resize({No, No});
+    solution.fvv.resize({Nv, Nv});
+    solution.fov.resize({No, Nv});
+    for (int i = 0; i < no; ++i) {
+        for (int j = 0; j < no; ++j)
+            solution.foo(i, j) = fock(i, j);
+        for (int a = 0; a < nv; ++a)
+            solution.fov(i, a) = fock(i, no + a);
+        solution.eps_so[i] = solution.foo(i, i);
+    }
+    for (int a = 0; a < nv; ++a) {
+        for (int b = 0; b < nv; ++b)
+            solution.fvv(a, b) = fock(no + a, no + b);
+        solution.eps_so[no + a] = solution.fvv(a, a);
+    }
+    auto gap = [&](int i, int a) {
+        const double d = solution.eps_so[i] - solution.eps_so[no + a];
+        if (!std::isfinite(d) || d >= 0)
+            throw std::invalid_argument(
+                "UCCSD: invalid spin-conserving denominator");
+        return d;
+    };
+    for (int spin = 0; spin < 2; ++spin) {
+        int oi = spin ? na : 0, oe = spin ? na + nb : na, vi = spin ? nva : 0,
+            ve = spin ? nva + nvb : nva;
+        for (int i = oi; i < oe; ++i)
+            for (int a = vi; a < ve; ++a)
+                excitations.push_back({i, -1, a, -1, gap(i, a)});
+        for (int i = oi; i < oe; ++i)
+            for (int j = oi; j < i; ++j)
+                for (int a = vi; a < ve; ++a)
+                    for (int b = vi; b < a; ++b)
+                        excitations.push_back(
+                            {i, j, a, b, gap(i, a) + gap(j, b)});
+    }
+    for (int i = 0; i < na; ++i)
+        for (int j = na; j < na + nb; ++j)
+            for (int a = 0; a < nva; ++a)
+                for (int b = nva; b < nva + nvb; ++b)
+                    excitations.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
+    for (int k = 0; k < (diis ? depth : 1); ++k) {
+        amplitudes[k].resize(excitations.size());
+        errors[k].resize(excitations.size());
+    }
+    solution.t1 = solution.fov;
+    solution.t2 = xt::zeros<double>({No, No, Nv, Nv});
+    Fvv.resize(solution.fvv.shape());
+    Foo.resize(solution.foo.shape());
+    Fme.resize(solution.fov.shape());
+    for (auto* block : {&tau, &tau_h, &ladder})
+        block->resize(solution.t2.shape());
+    Wmnij.resize(oooo.shape());
+    Wabef.resize(vvvv.shape());
+    for (auto* block : {&left, &right, &ring, &interaction})
+        block->resize(ovov.shape());
+    for (int m = 0; m < no; ++m)
+        for (int e = 0; e < nv; ++e)
+            for (int n = 0; n < no; ++n)
+                for (int f = 0; f < nv; ++f)
+                    interaction(m, e, n, f) = oovv(m, n, e, f);
+    for (size_t k = 0; k < excitations.size(); ++k) {
+        auto [i, j, a, b, d] = excitations[k];
+        if (!std::isfinite(d))
+            throw std::invalid_argument("UCCSD: nonfinite denominator");
+        amplitudes[0][k] = (j < 0 ? solution.fov(i, a) : oovv(i, j, a, b)) / d;
+    }
+    solution.oooo = std::move(oooo);
+    solution.ooov = std::move(ooov);
+    solution.oovv = std::move(oovv);
+    solution.ovov = std::move(ovov);
+    solution.ovvv = std::move(ovvv);
+    solution.vvvv = std::move(vvvv);
+
+    mix();
+    count = 0;
+    energy();
+}
+
+void UccsdCycle::update() {
+    if (trivial)
+        return;
+    const int no = solution.no, nv = solution.nv;
+    const auto& t1 = solution.t1;
+    const auto& t2 = solution.t2;
+    const auto& oooo = solution.oooo;
+    const auto& ooov = solution.ooov;
+    const auto& oovv = solution.oovv;
+    const auto& ovov = solution.ovov;
+    const auto& ovvv = solution.ovvv;
+    const auto& vvvv = solution.vvvv;
+    const auto& foo = solution.foo;
+    const auto& fvv = solution.fvv;
+    const auto& fov = solution.fov;
+    const auto& eps_so = solution.eps_so;
+
+    for (int i = 0; i < no; ++i)
+        for (int j = 0; j < no; ++j)
+            for (int a = 0; a < nv; ++a)
+                for (int b = 0; b < nv; ++b) {
+                    double v = t1(i, a) * t1(j, b) - t1(i, b) * t1(j, a);
+                    tau(i, j, a, b) = t2(i, j, a, b) + v;
+                    tau_h(i, j, a, b) = t2(i, j, a, b) + 0.5 * v;
+                }
+    // ── F intermediates ──────────────────────────────────────────
+
+    for (int a = 0; a < nv; ++a) {
+        for (int e = 0; e < nv; ++e) {
+            double s = fvv(a, e);
+            for (int m = 0; m < no; ++m)
+                s -= 0.5 * fov(m, e) * t1(m, a);
+            // Fae += einsum('mf,amef->ae', t1, ovvv.T(1,0,3,2))
+            // amef = ovvv(m,a,f,e)
+            for (int m = 0; m < no; ++m)
+                for (int f = 0; f < nv; ++f)
+                    s += t1(m, f) * ovvv(m, a, f, e);
+            for (int m = 0; m < no; ++m)
+                for (int n = 0; n < no; ++n)
+                    for (int f = 0; f < nv; ++f)
+                        s -= 0.5 * tau_h(m, n, a, f) * oovv(m, n, e, f);
+            Fvv(a, e) = s;
+        }
+    }
+
+    for (int m = 0; m < no; ++m) {
+        for (int i = 0; i < no; ++i) {
+            double s = foo(m, i);
+            for (int e = 0; e < nv; ++e)
+                s += 0.5 * fov(m, e) * t1(i, e);
+            for (int n = 0; n < no; ++n)
+                for (int e = 0; e < nv; ++e)
+                    s += t1(n, e) * ooov(m, n, i, e);
+            for (int n = 0; n < no; ++n)
+                for (int e = 0; e < nv; ++e)
+                    for (int f = 0; f < nv; ++f)
+                        s += 0.5 * tau_h(i, n, e, f) * oovv(m, n, e, f);
+            Foo(m, i) = s;
+        }
+    }
+
+    for (int m = 0; m < no; ++m)
+        for (int e = 0; e < nv; ++e) {
+            double s = fov(m, e);
+            for (int n = 0; n < no; ++n)
+                for (int f = 0; f < nv; ++f)
+                    s += t1(n, f) * oovv(m, n, e, f);
+            Fme(m, e) = s;
+        }
+
+    // ── W intermediates ──────────────────────────────────────────
+
+    for (int m = 0; m < no; ++m)
+        for (int n = 0; n < no; ++n)
+            for (int i = 0; i < no; ++i)
+                for (int j = 0; j < no; ++j) {
+                    double s = oooo(m, n, i, j);
+                    for (int e = 0; e < nv; ++e) {
+                        s += t1(j, e) * ooov(m, n, i, e);
+                        s -= t1(i, e) * ooov(m, n, j, e);
+                    }
+                    Wmnij(m, n, i, j) = s;
+                }
+
+    for (int a = 0; a < nv; ++a)
+        for (int b = 0; b < nv; ++b)
+            for (int e = 0; e < nv; ++e)
+                for (int f = 0; f < nv; ++f) {
+                    double s = vvvv(a, b, e, f);
+                    // tmp = einsum('mb,mafe->bafe', t1, ovvv)
+                    // W = vvvv - tmp + tmp.transpose(1,0,2,3)
+                    double tmp_baef = 0.0;
+                    double tmp_abef = 0.0;
+                    for (int m = 0; m < no; ++m) {
+                        tmp_baef += t1(m, b) * ovvv(m, a, f, e);
+                        tmp_abef += t1(m, a) * ovvv(m, b, f, e);
+                    }
+                    s += -tmp_baef + tmp_abef;
+                    Wabef(a, b, e, f) = s;
+                }
+
+    // Wmbej: eris_ovvo(m,b,e,j) = -ovov(m,b,j,e)
+    for (int m = 0; m < no; ++m)
+        for (int b = 0; b < nv; ++b)
+            for (int e = 0; e < nv; ++e)
+                for (int j = 0; j < no; ++j) {
+                    double s = -ovov(m, b, j, e);
+                    for (int f = 0; f < nv; ++f)
+                        s += t1(j, f) * ovvv(m, b, e, f);
+                    // - einsum('nb,mnej->mbej', t1, eris_oovo)
+                    // eris_oovo(m,n,e,j) = -ooov(m,n,j,e)
+                    for (int n = 0; n < no; ++n)
+                        s -= t1(n, b) * (-ooov(m, n, j, e));
+
+                    right(m, e, j, b) = s;
+                }
+    const int oo = no * no, vv = nv * nv, ov = no * nv;
+    // Call BLAS directly: the generic cxxblas path decomposes GEMM into GEMVs.
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, 0.25,
+                oovv.data(), vv, tau.data(), vv, 1., Wmnij.data(), oo);
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, vv, vv, oo, 0.25,
+                tau.data(), vv, oovv.data(), vv, 1., Wabef.data(), vv);
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, oo, vv, oo, 0.5,
+                Wmnij.data(), oo, tau.data(), vv, 0., ladder.data(), vv);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, vv, vv, 0.5,
+                tau.data(), vv, Wabef.data(), vv, 1., ladder.data(), vv);
+    // W[me,jb] -= <mn||ef> (t2[jn,fb]/2 + t1[jf] t1[nb]).
+    for (int j = 0; j < no; ++j)
+        for (int b = 0; b < nv; ++b)
+            for (int n = 0; n < no; ++n)
+                for (int f = 0; f < nv; ++f)
+                    left(j, b, n, f) =
+                        0.5 * t2(j, n, f, b) + t1(j, f) * t1(n, b);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, -1.,
+                interaction.data(), ov, left.data(), ov, 1., right.data(), ov);
+    for (int i = 0; i < no; ++i)
+        for (int a = 0; a < nv; ++a)
+            for (int m = 0; m < no; ++m)
+                for (int e = 0; e < nv; ++e)
+                    left(i, a, m, e) = t2(i, m, a, e);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1.,
+                left.data(), ov, right.data(), ov, 0., ring.data(), ov);
+    for (int i = 0; i < no; ++i)
+        for (int a = 0; a < nv; ++a)
+            for (int m = 0; m < no; ++m)
+                for (int e = 0; e < nv; ++e) {
+                    left(i, a, m, e) = t1(i, e) * t1(m, a);
+                    right(i, a, m, e) = ovov(i, e, m, a);
+                }
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1.,
+                left.data(), ov, right.data(), ov, 1., ring.data(), ov);
+    for (int a = 0; a < nv; ++a)
+        Fvv(a, a) -= eps_so[static_cast<std::size_t>(no + a)];
+    for (int i = 0; i < no; ++i)
+        Foo(i, i) -= eps_so[static_cast<std::size_t>(i)];
+
+    maximum = l2 = 0;
+    for (size_t k = 0; k < excitations.size(); ++k) {
+        auto [i, j, a, b, d] = excitations[k];
+        double s = 0;
+        if (j < 0) {
+            s = fov(i, a);
+            for (int e = 0; e < nv; ++e)
+                s += t1(i, e) * Fvv(a, e);
+            for (int m = 0; m < no; ++m)
+                s -= t1(m, a) * Foo(m, i);
+            for (int m = 0; m < no; ++m)
+                for (int e = 0; e < nv; ++e)
+                    s += t2(i, m, a, e) * Fme(m, e);
+            for (int n = 0; n < no; ++n)
+                for (int f = 0; f < nv; ++f)
+                    s -= t1(n, f) * ovov(n, a, i, f);
+            for (int m = 0; m < no; ++m)
+                for (int e = 0; e < nv; ++e)
+                    for (int f = 0; f < nv; ++f)
+                        s -= 0.5 * t2(i, m, e, f) * ovvv(m, a, e, f);
+            for (int m = 0; m < no; ++m)
+                for (int n = 0; n < no; ++n)
+                    for (int e = 0; e < nv; ++e)
+                        s -= 0.5 * t2(m, n, a, e) * ooov(m, n, i, e);
+
+        } else {
+            s = oovv(i, j, a, b) + ladder(i, j, a, b);
+            // P(ab) Σ_e t2_ijae Ftmp_be
+            for (int e = 0; e < nv; ++e) {
+                double Fbe = Fvv(b, e);
+                double Fae_ = Fvv(a, e);
+                for (int m = 0; m < no; ++m) {
+                    Fbe -= 0.5 * t1(m, b) * Fme(m, e);
+                    Fae_ -= 0.5 * t1(m, a) * Fme(m, e);
+                }
+                s += t2(i, j, a, e) * Fbe - t2(i, j, b, e) * Fae_;
+            }
+            // − P(ij) Σ_m t2_imab Ftmp_mj
+            for (int m = 0; m < no; ++m) {
+                double Fmj = Foo(m, j);
+                double Fmi_ = Foo(m, i);
+                for (int e = 0; e < nv; ++e) {
+                    Fmj += 0.5 * t1(j, e) * Fme(m, e);
+                    Fmi_ += 0.5 * t1(i, e) * Fme(m, e);
+                }
+                s -= t2(i, m, a, b) * Fmj - t2(j, m, a, b) * Fmi_;
+            }
+            // P(ij)P(ab) ring
+            s += ring(i, a, j, b) - ring(j, a, i, b) - ring(i, b, j, a)
+                 + ring(j, b, i, a);
+
+            // + P(ij) einsum('ie,jeba->ijab', t1, ovvv)
+            double v1 = 0.0, v2 = 0.0;
+            for (int e = 0; e < nv; ++e) {
+                v1 += t1(i, e) * ovvv(j, e, b, a);
+                v2 += t1(j, e) * ovvv(i, e, b, a);
+            }
+            s += v1 - v2;
+
+            // − P(ab) einsum('ma,ijmb->ijab', t1, ooov)
+            double o1 = 0.0, o2 = 0.0;
+            for (int m = 0; m < no; ++m) {
+                o1 += t1(m, a) * ooov(i, j, m, b);
+                o2 += t1(m, b) * ooov(i, j, m, a);
+            }
+            s -= o1 - o2;
+        }
+        double next = s / d;
+        double delta = next - (j < 0 ? t1(i, a) : t2(i, j, a, b));
+        amplitudes[count][k] = next;
+        errors[count][k] = delta;
+        l2 += delta * delta;
+        maximum = std::max(maximum, std::abs(delta));
+    }
+    if (!std::isfinite(l2))
+        throw std::runtime_error("UCCSD: nonfinite increment");
+    l2 = std::sqrt(l2);
+}
+
+void UccsdCycle::mix() {
+    if (trivial)
+        return;
+    auto drop = [&] {
+        std::rotate(amplitudes.begin(), amplitudes.begin() + 1,
+                    amplitudes.end());
+        std::rotate(errors.begin(), errors.begin() + 1, errors.end());
+        --count;
+        for (int i = 0; i < count; ++i)
+            for (int j = 0; j < count; ++j)
+                gram[i][j] = gram[i + 1][j + 1];
+    };
+    for (int i = 0; i <= count; ++i)
+        gram[i][count] = gram[count][i] = std::inner_product(
+            errors[i].begin(), errors[i].end(), errors[count].begin(), 0.);
+    ++count;
+    // Same bordered equations as linalg::pulay_coefficients. Call its LAPACK
+    // primitive directly with bounded column-major scratch and pivot storage.
+    double rhs[depth + 1]{};
+    while (count > 1) {
+        int n = count + 1;
+        double matrix[(depth + 1) * (depth + 1)]{};
+        int piv[depth + 1];
+        for (int i = 0; i < count; ++i) {
+            for (int j = 0; j < count; ++j)
+                matrix[i * n + j] = gram[i][j];
+            matrix[i * n + count] = matrix[count * n + i] = -1;
+            rhs[i] = 0;
+        }
+        rhs[count] = -1;
+        if (cxxlapack::gesv<int>(n, 1, matrix, n, piv, rhs, n) == 0
+            && std::all_of(rhs, rhs + count,
+                           [](double x) { return std::isfinite(x); }))
+            break;
+        drop();
+    }
+    if (count == 1)
+        rhs[0] = 1;
+    auto& t2 = solution.t2;
+    for (size_t k = 0; k < excitations.size(); ++k) {
+        auto [i, j, a, b, d] = excitations[k];
+        double value = 0;
+        for (int h = 0; h < count; ++h)
+            value += rhs[h] * amplitudes[h][k];
+        if (j < 0)
+            solution.t1(i, a) = value;
+        else {
+            t2(i, j, a, b) = t2(j, i, b, a) = value;
+            t2(j, i, a, b) = t2(i, j, b, a) = -value;
+        }
+    }
+    if (!use_diis)
+        count = 0;
+    else if (count == depth)
+        drop();
+}
+
+void UccsdCycle::energy() {
+    double e = 0;
+    const auto& t1 = solution.t1;
+    for (auto [i, j, a, b, d] : excitations)
+        if (j < 0)
+            e += solution.fov(i, a) * t1(i, a);
+        else
+            e += solution.oovv(i, j, a, b)
+                 * (solution.t2(i, j, a, b) + t1(i, a) * t1(j, b)
+                    - t1(i, b) * t1(j, a));
+    if (!std::isfinite(e))
+        throw std::runtime_error("UCCSD: nonfinite energy");
+    energy_change = std::abs(e - e_corr);
+    e_corr = e;
+}
+} // namespace internal
+} // namespace ATV::cpu::scf

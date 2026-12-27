@@ -1,10 +1,10 @@
-/// @file regressions/scf/ghf-grad-h3-sto3g/reg_ghf-grad-h3-sto3g.cpp
+/// @file regressions/scf/ghf/ghf-grad-h3-sto3g.cpp
 /// @brief Equilateral H3/STO-3G GHF analytic nuclear gradient vs pinned
-///        PySCF-integral oracle (REFERENCE.md) — noncollinear spin-frustrated
+///        native PySCF oracle (REFERENCE.md) — noncollinear spin-frustrated
 ///        surface, not the collinear UHF saddle.
 ///
-/// Out-of-library consumer. Checks (PySCF 2.14.0, cart, 120° Néel guess):
-///   1. element-wise |g − g_pin| ≤ 1e-5 Ha/Bohr
+/// Out-of-library consumer. Checks (PySCF 2.15.1, cart, 120° Néel guess):
+///   1. element-wise |g − g_pin| ≤ 1e-6 Ha/Bohr
 ///   2. translational invariance |Σ_A g_A| ≤ 1e-8 Ha/Bohr
 ///   3. energy still matches the energy-sibling pin (1e-8 Ha)
 
@@ -62,13 +62,13 @@ int run() {
                                units::Force::HartreePerBohr);
     };
 
-    // PySCF-integral analytic GHF gradient [Ha/Bohr] (REFERENCE.md).
+    // native PySCF analytic GHF gradient [Ha/Bohr] (REFERENCE.md).
     const double want[3][3] = {
-        {9.473114183e-02, 5.469305020e-02, 0.0},
-        {-9.473114183e-02, 5.469305020e-02, 0.0},
-        {0.0, -1.093861004e-01, 0.0},
+        {0.09473114123419996, 0.05469304989220716, 0.0},
+        {-0.09473114123420007, 0.05469304989220758, 0.0},
+        {2.411265631607762e-16, -0.10938609978441488, 0.0},
     };
-    const double tol = 1e-5;
+    const double tol = 1e-6;
 
     double max_err = 0.0, net[3] = {0, 0, 0};
     for (int A = 0; A < 3; ++A)
@@ -90,7 +90,7 @@ int run() {
         return 1;
     }
     if (!(max_err < tol)) {
-        std::printf("FAIL: H3 GHF gradient off PySCF-integral oracle\n");
+        std::printf("FAIL: H3 GHF gradient off native PySCF oracle\n");
         return 1;
     }
     if (!(net_max < 1e-8)) {
