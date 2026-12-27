@@ -6,9 +6,7 @@
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include <stdexcept>
 #include <string>
@@ -46,12 +44,7 @@ void accumulate_two_electron_fock_derivative(
         }
     }
 
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<double, 4>> dF_local(
         nT, xt::zeros<double>({natm, 3, n, n}));
 
@@ -64,16 +57,9 @@ void accumulate_two_electron_fock_derivative(
     // (closed-shell G = J − ½K contraction with the total density).
     // O(n_blocks⁴) without Schwarz screening — Hessian-assembly scale,
     // executed once per Hessian<RHF>::run() call.
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int bi = 0; bi < n_blocks; ++bi) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& dFl = dF_local[tid];
         const auto& BA = bpl.blocks[bi];
         std::vector<double> deriv(0);
@@ -178,12 +164,7 @@ void accumulate_two_electron_fock_derivative_uhf(
         }
     }
 
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<double, 4>> dFa_local(
         nT, xt::zeros<double>({natm, 3, n, n}));
     std::vector<xt::xtensor<double, 4>> dFb_local(
@@ -194,16 +175,9 @@ void accumulate_two_electron_fock_derivative_uhf(
 
     // Full ordered block-quartet enumeration. Coulomb with total density;
     // exchange with factor-1 spin densities (F^σ = h + J[P] − K[P^σ]).
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int bi = 0; bi < n_blocks; ++bi) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& dFal = dFa_local[tid];
         auto& dFbl = dFb_local[tid];
         const auto& BA = bpl.blocks[bi];

@@ -63,3 +63,26 @@ TEST(DistanceCV, BuildRejectsAmbiguousOrMissingLocalTags) {
     f.set_nlocal(1);
     EXPECT_THROW(cv.build(f), std::runtime_error);
 }
+
+TEST(DistanceCV, EvaluateChecksDuplicatesAfterUnchangedOwnedRows) {
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(20);
+    for (int i = 0; i < 4; ++i) {
+        f.span(kAtom_tag)[i] = 10 + i;
+        f.span(kAtom_x)[i] = i;
+    }
+    cpu::bias::DistanceCV first(10, 11), second(11, 12);
+    first.build(f);
+    second.build(f);
+    f.set_nghost(0);
+    EXPECT_DOUBLE_EQ(first.evaluate(f, nullptr), 1);
+    EXPECT_DOUBLE_EQ(second.evaluate(f, nullptr), 1);
+    // The cached endpoints still match, but a spectator became ambiguous.
+    f.span(kAtom_tag)[3] = 12;
+    f.clear_tag_index();
+    EXPECT_DOUBLE_EQ(first.evaluate(f, nullptr), 1);
+    EXPECT_THROW(second.evaluate(f, nullptr), std::runtime_error);
+    f.set_nghost(0);
+    EXPECT_DOUBLE_EQ(first.evaluate(f, nullptr), 1);
+    EXPECT_THROW(second.evaluate(f, nullptr), std::runtime_error);
+}

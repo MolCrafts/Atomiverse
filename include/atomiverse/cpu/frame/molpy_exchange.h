@@ -20,6 +20,7 @@
 /// @see molpy_cxx/bridge.h (molpy molcxx) for the molpy CXX FFI bridge
 #pragma once
 
+#include <array>
 #include <span>
 #include <string_view>
 
@@ -68,11 +69,16 @@ Frame from_molpy(const molrs::FrameRef& src,
 /// target_profile. Export to the original Frame restores its original units.
 Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile);
 
-/// Transitional run boundary: annotated inputs convert automatically;
-/// unannotated legacy inputs retain their old run-relative interpretation.
+/// @brief Import a run frame, converting annotated input to the run units.
+/// @param src Input frame. Unannotated values use run units.
+/// @param target_profile Run unit style.
+/// @param elsewhere Blocks handled by another importer.
+/// @param reflecting Axes with a registered wall that may be nonperiodic.
+/// @return Private execution frame in run units.
 Frame from_molpy_for_run(const molrs::FrameRef& src,
                          std::string_view target_profile,
-                         std::span<const std::string_view> elsewhere = {});
+                         std::span<const std::string_view> elsewhere = {},
+                         std::array<bool, 3> reflecting = {});
 
 /// @brief Export a cpu::Frame into an existing molpy.Frame.
 ///

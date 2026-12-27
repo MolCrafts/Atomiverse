@@ -67,4 +67,33 @@ void compare(HostPair host, DevicePair device,
             check(host.dU_dlambda(), device.dU_dlambda());
     }
 }
+template <class Pair>
+void overlap(Pair pair, bool coulomb) {
+    cuda::Evaluate eval;
+    eval.set_units("metal");
+    eval.set_neighbor(cuda::NeighborList{3, 0.3});
+    eval.set_evaluator_ref(pair);
+    eval.build();
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(12);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i;
+        frame.span(kAtom_type)[i] = 0;
+        frame.span(kAtom_mass)[i] = frame.span(kAtom_charge)[i] = 1;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            frame.span(key)[i] = 2;
+    }
+    pair.lambda = 0.5;
+    eval.run(frame);
+    EXPECT_GT(frame.meta.get(kEnergy), 0);
+    EXPECT_GT(pair.dU_dlambda(), 0);
+    pair.lambda = 1;
+    EXPECT_THROW(eval.run(frame), std::runtime_error);
+    if (coulomb) {
+        frame.span(kAtom_charge)[0] = 0;
+        eval.run(frame);
+        EXPECT_EQ(frame.meta.get(kEnergy), 0);
+        EXPECT_EQ(pair.dU_dlambda(), 0);
+    }
+}
 } // namespace radial

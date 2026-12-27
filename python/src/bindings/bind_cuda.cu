@@ -17,6 +17,7 @@
 #endif
 #include "capture_stats.h"
 #include "deform_setter.h"
+#include "endpoint_energies.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "respa_schedule.h"
@@ -34,6 +35,7 @@
 #include "atomiverse/cuda/semiempirical/rm1_solver.cuh"
 #include "nddo_bindings.h"
 #endif
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <nanobind/stl/map.h>
@@ -66,7 +68,10 @@
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/dynamics/virtual_sites.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
+#include "atomiverse/cuda/observe/electrode_charge.cuh"
+#include "atomiverse/cuda/observe/internal/potential_profile.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#include "cuda_perturbation.cuh"
 #include "dfield.h"
 #include "virtual_sites.h"
 #ifdef ATV_HAS_CLASS2
@@ -87,6 +92,7 @@
 #include "atomiverse/cuda/potentials/coul_long.cuh"
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
 #include "atomiverse/cuda/potentials/improper_harmonic.cuh"
+#include "atomiverse/cuda/potentials/internal/harmonic_endpoint_work.cuh"
 #include "atomiverse/cuda/potentials/pair_born.cuh"
 #include "atomiverse/cuda/potentials/pair_buck.cuh"
 #include "atomiverse/cuda/potentials/pair_coul_cut.cuh"
@@ -113,12 +119,26 @@
 #endif
 #ifdef ATV_HAS_MINIMIZER
 #include "atomiverse/cuda/minimize/cg.cuh"
+#include "atomiverse/cuda/minimize/fire.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/minimize/sd.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "python_cg.h"
 #endif
 
+#ifdef ATV_HAS_MD
+namespace ATV::python {
+// Python CUDA MD mounts only classical fixed-charge terms. Native drivers
+// with assigning evaluators use the device column or their FP64 result.
+struct ElectrodeBoundary {
+    static void prepare(cuda::ElectrodeChargeObserver& observer,
+                        cpu::Frame& frame) {
+        if constexpr (std::is_same_v<cuda::force_t, float>)
+            observer.fixed_input_ = frame.span(kAtom_charge).data();
+    }
+};
+} // namespace ATV::python
+#endif
 using namespace ATV;
 namespace {
 namespace cuda = ATV::cuda;
@@ -129,6 +149,9 @@ void require_local_cuda() {
 }
 struct CudaEvaluateHandle {
 #ifdef ATV_HAS_MD
+    double energy_a = 0;
+    using EndpointWork = cuda::internal::HarmonicEndpointWork;
+    std::vector<cpu::task::BondHarmonicParams> springs;
     python::SoftTerms soft_terms;
 #endif
     cuda::Evaluate driver;
@@ -174,7 +197,7 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls) {
         [](Handle& self, Method& method) {
             self.require_configurable();
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
-                self.require_compatible(self.has_cg);
+                self.require_compatible(self.harmonic_only);
             self.driver.set_evaluator_ref(method);
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_electronic = true;
@@ -379,7 +402,12 @@ void bind_cuda_neighbor(nb::class_<Handle>& cls) {
         "set_neighbor",
         [](Handle& self, const cpu::task::NeighborListParams& p) {
             self.require_configurable();
-            self.driver.set_neighbor(cuda::NeighborList{p.cutoff, p.skin});
+            cuda::NeighborList list{p.cutoff, p.skin};
+            // Evaluate rebuilds once per pass. There is no later step to
+            // reuse a conditional skin graph before teardown.
+            if constexpr (std::is_same_v<Handle, CudaEvaluateHandle>)
+                list.set_rebuild_on_request(true);
+            self.driver.set_neighbor(std::move(list));
         },
         nb::arg("neighbor"));
 }
@@ -430,7 +458,10 @@ struct CudaMdHandle {
     bool span_fixed = false; ///< `set_run_span` chose the ramp span
     python::SoftTerms soft_terms;
     std::optional<cuda::md::VirtualSites> sites;
+    using Profile = cuda::md::internal::PotentialProfile;
+    std::vector<std::unique_ptr<Profile>> profiles;
     cuda::md::MD driver;
+    std::vector<cuda::ElectrodeChargeObserver*> electrodes;
     bool requires_charge = false;
     bool ran = false;
     void require_configurable() const {
@@ -444,10 +475,23 @@ struct CudaMdHandle {
         if (steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         auto frame = borrow_molpy_frame(obj);
-        if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
-            throw std::runtime_error("Coulomb evaluation requires a charge "
-                                     "column in frame['atoms']");
+        if (!electrodes.empty()) {
+            if (!has_molpy_column(*frame, "atoms", "type_id"))
+                throw std::runtime_error(
+                    "ElectrodeChargeObserver requires atoms.type_id. Add a "
+                    "UInt column of atom types before run().");
+            if (!has_molpy_column(*frame, "atoms", "charge"))
+                throw std::runtime_error(
+                    "ElectrodeChargeObserver requires atoms.charge. Add "
+                    "charges in the Frame's source units before run(), "
+                    "including explicit zeros.");
+        } else if (requires_charge
+                   && !has_molpy_column(*frame, "atoms", "charge"))
+            throw std::runtime_error(
+                "MD requires a charge column in frame['atoms']");
         auto incoming = cpu::from_molpy_for_run(*frame, driver.units().name());
+        if (!profiles.empty())
+            Profile::validate_box(incoming);
         // The same molpy.Frame continues its trajectory; another one is an
         // independent simulation (cuda::md::MD::run on another host frame
         // tears the previous run down), as on the CPU driver. The previous
@@ -477,6 +521,8 @@ struct CudaMdHandle {
                 *work = std::move(incoming);
         }
         cpu::Frame& target = fresh ? *fresh : *work;
+        if (!electrodes.empty())
+            python::ElectrodeBoundary::prepare(*electrodes.front(), target);
         {
             nb::gil_scoped_release release;
 #ifdef ATV_HAS_IO
@@ -509,6 +555,19 @@ struct CudaMdHandle {
         if (fresh) {
             work = std::move(fresh);
             frame_owner = obj;
+        }
+        if (steps > 0)
+            for (const auto& profile : profiles)
+                profile->publish(*work);
+        if (steps && !electrodes.empty()) {
+            const auto& totals = electrodes.back()->total_charges();
+            MetaF64x3 prefix{};
+            std::copy_n(totals.begin(), std::min(totals.size(), std::size_t{3}),
+                        prefix.begin());
+            if (work->meta.contains(kElectrodeCharge.key))
+                work->meta.get(kElectrodeCharge) = prefix;
+            else
+                work->meta.insert(kElectrodeCharge, prefix);
         }
         cpu::to_molpy(*work, *frame);
         const auto returned = cpu::from_molpy(*frame);
@@ -560,6 +619,15 @@ void bind_cuda_nemd(nb::module_& m) {
                      "T_C1 [temperature] at the last predicted state "
                      "(configurational thermostat only).");
 
+    using Charge = cuda::ElectrodeChargeObserver;
+    nb::class_<Charge, cuda::Component>(m, "_CudaElectrodeChargeObserver",
+                                        "Local end-of-step charge sums in "
+                                        "driver units, published on retrieval.")
+        .def(nb::init<std::vector<int>>(), nb::arg("electrode_types"))
+        .def_prop_ro("n_electrodes", &Charge::n_electrodes)
+        .def_prop_ro("total_charges", &Charge::total_charges)
+        .def("electrode_type", &Charge::electrode_type, nb::arg("e"))
+        .def("total_charge", &Charge::total_charge, nb::arg("e"));
     using Observer = cuda::ConfigurationalTemperature;
     nb::class_<Observer, cuda::Component>(
         m, "_CudaConfigurationalTemperature",
@@ -600,13 +668,14 @@ void bind_cuda_nemd(nb::module_& m) {
 #ifdef ATV_HAS_MINIMIZER
 struct CudaMinimizeHandle {
     cuda::minimizer::Minimize driver;
-    bool has_cg = false;
+    bool harmonic_only = false;
     bool has_electronic = false;
 
     // Nested electronic forces cannot predicate work after device convergence.
     static void require_compatible(bool conflict) {
         if (conflict)
-            throw nb::value_error("CUDA CG requires harmonic bonds only. Use "
+            throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
+                                  "only. Use "
                                   "SteepestDescent for electronic evaluators.");
     }
     bool ran = false;
@@ -618,13 +687,13 @@ struct CudaMinimizeHandle {
     cpu::task::TaskResult run(nb::object obj, BigInt steps) {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
-        // CUDA CG accepts only harmonic bonds, which never read 1-2,
+        // CUDA CG and FIRE accept only harmonic bonds, which never read 1-2,
         // 1-3 or 1-4 exclusion shells.
         using cpu::internal::SpecialList;
         auto work = cpu::internal::materialize(
             *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
             {}, cpu::internal::FixedAtoms::reject,
-            has_cg ? SpecialList::omit : SpecialList::build);
+            harmonic_only ? SpecialList::omit : SpecialList::build);
         BigInt iterations;
         {
             nb::gil_scoped_release release;
@@ -640,6 +709,10 @@ struct CudaMinimizeHandle {
 
 void bind_cuda(nb::module_& m) {
     namespace cuda = ATV::cuda;
+    m.attr("_cuda_precision") =
+        cuda::kPrecisionMode == cuda::PrecisionMode::Double  ? "double"
+        : cuda::kPrecisionMode == cuda::PrecisionMode::Mixed ? "mixed"
+                                                             : "single";
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
@@ -651,6 +724,9 @@ void bind_cuda(nb::module_& m) {
     bind_nddo_method<cuda::semiempirical::PM3>(m, "_CudaPM3", "cuda");
 #endif
     nb::class_<CudaEvaluateHandle> eval(m, "_CudaEvaluate");
+#ifdef ATV_HAS_MD
+    ATV::python::bind_endpoint_energies(m, eval, "_HarmonicEndpointWork");
+#endif
     ATV::python::bind_units(
         eval, [](CudaEvaluateHandle& h) -> cuda::Evaluate& { return h.driver; },
         [](const CudaEvaluateHandle& h, const char*) {
@@ -701,6 +777,17 @@ void bind_cuda(nb::module_& m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_cuda_classical(eval);
+    eval.def("_separate_endpoints",
+             [](CudaEvaluateHandle& self) {
+                 self.require_configurable();
+                 // Equal-order operations execute in registration order between A and B.
+                 auto slot = self.driver.on(ATV::evaluate::Phase::evaluate);
+                 slot.add(python::CudaEndpointEnergy{self.energy_a}, 0);
+                 slot.add(cuda::ZeroForces{}, 0);
+                 slot.add(cuda::ZeroEnergy{}, 0);
+                 slot.add(cuda::ZeroStress{}, 0);
+             })
+        .def_ro("_energy_a", &CudaEvaluateHandle::energy_a);
     // Evaluate has no bond/angle slot. The force phase is set_evaluator.
     eval.def(
         "set_evaluator",
@@ -728,6 +815,7 @@ void bind_cuda(nb::module_& m) {
         [](CudaEvaluateHandle& self, const cpu::task::BondHarmonicParams& p) {
             self.require_configurable();
             self.driver.set_evaluator(cuda::BondHarmonic{p.K, p.r0});
+            self.springs.push_back(p);
         },
         nb::arg("evaluator"));
     eval.def(
@@ -914,6 +1002,30 @@ void bind_cuda(nb::module_& m) {
             nb::arg("integrator"), nb::keep_alive<1, 2>(),
             "Borrow a live CUDA GearPC: its diagnostics stay readable on the "
             "Python object after each run().")
+        .def(
+            "set_observer",
+            [](CudaMdHandle& self, cpu::PotentialProfile& result) {
+                self.require_configurable();
+                auto& profile = self.profiles.emplace_back(
+                    std::make_unique<CudaMdHandle::Profile>(result));
+                self.driver.set_observer_ref(*profile);
+                self.requires_charge = true;
+            },
+            nb::arg("observer"), nb::keep_alive<1, 2>(),
+            "Borrow a planar potential profile for local MD.")
+        .def(
+            "set_observer",
+            [](CudaMdHandle& self, cuda::ElectrodeChargeObserver& observer) {
+                self.require_configurable();
+                if (std::find(self.electrodes.begin(), self.electrodes.end(),
+                              &observer)
+                    != self.electrodes.end())
+                    throw std::invalid_argument(
+                        "ElectrodeChargeObserver already registered");
+                self.driver.set_observer_ref(observer);
+                self.electrodes.push_back(&observer);
+            },
+            nb::arg("observer"), nb::keep_alive<1, 2>())
         .def(
             "set_observer",
             [](CudaMdHandle& self, cuda::ConfigurationalTemperature& observer) {
@@ -1143,6 +1255,24 @@ void bind_cuda(nb::module_& m) {
             nb::arg("optimizer"), nb::keep_alive<1, 2>())
         .def(
             "set_optimizer",
+            [](CudaMinimizeHandle& self, const cpu::task::FIREParams& p) {
+                self.require_configurable();
+                self.require_compatible(self.has_electronic);
+                cuda::minimizer::FIRE fire;
+                fire.dt0 = p.dt0;
+                fire.dt_max = p.dt_max;
+                fire.n_min = p.n_min;
+                fire.f_inc = p.f_inc;
+                fire.f_dec = p.f_dec;
+                fire.alpha0 = p.alpha0;
+                fire.f_alpha = p.f_alpha;
+                fire.max_step = p.max_step;
+                self.driver.set_optimizer(std::move(fire));
+                self.harmonic_only = true;
+            },
+            nb::arg("optimizer"))
+        .def(
+            "set_optimizer",
             [](CudaMinimizeHandle& self, const ATV::python::PythonCG& p) {
                 self.require_configurable();
                 if (!p.fixed_fletcher_reeves)
@@ -1153,7 +1283,7 @@ void bind_cuda(nb::module_& m) {
                 self.driver.set_optimizer(cuda::minimizer::CG{
                     p.params.alpha0,
                     ATV::minimizer::CGFormula::FletcherReeves});
-                self.has_cg = true;
+                self.harmonic_only = true;
             },
             nb::arg("optimizer"))
         .def(

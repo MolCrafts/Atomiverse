@@ -198,6 +198,7 @@ class PairLJCut : public Pair {
     /// type the Frame carries.
     std::optional<LJTypeTable> table_;
     int n_types_ = 0; ///< Types the resolved table covers (0 before build).
+    std::vector<std::uint8_t> active_lj_types_;
     // Neighbor build whose row types were last checked against the table.
     const md::PairList* types_source_ = nullptr;
     unsigned long long types_version_ = 0;

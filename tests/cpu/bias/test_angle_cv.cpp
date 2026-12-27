@@ -96,6 +96,44 @@ TEST(AngleCV, EvaluateZerosCollinearGradientAndRejectsZeroLeg) {
     EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), units::pi);
     for (double v : grad)
         EXPECT_EQ(v, 0);
+    // Both products of each determinant round on this diagonal.
+    f.span(kAtom_x)[0] = 1.1;
+    f.span(kAtom_y)[0] = 1.3;
+    f.span(kAtom_z)[0] = 1.5;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        f.span(key)[2] = -f.span(key)[0];
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), units::pi);
+    for (double v : grad)
+        EXPECT_EQ(v, 0);
+    f.span(kAtom_y)[2] = f.span(kAtom_z)[2] = 0;
     f.span(kAtom_x)[2] = 0;
     EXPECT_THROW(cv.evaluate(f, nullptr), std::runtime_error);
+}
+
+TEST(AngleCV, EvaluateResolvesBendNearStraightDiagonal) {
+    auto f = right_angle_trimer();
+    f.span(kAtom_y)[0] = 1;
+    f.span(kAtom_x)[2] = f.span(kAtom_y)[2] = -1;
+    cpu::bias::AngleCV cv(1, 2, 3);
+    cv.build(f);
+    double grad[9];
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), units::pi);
+    for (double v : grad)
+        EXPECT_EQ(v, 0);
+
+    // Both x differences round to ±1, but the exact normal is +2t z.
+    f.span(kAtom_x)[1] = 0x1p-56;
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), units::pi);
+    EXPECT_DOUBLE_EQ(grad[0], 0.5);
+    EXPECT_DOUBLE_EQ(grad[1], -0.5);
+    f.span(kAtom_x)[1] = 0;
+
+    f.span(kAtom_z)[2] = 1e-9;
+    const double h = f.span(kAtom_z)[2];
+    const double length = std::sqrt(2.);
+    EXPECT_NEAR(cv.evaluate(f, grad), units::pi - std::atan(h / length), 1e-15);
+    EXPECT_NEAR(grad[2], -1 / length, 1e-15);
+    EXPECT_NEAR(grad[8], -length / (2 + h * h), 1e-15);
+    for (int d = 0; d < 3; ++d)
+        EXPECT_EQ(grad[3 + d], -grad[d] - grad[6 + d]);
 }

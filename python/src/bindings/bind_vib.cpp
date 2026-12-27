@@ -37,7 +37,14 @@
 
 #ifdef ATV_HAS_VIB
 
-#include "molpy_frame_bridge.h"
+#include "hessian_handle.h"
+#ifdef ATV_HAS_KSPACE
+#include "atomiverse/cpu/longrange/ewald.h"
+#endif
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/potentials/angle_harmonic.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
+#endif
 #include "result_array.h"
 
 #include <nanobind/ndarray.h>
@@ -63,6 +70,7 @@
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
+#include "atomiverse/cpu/semiempirical/ipea.h"
 #endif
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #include "atomiverse/cpu/task/task_spec.h"
@@ -80,42 +88,8 @@ std::span<const double> tensor_span(const xt::xtensor<double, Rank>& tensor) {
     return std::span<const double>(tensor.data(), tensor.size());
 }
 
-/// @brief One bound Hessian driver: the preset, its working frame, and the
-///        molpy write-back.
-///
-/// Declaration order matters. `work_` comes BEFORE `driver`: members are
-/// destroyed in reverse declaration order, and the driver's teardown path
-/// dereferences the frame the run was bound to (`DestroyContext{ctx,
-/// *frame_}`), so the frame has to outlive it. Same rule as `McHandle`.
-struct VibHandle {
-    cpu::Frame work_{0};
-    cpu::vib::Hessian driver;
-
-    /// @brief Construct the preset with its thermochemistry inputs and the
-    ///        two Recorder paths.
-    /// @param temperature Temperature [K] of the RRHO thermochemistry.
-    /// @param pressure Pressure [Pa] of the translational (Sackur-Tetrode)
-    ///        entropy term.
-    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
-    /// @param symmetry_number Rotational symmetry number sigma
-    ///        (dimensionless).
-    /// @param frequency_tsv Path for the frequency TSV; empty disables it.
-    /// @param mode_xyz_prefix Prefix for the per-mode XYZ animations; empty
-    ///        disables them.
-    VibHandle(double temperature, double pressure, int multiplicity,
-              int symmetry_number, std::string frequency_tsv,
-              std::string mode_xyz_prefix)
-        : driver(temperature, pressure, multiplicity, symmetry_number,
-                 std::move(frequency_tsv), std::move(mode_xyz_prefix)) {}
-
-    // A configured handle owns a frame the driver points at and components
-    // built against it; neither copies nor moves meaningfully, and nanobind
-    // probes both traits. Deleting them keeps the probes honest.
-    VibHandle(const VibHandle&) = delete;
-    VibHandle& operator=(const VibHandle&) = delete;
-    VibHandle(VibHandle&&) = delete;
-    VibHandle& operator=(VibHandle&&) = delete;
-
+struct VibHandle final : python::HessianHandle<cpu::vib::Hessian> {
+    using HessianHandle::HessianHandle;
 #ifdef ATV_HAS_POTENTIALS
     /// @brief Append a Lennard-Jones energy/force source (plural slot).
     /// @param p Lennard-Jones parameters, as the shared task mirror.
@@ -139,6 +113,18 @@ struct VibHandle {
             method.charge, method.multiplicity, method.max_iter,
             method.density_tol, method.energy_tol});
     }
+
+    /// @brief Mount an independent ground-state IPEA force evaluator.
+    /// @param method Source of charge, multiplicity and SCC controls.
+    void set_evaluator_ipea(const cpu::semiempirical::IPEA& method) {
+        require_configurable_("set_evaluator");
+        cpu::semiempirical::IPEA evaluator{method.charge, method.multiplicity};
+        evaluator.scc_tol = method.scc_tol;
+        evaluator.max_scc = method.max_scc;
+        evaluator.mix_beta = method.mix_beta;
+        evaluator.with_forces = true;
+        driver.set_evaluator(std::move(evaluator));
+    }
 #endif
 
 #ifdef ATV_HAS_NEIGHBOR
@@ -160,36 +146,6 @@ struct VibHandle {
             cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
     }
 #endif
-
-    /// @brief Assemble the 6N-displacement Hessian on a borrowed molpy.Frame.
-    ///
-    /// The plan is compiled here on the first call — `validate_components()`
-    /// needs the force source, which is only known once the setters have run.
-    ///
-    /// @param frame_obj A `molpy.Frame`; the equilibrium geometry is restored
-    ///        before it is written back, and the force columns come back
-    ///        carrying the forces [eV/A] evaluated at that geometry.
-    /// @return The Hessian, frequencies, normal modes and RRHO thermochemistry.
-    /// @throws std::runtime_error from `build()` when no force source was
-    ///         registered.
-    /// @throws std::invalid_argument when an atom carries an atomic number the
-    ///         IUPAC-2013 mass table does not cover (Z outside 1..18).
-    cpu::vib::HessianResult run(nb::object frame_obj) {
-        auto fref = borrow_molpy_frame(frame_obj);
-        work_ = cpu::from_molpy_for_run(*fref, driver.units().name());
-        cpu::vib::HessianResult result;
-        {
-            nb::gil_scoped_release release;
-            if (!built_) {
-                driver.build();
-                built_ = true;
-            }
-            result = driver.run(work_);
-        }
-        cpu::to_molpy(work_, *fref);
-        ran_ = true;
-        return result;
-    }
 
     /// @brief Project and diagonalize supplied curvature without building the force plan.
     /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
@@ -222,44 +178,15 @@ struct VibHandle {
         ran_ = true;
         return result;
     }
-
-    /// @brief The result of the most recent successful analysis.
-    /// @return An independent copy of the cached result.
-    /// @throws std::runtime_error before either analysis method succeeds.
-    cpu::vib::HessianResult last_result() const {
-        if (!ran_)
-            throw std::runtime_error(
-                "last_result(): no vibrational analysis has run yet on this "
-                "Hessian. Call run or run_from_cartesian first.");
-        return driver.last_result();
-    }
-
-  private:
-    /// @brief Refuse a configuration change once the analysis has run.
-    ///
-    /// `Driver::build()` consumes its pending list, so the plan is compiled
-    /// exactly once (on the first `run()`); a setter called afterwards could
-    /// not reach it. Failing loud beats silently doing nothing.
-    ///
-    /// @param setter Name of the setter being refused, for the message.
-    /// @throws std::runtime_error once `run()` has completed.
-    void require_configurable_(const char* setter) const {
-        if (built_)
-            throw std::runtime_error(
-                std::string(setter)
-                + ": this Hessian has already run and the execution plan is "
-                  "compiled once, so the change would silently do nothing. "
-                  "Configure the driver fully before the first run(); a "
-                  "different configuration means a new Hessian object.");
-    }
-
-    bool built_ = false; ///< Has the execution plan been compiled?
-    bool ran_ = false;   ///< Has a run() completed at least once?
 };
 
 } // namespace
 
 void bind_phonon(nb::module_& m);
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)                             \
+    && defined(ATV_HAS_POTENTIALS)
+void bind_cuda_vib(nb::module_& m);
+#endif
 
 /// @brief Register the vibrational-analysis surface on the `_atomiverse`
 ///        module.
@@ -446,8 +373,8 @@ void bind_vib(nb::module_& m) {
         "the final pass) — the cost scales with the force source, so an "
         "electronic-structure evaluator on a large molecule is expensive by "
         "construction.\n\n"
-        "The force slot takes ANY bound energy/force source: a pair style "
-        "(with a NeighborList), or the AM1 semiempirical evaluator. There is "
+        "Use harmonic bonds and angles, LJ or CoulLong with Ewald "
+        "(with a NeighborList), AM1 or IPEA. There is "
         "no default — a run with nothing registered raises RuntimeError, "
         "because a Hessian of no potential is not a physical zero.\n\n"
         "MASSES COME FROM THE ATOMIC NUMBER, not from the frame's `mass` "
@@ -463,6 +390,7 @@ void bind_vib(nb::module_& m) {
         "and rotations are projected out. Use Phonon for "
         "periodic crystals.");
     hessian.def("set_units", [](VibHandle& self, const std::string& style) {
+        self.require_configurable_("set_units");
         self.driver.set_units(style);
     });
     hessian.def(
@@ -504,6 +432,11 @@ void bind_vib(nb::module_& m) {
         "animated). EMPTY BY DEFAULT, which writes no files.");
 
 #ifdef ATV_HAS_POTENTIALS
+    python::bind_hessian_forces<cpu::BondHarmonic, cpu::AngleHarmonic,
+                                cpu::CoulLong>(hessian);
+#ifdef ATV_HAS_KSPACE
+    python::bind_hessian_ewald<cpu::KSpaceEwald>(hessian);
+#endif
     hessian.def("set_evaluator", &VibHandle::set_evaluator_lj, nb::arg("comp"),
                 "Append an energy/force source (plural slot: each call adds "
                 "another term and the forces are summed).\n\n"
@@ -527,6 +460,12 @@ void bind_vib(nb::module_& m) {
                 "The driver installs a FRESH gradient-enabled copy of the "
                 "five SCF settings: the object you pass keeps its own state, "
                 "so its last_result() is NOT populated by this run.");
+    hessian.def("set_evaluator", &VibHandle::set_evaluator_ipea,
+                nb::arg("comp"),
+                "Differentiate analytic IPEA forces for closed-shell H/C/N/O "
+                "molecules. Copies charge, multiplicity and SCC controls into "
+                "a fresh evaluator with forces enabled and VIP/VEA disabled. "
+                "Leaves the supplied method and its results unchanged.");
 #endif
 
 #ifdef ATV_HAS_NEIGHBOR
@@ -544,33 +483,40 @@ void bind_vib(nb::module_& m) {
 #endif
 
     hessian
-        .def("run", &VibHandle::run, nb::arg("frame"),
-             "Assemble the Hessian at the frame's current geometry and return "
-             "a HessianResult. GIL released during the 6N force loop.\n\n"
-             "The geometry is treated as an EQUILIBRIUM one and is restored "
-             "before the frame is written back (the force columns come back "
-             "holding the forces [eV/A] at that geometry) — the harmonic "
-             "approximation only means anything at a stationary point, so "
-             "minimize first. "
-             "Running on a non-stationary geometry does not fail; it silently "
-             "returns the curvature of a slope, usually with spurious "
-             "imaginary modes.\n\n"
-             "The execution plan is compiled on this first call, which is why "
-             "every setter raises RuntimeError from here on. Running again is "
-             "still allowed and repeats the analysis.\n\n"
-             "Raises RuntimeError when no force source was registered, and "
-             "ValueError naming the atomic number when an atom's Z is outside "
-             "the mass table's 1..18 range.")
+        .def(
+            "run",
+            [](VibHandle& self, nb::object frame) { return self.run(frame); },
+            nb::arg("frame"),
+            "Assemble the Hessian at the frame's current geometry and return "
+            "a HessianResult. GIL released during the 6N force loop.\n\n"
+            "Displacements and force evaluations use a private copy. "
+            "Minimize first for physically meaningful harmonic modes. "
+            "Running on a non-stationary geometry does not fail; it silently "
+            "returns the curvature of a slope, usually with spurious "
+            "imaginary modes.\n\n"
+            "The execution plan is compiled on this first call, which is why "
+            "every setter raises RuntimeError from here on. Running again is "
+            "still allowed and repeats the analysis.\n\n"
+            "Raises RuntimeError when no force source was registered, and "
+            "ValueError naming the atomic number when an atom's Z is outside "
+            "the mass table's 1..18 range.")
         .def("run_from_cartesian", &VibHandle::run_from_cartesian,
              nb::arg("frame"), nb::arg("hessian_ev_ang2").noconvert(),
              "Return a HessianResult from a finite symmetric float64 [3N,3N] "
              "Cartesian matrix in eV/Å² (xyz per atom). Masses come from "
              "atomic_number. No evaluator or force plan is needed. "
              "Thermochemistry is skipped and its fields are zero placeholders.")
-        .def("last_result", &VibHandle::last_result,
-             "Return an independent copy of the last successful result from "
-             "run or run_from_cartesian. Raises RuntimeError before either "
-             "succeeds.");
+        .def(
+            "last_result",
+            [](const VibHandle& self) { return self.last_result(); },
+            "The HessianResult of the most recent analysis — the same values, "
+            "returned as an independent copy. Raises RuntimeError before the "
+            "first successful analysis: there is no zero-filled placeholder "
+            "result.");
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)                             \
+    && defined(ATV_HAS_POTENTIALS)
+    bind_cuda_vib(m);
+#endif
 }
 
 #endif // ATV_HAS_VIB
