@@ -44,6 +44,7 @@
 ::: ATV::cpu::scf::RKS
 ::: ATV::cpu::scf::RKS::grid_electrons
 ::: ATV::cpu::scf::RKS::grid_xc_energy
+::: ATV::cpu::scf::RTTDHF
 ::: ATV::cpu::scf::SCFInitialGuess
 ::: ATV::cpu::scf::SelectedCI
 ::: ATV::cpu::scf::SelectedCIResult
@@ -69,6 +70,7 @@
 ::: ATV::cpu::xc::has_pbe_correlation
 ::: ATV::cpu::xc::XCType
 ::: ATV::cuda::scf::ADC
+::: ATV::cuda::scf::RTTDHF
 ::: ATV::cuda::scf::SelectedCI
 ::: ATV::cuda::scf::TkatchenkoScheffler
 ::: ATV::cuda::scf::XDM
@@ -85,3 +87,5 @@
 ::: ATV::pw::Dispersion
 ::: ATV::pw::kD2PbeScale
 ::: ATV::pw::kD2QeCutoffBohr
+::: ATV::scf::RTSample
+::: ATV::scf::RTTrajectory

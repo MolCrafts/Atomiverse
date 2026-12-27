@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "damped_coulomb_setters.h"
+#include "obc_bindings.h"
 #include "potential_headers.h"
 #include "radial_setters.h"
 #include "result_array.h"
@@ -127,36 +128,8 @@ void bind_potentials(nb::module_& m) {
         "Solute and solvent are relative "
         "permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
     first.attr("Mode") = gb.attr("Mode");
-    auto bind_obc = []<typename Term>(nb::class_<Term>& cls, double gamma) {
-        cls.def(nb::init<std::vector<double>, std::vector<double>, Gb::Mode,
-                         double, double, double, double>(),
-                nb::arg("radii"), nb::arg("scales"),
-                nb::arg("mode") = Gb::Mode::NoCutoff, nb::arg("cutoff") = 0.,
-                nb::arg("solute") = 1., nb::arg("solvent") = 78.3,
-                nb::arg("gamma") = gamma)
-            .def_prop_ro(
-                "born_radii",
-                [](const Term& term) {
-                    return to_vector_array(term.born_radii());
-                },
-                nb::rv_policy::move,
-                "Copy of Born radii in run lengths, aligned with radius_tags.")
-            .def_prop_ro(
-                "radius_tags",
-                [](const Term& term) {
-                    using Tags = nb::ndarray<nb::numpy, TagInt, nb::ndim<1>>;
-                    auto tags = term.radius_tags();
-                    return to_owned_array<Tags>(tags, {tags.size()});
-                },
-                nb::rv_policy::move,
-                "Copy of atom tags paired with born_radii.")
-            .def_prop_ro("polar_energy", &Term::polar_energy,
-                         "Polar energy in run units.")
-            .def_prop_ro("ace_energy", &Term::ace_energy,
-                         "Surface energy in run units.");
-    };
-    bind_obc(gb, 2.25936);
-    bind_obc(first, 28.3919551 / (4 * std::numbers::pi));
+    python::bind_obc(gb, python::obc2_gamma);
+    python::bind_obc(first, python::obc1_gamma);
 
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",

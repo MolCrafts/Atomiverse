@@ -239,6 +239,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class TDA;
     template <typename Method>
     friend class TDHF;
+    friend class RTTDHF;
     template <typename Method>
     friend class TDDFT;
     template <typename Method>

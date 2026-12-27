@@ -312,6 +312,7 @@ if hasattr(_cpp, "CudaRHF"):
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
+    CudaRTTDHF = _cpp.CudaRTTDHF
     CudaUHF = _cpp.CudaUHF
     CudaUCCSD = _cpp.CudaUCCSD
     cuda_backend_info = _cpp.cuda_hf_backend_info
@@ -320,6 +321,7 @@ if hasattr(_cpp, "CudaRHF"):
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",
+        "CudaRTTDHF",
         "CudaUHF",
         "CudaUCCSD",
         "cuda_backend_info",

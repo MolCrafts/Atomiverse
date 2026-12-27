@@ -1299,7 +1299,10 @@ void bind_md(nb::module_& m) {
             "tau_T [time] (LAMMPS `Tdamp`), and timestep [time].");
 
     nb::class_<cpu::task::FixLangevinParams>(
-        m, "Langevin", "Langevin thermostat (LAMMPS `fix langevin`).")
+        m, "Langevin",
+        "Langevin thermostat (LAMMPS `fix langevin`). Setup uses the current "
+        "temperature target. Each Verlet or outer rRESPA step uses the target "
+        "at its end. Set MD.set_run_span before splitting a ramp across runs.")
         .def(
             "__init__",
             [](cpu::task::FixLangevinParams* p, double T_start, double T_stop,

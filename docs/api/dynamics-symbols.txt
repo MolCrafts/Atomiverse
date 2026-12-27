@@ -51,6 +51,7 @@
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
 ::: ATV::cuda::Ewald2D
+::: ATV::cuda::GbObc1
 ::: ATV::cuda::GbObc2
 ::: ATV::cuda::electrodes::ChargingWork
 ::: ATV::cuda::md::ConstPotBO

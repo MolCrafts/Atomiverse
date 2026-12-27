@@ -253,6 +253,11 @@ published timestep sets the random force amplitude. Langevin uses the full
 `VelocityVerlet` step or the outer rRESPA step. The constructor's `dt` applies
 only if no component publishes a timestep.
 
+Setup evaluates the ramp at the current step. Production uses the end
+of each Verlet or outer rRESPA step. For a span of 0 to 8, step 1 uses
+one eighth of the temperature change and step 8 reaches the stop target.
+Later steps hold that target. See the [Verlet continuation example](../user-guide/python.md#langevin-temperature-ramps-with-verlet).
+
 With rRESPA, Langevin requires `post_force` on the outermost level.
 Use `set_run_span` to continue a temperature ramp across runs on the same
 Frame. The first run rejects standalone `NoseHoover`.
