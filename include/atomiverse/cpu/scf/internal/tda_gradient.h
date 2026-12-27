@@ -9,7 +9,6 @@
 
 #include <vector>
 
-#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
@@ -48,18 +47,15 @@ struct CisDerivative {
 };
 
 /// @brief Analytic CIS/TDA nuclear forces on root `state` [eV/Å], length 3N.
-/// @param frame Geometry [Å] (read-only positions).
 /// @param pack  Integral pack at this geometry (one-electron data and shells).
 /// @param jk Bare Coulomb cache in the working AO basis.
 /// @param det   Converged closed-shell RHF determinant.
-/// @param e_scf_ha SCF energy [Hartree] (for total-energy assembly only).
 /// @param state 0-based TDA root index.
 /// @return Force array fx0,fy0,fz0,... [eV/Å].
-std::vector<double> tda_analytic_forces(const Frame& frame,
-                                        const internal::IntegralView& pack,
+std::vector<double> tda_analytic_forces(const IntegralView& pack,
                                         const ExactJK& jk,
                                         const SlaterDeterminant& det,
-                                        double e_scf_ha, int state);
+                                        int state);
 
 } // namespace internal
 } // namespace scf

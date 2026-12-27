@@ -861,8 +861,8 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
                     "max_memory_mb.");
             jk = &local;
         }
-        return internal::tda_analytic_forces(
-            frame, pack, *jk, probe.determinant(), probe.energy(), state);
+        return internal::tda_analytic_forces(pack, *jk, probe.determinant(),
+                                             state);
     }
     Frame work(frame);
     auto energy = [&]() {

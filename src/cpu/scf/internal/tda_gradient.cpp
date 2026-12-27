@@ -8,8 +8,8 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
+#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/linear_solve.h"
-#include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/tdhf_pack.h"
@@ -46,11 +46,10 @@ RealMatrix cis_difference(const RealMatrix& u) {
     return dm;
 }
 
-std::vector<double> tda_analytic_forces(const Frame& frame,
-                                        const IntegralView& pack,
+std::vector<double> tda_analytic_forces(const IntegralView& pack,
                                         const ExactJK& jk,
                                         const SlaterDeterminant& det,
-                                        double energy, int state) {
+                                        int state) {
     const OrbitalHessian oh{det, pack.ERI, &jk};
     if (state < 0 || state >= oh.n_ov())
         throw std::invalid_argument("TDA::forces: state out of range");
@@ -112,7 +111,7 @@ std::vector<double> tda_analytic_forces(const Frame& frame,
     const RealMatrix total = ground + cis.relaxed;
     const IntegralDerivPack deriv{pack};
     xt::xtensor<double, 2> grad = deriv.dV_nuc;
-    for (int a = 0; a < frame.nlocal(); ++a)
+    for (std::size_t a = 0; a < grad.shape()[0]; ++a)
         for (int d = 0; d < 3; ++d)
             for (int i = 0; i < n; ++i)
                 for (int j = 0; j < n; ++j)
@@ -123,8 +122,11 @@ std::vector<double> tda_analytic_forces(const Frame& frame,
     accumulate_two_electron_gradient(grad, pack, ground, {}, {},
                                      MeanFieldType::HF, SpinType::Restricted,
                                      {}, &cis);
-    const GradientResult result{FromHartreeBohr{}, grad,
-                                energy + roots.omega(state)};
-    return {result.forces.begin(), result.forces.end()};
+    std::vector<double> forces;
+    forces.reserve(grad.size());
+    for (double value : grad)
+        forces.push_back(-units::convert(value, units::Force::HartreePerBohr,
+                                         units::Force::eVPerAngstrom));
+    return forces;
 }
 } // namespace ATV::cpu::scf::internal
