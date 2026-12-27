@@ -1603,6 +1603,50 @@ own.
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
 
+#### Harmonic angles
+
+Pass `atomiverse.potentials.angle.Harmonic(K, theta0)` to
+`Evaluate.set_evaluator` or `MD.set_evaluator`. Each bend contributes
+`K (θ − theta0)²` to `energy_angle`. K includes the half factor and uses
+the run's energy unit per radian squared. Convert equilibrium angles
+from degrees to radians. Supply two nonempty, equally long lists of
+finite values indexed by the raw angle `type_id`. Leave space for unused IDs.
+
+The three angle columns hold zero-based atom rows. Use distinct nonzero
+legs from the middle atom. The CPU evaluator takes each leg's minimum
+image separately and floors the sine in the force denominator at 0.001.
+This regularizes nearly straight bends without changing their energy.
+
+Here type 2 selects a 60° equilibrium angle. The first leg crosses the
+periodic boundary, giving a 90° bend and an energy of 2(π/6)² eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.potentials.angle import Harmonic
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 1.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([2], dtype=np.uint64))
+frame["angles"] = angles
+driver = Evaluate(device="cpu", units="metal")
+driver.set_evaluator(Harmonic([0, 0, 2], [0, 0, np.deg2rad(60)]))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+```
+
 #### CHARMM angles
 
 Register `atomiverse.potentials.angle.Charmm` (also `atomiverse.AngleCharmm`)

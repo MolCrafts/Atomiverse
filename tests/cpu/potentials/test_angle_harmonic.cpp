@@ -136,3 +136,12 @@ TEST(AngleHarmonic, LaunchRegularizesNearlyStraightBend) {
     EXPECT_NEAR(f.span(kAtom_fy)[0], 2 * delta * std::sin(tilt) / 0.001, 1e-10);
     EXPECT_NEAR(f.meta.get(kEnergyAngle), delta * delta, 1e-10);
 }
+
+TEST(AngleHarmonic, LaunchRejectsCountsOutsideFrameSlots) {
+    auto f = pot_test::make_all_trans_alkane(3, 20);
+    cpu::Context ctx;
+    cpu::AngleHarmonic angle({1}, {2});
+    angle.build({ctx, f});
+    f.span(kAtom_num_angle)[1] = f.meta.get(kAnglePerAtom) + 1;
+    EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
+}

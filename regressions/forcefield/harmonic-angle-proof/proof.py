@@ -95,5 +95,6 @@ if __name__ == "__main__":
                                 degrees_energy=control[0],
                             ),
                             allow_nan=False,
-                        )
+                        ),
+                        flush=True,
                     )
