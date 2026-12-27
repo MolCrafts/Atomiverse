@@ -111,8 +111,13 @@ class MethodHandle : public ATV::cpu::DriverNode {
 
     std::shared_ptr<const ATV::cpu::internal::LowdinAnalysis> lowdin;
 
+    // Damping and level shifts can leave the SCF density different from
+    // the published determinant. Cache only its per-atom populations.
+    std::optional<ATV::cpu::internal::Mulliken> mulliken;
+
     void mark_completed() {
         lowdin.reset();
+        mulliken.reset();
         // Retain the static table for this determinant even if the caller
         // changes the ECP family before requesting populations.
         using namespace ATV::cpu::scf;
@@ -367,7 +372,9 @@ void bind_single_point(
                 if (!self.completed)
                     throw std::runtime_error(
                         "Mulliken analysis requires a converged solve");
-                const ATV::cpu::internal::Mulliken result(self.method);
+                if (!self.mulliken)
+                    self.mulliken.emplace(self.method);
+                const auto& result = *self.mulliken;
                 return nb::make_tuple(to_vector_array(result.charges),
                                       to_vector_array(result.spins));
             },
