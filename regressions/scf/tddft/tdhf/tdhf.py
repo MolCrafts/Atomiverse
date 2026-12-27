@@ -15,7 +15,7 @@ def reference(numbers, xyz, basis):
     frame.box = molpy.Box.cube(30.0)
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.asarray(numbers, dtype=np.uint32))
-    for key, column in zip("xyz", zip(*xyz)):
+    for key, column in zip("xyz", zip(*xyz, strict=True), strict=True):
         atoms.insert(key, np.array(column, dtype=np.float64))
     frame["atoms"] = atoms
     rhf = av.RHF(basis, tol=1e-12, max_iter=200)
@@ -32,34 +32,31 @@ def replay(geom, basis, numbers, xyz, n, k, prefix=False):
     rhf = reference(numbers, xyz, basis)
     solver = av.TDHF(rhf)
     for channel in av.ExcitationChannel:
-        if prefix:
-            # Separate run so check.py sees exactly the C++ diagnostic sequence.
-            energies = solver.run(3, channel).energy_ev
-            pin = Path(__file__).with_name(f"{geom}-{channel.name}-{n}.json")
-            expected = json.loads(pin.read_text())["excitation_ev"][:3]
-            np.testing.assert_allclose(energies, expected, atol=1e-4, rtol=0)
-            np.testing.assert_allclose(
-                energies, solver.run(k, channel).energy_ev[:3], atol=1e-9, rtol=0
-            )
-            print(geom, channel.name, *energies)
-            continue
+        if not prefix:
+            for count in (-1, 0, n + 1):
+                with np.testing.assert_raises_regex(ValueError, "n_states"):
+                    solver.run(count, channel)
 
-        for count in (-1, 0, n + 1):
-            with np.testing.assert_raises_regex(ValueError, "n_states"):
-                solver.run(count, channel)
-        if geom != "water3":
-            first = solver.run(1, channel)
-            full = solver.run(n, channel)
-            assert full.energy_ev.shape == (n,) and first.energy_ev.shape == (1,)
-            np.testing.assert_allclose(
-                first.energy_ev, full.energy_ev[:1], atol=1e-9, rtol=0
-            )
+        # check.py expects one root, the full spectrum, then k roots for
+        # dense cases. The separate prefix run compares three roots with k.
+        dense = n <= 512
+        if prefix or dense:
+            short, long = (3, k) if prefix else (1, n)
+            first = solver.run(short, channel).energy_ev
+            spectrum = solver.run(long, channel).energy_ev
+            assert first.shape == (short,) and spectrum.shape == (long,)
+            np.testing.assert_allclose(first, spectrum[:short], atol=1e-9, rtol=0)
+            if prefix:
+                pin = Path(__file__).with_name(f"{geom}-{channel.name}-{n}.json")
+                expected = json.loads(pin.read_text())["excitation_ev"][:short]
+                np.testing.assert_allclose(first, expected, atol=1e-4, rtol=0)
+                print(geom, channel.name, *first)
+                continue
+
         result = solver.run(k, channel)
         assert result.channel == channel and not result.tda and not result.alda
-        if geom != "water3":
-            np.testing.assert_allclose(
-                result.energy_ev, full.energy_ev[:k], atol=1e-9, rtol=0
-            )
+        if dense:
+            np.testing.assert_allclose(result.energy_ev, spectrum[:k], atol=1e-9, rtol=0)
         if geom == "ch2o-tda" and channel == av.ExcitationChannel.singlet:
             tda = av.TDA(rhf).run(3).energy_ev
             np.testing.assert_array_less(result.energy_ev[:3], tda)
