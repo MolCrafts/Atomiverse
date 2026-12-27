@@ -148,6 +148,12 @@ Cl  0.000000  0.000000  0.000000
 H   0.000000  0.000000  1.350000
 """,
     }
+    if geom == "h10-ring":
+        angles = np.arange(10) * 2 * np.pi / 10
+        radius = 1.4 / (2 * np.sin(np.pi / 10))
+        presets[geom] = [
+            ("H", (radius * np.cos(t), radius * np.sin(t), 0.0)) for t in angles
+        ]
     if geom not in presets:
         raise SystemExit(f"unknown geom preset {geom!r}; choose {sorted(presets)}")
 
