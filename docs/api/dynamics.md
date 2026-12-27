@@ -412,8 +412,12 @@ requires at least three images including the two endpoints, positive finite
 `step` (length/force), a positive iteration budget and finite nonnegative
 `f_tol` (force). Zero tolerance disables early stopping.
 
-Call `use_muller_brown()` for the dimensionless one-particle model or
-`set_force_fn(fn)` to retain a Python evaluator. At each evaluation, write
+Call `use_muller_brown()` for the dimensionless one-particle model.
+For any number of particles, `use_double_well()` sums
+$(x^2-1)^2+(y^2+z^2)/2$ over rows in dimensionless model units. Both
+models ignore the Frame unit label when evaluating the surface.
+
+Use `set_force_fn(fn)` to retain a serial Python evaluator. At each evaluation, write
 finite `frame.meta["energy"]` and float64 columns `fx`, `fy`, `fz` in
 `frame["atoms"]` on the supplied snapshot. Use the same energy and length
 units throughout. The return value and other edits are ignored. Exceptions
@@ -429,7 +433,13 @@ exported images.
 Read `converged` for the force criterion and `n_images` for the fixed count.
 After a successful run, `image(i)` copies a final Frame with physical forces,
 `energy(i)` reads its energy and `max_energy()` returns the largest energy
-including both endpoints. Indices start at zero. See the
+including both endpoints. Indices start at zero.
+
+For an interior index `1 <= i < n_images - 1`, `projected_force(i)` returns a
+fresh flat list in atom-major xyz order. It records the force perpendicular
+to the neighbor chord **before the last update**, in evaluator force units.
+A zero chord retains the full force. This is the vector used for the stop
+test, before step limiting and redistribution. See the
 [string example](../user-guide/methods.md#following-a-fixed-image-string).
 
 ::: ATV::cpu::path::StringMethod

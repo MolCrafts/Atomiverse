@@ -517,6 +517,18 @@ peak = max(range(path.n_images), key=path.energy)
 print(updates, path.converged, path.max_energy(), path.image(peak)["atoms"]["x"])
 ```
 
+To see the difference between a search direction and the final physical
+force, reuse `well` above with a transverse displacement. The double well
+adds $(x^2-1)^2+(y^2+z^2)/2$ for each particle.
+
+```python
+path = StringMethod(n_images=5, step=0.125, max_iter=1, f_tol=1.0)
+path.use_double_well()
+path.run(well(-1.0, 1.0), well(1.0, 1.0))
+print(path.projected_force(2))       # [0, -1, 0] before the update
+print(path.image(2)["atoms"]["fy"])  # [-0.875] after redistribution
+```
+
 Each update moves interior images along the perpendicular physical force,
 limiting the displacement to a quarter of the distance between the two
 neighbors when that distance is positive. It then redistributes the images

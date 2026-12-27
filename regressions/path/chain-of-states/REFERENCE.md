@@ -157,3 +157,55 @@ and caps the largest displacement by scaling the entire direction. The
 coupled force need not be conservative, so there is no energy line search.
 For M images, N atoms and history length m, projection costs O(MN) and
 the two-loop update costs O(mMN) time and storage.
+
+## OpenMM samples and closed-form string updates
+
+Run from the repository root with OpenMM 8.6.1 and a PATH-enabled Python build.
+
+```sh
+python -B tools/openmm_oracle/pin_string_method.py tools/openmm_oracle/inputs/string_method.json > regressions/path/chain-of-states/string_openmm.jsonl
+python -B regressions/path/chain-of-states/replay_string_openmm.py
+python -B regressions/path/chain-of-states/replay_string_muller_brown.py
+```
+
+OpenMM Reference supplies physical energies and forces at prescribed
+coordinates. The printed records include its full version. In
+[OpenMM 8.6.1](https://github.com/openmm/openmm/tree/8.6.1),
+`CustomExternalForceImpl::calcForcesAndEnergy` dispatches to
+`ReferenceCalcCustomExternalForceKernel` in
+`platforms/reference/src/ReferenceKernels.cpp`. Its initialization compiles
+the expression and its Lepton derivatives. At execution,
+`ReferenceCustomExternalIxn::calculateForce` subtracts derivatives from the
+forces. One model length maps numerically to one nm, one energy to one
+kJ/mol, and one step to one nm² mol/kJ. The model ignores the exchange
+label on the Frame.
+
+The path reference is the projected evolution above. OpenMM supplies no
+string optimizer. For each particle the double well has
+$V=(x^2-1)^2+(y^2+z^2)/2$ and $F=(4x(1-x^2),-y,-z)$. The input deck gives
+the initial bands and explicit post-update probes for the following cases.
+
+- The five images from $(-1,0,0)$ to $(1,0,0)$ have spacing $1/2$ and
+  exactly zero normal force. One update meets the stop test. The saddle
+  energy and forward barrier must each be within $10^{-9}$ of one.
+- At endpoint height one, each interior projection is $(0,-1,0)$.
+  Equality with the threshold one exhausts the one-update budget.
+  After a step of $1/8$, the two outer segments have length
+  $a=\sqrt{17}/8$ and the inner segments length $1/2$. The first
+  quarter target lies a fraction $(2a+1)/(4a)$ along the first segment.
+  Reflect it about $x=0$ for the third quarter. The center is $(0,7/8,0)$.
+  Equal arc targets need not yield equal straight chords across bends.
+- For two particles the midpoint x forces are $(0,1.5)$ and the x chord
+  is $(2,1)$. Removing $1.5/5$ times that chord gives $(-0.6,1.2)$.
+  The y and z forces are unchanged. The displacement is orthogonal to the
+  chord and below the cap, so both new segments have the same length and
+  redistribution leaves the moved midpoint in place.
+
+Check each sampled energy, force component, coordinate and last projection
+to $10^{-10}$ absolute, with exact symmetry zeros on the straight band.
+The Müller–Brown samples cover both endpoints. The companion analytic
+replay checks all 21 returned images with the bounds above. Reaching 80
+updates does not imply convergence. As a negative control, zero the
+tangent dot product before projection in `StringMethod::evolve_once_`,
+rebuild and rerun the OpenMM replay. The straight band must fail because
+the longitudinal forces at the quarter images survive.
