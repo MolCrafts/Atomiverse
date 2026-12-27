@@ -390,13 +390,35 @@ NB_MODULE(_atomiverse, m) {
                         }
                     }
                 }
+                using ATV::cpu::internal::SpecialList;
+                auto special = SpecialList::build;
+#ifdef ATV_HAS_POTENTIALS
+                // Bond and angle terms consume topology directly. Keep
+                // exclusion shells for every unrecognized component,
+                // including torsions that evaluate 1-4 interactions.
+                const auto components = self.driver.plan().components();
+                if (!components.empty()
+                    && std::all_of(
+                        components.begin(), components.end(),
+                        [](const ATV::cpu::Component* c) {
+                            using namespace ATV::cpu;
+                            return dynamic_cast<const Bond*>(c)
+                                   || dynamic_cast<const BondMorse*>(c)
+                                   || dynamic_cast<const Angle*>(c)
+                                   || dynamic_cast<const ZeroForces*>(c)
+                                   || dynamic_cast<const ZeroEnergy*>(c)
+                                   || dynamic_cast<const ZeroStress*>(c)
+                                   || dynamic_cast<const md::mpi::Reduce*>(c);
+                        }))
+                    special = SpecialList::omit;
+#endif
                 ATV::cpu::internal::evaluate_molpy(
                     *frame, self.driver.units().name(),
                     [&](ATV::cpu::Frame& work) {
                         nb::gil_scoped_release release;
                         self.driver.run(work);
                     },
-                    self.qm_mask, views, &self.previous_index);
+                    self.qm_mask, views, &self.previous_index, special);
 #ifdef ATV_HAS_POTENTIALS
                 soft_run.success = true;
 #endif

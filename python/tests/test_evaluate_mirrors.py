@@ -204,10 +204,14 @@ def test_set_evaluator_snapshots_special_weights(mode, real):
         "mesh": KSpacePPPM(0.35, mesh=(24, 24, 24)),
     }[mode]
     first = Evaluate(units="lj").set_neighbor(NeighborList(3, 0.5))
+    # Bond terms alone need no special shells. A mixed plan still
+    # needs them regardless of which evaluator was mounted first.
+    first.set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
     first.set_evaluator(real).set_evaluator(mesh)
     real.set_special_bonds(0.25, 0.5, 0.75, 0.875, 0.625, 0.375)
     second = Evaluate(units="lj").set_neighbor(NeighborList(3, 0.5))
     second.set_evaluator(mesh).set_evaluator(real)
+    second.set_evaluator(bond.Harmonic([0, 3], [1, 1.2]))
     a, b = [_frame("bonds", charges=[1, -1, 0.5, -0.5]) for _ in range(2)]
     for driver, f in ((first, a), (second, b)):
         with pytest.raises(RuntimeError, match="requires a charge"):

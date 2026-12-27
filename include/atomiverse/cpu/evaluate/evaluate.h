@@ -90,11 +90,12 @@ namespace internal {
 template <class Pass>
 void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
                     bool qm_mask = false, const AtomViews& views = {},
-                    TagIndex* previous_index = nullptr) {
-    auto work = materialize(
-        frame, EmptyHost::reject,
-        previous_index ? std::move(*previous_index) : TagIndex{}, units, {},
-        FixedAtoms::reject, SpecialList::build, qm_mask, views);
+                    TagIndex* previous_index = nullptr,
+                    SpecialList special = SpecialList::build) {
+    auto work =
+        materialize(frame, EmptyHost::reject,
+                    previous_index ? std::move(*previous_index) : TagIndex{},
+                    units, {}, FixedAtoms::reject, special, qm_mask, views);
     const int n = work.nlocal();
     std::vector<TagInt> tags(n);
     if (n)
