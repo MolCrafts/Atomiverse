@@ -855,6 +855,19 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool restricted_ = false;    ///< spin_ == Restricted (per-run cache).
     bool is_hf_ = false;         ///< method_ == HF (per-run cache).
 
+    // Keep the promoted orbitals for UKS root validation after the solve.
+    SlaterDeterminant prepare_promotion_(int from, int to,
+                                         SCFInitialGuess& seed) {
+        using Spin = SlaterDeterminant::Spin;
+        auto promoted = determinant().with_occupation(Spin::alpha, from, to);
+        seed.P_alpha = promoted.density(Spin::alpha);
+        seed.P_beta = promoted.density(Spin::beta);
+        seed.has_alpha = true;
+        seed.has_beta = true;
+        set_mom_reference(promoted);
+        return promoted;
+    }
+
     // Both promotion paths borrow the solver and publish only an accepted root.
     struct PromotionScope {
         MeanFieldMethod& method;

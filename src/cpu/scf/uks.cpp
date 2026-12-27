@@ -70,16 +70,8 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to) {
     }
     const double e_gs = energy();
     const int ground_iterations = iterations();
-    SlaterDeterminant det_ex =
-        determinant().with_occupation(Spin::alpha, from, to);
-
-    // Non-Aufbau density seed + frozen reference.
     SCFInitialGuess seed;
-    seed.P_alpha = det_ex.density(Spin::alpha);
-    seed.P_beta = det_ex.density(Spin::beta);
-    seed.has_alpha = true;
-    seed.has_beta = true;
-    set_mom_reference(det_ex);
+    const auto det_ex = prepare_promotion_(from, to, seed);
     mom = MomStyle::IMOM;
     run(frame, &seed);
     if (!converged())

@@ -112,16 +112,8 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style,
     }
     const double e_gs = energy();
     const int ground_iterations = iterations();
-    SlaterDeterminant det_ex =
-        determinant().with_occupation(Spin::alpha, from, to);
-
-    // Non-Aufbau density seed + frozen (IMOM) / live (MOM) reference.
     SCFInitialGuess seed;
-    seed.P_alpha = det_ex.density(Spin::alpha);
-    seed.P_beta = det_ex.density(Spin::beta);
-    seed.has_alpha = true;
-    seed.has_beta = true;
-    set_mom_reference(det_ex);
+    prepare_promotion_(from, to, seed);
     mom = style;
     run(frame, &seed);
     if (!converged())
