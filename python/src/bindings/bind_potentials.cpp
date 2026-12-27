@@ -730,7 +730,10 @@ void bind_potentials(nb::module_& m) {
         m, "BondMorse",
         "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
         "positive D0 [energy], alpha [inverse length] and r0 [length] per "
-        "zero-based bond type in run units. At overlap the force is zero.")
+        "zero-based bond type in run units. At overlap the force is zero. "
+        "On topology rebuild, each owned atom's num_bond must lie in "
+        "[0, bond_per_atom] inclusive. Otherwise RuntimeError reports the "
+        "row, count and allowed range before any bond is read.")
         .def(nb::init<std::vector<double>, std::vector<double>,
                       std::vector<double>>(),
              nb::arg("D0"), nb::arg("alpha"), nb::arg("r0"));

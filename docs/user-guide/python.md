@@ -2603,7 +2603,15 @@ unsupported.
 Use `atomiverse.BondMorse` or `atomiverse.potentials.bond.Morse` with
 `Evaluate` or `MD` on a single rank. Each row of the bonds block names
 two atom rows and a zero-based coefficient index. Supply three nonempty
-lists of equal length. If a topology change adds more bonds than the
+lists of equal length.
+
+When rebuilding the topology, `BondMorse` checks each owned atom's
+`num_bond` before reading bond types or partners. A count of zero or
+exactly `bond_per_atom` (the number of slots per row) is valid. A count
+outside this range raises `RuntimeError` with the row, count and allowed
+range. Correct the topology before retrying.
+
+If a topology change adds more bonds than the
 run reserved at setup, start a new run with the expanded Frame.
 
 The example stretches a bond from 1.25 Å to 1.5 Å.
