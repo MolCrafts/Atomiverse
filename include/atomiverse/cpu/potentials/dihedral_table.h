@@ -1,11 +1,13 @@
 #pragma once
+#include <optional>
+#include <vector>
 
+#include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
-#include "atomiverse/cpu/potentials/dihedral.h"
 
 namespace ATV::cpu {
 /// @brief Periodic linear energy and torque tables indexed by dihedral type.
-class DihedralTable final : public Dihedral {
+class DihedralTable final : public Potential {
     using Samples = std::vector<std::vector<double>>;
 
   public:
@@ -20,15 +22,30 @@ class DihedralTable final : public Dihedral {
     /// @brief Identify the style in profiles.
     /// @return Component name.
     std::string name() const override { return "table_dihedral"; }
+    /// @brief Account for torsions with the bonded interactions.
+    /// @return Bond profiling category.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::bond;
+    }
+    /// @brief Schedule this potential at the dihedral rRESPA level.
+    /// @return Dihedral term.
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::dihedral;
+    }
+    /// @brief The table depends only on geometry for fixed coefficients.
+    /// @return True for trial evaluations.
+    bool trial_invariant() const override { return true; }
     /// @brief Reserve tuple and force storage.
     /// @param ctx Frame and runtime at setup.
     void build(const BuildContext& ctx) override;
+    /// @brief Accumulate energy, requested forces and virial.
+    /// @param ctx Driver evaluation context.
+    void launch(const LaunchContext& ctx) override;
     /// @brief Release resolved tuples.
     /// @param ctx Frame and runtime at teardown.
     void destroy(const DestroyContext& ctx) override;
 
   private:
-    void compute(const LaunchContext& ctx) override;
     struct Entry {
         double energy, torque, de, dt;
     };

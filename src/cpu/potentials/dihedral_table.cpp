@@ -116,7 +116,7 @@ void DihedralTable::build(const BuildContext& ctx) {
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-void DihedralTable::compute(const LaunchContext& ctx) {
+void DihedralTable::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const bool rebuild = cache_.stale(ctx);
     std::string_view issue;
