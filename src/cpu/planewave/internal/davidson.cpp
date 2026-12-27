@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/planewave/qe_units.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -532,21 +533,17 @@ void DavidsonSolver::step(PWWorkspace& ws,
                     auto* delta =
                         sub_vectors.data() + static_cast<std::size_t>(j) * ng;
                     if (precondition) {
-                        // Precondition: δ(G) = -R(G) / (T(G) - ε). The clamp keeps
-                        // the T(G) ≈ ε crossing from amplifying residual noise by
-                        // orders of magnitude (the preconditioner only needs to be
-                        // roughly right for Davidson to converge).
-                        AccReal eps = sub_eig[b];
+                        // QE PW/src/g_psi.f90 with the kinetic diagonal.
+                        // The smooth positive denominator stays finite at
+                        // T = ε and approaches T - ε for high-energy modes.
+                        constexpr AccReal ry = qe_units::rydberg_to_hartree;
                         for (int ig = 0; ig < ng; ++ig) {
-                            AccReal denom = ws.gvec->ekin[ig] - eps;
-                            // Damp near-degenerate contributions
-                            AccReal damp = std::abs(denom);
-                            if (damp < AccReal(1e-2))
-                                denom = (denom >= 0 ? AccReal(1e-2)
-                                                    : AccReal(-1e-2));
+                            const AccReal x = ws.gvec->ekin[ig] - sub_eig[b];
+                            const AccReal d = x - ry;
+                            const AccReal denom =
+                                (ry + x + std::sqrt(ry * ry + d * d)) / 2;
                             delta[ig] = -residuals[b * ng + ig] / denom;
                         }
-
                     } else {
                         std::copy_n(residuals.data() + b * ng, ng, delta);
                     }

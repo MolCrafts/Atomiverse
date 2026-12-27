@@ -80,9 +80,16 @@ exist) precede warm coefficients. Two projection passes drop squared norms
 below 1e−12; kinetic top-up fills missing bands. Capacity is eight times the
 band count or the larger seed count, capped by the G sphere. The CPU solve
 uses 40 sweeps and a residual tolerance of 0.1 times the SCF tolerance.
-Unlike `PW/src/g_psi.f90:g_psi`, the signed kinetic denominator floor is
-0.01 Ha. Corrections are normalized before two orthogonalization passes;
-the squared-norm floor before and after projection is 1e−24.
+
+The CPU correction uses the smooth denominator from QE 7.6
+`PW/src/g_psi.f90:g_psi` with the kinetic diagonal. In Hartree, set
+`x = T(G+k) − ε` and `a = 0.5` Ha (one Ry). Divide the negative residual
+by `D = (a + x + √(a² + (x−a)²))/2`. This costs one pass over
+the plane waves per unconverged band. The denominator stays positive
+through a kinetic crossing and approaches the kinetic gap at high energy.
+Only the search directions change. The solver still checks the residual
+of the original Hamiltonian and normalizes corrections before two
+orthogonalization passes with a squared-norm floor of 1e−24.
 
 At accepted density, `extract_final_bands` independently reapplies H for
 each spin/k block, checks finite residuals against the same tolerance and
