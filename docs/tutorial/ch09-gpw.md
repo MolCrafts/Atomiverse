@@ -370,6 +370,56 @@ tails. Compare the electron count using weighted occupations and check
 the finite window separately. CP2K prints a normalized histogram.
 See the [spectral checks](../roadmap/dft.md) for coverage and limits.
 
+### Spectra from a Python Frame
+
+Build the method once for the species in the cell. Each `compute` call
+runs its own SCF. Save `last_result` immediately afterwards to keep that
+solve's fractional mesh, normalized weights and levels.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import gpw
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+cell = [3.83959, 3.83959, 5.43]  # Å
+frame.box = molpy.Box.ortho(cell)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.full(4, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(4, 28.085))
+scaled = np.array([[0, 0, 0], [.5, .5, .5], [.5, 0, .25], [0, .5, .75]])
+for name, column in zip("xyz", (scaled * cell).T):
+    atoms.insert(name, column.copy())
+frame["atoms"] = atoms
+
+si = gpw.Kind(14, "DZVP-MOLOPT-GTH", "GTH-PBE-q4")
+method = gpw.GpwDft([si], 150, "PBE", k_mesh=(2, 2, 2), eps_default=1e-7)
+method.build(frame)
+bands = gpw.Bands()
+bands.set_diamond_path(4)
+path = bands.compute(method, frame)
+mesh = method.last_result
+dos = gpw.Dos()
+dos.use_method_k_list = True
+dos.n_bins = 400
+curve = dos.compute(method, frame)
+assert path.scf_converged and curve.scf_converged
+print(path.gap_ha, mesh.k_weights, curve.n_elec_to_vbm)
+```
+
+For an explicit mesh, pass `k_points=[(0, 0, 0), (.25, .25, .25)]`
+and `k_point_weights=[1, 3]` to `GpwDft`. The path stays separate from
+that quadrature. With fixed occupations the mesh's `f_k` is empty.
+Set `degauss_ry` to a positive width in Ry for Fermi–Dirac occupations.
+For collinear spin use `n_alpha` and `n_beta` (both positive for bands).
+Read alpha or restricted levels from `eps_k` and beta from `eps_k_beta`.
+The corresponding path arrays are `eigenvalues_ha` and
+`eigenvalues_beta_ha`. Use a periodic orthorhombic cell and a single grid.
+DOS needs a multi-point mesh or an explicit point list. Tighten
+`residual_tol` along with the SCF energy tolerance `tol` when comparing
+frozen levels to SCF eigenvalues.
+
 ## Questions for reflection
 
 Why are basis size and density cutoff independent convergence variables? What can a rigid-translation test expose that a single energy comparison cannot?

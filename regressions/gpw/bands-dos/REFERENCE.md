@@ -540,12 +540,15 @@ records. The other archived decks are unchanged.
 
 ```sh
 OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 python3 tools/cp2k_oracle/pin_gpw_bands_dos.py --cp2k cp2k.psmp --inputs tools/cp2k_oracle/inputs
-python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft > native.jsonl
+python3 -m benchmarks.periodic.gpw_spectra python --cpu-records native.jsonl
 ```
 
-Build `atv_periodic_dft` with benchmarks, HF, PW and GPW enabled. The second
-command prints one JSON record per case and exits nonzero for any missed
-gate. Append case names to select a subset. The complete comparison includes
+Build `atv_periodic_dft` with benchmarks, HF, PW and GPW enabled. With the matching Python extension and molpy installed, the third command
+runs `atomiverse.gpw` on the same inputs and checks every output against
+the native client. Both clients emit one JSON record per case. The raw
+`failures` include the historical misses. Any additional failure in
+`matched_failures` makes the command exit nonzero. Append case names to select a subset. The complete comparison includes
 the discrepancies below. `si-archive-*` and `uks-archive-*` retain the archived
 transverse length of 5.43/√2 Å. Matched Si cases use exactly 3.83959 Å.
 
