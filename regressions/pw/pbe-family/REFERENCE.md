@@ -691,7 +691,7 @@ derivative follow `PW/src/gradcorr.f90` and `PW/src/stres_gradcorr.f90`.
 
 ## Public Python PW
 
-Regenerate the seven [catalogue pins](qe-periodic-python.jsonl) and the
+Regenerate the [catalogue pins](qe-periodic-python.jsonl) and the
 separate [Si₁₆](qe-si16.jsonl) and [Si₃₂](qe-si32.jsonl) pins from the repository root with QE 7.6
 `pw.x` on PATH and the Python benchmark dependencies installed.
 
@@ -702,7 +702,8 @@ python -m tools.pw_oracle.periodic --bulk > regressions/pw/pbe-family/qe-si16.js
 python -m tools.pw_oracle.periodic --bulk 32 > regressions/pw/pbe-family/qe-si32.jsonl
 ```
 
-The six Si₂ and H₃ inputs above, the
+The Si₂ and H₃ inputs (including the PBE and PW86PBE controls),
+[displaced NC-UPF Si₂](../nc-upf-kb-force/input.in), the
 [skew water deck](../../../benchmarks/periodic/fixtures/h2o-rks-pbe.in)
 and [displaced diamond](qe-inputs/si2-rks-pbesol/si16.in) specify Γ and
 equal smooth and dense FFT grids. Si₁₆ doubles a conventional 5.43 Å
@@ -718,7 +719,8 @@ for the PW92 unpolarized, polarized and spin-stiffness coefficients.
 The native defaults are 0.0310907, 0.01554535 and 0.0168869. The difference
 in correlation energy accumulates over the cell. The option selects the
 coefficients in the existing PW92 expression and its derivatives, so
-energy, potential and stress use the same convention.
+energy, potential and stress use the same convention. Displaced and
+strained finite-difference solves preserve the parent solver's selection.
 Water has four fixed bands, the H₃
 hydrogen potential and `tests/data/pw/O_ONCV_PBE-1.2.upf`. The deck lists
 O first while the positions are H, O, H. Providers match by atomic number.
@@ -733,7 +735,9 @@ QE 7.6 (QEF/q-e `9f93ddec427d2b9a45bb72d828c6d324f62fcabd`) uses
 printed derivatives. The common accuracy test is the absolute limits above
 for all observables, including every shear. QE uses its density-error
 metric with `conv_thr` 1e-11 for silicon and 1e-12 otherwise and initial
-Davidson threshold 1e-12. PW uses density-change L2 tolerance 1e-9.
+Davidson threshold 1e-12. PW uses density-change L2 tolerance 1e-9 except for displaced NC-UPF Si₂,
+which uses its catalogue tolerance of 1e-8 with a 48 Ry cutoff, six bands
+and a 60 × 60 × 60 grid.
 Both must converge at those settings. No numerical equivalence between
 the two residuals is assumed. The client also checks independent and
 derivative energies within 1e-8 Ha and extensive virial publication within

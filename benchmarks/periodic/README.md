@@ -150,8 +150,10 @@ python -m benchmarks.periodic.pw_python --bulk
 python -m benchmarks.periodic.pw_python --bulk 32
 ```
 
-The first command selects the seven `dft.pw.periodic` catalogue rows. The
-second measures a separate 16-atom displaced diamond cell with 40 bands.
+The first command runs every row in the
+[`dft.pw.periodic` manifest](../roadmap/dft.pw.periodic.toml) in order,
+including the PBE and PW86PBE controls for Si₂ and H₃ and the displaced
+NC-UPF Si₂ case. The second measures a separate 16-atom displaced diamond cell with 40 bands.
 The third repeats that cell along y with 80 bands. The client passes
 `qe_pw92=True` to `PW` to match QE 7.6's rounding of the PW92 correlation
 coefficients. Ordinary calls keep the native LibXC-compatible values.
