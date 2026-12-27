@@ -13,16 +13,16 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | ---------- | :-: | :--: | ----- |
 | NVT Metropolis with shifted PairLJCut | ✓ | ✓ | Single-atom translations on one rank or device. Metropolis replay with LAMMPS 20250722 energies. |
 | Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See `regressions/mc/metropolis/nvt_transaction/`. |
-| NPT-MC | ✓ | ○ | |
+| NPT-MC | ✓ | ○ | [evidence](../../regressions/mc/metropolis) |
 | GCMC (μVT) | ✓ | ○ | Single insertable species |
-| Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model |
+| Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model [evidence](../../regressions/mc/kmc-clock-proof) |
 | Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
 | Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers |
-| CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores |
-| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction |
+| CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores also support stationary side branches. Moving trees remain outside scope. [evidence](../../regressions/mc/cbmc) |
+| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. Global root enumeration remains open. [evidence](../../regressions/mc/metropolis/local_closure) |
 | Intra-chain / inter-chain concerted rotation for semicrystalline interphases | ○ | ○ | Requires a defined topology and interphase ensemble |
 | Generalized reptation | ◐ | ○ | Bond-only linear homopolymers with variable chain lengths |
-| Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles |
+| Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [evidence](../../regressions/mc/metropolis/identity_exchange) |
 | Gibbs / Wang–Landau | ○ | ○ | |
 
 ## 2. Enhanced sampling
@@ -43,7 +43,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Soft-core λ TI (`dU/dλ`) | ✓ | ○ | Primitive, not multi-window campaign |
-| FEP (same soft-core path) | ✓ | ○ | |
+| FEP (same soft-core path) | ✓ | ○ | [evidence](../../regressions/sampling/free-energy) |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
 | Widom insertion | ✓ | ○ | Observer / snapshot estimator (Python snapshots use reduced LJ units) [evidence](../../regressions/mc/metropolis/widom_snapshot.py) |
 | MBAR / absolute solvation / BAR campaigns | ○ | ○ | |

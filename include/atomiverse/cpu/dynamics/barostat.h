@@ -21,15 +21,15 @@ namespace md {
 ///
 /// LAMMPS-equivalent `fix press/berendsen iso P P Pdamp` (optionally
 /// `... modulus K`). At each call it computes the LAMMPS-standard
-/// scalar pressure `P = +trace(σ)/(3·V)` (positive ⇔ compressive)
-/// from `frame.stress` + `frame.stress_kinetic` (both in unnormalised
-/// virial units; this component applies the `V` division), then
-/// rescales the box edges and every owned atom's position by the
-/// dilation factor
+/// pressure from the final kinetic tensor and force virial, before
+/// changing volume V. Positive pressure is compressive.
 ///
-///     μ = (1 − dt/(Pdamp·β) · (P_target − P))^(1/3)
+///     P = nktv2p · trace(stress + stress_kinetic) / (3 V)
+///     μ³ = clamp(1 + dt (P − P_target) / (Pdamp · bulk_modulus), 0.5, 2)
 ///
-/// — exactly `fix_press_berendsen.cpp::end_of_step()`'s `dilation`.
+/// The safety clamp limits extreme volume changes. Scaling positions
+/// about zero corresponds to subtracting the moving LAMMPS lower bound.
+/// Remapping preserves velocities and the force for the next half-kick.
 ///
 /// Bound at `end_of_step @ -45`, after `Reduce @ -50`. In multi-rank
 /// runs `frame.stress` is the globally-reduced virial after Reduce,
@@ -46,7 +46,7 @@ namespace md {
 ///   | Pressure sign     | `P = +trace(σ)/(3V)` (`compute pressure`)  | `P = +trace(σ)/(3V)` — LAMMPS-standard         | aligned   |
 ///   | `Pdamp`           | barostat coupling time constant [time]     | `tau_P` [style time]                           | aligned   |
 ///   | `bulkmodulus` (β) | `modulus` keyword, default `10.0` (P units)| `bulk_modulus`, default `10.0` [style pressure]| aligned   |
-///   | Dilation formula  | `μ = (1 − dt/Pdamp·(P_t − P)/β)^(1/3)`     | identical                                      | aligned   |
+///   | Dilation formula  | `μ = (1 − dt/Pdamp·(P_t − P)/β)^(1/3)`     | volume factor bounded to [0.5, 2]              | guarded   |
 ///   | Box+atom remap    | `remap()` rescales boxlo/hi + coords       | `box.scale_isotropic(μ)` + affine atom rescale | aligned   |
 ///   | Parameter order   | `fix press/berendsen iso P P Pdamp`        | ctor `(P_target, tau_P, dt, bulk_modulus)`     | aligned   |
 ///

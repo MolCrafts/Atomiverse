@@ -78,9 +78,8 @@ void Barostat::launch(const cpu::LaunchContext& ctx) {
     // ghosts retain their pre-scale absolute positions while the box
     // (and owner positions) have moved to the new scale, force
     // evaluators see owner→ghost separations corrupted by
-    // `(μ-1)*pos`. Mirrors LAMMPS `fix press/berendsen::end_of_step`
-    // calling `domain->x2lamda(nlocal+nghost) / lamda2x(...)` so
-    // every atom slot tracks the rescale.
+    // `(μ-1)*pos`. LAMMPS remaps local atoms in
+    // FixPressBerendsen::remap. Here cached ghosts need the same dilation.
     const int n_total = force_count(ctx);
     if (n_total > n) {
 #pragma omp parallel for schedule(static)
