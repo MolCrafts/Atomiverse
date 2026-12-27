@@ -44,6 +44,15 @@ The auxiliary coul/long cutoff of 0.5 lies below every separation,
 avoiding the erfc approximation in LAMMPS KSPACE/pair_coul_long.cpp.
 The dimer has no real-space pair inside the cutoff.
 
+For the bulk comparison, CPU CoulLong evaluates the tail at x = αr ≥ 1.25
+using t = 2.5/x − 1. This maps the entire tail to [−1, 1]. Interpolate
+x exp(x²) erfc(x) at the 32 roots of the Chebyshev polynomial T₃₂ in t
+with the limiting value 1/√π at t = −1. Multiplying the result by
+exp(−x²)/x recovers erfc(x) using the same Gaussian as the force.
+Four Horner chains in t⁴ evaluate the degree-31 polynomial in constant
+work per pair. The unit test compares against long-double erfc through
+x = 25, including batches that straddle the switch.
+
 LAMMPS KSPACE/ewald.cpp (`setup`, `coeffs`, `eik_dot_r`, `compute` and
 the triclinic variants) sums independent modes. In full-spectrum
 notation, for nonzero k = 2π H⁻ᵀm the energy contribution is
