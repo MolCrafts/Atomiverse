@@ -1,0 +1,66 @@
+# Explicit FFT grid on skew Si₂
+
+Use `pw.fft_grid = (24, 28, 30)` before calling `pw.forces(frame)` or
+`pw.stress(frame)`. The entries follow the three lattice vectors in order.
+Each must be even and at least the corresponding automatic dimension
+(14, 14, 14 here). Only the all-zero triple selects automatic sizing.
+An explicit mesh also fixes the XC quadrature. It leaves the cutoff-defined
+plane-wave sphere unchanged.
+
+From the repository root with a PW-enabled Python installation, run
+
+```sh
+PYTHONPATH=".:$PYTHONPATH" python regressions/pw/fft-grid/check.py
+```
+
+[The replay](check.py) reads the Cartesian positions and transposes the
+[QE input](../../../tools/qe_oracle/inputs/pw-fft-grid/si2-skew.in) cell rows
+into Frame columns. Both solves use restricted Γ-point PBE, GTH-PBE-q4,
+eight electrons in four fixed-occupation bands and 8/32 Ry wave/density
+cutoffs. The PW density tolerance is 1e-9 with a 200-iteration cap.
+Both calls must converge and agree in energy within 1e-9 Ha.
+
+## External reference
+
+Quantum ESPRESSO 7.6 pw.x converged in 34 iterations with
+`conv_thr=1e-12` Ry and `diago_thr_init=1e-12`. Both mesh triples were
+specified. The output reported
+
+```text
+     Dense  grid:      422 G-vectors     FFT dimensions: (  24,  28,  30)
+```
+
+[pins.jsonl](pins.jsonl) retains the printed total energy (−14.33956787 Ry),
+ordered total forces and full stress tensor with output line numbers.
+The [Si pseudopotential](../pbe-family/qe-inputs/si2-rks-pbesol/Si_GTH_PBE_q4.gth)
+has SHA-256 `222587513bae95c817cba4b9120d634876ce868ee08e019a284c04f109e297c8`.
+
+To recapture with QE 7.6 on PATH, run from the repository root in Bash.
+
+```bash
+set -eu
+D=$(mktemp -d)/oracle
+mkdir -p "$D/scratch"
+cp tools/qe_oracle/inputs/pw-fft-grid/si2-skew.in "$D/"
+cp regressions/pw/pbe-family/qe-inputs/si2-rks-pbesol/Si_GTH_PBE_q4.gth "$D/"
+(cd "$D" && OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 pw.x -in si2-skew.in > si2-skew.out)
+grep -E 'Program PWSCF|Dense +grid|convergence has been achieved|JOB DONE' "$D/si2-skew.out"
+python -m tools.qe_oracle.pin_periodic_dispersion capture --decks "$D" \
+  --command 'OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 pw.x -in si2-skew.in' \
+  --output "$D/pins.jsonl"
+cat "$D/pins.jsonl"
+```
+
+## Comparison and limits
+
+The absolute limits are 1e-5 Ha for each energy, 1e-4 Ha/Bohr per force
+component and 2e-3 eV/Å³ per compression-positive stress component
+(xx, yy, zz, xy, xz, yz). The replay prints signed PW minus QE differences
+and maximum absolute errors. It converts eV/Å to Ha/Bohr without removing
+any net force. QE subtracts the mean force in
+[forces.f90](https://github.com/QEF/q-e/blob/qe-7.6/PW/src/forces.f90).
+
+At this cutoff exchanging the first and third extents changes the results
+but still passes those numerical limits. The ordered mesh assertions in
+`PwSetup.SetupPwProblemAppliesExplicitGrid` distinguish that error, including
+after strain. This case tests a specified mesh, not convergence with mesh size.
