@@ -3,6 +3,7 @@
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -25,30 +26,36 @@ struct ObcModel {
     double cutoff, gamma, dielectric_difference;
 
     ObcModel(std::vector<double> r, std::vector<double> s, Mode m, double rc,
-             double solute, double solvent, double tension)
+             double solute, double solvent, double tension,
+             const char* name = "GbObc2")
         : radii(std::move(r)), scales(std::move(s)), mode(m), cutoff(rc),
           gamma(tension) {
         if (radii.empty() || radii.size() != scales.size())
             throw std::invalid_argument(
-                "GbObc2: supply a radius and screen for each type");
+                std::string(name)
+                + ": supply a radius and screen for each type");
         for (const auto* table : {&radii, &scales})
             for (double value : *table)
                 if (!std::isfinite(value) || value <= 0)
-                    throw std::invalid_argument("GbObc2: radii and screens "
-                                                "must be finite and positive");
+                    throw std::invalid_argument(
+                        std::string(name)
+                        + ": radii and screens "
+                          "must be finite and positive");
         if (!std::isfinite(solute) || solute <= 0 || !std::isfinite(solvent)
             || solvent <= 0 || !std::isfinite(gamma) || gamma < 0)
-            throw std::invalid_argument(
-                "GbObc2: supply positive dielectrics and "
-                "nonnegative surface tension");
+            throw std::invalid_argument(std::string(name)
+                                        + ": supply positive dielectrics and "
+                                          "nonnegative surface tension");
         if (!std::isfinite(cutoff)
             || (mode == Mode::NoCutoff ? cutoff != 0 : cutoff <= 0))
             throw std::invalid_argument(
-                "GbObc2: use zero for NoCutoff or a positive cutoff");
+                std::string(name)
+                + ": use zero for NoCutoff or a positive cutoff");
         dielectric_difference = 1 / solvent - 1 / solute;
     }
 
-    std::vector<ObcType> types(const auto& units) const {
+    std::vector<ObcType> types(const auto& units,
+                               const char* name = "GbObc2") const {
         const double nm = units.length_from_angstrom(10);
         const double tension =
             gamma * 1000
@@ -58,8 +65,8 @@ struct ObcModel {
             const double a = radii[i] - 0.009 * nm,
                          surface = radii[i] + 0.14 * nm;
             if (!(a > 0))
-                throw std::invalid_argument(
-                    "GbObc2: radius must exceed 0.009 nm");
+                throw std::invalid_argument(std::string(name)
+                                            + ": radius must exceed 0.009 nm");
             types[i] = {radii[i], a, a * scales[i],
                         4 * std::numbers::pi * tension * surface * surface};
         }
