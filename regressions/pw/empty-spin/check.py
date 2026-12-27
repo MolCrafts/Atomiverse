@@ -84,7 +84,6 @@ def compare(binary, source):
     if error([stress_energy, force_energy, *public_forces, *public_stress],
              [energy, energy, *forces, *stress]) > 1e-9:
         raise ValueError('public and combined derivatives differ')
-    qe_empty = all(f == 0 for state in pin['states'] for f in state['occupations'][bands:])
     beta = 0.
     minority = []
     occupation_error = 0.
@@ -106,6 +105,7 @@ def compare(binary, source):
             beta += float(weight) * math.fsum(occupations)
     qe_beta = pin['populations'][1]
     qe_minority = [f for state in pin['states'] for f in state['occupations'][bands:]]
+    qe_empty = all(f == 0 for f in qe_minority)
     population_ok = ((beta < 0) == (qe_beta < 0) and (beta > 0) == (qe_beta > 0))
     result.update(beta=beta, qe_beta=qe_beta, population_ok=population_ok,
                   positive=max(minority) > 0, negative=min(minority) < 0,

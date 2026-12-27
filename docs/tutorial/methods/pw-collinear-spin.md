@@ -12,19 +12,20 @@ the third constructor argument and the XC functional the fourth
 (`PW{pp, ecut_ry, k_mesh, xc}`); with `XCType::PBE` the spin path is true
 collinear spin-GGA. Restricted default (`spin_polarized = false`) is unchanged.
 Internals (density / XC / workspace spin buffers, `XCBuilder::step_spin`) stay
-under `cpu/planewave/internal/`. The sections cover the O₂ triplet at Γ on CPU:
-energy + magnetization, and the GGA activation against LSDA.
+under `cpu/planewave/internal/`. The hydrogen example uses MP1 smearing. The archived O₂ cases use fixed
+occupations and compare PBE with LSDA.
 
 The case also carries CUDA sections without a tutorial page, each a same-settings
 CPU↔CUDA dual gate on the O₂ triplet: `cuda-pw-collinear-spin` (LSDA energy +
-\(M\) identity; the device collinear path is fixed-occupation, no smear),
+\(M\) identity; fixed occupations in this case),
 `cuda-pw-spin-pbe` (spin-GGA PBE energy, \(M\) and GGA activation — the device
 twin of [pw-spin-gga](#pw-spin-gga)), `cuda-pw-spin-forces` (LSDA analytic ionic
 forces, stretched bond, max\(|F_\mathrm{cuda}-F_\mathrm{cpu}|<5\times10^{-3}\)
 eV/Å) and `cuda-pw-spin-stress` (LSDA Nielsen–Martin cell stress). Their oracle
 records live in the case `REFERENCE.md`.
 
-Case: `ctest -R '^pw/collinear-spin$'` — sources and oracle record in [`regressions/pw/collinear-spin/`](../../../regressions/pw/collinear-spin/). One section of the case per `##` heading below: `atv_regressions --case pw/collinear-spin --section <name>`.
+The [O₂ archive](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/pw/collinear-spin)
+contains the original case sources and reference records.
 
 Roadmap: [dft.md](../../roadmap/dft.md) §10 PW collinear spin / true collinear
 spin-GGA; § k-point periodic UKS. Requires `ATV_BUILD_PW=ON` (CPU build
@@ -81,9 +82,22 @@ clipped polarization. Gradient exchange uses each positive spin density.
 Gradient correlation vanishes outside the physical polarization interval.
 At an initially empty minority, GTH uses an atomic Gaussian guess and
 stress uses numerical strains. Check magnetization as well as convergence
-when comparing metastable states. Very small MP1 tails can vanish in
-floating-point evaluation. See the [QE decks and limits](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/empty-spin/REFERENCE.md)
-for the separate .002 Ry failures.
+when comparing metastable states.
+
+### Hydrogen checks against Quantum ESPRESSO
+
+The [QE 7.6 records](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/empty-spin/REFERENCE.md)
+cover atomic H for all four functionals at Γ (0.04 Ry) and on a 2 × 2 × 2
+mesh (0.025 and 0.04 Ry). The checker compares free energy, each force
+component, all six stress components, magnetization and individual
+occupations. All twelve H cases have negative minority populations.
+For H₂ with PBE on the mesh at 0.04 Ry, minority occupations have both
+signs and their weighted sum is positive.
+
+At 0.002 Ry on the mesh, PBE H, PBEsol H and PBE H₂ **fail the occupation
+classification**. QE reports negative minority populations of order
+10⁻⁸⁵ electrons. Atomiverse returns zero even when the energy, forces
+and stress agree.
 
 ## Method
 
@@ -95,7 +109,7 @@ for the separate .002 Ry failures.
 - Spin-dependent XC potentials
   \(V_{\mathrm{xc}}^\sigma(\rho_\uparrow,\rho_\downarrow)\) via the shared
   `cpu::xc::evaluate_xc` for ordinary fillings. MP1 uses the signed
-  prescription below.
+  prescription above.
 - Dual Davidson diagonalizations per **k**-point and spin channel with spin
   occupations of 1 (no closed-shell factor of 2); k-weights from
   `generate_mp_mesh`.
@@ -118,7 +132,7 @@ The O₂ ground state is the triplet \(^3\Sigma_g^-\) (Herzberg, *Molecular
 Spectra and Molecular Structure* I; standard open-shell computational test).
 With fixed integer occupations and multiplicity 3, \(M = 2\) is an **identity**
 of the occupation assignment, independent of the k-mesh — the hard literature
-gate \(|M-2|\le 1\times10^{-9}\) of every section. Metallic occupations with
+gate \(|M-2|\le 1\times10^{-9}\) of the fixed-occupation O₂ cases. Metallic occupations with
 spin are the [pw-uks-fe-smearing](pw-smearing.md#pw-uks-fe-smearing) section.
 
 **Observables**
@@ -169,35 +183,23 @@ The sections call `PW` directly; a Driver can mount a moved `PW` as a nested
 node, in which case the public Frame energy is eV. Files:
 `cpu/planewave/pw_solver.h` (API), `src/cpu/planewave/pw_solver.cpp`
 (SCF / spin × k branch), `src/cpu/planewave/internal/{density,xc}_builder.cpp`
-and `xc_builder.h` (density / spin-GGA XC). No unit test in the tree covers
-the spin path (including multi-k magnetization).
+and `xc_builder.h` (density / spin-GGA XC).
 
-## Oracle
+## O₂ reference values {#oracle}
 
-No section runs CP2K or Quantum ESPRESSO at ctest time. The host CP2K 2026.1
-module is listed but unloadable (dependency chain / `hwloc`) and no `pw.x` is on
-PATH, so absolute \(E_{\mathrm{tot}}\) is a **fixed-settings offline method
-pin** for regression stability (same PP, ecut, cell, geometry), not a
-literature chemical-accuracy claim; absolute PW total energies shift with
-cutoff, k-mesh and PP family. CP2K Quickstep is **GPW/GTH**, not NC-UPF PW;
-re-pin against QE `pw.x` with this UPF when an offline twin exists.
-Magnetization remains the hard literature gate.
+Herzberg’s triplet assignment fixes the O₂ magnetization. The archived
+total energies are internal values for the specified NC-UPF potential,
+cutoff, cell and geometry. The original host lacked a working QE executable
+for a matched run. CP2K Quickstep used a different basis and potential.
+The O₂ timings therefore have no external comparison (`perf_exempt`).
 
-**Performance (all sections): `perf_exempt`** — no loadable CP2K / `pw.x`
-binary on the host for a fair single-rank NC-UPF PW wall twin (CP2K Quickstep
-is a different basis/PP class); \(r = T_{\mathrm{ATV}}/T_{\mathrm{CP2K}}\) is
-n/a.
+## Limitations of the O₂ cases
 
-## Limitations (all sections)
-
-- **Fixed occupations only** — metallic smearing is orthogonal
-  ([pw-smearing-al](pw-smearing.md#pw-smearing-al)); spin + smearing is
+- These cases use fixed occupations. For metallic spin smearing see
   [pw-uks-fe-smearing](pw-smearing.md#pw-uks-fe-smearing).
-- **No CPU spin-polarized forces/stress gate**: analytic force/stress APIs are
-  gated for nspin=2 only CPU↔CUDA at LSDA (`cuda-pw-spin-forces`,
-  `cuda-pw-spin-stress`), not against an external oracle and not for spin-GGA.
-- **Energy twin debt:** absolute \(E_{\mathrm{tot}}\) is a frozen offline method
-  pin, not a CP2K/QE re-pin.
+- The O₂ force and stress checks compare LSDA across backends
+  (`cuda-pw-spin-forces`, `cuda-pw-spin-stress`). They provide no external
+  reference for O₂ spin-GGA derivatives.
 - **Modest ecut** for the wall budget; production O₂/ONCV needs higher cutoff
   for basis completeness, so absolute energies are not transferable.
 - **Out of scope:** noncollinear spin, SOC, hybrid PW, meta-GGA (\(\tau\)
