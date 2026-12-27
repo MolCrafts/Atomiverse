@@ -2062,6 +2062,9 @@ void bind_scf(nb::module_& m) {
             auto rks = std::get_if<MethodHandle<RKS>*>(&reference);
             if (!rks)
                 throw std::invalid_argument("Selected TDDFT requires RKS");
+            if (!(*rks)->completed)
+                throw std::runtime_error(
+                    "Selected TDDFT requires a completed RKS solve");
             return (*rks)->method;
         }
     };

@@ -87,6 +87,8 @@ class TDHFPack {
     /// @brief Full TDHF/RPA lowest roots via the Hermitian reduced form
     ///        (A−B)^{1/2}(A+B)(A−B)^{1/2} Z = ω² Z, back-substituted to
     ///        normalized (X, Y) with XᵀX − YᵀY = 1.
+    /// @param pairs Ordered subset from TransitionSpace. Empty selects
+    ///        all rotations. Returned amplitudes always use full indexing.
     /// @param n_states Number of lowest roots (1 ≤ n_states ≤ n_ov).
     /// @return {ω [Hartree], X, Y}.
     /// @throws std::invalid_argument when n_states is outside [1, n_ov].

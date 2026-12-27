@@ -269,14 +269,13 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states,
         gemm('T', 'N', n, n, n, 1., factor.data(), n, M.data(), n, 0.,
              Mp.data(), n);
     }
-    auto& M = Mp;
     for (int r = 0; r < n; ++r)
         for (int c = r + 1; c < n; ++c) {
-            const double v = 0.5 * (M(r, c) + M(c, r));
-            M(r, c) = v;
-            M(c, r) = v;
+            const double v = 0.5 * (Mp(r, c) + Mp(c, r));
+            Mp(r, c) = v;
+            Mp(c, r) = v;
         }
-    auto [w2, Z] = xt::linalg::eigh(M); // ascending ω²
+    auto [w2, Z] = xt::linalg::eigh(Mp); // ascending ω²
 
     Roots out;
     out.omega = xt::zeros<double>({n_states});
@@ -915,6 +914,9 @@ TDDFT<Method>::restricted(int n_states, ExcitationChannel channel,
     if (!mf.has_result())
         throw std::runtime_error(
             "TDDFT::run: no SCF result — call run(frame) first");
+    if ((core || window) && !mf.converged())
+        throw std::runtime_error(
+            "Selected TDDFT requires a converged RKS solve");
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
     const xt::xtensor<double, 4> eri =

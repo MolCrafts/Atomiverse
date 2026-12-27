@@ -1183,6 +1183,41 @@ class TestCudaUCCSD:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestTDDFT:
+    def test_selected_requires_current_restricted_solution(self):
+        unrestricted = TDDFT(UKS("STO-3G", 9, 7))
+        mf = RKS("STO-3G", "PBE")
+        td = TDDFT(mf)
+        for response, error in ((unrestricted, ValueError), (td, RuntimeError)):
+            with pytest.raises(error, match="RKS"):
+                response.cvs(1, 1)
+            with pytest.raises(error, match="RKS"):
+                response.rew(1, 0, 20)
+        mf.run(_h2o_pyscf_frame())
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            mf.run(object())
+        with pytest.raises(RuntimeError, match="RKS"):
+            td.cvs(1, 1)
+
+    def test_selected_core_matches_window_and_checks_dimension(self):
+        mf = RKS("STO-3G", "B3LYP", tol=1e-12)
+        mf.run(_h2o_pyscf_frame())
+        td = TDDFT(mf)
+        del mf
+        gc.collect()
+        for count in (0, 3):
+            with pytest.raises(ValueError, match="n_states"):
+                td.cvs(count, 1)
+        with pytest.raises(ValueError, match="no transitions"):
+            td.rew(1, 0, 0)
+        with pytest.raises(ValueError, match="n_core"):
+            td.cvs(1, 6)
+        core = td.cvs(n_states=2, n_core=1)
+        window = td.rew(n_states=2, min_ev=200, max_ev=800)
+        np.testing.assert_allclose(core.energy_ev, window.energy_ev, atol=1e-10, rtol=0)
+        np.testing.assert_allclose(
+            core.oscillator_strength, window.oscillator_strength, atol=1e-10, rtol=0
+        )
+
     def test_constructor_requires_ks(self):
         with pytest.raises(TypeError):
             TDDFT(RHF("STO-3G"))
