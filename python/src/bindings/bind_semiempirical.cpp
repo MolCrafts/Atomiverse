@@ -494,7 +494,9 @@ void bind_semiempirical(nb::module_& m) {
                 "clusters. False uses the HOAO diagonal. Closed shells ignore "
                 "this flag. Triplet TD and periodic spin require False.")
         .def_rw("scc_tol", &DFTB2::scc_tol,
-                "Convergence threshold on max|dq_out - dq_in| [e]. DFTB+'s "
+                "Tolerance on the largest absolute SCC input-output change [e] "
+                "in atomic charge or active spin (atomic for HOAO, per shell "
+                "for resolved spin). DFTB+'s "
                 "default SCCTolerance is 1e-5; this defaults tighter, at "
                 "1e-8. Exhausting max_scc raises RuntimeError rather than "
                 "returning an unconverged result.")
@@ -583,7 +585,9 @@ void bind_semiempirical(nb::module_& m) {
         .def("last_scc_iterations", &DFTB2::last_scc_iterations,
              "SCC iterations the last solve took.")
         .def("last_scc_residual", &DFTB2::last_scc_residual,
-             "SCC residual max|dq_out - dq_in| at exit [e].")
+             "Largest absolute SCC input-output change at exit [e] over atomic "
+             "charges and active spins (atomic for HOAO, per shell for "
+             "resolved spin).")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last solve, Voigt "
              "(xx, yy, zz, xy, xz, yz) [eV/A^3]. Zero when stress was not "

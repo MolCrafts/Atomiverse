@@ -162,7 +162,8 @@ class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
               public cpu::QmEngine {
   public:
-    /// @brief SCC residual tolerance on max |Δq| (and |Δm| when open shell) [e].
+    /// @brief SCC tolerance on the largest absolute input-output change [e]
+    /// in atomic charge or active spin (atomic for HOAO, per shell for resolved spin).
     double scc_tol = 1e-8;
     /// @brief Maximum SCC iterations (dimensionless). Exhausting it throws.
     int max_scc = 50;
@@ -396,6 +397,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param ctx Parent build context.
     void build(const BuildContext& ctx) override;
 
+    /// @brief Prepare the spin basis and attach the nested SCC stages.
+    /// @param rt Parent runtime with the molecular frame.
+    void build_on(Runtime& rt) override;
+
     /// @brief Release the SCC stages from the parent Runtime.
     /// @param ctx Parent destruction context.
     void destroy(const DestroyContext& ctx) override;
@@ -416,10 +421,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief `QmEngine` name token; same as `name()` (`"dftb2"`).
     std::string qm_engine_name() const override { return name(); }
     /// @brief Compile the private QM plan without a persistent Runtime mount.
-    /// @param qm_ctx Driver build context (unused by DFTB2).
-    void prepare(const BuildContext&) override {
-        cpu::Driver<ATV::scc::Phase>::build();
-    }
+    /// @param qm_ctx Build context with the molecular species.
+    void prepare(const BuildContext& qm_ctx) override;
     /// @brief `QmEngine` evaluate; forwards to `launch`.
     /// @param qm_ctx Driver launch context (non-owning `frame` + services).
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
@@ -454,8 +457,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Last DFTB+U Dudarev correction [eV] (0 when all `u_eff` are 0).
     double last_e_u() const { return e_u_; }
 
-    /// @brief SCC residual max|Δq_out − Δq_in| at exit [e]; below `scc_tol`
-    ///        whenever `launch` returned (it throws otherwise).
+    /// @brief Largest absolute SCC input-output change at exit [e] over atomic
+    /// charges and active spins (atomic for HOAO, per shell for resolved spin).
     double last_scc_residual() const { return scc_residual_; }
 
     /// @brief SCC iterations the last solve took (dimensionless).

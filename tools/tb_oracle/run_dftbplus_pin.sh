@@ -27,6 +27,7 @@ fi
 rm -f detailed.out results.tag
 dftb+
 if [[ -f results.tag ]]; then
+  grep -Eq 'total_energy|mermin_energy|forces' results.tag
   cat results.tag
 fi
 if [[ -f detailed.out ]]; then
