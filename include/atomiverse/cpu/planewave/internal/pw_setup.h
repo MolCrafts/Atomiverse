@@ -133,6 +133,10 @@ void setup_kb_projectors(KBProjectors& out, const GVectorList& gv,
                          const NcPotentialData& upf,
                          const std::vector<Vec3>& pos_bohr, AccReal omega);
 
+/// Add nonuniform GTH atomic Fourier modes to the initial charge density.
+void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
+                           PWWorkspace& ws);
+
 /// @brief Assemble the complete SCF problem from a Frame: Ewald energy,
 ///        G-vectors, k-mesh, FFT grids, V_loc, KB projectors,
 ///        atomic wavefunctions and the initial density.

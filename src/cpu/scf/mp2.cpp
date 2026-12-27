@@ -72,13 +72,16 @@ void restore_pair_row(std::size_t n, const double* packed, double* ao) {
             ao[a * n + b] = ao[b * n + a] = *packed++;
 }
 
+} // namespace
+
+namespace internal {
 /// @brief Four-index AO→MO transform to chemist (p q | r s) with independent
 ///        coefficient blocks per index (OrbitalHessian::transform_block_ pattern).
-xt::xtensor<double, 4> ao2mo_mixed_(const xt::xtensor<double, 4>& eri_ao,
-                                    const xt::xtensor<double, 2>& C0,
-                                    const xt::xtensor<double, 2>& C1,
-                                    const xt::xtensor<double, 2>& C2,
-                                    const xt::xtensor<double, 2>& C3) {
+xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao,
+                                   const xt::xtensor<double, 2>& C0,
+                                   const xt::xtensor<double, 2>& C1,
+                                   const xt::xtensor<double, 2>& C2,
+                                   const xt::xtensor<double, 2>& C3) {
     const xt::xtensor<double, 2>* Cs[4] = {&C3, &C2, &C1, &C0};
     // Round 0 reads eri_ao directly and writes a fresh work tensor; later
     // rounds iterate on `cur`. Dropping the old `cur = eri_ao` entry copy
@@ -96,6 +99,9 @@ xt::xtensor<double, 4> ao2mo_mixed_(const xt::xtensor<double, 4>& eri_ao,
     return cur; // (C0, C1, C2, C3) → (i, a, j, b) when C0=CoL, C1=CvL, …
 }
 
+} // namespace internal
+
+namespace {
 /// @brief Same-spin UMP2 channel: ¼ Σ | (ia|jb) − (ib|ja) |² / Δ.
 double same_spin_corr_(const xt::xtensor<double, 4>& ovov,
                        const xt::xtensor<double, 1>& eps, int n_occ,
@@ -452,7 +458,7 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
         xt::xtensor<double, 2> Cv =
             xt::view(Ca, xt::all(), xt::range(n_occ_a, n_mo_a));
         const xt::xtensor<double, 4> ovov =
-            ao2mo_mixed_(ints.ERI, Co, Cv, Co, Cv);
+            internal::ao2mo_block(ints.ERI, Co, Cv, Co, Cv);
         e_ss += same_spin_corr_(ovov, eps_a, n_occ_a, n_vir_a);
     }
     if (n_occ_b >= 2 && n_vir_b >= 2) {
@@ -461,7 +467,7 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
         xt::xtensor<double, 2> Cv =
             xt::view(Cb, xt::all(), xt::range(n_occ_b, n_mo_b));
         const xt::xtensor<double, 4> ovov =
-            ao2mo_mixed_(ints.ERI, Co, Cv, Co, Cv);
+            internal::ao2mo_block(ints.ERI, Co, Cv, Co, Cv);
         e_ss += same_spin_corr_(ovov, eps_b, n_occ_b, n_vir_b);
     }
 
@@ -476,7 +482,7 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
         xt::xtensor<double, 2> Cvb =
             xt::view(Cb, xt::all(), xt::range(n_occ_b, n_mo_b));
         const xt::xtensor<double, 4> ovov_ab =
-            ao2mo_mixed_(ints.ERI, Coa, Cva, Cob, Cvb);
+            internal::ao2mo_block(ints.ERI, Coa, Cva, Cob, Cvb);
         for (int i = 0; i < n_occ_a; ++i) {
             for (int j = 0; j < n_occ_b; ++j) {
                 for (int a = 0; a < n_vir_a; ++a) {

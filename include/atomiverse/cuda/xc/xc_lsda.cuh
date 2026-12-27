@@ -3,6 +3,7 @@
 ///        device kernel mirroring `cpu::pw::internal::XCBuilder::step(ws,
 ///        XCType::LSDA)`'s per-point XC evaluation.
 #pragma once
+#include "atomiverse/cpu/xc/xc_functional.h"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
@@ -36,17 +37,18 @@ void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
 
 namespace internal {
 // Same units as xc_lsda_grid, with XCBuilder's 1e-12 vacuum cutoff.
-void xc_lsda_pw_grid(const double* rho, double* v, double* eps, int nr,
-                     cudaStream_t stream = nullptr);
+void xc_lsda_pw_grid(cpu::xc::XCType type, const double* rho, double* v,
+                     double* eps, int nr, cudaStream_t stream = nullptr);
 } // namespace internal
 
 /// @brief Collinear LSDA XC on spin densities ρ_α(r), ρ_β(r).
 ///
 /// Mirrors `XCBuilder::step_spin`: for a nonpositive channel use the tangent
-/// of the Slater/VWN5 energy at zero, including its majority derivative.
+/// of the selected local energy at zero, including its majority derivative.
 /// Both potentials differentiate the signed densities. The energy denominator
 /// is D = max(ρ_α, 0) + max(ρ_β, 0); D < 1e-12 gives zero outputs.
 ///
+/// @param type Slater with VWN5 (LSDA) or PZ81.
 /// @param d_rho_a  Real-space α density, nr reals [electrons/Bohr³].
 /// @param d_rho_b  Real-space β density, nr reals [electrons/Bohr³].
 /// @param d_vxc_a  Output V_xc^α(r), nr reals [Hartree].
@@ -54,9 +56,9 @@ void xc_lsda_pw_grid(const double* rho, double* v, double* eps, int nr,
 /// @param d_exc_r  Output ε_xc(r) per electron, nr reals [Hartree].
 /// @param nr       Number of real-space grid points.
 /// @param stream   CUDA stream (default stream if null).
-void xc_lsda_spin_grid(const double* d_rho_a, const double* d_rho_b,
-                       double* d_vxc_a, double* d_vxc_b, double* d_exc_r,
-                       int nr, cudaStream_t stream = nullptr);
+void xc_lsda_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
+                       const double* d_rho_b, double* d_vxc_a, double* d_vxc_b,
+                       double* d_exc_r, int nr, cudaStream_t stream = nullptr);
 
 /// @brief Stage-1 partial count of the `xc_energy` reduction — the required
 ///        length (in doubles) of the caller-owned scratch buffer.
