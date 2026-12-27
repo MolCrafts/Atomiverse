@@ -244,8 +244,13 @@ type 7 atom with charge +0.25 e. The 1025-atom work is exactly
 256 × (−0.5625) − 0.1875 = −144.1875 eV. All terms and partial sums are
 exact binary fractions, so check all three energy outputs for equality.
 
-Reproduce the grouped rational pins with
-`python tools/metalwalls_oracle/pin_charging_work.py`.
+The literature deck evaluates equation (6) with exact rational inputs.
+From the repository root, pipe its records into the pin parser.
+
+```sh
+python tools/metalwalls_oracle/inputs/literature/charging_work.py |
+  python tools/metalwalls_oracle/pin_charging_work.py
+```
 
 ```text
 MetalWalls JOSS 5, 2373 (2020), eq. 6 plate eV -0.4

@@ -1,16 +1,17 @@
-"""MetalWalls JOSS 5, 2373 (2020), equation 6, fixed group totals in e and volts."""
+"""Validate and format the charging-work literature deck's printed records."""
 
-from fractions import Fraction as F
+import json
+import math
+import sys
 
-cases = {
-    "plate": [(F(2, 5), F(1, 2)), (-F(2, 5), -F(1, 2))],
-    "reversed": [(F(2, 5), -F(1, 2)), (-F(2, 5), F(1, 2))],
-    "neutral_shift_2V": [(F(2, 5), F(5, 2)), (-F(2, 5), F(3, 2))],
-    "mixed": [(F(1, 4), F(3, 4)), (-F(1, 2), -F(1, 4))],
-    "mixed_shift_2V": [(F(1, 4), F(11, 4)), (-F(1, 2), F(7, 4))],
-    "unlisted": [],
-    "three_groups_types_7_2_11": [(F(1, 4), F(3, 4)), (-F(1, 2), -F(1, 4)), (F(1, 8), F(2))],
-}
-for name, terms in cases.items():
-    work = -sum((q * v for q, v in terms), F(0))
-    print("MetalWalls JOSS 5, 2373 (2020), eq. 6", name, "eV", float(work))
+seen = set()
+for line in sys.stdin:
+    row = json.loads(line)
+    name = row["name"]
+    work = row["work_eV"]
+    if not isinstance(name, str) or not name or name in seen or not math.isfinite(work):
+        raise ValueError(row)
+    seen.add(name)
+    print("MetalWalls JOSS 5, 2373 (2020), eq. 6", name, "eV", work)
+if not seen:
+    raise ValueError("No charging-work records")
