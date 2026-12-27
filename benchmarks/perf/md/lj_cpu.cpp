@@ -44,6 +44,7 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "snapshot.h"
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/potentials/eam.h"
 #include "atomiverse/cpu/potentials/sw.h"
@@ -209,20 +210,6 @@ void write_data(std::ostream& data, const cpu::Frame& frame, const Model& m,
              << frame.span(kAtom_vx)[i] * 1000 << ' '
              << frame.span(kAtom_vy)[i] * 1000 << ' '
              << frame.span(kAtom_vz)[i] * 1000 << '\n';
-}
-
-/// Owner rows only; compare.py joins the ranks by tag.
-void write_snapshot(std::ostream& out, const cpu::Frame& state) {
-    out << std::setprecision(17) << "# energy " << state.meta.get(kEnergy)
-        << "\nid,x,y,z,fx,fy,fz\n";
-    const auto tag = state.span(kAtom_tag);
-    const auto x = state.span(kAtom_x), y = state.span(kAtom_y),
-               z = state.span(kAtom_z);
-    const auto fx = state.span(kAtom_fx), fy = state.span(kAtom_fy),
-               fz = state.span(kAtom_fz);
-    for (int i = 0; i < state.nlocal(); ++i)
-        out << tag[i] << ',' << x[i] << ',' << y[i] << ',' << z[i] << ','
-            << fx[i] << ',' << fy[i] << ',' << fz[i] << '\n';
 }
 
 template <class D, class Phase>
