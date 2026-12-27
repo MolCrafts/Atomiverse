@@ -72,14 +72,29 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
         [tmp_path / name for name in native] + [nested / "libgvhf.dylib"])
 
 
-def test_guess_rows_compare_initial_energies_without_converged_state():
+def test_seed_result_preserves_metric_trace_in_normalized_coordinates():
+    metric = np.array([[4., 1.], [1., 1.]])
+    alpha = np.array([[0.25, 0.1], [0.1, 0.5]])
+    result = hf._seed_result((alpha, 2 * alpha), metric, {}, "6-31G")
+    assert result["metadata"]["resolved_settings"]["iterations"] == 0
+    np.testing.assert_allclose(result["observables"]["spin_electrons"], [1.7, 3.4])
+    np.testing.assert_allclose(result["observables"]["spin_density"][0], [[1., 0.2], [0.2, 0.5]])
+
+
+def test_guess_rows_compare_seeds_and_initial_energies_without_converged_state():
+    assert {r.task for r in GUESS.rows} == {"initial_density", "initial_energy"}
     assert {r.model["init_guess"] for r in GUESS.rows} == {"hcore", "minao"}
     for row in GUESS.rows:
         assert row.capability == "hf.guess"
-        assert row.task == "initial_energy"
         assert row.model["cartesian"] and row.model["max_cycle"] == 1
         assert row.model["damping"] == 0
-        assert checks(row)["energy_hartree"].atol == 1e-9
+        if row.task == "initial_density":
+            assert row.model["init_guess"] == "minao"
+            assert checks(row)["spin_density"].atol == 1e-9
+            assert checks(row)["spin_electrons"].atol == 1e-9
+        else:
+            assert row.task == "initial_energy"
+            assert checks(row)["energy_hartree"].atol == 1e-9
         assert row.reference == "pyscf.cpu"
         assert {p.id for p in row.participants} == {"atv.cpu", "pyscf.cpu"}
         if row.model["init_guess"] == "hcore":

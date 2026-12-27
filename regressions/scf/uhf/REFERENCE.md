@@ -56,7 +56,10 @@ fallback. The replay reads both spin matrices and the AO metric with
 `UHF.initial_density(frame, with_overlap=True)` and checks the entries
 and traces at the limits below. Passing `--force-hcore` must fail the
 MINAO seed comparison before the energy check.
-The live `guess` benchmark compares one native iteration with PySCF
+The `guess.631g.seed.minao` benchmark measures a cold start with no SCF
+iterations. Each participant returns both spin densities in unit-normalized
+AO coordinates and their projected electron counts.
+The initial-energy benchmark compares one native iteration with PySCF
 `max_cycle=0` on the same initial density. The Hcore row uses only polarized
 atoms to match the unmixed PySCF control. Neither is a converged solve.
 For Cartesian d and f components, PySCF retains nonunit diagonal

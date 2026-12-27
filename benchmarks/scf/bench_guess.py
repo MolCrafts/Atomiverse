@@ -1,4 +1,4 @@
-"""UHF energy before updating the initial MINAO or Hcore density."""
+"""UHF spin densities and energy before updating the initial MINAO or Hcore density."""
 
 from benchmarks.framework.specification import Check, Method, Row, System
 from benchmarks.scf.hf import participants
@@ -59,8 +59,8 @@ SPEC = Method(
         Row(
             id=f"guess.{suffix}.{guess}",
             capability="hf.guess",
-            label=f"UHF {basis} {guess} initial energy",
-            task="initial_energy",
+            label=f"UHF {basis} {guess} {task.replace('_', ' ')}",
+            task=task,
             model=dict(
                 method="UHF",
                 comparison_class="matched_accuracy",
@@ -79,11 +79,24 @@ SPEC = Method(
             systems=systems,
             reference="pyscf.cpu",
             participants=[
-                p
-                for p in participants("UHF", basis, "initial_energy", guess)
-                if p.backend == "cpu"
+                p for p in participants("UHF", basis, task, guess) if p.backend == "cpu"
             ],
             checks=[
+                Check(
+                    observable="spin_density",
+                    unit="dimensionless",
+                    atol=1e-9,
+                    justification="Both MINAO spin matrices in normalized Cartesian AO order.",
+                ),
+                Check(
+                    observable="spin_electrons",
+                    unit="e",
+                    atol=1e-9,
+                    justification="Trace of each projected spin density with its AO metric.",
+                ),
+            ]
+            if task == "initial_density"
+            else [
                 Check(
                     observable="energy_hartree",
                     unit="Ha",
@@ -92,11 +105,18 @@ SPEC = Method(
                 )
             ],
         )
-        for suffix, basis, guess, systems in [
-            ("631g", "6-31G", "minao", [*atoms, salt, cluster]),
+        for suffix, basis, guess, systems, task in [
+            ("631g", "6-31G", "minao", [*atoms, salt, cluster], "initial_energy"),
             # With equal spin populations the native Hcore start mixes orbitals.
-            ("631g", "6-31G", "hcore", [atom for atom in atoms if atom.spin]),
-            ("def2tzvppd", "def2-TZVPPD", "minao", [neon]),
+            (
+                "631g",
+                "6-31G",
+                "hcore",
+                [atom for atom in atoms if atom.spin],
+                "initial_energy",
+            ),
+            ("def2tzvppd", "def2-TZVPPD", "minao", [neon], "initial_energy"),
+            ("631g.seed", "6-31G", "minao", [*atoms, salt, cluster], "initial_density"),
         ]
     ],
 )

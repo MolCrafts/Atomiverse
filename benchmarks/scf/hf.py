@@ -238,6 +238,20 @@ def _selected_state(row, solver, total, coefficients, alpha, beta, *, converged,
     return observables, settings
 
 
+def _seed_result(spins, overlap, metadata, basis):
+    np = importlib.import_module("numpy")
+    # Compare in unit-normalized Cartesian coordinates, preserving Tr(P S).
+    scale = np.sqrt(np.diag(overlap))
+    density = np.asarray(spins)
+    normalized = density * np.outer(scale, scale)
+    traces = np.einsum("sij,ji->s", density, overlap)
+    if not np.isfinite(normalized).all() or not np.isfinite(traces).all():
+        raise ScientificFailure("Nonfinite UHF seed")
+    observed = dict(initial_guess="minao", iterations=0, basis=basis, nao=len(scale), breaksym=0)
+    return {"observables": {"spin_density": normalized.tolist(), "spin_electrons": traces.tolist()},
+            "metadata": {**metadata, "resolved_settings": observed}}
+
+
 def atv_adapter(row: Row, system: System, participant: Participant, threads: int):
     if not participant.available:
         raise CapabilityUnavailable(participant.unavailable_reason or "Declared native capability unavailable")
@@ -310,6 +324,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 solver.init_guess = row.model["init_guess"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
+            if row.task == "initial_density":
+                a, b, overlap = solver.initial_density(frame, with_overlap=True)
+                return _seed_result((a, b), overlap, meta, solver.basis)
             if correlation_method == "CCSD":
                 correlation = post_hf_cls(solver, **row.model["ccsd"])
                 result = correlation.run(frame)
@@ -547,11 +564,13 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             mf.chkfile = None
         try:
             dm0 = None
-            if row.task == "initial_energy":
+            if row.task in {"initial_energy", "initial_density"}:
                 mf.max_cycle = 0
                 mf.chkfile = None
                 dm0 = (mf.init_guess_by_1e(breaksym=0) if mf.init_guess == "1e"
                        else mf.init_guess_by_minao(breaksym=0))
+                if row.task == "initial_density":
+                    return _seed_result(dm0, mf.get_ovlp(), meta, mol.basis)
             if row.model["neel"]:
                 # Canonical localized Neel input, not an alternative GHF solver:
                 # one up moment per H AO, rotated by theta_mu=2*pi*mu/3.
