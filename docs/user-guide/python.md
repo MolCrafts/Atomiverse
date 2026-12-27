@@ -1306,7 +1306,7 @@ it if the energy rises. Omitting the keyword keeps Polak–Ribière⁺ with a
 strong Wolfe line search and a default trial step of 0.01.
 
 This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
-toward the other on the first step. To run the same example on a GPU,
+toward the other on the first step. To run the same exact check on a double-precision GPU build,
 change the driver to `av.Minimize(device="cuda", units="metal")`. Keep the
 same harmonic bond coefficients and pass `fixed_fletcher_reeves=True`.
 CUDA rejects the default CG line search.
