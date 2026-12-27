@@ -520,7 +520,7 @@ two-k-point Si₄ multigrid case exercises this path.
 
 ## Public Python RKS replay
 
-`python_rks.jsonl` records CP2K 2026.2 on the three archived H₂ decks
+`python_rks.jsonl` records CP2K 2026.2 on five archived H₂ decks
 (binary SHA256 `5b32a5171f6ca273d6fa7d8c47784edd9fa891104cde779b8440948ca01ee935`).
 The periodic adapter selects the final unstrained FORCE_EVAL QS energy
 (Ha), ordered atomic forces (Ha/Bohr) and signed numerical stress
@@ -538,9 +538,29 @@ The replay uses the periodic benchmark controls (DIIS depth 6, energy
 tolerance 1e−10 Ha, 100 iterations, EPS_DEFAULT 1e−10). CP2K uses Broyden
 mixing with six vectors, α = 0.5, EPS_SCF 1e−10 and 200 iterations.
 The gates above apply separately to the return values and Frame fields.
-Moving atom one by a full cell along each axis preserves the reference.
-A −0.4 Bohr x displacement must fail the energy and force gates before
-the original geometry is restored on the same solver.
+The PBEsol replay builds once and runs the original, translated, displaced
+and restored coordinates in sequence. The two extra inputs under
+`cp2k-inputs/` change only the first H position from (5.45, 5.15, 4.4)
+Bohr and use portable data filenames. The cell remains (12, 11, 10) Bohr,
+the second H stays at (6.55, 5.65, 4.8) Bohr and the single grid uses 80 Ry.
+
+| CP2K 2026.2 input | First H (Bohr) | Energy (Ha) | Forces in atom order (Ha/Bohr) | Diagonal stress (Ha/Bohr³) |
+| --- | --- | ---: | --- | --- |
+| `gpw-h2-rks-boundary-pbesol/input.inp` | (−6.55, −5.85, −5.6) | −1.158385101258298 | (0.201425730, −0.074758963, 0.274446139), (−0.178356757, 0.177075174, 0.195859758) | (1.76384035e−4, −1.26131461e−5, 5.08262756e−5) |
+| `gpw-h2-rks-moved-pbesol/input.inp` | (5.05, 5.15, 4.4) | −1.137567235413916 | (0.313114075, −0.0343871236, 0.331966512), (−0.296884004, 0.139058164, 0.167729308) | (−7.02192322e−5, −3.44181250e−5, 4.00434604e−5) |
+
+Each new record includes its input path and SHA256. The native moved row
+finishes restored, so only the Python oracle rows use the transformed decks.
+Each starts an independent Quickstep calculation (`qs_energies`,
+`scf_env_do_scf` and `qs_forces`). Compare each force component within
+5e−5 Ha/Bohr without subtracting the net grid force. All gates are absolute.
+The periodic image must pass both its own and the original pin. A missing
+image record fails even though the two energies coincide. The −0.4 Bohr x
+displacement must pass its own pin and fail both the original energy and
+maximum force-component gates. Substituting the original observations for
+the displaced ones therefore fails the positive check. Restoration must
+pass the original pin again. For revPBE and RPBE displacement remains a
+negative control only.
 
 CP2K 2026.2 `force_env_calc_num_pressure` in `src/force_env_methods.F`
 reconverges at fixed fractional coordinates for cell changes of ±0.001 Bohr.
@@ -550,7 +570,8 @@ energy samples at relative strains ±0.002 with the converged density matrix P
 and energy-weighted density W held fixed. The overlap term in E − Tr(W S)
 accounts for the moving basis. Stationarity removes the first-order orbital
 response. Only the diagonal is compared, at 5e−5 Ha/Bohr³ per component.
-PBEsol must also retain signs (+, −, +). Both the SCF snapshot and Frame
+PBEsol must also retain signs (+, −, +) except at the displaced geometry,
+where CP2K gives (−, −, +). Both the SCF snapshot and Frame
 energy must agree within 5e−6 Ha. The replay checks publication of σΩ,
 including zero shear, after overwriting the metadata with sentinels.
 
