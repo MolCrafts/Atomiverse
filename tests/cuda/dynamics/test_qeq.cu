@@ -74,6 +74,28 @@ TEST_F(QEq, RunMatchesCpuAcrossPeriodicTilesAndDenseFallback) {
     }
 }
 
+TEST_F(QEq, RunUsesNearestCartesianImageInSkewCell) {
+    auto h = Mat3::diagonal(4., 2., 4.);
+    h(0, 1) = 3.;
+    cpu::Frame pair(2);
+    pair.box = cpu::Box(h);
+    // Fractional (0.45,0.4,0) rounds to zero, but subtracting the
+    // second lattice vector puts the sites 1.2 apart, inside cutoff.
+    for (int i = 0; i < 2; ++i) {
+        pair.span(kAtom_type)[i] = i + 1;
+        pair.span(kAtom_x)[i] = 3. * i;
+        pair.span(kAtom_y)[i] = .8 * i;
+        pair.span(kAtom_z)[i] = 0;
+    }
+    cpu::md::QEq reference(2);
+    reference.set_type(1, 3, 10).set_type(2, 5, 14);
+    solver.set_type(1, 3, 10).set_type(2, 5, 14);
+    reference.run(pair, "lj");
+    solver.run(pair, "lj");
+    EXPECT_NEAR(solver.charges()[0], 2. / (24. - 2. / 1.2), 1e-12);
+    EXPECT_NEAR(solver.qeq_energy(), reference.qeq_energy(), 1e-12);
+}
+
 TEST_F(QEq, RunRejectsIndefiniteUnexcitedModeBeforePublishing) {
     cpu::Frame pair(2);
     for (int i = 0; i < 2; ++i) {

@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 
 import atomiverse as av
@@ -41,6 +42,9 @@ def pair_observables(xyz, types, charges, pin):
     md.set_neighbor(av.NeighborList(10, 2))
     md.set_integrator(av.VelocityVerlet(1e-7))
     md.set_evaluator(av.PairCoulCut(10, coulomb=K))
+    if device == "cuda":
+        # CUDA MD tallies the virial only for a pressure consumer.
+        md.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
     md.run(frame, 0)
     atoms = frame["atoms"]
     rows = np.argsort(atoms["tag"])

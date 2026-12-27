@@ -141,9 +141,14 @@ cluster search costs O(candidate pairs + N), each update O(N + M).
 
 For the dense path, including skew cells, a lower-triangle kernel and
 one cuSOLVER Cholesky factorization serve both right-hand sides. For skew
-cells the rounded fractional shift gives an initial image of length R.
-Every closer shift differs from the fractional displacement in component
-d by at most R times the norm of row d of the inverse cell. Enumerating
-these shifts recovers the nearest Cartesian image. Factorization failure
+cells the reduced QR basis from `cpu::internal::mic_reduce` has adjacent
+diagonals satisfying Rᵢᵢ² ≤ 2 Rᵢ₊₁,ᵢ₊₁². Backward rounding bounds the
+squared distance by a quarter of the sum of diagonal squares, at most
+7 R₂₂² / 4 (indices from zero). Thus the optimal z is at most one integer
+from the rounded z. With z fixed the same argument bounds the remaining
+squared distance by 3 R₁₁² / 4. Test the three nearest y choices for each
+z and round x exactly for each pair. This bounds work even for high shear.
+The force replay requests a pressure series to enable the CUDA MD virial.
+Factorization failure
 rejects an indefinite matrix even when both right-hand sides are orthogonal
 to its unstable mode. Only a checked solution replaces the Frame charges.

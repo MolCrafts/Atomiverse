@@ -107,11 +107,11 @@ if __name__ == "__main__":
     for _ in range(5):
         elapsed, q, iterations, energy = population("cpu")
         reference_time, reference, matvecs = oracle()
-        for name, seconds, population, counts in [
+        for name, seconds, charges, counts in [
             ("cpu", elapsed, q, dict(pcg_iterations=iterations, energy=energy)),
             ("LAMMPS 20250722", reference_time, reference, dict(mean_matvecs=matvecs)),
         ]:
-            net = population.sum()
+            net = charges.sum()
             print(
                 json.dumps(
                     dict(
@@ -119,7 +119,7 @@ if __name__ == "__main__":
                         n=N,
                         t_s=seconds,
                         net=net,
-                        residual=residual(population),
+                        residual=residual(charges),
                         **counts,
                     ),
                     allow_nan=False,

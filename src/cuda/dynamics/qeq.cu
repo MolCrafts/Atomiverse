@@ -9,6 +9,7 @@
 
 #ifndef ATV_GPU_HIP
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/minimum_image.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include <cub/device/device_scan.cuh>
@@ -309,56 +310,50 @@ struct Geometry {
     const double *x, *y, *z;
     Box box;
     double scale, rc2, k;
+    // Orthogonal rotations preserve length. For a skew box use the same
+    // size-reduced QR basis as cpu::Box. Each successive R diagonal is
+    // at least 1/sqrt(2) times the preceding one. Nearest-plane rounding
+    // thus gives radius <= sqrt(7)/2 times R22, and for fixed z the
+    // remaining radius <= sqrt(3)/2 times R11. Only adjacent integers
+    // can improve either choice. For fixed y,z just round x.
+    double q[9]{}, r[9]{};
+    __device__ void skew_image(double* a) const {
+        double t[3];
+        for (int i = 0; i < 3; ++i)
+            t[i] = q[i] * a[0] + q[i + 3] * a[1] + q[i + 6] * a[2];
+        double best = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+        for (int j = -1; j <= 1; ++j) {
+            double z = nearbyint(t[2] / r[8]) + j;
+            double w = t[2] - r[8] * z;
+            double b = t[1] - r[5] * z;
+            for (int l = -1; l <= 1; ++l) {
+                double y = nearbyint(b / r[4]) + l;
+                double v = b - r[4] * y;
+                double u = t[0] - r[2] * z - r[1] * y;
+                u -= r[0] * nearbyint(u / r[0]);
+                double d = u * u + v * v + w * w;
+                if (d < best) {
+                    best = d;
+                    a[0] = u;
+                    a[1] = v;
+                    a[2] = w;
+                }
+            }
+        }
+    }
+    template <bool fully_periodic_ortho>
     __device__ double weight(int i, int j, int* failure) const {
         double a[3] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
-        if (box.ortho) {
+        if (fully_periodic_ortho
+            || (box.ortho && box.periodic[0] && box.periodic[1]
+                && box.periodic[2]))
+            box.min_image(a[0], a[1], a[2]);
+        else if (box.ortho) {
             for (int d = 0; d < 3; ++d)
                 if (box.periodic[d])
-                    a[d] -= box.cell[4 * d] * nearbyint(a[d] * box.inv_l[d]);
-        } else {
-            // A closer lattice shift differs from the fractional displacement
-            // by at most the current distance times each inverse row norm.
-            double best = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
-            double s[3], center[3], bound[3];
-            for (int d = 0; d < 3; ++d) {
-                const double* r = box.inv_cell + 3 * d;
-                s[d] = r[0] * a[0] + r[1] * a[1] + r[2] * a[2];
-                center[d] = nearbyint(s[d]);
-                bound[d] = sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
-            }
-            double seed[3];
-            for (int d = 0; d < 3; ++d) {
-                const double* h = box.cell + 3 * d;
-                seed[d] = a[d] - h[0] * center[0] - h[1] * center[1]
-                          - h[2] * center[2];
-            }
-            double radius =
-                sqrt(seed[0] * seed[0] + seed[1] * seed[1] + seed[2] * seed[2]);
-            int span[3];
-            for (int d = 0; d < 3; ++d) {
-                double reach = radius * bound[d] + fabs(s[d] - center[d]);
-                if (!(reach < INT_MAX)) {
-                    atomicExch(failure, 1);
-                    return 0;
-                }
-                span[d] = int(reach + 1e-10);
-            }
-            for (int u = -span[0]; u <= span[0]; ++u)
-                for (int v = -span[1]; v <= span[1]; ++v)
-                    for (int w = -span[2]; w <= span[2]; ++w) {
-                        double b[3];
-                        for (int d = 0; d < 3; ++d) {
-                            const double* h = box.cell + 3 * d;
-                            b[d] = seed[d] - h[0] * u - h[1] * v - h[2] * w;
-                        }
-                        double r = b[0] * b[0] + b[1] * b[1] + b[2] * b[2];
-                        if (r < best) {
-                            best = r;
-                            for (int d = 0; d < 3; ++d)
-                                a[d] = b[d];
-                        }
-                    }
-        }
+                    a[d] -= box.cell[4 * d] * nearbyint(a[d] / box.cell[4 * d]);
+        } else
+            skew_image(a);
         for (double& v : a)
             v *= scale;
         double r2 = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
@@ -408,7 +403,7 @@ __global__ void compact(Geometry g, PairList list, Work w, Edges edges,
     double sum = 0;
     for (int e = list.cl_row_ptr[ci]; e < list.cl_row_ptr[ci + 1]; ++e) {
         int j = list.cl_orig_index[list.cl_col_idx[e] * 32 + lane];
-        double h = (j < 0 || j == i) ? 0 : g.weight(i, j, &w.c->failed);
+        double h = (j < 0 || j == i) ? 0 : g.weight<true>(i, j, &w.c->failed);
         unsigned mask = group.ballot(h != 0);
         if constexpr (fill) {
             if (h != 0) {
@@ -463,7 +458,7 @@ __global__ void assemble(Work w, Geometry g, double* matrix, double* rhs) {
     if (i >= w.n || j > i)
         return;
     matrix[size_t(j) * w.n + i] =
-        i == j ? w.coeff[i][1] : g.weight(i, j, &w.c->failed);
+        i == j ? w.coeff[i][1] : g.weight<false>(i, j, &w.c->failed);
     if (i == j) {
         rhs[i] = -w.coeff[i][0];
         rhs[i + w.n] = -1;
@@ -592,6 +587,12 @@ void QEq::run(cpu::Frame& frame, std::string_view style) {
                       length.scale(),
                       cutoff * cutoff,
                       k};
+    if (!box.ortho) {
+        cpu::internal::MicMatrix q, r;
+        cpu::internal::mic_reduce(frame.box.cell(), q, r);
+        std::copy(q.begin(), q.end(), geometry.q);
+        std::copy(r.begin(), r.end(), geometry.r);
+    }
     thrust::device_vector<Vec> scratch(grid_size(blocks));
     auto reduce = [&](Stage stage, cudaStream_t stream = nullptr) {
         Work current = w;
