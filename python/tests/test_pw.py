@@ -37,6 +37,7 @@ _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
 
 if _HAS_PW:
     from atomiverse.pw import D2, TS, PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
+    from atomiverse.pw import PeriodicWannier, PeriodicWannierResult
 
 
 # ── Fixture geometry / settings (regressions/pw/rks) ──────
@@ -1119,3 +1120,55 @@ class TestBerryPolarization:
         method.smearing = "gaussian"
         with pytest.raises(ValueError, match="smearing"):
             berry.compute(method, _si2_frame(0.))
+
+
+@pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
+class TestPeriodicWannier:
+    def test_parameters_and_cartesian_trials(self):
+        mlwf = PeriodicWannier()
+        assert (mlwf.k_mesh, mlwf.max_iter, mlwf.tol, mlwf.step) == (2, 200, 1e-8, 0.5)
+        assert mlwf.use_projection and mlwf.proj_alpha_ang == 1.0
+        assert mlwf.trial_centers == []
+        trials = [[0.4, -0.3, 0.2], [-1.5, 0., 1.]]
+        mlwf.trial_centers = trials
+        mlwf.k_mesh, mlwf.max_iter, mlwf.tol, mlwf.step = 3, 15, 1e-7, 0.15
+        mlwf.use_projection, mlwf.proj_alpha_ang = False, 0.8
+        assert (mlwf.k_mesh, mlwf.max_iter, mlwf.tol, mlwf.step) == (3, 15, 1e-7, 0.15)
+        assert not mlwf.use_projection and mlwf.proj_alpha_ang == 0.8
+        np.testing.assert_array_equal(mlwf.trial_centers, trials)
+
+    def test_compute_preserves_frame_and_owns_read_only_results(self):
+        frame = _si2_frame(0.)
+        frame.meta["energy"] = 42.
+        before = np.asarray(frame["atoms"]["x"]).copy()
+        mlwf = PeriodicWannier()
+        mlwf.max_iter = 0
+        result = mlwf.compute(_si2_method("LSDA"), frame)
+        assert frame.meta["energy"] == 42.
+        np.testing.assert_array_equal(frame["atoms"]["x"], before)
+        del mlwf, frame
+        assert isinstance(result, PeriodicWannierResult)
+        assert result.n_wann == 4 and result.iterations == 0
+        assert np.shape(result.centers) == (4, 3)
+        assert len(result.spreads) == 4
+        for name in ("centers", "spreads", "total_spread", "total_spread_initial",
+                     "iterations", "converged", "scf_converged", "energy_ry", "n_wann"):
+            with pytest.raises(AttributeError):
+                setattr(result, name, getattr(result, name))
+
+    def test_compute_rejects_invalid_inputs(self):
+        method, frame = _si2_method(), _si2_frame(0.)
+        mlwf = PeriodicWannier()
+        with pytest.raises(RuntimeError, match="periodic cell"):
+            mlwf.compute(method, _si2_frame(0., with_box=False))
+        method.spin_polarized = True
+        with pytest.raises(ValueError, match="spin_polarized=False"):
+            mlwf.compute(method, frame)
+        method.spin_polarized = False
+        method.smearing = "gaussian"
+        with pytest.raises(ValueError, match="smearing"):
+            mlwf.compute(method, frame)
+        method.smearing = "none"
+        mlwf.k_mesh = 0
+        with pytest.raises(ValueError, match="k_mesh"):
+            mlwf.compute(method, frame)
