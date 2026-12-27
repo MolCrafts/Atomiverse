@@ -286,22 +286,22 @@ if hasattr(_cpp, "_CudaMinimize"):
 if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
 
     @pytest.mark.parametrize("method", ["AM1", "RM1", "MNDO", "PM3"])
-    @pytest.mark.parametrize("cg_first", [True, False])
-    def test_cuda_cg_rejects_electronic_evaluators(method, cg_first) -> None:
+    @pytest.mark.parametrize("optimizer_first", [True, False])
+    @pytest.mark.parametrize("optimizer", [av.CG(fixed_fletcher_reeves=True), av.FIRE()])
+    def test_cuda_rejects_electronic_evaluators(method, optimizer_first, optimizer) -> None:
         from atomiverse.minimizer import SteepestDescent
 
         opt = Minimize(device="cuda")
-        cg = av.CG(fixed_fletcher_reeves=True)
         electronic = getattr(av, method)(device="cuda")
-        if cg_first:
-            opt.set_optimizer(cg)
-            with pytest.raises(ValueError, match="CUDA CG requires harmonic"):
+        if optimizer_first:
+            opt.set_optimizer(optimizer)
+            with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):
                 opt.set_evaluator(electronic)
             opt.set_evaluator(BondHarmonic([0.25], [8.0]))
         else:
             opt.set_evaluator(electronic)
-            with pytest.raises(ValueError, match="CUDA CG requires harmonic"):
-                opt.set_optimizer(cg)
+            with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):
+                opt.set_optimizer(optimizer)
             opt.set_optimizer(SteepestDescent())
         opt.build()
 

@@ -638,6 +638,49 @@ def test_fci_leaves_reference_energy_on_frame(fci_classes):
     assert frame.meta["energy"] == pytest.approx(rhf.energy() * 27.211386245988, abs=1e-8)
 
 
+@pytest.mark.parametrize(
+    "name,args",
+    [
+        ("FCI", ()),
+        ("CASCI", (2, 2)),
+        ("CASSCF", ()),
+        ("CC2", ()),
+        ("NEVPT2", (2, 2)),
+        ("MP2Hessian", ()),
+        ("SelectedCI", ()),
+        ("CCSD", ()),
+        ("MP2", ()),
+        ("MP3", ()),
+        ("RTTDHF", ()),
+    ],
+)
+@pytest.mark.parametrize("prior", ["fresh", "water", "water_with_populations"])
+def test_mulliken_tracks_rhf_reference(name, args, prior):
+    rhf = scf.RHF("STO-3G")
+    if prior != "fresh":
+        rhf.run(water_frame())
+    if prior == "water_with_populations":
+        assert rhf.mulliken()[0].shape == (3,)
+
+    if name == "CASSCF":
+        method = scf.CASSCF(rhf, 2, 2)
+    elif name == "MP2Hessian":
+        method = scf.MP2Hessian(scf.MP2(rhf))
+    elif name == "RTTDHF":
+        method = scf.RTTDHF(rhf, 0.01, 1, [0, 0, 0])
+    else:
+        method = getattr(scf, name)(rhf)
+    method.run(h2_frame(), *args)
+    assert rhf.converged()
+    charges, spins = rhf.mulliken()
+    np.testing.assert_allclose(charges, np.zeros(2), atol=1e-12)
+    np.testing.assert_array_equal(spins, np.zeros(2))
+    with pytest.raises(RuntimeError, match="molpy.Frame"):
+        method.run(object(), *args)
+    with pytest.raises(RuntimeError, match="converged"):
+        rhf.mulliken()
+
+
 def test_cpu_fci_requires_closed_shell_rhf():
     with pytest.raises(TypeError):
         scf.FCI(scf.UHF("STO-3G", n_alpha=1, n_beta=1))

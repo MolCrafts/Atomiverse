@@ -402,6 +402,7 @@ void Bands::set_diamond_path(int n_seg) {
 }
 
 BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
+    internal::require_secondary_scf(method);
     if (units::needs_conversion(frame, "electronic")) {
         const auto native = units::convert(frame, "electronic");
         return compute(method, native);
@@ -529,6 +530,7 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
 }
 
 DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
+    internal::require_secondary_scf(method);
     if (units::needs_conversion(frame, "electronic")) {
         const auto native = units::convert(frame, "electronic");
         return compute(method, native);

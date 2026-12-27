@@ -58,6 +58,12 @@ MPI_Datatype mpi_real_type() {
 
 } // namespace
 
+void require_secondary_scf(const PW& method) {
+    if (std::holds_alternative<ATV::pw::TS>(method.dispersion))
+        throw std::invalid_argument(
+            "PW TS supports only ground-state PW solves");
+}
+
 PW copy_pw_params(const PW& m) {
     // Share immutable potential physics; never share electronic solve state.
     PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion, m.qe_pw92);
@@ -82,6 +88,7 @@ PWResult run_scf_fixed_occ(const cpu::Frame& frame, const PW& method,
                            PoissonSolver& poisson, XCBuilder& xc,
                            VeffBuilder& veff, DensityBuilder& density,
                            DavidsonSolver& davidson, const char* tag) {
+    require_secondary_scf(method);
     PWResult result{};
     const auto layout = mpi_layout();
 
@@ -160,6 +167,7 @@ PWResult run_scf_smear_restricted(const cpu::Frame& frame, const PW& method,
                                   VeffBuilder& veff, DensityBuilder& density,
                                   DavidsonSolver& davidson, int n_bands,
                                   const char* tag) {
+    require_secondary_scf(method);
     if (method.smearing == ATV::electronic::Smearing::none)
         throw std::invalid_argument(
             "run_scf_smear_restricted: method.smearing must be set");

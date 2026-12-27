@@ -116,6 +116,7 @@
 #endif
 #ifdef ATV_HAS_MINIMIZER
 #include "atomiverse/cuda/minimize/cg.cuh"
+#include "atomiverse/cuda/minimize/fire.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/minimize/sd.cuh"
 #include "atomiverse/cuda/potentials/bond_harmonic.cuh"
@@ -193,7 +194,7 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls) {
         [](Handle& self, Method& method) {
             self.require_configurable();
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
-                self.require_compatible(self.has_cg);
+                self.require_compatible(self.harmonic_only);
             self.driver.set_evaluator_ref(method);
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_electronic = true;
@@ -663,13 +664,14 @@ void bind_cuda_nemd(nb::module_& m) {
 #ifdef ATV_HAS_MINIMIZER
 struct CudaMinimizeHandle {
     cuda::minimizer::Minimize driver;
-    bool has_cg = false;
+    bool harmonic_only = false;
     bool has_electronic = false;
 
     // Nested electronic forces cannot predicate work after device convergence.
     static void require_compatible(bool conflict) {
         if (conflict)
-            throw nb::value_error("CUDA CG requires harmonic bonds only. Use "
+            throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
+                                  "only. Use "
                                   "SteepestDescent for electronic evaluators.");
     }
     bool ran = false;
@@ -681,13 +683,13 @@ struct CudaMinimizeHandle {
     cpu::task::TaskResult run(nb::object obj, BigInt steps) {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
-        // CUDA CG accepts only harmonic bonds, which never read 1-2,
+        // CUDA CG and FIRE accept only harmonic bonds, which never read 1-2,
         // 1-3 or 1-4 exclusion shells.
         using cpu::internal::SpecialList;
         auto work = cpu::internal::materialize(
             *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
             {}, cpu::internal::FixedAtoms::reject,
-            has_cg ? SpecialList::omit : SpecialList::build);
+            harmonic_only ? SpecialList::omit : SpecialList::build);
         BigInt iterations;
         {
             nb::gil_scoped_release release;
@@ -703,6 +705,10 @@ struct CudaMinimizeHandle {
 
 void bind_cuda(nb::module_& m) {
     namespace cuda = ATV::cuda;
+    m.attr("_cuda_precision") =
+        cuda::kPrecisionMode == cuda::PrecisionMode::Double  ? "double"
+        : cuda::kPrecisionMode == cuda::PrecisionMode::Mixed ? "mixed"
+                                                             : "single";
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
@@ -1186,6 +1192,24 @@ void bind_cuda(nb::module_& m) {
             nb::arg("optimizer"), nb::keep_alive<1, 2>())
         .def(
             "set_optimizer",
+            [](CudaMinimizeHandle& self, const cpu::task::FIREParams& p) {
+                self.require_configurable();
+                self.require_compatible(self.has_electronic);
+                cuda::minimizer::FIRE fire;
+                fire.dt0 = p.dt0;
+                fire.dt_max = p.dt_max;
+                fire.n_min = p.n_min;
+                fire.f_inc = p.f_inc;
+                fire.f_dec = p.f_dec;
+                fire.alpha0 = p.alpha0;
+                fire.f_alpha = p.f_alpha;
+                fire.max_step = p.max_step;
+                self.driver.set_optimizer(std::move(fire));
+                self.harmonic_only = true;
+            },
+            nb::arg("optimizer"))
+        .def(
+            "set_optimizer",
             [](CudaMinimizeHandle& self, const ATV::python::PythonCG& p) {
                 self.require_configurable();
                 if (!p.fixed_fletcher_reeves)
@@ -1196,7 +1220,7 @@ void bind_cuda(nb::module_& m) {
                 self.driver.set_optimizer(cuda::minimizer::CG{
                     p.params.alpha0,
                     ATV::minimizer::CGFormula::FletcherReeves});
-                self.has_cg = true;
+                self.harmonic_only = true;
             },
             nb::arg("optimizer"))
         .def(

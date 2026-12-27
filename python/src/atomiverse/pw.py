@@ -1,4 +1,4 @@
-"""CPU plane-wave DFT with immutable norm-conserving potentials.
+"""Periodic plane-wave DFT with immutable norm-conserving potentials.
 
 Compute forces and stress for a periodic silicon pair at Gamma::
 
@@ -53,12 +53,21 @@ To include periodic Grimme D2 with PBE on the same frame::
     pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2, dispersion=D2())
     result = pw.run(frame)
 
+CudaPW requires CUDA 12.4+, ``k_mesh=1`` and positive ``max_iter``. Set
+``smearing="fermi_dirac"`` before solving. Fixed occupations require
+``spin_polarized=True`` and exclude TS. CUDA TS is standalone only.
+
+Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
+Fermi–Dirac smearing and UPF atomic densities (H through Ar). PWResult
+includes the explicit correction in ``ts_energy_ha``, site volumes in Bohr³
+in ``ts_volumes`` and dimensionless effective/free ratios in ``ts_ratios``.
+
 Omit ``dispersion`` for no correction. ``D2(scale=0.75, cutoff_bohr=200)``
 uses PBE's s6 and the inclusive image cutoff in Bohr. Optional ``elements``
 maps atomic numbers to (C6 in Ry Bohr⁶, radius in Bohr) overrides.
 
 ``UpfPseudopotential(path)`` reads a scalar NC UPF once and checks its element,
-valence and physical channels. Both providers use the same CPU PW operators.
+valence and physical channels. Both providers use the same PW operators.
 Supply one provider for each atomic number in the frame. Provider order is
 independent of atom order.
 Scalar XML UPFs support nonlinear core correction when core_correction is true
@@ -80,6 +89,7 @@ from __future__ import annotations
 from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "pw")
 D2 = _cpp.D2
+TS = _cpp.TS
 DfptPhonon = _cpp.DfptPhonon
 DfptPhononResult = _cpp.DfptPhononResult
 PW = _cpp.PW
@@ -95,7 +105,10 @@ Dos = _cpp.Dos
 DosResult = _cpp.DosResult
 __all__ = [
     "Bands", "BandsResult", "Dos", "DosResult",
-    "D2", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
+    "D2", "TS", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
     "BerryPolarization", "BerryPolarizationResult",
     "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
 ]
+if hasattr(_cpp, "CudaPW"):
+    CudaPW = _cpp.CudaPW
+    __all__.append("CudaPW")

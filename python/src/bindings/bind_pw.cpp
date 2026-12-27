@@ -1,5 +1,5 @@
 /// @file python/bind_pw.cpp
-/// @brief Plane-wave DFT bindings backed directly by cpu::pw::PW.
+/// @brief Plane-wave DFT bindings for the native PW methods.
 ///
 /// **Plane-wave DFT** solves the Kohn-Sham equations of density-functional
 /// theory — the one-electron eigenvalue problem whose orbitals reproduce the
@@ -59,6 +59,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -70,6 +71,10 @@
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/device/compat/cuda_runtime.h"
+#include "atomiverse/cuda/planewave/pw_solver.cuh"
+#endif
 
 namespace {
 
@@ -151,6 +156,28 @@ ATV::cpu::Frame periodic_frame(const molrs::FrameRef& src) {
     return work;
 }
 
+// Python always uses the built-in plan. Check the mutable filling at
+// each solve so a later knob change cannot select host-stepped SCF.
+template <class Method>
+void validate_execution(const Method& solver) {
+#ifdef ATV_HAS_CUDA
+    if constexpr (std::is_same_v<Method, ATV::cuda::pw::PW>) {
+#if defined(ATV_GPU_HIP) || CUDART_VERSION < 12040
+        throw std::invalid_argument("CudaPW requires CUDA 12.4 or later");
+#else
+        if (solver.k_mesh != 1 || solver.max_iter <= 0
+            || (solver.smearing != Smearing::fermi_dirac
+                && !(solver.spin_polarized
+                     && solver.smearing == Smearing::none)))
+            throw std::invalid_argument(
+                "CudaPW requires resident SCF: use k_mesh=1, max_iter > 0 "
+                "and smearing='fermi_dirac' or fixed spin occupations "
+                "(spin_polarized=True, smearing='none').");
+#endif
+    }
+#endif
+}
+
 /// @brief Run one plane-wave SCF, take the analytic ionic forces, and write
 ///        both back to the borrowed molpy.Frame.
 ///
@@ -170,7 +197,9 @@ ATV::cpu::Frame periodic_frame(const molrs::FrameRef& src) {
 ///         `PW::forces`: odd valence-electron count on the
 ///         restricted fixed-occupation path, incompatible multiplicity
 ///         parity, empty frame.
-ForceArray pw_forces(PW& solver, nb::object frame_obj) {
+template <class Method>
+ForceArray pw_forces(Method& solver, nb::object frame_obj) {
+    validate_execution(solver);
     auto fref = borrow_molpy_frame(frame_obj);
     ATV::cpu::Frame work = periodic_frame(*fref);
     std::vector<double> flat;
@@ -206,7 +235,9 @@ ForceArray pw_forces(PW& solver, nb::object frame_obj) {
 /// @throws std::invalid_argument (Python `ValueError`) from `PW::stress`:
 ///         odd valence-electron count on the restricted fixed-occupation
 ///         path, incompatible multiplicity parity, empty frame.
-VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
+template <class Method>
+VectorArray pw_cell_stress(Method& solver, nb::object frame_obj) {
+    validate_execution(solver);
     auto fref = borrow_molpy_frame(frame_obj);
     ATV::cpu::Frame work = periodic_frame(*fref);
     std::array<double, 6> stress{};
@@ -226,6 +257,250 @@ auto compute_spectrum(const Spectrum& self, const ATV::cpu::pw::PW& method,
     auto work = periodic_frame(*ref);
     nb::gil_scoped_release release;
     return self.compute(method, work);
+}
+
+template <class PW>
+void bind_method(nb::module_& m, const char* name) {
+    using ATV::electronic::NormConservingPotential;
+    using ATV::pw::D2;
+    using Potentials =
+        std::vector<std::shared_ptr<const NormConservingPotential>>;
+    constexpr bool cpu = std::is_same_v<PW, ATV::cpu::pw::PW>;
+    constexpr auto scope = cpu ? XCScope::CpuPw : XCScope::Shared;
+    nb::class_<PW> method(
+        m, name,
+        "Plane-wave density-functional theory (DFT) for a periodic cell: the "
+        "Kohn-Sham orbitals are expanded in plane waves e^{i(k+G)r}, the "
+        "basis a periodic system asks for. The pseudopotentials, cutoff, "
+        "k-mesh and functional are constructor arguments, fixed afterwards; "
+        "the SCF knobs are plain writable members (there is no PWConfig bag "
+        "and no factory). Construct, then build(frame) / run(frame) / "
+        "forces(frame) / stress(frame).\n\n"
+        "CudaPW requires CUDA 12.4+, k_mesh=1 and max_iter > 0. Set "
+        "smearing='fermi_dirac' before solving. Fixed occupations require "
+        "spin_polarized=True and exclude TS.\n\n"
+        "Every entry point reads the frame's per-atom 'atomic_number' column "
+        "[Z], the positions [A] and the box, and refuses a frame with no box.");
+    const auto dispersion_model = [](nb::object dispersion) {
+        ATV::pw::Dispersion model;
+        if (nb::isinstance<ATV::pw::TS>(dispersion))
+            model = nb::cast<ATV::pw::TS>(dispersion);
+        else if (!dispersion.is_none()) {
+            if (!nb::isinstance<D2>(dispersion))
+                throw nb::type_error("dispersion must be D2, TS or None");
+            model = nb::cast<D2>(dispersion);
+        }
+        return model;
+    };
+    constexpr const char* init_doc =
+        "Construct with one immutable NC potential per element, cutoff "
+        "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2, "
+        "TS() for self-consistent restricted Gamma PBE dispersion, "
+        "or leave it None to omit dispersion. For Slater exchange, select "
+        "xc='PZ81' "
+        "for Perdew-Zunger correlation or xc='LSDA' for VWN5.";
+    if constexpr (cpu) {
+        method
+            .def(
+                "__init__",
+                [dispersion_model](PW* self, Potentials potentials,
+                                   double ecut_ry, int k_mesh,
+                                   const std::string& xc, nb::object dispersion,
+                                   bool qe_pw92) {
+                    new (self) PW(std::move(potentials), ecut_ry, k_mesh,
+                                  xc_from_name(xc, scope),
+                                  dispersion_model(dispersion), qe_pw92);
+                },
+                nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
+                nb::arg("k_mesh"), nb::arg("xc") = "PBE",
+                nb::arg("dispersion") = nb::none(), nb::arg("qe_pw92") = false,
+                init_doc)
+            .def_ro(
+                "qe_pw92", &PW::qe_pw92,
+                "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
+                "False). Spin-polarized MP1 with PBE, PBEsol, RevPBE or RPBE "
+                "always uses QE rounding.");
+    } else {
+        method.def(
+            "__init__",
+            [dispersion_model](PW* self, Potentials potentials, double ecut_ry,
+                               int k_mesh, const std::string& xc,
+                               nb::object dispersion) {
+                new (self)
+                    PW(std::move(potentials), ecut_ry, k_mesh,
+                       xc_from_name(xc, scope), dispersion_model(dispersion));
+            },
+            nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
+            nb::arg("k_mesh"), nb::arg("xc") = "PBE",
+            nb::arg("dispersion") = nb::none(), init_doc);
+    }
+    method
+        .def_prop_ro(
+            "dispersion",
+            [](const PW& pw) -> nb::object {
+                if (const auto* ts = std::get_if<ATV::pw::TS>(&pw.dispersion))
+                    return nb::cast(*ts, nb::rv_policy::copy);
+                return nb::cast(std::get_if<D2>(&pw.dispersion),
+                                nb::rv_policy::copy);
+            },
+            "Periodic D2 or TS model or None.")
+        .def_prop_ro(
+            "potentials", [](const PW& pw) { return pw.potentials; },
+            "The immutable NC potentials shared by this method.")
+        .def_ro("ecut_ry", &PW::ecut_ry,
+                "Wavefunction cutoff [Ry] fixed at construction (read-only).")
+        .def_ro("k_mesh", &PW::k_mesh,
+                "Monkhorst-Pack mesh size per dimension fixed at construction "
+                "(read-only).")
+        .def_prop_ro(
+            "xc", [](const PW& solver) { return xc_name(solver.xc, scope); },
+            "Exchange-correlation functional name fixed at construction "
+            "(read-only).")
+        .def_rw("fft_grid", &PW::fft_grid,
+                "Explicit density/XC FFT grid (nx, ny, nz) in points, like "
+                "QE nr1/nr2/nr3; each even and at least the automatic grid. "
+                "XC is then integrated on this grid. Default (0, 0, 0) "
+                "selects automatic sizing with padded XC quadrature.")
+        .def_rw("tol", &PW::tol,
+                "SCF convergence threshold on the L2 norm of the "
+                "density change between two iterations (dimensionless), "
+                "default 1e-6. Self-consistent field (SCF) means the "
+                "potential is rebuilt from the density it produced until the "
+                "two agree.")
+        .def_rw("max_iter", &PW::max_iter,
+                "Cap on SCF iterations (dimensionless count), default 50. "
+                "Check result.converged after run or forces. Stress raises "
+                "RuntimeError for an unconverged reference SCF.")
+        .def_rw("mix_beta", &PW::mix_beta,
+                "Linear density-mixing fraction (Quantum ESPRESSO "
+                "`mixing_beta`, dimensionless), default 0.7. Feeding the raw "
+                "output density back would oscillate; a fraction of it is "
+                "blended in instead, smaller being slower but steadier.")
+        .def_rw("pulay_depth", &PW::pulay_depth,
+                "Number of previous densities the Pulay/DIIS mixer keeps "
+                "(dimensionless count), default 5. Pulay mixing extrapolates "
+                "the next input density from that history instead of from "
+                "the last iteration alone.")
+        .def_rw("spin_polarized", &PW::spin_polarized,
+                "Collinear spin-polarized Kohn-Sham (nspin = 2): the "
+                "spin-up and spin-down densities are solved for separately. "
+                "Default False (restricted, every band doubly occupied), "
+                "which requires an even valence-electron count — an "
+                "open-shell cell such as a single H atom needs this True.")
+        .def_rw("multiplicity", &PW::multiplicity,
+                "Spin multiplicity M = 2S + 1, read only when "
+                "spin_polarized. With fixed occupations it sets the "
+                "magnetization exactly: N_up - N_down = M - 1 (1 = singlet, "
+                "2 = doublet, ...). With metallic smearing it only seeds the "
+                "initial spin split, which the SCF is then free to change.")
+        .def_prop_rw(
+            "smearing",
+            [](const PW& solver) { return smearing_name(solver.smearing); },
+            [](PW& solver, const std::string& name) {
+                solver.smearing = smearing_from_name(name);
+            },
+            "Metallic smearing kind by NAME (default 'none'): 'none' keeps "
+            "fixed insulating occupations, 'fermi_dirac', "
+            "'methfessel_paxton' and 'gaussian' spread the occupation over a "
+            "window of width `degauss` around the Fermi level, which is what "
+            "lets a metal converge on a finite k-mesh. An unknown name "
+            "raises ValueError listing the four.")
+        .def_rw("degauss", &PW::degauss,
+                "ATV::electronic::Smearing width [Ry] (Quantum ESPRESSO "
+                "`degauss`), default "
+                "0.02. Must be > 0 whenever smearing is not 'none'.")
+        .def_rw(
+            "mp_order", &PW::mp_order,
+            "Methfessel-Paxton expansion order N (default 1), read only "
+            "by the 'methfessel_paxton' smearing. At order 1, collinear LSDA, "
+            "PBE, PBEsol, RevPBE and RPBE retain signed densities. "
+            "Local polarization is clipped. Gradient correlation vanishes "
+            "outside the physical polarization interval.")
+        .def_rw("extra_bands", &PW::extra_bands,
+                "Empty bands beyond ceil(N_e/2) to solve for when smearing "
+                "is on (default 4, per spin channel when collinear). "
+                "Fractional occupations need states above the Fermi level to "
+                "put electrons in.")
+        .def(
+            "build",
+            [](PW& solver, nb::object frame_obj) {
+                auto fref = borrow_molpy_frame(frame_obj);
+                ATV::cpu::Frame work = periodic_frame(*fref);
+                nb::gil_scoped_release release;
+                solver.build(work);
+            },
+            nb::arg("frame"),
+            "Validate the reference frame and perform one-time setup: it "
+            "checks that the pseudopotential source resolves (the UPF file "
+            "parses, or the GTH name exists for "
+            "this frame's element). run()/forces()/stress() call it lazily, "
+            "so build() is only about failing early.\n\n"
+            "Raises RuntimeError when the frame carries no box — a "
+            "plane-wave basis is defined by the cell — and ValueError when "
+            "the named potential is unknown or unreadable.")
+        .def(
+            "run",
+            [](PW& solver, nb::object frame_obj) {
+                validate_execution(solver);
+                auto fref = borrow_molpy_frame(frame_obj);
+                ATV::cpu::Frame work = periodic_frame(*fref);
+                PWResult result;
+                {
+                    nb::gil_scoped_release release;
+                    result = solver.run(work);
+                }
+                ATV::cpu::to_molpy(work, *fref);
+                return result;
+            },
+            nb::arg("frame"),
+            "Run SCF at the frame's current geometry and return the "
+            "PWResult (Ry / Hartree), and overwrite frame.meta['energy'] "
+            "in eV. The GIL is released during the solve, "
+            "so other Python threads keep running.\n\n"
+            "Failing to converge within max_iter is NOT an error: the result "
+            "comes back with converged = False and the last density's "
+            "energy, so check the flag.\n\n"
+            "Raises RuntimeError on a frame with no box, and ValueError when "
+            "a restricted run is asked for an odd valence-electron count "
+            "(set spin_polarized, or a smearing), when multiplicity and the "
+            "electron count have incompatible parity, or Frame species differ "
+            "from the provider atomic number.")
+        .def("forces", &pw_forces<PW>, nb::arg("frame"),
+             "Return the analytic ionic forces F = -dE/dR as "
+             "an (n_atoms, 3) array [eV/A] — local Hellmann-Feynman + Ewald "
+             "ion-ion + Kleinman-Bylander nonlocal, computed from the "
+             "converged density rather than by differencing energies. The "
+             "same values are written to the frame's fx/fy/fz columns and "
+             "that SCF's total energy [eV] to frame.meta['energy'] "
+             "(replacing any previous value); last_result holds that SCF.\n\n"
+             "Raises RuntimeError on a frame with no box, and ValueError "
+             "when the restricted fixed-occupation path is asked for an odd "
+             "valence-electron count (set spin_polarized, or a smearing), "
+             "or when the frame has no atoms.")
+        .def("stress", &pw_cell_stress<PW>, nb::arg("frame"),
+             "Return the compression-positive cell stress "
+             "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
+             "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
+             "compressed cell gives a positive diagonal. Reports on the cell "
+             "without moving atoms: energy [eV] and the extensive virial "
+             "[eV] overwrite frame metadata; last_result holds that SCF.\n\n"
+             "Consecutive forces and stress calls with unchanged inputs "
+             "share one SCF. PBE-family Fermi-Dirac stress supports both "
+             "restricted and spin-polarized calculations.\n\n"
+             "Collinear LSDA with first-order Methfessel-Paxton smearing "
+             "uses the analytic tensor with signed occupations. Other "
+             "settings may require strained diagonalizations.\n\n"
+             "Raises RuntimeError on a frame with no box (or one of zero "
+             "volume), and ValueError on an odd valence-electron count "
+             "without spin_polarized or smearing, on incompatible spin "
+             "multiplicity or on a frame with no atoms.")
+        .def_prop_ro(
+            "last_result",
+            [](const PW& solver) { return solver.last_result(); },
+            "Copy of the most recent run(), forces() or stress() SCF result. "
+            "Before the first solve this is a default PWResult (energy 0, "
+            "converged "
+            "False, iterations 0).");
 }
 
 } // namespace
@@ -289,6 +564,13 @@ void bind_pw(nb::module_& m) {
 
     nb::class_<PWResult>(m, "PWResult",
                          "Result of a plane-wave DFT calculation.")
+        .def_ro("ts_energy_ha", &PWResult::ts_energy_ha,
+                "Explicit TS correction included in the total [Ha], zero "
+                "without TS.")
+        .def_ro("ts_volumes", &PWResult::ts_volumes,
+                "Effective volumes [Bohr³] in atom order, empty without TS.")
+        .def_ro("ts_ratios", &PWResult::ts_ratios,
+                "Effective/free volume ratios in atom order, empty without TS.")
         .def_prop_ro(
             "energy", [](const PWResult& r) { return r.energy; },
             "Total energy [Ry]. With metallic smearing this is the Mermin "
@@ -386,203 +668,20 @@ void bind_pw(nb::module_& m) {
             "Copy of overrides keyed by atomic number (1..86), each a pair "
             "(C6 [Ry Bohr^6], radius [Bohr]). Zero C6 disables that element.");
 
-    nb::class_<PW>(
-        m, "PW",
-        "Plane-wave density-functional theory (DFT) for a periodic cell: the "
-        "Kohn-Sham orbitals are expanded in plane waves e^{i(k+G)r}, the "
-        "basis a periodic system asks for. The pseudopotentials, cutoff, "
-        "k-mesh and functional are constructor arguments, fixed afterwards; "
-        "the SCF knobs are plain writable members (there is no PWConfig bag "
-        "and no factory). Construct, then build(frame) / run(frame) / "
-        "forces(frame) / stress(frame).\n\n"
-        "Every entry point reads the frame's per-atom 'atomic_number' column "
-        "[Z], the positions [A] and the box, and refuses a frame with no box.")
-        .def(
-            "__init__",
-            [](PW* self,
-               std::vector<std::shared_ptr<const NormConservingPotential>>
-                   potentials,
-               double ecut_ry, int k_mesh, const std::string& xc,
-               const D2* dispersion, bool qe_pw92) {
-                new (self) PW(std::move(potentials), ecut_ry, k_mesh,
-                              xc_from_name(xc, XCScope::CpuPw),
-                              dispersion ? ATV::pw::Dispersion{*dispersion}
-                                         : ATV::pw::Dispersion{},
-                              qe_pw92);
-            },
-            nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
-            nb::arg("k_mesh"), nb::arg("xc") = "PBE",
-            nb::arg("dispersion") = nb::none(), nb::arg("qe_pw92") = false,
-            "Construct with one immutable NC potential per element, cutoff "
-            "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2 "
-            "or leave it None to omit dispersion. For Slater exchange, select "
-            "xc='PZ81' "
-            "for Perdew-Zunger correlation or xc='LSDA' for VWN5.")
-        .def_prop_ro(
-            "dispersion",
-            [](const PW& pw) { return std::get_if<D2>(&pw.dispersion); },
-            "Periodic D2 model or None.")
-        .def_prop_ro(
-            "potentials", [](const PW& pw) { return pw.potentials; },
-            "The immutable NC potentials shared by this method.")
-        .def_ro("qe_pw92", &PW::qe_pw92,
-                "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
-                "False). Spin-polarized MP1 with PBE, PBEsol, RevPBE or RPBE "
-                "always uses QE rounding.")
-        .def_ro("ecut_ry", &PW::ecut_ry,
-                "Wavefunction cutoff [Ry] fixed at construction (read-only).")
-        .def_ro("k_mesh", &PW::k_mesh,
-                "Monkhorst-Pack mesh size per dimension fixed at construction "
-                "(read-only).")
-        .def_prop_ro(
-            "xc",
-            [](const PW& solver) { return xc_name(solver.xc, XCScope::CpuPw); },
-            "Exchange-correlation functional name fixed at construction "
-            "(read-only).")
-        .def_rw("fft_grid", &PW::fft_grid,
-                "Explicit density/XC FFT grid (nx, ny, nz) in points, like "
-                "QE nr1/nr2/nr3; each even and at least the automatic grid. "
-                "XC is then integrated on this grid. Default (0, 0, 0) "
-                "selects automatic sizing with padded XC quadrature.")
-        .def_rw("tol", &PW::tol,
-                "SCF convergence threshold on the L2 norm of the "
-                "density change between two iterations (dimensionless), "
-                "default 1e-6. Self-consistent field (SCF) means the "
-                "potential is rebuilt from the density it produced until the "
-                "two agree.")
-        .def_rw("max_iter", &PW::max_iter,
-                "Cap on SCF iterations (dimensionless count), default 50. "
-                "Check result.converged after run or forces. Stress raises "
-                "RuntimeError for an unconverged reference SCF.")
-        .def_rw("mix_beta", &PW::mix_beta,
-                "Linear density-mixing fraction (Quantum ESPRESSO "
-                "`mixing_beta`, dimensionless), default 0.7. Feeding the raw "
-                "output density back would oscillate; a fraction of it is "
-                "blended in instead, smaller being slower but steadier.")
-        .def_rw("pulay_depth", &PW::pulay_depth,
-                "Number of previous densities the Pulay/DIIS mixer keeps "
-                "(dimensionless count), default 5. Pulay mixing extrapolates "
-                "the next input density from that history instead of from "
-                "the last iteration alone.")
-        .def_rw("spin_polarized", &PW::spin_polarized,
-                "Collinear spin-polarized Kohn-Sham (nspin = 2): the "
-                "spin-up and spin-down densities are solved for separately. "
-                "Default False (restricted, every band doubly occupied), "
-                "which requires an even valence-electron count — an "
-                "open-shell cell such as a single H atom needs this True.")
-        .def_rw("multiplicity", &PW::multiplicity,
-                "Spin multiplicity M = 2S + 1, read only when "
-                "spin_polarized. With fixed occupations it sets the "
-                "magnetization exactly: N_up - N_down = M - 1 (1 = singlet, "
-                "2 = doublet, ...). With metallic smearing it only seeds the "
-                "initial spin split, which the SCF is then free to change.")
-        .def_prop_rw(
-            "smearing",
-            [](const PW& solver) { return smearing_name(solver.smearing); },
-            [](PW& solver, const std::string& name) {
-                solver.smearing = smearing_from_name(name);
-            },
-            "Metallic smearing kind by NAME (default 'none'): 'none' keeps "
-            "fixed insulating occupations, 'fermi_dirac', "
-            "'methfessel_paxton' and 'gaussian' spread the occupation over a "
-            "window of width `degauss` around the Fermi level, which is what "
-            "lets a metal converge on a finite k-mesh. An unknown name "
-            "raises ValueError listing the four.")
-        .def_rw("degauss", &PW::degauss,
-                "ATV::electronic::Smearing width [Ry] (Quantum ESPRESSO "
-                "`degauss`), default "
-                "0.02. Must be > 0 whenever smearing is not 'none'.")
-        .def_rw(
-            "mp_order", &PW::mp_order,
-            "Methfessel-Paxton expansion order N (default 1), read only "
-            "by the 'methfessel_paxton' smearing. At order 1, collinear LSDA, "
-            "PBE, PBEsol, RevPBE and RPBE retain signed densities. "
-            "Local polarization is clipped. Gradient correlation vanishes "
-            "outside the physical polarization interval.")
-        .def_rw("extra_bands", &PW::extra_bands,
-                "Empty bands beyond ceil(N_e/2) to solve for when smearing "
-                "is on (default 4, per spin channel when collinear). "
-                "Fractional occupations need states above the Fermi level to "
-                "put electrons in.")
-        .def(
-            "build",
-            [](PW& solver, nb::object frame_obj) {
-                auto fref = borrow_molpy_frame(frame_obj);
-                ATV::cpu::Frame work = periodic_frame(*fref);
-                nb::gil_scoped_release release;
-                solver.build(work);
-            },
-            nb::arg("frame"),
-            "Validate the reference frame and perform one-time setup: it "
-            "checks that the pseudopotential source resolves (the UPF file "
-            "parses, or the GTH name exists for "
-            "this frame's element). run()/forces()/stress() call it lazily, "
-            "so build() is only about failing early.\n\n"
-            "Raises RuntimeError when the frame carries no box — a "
-            "plane-wave basis is defined by the cell — and ValueError when "
-            "the named potential is unknown or unreadable.")
-        .def(
-            "run",
-            [](PW& solver, nb::object frame_obj) {
-                auto fref = borrow_molpy_frame(frame_obj);
-                ATV::cpu::Frame work = periodic_frame(*fref);
-                PWResult result;
-                {
-                    nb::gil_scoped_release release;
-                    result = solver.run(work);
-                }
-                ATV::cpu::to_molpy(work, *fref);
-                return result;
-            },
-            nb::arg("frame"),
-            "Run SCF at the frame's current geometry and return the "
-            "PWResult (Ry / Hartree), and overwrite frame.meta['energy'] "
-            "in eV. The GIL is released during the solve, "
-            "so other Python threads keep running.\n\n"
-            "Failing to converge within max_iter is NOT an error: the result "
-            "comes back with converged = False and the last density's "
-            "energy, so check the flag.\n\n"
-            "Raises RuntimeError on a frame with no box, and ValueError when "
-            "a restricted run is asked for an odd valence-electron count "
-            "(set spin_polarized, or a smearing), when multiplicity and the "
-            "electron count have incompatible parity, or Frame species differ "
-            "from the provider atomic number.")
-        .def("forces", &pw_forces, nb::arg("frame"),
-             "Return the analytic ionic forces F = -dE/dR as "
-             "an (n_atoms, 3) array [eV/A] — local Hellmann-Feynman + Ewald "
-             "ion-ion + Kleinman-Bylander nonlocal, computed from the "
-             "converged density rather than by differencing energies. The "
-             "same values are written to the frame's fx/fy/fz columns and "
-             "that SCF's total energy [eV] to frame.meta['energy'] "
-             "(replacing any previous value); last_result holds that SCF.\n\n"
-             "Raises RuntimeError on a frame with no box, and ValueError "
-             "when the restricted fixed-occupation path is asked for an odd "
-             "valence-electron count (set spin_polarized, or a smearing), "
-             "or when the frame has no atoms.")
-        .def("stress", &pw_cell_stress, nb::arg("frame"),
-             "Return the compression-positive cell stress "
-             "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
-             "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
-             "compressed cell gives a positive diagonal. Reports on the cell "
-             "without moving atoms: energy [eV] and the extensive virial "
-             "[eV] overwrite frame metadata; last_result holds that SCF.\n\n"
-             "Consecutive forces and stress calls with unchanged inputs "
-             "share one SCF. PBE-family Fermi-Dirac stress supports both "
-             "restricted and spin-polarized calculations.\n\n"
-             "Collinear LSDA with first-order Methfessel-Paxton smearing "
-             "uses the analytic tensor with signed occupations. Other "
-             "settings may require strained diagonalizations.\n\n"
-             "Raises RuntimeError on a frame with no box (or one of zero "
-             "volume), and ValueError on an odd valence-electron count "
-             "without spin_polarized or smearing, on incompatible spin "
-             "multiplicity or on a frame with no atoms.")
-        .def_prop_ro(
-            "last_result",
-            [](const PW& solver) { return solver.last_result(); },
-            "Copy of the most recent run(), forces() or stress() SCF result. "
-            "Before the first solve this is a default PWResult (energy 0, "
-            "converged "
-            "False, iterations 0).");
+    using ATV::pw::TS;
+    nb::class_<TS>(
+        m, "TS",
+        "Self-consistent Tkatchenko–Scheffler dispersion for restricted Gamma "
+        "PBE with Fermi–Dirac occupations and UPF atomic densities.")
+        .def(nb::init<double>(),
+             nb::arg("shell_tolerance_ha") = TS{}.shell_tolerance_ha)
+        .def_ro("shell_tolerance_ha", &TS::shell_tolerance_ha,
+                "Absolute image-shell energy threshold [Ha].");
+
+    bind_method<PW>(m, "PW");
+#ifdef ATV_HAS_CUDA
+    bind_method<ATV::cuda::pw::PW>(m, "CudaPW");
+#endif
 
     using ATV::cpu::pw::BandsResult;
     nb::class_<BandsResult>(m, "BandsResult",

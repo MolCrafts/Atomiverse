@@ -77,6 +77,16 @@ net charge. For neutral Rb with def2-ECP, Python therefore uses 9 instead
 of 37 and returns zero net charge. The spin population needs no core
 correction.
 
+In Python, `RHF.mulliken()` and `UHF.mulliken()` return
+`(charges, spin_populations)` from the most recent converged determinant.
+Both arrays have shape `(n_atoms,)`, dtype `float64` and the original Frame
+order. Charges are in elementary charges, with effective nuclear charges
+for ECP centers. Spin populations count alpha minus beta electrons.
+The observer uses the physical overlap in the working Cartesian or
+spherical basis. Calling it before a solve or after a failed or
+unconverged solve raises `RuntimeError`. See the
+[water example](../user-guide/python.md#mulliken-charges-and-spin-populations).
+
 ::: ATV::cpu::lowdin_charge
 
 ::: ATV::cpu::lowdin_spin
