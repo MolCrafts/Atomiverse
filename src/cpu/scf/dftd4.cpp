@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-#include <xtensor-blas/xlapack.hpp>
+#include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -207,6 +207,7 @@ void solve_eeq(std::vector<double>& matrix, std::vector<double>& rhs,
     for (std::size_t i = 0; i < rhs.size(); ++i)
         if (std::abs(matrix[i * (rhs.size() + 1)]) < 1.0e-18)
             throw std::runtime_error("D4: singular EEQ matrix");
+    rhs.pop_back(); // Keep the charges and discard the Lagrange multiplier.
 }
 
 /// @brief ∂/∂r [erf(b r)/r] = (2/√π) b exp(−(b r)²)/r − erf(b r)/r².
@@ -635,12 +636,10 @@ void eeq_charges(const std::vector<int>& Z,
                  const std::vector<std::array<double, 3>>& pos,
                  const double cell[3], bool periodic, double charge,
                  std::vector<double>& q) {
-    const int n = static_cast<int>(Z.size());
     std::vector<double> A, cn;
     std::vector<int> pivots;
     build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn);
     solve_eeq(A, q, pivots);
-    q.resize(static_cast<std::size_t>(n)); // Drop the charge multiplier.
 }
 
 // One evaluation fixes ga and gc. Pack the one-based reference states of
@@ -1130,7 +1129,7 @@ void dftd4_grad(const std::vector<int>& Z,
     std::vector<double> A, cn_eeq_v;
     std::vector<std::vector<DCN>> dcn_eeq;
     std::vector<int> pivots;
-    std::vector<double> q(static_cast<std::size_t>(n));
+    std::vector<double> q;
     if (q_fixed) {
         if (static_cast<int>(q_fixed->size()) != n)
             throw std::runtime_error("D4: fixed charges size mismatch");
@@ -1139,7 +1138,6 @@ void dftd4_grad(const std::vector<int>& Z,
         build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn_eeq_v,
                          &dcn_eeq);
         solve_eeq(A, q, pivots);
-        q.resize(static_cast<std::size_t>(n));
     }
 
     const ReferenceStates refs(Z, ga, gc);
