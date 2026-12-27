@@ -30,3 +30,13 @@ with both packages available. Five alternating pairs of 100-step runs use
 x and y with reflecting guards at the z boundaries in both programs.
 The primary case uses shifted LJ interactions with cutoff 2.5 and skin 0.3.
 The companion case omits pair forces to isolate the wall and MD costs.
+
+To run the primary slab once with either engine, use its Python environment.
+Each command warms up with zero steps and prints the elapsed seconds and
+final potential energy in reduced units as JSON. Use the alternating comparison
+above for speed comparisons and the energy check.
+
+```bash
+OMP_NUM_THREADS=1 python benchmarks/compare/wall-morse/bulk.py --engine cpu
+OMP_NUM_THREADS=1 python benchmarks/compare/wall-morse/bulk.py --engine lammps
+```
