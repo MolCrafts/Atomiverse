@@ -61,7 +61,7 @@ def comparisons(samples, oracle, exact):
             )
 
 
-def trajectory(case, seed, lengths, x, v, types, masses, epsilon):
+def trajectory(case, seed, lengths, x, v, types, masses, epsilon, device="cpu"):
     import atomiverse as av
     import molpy
     from atomiverse.md.thermostat import CSVR
@@ -77,7 +77,7 @@ def trajectory(case, seed, lengths, x, v, types, masses, epsilon):
         atoms.insert(axis, pos.copy())
         atoms.insert("v" + axis, vel.copy())
     frame["atoms"] = atoms
-    sim = av.MD(device="cpu", units="lj")
+    sim = av.MD(device=device, units="lj")
     sim.set_neighbor(av.NeighborList(2.5, 0.3))
     sim.set_evaluator(av.PairLJCut(epsilon, 1.0, 2.5, energy_shift=True))
     sim.set_integrator(av.VelocityVerlet(DT))
