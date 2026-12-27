@@ -68,8 +68,8 @@ selection. The ensemble temperature controls the final Metropolis test.
 | `LibrationMove`, `DimerFlipMove` | Three or four consecutive tags. Rotate the interior about the line through the exterior anchors. The affected bond angles must be flexible. |
 | `PivotMove` | Directed bond with an isotropic rotation axis through the first tag. The angles at the pivot must be flexible. |
 | `ReptationMove` | Whole linear homopolymer paths. Shift coordinates and draw a new end bond from a Cartesian Gaussian. |
-| `CBMCMove` | First tag fixed, remaining branch-free flexible segment grown toward a chain end. |
-| `ExtendedCBMCMove` | First and last tags fixed. Regrow the flexible branch-free interior using conditional Gaussian draws. |
+| `CBMCMove` | Keep the first tag fixed and grow the rest of the path. |
+| `ExtendedCBMCMove` | First and last tags fixed. Regrow the flexible interior using conditional Gaussian draws. |
 | `ConRotMove` | Eight consecutive tags with a branch-free moving interior. Change one driver torsion, solve five dependent torsions, and hold the two tags at each end fixed. |
 | `ParallelRotationMove` | Six consecutive tags. Change one driver torsion and solve three dependent torsions. Translate the outgoing tail while preserving its orientation. |
 | `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Use it for a bond-only model that permits chain lengths to fluctuate. |
@@ -83,6 +83,48 @@ reverse pool contains the old bead. The reference Gaussian densities and
 the Rosenbluth selection probabilities enter the proposal ratio once.
 Use energy evaluators whose scores are reproducible functions of the trial
 state. A draw with no valid reverse candidate is rejected.
+
+### Regrow a path with stationary branches
+
+Select an ordered path of distinct tags. Each consecutive pair must share
+exactly one bond. Extra bonds between selected tags, including a ring
+closure, are invalid. Other atoms stay put, even when bonded to moving
+beads. Their bonds can stretch and their interactions contribute to the
+trial energy. Use flexible bonds. A list of paths offers alternatives for
+one attempt and cannot move a fork as a unit.
+
+Here tag 4 stays fixed while tags 1 and 2 move. For terminal growth, use
+`av.CBMCMove([(0, 1, 2)], 4, 0.5, 1.0)` instead. Tag 3 then stays fixed
+as another off-path neighbor. The example uses reduced units.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([3., 4., 5., 6., 4.]))
+atoms.insert("y", np.array([4., 4., 4., 4., 5.]))
+atoms.insert("z", np.full(5, 4.0))
+atoms.insert("mass", np.ones(5))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1, 2, 1], dtype=np.uint32))
+bonds.insert("atomj", np.array([1, 2, 3, 4], dtype=np.uint32))
+bonds.insert("type_id", np.zeros(4, dtype=np.uint32))
+frame["bonds"] = bonds
+
+mc = av.MC(1.0, 191, units="lj")
+mc.set_evaluator(av.BondHarmonic([2.0], [1.0]))
+mc.set_mover(av.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0))
+mc.run(frame, 10)
+print(mc.accepts(), mc.current_energy(), frame["atoms"]["y"][4])
+```
+
+### Closure moves
 
 ConRot and parallel rotation use local deterministic closure followed by
 a reverse solve to verify the same branch. The acceptance correction is
@@ -136,3 +178,115 @@ weights by the largest weight before summing, so `w.mu_ex` remains finite
 for finite insertion energies. It returns NaN until at least one insertion
 has finite energy. Call
 `w.reset()` to clear both totals and replay the seeded sequence.
+
+## Temperature replica exchange
+
+Use `Remd` to sample a cold configuration while allowing exchanges with
+warmer replicas. Each slot starts from the same geometry and has its own
+velocity Verlet integrator, velocity draw and CSVR thermostat. The Python
+interface accepts one `BondHarmonic` evaluator. Supply a nonempty bonds block
+with zero-based endpoint rows and positive coefficients for each raw
+`type_id`. Calling `set_evaluator` again replaces the copied tables.
+
+Supply finite positive masses for all atoms. Each bond must have a finite,
+nonzero minimum-image length. Invalid inputs and nonfinite replica energies
+abort the call before it writes results to the Frame.
+
+This dimer uses metal units. Both time arguments are in ps, temperatures
+are in K and the energy is in eV. The spring energy is
+\(2.5(r-4)^2\) for a distance in Å.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([13.0, 17.0]))
+for key in ("y", "z"):
+    atoms.insert(key, np.full(2, 15.0))
+atoms.insert("mass", np.full(2, 39.948))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+run = av.Remd([200, 600, 1800, 5400], dt=0.001, steps_per_exchange=800,
+              seed=7, thermostat_tau=0.1, units="metal")
+run.set_evaluator(av.BondHarmonic([2.5], [4.0]))
+run.run(frame, n_exchanges=4)
+assert run.exchange_attempts == 6
+print(run.exchange_accepts, frame.meta["energy"])
+```
+
+Choose at least two strictly increasing positive temperatures. Starting
+with slots (0, 1), (2, 3), …, alternate with (1, 2), (3, 4), … after each
+MD interval. A two-slot ladder has no pair on the second round.
+
+Each call starts fresh from the supplied Frame and restarts the seed.
+The counters describe the last completed call. The Frame receives the
+coldest slot's coordinates in input order and its serializable metadata,
+including potential energy and the configurational virial (`stress`).
+The kinetic energy and kinetic tensor describe the replica after CSVR and
+exchange rescaling. Accumulated thermostat work stays with its temperature
+slot, so `conserved` is the sum of the final potential, kinetic and bath
+energies and may jump at an exchange. The Frame's velocities, forces and box retain their
+input values. Recompute forces before using them at the returned geometry.
+
+
+## Compare two couplings at fixed coordinates
+
+Use `SoftCorePerturbation` to measure the instantaneous change in energy
+when a soft-core pair interaction changes from coupling A to B. The local
+driver builds one neighbor list for both couplings at the same coordinates.
+It clears the energy, forces and stress from A before evaluating B.
+This example uses metal units, so distances are in Å and all five returned
+values are in eV. The coupling is dimensionless.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import NeighborList, SoftCorePerturbation
+from atomiverse.potentials.pair import LJSoft
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(50.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 3.0]))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.zeros(2))
+atoms.insert("mass", np.full(2, 12.0))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("atomic_number", np.full(2, 6, dtype=np.uint64))
+frame["atoms"] = atoms
+
+pair = LJSoft(epsilon=0.5, sigma=3, cutoff=8, alpha=0.5, p=1)
+window = SoftCorePerturbation(pair, NeighborList(8, 0.3), units="metal")
+result = window.run(frame, lambda_a=0, lambda_b=1)
+print(result.energy_a, result.energy_b, result.delta_energy)
+print(result.derivative_a, result.derivative_b)
+```
+
+Here `delta_energy` is U(B) − U(A), about 0.00554636 eV. The derivatives
+are dU/dλ at A and B. The immutable result survives later calls. The pair
+coupling, Frame energy and forces remain at B. Reuse the window for later
+snapshots or reversed endpoints. Its pair cannot be mounted on another
+driver while the window owns it. Choose a neighbor cutoff covering the pair
+cutoff. A small skin suffices because the coordinates stay fixed.
+
+Distinct sites can overlap while the softening term is positive. At zero
+separation the force vanishes, but the energy and coupling derivative can
+remain nonzero. At coupling 1 the softening vanishes, so an overlapping LJ
+pair or two overlapping charged sites raise `RuntimeError`.
+
+Both couplings must be finite and in [0, 1]. For p below 1 the derivative
+is singular at 1, so omit that endpoint. To evaluate soft Coulomb instead,
+import `CoulSoft` from the same module, supply `CoulSoft(cutoff=8, sigma_c=3)`
+and include a per-atom `charge` column in elementary charges. Collect the
+energy differences over an ensemble for subsequent free-energy analysis.

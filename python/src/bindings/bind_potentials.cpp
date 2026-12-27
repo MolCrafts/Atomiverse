@@ -21,8 +21,10 @@
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/potentials/bond_fene_expand.h"
 #include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "damped_coulomb_setters.h"
 #include "radial_setters.h"
@@ -71,6 +73,21 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    using Gaussian = cpu::PairGaussianCoul;
+    nb::class_<Gaussian>(
+        m, "PairGaussianCoul",
+        "Fixed-charge real-space Coulomb for Evaluate with a neighbor list. "
+        "In metal units cutoff is in Å and eta_by_type holds inverse widths "
+        "in Å⁻¹ indexed by type_id. Nonpositive entries denote points. "
+        "Cover every type or pass [] for all points. Gaussian self energy "
+        "is included by default. Charges come from the frame.")
+        .def(nb::init<double, std::vector<double>, bool>(), nb::arg("cutoff"),
+             nb::arg("eta_by_type"), nb::arg("include_self") = true)
+        .def_prop_ro("cutoff",
+                     [](const Gaussian& term) { return term.pair_cutoff(); })
+        .def_prop_ro("eta_by_type", &Gaussian::eta_by_type)
+        .def_prop_ro("include_self", &Gaussian::include_self);
+
     using Gb = cpu::GbObc2;
     auto gb = nb::class_<Gb>(
         m, "GbObc2",
@@ -427,6 +444,10 @@ void bind_potentials(nb::module_& m) {
 
     auto soft_properties = [](auto& cls) {
         using Params = typename std::decay_t<decltype(cls)>::Type;
+        cls.def("_unmounted_copy", [](Params p) {
+            p.mounted.reset();
+            return p;
+        });
         cls.def_prop_rw(
                "lambda_", [](const Params& p) { return p.coupling; },
                [](Params& p, double value) { p.set_lambda(value); },
@@ -628,6 +649,18 @@ void bind_potentials(nb::module_& m) {
             "Use run units for a [force], gamma [energy*time/length^2], "
             "temperature [temperature], cutoff [length] and dt [time]. "
             "The random seed is dimensionless.");
+
+    nb::class_<cpu::BondFeneExpand, cpu::Component>(
+        m, "BondFeneExpand",
+        "FENE spring and repulsive LJ core at signed r - delta. Per-type K "
+        "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
+        "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
+        "q <= -3, r = 0 or r = delta. Local Evaluate and MD only.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>,
+                      std::vector<double>>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"),
+             nb::arg("delta"));
 
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",
@@ -1027,7 +1060,10 @@ void bind_potentials(nb::module_& m) {
             "cgs/micro/nano 0.1).");
 
     nb::class_<cpu::task::BondHarmonicParams>(
-        m, "BondHarmonic", "Harmonic bond potential V = K(r - r0)^2.")
+        m, "BondHarmonic",
+        "Harmonic bond potential V = K(r - r0)^2. For r0 = 0 the force on "
+        "i is -2K times the minimum-image displacement xi - xj. At coincidence "
+        "CPU evaluation gives zero force and virial and retains K*r0^2.")
         .def(
             "__init__",
             [](cpu::task::BondHarmonicParams* p, std::vector<double> K,
