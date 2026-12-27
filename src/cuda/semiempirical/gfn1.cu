@@ -397,7 +397,7 @@ __global__ void publish_energy_change(State* state) {
     st.metrics.energy_change =
         st.iterations
             ? fabs(st.energy - st.previous_energy) * units::kHartreeInEv
-            : std::numeric_limits<double>::infinity();
+            : CUDART_INF;
     st.previous_energy = st.energy;
 }
 
