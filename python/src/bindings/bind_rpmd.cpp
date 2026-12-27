@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/rpmd.h"
-#include "frame_guards.h"
+#include "atomiverse/cpu/task/task_spec.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
 #include <nanobind/stl/string.h>
@@ -19,14 +20,14 @@ struct RpmdHandle {
     void initialize(nb::iterable beads) {
         std::vector<cpu::Frame> frames;
         for (auto bead : beads)
-            frames.push_back(cpu::from_molpy_for_run(
-                *borrow_molpy_frame(nb::borrow<nb::object>(bead)),
-                system.name()));
+            frames.push_back(cpu::from_molpy(
+                *borrow_molpy_frame(nb::borrow<nb::object>(bead))));
         driver.initialize(std::move(frames));
     }
     void run(nb::object frame, BigInt steps) {
         auto ref = borrow_molpy_frame(frame);
-        auto incoming = cpu::from_molpy_for_run(*ref, system.name());
+        auto incoming = cpu::from_molpy(*ref);
+        units::require_frame_units(incoming, system.style);
         if (owner.is_valid()) {
             if (!owner.is(frame)
                 || written.changes(incoming,
@@ -39,7 +40,7 @@ struct RpmdHandle {
         driver.run(work, steps);
         cpu::to_molpy(work, *ref);
         owner = frame;
-        written.capture(cpu::from_molpy_for_run(*ref, system.name()),
+        written.capture(cpu::from_molpy(*ref),
                         cpu::FrameInputSnapshot::state_input);
     }
 };

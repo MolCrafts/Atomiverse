@@ -2,8 +2,8 @@
 #include "atomiverse/cpu/replica/replica_set.h"
 
 namespace ATV::cpu::path::internal {
-// The exact free propagator is circulant. Store one row per distinct
-// trap frequency, shared across all three Cartesian directions.
+// The exact free propagator is circulant. Store one row for free motion or
+// one per atom in a trap, shared across all three Cartesian directions.
 class RpmdModes {
   public:
     RpmdModes(ReplicaSet& band, double omega, double time, double trap,

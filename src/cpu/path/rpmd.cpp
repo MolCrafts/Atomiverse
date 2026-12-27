@@ -9,7 +9,10 @@
 namespace ATV::cpu::path {
 namespace {
 class BondPass final : public Driver<ATV::evaluate::Phase> {
-    void validate_components() const override {}
+    void validate_components() const override {
+        ATV::evaluate::internal::require_output(scan_pending_infra_(),
+                                                throw_missing);
+    }
 
   public:
     BondPass(const std::vector<double>& K, const std::vector<double>& r0,
@@ -88,8 +91,9 @@ void Rpmd::run(Frame& frame, BigInt steps) {
         for (bool periodic : f.box.periodic())
             if (periodic)
                 throw std::invalid_argument("Rpmd: use a nonperiodic Frame");
+        const auto masses = f.span(kAtom_mass);
         for (int i = 0; i < n; ++i) {
-            double m = f.span(kAtom_mass)[i];
+            double m = masses[i];
             if (!(m > 0 && std::isfinite(m)))
                 throw std::invalid_argument(
                     "Rpmd: supply positive finite masses");
@@ -103,8 +107,8 @@ void Rpmd::run(Frame& frame, BigInt steps) {
                         "Rpmd: nonfinite initial state");
         }
     };
+    validate(frame);
     if (!owner_) {
-        validate(frame);
         FrameInputSnapshot fixed;
         fixed.capture(frame, fixed_input);
         for (auto& f : initial_) {
