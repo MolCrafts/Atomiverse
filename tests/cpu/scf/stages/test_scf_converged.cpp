@@ -8,6 +8,7 @@
 #ifdef ATV_HAS_HF
 
 #include <cmath>
+#include <limits>
 #include <type_traits>
 #include <utility>
 
@@ -134,6 +135,31 @@ TEST(ScfConverged, VerdictConvergesOnlyWhenBothCriteriaMet) {
     crit.launch(lc);
     auto s2 = garbage_state(fr, rt, m);
     EXPECT_EQ(crit.verdict(s2), Verdict::Converged);
+}
+
+TEST(ScfConverged, VerdictRejectsEqualityAndNonfiniteRestrictedMetrics) {
+    double energy = -1.;
+    RealMatrix error = {{0.}};
+    RealMatrix density = {{0.}};
+    cpu::scf::ScfConverged crit(0.5, 0.5, true, energy, error, error);
+    cpu::Context rt;
+    cpu::Frame frame = atv_test::make_trivial_frame();
+    auto check = at_stage(rt, frame, scf::Phase::check);
+    ConvergenceMetrics metrics;
+    auto state = garbage_state(frame, rt, metrics);
+
+    for (double limit : {0.5, std::numeric_limits<double>::infinity(),
+                         std::numeric_limits<double>::quiet_NaN()}) {
+        for (double* metric : {&energy, &error(0, 0), &density(0, 0)}) {
+            crit.reset(&density, 0.5);
+            crit.launch(check);
+            const double original = *metric;
+            *metric -= limit;
+            crit.launch(check);
+            EXPECT_EQ(crit.verdict(state), Verdict::Continue);
+            *metric = original;
+        }
+    }
 }
 
 TEST(ScfConverged, ResetEnablesDensityChangeForOneRun) {

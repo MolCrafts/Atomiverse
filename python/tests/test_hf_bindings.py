@@ -93,6 +93,20 @@ def test_cpu_hf_public_methods_and_energy_only_frame_roundtrip(name, args):
             method.spin_density_block("up", "beta")
 
 
+def test_rhf_run_accepts_last_iteration_and_resets_on_reuse():
+    # The core guess already occupies the bonding orbital. Only the second
+    # measurement has a previous energy, even when reusing the same object.
+    frame = h2_frame()
+    for budget in (1, 2):
+        method = scf.RHF("STO-3G", tol=1e-12, max_iter=budget)
+        method.init_guess = "hcore"
+        method.conv_tol_dm = 1e-12
+        for _ in range(2):
+            method.run(frame)
+            assert method.iterations() == budget
+            assert method.converged() == (budget == 2)
+
+
 def test_rhf_x2c_is_opt_in_and_read_only():
     assert scf.RHF("STO-3G", 0, 1e-12, 200).x2c is False
     method = scf.RHF("STO-3G", x2c=True)

@@ -170,8 +170,9 @@ int main() {
         rhf.conv_tol_grad = 1e-11;
 #endif
         auto check = [&](const char* entry) {
-            std::printf("charge %d %s %.17g Ha converged %d\n", charge, entry,
-                        rhf.energy(), int(rhf.converged()));
+            std::printf("charge %d %s %.17g Ha converged %d iterations %d\n",
+                        charge, entry, rhf.energy(), int(rhf.converged()),
+                        rhf.iterations());
             ok &= rhf.converged() && std::abs(rhf.energy() - energy) <= 1e-8;
         };
         frame.meta.get(kEnergy) = 42.;
