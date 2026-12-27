@@ -1,7 +1,36 @@
 # scf/adc
 
-One case; every section below is run by `atv_regressions --case scf/adc` and keeps its own oracle record.
+## Neutral singlets from Python
 
+Reproduce [the three-root records](ee_adc2.jsonl) with PySCF 2.15.1
+and check them through the public API from the repository root.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for method in adc2 adc2x; do
+    python tools/pyscf_oracle/pin_scf.py "$method" --geom h2co --basis sto-3g \
+        --cart --charge 0 --spin 0 --nstates 3 --conv-tol 1e-12
+done
+python regressions/scf/adc/ee_adc2.py
+```
+
+The geometry in Å is C(0,0,0), O(0,0,1.21), H(0,±0.943,−0.587).
+PySCF uses `adc/radc.py:RADC.kernel` with `method_type="ee"` and
+`adc/radc_ee.py:get_imds` and `matvec` for the singlet problem.
+RHF and ADC energy tolerances are 1e-12 Ha. The Davidson residual
+tolerance is 1e-5. The pin requires convergence for every requested root.
+
+| PySCF 2.15.1 | S1 (eV) | S2 (eV) | S3 (eV) |
+| --- | ---: | ---: | ---: |
+| ADC(2) | 4.535317180049 | 10.105182635465 | 13.825987748505 |
+| ADC(2)-x | 3.318442496746 | 9.264012679096 | 11.390786728764 |
+
+With `--nstates 1`, PySCF 2.15.1 gives 4.535317179759 and
+3.318442442020 eV respectively. The replay checks one and three roots
+against the three-root pins in returned order, with absolute error below
+1e-4 eV per root. It also checks the archived S1 and the archived S2/S3
+Hartree pins below. RHF and MP2 correlation must each be within 1e-6 Ha
+of −112.353990369522 and −0.117214030417 Ha respectively.
 
 ## H2CO ADC(2)/STO-3G — S1 excitation energy pin
 

@@ -1,0 +1,73 @@
+"""Check neutral formaldehyde singlet excitations against PySCF."""
+
+import json
+from pathlib import Path
+
+import molpy
+import numpy as np
+from atomiverse import ADC, RHF
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+atoms.insert("x", np.zeros(4))
+atoms.insert("y", np.array([0.0, 0.0, 0.943, -0.943]))
+atoms.insert("z", np.array([0.0, 1.21, -0.587, -0.587]))
+atoms.insert("mass", np.array([12.0, 16.0, 1.0, 1.0]))
+atoms.insert("atomic_number", np.array([6, 8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(30.0)
+frame.meta["units_style"] = "electronic"
+
+rhf = RHF("STO-3G", charge=0, tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-12
+rhf.run(frame)
+assert rhf.converged()
+adc = ADC(rhf)
+energy = frame.meta["energy"]
+assert abs(rhf.energy() + 112.353990369522) <= 1e-6
+pins = [
+    json.loads(line)
+    for line in Path(__file__).with_suffix(".jsonl").read_text().splitlines()
+]
+assert [pin["method"] for pin in pins] == ["adc2", "adc2x"]
+for pin, archived in zip(
+    pins,
+    [
+        (4.535317180049, 0.371358612315, 0.508095678166),
+        (3.318442496747, 0.340446186583, 0.418603691330),
+    ],
+    strict=True,
+):
+    assert pin["converged"] and pin["adc_converged"] and pin["nstates"] == 3
+    np.testing.assert_allclose(
+        [pin["s1_ev"], *pin["excitation_ha"][1:]], archived, atol=1e-10, rtol=0
+    )
+    solve = getattr(adc, pin["method"])
+    for n in (1, 3):
+        result = solve(n_states=n)
+        roots = np.array(result.energy_ev)
+        assert roots.shape == (n,) and np.isfinite(roots).all()
+        assert np.all(np.diff(roots) >= 0)
+        assert abs(result.e_corr_mp2_ha + 0.117214030417) <= 1e-6
+        error = np.abs(roots - pin["excitation_ev"][:n])
+        assert np.all(error < 1e-4), (pin["method"], n, error)
+        assert abs(roots[0] - archived[0]) < 1e-4
+        assert frame.meta["energy"] == energy
+        print(
+            json.dumps(
+                dict(
+                    method=pin["method"],
+                    pyscf=pin["pyscf"],
+                    energy_ev=result.energy_ev,
+                    max_error_ev=error.max(),
+                    rhf_ha=rhf.energy(),
+                    mp2_ha=result.e_corr_mp2_ha,
+                )
+            )
+        )
+    try:
+        solve(33)
+    except ValueError as exc:
+        assert "n_states" in str(exc)
+    else:
+        raise AssertionError("Accepted more than 8 × 4 states")

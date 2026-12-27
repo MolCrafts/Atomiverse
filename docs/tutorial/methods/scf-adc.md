@@ -13,13 +13,51 @@ energies), `adc2x(n_states)` (extended ADC(2)-x), `ip_adc2(n_states)`
 method is chosen by the member name; parameters stay on the `RHF` (`basis`,
 `tol`, `max_iter`), with no public `*Config` bag.
 
-The sections cover CPU only and pin energies only: the lowest singlet
-excitation of formaldehyde (ADC(2) and ADC(2)-x), the lowest IP of water and
+The sections cover CPU only and pin energies only: the three lowest singlet
+excitations of formaldehyde (ADC(2) and ADC(2)-x), the lowest IP of water and
 the lowest attachment root of H₂, all in STO-3G.
 
 The [archived ADC cases](../../../regressions/scf/adc/) include PySCF
 inputs, reference values and a standalone IP client, `cvs-ip-adc2.cpp`.
 Link the client against `atomiverse` with HF enabled.
+
+## Neutral singlet excitations in Python
+
+Run closed-shell RHF once. Both methods use its latest orbitals and leave
+the Frame energy unchanged. This example requests three roots for neutral
+formaldehyde in Cartesian STO-3G. The default is one root. The largest
+allowed count is the number of occupied spatial orbitals times the number
+of virtual orbitals (32 here).
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ADC, RHF
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+atoms.insert("x", np.zeros(4))
+atoms.insert("y", np.array([0.0, 0.0, 0.943, -0.943]))
+atoms.insert("z", np.array([0.0, 1.21, -0.587, -0.587]))
+atoms.insert("mass", np.array([12.0, 16.0, 1.0, 1.0]))
+atoms.insert("atomic_number", np.array([6, 8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(30.0)
+frame.meta["units_style"] = "electronic"
+
+rhf = RHF("STO-3G", charge=0, tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-12
+rhf.run(frame)
+assert rhf.converged()
+adc = ADC(rhf)
+for result in (adc.adc2(n_states=3), adc.adc2x(n_states=3)):
+    print(result.energy_ev, result.e_corr_mp2_ha)
+```
+
+The read-only fields of `ADC2Result` give ascending excitation energies
+in eV and the MP2 correlation energy in Hartree. The first excitation is
+about 4.535 eV for ADC(2) and 3.318 eV for ADC(2)-x. The extended method
+includes first-order interactions between double excitations.
 
 ## Common setup
 
