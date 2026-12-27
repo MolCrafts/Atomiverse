@@ -276,16 +276,18 @@ __global__ void cyclic_jacobi_kernel(const double* H, double* work, double* out,
 } // namespace
 
 int EigenSolver::jacobi_blocks(int n) {
-    int device = 0, sms = 0, per_sm = 0;
+    int device = 0, per_sm = 0;
+    cudaDeviceProp props{};
     ATV_CUDA_CHECK(cudaGetDevice(&device));
-    ATV_CUDA_CHECK(
-        cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
+    ATV_CUDA_CHECK(cudaGetDeviceProperties(&props, device));
     ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
         &per_sm, cyclic_jacobi_kernel, kThreads, 0));
     const int tiles = (n * n + kThreads - 1) / kThreads;
-    const int blocks = std::min({tiles, sms * per_sm, kThreads});
-    if (!blocks)
-        throw std::runtime_error("No resident blocks for SCF Jacobi");
+    const int blocks =
+        std::min({tiles, props.multiProcessorCount * per_sm, kThreads});
+    if (!props.cooperativeLaunch || blocks < 2)
+        throw std::runtime_error(
+            "CUDA SCF Jacobi requires a cooperative multi-block grid");
     return blocks;
 }
 void EigenSolver::launch_jacobi(const SolverContext& ctx, SCFWorkspace& ws,

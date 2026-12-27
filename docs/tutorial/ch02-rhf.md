@@ -468,8 +468,9 @@ For the device call, import `CudaRHF` from `atomiverse.scf` and use
 CUDA sets the orbital threshold internally. Use standalone, unembedded
 closed-shell RHF with at least one virtual orbital and shells through f.
 The dense AO integrals and two copies of the occupied–virtual Hessian
-must fit in device memory. The response uses double precision in every
-CUDA precision mode.
+must fit in device memory. For `n` atomic orbitals, the reference SCF also
+uses two Fock buffers of `n² × ceil(n/2)` elements each, even for STO-3G.
+The response uses double precision in every CUDA precision mode.
 
 ## TDHF, CIS(D), and G0W0
 

@@ -169,7 +169,7 @@ def test_device_rhf_includes_cartesian_and_spherical_g_energy_and_forces():
     for row in zinc:
         expected = [([30, 1, 1], 0)] if row.model["cartesian"] else [([30, 1], 1), ([30, 1, 1], 0)]
         assert [(s.atomic_numbers, s.charge) for s in row.systems] == expected
-        assert row.model["conv_tol_grad"] == 1e-10
+        assert row.model["conv_tol_grad"] == 1e-11
     assert all(not participant(row, "atv.cuda").available for row in ROHF.rows)
 
 
@@ -319,10 +319,22 @@ def test_public_adapter_fresh_state_and_actual_settings_metadata(lightweight_pub
     else:
         assert isinstance(actual["density_residual_tol"], float)
         assert isinstance(actual["orbital_residual_tol"], float)
+        assert actual["orbital_residual_tol"] == math.sqrt(actual["tol"])
         assert actual["orbital_residual_tol"] != row.model["conv_tol_grad"]
         assert isinstance(actual["conv_tol_grad"], str) and "not_exposed" in actual["conv_tol_grad"]
         assert actual["diis_space"] == "not_exposed"
         assert events.count("sync") == 2
+
+
+@pytest.mark.parametrize("cartesian", [False, True])
+@pytest.mark.parametrize("tol, expected", [(1e-12, 1e-11), (1e-24, 1e-12)])
+def test_cuda_rhf_reports_through_g_commutator_limit(lightweight_public_engines, monkeypatch,
+                                                    cartesian, tol, expected):
+    row = next(r for r in RHF.rows if r.task == "energy" and r.model["basis"] == "def2-TZVPPD"
+               and r.model["cartesian"] == cartesian)
+    monkeypatch.setitem(row.model, "conv_tol", tol)
+    run = hf.atv_adapter(row, row.systems[0], participant(row, "atv.cuda"), threads=1)
+    assert run()["metadata"]["resolved_settings"]["orbital_residual_tol"] == expected
 
 
 def test_cuda_rmp2_requires_device_correlation_binding(lightweight_public_engines, monkeypatch):

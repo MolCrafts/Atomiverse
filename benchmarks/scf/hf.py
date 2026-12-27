@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 HARTREE_IN_EV = 27.211386245988
 BOHR_IN_ANGSTROM = 1.0 / 1.8897261245650618
+_TZVPPD_COMMUTATOR_LIMIT = 1e-11
 
 
 class BindingMissing(RuntimeError):
@@ -96,7 +97,8 @@ def row(method: str, suffix: str, task: str, basis: str, names: list[str], *,
     physical_basis = basis.removesuffix("-Cartesian")
     model = dict(method=method, comparison_class="matched_accuracy", basis=physical_basis,
                  cartesian=basis in {"STO-3G", "6-31G", "6-31G*", "def2-TZVPPD-Cartesian"},
-                 init_guess=guess, conv_tol=1e-12, conv_tol_grad=1e-10 if physical_basis == "def2-TZVPPD" else 1e-8, max_cycle=200,
+                 init_guess=guess, conv_tol=1e-12, max_cycle=200,
+                 conv_tol_grad=_TZVPPD_COMMUTATOR_LIMIT if physical_basis == "def2-TZVPPD" else 1e-8,
                  damping=0.7 if method == "GHF" else 0.0,
                  diis_space=6 if method == "GHF" else 8,
                  diis_start_cycle=5 if method == "GHF" else 1,
@@ -522,12 +524,15 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     observed["level_shift"] = solver.level_shift
                 observed["density_criterion"] = "not_exposed"
             else:
-                tol = float(solver.tol)
+                tol = observed["tol"]
+                orbital_limit = 1e-11 if row.task == "polarizability" else math.sqrt(tol)
+                if method == "RHF" and row.model["basis"] == "def2-TZVPPD":
+                    orbital_limit = min(orbital_limit, _TZVPPD_COMMUTATOR_LIMIT)
                 observed.update(
                     initial_guess="hcore" if method == "RHF" else "minao",
                     initial_guess_observability="documented native policy for declared H/O systems; no public guess getter",
                     level_shift=float(solver.level_shift),
-                    density_residual_tol=tol, abs_delta_energy_hartree_tol=tol, orbital_residual_tol=1e-11 if row.task == "polarizability" else math.sqrt(tol),
+                    density_residual_tol=tol, abs_delta_energy_hartree_tol=tol, orbital_residual_tol=orbital_limit,
                     criterion_observability="native CUDA convergence contract; final residual values not exposed",
                     conv_tol_grad="not_exposed; requested CPU control not applied",
                     damping="not_exposed", diis_space="not_exposed", diis_start_cycle="not_exposed",
