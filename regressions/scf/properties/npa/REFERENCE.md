@@ -46,13 +46,28 @@ This costs O(n³) once and avoids repeated Fock builds from a poor core
 guess. Hermite shells and elements without MINAO data retain the core start.
 During setup the uniform s/p path groups unordered AO pairs by Cartesian
 component and the pattern of primitive pairs with Gaussian decay exponent
-d = αβ|A − B|²/(α + β) ≤ 840. The sum of 1 − d/840 for those pairs
+d = αβ|A − B|²/(α + β) ≤ 180. The sum of 1 − d/180 for those pairs
 breaks ties to group similar combined decay within warps. Forming these
 sort keys costs O(n² p²) for p primitives per shell. Key rounding affects
 the schedule and hence the order of floating-point summation. By
 (ab|cd) = (cd|ab), the kernel can keep the row pair in the outer primitive
 loops so adjacent lanes share its screening decisions. Each quartet still
-fills all eight images with the same O(n⁴) work and screening. Before forming
+fills all eight images with the same O(n⁴) work.
+
+For exponents in [10⁻⁴, 10⁴], absolute coordinates ≤ 10⁴ bohr and
+absolute contraction coefficients ≤ 10⁴, skip primitive quartets with
+d_AB + d_CD > 180. To bound the omitted integral, express 1/r as a
+positive mixture of Gaussians. At each mixture point the coupled Gaussian
+means are convex combinations of the four centers and the coupling only
+reduces the uncoupled variances (≤ 2500 bohr²). Each of at most four
+Cartesian factors has fourth-moment norm ≤ 20000 + 3^(1/4) × 50.
+Hölder's inequality bounds their product expectation by 21000⁴.
+The unattenuated ssss prefactor is below 10¹² and the coefficient product
+at most 10¹⁶. Thus the omitted magnitude per primitive is below
+10²⁸ × 21000⁴ × exp(−180) < 10⁻³² Ha. Outside these bounds the original
+underflow check remains in force.
+
+Before forming
 the restricted density, one Newton polar update U ← U(3I − UᵀU)/2 in the
 orthonormal basis squares small normalization errors in O(n³) work. This
 limits core energy drift at tight convergence thresholds.

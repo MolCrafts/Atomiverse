@@ -965,6 +965,9 @@ void launch_overlap_minao_sp(
 }
 
 constexpr work_t kEriUnderflow = 840;
+// For the bounded s/p domain below, the coefficient-weighted primitive
+// is below 1e-32 Ha past this decay (see the NPA reference derivation).
+constexpr work_t kSpDecay = 180;
 
 // Group pairs with the same Cartesian recurrence and similar Gaussian
 // attenuation. The key affects scheduling only, never integral screening.
@@ -994,9 +997,9 @@ __global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
         for (int q = 0; q < np; ++q) {
             const double ap = alpha[a * np + p], aq = alpha[b * np + q];
             const double decay = ap * aq / (ap + aq) * distance2;
-            if (decay >= 0 && decay <= kEriUnderflow) {
+            if (decay >= 0 && decay <= kSpDecay) {
                 key += bit;
-                work += 1 - decay / kEriUnderflow;
+                work += 1 - decay / kSpDecay;
             }
             bit *= 0.5;
         }
@@ -1051,18 +1054,26 @@ __global__ void __launch_bounds__(256, 2)
         // attenuation is below 1e27. Even 1e27 * exp(-840) rounds to zero
         // in FP64. Outside this domain keep the full arithmetic.
         bool bounded = true;
-        for (int d = 0; d < 3; ++d)
+        bool screen = true;
+        for (int d = 0; d < 3; ++d) {
+            screen = screen && fabs(A[d]) <= 1e4 && fabs(B[d]) <= 1e4
+                     && fabs(C[d]) <= 1e4 && fabs(D[d]) <= 1e4;
             bounded = bounded && fabs(A[d]) <= 1e10 && fabs(B[d]) <= 1e10
                       && fabs(C[d]) <= 1e10 && fabs(D[d]) <= 1e10;
+        }
         const int shells[] = {sa, sb, sc, sd};
         for (int shell : shells) {
             for (int i = 0; i < n_prim; ++i) {
                 const int k = shell * n_prim + i;
+                screen = screen && shell_alpha[k] >= 1e-4
+                         && shell_alpha[k] <= 1e4
+                         && fabs(shell_coeff[k]) <= 1e4;
                 bounded = bounded && shell_alpha[k] >= 1e-10
                           && shell_alpha[k] <= 1e10
                           && fabs(shell_coeff[k]) <= 1e10;
             }
         }
+        const work_t cutoff = screen ? kSpDecay : kEriUnderflow;
         const work_t ab2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
         const work_t cd2 = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
         work_t result = 0;
@@ -1073,7 +1084,7 @@ __global__ void __launch_bounds__(256, 2)
                 work_t aq = static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
                 work_t cq = static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
                 const work_t ab = ap * aq / (ap + aq) * ab2;
-                if (bounded && ab > kEriUnderflow)
+                if (bounded && ab > cutoff)
                     continue;
                 for (int r = 0; r < n_prim; ++r) {
                     work_t ar =
@@ -1085,8 +1096,7 @@ __global__ void __launch_bounds__(256, 2)
                             static_cast<work_t>(shell_alpha[sd * n_prim + s]);
                         work_t cs =
                             static_cast<work_t>(shell_coeff[sd * n_prim + s]);
-                        if (bounded
-                            && ab + ar * as / (ar + as) * cd2 > kEriUnderflow)
+                        if (bounded && ab + ar * as / (ar + as) * cd2 > cutoff)
                             continue;
                         result +=
                             cp * cq * cr * cs
