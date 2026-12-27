@@ -79,6 +79,31 @@ For energy alone, call `method.run(frame)` and read `method.energy()`.
 - Roadmap: `docs/roadmap/dft.md`.
 
 ## blyp-water-sto3g — BLYP GGA, H₂O / STO-3G {#blyp-water-sto3g}
+For a closed shell, `forces` includes the response of the quadrature points
+and partition weights. This distorted geometry exercises all nine force
+components. Coordinates are in Å.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.2, 0.97, -0.31]))
+atoms.insert("y", np.array([-0.1, 0.36, 0.64]))
+atoms.insert("z", np.array([0.3, -0.14, -0.37]))
+frame["atoms"] = atoms
+ks = RKS("STO-3G", xc="BLYP", tol=1e-12, max_iter=200)
+ks.grid = "MatchPySCF"
+ks.conv_tol_grad = 1e-8
+print(ks.forces(frame))  # eV/Å
+print(ks.energy())       # Hartree
+```
+
 
 Pure semi-local GGA: B88 exchange + LYP correlation, **no** HF exchange
 (\(\alpha_{\mathrm{hf}}=0\)), exposed as `XCType::BLYP`.

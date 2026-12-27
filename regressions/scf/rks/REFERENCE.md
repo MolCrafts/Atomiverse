@@ -873,3 +873,34 @@ PySCF 2.15.1 output, restricted to the identifiers and observables for this meth
 {"row": "rks.camb3lyp.def2svp.forces", "system": "water", "energy_hartree": -76.32975881410977, "forces_hartree_per_bohr": [[-2.2109155478640745e-17, -1.5273026921863411e-15, 0.009991268653463337], [1.60012327414698e-16, 0.004814037150388195, -0.004995634326729226], [-1.4136316421361806e-16, -0.004814037150387307, -0.004995634326729004]]}
 {"row": "rks.camb3lyp.def2svp.forces", "system": "water_asymmetric", "energy_hartree": -76.29902804015828, "forces_hartree_per_bohr": [[-0.017939331770627343, 0.09248182882214184, -0.08472224645091764], [0.01208786675035678, -0.029121553177627435, 0.026537666241182256], [0.005851465020268565, -0.06336027564451396, 0.05818458020973649]]}
 ```
+
+### BLYP moving-grid forces on asymmetric water
+
+Run `OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 python -m tools.pyscf_oracle.pin_blyp`
+from the repository root. PySCF 2.15.1 with LibXC 7.2.2 printed the following
+values using Cartesian STO-3G, MINAO, CDIIS (space 8), energy tolerance
+1e-12 Ha, orbital tolerance 1e-8 and the level-3 Treutler–Ahlrichs grid
+with NWChem pruning, original Becke partition and no density removal.
+Inputs are the campaign systems `water` and `water_asymmetric`
+(the latter in `benchmarks/systems/dft.json`).
+
+```text
+water             -75.27744748266494 Ha
+water_asymmetric  -75.2710107408096  Ha
+forces (Ha/Bohr)
+O  -0.054134134209924634   0.042270639918015274  -0.037728545305014016
+H   0.07799254831774527   -0.0026082539956735484  0.0007111253235216886
+H  -0.02385841410782319   -0.0396623859223435     0.037017419981492994
+```
+
+Compare both energies within 1e-8 Ha and each force within 1e-6 Ha/Bohr.
+The earlier water pin retains its 1e-6 Ha bound. PySCF's
+`dft/rks.py:get_veff` adds Coulomb and `dft/numint.py:nr_rks` contributions
+with unit B88 and LYP coefficients. For equal spins each spin density is
+half the total and each gradient invariant is one quarter of the total.
+The chain rule therefore gives half the sum of density derivatives and
+one quarter of the sum of the three invariant derivatives. The pointwise
+pins in `tests/cpu/xc/test_xc_functional.cpp` use the project's LibXC
+1e-12 absolute or relative channel comparison. Forces negate the full
+gradient, including the parent-point and partition-weight terms from
+`grad/rks.py:get_vxc_full_response` with `grid_response=True`.

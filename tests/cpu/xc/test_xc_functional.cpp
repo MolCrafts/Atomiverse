@@ -575,10 +575,11 @@ TEST(XcFunctional, EvaluateXcRestrictedBlypMatchesLibxc) {
         SCOPED_TRACE(rho);
         const double s = sigma / 4;
         const auto v = evaluate_xc(XCType::BLYP, rho / 2, rho / 2, s, s, s);
-        EXPECT_NEAR(v.energy_density / rho, exc, 1e-12);
-        EXPECT_NEAR((v.vrho_alpha + v.vrho_beta) / 2, vrho, 1e-12);
-        EXPECT_NEAR((v.vsigma_aa + v.vsigma_ab + v.vsigma_bb) / 4, vsigma,
-                    1e-12);
+        using atv_test::xc::expect_channel;
+        expect_channel(v.energy_density / rho, exc, "exc", "BLYP");
+        expect_channel((v.vrho_alpha + v.vrho_beta) / 2, vrho, "vrho", "BLYP");
+        expect_channel((v.vsigma_aa + v.vsigma_ab + v.vsigma_bb) / 4, vsigma,
+                       "vsigma", "BLYP");
     }
 }
 

@@ -1124,6 +1124,9 @@ The `ROKS`, `RKS` and `UKS` constructors accept these `xc` names.
 accept `PW86PBE` and `WB97M`. An unsupported basis or functional name raises
 `ValueError` with the list of accepted names.
 
+For analytic BLYP forces, use `RKS("STO-3G", xc="BLYP", tol=1e-12)`
+and set `grid = "MatchPySCF"` on the solver. The [water example](../tutorial/methods/scf-rks.md#blyp-water-sto3g) includes moving-grid response.
+
 For original PW86 exchange with PBE correlation, select
 `RKS("STO-3G", xc="PW86PBE")` or, for triplet oxygen,
 `UKS("STO-3G", n_alpha=9, n_beta=7, xc="PW86PBE")`.
