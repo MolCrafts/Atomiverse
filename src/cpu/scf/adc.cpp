@@ -27,7 +27,6 @@
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/views/xview.hpp>
 
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -621,7 +620,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
                         - eps(static_cast<std::size_t>(j));
                 }
 
-    // Initial guesses: lowest nroots singles diagonal entries
+    // A guess in one symmetry sector cannot generate residuals in another.
+    // Seed competing low singles, leaving half the space for corrections.
     std::vector<int> order(static_cast<std::size_t>(ns));
     for (int i = 0; i < ns; ++i)
         order[static_cast<std::size_t>(i)] = i;
@@ -636,7 +636,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
 
     std::vector<std::vector<double>> V; // basis
     V.reserve(static_cast<std::size_t>(max_space));
-    for (int k = 0; k < nroots; ++k) {
+    const int guesses = std::min(ns, max_space / 2);
+    for (int k = 0; k < guesses; ++k) {
         std::vector<double> v(static_cast<std::size_t>(dim), 0.0);
         v[static_cast<std::size_t>(order[static_cast<std::size_t>(k)])] = 1.0;
         V.push_back(std::move(v));
@@ -683,9 +684,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             W.push_back(std::move(s));
         }
         const int m = static_cast<int>(V.size());
-        // Projected Hm[i,j] = V_i · W_j
-        xt::xtensor<double, 2> Hm = xt::zeros<double>(
-            {static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
+        // Project directly into the column-major buffer overwritten by dgeev.
+        std::vector<double> A(static_cast<std::size_t>(m * m));
         for (int i = 0; i < m; ++i)
             for (int j = 0; j < m; ++j) {
                 double d = 0.0;
@@ -694,13 +694,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
                           [static_cast<std::size_t>(p)]
                          * W[static_cast<std::size_t>(j)]
                             [static_cast<std::size_t>(p)];
-                Hm(i, j) = d;
+                A[static_cast<std::size_t>(i + j * m)] = d;
             }
-        // Dense eig of small Hm
-        std::vector<double> A(static_cast<std::size_t>(m * m));
-        for (int i = 0; i < m; ++i)
-            for (int j = 0; j < m; ++j)
-                A[static_cast<std::size_t>(i + j * m)] = Hm(i, j);
         std::vector<double> wr(static_cast<std::size_t>(m));
         std::vector<double> wi(static_cast<std::size_t>(m));
         std::vector<double> vr(static_cast<std::size_t>(m * m));
@@ -786,11 +781,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             }
             residuals.push_back(std::move(res));
         }
-        if (residuals.empty()) {
-            ATV_DEBUG_CAT("scf", "{} Davidson iterations={} roots={}", api,
-                          cycle + 1, nroots);
+        if (residuals.empty())
             return roots;
-        }
 
         // Right eigenvectors of a nonsymmetric projection need not be
         // orthogonal. Vᵀ M V assumes an orthonormal basis at every cycle.

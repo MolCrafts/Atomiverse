@@ -29,9 +29,15 @@ pins = [
     json.loads(line)
     for line in Path(__file__).with_suffix(".jsonl").read_text().splitlines()
 ]
-assert [pin["method"] for pin in pins] == ["adc2", "adc2x"]
+assert [(pin["method"], pin["nstates"]) for pin in pins] == [
+    ("adc2", 3),
+    ("adc2x", 3),
+    ("adc2", 4),
+    ("adc2x", 6),
+]
+# Preserve the original short runs as diagnostics, including the skipped S3.
 for pin, archived in zip(
-    pins,
+    pins[:2],
     [
         (4.535317180049, 0.371358612315, 0.508095678166),
         (3.318442496747, 0.340446186583, 0.418603691330),
@@ -42,8 +48,10 @@ for pin, archived in zip(
     np.testing.assert_allclose(
         [pin["s1_ev"], *pin["excitation_ha"][1:]], archived, atol=1e-10, rtol=0
     )
+for short, pin in zip(pins[:2], pins[2:], strict=True):
+    assert pin["converged"] and pin["adc_converged"]
     solve = getattr(adc, pin["method"])
-    for n in (1, 3):
+    for n in range(1, pin["nstates"] + 1):
         result = solve(n_states=n)
         roots = np.array(result.energy_ev)
         assert roots.shape == (n,) and np.isfinite(roots).all()
@@ -51,7 +59,7 @@ for pin, archived in zip(
         assert abs(result.e_corr_mp2_ha + 0.117214030417) <= 1e-6
         error = np.abs(roots - pin["excitation_ev"][:n])
         assert np.all(error < 1e-4), (pin["method"], n, error)
-        assert abs(roots[0] - archived[0]) < 1e-4
+        assert abs(roots[0] - short["s1_ev"]) < 1e-4
         assert frame.meta["energy"] == energy
         print(
             json.dumps(
