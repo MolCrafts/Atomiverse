@@ -1,6 +1,6 @@
 chapter = "force-fields.md"
 label = "Open-z point-charge Ewald"
-scope = "Neutral orthorhombic slabs, periodic in xy. Evaluate and fixed-cell velocity-Verlet MD support C++ on CPU and CUDA (one rank or one GPU) and Python on CPU only (one rank). Energy, forces and six extensive virials against Parry."
+scope = "Neutral orthorhombic slabs, periodic in xy. Evaluate and fixed-cell velocity-Verlet MD support C++ and Python on CPU and CUDA (one rank or one GPU). Energy, forces and six extensive virials against Parry."
 rows = []
 cpu = "implemented"
 cuda = "implemented"

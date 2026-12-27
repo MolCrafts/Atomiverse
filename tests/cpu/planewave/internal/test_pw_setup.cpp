@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
@@ -446,13 +447,21 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     const std::shared_ptr<const electronic::NormConservingPotential> nc =
         provider;
     cpu::Frame frame(1);
+    frame.block("atoms").insert(
+        kAtomPwSpecies.key, cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                            kColNone, kDynamicFieldId});
+    frame.span(kAtomPwSpecies)[0] = 1;
     frame.span(kAtom_atomic_number)[0] = 2;
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] =
         0;
     frame.box = cpu::Box::cubic(4);
     PWSetup reference;
     PWWorkspace reference_ws;
-    setup_pw_problem(frame, std::span{&nc, 1}, 5, 1, reference, reference_ws);
+    const std::array providers{
+        std::shared_ptr<const electronic::NormConservingPotential>(
+            std::make_shared<pwt::SampledNc>()),
+        nc};
+    setup_pw_problem(frame, providers, 5, 1, reference, reference_ws);
     ASSERT_EQ(provider->local_calls, 1);
     ASSERT_EQ(provider->projector_calls, 1);
 
@@ -468,6 +477,7 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData) {
     EXPECT_EQ(provider->local_calls, 1);
     EXPECT_EQ(provider->projector_calls, 1);
     EXPECT_EQ(sample.ions.species, reference.ions.species);
+    EXPECT_EQ(sample.ions.atom_species, (std::vector<std::size_t>{1}));
     EXPECT_EQ(sample.ions.n_elec, reference.ions.n_elec);
     EXPECT_NEAR(sample_ws.omega / reference_ws.omega, std::pow(4.1 / 4, 3),
                 1e-13);

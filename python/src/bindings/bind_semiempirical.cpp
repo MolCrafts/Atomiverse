@@ -556,10 +556,16 @@ void bind_semiempirical(nb::module_& m) {
     m.attr("k3obHubbardDerivsHa") =
         nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3>(m, "DFTB3",
-                      "Neutral closed-shell CHNO. Choose threeob for molecular "
+                      "Neutral closed-shell CHNO. Choose threeob for cluster "
+                      "(default) or lattice Γ Ewald "
                       "DampXH and assign hubbard_du_ha explicitly. Pass the "
                       "method to Evaluate.set_evaluator for a driver run.")
         .def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
+        .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"),
+             nb::arg("boundary"))
+        .def_ro("boundary", &DFTB3::boundary,
+                "ThreeOb cluster or periodic Γ lattice. MioSketch retains its "
+                "legacy lattice sum.")
         .def_rw("hubbard_du_ha", &DFTB3::hubbard_du_ha,
                 "Hubbard derivatives by atomic number [Ha].")
         .def_rw("scc_tol", &DFTB3::scc_tol, "Maximum charge residual [e].")
@@ -589,18 +595,30 @@ void bind_semiempirical(nb::module_& m) {
         "integrals, with the atomic charges relaxed self-consistently. Costs "
         "roughly a thousandth of a Gaussian-basis DFT solve and reproduces "
         "DFTB+ on the same parameter set.\n\n"
-        "The SK set, charge and multiplicity are constructor arguments; the "
+        "SK set, charge, multiplicity and temperature are fixed. The "
         "other settings are plain writable members, not a config object. "
         "Drives single_point(frame, method) for one solve and forces(frame) "
         "for the gradient; the same object is a force source for MD and "
         "geometry optimisation.")
-        .def(nb::init<DftbSkSet, int, int>(), nb::arg("sk_set"),
-             nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
-             "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
-             "or DftbSkSet.threeob), net molecular charge [e] and spin "
-             "multiplicity 2S+1. These three are fixed afterwards; the other "
-             "settings are writable members defaulting to boundary=lattice, "
-             "Gamma point, forces on, stress off, scc_tol 1e-8.")
+        .def(
+            nb::init<DftbSkSet, int, int, double>(), nb::arg("sk_set"),
+            nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
+            nb::arg("electronic_temperature") = 0.,
+            "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
+            "or DftbSkSet.threeob), net molecular charge [e] and spin "
+            "multiplicity 2S+1 and electronic_temperature [K]. "
+            "Positive temperatures require restricted cluster Gamma SCC. Other "
+            "settings are writable members defaulting to boundary=lattice, "
+            "Gamma point, forces on, stress off, scc_tol 1e-8.")
+        .def_ro("electronic_temperature", &DFTB2::electronic_temperature,
+                "Electronic temperature [K].")
+        .def_prop_ro("occupations", &DFTB2::occupations,
+                     "Restricted Gamma occupations [e].")
+        .def_prop_ro("electron_count", &DFTB2::electron_count,
+                     "Sum of restricted occupations [e].")
+        .def_prop_ro("entropy", &DFTB2::entropy, "Electronic entropy in kB.")
+        .def_prop_ro("internal_energy", &DFTB2::internal_energy,
+                     "Internal energy [eV].")
         .def_rw("boundary", &DFTB2::boundary,
                 "Cluster or lattice Hamiltonian (see DftbBoundary). Default "
                 "lattice — a declared cell is a declared lattice, so an "
@@ -625,10 +643,12 @@ void bind_semiempirical(nb::module_& m) {
             "By default launch() collapses each element's matrix to the HOAO "
             "diagonal (H W_ss, C/N/O W_pp) and converts Ha→eV, which is "
             "DFTB+ ShellResolvedSpin = No.")
-        .def_rw("shell_resolved_spin", &DFTB2::shell_resolved_spin,
-                "Use full symmetric spin_w_ha matrices for open-shell mio "
-                "clusters. False uses the HOAO diagonal. Closed shells ignore "
-                "this flag. Triplet TD and periodic spin require False.")
+        .def_rw(
+            "shell_resolved_spin", &DFTB2::shell_resolved_spin,
+            "Use full symmetric spin_w_ha matrices for open-shell mio "
+            "clusters. False uses the HOAO diagonal. Closed shells ignore "
+            "this flag at 0 K. Positive electronic temperatures, triplet TD "
+            "and periodic spin require False.")
         .def_rw("scc_tol", &DFTB2::scc_tol,
                 "Tolerance on the largest absolute SCC input-output change [e] "
                 "in atomic charge or active spin (atomic for HOAO, per shell "
@@ -731,16 +751,17 @@ void bind_semiempirical(nb::module_& m) {
             "512 pairs maximum). Scale 0 gives bare gaps. Triplets require "
             "spin_w_ha.")
         .def("last_energy", &DFTB2::last_energy,
-             "Total energy of the most recent solve [eV].")
+             "Mermin free energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,
              "Band-structure energy sum(n_i eps_i) [eV] — the DFTB+ "
              "'Band energy' line.")
         .def("last_e_scc", &DFTB2::last_e_scc,
              "Second-order charge-fluctuation energy [eV] — the DFTB+ "
              "'Energy SCC' line.")
-        .def("last_e_rep", &DFTB2::last_e_rep,
-             "Pair repulsive energy [eV]. last_energy() - last_e_rep() is "
-             "DFTB+'s 'Total Electronic energy'.")
+        .def(
+            "last_e_rep", &DFTB2::last_e_rep,
+            "Pair repulsive energy [eV]. Without +U, DFTB+'s 'Total Electronic "
+            "energy' is d.internal_energy - d.last_e_rep() - d.last_e_disp().")
         .def("last_e_disp", &DFTB2::last_e_disp,
              "D3(BJ) dispersion energy [eV]; 0 when d3 is off.")
         .def("last_scc_iterations", &DFTB2::last_scc_iterations,
@@ -791,6 +812,15 @@ void bind_semiempirical(nb::module_& m) {
              "Full classical energy in run units.")
         .def("last_low_model_energy", &QmmmOniom::last_low_model_energy,
              "Classical energy subtracted in run units.")
+        .def("last_middle_model_energy", &QmmmOniom::last_middle_model_energy,
+             "M(S) before subtraction in run units.")
+        .def("last_middle_intermediate_energy",
+             &QmmmOniom::last_middle_intermediate_energy, "M(I) in run units.")
+        .def("last_low_intermediate_energy",
+             &QmmmOniom::last_low_intermediate_energy,
+             "L(I) before subtraction in run units.")
+        .def("last_n_intermediate_links", &QmmmOniom::last_n_intermediate_links,
+             "Number of intermediate link hydrogens.")
         .def("last_n_links", &QmmmOniom::last_n_links,
              "Number of high-level link hydrogens.");
     auto bind_engine = [&]<typename E>() {

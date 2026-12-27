@@ -46,6 +46,18 @@ def systems(*names: str) -> list[System]:
     return [System.model_validate(canonical[name]) for name in names]
 
 
+def ethyl_water_chain(radical: System) -> System:
+    from benchmarks.framework.specification import System
+
+    chain = systems("water_chain16")[0]
+    # Seven waters keep both spin transforms within the in-core benchmark.
+    return System(id="ethyl_water7", label="Ethyl radical beside a seven-water chain",
+                  tiers=["performance"], spin=radical.spin,
+                  atomic_numbers=radical.atomic_numbers + chain.atomic_numbers[:21],
+                  positions_angstrom=radical.positions_angstrom
+                  + [[x + 6, y, z] for x, y, z in chain.positions_angstrom[:21]])
+
+
 def eight_water_chain() -> System:
     from benchmarks.framework.specification import System
 
@@ -589,7 +601,13 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         raise BindingMissing(f"{participant.engine} public {row.model['method']} is not implemented")
     correlation_method = row.model.get("correlation")
     ri = row.model.get("ri")
-    mp2 = importlib.import_module("pyscf.mp.dfmp2" if ri else "pyscf.mp.mp2") if correlation_method == "MP2" else None
+    open_shell = row.model["method"] in {"UHF", "ROHF"}
+    mp2 = None
+    if correlation_method == "MP2":
+        if open_shell:
+            mp2 = importlib.import_module("pyscf.mp")
+        else:
+            mp2 = importlib.import_module("pyscf.mp.dfmp2" if ri else "pyscf.mp.mp2")
     cc2 = importlib.import_module("pyscf.cc.rccsd") if correlation_method == "CC2" else None
     uccsd = importlib.import_module("pyscf.cc.uccsd") if correlation_method == "UCCSD" else None
     tdscf = importlib.import_module("pyscf.tdscf") if row.task == "cis" else None
@@ -679,6 +697,10 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             mf.level_shift = row.model["level_shift"]
             mf.chkfile = None
         mf.init_guess = "1e" if row.model["init_guess"] == "hcore" else "minao"
+        oracle_controls = ("init_guess_breaksym", "direct_scf_tol", "max_memory")
+        for field in oracle_controls:
+            if field in row.model:
+                setattr(mf, field, row.model[field])
         if system.id == "h2_broken":
             mf.init_guess_breaksym = "mix"
         correlation = None
@@ -707,7 +729,21 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     dm0[mu, n+mu] = dm0[n+mu, mu] = c*s
                 if cp is not None:
                     dm0 = cp.asarray(dm0)
-            energy = float(mf.kernel(dm0=dm0))
+            driver = row.model.get("pyscf_diis_driver")
+            if driver:
+                from functools import partial
+                from types import SimpleNamespace
+
+                import scipy.linalg
+                from pyscf.lib import diis
+
+                # Only DIIS.extrapolate uses this module binding. Leave orbital
+                # and overlap diagonalization on SciPy's standard drivers.
+                solver = SimpleNamespace(eigh=partial(scipy.linalg.eigh, driver=driver))
+                with pyscf.lib.temporary_env(diis, scipy=SimpleNamespace(linalg=solver)):
+                    energy = float(mf.kernel(dm0=dm0))
+            else:
+                energy = float(mf.kernel(dm0=dm0))
             if row.task == "initial_energy":
                 if not np.isfinite(energy):
                     raise ScientificFailure("Nonfinite PySCF input-density energy")
@@ -864,8 +900,14 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     row, correlation, total, vector, *vector._strs,
                     converged=correlation.converged, tol=correlation.conv_tol)
             elif mp2 is not None:
-                method = mp2.DFRMP2 if ri else mp2.MP2
+                if open_shell:
+                    method = mp2.UMP2
+                else:
+                    method = mp2.DFRMP2 if ri else mp2.MP2
                 correlation = method(mf, frozen=row.model["frozen"])
+                if row.model["method"] == "ROHF" and hasattr(correlation, "exclude_t1"):
+                    # PySCF 2.15 otherwise iterates noncanonical amplitudes.
+                    correlation.exclude_t1 = True
                 correlation.kernel(with_t2=False)
                 observables = _correlation_observables(
                     energy, correlation.e_tot, correlation.e_corr,
@@ -901,6 +943,11 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
+            if driver:
+                settings["pyscf_diis_driver"] = driver
+            for field in oracle_controls:
+                if field in row.model:
+                    settings[field] = getattr(mf, field)
             if row.task == "polarizability":
                 settings["max_step_difference"] = sensitivity
             if row.model.get("x2c"):

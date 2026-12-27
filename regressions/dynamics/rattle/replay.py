@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sys
 from itertools import groupby
 from pathlib import Path
@@ -18,7 +19,9 @@ sys.path.insert(0, str(HERE.parents[2] / "tools/lammps_oracle"))
 from inputs.rattle.state import CASES, state
 
 
-def trajectory(data, length, bonds, target, angle_constraint=None, rule=FixRattle):
+def trajectory(
+    data, length, bonds, target, angle_constraint=None, rule=FixRattle, *, device="cpu"
+):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(length)
@@ -42,7 +45,7 @@ def trajectory(data, length, bonds, target, angle_constraint=None, rule=FixRattl
             block.insert("atom" + axis, values.astype(np.uint32))
         block.insert("type_id", np.ones(len(rows), dtype=np.uint32))
         frame[name] = block
-    md = MD(device="cpu", units="lj")
+    md = MD(device=device, units="lj")
     md.set_integrator(VelocityVerlet(0.001))
     md.set_neighbor(NeighborList(2.5, 0.3))
     md.set_evaluator(LJCut(1.0, 1.0, 2.5, s12=0.0, s13=1.0, s14=1.0, energy_shift=True))
@@ -64,7 +67,20 @@ def read(frame):
     )
 
 
-def replay(control):
+def observables(frame):
+    atoms = frame["atoms"]
+    order = np.argsort(atoms["tag"])
+    force = np.column_stack([atoms["f" + d] for d in "xyz"])[order]
+    stress = np.asarray(frame.meta["stress"])
+    assert stress.shape == (6,)
+    return {
+        "energy": np.atleast_1d(frame.meta["energy"]),
+        "force": force,
+        "stress": stress,
+    }
+
+
+def replay(control, device, paired):
     worst = {}
 
     def check(key, value, where):
@@ -86,7 +102,7 @@ def replay(control):
             edges = [(i, j, 1.0) for i, j in bonds]
             if rigid:
                 edges.append((1, 3, 1.6))
-            md, frame = trajectory(
+            args = (
                 np.asarray(state(case)),
                 12.0,
                 bonds,
@@ -94,15 +110,40 @@ def replay(control):
                 ([(1, 0, 3)], 1.6) if rigid else None,
                 FixShake if control else FixRattle,
             )
+            md, frame = trajectory(*args, device=device)
+            if device == "cuda":
+                md.set_pressure_series(os.devnull, 1, 1.0, 0)
+            if paired:
+                cpu, reference = trajectory(*args)
             step = 0
             for row in rows:
                 count += 1
                 md.run(frame, row["step"] - step)
+                if paired:
+                    cpu.run(reference, row["step"] - step)
                 step = row["step"]
                 ids, x, v = read(frame)
                 assert ids.tolist() == row["id"] and row["version"] == 20250722
                 assert row["box"] == [[0] * 3, [12] * 3]
                 where = (case, mode, step)
+                if paired:
+                    values = observables(frame)
+                    for key, ref in observables(reference).items():
+                        actual = values[key]
+                        assert np.all(actual[ref == 0] == 0), (where, key, actual, ref)
+                        err = np.abs((actual - ref) / np.where(ref == 0, 1, ref))
+                        index = np.unravel_index(err.argmax(), err.shape)
+                        if key == "force":
+                            component = (int(ids[index[0]]), "xyz"[index[1]])
+                        elif key == "stress":
+                            component = ("xx yy zz xy xz yz".split()[index[0]],)
+                        else:
+                            component = ()
+                        check(key, err[index], (*where, *component))
+                    if case == "startup":
+                        # No face crossing here. Subtract the physical pair virial.
+                        pair_xx = (x[:, 0] - x[0, 0]) @ values["force"][:, 0]
+                        assert abs(values["stress"][0] - pair_xx) > 1e-9
                 for i, j, d in edges:
                     r = x[i] - x[j]
                     r -= 12 * np.rint(r / 12)
@@ -128,8 +169,11 @@ def replay(control):
                         np.testing.assert_allclose(
                             actual, ends[case, key], rtol=1e-8, atol=0
                         )
-    print(json.dumps(dict(version=20250722, count=count, worst=worst)))
+    print(json.dumps(dict(version=20250722, device=device, count=count, worst=worst)))
     assert count == (525 if control else 526)
+    if paired:
+        for key in ("energy", "force", "stress"):
+            assert worst[key][0] <= 1e-9, (key, worst[key])
     for key in ("tangent", "distance", "x", "v"):
         if worst[key][0] > (1e-12 if key in ("distance", "tangent") else 1e-8):
             raise AssertionError((key, worst[key]))
@@ -142,4 +186,9 @@ if __name__ == "__main__":
         action="store_true",
         help="negative control without final velocity projection",
     )
-    replay(parser.parse_args().shake)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument(
+        "--paired", action="store_true", help="compare CUDA to CPU in FP64"
+    )
+    args = parser.parse_args()
+    replay(args.shake, "cuda" if args.paired else args.device, args.paired)

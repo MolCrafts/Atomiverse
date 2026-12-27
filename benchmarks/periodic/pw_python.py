@@ -17,20 +17,23 @@ from benchmarks.periodic.bench_pw import SPEC
 from benchmarks.periodic.cases import ROOT, _deck_fft_grid, _fixture
 
 
-def catalogue():
-    feature = tomllib.loads((ROOT / "benchmarks/roadmap/dft.pw.periodic.toml").read_text())
+def catalogue(blyp=False):
+    family = "blyp" if blyp else "periodic"
+    feature = tomllib.loads((ROOT / f"benchmarks/roadmap/dft.pw.{family}.toml").read_text())
     rows = feature["rows"]
     if not rows or len(set(rows)) != len(rows):
         raise ValueError("Expected distinct periodic PW cases")
+    if blyp:
+        rows = [case for name in rows for case in (name, name.replace(".blyp", ".pbe"))]
     for name in rows:
         (row,) = (r for r in SPEC.rows if r.id == name)
         (system,) = row.systems
         yield row, system
 
 
-def bulk_silicon(size=16):
-    """A separate throughput deck using the Si₂ PBEsol gates and GTH asset."""
-    (base,) = (row for row in SPEC.rows if row.id == "pw.si2-rks.pbesol")
+def bulk_silicon(size=16, xc="pbesol"):
+    """A separate throughput deck using the Si₂ gates and GTH asset."""
+    (base,) = (row for row in SPEC.rows if row.id == f"pw.si2-rks.{xc}")
     path = (ROOT / base.model["oracle_input"]).with_name(f"si{size}.in")
     system, geometry = _fixture("pw", f"si{size}-rks", path, 0)
     model = dict(
@@ -38,7 +41,7 @@ def bulk_silicon(size=16):
     )
     row = base.model_copy(
         update=dict(
-            id=f"pw.{system.id}.pbesol",
+            id=f"pw.{system.id}.{xc}",
             label=system.label,
             systems=[system],
             model=model,
@@ -120,7 +123,11 @@ def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=Fal
         else UpfPseudopotential(str(ROOT / name))
         for z, kind, name in model["nc_potentials"]
     ]
-    pw = PW(potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=k_mesh, xc=model["xc"], qe_pw92=True, ecutrho_ry=ecutrho_ry)
+    qe_pw92 = model["xc"] != "BLYP"
+    pw = PW(
+        potentials=potentials, ecut_ry=model["cutoff_ry"], k_mesh=k_mesh,
+        xc=model["xc"], qe_pw92=qe_pw92, ecutrho_ry=ecutrho_ry,
+    )
     if automatic_grid:
         settings["fft_grid"] = [0, 0, 0]
     pw.fft_grid = settings["fft_grid"]
@@ -149,7 +156,7 @@ def solve(row, system, *, energy_only=False, ecutrho_ry=None, automatic_grid=Fal
         if (
             not result.converged
             or result.n_kpts != k_mesh**3
-            or not pw.qe_pw92
+            or pw.qe_pw92 != qe_pw92
             or pw.xc.lower() != model["xc"].lower()
         ):
             raise ScientificFailure(f"{row.id}: unexpected PW state {result}")
@@ -227,11 +234,15 @@ def fresh_solve(case_id, *args):
     return json.loads(output.splitlines()[-1])
 
 
-def main(bulk=None):
+def main(bulk=None, blyp=False):
     threads = int(os.environ["OMP_NUM_THREADS"])
     filename = f"qe-si{bulk}.jsonl" if bulk else "qe-periodic-python.jsonl"
-    pins = (ROOT / "regressions/pw/pbe-family" / filename).read_text().splitlines()
-    cases = [bulk_silicon(bulk)] if bulk else catalogue()
+    if blyp:
+        records = (ROOT / "regressions/pw/blyp/qe-7.6.jsonl").read_text().splitlines()
+        pins = [line for line in records if json.loads(line)["case"].startswith("pw.si32-") == bool(bulk)]
+    else:
+        pins = (ROOT / "regressions/pw/pbe-family" / filename).read_text().splitlines()
+    cases = [bulk_silicon(bulk, "blyp" if blyp else "pbesol")] if bulk else catalogue(blyp)
     for (row, system), line in zip(cases, pins, strict=True):
         pin = json.loads(line)
         settings = deck_settings(row, system)
@@ -297,14 +308,17 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bulk", nargs="?", const=16, type=int, choices=(16, 32))
+    parser.add_argument("--blyp", action="store_true")
     parser.add_argument("case", nargs="?")
     parser.add_argument("--energy", action="store_true")
     args = parser.parse_args()
     if args.case is None:
-        main(args.bulk)
+        if args.blyp and args.bulk == 16:
+            parser.error("The BLYP bulk deck uses --bulk 32")
+        main(args.bulk, args.blyp)
     else:
-        match = re.fullmatch(r"pw\.si(16|32)-rks\.pbesol", args.case)
-        cases = [bulk_silicon(int(match[1]))] if match else catalogue()
+        match = re.fullmatch(r"pw\.si(16|32)-rks\.(pbesol|blyp)", args.case)
+        cases = [bulk_silicon(int(match[1]), match[2])] if match else catalogue(args.case.endswith(".blyp"))
         (case,) = ((r, s) for r, s in cases if r.id == args.case)
         result = solve(*case, energy_only=args.energy)
         print(json.dumps(result, allow_nan=False), flush=True)

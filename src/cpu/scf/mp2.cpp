@@ -45,8 +45,8 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
     {
         auto ao =
             xt::xtensor<double, 2>::from_shape({Co.shape(0), Co.shape(0)});
-        auto av =
-            xt::xtensor<double, 2>::from_shape({Co.shape(0), Cv.shape(1)});
+        auto tmp = xt::xtensor<double, 2>::from_shape(
+            {Co.shape(0), std::min(Co.shape(1), Cv.shape(1))});
         auto product =
             xt::xtensor<double, 1>::from_shape({pack_output ? stride : 0});
 #pragma omp for schedule(static)
@@ -61,12 +61,19 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
                     continue;
                 }
             }
-            // In row-major storage the
-            // two GEMMs form AO * Cv and then Co^T * (AO * Cv).
-            gemm('N', 'N', nv, n, n, 1.0, Cv.data(), nv, ao.data(), n, 0.0,
-                 av.data(), nv);
-            gemm('N', 'T', nv, no, n, 1.0, av.data(), nv, Co.data(), no, 0.0,
-                 dest, nv);
+            // Form Co^T * AO * Cv in row-major order. Contract the smaller
+            // MO block first to minimize both scratch and the n^2 term.
+            if (no < nv) {
+                gemm('N', 'T', n, no, n, 1., ao.data(), n, Co.data(), no, 0.,
+                     tmp.data(), n);
+                gemm('N', 'N', nv, no, n, 1., Cv.data(), nv, tmp.data(), n, 0.,
+                     dest, nv);
+            } else {
+                gemm('N', 'N', nv, n, n, 1., Cv.data(), nv, ao.data(), n, 0.,
+                     tmp.data(), nv);
+                gemm('N', 'T', nv, no, n, 1., tmp.data(), nv, Co.data(), no, 0.,
+                     dest, nv);
+            }
             if constexpr (pack_output)
                 store_row(row, dest);
         }
@@ -82,6 +89,19 @@ void restore_pair_row(std::size_t n, const double* packed, double* ao) {
 using Matrix = xt::xtensor<double, 2>;
 using Tensor = xt::xtensor<double, 4>;
 
+// Transpose contiguous pair axes in L1-sized tiles, including when each
+// axis represents two MO indices of a four-index tensor.
+void transpose_pairs(const double* src, double* dst, std::size_t rows,
+                     std::size_t cols) {
+    constexpr std::size_t tile = 32;
+#pragma omp parallel for schedule(static) if (cols >= 64)
+    for (std::size_t col = 0; col < cols; col += tile)
+        for (std::size_t row = 0; row < rows; row += tile)
+            for (std::size_t i = col; i < std::min(col + tile, cols); ++i)
+                for (std::size_t j = row; j < std::min(row + tile, rows); ++j)
+                    dst[i * rows + j] = src[j * cols + i];
+}
+
 Matrix cached_half(const internal::ExactJK& cache, const Matrix& Co,
                    const Matrix& Cv) {
     const auto n = Co.shape(0), np = n * (n + 1) / 2;
@@ -90,17 +110,9 @@ Matrix cached_half(const internal::ExactJK& cache, const Matrix& Co,
                               [&](std::size_t pair, double* ao) {
                                   cache.unpack_coulomb_cache_row(pair, ao);
                               });
-    // Transpose tiles that fit in L1 instead of striding through an
-    // entire half transform for each occupied-virtual product.
     const auto nov = pair_ov.shape(1);
     auto half = Matrix::from_shape({nov, np});
-    constexpr std::size_t tile = 32;
-#pragma omp parallel for schedule(static) if (nov >= 64)
-    for (std::size_t ov = 0; ov < nov; ov += tile)
-        for (std::size_t pair = 0; pair < np; pair += tile)
-            for (std::size_t i = ov; i < std::min(ov + tile, nov); ++i)
-                for (std::size_t j = pair; j < std::min(pair + tile, np); ++j)
-                    half(i, j) = pair_ov(j, i);
+    transpose_pairs(pair_ov.data(), half.data(), np, nov);
     return half;
 }
 
@@ -303,6 +315,19 @@ xt::xtensor<double, 4> ao2mo_cached_ov(const internal::ExactJK& cache,
                                        const xt::xtensor<double, 2>& Cv,
                                        const xt::xtensor<double, 2>& left,
                                        const xt::xtensor<double, 2>& right) {
+    // (ia|pq) = (pq|ia). Transform the smaller pair space first to
+    // minimize both the packed intermediate and the second pass row count.
+    const auto ia = Co.shape(1) * Cv.shape(1);
+    const auto pq = left.shape(1) * right.shape(1);
+    if (pq < ia) {
+        const auto reversed =
+            finish_ovov(cached_half(cache, left, right), left.shape(1),
+                        right.shape(1), Co, Cv, true);
+        auto result = Tensor::from_shape(
+            {Co.shape(1), Cv.shape(1), left.shape(1), right.shape(1)});
+        transpose_pairs(reversed.data(), result.data(), pq, ia);
+        return result;
+    }
     return finish_ovov(cached_half(cache, Co, Cv), Co.shape(1), Cv.shape(1),
                        left, right, true);
 }
@@ -624,7 +649,9 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
             // the absolute zero tolerance. The MO energy test still decides.
             std::optional<internal::ExactJK> refined;
             if (n * n * *schwarz > 1e-12) {
-                refined.emplace(ints, *cached_jk, 1e-13 / (n * n));
+                // Leave headroom for amplification by diffuse virtual
+                // coefficients before certifying each spin channel.
+                refined.emplace(ints, *cached_jk, 1e-16 / (n * n));
                 schwarz = refined->coulomb_cache_screening_bound();
             }
             const auto [result, safe] = evaluate(
@@ -646,9 +673,10 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
 MP2Result romp2_energy(const internal::IntegralView& ints,
                        const SlaterDeterminant& det, const RealMatrix& F_alpha,
                        const RealMatrix& F_beta, double e_scf_ha,
-                       double os_scale, double ss_scale) {
+                       double os_scale, double ss_scale,
+                       const internal::ExactJK* cached_jk) {
     using Spin = SlaterDeterminant::Spin;
-    if (ints.ERI.size() == 0) {
+    if (ints.ERI.size() == 0 && !cached_jk) {
         throw std::invalid_argument("romp2_energy: ERI is not materialized; "
                                     "call internal::IntegralWorkspace{..., "
                                     "compute_eri=true}.");
@@ -704,7 +732,7 @@ MP2Result romp2_energy(const internal::IntegralView& ints,
     // the ROHF solution) for the shared ump2_energy kernel.
     SlaterDeterminant udet(Cref, std::move(eps_a), std::move(occ_a), n_occ_a,
                            Cref, std::move(eps_b), std::move(occ_b), n_occ_b);
-    return ump2_energy(ints, udet, e_scf_ha, os_scale, ss_scale);
+    return ump2_energy(ints, udet, e_scf_ha, os_scale, ss_scale, cached_jk);
 }
 
 MP2Result ri_mp2_energy(const internal::IntegralView& ints,

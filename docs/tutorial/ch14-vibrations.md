@@ -199,7 +199,8 @@ frame.box = molpy.Box.cube(50.0)
 
 stretch = np.array([1., 0., 0., -1., 0., 0.])
 h = 4.0 * np.outer(stretch, stretch)
-result = av.Hessian().run_from_cartesian(frame, h)
+driver = av.Hessian(device="cuda")  # omit device for the default driver
+result = driver.run_from_cartesian(frame, h)
 print(result.frequencies)  # about [1071.01917] cm⁻¹
 print(result.normal_modes.shape)  # (6, 1)
 ```
@@ -209,7 +210,10 @@ grouped by atom. The driver looks up IUPAC 2013 masses by atomic number
 (H through Ar) and projects out rigid motions. Divide each atom's three
 rows of a mass-weighted mode by the square root of its mass in amu to get
 Cartesian displacements. This path skips force evaluation and RRHO.
-The zero thermochemistry fields are placeholders.
+The zero thermochemistry fields are placeholders. The solver uses double
+precision for projection and diagonalization. A successful call replaces
+`driver.last_result()` and leaves the input array and frame unchanged.
+Dense CUDA indexing allows 1 to 15,446 atoms, subject to available memory.
 
 ## Computing water vibrations
 

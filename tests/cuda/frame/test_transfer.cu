@@ -173,3 +173,21 @@ TEST(Transfer, ToCudaPreservesImproperEndpointOrder) {
     EXPECT_EQ(read(device.impropers.type), 63);
     cuda::destroy(device);
 }
+
+TEST(Transfer, ThrowIfForceFaultReportsSccResidualAlone) {
+    auto host = make_frame(1, 10);
+    auto device = cpu::to_cuda(host);
+    cuda::ForceFault fault{};
+    fault.kinds = cuda::ForceFault::kScc;
+    fault.scc_status = -5;
+    ASSERT_EQ(cudaMemcpy(device.force_fault, &fault, sizeof(fault),
+                         cudaMemcpyHostToDevice),
+              cudaSuccess);
+    try {
+        cuda::throw_if_force_fault(device);
+        ADD_FAILURE() << "Expected an SCC fault";
+    } catch (const std::runtime_error& error) {
+        EXPECT_STREQ(error.what(), "GFN1: invalid SCC residual");
+    }
+    cuda::destroy(device);
+}

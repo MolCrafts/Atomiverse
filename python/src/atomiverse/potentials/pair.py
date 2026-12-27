@@ -5,7 +5,7 @@ separation ``r``; the total is the sum over all pairs. Every style here is
 *truncated* at a cutoff ``r_c`` [length] — pairs farther apart are skipped — which
 is what keeps the sum affordable at scale and is defensible because these
 interactions are short-ranged. ``r_c`` is an explicit constructor argument
-except for :data:`WCA`, which derives it from σ, and :data:`LJExpand`,
+except for :data:`Table`, which defaults to the last radius, :data:`WCA`, which derives it from σ, and :data:`LJExpand`,
 which adds delta to the nominal cutoff.
 
 Except for :data:`LJExpand`, whose LAMMPS shift can leave a jump,
@@ -114,6 +114,11 @@ GaussianCoul = _cpp.PairGaussianCoul
 #: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
 MieCut = _cpp.PairMieCut
 
+#: SDK 9–6 with explicit cross coefficients and optional energy shift.
+SDK = _cpp.PairSDK
+#: Linear energy and force over radius on a squared-distance grid.
+Table = _cpp.PairTable
+
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
 #: list covering the cutoff for bulk systems.
@@ -148,6 +153,8 @@ Born = _cpp.PairBorn
 #: colloid / screened-plasma model rather than an electrostatic one. For real
 #: charges use :data:`CoulCut` or :mod:`atomiverse.longrange`.
 Yukawa = _cpp.PairYukawa
+#: Screened nuclear repulsion. ZBL(inner, outer) reads atoms.atomic_number.
+ZBL = _cpp.PairZBL
 
 #: Weeks-Chandler-Andersen — LJ 12-6 cut and shifted at r_c = 2^{1/6}σ, so
 #: U(r_c) = F(r_c) = 0 and the style is purely repulsive.
@@ -185,6 +192,9 @@ __all__ = [
     "Buck",
     "Born",
     "Yukawa",
+    "ZBL",
+    "SDK",
+    "Table",
     "WCA",
     "LJSoft",
     "CoulSoft",

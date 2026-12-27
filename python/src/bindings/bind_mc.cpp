@@ -38,9 +38,11 @@
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
 #include "atomiverse/cpu/montecarlo/volume_move.h"
+#include "atomiverse/cpu/montecarlo/wang_landau.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/observe/widom.h"
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/montecarlo/kmc.h"
 #include "atomiverse/cuda/observe/widom.h"
 #endif
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
@@ -191,7 +193,7 @@ struct McHandle {
         auto fref = borrow_molpy_frame(frame_obj);
         if (!materialized_) {
             if (mover_ && mover_->changes_connectivity())
-                validate_bond_annotations_(frame_obj);
+                validate_annotations_(frame_obj);
             work_ = cpu::from_molpy_for_run(*fref, driver->units().name());
             materialized_ = true;
         }
@@ -279,40 +281,49 @@ struct McHandle {
             rebuild_atoms_block_(frame_obj);
         cpu::to_molpy(work_, fref);
         if (driver->changed_connectivity())
-            write_bonds_(frame_obj);
+            write_connectivity_(frame_obj);
     }
 
-    static void validate_bond_annotations_(const nb::object& frame_obj) {
+    static void validate_annotations_(const nb::object& frame_obj) {
         if (!nb::cast<bool>(
                 frame_obj.attr("keys")().attr("__contains__")("bonds")))
             throw std::invalid_argument(
                 "Connectivity-changing MC requires a bonds block");
-        const nb::object bonds = frame_obj["bonds"];
         const auto np = nb::module_::import_("numpy");
-        for (const auto& key : bonds.attr("keys")()) {
-            const auto name = nb::cast<std::string>(key);
-            if (name == "atomi" || name == "atomj")
-                continue;
-            const nb::object values = np.attr("asarray")(bonds[key]);
-            if (nb::len(values) > 1
+        for (const bool angular : {false, true}) {
+            const char* block = angular ? "angles" : "bonds";
+            if (angular
                 && !nb::cast<bool>(
-                    np.attr("all")(np.attr("equal")(values, values[0]))
-                        .attr("item")()))
-                throw std::invalid_argument("Connectivity-changing MC requires "
-                                            "uniform bond annotations");
+                    frame_obj.attr("keys")().attr("__contains__")(block)))
+                continue;
+            const nb::object topology = frame_obj[block];
+            for (const auto& key : topology.attr("keys")()) {
+                const auto name = nb::cast<std::string>(key);
+                if (name == "atomi" || name == "atomj"
+                    || (angular && name == "atomk"))
+                    continue;
+                const nb::object values = np.attr("asarray")(topology[key]);
+                if (nb::len(values) > 1
+                    && !nb::cast<bool>(
+                        np.attr("all")(np.attr("equal")(values, values[0]))
+                            .attr("item")()))
+                    throw std::invalid_argument(
+                        "Connectivity-changing MC requires "
+                        "uniform topology annotations");
+            }
         }
     }
 
-    void write_bonds_(nb::object& frame_obj) {
-        const auto tags = work_.span(kAtom_tag);
+    void write_connectivity_(nb::object& frame_obj) {
+        const auto& index = work_.meta.get(cpu::kTagIndex);
         const auto count = work_.span(kAtom_num_bond);
         const auto target = work_.span(kAtom_bond_atom);
         std::vector<std::uint32_t> from;
         std::vector<std::uint32_t> to;
         for (int row = 0; row < work_.nlocal(); ++row) {
             for (int col = 0; col < count[row]; ++col) {
-                from.push_back(static_cast<std::uint32_t>(tags[row]));
-                to.push_back(static_cast<std::uint32_t>(target(row, col)));
+                from.push_back(row);
+                to.push_back(index.at(target(row, col)));
             }
         }
         auto bonds = frame_obj["bonds"].attr("copy")();
@@ -321,6 +332,27 @@ struct McHandle {
         bonds.attr("insert")("atomj",
                              numpy_column<std::uint32_t>(to.data(), to.size()));
         frame_obj["bonds"] = std::move(bonds);
+        const auto angles = work_.span(kAtom_num_angle);
+        const auto ends = work_.span(kAtom_angle_atom);
+        from.clear();
+        to.clear();
+        std::vector<std::uint32_t> centers;
+        for (int row = 0; row < work_.nlocal(); ++row)
+            for (int col = 0; col < angles[row]; ++col) {
+                from.push_back(index.at(ends(row, 2 * col)));
+                centers.push_back(row);
+                to.push_back(index.at(ends(row, 2 * col + 1)));
+            }
+        if (centers.empty())
+            return;
+        auto block = frame_obj["angles"].attr("copy")();
+        block.attr("insert")(
+            "atomi", numpy_column<std::uint32_t>(from.data(), from.size()));
+        block.attr("insert")("atomj", numpy_column<std::uint32_t>(
+                                          centers.data(), centers.size()));
+        block.attr("insert")("atomk",
+                             numpy_column<std::uint32_t>(to.data(), to.size()));
+        frame_obj["angles"] = std::move(block);
     }
 
     /// @brief Replace the molpy `atoms` block with one at the chain's current
@@ -367,6 +399,37 @@ struct McHandle {
     bool built_ = false;        ///< Has the execution plan been compiled?
     bool materialized_ = false; ///< Does `work_` hold a live chain?
 };
+
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+struct CudaKmcHandle {
+    ATV::cuda::mc::KMC driver;
+    std::string units;
+    CudaKmcHandle(std::uint64_t seed, const std::optional<std::string>& style)
+        : driver(seed), units(ATV::python::resolve_units(style)) {}
+
+    std::vector<BigInt>
+    run(const std::vector<nb::object>& objects, BigInt budget,
+        std::vector<ATV::cuda::mc::KMC::Record>* history = nullptr) {
+        if (cpu::task::LauncherGate{}.active())
+            throw std::runtime_error("KMC requires a single rank");
+        std::vector<cpu::Frame> frames;
+        frames.reserve(objects.size());
+        std::unordered_set<PyObject*> seen;
+        for (auto& obj : objects) {
+            if (!seen.insert(obj.ptr()).second)
+                throw std::invalid_argument("Use distinct KMC Frames");
+            frames.push_back(
+                cpu::from_molpy_for_run(*borrow_molpy_frame(obj), units));
+        }
+        auto counts = history ? std::vector<BigInt>{driver.run(frames.front(),
+                                                               budget, history)}
+                              : driver.run_ensemble(frames, budget);
+        for (size_t i = 0; i < frames.size(); ++i)
+            cpu::to_molpy(frames[i], *borrow_molpy_frame(objects[i]));
+        return counts;
+    }
+};
+#endif
 
 struct KmcHandle : McHandle {
     KmcHandle(std::uint64_t seed, const std::optional<std::string>& units)
@@ -624,19 +687,41 @@ void bind_mc(nb::module_& m) {
     nb::class_<cpu::mc::GeneralizedReptationMove, cpu::Mover>(
         m, "GeneralizedReptationMove",
         "Transfer a terminal bead between equivalent linear chains in a "
-        "variable-length ensemble.")
+        "variable-length ensemble. Supply uniform bonds and optionally one "
+        "uniform angle per interior bead. bond_sigma is the Cartesian Gaussian "
+        "width in run length units.")
         .def(nb::init<double>(), nb::arg("bond_sigma"));
     nb::class_<cpu::mc::CBMCMove, cpu::Mover>(
         m, "CBMCMove",
-        "Regrow a bonded path after its first tag. Side branches stay fixed.")
-        .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
-             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
+        "Regrow a bonded path after its first tag. Set move_branches=True to "
+        "translate attached trees.")
+        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"),
+             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"),
+             nb::arg("move_branches") = false)
+        .def_prop_ro(
+            "last_proposal",
+            [](const cpu::mc::CBMCMove& move) -> nb::object {
+                const auto* p = move.last_proposal();
+                if (!p)
+                    return nb::none();
+                nb::dict result;
+                result["forward"] = p->forward;
+                result["reverse"] = p->reverse;
+                result["chosen"] = p->chosen;
+                result["log_forward"] = p->log_forward;
+                result["log_reverse"] = p->log_reverse;
+                result["log_ratio"] = p->log_ratio;
+                return result;
+            },
+            "Last completed proposal statistics including stage-major pool "
+            "probabilities, or None on an incomplete attempt.");
     nb::class_<cpu::mc::ExtendedCBMCMove, cpu::mc::CBMCMove>(
         m, "ExtendedCBMCMove",
-        "Regrow a bonded path interior. Endpoints and side branches stay "
-        "fixed.")
-        .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
-             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
+        "Regrow a bonded path interior. Endpoints stay fixed. Set "
+        "move_branches=True to translate attached trees.")
+        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"),
+             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"),
+             nb::arg("move_branches") = false);
 
     nb::class_<cpu::mc::Event>(m, "_Event");
     nb::class_<cpu::mc::KineticSolver>(m, "_KineticSolver");
@@ -685,6 +770,61 @@ void bind_mc(nb::module_& m) {
             },
             nb::arg("temperature"), nb::arg("mu"), nb::arg("mass"))
         .def(
+            "set_wang_landau",
+            [](McHandle& self, double lower, double upper, int bins,
+               double initial, double terminal, double flatness,
+               BigInt interval, double min_log_growth) {
+                self.require_configurable_("set_wang_landau");
+                self.driver->set_outcome(
+                    cpu::mc::WangLandau{lower, upper, bins, initial, terminal,
+                                        flatness, interval, min_log_growth});
+            },
+            nb::arg("lower"), nb::arg("upper"), nb::arg("bins"),
+            nb::arg("initial") = 1., nb::arg("terminal") = 0x1p-16,
+            nb::arg("flatness") = 0.8, nb::arg("interval") = 100,
+            nb::arg("min_log_growth") = 0.,
+            "Estimate log DOS on [lower, upper) in run energy units with "
+            "fixed-volume displacement moves. Halve the log factor from "
+            "initial at flat checks every interval trials once mean log DOS "
+            "growth in this stage reaches min_log_growth. At or below "
+            "terminal, continue sampling with fixed weights.")
+        .def_prop_ro(
+            "wang_landau_log_dos",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().log_dos();
+            },
+            "Snapshot of log densities up to a common offset.")
+        .def_prop_ro(
+            "wang_landau_histogram",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().histogram();
+            },
+            "Snapshot of visits since the last refinement.")
+        .def_prop_ro(
+            "wang_landau_log_factor",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().log_factor();
+            },
+            "Current log modification factor.")
+        .def_prop_ro(
+            "wang_landau_refinements",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().refinements();
+            },
+            "Completed flat histogram stages.")
+        .def_prop_ro(
+            "wang_landau_current_bin",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().current_bin();
+            },
+            "Zero-based occupied bin, or -1 before initialization.")
+        .def_prop_ro(
+            "wang_landau_complete",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().complete();
+            },
+            "True when the density estimate is frozen.")
+        .def(
             "current_volume",
             [](const McHandle& self) {
                 return static_cast<double>(self.driver->current_volume());
@@ -693,6 +833,54 @@ void bind_mc(nb::module_& m) {
     bind_mc_methods(mc);
     bind_evaluator_setters<true>(
         mc, "Append a plane-wave evaluator for equilibrium trial energies.");
+
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    nb::class_<CudaKmcHandle>(
+        m, "_CudaKMC", "CUDA kinetic Monte Carlo for fixed transition tables.")
+        .def(nb::init<std::uint64_t, const std::optional<std::string>&>(),
+             nb::arg("seed") = 0, nb::arg("units") = nb::none())
+        .def_ro("units_style", &CudaKmcHandle::units)
+        .def(
+            "set_event",
+            [](CudaKmcHandle& h, const cpu::mc::StateTransitions& e) {
+                h.driver.set_event(e);
+            },
+            nb::arg("event"),
+            "Upload a StateTransitions graph with rates in inverse ps.")
+        .def(
+            "set_solver",
+            [](CudaKmcHandle& h, const cpu::mc::LinearKineticSolver& solver) {
+                h.driver.set_solver(solver);
+            },
+            nb::arg("solver"), "Use the direct Gillespie law.")
+        .def(
+            "run",
+            [](CudaKmcHandle& h, nb::object f, BigInt n) {
+                return h.run({f}, n).front();
+            },
+            nb::arg("frame"), nb::arg("n_events"),
+            "Advance one chain and return its event count.")
+        .def(
+            "run_ensemble",
+            [](CudaKmcHandle& h, const std::vector<nb::object>& frames,
+               BigInt n) { return h.run(frames, n); },
+            nb::arg("frames"), nb::arg("n_events"),
+            "Advance independent Frames in fixed lane order and return their "
+            "event counts.")
+        .def(
+            "run_history",
+            [](CudaKmcHandle& h, nb::object f, BigInt n) {
+                std::vector<ATV::cuda::mc::KMC::Record> trace;
+                h.run({f}, n, &trace);
+                nb::list out;
+                for (auto r : trace)
+                    out.append(nb::make_tuple(r.id, r.state, r.wait, r.time));
+                return out;
+            },
+            nb::arg("frame"), nb::arg("n_events"),
+            "Advance one chain and return (event ID, destination, wait in ps, "
+            "clock in ps) per event.");
+#endif
 
     nb::class_<KmcHandle, McHandle>(
         m, "KMC", "Continuous-time kinetic Monte Carlo driver.")

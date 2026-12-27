@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
 namespace ATV::cpu::mc {
+class WangLandau;
 
 /// Runs equilibrium Monte Carlo trials using a mover and an outcome policy.
 class MC : public Driver<ATV::sampling::Phase> {
@@ -25,6 +26,9 @@ class MC : public Driver<ATV::sampling::Phase> {
     MC& set_nvt(AccReal temperature_K);
     MC& set_npt(AccReal temperature_K, AccReal pressure);
     MC& set_gcmc(AccReal temperature_K, AccReal mu, AccReal mass);
+    /// @brief Inspect the installed Wang–Landau policy until replacement.
+    /// @return Active policy, or throw if another ensemble is selected.
+    const WangLandau& wang_landau() const;
 
     template <typename P>
     std::decay_t<P>& set_outcome(P&& policy) {
@@ -91,6 +95,7 @@ class MC : public Driver<ATV::sampling::Phase> {
     bool phase_wants_forces(ATV::sampling::Phase phase) const override;
 
   private:
+    void publish_schedule_(cpu::Context& context) override;
     BigInt advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget);
     void score_(cpu::Runtime& runtime, BigInt step);
 

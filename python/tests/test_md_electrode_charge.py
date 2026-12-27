@@ -99,6 +99,8 @@ def test_run_requires_columns_without_coulomb_evaluator(device, column):
 
 @devices
 def test_invalid_requests(device):
+    with pytest.raises(ValueError, match="nonnegative"):
+        ElectrodeChargeObserver([1], device=device, capture_every=-1)
     with pytest.raises(ValueError, match="at least one"):
         ElectrodeChargeObserver([], device=device)
     with pytest.raises(ValueError, match="distinct"):
@@ -129,3 +131,52 @@ def test_run_keeps_independent_totals_and_writes_last_prefix_in_source_units(dev
     assert frame.meta["electrode_charge"] == pytest.approx(
         [-0.75, 0, 0], rel=1e-12, abs=0
     )
+
+
+@devices
+def test_run_keeps_history_on_same_frame_only(device):
+    first = ElectrodeChargeObserver([2, 7, 1, 3], device=device, capture_every=2)
+    second = ElectrodeChargeObserver([1, 2], device=device, capture_every=7)
+    sim = MD(device=device, units="metal").set_observer(first).set_observer(second)
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    frame = cell([1, 2], [0.5, -0.25])
+    sim.run(frame, 0)
+    assert first.sample_steps == []
+    sim.run(frame, 1)
+    snapshot = first.sample_charges
+    frame["atoms"].insert("charge", np.array([1.0, -0.5]))
+    sim.run(frame, 0)
+    sim.run(frame, 3)
+    sim.run(frame, 5)
+    assert first.sample_steps == [0, 2, 4, 6, 8]
+    assert snapshot == [[-0.25, 0, 0.5, 0]]
+    assert first.sample_charges == snapshot + [[-0.5, 0, 1, 0]] * 4
+    assert second.sample_steps == [0, 7]
+    assert second.sample_charges == [[0.5, -0.25], [1, -0.5]]
+    sim.run(cell([1], [1.0]), 1)
+    assert first.sample_steps == [0]
+    assert first.sample_charges == [[0, 0, 1, 0]]
+
+
+@devices
+def test_capture_belongs_to_one_live_driver(device):
+    first, second = (MD(device=device, units="metal") for _ in range(2))
+    for sim in (first, second):
+        sim.set_integrator(VelocityVerlet(0.1))
+        sim.set_evaluator(FixEfield(0, 0, 0))
+    obs = ElectrodeChargeObserver([1], device=device, capture_every=1)
+    first.set_observer(obs)
+    with pytest.raises(ValueError, match="already attached to another MD driver"):
+        second.set_observer(obs)
+    other = ElectrodeChargeObserver([1], device=device, capture_every=1)
+    second.set_observer(other)
+    frame = cell([1], [0.5])
+    first.run(frame, 1)
+    second.run(cell([1], [0.25]), 1)
+    first.run(frame, 1)
+    assert obs.sample_charges == [[0.5], [0.5]]
+    assert other.sample_charges == [[0.25]]
+    del first
+    gc.collect()
+    MD(device=device, units="metal").set_observer(obs)

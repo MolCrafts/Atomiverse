@@ -299,9 +299,13 @@ explicitly in both programs for a separate comparison.
 For each functional, def2-SVP adds RKS energies on water and forces on water
 and distorted water. UKS energies and forces cover doublet H₂⁺ (empty minority
 spin) and triplet O₂ (both spins populated). Each force calculation also
-checks the energy.
+checks the energy. PBEsol also includes `water7_oh`, a neutral doublet
+with 40 α and 39 β electrons. Use the same MINAO start for both calls.
+The UKS adapters report ⟨S²⟩ in `metadata["resolved_settings"]["spin_square"]`.
+The PySCF records also give occupations and frontier energies in α, β order.
+A missing frontier level (for example the β HOMO of H₂⁺) is null.
 
-To compare just these 21 def2-SVP calculations with the
+To compare just these 23 def2-SVP calculations with the
 [archived PySCF results](../../regressions/scf/gga-family-def2svp/REFERENCE.md),
 run the following from the repository root with the HF-enabled Python package
 and benchmark dependencies installed.
@@ -372,15 +376,17 @@ checks cover the two declared bases and geometries only.
 ## RHF CIS
 
 The smoke tier runs only methane. Acceptance and performance also run
-formaldehyde and the eight-water chain.
+formaldehyde and the eight- and sixteen-water chains.
 
-Select `--method rhf-cis --tier performance --threads 1 --repeats 5` in the benchmark command above
+Select `--method rhf-cis --tier performance --threads 1 --repeats 5 --timeout 3600` in the benchmark command above
 with the HF extension and PySCF. Each call converges a fresh Cartesian RHF
-reference, then reuses it for the full singlet and triplet spectra. Methane
+reference, then reuses it for both spin channels. Methane
 and formaldehyde use the [archived inputs](../../regressions/scf/tddft/cis/REFERENCE.md).
 The eight-water chain has 56 STO-3G functions and 640 occupied–virtual pairs.
-Requesting the full space avoids truncating multiplets and exhausting the
-Davidson subspace on a cluster of low roots. Both engines use an energy
+The methane, formaldehyde and water rows request complete spectra (20, 208
+and 640 states per channel). The `water8-low` and `water16-low` rows request
+eight roots each to exercise Davidson on clustered states in spaces of
+640 and 2560 pairs. Both engines use an energy
 threshold of 1e-12 Ha and an orbital gradient threshold of 1e-8, with a
 1e-9 residual threshold for iterative TDA. Neither applies a separate density
 threshold. For each group with adjacent gaps at most 1e-6 eV, compare the
@@ -450,4 +456,16 @@ entries sit outside the generated block.
 ```bash
 python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --write
 python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --check
+```
+
+## Open-shell MP2
+
+Time UMP2 and diagonal-denominator ROMP2 on a doublet ethyl radical beside
+seven waters (28 atoms, spherical def2-SVP). Each call starts from MINAO
+and includes the reference SCF. The comparison checks the HF, total,
+correlation, opposite-spin and same-spin energies against PySCF.
+
+```bash
+python -m benchmarks run --method open_shell_mp2 --tier performance --system ethyl_water7 \
+  --threads 8 --repeats 5 --warmup 1 --timeout 300 --out build/mp2-chain
 ```

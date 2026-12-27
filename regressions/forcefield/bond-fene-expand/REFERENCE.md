@@ -59,3 +59,23 @@ shifted LJ truncated at its minimum, excluding direct bonds. The second
 series omits nonbonded forces. Timers cover the public run calls including
 initial force evaluation. Frame construction and LAMMPS data loading
 precede the timers. The final energy and six virials are checked in each run.
+
+## Device replay
+
+Run `python benchmarks/compare/bond-fene-expand/replay.py --device cuda`
+with a double precision build. Each finite result must also match the host
+within 1e-9 relative per component, with exact zeros. MD requests the
+virial through the pressure recorder. The extra `two-types` record uses
+`tools/lammps_oracle/inputs/radial/in.fene-expand-types`. Its 16 entries
+include all nine forces on a periodic trimer. A negative shifted separation
+on the first bond reverses its radial force at the shared atom.
+
+One thread per resolved bond reconstructs the endpoints, applies the
+minimum image and accumulates opposite fixed-point forces. Block reductions
+tally requested energy and virial components. The clamp flag is independent
+of fatal faults and is read at retrieval. Work is linear in the bond count.
+
+Use `OMP_NUM_THREADS=1 python benchmarks/compare/bond-fene-expand/bulk.py cuda`
+to alternate host and device runs without LAMMPS. The `profile` mode brackets
+one warmed device run for Nsight Systems with `--capture-range=cudaProfilerApi
+--cuda-graph-trace=node`.

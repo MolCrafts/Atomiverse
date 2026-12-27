@@ -12,11 +12,57 @@ The public method is `cpu::scf::UKS{basis, n_alpha, n_beta, xc}` (members
 (`cpu/scf/response.h`).
 
 The case has one section, the CPU nuclear Hessian of triplet O₂ below.
-UKS excited states live in [scf-tddft.md](scf-tddft.md). The case needs
+For linear-response excitations see [scf-tddft.md](scf-tddft.md). The case needs
 `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build environment
 `buildenv-gcc/2026.03-mpich`, see the repository build notes).
 
 Case: `ctest -R '^scf/uks$'` — sources and oracle record in [`regressions/scf/uks/`](../../../regressions/scf/uks/). One section of the case per `##` heading below: `atv_regressions --case scf/uks --section <name>`.
+
+## Vertical excitation with frozen IMOM
+
+For a single alpha excitation, choose an occupied and a virtual orbital
+by their zero-based indices in the ground-state alpha spectrum. This
+water example promotes the highest occupied orbital to the lowest
+unoccupied orbital at fixed geometry.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+xyz = np.array([[0., 0., 0.], [.754, 0., .582], [-.779, 0., .612]])  # Å
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+method = UKS("STO-3G", 5, 5, "LSDA", tol=1e-12, max_iter=200)
+method.grid = "MatchPySCF"
+method.init_guess = "minao"
+method.damping = 0.0
+method.diis_space = 8
+method.conv_tol_grad = 1e-8
+result = method.delta_scf(frame, from_mo=4, to_mo=5)
+print(result.e_ground, result.e_excited)  # Hartree
+print(result.delta_e_ev, frame.meta["energy"])  # gap and excited energy in eV
+print(method.occupations_alpha, method.occupations_beta)
+```
+
+Each call starts a fresh ground-state calculation. The initial maximum
+overlap method (IMOM) freezes the promoted alpha and unchanged beta
+occupied spaces as references. Both spin densities relax. At each
+iteration the orbitals with the largest projections onto their spin
+reference are occupied. Final MO indices can change as levels reorder.
+
+Inspect `result.particle_character` and `result.hole_character` for the
+projections of the original particle and hole onto the final occupied
+alpha space. The method rejects nonconvergence, a nonpositive gap or a
+particle projection no larger than the hole projection. These checks
+cannot uniquely identify a state in a degenerate manifold. The excited
+determinant can mix spin states. Use `method.spin_square()` to check it.
 
 ## Semilocal optB88 for triplet oxygen
 

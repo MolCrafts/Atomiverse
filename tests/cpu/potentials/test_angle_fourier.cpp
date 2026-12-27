@@ -35,6 +35,17 @@ TEST_F(AngleFourier, ConstructorRejectsBadTables) {
                  std::invalid_argument);
 }
 
+TEST_F(AngleFourier, RowsPreserveTypeOrderAndSignedCoefficients) {
+    const cpu::AngleFourier angle({0, 2}, {3, -4}, {-5, 6}, {7, -8});
+    const auto& rows = angle.rows();
+    ASSERT_EQ(rows.size(), 2u);
+    EXPECT_DOUBLE_EQ(rows[0].scale, 0);
+    EXPECT_DOUBLE_EQ(rows[1].scale, 2);
+    EXPECT_DOUBLE_EQ(rows[1].c0, -4);
+    EXPECT_DOUBLE_EQ(rows[1].c1, 6);
+    EXPECT_DOUBLE_EQ(rows[1].c2, -8);
+}
+
 TEST_F(AngleFourier, LaunchBalancesRightAngleForces) {
     cpu::AngleFourier angle({2}, {3}, {6}, {1});
     angle.build({ctx, f});

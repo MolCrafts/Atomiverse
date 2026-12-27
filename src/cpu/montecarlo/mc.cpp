@@ -57,7 +57,19 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
     return completed;
 }
 
+void MC::publish_schedule_(cpu::Context& context) {
+    // Movers size their rollback storage before the first proposal.
+    context.mc.proposal = &proposal_;
+}
+
 void MC::build_on(cpu::Runtime& runtime) {
+    auto& proposal = runtime.context().mc.proposal;
+    struct Restore {
+        Transaction*& slot;
+        Transaction* parent;
+        ~Restore() { slot = parent; }
+    } restore{proposal, proposal};
+    publish_schedule_(runtime.context());
     Driver<Phase>::build_on(runtime);
     bootstrapped_ = false;
 }
@@ -124,8 +136,8 @@ void MC::validate_components() const {
     this->require_energy();
     if (!this->outcome_)
         throw std::runtime_error(
-            "MC requires an equilibrium outcome policy (set_nvt, set_npt "
-            "or set_gcmc)");
+            "MC requires an equilibrium outcome policy (set_nvt, set_npt, "
+            "set_gcmc or set_outcome)");
 }
 
 bool MC::phase_wants_forces(Phase phase) const {

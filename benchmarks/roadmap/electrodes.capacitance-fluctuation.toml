@@ -1,6 +1,6 @@
 chapter = "electrodes.md"
 label = "Capacitance from ⟨δQ²⟩"
-scope = "Local Python MD, running primary electrode charge moments and signed integral capacitance."
+scope = "Local Python MD, running primary electrode charge moments and signed integral capacitance, and molpy fluctuation analysis of ordered histories."
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"

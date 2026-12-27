@@ -116,6 +116,14 @@ H  0.000000  0.000000  1.000000
 O  0.000000  0.000000  0.000000
 O  0.000000  0.000000  1.207500
 """,
+        **{
+            f"oh{count}": [
+                (symbol, (i * spacing, 0, z))
+                for i in range(count)
+                for symbol, z in (("O", 0), ("H", 0.96966))
+            ]
+            for count, spacing in ((5, 1.5), (16, 3.5))
+        },
         "oh": """
 O  0.000000  0.000000  0.000000
 H  0.000000  0.000000  0.969660
@@ -1304,9 +1312,20 @@ def main() -> int:
             g = m2.nuc_grad_method().kernel()
             out["grad_ha_bohr"] = g.tolist()
     elif m == "romp2":
-        # ROHF reference → PySCF converts to UHF view + UMP2 (semi-canonical
-        # spin-Fock diagonal denominators). No separate mp.ROMP2 class.
-        m2 = mp.UMP2(mf).run()
+        if not mf.converged:
+            raise RuntimeError("ROHF did not converge")
+        # Match the archived 2.14 diagonal spin-Fock denominators. Newer
+        # PySCF defaults to iterative amplitudes for noncanonical orbitals.
+        m2 = mp.UMP2(mf)
+        if hasattr(m2, "exclude_t1"):
+            default = mp.UMP2(mf)
+            default.kernel(with_t2=False)
+            out["default_ump2_corr_ha"] = float(default.e_corr)
+            out["default_ump2_total_ha"] = float(default.e_tot)
+            m2.exclude_t1 = True
+        out["denominators"] = "diagonal spin Fock"
+        out["exclude_t1"] = getattr(m2, "exclude_t1", None)
+        m2.kernel(with_t2=False)
         out["e_hf_ha"] = float(e)
         out["e_corr_ha"] = float(m2.e_corr)
         out["e_tot_mp2_ha"] = float(m2.e_tot)

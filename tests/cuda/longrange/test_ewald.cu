@@ -31,3 +31,9 @@ TEST(KSpaceEwald, ProfileCategoryIsKspace) {
     EXPECT_EQ(ATV::cuda::KSpaceEwald(0.3).profile_category(),
               ATV::ProfileCategory::kspace);
 }
+
+TEST(KSpaceEwald, ConstructorRejectsInvalidSplitAndAccuracy) {
+    EXPECT_THROW(ATV::cuda::KSpaceEwald(0.0), std::invalid_argument);
+    EXPECT_THROW(ATV::cuda::KSpaceEwald(0.3, 0.0), std::invalid_argument);
+    EXPECT_THROW(ATV::cuda::KSpaceEwald(0.3, 1.0), std::invalid_argument);
+}

@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include <algorithm>
 #include <cmath>
@@ -375,7 +376,7 @@ void analytic_forces_3ob(
     const linalg::RealVector& eps, AccReal* fx, AccReal* fy, AccReal* fz,
     bool want_forces, double* stress_voigt /* nullable, length 6 */,
     double vol_a3, const Dftb3Scc* third, const std::vector<double>& dV,
-    const linalg::RealMatrix& P) {
+    const linalg::RealMatrix& P, Dftb3Lattice* lattice, bool weighted_ready) {
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx =
             x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
@@ -387,7 +388,8 @@ void analytic_forces_3ob(
     };
 
     auto& [W, dH0, dS, scaled] = scratch;
-    weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
+    if (!weighted_ready)
+        weighted_density(C, eps, n_ao, n_occ, 2.0, W, scaled);
 
     // Ha/Bohr → eV/Å: F_eV_A = F_Ha_Bohr * kHa2eV / kBohr2A
     const double fscale =
@@ -404,12 +406,8 @@ void analytic_forces_3ob(
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
-        for (int b = a + 1; b < n_at; ++b) {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            double dx, dy, dz;
-            const double r = dist(a, b, dx, dy, dz);
-            if (r < 1e-12)
-                continue;
+        auto bond = [&](int b, double dx, double dy, double dz, double r) {
+            const auto& eb = *el[b];
             const int ib = ao0[static_cast<std::size_t>(b)];
             const double dir[3] = {dx / r, dy / r, dz / r};
             double dE_dbond[3] = {0, 0, 0}; // ∂E/∂bond [Ha/Bohr]
@@ -438,10 +436,11 @@ void analytic_forces_3ob(
             }
 
             const double charge_gradient =
-                third ? third->pair_energy_distance_derivative(a, b, dq)
-                      : dq[a] * dq[b]
-                            * dftb_gamma::dgamma_dr_au(r, ea.hubbard_u,
-                                                       eb.hubbard_u);
+                lattice ? 0.
+                : third ? third->pair_energy_distance_derivative(a, b, dq)
+                        : dq[a] * dq[b]
+                              * dftb_gamma::dgamma_dr_au(r, ea.hubbard_u,
+                                                         eb.hubbard_u);
             for (int k = 0; k < 3; ++k)
                 dE_dbond[k] += charge_gradient * dir[k];
 
@@ -477,9 +476,21 @@ void analytic_forces_3ob(
                 dE_de[4] += dE_dbond[0] * R[2] + dE_dbond[2] * R[0]; // xz
                 dE_de[5] += dE_dbond[1] * R[2] + dE_dbond[2] * R[1]; // yz
             }
+        };
+        if (lattice) {
+            for (const auto& image : lattice->bonds(a))
+                bond(image.b, image.x, image.y, image.z, image.r);
+        } else {
+            for (int b = a + 1; b < n_at; ++b) {
+                double dx, dy, dz;
+                const double r = dist(a, b, dx, dy, dz);
+                if (r >= 1e-12)
+                    bond(b, dx, dy, dz, r);
+            }
         }
     }
-
+    if (lattice)
+        lattice->add_forces(dq, fx, fy, fz);
     if (stress_voigt) {
         if (vol_a3 <= 0.0)
             throw std::runtime_error(
