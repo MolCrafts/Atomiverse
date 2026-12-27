@@ -52,5 +52,5 @@ def test_run_isolated_lj_pair_keeps_open_coordinates():
     search.run(frame, 1)
     assert search.outcome == "returned"
     assert search.last_trial_energy == pytest.approx(-0.0104, abs=1e-12)
-    assert frame.box.volume() == 0
+    assert frame.box is None
     np.testing.assert_allclose(frame["atoms"]["x"], x, atol=1e-12, rtol=0)
