@@ -328,9 +328,9 @@ void internal::NpaBasis::publish(
     const units::Conversion convert(native.charge(), target.charge());
     for (auto key : output_columns)
         if (!frame.has(key.block, key.key))
-            frame.block(key.block).insert(
-                key.key,
-                {key.dtype, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+            frame.block(key.block).insert(key.key,
+                                          {key.dtype, 1, ColGroup::Core, 0,
+                                           kColWriteBack, kDynamicFieldId});
     auto pop = frame.span(kNpaPopulation), q = frame.span(kNpaCharge),
          m = frame.span(kNpaSpin);
     for (size_t i = 0; i < values.size(); ++i) {

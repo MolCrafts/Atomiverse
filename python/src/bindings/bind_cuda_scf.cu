@@ -1,9 +1,11 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA SCF methods.
+#include "atomiverse/cuda/scf/npa.cuh"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
+#include "npa.h"
 #include "xc_names.h"
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
@@ -152,6 +154,7 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
         nb::arg("max_iter") = 100);
     bind_method(rhf);
+    bind_npa<ATV::cuda::scf::NPA>(rhf);
 
     bind_restricted_mp<MP2, CudaHfHandle<RHF>,
                        CudaHfHandle<RHF>::require_local>(
@@ -177,6 +180,7 @@ void bind_cuda_scf(nb::module_& m) {
             return self.method.n_beta;
         });
     bind_method(uhf);
+    bind_npa<ATV::cuda::scf::NPA>(uhf);
 
     using ATV::cuda::scf::RKS;
     nb::class_<CudaHfHandle<RKS>> rks(

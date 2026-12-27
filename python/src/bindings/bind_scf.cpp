@@ -54,8 +54,10 @@
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
+#include "atomiverse/cpu/scf/npa.h"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "npa.h"
 #include "xc_names.h"
 
 #include <cmath>
@@ -478,6 +480,7 @@ void bind_scf(nb::module_& m) {
         "energy change per iteration [Hartree], and the iteration cap. "
         "An unknown basis name raises ValueError listing the supported ones.");
     bind_single_point(rhf);
+    bind_npa<ATV::cpu::scf::NPA>(rhf);
     rhf.def_prop_rw(
         "ri",
         [](const MethodHandle<RHF>& self) {
@@ -805,6 +808,7 @@ void bind_scf(nb::module_& m) {
             [](const MethodHandle<UHF>& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).");
     bind_single_point(uhf);
+    bind_npa<ATV::cpu::scf::NPA>(uhf);
 
     using ATV::cpu::scf::ROHF;
     nb::class_<MethodHandle<ROHF>, ATV::cpu::DriverNode> rohf(

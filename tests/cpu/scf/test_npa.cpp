@@ -1,6 +1,9 @@
 #include "atomiverse/cpu/scf/npa.h"
 #include "atomiverse/cpu/scf/rhf.h"
+#include "atomiverse/cpu/units/frame.h"
+#include <algorithm>
 #include <gtest/gtest.h>
+#include <string_view>
 
 namespace ATV::cpu::scf {
 TEST(NPA, RunRejectsGhostsBeforePublishing) {
@@ -12,6 +15,40 @@ TEST(NPA, RunRejectsGhostsBeforePublishing) {
 }
 
 namespace internal {
+TEST(NpaBasis, PublishUpdatesScalarWriteBackColumnsInFrameUnits) {
+    Frame frame(2);
+    units::annotate(frame, "si");
+    for (double a : {0.25, 0.75}) {
+        NpaBasis::publish(frame, {1, 1}, {{a, 0}, {1 - a, 0}}, 1, 1, 1);
+        const auto columns =
+            frame.block("atoms").resolve_columns(kColWriteBack);
+        for (auto key : {kNpaPopulation, kNpaCharge, kNpaSpin}) {
+            EXPECT_EQ(frame.span(key).cols(), 1);
+            EXPECT_EQ(std::count_if(columns.begin(), columns.end(),
+                                    [&](const auto& col) {
+                                        return col.key
+                                               == std::string_view(key.key);
+                                    }),
+                      1);
+        }
+        EXPECT_DOUBLE_EQ(frame.span(kNpaPopulation)[0], a);
+        EXPECT_DOUBLE_EQ(frame.span(kNpaSpin)[1], 1 - a);
+        EXPECT_NEAR(frame.span(kNpaCharge)[0], (1 - a) * 1.602176634e-19,
+                    1e-33);
+    }
+}
+
+TEST(NpaBasis, PublishRejectsNonconservingTracesBeforeWriting) {
+    Frame frame(1);
+    for (auto expected :
+         {std::array{2, 0, 1}, std::array{1, 1, 1}, std::array{1, 0, 0}}) {
+        EXPECT_THROW(NpaBasis::publish(frame, {1}, {{1, 0}}, expected[0],
+                                       expected[1], expected[2]),
+                     std::runtime_error);
+        EXPECT_FALSE(frame.has("atoms", "npa_population"));
+    }
+}
+
 TEST(NpaBasis, GroupReusesInterleavedShellsAndRejectsUnsupportedInputs) {
     NpaBasis basis;
     basis.species = {8, 1, 0, 119};
