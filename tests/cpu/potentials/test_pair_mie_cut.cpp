@@ -53,10 +53,11 @@ TEST(PairMieCut, LaunchNormalizesFractionalWellAndShiftsOnlyEnergy) {
 TEST(PairMieCut, LaunchMatchesLennardJonesForceAndVirial) {
     auto f = pt::cluster(1);
     PairMieCut pair(1, 1, 12, 6, pt::kVirialCutoff);
-    const auto ref = pt::reference_virial(f, pt::kVirialCutoff, [](double r2) {
-        const double s = std::pow(r2, -3);
-        return 24 * s * (2 * s - 1) / r2;
-    });
+    const auto ref =
+        pt::reference_virial(f, pt::kVirialCutoff, [](int, int, double r2) {
+            const double s = std::pow(r2, -3);
+            return 24 * s * (2 * s - 1) / r2;
+        });
     double energy;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
