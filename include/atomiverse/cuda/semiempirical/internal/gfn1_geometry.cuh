@@ -4,6 +4,15 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV::cuda::semiempirical::internal {
+// IPEA has an additional s shell on C/N/O. Empty maps select GFN1.
+struct IpeaShells {
+    int count = 0;
+    const int* offsets = nullptr; // nat + 1 entries
+    const int* centers = nullptr; // count entries
+    __device__ int first(int a) const { return count ? offsets[a] : 2 * a; }
+    __device__ int atom(int i) const { return count ? centers[i] : i / 2; }
+};
+
 struct Gfn1Geometry {
     struct Atom {
         double radius, rcov; // polynomial and CN radii [Bohr]
@@ -20,7 +29,7 @@ struct Gfn1Geometry {
         double x[3];
     };
 
-    // Two consecutive shells per atom. Symmetric dense matrices.
+    // Symmetric dense matrices.
     const Atom* atoms;
     const Shell* shells;
     const Primitive* primitives;
@@ -31,6 +40,8 @@ struct Gfn1Geometry {
     double *overlap, *h0;  // AO matrices
     Vector* ds;            // optional AO matrix, derivative w.r.t. row center
     double* repulsion;     // half pair sums per atom, Hartree
+
+    IpeaShells ipea{};
 
     void update(int nat, int nao, cudaStream_t stream) const;
 

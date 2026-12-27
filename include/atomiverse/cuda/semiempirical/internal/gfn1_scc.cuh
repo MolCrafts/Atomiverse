@@ -1,14 +1,14 @@
 /// @file cuda/semiempirical/internal/gfn1_scc.cuh
 /// @brief Restricted GFN1 shell interactions on fixed H/C/N/O geometry.
 #pragma once
-#include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
 
 namespace ATV::cuda::semiempirical::internal {
-// Each supported atom has two consecutive shells. Gamma3 is per atom,
+// Gamma3 is per atom,
 // already negated from xtb for electron excess q. All matrices are symmetric.
 class Gfn1Scc {
   public:
-    Gfn1Scc(int atoms, int orbitals);
+    Gfn1Scc(int atoms, int orbitals, IpeaShells ipea = {});
 
     // Build V [Eh] and H [Eh] from the mixed input q [e]. ao_shell
     // maps each AO to its zero-based shell. Preserve V for the gradient.
@@ -28,6 +28,7 @@ class Gfn1Scc {
                            cudaStream_t stream) const;
 
   private:
+    IpeaShells ipea_;
     int shells_, n_;
 };
 } // namespace ATV::cuda::semiempirical::internal

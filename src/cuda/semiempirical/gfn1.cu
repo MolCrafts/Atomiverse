@@ -5,6 +5,7 @@
 #include "../../cpu/semiempirical/gfn1_single_point.h"
 #include "../../cpu/semiempirical/gfn1_symmetry.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/semiempirical/internal/ipea_basis.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -17,6 +18,7 @@
 #include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_residual.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_scc.cuh"
+#include "atomiverse/cuda/semiempirical/ipea.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include "atomiverse/electronic/internal/gfn1_fermi.h"
 #include <algorithm>
@@ -24,6 +26,7 @@
 #include <limits>
 #include <optional>
 #include <stdexcept>
+#include <type_traits>
 
 namespace ATV::cuda::semiempirical {
 namespace {
@@ -36,8 +39,8 @@ using cpu::semiempirical::internal::gfn1_max_history;
 // Only the four immutable element rows are expanded on the host.
 struct Element {
     G::Atom atom;
-    G::Shell shell[2];
-    double neutral[2], cubic, scale[2][9][2];
+    G::Shell shell[3];
+    double neutral[3], cubic, scale[3][9][3];
     int references;
     double radius, r2r4, cn[7], c6[9][49];
 };
@@ -56,7 +59,7 @@ struct State {
     double gram[gfn1_max_history][gfn1_max_history], coef[gfn1_max_history + 1];
 };
 struct System {
-    int atoms, n, depth;
+    int atoms, n, depth, shells;
     State* state;
     const Element* table;
     int *z, *offset, *ao_shell, *size;
@@ -74,16 +77,17 @@ struct System {
 __global__ void sizes(System s) {
     const int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i < s.atoms)
-        s.size[i] = 1 + s.table[s.z[i]].shell[1].size;
+        s.size[i] =
+            1 + s.table[s.z[i]].shell[1].size + (s.g.ipea.count && s.z[i] != 1);
 }
 __global__ void metadata(System s, const int* start) {
     const int i = blockDim.x * blockIdx.x + threadIdx.x;
-    if (i >= 2 * s.atoms)
+    if (i >= s.shells)
         return;
-    int a = i / 2, l = i % 2;
+    int a = s.g.ipea.atom(i), l = i - s.g.ipea.first(a);
     const auto& e = s.table[s.z[a]];
     auto sh = e.shell[l];
-    sh.ao = start[a] + l;
+    sh.ao = start[a] + (l == 2 ? 4 : l);
     s.shell[i] = sh;
     s.offset[i] = sh.ao;
     s.neutral[i] = e.neutral[l];
@@ -94,13 +98,16 @@ __global__ void metadata(System s, const int* start) {
         s.cubic[a] = e.cubic;
     }
     if (!i)
-        s.offset[2 * s.atoms] = s.n;
+        s.offset[s.shells] = s.n;
 }
 __global__ void scales(System s) {
-    const int k = blockDim.x * blockIdx.x + threadIdx.x, m = 2 * s.atoms;
+    const int k = blockDim.x * blockIdx.x + threadIdx.x, m = s.shells;
     if (k < m * m) {
         int i = k / m, j = k % m;
-        s.scale[k] = s.table[s.z[i / 2]].scale[i % 2][s.z[j / 2]][j % 2];
+        const auto map = s.g.ipea;
+        int a = map.atom(i), b = map.atom(j);
+        s.scale[k] =
+            s.table[s.z[a]].scale[i - map.first(a)][s.z[b]][j - map.first(b)];
     }
 }
 __global__ void coordinates(System s, Frame f) {
@@ -145,7 +152,7 @@ __global__ void reference_weights(System s) {
         double r2 = separation(s, i, j, d);
         if (r2 < 1e-12)
             atomicCAS(&s.state->error, 0, -1);
-        if (r2 <= 1600)
+        if (r2 <= (s.g.ipea.count ? 625 : 1600))
             cn += count(r2, e.radius + s.table[s.z[j]].radius);
     }
     using Sum = cub::BlockReduce<double, kDefaultBlock>;
@@ -186,13 +193,13 @@ __global__ void dispersion(System s) {
         const auto& b = s.table[s.z[j]];
         double slope;
         if constexpr (Chain) {
-            if (r2 > 1600)
+            if (r2 > (s.g.ipea.count ? 625 : 1600))
                 continue;
             double rc = e.radius + b.radius, c = count(r2, rc);
             slope = -(w.dedcn + s.weights[j].dedcn) * c * (1 - c) * 16 * rc
                     / (r2 * sqrt(r2));
         } else {
-            if (r2 > 94.2 * 94.2)
+            if (r2 > (s.g.ipea.count ? 2500. : 94.2 * 94.2))
                 continue;
             double c6 = 0, dc = 0;
             for (int a = 0; a < e.references; ++a)
@@ -202,15 +209,28 @@ __global__ void dispersion(System s) {
                     dc += w.dw[a] * ref;
                 }
             double rr = 3 * e.r2r4 * b.r2r4,
-                   r0 = kGfn1D3a1 * sqrt(rr) + kGfn1D3a2;
+                   r0 = (s.g.ipea.count ? kIpeaD3a1 : kGfn1D3a1) * sqrt(rr)
+                        + (s.g.ipea.count ? kIpeaD3a2 : kGfn1D3a2);
             double u = r0 * r0, u6 = u * u * u, r4 = r2 * r2;
             double t6 = 1 / (r4 * r2 + u6), t8 = 1 / (r4 * r4 + u6 * u);
-            double energy = kGfn1D3s6 * t6 + kGfn1D3s8 * rr * t8;
+            double energy =
+                (s.g.ipea.count ? kIpeaD3s6 : kGfn1D3s6) * t6
+                + (s.g.ipea.count ? kIpeaD3s8 : kGfn1D3s8) * rr * t8;
+            slope =
+                c6
+                * (6 * (s.g.ipea.count ? kIpeaD3s6 : kGfn1D3s6) * r4 * t6 * t6
+                   + 8 * (s.g.ipea.count ? kIpeaD3s8 : kGfn1D3s8) * rr * r4 * r2
+                         * t8 * t8);
+            if (s.g.ipea.count && r2 > 49.95 * 49.95) {
+                const double r = sqrt(r2), x = (50. - r) / .05;
+                const double weight = x * x * x * (10 + x * (-15 + 6 * x));
+                slope =
+                    weight * slope
+                    + c6 * energy * 30 * x * x * (1 - x) * (1 - x) / (.05 * r);
+                energy *= weight;
+            }
             term[3] -= 0.5 * c6 * energy;
             term[4] -= dc * energy;
-            slope = c6
-                    * (6 * kGfn1D3s6 * r4 * t6 * t6
-                       + 8 * kGfn1D3s8 * rr * r4 * r2 * t8 * t8);
         }
         for (int k = 0; k < 3; ++k)
             term[k] += slope * d.x[k];
@@ -243,7 +263,7 @@ __global__ void inverse_root(System s, const double* u, double* scaled) {
 // Each block contributes one partial per live history entry.
 constexpr int shell_threads = 64;
 __global__ void residual(System s, double beta) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
+    int i = blockIdx.x * blockDim.x + threadIdx.x, m = s.shells;
     auto& st = *s.state;
     const int depth = s.depth;
     const int row = st.iterations % depth;
@@ -381,7 +401,7 @@ __global__ void prepare_mix(State* state, int depth) {
     st.metrics.residual = st.trace = 0;
 }
 __global__ void mix(System s) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
+    int i = blockIdx.x * blockDim.x + threadIdx.x, m = s.shells;
     const auto& st = *s.state;
     if (i >= m || !st.more)
         return;
@@ -450,6 +470,8 @@ __global__ void publish(System s, Frame f, bool forces) {
     if (!i)
         f.scalars->energy +=
             (s.state->energy + s.state->nuclear) * units::kHartreeInEv;
+    if (s.g.ipea.count)
+        f.atoms.charge[i] = s.charges[i];
     if (forces) {
         constexpr double scale = -units::kHartreePerBohrInEvPerAngstrom;
         s.state->symmetry.project(~s.state->rejected, s.xyz[i].x, s.grad[i].x);
@@ -548,7 +570,7 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase> {
 
 } // namespace
 
-struct GFN1::Workspace {
+struct internal::Gfn1Workspace {
     System s{};
     unit_boundary::ElectronicFrame native;
     std::vector<void*> allocations;
@@ -559,7 +581,7 @@ struct GFN1::Workspace {
     SccDriver loop;
     int* info;
     double *u, *x, *h, *tmp, *p, *w, *c, *orth, *scratch;
-    ~Workspace() {
+    ~Gfn1Workspace() {
         if (blas)
             cublasDestroy(blas);
         for (auto ptr : allocations)
@@ -583,7 +605,14 @@ struct GFN1::Workspace {
         check(cublasDgemm(blas, left, right, n, n, n, &alpha, a, n, b, n, &beta,
                           result, n));
     }
-    void prepare(const BuildContext& ctx, const GFN1& method) {
+    template <class Method>
+    void prepare(const BuildContext& ctx, const Method& method) {
+        constexpr bool ipea = std::is_same_v<Method, IPEA>;
+        double kelvin = 0;
+        if constexpr (!ipea)
+            kelvin = method.electronic_temperature;
+        if (ipea && !ctx.frame.atoms.charge)
+            throw std::invalid_argument("IPEA requires Frame charges");
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         const int a = s.atoms = ctx.frame.n_atoms();
         if (a <= 0 || !ctx.frame.atoms.atomic_number)
@@ -601,15 +630,24 @@ struct GFN1::Workspace {
                                        stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         long long electrons = -static_cast<long long>(method.charge);
+        std::vector<int> offsets, centers;
+        if constexpr (ipea)
+            offsets.push_back(0);
         for (int number : z) {
             const auto& row = basis::element_row(number);
             electrons += row.n_val;
             s.n += row.n_ao;
+            if constexpr (ipea) {
+                s.n += number != 1;
+                centers.insert(centers.end(), number == 1 ? 2 : 3,
+                               int(offsets.size() - 1));
+                offsets.push_back(int(centers.size()));
+            }
             if (s.n > std::numeric_limits<int>::max() / s.n)
                 throw std::invalid_argument(
                     "GFN1 orbital matrix exceeds the 32-bit index range");
         }
-        const int n = s.n, m = 2 * a;
+        const int n = s.n, m = s.shells = ipea ? int(centers.size()) : 2 * a;
         if (electrons < 0 || electrons > 2 * n || electrons % 2)
             throw std::invalid_argument(
                 "GFN1 needs an even electron count within orbital capacity");
@@ -620,7 +658,7 @@ struct GFN1::Workspace {
         Element table[9]{};
         std::vector<G::Primitive> primitives;
         const auto& ref = cpu::gpw::d3_molecular_reference();
-        for (const auto& row : kGfn1Elements) {
+        auto initialize = [&](const auto& row) -> Element& {
             int number = row.z;
             auto& e = table[number];
             e.atom = {row.rad * units::kAngstromInBohr,
@@ -632,28 +670,60 @@ struct GFN1::Workspace {
             std::copy_n(ref.reference_cn[number].data(), 7, e.cn);
             for (const auto& other : kGfn1Elements)
                 std::copy_n(ref.c6[number][other.z].data(), 49, e.c6[other.z]);
-            basis::Shell shell[2];
-            for (int j = 0; j < 2; ++j) {
-                shell[j].l = row.ang[j];
-                basis::fill_shell_prims(shell[j], row, j,
-                                        row.valence[j] ? nullptr : &shell[0]);
-                e.shell[j] = {0,
-                              2 * row.ang[j] + 1,
-                              int(primitives.size()),
-                              int(shell[j].prim.size()),
-                              row.level[j],
-                              row.kcn[j],
-                              row.shpoly[j],
-                              row.gam * row.lgam[j]};
-                for (auto prim : shell[j].prim)
-                    primitives.push_back({prim.a, prim.c});
-                e.neutral[j] = row.refocc[j];
-                for (const auto& other : kGfn1Elements)
-                    for (int k = 0; k < 2; ++k)
-                        e.scale[j][other.z][k] =
-                            basis::hscale_pair(row, j, other, k);
+            return e;
+        };
+        if constexpr (ipea) {
+            using Basis = cpu::semiempirical::internal::IpeaBasis;
+            static const Basis basis_data;
+            for (const auto& row : kIpeaElements) {
+                auto& e = initialize(row);
+                for (int j = 0; j < row.n_shell; ++j) {
+                    int slot = (&row - kIpeaElements) * Basis::stride + j;
+                    const auto& contracted = basis_data.primitives[slot];
+                    e.shell[j] = {0,
+                                  2 * row.ang[j] + 1,
+                                  int(primitives.size()),
+                                  int(contracted.size()),
+                                  row.level[j],
+                                  row.kcn[j],
+                                  row.shpoly[j],
+                                  row.gam * row.lgam[j]};
+                    for (auto prim : contracted)
+                        primitives.push_back({prim.a, prim.c});
+                    e.neutral[j] = row.refocc[j];
+                    for (const auto& other : kIpeaElements)
+                        for (int k = 0; k < other.n_shell; ++k)
+                            e.scale[j][other.z][k] =
+                                basis_data.scale[slot][(&other - kIpeaElements)
+                                                           * Basis::stride
+                                                       + k];
+                }
             }
-        }
+        } else
+            for (const auto& row : kGfn1Elements) {
+                auto& e = initialize(row);
+                basis::Shell shell[2];
+                for (int j = 0; j < 2; ++j) {
+                    shell[j].l = row.ang[j];
+                    basis::fill_shell_prims(
+                        shell[j], row, j, row.valence[j] ? nullptr : &shell[0]);
+                    e.shell[j] = {0,
+                                  2 * row.ang[j] + 1,
+                                  int(primitives.size()),
+                                  int(shell[j].prim.size()),
+                                  row.level[j],
+                                  row.kcn[j],
+                                  row.shpoly[j],
+                                  row.gam * row.lgam[j]};
+                    for (auto prim : shell[j].prim)
+                        primitives.push_back({prim.a, prim.c});
+                    e.neutral[j] = row.refocc[j];
+                    for (const auto& other : kGfn1Elements)
+                        for (int k = 0; k < 2; ++k)
+                            e.scale[j][other.z][k] =
+                                basis::hscale_pair(row, j, other, k);
+                }
+            }
         s.table = allocate(9, table);
         s.atom = allocate<G::Atom>(a);
         s.shell = allocate<G::Shell>(m);
@@ -673,6 +743,9 @@ struct GFN1::Workspace {
                allocate<double>(n * n),
                allocate<Vec>(n * n),
                allocate<double>(a)};
+        if constexpr (ipea)
+            s.g.ipea = {m, allocate(a + 1, offsets.data()),
+                        allocate(m, centers.data())};
         s.offset = allocate<int>(m + 1);
         s.ao_shell = allocate<int>(n);
         s.size = allocate<int>(a);
@@ -700,8 +773,8 @@ struct GFN1::Workspace {
         metadata<<<grid_size(m), kDefaultBlock, 0, stream>>>(s, start);
         scales<<<grid_size(m * m), kDefaultBlock, 0, stream>>>(s);
         ATV_CUDA_CHECK(cudaGetLastError());
-        filling.emplace(n, electrons / 2, method.electronic_temperature);
-        scc.emplace(a, n);
+        filling.emplace(n, electrons / 2, kelvin);
+        scc.emplace(a, n, s.g.ipea);
         check(cublasCreate(&blas));
         check(cublasSetStream(blas, stream));
         // Conditional graph bodies cannot contain allocation nodes. Give
@@ -739,9 +812,9 @@ struct GFN1::Workspace {
         loop.on(Phase::charges)
             .add(
                 SccStage{"scc_charges", [this, stream, beta = method.mix_beta] {
-                             filling->excess(2 * s.atoms, s.offset, s.neutral,
-                                             p, s.g.overlap, s.out, stream);
-                             residual<<<grid_size(2 * s.atoms, shell_threads),
+                             filling->excess(s.shells, s.offset, s.neutral, p,
+                                             s.g.overlap, s.out, stream);
+                             residual<<<grid_size(s.shells, shell_threads),
                                         shell_threads, 0, stream>>>(s, beta);
                          }});
         loop.on(Phase::mix)
@@ -749,8 +822,7 @@ struct GFN1::Workspace {
                 "scc_mix", [this, stream] {
                     loop.check(s.state, stream);
                     prepare_mix<<<1, 1, 0, stream>>>(s.state, s.depth);
-                    mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(
-                        s);
+                    mix<<<grid_size(s.shells), kDefaultBlock, 0, stream>>>(s);
                 }});
         loop.add_criterion(internal::SccResidual{method.scc_tol});
         loop.capture(ctx, method.max_scc);
@@ -759,7 +831,7 @@ struct GFN1::Workspace {
                   double kelvin) {
         ATV_CUDA_CHECK(cudaMemsetAsync(s.state, 0, sizeof(State), stream));
         ATV_CUDA_CHECK(
-            cudaMemsetAsync(s.q, 0, 2 * s.atoms * sizeof(double), stream));
+            cudaMemsetAsync(s.q, 0, s.shells * sizeof(double), stream));
         coordinates<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame);
         s.g.update(s.atoms, s.n, stream);
         reference_weights<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
@@ -804,7 +876,7 @@ void GFN1::forces(cpu::Frame& frame) {
 }
 
 void GFN1::build(const BuildContext& ctx) {
-    auto workspace = std::make_unique<Workspace>();
+    auto workspace = std::make_unique<internal::Gfn1Workspace>();
     workspace->prepare(ctx, *this);
     work_ = std::move(workspace);
 }
@@ -844,6 +916,44 @@ void GFN1::on_retrieve(const BuildContext&) {
     scc_residual_ = st.metrics.residual;
 }
 void GFN1::destroy(const DestroyContext& ctx) {
+    if (work_)
+        work_->loop.release(ctx);
+    work_.reset();
+}
+IPEA::IPEA(int charge, int multiplicity)
+    : charge(charge), multiplicity(multiplicity) {}
+IPEA::IPEA(IPEA&&) noexcept = default;
+IPEA::~IPEA() = default;
+void IPEA::build(const BuildContext& ctx) {
+    auto workspace = std::make_unique<internal::Gfn1Workspace>();
+    workspace->prepare(ctx, *this);
+    work_ = std::move(workspace);
+}
+void IPEA::upload_geometry(std::span<const Position> positions,
+                           double angstrom_per_unit) {
+    auto& s = work_->s;
+    s.input = work_->allocate(positions.size(), positions.data());
+    s.input_to_bohr = angstrom_per_unit * units::kAngstromInBohr;
+}
+
+void IPEA::launch(const LaunchContext& ctx) {
+    unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime,
+                                                ctx.frame);
+    work_->evaluate(scope.frame(),
+                    static_cast<cudaStream_t>(ctx.runtime.stream),
+                    with_forces && ctx.forces_requested, 0);
+    scope.publish();
+}
+void IPEA::on_retrieve(const BuildContext&) {
+    State st;
+    const auto& s = work_->s;
+    ATV_CUDA_CHECK(
+        cudaMemcpy(&st, s.state, sizeof(st), cudaMemcpyDeviceToHost));
+    energy_ = (st.energy + st.nuclear) * units::kHartreeInEv;
+    scc_iterations_ = st.iterations;
+    scc_residual_ = st.metrics.residual;
+}
+void IPEA::destroy(const DestroyContext& ctx) {
     if (work_)
         work_->loop.release(ctx);
     work_.reset();

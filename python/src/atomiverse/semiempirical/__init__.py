@@ -151,8 +151,16 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
     return backend_type(device, "AM1BCCCharges", "_CudaAM1BCCCharges")(method, correction)
 
 
+def IPEA(charge: int = 0, multiplicity: int = 1, *, device: str = "cpu"):
+    """Closed-shell H/C/N/O IPEA-xTB. Set with_forces before single_point.
+
+    The ground state writes energy and atomic charges. The CUDA evaluator
+    supports isolated single points without vertical ion solves.
+    """
+    return backend_type(device, "IPEA", "_CudaIPEA")(charge, multiplicity)
+
+
 #: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
-IPEA = _cpp.IPEA
 DFTB0 = _cpp.DFTB0
 GFN0 = _cpp.GFN0
 

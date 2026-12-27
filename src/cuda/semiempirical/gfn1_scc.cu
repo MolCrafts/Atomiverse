@@ -13,9 +13,10 @@ using Sum = cub::BlockReduce<double, kDefaultBlock>;
 // One contiguous gamma row per shell. On the final pass also contract
 // one AO column of P and H0 per block, including AOs beyond the shell count.
 template <bool energy>
-__global__ void contract(int shells, const double* q, const double* gamma,
-                         const double* gamma3, double* result, int n,
-                         const double* p, const double* h0, double* charges) {
+__global__ void contract(IpeaShells map, int shells, const double* q,
+                         const double* gamma, const double* gamma3,
+                         double* result, int n, const double* p,
+                         const double* h0, double* charges) {
     const int i = blockIdx.x;
     const int t = threadIdx.x;
     double value = 0;
@@ -25,11 +26,14 @@ __global__ void contract(int shells, const double* q, const double* gamma,
         if constexpr (energy)
             value *= 0.5 * q[i];
         if (!t) {
-            const int a = i / 2;
-            const double qa = q[2 * a] + q[2 * a + 1];
+            const int a = map.atom(i);
+            const int first = map.first(a);
+            double qa = q[first] + q[first + 1];
+            if (map.first(a + 1) - first == 3)
+                qa += q[first + 2];
             const double cubic = gamma3[a] * qa * qa;
             if constexpr (energy) {
-                if (i % 2 == 0) {
+                if (i == first) {
                     charges[a] = -qa;
                     value += cubic * qa / 3.;
                 }
@@ -65,12 +69,17 @@ __global__ void finish_energy(double width, const double* entropy,
 }
 } // namespace
 
-Gfn1Scc::Gfn1Scc(int atoms, int orbitals) : n_(orbitals) {
+Gfn1Scc::Gfn1Scc(int atoms, int orbitals, IpeaShells ipea)
+    : ipea_(ipea), n_(orbitals) {
     if (atoms <= 0 || n_ <= 0 || n_ > std::numeric_limits<int>::max() / n_
-        || atoms > n_ / 2 || n_ > 4 * atoms || n_ % 2)
+        || atoms > n_ / 2
+        || (ipea.count ? (!ipea.centers || !ipea.offsets
+                          || ipea.count < 2 * atoms || ipea.count > 3 * atoms
+                          || n_ != 2 * atoms + 3 * (ipea.count - 2 * atoms))
+                       : (n_ > 4 * atoms || n_ % 2)))
         throw std::invalid_argument(
             "GFN1: inconsistent H/C/N/O basis dimensions");
-    shells_ = 2 * atoms;
+    shells_ = ipea.count ? ipea.count : 2 * atoms;
 }
 
 void Gfn1Scc::hamiltonian(const double* q, const double* gamma,
@@ -79,7 +88,8 @@ void Gfn1Scc::hamiltonian(const double* q, const double* gamma,
                           double* potential, double* h,
                           cudaStream_t stream) const {
     contract<false><<<shells_, kDefaultBlock, 0, stream>>>(
-        shells_, q, gamma, gamma3, potential, 0, nullptr, nullptr, nullptr);
+        ipea_, shells_, q, gamma, gamma3, potential, 0, nullptr, nullptr,
+        nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
     add_potential<<<grid_size(n_ * n_), kDefaultBlock, 0, stream>>>(
         n_, ao_shell, potential, overlap, h0, h);
@@ -93,8 +103,9 @@ void Gfn1Scc::electronic_energy(const double* q, const double* gamma,
                                 double* internal_eh, double* free_eh,
                                 cudaStream_t stream) const {
     ATV_CUDA_CHECK(cudaMemsetAsync(internal_eh, 0, sizeof(double), stream));
-    contract<true><<<n_, kDefaultBlock, 0, stream>>>(
-        shells_, q, gamma, gamma3, internal_eh, n_, density, h0, charges);
+    contract<true><<<n_, kDefaultBlock, 0, stream>>>(ipea_, shells_, q, gamma,
+                                                     gamma3, internal_eh, n_,
+                                                     density, h0, charges);
     ATV_CUDA_CHECK(cudaGetLastError());
     finish_energy<<<1, 1, 0, stream>>>(width, entropy, internal_eh, free_eh);
     ATV_CUDA_CHECK(cudaGetLastError());

@@ -7,6 +7,9 @@
 #include <vector>
 
 namespace ATV::cuda::semiempirical {
+namespace internal {
+struct Gfn1Workspace;
+}
 /// @brief Isolated closed-shell H/C/N/O GFN1-xTB free energy and analytic forces.
 /// The resident symmetric solver requires dense matrices with 32-bit indices.
 class GFN1 final : public Component,
@@ -84,8 +87,7 @@ class GFN1 final : public Component,
     InputGeometry* as_input_geometry() override { return this; }
     void upload_geometry(std::span<const Position> positions,
                          double angstrom_per_unit) override;
-    struct Workspace;
-    std::unique_ptr<Workspace> work_;
+    std::unique_ptr<internal::Gfn1Workspace> work_;
     std::vector<double> occupations_, charges_;
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double energy_ = 0;

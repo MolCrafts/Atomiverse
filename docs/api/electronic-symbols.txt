@@ -126,6 +126,7 @@
 ::: ATV::cuda::semiempirical::GFN1::last_scc_iterations
 ::: ATV::cuda::semiempirical::GFN1::last_scc_residual
 ::: ATV::cuda::semiempirical::GFN1::run
+::: ATV::cuda::semiempirical::IPEA
 ::: ATV::dispersion::d2_element
 ::: ATV::dispersion::D2Element
 ::: ATV::electronic::ExchangeEnhancement

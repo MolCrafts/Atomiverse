@@ -61,6 +61,7 @@
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/semiempirical/am1_bcc_charges.h"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
+#include "atomiverse/cuda/semiempirical/ipea.cuh"
 #endif
 
 #ifdef ATV_HAS_MPI
@@ -268,6 +269,21 @@ void bind_semiempirical(nb::module_& m) {
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_gfn1<cuda::semiempirical::GFN1>(m, "_CudaGFN1", "cuda");
+    using CudaIpea = cuda::semiempirical::IPEA;
+    nb::class_<CudaIpea>(
+        m, "_CudaIPEA", "Ground-state IPEA-xTB for isolated H/C/N/O molecules.")
+        .def(nb::init<int, int>(), nb::arg("charge") = 0,
+             nb::arg("multiplicity") = 1)
+        .def_prop_ro("device", [](const CudaIpea&) { return "cuda"; })
+        .def_ro("charge", &CudaIpea::charge)
+        .def_ro("multiplicity", &CudaIpea::multiplicity)
+        .def_rw("with_forces", &CudaIpea::with_forces)
+        .def_rw("scc_tol", &CudaIpea::scc_tol)
+        .def_rw("max_scc", &CudaIpea::max_scc)
+        .def_rw("mix_beta", &CudaIpea::mix_beta)
+        .def("last_energy", &CudaIpea::last_energy)
+        .def("last_scc_residual", &CudaIpea::last_scc_residual)
+        .def("last_scc_iterations", &CudaIpea::last_scc_iterations);
 #endif
     bind_nddo_method<AM1>(m, "AM1", "cpu", true);
     bind_nddo_method<cpu::semiempirical::RM1>(m, "RM1", "cpu", true);

@@ -31,6 +31,7 @@
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
+#include "atomiverse/cuda/semiempirical/ipea.cuh"
 #endif
 #include "atomiverse/cuda/semiempirical/am1_solver.cuh"
 #include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
@@ -216,6 +217,8 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
     bind_cuda_evaluator<Handle, cuda::semiempirical::GFN1>(cls);
+    if constexpr (std::is_same_v<Handle, CudaEvaluateHandle>)
+        bind_cuda_evaluator<Handle, cuda::semiempirical::IPEA>(cls);
 #endif
     bind_cuda_evaluator<Handle, cuda::semiempirical::AM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::RM1>(cls);

@@ -1,6 +1,7 @@
 /// @file cuda/semiempirical/gfn1_geometry.cu
 /// @brief GFN1 geometry and stationary free-energy derivative excluding D3.
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
@@ -12,6 +13,8 @@ namespace {
 using G = Gfn1Geometry;
 using namespace ATV::cpu::semiempirical::basis_data;
 static_assert(kGfn1GExp == 2 && kGfn1RepKExp == 1.5);
+static_assert(kIpeaGExp == 1 && kIpeaRepKExp == kGfn1RepKExp
+              && kIpeaD3k1 == kGfn1D3k1);
 using Sum = cub::BlockReduce<double, kDefaultBlock>;
 
 __device__ double separation(G g, int a, int b, G::Vector& d) {
@@ -40,7 +43,8 @@ __global__ void onsite_terms(G g, int nat) {
             continue;
         G::Vector d;
         const double r = sqrt(separation(g, a, b, d));
-        cn += coordination(r, g.atoms[a].rcov + g.atoms[b].rcov);
+        if (!g.ipea.count || r <= 25.)
+            cn += coordination(r, g.atoms[a].rcov + g.atoms[b].rcov);
         double exponent;
         rep += repulsive(g.atoms[a], g.atoms[b], r, exponent);
     }
@@ -50,7 +54,7 @@ __global__ void onsite_terms(G g, int nat) {
     const double energy = Sum(buf).Sum(rep);
     if (!threadIdx.x) {
         g.repulsion[a] = 0.5 * energy;
-        for (int i = 2 * a; i < 2 * a + 2; ++i)
+        for (int i = g.ipea.first(a); i < g.ipea.first(a + 1); ++i)
             g.onsite[i] = g.shells[i].level - g.shells[i].kcn * total;
     }
 }
@@ -66,11 +70,12 @@ __global__ void matrices(G g, int m, int n) {
     if (i < j)
         return;
     const auto u = g.shells[i], v = g.shells[j];
-    const int a = i / 2, b = j / 2;
+    const int a = g.ipea.atom(i), b = g.ipea.atom(j);
     G::Vector d;
     const double rr = separation(g, a, b, d);
     const double inv = 0.5 * (1 / u.hardness + 1 / v.hardness);
-    g.gamma[ij] = g.gamma[j * m + i] = 1 / sqrt(rr + inv * inv);
+    g.gamma[ij] = g.gamma[j * m + i] =
+        g.ipea.count ? 1 / (sqrt(rr) + inv) : 1 / sqrt(rr + inv * inv);
     double scale = 1;
     if (a != b) {
         const double t =
@@ -89,6 +94,10 @@ __global__ void matrices(G g, int m, int n) {
                 const auto p = g.primitives[l];
                 for (int z = v.first; z < v.first + v.count; ++z) {
                     const auto q = g.primitives[z];
+                    if (g.ipea.count
+                        && p.exponent * q.exponent * rr
+                               > 25. * (p.exponent + q.exponent))
+                        continue;
                     const double invsum = 1 / (p.exponent + q.exponent);
                     const double mu = p.exponent * q.exponent * invsum;
                     const double norm = std::numbers::pi * invsum;
@@ -131,7 +140,7 @@ __global__ void cn_response(G g, int m, int n, const double* p,
     double value = 0;
     for (int j = threadIdx.x; j < m; j += kDefaultBlock) {
         const auto v = g.shells[j];
-        for (int i = 2 * a; i < 2 * a + 2; ++i) {
+        for (int i = g.ipea.first(a); i < g.ipea.first(a + 1); ++i) {
             const auto u = g.shells[i];
             double ps = 0;
             for (int x = u.ao; x < u.ao + u.size; ++x)
@@ -161,7 +170,7 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p,
         G::Vector d;
         const double rr = separation(g, a, b, d), r = sqrt(rr);
         const double rcov = A.rcov + B.rcov;
-        const double f = coordination(r, rcov);
+        const double f = g.ipea.count && r > 25. ? 0. : coordination(r, rcov);
         double exponent;
         const double rep = repulsive(A, B, r, exponent);
         // Radial derivatives divided by r, multiplied by A-B below.
@@ -169,12 +178,13 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p,
                             * rcov / (rr * r)
                         - rep * (1 + kGfn1RepKExp * exponent) / rr;
         const double t = sqrt(r / (A.radius + B.radius));
-        for (int i = 2 * a; i < 2 * a + 2; ++i)
-            for (int j = 2 * b; j < 2 * b + 2; ++j) {
+        for (int i = g.ipea.first(a); i < g.ipea.first(a + 1); ++i)
+            for (int j = g.ipea.first(b); j < g.ipea.first(b + 1); ++j) {
                 const auto u = g.shells[i], v = g.shells[j];
-                const int ij = i * (2 * nat) + j;
+                const int ij = i * (g.ipea.count ? g.ipea.count : 2 * nat) + j;
                 const double gamma = g.gamma[ij];
-                radial -= q[i] * q[j] * gamma * gamma * gamma;
+                radial -= q[i] * q[j] * gamma * gamma
+                          * (g.ipea.count ? 1 / r : gamma);
                 const double h = 0.5 * (g.onsite[i] + g.onsite[j]);
                 const double slope =
                     g.hscale[ij] * (u.poly + v.poly + 2 * u.poly * v.poly * t)
@@ -205,21 +215,22 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p,
 void Gfn1Geometry::update(int nat, int nao, cudaStream_t stream) const {
     onsite_terms<<<nat, kDefaultBlock, 0, stream>>>(*this, nat);
     ATV_CUDA_CHECK(cudaGetLastError());
-    const int blocks = grid_size(4 * nat * nat);
+    const int m = ipea.count ? ipea.count : 2 * nat;
+    const int blocks = grid_size(m * m);
     if (ds)
-        matrices<true>
-            <<<blocks, kDefaultBlock, 0, stream>>>(*this, 2 * nat, nao);
+        matrices<true><<<blocks, kDefaultBlock, 0, stream>>>(
+            *this, ipea.count ? ipea.count : 2 * nat, nao);
     else
-        matrices<false>
-            <<<blocks, kDefaultBlock, 0, stream>>>(*this, 2 * nat, nao);
+        matrices<false><<<blocks, kDefaultBlock, 0, stream>>>(
+            *this, ipea.count ? ipea.count : 2 * nat, nao);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void Gfn1Geometry::gradient(int nat, int nao, const double* p, const double* w,
                             const double* v, const double* q, double* scratch,
                             Vector* result, cudaStream_t stream) const {
-    cn_response<<<nat, kDefaultBlock, 0, stream>>>(*this, 2 * nat, nao, p,
-                                                   scratch);
+    cn_response<<<nat, kDefaultBlock, 0, stream>>>(
+        *this, ipea.count ? ipea.count : 2 * nat, nao, p, scratch);
     ATV_CUDA_CHECK(cudaGetLastError());
     contract_gradient<<<nat, kDefaultBlock, 0, stream>>>(*this, nat, nao, p, w,
                                                          v, q, scratch, result);
