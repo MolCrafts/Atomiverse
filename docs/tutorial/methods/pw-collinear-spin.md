@@ -30,6 +30,61 @@ Roadmap: [dft.md](../../roadmap/dft.md) §10 PW collinear spin / true collinear
 spin-GGA; § k-point periodic UKS. Requires `ATV_BUILD_PW=ON` (CPU build
 environment `buildenv-gcc/2026.03-mpich`).
 
+## Signed minority occupations with MP1
+
+First-order Methfessel–Paxton smearing can give a negative minority
+population. For example, periodic H with a fully polarized starting
+density has a magnetization slightly above one electron in this cell.
+The multiplicity sets the initial spin split. The two channels then
+share a chemical potential.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import GthPseudopotential, PW
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis, value in zip("xyz", (1.2, 1.1, 1.0)):
+    atoms.insert(axis, np.array([value]))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008]))
+frame["atoms"] = atoms
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[4.21, .3, .2], [0., 4., .1], [0., 0., 3.8]]
+))
+
+pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")],
+        ecut_ry=6, k_mesh=2, xc="PBE")
+pw.spin_polarized = True
+pw.multiplicity = 2
+pw.smearing = "methfessel_paxton"
+pw.mp_order = 1
+pw.degauss = .04  # Ry
+pw.extra_bands = 3
+pw.fft_grid = (72, 72, 72)
+pw.tol = 1e-9
+pw.mix_beta = .35
+pw.max_iter = 250
+result = pw.run(frame)
+assert result.converged
+print(result.energy_ha, result.magnetization)
+print(pw.forces(frame))  # eV/Å
+print(pw.stress(frame))  # eV/Å³, xx yy zz xy xz yz
+```
+
+QE 7.6 gives −0.46200181 Ha including the smearing correction and a
+weighted minority population of −4.99093 × 10⁻⁵ electrons. For PBE,
+PBEsol, RevPBE and RPBE the local term uses signed total density and
+clipped polarization. Gradient exchange uses each positive spin density.
+Gradient correlation vanishes outside the physical polarization interval.
+At an initially empty minority, GTH uses an atomic Gaussian guess and
+stress uses numerical strains. Check magnetization as well as convergence
+when comparing metastable states. Very small MP1 tails can vanish in
+floating-point evaluation. See the [QE decks and limits](../../../regressions/pw/empty-spin/REFERENCE.md)
+for the separate .002 Ry failures.
+
 ## Method
 
 **Level.** Collinear spin-DFT (von Barth–Hedin / LSD channel on the PW grid):
@@ -39,7 +94,8 @@ environment `buildenv-gcc/2026.03-mpich`).
 - Hartree from total density \(\rho = \rho_\uparrow + \rho_\downarrow\).
 - Spin-dependent XC potentials
   \(V_{\mathrm{xc}}^\sigma(\rho_\uparrow,\rho_\downarrow)\) via the shared
-  `cpu::scf::evaluate_xc` (libxc-parity tree).
+  `cpu::xc::evaluate_xc` for ordinary fillings. MP1 uses the signed
+  prescription below.
 - Dual Davidson diagonalizations per **k**-point and spin channel with spin
   occupations of 1 (no closed-shell factor of 2); k-weights from
   `generate_mp_mesh`.
