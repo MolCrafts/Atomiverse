@@ -17,8 +17,8 @@ for name, geometry, cores in [
     assert mf.converged and ground.converged
     ip = ground.eomip_method()
     imds = ip.make_imds()
-    o = ip.nocc
-    v = ip.nmo - o
+    o = int(ip.nocc)
+    v = int(ip.nmo) - o
     for c in cores:
         keep = list(range(c)) + [
             o + (i * o + j) * v + a
