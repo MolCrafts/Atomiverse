@@ -31,6 +31,7 @@ int main() {
         backend::md::FixLangevin bath(start, stop, 1, .004, 1327);
         bath.set_run_span(0, 8);
         backend::md::MD md;
+        md.enable_profiling(ProfileLevel::off);
         md.set_units("lj");
         md.set_integrator(backend::md::VelocityVerlet{.004});
         if (style == "respa")

@@ -39,7 +39,7 @@ thermo_modify norm no
 def timed_run(x, v, steps, device):
     md, frame = system(x, v, np.ones(N), SIDE, None, pair=True, device=device)
     md.set_thermostat(av.Langevin(1, 1.5, 1, DT, 1327))
-    md.set_run_span(0, steps)
+    md.set_run_span(0, steps or 100)
     start = perf_counter()
     md.run(frame, steps)
     elapsed = perf_counter() - start
@@ -93,7 +93,7 @@ def benchmark(sim, save):
         for k, values in initial.items():
             sim.scatter_atoms(k, 1, 3, values)
         start = perf_counter()
-        sim.command(f"run {steps} post no")
+        sim.command(f"run {steps} start 0 stop {steps or 100} post no")
         oracle = perf_counter() - start
         completed = int(sim.get_thermo("step"))
         if profile["steps"] != steps or completed != steps:
