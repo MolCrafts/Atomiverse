@@ -346,8 +346,10 @@ Pass the two work series and their actual counts to an external BAR estimator.
 ## Estimate an excess chemical potential from snapshots
 
 `Widom.sample(frame)` tries uniform ghost insertions without changing the host.
-Use a complete single-species snapshot with float64 coordinates and a fully
-periodic, zero-origin orthorhombic box. Declare `lj` units explicitly. All
+Nonfinite coordinates raise `ValueError` without changing the totals or advancing
+the random sequence. Use a complete single-species snapshot with finite float64
+coordinates and a fully periodic, zero-origin orthorhombic box.
+Declare `lj` units explicitly. All
 lengths, energies and temperatures are reduced, with $k_B = 1$.
 
 ```python
@@ -364,10 +366,18 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(12.0)
 
 w = av.Widom(temperature=298.15, diameter=2.0, n_trials=500_000,
-             seed=20260723, potential=av.WidomPotential.hard_sphere)
+             seed=20260723, potential=av.WidomPotential.hard_sphere,
+             device="cpu")
 w.sample(frame)
 print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
 ```
+
+Omit `device` for the CPU default. To run the same snapshot on a GPU with
+a CUDA build, replace `device="cpu"` with `device="cuda"`. The selector
+applies only to standalone sampling. Each call to `w.sample(frame)` transfers
+the coordinates, updates `w.n_insertions`, `w.boltzmann_avg` and `w.mu_ex`
+in place, and returns `None`. Both devices draw the same uniform sites from
+MT19937-64 in x, y, z order for a given seed and box.
 
 Here `diameter` is the minimum allowed center separation. For a cut-and-shifted
 Lennard-Jones interaction, use `av.Widom(temperature=1.0, epsilon=1.0,
