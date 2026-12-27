@@ -41,30 +41,35 @@ def molecule(symbols, xyz):
 
 
 def check(pin):
-    name = pin["case"]
     frame = molecule(pin["atoms"], np.asarray(pin["xyz_bohr"]) / ANGSTROM_BOHR)
     method = atv.GFN2()
     if "tblite" in pin:
         method.max_scc = pin["settings"]["max-iter"]
-        energy_tol, charge_tol, force_tol = 1e-6, 1e-6, 1e-5
-        oracle = "tblite"
-    else:
-        energy_tol, charge_tol, force_tol = ENERGY_TOL_EV[name], 1e-5, 1e-3
-        oracle = "xtb"
     if "etemp_K" in pin:
         method.scc_tol = pin["wf_tol_e"]
         method.max_scc = pin["max_iterations"]
         atv.single_point(frame, method)
         assert 0 <= method.last_scc_residual < method.scc_tol
         energy_only = frame.meta["energy"]
-        assert abs(energy_only - pin["energy_Eh"] * HARTREE_EV) <= ENERGY_TOL_EV[name]
+        assert abs(energy_only - pin["energy_Eh"] * HARTREE_EV) <= ENERGY_TOL_EV[pin["case"]]
     method.with_forces = True
     atv.single_point(frame, method)
+    if "etemp_K" in pin:
+        assert abs(energy_only - frame.meta["energy"]) <= pin["scf_tol_Eh"] * HARTREE_EV
+    check_result(pin, frame, method)
+
+
+def check_result(pin, frame, method):
+    name = pin["case"]
+    if "tblite" in pin:
+        energy_tol, charge_tol, force_tol = 1e-6, 1e-6, 1e-5
+        oracle = "tblite"
+    else:
+        energy_tol, charge_tol, force_tol = ENERGY_TOL_EV[name], 1e-5, 1e-3
+        oracle = "xtb"
     if not 0 <= method.last_scc_residual < method.scc_tol:
         raise ValueError(f"{name}: SCC did not converge")
 
-    if "etemp_K" in pin:
-        assert abs(energy_only - frame.meta["energy"]) <= pin["scf_tol_Eh"] * HARTREE_EV
     forces = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
     reference = -np.array(pin["gradient_Eh_bohr"]) * HARTREE_EV * ANGSTROM_BOHR
     if reference.shape != (len(pin["atoms"]), 3) or forces.shape != reference.shape:

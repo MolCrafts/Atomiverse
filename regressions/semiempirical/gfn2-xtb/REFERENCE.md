@@ -33,6 +33,15 @@ total energy, 1e-6 e per atom for both Frame and method charges and
 1e-5 eV/Å per signed force component. Substituting the 0.64 Å CN radius
 for the 0.60 Å polynomial radius fails the stretched HF check.
 
+With both packages installed, run
+`python benchmarks/compare/gfn2-fluorine/compare.py` for a neutral,
+closed-shell all-trans F(CH₂)ₙF chain. The default n = 167 is the largest
+that fits the 1012-orbital reference workload (6n + 8 orbitals). Pass a
+carbon count to scale it. Each fresh single point includes the gradient
+and self-consistent D4 at zero electronic temperature with the SCC settings
+above. The script checks the same error limits, excludes one warm-up pair
+and reports the best of five alternating single-threaded calls per program.
+
 GFN2 follows Bannwarth, Ehlert and Grimme, JCTC (2019),
 [doi:10.1021/acs.jctc.8b01176](https://doi.org/10.1021/acs.jctc.8b01176).
 The F row uses tblite 0.8.0 `xtb/gfn2.f90` (`new_gfn2_calculator`,
