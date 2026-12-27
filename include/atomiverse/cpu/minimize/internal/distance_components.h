@@ -1,0 +1,152 @@
+#pragma once
+
+#include "atomiverse/core/minimize/distance.h"
+#include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include <map>
+
+namespace ATV::cpu::minimizer::internal {
+using ATV::minimizer::kDistanceReaction;
+using ATV::minimizer::kProjectedGradient;
+inline constexpr int dense_limit = 24;
+inline bool positive(double v) { return v > 0 && std::isfinite(v); }
+
+inline void validate_distance_parameters(const std::map<int, double>& targets,
+                                         double scale, double max_step,
+                                         double tolerance, int projections,
+                                         int trials) {
+    if (targets.empty() || !positive(scale) || !positive(max_step)
+        || !positive(tolerance) || tolerance >= 1 || projections < 1
+        || trials < 1)
+        throw std::invalid_argument(
+            "Supply distance targets, positive step bounds, fractional "
+            "tolerance and iteration budgets");
+    for (auto [type, d] : targets)
+        if (type < 0 || !positive(d) || !positive(d * d))
+            throw std::invalid_argument(
+                "Use nonnegative bond types and finite positive distances");
+}
+
+// Resolve Frame tags once, in the same component and edge order for both solvers.
+template <class Edge>
+void distance_components(Frame& f, const std::map<int, double>& targets,
+                         double tol, std::vector<int>& mobile,
+                         std::vector<Vec3>& coords, std::vector<Edge>& edges,
+                         std::vector<int>& ends, double& fixed_residual) {
+    if (!f.has_bonded())
+        throw std::invalid_argument(
+            "Add Frame bonds for the selected constraint types");
+    const int n = f.nlocal();
+    const auto fixed =
+        mobile_count(f, false) ? f.span(kAtomFixed).data() : nullptr;
+    mobile.resize(n);
+    coords.resize(n);
+    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto tags = f.span(kAtom_tag);
+    const auto& index = f.meta.get(kTagIndex);
+    const auto nb = f.span(kAtom_num_bond), type = f.span(kAtom_bond_type);
+    const auto partner = f.span(kAtom_bond_atom);
+    std::vector<std::map<int, double>> adj(n);
+    auto unused = targets;
+    for (int i = 0; i < n; ++i) {
+        mobile[i] = !fixed || !fixed[i];
+        coords[i] = {x[i], y[i], z[i]};
+        if (!std::isfinite(coords[i].norm_squared()))
+            throw std::invalid_argument("Nonfinite initial coordinates");
+        if (!index.contains(tags[i]) || index.at(tags[i]) != i)
+            throw std::invalid_argument(
+                "Rebuild the Frame index with unique tags");
+        if (nb[i] < 0 || nb[i] > type.cols() || nb[i] > partner.cols())
+            throw std::invalid_argument("Invalid Frame bond count");
+        for (int k = 0; k < nb[i]; ++k) {
+            const auto rule = targets.find(type(i, k));
+            if (rule == targets.end())
+                continue;
+            unused.erase(rule->first);
+            auto it = index.find(partner(i, k));
+            if (it == index.end() || it->second < 0 || it->second >= n
+                || tags[it->second] != partner(i, k))
+                throw std::invalid_argument(
+                    "Missing distance constraint partner tag");
+            const int j = it->second;
+            if (i == j || adj[i].contains(j))
+                throw std::invalid_argument(
+                    "Distance bonds require distinct endpoints and one target "
+                    "per pair");
+            adj[i][j] = adj[j][i] = rule->second;
+        }
+    }
+    if (!unused.empty())
+        throw std::invalid_argument("Add Frame bonds for each requested type");
+    fixed_residual = 0;
+    edges.clear();
+    ends.clear();
+    std::vector<bool> seen(n);
+    std::vector<int> queue;
+    for (int root = 0; root < n; ++root) {
+        if (seen[root] || adj[root].empty())
+            continue;
+        const int start = edges.size();
+        queue.clear();
+        queue.push_back(root);
+        seen[root] = true;
+        int anchors = 0;
+        for (size_t k = 0; k < queue.size(); ++k) {
+            const int i = queue[k];
+            anchors += !mobile[i];
+            for (auto [j, d] : adj[i]) {
+                if (!seen[j]) {
+                    seen[j] = true;
+                    queue.push_back(j);
+                }
+                if (i >= j)
+                    continue;
+                for (auto [l, a] : adj[j]) {
+                    if (l <= j || !adj[i].contains(l)
+                        || (!mobile[i] && !mobile[j] && !mobile[l]))
+                        continue;
+                    double b = adj[i].at(l);
+                    if (d + a <= b || d + b <= a || a + b <= d)
+                        throw std::invalid_argument(
+                            "Inconsistent or degenerate distance triangle");
+                }
+                if (!mobile[i] && !mobile[j]) {
+                    auto r = coords[i] - coords[j];
+                    f.box.min_image(r[0], r[1], r[2]);
+                    fixed_residual =
+                        std::max(fixed_residual, std::abs(r.norm() / d - 1));
+                    if (fixed_residual > tol)
+                        throw std::invalid_argument(
+                            "Inconsistent fixed endpoints");
+                    continue;
+                }
+                edges.push_back({i, j, d, {}});
+            }
+        }
+        const int count = int(edges.size()) - start;
+        // Trees rooted at at most one fixed atom have independent rows by leaf
+        // elimination. Other graphs need an explicit numerical rank check.
+        if (count > dense_limit
+            && (anchors > 1 || count + 1 != int(queue.size())))
+            throw std::invalid_argument("Large distance components require a "
+                                        "tree with at most one fixed atom");
+        if (count)
+            ends.push_back(edges.size());
+    }
+    for (auto key : {kDistanceReaction, kProjectedGradient}) {
+        if (f.has(key.block, key.key)) {
+            if (f.span(key).cols() != 3)
+                throw std::invalid_argument(
+                    "Use three-component distance output columns");
+        }
+    }
+}
+
+inline void declare_distance_outputs(Frame& f) {
+    for (auto key : {kDistanceReaction, kProjectedGradient})
+        if (!f.has(key.block, key.key))
+            f.block(key.block).insert(key.key,
+                                      {ColDType::Acc, 3, ColGroup::Core, 0,
+                                       kColNone, kDynamicFieldId});
+}
+} // namespace ATV::cpu::minimizer::internal
