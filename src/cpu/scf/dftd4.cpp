@@ -911,7 +911,7 @@ struct DispersionSwitch {
 
 DispersionSwitch dispersion_switch(double r2, double cutoff, double width) {
     const double inner = cutoff - width;
-    if (r2 <= inner * inner)
+    if (width == 0 || r2 <= inner * inner)
         return {1, 0};
     const double r = std::sqrt(r2);
     const double x = (cutoff - r) / width;
@@ -1352,28 +1352,6 @@ void dftd4_grad(const std::vector<int>& Z,
             const int nrefi = nref_of(zi);
             const int nrefj = nref_of(zj);
 
-            // ∂c6_ij / ∂gw_i[ir] at fixed gw_j
-            std::vector<double> dc6_dgwi(static_cast<std::size_t>(nrefi + 1),
-                                         0.0);
-            std::vector<double> dc6_dgwj(static_cast<std::size_t>(nrefj + 1),
-                                         0.0);
-            for (int ir = 1; ir <= nrefi; ++ir) {
-                double s = 0.0;
-                for (int jr = 1; jr <= nrefj; ++jr)
-                    s += gw[static_cast<std::size_t>(j)]
-                           [static_cast<std::size_t>(jr)]
-                         * refs.c6(zi, zj, ir, jr);
-                dc6_dgwi[static_cast<std::size_t>(ir)] = s;
-            }
-            for (int jr = 1; jr <= nrefj; ++jr) {
-                double s = 0.0;
-                for (int ir = 1; ir <= nrefi; ++ir)
-                    s += gw[static_cast<std::size_t>(i)]
-                           [static_cast<std::size_t>(ir)]
-                         * refs.c6(zi, zj, ir, jr);
-                dc6_dgwj[static_cast<std::size_t>(jr)] = s;
-            }
-
             double pair_dedc6 = 0.0; // sum_T −fac · edisp
             for (const auto& t : trans) {
                 const double rx =
@@ -1419,6 +1397,31 @@ void dftd4_grad(const std::vector<int>& Z,
                 forces[static_cast<std::size_t>(j)][0] += fx;
                 forces[static_cast<std::size_t>(j)][1] += fy;
                 forces[static_cast<std::size_t>(j)][2] += fz;
+            }
+
+            // Skip reference-state contractions for screened pairs.
+            if (pair_dedc6 == 0)
+                continue;
+            // ∂c6_ij / ∂gw_i[ir] at fixed gw_j
+            std::vector<double> dc6_dgwi(static_cast<std::size_t>(nrefi + 1),
+                                         0.0);
+            std::vector<double> dc6_dgwj(static_cast<std::size_t>(nrefj + 1),
+                                         0.0);
+            for (int ir = 1; ir <= nrefi; ++ir) {
+                double s = 0.0;
+                for (int jr = 1; jr <= nrefj; ++jr)
+                    s += gw[static_cast<std::size_t>(j)]
+                           [static_cast<std::size_t>(jr)]
+                         * refs.c6(zi, zj, ir, jr);
+                dc6_dgwi[static_cast<std::size_t>(ir)] = s;
+            }
+            for (int jr = 1; jr <= nrefj; ++jr) {
+                double s = 0.0;
+                for (int ir = 1; ir <= nrefi; ++ir)
+                    s += gw[static_cast<std::size_t>(i)]
+                           [static_cast<std::size_t>(ir)]
+                         * refs.c6(zi, zj, ir, jr);
+                dc6_dgwj[static_cast<std::size_t>(jr)] = s;
             }
 
             // dE/dgw through this pair's c6
