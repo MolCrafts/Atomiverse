@@ -1,0 +1,31 @@
+Geometry = GenFormat {
+  <<< "geo.gen"
+}
+
+Hamiltonian = DFTB {
+  SCC = Yes
+  Charge = CHARGE
+  SCCTolerance = 1e-11
+  MaxSCCIterations = 100
+  MaxAngularMomentum = {
+    O = "p"
+    C = "p"
+    N = "p"
+    H = "s"
+  }
+  SlaterKosterFiles = Type2FileNames {
+    Prefix = "./"
+    Separator = "-"
+    Suffix = ".skf"
+  }
+}
+
+Analysis = { CalculateForces = Yes }
+Options = {
+  WriteDetailedOut = Yes
+  WriteResultsTag = Yes
+}
+
+ParserOptions = {
+  ParserVersion = 12
+}
