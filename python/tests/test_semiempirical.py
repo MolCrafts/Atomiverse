@@ -65,7 +65,7 @@ import numpy as np
 import pytest
 import molpy
 
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -859,6 +859,47 @@ class TestGFN0:
 
 
 class TestIPEA:
+    @needs("ATV_BUILD_VIB")
+    def test_hessian_owns_force_settings(self, ch4_frame):
+        method = av.IPEA()
+        av.single_point(ch4_frame, method)
+        previous = method.last_energy(), method.last_scc_iterations()
+        method.compute_vip = method.compute_vea = True
+        driver = av.Hessian()
+        driver.set_evaluator(method)
+        method.max_scc = 1
+        xyz = [np.array(ch4_frame["atoms"][key]) for key in "xyz"]
+        result = driver.run(ch4_frame)
+        assert result.hessian.shape == (15, 15)
+        assert np.isfinite(result.hessian).all()
+        np.testing.assert_allclose(result.hessian, result.hessian.T, atol=1e-8, rtol=0)
+        assert not result.is_linear and result.n_imaginary == 0
+        assert result.frequencies.shape == (9,)
+        assert np.isfinite(result.frequencies).all() and (result.frequencies > 0).all()
+        np.testing.assert_allclose(driver.run(ch4_frame).hessian, result.hessian)
+        for key, values in zip("xyz", xyz):
+            np.testing.assert_allclose(ch4_frame["atoms"][key], values, atol=1e-12, rtol=0)
+        assert not method.with_forces and method.compute_vip and method.compute_vea
+        assert previous == (method.last_energy(), method.last_scc_iterations())
+        with pytest.raises(RuntimeError, match="already run"):
+            driver.set_evaluator(method)
+
+    @needs("ATV_BUILD_VIB")
+    def test_hessian_rejects_open_shell(self, ch4_frame):
+        driver = av.Hessian()
+        driver.set_evaluator(av.IPEA(multiplicity=3))
+        with pytest.raises(RuntimeError, match="open shell"):
+            driver.run(ch4_frame)
+
+    @needs("ATV_BUILD_VIB")
+    def test_hessian_respects_scc_limit(self, ch4_frame):
+        driver = av.Hessian()
+        method = av.IPEA()
+        method.max_scc = 1
+        driver.set_evaluator(method)
+        with pytest.raises(RuntimeError, match="SCC did not converge in 1"):
+            driver.run(ch4_frame)
+
     def test_constructor_and_controls(self):
         from atomiverse.semiempirical import IPEA
 
