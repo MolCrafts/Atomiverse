@@ -16,6 +16,10 @@
 namespace ATV {
 namespace cuda {
 namespace linalg {
+using internal::kMaxSweeps;
+using internal::kRelativeTolerance;
+using internal::kThreads;
+
 namespace {
 constexpr int kDenseLimit = EigenSolver::jacobi_limit;
 constexpr int kMaxPairs = (kDenseLimit + 1) / 2;

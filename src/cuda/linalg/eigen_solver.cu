@@ -21,6 +21,10 @@
 namespace ATV {
 namespace cuda {
 namespace linalg {
+using internal::kMaxSweeps;
+using internal::kRelativeTolerance;
+using internal::kThreads;
+
 namespace {
 // Above one warp, batched syevj downloads the off-diagonal norm and
 // synchronizes the stream between sweeps on CUDA 13.
