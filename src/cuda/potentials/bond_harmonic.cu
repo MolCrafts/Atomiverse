@@ -47,14 +47,21 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
         // Box — no per-topology division.
         box.min_image(dx, dy, dz);
 
-        force_t r = sqrt(dx * dx + dy * dy + dz * dz);
-        force_t dr = r - r0[t];
-
-        // V = K(r - r0)^2
-        v = acc_t(K[t] * dr * dr);
-
-        // F = -2K(r - r0) * r_hat  (on atom j; opposite on atom i)
-        force_t f_over_r = force_t(-2) * K[t] * dr / r;
+        const force_t rsq = dx * dx + dy * dy + dz * dz;
+        const force_t k = K[t], rest = r0[t];
+        force_t f_over_r;
+        if (rest == 0) {
+            // The Cartesian quadratic has no radial singularity.
+            v = acc_t(k * rsq);
+            f_over_r = force_t(-2) * k;
+        } else {
+            const force_t r = sqrt(rsq);
+            const force_t dr = r - rest;
+            const force_t q = k * dr;
+            v = acc_t(q * dr);
+            // At coincidence LAMMPS keeps the energy but applies no force.
+            f_over_r = r > 0 ? force_t(-2) * q / r : force_t(0);
+        }
         force_t f_x = f_over_r * dx;
         force_t f_y = f_over_r * dy;
         force_t f_z = f_over_r * dz;

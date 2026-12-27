@@ -85,6 +85,50 @@ TEST(BondHarmonic, BuildUploadsEveryTypeInWorkPrecision) {
     }
 }
 
+TEST(BondHarmonic, LaunchKeepsCoincidentEnergyWithoutAffectingAdjacentBond) {
+    for (int type : {0, 1}) {
+        for (bool adjacent : {false, true}) {
+            cpu::Frame host(adjacent ? 3 : 2);
+            initialize(host);
+            host.add_bond(0, 1, type);
+            if (adjacent) {
+                host.span(kAtom_x)[2] = 0.75;
+                host.span(kAtom_y)[2] = 0.5;
+                host.span(kAtom_z)[2] = 0.25;
+                host.add_bond(1, 2, 1 - type);
+            }
+            DeviceInput input(host);
+            cuda::BondHarmonic bond({3, 4}, {0, 1.2});
+            cuda::BuildContext build{input.context, input.frame};
+            bond.build(build);
+            bond.launch({input.context, input.frame, 0, 0});
+            cuda::to_cpu(input.frame, host);
+            bond.destroy({input.context, input.frame});
+
+            const double r = std::sqrt(0.875);
+            const double dr = r - (type ? 0 : 1.2);
+            const double k = adjacent ? (type ? 3 : 4) : 0;
+            const double energy = (type ? 4 * 1.2 * 1.2 : 0) + k * dr * dr;
+            EXPECT_NEAR(host.meta.get(kEnergy), energy,
+                        energy ? kTolerance : 0);
+            EXPECT_NEAR(host.meta.get(kEnergyBond), energy,
+                        energy ? kTolerance : 0);
+            const double a = 2 * k * dr / r;
+            for (int i = 0; i < host.nlocal(); ++i) {
+                const double scale = i == 0 ? 0 : (i == 1 ? a : -a);
+                const double tol = scale ? kTolerance : 0;
+                EXPECT_NEAR(host.span(kAtom_fx)[i], scale * 0.75, tol);
+                EXPECT_NEAR(host.span(kAtom_fy)[i], scale * 0.5, tol);
+                EXPECT_NEAR(host.span(kAtom_fz)[i], scale * 0.25, tol);
+            }
+            const double products[] = {9, 4, 1, 6, 3, 2};
+            for (int c = 0; c < 6; ++c)
+                EXPECT_NEAR(host.meta.get(kStress)[c], -a * products[c] / 16,
+                            adjacent ? kTolerance : 0);
+        }
+    }
+}
+
 TEST(BondHarmonic, LaunchReportsEnergyInBondTermLikeCpu) {
     atv_test::potentials::expect_bonded_term(
         cpu::BondHarmonic(kBondK, kBondR0), cuda::BondHarmonic(kBondK, kBondR0),
