@@ -6,8 +6,8 @@ from pathlib import Path
 
 import molpy
 import numpy as np
-
 from atomiverse.gpw import GpwDft, Kind
+
 from benchmarks.periodic.adapters import STRESS_AU_IN_EV_ANG3, oracle_adapter
 from benchmarks.periodic.cases import PBE_VARIANTS, _fixture, method_spec
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
@@ -35,13 +35,13 @@ def cp2k_pin(row, *, include_stress=False):
     participant = next(p for p in row.participants if p.engine == "cp2k")
     result = oracle_adapter(row, row.systems[0], participant, 1)()
     obs = result["observables"]
-    pin = dict(
-        case=row.id,
-        engine=participant.engine,
-        version=result["metadata"]["engine_version"],
-        energy=obs["energy_hartree"],
-        forces=obs["forces_hartree_per_bohr"],
-    )
+    pin = {
+        "case": row.id,
+        "engine": participant.engine,
+        "version": result["metadata"]["engine_version"],
+        "energy": obs["energy_hartree"],
+        "forces": obs["forces_hartree_per_bohr"],
+    }
     if include_stress:
         pin["stress"] = obs["stress"]
     return pin
@@ -109,15 +109,16 @@ def replay(row, pins, geometries):
     system = row.systems[0]
     frame = frame_at(system, cell, 0)
     method.build(frame)
-    steps = [
-        ("original", 0, row),
-        ("translated", -np.sum(cell, axis=0), row),
-        ("displaced", [-0.4 * BOHR_IN_ANGSTROM, 0, 0], None),
-        ("restored", 0, row),
-    ]
     pbesol = row.id == "gpw.h2-rks.pbesol"
-    if pbesol:
-        steps[1:3] = geometries
+    changes = (
+        geometries
+        if pbesol
+        else [
+            ("translated", -np.sum(cell, axis=0), row),
+            ("displaced", [-0.4 * BOHR_IN_ANGSTROM, 0, 0], None),
+        ]
+    )
+    steps = [("original", 0, row), *changes, ("restored", 0, row)]
     for label, shift, reference in steps:
         pin = pins[reference.id] if reference else original
         frame = frame_at(system, cell, shift)
@@ -127,7 +128,8 @@ def replay(row, pins, geometries):
         energies = []
         if label == "original" or (pbesol and label != "restored"):
             energy = method.run(frame)
-            assert energy.converged and method.last_result.converged
+            if not energy.converged or not method.last_result.converged:
+                raise RuntimeError("Energy SCF did not converge")
             energies.extend(
                 [
                     energy.e_total,
@@ -138,7 +140,8 @@ def replay(row, pins, geometries):
         forces = method.forces(frame)
         stored = np.column_stack([frame["atoms"]["f" + a] for a in "xyz"])
         result = method.last_result
-        assert result.converged
+        if not result.converged:
+            raise RuntimeError("Force SCF did not converge")
         energies.extend([result.e_total, frame.meta["energy"] / HARTREE_IN_EV])
         for i, axis in enumerate("xyz"):
             np.testing.assert_array_equal(frame["atoms"][axis], xyz[:, i])
@@ -150,7 +153,8 @@ def replay(row, pins, geometries):
                 frame.meta["stress"] = [42.0] * 6
             sigma = method.stress(frame)
             samples.append(sigma.copy())
-            assert method.last_result.converged and np.isfinite(sigma).all()
+            if not method.last_result.converged or not np.isfinite(sigma).all():
+                raise RuntimeError("Invalid stress result")
             np.testing.assert_array_equal(sigma[3:], 0)
             np.testing.assert_allclose(frame.meta["stress"], sigma * frame.box.volume())
             for i, axis in enumerate("xyz"):
@@ -167,27 +171,25 @@ def replay(row, pins, geometries):
         df = float(np.max(np.abs(gradients - pin["forces"])))
         print(
             json.dumps(
-                dict(
-                    case=pin["case"],
-                    geometry=label,
-                    oracle=pin["version"],
-                    iters=result.iters,
-                    max_dE_Ha=de,
-                    max_dF_Ha_Bohr=df,
-                    max_dStress_Ha_Bohr3=ds,
-                    stress_Ha_Bohr3=stress[-1].tolist(),
-                ),
+                {
+                    "case": pin["case"],
+                    "geometry": label,
+                    "oracle": pin["version"],
+                    "iters": result.iters,
+                    "max_dE_Ha": de,
+                    "max_dF_Ha_Bohr": df,
+                    "max_dStress_Ha_Bohr3": ds,
+                    "stress_Ha_Bohr3": stress[-1].tolist(),
+                },
                 allow_nan=False,
             )
         )
-        if label == "displaced":
-            if (
-                abs(result.e_total - original["energy"]) <= ENERGY_ATOL_HA
-                or np.max(np.abs(gradients[0] - original["forces"]))
-                <= FORCE_ATOL_HA_BOHR
-            ):
-                raise AssertionError("Displaced geometry matched the original pin")
-        if reference is None:
+        if label == "displaced" and (
+            abs(result.e_total - original["energy"]) <= ENERGY_ATOL_HA
+            or np.max(np.abs(gradients[0] - original["forces"])) <= FORCE_ATOL_HA_BOHR
+        ):
+            raise AssertionError("Displaced geometry matched the original pin")
+        if reference is None:  # revPBE and RPBE have only the displacement control.
             continue
         targets = [pin, original] if pbesol and label == "translated" else [pin]
         for target in targets:
@@ -216,6 +218,7 @@ if __name__ == "__main__":
     rows = {row.id: row for row in method_spec("gpw").rows}
     base = [rows["gpw.h2-rks." + xc.lower()] for xc in PBE_VARIANTS]
     geometries = list(geometry_rows(rows))
+    geometry_ids = {row.id for _, _, row in geometries}
     cases = base + [row for _, _, row in geometries]
     pins = {}
     if not args.pin:
@@ -230,7 +233,7 @@ if __name__ == "__main__":
         for key, shape in (("energy", ()), ("forces", (2, 3)), ("stress", (3,))):
             if np.shape(pin[key]) != shape or not np.isfinite(pin[key]).all():
                 raise ValueError(f"Invalid {key} for {row.id}")
-        if row not in base:
+        if row.id in geometry_ids:
             for key in ("oracle_input", "oracle_input_sha256"):
                 if args.pin:
                     pin[key] = row.model[key]
