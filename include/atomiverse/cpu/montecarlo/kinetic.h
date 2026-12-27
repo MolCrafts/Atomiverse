@@ -16,6 +16,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
+namespace ATV::cuda::mc {
+class KMC;
+}
+
 namespace ATV::cpu::mc {
 
 /// Physical time [ps]. A supplied value resumes the clock from a Frame.
@@ -72,6 +76,7 @@ class StateTransitions final : public Event {
                       Transaction& transaction) override;
 
   private:
+    friend class ATV::cuda::mc::KMC;
     struct Channel {
         std::int64_t id;
         std::int64_t destination;

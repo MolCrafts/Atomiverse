@@ -1,0 +1,303 @@
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/montecarlo/kmc.h"
+#include <algorithm>
+#include <climits>
+#include <cmath>
+#include <condition_variable>
+#include <curand_kernel.h>
+#include <mutex>
+#include <thrust/device_vector.h>
+#include <thrust/scan.h>
+
+namespace ATV::cuda::mc {
+namespace {
+using thrust::device_vector;
+using thrust::raw_pointer_cast;
+constexpr int chunk = 256;
+constexpr int threads = 256;
+struct Channels {
+    const int *rows, *dest;
+    const std::int64_t *ids, *labels;
+    const double* prefix;
+};
+struct Lanes {
+    int* state;
+    double *time, *wait;
+    std::int64_t* id;
+    BigInt* done;
+    const std::uint64_t* offset;
+    int* status;
+};
+
+// One Philox block per completed event. Midpoints of 52-bit bins exclude
+// both endpoints even after rounding to double.
+__device__ double uniform_open(unsigned hi, unsigned lo) {
+    return (double((static_cast<unsigned long long>(hi) << 20) | (lo >> 12))
+            + 0.5)
+           * 0x1p-52;
+}
+
+__global__ void evolve(Channels g, Lanes a, int n, unsigned long long seed,
+                       int steps, int* active, KMC::Record* trace) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n || a.status[i])
+        return;
+    int s = a.state[i];
+    double t = a.time[i];
+    BigInt done = a.done[i];
+    curandStatePhilox4_32_10_t rng;
+    curand_init(seed, i, 4 * (a.offset[i] + done), &rng);
+    for (int k = 0; k < steps; ++k) {
+        int lo = g.rows[s], hi = g.rows[s + 1];
+        if (lo == hi) {
+            a.status[i] = 1;
+            break;
+        }
+        double total = g.prefix[hi - 1];
+        if (!isfinite(total)) {
+            a.status[i] = 2;
+            break;
+        }
+        uint4 r = curand4(&rng);
+        double target =
+            fmin(uniform_open(r.x, r.y) * total, nextafter(total, 0.0));
+        while (lo < hi) {
+            int mid = lo + (hi - lo) / 2;
+            if (g.prefix[mid] <= target)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        double w = -log(uniform_open(r.z, r.w)) / total;
+        double next = t + w;
+        if (!isfinite(next) || next <= t) {
+            a.status[i] = 3;
+            break;
+        }
+        t = next;
+        s = g.dest[lo];
+        a.id[i] = g.ids[lo];
+        a.wait[i] = w;
+        ++done;
+        if (trace)
+            trace[k] = {g.ids[lo], g.labels[s], w, t};
+    }
+    a.state[i] = s;
+    a.time[i] = t;
+    a.done[i] = done;
+    if (!a.status[i] && g.rows[s] != g.rows[s + 1])
+        atomicAdd(active, 1);
+}
+
+// Stream order protects the pinned slot until its callback returns.
+struct Publication {
+    int active;
+    KMC::Record records[chunk];
+};
+struct Window {
+    std::mutex mutex;
+    std::condition_variable ready;
+    int pending = 0;
+    bool stopped = false;
+    Publication* host = nullptr;
+    std::vector<KMC::Record>* history;
+    size_t delivered = 0;
+    cudaStream_t stream = nullptr;
+    explicit Window(std::vector<KMC::Record>* out) : history(out) {
+        ATV_CUDA_CHECK(cudaMallocHost(&host, sizeof(Publication)));
+    }
+    ~Window() {
+        if (stream) {
+            cudaStreamSynchronize(stream);
+            cudaStreamDestroy(stream);
+        }
+        cudaFreeHost(host);
+    }
+    static void publish(void* data) noexcept {
+        auto& w = *static_cast<Window*>(data);
+        if (w.history) {
+            size_t count =
+                std::min<size_t>(chunk, w.history->size() - w.delivered);
+            std::copy_n(w.host->records, count,
+                        w.history->data() + w.delivered);
+            w.delivered += count;
+        }
+        std::lock_guard lock(w.mutex);
+        w.stopped |= w.host->active == 0;
+        --w.pending;
+        w.ready.notify_one();
+    }
+};
+} // namespace
+struct KMC::Graph {
+    std::unordered_map<std::int64_t, int> index;
+    device_vector<int> rows, dest;
+    device_vector<std::int64_t> ids, labels;
+    std::vector<std::int64_t> original;
+    device_vector<double> prefix;
+};
+KMC::KMC(std::uint64_t seed) : seed_(seed) {}
+KMC::~KMC() = default;
+
+KMC& KMC::set_event(const cpu::mc::StateTransitions& event) {
+    if (!offsets_.empty())
+        throw std::logic_error("Configure KMC before running");
+    auto graph = std::make_unique<Graph>();
+    auto& g = *graph;
+    if (event.states_.size() > INT_MAX)
+        throw std::length_error("Too many KMC states");
+    std::vector<std::int64_t> labels(event.states_.begin(),
+                                     event.states_.end()),
+        ids;
+    for (size_t i = 0; i < labels.size(); ++i)
+        g.index.emplace(labels[i], int(i));
+    std::vector<int> rows{0}, dest, source;
+    std::vector<double> rate;
+    for (auto label : labels) {
+        auto it = event.outgoing_.find(label);
+        // StateTransitions already validates every edge. Dropping disabled
+        // rows before the parallel scan preserves original IDs and empty rows.
+        if (it != event.outgoing_.end())
+            for (auto edge : it->second) {
+                if (edge.rate == 0)
+                    continue;
+                if (rate.size() == INT_MAX)
+                    throw std::length_error("Too many KMC edges");
+                source.push_back(g.index.at(label));
+                dest.push_back(g.index.at(edge.destination));
+                ids.push_back(edge.id);
+                rate.push_back(edge.rate);
+            }
+        rows.push_back(int(rate.size()));
+    }
+    g.labels = labels;
+    g.original = std::move(labels);
+    g.ids = ids;
+    g.rows = rows;
+    g.dest = dest;
+    g.prefix = rate;
+    device_vector<int> keys(source);
+    thrust::inclusive_scan_by_key(keys.begin(), keys.end(), g.prefix.begin(),
+                                  g.prefix.begin());
+    graph_ = std::move(graph);
+    return *this;
+}
+KMC& KMC::set_solver(const cpu::mc::LinearKineticSolver&) {
+    if (!offsets_.empty())
+        throw std::logic_error("Configure KMC before running");
+    direct_ = true;
+    return *this;
+}
+BigInt KMC::run(cpu::Frame& frame, BigInt budget,
+                std::vector<Record>* history) {
+    return advance({&frame, 1}, budget, history).front();
+}
+std::vector<BigInt> KMC::run_ensemble(std::span<cpu::Frame> frames,
+                                      BigInt budget) {
+    return advance(frames, budget, nullptr);
+}
+std::vector<BigInt> KMC::advance(std::span<cpu::Frame> frames, BigInt budget,
+                                 std::vector<Record>* history) {
+    using namespace ATV::cpu::mc;
+    if (!graph_ || !direct_)
+        throw std::runtime_error("KMC requires set_event and set_solver");
+    if (budget < 0 || frames.empty() || frames.size() > INT_MAX
+        || (!offsets_.empty() && offsets_.size() != frames.size()))
+        throw std::invalid_argument(
+            "KMC requires a nonnegative budget and fixed nonempty ensemble");
+    auto& g = *graph_;
+    const int n = int(frames.size());
+    std::vector<int> state(n), status(n);
+    std::vector<double> time(n), wait(n);
+    std::vector<std::int64_t> id(n);
+    std::vector<BigInt> done(n);
+    constexpr MetaKey<double> previous{"kmc_time", true};
+    for (int i = 0; i < n; ++i) {
+        auto& m = frames[i].meta;
+        if (!m.contains(kKineticState.key))
+            throw std::invalid_argument("Set integer Frame.meta['kmc_state']");
+        auto it = g.index.find(m.get(kKineticState));
+        if (it == g.index.end())
+            throw std::invalid_argument("unknown kmc_state");
+        state[i] = it->second;
+        if (m.contains(kKineticTime.key))
+            time[i] = m.get(kKineticTime);
+        else if (m.contains(previous.key))
+            time[i] = m.get(previous);
+        if (!std::isfinite(time[i]) || time[i] < 0)
+            throw std::invalid_argument("Invalid KMC clock");
+    }
+    offsets_.resize(n);
+    if (history)
+        history->resize(budget);
+    device_vector<int> states(state), flags(n), active(1);
+    device_vector<double> times(time), waits(n);
+    device_vector<std::int64_t> ids(n);
+    device_vector<BigInt> counts(n);
+    device_vector<std::uint64_t> offsets(offsets_);
+    device_vector<Record> trace(history ? chunk : 0);
+    Channels channels{
+        raw_pointer_cast(g.rows.data()), raw_pointer_cast(g.dest.data()),
+        raw_pointer_cast(g.ids.data()), raw_pointer_cast(g.labels.data()),
+        raw_pointer_cast(g.prefix.data())};
+    Lanes lanes{
+        raw_pointer_cast(states.data()), raw_pointer_cast(times.data()),
+        raw_pointer_cast(waits.data()),  raw_pointer_cast(ids.data()),
+        raw_pointer_cast(counts.data()), raw_pointer_cast(offsets.data()),
+        raw_pointer_cast(flags.data())};
+    Window w(history);
+    ATV_CUDA_CHECK(cudaStreamCreate(&w.stream));
+    int* live = raw_pointer_cast(active.data());
+    for (BigInt remaining = budget; remaining > 0;) {
+        {
+            std::unique_lock lock(w.mutex);
+            w.ready.wait(lock, [&] { return w.pending < 2; });
+            if (w.stopped)
+                break;
+            ++w.pending;
+        }
+        int steps = int(std::min<BigInt>(remaining, chunk));
+        remaining -= steps;
+        ATV_CUDA_CHECK(cudaMemsetAsync(live, 0, sizeof(int), w.stream));
+        evolve<<<1 + (n - 1) / threads, threads, 0, w.stream>>>(
+            channels, lanes, n, seed_, steps, live,
+            raw_pointer_cast(trace.data()));
+        ATV_CUDA_CHECK(cudaGetLastError());
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&w.host->active, live, sizeof(int),
+                                       cudaMemcpyDeviceToHost, w.stream));
+        if (history)
+            ATV_CUDA_CHECK(cudaMemcpyAsync(
+                w.host->records, raw_pointer_cast(trace.data()),
+                steps * sizeof(Record), cudaMemcpyDeviceToHost, w.stream));
+        ATV_CUDA_CHECK(cudaLaunchHostFunc(w.stream, Window::publish, &w));
+    }
+    ATV_CUDA_CHECK(cudaStreamSynchronize(w.stream));
+    thrust::copy(states.begin(), states.end(), state.begin());
+    thrust::copy(flags.begin(), flags.end(), status.begin());
+    thrust::copy(times.begin(), times.end(), time.begin());
+    thrust::copy(waits.begin(), waits.end(), wait.begin());
+    thrust::copy(ids.begin(), ids.end(), id.begin());
+    thrust::copy(counts.begin(), counts.end(), done.begin());
+    const auto& labels = g.original;
+    for (int code : status)
+        if (code > 1)
+            throw std::overflow_error(
+                code == 2 ? "KMC total event rate is not finite"
+                          : "KMC time cannot represent the next event");
+    for (int i = 0; i < n; ++i) {
+        auto& m = frames[i].meta;
+        offsets_[i] += done[i];
+        m.upsert_serializable(kKineticTime.key, time[i]);
+        if (!done[i])
+            continue;
+        m.set(kKineticState, labels[state[i]]);
+        m.upsert_serializable(kKineticEventId.key, id[i]);
+        m.upsert_serializable(kKineticWaitingTime.key, wait[i]);
+        m.upsert_serializable(kKineticHasDisplacement.key, false);
+        m.upsert_serializable(kKineticDisplacement.key, MetaF64x3{});
+    }
+    if (history)
+        history->resize(done.front());
+    return done;
+}
+} // namespace ATV::cuda::mc
