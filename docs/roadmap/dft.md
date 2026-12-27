@@ -473,18 +473,26 @@ Complete-method solves stay outside unit tests: archived cases go to
   meshes. Job 5956311 covers the single-grid, two-k-point H₃ PBE case with
   energy, every force and the three diagonal stresses against CP2K 2026.2.
   Three-grid H₃ has a CPU result and remains open on CUDA.
-- [ ] `xc-spin-domain-derivatives`: define the admitted spin domain and
-  regularization/pullback contract before qualifying negative-spin, floor
-  and fully polarized boundaries. The retained negative-beta probe returns
-  PBE `v_beta≈99.42` while differentiating the raw composite energy gives
-  `≈-0.03354` Ha. Research against LibXC 7 distinguishes its admitted
-  nonnegative-density analytic endpoint convention from derivatives through
-  caller-side clipping. A global raw-energy Jacobian replacement changes
-  published empty-beta virtual spectra by hundreds of Ha and is therefore
-  not an accepted repair. Preserve the established physical point law;
-  qualify any discrete caller map and its derivative as a separate contract.
-  Positive-density finite differences and CPU/device parity alone do not
-  close these boundary questions. [Contract and compatibility study](../developer/xc-spin-domain.md).
+- [x] `xc-spin-domain-derivatives` — On CPU and CUDA the opt-in PBE
+  endpoint `PbeEndpoint::Libxc722Analytic` matches LibXC 7.2.2 for all
+  56 points in both threshold modes and both projected Fourier fields in
+  `regressions/scf/xc_spin_domain/`. Each component passes at 1e-12
+  absolute or relative error with exact structural zeros. The default
+  native operator differs at 44 points in each mode, including all six dense
+  cases. For the zero-gradient negative-beta probe, its potential is −0.2479758895 Ha
+  and the raw energy slope is −0.0309003897 Ha. GPW retains its prepared
+  native operator.
+  The CUDA selector applies only to the FP64 polarized PBE grid
+  `xc_pbe_spin_grid`. PBEsol and revPBE use native endpoints.
+  CUDA reproduces both local potentials and all six flux components for
+  the signed point deck under both policies. On the separate periodic H2
+  triplet in the same archive, CPU and CUDA match the CP2K 2026.2 energy
+  and each other’s eight canonical levels with tight screening and residual
+  convergence. The historical empty-beta levels reproduce to published
+  precision with the earlier raw grid evaluator. Current GPW prepares
+  the densities before evaluation. With screening at 1e-14, the recovered
+  case passes the CP2K energy and CPU/CUDA level checks.
+  [Contract and compatibility study](../developer/xc-spin-domain.md).
 - [ ] `gpw-cuda-residency`: retain accepted SCF grid/density state for force
   assembly without re-upload, implement device AO Pulay and cold start, then
   close multi-k setup/payload and stress transfers. Native consistency and
@@ -913,6 +921,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | LSDA (Slater+VWN5) | ✓ | ✓ | CPU molecular: [scf/roks][scf-roks]; CUDA PW LDA/spin: [pw/rks][pw-rks], [pw/collinear-spin][pw-spin]; PW LDA has a broad ABINIT-class energy band |
 | PZ81 (Slater + Perdew–Zunger) | ◐ | ◐ | CPU and CUDA resident FD `PW` Γ energy, full forces and six analytic stress components against QE 7.6 for skew Al₂ RKS and magnetic H₃ UKS with FD occupations and paired VWN5 controls. Both also cover fixed fully polarized H₂. See `regressions/pw/pz81/REFERENCE.md`. |
 | PW92 correlation base | ◐ | ◐ | Used inside PBE correlation on both backends; no standalone PW92 `XCType` or registered PW92-functional energy pin; `XCType::LSDA` selects VWN5 |
+| LibXC 7.2.2 analytic spin PBE endpoints | ✓ | ✓ | [evidence](../../regressions/scf/xc_spin_domain) |
 | Molecular PW86PBE | ✓ | ○ | RKS and UKS energies and analytic forces against PySCF 2.15.1 with full grid response. [scf/pw86pbe](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/pw86pbe/REFERENCE.md) |
 | PBE | ✓ | ✓ | CPU molecular energy: [scf/tddft][scf-td]; GPW: [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA PW: [pw/rks][pw-rks], [pw/collinear-spin][pw-spin]; see PW limits below |
 | BLYP | ✓ | ○ | [scf/rks][scf-rks], `blyp-water-sto3g`; GPW reachable, not separately pinned |

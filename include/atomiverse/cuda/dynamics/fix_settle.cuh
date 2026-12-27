@@ -21,12 +21,13 @@ namespace md {
 
 /// @brief SETTLE: analytic rigid-water constraint, one thread per water.
 ///
-/// Same algorithm, bindings and failure semantics as `cpu::md::FixSettle`:
+/// Same integration phases as `cpu::md::FixSettle`:
 /// - `initial_integrate` @ -500 snapshots each water's constraint-satisfying
 ///   reference triangle (unwrapped about the oxygen) before any integrator
 ///   moves it;
 /// - `post_integrate` @ 0 rotates the reference triangle onto the
-///   unconstrained one's centre of mass (closed-form φ, ψ, θ);
+///   unconstrained one's centre of mass (closed-form φ, ψ, θ) and adds the
+///   in-plane displacement divided by dt to each half-step velocity;
 /// - `final_integrate` @ +200 solves the three bond-direction impulses of
 ///   the velocity constraint exactly (one 3×3 system per water).
 ///
@@ -42,8 +43,7 @@ class FixSettle : public cuda::Constraint,
                   public cuda::ConstraintProvider,
                   public cuda::TimestepConsumer {
   public:
-    /// @param dt Timestep (accepted for the shared constructor shape; the
-    ///        SETTLE stages do not use it).
+    /// @param dt Positive finite timestep in run units (fs in real units).
     /// @param d_oh O–H distance [Å] (TIP3P default 0.9572).
     /// @param d_hh H–H distance [Å] (TIP3P default 1.5139).
     FixSettle(double dt, double d_oh = 0.9572, double d_hh = 1.5139);

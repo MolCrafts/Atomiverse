@@ -1196,6 +1196,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/poisson.cu
             src/cuda/planewave/internal/grid_map.cu
             src/cuda/xc/xc_pbe.cu
+            src/cuda/xc/internal/pbe_spin_grid.cu
             src/cuda/planewave/internal/veff.cu
             src/cuda/planewave/internal/device_solver.cu
             src/cuda/planewave/internal/frozen_operator_virial.cu
@@ -1208,6 +1209,9 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/ts_dispersion.cu
             src/cuda/planewave/pw_solver.cu
         )
+        # Preserve the LibXC endpoint partials without changing native PBE.
+        set_property(SOURCE src/cuda/xc/internal/pbe_spin_grid.cu APPEND PROPERTY
+            COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
         if(ATV_BUILD_CUDA)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
@@ -1612,6 +1616,12 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)
+        if(ATV_BUILD_CUDA)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda_xc.cu)
+        endif()
+    endif()
+    if(ATV_BUILD_HF OR ATV_BUILD_PW)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_xc.cpp)
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_semiempirical.cpp)
