@@ -443,7 +443,7 @@ void bind_scf(nb::module_& m) {
             "energy",
             [](const D4& d4, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
+                auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
                 nb::gil_scoped_release release;
                 return d4.energy(work);
             },
@@ -454,7 +454,7 @@ void bind_scf(nb::module_& m) {
             "forces",
             [](const D4& d4, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
-                auto work = ATV::cpu::from_molpy(*ref);
+                auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
                 std::vector<double> values;
                 {
                     nb::gil_scoped_release release;

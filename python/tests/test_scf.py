@@ -927,13 +927,31 @@ class TestD4:
         assert np.any(forces)
         np.testing.assert_allclose(forces, reverse[::-1], atol=1e-15, rtol=0)
 
-    @pytest.mark.parametrize("n", [0, 1])
-    def test_no_pairs(self, n):
+    def test_single_atom(self):
         from atomiverse.scf import D4
 
-        frame = _make_frame([1] * n, [1] * n, [(0, 0, 0)] * n)
+        frame = _make_frame([1], [1], [(0, 0, 0)])
         assert D4().energy(frame) == 0
-        np.testing.assert_array_equal(D4().forces(frame), np.zeros((n, 3)))
+        np.testing.assert_array_equal(D4().forces(frame), np.zeros((1, 3)))
+
+    def test_empty_frame_rejected_by_exchange(self):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([], [], [])
+        d4 = D4()
+        for method in (d4.energy, d4.forces):
+            with pytest.raises(RuntimeError, match="atoms.x.*missing or empty"):
+                method(frame)
+
+    def test_frame_length_units(self):
+        from atomiverse.scf import D4
+
+        angstrom = _make_frame([1, 1], [1, 1], [(0, 0, 0), (1, 0, 0)])
+        si = _make_frame([1, 1], [1, 1], [(0, 0, 0), (1e-10, 0, 0)])
+        si.meta["units_style"] = "si"
+        d4 = D4()
+        assert d4.energy(si) == pytest.approx(d4.energy(angstrom), abs=1e-15)
+        np.testing.assert_allclose(d4.forces(si), d4.forces(angstrom), atol=1e-15, rtol=0)
 
     @pytest.mark.parametrize("z", [0, 95])
     def test_unsupported_species(self, z):

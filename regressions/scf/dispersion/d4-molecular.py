@@ -28,6 +28,7 @@ def replay():
         path = inputs / name
         charge = int(path.read_text().splitlines()[1].removeprefix("charge="))
         frame = molpy.io.read_xyz(path)
+        frame.meta["units_style"] = "electronic"
         molpy.Element.fill_atomic_numbers(frame)
         errors = []
         for s9 in (0, 1):
