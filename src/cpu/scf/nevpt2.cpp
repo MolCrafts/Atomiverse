@@ -13,7 +13,6 @@
 /// a vanishing index range and the PT2 correction is identically zero.
 
 #include "atomiverse/cpu/scf/nevpt2.h"
-#include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/nevpt2_contractions.h"
 #include "atomiverse/cpu/scf/internal/nevpt2_pack.h"
@@ -25,10 +24,8 @@ namespace scf {
 NEVPT2Result nevpt2_energy(CasscfCycle& cycle) {
     const auto& ints = cycle.ints;
     const int ncas = cycle.ncas;
-    if (cycle.ncore + ncas < cycle.n_mo)
-        cycle.g_mo = ao2mo_full(ints.ERI, cycle.C, cycle.n_mo);
     const double correction =
-        internal::nevpt2_correction(cycle.h_mo, cycle.g_mo, cycle.ci.ground,
+        internal::nevpt2_correction(cycle.h_mo, cycle.first, cycle.ci.ground,
                                     cycle.ncore, ncas, ints.V_nuc, cycle.C);
     return {cycle.e_cas + correction,
             correction,

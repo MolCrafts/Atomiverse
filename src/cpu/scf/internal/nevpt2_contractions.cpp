@@ -1,6 +1,7 @@
 /// Strong contraction in determinant space. See regressions/scf/multireference
 /// for the relation to PySCF mrpt.nevpt2.NEVPT.kernel and _norm_to_energy.
 #include "atomiverse/cpu/scf/internal/nevpt2_contractions.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include <algorithm>
 #include <array>
@@ -23,7 +24,7 @@ struct Pattern {
 };
 } // namespace
 
-double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
+double nevpt2_correction(const Matrix& h0, std::span<const double> first,
                          const CiSolution& ci, int core, int active,
                          double nuclear, const Matrix& coefficients) {
     const int n = static_cast<int>(h0.shape(0)), virt = core + active;
@@ -38,6 +39,30 @@ double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
     Matrix dm;
     xt::xtensor<double, 4> dm2;
     make_rdm12(ci, active, dm, dm2);
+    // Contract the remaining density index directly against (i b|c d).
+    // J accumulates in (c,d), K in (b,d), with the same spin-summed density.
+    const int ao = static_cast<int>(coefficients.shape(0));
+    if (first.size() < static_cast<std::size_t>(virt) * ao * ao * ao)
+        throw std::invalid_argument("NEVPT2: incomplete CASSCF integral block");
+    Matrix potential = xt::zeros<double>({ao, ao});
+    std::vector<double> weight(ao);
+    for (int i = 0; i < virt; ++i) {
+        for (int b = 0; b < ao; ++b) {
+            weight[b] = i < core ? 2 * coefficients(b, i) : 0;
+            if (i >= core)
+                for (int j = core; j < virt; ++j)
+                    weight[b] += coefficients(b, j) * dm(i - core, j - core);
+        }
+        for (int b = 0; b < ao; ++b)
+            for (int c = 0; c < ao; ++c) {
+                const double* row = first.data() + ((i * ao + b) * ao + c) * ao;
+                for (int d = 0; d < ao; ++d) {
+                    potential(c, d) += weight[b] * row[d];
+                    potential(b, d) -= 0.5 * weight[c] * row[d];
+                }
+            }
+    }
+    const Matrix fock = h0 + mo_hcore(potential, coefficients, n);
     Matrix rotation = xt::eye<double>(n);
     std::vector<double> eps(n);
     for (auto [start, end] : {std::pair{0, core}, std::pair{virt, n}}) {
@@ -46,16 +71,8 @@ double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
         const auto size = static_cast<std::size_t>(end - start);
         Matrix f = Matrix::from_shape({size, size});
         for (int p = start; p < end; ++p)
-            for (int q = start; q < end; ++q) {
-                double value = h0(p, q);
-                for (int i = 0; i < core; ++i)
-                    value += 2 * g0(p, q, i, i) - g0(p, i, i, q);
-                for (int u = core; u < virt; ++u)
-                    for (int v = core; v < virt; ++v)
-                        value += dm(u - core, v - core)
-                                 * (g0(p, q, u, v) - 0.5 * g0(p, u, v, q));
-                f(p - start, q - start) = value;
-            }
+            for (int q = start; q < end; ++q)
+                f(p - start, q - start) = fock(p, q);
         auto [values, vectors] = xt::linalg::eigh(f);
         // Strong contraction takes a quotient per spatial pattern, so an
         // arbitrary rotation of degenerate eigenvectors can change the sum.
@@ -91,7 +108,29 @@ double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
         }
     }
     const auto h = mo_hcore(h0, rotation, n);
-    const auto g = ao2mo_full(g0, rotation, n);
+    // In every <bra|H|CAS> the ket supplies both annihilation indices.
+    // Keep only (p i|q j), i,j < virt, in the order ci_element reads.
+    // The first index of the CASCI intermediate still needs the core rotation.
+    using linalg::internal::gemm;
+    const Matrix canonical = xt::linalg::dot(coefficients, rotation);
+    auto g = xt::xtensor<double, 4>::from_shape({n, virt, n, virt});
+    std::vector<double> half(ao * virt), block(ao * n * virt), work(g.size());
+    for (int i = 0; i < virt; ++i) {
+        for (int b = 0; b < ao; ++b) {
+            // (i b|c d) -> (i b|j d) -> (i b|q j)
+            gemm('N', 'T', ao, virt, ao, 1,
+                 first.data() + (i * ao + b) * ao * ao, ao, canonical.data(), n,
+                 0, half.data(), ao);
+            gemm('T', 'T', virt, n, ao, 1, half.data(), ao, canonical.data(), n,
+                 0, block.data() + b * n * virt, virt);
+        }
+        gemm('N', 'T', n * virt, n, ao, 1, block.data(), n * virt,
+             canonical.data(), n, 0, work.data() + i * n * n * virt, n * virt);
+    }
+    for (int p = 0; p < n; ++p)
+        gemm('N', 'T', n * virt, virt, virt, 1, work.data() + p * n * virt,
+             n * n * virt, rotation.data(), n, 0,
+             g.data() + p * virt * n * virt, n * virt);
     double energy = 0;
     // Sijrs leaves the active wavefunction unchanged. Sum ordered pairs
     // analytically, including the exchange interference for equal spins.
@@ -99,8 +138,8 @@ double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
         for (int j = 0; j < core; ++j)
             for (int r = virt; r < n; ++r)
                 for (int s = virt; s < n; ++s) {
-                    const double direct = g(i, r, j, s),
-                                 exchange = g(i, s, j, r);
+                    const double direct = g(r, i, s, j),
+                                 exchange = g(s, i, r, j);
                     const double norm = direct * (2 * direct - exchange);
                     if (norm != 0)
                         energy -= norm / (eps[r] + eps[s] - eps[i] - eps[j]);

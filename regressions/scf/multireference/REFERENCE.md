@@ -662,6 +662,14 @@ and Srsi. Sijrs preserves the active state, so its ordered pair sum uses
 
 For D reference determinants and d determinants in a target sector,
 the couplings and Dyall products take O(Dd + d²) matrix elements per
-spin assignment. Batches share the d² Hamiltonian. The full MO transform
-costs O(n⁵) time and O(n⁴) storage for n orbitals. No four-particle
-density is materialized.
+spin assignment. Batches share the d² Hamiltonian. The last CASCI step leaves \((i b|c d)\) with
+\(i\) in the core or active space and \(b,c,d\) in the AO basis. With
+\(W=C D\) for the spin-summed MO density, accumulate
+\(J_{cd}=\sum_{ib}W_{bi}(i b|c d)\) and
+\(K_{bd}=\sum_{ic}W_{ci}(i b|c d)\) before diagonalizing the Fock blocks.
+Both annihilations in \(H\Psi_{CAS}\) act on core or active orbitals,
+so only \((p i|q j)\) is needed with unrestricted \(p,q\). Transform
+\(c,d,b\) with the canonical coefficients and rotate the remaining
+\(i\) within the core. With m core plus active orbitals and n AO basis
+functions this costs O(m² n³) time and O(m² n²) additional storage.
+No four-particle density is materialized.

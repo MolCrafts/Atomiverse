@@ -13,9 +13,9 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionGroupsSpinsAndRepeatedParticles) {
             g(i, 1 - i, j, 1 - j) = 0.2;
     CiSolution ci{-2, {1.0}, {1}, {1}};
     // Virtual Fock energy is 2 - (10|01).
-    EXPECT_NEAR(
-        internal::nevpt2_correction(h, g, ci, 0, 1, 0, xt::eye<double>(2)),
-        -2 * 0.09 / 2.8 - 0.04 / 5.6, 1e-13);
+    EXPECT_NEAR(internal::nevpt2_correction(h, g.storage(), ci, 0, 1, 0,
+                                            xt::eye<double>(2)),
+                -2 * 0.09 / 2.8 - 0.04 / 5.6, 1e-13);
 }
 
 TEST(Nevpt2Contractions, Nevpt2CorrectionUsesOneDyallGapPerSpatialPattern) {
@@ -29,9 +29,9 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionUsesOneDyallGapPerSpatialPattern) {
     CiSolution ci{-2, {1., 0., 0., 0.}, {1, 2}, {1, 2}};
     constexpr double norm = 2 * (0.09 + 0.04);
     constexpr double moment = 2 * (5 * 0.09 + 7 * 0.04);
-    EXPECT_NEAR(
-        internal::nevpt2_correction(h, g, ci, 0, 2, 0, xt::eye<double>(3)),
-        -norm * norm / moment, 1e-13);
+    EXPECT_NEAR(internal::nevpt2_correction(h, g.storage(), ci, 0, 2, 0,
+                                            xt::eye<double>(3)),
+                -norm * norm / moment, 1e-13);
 }
 
 TEST(Nevpt2Contractions, Nevpt2CorrectionResolvesDegenerateVirtualsInAoOrder) {
@@ -44,9 +44,9 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionResolvesDegenerateVirtualsInAoOrder) {
         for (int j : {0, 3})
             g(i, 1 - i, j, 3 - j) = g(j, 3 - j, i, 1 - i) = 0.2;
     CiSolution ci{-2, {1., 0., 0., 0.}, {1, 2}, {1, 2}};
-    EXPECT_NEAR(
-        internal::nevpt2_correction(h, g, ci, 0, 2, 0, xt::eye<double>(4)),
-        -2 * (0.09 / 5 + 0.04 / 7), 1e-13);
+    EXPECT_NEAR(internal::nevpt2_correction(h, g.storage(), ci, 0, 2, 0,
+                                            xt::eye<double>(4)),
+                -2 * (0.09 / 5 + 0.04 / 7), 1e-13);
 }
 
 TEST(Nevpt2Contractions, Nevpt2CorrectionIncludesCoreExchange) {
@@ -65,17 +65,19 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionIncludesCoreExchange) {
                     a == 3 ? 0.3 : 0.1;
     }
     CiSolution ci{-10, {1.0}, {0}, {0}};
-    EXPECT_NEAR(
-        internal::nevpt2_correction(h, g, ci, 2, 1, 0, xt::eye<double>(5)),
-        -2 * (0.3 * 0.5 - 0.1 * 0.1) / 8, 1e-13);
+    EXPECT_NEAR(internal::nevpt2_correction(h, g.storage(), ci, 2, 1, 0,
+                                            xt::eye<double>(5)),
+                -2 * (0.3 * 0.5 - 0.1 * 0.1) / 8, 1e-13);
 }
 TEST(Nevpt2Contractions, Nevpt2CorrectionIgnoresNullProjectors) {
     xt::xtensor<double, 2> h = xt::zeros<double>({2, 2});
     xt::xtensor<double, 4> g = xt::zeros<double>({2, 2, 2, 2});
     CiSolution ci{0, {1.0}, {1}, {1}};
-    EXPECT_EQ(
-        internal::nevpt2_correction(h, g, ci, 0, 1, 0, xt::eye<double>(2)), 0);
-    EXPECT_EQ(
-        internal::nevpt2_correction(h, g, ci, 0, 2, 0, xt::eye<double>(2)), 0);
+    EXPECT_EQ(internal::nevpt2_correction(h, g.storage(), ci, 0, 1, 0,
+                                          xt::eye<double>(2)),
+              0);
+    EXPECT_EQ(internal::nevpt2_correction(h, g.storage(), ci, 0, 2, 0,
+                                          xt::eye<double>(2)),
+              0);
 }
 } // namespace
