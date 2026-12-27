@@ -76,8 +76,10 @@ class RhfScfCycle {
                 bool spherical = false);
 
     /// @brief One-time device workspace allocation.
+    /// @param response_reference Screen ERIs and compensate Fock transforms for RT-TD.
     void build(void* stream, cuda::Frame& frame,
-               const double* positions_bohr = nullptr);
+               const double* positions_bohr = nullptr,
+               bool response_reference = false);
 
     /// @brief Zero the density and DIIS history before the first stage.
     /// @param stream CUDA stream (cudaStream_t).

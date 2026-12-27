@@ -28,7 +28,7 @@ namespace scf {
 ///        `method_type='ee'` convention). Same result shape for both methods;
 ///        the method is chosen by the caller (`adc2` vs `adc2x`).
 struct ADC2Result {
-    /// @brief Excitation energies ω [eV], ascending (Davidson Ritz).
+    /// @brief Excitation energies ω [eV], ascending.
     std::vector<double> energy_ev;
 
     /// @brief MP2 ground-state correlation energy of the same reference
@@ -55,12 +55,15 @@ struct IPADC2Result {
 /// energies are the EA eigenvalues ω [eV] of the EA-ADC matrix (positive for
 /// endothermic attachment, e.g. H₂/STO-3G LUMO).
 struct EAADC2Result {
-    /// @brief EA-ADC(2) attachment energies ω [eV], ascending (Davidson Ritz).
+    /// @brief EA-ADC(2) attachment energies ω [eV], ascending.
     std::vector<double> energy_ev;
 
     /// @brief MP2 ground-state correlation energy of the same N-electron
     ///        reference [Hartree] (PySCF `e_corr` / doubles-only MP2).
     double e_corr_mp2_ha = 0.0;
+
+    /// @brief Dimensionless spin-summed pole strengths in energy_ev order.
+    std::vector<double> spec_factor;
 };
 
 /// @brief ADC(2) family on a converged closed-shell mean-field reference.
@@ -111,7 +114,7 @@ class ADC {
     /// @brief Strict EA-ADC(2) electron-attachment energies.
     /// @param n_states Number of lowest EA roots
     ///                 (1 ≤ n_states ≤ n_virt + n_occ·n_virt²).
-    /// @return Attachment energies [eV] and the MP2 correlation energy [Ha].
+    /// @return Attachment energies [eV], pole strengths and MP2 correlation [Ha].
     /// @throws std::runtime_error when called before `mf.run`.
     /// @throws std::invalid_argument when n_states is out of range or the
     ///         system has no virtual orbitals.
