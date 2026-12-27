@@ -374,3 +374,9 @@ For the returned results and Frame fields, absolute limits are 5e−6 Ha
 on energy and 5e−5 Ha/Bohr on every force component, with zero relative
 tolerance. Swapping centering must fail both limits. The native periodic
 benchmark checks diagonal stress separately.
+
+For both sampling choices, the ordinary grid gave maximum errors of
+1.90e−6 Ha and 1.78e−7 Ha/Bohr. The centered grid gave 1.91e−6 Ha
+and 2.36e−7 Ha/Bohr (upper bounds rounded up). Comparing each calculation
+with the other grid gave energy errors above 0.0266 Ha and maximum force
+errors above 0.00129 Ha/Bohr in both directions.
