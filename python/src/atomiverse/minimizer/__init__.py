@@ -272,6 +272,8 @@ class Minimize:
         Local fixed-cell runs with ``QmmmMechanical`` read ``atoms.qm``,
         ``type_id``, ``atomic_number`` and ``charge``. The optional int32
         ``atoms.fixed`` mask independently freezes selected coordinates.
+        Cell optimizers and pressure or stress criteria raise ``RuntimeError``
+        at setup because this coupling provides no cell virial.
 
         Native Gaussian methods and ``DFTB2`` are borrowed and kept alive by
         the driver, with diagnostics on the original object. Their current

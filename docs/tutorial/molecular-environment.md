@@ -396,8 +396,10 @@ print(result.stop_reason, frame.meta["energy"], frame["atoms"]["fx"])
 Use `run(frame, 0)` to evaluate the starting geometry. A bond across the
 mask adds a hydrogen a fraction `term.link_scale` along the bond. Its force
 returns to the host and partner with weights one minus that fraction and
-the fraction itself. Add MM internal terms separately. This calculation
-provides no cell relaxation stress and cannot be sent to an MPI launcher.
+the fraction itself. Add MM internal terms separately. Because the coupling
+provides no cell virial, `run` rejects cell optimizers, `PressureConverged`
+and `StressConverged` before evaluating forces. Use `ForceConverged` and a
+fixed cell. This calculation cannot be sent to an MPI launcher.
 
 ## Further reading
 

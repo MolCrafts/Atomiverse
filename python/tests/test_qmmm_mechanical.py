@@ -221,3 +221,33 @@ def test_minimize_rejects_unrequested_qm():
     driver.set_evaluator(av.RHF("STO-3G"))
     with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
         driver.run(helium(np.array([1, 0], np.uint64)), 0)
+
+
+@needs("ATV_BUILD_MINIMIZER")
+@pytest.mark.parametrize(
+    "optimizer,criterion",
+    [
+        ("IsotropicCellRelax", "PressureConverged"),
+        ("IsotropicCellRelax", None),
+        ("AnisotropicCellRelax", None),
+        ("TriclinicCellRelax", None),
+        ("JointIsotropicRelax", None),
+        ("LBFGS", "PressureConverged"),
+        ("LBFGS", "StressConverged"),
+    ],
+)
+def test_minimize_rejects_mechanical_virial_consumers(optimizer, criterion):
+    from atomiverse import minimizer
+
+    frame = helium(np.array([1, 0], np.uint64))
+    frame.box = molpy.Box.cube(12.0)
+    coupling = av.QmmmMechanical([], 5.0)
+    coupling.set_engine(av.RHF("STO-3G"))
+    driver = minimizer.Minimize(units="metal")
+    driver.set_evaluator(coupling)
+    driver.set_optimizer(getattr(minimizer, optimizer)())
+    if criterion:
+        driver.add_criterion(getattr(minimizer, criterion)())
+    with pytest.raises(RuntimeError, match="QmmmMechanical.*virial"):
+        driver.run(frame, 0)
+    assert coupling.last_coul_energy() == 0.0

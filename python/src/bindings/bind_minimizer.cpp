@@ -408,9 +408,9 @@ struct MinimizeHandle {
     /// Names of registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
     std::vector<std::string> unmirrored_;
+    bool qm_mask_ = false;
     /// True once an unmirrored registration was electrostatic; see
     /// `require_charge_column`.
-    bool qm_mask_ = false;
     bool unmirrored_coulomb_ = false;
     /// True once a `run()` has completed; see `require_configurable_`.
     bool ran_ = false;
