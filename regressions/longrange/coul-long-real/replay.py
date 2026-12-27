@@ -24,7 +24,7 @@ def prepare(driver, cutoff, device="cpu"):
     )
     install(sim, KSpacePPPM(1.0, mesh=(80, 80, 80), order=5), cutoff)
     if driver is MD:
-        sim.set_thermo(1, keywords=["pe", "press"])
+        sim.set_thermo(1)
     return sim, frame
 
 
