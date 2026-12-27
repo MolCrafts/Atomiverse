@@ -66,7 +66,10 @@ scratch space in atom count for site placement and redistribution.
 ## Python replay
 
 From the repository root with Atomiverse and molpy installed, run
-`python -B regressions/forcefield/tip4p-cut/replay.py`. The client reads
+`python -B regressions/forcefield/tip4p-cut/replay.py` for CPU. With a
+double-precision CUDA build, append `--device cuda` to evaluate each
+case on both devices and check all 25 components against LAMMPS and
+against CPU, with zero absolute tolerance. The client reads
 the shuffled atoms from the LAMMPS deck, converts topology tags to row
 indices and sorts the returned forces by tag. It checks all seven pins
 with the component bounds above. As a negative control it sets d to
@@ -81,6 +84,13 @@ With both Python modules available, run from the repository root.
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B benchmarks/compare/tip4p-cut/compare.py
 ```
 
+Append `--device cuda` to alternate CPU and FP64 CUDA on one machine.
+This mode needs no LAMMPS installation. It compares the warm-up energy,
+tag-ordered forces and six virials to CPU at relative tolerance 1e-9
+and zero absolute tolerance. Both modes report five samples and their
+minima in seconds. `t_s` is the CPU minimum and the second minimum is
+`t_oracle_s` or `t_cuda_s`.
+
 The 32 × 32 × 16 periodic box contains 16,384 randomly oriented waters
 on a perturbed lattice at about 1 g/cm³. Both programs use LJ units
 with length 1 Å and energy 1 kcal/mol. Scaling charges by √332.06371
@@ -88,7 +98,7 @@ gives the same electrostatic prefactor. The shifted LJ and unshifted
 Coulomb cutoffs are 9 Å and the neighbor skin is 1 Å. Bond and angle
 forces vanish and intramolecular pairs are excluded.
 
-The warm-up checks total energy, tag-ordered forces and six virials at
+In the LAMMPS comparison the warm-up checks total energy, tag-ordered forces and six virials at
 the dimer tolerance. Five alternating single points time public
 `Evaluate.run(frame)` and LAMMPS `run 0 post no` including neighbor
 rebuilds. Input construction and comparison are outside the timers.

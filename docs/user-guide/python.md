@@ -736,12 +736,19 @@ pair = av.PairLJCutTip4pCut(
     1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365, 9.0
 )
 pair.set_special_bonds(0, 0, 0)
-sim = av.Evaluate(device="cpu", units="real")
+device = "cpu"  # Use "cuda" for a single GPU.
+sim = av.Evaluate(device=device, units="real")
 sim.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), 1.0))
 sim.set_evaluator(pair)
 sim.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 ```
+
+Use distinct oxygen and hydrogen types and unique tags. Supply both
+`type_id` and `charge` even for a pure LJ calculation. Set shell weights
+before calling `set_evaluator`. The CPU driver retains the pair object,
+while the CUDA driver copies its parameters at registration. To change
+a CUDA plan after a run, construct a new `Evaluate` driver.
 
 The optional `cut_coul` defaults to the LJ cutoff. This local `Evaluate`
 pair uses shifted O–O LJ and unshifted cutoff electrostatics. Pass

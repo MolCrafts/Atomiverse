@@ -1,7 +1,7 @@
 chapter = "force-fields.md"
 label = "Implicit TIP4P with cutoff LJ and Coulomb"
-scope = "Single-rank C++ Evaluate and local CPU Python Evaluate with shifted O–O LJ, implicit M sites and shared 1–2 and 1–3 shell weights."
+scope = "Single-rank C++ and Python Evaluate on CPU or one CUDA device with shifted O–O LJ, implicit M sites and shared 1–2 and 1–3 shell weights."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Seven LAMMPS water dimer pins in regressions/forcefield/tip4p-cut cover energy, forces and six virials. No live benchmark row exists."
+reason = "Seven LAMMPS water dimer pins in regressions/forcefield/tip4p-cut cover energy, forces and six virials through both Python backends. replay.py checks FP64 parity. No live benchmark row exists."
