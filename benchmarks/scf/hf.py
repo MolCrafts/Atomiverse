@@ -310,6 +310,19 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 solver.init_guess = row.model["init_guess"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
+            if row.task == "hessian" and correlation_method == "MP2":
+                correlation = post_hf_cls(solver)
+                solver.set_threads(threads)
+                h = np.asarray(scf.MP2Hessian(correlation).run(frame))
+                if (h.shape != (xyz.size, xyz.size) or not np.isfinite(h).all()
+                        or not np.array_equal(h, h.T)):
+                    raise ScientificFailure("Invalid MP2 Hessian")
+                for axis, key in enumerate("xyz"):
+                    if not np.array_equal(frame["atoms"][key], xyz[:, axis]):
+                        raise ScientificFailure("Hessian displaced the input geometry")
+                observed = dict(row.model, iterations=int(solver.iterations()), converged=solver.converged())
+                return {"observables": {"hessian": (h * BOHR_IN_ANGSTROM**2 / HARTREE_IN_EV).tolist()},
+                        "metadata": {**meta, "resolved_settings": observed}}
             if correlation_method == "NEVPT2":
                 correlation = post_hf_cls(solver)
                 result = correlation.run(frame, row.model["ncas"], row.model["nelecas"])
@@ -529,6 +542,12 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
 
     def run():
         _ = limits
+        if row.task == "hessian" and correlation_method == "MP2":
+            from benchmarks.scf.bench_mp2_hessian import pyscf_hessian
+            result = pyscf_hessian(system, row.model)
+            observed = dict(row.model, iterations=result["iterations"], converged=result["converged"])
+            return {"observables": {"hessian": result["hessian"]},
+                    "metadata": {**meta, "resolved_settings": observed}}
         mol = gto.M(atom=list(zip(system.atomic_numbers, system.positions_angstrom)), basis=row.model["basis"],
                     charge=system.charge, spin=system.spin, unit="Angstrom", cart=row.model["cartesian"], verbose=0)
         mf = cls(mol)

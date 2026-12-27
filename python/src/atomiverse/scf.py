@@ -166,6 +166,11 @@ Constructors
     units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
     of the lowest occupied orbitals from the correlation sum.
 
+``MP2Hessian(mp2).run(frame)``
+    Differentiate canonical all-electron RHF-MP2 forces at ±0.0001 Bohr
+    in a Cartesian basis. Return an unweighted (3N, 3N) matrix in eV/Å²
+    and write the original geometry's total energy in Frame units.
+
 ``SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)``
     Run fresh molecular RHF and one adaptive variational ground state.
     The result holds Hartree energies, sorted spin masks and amplitudes.

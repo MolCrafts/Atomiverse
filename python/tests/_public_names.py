@@ -143,6 +143,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "MNDOResult": ("atomiverse.semiempirical", "MNDOResult"),
     "MoveSelector": ("atomiverse.montecarlo", "MoveSelector"),
     "MP2": ("atomiverse.scf", "MP2"),
+    "MP2Hessian": ("atomiverse.scf", "MP2Hessian"),
     "MP2Result": ("atomiverse.scf", "MP2Result"),
     "MP3": ("atomiverse.scf", "MP3"),
     "MP3Result": ("atomiverse.scf", "MP3Result"),

@@ -703,6 +703,39 @@ def test_cuda_rks_restricted_grid_contract():
     assert frame.meta["energy"] == -314.15
 
 
+def test_mp2_hessian_keeps_reference_and_preserves_frame():
+    import atomiverse
+    driver = atomiverse.MP2Hessian(scf.MP2(scf.RHF("STO-3G", tol=1e-12)))
+    gc.collect()
+    frame = h2_frame()
+    saved = {k: np.array(frame["atoms"][k]).copy() for k in ("x", "y", "z", "fx", "fy", "fz")}
+    h = driver.run(frame)
+    energy = frame.meta["energy"]
+    assert h.shape == (6, 6) and np.isfinite(h).all()
+    np.testing.assert_array_equal(h, h.T)
+    assert h[2, 2] > 0
+    for key, values in saved.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+    real = h2_frame()
+    real.meta["units_style"] = "real"
+    converted = driver.run(real)
+    del driver
+    np.testing.assert_allclose(converted, h, atol=1e-9, rtol=0)
+    assert real.meta["energy"] == pytest.approx(energy * 23.060547830619, abs=1e-8)
+    assert energy == pytest.approx(scf.MP2(scf.RHF("STO-3G", tol=1e-12)).run(frame).e_tot * 27.211386245988)
+
+
+def test_mp2_hessian_rejects_frozen_and_failed_reference():
+    frame = water_frame()
+    saved = [np.asarray(frame["atoms"][key]).copy() for key in "xyz"]
+    with pytest.raises(ValueError, match="frozen"):
+        scf.MP2Hessian(scf.MP2(scf.RHF("STO-3G"), frozen=1)).run(frame)
+    with pytest.raises(ValueError, match="converge"):
+        scf.MP2Hessian(scf.MP2(scf.RHF("STO-3G", max_iter=1))).run(frame)
+    for key, values in zip("xyz", saved):
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+
+
 def test_stability_reads_latest_reference_and_owns_results():
     rhf = scf.RHF("STO-3G")
     analysis = scf.Stability(rhf)

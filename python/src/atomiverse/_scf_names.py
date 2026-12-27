@@ -29,6 +29,7 @@ Hessian = _cpp.ScfHessian
 IPADC2Result = _cpp.IPADC2Result
 MomStyle = _cpp.MomStyle
 MP2 = _cpp.MP2
+MP2Hessian = _cpp.MP2Hessian
 MP2Result = _cpp.MP2Result
 MP3 = _cpp.MP3
 MP3Result = _cpp.MP3Result
