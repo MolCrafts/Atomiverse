@@ -136,6 +136,21 @@ TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma) {
     const GpwDftAccess::ScfAssembly gamma(method, h2_atoms());
     const auto n = gamma.geometry.ao.nb();
     ASSERT_GT(n, 0);
+    ASSERT_EQ(gamma.X.size(), n * n);
+    ASSERT_EQ(gamma.C0.size(), n * n);
+    // Both the orthogonalizer and cold-start orbitals are S-orthonormal.
+    for (const auto* matrix : {&gamma.X, &gamma.C0})
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j) {
+                double overlap = 0;
+                for (int a = 0; a < n; ++a)
+                    for (int b = 0; b < n; ++b)
+                        overlap +=
+                            (*matrix)(a, i) * gamma.S(a, b) * (*matrix)(b, j);
+                EXPECT_NEAR(overlap, i == j ? 1.0 : 0.0, 1e-12);
+            }
+    const GpwDftAccess::ScfAssembly warm(method, h2_atoms(), &gamma.X);
+    EXPECT_EQ(warm.C0, gamma.X);
     EXPECT_EQ(gamma.S.size(), n * n);
     EXPECT_EQ(gamma.T.size(), n * n);
     EXPECT_EQ(gamma.Vpp.size(), n * n);
@@ -147,6 +162,8 @@ TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma) {
     method.build(frame);
     const GpwDftAccess::ScfAssembly bloch(method, h2_atoms());
     EXPECT_FALSE(bloch.geometry.kpoints.empty());
+    EXPECT_EQ(bloch.C0.size(), 0);
+    EXPECT_EQ(bloch.X.size(), 0);
     EXPECT_TRUE(bloch.n_ion.empty());
     EXPECT_TRUE(bloch.v_locsr.empty());
 }
