@@ -383,6 +383,29 @@ TEST(GpwForceWorkspace, IntegrateMatchesCpuOnScreenedBasis) {
         EXPECT_NEAR(matrix[i], expected[i], 1e-14);
 }
 
+TEST(GpwForceWorkspace, CollocateIncludesRowsBeyondOneWarp) {
+    constexpr int n = 35;
+    ATV::cpu::gpw::CompactBasisGrid basis;
+    basis.npts = 1;
+    basis.gidx = {0};
+    basis.off = {0, n};
+    for (int i = 0; i < n; ++i) {
+        basis.fu.push_back(i);
+        basis.fv.push_back(1);
+    }
+    ResidentTestStream boundary;
+    ResidentTestBuffers buffers;
+    ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
+    workspace.build_grid(basis, n, boundary.stream);
+    workspace.collocate(
+        buffers.upload(std::vector<double>(n * n, 1), boundary.stream));
+    double value;
+    check_cuda(cudaMemcpyAsync(&value, workspace.d_rho(), sizeof(value),
+                               cudaMemcpyDeviceToHost, boundary.stream));
+    check_cuda(cudaStreamSynchronize(boundary.stream));
+    EXPECT_DOUBLE_EQ(value, n * n);
+}
+
 TEST(GpwForceWorkspace, IntegrateRetainsSmallTermsAcrossCancellation) {
     const ATV::cpu::gpw::CompactBasisGrid basis{.gidx = {0, 1, 2},
                                                 .off = {0, 1, 2, 3},

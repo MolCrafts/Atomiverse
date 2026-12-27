@@ -137,3 +137,17 @@ lane reuses the Poisson input buffer before charge assembly for density
 and shares a buffer of max(N², 3A) words between compact projection
 and forces for N basis functions and A atoms. This preserves the small
 D2 increments when subtracting independently converged stresses.
+
+### Compact grid contractions
+
+For each primitive the orthorhombic basis builder tabulates
+`t_d(x) = (x − R_d)^l_d exp(−α (x − R_d)²)` on each unwrapped axis.
+It sums `c t_x t_y t_z` over primitives before applying the point cutoff.
+A window of dimensions X, Y, Z needs X + Y + Z exponentials per primitive
+and XYZ products. Periodic images still accumulate at the wrapped point.
+
+A CUDA warp shares each active point. Lanes contract distinct rows of
+the symmetric density matrix and reduce the resulting quadratic form
+with CUB. For projection the lanes scatter distinct columns of each
+upper triangular row using the residual accumulator above. Both take
+quadratic work in the number of screened functions at that point.

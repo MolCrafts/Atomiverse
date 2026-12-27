@@ -198,6 +198,21 @@ TEST(Collocate, BuildCompactBasisGridSkipsEmptyRowsAndKeepsBasisIndices) {
     EXPECT_EQ(compact.fv, (std::vector<double>{-3, 2, 4}));
 }
 
+TEST(Collocate,
+     BuildCompactBasisGridContractsMixedCartesianPowersBeforeScreening) {
+    UniformGrid grid;
+    for (int d = 0; d < 3; ++d) {
+        grid.n[d] = 2;
+        grid.L[d] = 2;
+    }
+    const GridBasisFunction basis{{.5, {0, 0, 0}, {1, 1, 2}, 2},
+                                  {1, {0, 0, 0}, {2, 1, 1}, -1}};
+    const auto compact = build_compact_basis_grid(grid, {basis}, false, 1e-10);
+    ASSERT_EQ(compact.gidx, (std::vector<long>{7}));
+    ASSERT_EQ(compact.fv.size(), 1u);
+    EXPECT_NEAR(compact.fv[0], 2 * std::exp(-1.5) - std::exp(-3.), 1e-15);
+}
+
 TEST(Collocate, BuildCompactBasisGridInBatchesPreservesPeriodizedValues) {
     // The derivative windows exceed the box and centers are unwrapped.
     // Grouping functions in batches must preserve every image sum and the
