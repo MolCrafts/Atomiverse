@@ -191,9 +191,12 @@ struct CudaEvaluateHandle {
 };
 struct CudaMinimizeHandle;
 
+enum class RequiredColumns { None, Charge, ChargeAndType };
+
 // Keep concrete types at the mount boundary: CUDA output capabilities must
 // survive registration (the erased CUDA DriverNode does not expose them).
-template <class Handle, class Method, bool charge = false, bool type = false>
+template <class Handle, class Method,
+          RequiredColumns columns = RequiredColumns::None>
 void bind_cuda_evaluator(nb::class_<Handle>& cls) {
     cls.def(
         "set_evaluator",
@@ -204,9 +207,9 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls) {
             self.driver.set_evaluator_ref(method);
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_electronic = true;
-            if constexpr (charge)
+            if constexpr (columns != RequiredColumns::None)
                 self.requires_charge = true;
-            if constexpr (type)
+            if constexpr (columns == RequiredColumns::ChargeAndType)
                 self.requires_type = true;
         },
         nb::arg("method"), nb::keep_alive<1, 2>());
@@ -750,7 +753,8 @@ void bind_cuda(nb::module_& m) {
         .def(nb::init<double, double, double>(), nb::arg("alpha"),
              nb::arg("cutoff"), nb::arg("accuracy") = 1e-16)
         .def_prop_ro("device", [](const cuda::Ewald2D&) { return "cuda"; });
-    bind_cuda_evaluator<CudaEvaluateHandle, cuda::Ewald2D, true>(eval);
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::Ewald2D,
+                        RequiredColumns::Charge>(eval);
 #endif
 #if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
     auto first =
@@ -767,8 +771,10 @@ void bind_cuda(nb::module_& m) {
     second.attr("device") = "cuda";
     python::bind_obc(first, python::obc1_gamma);
     python::bind_obc(second, python::obc2_gamma);
-    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc1, true, true>(eval);
-    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc2, true, true>(eval);
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc1,
+                        RequiredColumns::ChargeAndType>(eval);
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc2,
+                        RequiredColumns::ChargeAndType>(eval);
 #endif
 #if defined(ATV_HAS_SEMIEMPIRICAL) && !defined(ATV_GPU_HIP)
     eval.def("set_gasteiger", [](CudaEvaluateHandle& self) {
@@ -1075,7 +1081,8 @@ void bind_cuda(nb::module_& m) {
     bind_cuda_classical(md);
     bind_cuda_neighbor(md);
 #ifdef ATV_HAS_POTENTIALS
-    bind_cuda_evaluator<CudaMdHandle, cuda::Ewald2D, true>(md);
+    bind_cuda_evaluator<CudaMdHandle, cuda::Ewald2D, RequiredColumns::Charge>(
+        md);
 #endif
     md.def(
           "set_evaluator",
