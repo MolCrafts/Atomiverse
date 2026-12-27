@@ -426,10 +426,23 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
     for (int s = 0; s < 4; ++s)
         EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-8);
 
-    // The equally spaced orbital ladder gives clusters of equal gaps.
-    // Eight clustered roots exhaust the initial Davidson workspace.
-    auto clustered = make_synthetic(26, 12, 0xf00dULL, 0.01);
-    OrbitalHessian cluster{clustered.det, clustered.eri};
+    // Eight independent tridiagonal chains. Only the first site of
+    // each is seeded, and a product reaches just one further site.
+    // The 96-vector cap holds twelve of the twenty sites per chain.
+    RealVector energies = xt::zeros<double>({28}), occupations = energies;
+    xt::xtensor<double, 4> links = xt::zeros<double>({28, 28, 28, 28});
+    for (int i = 0; i < 8; ++i) {
+        energies(i) = -1. - i * 1e-5;
+        occupations(i) = 1.;
+        for (int a = 8; a < 27; ++a)
+            links(i, i, a, a + 1) = links(i, i, a + 1, a) =
+                links(a, a + 1, i, i) = links(a + 1, a, i, i) = 0.02;
+    }
+    for (int a = 8; a < 28; ++a)
+        energies(a) = 0.002 * (a - 8);
+    SlaterDeterminant ladder{RealMatrix(xt::eye<double>(28)), energies,
+                             occupations, 8};
+    OrbitalHessian cluster{ladder, links};
     for (Channel ch : {Channel::singlet, Channel::triplet}) {
         TDHFPack reference{cluster, ch}, solver{cluster, ch};
         solver.dense_threshold = 0;
