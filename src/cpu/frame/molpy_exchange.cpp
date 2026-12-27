@@ -206,8 +206,7 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             TagIndex index,
                             std::optional<std::string_view> run_profile,
                             std::span<const std::string_view> elsewhere,
-                            const AtomViews* qm_views) try {
-    const bool qm_mask = qm_views != nullptr;
+                            bool qm_mask, const AtomViews& views) try {
     const auto columns = validate_exchange_schema(src, elsewhere, qm_mask);
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
@@ -220,8 +219,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             return;
         ::rust::Vec<double> owned;
         std::span<const double> values;
-        if (qm_views && qm_views->contains(key.key)) {
-            values = qm_views->at(key.key);
+        if (auto it = views.find(key.key); it != views.end()) {
+            values = it->second;
         } else {
             owned = molrs::frame_column_f64(src, "atoms", key.key);
             values = {owned.data(), owned.size()};

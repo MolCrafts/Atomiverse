@@ -187,6 +187,10 @@ QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,
 POTENTIALS and PYTHON. The Python coupling borrows and retains an RHF method.
 Use the frame's `atomic_number` for species and `type_id` for LJ coefficients.
 
+Coordinates and classical charges must be finite on both sides, even outside
+the cutoff. A NaN or infinity raises `ValueError` with the field name and
+zero-based row before RHF prepares the molecule.
+
 If a QM site and an MM site coincide, including after periodic wrapping,
 the evaluator reports their zero-based frame rows and rejects the pair
 when its LJ well depth is positive or both charges are nonzero. Sites

@@ -352,7 +352,7 @@ NB_MODULE(_atomiverse, m) {
                         nb::gil_scoped_release release;
                         self.driver.run(work);
                     },
-                    self.qm_mask ? &views : nullptr);
+                    self.qm_mask, views);
 #ifdef ATV_HAS_POTENTIALS
                 soft_run.success = true;
 #endif

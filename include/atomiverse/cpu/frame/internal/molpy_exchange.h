@@ -23,6 +23,6 @@ Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   TagIndex index = {},
                   std::optional<std::string_view> run_profile = std::nullopt,
                   std::span<const std::string_view> elsewhere = {},
-                  const AtomViews* qm_views = nullptr);
+                  bool qm_mask = false, const AtomViews& views = {});
 
 } // namespace ATV::cpu::internal

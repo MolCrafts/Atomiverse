@@ -54,6 +54,22 @@ def test_evaluate_rejects_invalid_mask(mask):
         av.Evaluate(units="metal").set_evaluator(coupling).run(helium(mask))
 
 
+@pytest.mark.parametrize("field", ["x", "y", "z", "charge"])
+@pytest.mark.parametrize("row", [0, 1])
+@pytest.mark.parametrize("value", [np.nan, np.inf, -np.inf])
+def test_evaluate_rejects_nonfinite_mechanical_inputs(field, row, value):
+    frame = helium(np.array([1, 0], np.uint64))
+    values = frame["atoms"][field].copy()
+    values[row] = value
+    frame["atoms"].insert(field, values)
+    coupling = av.QmmmMechanical([], 5.0)
+    coupling.set_engine(av.RHF("STO-3G"))
+    with pytest.raises(
+        ValueError, match=rf"atoms\.{field} must be finite at row {row}"
+    ):
+        av.Evaluate(units="metal").set_evaluator(coupling).run(frame)
+
+
 def test_evaluate_rejects_duplicate_tags_without_topology():
     frame = helium(np.array([1, 0], np.uint64))
     frame["atoms"].insert("tag", np.array([7, 7], np.int32))

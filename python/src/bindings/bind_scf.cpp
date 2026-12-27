@@ -476,6 +476,7 @@ void bind_scf(nb::module_& m) {
         m, "QmmmMechanical",
         "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
         "Use with Evaluate. Energies and cutoff follow run units. "
+        "Coordinates and classical charges must be finite on every row. "
         "Periodic QM regions must fit in the nearest images around the first "
         "QM atom. Each link uses the nearest MM image to its QM host. "
         "Link bonds must have nonzero length after imaging.")
