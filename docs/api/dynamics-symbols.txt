@@ -17,6 +17,7 @@
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
 ::: ATV::cpu::mc::MC
+::: ATV::cpu::mc::TranslateMove
 ::: ATV::cpu::mc::WangLandau
 ::: ATV::cpu::md::Brownian
 ::: ATV::cpu::md::ClassicalPolarization

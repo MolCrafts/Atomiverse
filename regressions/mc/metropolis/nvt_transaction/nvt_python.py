@@ -1,5 +1,6 @@
 """Check public NVT translation decisions and resolved frames against OpenMM and LAMMPS."""
 
+import argparse
 import json
 from math import exp, isclose
 from pathlib import Path
@@ -219,4 +220,9 @@ def cuda_replay():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cuda", action="store_true", help="also check CUDA against CPU")
+    args = parser.parse_args()
     replay()
+    if args.cuda:
+        cuda_replay()

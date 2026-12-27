@@ -45,6 +45,7 @@
 #include "atomiverse/cpu/montecarlo/translate_move.h"
 #include "atomiverse/cuda/montecarlo/mc.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/tuple.h>
 #endif
 #include <algorithm>
@@ -189,20 +190,31 @@ struct CudaMcHandle {
         if (work)
             throw std::runtime_error("Configure MC before run()");
     }
-    BigInt run(nb::object obj, BigInt count, const std::vector<Draw>& draws) {
+    BigInt run(nb::object obj, BigInt count,
+               const std::optional<std::vector<Draw>>& draws) {
         require_local_cuda();
-        if (count < 0 || (!draws.empty() && draws.size() != std::size_t(count)))
+        if (count < 0 || (draws && draws->size() != std::size_t(count)))
             throw std::invalid_argument(
                 "Expected nonnegative trials and one draw per replay trial");
         auto frame = borrow_molpy_frame(obj);
+        if (draws) {
+            const auto rows = work ? work->nlocal()
+                                   : molrs::frame_block_n_rows(*frame, "atoms");
+            for (const auto& draw : *draws) {
+                const auto row = std::get<0>(draw);
+                if (row < 0 || row >= rows)
+                    throw std::invalid_argument("Replay atom row out of range");
+            }
+        }
         if (!work) {
             driver.build();
             work.emplace(
                 cpu::from_molpy_for_run(*frame, driver.units().name()));
         }
         mover->draws.clear();
-        for (auto [row, x, y, z, u] : draws)
-            mover->draws.push_back({row, {x, y, z}, u});
+        if (draws)
+            for (auto [row, x, y, z, u] : *draws)
+                mover->draws.push_back({row, {x, y, z}, u});
         auto completed = driver.run(*work, count);
         cpu::to_molpy(*work, *frame);
         return completed;
@@ -835,9 +847,9 @@ void bind_cuda(nb::module_& m) {
             },
             nb::arg("mover"))
         .def("run", &Chain::run, nb::arg("frame"), nb::arg("n_trials"),
-             nb::kw_only(), nb::arg("replay") = std::vector<Chain::Draw>{},
-             "Continue the chain. Optional replay rows (index, dx, dy, dz, "
-             "uniform) replace Philox for this call.")
+             nb::kw_only(), nb::arg("replay") = nb::none(),
+             "Continue the chain. Replay requires one (row, dx, dy, dz, "
+             "uniform) per attempt with 0 <= row < n_atoms. None uses Philox.")
         .def("attempts", [](const Chain& s) { return s.driver.attempts(); })
         .def("accepts", [](const Chain& s) { return s.driver.accepts(); })
         .def("acceptance_ratio",

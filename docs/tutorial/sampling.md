@@ -227,7 +227,10 @@ NeighborList and one PairLJCut. Philox continues across calls and differs
 from the CPU random stream. To reproduce a specific trial, use
 `mc.run(frame, 1, replay=[(1, 0.1, 0., 0., 0.5)])`. Each tuple gives a
 zero-based row, three displacements in run length units and an acceptance
-draw in [0, 1). Supply one tuple per attempt. Replay leaves Philox untouched.
+draw in [0, 1). Supply exactly one tuple per attempt. An incorrect count
+or a row outside the chain's atom range raises `ValueError` before any
+attempt. Replay leaves Philox untouched. Omit `replay` or pass `None` to
+use Philox.
 
 ## Estimate a density of states with Wang–Landau
 

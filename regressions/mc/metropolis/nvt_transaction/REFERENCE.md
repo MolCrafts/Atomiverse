@@ -123,7 +123,11 @@ step must see steps 0 and 2, then step 5 on continuation.
 ## Python translation replay
 
 Run `python regressions/mc/metropolis/nvt_transaction/nvt_python.py` with
-the FP64 extension. Start from A with tags 7 and 31, zero images, skin
+the FP64 extension. To also compare CUDA rollback, counters and energies
+with the CPU chain, run
+`python regressions/mc/metropolis/nvt_transaction/nvt_python.py --cuda`.
+
+Start from A with tags 7 and 31, zero images, skin
 0.3 and translation half-width 2. A standalone libstdc++ search over
 positive seeds used only the formula above and the following draw order.
 Distribution mappings can differ across standard libraries.

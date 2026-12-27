@@ -496,6 +496,17 @@ class TestNvtMc:
         sim.run(argon_frame, 0)
         assert sim.last_trial_energy() == score
 
+    if hasattr(_cpp, "_CudaMC"):
+
+        @pytest.mark.parametrize("row", [None, -1, _NVT_N_ATOMS])
+        def test_invalid_replay_does_not_advance_chain(self, argon_frame, row):
+            sim = _nvt_handle(_cpp._CudaMC)
+            draws = [] if row is None else [(row, 0.1, 0.0, 0.0, 0.5)]
+            with pytest.raises(ValueError, match="replay|Replay"):
+                sim.run(argon_frame, 1, replay=draws)
+            assert sim.attempts() == sim.accepts() == 0
+            assert sim.last_trial_energy() is None
+
     def test_current_energy_is_finite(self, argon_frame: "molpy.Frame") -> None:
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS)
