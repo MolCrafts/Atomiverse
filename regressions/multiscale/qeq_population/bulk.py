@@ -8,7 +8,6 @@ from pathlib import Path
 import atomiverse as av
 import molpy
 import numpy as np
-from lammps import lammps
 
 from check import stationarity
 
@@ -27,7 +26,7 @@ xyz = 0.5 + grid * SPACING
 xyz[:, 0] += 0.04 * np.sin(i)
 
 
-def cpu():
+def population(device):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(BOX)
@@ -37,14 +36,21 @@ def cpu():
     atoms.insert("type_id", types.astype(np.uint64))
     atoms.insert("charge", np.zeros(N))
     frame["atoms"] = atoms
-    model = av.QEq(2.5).set_type(1, -2, 64).set_type(2, 2, 64)
+    model = av.QEq(2.5, device=device).set_type(1, -2, 64).set_type(2, 2, 64)
     start = time.perf_counter()
     model.run(frame, units="lj")
     elapsed = time.perf_counter() - start
-    return elapsed, np.asarray(frame["atoms"]["charge"]), model.pcg_iterations
+    return (
+        elapsed,
+        np.asarray(frame["atoms"]["charge"]),
+        model.pcg_iterations,
+        model.qeq_energy,
+    )
 
 
 def oracle():
+    from lammps import lammps
+
     with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
         if sim.version() != 20250722:
             raise RuntimeError("Expected LAMMPS 20250722")
@@ -99,10 +105,10 @@ if __name__ == "__main__":
         )
     )
     for _ in range(5):
-        elapsed, q, iterations = cpu()
+        elapsed, q, iterations, energy = population("cpu")
         reference_time, reference, matvecs = oracle()
         for name, seconds, population, counts in [
-            ("cpu", elapsed, q, dict(pcg_iterations=iterations)),
+            ("cpu", elapsed, q, dict(pcg_iterations=iterations, energy=energy)),
             ("LAMMPS 20250722", reference_time, reference, dict(mean_matvecs=matvecs)),
         ]:
             net = population.sum()

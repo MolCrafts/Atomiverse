@@ -407,13 +407,20 @@ print(model.pcg_iterations)
 print(np.asarray(frame["atoms"]["charge"]))
 ```
 
+To run this example on one CUDA device, change the constructor to
+`av.QEq(cutoff=2.0, qtot=0.25, device="cuda")`. The default is
+`device="cpu"`. Both accept a fixed geometry without an MD driver.
+The CUDA population solve uses double precision in all three MD precision
+modes. Its sparse path requires a fully periodic orthorhombic box.
+For open or skew cells, allow space on the device for a dense matrix.
+
 The target defaults to zero. Supply `chi` in energy per charge and
 positive `eta` in energy per charge squared. The off-diagonal interaction
 is the Coulomb constant divided by minimum-image distance through the
 inclusive cutoff and zero beyond it. When Frame and run units differ,
 QEq finds the minimum-image displacement in Frame units and converts it
 to run units before checking the cutoff. The complete hardness matrix must
-be positive definite. Avoid coincident sites. For periodic cells where spatial
+be positive definite. Avoid coincident sites. For eligible periodic cells where spatial
 bins can exclude distant pairs and each sum of off-diagonal couplings
 is at most 90% of the site's hardness, QEq uses a sparse iterative solve.
 Other geometries use dense Cholesky (quadratic storage, cubic time).

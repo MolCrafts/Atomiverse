@@ -1,5 +1,6 @@
 """Replay the analytic and LAMMPS step-zero pins in REFERENCE.md."""
 
+import argparse
 import json
 import math
 from pathlib import Path
@@ -36,7 +37,7 @@ def pair_observables(xyz, types, charges, pin):
         atoms.insert(axis, values.copy())
         atoms.insert("v" + axis, np.zeros(4))
     frame["atoms"] = atoms
-    md = av.MD(units="metal")
+    md = av.MD(units="metal", device=device)
     md.set_neighbor(av.NeighborList(10, 2))
     md.set_integrator(av.VelocityVerlet(1e-7))
     md.set_evaluator(av.PairCoulCut(10, coulomb=K))
@@ -71,7 +72,7 @@ def check(label, xyz, types, params, cutoff, total, expected, objective):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame["atoms"] = atoms
-    model = av.QEq(cutoff, total)
+    model = av.QEq(cutoff, total, device=device)
     for i, (chi, eta) in enumerate(params, 1):
         model.set_type(i, chi * K, eta * K)
     model.run(frame, units="metal")
@@ -110,6 +111,9 @@ def check(label, xyz, types, params, cutoff, total, expected, objective):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device", default="cpu", choices=("cpu", "cuda"))
+    device = parser.parse_args().device
     pair = [(0, 0, 0), (2, 0, 0)]
     check("charged", pair, [1, 2], PAIR, 2, 0.25, [0.255, -0.005], 4399 / 3200)
     check("neutral", pair, [1, 2], PAIR, 2, 0, [0.12, -0.12], -9 / 50)

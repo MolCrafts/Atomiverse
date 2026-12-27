@@ -117,3 +117,33 @@ at 1e-12. Outside the timer, the client checks every charge at 1e-9
 relative, neutrality at 1e-12 absolute and projected stationarity for both
 programs using the 5³ lattice stencil. Three spacings minus the maximum
 relative distortion already exceeds the cutoff.
+
+## Single-device replay
+
+Pass `--device cuda` to `check.py` to solve the same populations and
+evaluate the independent Coulomb forces on one GPU. Use double precision
+for the force replay. For a bulk comparison call `bulk.population("cpu")`
+and `bulk.population("cuda")` on alternate runs. Each returns seconds,
+Frame charges, paired iteration counts and the objective in reduced units.
+The CPU and CUDA charges, objective and nonzero force and virial components
+must agree within 1e-9 relative. The zero bounds above still apply.
+
+The CUDA sparse path uses the directed geometric cluster list on a fully
+periodic orthorhombic cell. Wrapped cluster copies serve only to find
+candidates, with the search radius enlarged by 32 storage epsilons times
+the longest edge. A warp counts one site's neighbors from the original
+FP64 positions, testing the converted minimum-image distance inclusively.
+An exclusive scan reserves one segment per Frame row. A second pass
+compacts the same weights into it, independently of pair-force exclusions.
+The 90% row-sum certificate permits paired device PCG with a conditional
+graph loop and a final independent residual check. Assembly after the
+cluster search costs O(candidate pairs + N), each update O(N + M).
+
+For the dense path, including skew cells, a lower-triangle kernel and
+one cuSOLVER Cholesky factorization serve both right-hand sides. For skew
+cells the rounded fractional shift gives an initial image of length R.
+Every closer shift differs from the fractional displacement in component
+d by at most R times the norm of row d of the inverse cell. Enumerating
+these shifts recovers the nearest Cartesian image. Factorization failure
+rejects an indefinite matrix even when both right-hand sides are orthogonal
+to its unstable mode. Only a checked solution replaces the Frame charges.
