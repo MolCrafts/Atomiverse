@@ -79,22 +79,6 @@ CCSDSolution ccsd_solve(const internal::IntegralView& ints,
                         double tol = 1e-10, int max_iter = 100,
                         bool cc2 = false);
 
-/// @brief Unrestricted (UHF) spin-orbital CCSD — same Gauss–Stanton
-///        equations as `ccsd_solve`, with independent α/β MO coefficients
-///        and occupations. Matches PySCF `cc.UCCSD` / `cc.GCCSD` on UHF.
-///
-/// @param ints     Integral pack with dense ERI materialized.
-/// @param det      Converged unrestricted determinant (n_α, n_β may differ).
-/// @param e_scf_ha Converged UHF total energy [Hartree].
-/// @param tol      Amplitude residual tolerance (dimensionless max-norm).
-/// @param max_iter Jacobi iteration budget (dimensionless).
-/// @return Spin-orbital amplitudes + SO integral blocks for EOM-SF.
-/// @throws std::invalid_argument on restricted det / missing ERI / GHF /
-///         non-aufbau denominators / non-convergence (no silent fallback).
-CCSDSolution uccsd_solve(const internal::IntegralView& ints,
-                         const SlaterDeterminant& det, double e_scf_ha,
-                         double tol = 1e-10, int max_iter = 100);
-
 } // namespace scf
 } // namespace cpu
 } // namespace ATV

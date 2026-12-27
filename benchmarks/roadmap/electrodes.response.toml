@@ -1,0 +1,7 @@
+chapter = "electrodes.md"
+label = "Electrode charge covariance and elastance"
+scope = "Local Python MD with ConstPotBO, group-zero finite charge history, spectral condition and integral capacitance."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Two-site closed forms with and without a moving ion in regressions/md/electrode-observables. No live benchmark row."

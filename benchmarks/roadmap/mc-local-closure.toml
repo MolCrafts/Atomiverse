@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "ConRot and parallel rotation on a reversible local branch"
+scope = "One ordered backbone path with a nonsingular retraceable root. No enumeration of closure roots."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic determinant ratios, stationary weights and public MC rollback in regressions/mc/metropolis/local_closure."

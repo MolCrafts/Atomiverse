@@ -13,6 +13,11 @@ namespace ATV::cpu::scf {
 class SlaterDeterminant;
 }
 
+namespace ATV::cuda::scf {
+class UHF;
+template <class Method>
+class CCSD;
+} // namespace ATV::cuda::scf
 namespace ATV::cuda::scf::internal {
 
 struct DeltaStatus {
@@ -40,6 +45,7 @@ class DeltaScf {
     bool excited() const { return state_ == 1; }
 
   private:
+    friend class ATV::cuda::scf::CCSD<ATV::cuda::scf::UHF>;
     struct Spin {
         int k;
         thrust::device_vector<double> weighted, occupied, mask, coefficients,
