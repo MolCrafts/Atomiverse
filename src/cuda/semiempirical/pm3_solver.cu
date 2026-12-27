@@ -253,7 +253,7 @@ int PM3::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ctx.exec.forces_requested)
         workspace_->compute_forces(frame, stream);
     workspace_->publish(frame, stream, accumulate);
-    if (ctx.exec.forces_requested)
+    if (!accumulate && ctx.exec.forces_requested)
         cuda::throw_if_force_fault(frame);
     workspace_->result.converged = true;
     return workspace_->result.iterations;

@@ -186,8 +186,9 @@ For CUDA AM1, RM1, MNDO and PM3, register extra C++ criteria before
 building the parent. Stop guards can reject the first iteration. Every
 required criterion must agree with the density and energy thresholds on
 the same iteration. Supply a `device_policy()` for each extra criterion
-to keep voting on the GPU. A host-only criterion selects host polling of
-completed iterations for the whole plan. The parent prepares both SCF
+so the GPU can combine all votes. CUDA NDDO rejects host-only criteria
+during setup. Nested force failures suppress publication and are reported
+through the parent’s force fault record. The parent prepares both SCF
 and force graphs at setup and refreshes them on input replacement.
 Rebuild the parent if a Check observer needs a larger iteration buffer.
 

@@ -103,8 +103,11 @@ __global__ void publish_result(int count, const double* charges,
                                const NddoMetrics* metrics, const double* forces,
                                cuda::Frame frame, bool accumulate) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (metrics->pair_error || metrics->rotation_error)
+    if (metrics->pair_error || metrics->rotation_error) {
+        if (accumulate && i == 0)
+            raise_force_fault(frame.force_fault, ForceFault::kNddoForce, -1);
         return;
+    }
     if (i < count) {
         frame.atoms.charge[i] = charges[i];
         if (forces) {
@@ -611,8 +614,11 @@ void NddoWorkspace::publish(cuda::Frame& frame, cudaStream_t stream,
         n_atoms, charges, metrics, forces_valid ? forces : nullptr, frame,
         accumulate);
     ATV_CUDA_CHECK(cudaGetLastError());
-    // The publication kernel suppresses all writes on failure. Retrieve
-    // the error at the existing solve boundary, after enqueueing the forces.
+    results_on_host = false;
+    // Nested evaluations share the parent's sticky fault and retrieval.
+    if (accumulate)
+        return;
+    // Standalone calls report failures before downloading the result.
     if (forces_valid)
         ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics,
                                        sizeof(NddoMetrics),
@@ -623,7 +629,6 @@ void NddoWorkspace::publish(cuda::Frame& frame, cudaStream_t stream,
         forces_valid = false;
         throw std::runtime_error("CUDA NDDO analytic force assembly failed");
     }
-    results_on_host = false;
 }
 void NddoWorkspace::download(cudaStream_t stream) {
     if (!result.converged || results_on_host)

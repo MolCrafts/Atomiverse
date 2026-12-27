@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <utility>
 
 namespace ATV::cuda::semiempirical::internal {
 namespace {
@@ -352,14 +353,16 @@ void NddoWorkspace::setup(const cuda::Frame& frame, cudaStream_t stream,
                           const std::vector<cuda::Criterion*>& criteria) {
     setup_observers(plan, cap);
     policies.clear();
-    host_poll = false;
     if (criteria.empty() || criteria.front() != &criterion)
         throw std::logic_error("CUDA NDDO requires its SCF criterion");
     for (std::size_t i = 1; i < criteria.size(); ++i) {
-        policies.push_back({criteria[i]->device_policy(),
-                            criteria[i]->contributes_to_convergence(),
-                            criteria[i]});
-        host_poll |= !policies.back().enqueue;
+        auto policy = criteria[i]->device_policy();
+        if (!policy)
+            throw std::invalid_argument("CUDA NDDO criterion "
+                                        + criteria[i]->name()
+                                        + " requires a device_policy()");
+        policies.push_back(
+            {std::move(policy), criteria[i]->contributes_to_convergence()});
     }
     capture(frame, stream);
 }
@@ -438,8 +441,7 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream) {
 // A DevicePolicy takes the iteration by value. With extra criteria, replay
 // one physical iteration per submission and publish only completed votes.
 // Device votes can run one submission ahead: the entry gate predicates
-// the entire next iteration off on a terminal vote. Host-only policies
-// require the completed metrics before the next iteration can be submitted.
+// the entire next iteration off on a terminal vote.
 void NddoWorkspace::launch(const cuda::Context& ctx, const cuda::Frame& frame,
                            int cap) {
     if (!graph || n_atoms != frame.n_atoms() || x != frame.atoms.x
@@ -451,7 +453,6 @@ void NddoWorkspace::launch(const cuda::Context& ctx, const cuda::Frame& frame,
     prepare(frame, stream, cap);
     if (policies.empty()) {
         ATV_CUDA_CHECK(cudaGraphLaunch(graph, stream));
-        retrieve_metrics(ctx);
     } else {
         outstanding = 0;
         terminal = false;
@@ -464,24 +465,17 @@ void NddoWorkspace::launch(const cuda::Context& ctx, const cuda::Frame& frame,
                 ++outstanding;
             }
             ATV_CUDA_CHECK(cudaGraphLaunch(graph, stream));
-            if (!host_poll) {
-                for (std::size_t i = 0; i < policies.size(); ++i) {
-                    const auto& policy = policies[i];
-                    policy.enqueue(&metrics->values, step, &metrics->enabled,
-                                   &metrics->vote, ctx.stream);
-                    add_vote<<<1, 1, 0, stream>>>(metrics, i + 1,
-                                                  policy.required,
-                                                  i + 1 == policies.size());
-                    ATV_CUDA_CHECK(cudaGetLastError());
-                }
-                ATV_CUDA_CHECK(cudaMemcpyAsync(&host_metrics->enabled,
-                                               &metrics->enabled, sizeof(int),
-                                               cudaMemcpyDeviceToHost, stream));
-            } else {
-                ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics,
-                                               sizeof(NddoMetrics),
-                                               cudaMemcpyDeviceToHost, stream));
+            for (std::size_t i = 0; i < policies.size(); ++i) {
+                const auto& policy = policies[i];
+                policy.enqueue(&metrics->values, step, &metrics->enabled,
+                               &metrics->vote, ctx.stream);
+                add_vote<<<1, 1, 0, stream>>>(metrics, i + 1, policy.required,
+                                              i + 1 == policies.size());
+                ATV_CUDA_CHECK(cudaGetLastError());
             }
+            ATV_CUDA_CHECK(cudaMemcpyAsync(&host_metrics->enabled,
+                                           &metrics->enabled, sizeof(int),
+                                           cudaMemcpyDeviceToHost, stream));
             ATV_CUDA_CHECK(cudaLaunchHostFunc(
                 stream,
                 [](void* data) {
@@ -492,24 +486,9 @@ void NddoWorkspace::launch(const cuda::Context& ctx, const cuda::Frame& frame,
                     w.completed.notify_one();
                 },
                 this));
-            if (host_poll) {
-                std::unique_lock lock(mutex);
-                completed.wait(lock, [&] { return outstanding == 0; });
-                lock.unlock();
-                // Criterion's empty policy selects host polling for the whole plan.
-                auto& m = *host_metrics;
-                const LoopState state{step, frame, ctx, m.values};
-                for (std::size_t i = 0; i < policies.size(); ++i)
-                    m.decision.add(i + 1, policies[i].criterion->verdict(state),
-                                   policies[i].required);
-                m.verdict = m.decision.result();
-                if (m.verdict != Verdict::Continue)
-                    break;
-            }
         }
-        if (!host_poll)
-            retrieve_metrics(ctx);
     }
+    retrieve_metrics(ctx);
     result.iterations = host_metrics->iterations;
     host_metrics->publish(*ctx.loop.metrics);
     if (host_metrics->valid)

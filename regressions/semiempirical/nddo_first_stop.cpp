@@ -91,11 +91,22 @@ void check_policies(const char* name) {
             parent.build();
             try {
                 parent.run(frame);
+                if (!device)
+                    throw std::logic_error("accepted a host-only criterion");
                 if (!required || !method.converged()
                     || method.last_result().iterations != 5)
                     throw std::runtime_error("incorrect combined convergence");
+            } catch (const std::invalid_argument& error) {
+                if (device
+                    || std::string(error.what()).find("device_policy()")
+                           == std::string::npos
+                    || method.has_density())
+                    throw;
+                std::printf("%s rejected host-only criterion required=%d\n",
+                            name, required);
+                continue;
             } catch (const std::runtime_error&) {
-                if (required || method.converged()
+                if (!device || required || method.converged()
                     || method.stop_reason() != "guard"
                     || method.last_result().iterations != 1
                     || method.has_density())

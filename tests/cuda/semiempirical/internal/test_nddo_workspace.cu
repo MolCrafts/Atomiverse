@@ -2,6 +2,7 @@
 /// @brief cuda/semiempirical/internal/nddo_workspace.cuh: the density_residual
 ///        reduction (single calls; no SCF loop) and the NddoWorkspace
 ///        constructor.
+#include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <algorithm>
 #include <array>
@@ -116,8 +117,10 @@ TEST_F(NddoWorkspace, PublishRejectsForceErrorsBeforeWritingFrame) {
     ASSERT_EQ(cudaMalloc(&work.metrics, sizeof(sei::NddoMetrics)), cudaSuccess);
     ASSERT_EQ(cudaMallocHost(&work.host_metrics, sizeof(sei::NddoMetrics)),
               cudaSuccess);
-    // No Frame storage is accessible on the error path.
+    // No charge, energy or force storage is accessible on the error path.
     ATV::cuda::Frame frame{};
+    using ATV::cuda::ForceFault;
+    ASSERT_EQ(cudaMalloc(&frame.force_fault, sizeof(ForceFault)), cudaSuccess);
     for (bool rotation : {false, true}) {
         sei::NddoMetrics m{};
         m.rotation_error = rotation;
@@ -128,7 +131,34 @@ TEST_F(NddoWorkspace, PublishRejectsForceErrorsBeforeWritingFrame) {
         work.forces_valid = true;
         EXPECT_THROW(work.publish(frame, stream, false), std::runtime_error);
         EXPECT_FALSE(work.forces_valid);
+#ifndef ATV_GPU_HIP
+        // A nested publication must be capturable, even on failure.
+        ForceFault fault{};
+        ASSERT_EQ(cudaMemcpyAsync(frame.force_fault, &fault, sizeof(fault),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        work.forces_valid = true;
+        ASSERT_EQ(
+            cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal),
+            cudaSuccess);
+        EXPECT_NO_THROW(work.publish(frame, stream, true));
+        cudaGraph_t graph = nullptr;
+        ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
+        cudaGraphExec_t exec = nullptr;
+        ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+        EXPECT_EQ(cudaGraphDestroy(graph), cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(&fault, frame.force_fault, sizeof(fault),
+                                  cudaMemcpyDeviceToHost, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        EXPECT_EQ(fault.kinds, ForceFault::kNddoForce);
+        EXPECT_THROW(ATV::cuda::throw_if_force_fault(frame),
+                     std::runtime_error);
+        EXPECT_EQ(cudaGraphExecDestroy(exec), cudaSuccess);
+#endif
     }
+    EXPECT_EQ(cudaFree(frame.force_fault), cudaSuccess);
 }
 
 #ifndef ATV_GPU_HIP

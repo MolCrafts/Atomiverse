@@ -98,6 +98,8 @@ struct ForceFault {
     static constexpr unsigned kHalo = 64u;
     /// Invalid isolated molecular geometry or elemental identity.
     static constexpr unsigned kMolecule = 128u;
+    /// NDDO pair derivatives or orbital response failed.
+    static constexpr unsigned kNddoForce = 256u;
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.

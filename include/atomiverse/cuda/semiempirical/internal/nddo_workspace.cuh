@@ -131,10 +131,8 @@ struct NddoWorkspace {
     struct Policy {
         Criterion::DevicePolicy enqueue;
         bool required;
-        Criterion* criterion;
     };
     std::vector<Policy> policies;
-    bool host_poll = false;
     std::mutex mutex;
     std::condition_variable completed;
     int outstanding = 0;

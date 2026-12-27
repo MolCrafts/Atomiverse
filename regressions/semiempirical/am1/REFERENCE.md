@@ -373,8 +373,9 @@ iterations and cannot be used to intervene in the running graph.
 The CUDA client also mounts each method in Evaluate. With loose physical
 thresholds the second iteration qualifies. A stop guard must reject the
 first iteration without committing a density, and a fifth-iteration
-requirement must delay success to iteration five. Both device and host
-policies are exercised. The device policy receives its index by value,
+requirement must delay success to iteration five. Both host-only variants
+must be rejected at setup before committing a density.
+The device policy receives its index by value,
 so this case submits one graph iteration at a time, with at most two
 submissions outstanding. Ordered votes disable the graph entry and any
 further votes after the first terminal decision. Without extra criteria
