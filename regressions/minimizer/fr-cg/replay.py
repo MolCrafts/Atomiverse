@@ -123,5 +123,6 @@ for case in deck["cases"]:
                 )
             )
             assert result.converged and result.stop_reason == "force_converged"
-            assert result.iterations == 1
+            # The first energy difference needs two completed steps.
+            assert result.iterations == 2
 assert next(pins, None) is None

@@ -103,7 +103,8 @@ energy, forces and virial must match between devices to 1e-9 relative
 with exact zeros. The diagonal virial is \((8+2u_i)(-A_i u_i)\) in eV.
 All off-diagonal components vanish because each bond lies on a single
 axis. After the pinned stationary records the same plan must report
-force convergence at the first step even for a budget of \(2^{40}\).
+force convergence at step two (the first available energy difference)
+even for a budget of \(2^{40}\).
 
 ## Live OpenMM comparison
 
