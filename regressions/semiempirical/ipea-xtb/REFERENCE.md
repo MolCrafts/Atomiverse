@@ -65,6 +65,9 @@ static geometries above, translated by 10 Å along each axis. At 0.05 and
 steps. Each record includes the independent geometry and velocity. After
 step zero it also includes a fresh xtb gradient at the exact geometry
 visited by public Python MD. Only pin generation and timing require xtb.
+After shell-pair contraction changed floating-point rounding, xtb 6.8.0
+recomputed the gradients at the updated MD coordinates. All 50 independent
+trajectory records and the geometry checks remain unchanged.
 
 From the repository root, with Atomiverse and molpy installed, replay with
 
