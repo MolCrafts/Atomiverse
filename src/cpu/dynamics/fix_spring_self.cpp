@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/dynamics/internal/move_origins.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
@@ -93,7 +94,9 @@ void FixSpringSelf::launch(const LaunchContext& ctx) {
     const auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy),
                fz = f.span(kAtom_fz);
     double sum = 0;
-#pragma omp parallel for schedule(static) reduction(+ : sum) if (n > 1024)
+    [[maybe_unused]] const int team = device::team_for(n, 4096);
+#pragma omp parallel for schedule(static) reduction(+ : sum)                   \
+    num_threads(team) if (team > 1)
     for (int a = 0; a < n; ++a) {
         const int i = contiguous_ ? rows_[0] + a : rows_[a];
         const auto shift = internal::image_offset(f.box, image, i);

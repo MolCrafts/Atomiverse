@@ -44,7 +44,10 @@ def replay():
         if stage in ("initial", "displaced"):
             atoms = molpy.Block()
             atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
-            atoms.insert("mass", np.full(3, 40.0))
+            # Match ftm2v/m in Verlet. Atomiverse uses SI definitions
+            # (core/physical_units.h), LAMMPS a rounded metal mvv2e.
+            ftm2v = 1.602176634e-19 / ((1e-3 / 6.02214076e23) * (1e-10 / 1e-12) ** 2)
+            atoms.insert("mass", np.full(3, 40.0 * ftm2v / pin["ftm2v"]))
             atoms.insert("type_id", np.array([1, 2, 1], dtype=np.uint64))
             for d, axis in enumerate("xyz"):
                 atoms.insert(axis, np.array(pin["x"][d::3]))
