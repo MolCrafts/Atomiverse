@@ -128,6 +128,30 @@ def replay():
             np.testing.assert_allclose(motion, reference[0], rtol=0, atol=1e-10)
             np.testing.assert_allclose(v - drift, reference[1], rtol=0, atol=1e-10)
 
+    # Resolve rotation far below the drift speed. Check the vector so
+    # that erasing the rotation cannot satisfy the tangency check.
+    slow = np.cross(1e-11 * axis, triangle)
+    for drift in (np.zeros(3), boost):
+        sim, frame = prepare(x, slow + drift, length=90)
+        sim.run(frame, 10)
+        v = columns(frame, "v")
+        error, residual = check_constraints(columns(frame, ""), v, HH)
+        np.testing.assert_array_equal(v[1], v[2])
+        np.testing.assert_allclose(
+            v[0] - v[1], slow[0], rtol=1e-8, atol=np.spacing(np.max(abs(drift)))
+        )
+        print(
+            json.dumps(
+                dict(
+                    case="slow_hh_axis",
+                    drift=drift.tolist(),
+                    step=10,
+                    distance=error,
+                    residual=residual,
+                )
+            )
+        )
+
     # The oxygen forces act along the symmetry axes, so neither water
     # should rotate even as they accelerate towards or away from each other.
     for hh in (1.5139, HH):

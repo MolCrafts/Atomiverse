@@ -422,11 +422,14 @@ cancellation when a symmetric kick projects to pure translation.
 
 Both the reference bonds and the predicted centre of mass are formed
 relative to oxygen to avoid cancellation far from the box origin.
-The position correction divides differences of rotated coordinates by
-the timestep. At the roundoff scale of this operation (16 double epsilons
+The position impulse lies in the reference plane. Remove roundoff along
+its normal before dividing the displacement by the timestep. At the roundoff scale of this operation (16 double epsilons
 times the O–H length divided by the timestep), reconstruct coincident
 velocities together before adding the common translation. For an unresolved
-H–H difference the two equal masses share the mean O–H projection.
+H–H difference the two equal masses share the normal component of the
+mean O–H projection, the only direction perpendicular to both bonds.
+Round its scalar speed using the velocity component with the largest
+absolute contribution to the oxygen velocity along the normal.
 The relative bond-direction check uses the stored velocities of all three
 pairs and requires a ratio below 1e-8.
 
@@ -439,6 +442,12 @@ agreement to 1e-10 Å/fs alongside the distance and tangency checks.
 Repeat at offsets 5 and 70 Å in a 90 Å box with a uniform velocity
 (0.002, −0.001, 0.0015) Å/fs. Removing the translation must recover
 the same positions and velocities within 1e-10 Å and 1e-10 Å/fs.
+
+At 1e-11 rad/fs the ten-step check compares the relative velocity vector
+to the initial cross product with and without the same drift. The normal
+turns by only 1e-10 radians. Allow 1e-8 relative error plus one spacing of
+the largest drift component for storage rounding. The two stored hydrogen
+velocities must agree exactly.
 
 The aligned pair starts at rest with oxygens 3 or 4 Å apart along the two
 bisectors. The oxygen-only forces have zero torque about each centre of

@@ -332,9 +332,13 @@ void FixSettle::settle_positions_(Frame& f) const {
             x[row] += static_cast<StorageReal>(dx);
             y[row] += static_cast<StorageReal>(dy);
             z[row] += static_cast<StorageReal>(dz);
-            vx[row] += static_cast<StorageReal>(dx * inv_dt);
-            vy[row] += static_cast<StorageReal>(dy * inv_dt);
-            vz[row] += static_cast<StorageReal>(dz * inv_dt);
+            // Constraint impulses lie in the reference plane. Discard
+            // cancellation noise along its normal before dividing by dt,
+            // since that component would survive the velocity projection.
+            const double out = dot(ez, {dx, dy, dz});
+            vx[row] += static_cast<StorageReal>((dx - out * ez.x) * inv_dt);
+            vy[row] += static_cast<StorageReal>((dy - out * ez.y) * inv_dt);
+            vz[row] += static_cast<StorageReal>((dz - out * ez.z) * inv_dt);
         };
         place(xa3d, ya3d, za3d, a1, o);
         place(xb3d, yb3d, zb3d, b1, a);
@@ -427,11 +431,29 @@ void FixSettle::settle_velocities_(Frame& f) const {
             if (dot(t, t) <= resolution * resolution)
                 t = {};
         if (dot(tangent[2], tangent[2]) == 0.0) {
-            // Equal hydrogen masses give equal weights in the mean.
-            const Vec3 mean{0.5 * (tangent[0].x + tangent[1].x),
-                            0.5 * (tangent[0].y + tangent[1].y),
-                            0.5 * (tangent[0].z + tangent[1].z)};
-            tangent[0] = tangent[1] = mean;
+            // With coincident H velocities the common O–H difference
+            // must be perpendicular to BOTH bonds. Averaging the full
+            // tangents would retain a spurious in-plane rotation.
+            double speed =
+                0.5 * (dot(normal, tangent[0]) + dot(normal, tangent[1]));
+            if (speed != 0.0) {
+                // Round the scalar speed once using the component most
+                // exposed to drift rounding along the normal. Independent
+                // rounding can tilt a slow rotation out of the tangent space.
+                const Vec3 drift{vx[w.io], vy[w.io], vz[w.io]};
+                auto axis = &Vec3::x;
+                for (auto d : {&Vec3::y, &Vec3::z})
+                    if (std::abs(drift.*d * (normal.*d))
+                        > std::abs(drift.*axis * (normal.*axis)))
+                        axis = d;
+                if (normal.*axis != 0.0) {
+                    const StorageReal h = static_cast<StorageReal>(
+                        drift.*axis - speed * (normal.*axis));
+                    speed = (drift.*axis - h) / (normal.*axis);
+                }
+            }
+            tangent[0] = tangent[1] = {speed * normal.x, speed * normal.y,
+                                       speed * normal.z};
         }
         // Recover one shared translation by conservation of momentum.
         // Add it last so a pure stretch gives three identical velocities.

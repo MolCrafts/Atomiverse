@@ -218,8 +218,10 @@ np.testing.assert_allclose(frame["atoms"]["z"], 5.04)
 Waters can start at rest. If the force on each oxygen acts along its
 water's symmetry axis and the hydrogens feel no force, all three sites
 accelerate together without rotating. For rotation about the H–H axis,
-both hydrogens have the same velocity. SETTLE accepts this motion without
-requiring a minimum relative speed.
+both hydrogens have the same velocity. Their velocity relative to oxygen
+is perpendicular to the water plane. This holds even for slow rotation
+(1e-11 rad/fs) with uniform translation. As with any stored velocity,
+motion below the floating-point resolution of the drift can be lost.
 
 Register every water before `set_observer`, which copies the current list.
 Use a local CPU run without the MPI launcher. SETTLE supplies the constraints
