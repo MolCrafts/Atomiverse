@@ -57,7 +57,7 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 | Capacitance from ⟨δQ²⟩ | ✓ | ○ | Limmer closed form |
 | Potential profile Ψ(z) | ✓ | ○ | Python `md.PotentialProfile` via local `MD.set_observer`, planar Poisson E10 [evidence](../../regressions/md/electrode-observables) |
 | Species density profile ρ_s(z) | ✓ | ○ | Python `md.SpeciesDensityProfile` via local `MD.set_observer`, exact layer populations at two volumes [evidence](../../regressions/md/electrode-observables) |
-| Voronoi volume / classical P | ✓ | ○ | [evidence](../../regressions/md/thomas-fermi) |
+| Voronoi volume / classical P | ✓ | ○ | [evidence](../../regressions/md/thomas-fermi) Python `md.ClassicalPolarization` via local `MD.set_observer` [evidence](../../regressions/md/classical-polarization) |
 | C_QQ(τ) / elastance | ✓ | ○ | Local Python MD with ConstPotBO, retained group-zero charge covariance, spectral condition and integral capacitance [evidence](../../regressions/md/electrode-observables) |
 
 ## Gaps / out of scope

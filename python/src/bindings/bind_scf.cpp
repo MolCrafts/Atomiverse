@@ -75,6 +75,10 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#endif
 #include "atomiverse/cpu/observe/multipole.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
@@ -326,7 +330,7 @@ void bind_single_point(
                                              ? ATV::cpu::scf::InitGuess::Hcore
                                              : ATV::cpu::scf::InitGuess::MINAO;
             },
-            "Initial density policy; no converged state is reused.")
+            "Initial guess when no compatible converged density is available.")
         .def_prop_rw(
             "damping",
             [](const Handle& self) { return self.method.damping_factor; },
@@ -351,13 +355,15 @@ void bind_single_point(
             [](const Handle& self) { return self.method.diis_max_vectors; },
             [](Handle& self, int value) {
                 self.method.diis_max_vectors = value;
-            })
+            },
+            "Maximum history size. Each run starts with an empty history.")
         .def_prop_rw(
             "diis_start_cycle",
             [](const Handle& self) { return self.method.diis_start_iter; },
             [](Handle& self, int value) {
                 self.method.diis_start_iter = value;
-            });
+            },
+            "Zero-based first stored cycle. Extrapolation needs two vectors.");
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UHF>) {
         using Analysis = ATV::cpu::internal::LowdinAnalysis;
@@ -708,6 +714,40 @@ void bind_scf(nb::module_& m) {
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
     bind_single_point(rhf);
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+    using ATV::cpu::QmmmMechanical;
+    nb::class_<QmmmMechanical, ATV::cpu::Component>(
+        m, "QmmmMechanical",
+        "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
+        "Use with Evaluate. Energies and cutoff follow run units. "
+        "Coordinates and classical charges must be finite on every row. "
+        "Periodic QM regions must fit in the nearest images around the first "
+        "QM atom. Each link uses the nearest MM image to its QM host. "
+        "Link bonds must have nonzero length after imaging.")
+        .def(nb::init<std::vector<ATV::LJTypeCoeff>, double>(),
+             nb::arg("cross_lj"), nb::arg("lj_cutoff"))
+        .def(
+            "set_engine",
+            [](QmmmMechanical& self, MethodHandle<RHF>& engine) {
+                self.set_engine_ref(engine.method);
+            },
+            nb::arg("engine"), nb::keep_alive<1, 2>(),
+            "Borrow an RHF method and retain it for the coupling lifetime.")
+        .def_prop_rw(
+            "link_scale",
+            [](QmmmMechanical& self) { return self.link_scale(); },
+            [](QmmmMechanical& self, double g) { self.link_scale() = g; },
+            "Fraction along each cut from QM to MM, between zero and one.")
+        .def("last_qm_energy", &QmmmMechanical::last_qm_energy,
+             "Vacuum energy of the capped QM region.")
+        .def("last_mm_energy", &QmmmMechanical::last_mm_energy,
+             "Sum of classical cross energies.")
+        .def("last_coul_energy", &QmmmMechanical::last_coul_energy,
+             "Classical cross Coulomb energy.")
+        .def("last_n_links", &QmmmMechanical::last_n_links,
+             "Number of link hydrogens.");
+#endif
     rhf.def_prop_rw(
         "ri",
         [](const MethodHandle<RHF>& self) {
@@ -739,6 +779,45 @@ void bind_scf(nb::module_& m) {
             self.method.aux_basis = AuxBasis::Def2JKFIT;
         },
         "Auxiliary basis for fitted RHF and RI-MP2 (def2-universal-jkfit).");
+
+    auto bind_esp = [&]<class Model>(const char* name, const char* doc) {
+        nb::class_<Model>(m, name, doc)
+            .def(nb::init<>())
+            .def(
+                "grid",
+                [](const Model& model, nb::object frame) {
+                    auto ref = borrow_molpy_frame(frame);
+                    auto work = ATV::cpu::from_molpy(*ref);
+                    nb::gil_scoped_release release;
+                    return model.grid(work);
+                },
+                nb::arg("frame"),
+                "Return ordered probe triples in Frame length units. "
+                "Nonfinite coordinates or missing Bondi radii raise "
+                "ValueError.")
+            .def(
+                "fit",
+                [](const Model& model, const MethodHandle<RHF>& rhf,
+                   nb::object frame) {
+                    if (!rhf.completed || !rhf.method.converged()
+                        || !rhf.method.has_result())
+                        throw std::runtime_error(
+                            "ESP fit requires a completed, converged RHF run");
+                    auto ref = borrow_molpy_frame(frame);
+                    auto work = ATV::cpu::from_molpy(*ref);
+                    auto outputs = rhf.method.result_handle();
+                    nb::gil_scoped_release release;
+                    return model.fit(outputs, work);
+                },
+                nb::arg("rhf"), nb::arg("frame"),
+                "Fit charges in Frame order and charge units from the latest "
+                "converged RHF density. Supply the same geometry, species and "
+                "atom order as the solve. This is not checked.");
+    };
+    bind_esp.operator()<ATV::cpu::MKCharges>(
+        "MKCharges", "Merz-Kollman ESP fit on nested Bondi shells.");
+    bind_esp.operator()<ATV::cpu::ChelpgCharges>(
+        "ChelpgCharges", "CHELPG ESP fit on a 0.3 angstrom cubic grid.");
 
     struct CPCM {
         ATV::cpu::scf::WithSolvent<RHF> solvent;
@@ -1043,6 +1122,36 @@ void bind_scf(nb::module_& m) {
             "the undisplaced total energy in Frame units.");
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
+
+    using CC2 = ATV::cpu::scf::CC2<RHF>;
+    using ATV::cpu::scf::CC2Result;
+    nb::class_<CC2Result>(
+        m, "CC2Result",
+        "Closed-shell CC2 energies in Hartree and amplitude convergence.")
+        .def_ro("e_corr", &CC2Result::e_corr)
+        .def_ro("e_tot", &CC2Result::e_tot)
+        .def_ro("iterations", &CC2Result::iterations)
+        .def_ro("converged", &CC2Result::converged);
+    nb::class_<CC2>(m, "CC2",
+                    "Closed-shell RHF CC2 energy without gradients. Set "
+                    "diis=False for Jacobi updates. "
+                    "tol bounds the largest absolute amplitude change.")
+        .def(
+            "__init__",
+            [](CC2* self, MethodHandle<RHF>& rhf, bool diis, double tol,
+               int max_iter) {
+                new (self) CC2(rhf.method, diis, tol, max_iter);
+            },
+            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
+            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
+        .def_ro("diis", &CC2::diis)
+        .def_ro("tol", &CC2::tol)
+        .def_ro("max_iter", &CC2::max_iter)
+        .def("converged", &CC2::converged)
+        .def("run", &run_ci<CC2>, nb::arg("frame"),
+             "Run fresh RHF and CC2. Return CC2Result in Hartree and write "
+             "the total to frame.meta['energy'] in Frame units. Raises "
+             "ValueError if amplitudes fail to converge.");
 
     using Nevpt = ATV::cpu::scf::NEVPT2<RHF>;
     using ATV::cpu::scf::NEVPT2Result;

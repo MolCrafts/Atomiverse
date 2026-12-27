@@ -174,6 +174,21 @@ TEST(MolpyExchange, FromMolpyKeepsBondOrderForInterleavedOwners) {
     using namespace ATV;
     {
         auto fr = tagged_chain();
+        column(*fr, "bonds", "atomi", {2, 0, 2});
+        column(*fr, "bonds", "atomj", {3, 1, 0});
+        column(*fr, "bonds", "type_id", {5, 6, 7});
+        const auto f = cpu::from_molpy(*fr);
+        ASSERT_EQ(f.span(kAtom_num_bond)[2], 2);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(2, 0), 17);
+        EXPECT_EQ(f.span(kAtom_bond_type)(2, 0), 5);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(2, 1), 80);
+        EXPECT_EQ(f.span(kAtom_bond_type)(2, 1), 7);
+        ASSERT_EQ(f.span(kAtom_num_bond)[0], 1);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 4);
+        EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 6);
+    }
+    {
+        auto fr = tagged_chain();
         column(*fr, "bonds", "atomi", {1, 0, 1});
         column(*fr, "bonds", "atomj", {3, 1, 2});
         column(*fr, "bonds", "type_id", {2, 5, 0});

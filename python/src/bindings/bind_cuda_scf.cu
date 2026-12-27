@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/scf/fci.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/rks.cuh"
@@ -162,6 +163,34 @@ void bind_cuda_scf(nb::module_& m) {
     bind_restricted_mp<MP2, CudaHfHandle<RHF>,
                        CudaHfHandle<RHF>::require_local>(
         m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
+
+    using FullCI = ATV::cuda::scf::FCI<RHF>;
+    nb::class_<FullCI>(m, "CudaFCI",
+                       "Full CI on a retained CudaRHF reference with up to "
+                       "14 spatial orbitals and 2,000 determinants.")
+        .def(
+            "__init__",
+            [](FullCI* self, CudaHfHandle<RHF>& reference) {
+                new (self) FullCI(reference.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](FullCI& method, nb::object frame) {
+                CudaHfHandle<RHF>::require_local();
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                ATV::cpu::scf::FCIResult result;
+                {
+                    nb::gil_scoped_release release;
+                    result = method.run(work);
+                }
+                ATV::cpu::to_molpy(work, *fref);
+                return result;
+            },
+            nb::arg("frame"),
+            "Run fresh RHF and full CI. Return read-only FCIResult energies "
+            "in Hartree and leave the RHF energy in Frame units.");
 
     nb::class_<CudaHfHandle<UHF>> uhf(
         m, "CudaUHF",
