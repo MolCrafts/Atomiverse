@@ -375,6 +375,17 @@ void bind_potentials(nb::module_& m) {
             "etail/V and pressure beyond each pair's cutoff (default off); "
             "returns self.");
 
+    nb::class_<cpu::PairLJExpand, cpu::Component>(
+        m, "PairLJExpand",
+        "Single-type LJ at r - delta in run units. Positive epsilon (energy), "
+        "sigma and cutoff (length). Signed delta (length) requires cutoff + "
+        "delta > 0. Excludes r >= cutoff + delta. The default shift subtracts "
+        "ordinary LJ at that radius and can leave a jump. Singular at r = 0 "
+        "or r = delta.")
+        .def(nb::init<double, double, double, double, bool>(),
+             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"),
+             nb::arg("cutoff"), nb::arg("energy_shift") = true);
+
     using Tip4p = cpu::PairLJCutTip4pCut;
     nb::class_<Tip4p>(
         m, "PairLJCutTip4pCut",

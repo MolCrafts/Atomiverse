@@ -149,6 +149,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "PairLJCut": ("atomiverse.potentials.pair", "LJCut"),
     "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
     "PairLJCutTip4pCut": ("atomiverse.potentials.pair", "LJCutTip4pCut"),
+    "PairLJExpand": ("atomiverse.potentials.pair", "LJExpand"),
     "PairMorse": ("atomiverse.potentials.pair", "Morse"),
     "PairWCA": ("atomiverse.potentials.pair", "WCA"),
     "PairYukawa": ("atomiverse.potentials.pair", "Yukawa"),
