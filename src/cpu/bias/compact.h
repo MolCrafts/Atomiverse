@@ -240,7 +240,7 @@ struct TuplePositions {
     std::uint64_t revision;
     const Block* owner;
     std::uint64_t generation;
-    Span<const double> x, y, z;
+    const double *x, *y, *z;
 };
 
 inline thread_local TuplePositions tuple_positions{};
@@ -261,12 +261,12 @@ compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
         columns = {revision,
                    &atoms,
                    atoms.generation(),
-                   atoms.span(kAtom_x),
-                   atoms.span(kAtom_y),
-                   atoms.span(kAtom_z)};
-    const auto* x = columns.x.data();
-    const auto* y = columns.y.data();
-    const auto* z = columns.z.data();
+                   atoms.span(kAtom_x).data(),
+                   atoms.span(kAtom_y).data(),
+                   atoms.span(kAtom_z).data()};
+    const auto* x = columns.x;
+    const auto* y = columns.y;
+    const auto* z = columns.z;
     Tuple result{};
     result.count = N;
     double r[N][3];

@@ -48,8 +48,11 @@ struct Outputs {
     std::uint64_t revision;
     MetaRef<double> energy;
     MetaRef<MetaF64x6> stress;
-    const Block* owner;
-    Span<double> fx, fy, fz;
+    const Block* owner = nullptr;
+    // All three force columns share the Block generation. Check it once
+    // before using any pointer, just as for the tuple coordinates.
+    std::uint64_t generation = 0;
+    double *fx = nullptr, *fy = nullptr, *fz = nullptr;
 };
 thread_local Outputs out{};
 } // namespace
@@ -86,7 +89,7 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx) {
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;
     if (out.revision != f.row_revision() || out.energy.stale())
-        out = {f.row_revision(), f.meta.ref(kEnergy), {}, nullptr, {}, {}, {}};
+        out = {f.row_revision(), f.meta.ref(kEnergy), {}};
     out.energy.get() += last_u_;
     const double scale = -k_ * d;
     if (stress) {
@@ -114,16 +117,17 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx) {
     if (!force)
         return;
     auto& atoms = block ? *block : f.block(kAtom_fx.block);
-    if (out.owner != &atoms || out.fx.stale()) {
+    if (out.owner != &atoms || out.generation != atoms.generation()) {
         out.owner = nullptr;
-        out.fx = atoms.span(kAtom_fx);
-        out.fy = atoms.span(kAtom_fy);
-        out.fz = atoms.span(kAtom_fz);
+        out.fx = atoms.span(kAtom_fx).data();
+        out.fy = atoms.span(kAtom_fy).data();
+        out.fz = atoms.span(kAtom_fz).data();
+        out.generation = atoms.generation();
         out.owner = &atoms;
     }
-    auto* fx = out.fx.data();
-    auto* fy = out.fy.data();
-    auto* fz = out.fz.data();
+    auto* fx = out.fx;
+    auto* fy = out.fy;
+    auto* fz = out.fz;
     int n;
     if constexpr (dense)
         n = f.nlocal();
