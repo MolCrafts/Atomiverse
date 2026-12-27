@@ -33,7 +33,7 @@ def solve(case, reverse=False, collapse=False):
     for axis, values in zip("xyz", xyz.T):
         atoms.insert(axis, values.copy())
     atoms.insert("atomic_number", np.full(len(rows), 14, dtype=np.uint32))
-    atoms.insert("pw_species", np.array(slots, dtype=np.uint32) * (0 if collapse else 1))
+    atoms.insert("pw_species", np.array(slots, dtype=np.uint64) * (0 if collapse else 1))
     frame["atoms"] = atoms
     pw = PW(potentials=[UpfPseudopotential(str(ROOT / "nc-f-projectors" / p)) for p in paths],
             ecut_ry=26, k_mesh=1, xc="PBE", qe_pw92=True)
