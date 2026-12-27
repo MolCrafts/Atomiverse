@@ -17,7 +17,8 @@ def observe(deck, name, scale, args):
     nq = 3 if scale is None else 2
     capped = xyz[:3].copy()
     if scale is not None:
-        xyz[2] = xyz[0] + (xyz[2] - xyz[0]) / 0.709
+        if "snapshots" not in deck:
+            xyz[2] = xyz[0] + (xyz[2] - xyz[0]) / 0.709
         capped[2] = (1 - scale) * xyz[0] + scale * xyz[2]
     mol = gto.M(
         atom=list(zip("OHH", capped)), unit="Angstrom", basis="sto-3g", verbose=0
@@ -28,6 +29,8 @@ def observe(deck, name, scale, args):
     assert mf.converged
     row = dict(
         case=name,
+        conv_tol=args.conv_tol,
+        cycles=mf.cycles,
         xyz_A=xyz.tolist(),
         qm_count=nq,
         scale=scale,
@@ -86,5 +89,7 @@ if __name__ == "__main__":
     parser.add_argument("--conv-tol", type=float, default=1e-12)
     args = parser.parse_args()
     deck = json.loads(args.input.read_text())
-    for name, scale in deck["cases"].items():
+    for snapshot in deck.get("snapshots", []):
+        observe(deck | snapshot, snapshot["case"], snapshot["scale"], args)
+    for name, scale in deck.get("cases", {}).items():
         observe(deck, name, scale, args)
