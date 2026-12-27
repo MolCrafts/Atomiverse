@@ -73,7 +73,9 @@ def record(case, device):
         )
         for key in keys
     }
+    box = np.array(frame.box.matrix, copy=True)
     result = driver.run(frame)
+    np.testing.assert_array_equal(frame.box.matrix, box)
     for (block, key), values in before.items():
         np.testing.assert_array_equal(frame[block][key], values)
     np.testing.assert_equal(frame.meta["units_style"], "metal")
@@ -122,6 +124,7 @@ def run(client, case):
 
 
 def compare(actual, expected, label):
+    np.testing.assert_equal(np.isfinite(actual).all(), True, err_msg=label)
     np.testing.assert_allclose(
         actual, expected, rtol=1e-9, atol=0, equal_nan=False, err_msg=label
     )

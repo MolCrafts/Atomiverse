@@ -417,6 +417,49 @@ in the repository root, run the following command from that directory.
 python regressions/response/vibrations/check_rrho.py ./fd_cpu ./fd_gpu
 ```
 
+The Python replay uses the same deck and the public force-driven
+`atomiverse.vibration.Hessian.run(frame)`. In an environment with molpy
+and a double-precision Atomiverse build, run from the repository root.
+
+```sh
+V=regressions/response/vibrations
+python "$V/check_rrho.py" --record cpu cpu.jsonl
+python "$V/check_rrho.py" --replay cpu.jsonl
+python "$V/check_rrho.py" --record cuda cuda.jsonl
+python "$V/check_rrho.py" --replay cpu.jsonl cuda.jsonl
+```
+
+Recording checks the cached spectrum and thermal values and verifies
+that the input columns, cell and units survive the call. Each file has
+eight ordered rows. Rows 2–4 double the O₂ pressure, multiplicity and
+symmetry number in turn. Replay needs only NumPy. It checks the input
+of each row, projected mode counts (1, 6, 1, 0, 1), imaginary counts
+(0, 0, 0, 0, 1) and the same bounds as the executable replay. For a
+negative control substitute row 4's `s_rot` for row 1's while keeping the
+original input. Replay must reject O₂ against the PySCF `S_rot` pin.
+
+For matched timings use the cubic network from
+`benchmarks/perf/vibration/rrho.cpp`. The default side of 10 gives
+1,000 carbons at 1 Å spacing with 2,700 nearest-neighbour springs
+(k = 4 eV/Å²), 2,994 internal modes and proper rotation group order 24.
+Use 298.15 K, 1.01325 bar and a singlet. PySCF receives the analytic
+blocks above. Atomiverse includes 6N displaced force evaluations.
+Both solve the full projected spectrum directly, with no iterative
+convergence threshold. The timed calls include thermal analysis and
+exclude imports, input generation and serialization.
+
+```sh
+export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
+PYTHONPATH=".:$PYTHONPATH" python "$V/time_rrho.py" cpu pyscf > host.jsonl
+python "$V/time_rrho.py" cuda > device.jsonl
+python "$V/time_rrho.py" --check host.jsonl device.jsonl
+```
+
+Install PySCF 2.15.1 in the host environment. Omit the device file for a
+host-only check. Trial zero warms each solver. The checker compares every
+trial against PySCF and device results against CPU at the same bounds,
+then reports the best wall time in seconds from five measured trials.
+
 After diagonalization each CUDA thread converts one eigenvalue to a
 signed wavenumber. Only positive modes contribute to the three sums
 (θ, xb, xb − ln(1−exp(−x))). CUB reduces these in FP64 within each
