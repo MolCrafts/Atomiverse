@@ -1,5 +1,6 @@
 """Replay the shuffled water dimers through public Python Evaluate."""
 
+import argparse
 import json
 import math
 from pathlib import Path
@@ -13,7 +14,7 @@ INPUT = HERE.parents[2] / "tools/lammps_oracle/inputs/tip4p_cut"
 CASES = {"periodic", "fractional", "onsite", "lj", "coul", "inside", "outside"}
 
 
-def evaluate(shift, d, lj, coul, eps, qo, qh, s12, s13):
+def evaluate(device, shift, d, lj, coul, eps, qo, qh, s12, s13):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box(
@@ -46,7 +47,7 @@ def evaluate(shift, d, lj, coul, eps, qo, qh, s12, s13):
         1, 2, d, 0.9572, math.radians(104.52), eps, 3.15365, lj, coul
     )
     pair.set_special_bonds(s12, s13, 0)
-    sim = av.Evaluate(device="cpu", units="lj")
+    sim = av.Evaluate(device=device, units="lj")
     sim.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), 0.1))
     sim.set_evaluator(pair)
     sim.run(frame)
@@ -58,6 +59,14 @@ def evaluate(shift, d, lj, coul, eps, qo, qh, s12, s13):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--device",
+        choices=("cpu", "cuda"),
+        default="cpu",
+        help="CUDA also checks FP64 parity against CPU",
+    )
+    args = parser.parse_args()
     records = [
         json.loads(line) for line in (HERE / "lammps.jsonl").read_text().splitlines()
     ]
@@ -72,24 +81,52 @@ if __name__ == "__main__":
         or any(r["lammps"] != 20250722 for r in records)
     ):
         raise ValueError("Expected seven unique LAMMPS 20250722 cases and inputs")
-    for name, params in inputs.items():
-        actual = evaluate(*params)
-        ref = pins[name]
-        if (
-            actual.shape != (25,)
-            or ref.shape != (25,)
-            or not np.isfinite([actual, ref]).all()
-        ):
-            raise ValueError(name)
-        np.testing.assert_allclose(actual, ref, atol=0, rtol=1e-8, err_msg=name)
-        if name == "lj":
-            np.testing.assert_array_equal(actual[1:19].reshape(2, 3, 3)[:, 1:], 0)
-        print(json.dumps({"case": name, "lammps": 20250722, "values": actual.tolist()}))
+    baseline = {}
+    for device in ("cpu", "cuda") if args.device == "cuda" else ("cpu",):
+        for name, params in inputs.items():
+            actual = evaluate(device, *params)
+            ref = pins[name]
+            if (
+                actual.shape != (25,)
+                or ref.shape != (25,)
+                or not np.isfinite([actual, ref]).all()
+            ):
+                raise ValueError(name)
+            np.testing.assert_allclose(actual, ref, atol=0, rtol=1e-8, err_msg=name)
+            if device == "cpu":
+                baseline[name] = actual
+            else:
+                np.testing.assert_allclose(
+                    actual, baseline[name], atol=0, rtol=1e-9, err_msg=name
+                )
+            if name == "lj":
+                np.testing.assert_array_equal(actual[1:19].reshape(2, 3, 3)[:, 1:], 0)
+            print(
+                json.dumps(
+                    {
+                        "device": device,
+                        "case": name,
+                        "lammps": 20250722,
+                        "values": actual.tolist(),
+                    }
+                )
+            )
 
-    control = inputs["periodic"].copy()
-    control[1] = 0
-    onsite = evaluate(*control)
-    np.testing.assert_allclose(onsite, pins["onsite"], atol=0, rtol=1e-8)
-    if np.allclose(onsite, pins["periodic"], atol=0, rtol=1e-8):
-        raise AssertionError("Removing the displacement still passed the periodic pin")
-    print(json.dumps({"control": "d=0", "rejected": "periodic", "matched": "onsite"}))
+        control = inputs["periodic"].copy()
+        control[1] = 0
+        onsite = evaluate(device, *control)
+        np.testing.assert_allclose(onsite, pins["onsite"], atol=0, rtol=1e-8)
+        if np.allclose(onsite, pins["periodic"], atol=0, rtol=1e-8):
+            raise AssertionError(
+                "Removing the displacement still passed the periodic pin"
+            )
+        print(
+            json.dumps(
+                {
+                    "device": device,
+                    "control": "d=0",
+                    "rejected": "periodic",
+                    "matched": "onsite",
+                }
+            )
+        )

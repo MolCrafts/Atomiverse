@@ -1,5 +1,6 @@
-"""Alternate public Evaluate and LAMMPS run 0 on the same periodic water box."""
+"""Alternate CPU Evaluate with CUDA Evaluate or LAMMPS run 0 on the same periodic water box."""
 
+import argparse
 import ctypes
 import json
 import os
@@ -8,7 +9,6 @@ from time import perf_counter
 import atomiverse as av
 import molpy
 import numpy as np
-from lammps import lammps
 
 SHAPE = (32, 32, 16)
 COUNT = int(np.prod(SHAPE))
@@ -55,20 +55,9 @@ def water_frame(xyz):
     return frame
 
 
-def compare(lmp):
+def configure_lammps(lmp, xyz):
     if lmp.version() != 20250722 or lmp.extract_setting("world_size") != 1:
         raise RuntimeError("Use one LAMMPS 20250722 rank")
-    rng = np.random.default_rng(314159)
-    origins = (np.indices(SHAPE).reshape(3, -1).T + 0.5) * SPACING
-    origins += rng.uniform(-0.15, 0.15, origins.shape)
-    # Random orthonormal bisector and transverse axes.
-    axes, _ = np.linalg.qr(rng.normal(size=(COUNT, 3, 3)))
-    bisector = axes[:, :, 0] * rng.choice([-1, 1], (COUNT, 1))
-    center = origins + OH * np.cos(THETA / 2) * bisector
-    offset = OH * np.sin(THETA / 2) * axes[:, :, 1]
-    xyz = np.ascontiguousarray(
-        np.stack((origins, center + offset, center - offset), axis=1).reshape(-1, 3)
-    )
     lmp.commands_string(f"""
 units lj
 atom_style full
@@ -102,16 +91,55 @@ thermo_style custom step pe c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
 thermo_modify norm no
 """)
     lmp.scatter_atoms("x", 1, 3, xyz.ctypes.data_as(ctypes.POINTER(ctypes.c_double)))
+
+
+def evaluator(device):
     pair = av.PairLJCutTip4pCut(1, 2, QDIST, OH, THETA, EPSILON, SIGMA, CUTOFF)
     pair.set_special_bonds(0, 0, 0)
-    sim = av.Evaluate(device="cpu", units="lj")
+    sim = av.Evaluate(device=device, units="lj")
     sim.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), SKIN))
     sim.set_evaluator(pair)
     sim.build()
 
+    return sim
+
+
+def observables(frame):
+    atoms = frame["atoms"]
+    forces = np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])
+    return np.r_[
+        frame.meta["energy"],
+        forces[np.argsort(atoms["tag"])].ravel(),
+        frame.meta["stress"],
+    ]
+
+
+def coordinates():
+    rng = np.random.default_rng(314159)
+    origins = (np.indices(SHAPE).reshape(3, -1).T + 0.5) * SPACING
+    origins += rng.uniform(-0.15, 0.15, origins.shape)
+    # Random orthonormal bisector and transverse axes.
+    axes, _ = np.linalg.qr(rng.normal(size=(COUNT, 3, 3)))
+    bisector = axes[:, :, 0] * rng.choice([-1, 1], (COUNT, 1))
+    center = origins + OH * np.cos(THETA / 2) * bisector
+    offset = OH * np.sin(THETA / 2) * axes[:, :, 1]
+    xyz = np.ascontiguousarray(
+        np.stack((origins, center + offset, center - offset), axis=1).reshape(-1, 3)
+    )
+    return xyz
+
+
+def compare(lmp=None):
+    xyz = coordinates()
+    cpu = evaluator("cpu")
+    if lmp is None:
+        cuda = evaluator("cuda")
+    else:
+        configure_lammps(lmp, xyz)
+
     settings = dict(
         atomiverse=av.__version__,
-        lammps=lmp.version(),
+        lammps=lmp.version() if lmp is not None else None,
         atoms=len(xyz),
         threads=int(os.environ["OMP_NUM_THREADS"]),
         ranks=1,
@@ -121,41 +149,52 @@ thermo_modify norm no
         units="lj",
         load_before=os.getloadavg(),
     )
-    cpu, oracle = [], []
+    cpu_s, other_s = [], []
     for sample in range(6):
         frame = water_frame(xyz)
         start = perf_counter()
-        sim.run(frame)
-        cpu.append(perf_counter() - start)
-        start = perf_counter()
-        lmp.command("run 0 post no")
-        oracle.append(perf_counter() - start)
-        np.testing.assert_allclose(
-            frame.meta["energy"], lmp.get_thermo("pe"), atol=0, rtol=1e-8
-        )
-        if not sample:
-            atoms = frame["atoms"]
-            forces = np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])
-            ref = np.ctypeslib.as_array(lmp.gather_atoms("f", 1, 3))
-            np.testing.assert_allclose(
-                forces[np.argsort(atoms["tag"])].ravel(), ref, atol=0, rtol=1e-8
-            )
-            pressure = lmp.extract_compute("pv", 0, 1)
-            virial = (
-                np.array(pressure[:6])
-                * lmp.get_thermo("vol")
-                / lmp.extract_global("nktv2p")
-            )
-            np.testing.assert_allclose(frame.meta["stress"], virial, atol=0, rtol=1e-8)
+        cpu.run(frame)
+        cpu_s.append(perf_counter() - start)
+        if lmp is None:
+            other = water_frame(xyz)
+            start = perf_counter()
+            cuda.run(other)
+            other_s.append(perf_counter() - start)
+            energy = other.meta["energy"]
+            if not sample:
+                np.testing.assert_allclose(
+                    observables(other), observables(frame), atol=0, rtol=1e-9
+                )
+        else:
+            start = perf_counter()
+            lmp.command("run 0 post no")
+            other_s.append(perf_counter() - start)
+            energy = lmp.get_thermo("pe")
+            if not sample:
+                forces = np.ctypeslib.as_array(lmp.gather_atoms("f", 1, 3))
+                pressure = lmp.extract_compute("pv", 0, 1)
+                virial = (
+                    np.array(pressure[:6])
+                    * lmp.get_thermo("vol")
+                    / lmp.extract_global("nktv2p")
+                )
+                np.testing.assert_allclose(
+                    observables(frame), np.r_[energy, forces, virial], atol=0, rtol=1e-8
+                )
+        if lmp is None:
+            np.testing.assert_allclose(energy, frame.meta["energy"], atol=0, rtol=1e-9)
+        else:
+            np.testing.assert_allclose(frame.meta["energy"], energy, atol=0, rtol=1e-8)
+    key = "cuda" if lmp is None else "oracle"
+    settings[key + "_s"] = other_s[1:]
+    settings["t_" + key + "_s"] = min(other_s[1:])
     print(
         json.dumps(
             dict(
                 settings,
                 load_after=os.getloadavg(),
-                cpu_s=cpu[1:],
-                oracle_s=oracle[1:],
-                t_s=min(cpu[1:]),
-                t_oracle_s=min(oracle[1:]),
+                cpu_s=cpu_s[1:],
+                t_s=min(cpu_s[1:]),
                 energy=frame.meta["energy"],
             )
         )
@@ -163,5 +202,17 @@ thermo_modify norm no
 
 
 if __name__ == "__main__":
-    with lammps(cmdargs=["-log", "none", "-screen", "none"]) as engine:
-        compare(engine)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--device",
+        choices=("cpu", "cuda"),
+        default="cpu",
+        help="Compare CPU with LAMMPS (cpu) or with CUDA (cuda)",
+    )
+    if parser.parse_args().device == "cuda":
+        compare()
+    else:
+        from lammps import lammps
+
+        with lammps(cmdargs=["-log", "none", "-screen", "none"]) as engine:
+            compare(engine)
