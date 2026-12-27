@@ -152,6 +152,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "MC": ("atomiverse.montecarlo", "MC"),
     "MD": ("atomiverse.md", "MD"),
     "Metadynamics1D": ("atomiverse.bias", "Metadynamics1D"),
+    "MinimaHopping": ("atomiverse.minimizer", "MinimaHopping", "ATV_BUILD_MD"),
     "Minimize": ("atomiverse.minimizer", "Minimize"),
     "MinimizeResult": ("atomiverse.minimizer", "MinimizeResult"),
     "MNDO": ("atomiverse.semiempirical", "MNDO"),

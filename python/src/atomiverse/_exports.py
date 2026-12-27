@@ -153,6 +153,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "MC": ("atomiverse.montecarlo", "MC", "cpu::mc::MC"),
     "MD": ("atomiverse.md", "MD", "cpu::md::MD"),
     "Metadynamics1D": ("atomiverse.bias", "Metadynamics1D", "cpu::bias::Metadynamics1D"),
+    "MinimaHopping": ("atomiverse.minimizer", "MinimaHopping", "cpu::minimizer::MinimaHopping", "md"),
     "Minimize": ("atomiverse.minimizer", "Minimize", "cpu::minimizer::Minimize"),
     "MinimizeResult": ("atomiverse.minimizer", "MinimizeResult", "cpu::task::TaskResult"),
     "MNDO": ("atomiverse.semiempirical", "MNDO", "cpu::semiempirical::MNDO"),
