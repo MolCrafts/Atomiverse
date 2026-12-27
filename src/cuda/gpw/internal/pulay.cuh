@@ -82,7 +82,7 @@ __global__ void gram_row(const History* ring, const ScfControl* control,
 // on a singular pivot or nonfinite coefficient.
 __global__ void solve_border(History* ring, const ScfControl* control,
                              double* gram, int depth, double* rhs,
-                             double pivot_floor) {
+                             double pivot_floor, double relative_shift) {
     if (control && !control->updating())
         return;
     ring->valid = false;
@@ -103,6 +103,8 @@ __global__ void solve_border(History* ring, const ScfControl* control,
                 return;
             a[i * n + j] = v;
         }
+        // Shift only the solve copy. History is reused across iterations.
+        a[i * n + i] *= 1. + relative_shift;
         a[i * n + m] = a[m * n + i] = -1;
         rhs[i] = 0;
     }
@@ -178,9 +180,9 @@ struct Pulay {
             ring, control, eh, ne, se, gram, depth, weight);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    void solve(double pivot_floor) const {
+    void solve(double pivot_floor, double relative_shift = 0.) const {
         solve_border<<<1, 1, 0, stream>>>(ring, control, gram, depth, rhs,
-                                          pivot_floor);
+                                          pivot_floor, relative_shift);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     void mix(double* h, const double* hist, int n, size_t stride) const {

@@ -533,6 +533,25 @@ TEST(AoDiisEigenDevice,
     EXPECT_EQ(latest(1, 0), h(1, 0));
 }
 
+TEST(AoDiisEigenDevice, AdvanceRegularizesDependentResidualsByTheirOwnNorm) {
+    using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
+    RealMatrix identity = xt::eye<double>(2);
+    RealMatrix p = {{2., 0.}, {0., 0.}};
+    RealMatrix h = {{-1., 0.}, {0., 1.}};
+    AoDiisEigenDevice device;
+    device.build(nullptr, 2, 2, 3, 1, 2., 0.);
+    device.upload_SX(identity.data(), identity.data());
+    device.reset();
+    for (double v : {0.125, 0.25}) {
+        h(0, 1) = h(1, 0) = v;
+        device.upload_P(p.data());
+        device.residual(h.data());
+        device.advance(nullptr, false, 0.25);
+    }
+    // B proportional to [[1,2],[2,4]] gives weights (4/3,-1/3).
+    EXPECT_NEAR(Probe::H(device)(0, 1), 1. / 12., 1e-14);
+}
+
 TEST(AoDiisEigenDevice, StepMixesResolvedResidualsAtSmallScale) {
     using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
     RealMatrix identity = xt::eye<double>(2);

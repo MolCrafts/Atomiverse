@@ -2303,7 +2303,8 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                        residual_tol, true, loop_->trace);
     };
     loop_->advance = [&]() {
-        ao_scf.advance(loop_->criterion.device, /*point_scatter=*/!use_mg);
+        ao_scf.advance(loop_->criterion.device, /*point_scatter=*/!use_mg,
+                       use_mg ? ATV::gpw::internal::multigrid_diis_shift : 0.);
     };
     drive_stages_(ctx, frame, budget);
     // Final physical KS at accepted P. A force request consumes that device

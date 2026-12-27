@@ -6454,7 +6454,8 @@ bool GpwDft::drive_gamma_rks_diis_(
 
     // DIIS history lives in the mix Op (reset via MixStage::set_reset).
     auto diis = std::make_shared<linalg::internal::DIISMixer>(
-        use_diis ? diis_depth : 1);
+        use_diis ? diis_depth : 1,
+        ngrids > 1 ? ATV::gpw::internal::multigrid_diis_shift : 0.);
 
     const bool conv = drive_path_diis_(
         [&, build_H = std::move(build_H), diag_fn = std::move(diag_fn), diis,

@@ -473,10 +473,15 @@ Direct compact RKS projection adds one term per grid point to the AO
 matrix with FP64 atomics. Roundoff in this long sum can leave a small
 nonzero pivot even for collinear commutators. For this projection CUDA
 uses the multi-k solver's 1e−14 pivot floor on the bordered system. An
-unresolved pivot retains the latest physical Hamiltonian. The product
-grid reduces each Gaussian pair before matrix assembly and compact UKS
-reduces pairs over tiles. These paths retain the CPU Γ singular-pivot
-rule, since tiny independent residuals can still resolve a unique mix.
+unresolved pivot retains the latest physical Hamiltonian. Compact UKS retains the CPU Γ singular-pivot rule.
+
+For multigrid Γ RKS, nearly dependent commutators can amplify roundoff
+in the accepted density and hence the fixed-density stress. CPU and CUDA
+solve with B + √ε diag(B) in place of B, where ε is FP64 machine epsilon.
+This adds a penalty √ε Σᵢ cᵢ² ‖eᵢ‖² to the squared mixed residual while
+preserving the unit-sum constraint. Scaling by each residual's own norm
+keeps small independent directions usable. Only the solve copy changes,
+at O(d) additional cost for d history entries.
 Energy and residual stopping tolerances are unchanged.
 
 ### Grid energy and the stop decision

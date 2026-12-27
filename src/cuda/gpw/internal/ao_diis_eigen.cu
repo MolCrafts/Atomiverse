@@ -345,7 +345,8 @@ void AoDiisEigenDevice::form_error_() {
 
 void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
                                           AoDiisEigenDevice* beta,
-                                          double pivot_floor) {
+                                          double pivot_floor,
+                                          double relative_shift) {
     if (!use_diis_)
         return;
     Pulay mixer(stream_, max_vectors_, control, d_c_);
@@ -369,7 +370,7 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
     push(*this);
     if (beta)
         push(*beta);
-    mixer.solve(pivot_floor);
+    mixer.solve(pivot_floor, relative_shift);
     mixer.mix(d_H_, d_H_hist_, nn, nn);
     if (beta) {
         mixer.mix(beta->d_H_, beta->d_H_hist_, nn, nn);
@@ -518,13 +519,13 @@ const double* AoDiisEigenDevice::residual_device(const double* d_H) {
     return d_t1_;
 }
 
-void AoDiisEigenDevice::advance(ScfControl* control, bool point_scatter) {
+void AoDiisEigenDevice::advance(ScfControl* control, bool point_scatter,
+                                double relative_shift) {
     ensure_built_();
     // Direct atomic projection sums one contribution per grid point.
     // Use the Bloch solver's singularity guard for that noise floor.
-    // Product integration first reduces each Gaussian pair, preserving
-    // small independent directions used by the CPU Gamma mixer.
-    diis_extrapolate_(control, nullptr, point_scatter ? 1e-14 : 0.);
+    diis_extrapolate_(control, nullptr, point_scatter ? 1e-14 : 0.,
+                      relative_shift);
     diagonalize_and_density_(control);
 }
 

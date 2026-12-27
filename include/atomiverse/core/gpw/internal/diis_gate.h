@@ -4,6 +4,10 @@
 
 namespace ATV::gpw::internal {
 
+// Relative Gram diagonal shift for multigrid RKS. sqrt(FP64 epsilon)
+// limits amplification of roundoff in nearly dependent residuals.
+inline constexpr double multigrid_diis_shift = 0x1p-26;
+
 /// @brief Decide whether to keep the density that produced the physical KS matrix.
 /// @param previous Previous energy [Ha], NaN before the first KS build.
 /// @param energy Current energy [Ha].
