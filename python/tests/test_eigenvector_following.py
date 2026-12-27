@@ -106,3 +106,23 @@ def test_set_force_fn_allows_callback_cycle_collection():
     del callback
     gc.collect()
     assert ref() is None
+
+
+def test_curvature_uses_stored_probe_distances():
+    frame = geometry()
+    origin = 2.0**40
+    frame["atoms"]["x"] = np.array([1.0, origin])
+
+    def force(image):
+        atoms = image["atoms"]
+        x = atoms["x"][1] - origin
+        image.meta["energy"] = x**4 - x**2
+        atoms["fx"] = np.array([0.0, 2 * x - 4 * x**3])
+        for key in ("fy", "fz"):
+            atoms[key] = np.zeros(2)
+
+    # Rounding at the binade boundary gives unequal left and right distances.
+    method = EigenvectorFollowing(displacement=0.00125)
+    method.set_force_fn(force)
+    method.run(frame, 0)
+    assert method.curvature == pytest.approx(-2, abs=1e-12)

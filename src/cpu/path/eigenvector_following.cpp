@@ -161,6 +161,9 @@ class EigenvectorFollowing::Step final : public Optimizer {
     std::vector<size_t> axes;
     size_t n;
     std::vector<TagInt> tags;
+    static constexpr std::array identity{kAtom_type, kAtom_atomic_number};
+    std::array<std::vector<int>, 2> species;
+    Vector base;
     std::vector<StorageReal> coordinates;
     Vector g, work, previous, scratch, mode, values;
     Vector H, lapack, b, p, delta;
@@ -184,12 +187,12 @@ class EigenvectorFollowing::Step final : public Optimizer {
                             coordinates.data() + (d + 1) * tags.size(),
                             f.span(positions[d]).data()))
                 throw std::domain_error("Evaluator moved atoms");
-        for (auto key : {kAtom_type, kAtom_atomic_number}) {
-            const bool present = frame.has("atoms", key.key);
-            if (present != f.has("atoms", key.key)
-                || (present
-                    && !std::equal(frame.span(key).data(),
-                                   frame.span(key).data() + tags.size(),
+        for (size_t d = 0; d < identity.size(); ++d) {
+            const auto key = identity[d];
+            const auto& expected = species[d];
+            if ((!expected.empty()) != f.has("atoms", key.key)
+                || (!expected.empty()
+                    && !std::equal(expected.begin(), expected.end(),
                                    f.span(key).data())))
                 throw std::domain_error("Evaluator changed atom identities");
         }
@@ -218,7 +221,7 @@ class EigenvectorFollowing::Step final : public Optimizer {
             for (size_t j = 0; j < n; ++j) {
                 auto key = positions[axes[j] % 3];
                 auto row = axes[j] / 3;
-                double x = frame.span(key)[row];
+                double x = base[j];
                 StorageReal y = x + delta[j];
                 if (!std::isfinite(y))
                     throw std::domain_error("Nonfinite trial coordinate");
@@ -262,12 +265,20 @@ class EigenvectorFollowing::Step final : public Optimizer {
     void build(const BuildContext&) override {
         auto ids = frame.span(kAtom_tag);
         tags.assign(ids.data(), ids.data() + frame.nlocal());
+        base.resize(n);
+        for (size_t d = 0; d < identity.size(); ++d)
+            if (frame.has("atoms", identity[d].key)) {
+                auto col = frame.span(identity[d]);
+                species[d].assign(col.data(), col.data() + frame.nlocal());
+            }
         search.mode_.reserve(n);
         search.spectrum_.reserve(n);
-        for (auto key : positions)
+        for (auto key : positions) {
+            auto col = frame.span(key);
             for (int i = 0; i < frame.nlocal(); ++i)
-                if (!std::isfinite(frame.span(key)[i]))
+                if (!std::isfinite(col[i]))
                     throw std::domain_error("Nonfinite position");
+        }
 
         evaluate(trial, g);
         frame = trial;
@@ -281,7 +292,8 @@ class EigenvectorFollowing::Step final : public Optimizer {
         for (size_t j = 0; j < n; ++j) {
             auto key = positions[axes[j] % 3];
             auto row = axes[j] / 3;
-            double x = frame.span(key)[row];
+            double x = trial.span(key)[row];
+            base[j] = x;
             double coarse = 0;
             for (double scale : {1., .5}) {
                 double h = search.h_ * scale;
