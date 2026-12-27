@@ -1537,3 +1537,42 @@ matrix. The two contractions cost \(O(G n_o n_v)\) per direction for
 \(O(G(n_o+n_v))\) storage and avoids evaluating two perturbed XC potentials
 per direction. Gradient-dependent functionals retain the directional
 finite difference in the matrix-free solver.
+
+## Python UKS TDA on O₂ and H₂O⁺
+
+The external pin [uks-tda.jsonl](uks-tda.jsonl) contains the two PySCF
+2.15.1 outputs in command order. Generate them from the repository root
+with one OpenMP and BLAS thread.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py uks-tda --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+python tools/pyscf_oracle/pin_scf.py uks-tda --geom water --basis sto-3g --cart --charge 1 --spin 1 --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+```
+
+PySCF's `tdscf/uks.py:TDA` inherits `tdscf/uhf.py:TDA.kernel`.
+For LDA,VWN the action in `_gen_tda_operation` adds the Coulomb response
+of the total transition density and the two-spin XC response to the
+orbital gaps. Atomiverse diagonalizes the corresponding dense matrix.
+The two calculations preserve spin and include both spin blocks together.
+
+Run `python regressions/scf/tddft/uks-tda.py` with the HF extension.
+The replay uses the same Cartesian geometries (Å), PySCF level 3 quadrature
+and SCF energy tolerance of 1e-12 Ha. Check SCF and all five oracle roots
+for convergence. For an independent check of PySCF's 0.001 Ha filter,
+repeat the commands with `--nstates 30` for oxygen and `--nstates 22` for
+water cation, the entire singles spaces. Require all roots to be returned.
+The replay requires the lowest unfiltered Atomiverse root to exceed that
+threshold before comparing by index, retaining repeated roots.
+
+The O₂ gate stays at 1e-4 eV per root against the five values above.
+For H₂O⁺ use 1e-6 Ha per root (27.211386245988 eV/Ha), the SCF residual
+scale. Both ground-state energies use the O₂ sanity window of 1e-4 Ha.
+
+Compare all five H₂O⁺ length-gauge oscillator strengths with PySCF to
+1e-5 absolute, including the dark second root. For the four bright roots,
+estimate first-order mixing from the 1e-6 Ha residual scale divided by
+the smallest spacing among these roots (0.0157 Ha). Since the dipole
+enters quadratically, twice this fraction times the largest pinned
+strength (0.059) gives about 7.5e-6. The energy factor contributes
+less than 8e-7 at the lowest excitation (0.078 Ha). Round this estimate
+up to 1e-5. An absolute comparison also works at zero.

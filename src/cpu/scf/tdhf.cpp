@@ -20,6 +20,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
@@ -1276,131 +1277,98 @@ build_uks_lsda_casida_A(const SlaterDeterminant& det,
     const int n_basis = static_cast<int>(Pa.shape()[0]);
     const int G = static_cast<int>(grid.points.size());
 
-    std::vector<double> chi(static_cast<std::size_t>(n_basis));
-    std::vector<double> xi_a(static_cast<std::size_t>(std::max(w.na, 1)));
-    std::vector<double> xi_b(static_cast<std::size_t>(std::max(w.nb, 1)));
-    std::vector<double> phi_oa(static_cast<std::size_t>(std::max(w.noa, 1)));
-    std::vector<double> phi_va(static_cast<std::size_t>(std::max(w.nva, 1)));
-    std::vector<double> phi_ob(static_cast<std::size_t>(std::max(w.nob, 1)));
-    std::vector<double> phi_vb(static_cast<std::size_t>(std::max(w.nvb, 1)));
+    using linalg::internal::gemm;
+    constexpr int tile = XCGridBasis::kBlockSize;
+    RealMatrix ao = RealMatrix::from_shape({n_basis, tile});
+    RealMatrix occupied =
+        RealMatrix::from_shape({tile, std::max(w.noa, w.nob)});
+    RealMatrix virt = RealMatrix::from_shape({tile, std::max(w.nva, w.nvb)});
+    RealMatrix alpha = RealMatrix::from_shape({tile, w.na});
+    RealMatrix beta = RealMatrix::from_shape({tile, w.nb});
+    RealMatrix weighted = RealMatrix::from_shape({tile, std::max(w.na, w.nb)});
+    double aa[tile], ab[tile], bb[tile];
 
-    for (int g = 0; g < G; ++g) {
-        const auto& pt = grid.points[static_cast<std::size_t>(g)];
-        const double weight = pt.weight;
-        if (!(std::fabs(weight) > 0.0))
+    for (int g = 0; g < G;) {
+        int rows = 0;
+        while (g < G && rows < tile) {
+            double* chi = ao.data() + rows * n_basis;
+            const auto& pt = grid.points[static_cast<std::size_t>(g++)];
+            const double weight = pt.weight;
+            if (!(std::fabs(weight) > 0.0))
+                continue;
+            for (int mu = 0; mu < n_basis; ++mu)
+                chi[static_cast<std::size_t>(mu)] =
+                    eval_basis(pack.shells[static_cast<std::size_t>(mu)], pt.x,
+                               pt.y, pt.z);
+
+            auto dens = [&](const RealMatrix& P) {
+                double rho = 0.0;
+                for (int mu = 0; mu < n_basis; ++mu) {
+                    const double cmu = chi[static_cast<std::size_t>(mu)];
+                    if (!(std::fabs(cmu) > 1e-20))
+                        continue;
+                    double row = 0.0;
+                    for (int nu = 0; nu < n_basis; ++nu)
+                        row += P(mu, nu) * chi[static_cast<std::size_t>(nu)];
+                    rho += cmu * row;
+                }
+                return rho < 0.0 ? 0.0 : rho;
+            };
+            const double ra = dens(Pa);
+            const double rb = dens(Pb);
+            double faa = 0.0, fab = 0.0, fbb = 0.0;
+            lsda_fxc_fd(ra, rb, faa, fab, fbb);
+            if (!(std::fabs(faa) > 0.0 || std::fabs(fab) > 0.0
+                  || std::fabs(fbb) > 0.0))
+                continue;
+
+            aa[rows] = weight * faa;
+            ab[rows] = weight * fab;
+            bb[rows] = weight * fbb;
+            ++rows;
+        }
+        if (!rows)
             continue;
-        for (int mu = 0; mu < n_basis; ++mu)
-            chi[static_cast<std::size_t>(mu)] = eval_basis(
-                pack.shells[static_cast<std::size_t>(mu)], pt.x, pt.y, pt.z);
 
-        auto dens = [&](const RealMatrix& P) {
-            double rho = 0.0;
-            for (int mu = 0; mu < n_basis; ++mu) {
-                const double cmu = chi[static_cast<std::size_t>(mu)];
-                if (!(std::fabs(cmu) > 1e-20))
-                    continue;
-                double row = 0.0;
-                for (int nu = 0; nu < n_basis; ++nu)
-                    row += P(mu, nu) * chi[static_cast<std::size_t>(nu)];
-                rho += cmu * row;
-            }
-            return rho < 0.0 ? 0.0 : rho;
+        // Each column is one transition density P[g,ia] on the active points.
+        auto project = [&](const RealMatrix& Co, const RealMatrix& Cv, int no,
+                           int nv, RealMatrix& P) {
+            if (!nv)
+                return;
+            gemm('T', 'N', rows, no, n_basis, 1, ao.data(), n_basis, Co.data(),
+                 n_basis, 0, occupied.data(), tile);
+            gemm('T', 'N', rows, nv, n_basis, 1, ao.data(), n_basis, Cv.data(),
+                 n_basis, 0, virt.data(), tile);
+            for (int i = 0; i < no; ++i)
+                for (int a = 0; a < nv; ++a)
+                    for (int r = 0; r < rows; ++r)
+                        P(r, i * nv + a) = occupied(r, i) * virt(r, a);
         };
-        const double ra = dens(Pa);
-        const double rb = dens(Pb);
-        double faa = 0.0, fab = 0.0, fbb = 0.0;
-        lsda_fxc_fd(ra, rb, faa, fab, fbb);
-        if (!(std::fabs(faa) > 0.0 || std::fabs(fab) > 0.0
-              || std::fabs(fbb) > 0.0))
-            continue;
+        project(Coa, Cva, w.noa, w.nva, alpha);
+        project(Cob, Cvb, w.nob, w.nvb, beta);
 
-        for (int i = 0; i < w.noa; ++i) {
-            double v = 0.0;
-            for (int mu = 0; mu < n_basis; ++mu)
-                v += chi[static_cast<std::size_t>(mu)]
-                     * Coa(mu, static_cast<std::size_t>(i));
-            phi_oa[static_cast<std::size_t>(i)] = v;
-        }
-        for (int a = 0; a < w.nva; ++a) {
-            double v = 0.0;
-            for (int mu = 0; mu < n_basis; ++mu)
-                v += chi[static_cast<std::size_t>(mu)]
-                     * Cva(mu, static_cast<std::size_t>(a));
-            phi_va[static_cast<std::size_t>(a)] = v;
-        }
-        for (int i = 0; i < w.nob; ++i) {
-            double v = 0.0;
-            for (int mu = 0; mu < n_basis; ++mu)
-                v += chi[static_cast<std::size_t>(mu)]
-                     * Cob(mu, static_cast<std::size_t>(i));
-            phi_ob[static_cast<std::size_t>(i)] = v;
-        }
-        for (int a = 0; a < w.nvb; ++a) {
-            double v = 0.0;
-            for (int mu = 0; mu < n_basis; ++mu)
-                v += chi[static_cast<std::size_t>(mu)]
-                     * Cvb(mu, static_cast<std::size_t>(a));
-            phi_vb[static_cast<std::size_t>(a)] = v;
-        }
-        for (int i = 0; i < w.noa; ++i)
-            for (int a = 0; a < w.nva; ++a)
-                xi_a[static_cast<std::size_t>(i * w.nva + a)] =
-                    phi_oa[static_cast<std::size_t>(i)]
-                    * phi_va[static_cast<std::size_t>(a)];
-        for (int i = 0; i < w.nob; ++i)
-            for (int a = 0; a < w.nvb; ++a)
-                xi_b[static_cast<std::size_t>(i * w.nvb + a)] =
-                    phi_ob[static_cast<std::size_t>(i)]
-                    * phi_vb[static_cast<std::size_t>(a)];
-
-        const double wfaa = weight * faa;
-        const double wfab = weight * fab;
-        const double wfbb = weight * fbb;
-        for (int p = 0; p < w.na; ++p) {
-            const double xp = xi_a[static_cast<std::size_t>(p)];
-            if (!(std::fabs(xp) > 0.0))
-                continue;
-            for (int q = p; q < w.na; ++q) {
-                const double v = wfaa * xp * xi_a[static_cast<std::size_t>(q)];
-                w.A(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) +=
-                    v;
-                if (q != p)
-                    w.A(static_cast<std::size_t>(q),
-                        static_cast<std::size_t>(p)) += v;
-            }
-            for (int q = 0; q < w.nb; ++q) {
-                const double v = wfab * xp * xi_b[static_cast<std::size_t>(q)];
-                w.A(static_cast<std::size_t>(p),
-                    static_cast<std::size_t>(w.na + q)) += v;
-                w.A(static_cast<std::size_t>(w.na + q),
-                    static_cast<std::size_t>(p)) += v;
-            }
-        }
-        for (int p = 0; p < w.nb; ++p) {
-            const double xp = xi_b[static_cast<std::size_t>(p)];
-            if (!(std::fabs(xp) > 0.0))
-                continue;
-            for (int q = p; q < w.nb; ++q) {
-                const double v = wfbb * xp * xi_b[static_cast<std::size_t>(q)];
-                w.A(static_cast<std::size_t>(w.na + p),
-                    static_cast<std::size_t>(w.na + q)) += v;
-                if (q != p)
-                    w.A(static_cast<std::size_t>(w.na + q),
-                        static_cast<std::size_t>(w.na + p)) += v;
-            }
-        }
+        // P_s^T diag(weight * f_st) P_t. The weights can have either sign.
+        auto accumulate = [&](const RealMatrix& left, const RealMatrix& right,
+                              const double* weights, int offset) {
+            const int m = static_cast<int>(left.shape()[1]);
+            const int n = static_cast<int>(right.shape()[1]);
+            if (!m || !n)
+                return;
+            for (int j = 0; j < n; ++j)
+                for (int r = 0; r < rows; ++r)
+                    weighted(r, j) = weights[r] * right(r, j);
+            gemm('T', 'N', m, n, rows, 1, left.data(), tile, weighted.data(),
+                 tile, 1, w.A.data() + offset, w.nov);
+        };
+        accumulate(alpha, alpha, aa, 0);
+        accumulate(beta, alpha, ab, w.na);
+        accumulate(beta, beta, bb, w.na * (w.nov + 1));
     }
 
+    // The Coulomb term is already symmetric. Copy the lower triangle once.
     for (int p = 0; p < w.nov; ++p)
-        for (int q = p + 1; q < w.nov; ++q) {
-            const double s =
-                0.5
-                * (w.A(static_cast<std::size_t>(p), static_cast<std::size_t>(q))
-                   + w.A(static_cast<std::size_t>(q),
-                         static_cast<std::size_t>(p)));
-            w.A(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) = s;
-            w.A(static_cast<std::size_t>(q), static_cast<std::size_t>(p)) = s;
-        }
+        for (int q = p + 1; q < w.nov; ++q)
+            w.A(p, q) = w.A(q, p);
     return w;
 }
 
