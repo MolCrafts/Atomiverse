@@ -38,7 +38,8 @@ def evaluate(name, provider):
     cell, sites = deck.split("CELL_PARAMETERS angstrom\n")[1].split("ATOMIC_POSITIONS angstrom\n")
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
-    frame.box = molpy.Box(molpy.core.Cell.matrix(np.loadtxt(cell.splitlines()).tolist()))
+    # QE writes one vector per row. Cell.matrix expects lattice columns.
+    frame.box = molpy.Box(molpy.core.Cell.matrix(np.loadtxt(cell.splitlines()).T.tolist()))
     atoms = molpy.Block()
     xyz = np.loadtxt(sites.split("K_POINTS")[0].splitlines(), usecols=(1, 2, 3))
     for key, column in zip("xyz", xyz.T):
