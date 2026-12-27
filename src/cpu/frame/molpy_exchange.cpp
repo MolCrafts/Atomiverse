@@ -136,8 +136,7 @@ bool has_column(const Columns& columns, std::string_view key) {
     return false;
 }
 
-/// @brief Read one optional per-atom identity column (`atomic_number` /
-///        `type_id`, molpy UInt) into its `int` Frame column.
+/// @brief Read an optional molpy UInt identity column into its int Frame column.
 /// @param max Largest value the column may hold (118 for Z).
 /// @return False when the source does not carry the column.
 bool copy_identity(const molrs::FrameRef& src, const Columns& columns,

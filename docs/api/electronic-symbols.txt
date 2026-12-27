@@ -141,3 +141,4 @@
 ::: ATV::pw::kD2QeCutoffBohr
 ::: ATV::scf::RTSample
 ::: ATV::scf::RTTrajectory
+::: ATV::kAtomPwSpecies
