@@ -17,7 +17,7 @@ RealMatrix cis_overlap(const RealMatrix& m, int o, const RealMatrix& left,
         || left.shape()[1] != static_cast<size_t>(v * o)
         || right.shape()[1] != left.shape()[1])
         throw std::runtime_error("TDA NAC: inconsistent orbital spaces");
-    const auto occ = xt::range(0, o), virt = xt::range(o, o + v);
+    auto occ = xt::range(0, o), virt = xt::range(o, o + v);
     RealMatrix b = xt::view(m, occ, occ), p = xt::view(m, occ, virt),
                q = xt::view(m, virt, occ);
     RealMatrix inv = xt::eye<double>(o);

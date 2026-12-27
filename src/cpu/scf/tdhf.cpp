@@ -900,9 +900,8 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));
         const auto native = units::PhysicalUnits::from_style("electronic");
-        auto result = units::evaluate_in(frame, "electronic", [&](Frame& work) {
-            return nac_vectors(work, state_i, state_j);
-        });
+        auto work = units::convert(frame, "electronic");
+        auto result = nac_vectors(work, state_i, state_j);
         const auto one = native.length() / native.length();
         const units::Conversion inverse_length(one / native.length(),
                                                one / source.length());
