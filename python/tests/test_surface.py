@@ -107,6 +107,7 @@ _CANONICAL_NEW_NAMES: tuple[str, ...] = (
 _CANONICAL_ALL: frozenset[str] = frozenset(
     {
         "MD",
+        "Remd",
         "set_units",
         "units_style",
         "VelocityVerlet",
@@ -120,6 +121,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "Langevin",
         "CSVR",
         "Minimize",
+        "NEB",
         "SteepestDescent",
         "LBFGS",
         "CG",
@@ -190,6 +192,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MNDOResult",
         "PM3Result",
         "AM1BCCCharges",
+        "IPEA",
         "GasteigerCharges",
         "DFTB0",
         "DFTB2",
@@ -272,6 +275,10 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "GaussThermostat",
         "ConfigurationalThermostat",
         "ConfigurationalTemperature",
+        "ConstPotBO",
+        "ChargeChargeAutocorr",
+        "ElastanceObserver",
+        "Ewald2D",
         "KSpaceEwald",
     }
 )
@@ -415,7 +422,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 155
+        assert len(_CANONICAL_ALL) == 162
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:

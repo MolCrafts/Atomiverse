@@ -384,6 +384,46 @@ the nearest-neighbour spacing. The Python gate is 5e-4 relative, which is
 the PME discretization budget at 0.5 Å / order 6; the equivalent C++ case
 `npt_pme_nacl` measures 3.8e-8 on the same settings.
 
+### A slab periodic in x and y
+
+Use `av.Ewald2D` once for the complete Coulomb interaction of a neutral
+orthorhombic slab. Omit `CoulLong` and all reciprocal partners. The local
+driver needs a half neighbor list covering the real cutoff, which must be
+less than half each planar period. There are no bonded exclusions or
+neutralizing background.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.from_lengths_tilts([12, 10, 92], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1.0, -1.0]))
+atoms.insert("x", np.array([2.0, 2.0]))
+atoms.insert("y", np.array([2.0, 2.0]))
+atoms.insert("z", np.array([1.0, 91.0]))
+frame["atoms"] = atoms
+
+sim = av.Evaluate(units="lj")
+sim.set_neighbor(av.NeighborList(4.7, 0.2))
+sim.set_evaluator(av.Ewald2D(alpha=1.35, cutoff=4.7))
+sim.run(frame)
+print(frame.meta["energy"])  # about 4.35828
+```
+
+The ions are 90 lengths apart along z. The dimensionless `accuracy`
+(default `1e-16`) controls the reciprocal tail. Choose `alpha` in inverse
+run lengths and `cutoff` in run lengths to suppress the real-space tail
+separately. For fixed-cell `MD` use the same registration with
+`VelocityVerlet`. Keep charges fixed and preserve the image column `iz`
+so the physical height remains `z + Lz * iz`. Rebuild before the occupied
+height range grows by more than `1 / alpha` from its initial value.
+
 ## OBC-II implicit solvent
 
 Use `GbObc2` with `Evaluate` for the solvent contribution to energy and
@@ -1640,6 +1680,43 @@ sim.run(frame, 100)
 
 The first `run` rejects a standalone `NoseHoover` thermostat under rRESPA.
 The `NoseHooverNH` integrator has its own level hooks.
+
+#### Harmonic bonds at zero separation
+
+For a zero-rest tether, let `d` be the minimum-image displacement from
+atom j to atom i. The energy is `K * dot(d, d)` and the force on i is
+`-2 * K * d`. Both vanish when the atoms coincide. With positive rest
+length the force direction at coincidence is undefined. The default
+evaluator follows LAMMPS and returns zero force and virial while keeping
+the energy `K * r0**2`.
+
+This example uses reduced LJ units. Bond type 1 reads entry 1 of each
+coefficient list, so entry 0 is unused.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import Evaluate
+from atomiverse.potentials import bond
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([4.0, 4.0]))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 1)]:
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [0, 0])).run(frame)
+assert frame.meta["energy_bond"] == 0
+assert not np.any(frame.meta["stress"])
+assert all(not np.any(frame["atoms"][key]) for key in ("fx", "fy", "fz"))
+```
 
 #### Weighted CHARMM torsions
 
