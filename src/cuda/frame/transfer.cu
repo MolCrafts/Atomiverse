@@ -582,6 +582,9 @@ void throw_if_force_fault(const Frame& d) {
     if (fault.kinds & ForceFault::kFeneExpandStretch)
         what += std::string(what.empty() ? "" : "; ")
                 + "BondFeneExpand: overstretched bond (q <= -3)";
+    if (fault.kinds & ForceFault::kNddoForce)
+        what += std::string(what.empty() ? "" : "; ")
+                + "CUDA NDDO analytic force assembly failed";
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ")
                 + "a FENE bond length reached R0";

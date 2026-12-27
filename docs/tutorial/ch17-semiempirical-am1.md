@@ -67,8 +67,19 @@ the reference program's printed precision with any numerical comparison.
 
 Forces use **three-direction analytic differentiation** of the same pair
 integrals and core–core repulsion as the energy. The derivatives are contracted
-with the converged density (P), without displaced geometries or differentiation
-through the SCF iterations.
+with a force density derived from the first converged SCF solution. For
+AM1, RM1, MNDO and PM3, `forces(frame)` corrects the residual mixing between
+occupied and virtual orbitals before this contraction. The correction leaves
+the reported SCF iteration count, energy, charges and warm start unchanged.
+If the orbital gap is below 0.5 eV or the correction fails to settle within
+24 rotations, the contraction uses the original SCF density. Check force
+sensitivity to the SCF tolerances for small gaps.
+
+For AM1, RM1, MNDO and PM3 above 512 orbitals, CUDA divides the Fock
+matrix into blocks and diagonalizes pairs of blocks together on the device.
+Use the same `run(frame)` and `forces(frame)` calls. The extra workspace
+grows quadratically with the number of orbitals. The block sweeps are
+internal to one diagonalization and do not count toward `max_iter`.
 
 At electronic stationarity the orbital-response term vanishes. NDDO treats its
 secular orbital basis as orthonormal, so no overlap Pulay term is needed.
@@ -201,6 +212,24 @@ method result alias. Numerical tolerances and iteration limits can be changed
 between C++ solves; exhausting the budget raises an error rather than publishing
 a successful result.
 
+For CUDA AM1, RM1, MNDO and PM3, register extra C++ criteria before
+building the parent. Stop guards can reject the first iteration. Every
+required criterion must agree with the density and energy thresholds on
+the same iteration. Supply a `device_policy()` for each extra criterion
+so the GPU can combine all votes. CUDA NDDO rejects host-only criteria
+during setup. Nested force failures suppress publication and are reported
+through the parent’s force fault record. The parent prepares both SCF
+and force graphs at setup and refreshes them on input replacement.
+Register extra phase components after the physical Check stage (positive
+order). Check observers receive host metrics in iteration order from a
+stream callback after the solve. They must be passive and cannot call CUDA.
+To stop at the first matching iteration, register a guard with
+`method.add_criterion_ref(guard)` and implement its `device_policy()`.
+A host stop request from an observer raises an error at retrieval. Rebuild the parent if a Check observer needs
+a larger iteration buffer. Read the nested verdict and iteration count
+after parent retrieval. A failed evaluation leaves no downloadable forces
+and preserves the last accepted density.
+
 ## Python method ownership
 
 `AM1`, `RM1`, `MNDO` and `PM3` have the same Python call shape. Choose the
@@ -210,14 +239,25 @@ electronic state. The parent borrows that same native object.
 ```python
 import atomiverse as av
 
-# frame is an existing molecular Frame with coordinates, elements and masses.
+import molpy
+import numpy as np
+
+frame, atoms = molpy.Frame(), molpy.Block()
+frame.meta["units_style"] = "metal"  # Å, eV
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0., .96, -.24]))
+atoms.insert("y", np.array([0., 0., .93]))
+atoms.insert("z", np.array([0., 0., .10]))
+frame["atoms"] = atoms
+
 method = av.AM1(device="cuda", max_iter=1000,
                 density_tol=1e-10, energy_tol=1e-12)
 force = method.forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
 method.run(frame)            # returns None; overwrites E/q, preserves frame forces
 energy_ev = method.last_result().total_energy_ev
 
-evaluation = av.Evaluate(device="cuda").set_evaluator(method)
+evaluation = av.Evaluate(device="cuda", units="metal").set_evaluator(method)
 evaluation.run(frame)
 ```
 

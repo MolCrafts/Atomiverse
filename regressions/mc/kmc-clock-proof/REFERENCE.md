@@ -69,3 +69,25 @@ Repeat with unchanged reference and seeds. Normalized rates (0.25, 0, 0.75)
 per ps must fail the pooled and conditional means, survival and quantile
 checks while passing both branch checks. Equal positive rates (2, 0, 2) per ps must fail both
 branch checks while passing all clock checks. Malformed traces abort the replay.
+
+For every seed and rate vector, compare the final state, event ID, clock
+and last wait exactly between one-event calls with `device="cpu"` and one
+uninterrupted call with the default device. Require absent displacement
+throughout the discrete trace. As a negative control, replace the first
+observed ID with the disabled row from the same source and supply its
+matching destination. The checker must reject it for the zero rate alone.
+
+## CUDA replay
+
+Run `python3 "$case_dir/replay.py" "$case_dir/pin.jsonl" cuda` with the
+CUDA extension. Use the same gate, including the negative controls, with
+two history calls split at event 13 and a separate uninterrupted scalar call.
+Philox uses one block per event, indexed by lane and cumulative event count.
+Compare distributions across generators and exact continuation within each.
+
+The device scans positive rates by source once in O(edges) work. The last
+prefix in each nonempty row is its total K. The first prefix strictly
+greater than U K assigns an interval of length k_i to channel i, while
+−log(V)/K has survival exp(−Kt) for an independent uniform V. Selection
+takes O(log degree) per event. Empty rows terminate without a draw.
+Lanes run independently with at most two chunks of 256 events outstanding.

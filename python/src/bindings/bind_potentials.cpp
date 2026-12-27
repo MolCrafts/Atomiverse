@@ -82,7 +82,8 @@ void bind_potentials(nb::module_& m) {
         "sigma and cutoff in run length units. Supply scalar parameters or "
         "{(i,j): [epsilon, sigma, n, m, optional cutoff]} with diagonals "
         "from type_id 0. Mix geometric, arithmetic or sixthpower. Shift "
-        "changes energy only. Special weights apply to 1-2, 1-3 and 1-4.")
+        "changes energy only. Special weights scale the shifted energy, "
+        "force and virial of 1-2, 1-3 and 1-4 pairs from frame bonds.")
         .def(nb::init<double, double, double, double, double, bool, Weights>(),
              nb::arg("epsilon"), nb::arg("sigma"), nb::arg("n"), nb::arg("m"),
              nb::arg("cutoff"), nb::arg("shift") = false,
@@ -114,6 +115,19 @@ void bind_potentials(nb::module_& m) {
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    nb::class_<cpu::Tersoff>(
+        m, "Tersoff",
+        "Original Tersoff in metal units. File units must be metal if "
+        "declared. "
+        "Supply parameter file text, a "
+        "mapping from atomic_number to label and an optional radial shift in "
+        "angstrom.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&,
+                      double>(),
+             nb::arg("text"), nb::arg("mapping"), nb::arg("shift") = 0.0)
+        .def_prop_ro("neighbor_cutoff", &cpu::Tersoff::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::Tersoff&) { return "cpu"; });
     using Gaussian = cpu::PairGaussianCoul;
     nb::class_<Gaussian>(
         m, "PairGaussianCoul",
@@ -755,6 +769,17 @@ void bind_potentials(nb::module_& m) {
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"),
              nb::arg("delta"));
 
+    using Samples = std::vector<std::vector<double>>;
+    using Slopes = std::vector<std::optional<std::array<double, 2>>>;
+    nb::class_<cpu::BondTable, cpu::Component>(
+        m, "BondTable",
+        "Linear lookup of spline-resampled energies and outward forces. "
+        "Supply rows per zero-based type in run units and optional endpoint "
+        "force derivatives (None per row uses secants).")
+        .def(nb::init<Samples, Samples, Samples, int, Slopes>(),
+             nb::arg("radii"), nb::arg("energies"), nb::arg("forces"),
+             nb::arg("points"), nb::arg("fp") = Slopes{});
+
     nb::class_<cpu::BondMorse, cpu::Component>(
         m, "BondMorse",
         "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
@@ -1238,7 +1263,8 @@ void bind_potentials(nb::module_& m) {
              nb::arg("theta0"));
     nb::class_<cpu::AngleCharmm, cpu::Component>(
         m, "AngleCharmm",
-        "Local CHARMM angle. Supply K (energy/rad²), theta0 (rad), Kub "
+        "Local CHARMM angle for Evaluate or MD. Supply K (energy/rad²), theta0 "
+        "(rad), Kub "
         "(energy/length²), r0 (length) per type, including half factors.")
         .def(nb::init<std::vector<double>, std::vector<double>,
                       std::vector<double>, std::vector<double>>(),

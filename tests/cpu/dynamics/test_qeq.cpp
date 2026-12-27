@@ -308,3 +308,21 @@ TEST(QEq, RunCountsBothCutoffNeighborsOnPeriodicChain) {
     model.set_type(1, 4., 1.).set_type(2, 4., 1.);
     EXPECT_THROW(model.run(frame, "lj"), std::runtime_error);
 }
+
+TEST(QEq, PcgIterationsCountsActiveRightHandSidesAndResetsForDirectSolve) {
+    cpu::Frame chain(32);
+    chain.box = cpu::Box::orthorhombic(32., 2., 2.);
+    for (int i = 0; i < chain.nlocal(); ++i) {
+        chain.span(kAtom_type)[i] = 1;
+        chain.span(kAtom_x)[i] = i;
+        chain.span(kAtom_y)[i] = chain.span(kAtom_z)[i] = 0.;
+    }
+    cpu::md::QEq model(1.);
+    model.set_type(1, 0., 12.).set_type(2, 3., 14.);
+    model.run(chain, "lj");
+    // Zero first RHS, constant second RHS is an eigenvector.
+    EXPECT_EQ(model.pcg_iterations(), (std::array<int, 2>{0, 1}));
+    auto pair = diatomic(2.);
+    model.run(pair, "lj");
+    EXPECT_EQ(model.pcg_iterations(), (std::array<int, 2>{0, 0}));
+}

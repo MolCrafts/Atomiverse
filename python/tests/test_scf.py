@@ -424,6 +424,14 @@ class TestSpinSquare:
             driver.run(object())
         self._assert_spin_unavailable(solver)
 
+    def test_uhf_spin_unavailable_after_budget_exhaustion(self):
+        solver = UHF("STO-3G", 9, 7, max_iter=1)
+        solver.init_guess = "minao"
+        solver.run(_o2_frame())
+        assert solver.iterations() == 1
+        assert not solver.converged()
+        self._assert_spin_unavailable(solver)
+
     def test_delta_scf_spin_lifetime(self):
         frame = _h2o_pyscf_frame()
         solver = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
@@ -523,6 +531,15 @@ class TestUHF:
             assert frame.meta["units_style"] == style
             np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [0, distance])
         np.testing.assert_allclose(seeds[0], seeds[1], atol=1e-12, rtol=0)
+
+    def test_initial_density_spherical_minao(self):
+        """PySCF 2.15.1 neutral OH projection with init_guess_breaksym=0."""
+        frame = _make_frame([8, 1], [16, 1], [(0, 0, 0), (0, 0, 0.96966)])
+        method = UHF("def2-SVP", 5, 4)
+        method.init_guess = "minao"
+        a, b, overlap = method.initial_density(frame, with_overlap=True)
+        np.testing.assert_array_equal(a, b)
+        assert np.trace(a @ overlap) == pytest.approx(4.492092100354493, abs=1e-9, rel=0)
 
     def test_initial_density_owned_cold_start(self):
         frame = _make_frame([11], [22.99], [(0.0, 0.0, 0.0)])
@@ -910,7 +927,7 @@ class TestScfFailsLoud:
             RHF(basis="6-311++G(3df,3pd)")
 
     @pytest.mark.parametrize("method,args", [(RKS, ()), (UKS, (5, 4))])
-    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE"])
+    @pytest.mark.parametrize("name", ["WB97M", "CAMB3LYP", "PBE", "PW92"])
     def test_xc_roundtrip(self, method, args, name):
         solver = method("def2-TZVPPD", *args, xc=name, charge=int(method is UKS))
         assert solver.xc == name

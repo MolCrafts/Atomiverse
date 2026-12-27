@@ -596,11 +596,14 @@ the PME discretization budget at 0.5 Å / order 6; the equivalent C++ case
 
 Use `av.Ewald2D` once for the complete Coulomb interaction of a neutral
 orthorhombic slab. Omit `CoulLong` and all reciprocal partners. The local
-driver needs a half neighbor list covering the real cutoff, which must be
+driver needs a neighbor list covering the real cutoff (half list on CPU,
+cluster tiles on CUDA). The cutoff must be
 less than half each planar period. There are no bonded exclusions or
 neutralizing background.
 
 ```python
+import os
+
 import atomiverse as av
 import molpy
 import numpy as np
@@ -617,14 +620,28 @@ atoms.insert("y", np.array([2.0, 2.0]))
 atoms.insert("z", np.array([1.0, 91.0]))
 frame["atoms"] = atoms
 
-sim = av.Evaluate(units="lj")
+device = "cpu"  # Set to "cuda" for a single GPU.
+sim = av.Evaluate(units="lj", device=device)
 sim.set_neighbor(av.NeighborList(4.7, 0.2))
-sim.set_evaluator(av.Ewald2D(alpha=1.35, cutoff=4.7))
+sim.set_evaluator(av.Ewald2D(alpha=1.35, cutoff=4.7, device=device))
 sim.run(frame)
 print(frame.meta["energy"])  # about 4.35828
+
+md = av.MD(units="lj", device=device)
+md.set_neighbor(av.NeighborList(4.7, 0.2))
+md.set_evaluator(av.Ewald2D(1.35, 4.7, device=device))
+md.set_integrator(av.VelocityVerlet(0.001))
+md.set_thermo(1)
+if device == "cuda":
+    # Request the virial without keeping a pressure file.
+    md.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
+md.run(frame, 1)
+print(frame.meta["stress"])  # xx, yy, zz, xy, xz, yz (extensive virial)
 ```
 
-The ions are 90 lengths apart along z. The dimensionless `accuracy`
+Keep the storage box periodic on all axes. Only x and y have electrostatic
+images, so the ions are 90 lengths apart along z even though the wrapped
+distance is 2. The dimensionless `accuracy`
 (default `1e-16`) controls the reciprocal tail. Choose `alpha` in inverse
 run lengths and `cutoff` in run lengths to suppress the real-space tail
 separately. For fixed-cell `MD` use the same registration with
@@ -1956,10 +1973,12 @@ mismatch shifts every wavenumber, ν ~ m^−1/2). The table covers **Z = 1..18**
 atomic number.
 
 If you already have a Cartesian Hessian, pass it directly to
-`av.Hessian().run_from_cartesian(frame, hessian_ev_ang2)`. Supply a finite,
+`av.Hessian(device="cuda").run_from_cartesian(frame, hessian_ev_ang2)`
+or omit `device` for the default driver. Supply a finite,
 symmetric float64 NumPy array of shape (3N, 3N) in eV/Å², ordered by atom
 with x, y, z together. This call needs no evaluator and leaves the force
-plan configurable. It skips thermochemistry, so all thermochemistry fields
+plan unchanged. You can configure forces until the first `run(frame)`.
+It skips thermochemistry, so all thermochemistry fields
 are zero placeholders. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
 
 For `run(frame)`, the force slot takes any bound source and has **no default** — a run with
@@ -2194,13 +2213,27 @@ column.
 
 ### Kinetic Monte Carlo
 
-Construct `KMC`, which inherits the `MC` run interface, and attach an event component and a
+Construct `KMC` and attach an event component and a
 solver. `StateTransitions` takes
 `(source, destination, rate)` tuples with rates in ps⁻¹.
 
+The default is `device="cpu"`. An unavailable device raises `ValueError`.
+This example uses one spectator atom and stores the discrete state in Frame metadata.
+
 ```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+frame["atoms"] = atoms
+frame.meta["units_style"] = "lj"
 frame.meta["kmc_state"] = 0
-kmc = av.KMC(seed=17)
+kmc = av.KMC(seed=17, device="cpu")
 kmc.set_event(av.StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
 kmc.set_solver(av.LinearKineticSolver())
 events = kmc.run(frame, n_events=100)  # 2 events, then state 2 is absorbing
@@ -2216,8 +2249,34 @@ waiting time belongs to the pre-event state. A custom `Event` can report
 `kmc_has_displacement` set to true. Observe every event to retain the full
 history. Rates stay in ps⁻¹ across Frame unit styles.
 
-The driver enumerates all rates again after each event. The solver operates
-on this full vector. Kinetic runs have no trial acceptance ratio.
+Keep the same driver and Frame to resume the random stream and clock.
+Event IDs are zero-based row numbers in the original edge list, including
+disabled rows with zero rate. An absorbing state consumes no random draws.
+Use `states=[...]` on `StateTransitions` to declare labels absent from the edges.
+
+For CUDA, pass `device="cuda"` to the same constructor. Only fixed
+`StateTransitions` with `LinearKineticSolver` are supported. CUDA uses a
+prefix search and Philox, so seeded paths differ from CPU paths. The clock
+and rates use double precision in every mode. Kinetic runs have no trial
+acceptance ratio. Custom events and end-of-step observers require CPU.
+
+For example, after the example above, restart the chain and collect
+`(event_id, destination, waiting_time_ps, time_ps)` for every executed event.
+
+```python
+frame.meta["kmc_state"] = 0
+frame.meta["kmc_time_ps"] = 0.0
+gpu = av.KMC(seed=17, device="cuda")
+gpu.set_event(av.StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
+gpu.set_solver(av.LinearKineticSolver())
+print(gpu.run_history(frame, n_events=100))
+```
+
+For throughput use `gpu.run_ensemble(frames, n_events=100)` on a fresh
+configured CUDA driver with a list of distinct Frames. It returns one count
+per Frame. Keep the same size and order on later calls because each lane
+owns its random stream. A single trajectory is sequential. History storage
+scales with the requested event count and is available for one chain only.
 
 Monte Carlo is single-rank by design — no MC task exists in the MPI
 launcher protocol — so `run()` raises `RuntimeError` under
@@ -2390,6 +2449,7 @@ own.
 | `set_evaluator` | `PairDpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD — a *thermostat* as well as a potential, so install it instead of one; stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·fs/Å²], `temperature` [K], `cutoff` [Å], `dt` [fs] and must equal the integrator's |
 | `set_evaluator` | `BondHarmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
 | `set_evaluator` | `BondMorse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
+| `set_evaluator` | `BondTable(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
 | `set_evaluator` | `BondFene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `AngleHarmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `AngleCharmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
@@ -2506,7 +2566,9 @@ Set Kub to zero for bending alone. The angular force uses a minimum sine
 of 0.001. Coincident endpoints give zero spring force.
 
 This right angle has a 5 Å endpoint separation and stores 2.5 eV in
-the endpoint spring.
+the endpoint spring. To run the example on a GPU, set `device="cuda"` in
+`Evaluate`. With `MD(device="cuda")`, register just one angle style and put
+all angle types in its four coefficient tables.
 
 ```python
 import molpy
@@ -2640,6 +2702,13 @@ largest radius returned by `pair.cutoff` with the neighbor list.
 
 #### Mie pairs
 
+For a local CUDA run, use `av.Evaluate(device="cuda", units="lj")` in the
+example below or pass the same evaluator to `av.MD(device="cuda", units="lj")`.
+Use one device and a neighbor list covering the largest pair cutoff.
+The typed form requires `atoms.type_id`. The uniform form ignores it.
+For CUDA MD, call `driver.set_thermo(1, keywords=["step", "pe", "press"])` to request the pressure virial
+at every step, including step zero.
+
 Use `PairMieCut(epsilon, sigma, n, m, cutoff)` for a uniform Mie potential.
 The unshifted well has depth `epsilon` in run energy units and crosses zero
 at `sigma` in run length units. Require finite values, `epsilon >= 0`,
@@ -2676,10 +2745,14 @@ atoms.insert("x", np.array([4.0, 5.2]))
 atoms.insert("y", np.array([4.0, 4.0]))
 atoms.insert("z", np.array([4.0, 4.0]))
 frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
 
 pair = av.PairMieCut(
     {(0, 0): [1.2, 0.93, 13.5, 5.25, 2.5], (1, 1): [0.7, 1.1, 10.2, 6.3]},
-    cutoff=3.0, mix="geometric", shift=True,
+    cutoff=3.0, mix="geometric", shift=True, special=(0.25, 0.5, 0.75),
 )
 driver = av.Evaluate(device="cpu", units="lj")
 driver.set_neighbor(NeighborList(pair.cutoff, 0.3))
@@ -2697,10 +2770,68 @@ sixth root of the mean sixth power for those four quantities and multiplies
 the geometric epsilon by 2 σᵢ³ σⱼ³ / (σᵢ⁶ + σⱼ⁶).
 For very different sizes, the rule scales the well depth one factor at a
 time so that underflow of the cubed size ratio cannot erase the interaction.
-Use `special=(s12, s13, s14)` for bonded shell weights, all one by default.
+The three `special` weights apply to atoms separated by one, two or three
+bonds. They default to one. The example uses zero-based atom rows in
+`frame["bonds"]`, so the two sites receive a quarter of the shifted pair
+energy, force and virial. Set a weight to zero to exclude that shell.
+The bonds define connectivity here and contribute no bond energy.
 Local `MD` accepts the same evaluator and requires a neighbor list covering
 `pair.cutoff`, the largest interaction radius. Launcher serialization is
 unsupported.
+
+#### Tabulated bonds
+
+Use `atomiverse.BondTable` (also `atomiverse.potentials.bond.Table`) with
+`Evaluate` or `MD`. Each zero-based bond type selects one row in each
+array. Give at least two strictly increasing nonnegative radii per row,
+with matching energies and signed radial forces. Positive forces push
+atoms apart. All values use run units.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([4.0, 5.5]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 4.0))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0], dtype=np.uint64))
+bonds.insert("atomj", np.array([1], dtype=np.uint64))
+bonds.insert("type_id", np.array([0], dtype=np.uint64))
+frame["bonds"] = bonds
+
+driver = Evaluate(device="cpu", units="metal")
+driver.set_evaluator(av.BondTable(
+    radii=[[1.0, 1.5, 2.0]],
+    energies=[[0.25, 0.0, 0.25]],
+    forces=[[1.0, 0.0, -1.0]],
+    points=101,
+    fp=[(-2.0, -2.0)],
+))
+driver.run(frame)
+print(frame.meta["energy_bond"])  # 0.0 eV at 1.5 Å
+```
+
+The constructor fits separate cubic splines for energy and force and
+samples them at `points` equally spaced radii (at least three). Endpoint
+energy slopes are minus the supplied forces. The optional `fp` gives two
+force slopes per type in energy/length². Omit it or use `None` for a row
+to use the adjacent secants. Both quantities are then interpolated
+linearly and independently, so the force can differ from the negative
+slope of the reported energy.
+
+Use positive minimum-image distances within the sampled range. For
+LAMMPS compatibility, lookup also extrapolates less than one uniform
+grid spacing past either endpoint. Greater excursions, exactly one
+spacing outside, and coincident atoms raise a run error.
 
 #### Morse bonds
 

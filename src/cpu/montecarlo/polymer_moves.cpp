@@ -6,6 +6,7 @@
 #include <numbers>
 #include <optional>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <unordered_map>
 #include <unordered_set>
@@ -189,9 +190,9 @@ bool unwrap_fragment(const Topology& topology, const Box& box, int first,
 }
 
 void write_displacement(
-    Frame& frame, const std::vector<int>& rows,
-    const std::vector<Vec3>& displacements, const std::vector<Vec3>& original,
-    const std::vector<std::array<ImageInt, 3>>& original_images) {
+    Frame& frame, std::span<const int> rows,
+    std::span<const Vec3> displacements, std::span<const Vec3> original,
+    std::span<const std::array<ImageInt, 3>> original_images) {
     const auto xs = frame.span(kAtom_x);
     const auto ys = frame.span(kAtom_y);
     const auto zs = frame.span(kAtom_z);
@@ -441,11 +442,33 @@ void GeneralizedReptationMove::build(const BuildContext& ctx) {
     const ParticleIdentity identity(frame);
     std::optional<int> first;
     int kind = 0;
+    const auto tags = frame.span(kAtom_tag);
+    const auto partners = frame.span(kAtom_angle_atom);
+    const auto types = frame.span(kAtom_angle_type);
+    std::optional<int> angle_type;
+    for (int row = 0; row < frame.nlocal(); ++row)
+        if (angles[row]) {
+            angle_type = types(row, 0);
+            break;
+        }
+    std::vector<bool> visited(frame.nlocal());
     for (int row = 0; row < frame.nlocal(); ++row) {
-        if (angles[row] || dihedrals[row] || impropers[row])
-            throw std::invalid_argument(
-                "GeneralizedReptationMove supports a bond-only force field");
+        if (dihedrals[row] || impropers[row])
+            throw std::invalid_argument("GeneralizedReptationMove does not "
+                                        "support dihedrals or impropers");
         const auto& bonds = topology.neighbors[row];
+        if (angles[row] != (angle_type && bonds.size() == 2))
+            throw std::invalid_argument(
+                "Expected one angle per interior bead and none at endpoints");
+        if (angles[row]) {
+            const auto left = tags[bonds[0].first],
+                       right = tags[bonds[1].first];
+            const auto a = partners(row, 0), b = partners(row, 1);
+            if (types(row, 0) != *angle_type
+                || !((a == left && b == right) || (a == right && b == left)))
+                throw std::invalid_argument(
+                    "Expected uniform angles between bonded neighbors");
+        }
         if (bonds.empty())
             continue;
         if (!first) {
@@ -459,10 +482,36 @@ void GeneralizedReptationMove::build(const BuildContext& ctx) {
                 "GeneralizedReptationMove requires identical beads and bonds "
                 "on unbranched chains");
     }
+    // Every path is reachable from an endpoint. A ring has none.
+    for (int row = 0; row < frame.nlocal(); ++row) {
+        if (topology.neighbors[row].size() != 1 || visited[row])
+            continue;
+        int previous = row;
+        visited[row] = true;
+        int current = topology.neighbors[row].front().first;
+        while (!visited[current]) {
+            visited[current] = true;
+            const auto& edges = topology.neighbors[current];
+            if (edges.size() == 1)
+                break;
+            const int next =
+                edges[edges.front().first == previous ? 1 : 0].first;
+            previous = current;
+            current = next;
+        }
+    }
+    for (int row = 0; row < frame.nlocal(); ++row)
+        if (!visited[row] && !topology.neighbors[row].empty())
+            throw std::invalid_argument(
+                "GeneralizedReptationMove rejects cycles");
     // A linear chain needs at most two owned bonds and six 1-2/1-3/1-4
     // neighbors. Fix the strides before the first transactional snapshot.
     frame.grow_bond_per_atom(2);
+    if (angle_type)
+        frame.grow_angle_per_atom(1);
     frame.grow_maxspecial(6);
+    frame.build_special_list();
+    endpoints_.reserve(frame.nlocal());
 }
 
 void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
@@ -472,62 +521,106 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
     auto& rng = *ctx.runtime.mc.rng;
     auto& frame = ctx.frame;
     auto& txn = *ctx.runtime.mc.proposal;
-    const Topology topology(frame);
-    std::vector<int> endpoints;
+    const auto shell = frame.span(kAtom_nspecial);
+    const auto special = frame.span(kAtom_special);
+    const auto tags = frame.span(kAtom_tag);
+    const auto& index = frame.meta.get(kTagIndex);
+    endpoints_.clear();
     for (int row = 0; row < frame.nlocal(); ++row)
-        if (topology.neighbors[row].size() == 1)
-            endpoints.push_back(row);
-    if (endpoints.size() < 4)
+        if (shell(row, 0) == 1)
+            endpoints_.push_back(row);
+    if (endpoints_.size() < 4)
         return;
-    const auto donor_index = pick(rng, endpoints.size());
-    auto recipient_index = pick(rng, endpoints.size() - 1);
+    const auto donor_index = pick(rng, endpoints_.size());
+    auto recipient_index = pick(rng, endpoints_.size() - 1);
     if (recipient_index >= donor_index)
         ++recipient_index;
-    const int donor = endpoints[donor_index];
-    const int recipient = endpoints[recipient_index];
-    const auto [previous, kind] = topology.neighbors[donor].front();
-    if (topology.neighbors[previous].size() != 2)
-        return; // Keep at least two beads in each chain.
-
+    const int donor = endpoints_[donor_index];
+    const int recipient = endpoints_[recipient_index];
+    const int previous = index.at(special(donor, 0));
+    if (shell(previous, 0) != 2)
+        return; // Removing a bead from a dimer is a null proposal.
     int last = donor;
     int next = previous;
-    while (topology.neighbors[next].size() == 2) {
-        const auto& edges = topology.neighbors[next];
-        const int onward = edges[edges[0].first == last ? 1 : 0].first;
+    while (shell(next, 0) == 2) {
+        const int onward =
+            index.at(special(next, special(next, 0) == tags[last] ? 1 : 0));
         last = next;
         next = onward;
     }
     if (next == recipient)
         return;
 
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    auto point = [&](int row) { return Vec3{x[row], y[row], z[row]}; };
     const Vec3 new_bond = gaussian_vector(rng, bond_sigma_);
     if (!same_image(frame.box, new_bond))
         return;
-    const Vec3 old_bond =
-        mic(frame.box, topology.points[donor] - topology.points[previous]);
+    const Vec3 old_bond = mic(frame.box, point(donor) - point(previous));
     const double log_ratio = 0.5
                              * ((new_bond / bond_sigma_).norm_squared()
                                 - (old_bond / bond_sigma_).norm_squared());
     if (!std::isfinite(log_ratio))
         return;
 
-    // All rows' special-neighbor tables are recomputed for the proposed graph.
-    // Snapshot them with the bonded rows before any mutation. Both directions
-    // have the same number of ordered endpoint choices.
-    txn.begin(Transaction::Verb::Displace, frame, frame.nlocal());
-    for (int row = 0; row < frame.nlocal(); ++row)
-        txn.record_touch(frame, row);
+    // A leaf transfer changes no distance between two other beads.
+    // Each endpoint has at most one neighbor at each depth. Snapshot the
+    // old and new shells of the leaf (disjoint because the chains differ).
+    const int old_size = shell(donor, 2);
+    const int new_size = 1 + shell(recipient, 1);
+    std::array<int, 3> old_rows{}, new_rows{recipient};
+    for (int i = 0; i < old_size; ++i)
+        old_rows[i] = index.at(special(donor, i));
+    for (int i = 1; i < new_size; ++i)
+        new_rows[i] = index.at(special(recipient, i - 1));
+    txn.begin(Transaction::Verb::Displace, frame, 1 + old_size + new_size);
+    txn.record_touch(frame, donor);
+    for (int i = 0; i < old_size; ++i)
+        txn.record_touch(frame, old_rows[i]);
+    for (int i = 0; i < new_size; ++i)
+        txn.record_touch(frame, new_rows[i]);
     txn.log_proposal_ratio = log_ratio;
     txn.connectivity_changed = true;
-    const auto tags = frame.span(kAtom_tag);
     const TagInt donor_tag = tags[donor];
     const TagInt recipient_tag = tags[recipient];
+    const TagInt neighbor_tag = special(recipient, 0);
+
+    // Frame::build_special_list orders each shell by row, not by tag.
+    for (int depth = 0; depth < old_size; ++depth) {
+        const int row = old_rows[depth];
+        int pos = depth ? shell(row, depth - 1) : 0;
+        if (special(row, pos) != donor_tag)
+            ++pos;
+        for (; pos + 1 < shell(row, 2); ++pos)
+            special(row, pos) = special(row, pos + 1);
+        for (int i = depth; i < 3; ++i)
+            --shell(row, i);
+    }
+    for (int depth = 0; depth < new_size; ++depth) {
+        const int row = new_rows[depth];
+        int pos = depth ? shell(row, depth - 1) : 0;
+        if (pos < shell(row, depth) && index.at(special(row, pos)) < donor)
+            ++pos;
+        for (int i = shell(row, 2); i > pos; --i)
+            special(row, i) = special(row, i - 1);
+        special(row, pos) = donor_tag;
+        for (int i = depth; i < 3; ++i)
+            ++shell(row, i);
+        special(donor, depth) = tags[row];
+    }
+    for (int i = 0; i < 3; ++i)
+        shell(donor, i) = std::min(i + 1, new_size);
+
+    int kind = 0;
     auto counts = frame.span(kAtom_num_bond);
     auto partners = frame.span(kAtom_bond_atom);
     auto types = frame.span(kAtom_bond_type);
     auto remove = [&](int owner, TagInt partner) {
         for (int i = 0; i < counts[owner]; ++i) {
             if (partners(owner, i) == partner) {
+                kind = types(owner, i);
                 --counts[owner];
                 partners(owner, i) = partners(owner, counts[owner]);
                 types(owner, i) = types(owner, counts[owner]);
@@ -542,10 +635,16 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
     auto images = frame.span(kAtom_image);
     const auto recipient_image = std::array{
         images(recipient, 0), images(recipient, 1), images(recipient, 2)};
-    write_displacement(frame, {donor}, {new_bond}, {topology.points[recipient]},
-                       {recipient_image});
+    const auto origin = point(recipient);
+    write_displacement(frame, {&donor, 1}, {&new_bond, 1}, {&origin, 1},
+                       {&recipient_image, 1});
     frame.add_bond(donor_tag, recipient_tag, kind);
-    frame.build_special_list();
+    auto angles = frame.span(kAtom_num_angle);
+    if (angles[previous]) {
+        const int type = frame.span(kAtom_angle_type)(previous, 0);
+        angles[previous] = 0;
+        frame.add_angle(donor_tag, recipient_tag, neighbor_tag, type);
+    }
 }
 
 namespace {

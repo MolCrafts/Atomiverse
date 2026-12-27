@@ -449,15 +449,15 @@ void bind_minimizer(nb::module_& m) {
         "matrix's action on the gradient from how the gradient has changed "
         "over the last few steps. The limited-memory variant keeps only the "
         "last `memory` such pairs, then backtracks along the resulting "
-        "direction until the energy has dropped enough (the Armijo "
-        "condition). Fastest of the fixed-cell optimizers near a "
-        "minimum, where that curvature estimate is meaningful.\n\n"
+        "direction. CPU uses strong Wolfe by default. CUDA uses Armijo "
+        "backtracking starting at alpha0 with at most max_ls trials.\n\n"
         "At a stationary starting geometry, roundoff can leave a tiny "
         "force. LBFGS may measure the unchanged geometry twice to obtain "
         "an energy change. ForceConverged applies your tolerances. If the "
         "criterion continues, a nonzero descent direction goes through "
-        "the usual search. An exhausted search stops unconverged with "
-        "lbfgs_line_search_failed.")
+        "the usual search. Exhaustion after retry on CPU returns "
+        "lbfgs_line_search_failed. CUDA restores the origin and raises "
+        "RuntimeError on exhaustion.")
         .def(
             "__init__",
             [](cpu::task::LBFGSParams* p, int memory, double alpha0,

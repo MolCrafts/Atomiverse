@@ -3,6 +3,9 @@
 
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/internal/convergence_check.cuh"
@@ -27,13 +30,39 @@ namespace scf {
 namespace internal {
 namespace {
 
-__global__ void uhf_deshift_virtuals_kernel(prec_t* __restrict__ eig,
-                                            prec_t lambda, int n_occ, int n) {
-    const int i =
-        static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x) + n_occ;
-    if (i < n)
-        eig[i] -= lambda;
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+struct Replay {
+    cudaStream_t body{}, branch{};
+    cudaGraph_t graph{};
+    cudaGraphExec_t exec{};
+    ~Replay() {
+        if (exec)
+            cudaGraphExecDestroy(exec);
+        if (graph)
+            cudaGraphDestroy(graph);
+        if (branch)
+            cudaStreamDestroy(branch);
+        if (body)
+            cudaStreamDestroy(body);
+    }
+};
+
+__global__ void choose_mix(const UhfProgress* state, int variant,
+                           cudaGraphConditionalHandle gate) {
+    cudaGraphSetConditional(gate, state->polish ? variant == 0
+                                                : variant == state->variant);
 }
+
+__global__ void advance_cycle(UhfProgress* state, const int* candidate,
+                              UhfAcceptance criterion, int cap,
+                              cudaGraphConditionalHandle loop) {
+    state->decision = criterion.judge(state->polish, *candidate, state->info);
+    state->advance(*candidate);
+    cudaGraphSetConditional(loop, state->count < cap
+                                      && state->decision.result()
+                                             == Verdict::Continue);
+}
+#endif
 
 void swap_beta(SCFWorkspace& ws, UhfBeta& b) {
     std::swap(ws.H, b.H);
@@ -93,11 +122,7 @@ void free_workspace(SCFWorkspace& ws) {
     cudaFree(ws.d_atom_pos);
     cudaFree(ws.d_V_nuc);
     cudaFree(ws.d_residual);
-    if (ws.h_converged_mapped) {
-        cudaFreeHost(ws.h_converged_mapped);
-        ws.h_converged_mapped = nullptr;
-        ws.d_converged = nullptr;
-    }
+    cudaFree(ws.d_converged);
     cudaFree(ws.d_scalar_scratch);
     cudaFree(ws.d_W);
     cudaFree(ws.d_gradient);
@@ -112,8 +137,7 @@ UhfScfCycle::UhfScfCycle(int n_shells, int n_ao, int n_prim,
                          const int* L_mol, const int* atom_of_mol, int n_alpha,
                          int n_beta, double tol, int max_iter,
                          double level_shift, const int* atomic_numbers,
-                         int natm)
-    : tol_(tol), level_shift_(level_shift) {
+                         int natm) {
     (void)max_iter;
     if (n_alpha < 0 || n_beta < 0) {
         throw std::invalid_argument(
@@ -125,8 +149,10 @@ UhfScfCycle::UhfScfCycle(int n_shells, int n_ao, int n_prim,
             "cuda::scf::UHF: n_shells, n_ao, n_prim must be >= 1");
     }
     eigen_ = std::make_unique<EigenSolver>();
-    diis_alpha_ = std::make_unique<DIISMixer>(8, 1, level_shift_);
-    diis_beta_ = std::make_unique<DIISMixer>(8, 1, level_shift_);
+    diis_alpha_ =
+        std::make_unique<DIISMixer>(UhfProgress::history, 1, level_shift);
+    diis_beta_ =
+        std::make_unique<DIISMixer>(UhfProgress::history, 1, level_shift);
     fock_ = std::make_unique<UHFFockDevice>(n_shells, n_ao, n_prim, alpha_mol,
                                             coeff_mol, L_mol, atom_of_mol,
                                             n_alpha, n_beta);
@@ -150,6 +176,7 @@ void UhfScfCycle::build(void* stream, cuda::Frame& frame, EriPairOrder& order,
     density_->build(ctx, workspace_);
     convergence_->build(ctx, workspace_);
     guess_->build(workspace_, static_cast<cudaStream_t>(stream));
+    ATV_CUDA_CHECK(cuda::device_malloc(&progress_, sizeof(UhfProgress)));
     built_ = true;
 }
 
@@ -161,10 +188,7 @@ void UhfScfCycle::begin(void* stream) {
     auto cu = static_cast<cudaStream_t>(stream);
     workspace_.converged = false;
     workspace_.iteration = 0;
-    polishing_ = false;
-    canonicalized_ = false;
-    if (workspace_.h_converged_mapped)
-        *workspace_.h_converged_mapped = 0;
+    ATV_CUDA_CHECK(cudaMemsetAsync(workspace_.d_converged, 0, sizeof(int), cu));
     const size_t bytes =
         static_cast<size_t>(workspace_.n * workspace_.n) * sizeof(prec_t);
     if (workspace_.P)
@@ -188,20 +212,40 @@ void UhfScfCycle::promote(void* stream, int from, int to) {
 }
 
 void UhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, blas_workspace_};
     fock_->step(ctx, workspace_, beta_);
 }
 
 void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, blas_workspace_};
     auto other = workspace_;
     auto beta_view = beta_;
     swap_beta(other, beta_view);
     if (delta) {
         delta->mix(*diis_alpha_, *diis_beta_, ctx, workspace_, other);
-    } else if (polishing_) {
-        diis_alpha_->canonicalize(ctx, workspace_);
-        diis_beta_->canonicalize(ctx, other);
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+    } else if (mix_branch_) {
+        auto body = static_cast<cudaStream_t>(stream);
+        for (int variant = 0; variant <= UhfProgress::last_variant; ++variant) {
+            graph_capture::splice_conditional(
+                body, static_cast<cudaStream_t>(mix_branch_),
+                cudaGraphCondTypeIf,
+                [&](cudaGraphConditionalHandle gate) {
+                    choose_mix<<<1, 1, 0, body>>>(progress_, variant, gate);
+                },
+                [&](cudaStream_t branch, cudaGraphConditionalHandle) {
+                    SolverContext mix{branch, frame, variant ? variant : step,
+                                      blas_workspace_};
+                    if (variant) {
+                        diis_alpha_->step(mix, workspace_, diis_beta_.get(),
+                                          &other);
+                    } else {
+                        diis_alpha_->canonicalize(mix, workspace_);
+                        diis_beta_->canonicalize(mix, other);
+                    }
+                });
+        }
+#endif
     } else {
         // Both Focks contain J[P_alpha + P_beta]. Extrapolate the pair
         // with one set of weights so they retain the same Coulomb field.
@@ -210,67 +254,139 @@ void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
 }
 
 void UhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
-    auto solve = [&] {
-        if (delta)
-            delta->diagonalize(*eigen_, ctx, workspace_);
-        else
-            eigen_->step(ctx, workspace_);
+    SolverContext ctx{stream, frame, step, blas_workspace_};
+    auto solve = [&](int offset) {
+        auto& ws = workspace_;
+        if (delta) {
+            delta->diagonalize(*eigen_, ctx, ws);
+            return;
+        }
+        const int n = ws.n;
+        auto* status = progress_->info + offset;
+        if (step == 0 || n <= EigenSolver::library_limit) {
+            eigen_->launch(ctx, ws, status);
+            return;
+        }
+
+        // Jacobi needs fewer sweeps in the preceding orbital basis Q.
+        // P_old is dead between the convergence check and density rebuild.
+        auto handle = static_cast<cublasHandle_t>(density_->handle());
+        detail::bind_stream(handle, ctx);
+        auto product = [&](cublasOperation_t op, const double* left,
+                           const double* right, double* out, double scale = 1.,
+                           double accumulate = 0.) {
+            if (cublasDgemm(handle, op, CUBLAS_OP_N, n, n, n, &scale, left, n,
+                            right, n, &accumulate, out, n)
+                != CUBLAS_STATUS_SUCCESS)
+                throw std::runtime_error("CUDA UHF orbital rotation failed");
+        };
+        product(CUBLAS_OP_N, ws.H, ws.C_prime, ws.F_prime);
+        product(CUBLAS_OP_T, ws.C_prime, ws.F_prime, ws.H);
+        eigen_->launch(ctx, ws, status);
+        product(CUBLAS_OP_N, ws.C_prime, ws.C, ws.P_old);
+        // One polar refinement U <- U(3I-U^T U)/2 removes first-order
+        // loss of orthogonality from repeated changes of basis.
+        product(CUBLAS_OP_T, ws.P_old, ws.P_old, ws.F_prime);
+        ATV_CUDA_CHECK(cudaMemcpyAsync(ws.C, ws.P_old, n * n * sizeof(double),
+                                       cudaMemcpyDeviceToDevice,
+                                       static_cast<cudaStream_t>(stream)));
+        product(CUBLAS_OP_N, ws.P_old, ws.F_prime, ws.C, -0.5, 1.5);
     };
-    solve();
+    solve(0);
     BetaGuard guard(workspace_, beta_);
-    solve();
+    solve(2);
 }
 
 void UhfScfCycle::step_density(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, blas_workspace_};
     density_->step(ctx, workspace_, beta_, delta);
 }
 
 void UhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, blas_workspace_};
     convergence_->step_hf(ctx, workspace_, diis_alpha_->error(),
                           diis_beta_->error(), beta_.P, beta_.P_old);
     if (delta)
         delta->check(ctx, workspace_, beta_);
 }
 
-bool UhfScfCycle::poll_converged(void* stream, int step) {
-    cudaStreamSynchronize(static_cast<cudaStream_t>(stream));
-    const bool accepted =
-        workspace_.h_converged_mapped && *workspace_.h_converged_mapped != 0;
-    if (accepted && !polishing_) {
-        polishing_ = true;
-        *workspace_.h_converged_mapped = 0;
-        workspace_.converged = false;
-        return false;
+UhfProgress UhfScfCycle::replay(void* stream,
+                                const std::function<void(void*, int)>& dispatch,
+                                UhfAcceptance criterion, int cap,
+                                double gradient_limit) {
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+    if (cap <= 0)
+        throw std::invalid_argument("CUDA UHF requires positive max_iter");
+    auto cu = static_cast<cudaStream_t>(stream);
+    ATV_CUDA_CHECK(
+        cuda::device_malloc(&blas_workspace_, SolverContext::blas_bytes));
+    Replay capture;
+    ATV_CUDA_CHECK(
+        cudaStreamCreateWithFlags(&capture.body, cudaStreamNonBlocking));
+    ATV_CUDA_CHECK(
+        cudaStreamCreateWithFlags(&capture.branch, cudaStreamNonBlocking));
+    UhfProgress result{};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(progress_, &result, sizeof(result),
+                                   cudaMemcpyHostToDevice, cu));
+    convergence_->reset(stream, gradient_limit);
+    ATV_CUDA_CHECK(
+        cudaStreamBeginCapture(cu, cudaStreamCaptureModeThreadLocal));
+    try {
+        dispatch(cu, 0);
+        graph_capture::splice_conditional(
+            cu, capture.body, cudaGraphCondTypeWhile,
+            [&](cudaGraphConditionalHandle loop) {
+                advance_cycle<<<1, 1, 0, cu>>>(
+                    progress_, workspace_.d_converged, criterion, cap, loop);
+            },
+            [&](cudaStream_t body, cudaGraphConditionalHandle loop) {
+                mix_branch_ = capture.branch;
+                dispatch(body, 1);
+                mix_branch_ = nullptr;
+                advance_cycle<<<1, 1, 0, body>>>(
+                    progress_, workspace_.d_converged, criterion, cap, loop);
+            });
+        ATV_CUDA_CHECK(cudaGetLastError());
+    } catch (...) {
+        mix_branch_ = nullptr;
+        cudaStreamEndCapture(cu, &capture.graph);
+        throw;
     }
-    canonicalized_ = polishing_ && accepted;
-    polishing_ = false;
-    workspace_.converged = accepted;
-    if (workspace_.converged)
-        workspace_.iteration = step;
-    return workspace_.converged;
+    ATV_CUDA_CHECK(cudaStreamEndCapture(cu, &capture.graph));
+    ATV_CUDA_CHECK(cudaGraphInstantiate(&capture.exec, capture.graph, 0));
+    ATV_CUDA_CHECK(cudaGraphLaunch(capture.exec, cu));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&result, progress_, sizeof(result),
+                                   cudaMemcpyDeviceToHost, cu));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(cu));
+    workspace_.iteration = result.count - 1;
+    workspace_.converged = result.decision.result() == Verdict::Converged;
+    return result;
+#else
+    throw std::runtime_error("UHF requires CUDA 12.4 conditional graphs");
+#endif
 }
 
-void UhfScfCycle::finish(void* stream) {
-    auto cu = static_cast<cudaStream_t>(stream);
+double UhfScfCycle::spin_square(void* stream) const {
     auto& ws = workspace_;
-    if (ws.h_converged_mapped)
-        ws.converged = (*ws.h_converged_mapped != 0);
-    if (ws.converged && !canonicalized_ && std::abs(level_shift_) > 1e-4) {
-        auto deshift = [&](prec_t* eig, int n_occ) {
-            if (!eig || n_occ >= ws.n || n_occ <= 0)
-                return;
-            const int n_virt = ws.n - n_occ;
-            uhf_deshift_virtuals_kernel<<<cuda::grid_size(n_virt,
-                                                          cuda::kDefaultBlock),
-                                          cuda::kDefaultBlock, 0, cu>>>(
-                eig, static_cast<prec_t>(level_shift_), n_occ, ws.n);
-        };
-        deshift(ws.eig, ws.n_occ);
-        deshift(beta_.eig, beta_.n_occ);
+    const int a = ws.n_occ, b = beta_.n_occ;
+    const double m = 0.5 * (a - b);
+    double overlap = 0;
+    if (a && b) {
+        // C = X C' and X^T S X = I. The occupied overlap therefore
+        // needs only one contraction in the orthonormal basis.
+        auto handle = static_cast<cublasHandle_t>(density_->handle());
+        const double one = 1, zero = 0;
+        if (cublasSetStream(handle, static_cast<cudaStream_t>(stream))
+                != CUBLAS_STATUS_SUCCESS
+            || cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, a, b, ws.n, &one,
+                           ws.C_prime, ws.n, beta_.C_prime, ws.n, &zero,
+                           ws.F_prime, a)
+                   != CUBLAS_STATUS_SUCCESS
+            || cublasDdot(handle, a * b, ws.F_prime, 1, ws.F_prime, 1, &overlap)
+                   != CUBLAS_STATUS_SUCCESS)
+            throw std::runtime_error("CUDA UHF occupied overlap failed");
     }
+    return m * m + 0.5 * (a + b) - overlap;
 }
 
 void UhfScfCycle::destroy(void* stream, cuda::Frame& frame) {
@@ -289,6 +405,10 @@ void UhfScfCycle::destroy(void* stream, cuda::Frame& frame) {
         fock_->destroy(ctx, workspace_);
     if (convergence_)
         convergence_->destroy(ctx, workspace_);
+    cudaFree(blas_workspace_);
+    blas_workspace_ = nullptr;
+    cudaFree(progress_);
+    progress_ = nullptr;
     free_beta(beta_);
     free_workspace(workspace_);
     built_ = false;

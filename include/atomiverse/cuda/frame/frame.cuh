@@ -102,10 +102,12 @@ struct ForceFault {
     static constexpr unsigned kSoftOverlap = 256u;
     /// A molecular self-consistent charge evaluation failed.
     static constexpr unsigned kScc = 512u;
+    /// NDDO pair derivatives or orbital response failed.
+    static constexpr unsigned kNddoForce = 1024u;
     static constexpr unsigned kFeneExpandInvalid =
-        1024u; ///< Invalid type or geometry.
+        2048u; ///< Invalid type or geometry.
     static constexpr unsigned kFeneExpandStretch =
-        2048u;           ///< |r - delta| >= 2 R0.
+        4096u;           ///< |r - delta| >= 2 R0.
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.

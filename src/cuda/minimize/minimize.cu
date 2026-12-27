@@ -294,7 +294,10 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             DispatchGuard guard{*this};
             BigInt s = 0;
             while (s < max_iter) {
-                const auto count = batch.next_chunk(max_iter - s);
+                // Ramp from one iteration to a full trace block. Early
+                // convergence then leaves few predicated trials in flight.
+                const auto count =
+                    batch.next_chunk(std::min(s + 1, max_iter - s));
                 if (!count)
                     break;
                 const auto end = s + count;

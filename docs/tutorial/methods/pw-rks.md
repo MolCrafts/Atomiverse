@@ -184,6 +184,50 @@ ATV wall ≈ 7–8 s (informative), inside the ≤ 60 s budget; `perf_exempt`.
 
 Energy only; forces / stress / GGA are the other sections.
 
+## BLYP free energy and analytic stress
+
+Select `xc="BLYP"` for Becke 88 exchange and Lee–Yang–Parr correlation.
+Leave `qe_pw92` off because LYP has no PW92 term. This displaced silicon
+pair uses the same GTH-PBE pseudopotential as its PBE control so that
+only the functional changes.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, GthPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(6.0)
+atoms = molpy.Block()
+for axis, end in zip("xyz", [3.8, 3.2, 3.0]):
+    atoms.insert(axis, np.array([2.0, end]))
+atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.0855))
+frame["atoms"] = atoms
+
+pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")],
+        ecut_ry=12.0, k_mesh=1, xc="BLYP")
+pw.fft_grid = (40, 40, 40)
+pw.smearing = "fermi_dirac"
+pw.degauss = 0.02  # Ry
+pw.extra_bands = 2
+pw.mix_beta = 0.2
+pw.max_iter = 200
+pw.tol = 1e-9
+result = pw.run(frame)
+if not result.converged:
+    raise RuntimeError("PW did not converge")
+print(result.energy_ha, pw.forces(frame), pw.stress(frame))
+```
+
+The output gives the free energy in Ha, forces in eV/Å and stress in
+eV/Å³ ordered xx, yy, zz, xy, xz, yz. Positive diagonal entries indicate
+compression. BLYP uses analytic stress for Fermi–Dirac occupations only.
+For a collinear spin calculation set `pw.spin_polarized = True` and choose
+`pw.multiplicity` before the run. This seeds the spin imbalance while the
+two channels share one chemical potential.
+
 ## pw-pbe-gga-si — True PBE GGA on bulk Si (energy + symmetry forces) {#pw-pbe-gga-si}
 
 ### Summary

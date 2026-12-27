@@ -345,7 +345,16 @@ def test_cpu_casscf_keeps_reference_alive_and_recomputes_geometry():
     method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), ncas=2, nelecas=2)
     gc.collect()
     first = method.run(h2_frame())
+    density = first.density
     second = method.run(h2_frame(1.1))
+    assert density.shape == (2, 2)
+    np.testing.assert_allclose(density, density.T, atol=1e-14, rtol=0)
+    np.testing.assert_array_equal(density, first.density)
+    assert not np.allclose(density, second.density)
+    density.fill(0)
+    assert first.density[0, 0] > 0
+    with pytest.raises(AttributeError):
+        first.density = density
     assert isinstance(first, scf.CASSCFResult)
     assert first.converged and first.iterations == 1
     assert (first.ncore, first.ncas, first.nelecas) == (0, 2, 2)
@@ -362,6 +371,8 @@ def test_cpu_casscf_writes_optimized_total_in_frame_units(style, ev_factor):
     rhf = scf.RHF("STO-3G", tol=1e-12)
     result = scf.CASSCF(rhf, 2, 2).run(frame)
     assert result.converged and result.iterations >= 2
+    assert result.density.shape == (7, 7)
+    np.testing.assert_allclose(result.density, result.density.T, atol=1e-14, rtol=0)
     assert (result.ncore, result.ncas, result.nelecas) == (4, 2, 2)
     assert result.e_corr < 0
     assert result.e_casscf == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
@@ -949,6 +960,35 @@ def test_cuda_hf_run_preserves_forces_and_explicit_force_array_is_owned(name, ar
     np.testing.assert_array_equal(forces, saved)
     assert not method.last_force_on_device()
     assert frame.meta["energy"] == pytest.approx(method.energy() * 27.211386245988, abs=1e-8)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_uhf_polish_matches_cpu_and_budget_is_exact():
+    frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    # Rotate the bond so all six components have a nonzero relative scale.
+    for axis, direction in zip("xyz", (1, 2, 2), strict=True):
+        frame["atoms"][axis][1] = 1.2075 * direction / 3
+    cpu = scf.UHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    cpu.init_guess = "minao"
+    cpu.damping = 0.0
+    cpu.diis_space = 8
+    cpu.diis_start_cycle = 1
+    cpu.conv_tol_grad = 1e-8
+    reference = np.asarray(cpu.forces(frame))
+    gpu = scf.CudaUHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    gpu.conv_tol_grad = cpu.conv_tol_grad
+    forces = np.asarray(gpu.forces(frame))
+    assert gpu.converged() and cpu.converged()
+    assert gpu.energy() == pytest.approx(cpu.energy(), rel=1e-9, abs=0)
+    assert gpu.spin_square() == pytest.approx(cpu.spin_square(), rel=1e-9, abs=0)
+    np.testing.assert_allclose(forces, reference, rtol=1e-9, atol=0)
+    short = scf.CudaUHF("STO-3G", 9, 7, tol=1e-12, max_iter=gpu.iterations() - 1)
+    short.conv_tol_grad = gpu.conv_tol_grad
+    with pytest.raises(RuntimeError, match="did not converge"):
+        short.run(frame)
+    assert short.iterations() == short.max_iter and not short.converged()
+    with pytest.raises(RuntimeError, match="standalone"):
+        short.spin_square()
 
 
 @pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")

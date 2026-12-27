@@ -598,3 +598,47 @@ has modulus ≤1.101/√0.789. The endpoint gradient formula bounds the
 center gradient component by twice the endpoint bound, less than 5.6.
 Consequently |Fᵢ| ≤5k on the disk. Cauchy's estimate bounds the third
 force derivative by 3!·5k/0.2³, giving the implemented remainder.
+
+### Supplied Cartesian matrices on both devices
+
+From the repository root with a CUDA-enabled Python extension, capture the
+public results and compare them offline. Each record contains the supplied
+matrix as returned, the spectrum, modes, counts and thermal fields.
+
+```sh
+V=regressions/response/vibrations
+python "$V/check_cartesian.py" cpu > cpu.jsonl
+python "$V/check_cartesian.py" cuda > cuda.jsonl
+python "$V/check_cartesian.py" cpu.jsonl cuda.jsonl
+```
+
+The inputs and pins are the exact Cartesian and general FD decks above.
+OpenMM Reference 8.6.1.dev-b399af4 prints forces for each signed step.
+For the general deck, form columns D(s) = [F(−s) − F(s)]/(2s). Symmetrize
+[4D(h/4) − D(h/2)]/3 at h = 0.001 Å. This is the actual input to PySCF
+2.15.1 `pyscf.hessian.thermo.harmonic_analysis` in
+`tools/openmm_oracle/pin_fd_hessian.py`. Keep the independent analytic
+curvature check separate. For OH use the printed block in `fd_hessian.json`.
+PySCF gives 1071.0191705422592 cm⁻¹ and the CODATA 2014 spring formula
+gives 1071.0191711771558 cm⁻¹. The constants differ.
+
+With Q = [rigid, U], the trailing block of Qᵀ M⁻¹ᐟ² H M⁻¹ᐟ² Q is the
+projected problem in the internal basis U. Apply QR reflectors to both
+sides and then to the zero-padded eigenvectors to recover UV. This costs
+O(N²) outside the O(N³) dense eigensolve and uses O(N²) storage. It avoids
+diagonalizing a separate projector. For soft modes as defined above, one
+Jacobi sweep also resolves mixing between mutual nearest neighbours in
+the ordered spectrum (ties go left). Evaluate the two diagonal and one
+cross curvature in the lifted basis with compensated products and sums,
+then rotate the two columns by the same orthogonal transformation that
+diagonalizes this 2 by 2 block. This adds O(N²) work per pair. For the
+angle-only pin, two modes lie within roundoff of zero, so the external
+comparison uses their joint projector and the archived signed intervals.
+
+Check both atom orders after undoing the permutation. Apply the preceding
+spring and general bounds, including the mass Gram and projected residual
+checks. Require exact input recovery, counts, flags and zero thermal fields.
+For FP64 CUDA against CPU require 1e−9 relative agreement with no absolute
+floor for each signed frequency and spectral norm below 1e−9 for each
+projector difference. Column signs and rotations within a degenerate
+subspace carry no physical information.

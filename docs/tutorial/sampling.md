@@ -27,7 +27,7 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 ## Practice pointers
 
 - `cpu::mc::MC` runs single-rank equilibrium sampling with `set_nvt`,
-  `set_npt` or `set_gcmc` and a mover. `cpu::mc::KMC` inherits
+  `set_npt`, `set_gcmc` or a custom `set_outcome` policy and a mover. `cpu::mc::KMC` inherits
   the run lifecycle and uses `set_event` and `set_solver` for continuous-time sampling.
 - Bias: `DistanceCV` / `AngleCV` / `DihedralCV` + `HarmonicBias` or
   `Metadynamics` / `Metadynamics1D`.
@@ -215,6 +215,68 @@ A rejected translation increments attempts and restores the coordinates
 and periodic images. To measure forces and virial, use Evaluate on a
 copy of the resolved state. MC requests energy only.
 
+## Estimate a density of states with Wang–Landau
+
+A charged atom can occupy one site at 1 eV and two sites at 2 eV in
+this uniform field. Swap sites at fixed volume and population to estimate
+the relative number of configurations at each energy.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+for key, values in dict(
+    x=[1, 2, 2], y=[1, 1, 2], z=[1, 1, 1], charge=[1, 0, 0], mass=[1, 1, 1]
+).items():
+    atoms.insert(key, np.array(values, dtype=float))
+for key in ("ix", "iy", "iz"):
+    atoms.insert(key, np.zeros(3, dtype=np.int32))
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+frame["atoms"] = atoms
+mc = av.MC(seed=42, units="metal")
+mc.set_wang_landau(0.5, 2.5, 2, min_log_growth=1)
+mc.set_mover(av.AtomIdentityExchangeMove(pairs=[(1, 2), (1, 3), (2, 3)]))
+mc.set_evaluator(av.FixEfield(-1.0, 0.0, 0.0))
+mc.run(frame, 0)
+mc.run(frame, 200000)
+if mc.wang_landau_complete:
+    low, high = mc.wang_landau_log_dos
+    print(np.exp(high - low))  # about 2
+else:
+    print(mc.wang_landau_histogram)
+```
+
+Choose a window in the run's energy units. The lower edge is included,
+the upper edge excluded, and each internal edge belongs to the higher bin.
+Every bin must be reachable. In C++, install
+`mc.set_outcome(ATV::cpu::mc::WangLandau{0.5, 2.5, 2, 1, 0x1p-16, 0.8, 100, 1})`
+and read `mc.wang_landau().log_dos()`.
+
+The initial evaluation seeds the current bin without counting a visit.
+Each trial adds the log factor to the occupied bin, including after a
+rejection. Out-of-window moves roll back. The acceptance ratio uses the
+inverse density estimate and the mover's reverse-to-forward proposal
+ratio. No temperature is required.
+
+By default, the log factor starts at 1. Every 100 trials, the policy
+halves it and clears the histogram if every bin has at least 80% of the
+mean visits and has been visited. Short stages can freeze an inaccurate
+estimate. Here `min_log_growth=1` also requires the mean visits times
+the current log factor to reach one before refinement. Its default of
+zero selects the flatness check alone.
+
+At or below the terminal log factor (default 2⁻¹⁶), adaptation ends.
+Sampling continues with fixed weights and a cleared histogram. Repeated
+`run` calls continue the chain. Use a new MC instance to restart.
+The Python properties `wang_landau_current_bin` (zero-based),
+`wang_landau_refinements` and `wang_landau_log_factor` track progress.
+The histogram and log density properties return independent copies.
+
 ## Mixing polymer moves
 
 Pass one `MoveSelector` to `set_mover`. Each `add(mover, weight)` gives a
@@ -253,7 +315,7 @@ selection. The ensemble temperature controls the final Metropolis test.
 | `ExtendedCBMCMove` | First and last tags fixed. Regrow the flexible interior using conditional Gaussian draws. |
 | `ConRotMove` | Eight consecutive tags with a branch-free moving interior. Change one driver torsion, solve five dependent torsions, and hold the two tags at each end fixed. |
 | `ParallelRotationMove` | Six consecutive tags. Change one driver torsion and solve three dependent torsions. Translate the outgoing tail while preserving its orientation. |
-| `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Use it for a bond-only model that permits chain lengths to fluctuate. |
+| `GeneralizedReptationMove` | Transfer an end bead between linear homopolymers with identical bead and bond parameters. Allow chain lengths to fluctuate with or without uniform bending angles. |
 | `AtomIdentityExchangeMove` | Swap the sites of two unbonded atoms or two equivalent terminal atoms at fixed composition. |
 | `VolumeMove` | Isotropic box rescaling for NPT. Use Cartesian particles with compatible molecular geometry. |
 
@@ -332,6 +394,57 @@ bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
 specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
+
+### Transfer an end bead with bending angles
+
+Supply one angle at every interior bead or omit angles entirely. Each angle
+joins the two bonded neighbors with the center in `atomj`. Use one bond
+type, one angle type and uniform annotations within each block. Branches,
+rings, dihedrals and impropers are unsupported. Unbonded spectators stay
+outside the chain selection. The example starts with a trimer and a dimer.
+Connectivity columns refer to rows even when tags are sparse.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+xyz = np.array([[29.8, 5, 6], [0.7, 5, 6], [1.4, 6, 6],
+                [8, 29.7, 6], [9, 29.4, 6]])
+for key, values in zip("xyz", xyz.T):
+    atoms.insert(key, values.copy())
+atoms.insert("mass", np.ones(5))
+atoms.insert("tag", np.array([41, 17, 81, 6, 53], dtype=np.int32))
+frame["atoms"] = atoms
+for name, keys, rows in [
+    ("bonds", "ij", [(0, 1), (1, 2), (3, 4)]),
+    ("angles", "ijk", [(0, 1, 2)]),
+]:
+    block = molpy.Block()
+    for key, values in zip(keys, np.array(rows, dtype=np.uint32).T):
+        block.insert("atom" + key, values.copy())
+    block.insert("type_id", np.zeros(len(rows), dtype=np.uint32))
+    frame[name] = block
+
+mc = av.MC(1.0, 191)
+mc.set_evaluator(av.BondHarmonic([0.5], [0.8]))
+mc.set_evaluator(av.AngleHarmonic([0.4], [2.1]))
+mc.set_mover(av.GeneralizedReptationMove(bond_sigma=1.0))
+mc.run(frame, 100)
+print(mc.accepts(), mc.current_energy(), frame["angles"]["atomj"])
+```
+
+The mover draws two distinct endpoints uniformly. Same-chain pairs,
+dimer donors and vectors outside the minimum image count as rejections.
+With old bond vector $u$ and new Cartesian Gaussian vector $v$ of
+per-axis width $\sigma$, the log acceptance exponent is
+$(|v|^2-|u|^2)/(2\sigma^2)-\beta\Delta U$. Bending enters through
+the energy change. An accepted transfer changes both connectivity blocks
+and preserves atom tags.
 
 ### Try a local closure move
 
