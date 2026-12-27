@@ -610,12 +610,14 @@ double DistanceConstraints::project_sweep_(int begin, int end, bool coupled,
 void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
                                            bool drift) {
     cpu::Frame& f = ctx.frame;
-    auto x = f.span(kAtom_x);
-    auto y = f.span(kAtom_y);
-    auto z = f.span(kAtom_z);
-    auto vx = f.span(kAtom_vx);
-    auto vy = f.span(kAtom_vy);
-    auto vz = f.span(kAtom_vz);
+    // Validate each span once. Projection only updates existing rows, so
+    // the column addresses stay valid across all constraint sweeps.
+    auto* const x = f.span(kAtom_x).data();
+    auto* const y = f.span(kAtom_y).data();
+    auto* const z = f.span(kAtom_z).data();
+    auto* const vx = f.span(kAtom_vx).data();
+    auto* const vy = f.span(kAtom_vy).data();
+    auto* const vz = f.span(kAtom_vz).data();
     const cpu::Box& box = f.box;
     const double inv_dt = 1.0 / dt_;
     const double tol = tol_;
@@ -632,7 +634,7 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
         drift && algorithm_ == Algorithm::Rattle
         && !cpu::multi_rank_dd(ctx.runtime)
         && (ctx.runtime.md.pair_list || ctx.runtime.md.full_pair_list);
-    auto image = f.span(kAtom_image);
+    auto* const image = f.span(kAtom_image).data();
     bool crossed = false;
     double w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0;
     int most_iters = 0;
@@ -652,7 +654,7 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
                         && b >= 0 && b < box.length(1) && d >= 0
                         && d < box.length(2))
                         continue;
-                    box.wrap_into(a, b, d, image.data() + 3 * i);
+                    box.wrap_into(a, b, d, image + 3 * i);
                     crossed |= a != x[i] || b != y[i] || d != z[i];
                     x[i] = a;
                     y[i] = b;
@@ -740,12 +742,12 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
 
 void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
     cpu::Frame& f = ctx.frame;
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
-    auto vx = f.span(kAtom_vx);
-    auto vy = f.span(kAtom_vy);
-    auto vz = f.span(kAtom_vz);
+    const auto* const x = f.span(kAtom_x).data();
+    const auto* const y = f.span(kAtom_y).data();
+    const auto* const z = f.span(kAtom_z).data();
+    auto* const vx = f.span(kAtom_vx).data();
+    auto* const vy = f.span(kAtom_vy).data();
+    auto* const vz = f.span(kAtom_vz).data();
     const cpu::Box& box = f.box;
     const double tol = tol_;
     const int max_iter = max_iter_;
