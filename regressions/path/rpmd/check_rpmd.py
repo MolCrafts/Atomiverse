@@ -114,7 +114,8 @@ def analytic():
         wave = np.cos(phase) * u + np.sin(phase) * a
 
         def state(time):
-            q = v = 0.0
+            q = np.zeros_like(wave)
+            v = np.zeros_like(wave)
             for x, y, link in ((a, u, 0.0), (wave, 0.3 * wave, 2 * np.sin(np.pi / p))):
                 w = np.sqrt((link * p * 2 * np.pi * 0.7) ** 2 + trap / m)
                 q += x * np.cos(w * time) + y * time * np.sinc(w * time / np.pi)
