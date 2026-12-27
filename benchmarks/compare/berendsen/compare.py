@@ -1,5 +1,6 @@
 """Alternate public MD and LAMMPS on a common equilibrated LJ liquid."""
 
+import argparse
 import json
 import os
 from time import perf_counter
@@ -7,7 +8,6 @@ from time import perf_counter
 import atomiverse as av
 import molpy
 import numpy as np
-from lammps import lammps
 
 ARGS = ["-log", "none", "-screen", "none"]
 PAIR = """
@@ -28,6 +28,8 @@ BULK = 50.0
 
 
 def liquid():
+    from lammps import lammps
+
     with lammps(cmdargs=ARGS) as sim:
         assert sim.version() == 20250722 and sim.extract_setting("world_size") == 1
         sim.commands_string(f"""
@@ -51,6 +53,8 @@ run 500 post no
 
 
 def reference(lengths, x, v):
+    from lammps import lammps
+
     with lammps(cmdargs=ARGS) as sim:
         sim.commands_string(f"""units lj
 region cell block 0 {lengths[0]} 0 {lengths[1]} 0 {lengths[2]} units box
@@ -71,7 +75,7 @@ run {WARM} post no
         return perf_counter() - start, sim.get_thermo("vol")
 
 
-def cpu(lengths, x, v):
+def measure(lengths, x, v, device):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.from_lengths_tilts(lengths, [0.0] * 3)
@@ -83,7 +87,7 @@ def cpu(lengths, x, v):
         atoms.insert(axis, pos.copy())
         atoms.insert("v" + axis, vel.copy())
     frame["atoms"] = atoms
-    sim = av.MD(device="cpu", units="lj")
+    sim = av.MD(device=device, units="lj")
     sim.set_neighbor(av.NeighborList(2.5, 0.3))
     sim.set_evaluator(av.PairLJCut(1, 1, 2.5, energy_shift=True))
     sim.set_integrator(av.VelocityVerlet(DT))
@@ -96,10 +100,36 @@ def cpu(lengths, x, v):
 
 if __name__ == "__main__":
     assert os.environ["OMP_NUM_THREADS"] == "1"
-    state = liquid()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    files = parser.add_mutually_exclusive_group()
+    files.add_argument("--save", help="save the melt and LAMMPS volume to an NPZ file")
+    files.add_argument("--load", help="reuse a saved melt without LAMMPS")
+    parser.add_argument(
+        "--profile",
+        action="store_true",
+        help="run just the selected device once on a saved melt",
+    )
+    args = parser.parse_args()
+    if args.profile and not args.load:
+        parser.error("--profile requires --load")
+    if args.load:
+        with np.load(args.load) as data:
+            state = data["lengths"].tolist(), data["x"], data["v"]
+            oracle_volume = float(data["volume"])
+    else:
+        state = liquid()
+    counterpart = "cpu" if args.load else "lammps"
+    if args.load and args.device == "cpu" and not args.profile:
+        parser.error("use --device cuda for paired runs on a saved melt")
     settings = dict(
         atoms=len(state[1]),
         threads=1,
+        device=args.device,
+        counterpart=None if args.profile else counterpart,
+        cutoff=2.5,
+        skin=0.3,
+        shift=True,
         warmup=WARM,
         steps=STEPS,
         dt=DT,
@@ -110,27 +140,29 @@ if __name__ == "__main__":
         lammps=20250722,
     )
     print(json.dumps(dict(**settings, load_before=os.getloadavg())), flush=True)
-    times = []
-    for _ in range(5):
-        t_s, volume = cpu(*state)
-        t_oracle_s, oracle_volume = reference(*state)
-        print(
-            json.dumps(
-                dict(
-                    **settings,
-                    t_s=t_s,
-                    t_oracle_s=t_oracle_s,
-                    volume=volume,
-                    oracle_volume=oracle_volume,
-                )
-            ),
-            flush=True,
-        )
+    samples, times = [], []
+    for _ in range(1 if args.profile else 5):
+        t_s, volume = measure(*state, args.device)
+        record = dict(**settings, t_s=t_s, volume=volume)
+        if not args.profile:
+            if args.load:
+                other_s, other_volume = measure(*state, "cpu")
+            else:
+                other_s, other_volume = reference(*state)
+                oracle_volume = other_volume
+            record["t_cpu_s" if args.load else "t_oracle_s"] = other_s
+            record["counterpart_volume"] = other_volume
+            times.append(other_s)
+        print(json.dumps(dict(**record, oracle_volume=oracle_volume)), flush=True)
         np.testing.assert_allclose(volume, oracle_volume, rtol=1e-8, atol=0)
-        times.append((t_s, t_oracle_s))
-    best, oracle = np.min(times, axis=0)
-    print(
-        json.dumps(
-            dict(**settings, load_after=os.getloadavg(), t_s=best, t_oracle_s=oracle)
+        if not args.profile:
+            np.testing.assert_allclose(volume, other_volume, rtol=1e-8, atol=0)
+        samples.append(t_s)
+    if args.save:
+        np.savez(
+            args.save, lengths=state[0], x=state[1], v=state[2], volume=oracle_volume
         )
-    )
+    best = dict(**settings, load_after=os.getloadavg(), t_s=min(samples))
+    if times:
+        best["t_cpu_s" if args.load else "t_oracle_s"] = min(times)
+    print(json.dumps(best), flush=True)

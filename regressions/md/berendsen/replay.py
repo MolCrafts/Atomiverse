@@ -1,5 +1,6 @@
 """Check split and continuous MD calls against the archived LAMMPS histories."""
 
+import argparse
 import json
 from itertools import groupby
 from pathlib import Path
@@ -14,7 +15,7 @@ def lengths(row):
     return np.subtract(row["hi"], row["lo"])
 
 
-def replay(history, chunks, modulus_scale=1):
+def replay(history, chunks, device="cpu", modulus_scale=1):
     initial = history[0]
     style, dt = initial["style"], initial["dt"]
     # Match kinetic energy per squared speed and pressure per virial density.
@@ -31,7 +32,7 @@ def replay(history, chunks, modulus_scale=1):
         for axis, column in zip("xyz", np.reshape(initial[field], (-1, 3)).T):
             atoms.insert(prefix + axis, column.copy())
     frame["atoms"] = atoms
-    sim = av.MD(device="cpu", units=style)
+    sim = av.MD(device=device, units=style)
     sim.set_integrator(av.VelocityVerlet(dt))
     sim.set_neighbor(av.NeighborList(2.5, 0.3))
     sim.set_evaluator(av.PairLJCut(1, 1, 2.5, energy_shift=True))
@@ -43,6 +44,7 @@ def replay(history, chunks, modulus_scale=1):
             initial["bulk"] * pressure_ratio * modulus_scale,
         )
     )
+    observations = {}
     step = 0
     for count in chunks:
         sim.run(frame, count)
@@ -67,6 +69,17 @@ def replay(history, chunks, modulus_scale=1):
                 expected = expected - row["lo"]
             values = np.column_stack([atoms[prefix + axis] for axis in "xyz"])
             checks[field] = (values[order], expected)
+        observation = {
+            key: np.array(value, copy=True) for key, (value, _) in checks.items()
+        }
+        for key in ("stress", "stress_kinetic"):
+            observation[key] = np.array(frame.meta[key], copy=True)
+        for key, value in observation.items():
+            if not np.isfinite(value).all():
+                raise AssertionError(
+                    f"{device} {row['case']} step {step} nonfinite {key}"
+                )
+        observations[step] = observation
         for key, (value, expected) in checks.items():
             np.testing.assert_allclose(
                 value,
@@ -84,25 +97,67 @@ def replay(history, chunks, modulus_scale=1):
         if row["case"] == "stationary":
             np.testing.assert_array_equal(actual, lengths(initial))
             np.testing.assert_array_equal(checks["x"][0].ravel(), initial["x"])
+    return observations
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    args = parser.parse_args()
     rows = Path(__file__).with_name("lammps.jsonl").read_text().splitlines()
     cases = {
         name: list(group)
         for name, group in groupby(map(json.loads, rows), itemgetter("case"))
     }
     assert set(cases) == {"expand", "contract", "metal", "stationary"}
-    for case, history in cases.items():
-        assert [row["step"] for row in history] == list(range(9))
-        for chunks in ([0] + [1] * 8, [2, 1, 5], [8]):
-            replay(history, chunks)
-        print(case, "matched LAMMPS 20250722")
-    try:
-        replay(cases["contract"], [1], modulus_scale=2)
-    except AssertionError as error:
-        if "contract step 1 lengths" not in str(error):
-            raise
-        print("Doubled modulus rejected at step 1")
-    else:
-        raise AssertionError("Doubled modulus unexpectedly matched")
+    results = {}
+    for device in dict.fromkeys(("cpu", args.device)):
+        for case, history in cases.items():
+            assert [row["step"] for row in history] == list(range(9))
+            assert all(row["version"] == 20250722 for row in history)
+            for partition, chunks in (
+                ("steps", [0] + [1] * 8),
+                ("split", [2, 1, 5]),
+                ("whole", [8]),
+            ):
+                observed = replay(history, chunks, device)
+                results[device, case, partition] = observed
+                for step, values in observed.items():
+                    print(
+                        json.dumps(
+                            dict(
+                                case=case,
+                                step=step,
+                                partition=partition,
+                                device=device,
+                                ids=history[step]["ids"],
+                                **{k: v.tolist() for k, v in values.items()},
+                            ),
+                            allow_nan=False,
+                        ),
+                        flush=True,
+                    )
+                    references = []
+                    if device == "cuda":
+                        references.append(("cpu", partition))
+                    if partition != "steps":
+                        references.append((device, "steps"))
+                    for backend, run in references:
+                        expected = results[backend, case, run][step]
+                        for key, value in values.items():
+                            np.testing.assert_allclose(
+                                value,
+                                expected[key],
+                                rtol=1e-9,
+                                atol=0,
+                                equal_nan=False,
+                                err_msg=f"{device} {case} {partition} step {step} {key} vs {backend} {run}",
+                            )
+        try:
+            replay(cases["contract"], [1], device, modulus_scale=2)
+        except AssertionError as error:
+            if "contract step 1 lengths" not in str(error):
+                raise
+            print(json.dumps(dict(device=device, doubled_modulus_rejected=True)))
+        else:
+            raise AssertionError("Doubled modulus unexpectedly matched")
