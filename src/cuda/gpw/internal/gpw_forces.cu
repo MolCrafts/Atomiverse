@@ -6,10 +6,9 @@
 /// terms (Quickstep GPW forces).
 #include "atomiverse/cpu/gpw/internal/local_pp.h"
 #include "atomiverse/cuda/device/allocation.cuh"
-#include "atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
-#include "scatter_sum.cuh"
 
+#include "compact_grid.cuh"
 #include <cmath>
 
 namespace ATV {
@@ -285,57 +284,6 @@ void validate_compact_grid(const cpu::gpw::CompactBasisGrid& grid, int nfunc) {
             throw std::invalid_argument("GPW basis function out of range");
 }
 
-// Share a screened point across a warp as in the spin contraction.
-// Density lanes own rows, projection lanes own adjacent column indices.
-constexpr int grid_warps = kBlock / 32;
-__global__ void compact_density_kernel(DeviceCbgView cbg, int nb,
-                                       const double* P, double* rho) {
-    const int a = blockIdx.x * grid_warps + threadIdx.y;
-    if (a >= cbg.n_active)
-        return;
-    const auto start = cbg.off[a], end = cbg.off[a + 1];
-    double total = 0;
-    for (auto i = start + threadIdx.x; i < end; i += 32) {
-        const int u = cbg.fu[i];
-        const double value = cbg.fv[i];
-        const double* row = P + static_cast<std::size_t>(u) * nb;
-        total += value * value * row[u];
-        double upper = 0;
-        for (auto j = i + 1; j < end; ++j)
-            upper += row[cbg.fu[j]] * cbg.fv[j];
-        total += 2 * value * upper;
-    }
-    using Reduce = cub::WarpReduce<double, 32>;
-    __shared__ Reduce::TempStorage scratch[grid_warps];
-    total = Reduce(scratch[threadIdx.y]).Sum(total);
-    if (threadIdx.x == 0)
-        rho[cbg.gidx[a]] = total;
-}
-// Scatter one screened outer product per active grid point. Accumulate
-// one triangle so both projections see exactly the same symmetric matrix.
-__global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
-                                         double weight, const double* veff,
-                                         ScatterSum V) {
-    const int a = blockIdx.x * grid_warps + threadIdx.y;
-    if (a >= cbg.n_active)
-        return;
-    const double vw = weight * veff[cbg.gidx[a]];
-    const auto end = cbg.off[a + 1];
-    for (auto i = cbg.off[a]; i < end; ++i) {
-        const double vi = vw * cbg.fv[i];
-        for (auto j = i + threadIdx.x; j < end; j += 32) {
-            const int u = cbg.fu[i], v = cbg.fu[j];
-            V.add(min(u, v) + nb * max(u, v), vi * cbg.fv[j]);
-        }
-    }
-}
-
-__global__ void complete_symmetric_kernel(int nb, double* V) {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < nb * nb && i % nb > i / nb)
-        V[i] = V[(i % nb) * nb + i / nb];
-}
-
 // Independent immutable entries stream through contiguous memory. Each thread
 // contracts one entry with device P/W; each force lane keeps its fractional carry.
 // Grid stride covers long sparse lists with fixed launch dimensions and tails.
@@ -515,8 +463,8 @@ void GpwForceWorkspace::collocate(const double* P) {
                                 state.stream),
                 "initialize compact density");
     if (state.cbg.n_active) {
-        compact_density_kernel<<<(state.cbg.n_active - 1) / grid_warps + 1,
-                                 dim3(32, grid_warps), 0, state.stream>>>(
+        compact_density_kernel<<<(state.cbg.n_active - 1) / compact_warps + 1,
+                                 dim3(32, compact_warps), 0, state.stream>>>(
             state.cbg, state.nb, P, state.rho);
         force_check(cudaGetLastError(), "resident compact density contraction");
     }
@@ -536,8 +484,8 @@ void GpwForceWorkspace::integrate(const double* veff, double* V) const {
     force_check(cudaMemsetAsync(state.fraction, 0, nn * sizeof(*state.fraction),
                                 state.stream),
                 "zero compact potential residuals");
-    compact_potential_kernel<<<(state.cbg.n_active - 1) / grid_warps + 1,
-                               dim3(32, grid_warps), 0, state.stream>>>(
+    compact_potential_kernel<<<(state.cbg.n_active - 1) / compact_warps + 1,
+                               dim3(32, compact_warps), 0, state.stream>>>(
         state.cbg, state.nb, state.weight, veff, sum);
     force_check(cudaGetLastError(), "compact potential projection");
     finish_scatter<<<(nn + kBlock - 1) / kBlock, kBlock, 0, state.stream>>>(sum,

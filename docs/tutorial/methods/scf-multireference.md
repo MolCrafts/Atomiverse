@@ -96,6 +96,7 @@ method = scf.CASSCF(rhf, ncas=2, nelecas=2)
 result = method.run(frame)
 print(result.e_casscf, result.e_corr)  # about -74.964277 and -0.001254 Ha
 print(result.ncore, result.iterations, result.converged)
+print(result.density.shape)  # (7, 7) in the original AO basis
 print(frame.meta["energy"])  # optimized total in eV
 ```
 
@@ -108,7 +109,17 @@ until the next successful solve.
 
 The read-only result gives the total including nuclear repulsion
 and its difference from RHF in Hartree. The Frame receives the optimized
-total in its own units. Only energies are available.
+total in its own units. `result.density` returns an independent NumPy copy
+of the spin-summed one-particle density in the original atomic orbital
+(AO) basis. It includes the doubly occupied core. With the AO overlap
+matrix \(S\), `np.trace(result.density @ S)` counts electrons. Match AO
+order and contraction normalization before comparing densities across codes.
+
+The optimizer follows a stationary state from the canonical RHF orbitals.
+When a small rotation reveals negative curvature, a signed orbital update
+can raise the energy to reach that state. Convergence alone does not
+guarantee a global minimum. For an example with two waters, see the
+[CAS(4,4) reference](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/multireference/REFERENCE.md#water-dimer-cas44).
 
 Choose a positive `ncas` and an even, nonnegative `nelecas` that fits
 both the molecule and the active space. The core and active orbitals must
@@ -225,8 +236,9 @@ reliable large-CAS / large-virtual-space predictor.
 
 ### Shared limitations
 
-- **Energy only** on closed-shell RHF; no state averaging (SA-CASSCF), no
-  public 1-/2-RDM export, no analytic gradients/Hessians.
+- **Closed-shell RHF** reference. CASSCF also returns the AO one-particle
+  density. State averaging, two-particle density export and analytic
+  nuclear derivatives are unavailable.
 - **Dense FCI** active-space kernel only — exponential in active size; no
   RAS/GAS or DMRG. For an adaptive product of spin strings in the full
   canonical orbital basis, use `SelectedCI{rhf}.run(frame)`. Its variational
@@ -358,13 +370,16 @@ the generalized Fock is symmetric to tolerance (Roos 1987). State-specific,
 single root. The macro iteration is `cpu::Driver<mc::Phase>` (`rotate →
 casci → gradient → check`); `OrbitalGradientConverged` decides.
 The first step checks for negative core–active curvature even when symmetry
-zeros a gradient component. Later steps use inverse BFGS. An uphill trial
-is retried at half the rotation and counts against `max_macro`. Different
-starting orbitals can lead to different stationary states.
+zeros a gradient component. Inverse BFGS retries uphill trials at half
+the rotation. Every trial counts against `max_macro`. When a rotation
+of norm at most 0.02 rad resolves negative curvature, the optimizer
+switches to symmetric rank-one updates. These allow uphill steps and
+limit each rotation component to 0.02 rad. Different starting orbitals
+can lead to different stationary states.
 
 `CASSCF{rhf, ncas, nelecas}.run(frame)` overwrites `kEnergy` [eV] and returns
-`CASSCFResult{e_casscf, e_corr, ncas, nelecas, ncore, iterations, converged}`
-[Hartree] (`casscf.h`, `post_hf.h`; implementation `src/cpu/scf/casscf.cpp`). Twin:
+`CASSCFResult{e_casscf, e_corr, ncas, nelecas, ncore, iterations, converged, density}`
+with energies in Hartree (`casscf.h`, `post_hf.h`; implementation `src/cpu/scf/casscf.cpp`). Twin:
 `pyscf.mcscf.CASSCF(mf, ncas=2, nelecas=2)`, `conv_tol=1e-12`.
 
 On full-valence CAS(2,2) there are no non-redundant orbital rotations

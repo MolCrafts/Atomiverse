@@ -403,6 +403,10 @@ def test_pw_rows_take_the_deck_grid_only_where_declared():
     assert kb.model["cutoff_ry"] == 48.0
     assert kb.model["nc_potentials"] == [(14, "upf", "tests/data/pw/Si_lda_nc.upf")]
     for row_id, row in rows.items():
+        if row.capability == "dft.pw.blyp":
+            assert [p.id for p in row.participants] == ["atv.cpu", "qe.cpu"]
+            assert row.model["fft_grid"] == ([72] * 3 if row.systems[0].spin else [40] * 3)
+            continue
         if row.capability == "dft.pw.pz81":
             assert row.model["fft_grid"] == [72, 72, 72]
             assert [p.id for p in row.participants] == ["atv.cpu", "atv.cuda", "qe.cpu"]
@@ -421,6 +425,30 @@ def test_qe_local_functionals_require_matching_names_and_ids(suffix):
                         valid.split("(")[0] + "(" + swapped.split("(")[1]):
             with pytest.raises(ScientificFailure):
                 adapters.check_qe_xc(invalid, name)
+
+
+def test_blyp_controls_match_inputs_and_select_distinct_xc():
+    from benchmarks.periodic.pw_python import catalogue, deck_settings
+
+    pairs = list(catalogue(blyp=True))
+    assert [r.id for r, _ in pairs[::2]] == ["pw.si2-rks.blyp", "pw.h3-uks.blyp"]
+    for (row, system), (pbe, control) in zip(pairs[::2], pairs[1::2], strict=True):
+        assert system == control
+        assert row.model["xc"] == "BLYP" and pbe.model["xc"] == "PBE"
+        assert row.model["oracle_assets"] == pbe.model["oracle_assets"]
+        assert deck_settings(row, system) == deck_settings(pbe, control)
+
+
+@pytest.mark.parametrize("suffix", ["", " 0"])
+def test_check_qe_xc_requires_final_blyp_ids(suffix):
+    report = f"Exchange-correlation= BLYP (1 3 1 3 0 0{suffix})"
+    assert adapters.check_qe_xc(report, "BLYP")
+    for invalid in (
+        report.split("(")[0], report.replace("3 1 3", "4 3 4"),
+        report.replace("3", "3x"), report + "\nExchange-correlation= PBE",
+    ):
+        with pytest.raises(ScientificFailure):
+            adapters.check_qe_xc(invalid, "BLYP")
 
 
 def test_pw_pz81_controls_match_geometry_and_occupations():

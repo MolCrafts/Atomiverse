@@ -298,22 +298,28 @@ TEST(Hessian, RunFromCartesianResolvesSoftModesBesideStiffStretch) {
     frame.span(kAtom_x)[1] = 1;
     frame.span(kAtom_y)[2] = 1;
     // The rank-one bond along x leaves two internal modes with curvature k.
-    constexpr double k = 0x1p-32;
-    xt::xtensor<double, 2> h = xt::zeros<double>({9, 9});
-    for (int i = 0; i < 9; ++i)
-        h(i, i) = k;
-    h(0, 0) += 1;
-    h(3, 3) += 1;
-    h(0, 3) = h(3, 0) = -1;
-    cpu::vib::Hessian driver;
-    const auto result = driver.run_from_cartesian(frame, std::move(h));
-    ASSERT_EQ(result.frequencies.size(), 3u);
-    namespace nist = cpu::vib::nist;
-    const double soft =
-        nist::au2wavenumber()
-        * std::sqrt(k * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2 / 12.011);
-    for (int i = 0; i < 2; ++i)
-        EXPECT_NEAR(result.frequencies(i), soft, soft * 1e-9);
+    // Also resolve a split pair near machine precision. An extra y spring
+    // on atom 2 is orthogonal to the stiff x bond. Projection removes 1/3
+    // for translation and (1/3)^2/(4/3) for rotation, leaving 7/12.
+    for (auto [k, extra] : {std::pair{0x1p-32, 0.0}, std::pair{0x1p-51, 1.0}}) {
+        xt::xtensor<double, 2> h = xt::zeros<double>({9, 9});
+        for (int i = 0; i < 9; ++i)
+            h(i, i) = k;
+        h(0, 0) += 1;
+        h(3, 3) += 1;
+        h(0, 3) = h(3, 0) = -1;
+        h(7, 7) += extra * k;
+        cpu::vib::Hessian driver;
+        const auto result = driver.run_from_cartesian(frame, std::move(h));
+        ASSERT_EQ(result.frequencies.size(), 3u);
+        namespace nist = cpu::vib::nist;
+        const double soft =
+            nist::au2wavenumber()
+            * std::sqrt(k * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2 / 12.011);
+        EXPECT_NEAR(result.frequencies(0), soft, soft * 1e-9);
+        EXPECT_NEAR(result.frequencies(1), soft * std::sqrt(1 + extra * 7 / 12),
+                    soft * 1e-9);
+    }
 }
 
 TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch) {

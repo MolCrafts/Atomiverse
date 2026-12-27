@@ -43,10 +43,11 @@ struct DeviceProductGeom {
     double rb[3] = {0, 0, 0};
     int la[3] = {0, 0, 0};
     int lb[3] = {0, 0, 0};
-    int ua = 0;   ///< bra prim index.
-    int ub = 0;   ///< ket prim index.
-    int cell = 0; ///< Translation index in the density/potential stack.
-    double k = 0; ///< Gaussian product prefactor (geometry-fixed).
+    int ua = 0;           ///< bra prim index.
+    int ub = 0;           ///< ket prim index.
+    int cell = 0;         ///< Translation index in the density/potential stack.
+    double geom_mag = -1; ///< Shared collint task prefactor.
+    double k = 0;         ///< Gaussian product prefactor (geometry-fixed).
 };
 
 /// @brief Device P→weight pack + acc→V scatter workspace.
@@ -63,6 +64,7 @@ class ProductWeightPackDevice {
     ProductWeightPackDevice& operator=(const ProductWeightPackDevice&) = delete;
 
     /// @brief Allocate V (ncells column-major nb×nb matrices).
+    /// Pass two null tables for compact-grid matrix operations only.
     void build(cudaStream_t stream, int nb, const DevicePrimRef* d_prims,
                const DevicePrimContrib* d_contribs, int ncells = 1);
 
@@ -80,12 +82,10 @@ class ProductWeightPackDevice {
     void pack_weights(const double* d_P, const DeviceProductGeom* d_geom,
                       DeviceProduct* d_prods, int nprod, double eps_drop);
 
-    /// @brief Set each monom's `mag` + `L_win` to collint group maxima.
+    /// @brief Compute live density and full integration window bounds.
     ///
-    /// Twin of CPU collint group window sizing: max live \|w\| and max monom
-    /// Ltot on a geometry batch (same pol table). Without group L, monom
-    /// continuous spheres under-size s-character monoms in mixed p/d groups
-    /// vs collint `group_angular_max` (cuda-gpw-multigrid-device-ks residual).
+    /// Expand the surviving products about their common center to refine
+    /// the density radius as in CPU collint. Integration retains all powers.
     /// Tasks from `ProductSet::tasks_by_level`; uploaded once per run.
     ///
     /// @param d_prods    Device products (weight already packed).
@@ -98,7 +98,7 @@ class ProductWeightPackDevice {
     /// @brief Zero internal V then scatter product integrals into V_μν.
     ///
     /// Twin of host scatter: V(μ,ν) += k · w_grid · acc · ca · cb.
-    /// Sequential product order (host-identical; not atomicAdd).
+    /// Products accumulate in parallel with FP64 atomics.
     ///
     /// @param d_geom  Device product geometry (ua/ub/k), length nprod.
     /// @param d_acc   Bare ∫ V·shape per product, length nprod.
@@ -119,7 +119,10 @@ class ProductWeightPackDevice {
     /// @brief Frobenius ⟨P, M⟩ = Σ_ij P_ij M_ij (column-major device buffers).
     ///
     /// Used for mid-SCF e_kinetic / e_loc_sr without downloading P.
-    double frobenius(const double* d_P, const double* d_M) const;
+    /// @param d_P Density matrix on device.
+    /// @param d_M Operator on device.
+    /// @param d_out Caller-owned device scalar, overwritten on the pack stream.
+    void frobenius(const double* d_P, const double* d_M, double* d_out) const;
 
     /// @brief Upload a host nb×nb matrix to a caller-owned device buffer.
     void upload_matrix(const double* M_host, double* d_M) const;
@@ -145,7 +148,7 @@ class ProductWeightPackDevice {
     const DevicePrimRef* d_prims_ = nullptr;
     const DevicePrimContrib* d_contribs_ = nullptr;
     double* d_V_ = nullptr;      ///< One column-major matrix per cell.
-    double* d_reduce_ = nullptr; ///< Frobenius block sums and result.
+    double* d_reduce_ = nullptr; ///< Frobenius block sums.
 };
 
 /// @brief Host→device geometry conversion (one product).

@@ -761,7 +761,7 @@ const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const {
 template <typename D>
 const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const {
     if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>
-                  || std::is_same_v<D, RKS>) {
+                  || std::is_same_v<D, ROHF> || std::is_same_v<D, RKS>) {
         if (ri == RI::None && coulomb == Coulomb::Direct && fock_stage_
             && ints_ERI_.size() == 0) {
             const auto& engine = fock_stage_->hamiltonian_.coulomb_engine();
@@ -1230,7 +1230,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         int missing_z = 0;
         const bool want_minao =
             request_minao
-            && minao_supported(ints, &missing_z, !is_hf && n_dropped_ == 0);
+            && minao_supported(ints, &missing_z,
+                               (!is_hf || std::is_same_v<D, UHF>)
+                                   && n_dropped_ == 0);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);

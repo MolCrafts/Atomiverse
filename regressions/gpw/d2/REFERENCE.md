@@ -138,7 +138,11 @@ with a fixed orthorhombic geometry for each solve.
 Subtracting two independently converged totals exposes roundoff in the
 electronic terms even when the D2 force difference is exactly zero, as
 for the first self shell. The restricted single-grid path reduces scalar
-energies in parallel passes of up to 256 partials per block. For periodic density, compact potential projection and
+energies and Pulay residual dot products in parallel passes of up to 256
+partials per block. Each history column uses a separate row of partials
+reused between spin or k-point contributions. This prevents rounding in
+near-dependent Pulay histories from masking small D2 force increments.
+For periodic density, compact potential projection and
 resident forces it splits each scatter contribution x into a coarse part
 c = round(2¹² x) / 2¹² and a signed residual round(2⁷⁶ (x − c)).
 A signed residual overflow transfers ±2⁻¹² to the coarse sum. This keeps

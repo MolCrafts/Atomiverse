@@ -26,6 +26,45 @@ TEST(Hessian, BuildRejectsUnsupportedForcesAndEarlyEvaluation) {
     EXPECT_THROW(early.build(), std::invalid_argument);
 }
 
+TEST(Hessian, RunFromCartesianProjectsRigidModesWithoutAForcePlan) {
+    ATV::cuda::vib::Hessian driver;
+    for (int atoms : {1, 2, 3}) {
+        cpu::Frame frame(atoms);
+        for (int i = 0; i < atoms; ++i) {
+            frame.span(kAtom_atomic_number)[i] = 1;
+            frame.span(kAtom_x)[i] = i == 1;
+            frame.span(kAtom_y)[i] = i == 2;
+            frame.span(kAtom_z)[i] = 0;
+        }
+        const int n = 3 * atoms;
+        xt::xtensor<double, 2> h = xt::zeros<double>({n, n});
+        for (int i = 0; i < n; ++i)
+            h(i, i) = -1;
+        const auto result = driver.run_from_cartesian(frame, h);
+        const int count = atoms == 1 ? 0 : atoms == 2 ? 1 : 3;
+        EXPECT_EQ(result.n_imaginary, count);
+        EXPECT_EQ(result.is_linear, atoms == 2);
+        EXPECT_EQ(result.normal_modes.shape(0), n);
+        EXPECT_EQ(result.normal_modes.shape(1), count);
+        EXPECT_EQ(result.frequencies.size(), count);
+        EXPECT_TRUE(result.hessian == h);
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[atoms - 1], atoms == 2 ? 1 : 0);
+        EXPECT_EQ(result.zpe, 0);
+        EXPECT_EQ(result.g_thermal, 0);
+        EXPECT_EQ(result.s_tot, 0);
+    }
+}
+
+TEST(Hessian, RunFromCartesianRejectsWrongShapeWithoutReplacingResult) {
+    ATV::cuda::vib::Hessian driver;
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    driver.run_from_cartesian(frame, xt::zeros<double>({3, 3}));
+    EXPECT_THROW(driver.run_from_cartesian(frame, xt::zeros<double>({3, 4})),
+                 std::invalid_argument);
+    EXPECT_EQ(driver.last_result().n_atoms, 1);
+}
+
 TEST(Hessian, RunMatchesCpuForUnstableStretch) {
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(50);

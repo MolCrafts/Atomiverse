@@ -3,7 +3,13 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/neighbor_protocol.cuh"
+#include <array>
 #include <memory>
+#include <string_view>
+
+namespace ATV::cpu {
+class Frame;
+}
 
 namespace ATV::cuda::md {
 
@@ -14,7 +20,17 @@ class QEq : public Component, public NeighborConsumer {
   public:
     /// @brief Construct a constrained point-charge solver.
     /// @param cutoff Inclusive coupling radius [length].
-    explicit QEq(double cutoff);
+    /// @param qtot Constrained total [charge].
+    explicit QEq(double cutoff, double qtot = 0.);
+#ifndef ATV_GPU_HIP
+    /// @brief Equilibrate fixed sites on one GPU and replace only Frame charges.
+    /// @param frame Full geometry and force-field types in Frame units.
+    /// @param style Run units for parameters and diagnostics.
+    void run(cpu::Frame& frame, std::string_view style);
+#endif
+    /// @brief Count paired PCG updates.
+    /// @return Updates for -chi and -1, zero for a direct solve.
+    std::array<int, 2> pcg_iterations() const { return iterations_; }
     ~QEq() override;
     QEq(QEq&&) noexcept;
     QEq& operator=(QEq&&) noexcept;
@@ -67,6 +83,7 @@ class QEq : public Component, public NeighborConsumer {
     struct State;
     std::unique_ptr<State> state_;
     std::vector<double> charges_;
+    std::array<int, 2> iterations_{};
     double energy_ = 0;
 };
 } // namespace ATV::cuda::md

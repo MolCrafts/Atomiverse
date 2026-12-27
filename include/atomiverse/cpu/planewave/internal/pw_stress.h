@@ -47,7 +47,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
                                              PWDensityView density,
                                              const PWResult& result);
 
-/// @brief Strain finite-difference stress oracle [eV/Å³] (12 SCF solves).
+/// @brief Strain finite-difference stress oracle [eV/Å³] (12 strained SCFs, plus a central seed for spin PBE-family MP1).
 ///
 /// Central differences of SCF energy under symmetric strain at fixed
 /// fractional coordinates. Used only for dual-gate tests against the

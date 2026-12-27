@@ -25,12 +25,22 @@ void ElastanceObserver::build(const BuildContext&) {
 
 void ElastanceObserver::launch(const LaunchContext&) {
     if (generation_ != conp_->matrix_generation_) {
-        const int n = conp_->n_electrode();
+        int n = conp_->n_electrode();
         if (matrix_.size() != conp_->A_.size() || n < 1)
             throw std::runtime_error(
                 "ElastanceObserver: rebuild after electrode count changes");
         // Symmetry makes the row-major copy valid column-major LAPACK input.
-        std::copy(conp_->A_.begin(), conp_->A_.end(), matrix_.begin());
+        if (conp_->alpha_) {
+            if (n == 1) {
+                last_cond_ = 1;
+                generation_ = conp_->matrix_generation_;
+                last_C_ = conp_->capacitance();
+                return;
+            }
+            conp_->project_slab_(matrix_.data(), work_.data());
+            --n;
+        } else
+            std::copy(conp_->A_.begin(), conp_->A_.end(), matrix_.begin());
         const int lwork = static_cast<int>(work_.size());
         int info = 0;
         dsyev_("N", "U", &n, matrix_.data(), &n, eigenvalues_.data(),
@@ -38,7 +48,7 @@ void ElastanceObserver::launch(const LaunchContext&) {
         if (info || !(eigenvalues_.front() > 0))
             throw std::runtime_error(
                 "ElastanceObserver requires positive definite elastance");
-        last_cond_ = eigenvalues_.back() / eigenvalues_.front();
+        last_cond_ = eigenvalues_[n - 1] / eigenvalues_.front();
         generation_ = conp_->matrix_generation_;
     }
     last_C_ = conp_->capacitance();

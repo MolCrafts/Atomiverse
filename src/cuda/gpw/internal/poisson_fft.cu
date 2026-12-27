@@ -6,7 +6,7 @@
 
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
-#include "energy_sum.cuh"
+#include "grid_energy.cuh"
 
 #include <cmath>
 #include <stdexcept>
@@ -22,7 +22,7 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kTwoPi = 2.0 * kPi;
 constexpr double kFourPi = 4.0 * kPi;
-constexpr int kBlock = energy_threads;
+constexpr int kBlock = 256;
 
 void check_cufft(cufftResult r, const char* what) {
     if (r != CUFFT_SUCCESS)
@@ -70,10 +70,10 @@ __global__ void apply_coulomb_kernel(cufftDoubleComplex* __restrict__ cbuf,
 }
 
 /// @brief Normalize c2r output by 1/N and accumulate e_H = 0.5 w Σ ρ V.
-/// Uses a per-block shared reduction followed by a fixed final sum.
+/// Uses a per-block shared reduction with one output per block.
 __global__ void normalize_and_energy_kernel(const double* __restrict__ rho,
                                             double* __restrict__ v, long ntot,
-                                            double inv_n, double half_w,
+                                            double inv_n,
                                             double* __restrict__ d_e) {
     __shared__ double smem[kBlock];
     const int tid = threadIdx.x;
@@ -92,7 +92,7 @@ __global__ void normalize_and_energy_kernel(const double* __restrict__ rho,
         __syncthreads();
     }
     if (tid == 0)
-        d_e[blockIdx.x] = half_w * smem[0];
+        d_e[blockIdx.x] = smem[0];
 }
 
 /// @brief Cap grid-stride blocks so tiny grids still get a full launch.
@@ -143,9 +143,8 @@ PoissonFftDevice::PoissonFftDevice(const GpwGridDesc& grid, cudaStream_t stream)
                                             static_cast<size_t>(ncplx_)
                                                 * sizeof(cufftDoubleComplex)),
                    "cudaMalloc c_scratch");
-        check_cuda(ATV::cuda::device_malloc(&d_e_scratch_,
-                                            energy_storage(grid_blocks(ntot_))
-                                                * sizeof(double)),
+        check_cuda(ATV::cuda::device_malloc(
+                       &d_e_scratch_, grid_blocks(ntot_) * sizeof(double)),
                    "cudaMalloc e_scratch");
     } catch (...) {
         if (r2c_)
@@ -206,9 +205,11 @@ void PoissonFftDevice::solve(const double* d_rho, double* d_v,
     const int rblocks = grid_blocks(ntot_);
     const double half_w = 0.5 * weight_;
     normalize_and_energy_kernel<<<rblocks, kBlock, 0, stream_>>>(
-        d_rho, d_v, ntot_, inv_n_, half_w, d_e_scratch_);
-    finish_energy(d_e_scratch_, rblocks, 1.0, d_e_scratch_, stream_);
+        d_rho, d_v, ntot_, inv_n_, d_e_scratch_);
     check_cuda(cudaGetLastError(), "normalize_and_energy_kernel launch");
+
+    finish_grid_energy<kBlock>(d_e_scratch_, rblocks, half_w, stream_);
+    check_cuda(cudaGetLastError(), "Hartree energy reduction");
 
     if (d_e_hartree && d_e_hartree != d_e_scratch_) {
         check_cuda(cudaMemcpyAsync(d_e_hartree, d_e_scratch_, sizeof(double),
