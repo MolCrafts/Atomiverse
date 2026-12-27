@@ -52,6 +52,7 @@ def evaluate(case, driver, device="cpu"):
     sim.set_neighbor(NeighborList(pair.cutoff, 0.3))
     if driver is MD:
         sim.enable_profiling("off")
+        sim.set_thermo(1)  # Request the pressure virial at step zero.
         sim.set_integrator(VelocityVerlet(1e-5))
         sim.run(frame, 0)
     else:
