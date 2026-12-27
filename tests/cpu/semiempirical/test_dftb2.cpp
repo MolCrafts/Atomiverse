@@ -14,7 +14,9 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/plan.h"
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -151,6 +153,36 @@ TEST(DFTB2, RunAcceptsOpenShellWithSpinConstants) {
     d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
     EXPECT_FALSE(d.shell_resolved_spin);
     EXPECT_NO_THROW(d.run(f));
+}
+
+TEST(DFTB2, LaunchTracksSpinBasisAfterRowReorder) {
+    for (bool resolved : {false, true}) {
+        SCOPED_TRACE(resolved);
+        auto frame = qm::make_water();
+        Plan<cpu::Component> outer;
+        cpu::Runtime runtime;
+        runtime.init();
+        runtime.load(outer);
+        runtime.set_frame(frame);
+        runtime.build_components();
+        DFTB2 mounted{DftbSkSet::MioSketch, 1, 2};
+        DFTB2 fresh{DftbSkSet::MioSketch, 1, 2};
+        for (auto* method : {&mounted, &fresh}) {
+            method->boundary = DftbBoundary::cluster;
+            method->spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+            method->shell_resolved_spin = resolved;
+            method->scc_tol = 1e-10;
+        }
+        mounted.build_on(runtime);
+        const TagInt order[] = {2, 3, 1};
+        ASSERT_TRUE(frame.restore_import_order(order, 3));
+        mounted.launch({runtime.context(), frame, 0, 0, false, false});
+        fresh.run(frame);
+        EXPECT_NEAR(mounted.last_energy(), fresh.last_energy(), 1e-10);
+        EXPECT_EQ(mounted.last_mulliken_spin(), fresh.last_mulliken_spin());
+        mounted.destroy_on(runtime);
+        runtime.destroy_components();
+    }
 }
 
 // ── forces() ───────────────────────────────────────────────────────────
