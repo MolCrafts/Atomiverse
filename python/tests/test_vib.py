@@ -593,3 +593,9 @@ def test_run_rrho_symmetry_entropy(device, ar_dimer_frame):
     shift = 1.38064852e-23 / _HARTREE2J * math.log(2)
     assert first.s_rot - second.s_rot == pytest.approx(shift, rel=1e-9, abs=0)
     assert second.g_tot - first.g_tot == pytest.approx(350 * shift, rel=1e-9, abs=0)
+    if device == "cuda":
+        reference = _lj_hessian(device="cpu", temperature=350, symmetry_number=2).run(ar_dimer_frame)
+        np.testing.assert_allclose(second.frequencies, reference.frequencies, rtol=1e-9, atol=0)
+        fields = "zpe u_tot h_tot s_elec s_trans s_rot s_vib s_tot g_tot g_thermal"
+        for field in fields.split():
+            assert getattr(second, field) == pytest.approx(getattr(reference, field), rel=1e-9, abs=0)

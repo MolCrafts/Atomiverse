@@ -451,7 +451,7 @@ exclude imports, input generation and serialization.
 ```sh
 export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
 PYTHONPATH=".:$PYTHONPATH" python "$V/time_rrho.py" cpu pyscf > host.jsonl
-python "$V/time_rrho.py" cuda > device.jsonl
+python "$V/time_rrho.py" cuda cpu > device.jsonl
 python "$V/time_rrho.py" --check host.jsonl device.jsonl
 ```
 
@@ -459,6 +459,8 @@ Install PySCF 2.15.1 in the host environment. Omit the device file for a
 host-only check. Trial zero warms each solver. The checker compares every
 trial against PySCF and device results against CPU at the same bounds,
 then reports the best wall time in seconds from five measured trials.
+Keep the two CPU times separate. To compare across hosts, multiply the
+CUDA time by the host CPU time divided by the CPU time on the GPU machine.
 
 After diagonalization each CUDA thread converts one eigenvalue to a
 signed wavenumber. Only positive modes contribute to the three sums

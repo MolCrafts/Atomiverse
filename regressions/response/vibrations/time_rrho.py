@@ -84,18 +84,25 @@ def measure(args):
 
 
 def check_timings(files, repeats):
-    rows = [
-        json.loads(line)
+    host, *device_files = (
+        [
+            json.loads(line)
+            for line in path.read_text().splitlines()
+            if line.startswith("{")
+        ]
         for path in files
-        for line in path.read_text().splitlines()
-        if line.startswith("{")
-    ]
-    reference = next(r for r in rows if r["device"] == "pyscf")
-    cpu = next(r for r in rows if r["device"] == "cpu")
-    for device in ("pyscf", "cpu", "cuda"):
+    )
+    reference = next(r for r in host if r["device"] == "pyscf")
+    cpu = next(r for r in host if r["device"] == "cpu")
+    batches = [(host, "pyscf"), (host, "cpu")]
+    if any(r["device"] == "cuda" for r in host):
+        batches.append((host, "cuda"))
+    for rows in device_files:
+        batches.append((rows, "cuda"))
+        if any(r["device"] == "cpu" for r in rows):
+            batches.append((rows, "cpu"))
+    for rows, device in batches:
         batch = [r for r in rows if r["device"] == device]
-        if not batch and device == "cuda" and len(files) == 1:
-            continue
         np.testing.assert_equal([r["trial"] for r in batch], list(range(repeats + 1)))
         for row in batch:
             np.testing.assert_equal(row["threads"], reference["threads"])
@@ -103,10 +110,10 @@ def check_timings(files, repeats):
             np.testing.assert_equal(len(row["frequencies"]), 3 * reference["atoms"] - 6)
             for key in ("frequencies", *ATTRS):
                 compare(row[key], reference[key], key)
-                if device == "cuda":
+                if device == "cuda" or rows is not host:
                     compare(row[key], cpu[key], key)
         print(
-            device,
+            device if rows is host else f"GPU machine {device}",
             batch[0]["version"],
             reference["atoms"],
             min(r["seconds"] for r in batch[1:]),

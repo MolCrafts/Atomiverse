@@ -179,6 +179,12 @@ Current surface:
   registered force source) and `HessianResult` (wavenumbers, normal modes,
   RRHO thermochemistry). Present when the `vib` module is built
   (`python -m atomiverse config md vib …`).
+  For RRHO use `Hessian(device="cuda", temperature=298.15, pressure=1.01325)`
+  with a supported force source and call `run(frame)`. CUDA uses metal units
+  and returns results in memory without TSV or XYZ output. Read `g_thermal`
+  in Hartree and `s_tot` in Hartree/K. Only positive frequencies contribute
+  to vibrational terms. Supplying curvature with `run_from_cartesian`
+  computes modes and leaves the thermal fields zero.
 - **Static finite elements** — `StaticProblem` over tetrahedral meshes, with
   `Elasticity` or `Conduction` as the weak form. Present when the `fem` module
   is built (`python -m atomiverse config fem …`); see
