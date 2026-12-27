@@ -46,11 +46,12 @@ print(result.e_fci, result.e_corr)  # about -1.137284 and -0.020525 Ha
 print(rhf.energy(), frame.meta["energy"])  # RHF in Ha and eV
 ```
 
-For a CUDA calculation, use the same Frame and pair the two CUDA classes.
+`scf.FCI` uses the backend of its reference. For CUDA, pass a `CudaRHF`
+reference or use `scf.CudaFCI(cuda_rhf)` to require one explicitly.
 
 ```python
 cuda_rhf = scf.CudaRHF("STO-3G", tol=1e-12)
-cuda_ci = scf.CudaFCI(cuda_rhf)
+cuda_ci = scf.FCI(cuda_rhf)
 result = cuda_ci.run(frame)
 print(result.e_fci, result.e_corr, cuda_rhf.energy())  # Hartree
 ```
@@ -64,7 +65,7 @@ FCI uses every orbital and electron of a closed-shell RHF reference.
 For M spatial orbitals and a electrons of each spin, there are
 `comb(M, a) ** 2` determinants. H₂ here has four. More than 14 spatial orbitals or
 2,000 determinants raises `ValueError`. If RHF fails to converge,
-`FCI` raises `ValueError` and `CudaFCI` raises `RuntimeError`. Neither
+the CPU method raises `ValueError` and the CUDA method raises `RuntimeError`. Neither
 publishes a failed solve to the Frame. For a smaller active space see
 CASCI below.
 

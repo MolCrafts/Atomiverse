@@ -281,10 +281,13 @@ def water_frame():
     return frame
 
 
-@pytest.fixture(params=[""] + (["Cuda"] if _HAS_CUDA else []), ids=str)
+@pytest.fixture(
+    params=[("FCI", "RHF")] + ([("FCI", "CudaRHF"), ("CudaFCI", "CudaRHF")] if _HAS_CUDA else []),
+    ids=str,
+)
 def fci_classes(request):
-    prefix = request.param
-    return getattr(scf, prefix + "FCI"), getattr(scf, prefix + "RHF")
+    method, reference = request.param
+    return getattr(scf, method), getattr(scf, reference)
 
 
 def test_fci_keeps_temporary_reference_alive_and_recomputes_geometry(fci_classes):

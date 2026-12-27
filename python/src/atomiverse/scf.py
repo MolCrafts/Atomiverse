@@ -158,7 +158,8 @@ Constructors
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
 
 ``FCI(rhf)`` / ``CudaFCI(rhf)``
-    Keep the supplied ``RHF`` or ``CudaRHF`` reference alive, respectively.
+    ``FCI`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
+    ``CudaFCI`` requires ``CudaRHF``. Both keep the reference alive.
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
     determinants). The returned ``FCIResult`` has read-only attributes
@@ -263,6 +264,14 @@ class TDA(_cpp.TDA):
 
 
 if hasattr(_cpp, "CudaRHF"):
+
+    class FCI(_cpp.FCI):
+        """Full configuration interaction on the supplied RHF reference's backend."""
+
+        def __new__(cls, rhf):
+            if isinstance(rhf, CudaRHF):
+                return CudaFCI(rhf)
+            return super().__new__(cls)
 
     class MP2(_cpp.MP2):
         """MP2 on the supplied RHF reference, including fitted CPU references."""
