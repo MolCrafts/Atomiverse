@@ -41,7 +41,8 @@ def main():
     repeat = args.repeat if args.repeat is not None else (3 if args.water else 4)
     if repeat < 1:
         p.error("--repeat must be positive")
-    hsd = DECK.read_text().replace("PLACEHOLDER_SK_DIR", str(args.sk_dir.resolve()))
+    deck = DECK if args.water else DECK.with_name("diamond.hsd")
+    hsd = deck.read_text().replace("PLACEHOLDER_SK_DIR", str(args.sk_dir.resolve()))
     # List one representative per inversion pair in Monkhorst-Pack order.
     if args.water:
         frame = water_cell(repeat)
@@ -55,23 +56,19 @@ def main():
             mesh = (1, 1, 1)
             points = "0 0 0 1"
             weights = [1]
+        hsd = re.sub(
+            r"KPointsAndWeights = \{[^}]*\}",
+            f"KPointsAndWeights = {{\n    {points}\n  }}",
+            hsd,
+        )
     else:
         frame = diamond_cell(repeat)
         length = 3.567 * repeat
         species = "C"
         mesh = (2, 2, 2)
-        points = "\n    ".join(
-            f"-0.25 {y} {z} 1" for y in (-0.25, 0.25) for z in (-0.25, 0.25)
-        )
         weights = [0.25] * 4
-        hsd = hsd.replace("O = p; H = s", "C = p")
     block = frame["atoms"]
     n = len(block["x"])
-    hsd = re.sub(
-        r"KPointsAndWeights = \{[^}]*\}",
-        f"KPointsAndWeights = {{\n    {points}\n  }}",
-        hsd,
-    )
     common = dict(
         atoms=n,
         orbitals=n * (2 if args.water else 4),
