@@ -47,3 +47,42 @@ TEST(StringMethod, RunReparameterizesImagesToEqualArcLength) {
     for (double d : s)
         EXPECT_NEAR(d, mean, 1e-6 * mean + 1e-9);
 }
+
+TEST(StringMethod, ConstructorRejectsInvalidControls) {
+    using cpu::path::StringMethod;
+    EXPECT_THROW(StringMethod(2), std::invalid_argument);
+    EXPECT_THROW(StringMethod(3, INFINITY), std::invalid_argument);
+    EXPECT_THROW(StringMethod(3, 1, 0), std::invalid_argument);
+    EXPECT_THROW(StringMethod(3, 1, 1, NAN), std::invalid_argument);
+}
+
+TEST(StringMethod, RunRejectsInvalidEndpointsAndOutputs) {
+    cpu::path::StringMethod sm;
+    sm.use_muller_brown();
+    EXPECT_THROW(sm.run(cpu::Frame(), cpu::Frame()), std::invalid_argument);
+    EXPECT_THROW(sm.run(cpu::Frame(2), at(1, 0)), std::invalid_argument);
+    EXPECT_THROW(sm.run(cpu::Frame(2), cpu::Frame(2)), std::invalid_argument);
+    EXPECT_THROW(sm.run(at(NAN, 0), at(1, 0)), std::invalid_argument);
+    sm.set_force_fn([](cpu::Frame& f) { f.meta.get(kEnergy) = 0; });
+    EXPECT_THROW(sm.run(at(0, 0), at(1, 0)), std::invalid_argument);
+    EXPECT_THROW(sm.max_energy(), std::runtime_error);
+}
+
+TEST(StringMethod, RunCountsUpdatesAndReevaluatesRedistributedImages) {
+    cpu::path::StringMethod sm(3, 0.25, 2, 0.1);
+    sm.set_force_fn([](cpu::Frame& f) {
+        f.meta.get(kEnergy) = -f.span(kAtom_y)[0];
+        f.span(kAtom_fx)[0] = f.span(kAtom_fz)[0] = 0;
+        f.span(kAtom_fy)[0] = 1;
+    });
+    EXPECT_EQ(sm.run(at(0, 0), at(1, 0)), 2);
+    EXPECT_FALSE(sm.converged());
+    cpu::Frame middle;
+    sm.image(1, middle);
+    EXPECT_DOUBLE_EQ(middle.span(kAtom_y)[0], 0.5);
+    EXPECT_DOUBLE_EQ(sm.energy(1), -0.5);
+    EXPECT_DOUBLE_EQ(sm.max_energy(), 0.);
+    sm.f_tol = 2;
+    EXPECT_EQ(sm.run(at(0, 0), at(1, 0)), 1);
+    EXPECT_TRUE(sm.converged());
+}
