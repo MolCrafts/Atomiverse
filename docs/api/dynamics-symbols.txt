@@ -4,6 +4,7 @@
 ::: ATV::cpu::bias::DihedralCV
 ::: ATV::cpu::bias::DistanceCV
 ::: ATV::cpu::bias::HarmonicBias
+::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondMorse
 ::: ATV::cpu::CapacitanceChargeFluctuation
