@@ -1,0 +1,19 @@
+chapter = "force-fields.md"
+label = "GAFF/GAFF2 with AM1-BCC/ABCG2 parameterization"
+scope = "Fixed-geometry closed-shell organic molecules, including cation/anion, S/P/halogens and alkane size series. Exact atom types and parameter instances against live antechamber+parmchk2+tleap; per-atom charges within 1e-3 e. No geometry optimization, external force evaluator, dynamics or general chemical-coverage claim."
+rows = [
+    "forcefield.gaff.bcc.parameterize",
+    "forcefield.gaff.abcg2.parameterize",
+    "forcefield.gaff2.bcc.parameterize",
+    "forcefield.gaff2.abcg2.parameterize",
+]
+cpu_rows = [
+    "forcefield.gaff.bcc.parameterize",
+    "forcefield.gaff.abcg2.parameterize",
+    "forcefield.gaff2.bcc.parameterize",
+    "forcefield.gaff2.abcg2.parameterize",
+]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Only fresh public-API CPU executions of the declared fixed-geometry inputs qualify; local dirty/unattested builds retain provisional roadmap status."

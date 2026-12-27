@@ -53,6 +53,13 @@ endif()
 # so their static registrars are not dropped by the linker.
 function(atv_perf_cases)
     cmake_parse_arguments(ARG "" "" "SOURCES;REQUIRES" ${ARGN})
+    get_property(listed GLOBAL PROPERTY ATV_PERF_CASES_LISTED)
+    foreach(source IN LISTS ARG_SOURCES)
+        if(source IN_LIST listed)
+            message(FATAL_ERROR "benchmarks/perf/cases.cmake: ${source} is listed twice")
+        endif()
+    endforeach()
+    set_property(GLOBAL APPEND PROPERTY ATV_PERF_CASES_LISTED ${ARG_SOURCES})
     foreach(gate IN LISTS ARG_REQUIRES)
         if(gate STREQUAL "FP64")
             if(NOT ATV_REAL_STORAGE STREQUAL "double"
@@ -68,93 +75,10 @@ function(atv_perf_cases)
     set_property(GLOBAL APPEND PROPERTY ATV_PERF_CASE_SOURCES ${ARG_SOURCES})
 endfunction()
 
-# md
-atv_perf_cases(SOURCES md/lj_cpu.cpp md/radial_cpu.cpp md/qeq_cpu.cpp md/charmm_cpu.cpp
-               REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/lincs_cpu.cpp
-               REQUIRES MD POTENTIALS NEIGHBOR FP64)
-atv_perf_cases(SOURCES md/lj_pme_cpu.cpp
-               REQUIRES MD POTENTIALS NEIGHBOR KSPACE FP64)
-atv_perf_cases(SOURCES md/virtual_sites_cpu.cpp
-               REQUIRES MD POTENTIALS NEIGHBOR FP64)
-atv_perf_cases(SOURCES md/gear_cpu.cpp
-               REQUIRES MD POTENTIALS NEIGHBOR FP64)
-atv_perf_cases(SOURCES md/sw_cpu.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE MOLPY)
-atv_perf_cases(SOURCES md/gb_obc2_cpu.cpp
-               REQUIRES POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/nacl_ewald.cpp
-               REQUIRES MD POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/lj_cuda.cu md/radial_cuda.cu md/qeq_cuda.cu md/charmm_cuda.cu
-               REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/lincs_cuda.cu
-               REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
-atv_perf_cases(SOURCES md/lj_pme_cuda.cu
-               REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE FP64)
-atv_perf_cases(SOURCES md/gear_cuda.cu
-               REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
-atv_perf_cases(SOURCES md/multi_gpu.cu md/multi_gpu_md.cu
-               REQUIRES CUDA MD POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES md/gaff.cu
-               REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE EVALUATE)
-atv_perf_cases(SOURCES md/residency.cu
-               REQUIRES CUDA MD KSPACE EVALUATE MINIMIZER)
-# path
-atv_perf_cases(SOURCES path/replica_cpu.cpp REQUIRES PATH POTENTIALS)
-atv_perf_cases(SOURCES path/replica_cuda.cu REQUIRES CUDA PATH POTENTIALS)
-# minimize
-atv_perf_cases(SOURCES minimize/distance_cuda.cu
-               REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
-atv_perf_cases(SOURCES minimize/internal_coordinates_cpu.cpp
-               REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu
-               REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
-atv_perf_cases(SOURCES minimize/minimize_cpu.cpp
-               REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
-atv_perf_cases(SOURCES minimize/cell_cuda.cu
-               REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
-# vibration
-atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 if(ATV_BUILD_CUDA)
     set_source_files_properties(vibration/rrho.cpp PROPERTIES LANGUAGE CUDA)
 endif()
-atv_perf_cases(SOURCES vibration/rrho.cpp REQUIRES VIB POTENTIALS FP64)
-# scf
-atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/ts_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/ts_cuda.cu REQUIRES CUDA HF)
-atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/xdm_cpu.cpp REQUIRES HF FP64)
-atv_perf_cases(SOURCES scf/d4_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/cam_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/cam_cuda.cu REQUIRES CUDA HF)
-atv_perf_cases(SOURCES scf/mp2_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/rpa_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/rpa_cuda.cu REQUIRES CUDA HF)
-atv_perf_cases(SOURCES scf/uhf_tda_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/selected_ci_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/ip_adc_cpu.cpp REQUIRES HF)
-atv_perf_cases(SOURCES scf/mp2.cu REQUIRES CUDA HF)
-atv_perf_cases(SOURCES scf/ccsd.cu REQUIRES CUDA HF)
-atv_perf_cases(SOURCES scf/ump2.cu REQUIRES CUDA HF)
-atv_perf_cases(SOURCES scf/uhf_tda.cu REQUIRES CUDA HF)
-# pw
-atv_perf_cases(SOURCES pw/bands_dos.cpp REQUIRES PW)
-atv_perf_cases(SOURCES pw/pw_cpu.cpp REQUIRES PW)
-atv_perf_cases(SOURCES pw/pw.cu REQUIRES CUDA PW)
-# semiempirical
-atv_perf_cases(SOURCES semiempirical/dftb0_cpu.cpp REQUIRES SEMIEMPIRICAL)
-atv_perf_cases(SOURCES semiempirical/dftb0.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
-atv_perf_cases(SOURCES semiempirical/gfn0_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
-atv_perf_cases(SOURCES semiempirical/ipea_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
-atv_perf_cases(SOURCES semiempirical/gfn0_cuda.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
-atv_perf_cases(SOURCES semiempirical/gasteiger.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
-atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp
-                       semiempirical/nddo_energy_cpu.cpp
-               REQUIRES SEMIEMPIRICAL)
-atv_perf_cases(SOURCES semiempirical/nddo_forces.cu
-                       semiempirical/nddo_energy.cu
-               REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
+include(cases.cmake)
 
 # Build fingerprint: configure-time facts in build_info.cpp; the commit and
 # dirty state are refreshed by git_info.cmake on every build (rewritten only

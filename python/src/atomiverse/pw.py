@@ -12,7 +12,9 @@ Construct a physical provider once and share it between independent methods::
 valence and physical channels. Both providers use the same CPU PW operators.
 Supply one provider for each atomic number in the frame. Provider order is
 independent of atom order.
-USPP, PAW, NLCC and spin-orbit potentials are refused.
+USPP, PAW and spin-orbit potentials are refused. Gamma phonons also exclude
+NLCC. Use DfptPhonon().compute(pw, frame) with fixed occupations for signed
+frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``run`` preserves force columns;
@@ -25,8 +27,12 @@ Python subclass callbacks are outside this implementation slice.
 from __future__ import annotations
 from atomiverse._binding import _cpp, require_domain
 require_domain(__name__, "pw")
+DfptPhonon = _cpp.DfptPhonon
+DfptPhononResult = _cpp.DfptPhononResult
 PW = _cpp.PW
 PWResult = _cpp.PWResult
+BerryPolarization = _cpp.BerryPolarization
+BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
@@ -34,4 +40,9 @@ Bands = _cpp.Bands
 BandsResult = _cpp.BandsResult
 Dos = _cpp.Dos
 DosResult = _cpp.DosResult
-__all__ = ["Bands", "BandsResult", "Dos", "DosResult", "PW", "PWResult", "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential"]
+__all__ = [
+    "Bands", "BandsResult", "Dos", "DosResult",
+    "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
+    "BerryPolarization", "BerryPolarizationResult",
+    "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
+]

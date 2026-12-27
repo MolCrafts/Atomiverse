@@ -187,6 +187,13 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const {
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
     auto z = frame.span(kAtom_z);
+    for (int i = 0; i < n; ++i) {
+        if (!std::isfinite(x[i]) || !std::isfinite(y[i])
+            || !std::isfinite(z[i]))
+            throw std::invalid_argument(
+                "VoronoiVolume: coordinates must be finite at row "
+                + std::to_string(i));
+    }
 
     const double diag = std::sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
     // Neighbor images with |dr| >= diag cannot cut the initial cuboid

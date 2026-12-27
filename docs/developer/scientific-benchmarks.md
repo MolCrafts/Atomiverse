@@ -32,7 +32,8 @@ verdict. A correct calculation can be slow and must remain visible as such.
 
 ```text
 benchmarks/
-  README.md  __init__.py  __main__.py  roadmap.toml
+  README.md  __init__.py  __main__.py
+  roadmap/                    # one <capability id>.toml per capability
   framework/
     specification.py          # method, system, participant and check contracts
     execution.py              # isolated workers, timeouts, timing and budgets
@@ -441,11 +442,11 @@ precision=<mode>; warm E2E, warm-up=<count>, repeats=<count>; <date>.
 
 ## Roadmap as a generated evidence view
 
-`roadmap.toml` is the single declarative mapping from stable capability IDs to
-the existing roadmap chapters. Each capability declares its scope, backend
+`roadmap/<capability id>.toml` is the single declarative mapping from a stable
+capability ID to an existing roadmap chapter. Each capability declares its scope, backend
 implementation state, public client, required method rows/systems/checks,
 designated hardware profiles and supported limits. It must cover every roadmap
-row, including unimplemented rows. Unmapped rows, duplicate IDs, orphan method
+row, including unimplemented rows. Unmapped rows, orphan method
 specifications and missing required coverage fail catalog validation.
 
 The roadmap continues to own the human explanation and planned gaps. Generated
