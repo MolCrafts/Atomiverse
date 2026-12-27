@@ -111,7 +111,6 @@ namespace cuda {
 struct BondHarmonic::State {
     force_t* d_K = nullptr;
     force_t* d_r0 = nullptr;
-    int n_types = 0;
 };
 
 BondHarmonic::BondHarmonic(std::vector<double> K, std::vector<double> r0)
@@ -128,7 +127,6 @@ void BondHarmonic::build(const BuildContext& ctx) {
     int nt = static_cast<int>(K_.size());
     internal::require_topology_types(name().c_str(), ctx.frame.bonds.type,
                                      ctx.frame.n_bonds(), nt);
-    state_->n_types = nt;
     const std::vector<force_t> device_K(K_.begin(), K_.end());
     const std::vector<force_t> device_r0(r0_.begin(), r0_.end());
     ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));

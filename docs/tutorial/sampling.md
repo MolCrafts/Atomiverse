@@ -145,7 +145,7 @@ at the same temperature. Pair each snapshot ID with a molpy Frame.
 This example uses two illustrative dimer configurations in real units.
 For CUDA, set `device = "cuda"` for both endpoints. Both potentials must
 support the selected device. The CUDA Python build requires MD, minimization
-or semiempirical support to expose Evaluate. The harmonic example above
+or semiempirical support to expose Evaluate. The harmonic example below
 requires `ATV_BUILD_MD=ON` for CUDA. When both endpoints contain only
 `BondHarmonic` terms, the iterator imports each snapshot once. CUDA reuses
 the bond tables for the iterator and computes both energies together.
