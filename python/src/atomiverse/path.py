@@ -10,6 +10,8 @@ __all__ = ["NEB", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd
+    Rest2 = require_cpp().Rest2
+    __all__.append("Rest2")
 
     class Pimd(require_cpp().Pimd):
         """Propagate equal-mass free or trapped ring polymers in run units.

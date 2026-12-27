@@ -568,6 +568,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/neb.cpp
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rest2.cpp>
         src/cpu/path/pimd.cpp
         src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
@@ -1601,6 +1602,7 @@ if(ATV_BUILD_PYTHON)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_remd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_hremd.cpp)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_rest2.cpp)
         endif()
     endif()
     if(ATV_BUILD_MC)

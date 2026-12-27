@@ -51,13 +51,15 @@ Columns
 validate_columns(const molrs::FrameRef& src, const char* block,
                  std::initializer_list<std::string_view> allowed,
                  internal::FixedAtoms fixed = internal::FixedAtoms::reject,
-                 bool qm_mask = false) {
+                 bool qm_mask = false, const ColKey<int>* mask = nullptr) {
     if (!molrs::frame_has_block(src, block))
         return {};
     auto columns = molrs::frame_block_columns(src, block);
     for (const rust::String& raw : columns) {
         const std::string column = as_string(raw);
         if (fixed == internal::FixedAtoms::import_mask && column == "fixed")
+            continue;
+        if (mask && column == mask->key)
             continue;
         if (!(qm_mask && column == "qm") && !contains(column, allowed))
             throw std::runtime_error("cpu::from_molpy: unsupported column '"
@@ -68,7 +70,8 @@ validate_columns(const molrs::FrameRef& src, const char* block,
 
 Columns validate_exchange_schema(const molrs::FrameRef& src,
                                  std::span<const std::string_view> elsewhere,
-                                 internal::FixedAtoms fixed, bool qm_mask) {
+                                 internal::FixedAtoms fixed, bool qm_mask,
+                                 const ColKey<int>* mask) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
@@ -96,7 +99,7 @@ Columns validate_exchange_schema(const molrs::FrameRef& src,
                        "type_id", "type",        "element", "formal_charge",
                        "h_count", "is_aromatic", "tag",     "ix",
                        "iy",      "iz"},
-        fixed, qm_mask);
+        fixed, qm_mask, mask);
     validate_columns(
         src, "bonds",
         {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
@@ -325,7 +328,7 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame,
 void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame,
                                 std::span<StorageReal> staging) try {
     const auto columns =
-        validate_exchange_schema(src, {}, FixedAtoms::reject, false);
+        validate_exchange_schema(src, {}, FixedAtoms::reject, false, nullptr);
     if (molrs::frame_block_n_rows(src, "atoms")
         != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error("cpu::from_molpy: atom count changed");
@@ -346,9 +349,10 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             FixedAtoms fixed, SpecialList special, bool qm_mask,
                             const AtomViews& views,
                             std::span<const TagInt> indexed_tags,
-                            std::array<bool, 3> reflecting) try {
+                            std::array<bool, 3> reflecting,
+                            const ColKey<int>* mask) try {
     const auto columns =
-        validate_exchange_schema(src, elsewhere, fixed, qm_mask);
+        validate_exchange_schema(src, elsewhere, fixed, qm_mask, mask);
     const std::size_t count = molrs::frame_block_n_rows(src, "atoms");
     const int n = checked_int(count, "atom count");
     Frame frame(n);
@@ -375,6 +379,17 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.span(kAtom_type), n))
         frame.block("atoms").erase(kAtom_type.key);
 
+    if (mask) {
+        if (!has_column(columns, "tag") || !has_column(columns, "charge"))
+            throw std::invalid_argument(
+                "Supply atoms.tag and atoms.charge with solute membership");
+        frame.block("atoms").insert(
+            mask->key,
+            {ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+        if (!copy_identity(src, columns, mask->key, 1, frame.span(*mask), n))
+            throw std::invalid_argument("Supply binary atoms."
+                                        + std::string(mask->key));
+    }
     if (qm_mask && has_column(columns, "qm")) {
         frame.block("atoms").insert(kAtomQm.key,
                                     ColumnSpec{ColDType::Int, 1, ColGroup::Core,

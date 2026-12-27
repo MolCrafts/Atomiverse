@@ -79,6 +79,7 @@ void bind_potentials(nb::module_& m);
 void bind_md(nb::module_& m);
 #ifdef ATV_HAS_PATH
 void bind_hremd(nb::module_& m);
+void bind_rest2(nb::module_& m);
 void bind_remd(nb::module_& m);
 void bind_pimd(nb::module_& m);
 #endif
@@ -671,6 +672,7 @@ NB_MODULE(_atomiverse, m) {
     bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
 #ifdef ATV_HAS_PATH
     bind_hremd(m);
+    bind_rest2(m);
     bind_remd(m);
     bind_pimd(m);
 #endif
