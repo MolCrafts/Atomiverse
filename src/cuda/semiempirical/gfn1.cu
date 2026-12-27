@@ -55,7 +55,7 @@ struct State {
     bool more;
     ConvergenceMetrics metrics;
     Verdict vote;
-    double entropy, trace, internal, energy, nuclear;
+    double entropy, trace, internal, energy, previous_energy, nuclear;
     double gram[gfn1_max_history][gfn1_max_history], coef[gfn1_max_history + 1];
 };
 struct System {
@@ -295,11 +295,13 @@ __global__ void residual(System s, double beta) {
         else
             atomic_max_nonneg(&st.metrics.residual, fabs(d));
         atomicAdd(&st.trace, s.out[i] + s.neutral[i]);
-        // Each atom has two consecutive shells. Precondition only their
-        // neutral contrast, after recording the raw convergence metrics.
-        const int partner = i ^ 1;
-        const double other = s.out[partner] - s.q[partner];
-        d += (1 - beta) * (d - 0.5 * (d + other));
+        // Only GFN1 has two shells per atom. IPEA mixes the raw residual,
+        // including the third shell on C, N and O.
+        if (!s.g.ipea.count) {
+            const int partner = i ^ 1;
+            const double other = s.out[partner] - s.q[partner];
+            d += (1 - beta) * (d - 0.5 * (d + other));
+        }
         int slot = row * m + i;
         s.diff[slot] = d;
         s.history[slot] = s.q[i] + beta * d;
@@ -388,11 +390,21 @@ Criterion::DevicePolicy SccResidual::device_policy() const {
 } // namespace internal
 namespace {
 __global__ void finish_iteration(State* state, int budget, bool required,
-                                 cudaGraphConditionalHandle again) {
+                                 bool ipea, cudaGraphConditionalHandle again) {
     auto& st = *state;
     ++st.iterations;
     if (!isfinite(st.entropy))
         atomicCAS(&st.error, 0, -3);
+    if (ipea) {
+        if (!isfinite(st.energy))
+            atomicCAS(&st.error, 0, -3);
+        // The first iterate has no previous electronic energy to compare.
+        if (st.vote == Verdict::Converged
+            && (st.iterations == 1
+                || fabs(st.energy - st.previous_energy) >= 1e-8))
+            st.vote = Verdict::Continue;
+        st.previous_energy = st.energy;
+    }
     st.more = internal::SccResidual::finish(st.vote, required, st.iterations,
                                             budget, st.error);
     cudaGraphSetConditional(again, st.more);
@@ -535,12 +547,13 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase> {
         if (graph)
             cudaGraphDestroy(graph);
     }
-    void check(State* state, cudaStream_t stream) {
+    void check(State* state, bool ipea, cudaStream_t stream) {
         auto* criterion = criteria_.front();
         criterion->device_policy()(&state->metrics, 0, nullptr, &state->vote,
                                    stream);
         finish_iteration<<<1, 1, 0, stream>>>(
-            state, budget, criterion->contributes_to_convergence(), again);
+            state, budget, criterion->contributes_to_convergence(), ipea,
+            again);
     }
     void capture(const BuildContext& ctx, int max_scc) {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -773,7 +786,8 @@ struct internal::Gfn1Workspace {
         s.charges = allocate<double>(a);
         for (auto ptr : {&s.neutral, &s.q, &s.out, &s.v})
             *ptr = allocate<double>(m);
-        s.depth = cpu::semiempirical::internal::gfn1_history_depth(m);
+        s.depth =
+            ipea ? 6 : cpu::semiempirical::internal::gfn1_history_depth(m);
         s.diff = allocate<double>(m * s.depth);
         s.history = allocate<double>(m * s.depth);
         s.occ = allocate<double>(n);
@@ -839,7 +853,12 @@ struct internal::Gfn1Workspace {
         loop.on(Phase::mix)
             .add(SccStage{
                 "scc_mix", [this, stream] {
-                    loop.check(s.state, stream);
+                    if (s.g.ipea.count)
+                        scc->electronic_energy(s.out, s.g.gamma, s.cubic, p,
+                                               s.g.h0, 0., &s.state->entropy,
+                                               s.charges, &s.state->internal,
+                                               &s.state->energy, stream);
+                    loop.check(s.state, s.g.ipea.count != 0, stream);
                     prepare_mix<<<1, 1, 0, stream>>>(s.state, s.depth);
                     mix<<<grid_size(s.shells), kDefaultBlock, 0, stream>>>(s);
                 }});
@@ -860,11 +879,12 @@ struct internal::Gfn1Workspace {
                                                                          tmp);
         product(tmp, u, x, CUBLAS_OP_N, CUBLAS_OP_T);
         loop.solve(stream);
-        scc->electronic_energy(s.out, s.g.gamma, s.cubic, p, s.g.h0,
-                               kelvin * units::kB_ev_per_k
-                                   * units::kEvInHartree,
-                               &s.state->entropy, s.charges, &s.state->internal,
-                               &s.state->energy, stream);
+        if (!s.g.ipea.count)
+            scc->electronic_energy(
+                s.out, s.g.gamma, s.cubic, p, s.g.h0,
+                kelvin * units::kB_ev_per_k * units::kEvInHartree,
+                &s.state->entropy, s.charges, &s.state->internal,
+                &s.state->energy, stream);
         if (forces) {
             site_symmetries<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
             if (s.g.ipea.count) {
@@ -886,6 +906,10 @@ struct internal::Gfn1Workspace {
                 // W = P H P / 2 for an integer closed shell.
                 product(h, p, tmp);
                 product(p, tmp, w, CUBLAS_OP_N, CUBLAS_OP_N, .5);
+                // W uses the Hamiltonian that produced P. The explicit
+                // overlap derivative uses the accepted output populations.
+                scc->hamiltonian(s.out, s.g.gamma, s.cubic, s.ao_shell,
+                                 s.g.overlap, s.g.h0, s.v, h, stream);
             } else
                 filling->density(blas, c, s.occ, s.eps, tmp, w, stream);
             s.g.gradient(s.atoms, s.n, p, w, s.v, s.out, scratch, s.grad,

@@ -952,10 +952,13 @@ class TestIPEA:
         with pytest.raises(ValueError, match="does not match"):
             av.single_point(ch4_frame, method, device="cpu")
         assert method.device == "cuda"
+        # Even a loose charge threshold needs a second energy for ΔE.
+        method.scc_tol = 10.0
         method.max_scc = 1
         with pytest.raises(RuntimeError, match="SCC did not converge"):
             av.single_point(ch4_frame, method, device="cuda")
         method.max_scc = 250
+        method.scc_tol = 1e-8
         av.single_point(ch4_frame, method, device="cuda")
         charges = np.asarray(ch4_frame["atoms"]["charge"])
         assert abs(charges.sum()) < 1e-9
