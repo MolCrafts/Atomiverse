@@ -216,8 +216,13 @@ weights and spin degeneracy two, refining the count by safeguarded Newton
 steps. For T > 0.1 K use f = 1/(1 + exp((ε − μ)/kT)), n = 2f.
 At lower T fill pairs in ascending energy order. Form P = C diag(n) Cᵀ,
 and, only for forces, W = C diag(nε) Cᵀ from the accepted solution.
-Signed column scaling followed by GEMM costs O(N² times active orbitals)
-and permits negative ε. The dense eigensolve costs O(N³).
+On CPU, scale each active column of C by √n and use a symmetric rank-k
+update for P, mirroring the lower triangle. For W use signed nε scaling
+and GEMM to retain negative energies. Both cost O(N² times active orbitals).
+For a Gaussian primitive pair with reduced exponent μ = αβ/(α + β),
+skip the overlap and its derivative when μ maxᵢ Δxᵢ² > 746. The common
+one-dimensional exponential then rounds to zero in binary64. This leaves
+the electrostatic and dispersion interactions intact. The dense eigensolve costs O(N³).
 The free energy is the internal energy plus
 2kT Σ [f ln f + (1 − f) ln(1 − f)]. At stationarity the variation
 from changing occupations is μ dN = 0. Use −Tr(W dS) in the gradient

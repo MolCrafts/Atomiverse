@@ -94,9 +94,20 @@ void ov3d_grad(int lxa, int lya, int lza, double alpha, const double A[3],
     ds_dA[2] = Ix * Iy * dIz;
 }
 
+// Beyond this separation one Cartesian exp(-mu * dx²) rounds to zero
+// even in the subnormal range. Its derivative has the same factor.
+bool primitive_underflows(double alpha, double beta, double max_delta2) {
+    return alpha * beta * max_delta2 > 746. * (alpha + beta);
+}
+
 void add_shell_block(const Shell& a, const double A[3], const Shell& b,
                      const double B[3], linalg::RealMatrix& S,
                      linalg::RealMatrix& H, double hij) {
+    double max_delta2 = 0;
+    for (int k = 0; k < 3; ++k) {
+        const double delta = A[k] - B[k];
+        max_delta2 = std::max(max_delta2, delta * delta);
+    }
     int pa[3][3] = {}, pb[3][3] = {};
     for (int ia = 0; ia < a.nao; ++ia)
         cart_pow(a.l, ia, pa);
@@ -106,10 +117,13 @@ void add_shell_block(const Shell& a, const double A[3], const Shell& b,
         for (int ib = 0; ib < b.nao; ++ib) {
             double sij = 0;
             for (const auto& p : a.prim)
-                for (const auto& q : b.prim)
+                for (const auto& q : b.prim) {
+                    if (primitive_underflows(p.a, q.a, max_delta2))
+                        continue;
                     sij += p.c * q.c
                            * ov3d(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,
                                   pb[ib][0], pb[ib][1], pb[ib][2], q.a, B);
+                }
             const int mu = a.ao0 + ia;
             const int nu = b.ao0 + ib;
             S(nu, mu) = S(mu, nu) = sij;
@@ -319,7 +333,7 @@ struct ThermalScc {
     Gfn1System sys;
     SccOut out;
     std::optional<internal::ChargeMixer> mixer;
-    std::vector<double> q_out, q_at;
+    std::vector<double> q_out, q_at, ao_shift;
     linalg::RealMatrix H;
     std::optional<internal::IpeaOrbitals> orbitals;
     std::optional<internal::Gfn1Filling> filling;
@@ -333,6 +347,7 @@ struct ThermalScc {
         for (auto* matrix : {&H, &out.P, &out.W})
             matrix->resize(sys.S.shape());
         filling.emplace(n, sys.n_occ, kelvin);
+        ao_shift.resize(n);
         q_out.resize(sys.n_sh);
         q_at.resize(sys.n_at);
         out.V.resize(sys.n_sh);
@@ -368,22 +383,16 @@ struct ThermalScc {
                              * q_at[static_cast<std::size_t>(ia)];
                         V[static_cast<std::size_t>(i)] = v;
                     }
-                    std::copy_n(sys.H0.data(), sys.H0.size(), H.data());
+                    // Expand each shell shift once, then stream contiguous AO columns.
                     for (int i = 0; i < sys.n_sh; ++i) {
-                        const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-                        for (int j = 0; j < sys.n_sh; ++j) {
-                            const Shell& sj =
-                                sys.sh[static_cast<std::size_t>(j)];
-                            const double vij =
-                                0.5
-                                * (V[static_cast<std::size_t>(i)]
-                                   + V[static_cast<std::size_t>(j)]);
-                            for (int ia = 0; ia < si.nao; ++ia)
-                                for (int ja = 0; ja < sj.nao; ++ja)
-                                    H(si.ao0 + ia, sj.ao0 + ja) +=
-                                        vij * sys.S(si.ao0 + ia, sj.ao0 + ja);
-                        }
+                        const Shell& sh = sys.sh[i];
+                        std::fill_n(ao_shift.data() + sh.ao0, sh.nao, V[i]);
                     }
+                    for (int j = 0; j < sys.n_ao; ++j)
+                        for (int i = 0; i < sys.n_ao; ++i)
+                            H(i, j) = sys.H0(i, j)
+                                      + 0.5 * (ao_shift[i] + ao_shift[j])
+                                            * sys.S(i, j);
                 }});
         scc.on(Phase::diagonalize)
             .add(SccStep{Phase::diagonalize, "scc_diagonalize", [this] {
@@ -403,8 +412,8 @@ struct ThermalScc {
                         double pop = 0;
                         for (int ia = 0; ia < si.nao; ++ia)
                             for (int nu = 0; nu < sys.n_ao; ++nu)
-                                pop += out.P(si.ao0 + ia, nu)
-                                       * sys.S(si.ao0 + ia, nu);
+                                pop += out.P(nu, si.ao0 + ia)
+                                       * sys.S(nu, si.ao0 + ia);
                         out.electron_count += pop;
                         // Electron excess Δn = pop − n0 (DFTB2 / GFN2 / tblite SCC).
                         q_out[static_cast<std::size_t>(i)] = pop - si.n0;
@@ -562,6 +571,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
             const double qg = q[static_cast<std::size_t>(i)]
                               * q[static_cast<std::size_t>(j)] * dgdR;
 
+            const double max_delta2 = std::max({dx * dx, dy * dy, dz * dz});
             int pb[3][3] = {};
             for (int ib = 0; ib < sj.nao; ++ib)
                 cart_pow(sj.l, ib, pb);
@@ -571,6 +581,8 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
                     double ds[3] = {0, 0, 0};
                     for (const auto& p : si.prim) {
                         for (const auto& qq : sj.prim) {
+                            if (primitive_underflows(p.a, qq.a, max_delta2))
+                                continue;
                             double sp = 0;
                             double dsp[3];
                             ov3d_grad(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,

@@ -59,6 +59,9 @@
 ::: ATV::cpu::semiempirical::AM1BCCCharges
 ::: ATV::cpu::semiempirical::DFTB0
 ::: ATV::cpu::semiempirical::DFTB2
+::: ATV::cpu::semiempirical::GasteigerCharges
+::: ATV::cpu::semiempirical::GFN0
+::: ATV::cpu::semiempirical::GFN1
 ::: ATV::cpu::semiempirical::GFN1::forces
 ::: ATV::cpu::semiempirical::GFN1::last_charges
 ::: ATV::cpu::semiempirical::GFN1::last_electron_count
@@ -69,9 +72,6 @@
 ::: ATV::cpu::semiempirical::GFN1::last_scc_iterations
 ::: ATV::cpu::semiempirical::GFN1::last_scc_residual
 ::: ATV::cpu::semiempirical::GFN1::run
-::: ATV::cpu::semiempirical::GasteigerCharges
-::: ATV::cpu::semiempirical::GFN0
-::: ATV::cpu::semiempirical::GFN1
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::RM1

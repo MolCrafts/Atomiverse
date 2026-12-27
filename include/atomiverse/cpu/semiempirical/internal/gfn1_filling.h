@@ -95,17 +95,26 @@ class Gfn1Filling {
         return active;
     }
 
-    // Signed column scaling works for both P and the Pulay matrix W.
+    // P is a Gram matrix. W can be indefinite and needs signed scaling.
     void density(const linalg::RealMatrix& C, linalg::RealMatrix& result,
                  bool energy_weighted) {
         const int n = static_cast<int>(occ.size());
         const int active = active_columns();
         for (int j = 0; j < active; ++j) {
-            const double w = energy_weighted ? occ[j] * eps_[j] : occ[j];
+            const double w =
+                energy_weighted ? occ[j] * eps_[j] : std::sqrt(occ[j]);
             for (int i = 0; i < n; ++i)
                 scaled_(i, j) = w * C(i, j);
         }
         result.resize(C.shape());
+        if (!energy_weighted) {
+            linalg::internal::syrk_lower('N', n, active, 1., scaled_.data(), n,
+                                         0., result.data(), n);
+            for (int j = 0; j < n; ++j)
+                for (int i = j + 1; i < n; ++i)
+                    result(j, i) = result(i, j);
+            return;
+        }
         linalg::internal::gemm('N', 'T', n, n, active, 1., scaled_.data(), n,
                                C.data(), n, 0., result.data(), n);
     }

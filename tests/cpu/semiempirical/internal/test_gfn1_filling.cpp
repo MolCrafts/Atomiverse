@@ -63,7 +63,19 @@ TEST(Gfn1Filling, DensityUsesSignedFractionalWeights) {
     ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8}, {0.8, -0.6}}, P, W;
     f.density(C, P, false);
     f.density(C, W, true);
+    EXPECT_EQ(P(1, 0), P(0, 1));
+    EXPECT_NEAR(P(0, 0), 0.86, 1e-13);
     EXPECT_NEAR(P(0, 1), 0.48, 1e-13);
     EXPECT_NEAR(W(0, 1), -0.96 * e, 1e-13);
     EXPECT_NEAR(W(0, 0), -0.22 * e, 1e-13);
+}
+
+TEST(Gfn1Filling, DensityOverwritesBothTrianglesWithNoOccupiedColumns) {
+    Gfn1Filling empty(2, 0, 0);
+    empty.fill({-1., 1.});
+    ATV::cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}}, P = C;
+    P.fill(3.);
+    empty.density(C, P, false);
+    for (double value : P)
+        EXPECT_EQ(value, 0.);
 }
