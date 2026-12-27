@@ -2602,7 +2602,8 @@ for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
     angles.insert(key, np.array([value], dtype=np.uint64))
 frame["angles"] = angles
 
-sim = av.Evaluate(device="cpu", units="metal")
+device = "cpu"  # Set to "cuda" for a GPU run.
+sim = av.Evaluate(device=device, units="metal")
 sim.set_evaluator(av.AngleCosineSquared([2.0], [math.radians(60)]))
 sim.run(frame)
 assert math.isclose(frame.meta["energy"], 0.5)
@@ -2612,7 +2613,8 @@ Each triple uses zero-based atom rows with `atomj` at the center.
 The angle `type_id` selects a row in both coefficient lists. Both lists must
 be finite, nonempty and equally long. A zero-length arm raises an error.
 Collinear arms of nonzero length have zero force. The same evaluator works
-with local `MD.set_evaluator`. MPI launcher serialization is unavailable.
+with local `MD.set_evaluator` and occupies the single angle slot on CUDA.
+MPI launcher serialization is unavailable.
 
 #### CHARMM angles
 
