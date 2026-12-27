@@ -30,6 +30,19 @@ def frame_at(system, cell, shift):
     return frame
 
 
+def cp2k_pin(row):
+    participant = next(p for p in row.participants if p.engine == "cp2k")
+    result = oracle_adapter(row, row.systems[0], participant, 1)()
+    obs = result["observables"]
+    return dict(
+        case=row.id,
+        engine=participant.engine,
+        version=result["metadata"]["engine_version"],
+        energy=obs["energy_hartree"],
+        forces=obs["forces_hartree_per_bohr"],
+    )
+
+
 def replay(row, pin):
     model = row.model
     cell = model["cell_vectors_angstrom"]
@@ -101,21 +114,6 @@ if __name__ == "__main__":
     for xc in PBE_VARIANTS:
         row = rows["gpw.h2-rks." + xc.lower()]
         if args.pin:
-            participant = next(p for p in row.participants if p.engine == "cp2k")
-            result = oracle_adapter(row, row.systems[0], participant, 1)()
-            obs = result["observables"]
-            print(
-                json.dumps(
-                    dict(
-                        case=row.id,
-                        engine=participant.engine,
-                        version=result["metadata"]["engine_version"],
-                        energy=obs["energy_hartree"],
-                        forces=obs["forces_hartree_per_bohr"],
-                    ),
-                    separators=(",", ":"),
-                    allow_nan=False,
-                )
-            )
+            print(json.dumps(cp2k_pin(row), separators=(",", ":"), allow_nan=False))
         else:
             replay(row, pins[row.id])

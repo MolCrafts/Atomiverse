@@ -178,6 +178,7 @@ def test_spectral_inputs(h):
 
     for options in (
         dict(k_mesh=(2, 0, 2)),
+        dict(k_mesh=(1, 1, -2)),
         dict(k_points=[(0, 0, 0)]),
         dict(n_beta=-1),
         dict(degauss_ry=np.nan),
@@ -191,6 +192,38 @@ def test_spectral_inputs(h):
             spectrum.compute(method, hydrogen())
     with pytest.raises(ValueError, match="size mismatch"):
         integrate_dos_to([0.0, 1.0], [1.0], 0.5)
+
+
+def test_mesh_input_conflicts(h):
+    with pytest.raises(TypeError):
+        GpwDft([h], 80, "PBE", k_mesh=(1, 2))
+    method = GpwDft(
+        [h], 80, "PBE", k_gamma_centered=True, k_points=[(0, 0, 0)], k_point_weights=[1]
+    )
+    with pytest.raises(ValueError, match="requires a generated k_mesh"):
+        method.build(hydrogen())
+
+
+@pytest.mark.parametrize(
+    "options, z",
+    [
+        ({}, [-0.25]),
+        (dict(k_time_reversal=False), [-0.25, 0.25]),
+        (dict(k_gamma_centered=True), [0, 0.5]),
+        (dict(k_gamma_centered=True, k_time_reversal=False), [0, 0.5]),
+        (
+            dict(k_points=[(0, 0, -0.125), (0, 0, 0.125)], k_point_weights=[2, 2]),
+            [-0.125, 0.125],
+        ),
+    ],
+)
+def test_mesh_snapshot(h, options, z):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE", k_mesh=(1, 1, 2), **options)
+    method.build(frame)
+    mesh = method.run(frame)
+    np.testing.assert_array_equal(mesh.k_frac, [[0, 0, k] for k in z])
+    assert mesh.k_weights == [1 / len(z)] * len(z)
 
 
 @pytest.mark.parametrize("grid_local", [True, False])
