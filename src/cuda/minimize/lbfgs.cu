@@ -21,8 +21,8 @@
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cfloat>
 #include <cmath>
-#include <limits>
 #include <stdexcept>
 
 namespace ATV {
@@ -409,7 +409,7 @@ __global__ void line_begin(const acc_t* __restrict__ ls, LineState* state,
             at_start = batch->completed == 0
                        || (batch->completed == 1
                            && batch->metrics.max_displacement == 0);
-        constexpr double eps = std::numeric_limits<double>::epsilon();
+        constexpr double eps = DBL_EPSILON;
         if (at_start && ring.stored() == 0 && *dir_max <= 128 * eps
             && -gd <= 4 * eps * fabs(e0))
             v = kNoDescent;
