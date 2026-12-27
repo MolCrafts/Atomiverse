@@ -10,10 +10,9 @@ from benchmarks.periodic.pw_python import bulk_silicon, catalogue, deck_settings
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--bulk", action="store_true", help="Pin only displaced diamond Si16"
-    )
-    for row, system in [bulk_silicon()] if parser.parse_args().bulk else catalogue():
+    parser.add_argument("--bulk", nargs="?", const=16, type=int, choices=(16, 32))
+    bulk = parser.parse_args().bulk
+    for row, system in [bulk_silicon(bulk)] if bulk else catalogue():
         settings = deck_settings(row, system)
         (participant,) = (p for p in row.participants if p.id == "qe.cpu")
         record = oracle_adapter(

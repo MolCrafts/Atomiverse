@@ -75,3 +75,13 @@ def test_compare_rejects_malformed_measurements(change):
 def test_require_close_rejects_intensive_stress_as_virial():
     with pytest.raises(ScientificFailure, match="virial"):
         pw_python.require_close("virial", [1] * 6, [216] * 6, 1e-10)
+
+
+@pytest.mark.parametrize("size", [16, 32])
+def test_bulk_silicon_matches_replicated_deck(size):
+    row, system = pw_python.bulk_silicon(size)
+    settings = pw_python.deck_settings(row, system)
+    assert system.atomic_numbers == [14] * size
+    assert settings["fft_grid"] == [80, 40 * (size // 16), 40]
+    assert settings["bands"] == 5 * size // 2
+    assert settings["conv_thr"] == 1e-11

@@ -28,15 +28,20 @@ def catalogue():
         yield row, system
 
 
-def bulk_silicon():
+def bulk_silicon(size=16):
     """A separate throughput deck using the Si₂ PBEsol gates and GTH asset."""
     (base,) = (row for row in SPEC.rows if row.id == "pw.si2-rks.pbesol")
-    path = (ROOT / base.model["oracle_input"]).with_name("si16.in")
-    system, geometry = _fixture("pw", "si16-rks", path, 0)
-    model = dict(base.model, **geometry, expected_electrons=64, extra_bands=8)
+    path = (ROOT / base.model["oracle_input"]).with_name(f"si{size}.in")
+    system, geometry = _fixture("pw", f"si{size}-rks", path, 0)
+    model = dict(
+        base.model, **geometry, expected_electrons=4 * size, extra_bands=size // 2
+    )
     row = base.model_copy(
         update=dict(
-            id="pw.si16-rks.pbesol", label=system.label, systems=[system], model=model
+            id=f"pw.{system.id}.pbesol",
+            label=system.label,
+            systems=[system],
+            model=model,
         )
     )
     return row, system
@@ -56,11 +61,13 @@ def deck_settings(row, system):
         electron_maxstep=model["max_iter"],
         mixing_beta=model["mix_beta"],
         diago_thr_init=1e-12,
-        conv_thr=1e-11 if system.id in {"si2-rks", "si16-rks"} else 1e-12,
+        conv_thr=1e-11 if system.id in {"si2-rks", "si16-rks", "si32-rks"} else 1e-12,
     )
     if model["fermi_dirac"]:
         bands += model["extra_bands"]
-        settings.update(nbnd=bands, degauss=model["degauss_ry"], nspin=2 if system.spin else 1)
+        settings.update(
+            nbnd=bands, degauss=model["degauss_ry"], nspin=2 if system.spin else 1
+        )
         if fields["smearing"] != "fermi-dirac":
             raise ValueError("Expected Fermi-Dirac smearing")
     if system.spin:
@@ -211,11 +218,11 @@ def fresh_solve(case_id, *args):
     return json.loads(output.splitlines()[-1])
 
 
-def main(bulk=False):
+def main(bulk=None):
     threads = int(os.environ["OMP_NUM_THREADS"])
-    filename = "qe-si16.jsonl" if bulk else "qe-periodic-python.jsonl"
+    filename = f"qe-si{bulk}.jsonl" if bulk else "qe-periodic-python.jsonl"
     pins = (ROOT / "regressions/pw/pbe-family" / filename).read_text().splitlines()
-    cases = [bulk_silicon()] if bulk else catalogue()
+    cases = [bulk_silicon(bulk)] if bulk else catalogue()
     for (row, system), line in zip(cases, pins, strict=True):
         pin = json.loads(line)
         settings = deck_settings(row, system)
@@ -277,10 +284,18 @@ def main(bulk=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 1 or sys.argv[1:] == ["--bulk"]:
-        main(bulk=len(sys.argv) > 1)
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bulk", nargs="?", const=16, type=int, choices=(16, 32))
+    parser.add_argument("case", nargs="?")
+    parser.add_argument("--energy", action="store_true")
+    args = parser.parse_args()
+    if args.case is None:
+        main(args.bulk)
     else:
-        cases = [bulk_silicon()] if sys.argv[1] == "pw.si16-rks.pbesol" else catalogue()
-        (case,) = ((r, s) for r, s in cases if r.id == sys.argv[1])
-        result = solve(*case, energy_only=sys.argv[2:] == ["--energy"])
+        match = re.fullmatch(r"pw\.si(16|32)-rks\.pbesol", args.case)
+        cases = [bulk_silicon(int(match[1]))] if match else catalogue()
+        (case,) = ((r, s) for r, s in cases if r.id == args.case)
+        result = solve(*case, energy_only=args.energy)
         print(json.dumps(result, allow_nan=False), flush=True)

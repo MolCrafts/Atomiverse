@@ -167,6 +167,7 @@ def _fixture(
         id=fixture_id,
         label={
             "si2-rks": "Si₂ RKS Γ",
+            "si32-rks": "Displaced diamond Si₃₂ RKS Γ",
             "si16-rks": "Displaced diamond Si₁₆ RKS Γ",
             "nc-upf-kb-force": "Displaced Si₂ RKS Γ, NC-UPF KB forces",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
