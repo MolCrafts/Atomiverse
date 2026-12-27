@@ -761,7 +761,8 @@ void bind_potentials(nb::module_& m) {
         "FENE spring and repulsive LJ core at signed r - delta. Per-type K "
         "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
         "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
-        "q <= -3, r = 0 or r = delta. Local Evaluate and MD only.")
+        "q <= -3, r = 0 or r = delta. Local Evaluate and MD only. Device "
+        "clamp warnings are reported at retrieval.")
         .def(nb::init<std::vector<double>, std::vector<double>,
                       std::vector<double>, std::vector<double>,
                       std::vector<double>>(),

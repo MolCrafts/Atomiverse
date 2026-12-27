@@ -425,6 +425,7 @@ All coefficients must be finite.
 import molpy
 import numpy as np
 from atomiverse.driver import Evaluate
+from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import FeneExpand
 
 frame = molpy.Frame()
@@ -442,13 +443,16 @@ for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
     bonds.insert(key, np.array([value], dtype=np.uint64))
 frame["bonds"] = bonds
 
-sim = Evaluate(device="cpu", units="lj")
+sim = Evaluate(device="cuda", units="lj")
+sim.set_neighbor(NeighborList(4.0, 0.3))
 sim.set_evaluator(FeneExpand(K=[30], R0=[1.5], epsilon=[1], sigma=[1], delta=[0.25]))
 sim.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 ```
 
-The same evaluator works with local `MD.set_evaluator`. It has no MPI task
+Set `device="cpu"` to run this example on the host. A device run reports
+clamping at retrieval. The same evaluator works with local
+`MD.set_evaluator`. It has no MPI task
 payload. The core vanishes at and beyond `abs(s) = 2**(1/6) * sigma`.
 Exclude directly bonded pairs from additional LJ terms with `s12=0` to
 avoid counting repulsion twice. Set `epsilon=0` to omit the bonded core.
