@@ -241,16 +241,19 @@ atoms.insert("y", np.array([10.0, 10 + dy, 10 - dy, 0.0]))
 atoms.insert("z", np.full(4, 10.0))
 frame["atoms"] = atoms
 
-sites = VirtualSites()
+device = "cpu"  # Use "cuda" for a local GPU driver.
+sites = VirtualSites(device=device)
 sites.add_weighted3(4, 1, 2, 3, sites.tip4p_alpha(0.15, 0.9572, theta))
-sim = MD(device="cpu", units="metal")
+sim = MD(device=device, units="metal")
 sim.set_integrator(VelocityVerlet(0.0001))
 sim.set_observer(sites)
 sim.on("post_force").add(FixEfield(0.2, -0.1, 0.05))
-wall = FixWallLJ93(0, -1, 6.0, 0.010338, 3.6, 12.0)
+wall = FixWallLJ93(0, -1, 6.0, 0.010338, 3.6, 12.0, device=device)
 sim.set_observer(wall)
 sim.run(frame, 0)
 print(frame["atoms"]["fx"], wall.last_reaction)
+sim.run(frame, 1)
+assert frame["atoms"]["fx"][3] == 0
 ```
 
 The example evaluates external loads only. For an out-of-plane site use
@@ -260,7 +263,7 @@ axis (0, 1, 2), side (−1 low or +1 high), coordinate, epsilon, sigma and
 cutoff. `FixWallLJ126` also reports the signed axial reaction.
 `FixWallLJ1043` reports `last_energy`. Use a local driver without a launcher.
 
-With the default CPU bindings, `Place` runs at `post_integrate` (+100)
+With the default bindings, `Place` runs at `post_integrate` (+100)
 and `pre_force` (+50). At initialization and each step, `post_force`
 applies fields and walls (+100), redistributes each site's accumulated
 force and clears it (+110), then applies distance constraints (+120)

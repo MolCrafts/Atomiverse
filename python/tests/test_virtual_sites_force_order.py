@@ -42,16 +42,28 @@ def test_run_partitions_before_first_kick_and_on_continuation(device, first):
     frame, sim, sites = system(device)
     if first:
         sim.set_observer(sites)
-    sim.on("post_force").add(FixEfield(1.0, 0.0, 0.0))
+    builder = sim.on("post_force")
+    builder.add(FixEfield(1.0, 0.0, 0.0))
     if not first:
         sim.set_observer(sites)
     sites.add_weighted3(5, 1, 2, 3, 0.5)
     del sites
     for steps in (0, 1):
         sim.run(frame, steps)
-        np.testing.assert_array_equal(frame["atoms"]["fx"], [0.5, 0.25, 0.25, 0.0])
+        force = frame["atoms"]["fx"]
+        expected = [0.5, 0.25, 0.25, 0.0]
+        if device == "cpu":
+            np.testing.assert_array_equal(force, expected)
+        else:
+            # The device encodes and decodes both the site and parent loads.
+            np.testing.assert_allclose(force, expected, rtol=1e-9, atol=0)
+        assert force[3] == 0
     with pytest.raises(RuntimeError, match="already run"):
         sim.set_observer(FixWallLJ93(0, -1, 6, 0.01, 3.0, 12.0, device=device))
+    with pytest.raises(RuntimeError, match="already run"):
+        sim.on("post_force")
+    with pytest.raises(RuntimeError, match="already run"):
+        builder.add(FixEfield(1.0, 0.0, 0.0))
 
 
 def test_run_requires_field_charge(device):

@@ -2192,8 +2192,16 @@ parents at order 110. Explicitly registering `FixEfield` at any other phase
 raises `ValueError`. To apply the field during the `force` phase, use
 `sim.set_evaluator(FixEfield(Ex, Ey, Ez))` instead.
 
-Passing any other component type to `sim.on(phase).add(...)` raises
-`TypeError` and lists the supported types.
+For local CUDA MD, the explicit phase API accepts only this
+`post_force` field binding. Use `sim.set_observer` for a
+`VirtualSites(device=device)` table and each fixed `FixWallLJ93` or
+`FixWallLJ126` face. Match their `device` to the driver (default `"cpu"`).
+The driver copies one table and keeps the walls alive so you can read
+`wall.last_reaction` after each run. The default order transfers the
+combined load before SHAKE or RATTLE, even at zero steps. See the
+[water example](../tutorial/methods/md-constraints.md#apply-a-field-and-a-wall-to-a-massless-site).
+
+Unsupported components passed to `sim.on(phase).add(...)` raise `TypeError`.
 
 The `set_evaluator` slot is plural, so a force field is several calls. Only
 `PairLJCut` and the electrostatic styles consume a `NeighborList` — every

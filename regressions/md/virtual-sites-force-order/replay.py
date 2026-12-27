@@ -182,7 +182,15 @@ def replay(cuda):
                 host = snapshots
             for step, (state, ref) in enumerate(zip(snapshots, host, strict=True)):
                 for key in ("xyz", "velocity", "force", "energy", "reaction", "stress"):
-                    check(state[key], ref[key], 1e-9)
+                    expected = np.copy(ref[key])
+                    if cross and not field:
+                        # Reflection in y swaps H1/H2 and fixes O. A z wall
+                        # leaves O's y force/velocity and the yz moment zero.
+                        if key in ("force", "velocity"):
+                            expected[0, 1] = 0
+                        elif key == "stress":
+                            expected[5] = 0
+                    check(state[key], expected, 1e-9)
                 print(
                     json.dumps(
                         dict(
