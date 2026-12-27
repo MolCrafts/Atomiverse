@@ -40,9 +40,10 @@ struct Spectrum {
     double* prepare(const cpu::Frame& unit, cudaStream_t stream) {
         solver_check(cusolverDnCreate(&handle));
         solver_check(cusolverDnSetStream(handle, stream));
-        std::vector<double> masses;
-        for (int z : unit.span(kAtom_atomic_number))
-            masses.push_back(mass_amu(z));
+        std::vector<double> masses(unit.nlocal());
+        auto z = unit.span(kAtom_atomic_number);
+        for (int i = 0; i < unit.nlocal(); ++i)
+            masses[i] = mass_amu(z[i]);
         auto* m = reserve<double>(masses.size());
         ATV_CUDA_CHECK(cudaMemcpy(m, masses.data(),
                                   masses.size() * sizeof(double),
@@ -147,9 +148,8 @@ class CrystalPass final : public Driver<ATV::vib::Phase> {
 
   public:
     void solve(cpu::Frame& frame, PhononResult& out, double step, bool refine,
-               potentials::LJKernel lj, double cutoff, double skin) {
+               potentials::LJKernel lj, NeighborList& list) {
         set_units("metal");
-        NeighborList list{cutoff + (refine ? 2 : 1) * step, skin};
         set_neighbor_ref(list);
         build();
         setup_pass(frame);
@@ -196,9 +196,9 @@ class CrystalPass final : public Driver<ATV::vib::Phase> {
         if (errors[0] || errors[1])
             throw std::runtime_error("Phonon: overlapping atoms, invalid force "
                                      "or failed diagonalization");
-        out.hessian.resize({n, n});
-        out.normal_modes.resize({n, n});
-        out.frequencies.resize({n});
+        out.hessian.resize(std::array<size_t, 2>{size_t(n), size_t(n)});
+        out.normal_modes.resize(std::array<size_t, 2>{size_t(n), size_t(n)});
+        out.frequencies.resize(std::array<size_t, 1>{size_t(n)});
         ATV_CUDA_CHECK(cudaMemcpy(out.hessian.data(), matrix,
                                   n * n * sizeof(double),
                                   cudaMemcpyDeviceToHost));
@@ -233,7 +233,8 @@ PhononResult finite_displacements(const cpu::Frame& unit, int na, int nb,
     out.nc = nc;
     out.n_unit = unit.nlocal();
     out.n_atoms = frame.nlocal();
-    CrystalPass{}.solve(frame, out, step, richardson, lj, cutoff, skin);
+    NeighborList list{cutoff + (richardson ? 2 : 1) * step, skin};
+    CrystalPass{}.solve(frame, out, step, richardson, lj, list);
     return out;
 }
 namespace {
