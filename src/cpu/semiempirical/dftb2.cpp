@@ -1345,6 +1345,7 @@ struct DFTB2::Workspace {
     std::vector<double> mix_in, mix_out;
 
     std::optional<internal::ForceScratch3ob> force_3ob;
+    std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
 
     void prepare_force_3ob(const Frame& frame) {
         if (owner->sk_set != DftbSkSet::ThreeOb || frame.nlocal() == 0)
@@ -1433,6 +1434,8 @@ struct DFTB2::Workspace {
         }
         ps_diag.resize(nao);
         ps_diag_beta.resize(unrestricted ? nao : 0);
+        if (owner->sk_set == DftbSkSet::ThreeOb)
+            dV.resize(n_at);
         shift_a.resize(nao);
         shift_b.resize(unrestricted ? nao : 0);
         mix_in.resize(n_at + spins);
