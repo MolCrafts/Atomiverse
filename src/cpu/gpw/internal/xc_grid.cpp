@@ -11,7 +11,7 @@ namespace cpu {
 namespace gpw {
 
 namespace {
-/// Chunks for the grid-energy reductions here. The accumulator is one double
+/// Chunks for the grid-energy reductions here. The accumulator is one scalar
 /// per chunk, so the count is a plain constant — wide enough that a dynamic
 /// schedule still balances at any thread count we run.
 constexpr long kXcChunks = 256;
@@ -27,10 +27,11 @@ XcOnGrid xc_grid_pade(const UniformGrid& grid,
     // `reduction(+ : e)` left both the split and the merge order to libgomp, so
     // E_xc differed run to run at one thread count (see chunked_range.h).
     const device::ChunkedRange range(ng, kXcChunks);
-    std::vector<double> part(static_cast<std::size_t>(range.chunks()), 0.0);
+    std::vector<long double> part(static_cast<std::size_t>(range.chunks()),
+                                  0.0);
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < range.chunks(); ++c) {
-        double s = 0.0;
+        long double s = 0.0;
         for (long g = range.begin(c); g < range.end(c); ++g) {
             const double rho = rho_r[g];
             // Spin-unpolarized: split evenly. evaluate_xc applies its own
@@ -42,8 +43,8 @@ XcOnGrid xc_grid_pade(const UniformGrid& grid,
         }
         part[static_cast<std::size_t>(c)] = s;
     }
-    double e = 0.0;
-    for (double p : part)
+    long double e = 0.0;
+    for (long double p : part)
         e += p;
     out.e_xc = e;
     return out;
@@ -58,14 +59,15 @@ XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid,
     out.vxc_a.assign(static_cast<std::size_t>(ng), 0.0);
     out.vxc_b.assign(static_cast<std::size_t>(ng), 0.0);
     const device::ChunkedRange range(ng, kXcChunks);
-    std::vector<double> part(static_cast<std::size_t>(range.chunks()), 0.0);
+    std::vector<long double> part(static_cast<std::size_t>(range.chunks()),
+                                  0.0);
     // Vacuum short-circuit: evaluate_xc returns zeros for rho_total < 1e-12;
     // skip the call (and leave pre-zeroed V_xc) on empty regions of large
     // MT boxes.
     constexpr double kRhoCut = 1.0e-12;
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < range.chunks(); ++c) {
-        double s = 0.0;
+        long double s = 0.0;
         for (long g = range.begin(c); g < range.end(c); ++g) {
             const double ra = rho_a[static_cast<std::size_t>(g)];
             const double rb = rho_b[static_cast<std::size_t>(g)];
@@ -79,8 +81,8 @@ XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid,
         }
         part[static_cast<std::size_t>(c)] = s;
     }
-    double e = 0.0;
-    for (double p : part)
+    long double e = 0.0;
+    for (long double p : part)
         e += p;
     out.e_xc = e;
     return out;

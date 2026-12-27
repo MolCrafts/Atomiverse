@@ -70,6 +70,9 @@ TEST(PoissonFft, SolvePoissonRoundTripsSinglePlaneWave) {
     for (long i = 0; i < ng; ++i)
         ASSERT_NEAR(res.v_r[i], v_exact[i], 1e-9) << "at grid point " << i;
 
+    // The cell average of cos² is exactly 1/2 on this mesh.
+    EXPECT_NEAR(res.e_hartree, 0.25 * pref * ng * grid.weight(), 1e-14);
+
     // e_hartree == 0.5 Σ w ρ V, recomputed independently.
     double e_manual = 0.0;
     for (long i = 0; i < ng; ++i)

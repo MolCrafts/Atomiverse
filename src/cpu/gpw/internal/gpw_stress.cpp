@@ -128,8 +128,8 @@ using internal::collocate_density_k;
 using internal::energy_weighted_from_frac;
 using internal::monkhorst_pack;
 
-double ctrace_re(const CplxMatrix& P, const CplxMatrix& M, int nb) {
-    double s = 0.0;
+long double ctrace_re(const CplxMatrix& P, const CplxMatrix& M, int nb) {
+    long double s = 0.0;
     for (int i = 0; i < nb; ++i)
         for (int j = 0; j < nb; ++j)
             s += (P(i, j) * M(j, i)).real();
@@ -192,12 +192,12 @@ CplxMatrix density_from_frac(const CplxMatrix& C,
 /// built from KS eigenvalues that already include \(V_U\).
 ///
 /// Density and local GTH operator use the accepted SCF representation.
-double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
-                        const std::vector<CplxMatrix>& P_k,
-                        const std::vector<CplxMatrix>& W_k,
-                        const std::vector<CplxMatrix>* Pa_k = nullptr,
-                        const std::vector<CplxMatrix>* Pb_k = nullptr,
-                        const std::vector<double>* vol_ratio = nullptr) {
+long double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
+                             const std::vector<CplxMatrix>& P_k,
+                             const std::vector<CplxMatrix>& W_k,
+                             const std::vector<CplxMatrix>* Pa_k = nullptr,
+                             const std::vector<CplxMatrix>* Pb_k = nullptr,
+                             const std::vector<double>* vol_ratio = nullptr) {
     const bool uks = Pa_k != nullptr;
     if (uks && Pb_k == nullptr)
         throw std::invalid_argument(
@@ -255,7 +255,7 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
     if (!cfg.local_pp_on_grid)
         internal::add_local_k(Vnl_k, basis, atoms, cell.data(), kpts, eps);
 
-    double e_kin = 0.0, e_nl = 0.0, e_pulay = 0.0;
+    long double e_kin = 0.0, e_nl = 0.0, e_pulay = 0.0;
     for (int ik = 0; ik < nk; ++ik) {
         const double wk = kpts[static_cast<std::size_t>(ik)].weight;
         e_kin += wk
@@ -319,7 +319,9 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg,
                    : xc_grid_gga(grid, rho, cfg.xc, electronic::XcOrder::Energy)
                          .e_xc);
 
-    double e_locgrid = 0.0;
+    // The strain derivative subtracts extensive energies. Keep the low
+    // bits of the grid sum through the subtraction for small stresses.
+    long double e_locgrid = 0.0;
     for (std::size_t g = 0; g < v_locsr.size(); ++g)
         e_locgrid += rho[g] * v_locsr[g];
     e_locgrid *= wgt;
@@ -580,7 +582,6 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg,
     }
 
     const auto& grid = geometry.grid;
-    const long ng = grid.npts();
     const double wgt = grid.weight();
     const auto& cbg = geometry.cbg;
     const auto& mg = geometry.product_grid;
@@ -1092,7 +1093,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
             throw std::runtime_error(
                 "gpw_stress: hirshfeld set but SCF volume_ratios empty");
 
-        double ep = 0.0, em = 0.0;
+        long double ep = 0.0, em = 0.0;
         if (kpath) {
             const auto& hierarchy = geometry.product_grid.levels;
             const auto tables = !method.local_pp_on_grid

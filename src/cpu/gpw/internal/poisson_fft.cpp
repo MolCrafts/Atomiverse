@@ -74,7 +74,8 @@ PoissonResult solve_poisson(const UniformGrid& grid,
 
     // Hartree energy 0.5 Σ_g w ρ_g V_g.
     const double w = grid.weight();
-    double e = 0.0;
+    // Preserve small changes in this extensive sum in strain differences.
+    long double e = 0.0;
     for (long i = 0; i < ntot; ++i)
         e += rho_r[static_cast<std::size_t>(i)]
              * out.v_r[static_cast<std::size_t>(i)];
@@ -150,7 +151,8 @@ PoissonResult solve_poisson_q(const UniformGrid& grid,
         out.v_r[static_cast<std::size_t>(i)] = rbuf[i] * inv_n;
 
     const double w = grid.weight();
-    double e = 0.0;
+    // Preserve small changes in this extensive sum in strain differences.
+    long double e = 0.0;
     for (long i = 0; i < ntot; ++i)
         e += rho_r[static_cast<std::size_t>(i)]
              * out.v_r[static_cast<std::size_t>(i)];
