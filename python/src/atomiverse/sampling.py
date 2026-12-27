@@ -6,6 +6,7 @@ from math import isfinite
 
 from molpy import Frame
 
+from ._binding import _cpp
 from .driver import Evaluate
 from .units import _reference, from_style
 
@@ -72,7 +73,8 @@ def bidirectional_work(
     Supply equilibrium snapshots at one temperature in the evaluators' unit
     style and with the same LJ reference, if any. IDs must be unique per source.
     Frame metadata step and trajectory_id are copied before evaluation.
-    Each endpoint must write energy on its own copy of the snapshot.
+    Harmonic endpoints share one read-only import. Other evaluators must
+    write energy on their own copies of the snapshot.
     Any energy stored on the input is ignored.
     """
     if (
@@ -89,6 +91,7 @@ def bidirectional_work(
 
     reference = None
     topology = None
+    workspace = None
     for source, direction, samples in (
         (endpoint_a, "forward", samples_a),
         (endpoint_b, "reverse", samples_b),
@@ -123,7 +126,9 @@ def bidirectional_work(
                 for endpoint in (a, b):
                     if not endpoint._built:
                         endpoint.build()
-                ua, ub = a._cpp._endpoint_energies(b._cpp, frame)
+                if a.device == "cuda" and workspace is None:
+                    workspace = _cpp._HarmonicEndpointWork()
+                ua, ub = a._cpp._endpoint_energies(b._cpp, frame, workspace)
             else:
                 energies = []
                 for endpoint in (a, b):

@@ -47,14 +47,16 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
         // Box — no per-topology division.
         box.min_image(dx, dy, dz);
 
-        force_t r = sqrt(dx * dx + dy * dy + dz * dz);
-        force_t dr = r - r0[t];
-
-        // V = K(r - r0)^2
-        v = acc_t(K[t] * dr * dr);
-
-        // F = -2K(r - r0) * r_hat  (on atom j; opposite on atom i)
-        force_t f_over_r = force_t(-2) * K[t] * dr / r;
+        const force_t rr = dx * dx + dy * dy + dz * dz;
+        force_t f_over_r = force_t(-2) * K[t];
+        if (r0[t] == 0) {
+            v = acc_t(K[t] * rr);
+        } else {
+            const force_t r = sqrt(rr);
+            const force_t dr = r - r0[t];
+            v = acc_t(K[t] * dr * dr);
+            f_over_r = r > 0 ? f_over_r * dr / r : 0;
+        }
         force_t f_x = f_over_r * dx;
         force_t f_y = f_over_r * dy;
         force_t f_z = f_over_r * dz;
@@ -120,6 +122,9 @@ BondHarmonic::BondHarmonic(BondHarmonic&&) noexcept = default;
 BondHarmonic& BondHarmonic::operator=(BondHarmonic&&) noexcept = default;
 
 void BondHarmonic::build(const BuildContext& ctx) {
+    if (K_.size() != r0_.size())
+        throw std::invalid_argument(
+            "BondHarmonic needs matching K and r0 tables");
     int nt = static_cast<int>(K_.size());
     internal::require_topology_types(name().c_str(), ctx.frame.bonds.type,
                                      ctx.frame.n_bonds(), nt);

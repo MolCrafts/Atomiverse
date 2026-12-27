@@ -178,10 +178,11 @@ def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
     originals = frame.copy(), reverse.copy()
     records = bidirectional_work(a, a, [(0, frame)], [(0, reverse)], temperature=1)
     assert next(records).work == 0
-    with patch.object(av.Evaluate, "run") as run:
+    with patch.object(av.Evaluate, "run") as run, patch.object(a, "_cpp") as native:
         with pytest.raises(ValueError, match=error):
             next(records)
         run.assert_not_called()
+        native._endpoint_energies.assert_not_called()
     for source, before in zip((frame, reverse), originals, strict=True):
         _assert_unchanged(source, before)
 
@@ -287,3 +288,30 @@ def test_bidirectional_work_matches_independent_runs_with_shared_atom(frame, dev
     record = next(bidirectional_work(*endpoints, [(0, frame)], [], temperature=300))
     assert (record.energy_a, record.energy_b) == pytest.approx(expected, rel=1e-9)
     _assert_unchanged(frame, before)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_bidirectional_work_adds_terms_at_coincidence_and_after_wrap(frame, device):
+    a, b = (av.Evaluate(device, units="real") for _ in range(2))
+    for rest in (0.0, 2.0):
+        a.set_evaluator(av.BondHarmonic([0, 1], [0, rest]))
+    b.set_evaluator(av.BondHarmonic([0, 4], [0, 1]))
+    coincident = frame.copy()
+    coincident["atoms"]["x"][1] = 2
+    wrapped = frame.copy()
+    wrapped["atoms"]["x"][1] = 31
+    records = list(
+        bidirectional_work(
+            a, b, [(0, coincident), (1, frame)], [(0, wrapped)], temperature=300
+        )
+    )
+    assert [(r.energy_a, r.energy_b) for r in records] == [(4, 4), (4, 4), (10, 16)]
+    assert [r.work for r in records[:2]] == [0, 0]
+    assert records[2].work == -6 / records[2].thermal_energy
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_bidirectional_work_rejects_missing_raw_bond_type(frame, device):
+    a = av.Evaluate(device, units="real").set_evaluator(av.BondHarmonic([1], [0]))
+    with pytest.raises((ValueError, RuntimeError), match="bond type"):
+        next(bidirectional_work(a, a, [(0, frame)], [], temperature=300))

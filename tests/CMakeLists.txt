@@ -1008,6 +1008,7 @@ atv_unit_test(cuda/potentials/test_pair_dpd.cu REQUIRES EVALUATE NEIGHBOR POTENT
 atv_unit_test(cuda/potentials/test_pair_lj_cut.cu REQUIRES EVALUATE MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_pair_lj_cut_coul_long.cu
     REQUIRES EVALUATE MD NEIGHBOR POTENTIALS)
+atv_unit_test(cuda/potentials/test_harmonic_endpoint_work.cu REQUIRES POTENTIALS)
 atv_unit_test(cuda/potentials/test_improper_harmonic.cu REQUIRES MD NEIGHBOR POTENTIALS)
 atv_unit_test(cuda/potentials/test_periodic_torsion.cu REQUIRES MD NEIGHBOR POTENTIALS)
 

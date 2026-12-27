@@ -115,3 +115,12 @@ TEST(BondHarmonic, ProfileCategoryIsBond) {
     EXPECT_EQ(cpu::BondHarmonic({1.0}, {1.5}).profile_category(),
               ProfileCategory::bond);
 }
+
+TEST(BondHarmonic, LaunchRejectsMissingRestLength) {
+    auto frame = pot_test::jittered_chain(3, 1.0, 12.0);
+    cpu::Context ctx;
+    cpu::BondHarmonic bond({1}, {});
+    bond.build({ctx, frame});
+    EXPECT_THROW(bond.launch({ctx, frame, 0, 0}), std::invalid_argument);
+    bond.destroy({ctx, frame});
+}

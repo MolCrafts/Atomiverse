@@ -145,8 +145,12 @@ at the same temperature. Pair each snapshot ID with a molpy Frame.
 This example uses two illustrative dimer configurations in real units.
 For CUDA, set `device = "cuda"` for both endpoints. Both potentials must
 support the selected device. The CUDA Python build requires MD, minimization
-or semiempirical support to expose Evaluate. Python copies each snapshot and computes
-signed work from the two energies returned by Evaluate. Each endpoint must
+or semiempirical support to expose Evaluate. When both endpoints contain only
+`BondHarmonic` terms, the iterator imports each snapshot once. CUDA reuses
+the bond tables for the iterator and computes both energies together. Each
+term needs matching K and rest-length tables covering every raw bond type.
+At zero distance the energy is K times the squared rest length and the
+force is zero. Other evaluators run on separate copies of the snapshot. Each endpoint must
 compute potential energy. The iterator ignores any energy stored on the
 input and raises `ValueError` for charge-only evaluators such as `GasteigerCharges`.
 

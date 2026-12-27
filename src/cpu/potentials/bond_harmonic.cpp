@@ -59,9 +59,15 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
                     ++cache_.dropped_at_build;
                     continue;
                 }
+                const int type = bond_type(i, m);
+                if (type < 0 || static_cast<std::size_t>(type) >= K_.size()
+                    || K_.size() != r0_.size())
+                    throw std::invalid_argument(
+                        "BondHarmonic needs matching K and r0 for every raw "
+                        "bond type");
                 cache_.flat.push_back(i);
                 cache_.flat.push_back(j);
-                cache_.flat.push_back(bond_type(i, m));
+                cache_.flat.push_back(type);
             }
         }
         cache_.mark_built(ctx);

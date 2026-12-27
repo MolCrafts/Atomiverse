@@ -28,9 +28,17 @@ Feed each source's (snapshot_id, Frame) pairs to
 `atomiverse.sampling.bidirectional_work` with two real-unit Evaluate
 drivers. At each endpoint, the harmonic bond arithmetic takes linear
 time in the number of bonds. The public `Evaluate` path also
-imports the Frame once per snapshot for harmonic endpoints. Both native
-drivers run on independent Frames and return only their energies, avoiding
-two exports of the force and coordinate columns. Other evaluators retain
+imports the Frame once per snapshot for harmonic endpoints. The CPU drivers run on independent
+Frames and return only their energies. CUDA resolves the first snapshot's
+tags and uploads the fixed topology and coefficients once per iterator.
+The Python iterator checks identity and topology before every measurement.
+A thread per bond applies the current cell's minimum image once to obtain
+$d^2$. Each spring contributes $K d^2$ for zero rest length and
+$K(\sqrt{d^2}-r_0)^2$ otherwise. Sharing the distance and retaining the
+direct difference avoids cancellation near equilibrium. CUB reduces the
+two sums per block before atomic accumulation. For $B$ bonds and $S$
+terms across both endpoints the kernel does $O(BS)$ work, with no force
+or virial output. Only the two energies return at the end of a snapshot. Other evaluators retain
 separate imports. During import, `build_special_list()`
 visits neighbors up to three bonds away and sorts each shell by row.
 For independent dimers each atom has just one neighbor, so the topology
