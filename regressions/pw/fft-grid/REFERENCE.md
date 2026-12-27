@@ -37,6 +37,9 @@ ordered total forces and full stress tensor with output line numbers.
 The [Si pseudopotential](../pbe-family/qe-inputs/si2-rks-pbesol/Si_GTH_PBE_q4.gth)
 has SHA-256 `222587513bae95c817cba4b9120d634876ce868ee08e019a284c04f109e297c8`.
 
+The replay checks both the deck and pseudopotential against the archived
+SHA-256 hashes before running PW.
+
 To recapture with QE 7.6 on PATH, run from the repository root in Bash.
 
 ```bash
