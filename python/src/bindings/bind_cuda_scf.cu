@@ -101,8 +101,11 @@ void bind_method(nb::class_<CudaHfHandle<Method>>& cls) {
         .def_prop_ro("max_iter",
                      [](const Handle& self) { return self.method.max_iter; });
     if constexpr (std::is_same_v<Method, ATV::cuda::scf::RKS>) {
-        cls.def_prop_ro("xc",
-                        [](const Handle& h) { return xc_name(h.method.xc); })
+        cls.def("forces", &Handle::forces, nb::arg("frame"),
+                "PBE moving-grid forces [eV/Angstrom], returned and written to "
+                "Frame.")
+            .def_prop_ro("xc",
+                         [](const Handle& h) { return xc_name(h.method.xc); })
             .def_prop_ro("grid", [](const Handle&) { return "MatchPySCF"; })
             .def_prop_ro("init_guess", [](const Handle&) { return "minao"; })
             .def_prop_ro("diis_space", [](const Handle&) { return 8; })
@@ -226,7 +229,8 @@ void bind_cuda_scf(nb::module_& m) {
 
     using ATV::cuda::scf::RKS;
     nb::class_<CudaHfHandle<RKS>> rks(
-        m, "CudaRKS", "Restricted LSDA energy and grid diagnostics on CUDA.");
+        m, "CudaRKS",
+        "Restricted LSDA and PBE energies and grid diagnostics on CUDA.");
     rks.def(
         "__init__",
         [](CudaHfHandle<RKS>* self, const std::string& basis,

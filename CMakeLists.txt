@@ -1015,7 +1015,14 @@ endif()
 # product must not depend on enabling the Gaussian method domain.
 if(ATV_BUILD_HF OR ATV_BUILD_PW)
     if(ATV_BUILD_GPU)
-        target_sources(atomiverse PRIVATE src/cuda/xc/xc_lsda.cu)
+        target_sources(atomiverse PRIVATE
+            src/cuda/xc/xc_lsda.cu
+            src/cuda/xc/xc_pbe.cu
+            src/cuda/xc/internal/pbe_spin_grid.cu
+        )
+        # Preserve the LibXC endpoint partials without changing native PBE.
+        set_property(SOURCE src/cuda/xc/internal/pbe_spin_grid.cu APPEND PROPERTY
+            COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
         target_sources(atomiverse PRIVATE src/cuda/xc/xc_cam.cu)
     endif()
     target_sources(atomiverse PRIVATE
@@ -1212,8 +1219,6 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/fft.cu
             src/cuda/planewave/internal/poisson.cu
             src/cuda/planewave/internal/grid_map.cu
-            src/cuda/xc/xc_pbe.cu
-            src/cuda/xc/internal/pbe_spin_grid.cu
             src/cuda/planewave/internal/veff.cu
             src/cuda/planewave/internal/device_solver.cu
             src/cuda/planewave/internal/frozen_operator_virial.cu
@@ -1226,9 +1231,6 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/ts_dispersion.cu
             src/cuda/planewave/pw_solver.cu
         )
-        # Preserve the LibXC endpoint partials without changing native PBE.
-        set_property(SOURCE src/cuda/xc/internal/pbe_spin_grid.cu APPEND PROPERTY
-            COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
         if(ATV_BUILD_CUDA)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()

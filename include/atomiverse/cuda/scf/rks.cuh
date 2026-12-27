@@ -1,16 +1,17 @@
 #pragma once
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/driver/driver.cuh"
 
 namespace ATV::cuda::scf {
-/// @brief Closed-shell molecular LSDA energy on the MatchPySCF grid.
+/// @brief Closed-shell molecular LSDA and PBE energies on the MatchPySCF grid.
 class RKS : public cuda::Driver<ATV::scf::Phase> {
   public:
     /// @brief Select the molecular Hamiltonian.
     /// @param basis Cartesian s/p STO-3G for H, C, N, O and F.
-    /// @param xc Slater exchange and VWN5 correlation (LSDA).
+    /// @param xc LSDA or PBE.
     /// @param charge Net molecular charge [e].
     RKS(cpu::scf::BasisSet basis, cpu::xc::XCType xc, int charge = 0);
     // Registered stages borrow this driver.
@@ -31,6 +32,10 @@ class RKS : public cuda::Driver<ATV::scf::Phase> {
     /// @param frame Nuclear geometry and atomic numbers.
     /// @throws std::runtime_error if the iteration limit is reached.
     void run(cpu::Frame& frame);
+    /// @brief Solve PBE including moving-grid response and write Frame forces.
+    /// @param frame Nuclear geometry and atomic numbers.
+    /// @return Energy [eV] and forces [eV/Å].
+    cpu::scf::GradientResult forces(cpu::Frame& frame);
     /// @brief Report the accepted total.
     /// @return Energy [Ha].
     double energy() const;
@@ -45,6 +50,7 @@ class RKS : public cuda::Driver<ATV::scf::Phase> {
     int iterations() const { return iterations_; }
 
   private:
+    void solve(cpu::Frame& frame, cpu::scf::GradientResult* gradient);
     struct Cycle;
     struct Stage;
     void validate_components() const override {}

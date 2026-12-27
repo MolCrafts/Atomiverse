@@ -162,6 +162,7 @@ void launch_rhf_forces_pure_s(
 /// @param shell_L Angular momentum per shell (0 or 1) [n_shells].
 /// @param ao_shell Shell index for each AO [n_ao].
 /// @param ao_cart Cartesian component within shell [n_ao].
+/// @param coulomb_only Omit exact exchange and retain gradients in Ha/Bohr for XC assembly.
 void launch_rhf_forces_sp(double* fx, double* fy, double* fz, const double* P,
                           const double* W, const double* shell_alpha,
                           const double* shell_coeff,
@@ -169,7 +170,7 @@ void launch_rhf_forces_sp(double* fx, double* fy, double* fz, const double* P,
                           const int* shell_L, const int* ao_shell,
                           const int* ao_cart, const int* atom_Z,
                           const double* atom_pos, int n_ao, int n_prim,
-                          int natm, void* stream);
+                          int natm, void* stream, bool coulomb_only = false);
 
 /// @brief Build W = 2 Σ_i ε_i C[:,i] C[:,i]ᵀ for i < n_occ (col-major).
 void launch_build_W_rhf(double* W, const double* C, const double* eig, int n_ao,

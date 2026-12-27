@@ -980,7 +980,7 @@ def test_cuda_rks_restricted_grid_contract():
 
     assert av.CudaRKS is scf.CudaRKS
     with pytest.raises(ValueError, match="LSDA"):
-        scf.CudaRKS("STO-3G", "PBE")
+        scf.CudaRKS("STO-3G", "PBE0")
     method = scf.CudaRKS("STO-3G", "LSDA")
     assert method.grid == "MatchPySCF" and method.xc == "LSDA"
     with pytest.raises(RuntimeError, match="convergence"):

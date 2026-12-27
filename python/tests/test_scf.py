@@ -644,6 +644,17 @@ class TestRKS:
         columns = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
         np.testing.assert_allclose(columns, forces, atol=1e-8, rtol=0)
 
+        import atomiverse as av
+
+        if hasattr(av, "CudaRKS"):
+            gpu = av.CudaRKS("STO-3G", "PBE", tol=1e-12, max_iter=200)
+            gpu.conv_tol_grad = 1e-8
+            result = gpu.forces(frame)
+            assert gpu.energy() == pytest.approx(method.energy(), rel=1e-9, abs=0)
+            np.testing.assert_allclose(result, forces, rtol=1e-9, atol=0)
+            columns = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+            np.testing.assert_allclose(columns, result, atol=1e-8, rtol=0)
+
     def test_b2plyp_water(self) -> None:
         frame = _h2o_pyscf_frame()
         method = RKS("STO-3G", "B2PLYP", tol=1e-12)

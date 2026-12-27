@@ -2383,7 +2383,7 @@ __global__ void rhf_forces_2e_sp_kernel(
     const prec_t* __restrict__ shell_centers,
     const int* __restrict__ shell_atom, const int* __restrict__ shell_L,
     const int* __restrict__ ao_shell, const int* __restrict__ ao_cart, int n,
-    int n_prim, const double* response = nullptr) {
+    int n_prim, const double* response = nullptr, bool coulomb_only = false) {
     const int n2 = n * n;
     const int n3 = n2 * n;
     const int n4 = n3 * n;
@@ -2401,7 +2401,8 @@ __global__ void rhf_forces_2e_sp_kernel(
         const work_t factor =
             response
                 ? response[i + j * n] * Pkl - 0.5 * response[i + k * n] * Pjl
-                : work_t(0.5) * Pij * Pkl - work_t(0.25) * Pik * Pjl;
+                : work_t(0.5) * Pij * Pkl
+                      - (coulomb_only ? 0. : work_t(0.25) * Pik * Pjl);
         if (fabs(factor) < work_t(1e-18))
             continue;
 
@@ -2471,7 +2472,7 @@ void launch_rhf_forces_sp(double* fx, double* fy, double* fz, const double* P,
                           const int* shell_L, const int* ao_shell,
                           const int* ao_cart, const int* atom_Z,
                           const double* atom_pos, int n_ao, int n_prim,
-                          int natm, void* stream) {
+                          int natm, void* stream, bool coulomb_only) {
     auto s = static_cast<cudaStream_t>(stream);
     const int threads = cuda::kDefaultBlock;
     zero_forces_kernel<<<cuda::grid_size(natm, threads), threads, 0, s>>>(
@@ -2492,12 +2493,12 @@ void launch_rhf_forces_sp(double* fx, double* fy, double* fz, const double* P,
     {
         const int n4 = n_ao * n_ao * n_ao * n_ao;
         int blocks = cuda::grid_size(n4, threads);
-        if (blocks > 1024)
-            blocks = 1024;
         rhf_forces_2e_sp_kernel<<<blocks, threads, 0, s>>>(
             fx, fy, fz, P, shell_alpha, shell_coeff, shell_centers, shell_atom,
-            shell_L, ao_shell, ao_cart, n_ao, n_prim);
+            shell_L, ao_shell, ao_cart, n_ao, n_prim, nullptr, coulomb_only);
     }
+    if (coulomb_only)
+        return; // XC still contributes to the gradient in Ha/Bohr.
     rhf_forces_scale_kernel<<<cuda::grid_size(natm, threads), threads, 0, s>>>(
         fx, fy, fz, natm);
 }

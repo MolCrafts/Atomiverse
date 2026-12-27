@@ -76,6 +76,18 @@ grid and changes in the Becke weights. The returned forces and the
 [PySCF reference](../../../regressions/scf/rks-pbe-grid/REFERENCE.md)
 gives −75.21751060146677 Ha and lists all nine force components in Ha/Bohr.
 
+For CUDA, reuse the electronic Frame above. The restricted implementation
+uses Cartesian STO-3G s/p shells for H, C, N, O and F, a fixed MatchPySCF
+grid and dense electron repulsion integrals. Analytic forces require PBE.
+
+```python
+from atomiverse.scf import CudaRKS
+
+method = CudaRKS("STO-3G", "PBE", tol=1e-12, max_iter=200)
+method.conv_tol_grad = 1e-8
+forces = method.forces(frame)
+```
+
 ## Common setup and oracle
 
 - System: gas-phase H₂O, charge 0, closed shell; O (0, 0, 0.1173),
