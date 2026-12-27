@@ -450,3 +450,25 @@ maximum shell residual below 1e-11 e. The replay checks energy within
 each charge and occupation within 1e-5 e and electron totals within
 1e-9 e. Integer occupations and zero entropy must also match exactly.
 The same command replays the thermal archive including the methane gate.
+
+### Molecular range conventions and cluster replay
+
+For the CPU spin and singlet calculations use xtb 6.8.0
+`src/scf_module.F90::scf` at accuracy 0.0001. Screen Gaussian products
+when αβR²/(α+β) exceeds 25 in both overlap and gradient. Truncate
+repulsion and both coordination numbers at 25 Bohr. Keep the full
+Klopman–Ohno interaction. The molecular D3 pair range here supersedes the
+40/94.2 Bohr settings described above for the device implementation.
+Following `src/disp/cutoff.f90::smooth_cutoff`, multiply the pair energy by
+s = x³(10 − 15x + 6x²), with x = clamp((50 − R)/0.05, 0, 1) in Bohr.
+The radial force is sF − E ds/dR. The coordination response scales by s.
+This adds constant work per pair and no extra workspace.
+
+To reproduce the 381-atom doublet, place the six atoms in
+`gfn1_formamide.h` at each translation 9(i,j,k) Å for i,j,k from 0 to 3,
+i varying fastest. Replace the final molecule by the neutral NH₂ doublet
+deck at (27,27,27) Å. Use the pin command above with charge 0, uhf 1 and
+the same 0 K limits. For the 288-atom singlet control place 48 formamides
+at (12i,0,0) Å with uhf 0. Adding the same NH₂ at (576,0,0) Å gives the
+291-atom doublet control. Compare all three through `GFN1.forces(frame)`
+with the same vector checks as the small cases.

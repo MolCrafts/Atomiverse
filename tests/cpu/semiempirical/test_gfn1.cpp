@@ -140,3 +140,19 @@ TEST(Gfn1, UpdateGeometryRefreshesMatricesInPlace) {
         EXPECT_NEAR(restored[i], initial[i], 1e-12);
     }
 }
+
+TEST(Gfn1, UpdateGeometryLimitsCoordinationButRetainsCoulombTail) {
+    namespace detail = cpu::semiempirical::internal;
+    detail::Gfn1System sys;
+    const int z[] = {1, 1};
+    StorageReal x[] = {0, 13};
+    const StorageReal zero[] = {0, 0};
+    detail::prepare_basis(sys, z, 2, 0, 3);
+    detail::update_geometry(sys, x, zero, zero, z, 1.);
+    EXPECT_GT(sys.cn[0], 0);
+    x[1] = 14;
+    detail::update_geometry(sys, x, zero, zero, z, 1.);
+    EXPECT_EQ(sys.cn[0], 0);
+    EXPECT_EQ(sys.cn[1], 0);
+    EXPECT_GT(sys.gamma[sys.atom_sh0[1]], 0);
+}
