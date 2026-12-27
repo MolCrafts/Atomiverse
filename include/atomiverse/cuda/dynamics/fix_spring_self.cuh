@@ -44,11 +44,30 @@ class FixSpringSelf final : public cuda::Potential {
     std::vector<DefaultBinding> default_bindings() const override {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
+    /// @brief Report whether spring evaluation supports CUDA graph capture.
+    /// @return Always true.
     bool graph_capturable() const override { return true; }
+    /// @brief Identify the atom mapping used by captured spring kernels.
+    /// @return Generation incremented after each successful identity remap.
     std::uint64_t graph_epoch() const override { return epoch_; }
-    bool supports_input_changes(InputChange) const override { return true; }
-    void invalidate_inputs(InputChange, const BuildContext&) override;
-    void on_retrieve(const BuildContext&) override;
+    /// @brief Report which Frame changes the live spring can handle.
+    /// @param changes Flags describing the changed inputs.
+    /// @return True for all flags. Identity changes require valid atom tags.
+    bool supports_input_changes(
+        [[maybe_unused]] InputChange changes) const override {
+        return true;
+    }
+    /// @brief Remap rows by tag on identity changes, preserving the initial
+    /// selection and unwrapped origins. Other changes need no remapping.
+    /// @param changes Flags describing the changed inputs.
+    /// @param ctx Updated Frame and runtime.
+    /// @return Nothing.
+    void invalidate_inputs(InputChange changes,
+                           const BuildContext& ctx) override;
+    /// @brief Publish the latest spring energy to last_energy() at run retrieval.
+    /// @param ctx Frame and runtime at retrieval.
+    /// @return Nothing.
+    void on_retrieve(const BuildContext& ctx) override;
     /// @brief Snapshot selected unwrapped positions.
     /// @param ctx Initial Frame and runtime.
     void build(const BuildContext& ctx) override;
@@ -61,7 +80,7 @@ class FixSpringSelf final : public cuda::Potential {
     /// @brief Release the trajectory's references.
     /// @param ctx Ending run.
     void destroy(const DestroyContext& ctx) override;
-    /// @brief Read the latest spring contribution.
+    /// @brief Read the spring contribution after MD.run returns.
     /// @return Energy in run units.
     double last_energy() const noexcept { return energy_; }
 
