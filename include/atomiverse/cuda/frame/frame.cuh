@@ -90,7 +90,7 @@ struct ForceFault {
     static constexpr unsigned kBond = 4u;         ///< FENE bond reached R0.
     static constexpr unsigned kCapacity = 8u; ///< Neighbor reserve overflowed.
     /// The list overflowed before the initial half kick. No step to resume.
-    static constexpr unsigned kSetupCapacity = 512u;
+    static constexpr unsigned kSetupCapacity = 8192u;
     /// A holonomic constraint (SETTLE / RATTLE) could not be satisfied.
     static constexpr unsigned kConstraint = 16u;
     /// A multi-GPU halo or migration reserve overflowed (`required` rows).

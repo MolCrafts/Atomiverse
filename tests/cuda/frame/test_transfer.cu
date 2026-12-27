@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <array>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -46,6 +48,28 @@ cpu::Frame make_frame(int n, double L) {
 }
 
 } // namespace
+
+TEST(Transfer, ThrowIfForceFaultReportsRequiredReserveOnSetupOverflow) {
+    auto frame = cpu::to_cuda(make_frame(1, 10.0));
+    cuda::ForceFault fault{};
+    fault.kinds =
+        cuda::ForceFault::kCapacity | cuda::ForceFault::kSetupCapacity;
+    fault.required = 731;
+    EXPECT_EQ(cudaSuccess, cudaMemcpy(frame.force_fault, &fault, sizeof(fault),
+                                      cudaMemcpyHostToDevice));
+    try {
+        cuda::throw_if_force_fault(frame);
+        ADD_FAILURE() << "Expected a setup overflow";
+    } catch (const std::runtime_error& error) {
+        const std::string message = error.what();
+        EXPECT_NE(message.find("CUDA neighbor fault"), std::string::npos)
+            << message;
+        EXPECT_NE(message.find("NeighborList(cutoff, skin, 731)"),
+                  std::string::npos)
+            << message;
+    }
+    cuda::destroy(frame);
+}
 
 TEST(Transfer, ToCpuRestoresPositionsCopiedByToCuda) {
     cpu::Frame frame(4);
