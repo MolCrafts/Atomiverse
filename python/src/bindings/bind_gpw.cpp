@@ -273,7 +273,9 @@ void bind_gpw(nb::module_& m) {
     nb::class_<Bands>(m, "GpwBands", "Frozen bands on a fractional k path.")
         .def(nb::init<>())
         .def_rw("n_bands", &Bands::n_bands)
-        .def_rw("kfrac", &Bands::kfrac)
+        .def_rw("kfrac", &Bands::kfrac,
+                "Fractional path points. compute rejects nonfinite coordinates "
+                "before SCF and reports the zero-based point index.")
         .def("set_diamond_path", &Bands::set_diamond_path, nb::arg("n_seg") = 4,
              "Use n_seg samples per segment including both endpoints.")
         .def(

@@ -70,7 +70,7 @@ class Bands {
     ///        Must cover occupied spectrum so the gap / path is defined. GPW
     ///        diagonalizes the full AO spectrum; this only caps the report.
     int n_bands = 12;
-    /// @brief Fractional (crystal) k-list. Empty → `set_diamond_path(4)`.
+    /// @brief Finite fractional (crystal) k-list. Empty → `set_diamond_path(4)`.
     std::vector<std::array<double, 3>> kfrac;
 
     /// @brief FCC/diamond high-symmetry path Γ–X–W–L–Γ–K (fractional of the

@@ -8,6 +8,7 @@ import subprocess
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -144,11 +145,22 @@ def run(binary, case, pin, backend):
     )
     seconds = time.perf_counter() - start
     records = defaultdict(list)
+    counts = []
     for line in proc.stdout.splitlines():
         if line.startswith("ATV_"):
             label, *values = line.split()
             records[label].append(list(map(float, values)))
-    return {"case": case, "backend": backend, "seconds": seconds, "records": records}
+        elif line.startswith("SCF_ITERATIONS "):
+            counts.append(int(line.split(maxsplit=1)[1]))
+    if len(counts) != 1:
+        raise ValueError(f"{case}: expected one SCF_ITERATIONS line, got {len(counts)}")
+    return {
+        "case": case,
+        "backend": backend,
+        "seconds": seconds,
+        "iterations": counts[0],
+        "records": records,
+    }
 
 
 def parity(case, records, cpu):
@@ -410,7 +422,7 @@ if __name__ == "__main__":
         args.cases = group_cases(cases, args.group)
         if not args.cases:
             parser.error("No cases in the requested group")
-    participant = run
+    participant = partial(run, args.binary)
     if str(args.binary) == "python":
         if args.backend != "cpu":
             parser.error("The GPW Python participant requires the CPU backend")
@@ -432,7 +444,7 @@ if __name__ == "__main__":
     failed = False
     with ThreadPoolExecutor(max_workers=1 if args.backend == "cuda" else 8) as pool:
         jobs = {
-            c: pool.submit(participant, args.binary, c, cases[c], args.backend)
+            c: pool.submit(participant, c, cases[c], args.backend)
             for c in args.cases or cases
         }
         for case, job in jobs.items():

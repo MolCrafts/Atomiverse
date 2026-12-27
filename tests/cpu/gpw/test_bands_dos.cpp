@@ -7,7 +7,9 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -169,6 +171,22 @@ struct UnbuiltHydrogen {
     }
 };
 } // namespace
+
+TEST(Bands, ComputeRejectsNonfinitePathBeforeScf) {
+    auto [method, frame] = UnbuiltHydrogen{};
+    Bands bands;
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity()}) {
+        bands.kfrac = {{0, 0, 0}, {0.25, 0, bad}};
+        try {
+            bands.compute(method, frame);
+            FAIL() << "expected invalid path";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string(error.what()).find("kfrac[1]"),
+                      std::string::npos);
+        }
+    }
+}
 
 TEST(Bands, ComputeRestoresGammaAfterFailedRun) {
     auto [method, frame] = UnbuiltHydrogen{};

@@ -286,14 +286,17 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
     }
     reject_unsupported(method);
 
-    std::vector<std::array<double, 3>> path = kfrac;
-    if (path.empty()) {
-        Bands tmp;
-        tmp.set_diamond_path(4);
-        path = tmp.kfrac;
-    }
-    if (path.empty())
-        throw std::invalid_argument("gpw::Bands::compute: empty k-path");
+    for (std::size_t i = 0; i < kfrac.size(); ++i)
+        for (double coordinate : kfrac[i])
+            if (!std::isfinite(coordinate))
+                throw std::invalid_argument("gpw::Bands::compute: kfrac["
+                                            + std::to_string(i)
+                                            + "] must have finite coordinates");
+
+    Bands defaults;
+    if (kfrac.empty())
+        defaults.set_diamond_path();
+    const auto& path = kfrac.empty() ? defaults.kfrac : kfrac;
 
     // ── 1. Multi-k SCF density ──────────────────────────────────────────
     // Pure Γ (k_mesh={1,1,1} and empty k_points) has no P_k payload — force

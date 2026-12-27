@@ -9,7 +9,7 @@ from atomiverse import gpw
 from benchmarks.periodic.gpw_spectra import inputs
 
 
-def run_python(_binary, case, pin, backend):
+def run_python(case, pin, backend):
     start = time.perf_counter()
     model, kind, atoms, cell, settings, samples, levels = inputs(case, pin)
     frame = molpy.Frame()

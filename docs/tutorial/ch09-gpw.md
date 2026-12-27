@@ -356,6 +356,7 @@ these Si comparisons from the repository root.
 python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path si-weighted uks-mesh
 ```
 
+Each native and Python record reports the SCF step count in `iterations`.
 The first case converges a density on a 2 × 2 × 2 mesh, then solves the
 frozen Hamiltonian at 16 path points. `Bands::set_diamond_path(4)` counts
 both endpoints of each segment. CP2K counts three intervals. The other
@@ -407,6 +408,10 @@ curve = dos.compute(method, frame)
 assert path.scf_converged and curve.scf_converged
 print(path.gap_ha, mesh.k_weights, curve.n_elec_to_vbm)
 ```
+
+For a custom path, set `bands.kfrac = [(0, 0, 0), (.5, 0, .5)]` before
+calling `compute`. A nonfinite coordinate raises `ValueError` before SCF
+and identifies the point by its zero-based index.
 
 For an explicit mesh, pass `k_points=[(0, 0, 0), (.25, .25, .25)]`
 and `k_point_weights=[1, 3]` to `GpwDft`. The path stays separate from

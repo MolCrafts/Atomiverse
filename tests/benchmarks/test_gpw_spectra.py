@@ -1,6 +1,7 @@
 """Synthetic checks for the GPW spectral pin and comparison formats."""
 
 from copy import deepcopy
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ from benchmarks.periodic.gpw_spectra import (
     gaussian_window,
     group_cases,
     parity,
+    run,
 )
 from benchmarks.scf.hf import HARTREE_IN_EV
 from tools.cp2k_oracle.pin_gpw_bands_dos import parse_bands
@@ -26,6 +28,18 @@ BANDS = """# Set 1: 1 special points, 1 k-points, 2 bands
     1  -1.5  1.0
     2   2.0  0.0
 """
+
+
+@pytest.mark.parametrize("count", [0, 1, 2])
+def test_run_requires_one_native_iteration_count(count):
+    pin = {"weight_kfrac": [[1, 0, 0, 0]]}
+    with patch("benchmarks.periodic.gpw_spectra.subprocess.run") as client:
+        client.return_value.stdout = "SCF_ITERATIONS 10\n" * count
+        if count == 1:
+            assert run("native", "si-path", pin, "cpu")["iterations"] == 10
+        else:
+            with pytest.raises(ValueError, match="SCF_ITERATIONS"):
+                run("native", "si-path", pin, "cpu")
 
 
 def test_parse_bands_preserves_both_spin_rows():
