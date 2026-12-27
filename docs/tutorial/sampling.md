@@ -138,6 +138,51 @@ specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
 
+### Try a local closure move
+
+For a linear chain, supply eight consecutive tags to `ConRotMove` or six
+to `ParallelRotationMove`. This example uses the default zero-based tags.
+The first move holds the two beads at each end fixed. The second translates
+the outgoing chain without rotating it.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+xyz = np.array([
+    [4, 4, 4], [5, 4, 4], [5, 5, 4.125], [6, 5, 4],
+    [6, 6, 4], [6, 6, 5], [7, 6, 5], [7, 7, 5],
+], dtype=float)
+atoms = molpy.Block()
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+atoms.insert("mass", np.ones(8))
+bonds = molpy.Block()
+bonds.insert("atomi", np.arange(7, dtype=np.uint32))
+bonds.insert("atomj", np.arange(1, 8, dtype=np.uint32))
+bonds.insert("type_id", np.zeros(7, dtype=np.uint32))
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(30.0)
+frame.meta["units_style"] = "lj"
+frame["atoms"], frame["bonds"] = atoms, bonds
+
+mc = av.MC(1.0, seed=1, units="lj")
+mc.set_evaluator(av.BondHarmonic([0.75], [1.0]))
+mc.set_mover(av.ConRotMove(paths=[list(range(8))], max_angle=0.2))
+mc.run(frame, 1)
+print(mc.attempts(), mc.attempts("displace"), mc.accepts("displace"))
+```
+
+To try parallel rotation, replace the mover with
+`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01)`.
+Both movers follow one local root. They do not enumerate every solution.
+Even at equal energy, a proposed displacement is accepted with probability
+`min(1, D_old / D_new)`, where `D` is the absolute determinant of the
+closure derivatives with respect to the dependent torsions. Failed closure
+counts as an attempt without a displacement. A rejected displacement restores
+the accepted coordinates and energy.
+
 ## Exchange terminal sites
 
 Pass a fixed list of tag pairs. Each tag must identify exactly one owned

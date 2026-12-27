@@ -25,17 +25,12 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-#include "polymer_move_helpers.h"
+#include "polymer_helpers.h"
 
 using namespace ATV;
 using atv_test::montecarlo::initialize_polymer;
 
 namespace {
-Vec3 polymer_point(cpu::Frame& frame, int i) {
-    return {frame.span(kAtom_x)[i], frame.span(kAtom_y)[i],
-            frame.span(kAtom_z)[i]};
-}
-
 struct CandidateEnergy : cpu::Potential {
     std::string name() const override { return "cbmc_candidate_energy"; }
     int calls = 0;
@@ -428,4 +423,17 @@ TEST(CBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
 
 TEST(ExtendedCBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
     atv_test::montecarlo::check_cbmc_invalid_edges<cpu::mc::ExtendedCBMCMove>();
+}
+
+TEST(ConRotMove, LaunchWeightsBothLocalRoots) {
+    check_local_closure<cpu::mc::ConRotMove, 8>(false);
+}
+TEST(ParallelRotationMove, LaunchWeightsBothLocalRoots) {
+    check_local_closure<cpu::mc::ParallelRotationMove, 6>(false);
+}
+TEST(ConRotMove, LaunchRejectsSingularPlanarChain) {
+    check_local_closure<cpu::mc::ConRotMove, 8>(true);
+}
+TEST(ParallelRotationMove, LaunchRejectsSingularPlanarChain) {
+    check_local_closure<cpu::mc::ParallelRotationMove, 6>(true);
 }
