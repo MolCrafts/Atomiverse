@@ -141,9 +141,8 @@ build_bloch_density_stack(const GpwGeometry& geometry,
 
 /// Fold the real-space potential stack with the conjugate collocation phases.
 CplxMatrix
-phase_bloch_potential(const GpwGeometry& geometry,
-                      const std::vector<std::vector<double>>& potential,
-                      int ik);
+phase_bloch_potential(int nb, const std::vector<std::vector<double>>& potential,
+                      std::span<const std::complex<double>> phases);
 
 /// @brief Build S_k and T_k for every k in ONE lattice-image sweep.
 ///

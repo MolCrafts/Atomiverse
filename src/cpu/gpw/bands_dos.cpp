@@ -284,9 +284,25 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
     if (!method.local_pp_on_grid)
         internal::add_local_k(Vnl_k, basis, atoms, method.cell_bohr().data(),
                               path_kpts, method.eps_default);
-    const internal::KpointBasisGrid kbg_path =
-        internal::build_kpoint_basis_grid(grid, basis, path_kpts,
-                                          method.eps_default);
+    const bool products = !geometry.product_grid.levels.empty();
+    internal::KpointBasisGrid kbg_path;
+    std::vector<std::vector<Cplx>> phases;
+    using Blocks = std::vector<std::vector<double>>;
+    Blocks alpha, beta;
+    if (products) {
+        phases = internal::build_bloch_cell_phases(path_kpts,
+                                                   geometry.products.cells);
+        auto integrate = [&](const auto& potential) {
+            return multigrid_integrate_veff_cells(
+                geometry.product_grid, geometry.products, nb, potential,
+                method.eps_default);
+        };
+        alpha = integrate(uks ? veff_a : veff);
+        if (uks)
+            beta = integrate(veff_b);
+    } else
+        kbg_path = internal::build_kpoint_basis_grid(grid, basis, path_kpts,
+                                                     method.eps_default);
 
     BandsResult out;
     out.kfrac = path;
@@ -305,9 +321,12 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
         internal::KOrth orth(S_k[static_cast<std::size_t>(ik)],
                              method.lindep_threshold);
         auto diag_channel = [&](const std::vector<double>& v_eff,
+                                const Blocks& blocks,
                                 std::vector<double>& row) {
             const CplxMatrix Vg =
-                internal::integrate_potential_k(kbg_path, ik, v_eff);
+                products
+                    ? internal::phase_bloch_potential(nb, blocks, phases[ik])
+                    : internal::integrate_potential_k(kbg_path, ik, v_eff);
             const CplxMatrix H = T_k[static_cast<std::size_t>(ik)]
                                  + Vnl_k[static_cast<std::size_t>(ik)] + Vg;
             auto [eps, C] = internal::diagonalize_k(H, orth);
@@ -323,12 +342,12 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
         };
 
         if (uks) {
-            diag_channel(veff_a,
+            diag_channel(veff_a, alpha,
                          out.eigenvalues_ha[static_cast<std::size_t>(ik)]);
-            diag_channel(veff_b,
+            diag_channel(veff_b, beta,
                          out.eigenvalues_beta_ha[static_cast<std::size_t>(ik)]);
         } else {
-            diag_channel(veff,
+            diag_channel(veff, alpha,
                          out.eigenvalues_ha[static_cast<std::size_t>(ik)]);
         }
     }

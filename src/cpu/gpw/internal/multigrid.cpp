@@ -432,7 +432,8 @@ double product_radius(double gw, double p, int Ltot, double eps) {
 ProductSet build_products(const MultiGrid& mg,
                           const std::vector<GridBasisFunction>& basis,
                           const double L[3], double rel_cutoff, double eps,
-                          bool periodic) {
+                          bool periodic, bool screen_orbitals) {
+    const double orbital_eps = std::sqrt(eps);
     eps *= kProductMassMargin; // whole-product drops discard integrated mass
     const int nb = static_cast<int>(basis.size());
     const int nlev = static_cast<int>(mg.levels.size());
@@ -538,8 +539,8 @@ ProductSet build_products(const MultiGrid& mg,
                     ps.contribs[static_cast<std::size_t>(pr.cbeg + k)].coeff));
         pr.maxc = mc;
         const int Lsum = pr.l[0] + pr.l[1] + pr.l[2];
-        prad[static_cast<std::size_t>(pi)] =
-            product_radius(mc, pr.alpha, Lsum, eps);
+        prad[static_cast<std::size_t>(pi)] = product_radius(
+            mc, pr.alpha, Lsum, screen_orbitals ? orbital_eps : eps);
     }
 
     // ---- 1b. Group monoms that share collint geometry (α, center) -----------

@@ -230,7 +230,7 @@ struct ProductSet {
 ProductSet build_products(const MultiGrid& mg,
                           const std::vector<GridBasisFunction>& basis,
                           const double L[3], double rel_cutoff, double eps,
-                          bool periodic);
+                          bool periodic, bool screen_orbitals = false);
 
 /// @brief Collocate every product assigned to one level into ρ_level, weighted by
 ///        the density matrix: ρ_level(r) += Σ_prod P[mu*nb+nu]·gweight·poly·

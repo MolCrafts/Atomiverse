@@ -879,13 +879,15 @@ internal::GpwGeometry::GpwGeometry(std::vector<GpwAtom> geometry_atoms,
         throw std::invalid_argument(
             "GPW explicit subgrid cutoffs require multiple grid levels");
     if (tables == GpwGridTables::products
+        || tables == GpwGridTables::screened_products
         || tables == GpwGridTables::compact_and_products) {
         product_grid = make_multigrid(cell.data(), cutoff_ry, product_levels,
                                       progression_factor, subgrid_cutoffs_ry,
                                       commensurate);
         product_rel_cutoff = rel_cutoff;
         products = build_products(product_grid, ao.basis, cell.data(),
-                                  product_rel_cutoff, eps, periodic);
+                                  product_rel_cutoff, eps, periodic,
+                                  tables == GpwGridTables::screened_products);
         grid = product_grid.levels.front();
     } else {
         grid = make_uniform_grid(cell.data(), cutoff_ry);
@@ -1372,7 +1374,8 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
             Vt = mg_vt_stack(veff);
         for (int ik = 0; ik < nk; ++ik) {
             const CplxMatrix Vg =
-                use_mg ? internal::phase_bloch_potential(geometry, Vt, ik)
+                use_mg ? internal::phase_bloch_potential(
+                             nb, Vt, geometry.bloch_cell_phases[ik])
                        : internal::integrate_potential_k(kbg, ik, veff);
             full[static_cast<std::size_t>(ik)] =
                 T_k[static_cast<std::size_t>(ik)]
@@ -1491,7 +1494,8 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
             const double wk = weights[static_cast<std::size_t>(ik)];
             const CplxMatrix Vg =
-                use_mg ? internal::phase_bloch_potential(geometry, Vt, ik)
+                use_mg ? internal::phase_bloch_potential(
+                             nb, Vt, geometry.bloch_cell_phases[ik])
                        : internal::integrate_potential_k(kbg, ik, veff);
             H_k[static_cast<std::size_t>(ik)] =
                 T_k[static_cast<std::size_t>(ik)]
@@ -2559,10 +2563,12 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         std::vector<CplxMatrix> Hb(static_cast<std::size_t>(nk));
         for (int ik = 0; ik < nk; ++ik) {
             const CplxMatrix Va =
-                use_mg ? internal::phase_bloch_potential(geometry, Vt_a, ik)
+                use_mg ? internal::phase_bloch_potential(
+                             nb, Vt_a, geometry.bloch_cell_phases[ik])
                        : internal::integrate_potential_k(kbg, ik, va);
             const CplxMatrix Vb =
-                use_mg ? internal::phase_bloch_potential(geometry, Vt_b, ik)
+                use_mg ? internal::phase_bloch_potential(
+                             nb, Vt_b, geometry.bloch_cell_phases[ik])
                        : internal::integrate_potential_k(kbg, ik, vb);
             const CplxMatrix H0 = T_k[static_cast<std::size_t>(ik)]
                                   + Vnl_k[static_cast<std::size_t>(ik)];
@@ -2763,10 +2769,12 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
             const double wk = weights[static_cast<std::size_t>(ik)];
             const CplxMatrix Va =
-                use_mg ? internal::phase_bloch_potential(geometry, Vt_a, ik)
+                use_mg ? internal::phase_bloch_potential(
+                             nb, Vt_a, geometry.bloch_cell_phases[ik])
                        : internal::integrate_potential_k(kbg, ik, veff_a);
             const CplxMatrix Vb =
-                use_mg ? internal::phase_bloch_potential(geometry, Vt_b, ik)
+                use_mg ? internal::phase_bloch_potential(
+                             nb, Vt_b, geometry.bloch_cell_phases[ik])
                        : internal::integrate_potential_k(kbg, ik, veff_b);
             const CplxMatrix H0 = T_k[static_cast<std::size_t>(ik)]
                                   + Vnl_k[static_cast<std::size_t>(ik)];
@@ -5691,7 +5699,9 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     const bool multigrid = ngrids > 1;
     using internal::GpwGridTables;
     auto tables = GpwGridTables::none;
-    if (multigrid || nonperiodic)
+    if (kpath && !local_pp_on_grid)
+        tables = GpwGridTables::screened_products;
+    else if (multigrid || nonperiodic)
         tables = GpwGridTables::products;
     else if (!kpath)
         tables = is_uks() ? GpwGridTables::compact : GpwGridTables::panels;

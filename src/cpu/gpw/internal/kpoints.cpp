@@ -405,13 +405,9 @@ build_bloch_density_stack(const GpwGeometry& geometry,
 }
 
 CplxMatrix
-phase_bloch_potential(const GpwGeometry& geometry,
-                      const std::vector<std::vector<double>>& potential,
-                      int ik) {
-    const int nb = geometry.ao.nb();
+phase_bloch_potential(int nb, const std::vector<std::vector<double>>& potential,
+                      std::span<const std::complex<double>> phases) {
     CplxMatrix V = xt::zeros<Cplx>({nb, nb});
-    const auto& phases =
-        geometry.bloch_cell_phases[static_cast<std::size_t>(ik)];
     for (std::size_t c = 0; c < phases.size(); ++c) {
         const auto phase = std::conj(phases[c]);
         const auto& Vc = potential[c];

@@ -149,6 +149,41 @@ KpointBasisGrid tiny_support_grid() {
 
 } // namespace
 
+TEST(Kpoints, AddLocalKFoldsBothGaussianImagesWithConjugatePhases) {
+    using namespace ATV::cpu::gpw::internal;
+    const double L[3] = {20, 20, 20};
+    GridPrimitive a{1.0}, b{1.0, {20, 0, 0}};
+    GpwAtom atom;
+    atom.rloc = 0.5;
+    atom.cloc = {-2, 1};
+    const std::vector<KPoint> kpts = {{{0.25, 0, 0}, 0.5},
+                                      {{-0.25, 0, 0}, 0.5}};
+    std::vector<CplxMatrix> v(2, CplxMatrix(xt::zeros<Cplx>({2, 2})));
+    add_local_k(v, {{a}, {b}}, {atom}, L, kpts, 1e-7);
+    // V = (-2 + 4 r²) exp(-2 r²), both AOs reduce to exp(-r²).
+    const double exact = (-2 + 4 * 3. / 8) * std::pow(M_PI / 4, 1.5);
+    EXPECT_NEAR(v[0](0, 0).real(), exact, 1e-14);
+    EXPECT_NEAR(std::abs(v[0](0, 1) - Cplx(0, -exact)), 0, 1e-14);
+    EXPECT_EQ(v[0](1, 0), std::conj(v[0](0, 1)));
+    EXPECT_EQ(v[1](0, 1), std::conj(v[0](0, 1)));
+}
+
+TEST(Kpoints, BuildOverlapKineticKScreensPrimitivePairsBeforeContraction) {
+    using namespace ATV::cpu::gpw::internal;
+    const double L[3] = {20, 20, 20};
+    const int m[3] = {0, 0, 0};
+    const std::vector<KPoint> kpts = {{{0, 0, 0}, 1}};
+    const GridPrimitive a{1}, b{1, {4, 0, 0}}, tight{4, {4, 0, 0}};
+    std::vector<CplxMatrix> s, t;
+    // At EPS_PGF_ORB=exp(-5), radii sqrt(5) and sqrt(5)/2
+    // admit a-b and exclude a-tight at distance 4.
+    build_overlap_kinetic_k({{a}, {b, tight}}, {4, 4}, L, m, 1e-12, kpts, s, t,
+                            std::exp(-10.));
+    const double exact = std::pow(M_PI / 2, 1.5) * std::exp(-8.);
+    EXPECT_NEAR(s[0](0, 1).real(), exact, 1e-15);
+    EXPECT_NEAR(t[0](0, 1).real(), (1.5 - 8) * exact, 1e-15);
+}
+
 TEST(Kpoints, AddNonlocalKbKForcesMatchesNormalizedGaussianGradientAtGamma) {
     namespace gpw = ATV::cpu::gpw::internal;
     // Unit coupling between normalized s Gaussians of exponent 1 gives
