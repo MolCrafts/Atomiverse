@@ -145,14 +145,3 @@ TEST(LbfgsHistory, DirectionMatchesTextbookRecursionOverARollingWindow) {
         h.save(xs[k].data(), g.data(), kDim);
     }
 }
-
-TEST(LbfgsHistory, DirectionRetainsSmallBandComponentAcrossCancellation) {
-    LbfgsHistory history(1, 3, identity, true);
-    const double zero[3]{}, s[]{1, 1, 1}, y[]{0, 1, 0};
-    history.save(zero, zero, 3);
-    history.push(s, y, 3);
-    // s.g = 1, so the first update removes the middle component.
-    // y.q then vanishes and the return sweep restores that component.
-    const auto d = direction_of(history, {1e16, 1., -1e16});
-    EXPECT_DOUBLE_EQ(d[1], -1.);
-}

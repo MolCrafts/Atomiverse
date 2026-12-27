@@ -3,7 +3,6 @@
 ///        Optimization 2nd ed., Algorithm 7.4).
 
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
-#include "atomiverse/core/compensated_sum.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 
 #include <algorithm>
@@ -14,14 +13,8 @@ namespace ATV {
 namespace cpu {
 namespace minimizer {
 
-using ATV::internal::CompensatedSum;
-#pragma omp declare reduction(+ : CompensatedSum : omp_out += omp_in)          \
-    initializer(omp_priv = CompensatedSum{})
-
-LbfgsHistory::LbfgsHistory(int memory, int max_dim, Reducer sum,
-                           bool compensate)
-    : memory_(memory), max_dim_(max_dim), sum_(std::move(sum)),
-      compensate_(compensate) {
+LbfgsHistory::LbfgsHistory(int memory, int max_dim, Reducer sum)
+    : memory_(memory), max_dim_(max_dim), sum_(std::move(sum)) {
     if (memory < 1)
         throw std::invalid_argument("LbfgsHistory: memory must be >= 1");
     if (max_dim < 1)
@@ -69,14 +62,6 @@ void LbfgsHistory::reset() {
 }
 
 void LbfgsHistory::push(const double* x, const double* g, int dim) {
-    if (compensate_)
-        push_impl<CompensatedSum>(x, g, dim);
-    else
-        push_impl<double>(x, g, dim);
-}
-
-template <class Sum>
-void LbfgsHistory::push_impl(const double* x, const double* g, int dim) {
     if (!has_prev_)
         return;
 
@@ -84,19 +69,19 @@ void LbfgsHistory::push_impl(const double* x, const double* g, int dim) {
     double* __restrict y = y_spare_.data();
     const double* __restrict xp = x_prev_.data();
     const double* __restrict gp = g_prev_.data();
-    Sum sy{}, ss{}, yy_local{};
-#pragma omp parallel for simd schedule(static) reduction(                      \
-        + : sy, ss, yy_local) if (parallel : dim >= kParallelMinElements)
+    double ys = 0, ss = 0, yy = 0;
+#pragma omp parallel for simd schedule(static)                                 \
+    reduction(+ : ys, ss, yy) if (parallel : dim >= kParallelMinElements)
     for (int j = 0; j < dim; ++j) {
         s[j] = x[j] - xp[j];
         y[j] = g[j] - gp[j];
-        sy += y[j] * s[j];
+        ys += y[j] * s[j];
         ss += s[j] * s[j];
-        yy_local += y[j] * y[j];
+        yy += y[j] * y[j];
     }
-    const double ys = sum_(double(sy));
-    const double snorm = std::sqrt(sum_(double(ss)));
-    const double yy = sum_(double(yy_local));
+    ys = sum_(ys);
+    const double snorm = std::sqrt(sum_(ss));
+    yy = sum_(yy);
     const double ynorm = std::sqrt(yy);
 
     // Curvature condition yᵀs > eps·‖s‖·‖y‖ keeps the implicit H positive definite.
@@ -117,14 +102,6 @@ void LbfgsHistory::push_impl(const double* x, const double* g, int dim) {
 }
 
 void LbfgsHistory::direction(const double* g, double* dir_out, int dim) {
-    if (compensate_)
-        direction_impl<CompensatedSum>(g, dir_out, dim);
-    else
-        direction_impl<double>(g, dir_out, dim);
-}
-
-template <class Sum>
-void LbfgsHistory::direction_impl(const double* g, double* dir_out, int dim) {
     // N&W Algorithm 7.4 with every vector update fused into the pass that
     // takes the next inner product: q -= a_k y_k carries s_{k-1}·q, the
     // gamma scaling carries y_0·r, and r += c_k s_k carries y_{k+1}·r (the
@@ -151,13 +128,7 @@ void LbfgsHistory::direction_impl(const double* g, double* dir_out, int dim) {
         gamma = 1.0 / (rho_history_[newest] * yy_history_[newest]);
 
     double* __restrict q = q_ws_.data();
-    const double* newest_s = s_history_[newest].data();
-    Sum initial{};
-#pragma omp parallel for simd schedule(static)                                 \
-    reduction(+ : initial) if (parallel : dim >= kParallelMinElements)
-    for (int j = 0; j < dim; ++j)
-        initial += newest_s[j] * g[j];
-    double part = double(initial);
+    double part = dot_local(s_history_[newest].data(), g, dim);
     const double* src = g; // q before this pass's update (g on the first)
     for (int k = m - 1; k >= 0; --k) {
         const int idx = slot(k);
@@ -168,7 +139,7 @@ void LbfgsHistory::direction_impl(const double* g, double* dir_out, int dim) {
         const double* __restrict next =
             (k > 0) ? s_history_[slot(k - 1)].data() : yk;
         const double* in = src; // aliases q after the first pass (in place)
-        Sum acc{};
+        double acc = 0;
         if (k > 0) {
 #pragma omp parallel for simd schedule(static)                                 \
     reduction(+ : acc) if (parallel : dim >= kParallelMinElements)
@@ -187,7 +158,7 @@ void LbfgsHistory::direction_impl(const double* g, double* dir_out, int dim) {
                 acc += next[j] * rj;
             }
         }
-        part = double(acc);
+        part = acc;
         src = q;
     }
 
@@ -199,7 +170,7 @@ void LbfgsHistory::direction_impl(const double* g, double* dir_out, int dim) {
         const double* __restrict sk = s_history_[idx].data();
         if (k + 1 < m) {
             const double* __restrict next = y_history_[slot(k + 1)].data();
-            Sum acc{};
+            double acc = 0;
 #pragma omp parallel for simd schedule(static)                                 \
     reduction(+ : acc) if (parallel : dim >= kParallelMinElements)
             for (int j = 0; j < dim; ++j) {
@@ -207,7 +178,7 @@ void LbfgsHistory::direction_impl(const double* g, double* dir_out, int dim) {
                 q[j] = rj;
                 acc += next[j] * rj;
             }
-            part = double(acc);
+            part = acc;
         } else {
             // dir = -H g: the descent direction.
 #pragma omp parallel for simd if (parallel : dim >= kParallelMinElements)      \

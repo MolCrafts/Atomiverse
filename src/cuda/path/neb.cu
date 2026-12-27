@@ -1,5 +1,4 @@
 #include "../potentials/internal/topology_types.cuh"
-#include "atomiverse/core/compensated_sum.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/component/potential.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -16,15 +15,6 @@ namespace ATV::cuda::internal {
 namespace {
 constexpr int block = 256;
 using Peak = cub::KeyValuePair<int, double>;
-using ATV::internal::CompensatedSum;
-
-struct Combine {
-    __device__ CompensatedSum operator()(CompensatedSum a,
-                                         CompensatedSum b) const {
-        return a += b;
-    }
-};
-
 struct Image {
     double stress[6], forward, backward, norm, dot, wn, wp;
     unsigned long long max2;
@@ -230,17 +220,11 @@ __global__ void difference(Work w, const long long* step) {
         w.oldx[k] = w.x[k];
         w.oldg[k] = w.q[k] = w.g[k];
     }
-    using R = cub::BlockReduce<CompensatedSum, block>;
-    __shared__ R::TempStorage temp;
-    auto sy = R(temp).Reduce(CompensatedSum{s * y}, Combine{});
-    __syncthreads();
-    auto yy = R(temp).Reduce(CompensatedSum{y * y}, Combine{});
-    __syncthreads();
-    auto ss = R(temp).Reduce(CompensatedSum{s * s}, Combine{});
+    auto total = reduce<3>({s * y, s * s, y * y});
     if (!threadIdx.x) {
-        atomicAdd(&w.state->sy, double(sy));
-        atomicAdd(&w.state->ss, double(ss));
-        atomicAdd(&w.state->yy, double(yy));
+        atomicAdd(&w.state->sy, total[0]);
+        atomicAdd(&w.state->ss, total[1]);
+        atomicAdd(&w.state->yy, total[2]);
     }
 }
 
@@ -291,9 +275,9 @@ __global__ void recursion(Work w, int pass) {
         else if (age)
             value = q * w.y[size_t((slot + 1) % (w.h + 1)) * w.dim + k];
     }
-    using R = cub::BlockReduce<CompensatedSum, block>;
+    using R = cub::BlockReduce<double, block>;
     __shared__ R::TempStorage temp;
-    double sum = double(R(temp).Reduce(CompensatedSum{value}, Combine{}));
+    double sum = R(temp).Sum(value);
     if (!threadIdx.x && pass < 2 * w.h - 1) {
         int next = pass >= 0 && pass < w.h && age == c.count - 1
                        ? 2 * w.h - c.count

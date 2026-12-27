@@ -92,7 +92,9 @@ ATV_CLASS2_HD inline double quartic_energy(double d, double k2, double k3,
 }
 ATV_CLASS2_HD inline double quartic_slope(double d, double k2, double k3,
                                           double k4) {
-    return d * (2 * k2 + d * (3 * k3 + 4 * d * k4));
+    // Fuse the displacement term, not the exact doubling of k2. Losing
+    // its low bits perturbs nearly parallel forces in NEB projection.
+    return d * ::fma(d, ::fma(4 * d, k4, 3 * k3), 2 * k2);
 }
 
 constexpr double kNaN = __builtin_nan("");

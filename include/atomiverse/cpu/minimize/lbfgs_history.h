@@ -44,7 +44,6 @@ class LbfgsHistory {
     /// explicit choice.
     using Reducer = std::function<double(double)>;
 
-    /// @param compensate Retain inner-product roundoff for coupled bands.
     /// @param memory Number of curvature pairs to retain (`m`).
     /// @param max_dim Capacity: the longest vector this history will ever see.
     /// @param sum Cross-rank scalar reduction. @see Reducer
@@ -54,7 +53,7 @@ class LbfgsHistory {
     ///       atoms migrate between ranks — so every method below takes the current `dim`
     ///       while the buffers stay allocated at `max_dim`. Sizing the buffers to the
     ///       working length instead would mean reallocating inside the step loop.
-    LbfgsHistory(int memory, int max_dim, Reducer sum, bool compensate = false);
+    LbfgsHistory(int memory, int max_dim, Reducer sum);
 
     /// @brief Grow the capacity (a rank that just received an influx of migrated atoms).
     void grow(int max_dim);
@@ -99,11 +98,6 @@ class LbfgsHistory {
     int memory_;
     int max_dim_;
     Reducer sum_;
-    bool compensate_;
-    template <class Sum>
-    void push_impl(const double*, const double*, int);
-    template <class Sum>
-    void direction_impl(const double*, double*, int);
 
     std::vector<std::vector<double>> s_history_; ///< Position differences.
     std::vector<std::vector<double>> y_history_; ///< Gradient differences.
