@@ -34,7 +34,7 @@ def evaluate(row, lj, charged, deck=DECK, *, budget=None, result=None):
     frame["atoms"] = atoms
     if row["scale"]:
         bonds = molpy.Block()
-        for key, value in dict(atomi=0, atomj=2, type_id=1).items():
+        for key, value in dict(atomi=0, atomj=row["qm_count"], type_id=1).items():
             bonds.insert(key, np.array([value], np.uint64))
         frame["bonds"] = bonds
     coeffs = [av.LJTypeCoeff(*p) for p in deck["lj_eV_A"]] if lj else []
