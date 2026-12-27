@@ -12,7 +12,9 @@ Construct a physical provider once and share it between independent methods::
 valence and physical channels. Both providers use the same CPU PW operators.
 Supply one provider for each atomic number in the frame. Provider order is
 independent of atom order.
-USPP, PAW, NLCC and spin-orbit potentials are refused.
+Scalar XML UPFs support nonlinear core correction when core_correction is true
+and PP_NLCC supplies the radial core density. Positional UPF v1 cores, USPP,
+PAW and spin-orbit potentials are refused.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``run`` preserves force columns;
