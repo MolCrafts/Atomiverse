@@ -150,3 +150,37 @@ g·d, test E(x + αd) − E(x) ≤ c₁α g·d. A rejection contracts α and rec
 the wrapped position from x. On failure the optimizer restores the saved
 images, coordinates, force words and scalar bundle. The snapshot costs O(N)
 work and storage. The pair ring and cluster tile traversal are unchanged.
+
+### Public Python replay
+
+With molpy and a Python build including MINIMIZER, run these commands in
+this directory.
+
+```sh
+python3 -B pin.py input.json
+python3 -B replay.py
+```
+
+Compare the ten free, small and mixed lines with the first output block
+above. The replay reads their archived offsets and calls
+`Minimize(device="cpu", units="metal").run(frame, budget)` on fresh frames.
+It emits one JSON record per prefix with the termination result, actual
+values, targets and absolute errors. The initial evaluation costs zero
+moves. Free move four tests the first reset. Mixed move two tests global
+mixing after clipping only the stiff bond's drift.
+
+The atom columns give xyz in Å and forces in eV/Å. Frame metadata
+`energy` and `stress` give the total energy and six extensive virial
+components in eV, with xx first. The relative limit is 1e-9 per component
+with zero absolute tolerance. All values must be finite. Physical velocities
+(0.125, −0.25, 0.5) Å/ps must stay unchanged. Budget exhaustion gives
+`converged=False` and an empty reason. With `ForceConverged(2, 1, 1, 1, 2)`,
+budgets 4 and 2^40 must both return the complete free move-two state with
+`converged=True` and reason `force_converged`. Use the C++ client for
+criterion poll counts and trace fields.
+
+For a negative control, rebuild the extension in a scratch copy after
+changing the mixing scale in `FIRE::launch` in `src/cpu/minimize/fire.cpp`
+to use each atom's own velocity and force norms. Run the same replay.
+The free and small prefixes and mixed moves zero and one must pass before
+the coordinates fail at mixed move two.
