@@ -69,6 +69,8 @@ This path uses dense matrices with 32-bit indices and integer occupations.
 Both methods mix up to six shell residuals. Convergence requires a maximum
 shell change below `scc_tol` and an electronic energy change below 1e-8
 Hartree, so allow at least two iterations even with a loose charge tolerance.
+IPEA reports the unsupported atomic number for elements outside H/C/N/O.
+Use multiplicity 1 and an even electron count within the orbital capacity.
 Use the default method for vertical ion solves or Hessians.
 
 Each call replaces the atomic charges, even for energy-only calculations.

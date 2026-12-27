@@ -79,4 +79,27 @@ TEST(SccResidual, DevicePolicyRejectsInvalidAndRequiresStrictConvergence) {
         EXPECT_EQ(t.more, !errors[i] && expected == Verdict::Continue);
     }
 }
+
+TEST(SccResidual, DevicePolicyRequiresSecondEnergyAndBothThresholds) {
+    constexpr double tol = 1e-8, inf = std::numeric_limits<double>::infinity();
+    Trial host[4]{};
+    host[0].metrics.energy_change = inf; // No previous iterate.
+    host[1].metrics.energy_change = tol;
+    host[2].metrics.energy_change = std::nextafter(tol, 0.);
+    host[3].metrics.residual = tol;
+    Trial* d = nullptr;
+    ASSERT_EQ(cudaMalloc(&d, sizeof(host)), cudaSuccess);
+    ASSERT_EQ(cudaMemcpy(d, host, sizeof(host), cudaMemcpyHostToDevice),
+              cudaSuccess);
+    auto policy = Residual(tol, tol).device_policy();
+    for (int i = 0; i < 4; ++i)
+        policy(&d[i].metrics, 0, nullptr, &d[i].vote, nullptr);
+    ASSERT_EQ(cudaMemcpy(host, d, sizeof(host), cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    ASSERT_EQ(cudaFree(d), cudaSuccess);
+    EXPECT_EQ(host[0].vote, Verdict::Continue);
+    EXPECT_EQ(host[1].vote, Verdict::Continue);
+    EXPECT_EQ(host[2].vote, Verdict::Converged);
+    EXPECT_EQ(host[3].vote, Verdict::Continue);
+}
 } // namespace

@@ -78,7 +78,7 @@ __global__ void sizes(System s) {
     const int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i < s.atoms)
         s.size[i] =
-            1 + s.table[s.z[i]].shell[1].size + (s.g.ipea.count && s.z[i] != 1);
+            1 + s.table[s.z[i]].shell[1].size + s.table[s.z[i]].shell[2].size;
 }
 __global__ void metadata(System s, const int* start) {
     const int i = blockDim.x * blockIdx.x + threadIdx.x;
@@ -369,11 +369,11 @@ __global__ void vote_residual(ResidualThreshold threshold,
                               const ConvergenceMetrics* metrics,
                               const int* active, Verdict* vote) {
     if (!active || *active)
-        *vote = threshold(metrics->residual);
+        *vote = threshold(*metrics);
 }
 
 Verdict SccResidual::verdict(const LoopState& state) {
-    const auto vote = threshold_(state.metrics.residual);
+    const auto vote = threshold_(state.metrics);
     if (vote == Verdict::Stop)
         throw std::runtime_error("SCC: invalid or unpublished charge residual");
     return vote;
@@ -389,22 +389,24 @@ Criterion::DevicePolicy SccResidual::device_policy() const {
 }
 } // namespace internal
 namespace {
+__global__ void publish_energy_change(State* state) {
+    auto& st = *state;
+    if (!isfinite(st.energy))
+        atomicCAS(&st.error, 0, -3);
+    // No energy difference exists until the second SCC iteration.
+    st.metrics.energy_change =
+        st.iterations
+            ? fabs(st.energy - st.previous_energy) * units::kHartreeInEv
+            : std::numeric_limits<double>::infinity();
+    st.previous_energy = st.energy;
+}
+
 __global__ void finish_iteration(State* state, int budget, bool required,
-                                 bool ipea, cudaGraphConditionalHandle again) {
+                                 cudaGraphConditionalHandle again) {
     auto& st = *state;
     ++st.iterations;
     if (!isfinite(st.entropy))
         atomicCAS(&st.error, 0, -3);
-    if (ipea) {
-        if (!isfinite(st.energy))
-            atomicCAS(&st.error, 0, -3);
-        // The first iterate has no previous electronic energy to compare.
-        if (st.vote == Verdict::Converged
-            && (st.iterations == 1
-                || fabs(st.energy - st.previous_energy) >= 1e-8))
-            st.vote = Verdict::Continue;
-        st.previous_energy = st.energy;
-    }
     st.more = internal::SccResidual::finish(st.vote, required, st.iterations,
                                             budget, st.error);
     cudaGraphSetConditional(again, st.more);
@@ -513,7 +515,7 @@ __global__ void publish(System s, Frame f, bool forces) {
 }
 void check(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("GFN1: cuBLAS failure "
+        throw std::runtime_error("SCC: cuBLAS failure "
                                  + std::to_string(status));
 }
 class SccStage final : public cuda::Component {
@@ -536,8 +538,7 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase> {
     int budget = 0;
     void validate_components() const override {
         if (criteria_.size() != 1 || !has_convergence_criterion())
-            throw std::logic_error(
-                "GFN1 requires one charge residual criterion");
+            throw std::logic_error("SCC requires one residual criterion");
     }
 
   public:
@@ -547,13 +548,12 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase> {
         if (graph)
             cudaGraphDestroy(graph);
     }
-    void check(State* state, bool ipea, cudaStream_t stream) {
+    void check(State* state, cudaStream_t stream) {
         auto* criterion = criteria_.front();
         criterion->device_policy()(&state->metrics, 0, nullptr, &state->vote,
                                    stream);
         finish_iteration<<<1, 1, 0, stream>>>(
-            state, budget, criterion->contributes_to_convergence(), ipea,
-            again);
+            state, budget, criterion->contributes_to_convergence(), again);
     }
     void capture(const BuildContext& ctx, int max_scc) {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -640,6 +640,8 @@ struct internal::Gfn1Workspace {
     template <class Method>
     void prepare(const BuildContext& ctx, const Method& method) {
         constexpr bool ipea = std::is_same_v<Method, IPEA>;
+        const std::string label = ipea ? "IPEA" : "GFN1";
+        using Basis = cpu::semiempirical::internal::IpeaBasis;
         double kelvin = 0;
         if constexpr (!ipea)
             kelvin = method.electronic_temperature;
@@ -649,13 +651,15 @@ struct internal::Gfn1Workspace {
         const int a = s.atoms = ctx.frame.n_atoms();
         if (a <= 0 || !ctx.frame.atoms.atomic_number)
             throw std::invalid_argument(
-                "GFN1 needs a nonempty Frame with atomic_number for H/C/N/O");
+                label
+                + " needs a nonempty Frame with atomic_number for H/C/N/O");
         if (method.multiplicity != 1 || method.max_scc <= 0
             || !(method.scc_tol > 0) || !std::isfinite(method.scc_tol)
             || !(method.mix_beta > 0 && method.mix_beta <= 1))
             throw std::invalid_argument(
-                "GFN1 needs multiplicity 1, positive SCC budget and tolerance, "
-                "and mix_beta in (0,1]");
+                label
+                + " needs multiplicity 1, positive SCC budget and tolerance, "
+                  "and mix_beta in (0,1]");
         std::vector<int> z(a);
         ATV_CUDA_CHECK(cudaMemcpyAsync(z.data(), ctx.frame.atoms.atomic_number,
                                        a * sizeof(int), cudaMemcpyDeviceToHost,
@@ -666,23 +670,28 @@ struct internal::Gfn1Workspace {
         if constexpr (ipea)
             offsets.push_back(0);
         for (int number : z) {
-            const auto& row = basis::element_row(number);
+            const auto& row = [](int z) -> const auto& {
+                if constexpr (ipea)
+                    return Basis::element_row(z);
+                else
+                    return basis::element_row(z);
+            }(number);
             electrons += row.n_val;
             s.n += row.n_ao;
             if constexpr (ipea) {
-                s.n += number != 1;
-                centers.insert(centers.end(), number == 1 ? 2 : 3,
+                centers.insert(centers.end(), row.n_shell,
                                int(offsets.size() - 1));
                 offsets.push_back(int(centers.size()));
             }
             if (s.n > std::numeric_limits<int>::max() / s.n)
                 throw std::invalid_argument(
-                    "GFN1 orbital matrix exceeds the 32-bit index range");
+                    label + " orbital matrix exceeds the 32-bit index range");
         }
         const int n = s.n, m = s.shells = ipea ? int(centers.size()) : 2 * a;
         if (electrons < 0 || electrons > 2 * n || electrons % 2)
             throw std::invalid_argument(
-                "GFN1 needs an even electron count within orbital capacity");
+                label
+                + " needs an even electron count within orbital capacity");
         native.configure(ctx.runtime, ctx.frame, true);
         allocations.reserve(48);
         s.state = allocate<State>(1);
@@ -690,7 +699,8 @@ struct internal::Gfn1Workspace {
         Element table[9]{};
         std::vector<G::Primitive> primitives;
         const auto& ref = cpu::gpw::d3_molecular_reference();
-        auto initialize = [&](const auto& row) -> Element& {
+        auto initialize = [&](const auto& row,
+                              const auto& elements) -> Element& {
             int number = row.z;
             auto& e = table[number];
             e.atom = {row.rad * units::kAngstromInBohr,
@@ -700,15 +710,14 @@ struct internal::Gfn1Workspace {
             e.radius = ref.rcov[number];
             e.r2r4 = ref.r2r4[number];
             std::copy_n(ref.reference_cn[number].data(), 7, e.cn);
-            for (const auto& other : kGfn1Elements)
+            for (const auto& other : elements)
                 std::copy_n(ref.c6[number][other.z].data(), 49, e.c6[other.z]);
             return e;
         };
         if constexpr (ipea) {
-            using Basis = cpu::semiempirical::internal::IpeaBasis;
             static const Basis basis_data;
             for (const auto& row : kIpeaElements) {
-                auto& e = initialize(row);
+                auto& e = initialize(row, kIpeaElements);
                 for (int j = 0; j < row.n_shell; ++j) {
                     int slot = (&row - kIpeaElements) * Basis::stride + j;
                     const auto& contracted = basis_data.primitives[slot];
@@ -733,7 +742,7 @@ struct internal::Gfn1Workspace {
             }
         } else
             for (const auto& row : kGfn1Elements) {
-                auto& e = initialize(row);
+                auto& e = initialize(row, kGfn1Elements);
                 basis::Shell shell[2];
                 for (int j = 0; j < 2; ++j) {
                     shell[j].l = row.ang[j];
@@ -853,16 +862,19 @@ struct internal::Gfn1Workspace {
         loop.on(Phase::mix)
             .add(SccStage{
                 "scc_mix", [this, stream] {
-                    if (s.g.ipea.count)
+                    if (s.g.ipea.count) {
                         scc->electronic_energy(s.out, s.g.gamma, s.cubic, p,
                                                s.g.h0, 0., &s.state->entropy,
                                                s.charges, &s.state->internal,
                                                &s.state->energy, stream);
-                    loop.check(s.state, s.g.ipea.count != 0, stream);
+                        publish_energy_change<<<1, 1, 0, stream>>>(s.state);
+                    }
+                    loop.check(s.state, stream);
                     prepare_mix<<<1, 1, 0, stream>>>(s.state, s.depth);
                     mix<<<grid_size(s.shells), kDefaultBlock, 0, stream>>>(s);
                 }});
-        loop.add_criterion(internal::SccResidual{method.scc_tol});
+        loop.add_criterion(internal::SccResidual{
+            method.scc_tol, ipea ? 1e-8 * units::kHartreeInEv : 0.});
         loop.capture(ctx, method.max_scc);
     }
     void evaluate(Frame frame, cudaStream_t stream, bool forces,

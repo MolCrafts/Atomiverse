@@ -1,4 +1,4 @@
-/// @brief GFN1 shell charge convergence and terminal status.
+/// @brief Shell charge and optional electronic energy convergence and terminal status.
 #pragma once
 #include "atomiverse/cuda/component/criterion.cuh"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
@@ -7,10 +7,18 @@
 namespace ATV::cuda::semiempirical::internal {
 struct ResidualThreshold {
     double tolerance;
-    __host__ __device__ Verdict operator()(double residual) const {
+    double energy_tolerance_ev;
+    __host__ __device__ Verdict
+    operator()(const ConvergenceMetrics& metrics) const {
+        const double residual = metrics.residual;
         if (!std::isfinite(residual) || residual < 0)
             return Verdict::Stop;
-        return residual < tolerance ? Verdict::Converged : Verdict::Continue;
+        if (residual >= tolerance)
+            return Verdict::Continue;
+        if (energy_tolerance_ev > 0
+            && !(metrics.energy_change < energy_tolerance_ev))
+            return Verdict::Continue;
+        return Verdict::Converged;
     }
 };
 
@@ -18,7 +26,8 @@ class SccResidual final : public cuda::Criterion {
     ResidualThreshold threshold_;
 
   public:
-    explicit SccResidual(double tolerance) : threshold_{tolerance} {}
+    explicit SccResidual(double tolerance, double energy_tolerance_ev = 0)
+        : threshold_{tolerance, energy_tolerance_ev} {}
     std::string name() const override { return "scc_residual"; }
     bool contributes_to_convergence() const override { return true; }
     Verdict verdict(const LoopState& state) override;

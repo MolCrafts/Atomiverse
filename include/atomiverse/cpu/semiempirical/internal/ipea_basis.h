@@ -20,6 +20,7 @@ struct IpeaBasis {
     std::array<std::array<double, slots>, slots> scale{};
 
     IpeaBasis();
+    static const basis_data::IpeaElement& element_row(int z);
 };
 
 } // namespace ATV::cpu::semiempirical::internal

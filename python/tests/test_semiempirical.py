@@ -952,6 +952,10 @@ class TestIPEA:
         with pytest.raises(ValueError, match="does not match"):
             av.single_point(ch4_frame, method, device="cpu")
         assert method.device == "cuda"
+        with pytest.raises(ValueError, match="IPEA needs multiplicity 1"):
+            av.single_point(
+                ch4_frame, av.IPEA(multiplicity=3, device="cuda"), device="cuda"
+            )
         # Even a loose charge threshold needs a second energy for ΔE.
         method.scc_tol = 10.0
         method.max_scc = 1
@@ -1064,6 +1068,11 @@ class TestIPEA:
         frame["atoms"] = atoms
         with pytest.raises(RuntimeError, match="unsupported element Z=9"):
             av.single_point(frame, av.IPEA())
+        from atomiverse._binding import _cpp
+
+        if hasattr(_cpp, "_CudaIPEA"):
+            with pytest.raises(RuntimeError, match="IPEA: unsupported element Z=9"):
+                av.single_point(frame, av.IPEA(device="cuda"), device="cuda")
 
 
 def test_gfn1_thermal_water():

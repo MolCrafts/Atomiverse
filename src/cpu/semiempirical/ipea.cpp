@@ -54,16 +54,6 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr double kA2Bohr = units::kAngstromInBohr;
 constexpr double kHa2eV = units::kHartreeInEv;
 
-const IpeaElement& element_row(int z) {
-    for (std::size_t i = 0; i < kIpeaNElements; ++i)
-        if (kIpeaElements[i].z == z)
-            return kIpeaElements[i];
-    throw std::runtime_error(
-        "IPEA: unsupported element Z=" + std::to_string(z)
-        + " (static organic tables cover H/C/N/O only; add a row to "
-          "basis_data/ipea_tables.h)");
-}
-
 double pyykko_rcov_A(int z) {
     switch (z) {
     case 1:
@@ -240,6 +230,16 @@ void orthogonalize_s(std::vector<Prim>& target, const std::vector<Prim>& ref) {
 
 } // namespace
 
+const IpeaElement& internal::IpeaBasis::element_row(int z) {
+    for (std::size_t i = 0; i < kIpeaNElements; ++i)
+        if (kIpeaElements[i].z == z)
+            return kIpeaElements[i];
+    throw std::runtime_error(
+        "IPEA: unsupported element Z=" + std::to_string(z)
+        + " (static organic tables cover H/C/N/O only; add a row to "
+          "basis_data/ipea_tables.h)");
+}
+
 internal::IpeaBasis::IpeaBasis() {
     for (std::size_t i = 0; i < kIpeaNElements; ++i) {
         const auto& el = kIpeaElements[i];
@@ -375,7 +375,7 @@ void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge) {
     sys.xyz.resize(static_cast<std::size_t>(n_at));
     double n_elec = -static_cast<double>(charge);
     for (int a = 0; a < n_at; ++a) {
-        sys.el[static_cast<std::size_t>(a)] = &element_row(type[a]);
+        sys.el[static_cast<std::size_t>(a)] = &IpeaBasis::element_row(type[a]);
         n_elec += sys.el[static_cast<std::size_t>(a)]->n_val;
     }
     if (n_elec < 0.5 || std::fabs(n_elec - std::round(n_elec)) > 1e-9)
