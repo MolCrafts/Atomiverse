@@ -65,10 +65,11 @@ double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
             while (last < end - start && values(last) - values(first) <= 1e-10)
                 ++last;
             for (int k = first; k + 1 < last; ++k) {
-                auto block = xt::view(vectors, xt::all(), xt::range(k, last));
-                const Matrix projected = xt::linalg::dot(
-                    xt::view(coefficients, xt::all(), xt::range(start, end)),
-                    block);
+                Matrix block = xt::view(vectors, xt::all(), xt::range(k, last));
+                const Matrix projected =
+                    xt::linalg::dot(Matrix(xt::view(coefficients, xt::all(),
+                                                    xt::range(start, end))),
+                                    block);
                 const auto norms =
                     xt::eval(xt::sum(xt::square(projected), {1}));
                 const auto pivot =
@@ -79,6 +80,7 @@ double nevpt2_correction(const Matrix& h0, const xt::xtensor<double, 4>& g0,
                 v(0) += std::copysign(std::sqrt(norms(pivot)), v(0));
                 v /= xt::linalg::norm(v);
                 block -= 2.0 * xt::linalg::outer(xt::linalg::dot(block, v), v);
+                xt::view(vectors, xt::all(), xt::range(k, last)) = block;
             }
             first = last;
         }
