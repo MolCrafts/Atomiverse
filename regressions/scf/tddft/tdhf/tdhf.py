@@ -15,7 +15,7 @@ def reference(numbers, xyz, basis):
     frame.box = molpy.Box.cube(30.0)
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.asarray(numbers, dtype=np.uint32))
-    for key, column in zip("xyz", zip(*xyz, strict=True), strict=True):
+    for key, column in zip("xyz", zip(*xyz)):
         atoms.insert(key, np.array(column, dtype=np.float64))
     frame["atoms"] = atoms
     rhf = av.RHF(basis, tol=1e-12, max_iter=200)
@@ -31,6 +31,8 @@ def reference(numbers, xyz, basis):
 def replay(geom, basis, numbers, xyz, n, k, prefix=False):
     rhf = reference(numbers, xyz, basis)
     solver = av.TDHF(rhf)
+    dense = n <= 512
+    short, long = (3, k) if prefix else (1, n)
     for channel in av.ExcitationChannel:
         if not prefix:
             for count in (-1, 0, n + 1):
@@ -39,9 +41,7 @@ def replay(geom, basis, numbers, xyz, n, k, prefix=False):
 
         # check.py expects one root, the full spectrum, then k roots for
         # dense cases. The separate prefix run compares three roots with k.
-        dense = n <= 512
         if prefix or dense:
-            short, long = (3, k) if prefix else (1, n)
             first = solver.run(short, channel).energy_ev
             spectrum = solver.run(long, channel).energy_ev
             assert first.shape == (short,) and spectrum.shape == (long,)
@@ -56,7 +56,9 @@ def replay(geom, basis, numbers, xyz, n, k, prefix=False):
         result = solver.run(k, channel)
         assert result.channel == channel and not result.tda and not result.alda
         if dense:
-            np.testing.assert_allclose(result.energy_ev, spectrum[:k], atol=1e-9, rtol=0)
+            np.testing.assert_allclose(
+                result.energy_ev, spectrum[:k], atol=1e-9, rtol=0
+            )
         if geom == "ch2o-tda" and channel == av.ExcitationChannel.singlet:
             tda = av.TDA(rhf).run(3).energy_ev
             np.testing.assert_array_less(result.energy_ev[:3], tda)
