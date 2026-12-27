@@ -62,7 +62,8 @@ struct PeriodicGpw {
                 std::vector<std::array<double, 3>> points = {},
                 std::vector<double> weights = {}, int alpha = 0, int beta = 0,
                 double width = 0, int extra = 0, double mix = 0.5,
-                double residual = 1e-5, bool grid_local = true)
+                double residual = 1e-5, bool grid_local = true,
+                bool gamma_centered = false, bool time_reversal = true)
         : solver(std::move(kinds), cutoff, xc_from_name(xc), {},
                  std::move(dispersion)) {
         require_gpw_xc(solver.xc);
@@ -95,6 +96,8 @@ struct PeriodicGpw {
                 throw std::invalid_argument(
                     "Require positive finite residual_tol");
             solver.residual_tol = residual;
+            solver.k_gamma_centered = gamma_centered;
+            solver.k_time_reversal = time_reversal;
             solver.k_points = std::move(points);
             solver.k_point_weights = std::move(weights);
             solver.n_alpha = alpha;
@@ -149,9 +152,14 @@ void bind_method(nb::module_& m, const char* name) {
             ? "Periodic GPW with one "
               "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is "
               "the "
-              "Gaussian screening threshold. k_points and k_point_weights "
-              "override "
-              "the symmetry-reduced k_mesh. Set n_alpha and n_beta for UKS and "
+              "Gaussian screening threshold. Set k_gamma_centered=True to "
+              "include "
+              "Gamma on even mesh axes and k_time_reversal=False to retain the "
+              "full "
+              "mesh instead of combining inversion pairs. Explicit k_points "
+              "and "
+              "k_point_weights override k_mesh without folding and require "
+              "k_gamma_centered=False. Set n_alpha and n_beta for UKS and "
               "degauss_ry > 0 for Fermi-Dirac smearing. residual_tol bounds "
               "the "
               "SCF "
@@ -176,7 +184,7 @@ void bind_method(nb::module_& m, const char* name) {
                      int, double, std::optional<ATV::pw::D2>,
                      std::array<bool, 3>, std::array<int, 3>,
                      std::vector<std::array<double, 3>>, std::vector<double>,
-                     int, int, double, int, double, double, bool>(),
+                     int, int, double, int, double, double, bool, bool, bool>(),
             nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
             nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
             nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
@@ -188,7 +196,9 @@ void bind_method(nb::module_& m, const char* name) {
             nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
             nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
             nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5,
-            nb::arg("local_pp_on_grid") = true);
+            nb::arg("local_pp_on_grid") = true,
+            nb::arg("k_gamma_centered") = false,
+            nb::arg("k_time_reversal") = true);
     } else {
         method.def(
             nb::init<std::vector<Kind>, double, const std::string&, double, int,
@@ -245,17 +255,32 @@ void bind_method(nb::module_& m, const char* name) {
             [](Handle& self, nb::object frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
+                if constexpr (std::is_same_v<Method, GpwDft>) {
+                    auto& solver = self.solver;
+                    if (solver.is_uks() || !solver.k_points.empty()
+                        || solver.k_mesh[0] != 1 || solver.k_mesh[1] != 1
+                        || solver.k_mesh[2] != 1
+                        || solver.smearing != ATV::electronic::Smearing::none)
+                        throw std::invalid_argument(
+                            "GPW stress requires fixed-occupation Gamma RKS "
+                            "with the default k mesh and no explicit k points");
+                }
                 std::array<double, 6> sigma;
                 {
                     nb::gil_scoped_release release;
                     sigma = self.solver.stress(work);
                 }
                 ATV::cpu::to_molpy(work, *ref);
-                return sigma;
+                return to_vector_array(sigma);
             },
             nb::arg("frame"),
-            "Return mechanical stress (xx, yy, zz, xy, xz, yz) in eV/Å³. "
-            "Shear and disabled axes are zero.")
+            "Run fixed-occupation Gamma RKS and return compression-positive "
+            "stress (xx, yy, zz, xy, xz, yz) in eV/Å³ as an independent array. "
+            "Shear entries and disabled axes are zero placeholders. Publish "
+            "energy and the "
+            "extensive virial (stress times volume) in the Frame's energy "
+            "units (eV for electronic, kcal/mol for real). Raises RuntimeError "
+            "on nonconvergence.")
         .def(
             "forces",
             [](Handle& self, nb::object frame) {

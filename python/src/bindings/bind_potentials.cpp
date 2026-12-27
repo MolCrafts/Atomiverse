@@ -120,7 +120,11 @@ void bind_potentials(nb::module_& m) {
         "In metal units cutoff is in Å and eta_by_type holds inverse widths "
         "in Å⁻¹ indexed by type_id. Nonpositive entries denote points. "
         "Cover every type or pass [] for all points. Gaussian self energy "
-        "is included by default. Charges come from the frame.")
+        "is included by default. Charges come from the frame. Choose "
+        "device='cpu' or 'cuda' on Evaluate. Registration copies the "
+        "parameters. On CUDA, set_evaluator raises ValueError if a positive "
+        "inverse width becomes zero or nonfinite when converted to the force "
+        "precision (float in mixed and single builds).")
         .def(nb::init<double, std::vector<double>, bool>(), nb::arg("cutoff"),
              nb::arg("eta_by_type"), nb::arg("include_self") = true)
         .def_prop_ro("cutoff",
@@ -730,7 +734,10 @@ void bind_potentials(nb::module_& m) {
         m, "BondMorse",
         "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
         "positive D0 [energy], alpha [inverse length] and r0 [length] per "
-        "zero-based bond type in run units. At overlap the force is zero.")
+        "zero-based bond type in run units. At overlap the force is zero. "
+        "On topology rebuild, each owned atom's num_bond must lie in "
+        "[0, bond_per_atom] inclusive. Otherwise RuntimeError reports the "
+        "row, count and allowed range before any bond is read.")
         .def(nb::init<std::vector<double>, std::vector<double>,
                       std::vector<double>>(),
              nb::arg("D0"), nb::arg("alpha"), nb::arg("r0"));
