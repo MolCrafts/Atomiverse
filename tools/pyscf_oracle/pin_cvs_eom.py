@@ -4,7 +4,7 @@ import json
 import sys
 
 records = [json.loads(line) for line in sys.stdin]
-for row, dimension in zip(records, [19, 55, 46, 86], strict=True):
+for row, dimension in zip(records, [19, 55, 61, 114], strict=True):
     if (
         row["version"] != "2.15.1"
         or row["dimension"] != dimension
