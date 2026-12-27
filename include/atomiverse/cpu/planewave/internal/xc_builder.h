@@ -42,7 +42,12 @@ namespace internal {
 /// allocated in `prepare()`; `step()` performs no heap allocation beyond
 /// workspace array resizes already owned by `PWWorkspace`.
 class XCBuilder {
+    bool qe_pw92_;
+
   public:
+    /// @brief Select the PW92 coefficients for all quadratures and responses.
+    explicit XCBuilder(bool qe_pw92 = false) : qe_pw92_(qe_pw92) {}
+
     /// @brief Reserve fixed LDA/GGA XC quadrature plans and shared scratch (idempotent).
     /// @param ws Plane-wave workspace (grid dims must be final).
     void prepare(const PWWorkspace& ws);
@@ -70,7 +75,11 @@ class XCBuilder {
     ///        `XCType::LSDA` remains local-only.
     /// @param ws Plane-wave workspace [ρ_σ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (default true GGA PBE).
-    void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+    /// @param endpoint PBE point convention before local masking. Explicit
+    ///        Libxc722Analytic overrides the signed MP1 prescription.
+    void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+                   ATV::electronic::PbeEndpoint endpoint =
+                       ATV::electronic::PbeEndpoint::Native);
 
     /// Physical Fourier inputs and preallocated coarse-grid response output.
     struct ResponseChannel {

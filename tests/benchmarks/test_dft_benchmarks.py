@@ -6,13 +6,14 @@ import pytest
 
 from benchmarks.__main__ import capabilities
 from benchmarks.scf.bench_rks import SPEC as RKS
+from benchmarks.scf.bench_roks import SPEC as ROKS
 from benchmarks.scf.bench_uks import SPEC as UKS
 from benchmarks.scf.dft import PYSCF_XC, atv_adapter, row, systems
 from benchmarks.scf.hf import CapabilityUnavailable
 
 
 def test_dft_declarations_require_live_oracle_and_full_force_vectors():
-    rows = RKS.rows + UKS.rows
+    rows = RKS.rows + UKS.rows + ROKS.rows
     assert PYSCF_XC["OptB88VdW"] == "GGA_X_OPTB88_VDW,LDA_C_PW"
     assert len({item.id for item in rows}) == len(rows)
     assert {item.model["xc"] for item in rows} == {
@@ -29,6 +30,11 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "CAMB3LYP",
         "WB97M",
     }
+    assert {
+        item.id: [system.id for system in item.systems]
+        for item in rows
+        if any(system.id == "water_chain16" for system in item.systems)
+    } == {"rks.pbe0.def2svp.energy": ["water", "water_chain16"]}
     for item in rows:
         reference = next(p for p in item.participants if p.id == item.reference)
         assert reference.required and reference.role == "oracle"
@@ -45,6 +51,11 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
                 "grid_electrons": 1e-8,
                 "grid_xc_hartree": 1e-8,
             }
+        if item.task == "hessian":
+            assert item.model["step_bohr"] == 1e-4
+            assert item.model["grid_response"]
+            assert item.checks[1].observable == "hessian_ev_a2"
+            assert item.checks[1].atol == 0.02
         if item.task == "forces":
             assert item.model["grid_response"]
             assert any(
@@ -182,6 +193,8 @@ def test_pbe0_covers_both_spins_bases_and_full_force_arrays():
                 expected += [
                     "h2_stretched" if item.model["cartesian"] else "water_asymmetric"
                 ]
+            elif item.id == "rks.pbe0.def2svp.energy":
+                expected.append("water_chain16")
         if item.task == "forces":
             checks["forces_hartree_per_bohr"] = (1e-6, 0)
         assert sorted(system.id for system in item.systems) == sorted(expected)
@@ -245,3 +258,46 @@ def test_uks_tddft_standalone_report_uses_its_catalog_entry(monkeypatch, tmp_pat
     assert entry["id"] == "excited-states.uks-tddft"
     assert entry["chapter"] == "excited-states.md" and entry["scope"]
     assert entry["cpu"] == "implemented" and entry["cuda"] == "not_implemented"
+
+
+def test_b2plyp_requires_both_energy_stages():
+    from benchmarks.scf.bench_b2plyp import SPEC
+
+    (item,) = SPEC.rows
+    assert item.capability == "dft.b2plyp.energy"
+    assert item.model["pyscf_xc"] == "0.53*HF + 0.47*GGA_X_B88 + 0.73*GGA_C_LYP"
+    assert [len(s.atomic_numbers) for s in item.systems] == [3, 24, 48]
+    assert {check.observable: check.atol for check in item.checks} == {
+        "energy_hartree": 1e-6,
+        "ks_hartree": 1e-6,
+        "mp2_hartree": 1e-6,
+        "pt2_hartree": 1e-6,
+    }
+    assert {p.id for p in item.participants if p.required} == {"atv.cpu", "pyscf.cpu"}
+    with pytest.raises(ValueError, match="unsupported"):
+        row("UKS", "B2PLYP", "double_hybrid", ["water"])
+
+
+def test_b2plyp_adapter_rejects_inconsistent_spin_scaling(monkeypatch):
+    import sys
+    from unittest.mock import MagicMock
+
+    from benchmarks.scf.bench_b2plyp import SPEC
+    from benchmarks.scf.hf import ScientificFailure
+
+    (item,) = SPEC.rows
+    cpu = next(p for p in item.participants if p.id == "atv.cpu")
+    native = MagicMock()
+    solver = native.RKS.return_value
+    solver.xc = "B2PLYP"
+    solver.energy.return_value = -10.0
+    result = solver.b2plyp.return_value
+    result.e_corr_os, result.e_corr_ss = -0.8, -0.2
+    result.e_corr, result.e_tot = -1.0, -11.0
+    monkeypatch.setitem(sys.modules, "atomiverse.scf", native)
+    monkeypatch.setitem(sys.modules, "molpy", MagicMock())
+    monkeypatch.setitem(sys.modules, "threadpoolctl", MagicMock())
+    with pytest.raises(ScientificFailure, match="decomposition"):
+        atv_adapter(item, item.systems[0], cpu, 1)()
+    solver.b2plyp.assert_called_once()
+    solver.run.assert_not_called()

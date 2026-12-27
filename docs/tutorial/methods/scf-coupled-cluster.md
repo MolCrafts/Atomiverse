@@ -465,6 +465,43 @@ python <pyscf pin> ccsd-t \
 - J. D. Watts, J. Gauss, R. J. Bartlett, *J. Chem. Phys.* **98**, 8718 (1993).
   DOI [10.1063/1.464480](https://doi.org/10.1063/1.464480)
 
+## Run closed-shell CC2 in Python
+
+Each call to `run(frame)` solves RHF again for the current geometry. The
+method keeps its RHF reference alive. For H₂ at a separation of 0.74 Å,
+the total is about −1.12989738 Ha.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = av.RHF("STO-3G", tol=1e-12, max_iter=200)
+method = av.CC2(rhf, diis=True, tol=1e-12, max_iter=100)
+result = method.run(frame)
+print(rhf.energy(), result.e_corr, result.e_tot)  # Hartree
+print(result.iterations, method.converged())
+print(frame.meta["energy"])  # correlated total in eV
+```
+
+The default amplitude tolerance is 1e-10 on the largest absolute update.
+Set `diis=False` for Jacobi iteration. Invalid controls, nonfinite amplitude
+updates or energies, and exhaustion of the iteration limit raise `ValueError`.
+The Python call leaves the input Frame unchanged on failure.
+CC2 accepts closed-shell RHF references and provides energies only.
+It leaves existing force columns unchanged.
+
 ## cc2-h2-sto3g — CC2, H₂ / STO-3G {#cc2-h2-sto3g}
 
 ### Summary

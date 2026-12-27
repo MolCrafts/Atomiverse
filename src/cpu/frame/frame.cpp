@@ -1064,6 +1064,18 @@ void Frame::build_special_list() {
             const int last = boundary(chunk + 1);
             reached.reserve(last - first + offsets[last] - offsets[first]);
             for (int root = first; root < last; ++root) {
+                // A leaf whose only neighbor is also a leaf has no
+                // further shells. Keep the same packed queue layout.
+                if (offsets[root + 1] - offsets[root] == 1) {
+                    const int partner = adjacency[offsets[root]];
+                    if (offsets[partner + 1] - offsets[partner] == 1) {
+                        reached.push_back(root);
+                        reached.push_back(partner);
+                        counts[root].fill(1);
+                        widest = std::max(widest, 1);
+                        continue;
+                    }
+                }
                 const auto start = reached.size();
                 reached.push_back(root);
                 seen[root] = true;

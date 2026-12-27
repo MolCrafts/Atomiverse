@@ -21,8 +21,8 @@
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
-#include "atomiverse/cpu/semiempirical/internal/ipea_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
@@ -336,7 +336,8 @@ struct ThermalScc {
     std::optional<internal::ChargeMixer> mixer;
     std::vector<double> q_out, q_at, ao_shift;
     linalg::RealMatrix H;
-    std::optional<internal::IpeaOrbitals> orbitals;
+    linalg::RealVector energies;
+    std::optional<internal::FactoredOrbitals> orbitals;
     std::optional<internal::Gfn1Filling> filling;
     double tolerance = 0;
     double shell_boost = 0;
@@ -346,6 +347,7 @@ struct ThermalScc {
     void prepare(double kelvin) {
         const int n = sys.n_ao;
         orbitals.emplace(n);
+        energies.resize({static_cast<std::size_t>(n)});
         for (auto* matrix : {&H, &out.P, &out.W})
             matrix->resize(sys.S.shape());
         filling.emplace(n, sys.n_occ, kelvin);
@@ -393,11 +395,11 @@ struct ThermalScc {
                 }});
         scc.on(Phase::diagonalize)
             .add(SccStep{Phase::diagonalize, "scc_diagonalize", [this] {
-                             orbitals->diagonalize(H);
-                             filling->fill(orbitals->eigenvalues());
-                             orbitals->backtransform(filling->active_columns());
-                             filling->density(orbitals->coefficients(), out.P,
-                                              false);
+                             orbitals->diagonalize(H, energies);
+                             filling->fill(energies);
+                             orbitals->backtransform(H,
+                                                     filling->active_columns());
+                             filling->density(H, out.P, false);
                          }});
         scc.on(Phase::charges)
             .add(SccStep{
@@ -475,7 +477,7 @@ struct ThermalScc {
 
         // At fixed N the occupation derivative cancels against -T dS.
         if (want_grad)
-            filling->density(orbitals->coefficients(), out.W, true);
+            filling->density(H, out.W, true);
         out.entropy = filling->entropy;
 
         double e_h0 = 0;

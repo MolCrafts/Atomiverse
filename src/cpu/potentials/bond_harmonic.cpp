@@ -60,6 +60,15 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     if (rebuild) {
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
+        // For a complete local index, try the row implied by consecutive
+        // tags. Verify each hit against the live column so permutations and
+        // gaps still resolve correctly. Ghosts always use the runtime map.
+        const auto tags = f.span(kAtom_tag);
+        const bool local =
+            !multi_rank_dd(ctx.runtime) && nlocal == rv.n_force()
+            && f.meta.get(kTagIndex).size() == static_cast<std::size_t>(nlocal);
+        const std::uint64_t extent = local ? nlocal : 0;
+        const std::uint64_t first = nlocal ? tags[0] : 0;
         for (int i = 0; i < nlocal; ++i) {
             const int nb = num_bond[i];
             for (int m = 0; m < nb; ++m) {
@@ -68,7 +77,12 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
                     invalid_type = 1;
                     continue;
                 }
-                const int j = rv.resolve(bond_atom(i, m));
+                const TagInt partner = bond_atom(i, m);
+                const std::uint64_t row =
+                    static_cast<std::uint64_t>(partner) - first;
+                const int j = row < extent && tags[row] == partner
+                                  ? static_cast<int>(row)
+                                  : rv.resolve(partner);
                 if (j < 0) {
                     ++cache_.dropped_at_build;
                     continue;

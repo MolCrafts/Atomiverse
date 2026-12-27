@@ -623,7 +623,7 @@ nothing; `energy()` is the total in Hartree.
 
 ```cpp
 cpu::Frame frame = /* positions [Å], species in kAtom_atomic_number */;
-cpu::scf::DHF dhf{cpu::scf::BasisSet::CcPVDZ}; // hydrogen only; charge 0, tol 1e-10, max_iter 80
+cpu::scf::DHF dhf{cpu::scf::BasisSet::CcPVDZ}; // hydrogen example, charge 0, tol 1e-10, max_iter 80
 dhf.run(frame);   // kEnergy and kEnergyElectronic [eV]; dhf.energy() [Ha]
 ```
 

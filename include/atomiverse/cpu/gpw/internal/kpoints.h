@@ -30,7 +30,9 @@
 
 #include <array>
 #include <complex>
+#include <exception>
 #include <functional>
+#include <map>
 #include <span>
 #include <stdexcept>
 #include <vector>
@@ -47,6 +49,26 @@ namespace internal {
 
 /// @brief Complex dense matrix (row-major), the k-space sibling of RealMatrix.
 using CplxMatrix = xt::xtensor<std::complex<double>, 2>;
+
+/// Run independent local Bloch operations and propagate failures in mesh order.
+template <class Op>
+void for_each_k(int first, int nk, int stride, Op op) {
+    std::vector<std::exception_ptr> errors(nk);
+#pragma omp parallel for schedule(static)
+    for (int ik = first; ik < nk; ik += stride) {
+        try {
+            op(ik);
+        } catch (...) {
+            errors[ik] = std::current_exception();
+        }
+    }
+    for (const auto& error : errors)
+        if (error)
+            std::rethrow_exception(error);
+}
+
+/// Bloch density C diag(f) C† for the supplied occupied or fractional bands.
+CplxMatrix occupied_density_k(const CplxMatrix& C, std::span<const double> occ);
 
 /// @brief One sampled k-point: fractional coordinates and quadrature weight.
 struct KPoint {
@@ -141,9 +163,16 @@ build_bloch_density_stack(const GpwGeometry& geometry,
 
 /// Fold the real-space potential stack with the conjugate collocation phases.
 CplxMatrix
-phase_bloch_potential(const GpwGeometry& geometry,
-                      const std::vector<std::vector<double>>& potential,
-                      int ik);
+phase_bloch_potential(int nb, const std::vector<std::vector<double>>& potential,
+                      std::span<const std::complex<double>> phases);
+
+/// Primitive radii shared by analytic Bloch integrals and their derivatives.
+struct OrbitalSupport {
+    std::map<std::array<double, 4>, double> radii;
+    OrbitalSupport(const std::vector<GridBasisFunction>& basis,
+                   double eps_default);
+    double radius(const GridPrimitive& p) const;
+};
 
 /// @brief Build S_k and T_k for every k in ONE lattice-image sweep.
 ///
@@ -166,7 +195,21 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
                              const double L[3], const int m[3], double screen,
                              const std::vector<KPoint>& kpts,
                              std::vector<CplxMatrix>& S_k,
-                             std::vector<CplxMatrix>& T_k);
+                             std::vector<CplxMatrix>& T_k,
+                             double eps_default = 0);
+
+/// Add the analytic GTH short-range potential to each Bloch matrix.
+void add_local_k(std::vector<CplxMatrix>& matrices,
+                 const std::vector<GridBasisFunction>& basis,
+                 const std::vector<GpwAtom>& atoms, const double L[3],
+                 const std::vector<KPoint>& kpts, double eps);
+
+/// Differentiate the screened local operator using translation invariance.
+void add_local_k_forces(
+    const GpwGeometry& geometry,
+    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+    std::span<const int> owner, std::span<const CplxMatrix> density, double eps,
+    std::vector<std::array<double, 3>>& force);
 
 /// @brief Phased Kleinman-Bylander GTH nonlocal matrices V_nl^k (adds onto
 ///        `V_k`, which must be pre-sized nb × nb per k).
@@ -188,7 +231,7 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
                        const std::vector<GpwAtom>& atoms,
                        const std::vector<double>& radii, const double L[3],
                        const int mimg[3], double screen,
-                       const std::vector<KPoint>& kpts);
+                       const std::vector<KPoint>& kpts, double eps_default = 0);
 
 /// Contract the derivative of the same separable Bloch operator with P_k.
 template <class Matrix>
@@ -196,7 +239,7 @@ void add_nonlocal_kb_k_forces(
     const GpwGeometry& geometry,
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
     std::span<const int> owner, std::span<const Matrix> density, double screen,
-    std::vector<std::array<double, 3>>& force);
+    std::vector<std::array<double, 3>>& force, double eps_default = 0);
 
 /// @brief Per-k pre-summed complex basis-on-grid values.
 ///
@@ -305,6 +348,7 @@ class KDiis {
     Reducer sum_;
     std::vector<std::vector<CplxMatrix>> h_hist_;
     std::vector<std::vector<CplxMatrix>> e_hist_;
+    std::vector<std::vector<double>> local_gram_;
 };
 
 } // namespace internal

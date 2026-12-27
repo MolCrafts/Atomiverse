@@ -22,6 +22,7 @@
 /// complex transform and real part.
 /// Copyright (2003) Sandia Corporation. GPL-2.0-only.
 #include "atomiverse/cpu/longrange/pppm.h"
+#include "internal/periodicity.h"
 
 #include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cpu/device/fftw_threads.h"
@@ -698,6 +699,7 @@ void KSpacePPPM::run_grid_plan_(const GridPlan& plan, MPI_Comm comm,
 #endif // ATV_HAS_MPI
 
 void KSpacePPPM::build(const BuildContext& ctx) {
+    longrange::internal::require_periodicity(ctx.frame.box);
     require_supported_mesh_partition(ctx.runtime);
     note_build();
     ensure_grid(ctx.frame, true);

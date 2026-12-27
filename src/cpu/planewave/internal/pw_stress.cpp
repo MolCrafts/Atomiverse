@@ -540,7 +540,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     xc.configure_spin(method);
     VeffBuilder veff;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};

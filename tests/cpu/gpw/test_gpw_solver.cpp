@@ -38,6 +38,21 @@ using ATV::cpu::linalg::RealMatrix;
 
 namespace {
 
+TEST(GpwResult, FixedRksColumnsUsesAORowsAfterRankReduction) {
+    GpwResult result;
+    result.eps_k = {{-1, 0}};
+    result.C_k.emplace_back(CplxMatrix::from_shape({3, 2}));
+    result.C_occ_k.resize(1);
+    result.C_occ_k.front().resize(3);
+    EXPECT_EQ(result.fixed_rks_columns(), std::vector<std::size_t>{1});
+    result.C_occ_k.front().resize(4);
+    EXPECT_THROW(result.fixed_rks_columns(), std::logic_error);
+    result.C_occ_k.front().resize(9);
+    EXPECT_THROW(result.fixed_rks_columns(), std::logic_error);
+    result.f_k = {{1.5, 0.5}};
+    EXPECT_TRUE(result.fixed_rks_columns().empty());
+}
+
 // ── Frames for the admission guards ───────────────────────────────────────
 
 ATV::cpu::Frame stress_guard_frame() {
@@ -345,4 +360,22 @@ TEST(GpwDft, RunBuildsIdenticalOperatorsOnGammaAndSingleKPointPaths) {
     ASSERT_FALSE(ek.H_ks_k_beta.empty());
     EXPECT_LT(max_abs_diff_rc(eg.H_ks_beta, ek.H_ks_k_beta[0]), 1e-12);
     EXPECT_LT(max_im(ek.H_ks_k_beta[0]), 1e-14);
+}
+
+TEST(GpwDft, RunIncludesThermalEntropyInFirstBlochEnergy) {
+    auto frame = stress_guard_frame();
+    const auto h = molrs::Element::H;
+    GpwDft method{
+        {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}},
+        100.0,
+        ATV::cpu::xc::XCType::PADE};
+    method.max_iter = 1;
+    method.k_mesh[0] = 2;
+    method.smearing = ATV::electronic::Smearing::fermi_dirac;
+    method.degauss = 0.5;
+    method.extra_bands = 2;
+    method.build(frame);
+    const auto& r = method.run(frame);
+    EXPECT_FALSE(r.converged);
+    EXPECT_LT(r.e_total, r.e_kinetic + r.e_loc_sr + r.e_es + r.e_xc);
 }

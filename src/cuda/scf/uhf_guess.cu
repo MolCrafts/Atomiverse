@@ -46,8 +46,9 @@ __global__ void publish_minao_spin_density(const double* total, double* alpha,
     const double value = 0.25 * (total[k] + total[j + i * n]);
     if (!isfinite(value))
         atomicExch(bad, 1);
-    alpha[k] = value;
-    beta[k] = value;
+    alpha[k] = beta ? value : 2 * value;
+    if (beta)
+        beta[k] = value;
 }
 
 } // namespace
@@ -158,7 +159,7 @@ void UhfMinaoGuess::seed(const SCFWorkspace& ws, prec_t* beta_density,
         throw std::logic_error("CUDA UHF MINAO: missing or changed setup");
     if (!m_)
         return;
-    if (ws.n_prim <= 0 || !ws.S || !ws.P || !beta_density || !ws.d_shell_alpha
+    if (ws.n_prim <= 0 || !ws.S || !ws.P || !ws.d_shell_alpha
         || !ws.d_shell_coeff || !ws.d_shell_center || !ws.d_shell_L
         || !ws.d_ao_shell || !ws.d_ao_cart || !ws.d_atom_pos)
         throw std::logic_error("CUDA UHF MINAO: incomplete device workspace");

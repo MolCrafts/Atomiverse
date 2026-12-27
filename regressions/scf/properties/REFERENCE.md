@@ -157,6 +157,115 @@ bash tools/setup_pyscf_env.sh
   identical theory level, not a comparison to experiment (~9–10 a.u.
   isotropic for water).
 
+## Static RHF response from independent fields (PySCF 2.15.1)
+
+The earlier 2.14.0 water pin remains a separate diagonal check. Reproduce the
+additional dipoles from the repository root with
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+python tools/pyscf_oracle/pin_rhf_polarizability.py \
+  --input tools/pyscf_oracle/inputs/rhf-polarizability.json \
+  --output regressions/scf/properties/rhf-polarizability-pyscf.json
+```
+
+Each case records neutral singlet atoms in Å, basis, Cartesian flag, AO count
+and highest angular momentum. The Gaussian tables in
+`include/atomiverse/cpu/scf/basis_data/` use PySCF contractions.
+Each `records` entry gives the version, applied field, RHF energy (Ha,
+without nuclear field coupling), convergence and dipole (a.u.). PySCF
+`scf/hf.py` functions `kernel` and `dip_moment` use the original core plus
+$F\cdot r$ with `int1e_r` about the center of nuclear charge. Each archived
+solve uses energy tolerance $10^{-14}$ Ha, gradient tolerance $10^{-10}$
+and 200 cycles. Nuclei stay fixed.
+
+For each normalized direction $d$ in deck order, the four records are
+$+h,-h,+h/2,-h/2$ with $h=0.0002$ a.u. Set
+$D(h)=[\mu(hd)-\mu(-hd)]/(2h)$. Compare every component of
+$\alpha d$ with $[4D(h/2)-D(h)]/3$ at absolute tolerance $10^{-5}$ a.u.
+The first three directions test all nine tensor entries. The two oblique
+directions use their own fields. The maximum change between step sizes
+over all cases was $7.91\times10^{-7}$ a.u. or less.
+
+| Case | Basis and AO count | Richardson diagonal (a.u.) |
+|---|---|---|
+| water | Cartesian STO-3G, 7 | 0.04190869, 5.20973255, 2.12715818 |
+| rotated asymmetric water | Cartesian STO-3G, 7 | 4.10134691, 1.58166048, 1.55538496 |
+| axial H₂ | Cartesian STO-3G, 2 | 0, 0, 3.06629533 |
+| cart_d | Cartesian 6-31G*, 19 | 5.90343985, 4.42058803, 3.94896703 |
+| pure_d | spherical def2-SVP, 24 | 5.90655899, 4.47624279, 4.06418728 |
+| pure_f (Ar) | spherical def2-TZVP, 37 | 6.34712324, 6.34712319, 6.34712335 |
+
+The standalone `static-polariz-h2o.cpp` checks both water pins. The public
+Python call `RHF(...).polarizability(frame)` and the live benchmark in
+`benchmarks/scf/bench_polarizability.py` use one zero-field RHF reference.
+The standalone client uses $10^{-12}$ Ha and the default
+$\sqrt{\mathrm{tol}}$ DIIS threshold. The benchmark row sets $10^{-14}$ Ha,
+a $10^{-11}$ orbital gradient threshold and 200 cycles for CPU and PySCF,
+including each independent finite-field calculation. CUDA uses the row's
+energy threshold and cycle limit with its fixed $10^{-11}$ orbital threshold.
+The CPU–CUDA parity replay uses $10^{-13}$ Ha and a $10^{-11}$ CPU orbital
+threshold, checking every
+tensor entry at relative tolerance $10^{-9}$ with a $10^{-12}$ a.u.
+absolute floor for zeros. The dense equivalent of PySCF
+`scf/cphf.py:solve_nos1` uses $B_b=C_v^T r_b C_o$, the singlet orbital
+Hessian $H$, and one factorization for $HU=-B$ with three columns.
+This costs $O((n_o n_v)^3)$ for the solve and $O((n_o n_v)^2)$ Hessian
+storage. The closed-shell density derivative gives $\alpha=-4B^T U$.
+Require finite matrices, $\|HU+B\|_\infty\le10^{-11}
+(\|H\|_\infty\|U\|_\infty+\|B\|_\infty)$ (exact zero at zero scale)
+and maximum raw $|\alpha_{ab}-\alpha_{ba}|\le10^{-10}$ a.u. before averaging.
+
+For the long-chain parity check, repeat the first water from
+`benchmarks/systems/hf.json` (`water_chain16`) 22 times at 4 Å intervals
+along x with STO-3G and a 200-cycle budget. Check both energy thresholds
+above with the same orbital threshold. Reflection through the chain
+midpoint reverses x and preserves z, so $\alpha_{xz}=\alpha_{zx}=0$.
+Compare the computed entries directly, including these zeros.
+
+CUDA centers the nuclei at the center of nuclear charge before evaluating
+integrals. This evaluates $r_d-R_d$ directly and avoids subtracting
+$R_d S$ from large first moments. For all response bases, compensated
+Fock formation and orthonormal CDIIS preserve the physical Fock matrix
+for the energy trace at the input density. A Newton polar step corrects
+orbital orthogonality before rebuilding the density. When the previous
+orthonormal commutator norm falls below $10^{-12}$, the response cycle
+uses $P_{k+1}=P_k+(2C_o C_o^T-P_k)/16$ for the next Fock build.
+This $O(n^2)$ update damps numerical noise from rotations within nearly
+degenerate occupied spaces and preserves the fixed point. Energy and density
+changes are checked on successive physical iterates. The commutator and
+response use the undamped orbitals, including the final canonical check.
+
+The CUDA calculation contracts Cartesian first moments by raising one
+Gaussian exponent in the overlap recurrence, retaining its original
+normalization. For spherical bases two strided batches form Tᵀ R_d T
+for all three axes using the normalized RHF transform T.
+Each panel contains up to eight occupied orbitals. One matrix product
+contracts the first AO index for the panel. A second product and two
+strided batches transform the remaining indices. For each occupied i they form
+(i p | a q) for all orbitals p,q and virtual a. This tile contains both
+(ia|jb) and (ij|ab) and their exchange permutations, so it supplies the
+same singlet Hessian as CPU with O(n³) temporary storage and O(n⁵) total
+transform work. With m occupied-virtual pairs, pivoted LU solves all three
+columns of H U = −B in O(m³) work and O(m²) storage. The reported tensor
+is −4 BᵀU, subject to the CPU residual and reciprocity checks.
+Each panel writes columns of the symmetric Hessian with contiguous row
+indices. Each of the nine tensor entries uses block reductions over the
+occupied–virtual pairs and an atomic sum of the partials.
+Threads accumulate absolute Hessian row sums across 16-column tiles.
+A parallel maximum gives the infinity norm for the residual bound.
+
+Run `python -m pytest python/tests/test_rhf_polarizability.py` with the
+HF extension. To run all six independent comparisons with PySCF 2.15.1,
+run this command from the repository root:
+
+```sh
+python -m benchmarks.scf.bench_polarizability --tier acceptance --out polar-results --no-snapshot
+```
+
+`--out` names the directory for local results, including `matrix.html`.
+The default smoke tier runs only water.
+
 ## Water ESP replay with PySCF 2.15.1
 
 Run `python tools/pin_charges_oracle.py --esp-dir <scratch-directory>`
@@ -209,6 +318,64 @@ Hartree/e and Å) and `fit` (RHF result handle) to the printed vectors.
 Each charge must be finite and within 1e-3 e, the absolute total within
 1e-10 e and the hydrogen difference at most 2e-3 e.
 
+### CPU molecular potential
+
+For a spherical basis the CPU transforms the density once as Pcart = C P Cᵀ.
+For each primitive pair with exponents α, β, let γ = α + β and
+U = (αA + βB)/γ. The CPU contracts the same Hermite coefficients as
+`nuclear_block` before visiting probes. For normalized contraction
+coefficients cα and cβ the stored weights are
+
+    w = −2π cα cβ exp(−αβ |A−B|² / γ) / γ
+    H[t,u,v] = w Σ(i≥j) P̃[i,j] Ex[i,j,t] Ey[i,j,u] Ez[i,j,v]
+
+Here P̃ is Pcart on the diagonal and Pcart[i,j] + Pcart[j,i] elsewhere.
+At each probe r the electronic term is the sum of H[t,u,v] R⁰[t,u,v]
+over all pairs and indices. The recurrence starts at
+Rᵐ[0,0,0] = (−2γ)ᵐ Fm(γ |U−r|²). Interchanging these finite sums preserves
+the unit-probe attraction and needs only t+u+v ≤ lA+lB. The CPU evaluates
+independent probe tiles with SIMD lanes across probes. For bounded shells
+and contraction lengths, setup and stored weights cost O(N²) for N Cartesian
+AOs. Evaluating G probes costs O(G N²) with O(G) output and fixed scratch
+per worker. The spherical transform adds O(N³) work.
+
+The constrained fit stores each design column contiguously. Workers own
+distinct rows of the lower triangle of DᵀD and the corresponding entries
+of DᵀV. Two adjacent dot products share a column read. Each product still
+accumulates in probe order in extended precision before conversion to
+double. For G probes and M sites the products cost O(G M²) time and
+the design occupies O(G M) space. The SVD cutoff and minimum-norm solve
+also apply to coincident sites.
+
+For uniform s/p contractions the CUDA RHF integral build shares Gaussian
+products across a tile of 128 bra pairs and two ket pairs. A product stores γ,
+1/(2γ), U, U−A, U−B and exp(−αβ |A−B|² / γ). Each row supplies one
+bra primitive product per column in each pass. The two rows read both
+products before the block advances. Each ket caches up to 16 products,
+broadcast across its row, and evaluates further products directly.
+Inactive lanes still participate in loading and both barriers. Each product also
+stores the nonnegative decay exponent αβ |A−B|² / γ. The [MP2 screening
+bound](../mp2/REFERENCE.md) applies to the sum of the two exponents.
+When the bra exponent alone exceeds the cutoff, the lane skips the entire
+ket loop. Otherwise it checks each sum before the Boys recurrence.
+The surviving terms retain their order and all eight ERI symmetries.
+For each Cartesian axis an s/p pair starts with (1, 0) or (U−A, h),
+where h = 1/(2γ). A p on B maps (a, b) to ((U−B)a+b, ha+(U−B)b, hb).
+This evaluates the same Hermite recurrence with three coefficients per
+axis. Force derivatives can raise a p to d and retain the general recurrence.
+With P primitives per shell, each quartet still costs O(P⁴) work.
+
+### Python molecular replay
+
+With the HF extension installed, run
+`python regressions/scf/properties/h2o_esp.py` from the repository root.
+It uses one Cartesian RHF/6-31G* solve with the tight thresholds above.
+For each estimator it compares all ordered probe coordinates to the tight
+`.dat` file and the fitted charges to the corresponding `.residual` header
+using the bounds above. It also checks that both fits leave the RHF
+energy and iteration count unchanged. The C++ replay separately checks
+the supplied potentials and residuals.
+
 ### CUDA replay and density convergence
 
 For this replay only, define `ATV_ESP_REPLAY` on the CPU and CUDA
@@ -231,9 +398,10 @@ and again with the physical Fock on the final unmixed step.
 
 For spherical AOs, the normalized Cartesian-to-spherical matrix C from
 RHF setup gives tr(P Cᵀ I C) = tr((C P Cᵀ) I). Two GEMMs transform the
-density once. Each CUDA block owns one probe and reduces triangular AO
-pairs in a fixed order, weighting diagonal integrals by Pᵢᵢ and the rest
-by Pᵢⱼ + Pⱼᵢ. The existing nuclear attraction recurrence gives the
+density once. CUDA contracts the density into primitive-pair tiles,
+weighting diagonal integrals by Pᵢᵢ and the rest by Pᵢⱼ + Pⱼᵢ.
+Lanes evaluate probes and a segmented sum combines the tile contributions.
+The existing nuclear attraction recurrence gives the
 positive unit-probe integral before multiplication by −Z in the RHF
 Hamiltonian. Subtracting the contraction from DZ gives the molecular
 potential. Reversing this subtraction is the sign control.
@@ -391,3 +559,81 @@ results in electronic units (rounded to 12 decimal places).
 | Water RHF/6-31G* | −0.728401529200, 0.364200764600, 0.364200764600 | 0, 0, 0 |
 | Water RHF/STO-3G | −0.253021726339, 0.126510863169, 0.126510863169 | 0, 0, 0 |
 | OH UHF/STO-3G | −0.109597147000, 0.109597147000 | 1.055914866335, −0.055914866335 |
+
+### CUDA evaluation of the molecular potential
+
+For the s/p RHF density, index each AO pair by \(j(j+1)/2+i\) with
+\(i \le j\). Each block sorts a tile of bra pairs once for both ket rows
+by their two Cartesian components to reduce divergence in the Hermite
+recurrence. Only bra indices at most the ket index contribute. Each
+quartet writes all eight symmetry equivalents, so the dense tensor and
+its quartic cost are unchanged. The sort uses only block-local scratch.
+
+A stable flagged selection retains the Cartesian lattice order or the
+atom, shell and spiral order of the MK surface. Sites and radii are in Å.
+Both grids evaluate squared distances with nested fused multiply-adds
+in x, y, z order. A probe exactly at the exclusion radius is retained
+unless another site excludes it.
+Only the retained probes enter the Bohr-space design matrix.
+
+For primitive product exponent \(p\) and center \(P\), contract each
+Hermite coefficient with \(P_{ij}+P_{ji}\) for distinct Cartesian AOs
+and \(P_{ii}\) on the diagonal, including the Gaussian prefactor.
+Each lane evaluates a probe \(C\) starting from
+\(R^m_{000}=(-2p)^m F_m(p|P-C|^2)\). Descending degree keeps the
+lower-degree terms of layer \(m+1\) live until their last use.
+A segmented sum combines the tiles before subtracting the electronic
+term from \(DZ\). This is the same density trace as the CPU calculation.
+For fixed angular order the work scales with primitive pairs times
+probes. Probe batches bound the partial sums to 64 MiB or one probe's
+tiles, whichever is larger. The dense design still uses one double per
+probe and site.
+
+### CUDA molecular ESP diagonalization
+
+The molecular fit uses the RHF density. For the device cyclic Jacobi solver,
+a resident cooperative grid partitions the disjoint 2×2 matrix tiles and
+eigenvector row pairs of each round. Each block reads the same pivots before
+a grid barrier. The owners then apply `A_pq ← J_pᵀ A_pq J_q` and
+`C_q ← C_q J_q` before the next barrier. This is the same orthogonal
+similarity transform and accumulated eigenbasis used to form the occupied
+density. Block reductions supply the global off-diagonal Frobenius norm.
+Matrix updates cost O(n³) per sweep with O(n²) storage. Each block also
+recomputes O(n²) rotation coefficients per sweep.
+
+## RHF dipole and quadrupole reference protocol
+
+Generate the reference from the repository root with PySCF 2.15.1.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_rhf_multipoles.py > regressions/scf/properties/rhf_multipoles.jsonl
+```
+
+The input deck in the script uses the water geometry above, its rigid rotation
+and translation, asymmetric H₃O⁺ and its translation. Each JSON line includes
+the geometry, Cartesian basis, convergence settings and PySCF version.
+The ion also uses a fixed origin of (0.4, −0.3, 0.2) Bohr as a control.
+
+PySCF's `scf/hf.py` functions `make_rdm1`, `dip_moment` and `quad_moment`
+use the spin-summed density. Relative to the nuclear charge centre, subtract
+the electronic first and second moments from the nuclear moments to obtain
+the dipole and second moment matrix M. Compare (3M − I tr M)/2 in the order
+xx, xy, xz, yy, yz, zz. The absolute tolerance for every dipole and quadrupole
+component, including zeros, is 1e-6 in atomic units.
+
+The observer shifts shell centres to the nuclear charge centre before calling
+`scf::internal::moment_block`. For each shell pair A,B it forms only the tile
+P_AB = Σᵢ fᵢ (C_A u_Ai)(C_B u_Bi)ᵀ. Here u is the MO coefficient vector,
+f includes spin occupancy and C is the shell's spherical-to-Cartesian map
+(identity for Cartesian bases). This is the AB block of C P Cᵀ by linearity.
+The same tile contracts all nine operators. Symmetry doubles off-diagonal
+shell pairs. For bounded shell size and contraction length this costs
+O(n² n_occ) work for n Cartesian AOs and constant scratch space.
+
+Run `python regressions/scf/properties/rhf_multipoles.py` from the repository
+root with the HF extension installed. The replay converts metal units to
+atomic units, checks the archived water dipole and compares all components
+with the new pins. For an origin displacement d and total charge q it adds
+ΔM = qddᵀ − dμᵀ − μdᵀ before traceless projection and subtracts qd from μ.
+The fixed-origin ion comparison must fail without this shift. Interchanging
+xy and xz must also fail for the rotated water.

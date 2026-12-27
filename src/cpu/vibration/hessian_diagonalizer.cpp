@@ -1,10 +1,17 @@
 /// @file cpu/vibration/hessian_diagonalizer.cpp
-/// @brief PySCF harmonic_analysis with implicit rigid-space projection.
+/// @brief cpu::vib::HessianDiagonalizer — based on PySCF
+///        `pyscf/hessian/thermo.py::harmonic_analysis`.
+///
+/// Reproduces `_get_TR`, `_get_rotor_type`, `rotation_const`, the QR
+/// translation/rotation projector, the projected diagonalization, and
+/// the `freq_au -> cm^-1` conversion. A Cartesian Rayleigh quotient
+/// refines soft eigenvalues before conversion.
 
 #include "atomiverse/cpu/vibration/hessian_diagonalizer.h"
 
 #include "atomiverse/cpu/vibration/internal/rigid_basis.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -152,48 +159,85 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
     const int n_tr = rigid.rank;
     ws_->is_linear = n_tr == 5;
 
-    // Factor the rigid columns once. For Q = [Qr U], the trailing block
-    // of Q^T H Q is U^T H U, in an orthonormal basis of the internal space.
+    // Q = [rigid, U]. As in the CUDA solver, apply the Householder
+    // reflectors directly. The trailing block of Q^T H Q is U^T H U.
     using Matrix = xt::xtensor<double, 2, xt::layout_type::column_major>;
     Matrix qr = xt::empty<double>({dim, n_tr});
     for (int c = 0; c < n_tr; ++c)
         std::copy_n(rigid.columns[c].data(), dim, qr.data() + c * dim);
-    std::vector<double> tau(n_tr);
+    std::array<double, 6> tau;
     if (xt::lapack::geqrf(qr, tau) != 0)
-        throw std::runtime_error("Rigid basis QR failed");
+        throw std::runtime_error("Hessian: rigid basis QR failed");
 
+    // Displacements are complete. The 3N force buffer covers DORMQR
+    // on either side and is free again before soft-mode refinement.
+    auto& work = ws_->f_plus;
     Matrix h = ws_->hessian_mw;
-    // At most six reflectors. LAPACK's unblocked ORMQR needs one work
-    // element per column (left) or row (right).
-    std::vector<double> work(dim);
     auto apply_q = [&](char side, char trans, int cols) {
         if (cxxlapack::ormqr<xt::blas_index_t>(side, trans, dim, cols, n_tr,
                                                qr.data(), dim, tau.data(),
                                                h.data(), dim, work.data(), dim)
             != 0)
-            throw std::runtime_error("Rigid basis transformation failed");
+            throw std::runtime_error("Hessian: rigid basis transform failed");
     };
     apply_q('L', 'T', dim);
     apply_q('R', 'N', dim);
+    auto [force_const_au, projected] = xt::linalg::eigh(
+        xt::view(h, xt::range(n_tr, dim), xt::range(n_tr, dim)));
 
+    // The eigensolve consumed the projected block. Reuse the first
+    // n_modes columns of h to lift and refine Q [0; v] in place.
     const int n_modes = dim - n_tr;
-    Matrix modes = xt::view(h, xt::range(n_tr, dim), xt::range(n_tr, dim));
-    xt::xtensor<double, 1> force_const_au = xt::empty<double>({n_modes});
-    if (xt::lapack::syevd(modes, 'V', 'L', force_const_au) != 0)
-        throw std::runtime_error("Projected Hessian eigensolve failed");
-
-    // Reuse the first n_modes columns for Q [0; modes] = U modes.
+    auto mode = xt::view(h, xt::all(), xt::range(0, n_modes));
     xt::view(h, xt::range(0, n_tr), xt::range(0, n_modes)) = 0.0;
     xt::noalias(xt::view(h, xt::range(n_tr, dim), xt::range(0, n_modes))) =
-        modes;
+        projected;
     apply_q('L', 'N', n_modes);
-    ws_->normal_modes = xt::view(h, xt::all(), xt::range(0, n_modes));
 
     // ── Force constants -> wavenumbers ─────────────────────────────────
     // freq_au = sqrt(force_const_au); imaginary modes (lambda<0) reported
     // as negative wavenumbers (imaginary_freq=False convention).
     const double au2cm = nist::au2wavenumber();
     ws_->frequencies = xt::zeros<double>({n_modes});
+    // Projection and eigensolve introduce absolute errors on the scale of
+    // the stiffest mode. When this can cost half the significant digits,
+    // recompute the Rayleigh quotient in the original Cartesian basis.
+    const double scale = std::max(std::abs(force_const_au(0)),
+                                  std::abs(force_const_au(n_modes - 1)));
+    const double soft =
+        dim * std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
+    // The displacement pass is complete. Reuse its force scratch.
+    auto& displacement = ws_->f_plus;
+    for (int i = 0; i < n_modes; ++i) {
+        double lambda = force_const_au(i);
+        if (std::abs(lambda) < soft) {
+            long double norm = 0;
+            for (int j = 0; j < dim; ++j) {
+                const long double q = mode(j, i);
+                displacement[j] = mode(j, i) / std::sqrt(mass[j / 3]);
+                norm += q * q;
+            }
+            long double curvature = 0;
+            for (int j = 0; j < dim; ++j) {
+                long double row = 0;
+                for (int k = 0; k < dim; ++k)
+                    row += static_cast<long double>(ws_->hessian(j, k))
+                           * displacement[k];
+                curvature += displacement[j] * row;
+            }
+            lambda = static_cast<double>(
+                curvature / norm * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2);
+        }
+        // A refined near-degenerate pair can exchange order.
+        int pos = i;
+        while (pos > 0 && lambda < force_const_au(pos - 1)) {
+            force_const_au(pos) = force_const_au(pos - 1);
+            for (int j = 0; j < dim; ++j)
+                std::swap(mode(j, pos), mode(j, pos - 1));
+            --pos;
+        }
+        force_const_au(pos) = lambda;
+    }
     int n_imag = 0;
     for (int i = 0; i < n_modes; ++i) {
         const double lambda = force_const_au(i);
@@ -205,6 +249,8 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx) {
         }
     }
     ws_->n_imaginary = n_imag;
+
+    ws_->normal_modes = mode;
 }
 
 } // namespace vib

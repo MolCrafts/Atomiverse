@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/multiscale/qmmm_oniom.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
 
@@ -103,4 +104,53 @@ TEST(QmmmOniom, LaunchWritesFiniteForcesWhenRequested) {
         EXPECT_TRUE(std::isfinite(f.span(kAtom_fy)[i]));
         EXPECT_TRUE(std::isfinite(f.span(kAtom_fz)[i]));
     }
+}
+
+TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces) {
+    using cpu::multiscale::internal::ClassicalNonbonded;
+    struct MatchedEngine : cpu::QmEngine {
+        ClassicalNonbonded low{{{1, 1, 0.02, 1.0}}, 6};
+        std::string qm_engine_name() const override { return "matched"; }
+        void prepare(const cpu::BuildContext& ctx) override {
+            EXPECT_EQ(units::frame_profile(ctx.frame), "electronic");
+            ctx.frame.block("atoms").insert(
+                kAtom_type.key,
+                cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone,
+                                kAtom_type.wire_id});
+            ctx.frame.span(kAtom_type)[0] = ctx.frame.span(kAtom_type)[1] = 1;
+        }
+        void evaluate(const cpu::LaunchContext& ctx) override {
+            ctx.frame.meta.get(kEnergy) =
+                low.launch(ctx.frame, {}, ctx.forces_requested, 1);
+            EXPECT_NE(ctx.frame.span(kAtom_fx)[0], 0);
+        }
+    };
+    cpu::Frame f(3);
+    units::annotate(f, "electronic");
+    f.block("atoms").insert("qm",
+                            cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                            kColNone, kDynamicFieldId});
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_atomic_number)[i] = f.span(kAtom_type)[i] = 1;
+        f.span(cpu::kAtomQm)[i] = i != 1;
+    }
+    f.span(kAtom_x)[1] = 2.8;
+    f.span(kAtom_x)[2] = 1.3;
+    ClassicalNonbonded low{{{1, 1, 0.02, 1.0}}, 6};
+    const double expected = low.launch(f, {}, true, 1);
+    double forces[3];
+    for (int i = 0; i < 3; ++i) {
+        forces[i] = f.span(kAtom_fx)[i];
+        f.span(kAtom_fx)[i] = 0;
+    }
+    cpu::QmmmOniom coupling{{{1, 1, 0.02, 1.0}}, 6};
+    coupling.set_engine(MatchedEngine{});
+    cpu::Context ctx;
+    coupling.build({ctx, f});
+    coupling.launch({ctx, f, 0, 0, true});
+    EXPECT_NE(coupling.last_low_model_energy(), 0);
+    EXPECT_NEAR(f.meta.get(kEnergy), expected, 1e-12);
+    for (int i = 0; i < 3; ++i)
+        EXPECT_NEAR(f.span(kAtom_fx)[i], forces[i], 1e-12);
 }

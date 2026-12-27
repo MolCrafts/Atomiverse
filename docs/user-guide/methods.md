@@ -406,11 +406,14 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   molecular 3ob-3-1. Its implemented variants carry
   analytic forces and analytic cell stress for closed and open shell, at Gamma
   and on a k-mesh. Additional capabilities include two-body D3 dispersion,
-  energy-only DFTB+U (no +U forces/stress), and TD-DFTB excitation energies.
+  energy-only DFTB+U (no +U forces/stress), and
+  [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
+  through `DFTB2.td_casida(frame, n_states)`.
   DFTB0/2 have external DFTB+ pins within the documented variants; multi-k
-  external evidence remains open. DFTB3 uses a restricted mixed parameter
-  setup with internal snapshots and FD derivative checks, not a completed
-  external DFTB3 Hamiltonian match.
+  external evidence remains open. For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
+  select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
+  closed-shell energy, gross charges and nuclear forces. The separate
+  mixed-set MioSketch calculation remains undamped.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
   analytic forces and an FD Hessian. For an isolated closed-shell H/C/N/O
   molecule, `GFN1{0, 1, 10000}` sets a 10000 K electronic temperature.

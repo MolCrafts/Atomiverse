@@ -196,6 +196,46 @@ response blocks. For a numerical check use
 length units. Tighten `rhf.conv_tol_grad` when small displacements amplify
 SCF error.
 
+### Singlet derivative couplings
+
+For distorted water, compute how the second excited singlet changes
+along the first as the nuclei move. Each row gives the x, y and z
+components for one atom in Å⁻¹.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+xyz = np.array([[0., 0., 0.], [0.92, 0.12, 0.25], [-0.34, 0.81, 0.39]])
+for key, column in zip("xyz", xyz.T):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+rhf = av.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-10
+cis = av.TDA(rhf)
+d = cis.nac_vectors(frame, state_i=0, state_j=1)
+print(d, cis.nac_strength(frame, 0, 1))
+```
+
+Each call recomputes the central and displaced states. If you already
+have the vector, use `np.linalg.norm(d)` to avoid repeating the solves.
+For increasing indices the first component larger than 1e-8 Å⁻¹ in
+magnitude is positive. Swapping indices negates the entire vector.
+The phase is fixed separately at each geometry.
+
+Use molecular Aufbau RHF with exact integrals and isolated singlets.
+The centered overlap stencil uses ±0.002 Å. Negative, equal or out-of-range
+indices raise `ValueError`. Failed convergence, excitation energies at or
+below 0.001 Ha, gaps at or below 1e-6 Ha in the tracked spectrum and
+ambiguous overlaps (magnitude at most 0.8) raise `RuntimeError`.
+Avoid crossings, where the individual roots lose their identity.
+
 ### Results
 
 CH₂O RHF/6-31G* singlets (eV; \(f\) dimensionless):
@@ -209,6 +249,124 @@ CH₂O RHF/6-31G* singlets (eV; \(f\) dimensionless):
 Matches PySCF TDA/TDHF to \(10^{-4}\) eV / \(10^{-3}\) in \(f\). Regression:
 `ch2o_tdhf`. Single-excitation theories are semi-quantitative, not
 spectroscopic standards.
+
+---
+
+## Following a dipole after an impulse
+
+Configure with `-DATV_BUILD_HF=ON` to install the RTTDHF headers. The CUDA
+example also requires `-DATV_BUILD_CUDA=ON` and CUDA 12.4 or newer for
+conditional graphs. CUDA RT-TDHF supports shells through g. The dense
+electron repulsion tensor must fit in device memory and uses 32-bit
+indices, limiting the basis to 215 Cartesian functions before any
+spherical transformation.
+
+This C++ example kicks H₂ along its bond and prints the dipole after
+one atomic time unit. The nuclei stay fixed. Use a closed-shell molecule
+in vacuum and an unshifted RHF reference. The method runs RHF itself.
+
+```cpp
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include "atomiverse/cuda/scf/rt_td.cuh"
+#include <iostream>
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = 0.;
+        frame.span(kAtom_z)[i] = i ? .37 : -.37; // angstrom
+    }
+    frame.box = cpu::Box::cubic(40.);
+    cuda::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-12, 200, 0., false);
+    cuda::scf::RTTDHF rt(hf, .01, 100, {0., 0., 1e-4}, false, 10);
+    auto trace = rt.run(frame);
+    std::cout << trace.samples.back().dipole[2] << '\n';
+}
+```
+
+The first two samples bracket the impulse at time zero. Each subsequent
+sample reports the dipole in e Bohr, electron count and density defects.
+The final argument saves a column-major complex AO density every ten
+steps, at both zero times and at the last step. Increase the stride to
+reduce memory use. Set the preceding flag to `true` to freeze the initial
+orbital energies instead of rebuilding the Fock matrix at each midpoint.
+
+### Choosing a CPU reference and memory budget
+
+For `ATV::cpu::scf::RTTDHF`, use a converged, all-electron molecular RHF
+reference with integral Aufbau occupations. Keep direct Coulomb and exact
+exchange (`Coulomb::Direct`, `RI::None`). Omit X2C, effective core potentials,
+ghost atoms, external fields, embedding charges and solvent. The impulse
+enters through the kick argument. To prevent zero-field drift, `RTTDHF`
+limits the RHF orbital gradient to 1e-12 Hartree during preparation. It
+keeps tighter thresholds and restores the caller’s setting even on failure.
+
+The default `RHF::max_memory_mb` is 4000 MB. The estimate includes every
+sample, complex work matrices and 16 bytes per AO pair per saved density.
+When RHF caches the integrals, self-consistent propagation counts both
+the packed cache and one expanded row of doubles per unordered AO pair.
+Without a cache it uses dense electron repulsion integrals.
+For 30 STO-3G waters, 210 Cartesian orbitals require about 15.6 GB for
+the integral tensor alone (8 × 210⁴ bytes). Spherical transformation can
+require up to six Cartesian tensors. Increasing the stride saves snapshot
+space only. If the estimate exceeds the budget, `run` throws
+`std::length_error`.
+
+For the [water-chain replay](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/scf/rt-td),
+allow 22000 MB on a host with enough free memory. With a populated CPU
+`frame` and the CPU headers `atomiverse/cpu/scf/rhf.h` and
+`atomiverse/cpu/scf/rt_td.h`, use
+
+```cpp
+using namespace ATV::cpu::scf;
+RHF hf(BasisSet::STO3G, 0, 1e-10, 200);
+hf.max_memory_mb = 22000;
+RTTDHF rt(hf, .01, 10, {0., 0., 1e-4}, false, 10);
+auto trace = rt.run(frame);
+```
+
+### Sampling the H₂ dipole in Python
+
+Use a molecular RHF reference with zero level shift and no embedding.
+The following example places the nuclei 0.74 Å apart and applies a z kick.
+For device propagation, replace both names in the last import with
+`CudaRHF as RHF, CudaRTTDHF as RTTDHF`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import RHF, RTTDHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in ("x", "y"):
+    atoms.insert(axis, np.zeros(2))
+atoms.insert("z", np.array([-0.37, 0.37]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+rhf = RHF("STO-3G", tol=1e-12, max_iter=200)
+rt = RTTDHF(rhf, timestep=0.01, steps=100, kick=[0, 0, 1e-4], stride=10)
+trace = rt.run(frame)
+samples = trace.samples
+print(samples[-1].time, samples[-1].dipole)
+density = np.asarray(samples[-1].density).reshape((trace.nao, trace.nao), order="F")
+```
+
+The method retains the reference and solves it anew on each call. The Frame
+keeps the ground-state energy. Set `frozen=True` to evolve with the initial
+Fock operator. The default rebuilds it at each midpoint. The time step and
+kick use atomic units. Each of the `steps + 2` samples reports time, the
+three dipole components in e Bohr, electron count, Hermiticity defect and
+idempotency defect. Both zero-time samples, stride boundaries and the final
+sample contain the complex AO density in column order. Other samples return
+an empty list. Increase the stride to reduce storage for long traces.
 
 ---
 

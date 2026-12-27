@@ -98,8 +98,10 @@ struct ForceFault {
     static constexpr unsigned kHalo = 64u;
     /// Invalid isolated molecular geometry or elemental identity.
     static constexpr unsigned kMolecule = 128u;
+    /// Interacting sites coincide without softening.
+    static constexpr unsigned kSoftOverlap = 256u;
     /// A molecular self-consistent charge evaluation failed.
-    static constexpr unsigned kScc = 256u;
+    static constexpr unsigned kScc = 512u;
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.

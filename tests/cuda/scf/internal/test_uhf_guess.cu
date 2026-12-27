@@ -132,6 +132,10 @@ void expect_projection(DeviceInput& input,
     guess.seed(input.ws, input.beta, input.stream);
     const auto alpha = input.read(input.ws.P), beta = input.read(input.beta);
     ASSERT_EQ(alpha, beta);
+    guess.seed(input.ws, nullptr, input.stream);
+    const auto total = input.read(input.ws.P);
+    for (std::size_t k = 0; k < total.size(); ++k)
+        EXPECT_NEAR(total[k], 2 * alpha[k], 4e-12);
     for (int j = 0; j < input.ws.n; ++j)
         for (int i = 0; i < input.ws.n; ++i)
             EXPECT_NEAR(alpha[i + j * input.ws.n], 0.5 * reference(i, j), 2e-12)

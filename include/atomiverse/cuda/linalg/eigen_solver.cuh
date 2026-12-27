@@ -9,6 +9,14 @@ class EigenSolver {
   public:
     // Molecular HF four-index limit. Resident two-index solves can exceed it.
     static constexpr int jacobi_limit = 215;
+    // Above one warp CUDA 13 batched syevj reads back the norm per sweep.
+    static constexpr int library_limit = 32;
+    // Cooperative shared-memory path for library_limit < n <= jacobi_limit.
+    // NPA reuses caller scratch (n*n + blocks doubles) without sorting.
+    static int jacobi_blocks(int n);
+    static void launch_jacobi(int n, const double* matrix, double* vectors,
+                              double* values, cudaStream_t stream, int blocks,
+                              double* work, int* status, bool sorted);
     EigenSolver() = default;
     EigenSolver(const EigenSolver&) = delete;
     EigenSolver& operator=(const EigenSolver&) = delete;
