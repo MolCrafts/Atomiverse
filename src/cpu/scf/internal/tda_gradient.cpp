@@ -88,7 +88,7 @@ std::vector<double> tda_analytic_forces(const Frame& frame,
     const RealMatrix goo = xt::view(g, o, o), gvv = xt::view(g, v, v),
                      gvo = xt::view(g, v, o);
     const RealMatrix uoo = dot(u, xt::transpose(goo));
-    const RealMatrix rhs = 4.0 * (uoo - dot(xt::transpose(gvv), u))
+    const RealMatrix rhs = 2.0 * (uoo - dot(xt::transpose(gvv), u))
                            - 2.0 * dot(xt::transpose(cv), dot(gd, co));
     const RealVector solution =
         cis_adjoint(oh, xt::reshape_view(rhs, {oh.n_ov()}));
@@ -109,9 +109,9 @@ std::vector<double> tda_analytic_forces(const Frame& frame,
         }
     RealMatrix im = xt::zeros<double>({nm, nm});
     xt::view(im, o, o) =
-        dot(xt::transpose(co), dot(gd, co)) + 2.0 * dot(xt::transpose(gvo), u);
-    xt::view(im, v, v) = 2.0 * dot(u, xt::transpose(gvo));
-    xt::view(im, v, o) = 4.0 * uoo;
+        dot(xt::transpose(co), dot(gd, co)) + dot(xt::transpose(gvo), u);
+    xt::view(im, v, v) = dot(u, xt::transpose(gvo));
+    xt::view(im, v, o) = 2.0 * uoo;
     xt::view(dm, v, o) = z;
     for (int i = 0; i < no; ++i)
         dm(i, i) += 2;
