@@ -106,7 +106,7 @@ EomEa::Vector EomEa::apply(const Vector& x) const {
     gemm('T', 'N', n, 1, v, 1, down.data(), v, x.data(), v, 1, z, n);
     gemm('T', 'N', o, 1, n, 1, g.data(), n, r, n, 0, u.data(), o);
     gemm('N', 'N', n, 1, o, -1, t.data(), n, u.data(), o, 1, z, n);
-    gemm('N', 'N', vv, o, o, -1, r, vv, loo.data(), o, 1, z, vv);
+    gemm('N', 'T', vv, o, o, -1, r, vv, loo.data(), o, 1, z, vv);
     gemm('T', 'N', v, width, v, 1, lvv.data(), v, r, v, 1, z, v);
     for (int j = 0; j < o; ++j)
         gemm('N', 'N', v, v, v, 1, r + j * vv, v, lvv.data(), v, 1, z + j * vv,
