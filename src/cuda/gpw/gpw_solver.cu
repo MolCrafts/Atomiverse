@@ -2302,8 +2302,13 @@ GpwResult& GpwDft::solve_(const ScfAssembly& assembly, GpwWorkspace& workspace,
                        residual_tol, true, loop_->trace);
     };
     loop_->advance = [&]() {
-        ao_scf.advance(loop_->criterion.device, /*point_scatter=*/!use_mg,
-                       use_mg ? ATV::gpw::internal::multigrid_diis_shift : 0.);
+        // A fixed pivot floor discards the history once the squared
+        // commutator falls below it. Scale regularization with the Gram
+        // diagonal so isolated forces can request tight residuals.
+        const bool relative = use_mg || nonperiodic;
+        ao_scf.advance(loop_->criterion.device, /*point_scatter=*/!relative,
+                       relative ? ATV::gpw::internal::multigrid_diis_shift
+                                : 0.);
     };
     drive_stages_(ctx, frame, budget);
     // Final physical KS at accepted P. A force request consumes that device

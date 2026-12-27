@@ -34,7 +34,7 @@ __device__ __forceinline__ void grid_r(long idx, int n0, int n1, int n2,
     r[2] = o2 + L2 * static_cast<double>(k) / static_cast<double>(n2);
 }
 
-/// One cbgd active point per thread: accumulate V_eff grid Pulay.
+/// A warp contracts the screened derivative rows of one active point.
 __global__ void grid_veff_force_kernel(
     int n_active_d, double w, int nb, const long* __restrict__ cbgd_gidx,
     const std::size_t* __restrict__ cbgd_off, const int* __restrict__ cbgd_fu,
@@ -43,8 +43,7 @@ __global__ void grid_veff_force_kernel(
     const int* __restrict__ g2a, const double* __restrict__ veff,
     const double* __restrict__ P, const int* __restrict__ owner,
     double* __restrict__ forces) {
-    const int ad = static_cast<int>(blockIdx.x) * blockDim.x
-                   + static_cast<int>(threadIdx.x);
+    const int ad = blockIdx.x * compact_warps + threadIdx.y;
     if (ad >= n_active_d)
         return;
     const long g = cbgd_gidx[ad];
@@ -57,17 +56,20 @@ __global__ void grid_veff_force_kernel(
     const std::size_t de = cbgd_off[ad + 1];
     const double vg = veff[g];
     const double scale = 2.0 * w * vg;
-    for (std::size_t id = ds; id < de; ++id) {
-        const int fdu = cbgd_fu[id];
-        const int u = fdu / 3;
-        const int k = fdu % 3;
-        const double chi_dmu = cbgd_fv[id];
+    // Adjacent derivatives of the same AO share P chi. Screening can
+    // omit any axis, so group by AO index rather than assuming triples.
+    for (std::size_t id = ds + threadIdx.x; id < de; id += 32) {
+        const int u = cbgd_fu[id] / 3;
+        if (id > ds && cbgd_fu[id - 1] / 3 == u)
+            continue;
         const double* Pu = P + static_cast<std::size_t>(u) * nb;
         double pchi = 0.0;
         for (std::size_t ib = cs; ib < ce; ++ib)
             pchi += Pu[cbg_fu[ib]] * cbg_fv[ib];
-        const double f = -scale * chi_dmu * pchi;
-        atomicAdd(forces + 3 * owner[u] + k, f);
+        for (auto j = id; j < de && cbgd_fu[j] / 3 == u; ++j) {
+            const int k = cbgd_fu[j] % 3;
+            atomicAdd(forces + 3 * owner[u] + k, -scale * cbgd_fv[j] * pchi);
+        }
     }
 }
 
@@ -198,8 +200,8 @@ void accumulate_grid_veff_forces_device(const CollocateGridDesc& grid,
     if (cbgd.n_active <= 0 || nb <= 0)
         return;
     const double w = grid.weight();
-    const int grid_dim = (cbgd.n_active + kBlock - 1) / kBlock;
-    grid_veff_force_kernel<<<grid_dim, kBlock, 0, stream>>>(
+    const int grid_dim = (cbgd.n_active - 1) / compact_warps + 1;
+    grid_veff_force_kernel<<<grid_dim, dim3(32, compact_warps), 0, stream>>>(
         cbgd.n_active, w, nb, cbgd.gidx, cbgd.off, cbgd.fu, cbgd.fv, cbg.off,
         cbg.fu, cbg.fv, cbg.g2a, d_veff, d_P, d_owner, d_forces);
 }
