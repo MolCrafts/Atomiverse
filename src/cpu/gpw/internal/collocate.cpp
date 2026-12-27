@@ -728,24 +728,32 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
                 const int m = tile.points.size(), n = tile.functions.size();
                 if (!n)
                     continue;
-                weighted.resize(m * n);
-                local.resize(static_cast<std::size_t>(n) * n);
                 double v[extent[0] * extent[1] * extent[2]];
                 for (int i = 0; i < m; ++i)
                     v[i] = w * V_r[tile.points[i]];
-                for (int j = 0; j < n; ++j)
-                    for (int i = 0; i < m; ++i)
-                        weighted[j * m + i] = v[i] * tile.values[j * m + i];
-                linalg::internal::gemm('T', 'N', n, n, m, 1.,
-                                       tile.values.data(), m, weighted.data(),
-                                       m, 0., local.data(), n);
-                for (int j = 0; j < n; ++j) {
-                    double* row =
-                        Vloc
-                        + static_cast<std::size_t>(tile.functions[j]) * nbasis;
-                    for (int i = j; i < n; ++i)
-                        row[tile.functions[i]] +=
-                            local[static_cast<std::size_t>(j) * n + i];
+                // Each GEMM covers a dense diagonal block and the rows below
+                // it. Weight just this strip of columns (the potential is signed).
+                constexpr int block = 48;
+                weighted.resize(m * std::min(block, n));
+                local.resize(static_cast<std::size_t>(n) * std::min(block, n));
+                for (int first = 0; first < n; first += block) {
+                    const int cols = std::min(block, n - first);
+                    const int rows = n - first;
+                    const double* values = tile.values.data() + first * m;
+                    for (int j = 0; j < cols; ++j)
+                        for (int i = 0; i < m; ++i)
+                            weighted[j * m + i] = v[i] * values[j * m + i];
+                    linalg::internal::gemm('T', 'N', rows, cols, m, 1., values,
+                                           m, weighted.data(), m, 0.,
+                                           local.data(), rows);
+                    for (int j = 0; j < cols; ++j) {
+                        const int u = tile.functions[first + j];
+                        double* row =
+                            Vloc + static_cast<std::size_t>(u) * nbasis;
+                        for (int i = j; i < rows; ++i)
+                            row[tile.functions[first + i]] +=
+                                local[static_cast<std::size_t>(j) * rows + i];
+                    }
                 }
             }
             continue;

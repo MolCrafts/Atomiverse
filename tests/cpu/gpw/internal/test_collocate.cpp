@@ -318,6 +318,24 @@ TEST(Collocate, PeriodicBasisPanelsPreserveDensityAndAdjointOnPartialTiles) {
         EXPECT_NEAR(V[i], expected[i], 1e-13);
 }
 
+TEST(Collocate, IntegratePotentialMatchesSignedGridAcrossColumnBlocks) {
+    const UniformGrid grid{{3, 3, 5}, {6, 6, 10}};
+    constexpr int n = 103;
+    std::vector<GridBasisFunction> basis;
+    for (int j = 0; j < n; ++j)
+        basis.push_back({{1.0 + 0.01 * j, {2, 2, 4}, {0, 0, 0}, 1}});
+    std::vector<double> potential(grid.npts());
+    for (long i = 0; i < grid.npts(); ++i)
+        potential[i] = (i % 5) - 1.5;
+    const auto csr = build_compact_basis_grid(grid, basis, true, 1e-10);
+    const auto panels =
+        ATV::cpu::gpw::internal::periodic_basis_panels(grid, basis, 1e-10);
+    const auto expected = integrate_potential(csr, n, potential);
+    const auto actual = integrate_potential(panels, n, potential);
+    for (int i = 0; i < n * n; ++i)
+        EXPECT_NEAR(actual[i], expected[i], 1e-13);
+}
+
 TEST(Collocate, PanelForcesRetainDerivativeOutsideScreenedOrbital) {
     // At x=4, exp(-16) is screened but 8 exp(-16) survives.
     const UniformGrid grid{{16, 1, 1}, {16, 16, 16}};
