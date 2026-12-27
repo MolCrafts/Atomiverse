@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/ghost_contract.h"
@@ -14,8 +13,8 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
-#include "atomiverse/cpu/potentials/special_scale.h"
 
 namespace ATV {
 namespace cpu {
@@ -74,24 +73,12 @@ class PairCoulCut : public cpu::PairPotential {
 
   private:
     friend class Runtime;
-    void rebuild_filtered_list(const Frame& frame, const md::PairList& pairs);
 
     double cutoff_sq_;
     double coulomb_ = 0.0; ///< Explicit constant; 0 = the run's qqrd2e.
     double qqr2e_ = 1.0;   ///< Constant in use, resolved at build().
     double s12_ = 1.0, s13_ = 1.0, s14_ = 1.0;
-    bool any_special_ = false;
-    md::SpecialScaleTable special_;
-
-    std::vector<int> filtered_neighbors_;
-    std::vector<int> filtered_numneigh_;
-    std::vector<int> filtered_firstneigh_;
-    std::vector<double> filtered_scale_;
-    int filtered_inum_ = 0;
-    // Null source denotes an unbuilt cache; version zero is a valid list.
-    const md::PairList* filtered_source_ = nullptr;
-    unsigned long long filtered_version_ = 0;
-
+    internal::SpecialPairRows special_;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
