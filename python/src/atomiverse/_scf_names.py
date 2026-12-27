@@ -46,6 +46,7 @@ NuclearSiteEngine = _cpp.NuclearSiteEngine
 QmmmElectrostatic = _cpp.QmmmElectrostatic
 RESPCharges = _cpp.RESPCharges
 RHF = _cpp.RHF
+RHFHessian = _cpp.RHFHessian
 RKS = _cpp.RKS
 RKSTDA = _cpp.RKSTDA
 ROHF = _cpp.ROHF

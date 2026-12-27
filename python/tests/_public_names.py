@@ -209,6 +209,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "Remd": ("atomiverse.md", "Remd", "ATV_BUILD_PATH"),
     "ReptationMove": ("atomiverse.montecarlo", "ReptationMove"),
     "RHF": ("atomiverse.scf", "RHF"),
+    "RHFHessian": ("atomiverse.scf", "RHFHessian"),
     "RKS": ("atomiverse.scf", "RKS"),
     "RKSTDA": ("atomiverse.scf", "RKSTDA"),
     "RM1": ("atomiverse.semiempirical", "RM1"),

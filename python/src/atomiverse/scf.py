@@ -122,6 +122,13 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``RHFHessian(rhf).run(frame)``
+    Run a fresh closed-shell SCF and solve nuclear CPHF. The owned float64
+    Cartesian matrix has shape (3N, 3N) in eV/Å² with atom-major xyz order.
+    Only the reference energy is written to the Frame, in its energy units.
+    Requires convergence, virtual orbitals and a Cartesian all-electron
+    basis without RI or X2C. No frequency analysis is performed.
+
 ``Hessian(ks).run(frame)``
     Keep an RKS or UKS reference and return its symmetric Cartesian energy
     Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy

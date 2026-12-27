@@ -215,6 +215,19 @@ def _checked_forces(row: Row, system: System, forces, *, oracle: bool):
     return forces.tolist()
 
 
+def _checked_rhf_hessian(matrix, natoms):
+    import numpy as np
+
+    if matrix.shape != (3 * natoms, 3 * natoms) or not np.isfinite(matrix).all():
+        raise ScientificFailure("Invalid RHF Cartesian Hessian")
+    if np.max(np.abs(matrix - matrix.T)) > 1e-6:
+        raise ScientificFailure("RHF Hessian violates permutation symmetry")
+    for axis in range(3):
+        if np.max(np.abs(matrix[:, axis::3].sum(axis=1))) > 1e-6:
+            raise ScientificFailure(f"RHF Hessian violates translation along {'xyz'[axis]}")
+    return matrix.tolist()
+
+
 def _checked_spin_square(system: System, energy: float, s2: float) -> float:
     if not math.isfinite(s2):
         raise ScientificFailure("Nonfinite spin squared")
@@ -370,6 +383,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 frozen = correlation.frozen if correlation_method == "UCCSD" else result.frozen
                 if frozen != row.model["frozen"] or getattr(result, "ri", False) != ("ri" in row.model):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
+            elif row.task == "hessian":
+                solver.set_threads(threads)
+                h = getattr(scf, prefix + "RHFHessian")(solver).run(frame)
             elif row.task == "polarizability":
                 alpha = solver.polarizability(frame)
                 if alpha.shape != (3, 3) or not np.isfinite(alpha).all() or np.max(np.abs(alpha-alpha.T)) > 1e-10:
@@ -450,6 +466,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables = _correlation_observables(
                     hf_energy, result.e_tot, result.e_corr,
                     second_order_energy_hartree=result.e_corr_mp2, third_order_energy_hartree=result.e_corr_mp3)
+            if row.task == "hessian":
+                observables["hessian"] = _checked_rhf_hessian(h * BOHR_IN_ANGSTROM**2 / HARTREE_IN_EV, len(xyz))
             if row.task == "forces":
                 forces = force_ev_a * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
                 observables["forces_hartree_per_bohr"] = _checked_forces(row, system, forces, oracle=False)
@@ -638,7 +656,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         if system.id == "h2_broken":
             mf.init_guess_breaksym = "mix"
         correlation = None
-        if correlation_method is not None or tdscf is not None or row.task == "stability" or row.capability == "hf.damping":
+        if correlation_method is not None or tdscf is not None or row.task in {"stability", "hessian"} or row.capability == "hf.damping":
             mf.chkfile = None
         try:
             dm0 = None
@@ -660,6 +678,12 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not mf.converged or not np.isfinite(energy):
                 raise NotConverged(f"{participant.engine} {row.model['method']} failed to converge")
             observables = {"energy_hartree": energy}
+            if row.task == "hessian":
+                from pyscf import hessian
+                mf.conv_tol_cpscf = row.model["conv_tol_cpscf"]
+                raw = hessian.RHF(mf).kernel()
+                h = raw.transpose(0, 2, 1, 3).reshape(3 * mol.natm, -1)
+                observables["hessian"] = _checked_rhf_hessian(h, mol.natm)
             if row.task == "polarizability":
                 from tools.pyscf_oracle.pin_rhf_polarizability import field_records
 
