@@ -10,7 +10,7 @@ import numpy as np
 from nvt_python import chain
 
 
-def replay(run, atoms, trials):
+def lattice(atoms):
     # Same x-fastest simple cubic start as python/tests/test_mc.py.
     length = (atoms / 0.8) ** (1 / 3)
     side = round(atoms ** (1 / 3))
@@ -23,6 +23,11 @@ def replay(run, atoms, trials):
     block.insert("mass", np.full(atoms, 39.948))
     block.insert("atomic_number", np.full(atoms, 18, dtype=np.uint32))
     frame["atoms"] = block
+    return frame
+
+
+def replay(run, atoms, trials):
+    frame = lattice(atoms)
 
     mc = chain(seed=290417, delta=0.08)
     mc.run(frame, 0)
