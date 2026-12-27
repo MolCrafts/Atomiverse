@@ -260,6 +260,25 @@ TEST(OrbitalHessian, DensePlusAndMinusGiveTripletABFormulaOnH2) {
     EXPECT_NEAR(B3(0, 0), -v_ajbi, 1e-12);
 }
 
+TEST(OrbitalHessian, SigmaAMatchesDenseA) {
+    auto syn = make_synthetic(8, 3, 7);
+    OrbitalHessian h{syn.det, syn.eri};
+    const RealVector v = random_vector(h.n_ov(), 42);
+    for (Channel ch : {Channel::singlet, Channel::triplet})
+        for (double alpha : {0.0, 0.25, 1.0})
+            EXPECT_LE(max_abs_diff(dense_times(h.dense_A(ch, alpha), v),
+                                   h.sigma_A(v, ch, alpha)),
+                      1e-12);
+}
+
+TEST(OrbitalHessian, SigmaARejectsWrongSize) {
+    auto syn = make_synthetic(8, 3, 7);
+    OrbitalHessian h{syn.det, syn.eri};
+    EXPECT_THROW(
+        h.sigma_A(random_vector(h.n_ov() - 1, 42), Channel::singlet, 1.0),
+        std::invalid_argument);
+}
+
 // H2/STO-3G (n_ov = 1) and a synthetic n_ov = 3 × 5 = 15 system (non-trivial
 // index plumbing), random trial vectors, both channels.
 TEST(OrbitalHessian, SigmaPlusMatchesDensePlus) {

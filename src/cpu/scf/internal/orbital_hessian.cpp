@@ -141,6 +141,30 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(
     return cur;
 }
 
+RealVector OrbitalHessian::sigma_A(const RealVector& v, Channel ch,
+                                   double alpha_hf) const {
+    if (static_cast<int>(v.size()) != n_ov())
+        throw std::invalid_argument(
+            "OrbitalHessian::sigma_A: expected n_ov amplitudes");
+    // In [(A+B) + (A-B)]/2 the (aj|bi) exchange terms cancel.
+    const double coul = 0.5 * coulomb_weight(ch);
+    RealVector y = xt::empty<double>({v.size()});
+#pragma omp parallel for collapse(2) schedule(static)
+    for (int a = 0; a < nv_; ++a) {
+        for (int i = 0; i < no_; ++i) {
+            const int p = a * no_ + i;
+            double acc = (eps_virt_(a) - eps_occ_(i)) * v(p);
+            for (int b = 0; b < nv_; ++b)
+                for (int j = 0; j < no_; ++j)
+                    acc += (coul * ovov_(a, i, b, j)
+                            - alpha_hf * oovv_(i, j, a, b))
+                           * v(b * no_ + j);
+            y(p) = acc;
+        }
+    }
+    return y;
+}
+
 RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch,
                                       double alpha_hf) const {
     if (static_cast<int>(v.size()) != n_ov())

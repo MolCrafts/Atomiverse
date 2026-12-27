@@ -93,6 +93,14 @@ class OrbitalHessian {
     /// @return n_occ · n_virt (dimensionless count).
     int n_ov() const { return no_ * nv_; }
 
+    /// @brief Matrix-free TDA product without the XC kernel.
+    /// @param v Dimensionless trial amplitudes indexed by a·n_occ + i.
+    /// @param ch Excitation channel (singlet or triplet).
+    /// @param alpha_hf Exact-exchange fraction in [0, 1].
+    /// @return A·v [Hartree].
+    /// @throws std::invalid_argument when v.size() != n_ov().
+    RealVector sigma_A(const RealVector& v, Channel ch, double alpha_hf) const;
+
     /// @brief Matrix-free product σ = (A + B)_ch · v.
     /// @param v  Trial vector, length n_ov(), composite index a·n_occ + i
     ///           (dimensionless amplitudes).

@@ -242,12 +242,19 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     const int max_subspace = std::min(n, std::max(60, 12 * k));
     const int max_iter = 300;
 
+    const auto apply_A = [&](const RealVector& v) {
+        RealVector y = hessian_.sigma_A(v, ch_, alpha_hf_);
+        if (fxc_)
+            y += fxc_->apply(v);
+        return y;
+    };
+
     std::vector<RealVector> V, W; // orthonormal subspace and A·V products
     for (int idx : seed_indices(diag, k)) {
         RealVector b = xt::zeros<double>({static_cast<std::size_t>(n)});
         b(idx) = 1.0;
         V.push_back(b);
-        W.push_back(0.5 * (plus_(b) + minus_(b)));
+        W.push_back(apply_A(b));
     }
 
     for (int iter = 0; iter < max_iter; ++iter) {
@@ -308,7 +315,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                 }
                 if (orthonormalize_against(t, V) > 0.0) {
                     V.push_back(t);
-                    W.push_back(0.5 * (plus_(t) + minus_(t)));
+                    W.push_back(apply_A(t));
                     expanded = true;
                 }
             }
