@@ -185,3 +185,21 @@ pins in the same order and units as the mechanical reference above.
 {"LAMMPS": 20250722, "state": "depart", "values": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}
 {"LAMMPS": 20250722, "state": "reuse", "values": [-0.8853453960828774, -2.0141643919846093, 0.783225971966183, 0.4732446497302, 2.0141643919846093, -0.783225971966183, -0.4732446497302, -2.2006473967381903, -0.3327628194129768, -0.12148763006870711, 0.8557415686247966, 0.5170603802715816, -0.20106358771658203]}
 ```
+
+## Bulk translation replay
+
+From the repository root with the MC Python bindings installed, run
+
+```sh
+OMP_NUM_THREADS=32 python regressions/mc/metropolis/nvt_transaction/replay.py --atoms 32768 --trials 200000 --repeat 5
+```
+
+Each repeat runs concurrently in a separate process with its own OpenMP
+team. Set the thread count per process to fit the available cores.
+Each starts from the same simple cubic lattice (the atom count must be a
+perfect cube) at reduced density 0.8. The chain uses seed 290417, reduced
+temperature 0.5, translation amplitude 0.08, shifted LJ cutoff 3 and skin
+0.3. After a zero-trial setup call, each JSON record reports wall seconds
+(`t_s`) for one complete `MC.run`, attempts, accepts and their ratio.
+The bulk ratio describes this workload only. The mechanical and two-state
+checks above have their own reference values.
