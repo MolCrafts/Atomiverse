@@ -34,10 +34,11 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
 | Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in `regressions/sampling/rmsd/`. |
 | Well-tempered metaD (1D) | ✓ | ○ | Single-rank Metadynamics1D with analytic distance pins for constant and well-tempered hills, energies and forces through Python and C++ MD. [evidence](../../regressions/sampling/metadynamics) |
+| REST2 solute tempering | ✓ | ○ | [evidence](../../regressions/path/rest2) |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins in regressions/path/replica-exchange/. [evidence](../../regressions/path/replica-exchange) |
 | H-REMD (λ ladder) | ✓ | ○ | [evidence](../../regressions/path/replica-exchange) |
-| Multi-walker / OPES / ABF / REST2 | ○ | ○ | |
+| Multi-walker / OPES / ABF / REST2 | ○ | ○ | Multi-walker, OPES and ABF remain open. REST2 is tracked separately above. |
 
 ## 3. Free energy
 

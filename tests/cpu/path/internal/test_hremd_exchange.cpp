@@ -80,3 +80,9 @@ TEST(HRemdExchange, OrderedOutputRejectsIncompatibleIdentity) {
         EXPECT_THROW(exchange::ordered_output(band, f), std::invalid_argument);
     }
 }
+
+TEST(HRemdExchange, ExchangeProbabilityUsesFourEnergiesAndCapsDownhillMoves) {
+    EXPECT_DOUBLE_EQ(exchange::exchange_probability(2, 1, 3, 2, 4),
+                     std::exp(-4.));
+    EXPECT_EQ(exchange::exchange_probability(2, 2, 4, 1, 3), 1.);
+}
