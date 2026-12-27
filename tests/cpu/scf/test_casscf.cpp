@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include <array>
 #include <gtest/gtest.h>
 
 namespace {
@@ -18,7 +19,18 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals) {
     RealMatrix c = {{0.8, 0, -0.6}, {0, 1, 0}, {0.6, 0, 0.8}};
     SlaterDeterminant det(c, {-2, -1, 1}, {1, 1, 0}, 2);
     CasscfCycle cycle(ints.view(), det, 0, 1, 2);
+    const auto storage = [&] {
+        return std::array{cycle.first.data(), cycle.second.data(),
+                          cycle.third.data(), cycle.ijkp.data(),
+                          cycle.g_mo.data(),  cycle.h_mo.data(),
+                          cycle.h_eff.data(), cycle.g_act.data()};
+    };
+    const auto initial = storage();
     cycle.casci();
+    EXPECT_EQ(storage(), initial);
+    cycle.casci();
+    EXPECT_EQ(storage(), initial);
+    EXPECT_NEAR(cycle.h_mo(0, 0), 1, 1e-14);
     auto full = ao2mo_full(ints.ERI, c, 3);
     for (int p = 0; p < 3; ++p)
         for (int q = 0; q < 2; ++q)

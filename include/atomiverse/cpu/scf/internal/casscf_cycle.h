@@ -5,17 +5,19 @@
 /// is the engine that loop calls. The step order is PySCF
 /// `pyscf/mcscf/mc1step.py` `kernel`: `rotate_mo`, then `casci`, then the
 /// orbital gradient `gen_g_hop` packs from the generalized Fock. The
-/// rotation generator is the existing diagonal Newton step (trust-clamped),
-/// not `rotate_orb_cc`'s augmented-Hessian micro-iterations.
+/// rotation generator is diagonal Newton for standalone CASSCF and BFGS
+/// for the tightly stationary SC-NEVPT2 reference.
 ///
 /// Nothing here sets a converged flag.
 #pragma once
 
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
 
+#include "atomiverse/cpu/scf/internal/casscf_pack.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -51,7 +53,7 @@ struct CasscfCycle {
     void casci();
 
     /// @brief Generalized-Fock orbital gradient (`gen_g_hop`). Stores the
-    ///        diagonal-Newton step for the next `rotate`. Sets `gmax`.
+    ///        orbital step for the next `rotate`. Sets `gmax`.
     void gradient();
 
     /// @brief max |g_pq| from the last `gradient` [Hartree].
@@ -65,6 +67,12 @@ struct CasscfCycle {
     xt::xtensor<double, 2> h_mo;
     xt::xtensor<double, 4>
         g_mo; ///< (pk|ij), k,i,j in core or active during CASCI.
+    // Sized once for the four AO-to-MO contractions.
+    std::vector<double> first, second, third;
+    xt::xtensor<double, 4> ijkp;
+    xt::xtensor<double, 2> h_eff;
+    xt::xtensor<double, 4> g_act;
+    std::optional<CasscfBfgs> bfgs;
     CiSolution ci;
     xt::xtensor<double, 2>
         active_density; ///< Spin-summed active 1-RDM from gradient().

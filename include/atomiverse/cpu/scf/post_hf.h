@@ -250,6 +250,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     void validate_components() const override {}
 
   private:
+    template <typename>
+    friend class NEVPT2;
     enum class Write { None, Overwrite, Accumulate };
     struct Loop;
     struct PriorEnergy {
@@ -273,6 +275,9 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     ///        on the parent.
     CASSCFResult solve(Frame& frame, Write write, int cap,
                        cpu::Context* nested);
+    /// @brief Drive an open orbital cycle while its caller retains the state.
+    CASSCFResult iterate(Frame& frame, Write write, int cap,
+                         cpu::Context* nested, const PriorEnergy& prior);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CASSCFResult finish(Frame& frame, int executed, int cap, Write write,
                         const PriorEnergy& prior);

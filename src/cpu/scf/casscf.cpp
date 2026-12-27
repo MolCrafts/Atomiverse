@@ -15,17 +15,11 @@
 /// - `casci` is the active-space CI
 /// - `gen_g_hop` is the orbital gradient (antisymmetric generalized Fock)
 /// - `rotate_mo` applies the stored rotation
-/// The generator itself is the existing diagonal Newton step, not
-/// `rotate_orb_cc`. The product iteration is `CASSCF` (`Driver<mc::Phase>`).
-/// This file does not assign a converged flag; `casscf_energy` only records
-/// the convergence checks for the NEVPT2 integral entry.
+/// CASSCF drives both diagonal Newton and the BFGS reference for NEVPT2.
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
-
-#include "atomiverse/cpu/scf/internal/ao2mo.h"
-#include "atomiverse/cpu/scf/internal/casscf_pack.h"
 
 #include <algorithm>
 #include <array>
@@ -235,6 +229,23 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
 
     const auto n = static_cast<std::size_t>(n_mo);
     K = xt::zeros<double>({n, n});
+    h_mo.resize({n, n});
+    grad.resize(pairs.size());
+    const auto m = static_cast<std::size_t>(ncore + ncas);
+    const auto na = static_cast<std::size_t>(ncas);
+    const auto ao = C.shape(0);
+    if (ao == 0 || ao > std::numeric_limits<int>::max() / ao / ao)
+        throw std::overflow_error("CASSCF: AO dimensions exceed BLAS range");
+    if (ints.ERI.shape() != std::array{ao, ao, ao, ao} || n > ao
+        || ints.Hcore.shape() != std::array{ao, ao})
+        throw std::invalid_argument("CASSCF: inconsistent AO dimensions");
+    first.resize(m * ao * ao * ao);
+    second.resize(m * ao * ao);
+    third.resize(m * m * m * ao);
+    ijkp.resize({m, m, m, n});
+    g_mo.resize({n, m, m, m});
+    h_eff.resize({na, na});
+    g_act.resize({na, na, na, na});
 }
 
 void CasscfCycle::rotate() {
@@ -246,21 +257,18 @@ void CasscfCycle::rotate() {
 
 void CasscfCycle::casci() {
     const auto start = LogClock::now();
-    h_mo = mo_hcore(ints.Hcore, C, n_mo);
     // The CI and generalized Fock use (pk|ij) with only p unrestricted.
     // Contract three leading AO indices into the core + active block,
     // then leave the full MO index contiguous for the last product.
     using linalg::internal::gemm;
     const int n = static_cast<int>(C.shape(0)), m = ncore + ncas;
-    if (n <= 0 || n > std::numeric_limits<int>::max() / n / n)
-        throw std::overflow_error("CASSCF: AO dimensions exceed BLAS range");
-    const auto ao = C.shape(0);
-    if (ints.ERI.shape() != std::array{ao, ao, ao, ao} || n_mo > n)
-        throw std::invalid_argument("CASSCF: inconsistent AO dimensions");
     const int cube = n * n * n;
-    std::vector<double> first(static_cast<std::size_t>(m) * cube);
-    std::vector<double> second(static_cast<std::size_t>(m) * n * n);
-    std::vector<double> third(static_cast<std::size_t>(m) * m * m * n);
+    // Row-major C and Hcore appear transposed to column-major BLAS.
+    // The first ERI buffer also fits the n x n_mo one-body intermediate.
+    gemm('N', 'N', n_mo, n, n, 1, C.data(), n_mo, ints.Hcore.data(), n, 0,
+         first.data(), n_mo);
+    gemm('N', 'T', n_mo, n_mo, n, 1, first.data(), n_mo, C.data(), n_mo, 0,
+         h_mo.data(), n_mo);
     gemm('N', 'T', cube, m, n, 1, ints.ERI.data(), cube, C.data(), n_mo, 0,
          first.data(), cube);
     for (int i = 0; i < m; ++i) {
@@ -273,12 +281,9 @@ void CasscfCycle::casci() {
                  third.data() + (static_cast<std::size_t>(i) * m + j) * m * n,
                  n);
     }
-    auto ijkp = xt::xtensor<double, 4>::from_shape(
-        {static_cast<std::size_t>(m), static_cast<std::size_t>(m),
-         static_cast<std::size_t>(m), static_cast<std::size_t>(n_mo)});
     gemm('N', 'N', n_mo, m * m * m, n, 1, C.data(), n_mo, third.data(), n, 0,
          ijkp.data(), n_mo);
-    g_mo = xt::transpose(ijkp, {3, 2, 0, 1});
+    g_mo.assign(xt::transpose(ijkp, {3, 2, 0, 1}));
     const auto transformed = LogClock::now();
 
     // Frozen-core energy (closed-shell).
@@ -290,9 +295,6 @@ void CasscfCycle::casci() {
     }
 
     // Effective active Hamiltonian.
-    const std::size_t na = static_cast<std::size_t>(ncas);
-    xt::xtensor<double, 2> h_eff = xt::zeros<double>({na, na});
-    xt::xtensor<double, 4> g_act = xt::zeros<double>({na, na, na, na});
     for (int u = 0; u < ncas; ++u) {
         const int U = ncore + u;
         for (int v = 0; v < ncas; ++v) {
@@ -336,7 +338,6 @@ void CasscfCycle::gradient() {
     const xt::xtensor<double, 2> F = generalized_fock(h_mo, g_mo, g1, g2);
 
     gmax = 0.0;
-    grad.resize(pairs.size());
     for (std::size_t k = 0; k < pairs.size(); ++k) {
         const int p = pairs[k].first;
         const int q = pairs[k].second;
@@ -345,6 +346,12 @@ void CasscfCycle::gradient() {
         if (!std::isfinite(grad[k]))
             throw std::runtime_error("CASSCF: nonfinite orbital gradient");
         gmax = std::max(gmax, std::abs(grad[k]));
+    }
+
+    if (bfgs) {
+        bfgs->update(*this);
+        have_step = true;
+        return;
     }
 
     // Diagonal Newton, applied on the next rotate. A converged gradient
@@ -369,85 +376,66 @@ void CasscfCycle::gradient() {
     have_step = true;
 }
 
-CASSCFResult casscf_energy(CasscfCycle& cycle, double energy_tol,
-                           double orb_tol, int max_macro) {
-    // The PT2 reference needs a tightly stationary CAS. Update the inverse
-    // orbital Hessian with BFGS, including coupling between rotations that
-    // the independent diagonal steps miss for weakly occupied orbitals.
+void CasscfBfgs::update(CasscfCycle& cycle) {
     const auto m = cycle.pairs.size();
-    xt::xtensor<double, 2> inverse = xt::zeros<double>({m, m});
-    std::vector<double> previous, step(m), y(m), hy(m);
-    bool met = false;
-    int executed = 0;
-    for (; executed < max_macro;) {
-        const double last_energy = cycle.e_cas;
-        const auto last_density = cycle.active_density;
-        cycle.rotate();
-        cycle.casci();
-        cycle.gradient();
-        ++executed;
-        // PySCF mc1step.kernel checks the active 1-RDM change against
-        // three times the gradient tolerance. A full CAS has no rotations.
-        if (m == 0) {
-            met = true;
-            break;
+    double norm2 = 0;
+    for (double x : cycle.grad)
+        norm2 += x * x;
+    gradient_norm = std::sqrt(norm2);
+    if (have_previous) {
+        energy_change = std::abs(cycle.e_cas - last_energy);
+        double delta2 = 0;
+        for (std::size_t i = 0; i < last_density.size(); ++i) {
+            const double delta =
+                cycle.active_density.data()[i] - last_density.data()[i];
+            delta2 += delta * delta;
         }
-        if (executed > 1 && std::abs(cycle.e_cas - last_energy) < energy_tol) {
-            double norm2 = 0;
-            for (double x : cycle.grad)
-                norm2 += x * x;
-            const double change =
-                xt::linalg::norm(cycle.active_density - last_density);
-            if (std::sqrt(norm2) < orb_tol && change < 3 * orb_tol) {
-                met = true;
-                break;
-            }
-        }
-        if (previous.empty()) {
-            for (std::size_t i = 0; i < m; ++i) {
-                auto [p, q] = cycle.pairs[i];
-                const double gap = cycle.h_mo(q, q) - cycle.h_mo(p, p);
-                inverse(i, i) = 1.0 / std::max(0.5, 4 * std::abs(gap));
-            }
-        } else {
-            double sy = 0, yhy = 0;
-            for (std::size_t i = 0; i < m; ++i) {
-                y[i] = previous[i] - cycle.grad[i];
-                sy += step[i] * y[i];
-            }
-            if (sy > 0) {
-                for (std::size_t i = 0; i < m; ++i) {
-                    hy[i] = 0;
-                    for (std::size_t j = 0; j < m; ++j)
-                        hy[i] += inverse(i, j) * y[j];
-                    yhy += y[i] * hy[i];
-                }
-                for (std::size_t i = 0; i < m; ++i)
-                    for (std::size_t j = 0; j < m; ++j)
-                        inverse(i, j) += ((1 + yhy / sy) * step[i] * step[j]
-                                          - hy[i] * step[j] - step[i] * hy[j])
-                                         / sy;
-            }
-        }
-        previous = cycle.grad;
-        double largest = 0;
-        for (std::size_t i = 0; i < m; ++i) {
-            step[i] = 0;
-            for (std::size_t j = 0; j < m; ++j)
-                step[i] += inverse(i, j) * previous[j];
-            largest = std::max(largest, std::abs(step[i]));
-        }
+        density_change = std::sqrt(delta2);
+    }
+    last_energy = cycle.e_cas;
+    std::copy_n(cycle.active_density.data(), last_density.size(),
+                last_density.data());
+    if (!have_previous) {
+        have_previous = true;
         for (std::size_t i = 0; i < m; ++i) {
             auto [p, q] = cycle.pairs[i];
-            step[i] /= std::max(1.0, largest / 0.2);
-            cycle.K(q, p) = step[i];
-            cycle.K(p, q) = -step[i];
+            const double gap = cycle.h_mo(q, q) - cycle.h_mo(p, p);
+            inverse(i, i) = 1.0 / std::max(0.5, 4 * std::abs(gap));
+        }
+    } else {
+        double sy = 0, yhy = 0;
+        for (std::size_t i = 0; i < m; ++i) {
+            y[i] = previous[i] - cycle.grad[i];
+            sy += step[i] * y[i];
+        }
+        if (sy > 0) {
+            for (std::size_t i = 0; i < m; ++i) {
+                hy[i] = 0;
+                for (std::size_t j = 0; j < m; ++j)
+                    hy[i] += inverse(i, j) * y[j];
+                yhy += y[i] * hy[i];
+            }
+            for (std::size_t i = 0; i < m; ++i)
+                for (std::size_t j = 0; j < m; ++j)
+                    inverse(i, j) += ((1 + yhy / sy) * step[i] * step[j]
+                                      - hy[i] * step[j] - step[i] * hy[j])
+                                     / sy;
         }
     }
-    return CASSCFResult{cycle.e_cas, cycle.e_cas - cycle.e_scf,
-                        cycle.ncas,  cycle.nelecas,
-                        cycle.ncore, executed,
-                        met};
+    previous = cycle.grad;
+    double largest = 0;
+    for (std::size_t i = 0; i < m; ++i) {
+        step[i] = 0;
+        for (std::size_t j = 0; j < m; ++j)
+            step[i] += inverse(i, j) * previous[j];
+        largest = std::max(largest, std::abs(step[i]));
+    }
+    for (std::size_t i = 0; i < m; ++i) {
+        auto [p, q] = cycle.pairs[i];
+        step[i] /= std::max(1.0, largest / 0.2);
+        cycle.K(q, p) = step[i];
+        cycle.K(p, q) = -step[i];
+    }
 }
 
 } // namespace scf
