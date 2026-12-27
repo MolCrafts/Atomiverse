@@ -179,7 +179,7 @@ struct DavidsonState {
     // (columns seeds..seeds+guesses) until the first capacity restart.
     double tolerance;
     int seeds, guesses;
-    int changed = 0;
+    int pending_sweep = 0;
     bool first_sweep = true;
     double seed_bound = 0;
     int invalid_band = 0;
@@ -457,12 +457,15 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
             matrix[index] = {upper.x, -upper.y};
         }
     }
+    if (!grid.thread_rank())
+        state->pending_sweep = 0;
+    grid.sync();
+    // A column has at most active - 1 off-diagonal entries. Bound their
+    // combined L2 norm by the requested Davidson residual even for tight
+    // final solves, keeping the existing absolute ceiling for loose solves.
+    const double pivot = fmin(1e-14, state->tolerance / sqrt(double(active)));
     const int ring = active - 1 + (active % 2);
-    for (int sweep = 0; sweep < 48; ++sweep) {
-        if (!grid.thread_rank())
-            state->changed = 0;
-        grid.sync();
-        bool changed = false;
+    for (int sweep = 1; sweep <= 48; ++sweep) {
         for (int round = 0; round < ring; ++round) {
             for (int pair = blockIdx.x; pair <= ring / 2; pair += gridDim.x) {
                 const int first = (round + pair) % ring;
@@ -474,7 +477,7 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
                 const double low = matrix[first * width + first].x;
                 const double high = matrix[second * width + second].x;
                 __syncthreads();
-                if (!isfinite(magnitude) || magnitude < 1e-14) {
+                if (!isfinite(magnitude) || magnitude < pivot) {
                     if (!lane) {
                         angles[pair] = {1, 0};
                         if (!isfinite(magnitude))
@@ -482,7 +485,6 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
                     }
                     continue;
                 }
-                changed = true;
                 const double gap = .5 * (high - low);
                 const double tangent =
                     magnitude / (gap + copysign(hypot(gap, magnitude), gap));
@@ -526,14 +528,27 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
             }
             grid.sync();
         }
-        if (!lane && changed)
-            atomicExch(&state->changed, 1);
+        // Certify that the next sweep would be empty without paying two
+        // grid barriers per round. Check both triangles since the schedule
+        // reads either orientation and roundoff can break exact symmetry.
+        bool pending = false;
+        for (int index = grid.thread_rank(); index < active * active;
+             index += grid.size()) {
+            const int row = index % active, col = index / active;
+            if (row != col) {
+                const auto z = matrix[col * width + row];
+                if (!(hypot(z.x, z.y) < pivot)) {
+                    pending = true;
+                    break;
+                }
+            }
+        }
+        if (__syncthreads_or(pending) && !lane)
+            atomicExch(&state->pending_sweep, sweep);
         grid.sync();
-        const bool done = !state->changed;
-        grid.sync();
-        if (done)
+        if (state->pending_sweep != sweep)
             break;
-        if (sweep == 47 && !grid.thread_rank() && !state->failure)
+        if (sweep == 48 && !grid.thread_rank() && !state->failure)
             state->failure = -2;
     }
     for (int i = grid.thread_rank(); i < active; i += grid.size()) {
