@@ -50,6 +50,13 @@ def check_analytic(method):
     for state, interaction in [(s, 0.4195 - gamma), (t, -0.072)]:
         expected = math.sqrt(gap * (gap + 8 * q * q * interaction * HA_EV))
         np.testing.assert_allclose(state.energy_ev[0], expected, atol=1e-6, rtol=0)
+    half = [
+        method.td_casida(h2, 1, state.channel, coupling_scale=0.5).energy_ev[0]
+        for state in (s, t)
+    ]
+    np.testing.assert_allclose(
+        [gap, *half], [15.44081455, 16.39162450, 13.67637744], atol=1e-6, rtol=0
+    )
     stretched = molecule([1, 1], [[0, 0, 0], [1.2, 0, 0]])
     assert method.td_casida(stretched, 1).energy_ev[0] < s.energy_ev[0]
     water = molecule([8, 1, 1], [[0, 0, 0], [1.05, 0, 0], [-0.26, 1, 0]])
@@ -80,8 +87,9 @@ if __name__ == "__main__":
             required.remove((deck, spin, length))
             frame = molecule(species[deck], xyz, length)
             method.run(frame)
+            assert method.last_scc_residual() <= method.scc_tol
             energy = float(frame.meta["energy"])
-            if deck == "td_dftb_h2o" and length == 20.0:
+            if deck == "td_dftb_h2o":
                 np.testing.assert_allclose(energy, -110.9590, atol=0.05, rtol=0)
             charges = -np.array(method.last_mulliken_dq())
             np.testing.assert_allclose(charges, pin["charges_e"], atol=1e-6, rtol=0)
@@ -92,7 +100,7 @@ if __name__ == "__main__":
                 == len(result.oscillator_strength)
                 == 2
             )
-            if deck == "td_dftb_h2o" and length == 20.0:
+            if deck == "td_dftb_h2o":
                 full = method.td_casida(frame, result.n_pair, channel)
                 np.testing.assert_array_equal(result.casida_ev2, full.casida_ev2)
                 np.testing.assert_allclose(

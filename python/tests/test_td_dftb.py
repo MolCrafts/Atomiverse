@@ -118,7 +118,7 @@ def test_td_casida_cluster_ignores_box(cluster, spin):
     for length in (4.0, 6.0):
         frame.box = molpy.Box.cube(length)
         result = method.td_casida(frame, 2, channel)
-        for field in ("energy_ev", "ks_gap_ev", "oscillator_strength"):
+        for field in ("energy_ev", "ks_gap_ev", "oscillator_strength", "casida_ev2"):
             np.testing.assert_allclose(
                 getattr(result, field), getattr(reference, field), atol=1e-10, rtol=0
             )
