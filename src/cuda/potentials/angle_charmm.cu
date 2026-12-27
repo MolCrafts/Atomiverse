@@ -28,10 +28,11 @@ AngleCharmm::AngleCharmm(std::vector<double> K, std::vector<double> theta0,
         std::any_of(Kub.begin(), Kub.end(), [](double k) { return k != 0; });
     auto& table = state_->coefficients;
     table.reserve(K.size() * (state_->endpoint ? 4 : 2));
-    for (const auto* column : {&K, &theta0, &Kub, &r0}) {
-        if (column == &Kub && !state_->endpoint)
-            break;
-        table.insert(table.end(), column->begin(), column->end());
+    table.insert(table.end(), K.begin(), K.end());
+    table.insert(table.end(), theta0.begin(), theta0.end());
+    if (state_->endpoint) {
+        table.insert(table.end(), Kub.begin(), Kub.end());
+        table.insert(table.end(), r0.begin(), r0.end());
     }
 }
 AngleCharmm::~AngleCharmm() = default;

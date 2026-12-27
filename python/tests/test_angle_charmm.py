@@ -10,8 +10,6 @@ skip_module_unless("ATV_BUILD_POTENTIALS")
 from atomiverse import AngleCharmm
 from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
-from atomiverse.md import MD
-from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.potentials.angle import Charmm, Harmonic
 
 needs_cuda = pytest.mark.skipif(
@@ -26,14 +24,14 @@ def test_constructor_checks_table_lengths():
 
 
 @pytest.mark.parametrize(
-    "device,driver_type",
+    "device,use_md",
     [
-        ("cpu", Evaluate),
-        pytest.param("cuda", Evaluate, marks=needs_cuda),
-        pytest.param("cuda", MD, marks=needs_cuda),
+        ("cpu", False),
+        pytest.param("cuda", False, marks=needs_cuda),
+        pytest.param("cuda", True, marks=needs_cuda),
     ],
 )
-def test_evaluate_endpoint_spring(device, driver_type):
+def test_evaluate_endpoint_spring(device, use_md):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(20.0)
     frame.meta["units_style"] = "metal"
@@ -49,10 +47,16 @@ def test_evaluate_endpoint_spring(device, driver_type):
         angles.insert(key, np.array([i], dtype=np.uint64))
     angles.insert("type_id", np.array([0], dtype=np.uint64))
     frame["angles"] = angles
-    driver = driver_type(device=device, units="metal")
-    driver.set_evaluator(Charmm([2], [np.pi / 2], [2.5], [4]))
-    if driver_type is MD:
+    if use_md:
+        from atomiverse.md import MD
+        from atomiverse.md.integrator import VelocityVerlet
+
+        driver = MD(device=device, units="metal")
         driver.set_integrator(VelocityVerlet(0.001))
+    else:
+        driver = Evaluate(device=device, units="metal")
+    driver.set_evaluator(Charmm([2], [np.pi / 2], [2.5], [4]))
+    if use_md:
         driver.run(frame, 0)
     else:
         driver.run(frame)
@@ -62,6 +66,8 @@ def test_evaluate_endpoint_spring(device, driver_type):
 
 @needs_cuda
 def test_md_rejects_second_angle_style():
+    from atomiverse.md import MD
+
     driver = MD(device="cuda", units="metal")
     driver.set_evaluator(Charmm([2], [1], [3], [1]))
     with pytest.raises(ValueError, match="set_angle already configured"):

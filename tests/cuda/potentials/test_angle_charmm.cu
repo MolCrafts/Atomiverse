@@ -81,3 +81,31 @@ TEST(AngleCharmm, LaunchHonorsDisabledAndUnrequestedTallies) {
         EXPECT_EQ(host.meta.get(kStress)[c], 0);
     EXPECT_NE(host.span(kAtom_fx)[0], 0);
 }
+
+TEST(AngleCharmm, LaunchFloorsOnlyTheBendDenominator) {
+    cpu::Frame host(3);
+    host.box = cpu::Box::cubic(kBondedBox);
+    for (int i = 0; i < 3; ++i) {
+        host.span(kAtom_tag)[i] = i;
+        host.span(kAtom_mass)[i] = 1;
+        host.span(kAtom_x)[i] = i;
+    }
+    host.rebuild_tag_index(0, 3);
+    constexpr double offset = 0.0005;
+    host.span(kAtom_y)[2] = offset;
+    host.add_angle(0, 1, 2, 0);
+    ChainsDeviceInput input(host);
+    cuda::AngleCharmm angle({1}, {2}, {1}, {1});
+    angle.build({input.context, input.frame});
+    angle.launch({input.context, input.frame, 0, 0});
+    cuda::to_cpu(input.frame, host);
+    angle.destroy({input.context, input.frame});
+
+    const double tilt = std::atan(offset);
+    const double bend = 2 * (units::pi - tilt - 2) * std::sin(tilt) / 0.001;
+    const double r = std::hypot(2., offset);
+    const double spring = 2 * (r - 1) * offset / r;
+    // The angular derivative amplifies cosine rounding by 1/sin(tilt).
+    constexpr auto tol = atv_test::tolerance<cuda::force_t>(1e-10, 4 / offset);
+    EXPECT_NEAR(host.span(kAtom_fy)[0], bend + spring, tol);
+}
