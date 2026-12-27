@@ -1051,23 +1051,35 @@ void AtomIdentityExchangeMove::launch(const LaunchContext& ctx) {
 }
 
 CBMCMove::CBMCMove(std::vector<Path> paths, int trials, double bond_sigma,
-                   double bias_beta)
-    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, false) {}
+                   double bias_beta, bool move_branches)
+    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, move_branches,
+               Endpoint::Free) {}
 
 CBMCMove::CBMCMove(std::vector<Path> paths, int trials, double bond_sigma,
-                   double bias_beta, bool fixed_endpoint)
+                   double bias_beta, bool move_branches, Endpoint endpoint)
     : paths_(std::move(paths)), trials_(trials), bond_sigma_(bond_sigma),
-      bias_beta_(bias_beta), fixed_endpoint_(fixed_endpoint) {
-    validate_paths(paths_, fixed_endpoint ? 3 : 2);
+      bias_beta_(bias_beta), fixed_endpoint_(endpoint == Endpoint::Fixed),
+      move_branches_(move_branches) {
+    validate_paths(paths_, fixed_endpoint_ ? 3 : 2);
     if (trials < 1 || !(bond_sigma > 0 && std::isfinite(bond_sigma))
         || !(bias_beta >= 0 && std::isfinite(bias_beta)))
         throw std::invalid_argument("CBMC requires trials >= 1, finite sigma > "
                                     "0 and finite bias_beta >= 0");
+    std::size_t stages = 0;
+    for (const auto& path : paths_)
+        stages = std::max(stages, path.size() - 1 - fixed_endpoint_);
+    proposal_.forward.reserve(stages * trials_);
+    proposal_.reverse.reserve(stages * trials_);
+    proposal_.chosen.reserve(stages);
+    proposal_.log_forward.reserve(stages);
+    proposal_.log_reverse.reserve(stages);
 }
 
 ExtendedCBMCMove::ExtendedCBMCMove(std::vector<Path> paths, int trials,
-                                   double bond_sigma, double bias_beta)
-    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, true) {}
+                                   double bond_sigma, double bias_beta,
+                                   bool move_branches)
+    : CBMCMove(std::move(paths), trials, bond_sigma, bias_beta, move_branches,
+               Endpoint::Fixed) {}
 
 std::string CBMCMove::name() const {
     return fixed_endpoint_ ? "extended_cbmc" : "cbmc";
@@ -1080,6 +1092,7 @@ std::vector<DefaultBinding> CBMCMove::default_bindings() const {
 void CBMCMove::launch(const LaunchContext& ctx) {
     if (ctx.step < 0)
         return;
+    complete_ = false;
     require_mc(ctx);
     const auto& evaluate = ctx.runtime.mc.evaluate_trial;
     if (!evaluate)
@@ -1091,25 +1104,50 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     const Topology topology(frame);
     const auto path = topology.bonded_path(paths_[pick(rng, paths_.size())]);
     const std::size_t end = path.size() - (fixed_endpoint_ ? 1 : 0);
-    const std::vector<int> moving(path.begin() + 1, path.begin() + end);
-    // bonded_path already established every consecutive edge. Any extra
-    // edge within the selection is a duplicate or a chord. Off-path beads
-    // stay fixed and contribute only through the full trial energy.
+    // Mark every backbone row before exploring any tree. bonded_path
+    // guarantees the consecutive edges, so the degree also detects duplicates.
+    constexpr int backbone = -2, unseen = -1;
+    std::vector<int> parent(frame.nlocal(), unseen);
+    for (int row : path)
+        parent[row] = backbone;
     for (std::size_t i = 0; i < path.size(); ++i) {
         const auto& edges = topology.neighbors[path[i]];
         const auto degree =
             std::count_if(edges.begin(), edges.end(), [&](const auto& edge) {
-                const int neighbor = edge.first;
-                if ((i > 0 && neighbor == path[i - 1])
-                    || (i + 1 < path.size() && neighbor == path[i + 1]))
-                    return true;
-                return std::find(path.begin(), path.end(), neighbor)
-                       != path.end();
+                return parent[edge.first] == backbone;
             });
         if (degree != (i == 0 || i + 1 == path.size() ? 1 : 2))
             throw std::invalid_argument(
                 "CBMC path must have exactly one bond between consecutive "
                 "tags and no other internal bonds");
+    }
+
+    // Each root and its descendants occupy one contiguous range. The
+    // output doubles as a traversal queue. A revisit means two routes
+    // to a bead, including an attachment to a fixed anchor.
+    std::vector<int> moving;
+    moving.reserve(end - 1);
+    std::vector<std::size_t> offsets(end);
+    for (std::size_t i = 1; i < end; ++i) {
+        moving.push_back(path[i]);
+        if (move_branches_) {
+            for (auto k = offsets[i - 1]; k < moving.size(); ++k) {
+                const int row = moving[k];
+                for (const auto& edge : topology.neighbors[row]) {
+                    const int next = edge.first;
+                    if (next == parent[row]
+                        || (row == path[i] && parent[next] == backbone))
+                        continue;
+                    if (parent[next] != unseen)
+                        throw std::invalid_argument(
+                            "CBMC moving branches must be trees with a single "
+                            "path attachment");
+                    parent[next] = row;
+                    moving.push_back(next);
+                }
+            }
+        }
+        offsets[i] = moving.size();
     }
 
     std::vector<Vec3> old(path.size());
@@ -1123,7 +1161,8 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     std::vector<Vec3> deltas(moving.size());
     const auto install = [&](const std::vector<Vec3>& points) {
         for (std::size_t j = 1; j < end; ++j)
-            deltas[j - 1] = points[j] - old[j];
+            std::fill(deltas.begin() + offsets[j - 1],
+                      deltas.begin() + offsets[j], points[j] - old[j]);
         // A score can resize the ghost halo and invalidate old column views.
         // Rebind once per candidate write under its own resolution window.
         struct RestoreWindow {
@@ -1187,12 +1226,21 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     std::vector<Vec3> candidates(trials_);
     std::vector<double> forward(trials_);
     std::vector<double> reverse(trials_);
-    const auto normalize = [](std::vector<double>& weights, double shift) {
+    std::vector<double> log_weights(trials_);
+    proposal_.forward.resize((end - 1) * trials_);
+    proposal_.reverse.resize((end - 1) * trials_);
+    proposal_.chosen.resize(end - 1);
+    proposal_.log_forward.resize(end - 1);
+    proposal_.log_reverse.resize(end - 1);
+    const auto normalize = [](std::vector<double>& weights, double shift,
+                              double* probabilities) {
         double total = 0;
         for (double& log_w : weights) {
             log_w = std::exp(log_w - shift);
             total += log_w;
         }
+        for (double w : weights)
+            *probabilities++ = w / total;
         return std::log(total);
     };
 
@@ -1219,8 +1267,10 @@ void CBMCMove::launch(const LaunchContext& ctx) {
             reject();
             return;
         }
-        const auto log_weights = forward;
-        const double log_forward_sum = normalize(forward, maximum);
+        log_weights = forward;
+        const auto offset = (i - 1) * trials_;
+        const double log_forward_sum =
+            normalize(forward, maximum, proposal_.forward.data() + offset);
         const auto chosen = std::discrete_distribution<int>(forward.begin(),
                                                             forward.end())(rng);
         grown[i] = candidates[chosen];
@@ -1230,7 +1280,11 @@ void CBMCMove::launch(const LaunchContext& ctx) {
                 weight(old, i, reverse_mean + gaussian_vector(rng, width));
         const double reverse_max =
             *std::max_element(reverse.begin(), reverse.end());
-        const double log_reverse_sum = normalize(reverse, reverse_max);
+        const double log_reverse_sum =
+            normalize(reverse, reverse_max, proposal_.reverse.data() + offset);
+        proposal_.chosen[i - 1] = chosen;
+        proposal_.log_forward[i - 1] = maximum + log_forward_sum;
+        proposal_.log_reverse[i - 1] = reverse_max + log_reverse_sum;
         const double log_reference_ratio =
             0.5
             * (((grown[i] - forward_mean) / width).norm_squared()
@@ -1245,6 +1299,8 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     }
     install(grown);
     txn.log_proposal_ratio = log_ratio;
+    proposal_.log_ratio = log_ratio;
+    complete_ = true;
 }
 
 } // namespace ATV::cpu::mc

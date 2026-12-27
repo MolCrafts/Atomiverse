@@ -157,7 +157,7 @@ class AtomIdentityExchangeMove : public Mover {
     std::vector<std::array<TagInt, 2>> pairs_;
 };
 
-/// @brief Grow a bonded path from its first tag, leaving side branches fixed.
+/// @brief Grow a bonded path from its first tag.
 /// Only consecutive path tags may share a bond. Each bond must be unique.
 class CBMCMove : public Mover {
   public:
@@ -166,16 +166,34 @@ class CBMCMove : public Mover {
     /// @param trials Candidate count per moving bead.
     /// @param bond_sigma Cartesian Gaussian width in run length units.
     /// @param bias_beta Selection bias in inverse run energy units.
+    /// @param move_branches Translate singly attached trees with moving tags.
     CBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
-             double bond_sigma, double bias_beta);
+             double bond_sigma, double bias_beta, bool move_branches = false);
     std::string name() const override;
     std::vector<DefaultBinding> default_bindings() const override;
     bool requires_full_frame() const override { return true; }
     void launch(const LaunchContext& ctx) override;
 
+    /// @brief Dimensionless statistics of a completed proposal, in growth order.
+    struct Proposal {
+        std::vector<double> forward, reverse; ///< Stage-major probabilities.
+        std::vector<int>
+            chosen; ///< Zero-based forward indices. Reverse uses zero.
+        std::vector<double> log_forward, log_reverse; ///< Log sums of weights.
+        double log_ratio; ///< Log reverse over forward proposal density.
+    };
+
+    /// @brief Inspect the latest attempt until the next launch.
+    /// @return Proposal even on Metropolis rejection, or null if incomplete.
+    const Proposal* last_proposal() const {
+        return complete_ ? &proposal_ : nullptr;
+    }
+
   protected:
+    enum class Endpoint { Free, Fixed };
     CBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
-             double bond_sigma, double bias_beta, bool fixed_endpoint);
+             double bond_sigma, double bias_beta, bool move_branches,
+             Endpoint endpoint);
 
   private:
     std::vector<std::vector<TagInt>> paths_;
@@ -183,9 +201,12 @@ class CBMCMove : public Mover {
     double bond_sigma_;
     double bias_beta_;
     bool fixed_endpoint_;
+    bool move_branches_;
+    Proposal proposal_{};
+    bool complete_ = false;
 };
 
-/// @brief Regrow a bonded path interior with fixed endpoints and side branches.
+/// @brief Regrow a bonded path interior with fixed endpoints.
 /// Conditional Gaussian trials account for the fixed endpoint at every step.
 class ExtendedCBMCMove : public CBMCMove {
   public:
@@ -194,8 +215,10 @@ class ExtendedCBMCMove : public CBMCMove {
     /// @param trials Candidate count per moving bead.
     /// @param bond_sigma Cartesian Gaussian width in run length units.
     /// @param bias_beta Selection bias in inverse run energy units.
+    /// @param move_branches Translate singly attached trees with moving tags.
     ExtendedCBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
-                     double bond_sigma, double bias_beta);
+                     double bond_sigma, double bias_beta,
+                     bool move_branches = false);
 };
 
 } // namespace ATV::cpu::mc
