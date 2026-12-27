@@ -117,6 +117,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.CudaRKS``                       ``CudaRKS``                 ``cuda::scf::RKS``
 ``scf.CudaUHF``                       ``CudaUHF``                 ``cuda::scf::UHF``
 ``scf.RKS``                           ``RKS``                     ``cpu::scf::RKS``
+``scf.UKSTDA``                        ``UKSTDA``                  ``cpu::scf::TDA<UKS>``
 ``scf.UKS``                           ``UKS``                     ``cpu::scf::UKS``
 ``semiempirical.AM1``                 ``AM1``                     ``cpu::semiempirical::AM1``
 ``semiempirical.AM1BCCCharges``       ``AM1BCCCharges``           ``cpu::semiempirical::AM1BCCCharges``
@@ -439,6 +440,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "CudaRKS": ("atomiverse.scf", "CudaRKS"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "RKS": ("atomiverse.scf", "RKS"),
+    "UKSTDA": ("atomiverse.scf", "UKSTDA"),
     "TDDFT": ("atomiverse.scf", "TDDFT"),
     "UKS": ("atomiverse.scf", "UKS"),
 }
@@ -619,6 +621,7 @@ _PUBLIC: tuple[str, ...] = (
     "SelectedCI",
     "SelectedCIResult",
     "RKS",
+    "UKSTDA",
     "TDDFT",
     "UKS",
     "CudaMP2",

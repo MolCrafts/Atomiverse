@@ -811,6 +811,16 @@ cuda = "implemented"
 reason = "OpenMM Reference and analytic pins in regressions/dynamics/lincs. Native md.lincs-cpu and md.lincs-cuda timing cases run separately from scientific rows."
 
 [[capabilities]]
+id = "excited-states.uks-tda"
+chapter = "excited-states.md"
+label = "Spin-conserving UKS TDA"
+scope = "Five LSDA roots of triplet O2 and doublet H2O+ in Cartesian STO-3G through Python UKSTDA."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "PySCF 2.15.1 replay in regressions/scf/tddft/uks-tda.py. No live UKS-TDA adapter."
+
+[[capabilities]]
 id = "excited-states.uhf-tda"
 chapter = "excited-states.md"
 label = "Spin-conserving UHF TDA"

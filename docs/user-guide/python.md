@@ -796,6 +796,47 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
 
+### Spin-conserving UKS excitations
+
+To compute the lowest five Tamm–Dancoff excitations of triplet oxygen, use
+the LSDA functional and set the quadrature before running the reference.
+Keep the same grid for the response.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(50.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 15.999]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))
+frame["atoms"] = atoms
+
+mf = av.UKS("STO-3G", 9, 7, xc="LSDA", charge=0, tol=1e-12)
+mf.grid = "MatchPySCF"
+mf.run(frame)
+if not mf.converged():
+    raise RuntimeError("UKS did not converge")
+spectrum = av.UKSTDA(mf).run(n_states=5)
+print(spectrum.energy_ev, spectrum.oscillator_strength)
+print(spectrum.transition_dipole_au)
+```
+
+Both spins must have occupied orbitals. With *N* basis functions and
+spin populations *a* and *b*, the dense solver requires
+`1 <= n_states <= a*(N-a) + b*(N-b) <= 512`. It returns the lowest roots
+in ascending order, including degeneracies and any low or negative modes.
+There is no spin-flip or singlet/triplet selector. The shared result keeps
+`spectrum.channel` at `av.ExcitationChannel.singlet` as a placeholder. For
+unrestricted references this value says nothing about the spin purity of
+the roots. GGA and hybrid references raise an error.
+
 ### Checking spin in an unrestricted calculation
 
 `UHF.spin_square()` and `UKS.spin_square()` return one dimensionless float,

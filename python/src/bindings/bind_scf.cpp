@@ -486,7 +486,9 @@ void bind_scf(nb::module_& m) {
         m, "ExcitedStatesResult",
         "Excitations in ascending energy order. Array properties return "
         "independent float64 copies.")
-        .def_ro("channel", &ExcitedStatesResult::channel)
+        .def_ro("channel", &ExcitedStatesResult::channel,
+                "Closed-shell spin channel. For unrestricted response, singlet "
+                "is a placeholder and does not imply spin purity.")
         .def_ro("tda", &ExcitedStatesResult::tda,
                 "Whether the Tamm-Dancoff approximation was used.")
         .def_ro("alda", &ExcitedStatesResult::alda,
@@ -977,6 +979,23 @@ void bind_scf(nb::module_& m) {
             "(read-only).");
     bind_single_point(uks);
     bind_ks_grid(uks);
+
+    using UKSTDA = ATV::cpu::scf::TDA<UKS>;
+    nb::class_<UKSTDA>(
+        m, "UKSTDA",
+        "Spin-conserving Tamm-Dancoff response of a UKS/LSDA reference.")
+        .def(
+            "__init__",
+            [](UKSTDA* self, const MethodHandle<UKS>& mf) {
+                new (self) UKSTDA(mf.method);
+            },
+            nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](const UKSTDA& self, int n_states) { return self.run(n_states); },
+            nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
+            "Return the lowest n_states roots after UKS convergence. Dense "
+            "limit of 512 singles.");
 #else
     (void)m;
 #endif

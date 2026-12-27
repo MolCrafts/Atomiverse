@@ -51,6 +51,15 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::scf::TDA
 
+For [open-shell LSDA](../user-guide/python.md#spin-conserving-uks-excitations),
+Python `atomiverse.scf.UKSTDA(mf)` retains the UKS reference.
+After convergence, `run(n_states)` returns an owned `ExcitedStatesResult`.
+Its array properties return independent NumPy copies of the energies in eV
+(`energy_ev`), dimensionless `oscillator_strength`, and length-gauge dipoles
+(`transition_dipole_au`, shape `(n_states, 3)`, in e·Bohr).
+The `channel` value `ExcitationChannel.singlet` is a placeholder for UKS.
+Both `tda` and `alda` are true. Dipole signs depend on the eigenvector phase.
+
 ::: ATV::cpu::scf::TDDFT
 
 ::: ATV::cpu::scf::KRHF
