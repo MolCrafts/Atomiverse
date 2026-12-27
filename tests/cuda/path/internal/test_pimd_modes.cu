@@ -25,6 +25,7 @@ TEST(PimdModes, AdvanceMatchesPinnedImpulseAndReversesMatchedState) {
             ref.v[3 * j] = -.35 * b;
         }
         // y and z also exercise the paired sine modes.
+        gpu.retrieve(f); // Finish initialization before default-stream writes.
         auto q = ref.q, v = ref.v;
         const auto bytes = q.size() * sizeof(double);
         ATV_CUDA_CHECK(
@@ -55,6 +56,7 @@ TEST(PimdModes, AdvanceMatchesPinnedImpulseAndReversesMatchedState) {
             EXPECT_NEAR(vel, pin.vx[s], 1e-12);
         }
         gpu.advance(-pin.time);
+        gpu.retrieve(f);
         read();
         for (std::size_t i = 0; i < q.size(); ++i) {
             EXPECT_NEAR(x[i], q[i], 1e-12);

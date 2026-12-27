@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/curand_kernel.h>
 #include <cmath>
+#include <cub/device/device_reduce.cuh>
 #include <limits>
 
 namespace ATV::cuda::path::internal {
@@ -49,7 +50,8 @@ __global__ void initialize(double* q, double* v, const double* rows, int width,
 }
 
 __global__ void rotate(double* q, double* v, const double* rows, int width,
-                       int count, double scale, double* observation) {
+                       int count, double scale, double* observation,
+                       double* partials) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     double squared = 0;
     if (i < count) {
@@ -67,7 +69,11 @@ __global__ void rotate(double* q, double* v, const double* rows, int width,
     __shared__ Reduce::TempStorage tmp;
     const double sum = Reduce(tmp).Sum(squared);
     if (threadIdx.x == 0)
-        atomicAdd(observation, sum);
+        partials[blockIdx.x] = sum;
+}
+
+__global__ void normalize(double* observation, int particles) {
+    *observation /= particles;
 }
 } // namespace
 
@@ -82,7 +88,12 @@ PimdModes::PimdModes(const cpu::Frame& frame, int beads, double mass,
     count_ = width_ * beads;
     auto ids = frame.span(kAtom_tag);
     tags.assign(ids.data(), ids.data() + n);
-    host_.resize(2ULL * width_ + 1);
+    cudaStream_t stream;
+    ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
+    stream_.reset(stream);
+    double* host;
+    ATV_CUDA_CHECK(cudaMallocHost(&host, (2ULL * width_ + 1) * sizeof(double)));
+    host_.reset(host);
     const double root = std::sqrt(double(beads));
     std::size_t index = 1;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz}) {
@@ -91,23 +102,32 @@ PimdModes::PimdModes(const cpu::Frame& frame, int beads, double mass,
             if (!std::isfinite(root * column[i]))
                 throw std::invalid_argument(
                     "Pimd: supply finite coordinates and velocities");
-            host_[index++] = column[i];
+            host[index++] = column[i];
         }
     }
-    ATV_CUDA_CHECK(device_malloc(&q, (2ULL * count_ + width_ + 1 + 4ULL * beads)
-                                         * sizeof(double)));
+    ATV_CUDA_CHECK(device_malloc(
+        &q, (2ULL * count_ + width_ + 1 + 4ULL * beads + grid_size(count_))
+                * sizeof(double)));
     storage_.reset(q);
     v = q + count_;
     observation_ = v + count_;
     coefficients_ = observation_ + width_ + 1;
-    ATV_CUDA_CHECK(cudaMemcpy(q, host_.data() + 1, width_ * sizeof(double),
-                              cudaMemcpyHostToDevice));
-    ATV_CUDA_CHECK(cudaMemcpy(v, host_.data() + 1 + width_,
-                              width_ * sizeof(double), cudaMemcpyHostToDevice));
-    prepare<<<grid_size(beads), kDefaultBlock>>>(coefficients_, beads, mass,
-                                                 spring, trap, 0, thermal);
+    partials_ = coefficients_ + 4ULL * beads;
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, scratch_bytes_, partials_,
+                                          observation_, grid_size(count_),
+                                          stream));
+    void* scratch;
+    ATV_CUDA_CHECK(device_malloc(&scratch, scratch_bytes_));
+    scratch_.reset(scratch);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(q, host + 1, width_ * sizeof(double),
+                                   cudaMemcpyHostToDevice, stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(v, host + 1 + width_,
+                                   width_ * sizeof(double),
+                                   cudaMemcpyHostToDevice, stream));
+    prepare<<<grid_size(beads), kDefaultBlock, 0, stream>>>(
+        coefficients_, beads, mass, spring, trap, 0, thermal);
     ATV_CUDA_CHECK(cudaGetLastError());
-    initialize<<<grid_size(count_), kDefaultBlock>>>(
+    initialize<<<grid_size(count_), kDefaultBlock, 0, stream>>>(
         q, v, coefficients_, width_, count_, root, std::sqrt(thermal / mass),
         seed);
     ATV_CUDA_CHECK(cudaGetLastError());
@@ -119,7 +139,7 @@ bool PimdModes::matches(const cpu::Frame& frame) const {
         || !std::equal(tags.begin(), tags.end(), frame.span(kAtom_tag).data()))
         return false;
     // The retrieval buffer retains the input velocities after the centroid.
-    auto first = host_.begin() + 1;
+    auto first = host_.get() + 1;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz}) {
         if (!std::equal(first, first + n, frame.span(key).data(),
                         [](double x, StorageReal y) {
@@ -132,29 +152,35 @@ bool PimdModes::matches(const cpu::Frame& frame) const {
 }
 
 void PimdModes::advance(double time) {
+    auto stream = stream_.get();
     if (time != interval_) {
-        prepare<<<grid_size(beads_), kDefaultBlock>>>(
+        prepare<<<grid_size(beads_), kDefaultBlock, 0, stream>>>(
             coefficients_, beads_, mass_, spring_, trap_, time, 0);
         ATV_CUDA_CHECK(cudaGetLastError());
         interval_ = time;
     }
-    ATV_CUDA_CHECK(cudaMemsetAsync(observation_, 0, sizeof(double)));
-    rotate<<<grid_size(count_), kDefaultBlock>>>(
+    rotate<<<grid_size(count_), kDefaultBlock, 0, stream>>>(
         q, v, coefficients_, width_, count_, 1 / std::sqrt(double(beads_)),
-        observation_);
+        observation_, partials_);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch_.get(), scratch_bytes_,
+                                          partials_, observation_,
+                                          grid_size(count_), stream));
+    normalize<<<1, 1, 0, stream>>>(observation_, count_ / 3);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 double PimdModes::retrieve(cpu::Frame& frame) {
     // One end-of-run transfer for the three centroid columns and internal norm.
-    ATV_CUDA_CHECK(cudaMemcpy(host_.data(), observation_,
-                              (width_ + 1) * sizeof(double),
-                              cudaMemcpyDeviceToHost));
-    auto first = host_.begin() + 1;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(host_.get(), observation_,
+                                   (width_ + 1) * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream_.get()));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream_.get()));
+    auto first = host_.get() + 1;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
         std::copy_n(first, frame.nlocal(), frame.span(key).data());
         first += frame.nlocal();
     }
-    return host_[0] / (count_ / 3);
+    return *host_;
 }
 } // namespace ATV::cuda::path::internal

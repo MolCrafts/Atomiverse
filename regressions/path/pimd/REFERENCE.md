@@ -62,8 +62,9 @@ reconstructed bead x and vx at 1e-12 absolute.
 Rotations compose by angle addition. Each observation uses one rotation
 by the full elapsed time, caching coefficients per row until the interval
 changes. One thread advances each Cartesian mode and contributes its
-internal squared displacement to a block sum. Only the centroid positions
-and summed norm return to the host. The cost remains O(NP) even for many
+internal squared displacement to a block sum. CUB reduces those partials,
+then a scalar kernel divides by PN. Only the centroid positions and
+squared radius return to pinned host memory on the private stream. The cost remains O(NP) even for many
 blocks between observations. Both replays compare a split trajectory with
 one uninterrupted interval and check the zero z centroid and input vz
 exactly. The Frame retains its input velocities.

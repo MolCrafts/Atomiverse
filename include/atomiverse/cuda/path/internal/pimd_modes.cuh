@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/device/compat/cuda_runtime.h"
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 namespace ATV::cuda::path::internal {
@@ -23,7 +24,14 @@ class PimdModes {
     int beads_, width_, count_;
     double* observation_;
     double* coefficients_;
-    std::vector<double> host_;
+    std::unique_ptr<std::remove_pointer_t<cudaStream_t>,
+                    decltype(&cudaStreamDestroy)>
+        stream_{nullptr, cudaStreamDestroy};
+    std::unique_ptr<double, decltype(&cudaFreeHost)> host_{nullptr,
+                                                           cudaFreeHost};
+    double* partials_;
+    std::size_t scratch_bytes_ = 0;
+    std::unique_ptr<void, decltype(&cudaFree)> scratch_{nullptr, cudaFree};
     double mass_, spring_, trap_, interval_ = 0;
 };
 } // namespace ATV::cuda::path::internal
