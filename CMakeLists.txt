@@ -512,6 +512,7 @@ if(ATV_BUILD_MINIMIZER)
         src/cpu/minimize/lbfgs.cpp
         src/cpu/minimize/lbfgs_history.cpp
         src/cpu/minimize/cg.cpp
+        src/cpu/minimize/projected_gradient.cpp
         src/cpu/minimize/internal_coordinates.cpp
         src/cpu/minimize/fire.cpp
         src/cpu/minimize/sd.cpp
@@ -721,6 +722,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
             src/cuda/minimize/minimize.cu
             src/cuda/minimize/sd.cu
+            src/cuda/minimize/projected_gradient.cu
             src/cuda/minimize/cell_relax.cu
             src/cuda/minimize/cg.cu
             src/cuda/minimize/internal_coordinates.cu
@@ -823,6 +825,8 @@ if(ATV_BUILD_HF)
         src/cpu/scf/post_hf.cpp
         src/cpu/scf/nuclear_hessian.cpp
         src/cpu/scf/response.cpp
+        src/cpu/scf/tkatchenko_scheffler.cpp
+        src/cpu/scf/internal/ts_grid.cpp
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp
@@ -906,12 +910,17 @@ if(ATV_BUILD_HF)
             src/cuda/scf/lsda_grid.cu
             src/cuda/scf/lowdin.cu
             src/cuda/scf/d3_zero.cu
+            src/cuda/scf/internal/ts_pairs.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_grid.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_response.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
             src/cuda/scf/adc.cu
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
             src/cuda/scf/rhf_scf_cycle.cu
             src/cuda/scf/rhf_fock.cu
             src/cuda/scf/rhf_density.cu
@@ -1526,6 +1535,7 @@ if(ATV_BUILD_PYTHON)
     if(ATV_BUILD_MD)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_md.cpp)
         if(ATV_BUILD_PATH)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_remd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
         endif()
     endif()
@@ -1534,6 +1544,9 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_minimizer.cpp)
+    endif()
+    if(ATV_BUILD_PATH)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_path.cpp)
     endif()
     if(ATV_BUILD_VIB)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp

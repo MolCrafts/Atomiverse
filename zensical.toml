@@ -71,6 +71,7 @@ nav = [
       "tutorial/ch11-ensembles.md",
       "tutorial/ch16-many-body-potentials.md",
       "tutorial/electrodes.md",
+      "tutorial/methods/md-electrode-observables.md",
     ] },
     { "Structure and sampling" = [
       "tutorial/ch12-geometry-optimization.md",
@@ -85,6 +86,7 @@ nav = [
       "tutorial/methods/README.md",
       "tutorial/methods/catalog.md",
       "tutorial/methods/md-manybody-potentials.md",
+      "tutorial/methods/pw-smearing.md",
       "tutorial/appendix-pyscf-oracle.md",
       "tutorial/MAINTENANCE.md",
     ] },

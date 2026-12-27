@@ -68,6 +68,32 @@ def test_set_evaluator_uses_frame_types(topology, term):
     np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-12)
 
 
+@pytest.mark.parametrize("rest", [0, 1.2])
+@pytest.mark.parametrize("offset", [(0, 0, 0), (0.75, 0.5, 0.25)])
+def test_harmonic_bond_force_and_virial(rest, offset):
+    f = _frame("bonds")
+    for key, delta in zip("xyz", offset):
+        f["atoms"].insert(key, np.array([4.0, 4 + delta, 5, 6]))
+    Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [0, rest])).run(f)
+
+    r = np.linalg.norm(offset)
+    energy = 3 * (r - rest) ** 2
+    force = 6 * (r - rest) * np.array(offset) / r if r else np.zeros(3)
+    virial = -np.outer(offset, force)
+    for key in ("energy", "energy_bond"):
+        assert f.meta[key] == pytest.approx(energy, rel=1e-12, abs=0)
+    forces = np.column_stack([f["atoms"][key] for key in ("fx", "fy", "fz")])
+    expected = np.zeros((4, 3))
+    expected[:2] = force, -force
+    np.testing.assert_allclose(forces, expected, rtol=1e-12, atol=0)
+    np.testing.assert_allclose(
+        f.meta["stress"],
+        virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]],
+        rtol=1e-12,
+        atol=0,
+    )
+
+
 def test_set_evaluator_rejects_mismatched_born_columns():
     with pytest.raises(ValueError, match="same length"):
         Evaluate().set_evaluator(pair.Born([0], [0], [], [1], [1], [1], [1], 3))

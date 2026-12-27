@@ -26,7 +26,7 @@ Hermann et al., *J. Chem. Phys.* **159**, 174802 (2023)):
 2. Long-range MBD Hamiltonian diagonalization → zero-point energy difference.
 
 PBE: \(\beta = 0.83\), Fermi steepness \(a = 6\). Free-atom \(\alpha_0\), \(C_6\),
-\(R_{\mathrm{vdW}}\) from libMBD `ts_vdw_params` (in-tree `basis_data/ts_tables.h`):
+\(R_{\mathrm{vdW}}\) from libMBD `ts_vdw_params` (in-tree `core/dispersion/internal/ts_tables.h`):
 
 | Z | \(\alpha_0\) [Bohr³] | \(C_6\) [Ha·Bohr⁶] | \(R_{\mathrm{vdW}}\) [Bohr] |
 | - | -------------------- | ------------------ | -------------------------- |
@@ -114,7 +114,7 @@ Hermann et al., *J. Chem. Phys.* **159**, 174802 (2023)):
    over a shifted k-mesh (libMBD `get_kpts`, shift \(1/2\)).
 
 PBE: \(\beta = 0.83\), Fermi steepness \(a = 6\). Free-atom \(\alpha_0\), \(C_6\),
-\(R_{\mathrm{vdW}}\) from libMBD `ts_vdw_params` (in-tree `basis_data/ts_tables.h`).
+\(R_{\mathrm{vdW}}\) from libMBD `ts_vdw_params` (in-tree `core/dispersion/internal/ts_tables.h`).
 
 ### Reference value (hard gate)
 
@@ -283,7 +283,7 @@ Public API: `cpu::gpw::GpwDft::mbd = true` (and `GPWEvaluator::mbd`) with
 `compute_forces=true` / `gpw_forces_*`.
 
 PBE: \(\beta = 0.83\), Fermi \(a = 6\). Free-atom \(\alpha_0\), \(C_6\),
-\(R_{\mathrm{vdW}}\) from `basis_data/ts_tables.h` (libMBD `ts_vdw_params`).
+\(R_{\mathrm{vdW}}\) from `core/dispersion/internal/ts_tables.h` (libMBD `ts_vdw_params`).
 
 ### Reference values (hard gates)
 
@@ -494,7 +494,7 @@ Public API: `GpwDft::mbd = true` + multi-k mesh + `GpwDft::forces(frame)` /
 `GPWEvaluator(std::move(dft), /*compute_forces=*/true)`. No new symbols.
 
 PBE MBD: \(\beta = 0.83\), Fermi \(a = 6\). Free-atom \(\alpha_0\), \(C_6\),
-\(R_{\mathrm{vdW}}\) from `basis_data/ts_tables.h` (libMBD `ts_vdw_params`).
+\(R_{\mathrm{vdW}}\) from `core/dispersion/internal/ts_tables.h` (libMBD `ts_vdw_params`).
 
 ### Reference values (hard gates)
 

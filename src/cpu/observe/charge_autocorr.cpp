@@ -2,7 +2,10 @@
 #include "atomiverse/cpu/observe/charge_autocorr.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 
-#include <cmath>
+#include <algorithm>
+#include <limits>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 
 namespace ATV {
@@ -10,59 +13,53 @@ namespace cpu {
 
 ChargeChargeAutocorr::ChargeChargeAutocorr(md::ConstPotBO* conp, int every,
                                            int max_lag)
-    : conp_(conp), every_(every), max_lag_(max_lag) {
+    : conp_(conp), every_(every) {
     if (!conp_)
         throw std::invalid_argument("ChargeChargeAutocorr: null ConstPotBO");
     if (every_ < 1)
         throw std::invalid_argument("ChargeChargeAutocorr: every must be ≥ 1");
-    if (max_lag_ < 1)
+    if (max_lag < 1)
         throw std::invalid_argument(
             "ChargeChargeAutocorr: max_lag must be ≥ 1");
+    if (max_lag == std::numeric_limits<int>::max())
+        throw std::invalid_argument(
+            "ChargeChargeAutocorr: sample count exceeds int");
+    history_.resize(max_lag + 1);
 }
 
 void ChargeChargeAutocorr::launch(const LaunchContext& ctx) {
-    if (every_ > 1 && (ctx.step % every_) != 0)
+    if (ctx.step % every_ != 0)
         return;
-    double Q = 0.0;
-    // Prefer first electrode group if multi; else all electrodes.
-    if (conp_->n_electrode() > 0) {
-        // total on electrode 0 (one plate) for EDL charge series
-        Q = conp_->total_charge(0);
-    }
-    // Online mean for δQ
-    n_mean_ += 1;
-    mean_ += (Q - mean_) / static_cast<double>(n_mean_);
-    history_.push_back(Q);
-    while (static_cast<int>(history_.size()) > max_lag_ + 1)
-        history_.pop_front();
-}
-
-double ChargeChargeAutocorr::C0() const {
-    if (history_.empty())
-        return 0.0;
-    double s = 0.0;
-    for (double q : history_) {
-        const double d = q - mean_;
-        s += d * d;
-    }
-    return s / static_cast<double>(history_.size());
+    const auto capacity = history_.size();
+    history_[(start_ + count_) % capacity] = conp_->total_charge(0);
+    if (static_cast<std::size_t>(count_) == capacity)
+        start_ = (start_ + 1) % capacity;
+    else
+        ++count_;
+    mean_valid_ = false;
 }
 
 double ChargeChargeAutocorr::C_lag(int lag) const {
-    if (lag < 0 || lag > max_lag_)
-        return 0.0;
-    const int n = static_cast<int>(history_.size());
-    if (n <= lag)
-        return 0.0;
-    double s = 0.0;
-    int cnt = 0;
-    for (int t = 0; t + lag < n; ++t) {
-        const double a = history_[static_cast<std::size_t>(t)] - mean_;
-        const double b = history_[static_cast<std::size_t>(t + lag)] - mean_;
-        s += a * b;
-        ++cnt;
+    if (lag < 0 || lag >= count_)
+        return 0;
+    const auto values = std::span(history_).first(count_);
+    if (!mean_valid_) {
+        mean_ = std::accumulate(values.begin(), values.end(), 0.0) / count_;
+        mean_valid_ = true;
     }
-    return cnt > 0 ? s / static_cast<double>(cnt) : 0.0;
+    // Advance both contiguous ranges to the next wrap boundary.
+    auto i = start_;
+    auto j = (start_ + lag) % values.size();
+    double sum = 0;
+    for (std::size_t left = count_ - lag; left;) {
+        const auto length = std::min(left, values.size() - std::max(i, j));
+        for (std::size_t k = 0; k < length; ++k)
+            sum += (values[i + k] - mean_) * (values[j + k] - mean_);
+        left -= length;
+        i = (i + length) % values.size();
+        j = (j + length) % values.size();
+    }
+    return sum / (count_ - lag);
 }
 
 } // namespace cpu
