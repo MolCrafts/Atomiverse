@@ -57,6 +57,10 @@ void BondMorse::launch(const LaunchContext& ctx) {
                     ++cache_.dropped_at_build;
                     continue;
                 }
+                if (cache_.flat.size() + 3 > cache_.flat.capacity())
+                    throw std::runtime_error(
+                        "BondMorse: topology outgrew reserved storage, "
+                        "start a new run after expanding the Frame");
                 cache_.flat.insert(cache_.flat.end(), {i, j, type});
                 cache_.rows = std::max({cache_.rows, i + 1, j + 1});
             }

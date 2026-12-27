@@ -199,7 +199,11 @@ void PairLJCut::build(const BuildContext& ctx) {
     // The tail's type counts belong to this build's Frame.
     tail_ready_ = false;
     special_.build(ctx.frame, s12_, s13_, s14_);
-    if (!table_) {
+    has_partial_special_ = (s12_ != 0.0 && s12_ != 1.0)
+                           || (s13_ != 0.0 && s13_ != 1.0)
+                           || (s14_ != 0.0 && s14_ != 1.0);
+    // A short row has at most W-1 partners. Reserve once, outside launch.
+    if (!table_ && !has_partial_special_) {
         const std::size_t capacity = ctx.frame.capacity();
         short_pairs_.reserve(capacity * (xsimd::batch<double>::size - 1));
         offsets_.reserve(capacity + 1);
@@ -725,8 +729,8 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         // until the next build rather than allocating during a force pass.
         constexpr auto width = xsimd::batch<double>::size;
         const auto nrows = static_cast<std::size_t>(rows.inum);
-        if (!simd.gather && nrows <= full_rows_.capacity()
-            && nrows < offsets_.capacity()
+        if (!simd.gather && !has_partial_special_
+            && nrows <= full_rows_.capacity() && nrows < offsets_.capacity()
             && nrows * (width - 1) <= short_pairs_.capacity()) {
             if (split_source_ != &pairs || split_version_ != pairs.version) {
                 short_pairs_.clear();

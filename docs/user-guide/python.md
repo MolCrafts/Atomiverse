@@ -1655,7 +1655,10 @@ print(frame.meta["energy_angle"])
 Use `atomiverse.BondMorse` or `atomiverse.potentials.bond.Morse` with
 `Evaluate` or `MD` on a single rank. Each row of the bonds block names
 two atom rows and a zero-based coefficient index. Supply three nonempty
-lists of equal length. The example stretches a bond from 1.25 Å to 1.5 Å.
+lists of equal length. If a topology change adds more bonds than the
+run reserved at setup, start a new run with the expanded Frame.
+
+The example stretches a bond from 1.25 Å to 1.5 Å.
 
 ```python
 import atomiverse as av

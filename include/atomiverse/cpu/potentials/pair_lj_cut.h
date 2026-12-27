@@ -220,6 +220,8 @@ class PairLJCut : public Pair {
     bool compute_stress_ = true;
 
     internal::SpecialPairRows special_;
+    // Keep one row layout across list changes with fractional weights.
+    bool has_partial_special_ = false;
     // Uniform rows shorter than a SIMD batch share one scalar walk.
     std::vector<std::array<int, 2>> short_pairs_;
     std::vector<std::pair<std::size_t, int>> offsets_;
