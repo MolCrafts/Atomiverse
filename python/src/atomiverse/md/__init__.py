@@ -605,6 +605,8 @@ class MD:
           refuses a second thermostat beside it; the result is simply
           double-thermostatted.
         """
+        if isinstance(component, _cpp.FixGravity) and self.device != "cpu":
+            raise ValueError("FixGravity requires local CPU MD")
         if isinstance(component, _cpp.FixOscillatingEfield) and self.device != "cpu":
             raise ValueError("FixOscillatingEfield requires local CPU MD")
         method_device = getattr(component, "device", None)
@@ -839,6 +841,7 @@ FixEfield = _cpp.FixEfield
 _MD_EVALUATORS = (
     _cpp.ChargingWork,
     _cpp.Ewald2D,
+    _cpp.FixGravity,
     _cpp.FixOscillatingEfield,
     _cpp.FixSpringSelf,
     _cpp.FixWallLJ126,

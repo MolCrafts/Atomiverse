@@ -57,6 +57,7 @@
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
@@ -179,6 +180,7 @@ struct MdHandle {
         require_configurable_("set_evaluator");
         driver.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
+        requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
         unmirrored_.push_back(name);
     }
 
@@ -535,6 +537,10 @@ struct MdHandle {
         auto frame = borrow_molpy_frame(frame_obj);
         if (charging_work)
             require_charging_work_inputs(*frame, driver.units().name());
+        if (requires_mass_ && !has_molpy_column(*frame, "atoms", "mass"))
+            throw std::runtime_error(
+                "FixGravity requires atoms.mass in run units. Before run(), "
+                "use frame[\"atoms\"].insert(\"mass\", masses).");
         require_charge_column(*frame);
         cpu::Frame incoming =
             cpu::from_molpy_for_run(*frame, driver.units().name());
@@ -603,6 +609,7 @@ struct MdHandle {
     std::vector<std::string> unmirrored_;
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
+    bool requires_mass_ = false;
     bool observe_charge_ = false;
 };
 
@@ -791,6 +798,16 @@ void bind_md(nb::module_& m) {
              nb::arg("electrode_types"), nb::arg("potential_V"))
         .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
                      "Charging work at the last evaluation [eV].");
+
+    using Gravity = cpu::md::FixGravity;
+    nb::class_<Gravity>(
+        m, "FixGravity",
+        "Uniform gravity requires atoms.mass. Supply signed force per "
+        "mass and a nonzero direction, normalized internally.")
+        .def(nb::init<double, double, double, double>(), nb::arg("magnitude"),
+             nb::arg("dx"), nb::arg("dy"), nb::arg("dz"))
+        .def_prop_ro("last_energy", &Gravity::last_energy,
+                     "Potential energy from stored positions in run units.");
 
     using Wave = cpu::md::FixOscillatingEfield;
     nb::class_<Wave>(
@@ -1760,6 +1777,12 @@ void bind_md(nb::module_& m) {
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
             self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, Gravity& gravity) {
+            self.set_local_evaluator(gravity, "FixGravity");
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(

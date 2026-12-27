@@ -11,6 +11,7 @@
 ::: ATV::cpu::md::FixAddForce
 ::: ATV::cpu::md::FixEfield
 ::: ATV::cpu::md::FixFreeze
+::: ATV::cpu::md::FixGravity
 ::: ATV::cpu::md::FixLincs
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
