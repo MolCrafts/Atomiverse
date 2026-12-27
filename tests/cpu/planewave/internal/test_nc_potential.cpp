@@ -197,9 +197,9 @@ TEST(NcPotential, AssignNcSpeciesUsesSelectedValenceForLiveAndCachedProviders) {
         std::make_shared<NcPotentialData>(*a),
         std::make_shared<NcPotentialData>(*b)};
     cpu::Frame frame(3);
-    frame.block("atoms").insert(kAtomPwSpecies.key,
-                                ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
-                                           kColNone, kDynamicFieldId});
+    frame.block("atoms").insert(
+        kAtomPwSpecies.key, cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                            kColNone, kDynamicFieldId});
     auto check = [&](const auto& providers) {
         auto slots = frame.span(kAtomPwSpecies);
         for (int i = 0; i < 3; ++i) {
