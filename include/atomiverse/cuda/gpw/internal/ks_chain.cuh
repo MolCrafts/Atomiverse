@@ -42,6 +42,18 @@ struct KsChainEnergies {
     double e_locgrid = 0.0; ///< w Σ ρ V_loc when V_loc provided; else 0.
 };
 
+/// @brief Borrowed FP64 device energies [Ha], valid until the next KS build.
+struct KsEnergyView {
+    const double* hartree;
+    const double* xc;
+    const double* local; ///< Null when there is no local grid potential.
+    cudaStream_t stream;
+
+    /// @brief Synchronize and retrieve the energy pieces at a host boundary.
+    /// @return Electrostatic, XC and local grid contributions [Ha].
+    KsChainEnergies download() const;
+};
+
 /// @brief Device-resident restricted/collinear KS chain for one orthorhombic grid shape.
 ///
 /// Owns workspace + a `PoissonFftDevice` + a `SpectralFftDevice` (GGA). Caller
@@ -66,8 +78,8 @@ class KsChainDevice {
     double* d_vxc_ = nullptr;   ///< XC potential (RKS; UKS: V_xc^α)
     double* d_exc_ = nullptr;   ///< per-electron ε_xc
     double* d_veff_ = nullptr;  ///< V_es + V_xc [+ V_loc] (RKS; UKS: V_eff^α)
-    double* d_e_xc_ = nullptr;  ///< scalar E_xc
-    double* d_e_loc_ = nullptr; ///< scalar ∫ρ V_loc / then ×w
+    double* d_e_xc_ = nullptr;  ///< XC partials, result at index 0
+    double* d_e_loc_ = nullptr; ///< local partials, result at index 0
     // GGA scratch: ∇ρ / flux components + divergence of flux.
     double* d_gx_ = nullptr;
     double* d_gy_ = nullptr;
@@ -116,12 +128,11 @@ class KsChainDevice {
     ///                (null ⇒ skip integrate).
     /// @param xc      `PADE` default or PBE/PBEsol/RevPBE/RPBE
     ///                (PBE-family kernels require `ATV_HAS_PW`).
-    /// @return Host-side energy pieces after device sync of scalars.
-    KsChainEnergies run(const DeviceProduct* d_prods, int nprod,
-                        const double* d_n_ion = nullptr,
-                        const double* d_v_loc = nullptr,
-                        double* d_acc = nullptr,
-                        cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+    /// @return Device energy view on the chain stream.
+    KsEnergyView run(const DeviceProduct* d_prods, int nprod,
+                     const double* d_n_ion = nullptr,
+                     const double* d_v_loc = nullptr, double* d_acc = nullptr,
+                     cpu::xc::XCType xc = cpu::xc::XCType::PADE);
 
     /// @brief Run Poisson+XC+assemble from a pre-built fine-grid density.
     ///
@@ -137,12 +148,12 @@ class KsChainDevice {
     /// @param nprod    Number of products for optional integrate.
     /// @param d_acc    Optional integrate output (null ⇒ skip).
     /// @param xc       PADE or PBE/PBEsol/RevPBE/RPBE, as in `run`.
-    KsChainEnergies run_from_rho(const double* d_rho_in,
-                                 const double* d_n_ion = nullptr,
-                                 const double* d_v_loc = nullptr,
-                                 const DeviceProduct* d_prods = nullptr,
-                                 int nprod = 0, double* d_acc = nullptr,
-                                 cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+    KsEnergyView run_from_rho(const double* d_rho_in,
+                              const double* d_n_ion = nullptr,
+                              const double* d_v_loc = nullptr,
+                              const DeviceProduct* d_prods = nullptr,
+                              int nprod = 0, double* d_acc = nullptr,
+                              cpu::xc::XCType xc = cpu::xc::XCType::PADE);
 
     /// @brief Reserve spin fields before run_uks or run_uks_from_rho.
     /// @param xc Functional determining whether beta gradient fields are needed.
@@ -169,14 +180,13 @@ class KsChainDevice {
     /// @param d_acc_a   Optional α integrate output (null ⇒ skip).
     /// @param d_acc_b   Optional β integrate output (null ⇒ skip).
     /// @param xc        PADE or PBE/PBEsol/RevPBE/RPBE; GGA requires ATV_HAS_PW.
-    /// @return Host-side energy pieces after device sync.
-    KsChainEnergies run_uks(const DeviceProduct* d_prods_a, int nprod_a,
-                            const DeviceProduct* d_prods_b, int nprod_b,
-                            const double* d_n_ion = nullptr,
-                            const double* d_v_loc = nullptr,
-                            double* d_acc_a = nullptr,
-                            double* d_acc_b = nullptr,
-                            cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+    /// @return Device energy view on the chain stream.
+    KsEnergyView run_uks(const DeviceProduct* d_prods_a, int nprod_a,
+                         const DeviceProduct* d_prods_b, int nprod_b,
+                         const double* d_n_ion = nullptr,
+                         const double* d_v_loc = nullptr,
+                         double* d_acc_a = nullptr, double* d_acc_b = nullptr,
+                         cpu::xc::XCType xc = cpu::xc::XCType::PADE);
 
     /// @brief Upload the Γ compact grid and prepare spin fields before SCF.
     /// @param grid Screened basis values and quadrature weights in atomic units.
@@ -193,17 +203,16 @@ class KsChainDevice {
     /// @param va Output alpha AO potential on device [Ha].
     /// @param vb Output beta AO potential on device [Ha].
     /// @return Grid energy terms [Ha].
-    KsChainEnergies run_compact_uks(const double* pa, const double* pb,
-                                    const double* ions, const double* local,
-                                    double* va, double* vb);
+    KsEnergyView run_compact_uks(const double* pa, const double* pb,
+                                 const double* ions, const double* local,
+                                 double* va, double* vb);
 
     /// @brief Build spin potentials and energies from two device density grids.
     /// Both densities have length ntot() and are left intact. Ionic density
     /// and local PP are optional, as in run_uks().
-    KsChainEnergies run_uks_from_rho(const double* d_rho_a,
-                                     const double* d_rho_b,
-                                     const double* d_n_ion,
-                                     const double* d_v_loc, cpu::xc::XCType xc);
+    KsEnergyView run_uks_from_rho(const double* d_rho_a, const double* d_rho_b,
+                                  const double* d_n_ion, const double* d_v_loc,
+                                  cpu::xc::XCType xc);
 
     /// @brief Device pointer to last V_eff (RKS) / V_eff^α (UKS) [Hartree].
     const double* d_veff() const { return d_veff_; }
@@ -231,7 +240,6 @@ class KsChainDevice {
     void require_uks_fields_(cpu::xc::XCType xc) const;
     void build_uks_fields_(const double* d_n_ion, const double* d_v_loc,
                            cpu::xc::XCType xc);
-    KsChainEnergies read_uks_energies_(bool has_local_pp);
 };
 
 /// @brief Multi-grid product collocate → fine KS → restrict → integrate.
@@ -281,12 +289,11 @@ class KsMultiGridChainDevice {
     ///        nlevels). Null array ⇒ skip all integrate. Per-level null ⇒ skip
     ///        that level. Each non-null buffer length = nprod_by_level[l].
     /// @param xc Fine-grid XC: PADE or PBE/PBEsol/RevPBE/RPBE (RKS only).
-    KsChainEnergies run(const DeviceProduct* const* d_prods_by_level,
-                        const int* nprod_by_level,
-                        const double* d_n_ion = nullptr,
-                        const double* d_v_loc = nullptr,
-                        double* const* d_acc_by_level = nullptr,
-                        cpu::xc::XCType xc = cpu::xc::XCType::PADE);
+    KsEnergyView run(const DeviceProduct* const* d_prods_by_level,
+                     const int* nprod_by_level, const double* d_n_ion = nullptr,
+                     const double* d_v_loc = nullptr,
+                     double* const* d_acc_by_level = nullptr,
+                     cpu::xc::XCType xc = cpu::xc::XCType::PADE);
 
     const KsChainDevice& fine_chain() const { return *fine_; }
     const MultigridDesc& multigrid() const { return mg_; }

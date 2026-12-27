@@ -13,6 +13,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/component/qm_engine.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/multiscale/qm_mask.h"
 namespace ATV {
 namespace cpu {
 namespace multiscale {
@@ -33,6 +34,8 @@ struct ResolvedLink {
 class QmSubsystem {
   public:
     QmSubsystem() = default;
+    explicit QmSubsystem(ColKey<int> mask, bool subtract = false)
+        : mask_(mask), sign_(subtract ? -1.0 : 1.0) {}
 
     /// @brief Own an embedding-capable engine (heap-stable address).
     template <typename E,
@@ -81,7 +84,8 @@ class QmSubsystem {
     /// @brief Per-launch: refresh geometry, collect sites, evaluate, scatter.
     /// @param ctx Parent launch context; only the Frame is replaced for QM.
     /// @param[out] e_qm QM energy written this step [eV] (before scatter).
-    void launch(const LaunchContext& ctx, double& e_qm);
+    /// @param accumulate False for a diagnostic energy that cancels exactly.
+    void launch(const LaunchContext& ctx, double& e_qm, bool accumulate = true);
 
     int last_n_links() const {
         return static_cast<int>(resolved_links_.size());
@@ -106,6 +110,8 @@ class QmSubsystem {
     }
 
   private:
+    ColKey<int> mask_ = kAtomQm;
+    double sign_ = 1.0;
     void resolve_mask_(const Frame& frame);
     void allocate_private_frame_();
     void refresh_(Frame& frame);

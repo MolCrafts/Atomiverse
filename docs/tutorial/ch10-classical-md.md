@@ -519,6 +519,62 @@ explode.
 complete `.ff` text parser, CUDA Amber specials parity, and paper-length
 polymer equilibration protocols.
 
+## Pull a group with a moving spring
+
+`FixSMD` steers the unwrapped center of mass of atoms whose initial
+`atoms.group_mask` shares any bit with the positive `group_mask` argument.
+Supply one unsigned integer per atom (0 through 2³¹−1). Membership follows
+atom tags. Alternatively, select one initial `type_id` or omit both
+selectors to pull all atoms. The atoms can move relative to each other. In this example the
+spring acts along x and the heavier atom receives three quarters of its force.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import FixSMD, MD
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(16.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([3., 5.]))
+atoms.insert("group_mask", np.array([2, 3], dtype=np.uint64))
+for axis in "yz":
+    atoms.insert(axis, np.array([4., 4.]))
+atoms.insert("mass", np.array([1., 3.]))
+atoms.insert("type_id", np.ones(2, dtype=np.uint64))
+frame["atoms"] = atoms
+
+sim = MD(device="cpu", units="lj")
+sim.set_integrator(VelocityVerlet(0.01))
+pull = FixSMD(mode="cvel", group_mask=2, K=2.5, velocity=0.4, anchor=(1., None, None), r0=0.75)
+sim.set_evaluator(pull)
+sim.run(frame, 0)
+print(pull.com, pull.force, pull.current_target, pull.next_target)
+sim.run(frame, 6)
+print(pull.last_energy, pull.accumulated_work)
+```
+
+Use positive stiffness `K` in energy per squared length, signed `velocity` in
+length per time and an anchor in run lengths. A `None` coordinate drops that
+axis from the projected radius $r$. The diagnostic `distance` uses all three
+axes with omitted anchor coordinates set to zero.
+
+The initial target $R$ is the first projected radius. The spring adds
+$K(r-r_0-R)^2/2$ to Frame energy, where `r0` is a nonnegative length
+(default zero). Positive velocity increases the target. Even the setup
+call with zero steps evaluates `current_target` and advances `next_target`
+by velocity times timestep. Work accumulates as minus `projected_force`
+times that increment, using the initial direction from the center toward the
+anchor. At $r \le 0.001$ the energy formula still applies, but force and
+work increment vanish. If setup starts there, the initial direction defaults
+to (1, 1, 1) as in LAMMPS.
+
+Continue on the same MD and Frame with unchanged masses. A new Frame starts
+a new tether. Use a separate instance per driver. This interface covers a
+single tethered group on one rank with Verlet, excluding rRESPA and restart files.
+
 ## Tether atoms to their starting positions
 
 Use `FixSpringSelf` for a harmonic restraint with a separate origin for each
@@ -568,6 +624,49 @@ starts new springs. Use one spring instance per driver. The energy is
 included in `frame.meta["energy"]` without a spring virial. This example
 covers constant stiffness and single-rank Verlet runs. Restart files,
 variable stiffness, minimization and rRESPA are outside this interface.
+
+## Project forces onto a line or a plane
+
+Use `FixLineForce(dx, dy, dz)` to keep only the force along a direction.
+Use `FixPlaneForce(dx, dy, dz)` to remove that component, leaving force in
+the plane perpendicular to the direction. The vector is dimensionless,
+finite and nonzero. Reversing or rescaling it has no effect.
+
+The example splits a force of (2, 0, 0) into two perpendicular components
+using separate evaluations of the same initial state.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixGravity, FixLineForce, FixPlaneForce
+
+for fix, expected_y in [(FixLineForce, 1), (FixPlaneForce, -1)]:
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    frame.box = molpy.Box.cube(12.0)
+    atoms = molpy.Block()
+    atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("x", np.array([3.0, 6.0]))
+    for key in ("y", "z", "vx", "vy", "vz"):
+        atoms.insert(key, np.zeros(2))
+    frame["atoms"] = atoms
+    sim = MD(device="cpu", units="lj", dt=0.002)
+    sim.set_evaluator(FixGravity(2, 1, 0, 0))
+    sim.set_evaluator(fix(1, 1, 0, type_id=1))
+    sim.run(frame, 0)
+    np.testing.assert_allclose(frame["atoms"]["fx"], [1, 2])
+    np.testing.assert_allclose(frame["atoms"]["fy"], [expected_y, 0])
+```
+
+Omit `type_id` to project every owned atom. A positive selector reads the
+current `atoms.type_id` values at each application. Supply positive types
+for all owned atoms when using a selector. The projection acts after loads
+such as gravity and drag, before virtual-site redistribution and constraint
+corrections, including before the first Verlet half-kick. It leaves energy
+and virial unchanged. Existing velocity perpendicular to a line or normal
+to a plane still moves the atom. This interface covers single-rank Verlet
+and excludes rRESPA and minimization.
 
 ## Apply linear viscous drag
 

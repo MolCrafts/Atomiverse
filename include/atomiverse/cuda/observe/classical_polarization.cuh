@@ -12,7 +12,7 @@ struct PolarizationSample {
 };
 } // namespace internal
 
-/// @brief End-of-step polarization of owned charges in an orthorhombic cell.
+/// @brief End-of-step polarization of owned charges in the current periodic cell.
 /// Accessors report the most recently retrieved sample.
 class ClassicalPolarization : public cuda::Observer {
   public:

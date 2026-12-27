@@ -173,8 +173,8 @@ TEST(ProductWeightPackDevice, ScatterAccMatchesHostScatter) {
     g.ub = 1;
     g.k = 0.8;
     g.cell = 1;
-    std::vector<DeviceProductGeom> geom = {g};
-    std::vector<double> acc = {2.5};
+    std::vector<DeviceProductGeom> geom(513, g);
+    std::vector<double> acc(geom.size(), 2.5);
     const double w_grid = 0.125;
 
     std::vector<double> V_host;
@@ -188,15 +188,16 @@ TEST(ProductWeightPackDevice, ScatterAccMatchesHostScatter) {
 
     DeviceProductGeom* d_geom = nullptr;
     double* d_acc = nullptr;
-    check_cuda(cudaMalloc(&d_geom, sizeof(DeviceProductGeom)), "geom");
-    check_cuda(cudaMalloc(&d_acc, sizeof(double)), "acc");
-    check_cuda(cudaMemcpy(d_geom, &g, sizeof(g), cudaMemcpyHostToDevice),
+    check_cuda(cudaMalloc(&d_geom, geom.size() * sizeof(g)), "geom");
+    check_cuda(cudaMalloc(&d_acc, acc.size() * sizeof(double)), "acc");
+    check_cuda(cudaMemcpy(d_geom, geom.data(), geom.size() * sizeof(g),
+                          cudaMemcpyHostToDevice),
                "H2D geom");
-    check_cuda(
-        cudaMemcpy(d_acc, acc.data(), sizeof(double), cudaMemcpyHostToDevice),
-        "H2D acc");
+    check_cuda(cudaMemcpy(d_acc, acc.data(), acc.size() * sizeof(double),
+                          cudaMemcpyHostToDevice),
+               "H2D acc");
 
-    pack.scatter_acc(d_geom, d_acc, 1, w_grid);
+    pack.scatter_acc(d_geom, d_acc, static_cast<int>(geom.size()), w_grid);
     std::vector<double> V_dev(8);
     pack.download_V(V_dev.data());
 
@@ -220,12 +221,8 @@ TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct) {
 
     cudaStream_t stream;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
-    // Dummy tables (required by build).
-    std::vector<DevicePrimRef> prims = {{0, 1}};
-    std::vector<DevicePrimContrib> contribs = {{0, 1.0}};
-    const PrimitiveTables tables(prims, contribs);
     ProductWeightPackDevice pack;
-    pack.build(stream, nb, tables.prims, tables.contribs);
+    pack.build(stream, nb, nullptr, nullptr);
 
     double *d_P = nullptr, *d_M = nullptr;
     check_cuda(cudaMalloc(&d_P, 4 * sizeof(double)), "P");
@@ -237,10 +234,56 @@ TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct) {
         cudaMemcpy(d_M, M.data(), 4 * sizeof(double), cudaMemcpyHostToDevice),
         "H2D M");
 
-    const double dev = pack.frobenius(d_P, d_M);
+    double* d_out = nullptr;
+    check_cuda(cudaMalloc(&d_out, sizeof(double)), "energy");
+    pack.frobenius(d_P, d_M, d_out);
+    double dev;
+    check_cuda(cudaMemcpyAsync(&dev, d_out, sizeof(double),
+                               cudaMemcpyDeviceToHost, stream),
+               "D2H energy");
+    check_cuda(cudaStreamSynchronize(stream), "sync energy");
+    cudaFree(d_out);
     EXPECT_NEAR(dev, host, 1e-12);
 
     cudaFree(d_P);
     cudaFree(d_M);
     cudaStreamDestroy(stream);
+}
+
+TEST(ProductWeightPackDevice, ApplyGroupMaxMagSeparatesLiveAndFullWindows) {
+    // 2(x+1) - 1.5(x+1) = 0.5x + 0.5. The screened d term still
+    // contributes to the angular bound for potential integration.
+    DeviceProduct products[3]{};
+    products[0].la[0] = 1;
+    products[0].ra[0] = -1;
+    products[0].weight = 2;
+    products[1].lb[0] = 1;
+    products[1].rb[0] = -1;
+    products[1].weight = -1.5;
+    products[2].la[1] = 2;
+    PrimitiveTables tables({{0, 1}}, {{0, 1}});
+    ProductWeightPackDevice pack;
+    pack.build(nullptr, 1, tables.prims, tables.contribs);
+    DeviceProduct* device = nullptr;
+    int* bounds = nullptr;
+    const int range[] = {0, 3};
+    check_cuda(cudaMalloc(&device, sizeof(products)), "products");
+    check_cuda(cudaMalloc(&bounds, sizeof(range)), "bounds");
+    check_cuda(
+        cudaMemcpy(device, products, sizeof(products), cudaMemcpyHostToDevice),
+        "upload products");
+    check_cuda(cudaMemcpy(bounds, range, sizeof(range), cudaMemcpyHostToDevice),
+               "upload bounds");
+    pack.apply_group_max_mag(device, bounds, bounds + 1, 1);
+    check_cuda(
+        cudaMemcpy(products, device, sizeof(products), cudaMemcpyDeviceToHost),
+        "read products");
+    cudaFree(bounds);
+    cudaFree(device);
+    for (const auto& q : products) {
+        EXPECT_EQ(q.L_win, 1);
+        EXPECT_EQ(q.integration_L, 2);
+        EXPECT_EQ(q.mag, 2);
+        EXPECT_EQ(q.coefficient_max, 0.5);
+    }
 }
