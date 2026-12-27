@@ -4,7 +4,7 @@ atom_style atomic
 atom_modify map array sort 1 2.0
 region cell prism 0 16 0 16 0 16 2 1 -1
 create_box 2 cell
-create_atoms 1 single 16.99 8 4 units box
+create_atoms 1 single 17.27 8 4 units box
 create_atoms 2 single 7 5 6 units box
 create_atoms 1 single 4 4 8 units box
 mass 1 1
