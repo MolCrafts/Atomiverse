@@ -1,0 +1,7 @@
+chapter = "electrodes.md"
+label = "Classical polarization in Python"
+scope = "Local MD.set_observer(ClassicalPolarization()) measures the unwrapped dipole and polarization in an orthorhombic cell."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic crossing and cubic pins in regressions/md/classical-polarization."

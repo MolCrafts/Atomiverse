@@ -1,6 +1,6 @@
 # gpw/bands-dos
 
-One case; every section below is run by `atv_regressions --case gpw/bands-dos` and keeps its own oracle record.
+These archived cases have separate oracle records. The public comparison lives in `benchmarks/periodic/gpw_spectra.py`.
 
 
 ## Reference — GPW band structure on diamond Si (bct 4-atom cell)
@@ -16,8 +16,11 @@ Public API:
 
 ```cpp
 cpu::gpw::GpwDft dft{{cpu::gpw::Kind{Si, basis, pot}}, /*cutoff_ry=*/150.0,
-                     cpu::gpw::XcKind::PBE};  // + knobs: k_mesh, n_occ, …
-dft.build(frame);       // positions [Å], Z in kAtom_type, orthorhombic box [Å]
+                     cpu::xc::XCType::PBE};
+dft.ngrids = 1;
+dft.k_mesh[0] = dft.k_mesh[1] = dft.k_mesh[2] = 2;
+dft.n_occ = 8;
+dft.build(frame);       // positions [Å], Z in kAtom_atomic_number, orthorhombic box [Å]
 cpu::gpw::Bands bands;  // members: n_bands, kfrac / set_diamond_path
 auto br = bands.compute(dft, frame);
 // br.eigenvalues_ha[ik][ib], gap_ha, e_vbm_ha, e_cbm_ha [Hartree]
@@ -517,3 +520,219 @@ multi-k collinear UKS SCF job class).
 - Sibling RKS DOS: `gpw-dos-si`
 - Sibling multi-k UKS energy: `gpw-hirshfeld-uks-kpoints`
 - PW pattern: `cpu::pw::Dos` / `reg_dos-spin-si`
+
+## Public spectral replay against CP2K 2026.2
+
+On 2026-12-25, Quickstep (revision `9e9476c`) printed the records in
+[cp2k.json](cp2k.json). Each record identifies its input relative to
+`tools/cp2k_oracle/inputs`, SHA-256 of the actual input, version, SCF steps,
+`ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]`, fractional SCF quadrature
+(weight first), and where applicable `Fermi energy` in Ha. Band rows preserve
+the point, spin, energies in eV and occupations. The DOS columns are energy
+in Ha followed by density and occupation for each spin.
+
+Run from the repository root with CP2K's data directory on `CP2K_DATA_DIR`
+and its `BASIS_MOLOPT` and `GTH_POTENTIALS` files. Each invocation uses one
+MPI rank in its own temporary directory. The two original Si DOS inputs
+also request projected DOS. This version rejects that section, so the pin
+script removes only the `PDOS` block in the temporary copies and flags both
+records. The other archived decks are unchanged.
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 python3 tools/cp2k_oracle/pin_gpw_bands_dos.py --cp2k cp2k.psmp --inputs tools/cp2k_oracle/inputs
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft > native.jsonl
+python3 -m benchmarks.periodic.gpw_spectra python --cpu-records native.jsonl
+```
+
+Build `atv_periodic_dft` with benchmarks, HF, PW and GPW enabled. With the matching Python extension and molpy installed, the third command
+runs `atomiverse.gpw` on the same inputs and checks every output against
+the native client. Both clients emit one JSON record per case. The raw
+`failures` include the historical misses. Any failure in
+`matched_failures` makes the command exit nonzero. Append case names to select a subset. The complete comparison includes
+the discrepancies below. `si-archive-*` and `uks-archive-*` retain the archived
+transverse length of 5.43/√2 Å. Matched Si cases use exactly 3.83959 Å.
+
+To check the matched inputs separately, run both clients with the same group.
+
+```sh
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft --group matched > matched.jsonl
+python3 -m benchmarks.periodic.gpw_spectra python --group matched --cpu-records matched.jsonl
+```
+
+Repeat with `--group na-discrepancies` for `na-mesh`, `na-path`,
+`na-long-path` and `na-fine-path`. Each command still fails on any missed
+Na gate. Group membership depends only on the input name. The matched group
+includes the tight Na paths and mesh, the fine Na mesh and the 3:1 Si mesh.
+Omitting the group and case names runs every input.
+
+### Observable and gates
+
+Quickstep's `qs_band_structure.F` (`do_calculate_band_structure`,
+`calculate_kpoints_for_bs`, `calculate_kp_orbitals`) counts intervals.
+Five segments give 21 Si and 16 Na points on the original paths. The
+supplemental `gpw-spectra/*-path.inp` decks with three and two intervals give
+16 and 11 points, respectively. The original Na print already contains 17
+bands, including the SCF added orbitals. Compare the lowest 16 for Na and
+12 for Si. The mesh decks print the same fractional points as the SCF.
+Use SCF weights, not path weights.
+
+As in `qs_scf_diagonalization.F:do_general_diag_kp`, the path solves
+\(H(k)C=S(k)C\epsilon\) at fixed density. `Bands::compute` uses the final
+physical SCF density, forms Bloch sums with translation phases, and drops
+near-null overlap directions before Hermitian diagonalization. Each spin
+costs one dense solve per point, cubic in retained rank. Mesh checks use
+`GpwDft::last_result()` from the same `Dos::compute` call. Compare every
+printed mesh level and requested path level within 0.001 Ha absolute,
+without shifting energies. Total or free energy has a separate 0.001 Ha
+external gate. Preserve the historical 150 Ry Na freezes independently.
+Use the Si gap and DOS gates above, including 50 meV for both spins and Γ,
+and require exactly the CP2K crossing set (bands 9 and 10, one-based) at each program’s own chemical potential. The replay also checks the normalized SCF quadrature independently of the path.
+
+In `qs_dos.F:calculate_dos_kp`, density is a normalized nearest-bin
+histogram. The printed occupation sums give 16 electrons for Si (8 per
+UKS channel) and 18 for Na. Compare those counts to the integral through
+VBM or μ using an interpolated final trapezoid. The Gaussian curve is
+\(D_s(E)=g_s\sum_{kn}w_k\exp[-(E-\epsilon_{nks})^2/(2\sigma^2)]/
+(\sigma\sqrt{2\pi})\), with \(g_s=2\) for RKS and 1 for UKS,
+σ = 0.025 Ha and 400 bins. Its cost is linear in bins times mesh levels.
+The two curves have different normalization and cannot be compared binwise.
+For future FP64 backend comparisons require identical dimensions and spin
+labels and relative error at most 1e-9 with a 1e-12 absolute floor at zero.
+
+### Unequal Si mesh weights and the VBM cutoff
+
+For four-atom Si at Γ and (¼,¼,¼), CP2K 2026.2 (9e9476c,
+Quickstep PBE, DZVP-MOLOPT-GTH, GTH-PBE-q4, 150 Ry, one grid)
+prints 16 electrons for all three meshes. In
+`qs_dos.F:calculate_dos_kp`, occupations accumulate in nearest bins.
+That sum includes every occupied state, even at the valence edge.
+
+To measure how much of the broadened spectrum lies below that edge, use
+the 16 frozen-density levels at each point printed by
+`qs_band_structure.F:do_calculate_band_structure`. Normalize the SCF
+weights in the order above. For \(V=\max_k\epsilon_{k,8}\) (one-based)
+and \(\sigma=0.025\) Ha, integrating each spin-paired Gaussian gives
+
+\[
+ I(x)=\sum_{kn} w_k\,\operatorname{erfc}
+ \left(\frac{\epsilon_{kn}-x}{\sqrt{2}\sigma}\right).
+\]
+
+The sum takes linear time in the number of levels. Keep repeated levels.
+Each level at \(V\) contributes \(w_k\), half its total weight.
+For the sampled window subtract \(I(E_{\min})\) at the first grid point.
+To isolate quadrature error, evaluate this difference with the same
+levels as the 400-bin trapezoid and subtract it from the raw integral.
+
+| Γ weight ratio | Occupied tails above V | Empty tails below V | CP2K levels, I(V) |
+| --- | ---: | ---: | ---: |
+| 3:1 | 2.197056 | 0.512971 | 14.315915 |
+| 1:3 | 0.718747 | 0.136154 | 15.417406 |
+| 2:3 | 1.145893 | 0.236998 | 15.091104 |
+
+All values are in electrons. At 3:1 the archived Atomiverse levels give
+14.313724 before subtracting 0.000048 below the grid. The trapezoid adds
+0.008974, giving **14.322650**. Refining the grid cannot restore the
+missing weight above the cutoff. The raw integral still fails the
+unchanged interval [14.5, 17.5].
+
+Run the unequal meshes through both public clients after regenerating the
+CP2K pins as above.
+
+```sh
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-weighted si-moderate si-changed > si.jsonl
+python3 -m benchmarks.periodic.gpw_spectra python si-weighted si-moderate si-changed --cpu-records si.jsonl
+```
+
+Match the spin and fractional coordinates before comparing occupations.
+From `last_result`, divide the occupied coefficient length by the full
+AO row count at each point. Require eight columns each and
+\(2\sum_k w_k n_k=16\) within \(10^{-12}\). Independently apply the
+same bound to CP2K's weighted band occupations. Sum its already weighted
+histogram column directly within \(10^{-6}\). Verify the quadrature and
+uniform grid within \(10^{-12}\), including endpoints four σ beyond the
+spectrum. In JSON, `cp2k_to_vbm` is the table's cumulative area and
+`cp2k_window` subtracts the lower tail using CP2K's own levels. For each
+point, the omitted 36 sorted levels contribute at most
+\(72 w_k\Phi((V-\epsilon_{k,16})/\sigma)\) in total. Sum these bounds
+as `cp2k_tail_bound`. These analytic diagnostics leave the independent
+energy and level checks unchanged.
+
+The `sampled_integral` check integrates the emitted densities by trapezoids,
+interpolating the density at the VBM to clip the final panel. Require
+agreement with the reported integral within \(400\epsilon_{64}\) relative
+to allow for FP64 summation over the grid.
+
+For each grid panel starting at \(a\) with width \(h\), clip
+\(q=\min(h,\max(0,V-a))\). Integrating the interpolation error
+\(Mx(h-x)/2\) gives \(M(hq^2/4-q^3/6)\). Bound \(M\) by the sum
+of each Gaussian's maximum absolute curvature on the full panel,
+\(2w_k |z^2-1|\exp(-z^2/2)/(\sqrt{2\pi}\sigma^3)\) with
+\(z=(E-\epsilon)/\sigma\). Check both endpoints and enclosed
+\(0,\pm\sqrt{3}\). This costs one pass over contributing panels times
+levels. Allow eight FP64 rounding operations per level and bin scaled
+by the full spectral mass, \(8\epsilon_{64}(104+400)104\).
+Use the smaller of this summed bound and the original bound from
+integrated absolute curvature. The latter multiplies the variation of
+each weighted Gaussian derivative from minus infinity through the
+last panel's right edge by the squared maximum spacing divided by eight.
+Require the absolute `residual` between `integral` and `analytic`
+to stay within `bound`.
+
+### Frozen path and parity checks
+
+CP2K 2026.2 uses `do_calculate_band_structure` and `calculate_kp_orbitals`
+in `qs_band_structure.F` to reuse the converged potential. As in
+`do_general_diag_kp` in `qs_scf_diagonalization.F`, each point solves
+the generalized Hermitian problem. For a supplied frozen grid potential,
+the CPU method integrates Bloch AOs and adds the fixed Hamiltonian,
+`H = H0 + w χ† diag(V) χ`. The prepared canonical transform satisfies
+`X† S X = I`, so the retained eigenvalues equal those of `X† H X`.
+Each row keeps its original path position. For N AOs, G grid
+points and rank M the cost per point is O(G N² + N² M + M³).
+The basis, H0 and X persist across spins. No path density is formed.
+
+Use the default CPU backend to save reference rows. For example,
+
+```sh
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path > si.jsonl
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path --cpu-records si.jsonl
+```
+
+The second command checks repeatability. It requires one complete,
+finite set of spectral records per case, including the edge pair even for
+a metallic mesh. Every level, edge energy, count and grid sample must agree
+within 1e-12 + 1e-9 times the absolute reference value. Spin labels and
+path edge indices must match exactly.
+
+### External records and limits
+
+Every JSON line lists all `failures`. The subset `historical_failures`
+contains only the original 150 Ry Na energy and levels, ordinary-screening
+600 Ry path levels and 3:1 Si integral when those checks fail. The process
+exit code reflects `matched_failures`. All Na energy and level failures
+count, so the complete comparison exits nonzero while these misses persist.
+Only the raw 3:1 Si integral is diagnostic. Its weighted electron count and
+analytic finite-window checks remain mandatory.
+
+
+| CP2K 2026.2 input | Printed energy (Ha) | Printed μ (Ha) |
+| --- | ---: | ---: |
+| gpw-bands-si.inp | -15.802416412655166 | fixed |
+| gpw-spectra/uks-mesh.inp | -15.802416412655205 | fixed |
+| gpw-spectra/na-path.inp | -92.76606171457482 | 0.05447818578681 |
+| gpw-spectra/na-tight-path.inp | -95.27181198852195 | 0.05273436851497 |
+| gpw-spectra/na-tight-mesh.inp | -95.27180739302489 | 0.05273405232824 |
+
+* Si passes the two path lengths, both spin settings and the standard mesh.
+  At Γ and (¼,¼,¼), `si-weighted` uses 1:3 and `si-moderate` uses 2:3.
+  Both pass. Comparing the latter to the former must reject energy and levels.
+  The additional 3:1 `si-changed` case passes energy and levels but integrates
+  to 14.32 electrons, below 14.5. Gaussian tails above VBM matter at high Γ weight.
+* The original 150 Ry Na calculations reproduce the historical freezes and
+  Fermi character but miss CP2K by about 0.64 Ha in energy and up to 0.031 Ha
+  per level. At 600 Ry with unchanged screening (`na-fine-*`), mesh checks
+  pass but the path misses by up to 0.0108 Ha. At 600 Ry with both programs
+  using `EPS_DEFAULT 1e-12` (`na-tight-*`), both paths and the DOS mesh pass.
+  This isolates sensitivity to the grid and screening. It does not establish
+  a correction to the 150 Ry Hamiltonian.

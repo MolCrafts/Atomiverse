@@ -16,9 +16,7 @@
 #include <type_traits>
 #include <utility>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/rhf_reflection.h"
@@ -113,10 +111,8 @@ void MeanFieldMethod<D>::set_threads(int n) {
         return;
     requested_threads_ = n;
     cpu::Driver<ATV::scf::Phase>::set_threads(n);
-#ifdef _OPENMP
     if (n > 0)
         omp_set_num_threads(n);
-#endif
 }
 
 template <typename D>
@@ -763,7 +759,8 @@ const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const {
 
 template <typename D>
 const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const {
-    if constexpr (std::is_same_v<D, RHF>) {
+    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>
+                  || std::is_same_v<D, RKS>) {
         if (ri == RI::None && coulomb == Coulomb::Direct && fock_stage_
             && ints_ERI_.size() == 0) {
             const auto& engine = fock_stage_->hamiltonian_.coulomb_engine();
@@ -852,10 +849,8 @@ template <typename D>
 void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
                                          const SCFInitialGuess* guess,
                                          const DriveOpts& opts) {
-#ifdef _OPENMP
     if (requested_threads_ > 0)
         omp_set_num_threads(requested_threads_);
-#endif
     // ── Prologue: per-run assembly ────────────────────────────────────────────
     PositionGuard guard(frame, opts.unwrap);
 
@@ -1215,7 +1210,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             init_guess == InitGuess::MINAO && !valid_guess_alpha;
         int missing_z = 0;
         const bool want_minao =
-            request_minao && minao_supported(ints, &missing_z);
+            request_minao
+            && minao_supported(ints, &missing_z, !is_hf && n_dropped_ == 0);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);
@@ -1296,7 +1292,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         eig_beta_ = eig0;
     } // end !generalized guess flow
 
-    mix_stage_->reset();
+    mix_stage_->reset(use_diis, diis_start_iter, diis_max_vectors);
     converged_stage_->reset();
     soscf_active_ = false; // per-run SOSCF latch + stepper state
     if (soscf_stepper_)
@@ -1384,8 +1380,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         }
     }
 
-    ATV_INFO("[scf] iterations={} loop_ms={:.3f}", executed,
-             elapsed_ms(loop_start));
+    ATV_INFO("[scf] iterations={} loop_ms={:.3f} level_shift_ha={}", executed,
+             elapsed_ms(loop_start), level_shift);
     if (!host)
         teardown_pass();
     else

@@ -11,7 +11,7 @@
 /// nothing and reporting NaN.
 ///
 /// The surface is the C++ one, member for member: construct `PW` from its
-/// identity (pseudopotentials, `ecut_ry`, `k_mesh`, `xc`), set the knob
+/// identity (pseudopotentials, `ecut_ry`, `k_mesh`, `xc`, `dispersion`), set the knob
 /// members (there is no `PWConfig` bag and no factory), `build(frame)` once,
 /// then ask for what you need at a geometry —
 ///
@@ -43,6 +43,8 @@
 
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -53,6 +55,7 @@
 
 #include <array>
 #include <cstddef>
+#include <map>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -62,6 +65,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/planewave/bands_dos.h"
 #include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
@@ -215,6 +219,15 @@ VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
         std::span<const double>(stress.data(), stress.size()));
 }
 
+template <class Spectrum>
+auto compute_spectrum(const Spectrum& self, const ATV::cpu::pw::PW& method,
+                      nb::object frame) {
+    auto ref = borrow_molpy_frame(frame);
+    auto work = periodic_frame(*ref);
+    nb::gil_scoped_release release;
+    return self.compute(method, work);
+}
+
 } // namespace
 #endif // ATV_HAS_PW
 
@@ -340,6 +353,39 @@ void bind_pw(nb::module_& m) {
         m, "UpfPseudopotential")
         .def(nb::init<const std::string&>(), nb::arg("path"));
 
+    using ATV::pw::D2;
+    using Elements = std::map<int, std::pair<double, double>>;
+    nb::class_<D2>(
+        m, "D2",
+        "Periodic Grimme D2. Pass as PW(dispersion=...). PW validates the "
+        "scale, cutoff and overrides at construction.")
+        .def(
+            "__init__",
+            [](D2* self, double scale, double cutoff_bohr,
+               const Elements& elements) {
+                D2 model{scale, cutoff_bohr, {}};
+                for (const auto& [z, pair] : elements)
+                    model.elements.try_emplace(z, pair.first, pair.second);
+                new (self) D2(std::move(model));
+            },
+            nb::kw_only(), nb::arg("scale") = ATV::pw::kD2PbeScale,
+            nb::arg("cutoff_bohr") = ATV::pw::kD2QeCutoffBohr,
+            nb::arg("elements") = Elements{})
+        .def_ro("scale", &D2::scale, "Dimensionless s6 (default for PBE).")
+        .def_ro("cutoff_bohr", &D2::cutoff_bohr,
+                "Inclusive image cutoff [Bohr].")
+        .def_prop_ro(
+            "elements",
+            [](const D2& model) {
+                Elements pairs;
+                for (const auto& [z, element] : model.elements)
+                    pairs.emplace(
+                        z, std::pair{element.c6_ry_bohr6, element.radius_bohr});
+                return pairs;
+            },
+            "Copy of overrides keyed by atomic number (1..86), each a pair "
+            "(C6 [Ry Bohr^6], radius [Bohr]). Zero C6 disables that element.");
+
     nb::class_<PW>(
         m, "PW",
         "Plane-wave density-functional theory (DFT) for a periodic cell: the "
@@ -357,16 +403,25 @@ void bind_pw(nb::module_& m) {
                std::vector<std::shared_ptr<const NormConservingPotential>>
                    potentials,
                double ecut_ry, int k_mesh, const std::string& xc,
-               bool qe_pw92) {
+               const D2* dispersion, bool qe_pw92) {
                 new (self) PW(std::move(potentials), ecut_ry, k_mesh,
-                              xc_from_name(xc, XCScope::CpuPw), {}, qe_pw92);
+                              xc_from_name(xc, XCScope::CpuPw),
+                              dispersion ? ATV::pw::Dispersion{*dispersion}
+                                         : ATV::pw::Dispersion{},
+                              qe_pw92);
             },
             nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
-            nb::arg("qe_pw92") = false,
+            nb::arg("dispersion") = nb::none(), nb::arg("qe_pw92") = false,
             "Construct with one immutable NC potential per element, cutoff "
-            "[Ry] and k mesh. For Slater exchange, select xc='PZ81' "
+            "[Ry] and k mesh. Pass dispersion=D2(...) for periodic Grimme D2 "
+            "or leave it None to omit dispersion. For Slater exchange, select "
+            "xc='PZ81' "
             "for Perdew-Zunger correlation or xc='LSDA' for VWN5.")
+        .def_prop_ro(
+            "dispersion",
+            [](const PW& pw) { return std::get_if<D2>(&pw.dispersion); },
+            "Periodic D2 model or None.")
         .def_prop_ro(
             "potentials", [](const PW& pw) { return pw.potentials; },
             "The immutable NC potentials shared by this method.")
@@ -528,6 +583,73 @@ void bind_pw(nb::module_& m) {
             "Before the first solve this is a default PWResult (energy 0, "
             "converged "
             "False, iterations 0).");
+
+    using ATV::cpu::pw::BandsResult;
+    nb::class_<BandsResult>(m, "BandsResult",
+                            "Path eigenvalues [Ry] indexed by k point and "
+                            "band, with SCF chemical potential.")
+        .def_ro("kfrac", &BandsResult::kfrac)
+        .def_ro("eigenvalues_ry", &BandsResult::eigenvalues_ry)
+        .def_ro("eigenvalues_beta_ry", &BandsResult::eigenvalues_beta_ry)
+        .def_ro("nspin", &BandsResult::nspin)
+        .def_ro("magnetization", &BandsResult::magnetization)
+        .def_ro("e_vbm_ry", &BandsResult::e_vbm_ry)
+        .def_ro("e_cbm_ry", &BandsResult::e_cbm_ry)
+        .def_ro("gap_ry", &BandsResult::gap_ry)
+        .def_ro("vbm_k", &BandsResult::vbm_k)
+        .def_ro("cbm_k", &BandsResult::cbm_k)
+        .def_ro("vbm_band", &BandsResult::vbm_band)
+        .def_ro("cbm_band", &BandsResult::cbm_band)
+        .def_ro("vbm_spin", &BandsResult::vbm_spin)
+        .def_ro("cbm_spin", &BandsResult::cbm_spin)
+        .def_ro("scf_converged", &BandsResult::scf_converged)
+        .def_ro("energy_ry", &BandsResult::energy_ry)
+        .def_ro("e_fermi_ry", &BandsResult::e_fermi_ry);
+
+    using ATV::cpu::pw::DosResult;
+    nb::class_<DosResult>(
+        m, "DosResult",
+        "Gaussian DOS [states/Ry/cell] and mesh chemical potential [Ry].")
+        .def_ro("energy_ry", &DosResult::energy_ry)
+        .def_ro("dos", &DosResult::dos)
+        .def_ro("dos_alpha", &DosResult::dos_alpha)
+        .def_ro("dos_beta", &DosResult::dos_beta)
+        .def_ro("nspin", &DosResult::nspin)
+        .def_ro("magnetization", &DosResult::magnetization)
+        .def_ro("n_elec_to_vbm", &DosResult::n_elec_to_vbm)
+        .def_ro("e_vbm_ry", &DosResult::e_vbm_ry)
+        .def_ro("e_cbm_ry", &DosResult::e_cbm_ry)
+        .def_ro("gap_ry", &DosResult::gap_ry)
+        .def_ro("e_fermi_ry", &DosResult::e_fermi_ry)
+        .def_ro("scf_converged", &DosResult::scf_converged)
+        .def_ro("scf_energy_ry", &DosResult::scf_energy_ry);
+
+    using ATV::cpu::pw::Bands;
+    nb::class_<Bands>(m, "Bands",
+                      "Band structure on fractional reciprocal coordinates.")
+        .def(nb::init<>())
+        .def_rw("n_bands", &Bands::n_bands)
+        .def_rw("kfrac", &Bands::kfrac)
+        .def("set_diamond_path", &Bands::set_diamond_path, nb::arg("n_seg") = 4,
+             "Set the diamond path with shared segment endpoints.")
+        .def("compute", compute_spectrum<Bands>, nb::arg("method"),
+             nb::arg("frame"),
+             "Run SCF and compute the BandsResult on its frozen potential.");
+
+    using ATV::cpu::pw::Dos;
+    nb::class_<Dos>(m, "Dos",
+                    "Gaussian density of states with width and window in Ry.")
+        .def(nb::init<>())
+        .def_rw("k_mesh", &Dos::k_mesh)
+        .def_rw("n_bands", &Dos::n_bands)
+        .def_rw("sigma_ry", &Dos::sigma_ry,
+                "Finite, positive Gaussian width [Ry].")
+        .def_rw("n_bins", &Dos::n_bins)
+        .def_rw("e_min_ry", &Dos::e_min_ry)
+        .def_rw("e_max_ry", &Dos::e_max_ry)
+        .def("compute", compute_spectrum<Dos>, nb::arg("method"),
+             nb::arg("frame"),
+             "Run SCF and compute the DosResult on its frozen potential.");
 
     using ATV::cpu::pw::DfptPhonon;
     using ATV::cpu::pw::DfptPhononResult;

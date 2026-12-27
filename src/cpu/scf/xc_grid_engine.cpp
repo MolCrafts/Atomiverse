@@ -11,10 +11,9 @@
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/xc_density.h"
+#include "internal/energy_sum.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV {
 namespace cpu {
@@ -22,22 +21,6 @@ namespace scf {
 
 namespace {
 using linalg::internal::gemm;
-
-int thread_count() {
-#ifdef _OPENMP
-    return omp_get_max_threads();
-#else
-    return 1;
-#endif
-}
-
-int thread_index() {
-#ifdef _OPENMP
-    return omp_get_thread_num();
-#else
-    return 0;
-#endif
-}
 
 /// Per-thread block scratch, grown on demand and reused across blocks.
 struct Scratch {
@@ -67,16 +50,12 @@ void XCGridBasis::build(const MolecularGrid& grid,
     gga = is_gga;
     const int nblk = (G + kBlockSize - 1) / kBlockSize;
     blocks.assign(static_cast<std::size_t>(nblk), Block{});
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
         // Full-width staging of one block, then compaction to the AOs whose
         // value or gradient exceeds the cutoff anywhere on the block.
         std::vector<double> v, gx, gy, gz;
-#ifdef _OPENMP
 #pragma omp for schedule(dynamic)
-#endif
         for (int b = 0; b < nblk; ++b) {
             Block& blk = blocks[static_cast<std::size_t>(b)];
             blk.g0 = b * kBlockSize;
@@ -160,26 +139,23 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
     const int nspin = restricted ? 1 : 2;
     const xt::xtensor<double, 2>* P[2] = {&P_alpha, &P_beta};
 
-    const int nt = thread_count();
+    const int nt = omp_get_max_threads();
     std::vector<std::vector<double>> Vt[2];
     for (int s = 0; s < nspin; ++s)
         Vt[s].assign(static_cast<std::size_t>(nt), {});
     std::vector<double> e_t(nt, 0.0), na_t(nt, 0.0), nb_t(nt, 0.0);
     const int nblk = static_cast<int>(aog.blocks.size());
 
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
-        const int tid = thread_index();
+        const int tid = omp_get_thread_num();
         for (int s = 0; s < nspin; ++s)
             Vt[s][tid].assign(Ns * Ns, 0.0);
         Scratch w;
-#ifdef _OPENMP
+        internal::EnergySum restricted_energy;
         // Static block ownership + fixed-order thread reduction: deterministic
         // for a given thread count.
 #pragma omp for schedule(static)
-#endif
         for (int b = 0; b < nblk; ++b) {
             const auto& blk = aog.blocks[static_cast<std::size_t>(b)];
             const int m = static_cast<int>(blk.ao.size());
@@ -265,8 +241,12 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
             }
             functional.evaluate(batch, ATV::electronic::XcOrder::First, out);
 
+            if (restricted)
+                restricted_energy.add_products(wt, w.f.data(), n);
+            else
+                for (int g = 0; g < ng; ++g)
+                    e_t[tid] += wt[g] * w.f[g];
             for (int g = 0; g < ng; ++g) {
-                e_t[tid] += wt[g] * w.f[g];
                 na_t[tid] += wt[g] * ra[g];
                 nb_t[tid] += wt[g] * rb[g];
             }
@@ -322,17 +302,25 @@ evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& grid,
                             + w.V[j + static_cast<std::size_t>(i) * m];
             }
         }
+        if (restricted)
+            e_t[tid] = restricted_energy.value();
     }
 
     XCGridResult result;
+    internal::EnergySum energy;
     result.E_xc = 0.0;
     result.n_alpha_integrated = 0.0;
     result.n_beta_integrated = 0.0;
     for (int t = 0; t < nt; ++t) {
-        result.E_xc += e_t[t];
+        if (restricted)
+            energy.add(e_t[t]);
+        else
+            result.E_xc += e_t[t];
         result.n_alpha_integrated += na_t[t];
         result.n_beta_integrated += nb_t[t];
     }
+    if (restricted)
+        result.E_xc = energy.value();
     for (int s = 0; s < nspin; ++s) {
         xt::xtensor<double, 2> V = xt::zeros<double>({Ns, Ns});
         for (int t = 0; t < nt; ++t)

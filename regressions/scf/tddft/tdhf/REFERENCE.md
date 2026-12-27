@@ -148,3 +148,23 @@ trimer. To reproduce the separate CPU ZnH₂ convergence check, run
 `verify_tdhf --znh2` and pass `--znh2` to the checker as well. The CPU
 RHF gradient failed to reach 1e-13 for this basis even after 1,200
 iterations. The ZnH₂ evidence here is against PySCF only.
+
+## Python replay
+
+With an HF-enabled Python installation, run from the repository root in Bash.
+
+```bash
+set -o pipefail
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+d=regressions/scf/tddft/tdhf
+python "$d/tdhf.py" --prefix
+ATV_LOG_LEVEL=debug python -u "$d/tdhf.py" 2>&1 | python "$d/check.py"
+```
+
+The replay uses Cartesian RHF with energy tolerance 1e-12 Ha, gradient
+tolerance 1e-13 and at most 200 iterations. The separate three-root
+formaldehyde run compares both channels against the complete PySCF pins
+(1e-4 eV) and the eight-root request (1e-9 eV). Keeping it separate preserves
+the diagnostic order of the C++ replay. The second command checks the same
+spectra, moments, strengths, metrics and residuals as the native replay.
+It also checks the CIS energy ordering and rejects the stretched H₂ triplet.
