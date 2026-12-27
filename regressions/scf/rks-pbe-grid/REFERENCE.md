@@ -20,3 +20,14 @@ without small-density removal. PySCF integrates the potential in
 the motion of grid points and changes in normalized partition weights.
 The adapter negates the nuclear gradient once. Compare with the public
 `RKS.forces(frame)` result after converting eV/Å to Ha/Bohr.
+
+The CUDA contraction uses the same restricted density P and AO matrix A.
+For each point, ρ = A·(AP) and ∂dρ = 2 Ad·(AP). With flux q returned by
+the PBE point evaluator, symmetrizing Aᵀ w (vρ A + 2 Σd qd Ad) gives Vxc.
+The force differentiates both factors using Ad P and the AO Hessian.
+Each AO contribution moves its center and grid parent in opposite
+directions. For raw Becke products Q, the partition derivative uses
+d log wparent = d log Qparent − Σa (Qa / Σb Qb) d log Qa.
+These contractions cost O(points × (AOs² + atoms²)) alongside the dense
+O(AOs⁴) Coulomb derivative. The overlap term uses W = P F P / 2 with the
+physical Fock at the accepted spin-summed density.

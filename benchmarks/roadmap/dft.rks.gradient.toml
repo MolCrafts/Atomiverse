@@ -35,7 +35,7 @@ cpu_rows = [
     "rks.camb3lyp.def2svp.forces",
     "rks.wb97m.def2tzvppd.forces",
 ]
-cuda_rows = []
+cuda_rows = ["rks.pbe.sto3g.forces"]
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "Gaussian CUDA KS has no device method. PW/GPW evidence cannot substitute for molecular KS; measured results determine CPU acceptance."
+cuda = "implemented"
+reason = "CUDA covers PBE with Cartesian STO-3G and full moving-grid response."

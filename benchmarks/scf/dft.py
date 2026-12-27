@@ -133,6 +133,9 @@ def row(
             )
         )
     cuda_lsda = (method, xc, basis, task) == ("RKS", "LSDA", "STO-3G", "energy")
+    cuda_available = cuda_lsda or (
+        (method, xc, basis) == ("RKS", "PBE", "STO-3G") and task in {"energy", "forces"}
+    )
     if cuda_lsda:
         checks.extend(
             Check(
@@ -175,8 +178,8 @@ def row(
                 engine="atomiverse",
                 backend="cuda",
                 role="atv",
-                available=cuda_lsda,
-                unavailable_reason=None if cuda_lsda else (
+                available=cuda_available,
+                unavailable_reason=None if cuda_available else (
                     f"Gaussian CUDA {method} {xc}/{basis} {task} is not implemented"
                 ),
                 entrypoint="benchmarks.scf.dft:atv_adapter",

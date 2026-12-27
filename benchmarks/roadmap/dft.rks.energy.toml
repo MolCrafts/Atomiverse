@@ -42,8 +42,9 @@ cpu_rows = [
     "rks.wb97m.def2tzvppd.energy",
 ]
 cuda_rows = [
+    "rks.pbe.sto3g.energy",
     "rks.lsda.sto3g.energy",
 ]
 cpu = "implemented"
 cuda = "implemented"
-reason = "CUDA covers the water LSDA/STO-3G energy and grid diagnostics only."
+reason = "CUDA covers STO-3G LSDA and PBE energies and LSDA grid diagnostics."

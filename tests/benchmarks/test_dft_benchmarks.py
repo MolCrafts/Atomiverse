@@ -44,7 +44,9 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         assert item.model["pyscf_xc"] == PYSCF_XC[item.model["xc"]]
         assert item.checks[0].atol == 1e-8
         cuda = next(p for p in item.participants if p.backend == "cuda")
-        assert cuda.available == (item.id == "rks.lsda.sto3g.energy")
+        assert cuda.available == (
+            item.id in {"rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbe.sto3g.forces"}
+        )
         if item.id == "rks.lsda.sto3g.energy":
             assert {c.observable: c.atol for c in item.checks} == {
                 "energy_hartree": 1e-8,
@@ -78,7 +80,7 @@ def test_wb97m_excludes_nonlocal_correlation_and_dispersion(spec, charge):
 
 
 def test_gaussian_cuda_ks_cannot_fall_back_before_importing_native_runtime(monkeypatch):
-    item = next(item for item in RKS.rows if item.id == "rks.pbe.sto3g.energy")
+    item = next(item for item in RKS.rows if item.id == "rks.pbesol.sto3g.energy")
     cuda = next(p for p in item.participants if p.backend == "cuda")
     assert not cuda.available and not cuda.required
     monkeypatch.setattr(
