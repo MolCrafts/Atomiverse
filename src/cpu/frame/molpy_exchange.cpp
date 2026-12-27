@@ -123,14 +123,15 @@ bool copy_identity(const molrs::FrameRef& src, const char* key,
         throw std::runtime_error("cpu::from_molpy: field 'atoms."
                                  + std::string(key)
                                  + "' has the wrong dtype or row count");
+    const auto* input = values.data();
     int* out = destination.data();
     for (int i = 0; i < n; ++i) {
-        if (values[i] > max)
+        if (input[i] > max)
             throw std::runtime_error(
                 "cpu::from_molpy: atoms." + std::string(key) + " row "
-                + std::to_string(i) + " is " + std::to_string(values[i])
+                + std::to_string(i) + " is " + std::to_string(input[i])
                 + ", above the largest allowed value " + std::to_string(max));
-        out[i] = static_cast<int>(values[i]);
+        out[i] = static_cast<int>(input[i]);
     }
     return true;
 }
@@ -145,9 +146,7 @@ void copy_optional_f64(const molrs::FrameRef& src, const char* key,
         throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
                                  + std::string(key)
                                  + "' has the wrong dtype or row count");
-    T* out = destination.data();
-    for (int i = 0; i < n; ++i)
-        out[i] = static_cast<T>(values[i]);
+    std::copy_n(values.data(), n, destination.data());
 }
 
 int checked_int(std::uint64_t value, std::string_view field) {
@@ -224,14 +223,11 @@ Frame internal::materialize(const molrs::FrameRef& src,
             "cpu::from_molpy: required atom columns have inconsistent rows");
 
     Frame frame(n);
-    StorageReal* px = frame.span(kAtom_x).data();
-    StorageReal* py = frame.span(kAtom_y).data();
-    StorageReal* pz = frame.span(kAtom_z).data();
-    for (int i = 0; i < n; ++i) {
-        px[i] = static_cast<StorageReal>(x[i]);
-        py[i] = static_cast<StorageReal>(y[i]);
-        pz[i] = static_cast<StorageReal>(z[i]);
-    }
+    // rust::Vec indexing crosses the bridge to resolve data() on every
+    // access. Borrow each validated column once while its owner is alive.
+    std::copy_n(x.data(), n, frame.span(kAtom_x).data());
+    std::copy_n(y.data(), n, frame.span(kAtom_y).data());
+    std::copy_n(z.data(), n, frame.span(kAtom_z).data());
 
     // The two identity columns are optional here and travel only when the
     // source carries them: a coarse-grained frame has types and no species,
@@ -264,9 +260,7 @@ Frame internal::materialize(const molrs::FrameRef& src,
             throw std::runtime_error(
                 "cpu::from_molpy: optional field 'atoms.tag' has the wrong "
                 "dtype or row count");
-        TagInt* destination = frame.span(kAtom_tag).data();
-        for (int i = 0; i < n; ++i)
-            destination[i] = static_cast<TagInt>(tags[i]);
+        std::copy_n(tags.data(), n, frame.span(kAtom_tag).data());
     }
 
     // molpy stores ix/iy/iz as i32 (`DType::Int`, core/schema `IX`), the
@@ -284,8 +278,9 @@ Frame internal::materialize(const molrs::FrameRef& src,
             throw std::runtime_error("cpu::from_molpy: optional field 'atoms."
                                      + std::string(axes[d])
                                      + "' has the wrong dtype or row count");
+        const auto* input = values.data();
         for (int i = 0; i < n; ++i)
-            image(i, d) = values[i];
+            image(i, d) = input[i];
     }
 
     frame.clear_tag_index();
@@ -302,6 +297,7 @@ Frame internal::materialize(const molrs::FrameRef& src,
         const auto partners =
             endpoint_rows(src, "bonds", "atomj", nb, tags.size());
         const auto kind = topology_column(src, "bonds", "type_id", nb);
+        const auto* types = kind.data();
 
         // molpy already supplies owner rows. Size the fresh Frame once, then
         // append in input order without resolving tags or columns per bond.
@@ -313,11 +309,13 @@ Frame internal::materialize(const molrs::FrameRef& src,
         auto counts = frame.span(kAtom_num_bond);
         auto partner = frame.span(kAtom_bond_atom);
         auto type = frame.span(kAtom_bond_type);
+        const auto* owner_rows = owners.data();
+        const auto* partner_rows = partners.data();
         for (int k = 0; k < nb; ++k) {
-            const auto row = owners[k];
+            const auto row = owner_rows[k];
             const int slot = counts[row]++;
-            partner(row, slot) = tags[partners[k]];
-            type(row, slot) = checked_int(kind[k], "topology type_id");
+            partner(row, slot) = tags[partner_rows[k]];
+            type(row, slot) = checked_int(types[k], "topology type_id");
         }
     }
     const int na = topology_rows(src, "angles");
@@ -326,9 +324,10 @@ Frame internal::materialize(const molrs::FrameRef& src,
         auto atomj = endpoint_tags(src, "angles", "atomj", na, tags);
         auto atomk = endpoint_tags(src, "angles", "atomk", na, tags);
         auto kind = topology_column(src, "angles", "type_id", na);
+        const auto* types = kind.data();
         for (int k = 0; k < na; ++k)
             frame.add_angle(atomi[k], atomj[k], atomk[k],
-                            checked_int(kind[k], "topology type_id"));
+                            checked_int(types[k], "topology type_id"));
     }
     const int nd = topology_rows(src, "dihedrals");
     if (nd > 0) {
@@ -337,9 +336,10 @@ Frame internal::materialize(const molrs::FrameRef& src,
         auto atomk = endpoint_tags(src, "dihedrals", "atomk", nd, tags);
         auto atoml = endpoint_tags(src, "dihedrals", "atoml", nd, tags);
         auto kind = topology_column(src, "dihedrals", "type_id", nd);
+        const auto* types = kind.data();
         for (int k = 0; k < nd; ++k)
             frame.add_dihedral(atomi[k], atomj[k], atomk[k], atoml[k],
-                               checked_int(kind[k], "topology type_id"));
+                               checked_int(types[k], "topology type_id"));
     }
     const int ni = topology_rows(src, "impropers");
     if (ni > 0) {
@@ -348,9 +348,10 @@ Frame internal::materialize(const molrs::FrameRef& src,
         auto atomk = endpoint_tags(src, "impropers", "atomk", ni, tags);
         auto atoml = endpoint_tags(src, "impropers", "atoml", ni, tags);
         auto kind = topology_column(src, "impropers", "type_id", ni);
+        const auto* types = kind.data();
         for (int k = 0; k < ni; ++k)
             frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k],
-                               checked_int(kind[k], "topology type_id"));
+                               checked_int(types[k], "topology type_id"));
     }
     frame.build_special_list();
 
