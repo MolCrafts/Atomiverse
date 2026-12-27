@@ -50,6 +50,11 @@ def check(pin, row):
 
     expected = 2 * sum(binary_entropy(x / 2) for x in pin["occupations"])
     bound = 2 * len(occ) * binary_entropy(0.5e-5)
+    if pin["uhf"]:
+        pairs = (ne - pin["uhf"]) // 2
+        if occ != [2] * pairs + [1] * pin["uhf"] + [0] * (len(occ) - pairs - pin["uhf"]):
+            raise ValueError("incorrect integer filling")
+        expected = bound = 0
     gate("entropy", entropy, expected, bound)
     kt = 8.617333262145179e-5 * pin["temperature_K"]
     gate("U=A+TS", internal, a + kt * entropy, 1e-10)
