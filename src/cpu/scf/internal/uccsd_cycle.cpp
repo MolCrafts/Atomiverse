@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
+#include <cblas.h>
 #include <cmath>
 #include <numeric>
 #include <xtensor-blas/xlinalg.hpp>
@@ -366,15 +367,15 @@ void UccsdCycle::update() {
                     right(m, e, j, b) = s;
                 }
     const int oo = no * no, vv = nv * nv, ov = no * nv;
-    using namespace cxxblas;
-    gemm<int>(RowMajor, NoTrans, Trans, oo, oo, vv, 0.25, oovv.data(), vv,
-              tau.data(), vv, 1., Wmnij.data(), oo);
-    gemm<int>(RowMajor, Trans, NoTrans, vv, vv, oo, 0.25, tau.data(), vv,
-              oovv.data(), vv, 1., Wabef.data(), vv);
-    gemm<int>(RowMajor, Trans, NoTrans, oo, vv, oo, 0.5, Wmnij.data(), oo,
-              tau.data(), vv, 0., ladder.data(), vv);
-    gemm<int>(RowMajor, NoTrans, Trans, oo, vv, vv, 0.5, tau.data(), vv,
-              Wabef.data(), vv, 1., ladder.data(), vv);
+    // Call BLAS directly: the generic cxxblas path decomposes GEMM into GEMVs.
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, 0.25,
+                oovv.data(), vv, tau.data(), vv, 1., Wmnij.data(), oo);
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, vv, vv, oo, 0.25,
+                tau.data(), vv, oovv.data(), vv, 1., Wabef.data(), vv);
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, oo, vv, oo, 0.5,
+                Wmnij.data(), oo, tau.data(), vv, 0., ladder.data(), vv);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, vv, vv, 0.5,
+                tau.data(), vv, Wabef.data(), vv, 1., ladder.data(), vv);
     // W[me,jb] -= <mn||ef> (t2[jn,fb]/2 + t1[jf] t1[nb]).
     for (int j = 0; j < no; ++j)
         for (int b = 0; b < nv; ++b)
@@ -382,15 +383,15 @@ void UccsdCycle::update() {
                 for (int f = 0; f < nv; ++f)
                     left(j, b, n, f) =
                         0.5 * t2(j, n, f, b) + t1(j, f) * t1(n, b);
-    gemm<int>(RowMajor, NoTrans, Trans, ov, ov, ov, -1., interaction.data(), ov,
-              left.data(), ov, 1., right.data(), ov);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, -1.,
+                interaction.data(), ov, left.data(), ov, 1., right.data(), ov);
     for (int i = 0; i < no; ++i)
         for (int a = 0; a < nv; ++a)
             for (int m = 0; m < no; ++m)
                 for (int e = 0; e < nv; ++e)
                     left(i, a, m, e) = t2(i, m, a, e);
-    gemm<int>(RowMajor, NoTrans, NoTrans, ov, ov, ov, 1., left.data(), ov,
-              right.data(), ov, 0., ring.data(), ov);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1.,
+                left.data(), ov, right.data(), ov, 0., ring.data(), ov);
     for (int i = 0; i < no; ++i)
         for (int a = 0; a < nv; ++a)
             for (int m = 0; m < no; ++m)
@@ -398,8 +399,8 @@ void UccsdCycle::update() {
                     left(i, a, m, e) = t1(i, e) * t1(m, a);
                     right(i, a, m, e) = ovov(i, e, m, a);
                 }
-    gemm<int>(RowMajor, NoTrans, NoTrans, ov, ov, ov, 1., left.data(), ov,
-              right.data(), ov, 1., ring.data(), ov);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1.,
+                left.data(), ov, right.data(), ov, 1., ring.data(), ov);
     for (int a = 0; a < nv; ++a)
         Fvv(a, a) -= eps_so[static_cast<std::size_t>(no + a)];
     for (int i = 0; i < no; ++i)
