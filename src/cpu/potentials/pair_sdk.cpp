@@ -18,7 +18,7 @@ PairSDK::PairSDK(double epsilon, double sigma, double cutoff, bool shift,
 PairSDK::PairSDK(
     const std::map<std::pair<int, int>, std::vector<double>>& coeffs,
     double cutoff, bool shift, std::array<double, 3> special)
-    : PairPotential(0), weights_(special) {
+    : weights_(special) {
     if (!(cutoff > 0 && std::isfinite(cutoff)) || coeffs.empty())
         throw std::invalid_argument(
             "lj/spica requires a positive finite cutoff and coefficients");
@@ -77,7 +77,7 @@ void PairSDK::build(const BuildContext& ctx) {
     special_.build(ctx.frame, weights_[0], weights_[1], weights_[2]);
 }
 
-void PairSDK::compute(const LaunchContext& ctx) {
+void PairSDK::launch(const LaunchContext& ctx) {
     const auto& f = ctx.frame;
     const int* types = nullptr;
     if (width_) {
