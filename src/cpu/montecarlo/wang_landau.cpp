@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <random>
 #include <stdexcept>
 
@@ -54,6 +55,11 @@ int WangLandau::bin_(double energy) const {
     // Interpolate from the endpoints so a rounded width cannot shift an edge.
     const auto edge = [&](int k) {
         const int bins = last + 1;
+        // Equal weights cancel before multiplication. Scaling both endpoints
+        // first can lose the midpoint even in extended precision.
+        if (k == bins - k)
+            return std::midpoint(static_cast<long double>(lower_),
+                                 static_cast<long double>(upper_));
         return ((bins - k) * static_cast<long double>(lower_)
                 + k * static_cast<long double>(upper_))
                / bins;

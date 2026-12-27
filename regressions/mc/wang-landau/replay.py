@@ -47,6 +47,13 @@ def check_state(mc, frame, sites, attempts, accepts, occupied):
 
 
 def deterministic():
+    # The analytic initial energy is exactly the midpoint in each window.
+    for bins, radius in ((22, 25), (44, 25), (8198, 5 * 2**50)):
+        mc, frame = chain(42)
+        mc.set_wang_landau(1 - radius, 1 + radius, bins)
+        mc.run(frame, 0)
+        assert mc.current_energy() == 1 and mc.wang_landau_current_bin == bins // 2
+
     sites = PIN["sites"]
     swapped = [sites[1], sites[0], sites[2]]
     mc, frame = chain(42, window=PIN["excluded"][::2], pairs=[(1, 2)])
