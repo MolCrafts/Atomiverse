@@ -592,7 +592,7 @@ class TestPwResultFields:
         )
         return result
 
-    if hasattr(_cpp, "CudaPW"):
+    if _HAS_PW and hasattr(_cpp, "CudaPW"):
         @pytest.mark.parametrize(("spin", "filling", "multiplicity"), [
             (False, "fermi_dirac", 1), (True, "none", 3), (True, "fermi_dirac", 3),
         ])
