@@ -1112,11 +1112,65 @@ def test_selected_ci_rejects_invalid_controls(option):
         scf.SelectedCI(scf.RHF(basis="STO-3G"), **option)
 
 
-def test_selected_ci_owns_reference_and_returns_independent_arrays():
+@pytest.fixture(params=[("SelectedCI", "RHF")] + (
+    [("SelectedCI", "CudaRHF"), ("CudaSelectedCI", "CudaRHF")]
+    if hasattr(scf, "CudaSelectedCI") else []
+))
+def selected_ci_classes(request):
     import atomiverse as av
 
-    method = av.SelectedCI(scf.RHF(basis="STO-3G", tol=1e-12), select_cutoff=0,
-                           ci_coeff_cutoff=0, max_strings=2)
+    method, reference = request.param
+    return getattr(av, method), getattr(scf, reference)
+
+
+def test_selected_ci_controls_are_read_only(selected_ci_classes):
+    method, reference = selected_ci_classes
+    controls = dict(select_cutoff=0.002, ci_coeff_cutoff=1e-5, tol=1e-10,
+                    start_tol=1e-3, tol_decay_rate=0.4, level_shift=0.002,
+                    max_space=32, max_cycle=80, max_strings=16)
+    ref = reference("STO-3G")
+    ci = method(ref, **controls)
+    if reference is not scf.RHF:
+        assert isinstance(ci, scf.CudaSelectedCI)
+        with pytest.raises(ValueError, match="SelectedCI"):
+            method(ref, max_space=33)
+    for key, value in controls.items():
+        assert getattr(ci, key) == value
+        with pytest.raises(AttributeError):
+            setattr(ci, key, value)
+    with pytest.raises(TypeError):
+        method(ref, 0.01)
+    with pytest.raises(TypeError):
+        method(scf.UHF("STO-3G", n_alpha=1, n_beta=1))
+
+
+@pytest.mark.skipif(not hasattr(scf, "CudaSelectedCI"), reason="requires CUDA selected CI")
+def test_cuda_selected_ci_requires_cuda_rhf():
+    with pytest.raises(TypeError):
+        scf.CudaSelectedCI(scf.RHF("STO-3G"))
+    with pytest.raises(TypeError):
+        scf.CudaSelectedCI(scf.CudaUHF("STO-3G", n_alpha=1, n_beta=1))
+
+
+@pytest.mark.parametrize("stage", ["RHF", "Davidson"])
+def test_selected_ci_failure_preserves_frame(selected_ci_classes, stage):
+    method, reference = selected_ci_classes
+    frame = h2_frame()
+    ref = reference("STO-3G", max_iter=1 if stage == "RHF" else 100)
+    ci = method(ref, select_cutoff=0, ci_coeff_cutoff=0,
+                max_cycle=1 if stage == "Davidson" else 100)
+    error = ValueError if stage == "RHF" and reference is scf.RHF else RuntimeError
+    with pytest.raises(error, match="converge" if stage == "RHF" else "Davidson"):
+        ci.run(frame)
+    assert frame.meta["energy"] == -314.15
+
+
+def test_selected_ci_owns_reference_and_returns_independent_arrays(selected_ci_classes):
+    import atomiverse as av
+
+    constructor, reference = selected_ci_classes
+    method = constructor(reference(basis="STO-3G", tol=1e-12), select_cutoff=0,
+                         ci_coeff_cutoff=0, max_strings=2)
     gc.collect()
     frame = h2_frame()
     result = method.run(frame)
@@ -1124,7 +1178,14 @@ def test_selected_ci_owns_reference_and_returns_independent_arrays():
     assert result.converged and result.residual <= 1e-6
     assert result.matvecs > 0 and result.workspace_bytes > 0
     assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-10)
+    for key, value in (("fx", 0.125), ("fy", -0.25), ("fz", 0.5)):
+        np.testing.assert_array_equal(np.asarray(frame["atoms"][key]), np.full(2, value))
+    assert method.run(h2_frame(0.90)).e_tot != pytest.approx(result.e_tot)
     alpha, beta, c = result.alpha, result.beta, result.coefficients
+    result.alpha[:] = 0
+    result.beta[:] = 0
+    np.testing.assert_array_equal(result.alpha, alpha)
+    np.testing.assert_array_equal(result.beta, beta)
     result.coefficients[:] = 0
     assert np.linalg.norm(result.coefficients) == pytest.approx(1, abs=1e-12)
     del result, method
@@ -1136,11 +1197,12 @@ def test_selected_ci_owns_reference_and_returns_independent_arrays():
     assert np.linalg.norm(c) == pytest.approx(1, abs=1e-12)
 
 
-def test_selected_ci_pruning_and_correlation_in_real_units():
-    rhf = scf.RHF(basis="STO-3G", tol=1e-12)
+def test_selected_ci_pruning_and_correlation_in_real_units(selected_ci_classes):
+    method, reference = selected_ci_classes
+    rhf = reference(basis="STO-3G", tol=1e-12)
     frame = h2_frame()
     frame.meta["units_style"] = "real"
-    result = scf.SelectedCI(rhf, select_cutoff=0.1, ci_coeff_cutoff=0.01).run(frame)
+    result = method(rhf, select_cutoff=0.1, ci_coeff_cutoff=0.01).run(frame)
     assert result.coefficients.shape == (1, 1)
     assert result.e_tot - rhf.energy() == pytest.approx(result.e_corr, abs=1e-12)
     assert frame.meta["energy"] == pytest.approx(result.e_tot * 627.5094740631, rel=1e-7)

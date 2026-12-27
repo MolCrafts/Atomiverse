@@ -190,6 +190,7 @@ Constructors
 
 ``SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)``
     Run fresh molecular RHF and one adaptive variational ground state.
+    A CudaRHF reference selects CudaSelectedCI (CUDA 12.4+, max_space <= 32).
     The result holds Hartree energies, sorted spin masks and amplitudes.
 
 ``ADC(rhf)``
