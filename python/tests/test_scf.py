@@ -263,7 +263,11 @@ class TestLowdin:
             ("6-31G", [-0.581565406663, 0.290782703331, 0.290782703331], [0, 0, 0]),
             ("6-31G*", [-0.728401533746, 0.364200766873, 0.364200766873], [0, 0, 0]),
             ("6-31+G*", [-0.840765782204, 0.420382891102, 0.420382891102], [0, 0, 0]),
-            ("STO-3G", [-0.109597147227, 0.109597147227], [1.055914870210, -0.055914870210]),
+            (
+                "STO-3G",
+                [-0.109597147227, 0.109597147227],
+                [1.055914870210, -0.055914870210],
+            ),
         ],
         ids=["water-minimal", "water-split", "water-polarized", "water-diffuse", "OH"],
     )
@@ -322,7 +326,9 @@ class TestLowdin:
         assert solver.converged() and solver.electron_count == 20
         solver.ecp = ""  # Only the next solve should change.
         charge = solver.lowdin_charge(frame)
-        np.testing.assert_allclose(charge, [0.135546962260, -0.135546962260], atol=1e-6, rtol=0)
+        np.testing.assert_allclose(
+            charge, [0.135546962260, -0.135546962260], atol=1e-6, rtol=0
+        )
         assert abs(charge.sum()) <= 1e-10
         assert (solver.lowdin_spin(frame) == 0).all()
         np.testing.assert_array_equal(frame["atoms"]["atomic_number"], [79, 1])
@@ -776,15 +782,23 @@ def test_delta_scf_repeated_neutral_doublet(z, mass, basis, ecp, alpha):
     method.ecp = ecp
     first = method.delta_scf(frame, alpha - 1, alpha)
     assert first.delta_e_ev > 0
-    np.testing.assert_allclose(method.lowdin_charge(frame), first.lowdin_charge, rtol=0, atol=1e-12)
-    np.testing.assert_allclose(method.lowdin_spin(frame), first.lowdin_spin, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(
+        method.lowdin_charge(frame), first.lowdin_charge, rtol=0, atol=1e-12
+    )
+    np.testing.assert_allclose(
+        method.lowdin_spin(frame), first.lowdin_spin, rtol=0, atol=1e-12
+    )
     np.testing.assert_allclose(first.lowdin_charge, [0], rtol=0, atol=1e-12)
     np.testing.assert_allclose(first.lowdin_spin, [1], rtol=0, atol=1e-12)
     repeat = method.delta_scf(frame, alpha - 1, alpha)
     assert repeat.e_ground == pytest.approx(first.e_ground, rel=0, abs=1e-12)
     assert repeat.delta_e_ev == pytest.approx(first.delta_e_ev, rel=0, abs=1e-10)
-    np.testing.assert_allclose(repeat.lowdin_charge, first.lowdin_charge, rtol=0, atol=1e-12)
-    np.testing.assert_allclose(repeat.lowdin_spin, first.lowdin_spin, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(
+        repeat.lowdin_charge, first.lowdin_charge, rtol=0, atol=1e-12
+    )
+    np.testing.assert_allclose(
+        repeat.lowdin_spin, first.lowdin_spin, rtol=0, atol=1e-12
+    )
 
 
 def test_delta_scf_optional_lowdin_and_result_lifetime():
@@ -825,8 +839,10 @@ def test_delta_scf_optional_lowdin_and_result_lifetime():
     plain = method.with_lowdin(False).delta_scf(frame, 4, 5)
     assert plain.lowdin_charge is None and plain.lowdin_spin is None
     # PySCF 2.15.1, regressions/scf/uhf/delta-scf/lowdin.jsonl
-    for result, q, spin in [(first, .09148848491, -.81747774062),
-                            (second, .01226983667, -.57438544207)]:
+    for result, q, spin in [
+        (first, 0.09148848491, -0.81747774062),
+        (second, 0.01226983667, -0.57438544207),
+    ]:
         assert result.lowdin_charge.shape == result.lowdin_spin.shape == (3,)
         assert result.lowdin_charge[0] == pytest.approx(q, abs=1e-7)
         assert result.lowdin_spin[0] == pytest.approx(spin, abs=1e-7)
@@ -867,6 +883,31 @@ class TestEcp:
             method.energy() * _HARTREE_IN_EV, abs=1e-10
         )
 
+    @pytest.mark.parametrize("unrestricted", [False, True])
+    def test_ks_hessian_keeps_valence_count_at_each_displacement(
+        self, unrestricted, capfd
+    ):
+        from atomiverse.scf import Hessian
+
+        frame = _make_frame([37], [85.47], [(0, 0, 0)])
+        method = (
+            UKS("def2-SVP", 4, 4, "LSDA", charge=1, max_iter=200)
+            if unrestricted
+            else RKS("def2-SVP", "LSDA", charge=1, max_iter=200)
+        )
+        method.ecp = "def2-ECP"
+        Hessian(method).run(frame)
+        assert method.electron_count == 8
+        # RKS can silently refill the core and still restore the right count.
+        log = capfd.readouterr()
+        solves = [
+            line
+            for line in (log.out + log.err).splitlines()
+            if "[integrals] start" in line
+        ]
+        assert len(solves) == 8  # Reference, six displacements, restored reference.
+        assert all("electrons=8 charge=1 ecp=def2-ECP " in line for line in solves)
+
     def test_run_rejects_missing_orbital_data(self):
         method = RHF("STO-3G")
         method.ecp = "def2-ECP"
@@ -885,6 +926,7 @@ class TestUKSTDDFT:
     def test_constructor_rejects_restricted_reference(self):
         with pytest.raises(TypeError):
             UKSTDDFT(RKS("STO-3G", "LSDA"))
+
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUCCSD:
@@ -905,7 +947,9 @@ class TestUCCSD:
         del mf
         second = method.run(frame)
         assert second.e_tot == pytest.approx(first.e_tot, abs=1e-10)
-        assert frame.meta["energy"] == pytest.approx(second.e_tot * _HARTREE_IN_EV, abs=1e-9)
+        assert frame.meta["energy"] == pytest.approx(
+            second.e_tot * _HARTREE_IN_EV, abs=1e-9
+        )
 
     @pytest.mark.parametrize("scf_cap, cc_cap", [(1, 100), (100, 1)])
     def test_run_does_not_publish_failed_energy(self, scf_cap, cc_cap):
@@ -920,7 +964,10 @@ class TestUCCSD:
         assert frame.meta["energy"] == 42.0
 
 
-@pytest.mark.skipif(not (_HAS_HF and hasattr(_cpp, "CudaUCCSD")), reason="extension built without CUDA HF")
+@pytest.mark.skipif(
+    not (_HAS_HF and hasattr(_cpp, "CudaUCCSD")),
+    reason="extension built without CUDA HF",
+)
 class TestCudaUCCSD:
     @pytest.mark.parametrize("na, nb", [(9, 7), (5, 4), (5, 5), (1, 1)])
     def test_run_matches_cpu(self, na, nb):
@@ -929,11 +976,15 @@ class TestCudaUCCSD:
         if na == 9:
             frame = _o2_frame()
         elif nb == 4:
-            frame = _make_frame([8, 1], [15.999, 1.008], [(0., 0., 0.), (0., 0., .969660)])
+            frame = _make_frame(
+                [8, 1], [15.999, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 0.969660)]
+            )
         elif na == 5:
             frame = _h2o_pyscf_frame()
         else:
-            frame = _make_frame([1, 1], [1.008, 1.008], [(0., 0., 0.), (0., 0., .74)])
+            frame = _make_frame(
+                [1, 1], [1.008, 1.008], [(0.0, 0.0, 0.0), (0.0, 0.0, 0.74)]
+            )
         cpu = UHF("STO-3G", na, nb, tol=1e-12)
         cpu.init_guess = "minao"
         cpu.conv_tol_grad = 1e-8
@@ -946,7 +997,9 @@ class TestCudaUCCSD:
         assert result.e_corr == pytest.approx(expected.e_corr, rel=1e-9)
         assert result.e_tot == pytest.approx(expected.e_tot, rel=1e-9)
         assert 0 <= method.residual_max <= method.residual_l2 < 1e-10
-        assert frame.meta["energy"] == pytest.approx(result.e_tot * _HARTREE_IN_EV, abs=1e-9)
+        assert frame.meta["energy"] == pytest.approx(
+            result.e_tot * _HARTREE_IN_EV, abs=1e-9
+        )
 
     @pytest.mark.parametrize("scf_cap, cc_cap", [(1, 100), (100, 1)])
     def test_run_preserves_frame_on_failure(self, scf_cap, cc_cap):
@@ -1013,7 +1066,11 @@ class TestTDDFT:
         assert isinstance(result, ExcitedStatesResult)
         assert result.channel == ExcitationChannel.singlet
         assert not result.tda and result.alda
-        e, f, mu = result.energy_ev, result.oscillator_strength, result.transition_dipole_au
+        e, f, mu = (
+            result.energy_ev,
+            result.oscillator_strength,
+            result.transition_dipole_au,
+        )
         del result
         assert e.shape == f.shape == (30,) and mu.shape == (30, 3)
         again = td.run(30)
@@ -1060,11 +1117,17 @@ class TestTDDFT:
         assert isinstance(result, ExcitedStatesResult)
         assert result.channel == ExcitationChannel.singlet
         assert not result.tda and not result.alda
-        e, f, mu = result.energy_ev, result.oscillator_strength, result.transition_dipole_au
+        e, f, mu = (
+            result.energy_ev,
+            result.oscillator_strength,
+            result.transition_dipole_au,
+        )
         del result
         dark = response.run(1, channel=ExcitationChannel.triplet)
         assert dark.channel == ExcitationChannel.triplet
-        assert not dark.oscillator_strength.any() and not dark.transition_dipole_au.any()
+        assert (
+            not dark.oscillator_strength.any() and not dark.transition_dipole_au.any()
+        )
         assert e.shape == f.shape == (1,) and mu.shape == (1, 3)
         assert e[0] > 0 and f[0] > 0
         assert f[0] == pytest.approx(2 * e[0] * (mu[0] @ mu[0]) / (3 * _HARTREE_IN_EV))

@@ -631,9 +631,10 @@ python -m benchmarks.compare.ks_hessian --system water --threads 4
 `hessian_2.14.0.json` transcribes the 14 archived (row, column, eV/Å²)
 triples and reference energy above. The energy must agree within
 1e-6 Ha. `hessian_2.15.1.jsonl` records two independent PySCF runs.
-The archived replay starts each SCF afresh with the default gradient.
-The matched calculation uses `pyscf.tools.finite_diff.kernel` on
-`mf.nuc_grad_method()` with grid response enabled, level 3 and no density
+Both replay modes use `pyscf.tools.finite_diff.kernel` for displacements,
+differencing and symmetrization. The archived mode supplies a gradient
+scanner that starts each SCF afresh with the default gradient. The matched
+calculation uses `mf.nuc_grad_method()` with grid response enabled, level 3 and no density
 pruning. Its scanner reuses the preceding solution. The Python call
 `scf.Hessian(rks).run(frame)` uses MINAO for the reference and
 a fresh MINAO guess at each displacement.

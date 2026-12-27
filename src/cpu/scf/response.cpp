@@ -407,6 +407,7 @@ void require_exact_eri(RI ri) {
 
 template <typename Method>
 void copy_scf_controls(const Method& src, Method& dst) {
+    dst.ecp = src.ecp;
     dst.tol = src.tol;
     dst.max_iter = src.max_iter;
     dst.max_memory_mb = src.max_memory_mb;

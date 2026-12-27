@@ -52,6 +52,8 @@ print(ks.energy(), h.shape, h[2, 5])
 
 The reference and both signs of every displacement use the same virtual
 orbital shift during SCF. Omit `ks.level_shift` to use the default of zero.
+If you select an effective core potential with `ks.ecp`, every displaced
+solve uses that potential and the same valence electron count.
 
 Here `h[2, 5]` couples the first two atoms along z. The array owns its
 data. The call updates the reference energy and leaves all coordinates

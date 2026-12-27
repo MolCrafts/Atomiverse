@@ -3,11 +3,11 @@
 import argparse
 import json
 
-import numpy as np
 import pyscf
 from pin_scf import _HA_TO_EV, _mol
-from pyscf import dft
+from pyscf import dft, lib
 from pyscf.dft import gen_grid, radi
+from pyscf.grad.rhf import GradientsBase
 from pyscf.tools import finite_diff
 
 
@@ -37,25 +37,22 @@ def pin(case, step, mode):
 
     mf = solve(mol)
     gradient = mf.nuc_grad_method()
-    size = 3 * mol.natm
     if matched:
         gradient.grid_response = True
-        tensor = finite_diff.kernel(gradient, displacement=step)
-        matrix = tensor.transpose(0, 2, 1, 3).reshape(size, size)
+        driver = gradient
     else:
-        # The archived deck starts an independent SCF for each sign.
-        matrix = np.empty((size, size))
-        for index in range(size):
-            gradients = []
-            for delta in (step, -step):
-                coords = mol.atom_coords().copy()
-                coords.flat[index] += delta
-                displaced = mol.copy()
-                displaced.set_geom_(coords, unit="Bohr")
-                displaced.build(0, 0)
-                gradients.append(solve(displaced).nuc_grad_method().kernel())
-            matrix[index] = (gradients[0] - gradients[1]).ravel() / (2 * step)
-        matrix = (matrix + matrix.T) / 2
+        # Keep the archived independent MINAO starts. PySCF's default
+        # scanner would seed the next SCF from the previous density.
+        class FreshStart(lib.GradScanner, GradientsBase):
+            def __call__(self, geometry):
+                self.base = solve(geometry)
+                return self.base.e_tot, self.base.nuc_grad_method().kernel()
+
+        driver = FreshStart(gradient)
+
+    tensor = finite_diff.kernel(driver, displacement=step)
+    size = 3 * mol.natm
+    matrix = tensor.transpose(0, 2, 1, 3).reshape(size, size)
     return {
         "case": case,
         "mode": mode,
