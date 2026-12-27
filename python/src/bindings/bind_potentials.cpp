@@ -113,6 +113,17 @@ void bind_potentials(nb::module_& m) {
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    nb::class_<cpu::Tersoff>(
+        m, "Tersoff",
+        "Original Tersoff in metal units. Supply parameter file text, a "
+        "mapping from atomic_number to label and an optional radial shift in "
+        "angstrom.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&,
+                      double>(),
+             nb::arg("text"), nb::arg("mapping"), nb::arg("shift") = 0.0)
+        .def_prop_ro("neighbor_cutoff", &cpu::Tersoff::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::Tersoff&) { return "cpu"; });
     using Gaussian = cpu::PairGaussianCoul;
     nb::class_<Gaussian>(
         m, "PairGaussianCoul",
