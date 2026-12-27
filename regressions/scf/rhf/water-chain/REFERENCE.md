@@ -268,3 +268,35 @@ PySCF's `scf/_vhf.py` converts the real density to double for the
 contraction and `gto/moleintor.py` supplies double Cartesian integrals.
 Extended final reductions cannot establish the missing precision in
 those inputs or contractions. No replacement record is certified.
+
+### Shell-resolved derivative contractions
+
+The SCF threshold does not set gradient screening. PySCF 2.15.1
+`grad/rhf.py::get_jk` creates a separate `_VHFOpt` with default
+threshold 1e-14. The precision driver now sets this threshold to 1e-20
+and uses `scf/jk.py::get_jk` with one k shell per call. For each shell
+the two PySCF scripts contract the same density columns D[:, k] with
+the derivative integral (∇i j | k l), summing over l for J and j for K.
+Summing the negative results over k gives the two matrices expected by
+`grad.rhf.get_veff`. Screening uses the full density once, before slicing.
+The unrestricted shell ranges for j and l require s1 symmetry. This
+retains quartic work before screening and quadratic matrix storage.
+
+The shell sums use extended precision. Individual integrals and each
+PySCF contraction still use double precision. To check the decomposition
+against unsliced PySCF on an asymmetric water molecule, run
+
+```bash
+python -B -m unittest discover -s tools/pyscf_oracle -p test_pin_rhf_water_chain.py
+```
+
+Regenerate the precision observations for the comparator. All 44 solves
+converged with PySCF 2.15.1. At fixed density, only chains of 22 and 30
+waters failed, with maximum relative differences of 1.77477e-9 and
+1.35647e-9. The compact control gave 5.11034e-11 at fixed density but
+4.37859e-9 across solves. For 30 waters the cached one- and eight-thread
+solves gave x forces on atom 43 of 1.2638498052255045e-9 and
+1.2638506253570427e-9 Ha/Bohr, a relative difference of 6.48915e-7.
+Only the dimer passed all comparisons. These observations rule out
+derivative thread scheduling alone as the explanation. They do not
+certify a replacement reference.

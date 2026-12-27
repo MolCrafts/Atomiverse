@@ -26,6 +26,7 @@ def check_fixed_density(pin, case):
     if (
         case["cached"] != (mode == "cached")
         or case["group"] != ("C1" if "width" in case else "C2v")
+        or case.get("derivative_screening") != 1e-20
         or case["physical_commutator"] >= pin["commutator_tol"]
         or case["alternate_jk_threads"] != (8 if threads == 1 else 1)
         or not 2 <= len(case["history"]) <= pin["max_cycle"]

@@ -45,11 +45,14 @@ class ForceGate(unittest.TestCase):
             alternate_jk_threads=1,
             cached=False,
             group="C2v",
+            derivative_screening=1e-20,
             physical_commutator=0,
             history=[pin["last"], dict(pin["canonical"], canonical_check=True)],
             alternate_jk_au=alternate,
         )
         self.assertTrue(check_fixed_density(pin, case)["passed"])
+        with self.assertRaises(ValueError):
+            check_fixed_density(pin, dict(case, derivative_screening=1e-14))
         alternate[43, 0] *= 1.000000004
         self.assertFalse(check_fixed_density(pin, case)["passed"])
         for index in (0, 1):
