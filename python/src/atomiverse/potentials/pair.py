@@ -81,6 +81,14 @@ LJCut = _cpp.PairLJCut
 #: inside the Coulomb cutoff).
 LJCutCoulLong = _cpp.PairLJCutCoulLong
 
+#: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
+LJCutTip4pCut = _cpp.PairLJCutTip4pCut
+
+#: Damped shifted force Coulomb with polynomial screening and self energy.
+CoulDSF = _cpp.PairCoulDSF
+#: Wolf Coulomb with independent energy and force shifts and self energy.
+CoulWolf = _cpp.PairCoulWolf
+
 #: Truncated Coulomb — ``cpu::PairCoulCut(cutoff [length], s12=1, s13=1, s14=1,
 #: coulomb=None)``; ``None`` is the run's LAMMPS qqrd2e (real 332.06371,
 #: metal 14.399645, lj 1), and an explicit value is the Coulomb constant a
@@ -94,6 +102,9 @@ LJCutCoulLong = _cpp.PairLJCutCoulLong
 #: electrostatics, at the cost of a matched pair of components — live in
 #: :mod:`atomiverse.longrange`.
 CoulCut = _cpp.PairCoulCut
+
+#: Fixed Gaussian and point charges for Evaluate, with optional self energy.
+GaussianCoul = _cpp.PairGaussianCoul
 
 #: Morse V = D(1 − e^{−α(r − r₀)})², shifted at the cutoff —
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
@@ -155,7 +166,11 @@ __all__ = [
     "R4TypeCoeff",
     "LJCut",
     "LJCutCoulLong",
+    "LJCutTip4pCut",
+    "CoulDSF",
+    "CoulWolf",
     "CoulCut",
+    "GaussianCoul",
     "Morse",
     "Buck",
     "Born",

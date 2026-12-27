@@ -1,0 +1,12 @@
+chapter = "post-hf.md"
+label = "Closed-shell molecular RI-MP2 energy"
+scope = "Fitted RHF and all-electron RI-MP2 for water and eight waters with spherical def2-SVP and def2-universal-jkfit."
+rows = [
+    "ri_mp2.def2svp.energy",
+]
+cpu_rows = [
+    "ri_mp2.def2svp.energy",
+]
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MP2 on RI-JK RHF matches PySCF DFRMP2 for five energies within 1e-8 Ha. Frozen-core and RI-J pins are in regressions/scf/ri-mp2."

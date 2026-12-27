@@ -23,6 +23,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/molpy.hpp"
@@ -51,6 +52,29 @@ auto tagged_chain() {
 void column(molrs::FrameRef& fr, const char* block, const char* key,
             std::initializer_list<std::uint64_t> rows) {
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
+}
+
+TEST(MolpyExchange, MaterializeChecksDonatedIndexAgainstCurrentRows) {
+    using namespace ATV::cpu;
+    using enum internal::EmptyHost;
+    auto fr = tagged_chain();
+    TagIndex index{{80, 0}, {4, 1}, {91, 2}, {17, 3}};
+    const auto* node = &index.at(91);
+    auto first = internal::materialize(*fr, reject, std::move(index), "real");
+    EXPECT_EQ(&first.meta.get(kTagIndex).at(91), node);
+
+    std::int32_t tags[]{80, 4, 17, 91};
+    molrs::frame_set_column_i32(*fr, "atoms", "tag", {tags, 4});
+    auto second = internal::materialize(
+        *fr, reject, std::move(first.meta.get(kTagIndex)), "metal");
+    EXPECT_EQ(second.meta.get(kTagIndex).at(91), 3);
+    EXPECT_EQ(ATV::units::frame_profile(second), "metal");
+
+    tags[3] = 17;
+    molrs::frame_set_column_i32(*fr, "atoms", "tag", {tags, 4});
+    EXPECT_THROW(internal::materialize(*fr, reject,
+                                       std::move(second.meta.get(kTagIndex))),
+                 std::runtime_error);
 }
 
 TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
@@ -102,6 +126,62 @@ TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
     for (auto key :
          {kAtom_angle_type, kAtom_dihedral_type, kAtom_improper_type})
         EXPECT_EQ(f.span(key)(1, 0), 9);
+}
+
+TEST(MolpyExchange, FromMolpyKeepsBondOrderForInterleavedOwners) {
+    using namespace ATV;
+    {
+        auto fr = tagged_chain();
+        column(*fr, "bonds", "atomi", {1, 0, 1});
+        column(*fr, "bonds", "atomj", {3, 1, 2});
+        column(*fr, "bonds", "type_id", {2, 5, 0});
+        const auto f = cpu::from_molpy(*fr);
+        ASSERT_TRUE(f.has_bonded());
+        ASSERT_EQ(f.meta.get(kBondPerAtom), 2);
+        ASSERT_EQ(f.span(kAtom_num_bond)[1], 2);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(1, 0), 17);
+        EXPECT_EQ(f.span(kAtom_bond_type)(1, 0), 2);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(1, 1), 91);
+        EXPECT_EQ(f.span(kAtom_bond_type)(1, 1), 0);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 4);
+        EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
+    }
+    {
+        auto fr = tagged_chain();
+        column(*fr, "bonds", "atomi", {2, 0, 2});
+        column(*fr, "bonds", "atomj", {3, 1, 0});
+        column(*fr, "bonds", "type_id", {7, 5, 6});
+        const auto f = cpu::from_molpy(*fr);
+        ASSERT_EQ(f.span(kAtom_num_bond)[2], 2);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(2, 0), 17);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(2, 1), 80);
+        EXPECT_EQ(f.span(kAtom_bond_type)(2, 0), 7);
+        EXPECT_EQ(f.span(kAtom_bond_type)(2, 1), 6);
+        ASSERT_EQ(f.span(kAtom_num_bond)[0], 1);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 4);
+        EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
+    }
+    {
+        auto fr = tagged_chain();
+        column(*fr, "bonds", "atomi", {2, 0, 2, 2});
+        column(*fr, "bonds", "atomj", {3, 1, 0, 1});
+        column(*fr, "bonds", "type_id", {5, 6, 7, 0});
+        const auto f = cpu::from_molpy(*fr);
+        ASSERT_TRUE(f.has_bonded());
+        ASSERT_EQ(f.meta.get(kBondPerAtom), 3);
+        ASSERT_EQ(f.span(kAtom_num_bond)[2], 3);
+        ASSERT_EQ(f.span(kAtom_num_bond)[0], 1);
+        EXPECT_EQ(f.span(kAtom_bond_atom)(0, 0), 4);
+        EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 6);
+        const std::array<TagInt, 3> partners{17, 80, 4};
+        const std::array<int, 3> types{5, 7, 0};
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(f.span(kAtom_bond_atom)(2, i), partners[i]);
+            EXPECT_EQ(f.span(kAtom_bond_type)(2, i), types[i]);
+        }
+        EXPECT_EQ(f.span(kAtom_nspecial)(2, 0), 3);
+        EXPECT_EQ(f.span(kAtom_nspecial)(3, 1), 3);
+    }
 }
 
 TEST(MolpyExchange, FromMolpyRejectsInvalidTopology) {
@@ -355,6 +435,25 @@ TEST(MolpyExchange, FromMolpyRejectsInvalidTopology) {
 }
 
 } // namespace
+
+TEST(MolpyExchange, MaterializeAllowsOnlyExplicitEmptyCoordinatesForSnapshots) {
+    auto fr = molrs::frame_new();
+    molrs::KeyedMetaValue units{};
+    units.key = "units_style";
+    units.dtype = molrs::MetaType::String;
+    units.string_value = "lj";
+    molrs::frame_set_meta(*fr, std::move(units));
+    const std::vector<double> empty;
+    const ::rust::Slice<const double> column(empty.data(), empty.size());
+    molrs::frame_set_column_f64(*fr, "atoms", "x", column);
+    molrs::frame_set_column_f64(*fr, "atoms", "y", column);
+    constexpr auto allow = ATV::cpu::internal::EmptyHost::allow;
+    EXPECT_THROW(ATV::cpu::internal::materialize(*fr, allow),
+                 std::runtime_error);
+    molrs::frame_set_column_f64(*fr, "atoms", "z", column);
+    EXPECT_THROW(ATV::cpu::from_molpy(*fr), std::runtime_error);
+    EXPECT_EQ(ATV::cpu::internal::materialize(*fr, allow).nlocal(), 0);
+}
 
 TEST(MolpyExchange, FromMolpyReadsPositionsAndAtomCount) {
     auto fr = make_h2_molpy();

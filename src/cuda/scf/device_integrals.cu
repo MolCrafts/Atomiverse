@@ -17,6 +17,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
+#include "atomiverse/cuda/scf/internal/ts_response.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 #include "internal/esp_fit.cuh"
 #include <limits>
@@ -102,6 +103,15 @@ __device__ __forceinline__ void cart_ang_device(int L, int cart, int ang[3]) {
             ang[2] = 2;
         } else
             ang[2] = 3;
+    } else if (L == 4) {
+        // fill_cart_comps enumerates rows of constant x power. Within
+        // each row the z power is the zero-based column.
+        int row = 0;
+        while (cart > row)
+            cart -= ++row;
+        ang[0] = L - row;
+        ang[1] = row - cart;
+        ang[2] = cart;
     }
 }
 
@@ -152,7 +162,7 @@ __global__ void position_integrals(double* out, SCFWorkspace ws,
             const double g = x + y;
             double s[3], moment[3];
             for (int d = 0; d < 3; ++d) {
-                double table[20]; // (f + 1) against f
+                double table[6 * 5]; // raised g against g
                 const double delta = A[d] - B[d];
                 const double base =
                     sqrt(ATV::units::pi / g) * exp(-x * y / g * delta * delta);
@@ -2021,7 +2031,7 @@ __global__ void rhf_forces_2e_sp_kernel(
     const prec_t* __restrict__ shell_centers,
     const int* __restrict__ shell_atom, const int* __restrict__ shell_L,
     const int* __restrict__ ao_shell, const int* __restrict__ ao_cart, int n,
-    int n_prim) {
+    int n_prim, const double* response = nullptr) {
     const int n2 = n * n;
     const int n3 = n2 * n;
     const int n4 = n3 * n;
@@ -2037,7 +2047,9 @@ __global__ void rhf_forces_2e_sp_kernel(
         const work_t Pik = static_cast<work_t>(P[i + k * n]);
         const work_t Pjl = static_cast<work_t>(P[j + l * n]);
         const work_t factor =
-            work_t(0.5) * Pij * Pkl - work_t(0.25) * Pik * Pjl;
+            response
+                ? response[i + j * n] * Pkl - 0.5 * response[i + k * n] * Pjl
+                : work_t(0.5) * Pij * Pkl - work_t(0.25) * Pik * Pjl;
         if (fabs(factor) < work_t(1e-18))
             continue;
 
@@ -2083,6 +2095,21 @@ __global__ void rhf_forces_2e_sp_kernel(
                              factor * dE[2]);
         }
     }
+}
+
+// D : F^x(P) - W : S^x, with no nuclear repulsion or force conversion.
+void internal::ts_skeleton(const SCFWorkspace& w, const double* D,
+                           const double* W, double* grad, cudaStream_t s) {
+    const int n = w.n, na = w.natm;
+    rhf_forces_1e_sp_kernel<<<cuda::grid_size(n * n, 128), 128, 0, s>>>(
+        grad, grad + na, grad + 2 * na, D, W, w.d_shell_alpha, w.d_shell_coeff,
+        w.d_shell_center, w.d_shell_atom, w.d_shell_L, w.d_ao_shell,
+        w.d_ao_cart, w.d_atom_Z, w.d_atom_pos, n, w.n_prim, na);
+    rhf_forces_2e_sp_kernel<<<cuda::grid_size(n * n * n * n, 128), 128, 0, s>>>(
+        grad, grad + na, grad + 2 * na, w.P, w.d_shell_alpha, w.d_shell_coeff,
+        w.d_shell_center, w.d_shell_atom, w.d_shell_L, w.d_ao_shell,
+        w.d_ao_cart, n, w.n_prim, D);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void launch_rhf_forces_sp(double* fx, double* fy, double* fz, const double* P,
@@ -2276,48 +2303,49 @@ void launch_uhf_forces_sp(double* fx, double* fy, double* fz,
 // at small arguments even for s/p quartets. No second primitive loop and
 // no host ERI fill.
 
-static constexpr int kL3E = 7;      // E coeff, ai+bj ≤ 6
-static constexpr int kL3I = 5;      // E recurrence rows, ai ≤ 3
-static constexpr int kL3R = 7;      // nuclear Hermite index, Ltot ≤ 6
-static constexpr int kFDim = 13;    // ERI Hermite index, Ltot ≤ 12
-static constexpr int kFOut = 10000; // (ff|ff) = 10^4
+static constexpr int kL3E = 7;        // E coeff, ai+bj ≤ 6
+static constexpr int kL3I = 5;        // E recurrence rows, ai ≤ 4
+static constexpr int kNuclearDim = 9; // g-g probes need orders 0..8
+static constexpr int kFDim = 13;      // ERI Hermite index, Ltot ≤ 12
+static constexpr int kFOut = 10000;   // (ff|ff) = 10^4
 
+template <int Dim>
 __device__ void md_e_l3(int ai, int bj, work_t PA, work_t PB, work_t inv2g,
-                        work_t E[kL3E]) {
-    for (int t = 0; t < kL3E; ++t)
+                        work_t (&E)[Dim]) {
+    for (int t = 0; t < Dim; ++t)
         E[t] = work_t(0);
-    work_t E_buf[kL3I][kL3E];
+    work_t E_buf[kL3I][Dim];
     for (int i = 0; i < kL3I; ++i)
-        for (int t = 0; t < kL3E; ++t)
+        for (int t = 0; t < Dim; ++t)
             E_buf[i][t] = work_t(0);
     E_buf[0][0] = work_t(1);
     for (int i = 0; i < ai; ++i) {
         const int tmax = i + 1;
-        for (int t = 0; t <= tmax && t < kL3E; ++t) {
+        for (int t = 0; t <= tmax && t < Dim; ++t) {
             const work_t etm1 = (t > 0) ? E_buf[i][t - 1] : work_t(0);
             const work_t et = E_buf[i][t];
-            const work_t etp1 = (t + 1 < kL3E) ? E_buf[i][t + 1] : work_t(0);
+            const work_t etp1 = (t + 1 < Dim) ? E_buf[i][t + 1] : work_t(0);
             E_buf[i + 1][t] = inv2g * etm1 + PA * et + work_t(t + 1) * etp1;
         }
     }
-    work_t W[2][kL3E];
+    work_t W[2][Dim];
     int cur = 0;
-    for (int t = 0; t < kL3E; ++t)
+    for (int t = 0; t < Dim; ++t)
         W[cur][t] = (ai < kL3I) ? E_buf[ai][t] : work_t(0);
     for (int jj = 0; jj < bj; ++jj) {
         const int nxt = 1 - cur;
-        for (int t = 0; t < kL3E; ++t)
+        for (int t = 0; t < Dim; ++t)
             W[nxt][t] = work_t(0);
         const int tmax = ai + jj + 1;
-        for (int t = 0; t <= tmax && t < kL3E; ++t) {
+        for (int t = 0; t <= tmax && t < Dim; ++t) {
             const work_t etm1 = (t > 0) ? W[cur][t - 1] : work_t(0);
             const work_t et = W[cur][t];
-            const work_t etp1 = (t + 1 < kL3E) ? W[cur][t + 1] : work_t(0);
+            const work_t etp1 = (t + 1 < Dim) ? W[cur][t + 1] : work_t(0);
             W[nxt][t] = inv2g * etm1 + PB * et + work_t(t + 1) * etp1;
         }
         cur = nxt;
     }
-    for (int t = 0; t <= ai + bj && t < kL3E; ++t)
+    for (int t = 0; t <= ai + bj && t < Dim; ++t)
         E[t] = W[cur][t];
 }
 
@@ -2332,52 +2360,50 @@ __device__ work_t nuclear_prim_l3_device(const int a_ang[3], const int b_ang[3],
     const int Lx = a_ang[0] + b_ang[0];
     const int Ly = a_ang[1] + b_ang[1];
     const int Lz = a_ang[2] + b_ang[2];
-    const int Ltot = Lx + Ly + Lz;
-    const int mmax = Ltot < kL3R ? Ltot : kL3R - 1;
-    work_t Fm[kL3R];
+    const int mmax = Lx + Ly + Lz;
+    work_t Fm[kNuclearDim];
     if (T < work_t(1e-14)) {
         for (int m = 0; m <= mmax; ++m)
             Fm[m] = work_t(1) / work_t(2 * m + 1);
     } else {
         ATV::boys_sequence(mmax, T, Fm);
     }
-    work_t E[3][kL3E];
+    work_t E[3][kNuclearDim];
     for (int d = 0; d < 3; ++d)
         md_e_l3(a_ang[d], b_ang[d], PA[d], PB[d], inv2g, E[d]);
-    work_t R_tab[kL3R][kL3R][kL3R][kL3R];
-    for (int m = 0; m < kL3R; ++m)
-        for (int t = 0; t < kL3R; ++t)
-            for (int u = 0; u < kL3R; ++u)
-                for (int v = 0; v < kL3R; ++v)
-                    R_tab[m][t][u][v] = work_t(0);
+    // Each order reads only the previous layer. The loops write every
+    // reachable (t,u,v) before use, including the origin at each order.
+    work_t layers[2][kNuclearDim][kNuclearDim][kNuclearDim];
     const work_t neg2g = -work_t(2) * gamma;
     work_t neg2g_pow = work_t(1);
     for (int m = 0; m <= mmax; ++m) {
-        R_tab[m][0][0][0] = neg2g_pow * Fm[m];
+        Fm[m] *= neg2g_pow;
         neg2g_pow *= neg2g;
     }
-    for (int m = mmax - 1; m >= 0; --m) {
+    for (int m = mmax; m >= 0; --m) {
+        auto& current = layers[m & 1];
+        const auto& previous = layers[(m + 1) & 1];
+        current[0][0][0] = Fm[m];
         const int max_tuv = mmax - m;
         for (int t = 1; t <= Lx && t <= max_tuv; ++t) {
-            R_tab[m][t][0][0] = PC[0] * R_tab[m + 1][t - 1][0][0];
+            current[t][0][0] = PC[0] * previous[t - 1][0][0];
             if (t >= 2)
-                R_tab[m][t][0][0] += work_t(t - 1) * R_tab[m + 1][t - 2][0][0];
+                current[t][0][0] += work_t(t - 1) * previous[t - 2][0][0];
         }
         for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
             for (int u = 1; u <= Ly && t + u <= max_tuv; ++u) {
-                R_tab[m][t][u][0] = PC[1] * R_tab[m + 1][t][u - 1][0];
+                current[t][u][0] = PC[1] * previous[t][u - 1][0];
                 if (u >= 2)
-                    R_tab[m][t][u][0] +=
-                        work_t(u - 1) * R_tab[m + 1][t][u - 2][0];
+                    current[t][u][0] += work_t(u - 1) * previous[t][u - 2][0];
             }
         }
         for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
             for (int u = 0; u <= Ly && t + u <= max_tuv; ++u) {
                 for (int v = 1; v <= Lz && t + u + v <= max_tuv; ++v) {
-                    R_tab[m][t][u][v] = PC[2] * R_tab[m + 1][t][u][v - 1];
+                    current[t][u][v] = PC[2] * previous[t][u][v - 1];
                     if (v >= 2)
-                        R_tab[m][t][u][v] +=
-                            work_t(v - 1) * R_tab[m + 1][t][u][v - 2];
+                        current[t][u][v] +=
+                            work_t(v - 1) * previous[t][u][v - 2];
                 }
             }
         }
@@ -2386,7 +2412,7 @@ __device__ work_t nuclear_prim_l3_device(const int a_ang[3], const int b_ang[3],
     for (int t = 0; t <= Lx; ++t)
         for (int u = 0; u <= Ly; ++u)
             for (int v = 0; v <= Lz; ++v)
-                Vn += E[0][t] * E[1][u] * E[2][v] * R_tab[0][t][u][v];
+                Vn += E[0][t] * E[1][u] * E[2][v] * layers[0][t][u][v];
     return prefactor * Vn;
 }
 

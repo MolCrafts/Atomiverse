@@ -282,10 +282,68 @@ the symmetric curvature and its mass-weighted counterpart W. Masses and
 the rigid basis follow the CPU convention in `hessian_diagonalizer.cpp`,
 including the principal axes and the 1e8 and 1e−3 GHz rotor thresholds.
 
-For rigid rank r, factor the n × r rigid block with Householder QR.
+Both backends factor the n × r rigid block with Householder QR for rigid rank r.
 If Q = [Qᵣ U], the trailing block of QᵀWQ equals UᵀWU because U spans
 the orthogonal complement. Diagonalize that block and lift each eigenvector
 v by applying Q to [0; v]. This gives orthonormal mass-weighted modes
 without forming a dense projector. The two-sided transform and lift cost
 O(r n²), the eigensolve costs O((n−r)³) and storage is O(n²), in addition
 to the 2n+1 force calls. The isolated atom needs no eigensolve.
+
+## RRHO corrections on quadratic springs
+
+External reference: PySCF 2.15.1, `pyscf/hessian/thermo.py` functions
+`harmonic_analysis` and `thermo`, with both quasi-RRHO options off and
+electronic energy zero. Reproduce from the repository root with the
+standalone double-precision client described above.
+
+```sh
+V=regressions/response/vibrations
+python tools/pyscf_oracle/pin_rrho.py --input tools/pyscf_oracle/rrho.json > "$V/rrho_pyscf.jsonl"
+python "$V/check_rrho.py" /path/to/fd_hessian
+```
+
+Lines 1–5 of `rrho_pyscf.jsonl` give the complete inputs and outputs for
+triplet O₂, singlet tetrahedral C₄, doublet OH, one atom and an unstable
+OH stretch. For example, line 1 gives 368.7471333455881 cm⁻¹ and
+G = −0.022573195658786415 Eh at 350 K and 250000 Pa. The pin checks
+isotope-averaged masses, multiplicity and the symmetry number PySCF detects.
+The client takes pressure in bar and the symmetry number explicitly.
+
+These fixed-geometry models isolate the spectrum and thermal corrections.
+They do not predict equilibrium properties. Each edge has U = k|rᵢ−rⱼ|²/2,
+so its two diagonal Cartesian blocks are kI and its cross blocks are −kI.
+Each deck entry in `blocks` multiplies the 3×3 identity in eV/Å². The pin
+converts these independent blocks by Bohr[Å]² × e/Eh[J] before projection.
+For equal masses the complete graph gives k(NI−11ᵀ) ⊗ I₃, hence eigenvalue
+Nk/m on the internal subspace. Central differences of linear forces are
+exact up to rounding.
+
+The client uses the Hessian force phase with BondHarmonic(k/2, 0).
+With `--rrho` it reads T, P, multiplicity and symmetry number after the
+edges and prints the mode counts, signed spectrum and ten thermal fields.
+For R = kB/Eh and θ = 100hcν̃/kB, only positive ν̃ contribute. Each adds
+Rθ/2 to ZPE, Rθ(1/2 + b) to U and H, and R[xb − ln(1−exp(−x))] to S,
+where x = θ/T and b = 1/(exp(x)−1). The reduction is linear in mode count.
+The checker compares ZPE, U, H, G and G−E₀ (Eh), all four entropies and
+their sum (Eh/K), and each signed frequency to PySCF at 1e−9 relative
+with exact zeros. It checks H−U = RT and G = H−TS. Doubling pressure,
+multiplicity or symmetry number separately changes the respective entropy
+by −R ln 2, +R ln 2 or −R ln 2. A second client argument also enables
+field-by-field comparison to the first at the same tolerance.
+
+For paired replay, build the two clients as above. With both executables
+in the repository root, run the following command from that directory.
+
+```sh
+python regressions/response/vibrations/check_rrho.py ./fd_cpu ./fd_gpu
+```
+
+After diagonalization each CUDA thread converts one eigenvalue to a
+signed wavenumber. Only positive modes contribute to the three sums
+(θ, xb, xb − ln(1−exp(−x))). CUB reduces these in FP64 within each
+block. Three atomic additions per block combine the partial sums in the
+retired mass-weighted matrix. This takes O(m) work for m modes and no
+extra global storage. A single thread adds the molecular terms, using
+zero sums for an empty spectrum. Nine scalars share the final transfer with
+the modes and frequencies. With E₀ = 0, G and G−E₀ use the same value.

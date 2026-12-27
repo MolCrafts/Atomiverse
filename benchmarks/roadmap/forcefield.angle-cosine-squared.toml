@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Squared cosine angle (cosine/squared)"
+scope = "Local Evaluate and MD with per-type K and equilibrium angles."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Nine LAMMPS 20250722 energy, force and virial pins in regressions/forcefield/angle-cosine-squared. No live accuracy row."

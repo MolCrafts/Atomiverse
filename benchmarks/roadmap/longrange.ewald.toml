@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Periodic direct Ewald"
+scope = "Single-rank Python Evaluate with CoulLong and KSpaceEwald in neutral and charged orthogonal and triclinic cells."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "CPU energy, forces and six virials against LAMMPS 20250722 in regressions/longrange/ewald. CUDA implementation exists, with the corresponding public replay pending. No live catalog row."
