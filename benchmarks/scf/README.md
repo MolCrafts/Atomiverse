@@ -278,3 +278,12 @@ on eight threads, with one untimed call per warm worker. Each call constructs
 fresh state. The report in `$E/results` uses median warm times.
 See the [reference](../../regressions/scf/hf-clean/REFERENCE.md) for inputs,
 convergence limits and tolerances.
+
+To publish the four CPU qualifications, regenerate the molecular HF block
+and check it against the same bundle. The GH200 evidence and other HF
+entries sit outside the generated block.
+
+```bash
+python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --write
+python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --check
+```
