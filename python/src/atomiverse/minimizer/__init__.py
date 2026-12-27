@@ -18,8 +18,7 @@ steps chosen to lower the energy.
 
 Choosing an optimizer
 ---------------------
-The slot is singular — the seven components below are alternatives, never a
-stack. These work at fixed cell:
+Choose one optimizer. For a fixed cell use one of the following.
 
 ``SteepestDescent(alpha, device="cpu", max_step=None)``
     Take a mass-weighted step without a line search. ForceConverged uses
@@ -59,8 +58,8 @@ Criteria: the optimizer never judges itself
 Termination is a separate object, and that separation is what makes the
 optimizers interchangeable: an optimizer publishes force / displacement /
 energy metrics and a *criterion* judges them. ``ForceConverged`` is the
-fixed-cell policy (and the build-time default; all five of its tolerances must
-hold at once). A variable-cell run judges ``PressureConverged`` (isotropic
+fixed-cell policy (and the build-time default; all available metrics must
+meet their tolerances together). A variable-cell run judges ``PressureConverged`` (isotropic
 mean) or ``StressConverged`` (per axis, maskable) instead, because a cell
 relaxer moves the box and can sit at zero force while far from the target
 pressure. The slot is plural and verdicts compose by severity, so a joint
@@ -102,8 +101,8 @@ dispatch table (``atomiverse._dispatch``), exposed on each as
 ``_EVALUATOR_DISPATCH``. One exception applies only when this interpreter is
 hosted by the multi-rank MPI launcher: the configuration is re-sent to the
 worker ranks as a task payload each run, and that payload carries
-``PairLJCut``, the ``NeighborList`` and the seven optimizers with CG limited
-to its default policy. Steepest descent, fixed Fletcher–Reeves and unsupported evaluators
+``PairLJCut``, the ``NeighborList`` and the cell relaxers, LBFGS, FIRE and default CG.
+Steepest descent, fixed Fletcher–Reeves and unsupported evaluators
 raise ``RuntimeError`` naming the components.
 
 Configuration is one-shot: the execution plan is compiled exactly once, so

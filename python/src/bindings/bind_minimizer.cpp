@@ -381,7 +381,7 @@ struct MinimizeHandle {
   private:
     friend struct BasinHandle;
     bool fixed_cg_ = false;
-    /// Names of non-optimizer registrations the Minimize wire cannot
+    /// Names of registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
     std::vector<std::string> unmirrored_;
     /// True once an unmirrored registration was electrostatic; see
@@ -453,7 +453,7 @@ void bind_minimizer(nb::module_& m) {
         "over the last few steps. The limited-memory variant keeps only the "
         "last `memory` such pairs, then backtracks along the resulting "
         "direction until the energy has dropped enough (the Armijo "
-        "condition). Fastest of the three fixed-cell optimizers near a "
+        "condition). Fastest of the fixed-cell optimizers near a "
         "minimum, where that curvature estimate is meaningful.\n\n"
         "At a stationary starting geometry, roundoff can leave a tiny "
         "force. LBFGS may measure the unchanged geometry twice to obtain "
@@ -678,15 +678,10 @@ void bind_minimizer(nb::module_& m) {
         m, "ForceConverged",
         "Five-tolerance stop policy for a FIXED-cell minimization (the "
         "build-time default).\n\n"
-        "All five tests must hold at once: a geometry is converged when the "
-        "forces are small, when the last step moved almost nothing, and when "
-        "the energy stopped changing. The displacement pair is skipped on an "
-        "iteration that has no previous geometry to difference against.\n\n"
-        "It judges the metrics the optimizer publishes, which is why the same "
-        "criterion serves LBFGS, CG and FIRE. It is the WRONG policy for a "
-        "variable-cell relaxer — that moves the box, not the atoms, and can "
-        "sit at zero force while far from the target pressure; use "
-        "PressureConverged or StressConverged there.")
+        "Each available metric must be below its tolerance. SteepestDescent "
+        "reports maximum and RMS mobile forces and energy change. LBFGS, CG "
+        "and FIRE also test displacement when available. For a variable-cell "
+        "relaxer, use PressureConverged or StressConverged to test the cell.")
         .def(
             "__init__",
             [](ForceConvergedParams* p, double ftol, double rms_ftol,
@@ -961,8 +956,9 @@ void bind_minimizer(nb::module_& m) {
              "interpreter) the configuration is re-sent to the worker ranks "
              "as a task payload every run, and that payload's component "
              "vocabulary is narrower than what this handle accepts: it "
-             "carries PairLJCut, the NeighborList and the seven optimizers "
-             "with CG limited to its default formula and line search. "
+             "carries PairLJCut, NeighborList, cell relaxers, LBFGS, FIRE and "
+             "CG. "
+             "CG requires its default formula and line search. "
              "Unsupported registrations raise RuntimeError.")
         .def(
             "converged",
