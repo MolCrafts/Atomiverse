@@ -713,7 +713,7 @@ class MD:
         self._built = False
         return self
 
-    def set_thermo(self, every: int) -> MD:
+    def set_thermo(self, every: int, *, keywords: list[str] | None = None) -> MD:
         """Set thermo print cadence (``Driver::set_thermo(N)``).
 
         Both backends: CPU ``cpu::md::MD::set_thermo``, CUDA
@@ -727,8 +727,16 @@ class MD:
         ``run(frame, 1000)`` at ``every=100`` prints steps 0, 100, …, 1000.
         ``every=0`` prints the first and last step of each run only
         (LAMMPS ``thermo 0``).
+
+        On CUDA use ``keywords=["step", "pe", "press"]`` to request the
+        pressure virial on printed steps. Omit for the default columns.
         """
-        self._cpp.set_thermo(int(every))
+        if keywords:
+            if self.device != "cuda":
+                raise ValueError("custom thermo keywords require CUDA")
+            self._cpp.set_thermo(int(every), keywords)
+        else:
+            self._cpp.set_thermo(int(every))
         self._built = False
         return self
 

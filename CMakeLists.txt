@@ -632,6 +632,7 @@ if(ATV_BUILD_POTENTIALS)
             src/cpu/potentials/class2/pair_lj_class2_coul_long.cpp
             src/potentials/class2/lj_class2_table.cpp)
     endif()
+    list(APPEND ATOMIVERSE_SRCS src/potentials/mie_cut.cpp)
     list(APPEND ATOMIVERSE_SRCS ${CPU_POTENTIALS_SRCS})
 endif()
 

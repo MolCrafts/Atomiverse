@@ -13,6 +13,7 @@
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit
 ::: ATV::cuda::path::Pimd
+::: ATV::cuda::PairMieCut
 ::: ATV::cuda::PathDriver
 ::: ATV::cuda::scf::CCSD< RHF >
 ::: ATV::cuda::scf::D3BJ
