@@ -93,6 +93,7 @@ void bind_cuda(nb::module_& m);
 #endif
 #ifdef ATV_HAS_HF
 void bind_scf(nb::module_& m);
+void mount_rhf_multipoles(ATV::cpu::Evaluate&, ATV::cpu::DriverNode&);
 #ifdef ATV_HAS_CUDA
 void bind_cuda_scf(nb::module_& m);
 #endif
@@ -288,6 +289,14 @@ NB_MODULE(_atomiverse, m) {
                 self.requires_charge = true;
             },
             nb::arg("method"))
+#endif
+#ifdef ATV_HAS_HF
+        .def(
+            "set_rhf_multipoles",
+            [](EvaluateHandle& self, ATV::cpu::DriverNode& method) {
+                mount_rhf_multipoles(self.driver, method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
         .def(
             "set_evaluator",
