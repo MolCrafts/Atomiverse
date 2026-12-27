@@ -2492,6 +2492,7 @@ own.
 | `set_evaluator` | `BondTable(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
 | `set_evaluator` | `BondFene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `AngleHarmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
+| `set_evaluator` | `AngleSDK(K, theta0, coeffs, repscale)` | SDK bend plus repulsion between the endpoint atom types |
 | `set_evaluator` | `AngleCharmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `AngleFourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
 | `set_evaluator` | `AngleCosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
@@ -2636,6 +2637,60 @@ driver.set_evaluator(Charmm([2], [np.pi / 2], [2.5], [4]))
 driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
+
+#### SDK angles
+
+Use `atomiverse.AngleSDK` or `atomiverse.potentials.angle.SDK` with local
+`Evaluate` or `MD`. The center is atom j. Supply finite K (energy/rad²)
+and theta0 (radians) per zero-based angle type. Each angle contributes
+`K (θ − theta0)²` plus the repulsive part of the endpoint potential to
+`energy_angle`. Use nonzero legs and distinct endpoints.
+
+Give every unordered pair of zero-based atom types once, including
+diagonals. Each entry is a tuple of a label (`lj9_6`, `lj12_4`, `lj12_5`
+or `lj12_6`), nonnegative ε (energy) and positive σ (length).
+The endpoint potential is shifted to zero at its minimum and vanishes
+beyond it. The two minimum-image legs determine the endpoint separation.
+
+The optional `repscale` list follows LAMMPS 22 July 2025. Any positive
+entry enables **full repulsion for every angle type**, even for a fractional
+value. Omitting the list enables repulsion. For bending alone pass one zero
+per angle type and an empty coefficient dictionary.
+
+This right angle has no bending energy. Its endpoints are σ apart, so the
+shifted 12–6 interaction contributes one unit of energy.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([3.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 4.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+
+driver = av.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(av.AngleSDK([2], [np.pi / 2], {(0, 0): ("lj12_6", 1, 5)}))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+```
+
+Ordinary pair cutoffs and exclusions leave the bonded repulsion active.
+When adding a 9–6 `PairSDK`, supply the bonds and set `special=(0, 0, 1)`
+to exclude ordinary 1–2 and 1–3 interactions. Keeping the ordinary 1–3
+weight at one adds its pair energy separately.
 
 #### Fourier angles
 
@@ -2831,7 +2886,7 @@ The unshifted energy is 6.75 ε [(σ/r)⁹ − (σ/r)⁶]. The well depth ε is
 nonnegative in run energy units. The zero crossing σ and cutoff are
 positive lengths in run units. At or beyond the cutoff the pair contributes
 zero. Set `shift=True` to subtract the cutoff energy without changing forces.
-The default is unshifted. There is no tail correction or coupled angle term.
+The default is unshifted. There is no tail correction. Register `AngleSDK` separately for bonded repulsion.
 
 For local MD or Evaluate, give every unordered pair of zero-based
 `atoms.type_id` values once, including the diagonals. There is no mixing.

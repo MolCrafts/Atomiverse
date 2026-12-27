@@ -145,5 +145,6 @@ stack, which reduces the total only.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | MARTINI / SDK / IBI / … | ○ | ○ | |
-| SDK 9-6 (lj/spica lj9_6) | ✓ | ○ | Explicit 9–6 pair tables, energy shifts and special weights in local MD and Evaluate. Other powers and coupled angles remain open. [evidence](../../regressions/forcefield/sdk-pair) |
+| SDK 9-6 (lj/spica lj9_6) | ✓ | ○ | Explicit 9–6 pair tables, energy shifts and special weights in local MD and Evaluate. Other nonbonded powers remain open. See SDK angle for bonded repulsion. [evidence](../../regressions/forcefield/sdk-pair) |
+| SDK angle (SPICA) | ✓ | ○ | Local MD and Evaluate with typed 9–6, 12–4, 12–5 and 12–6 endpoint repulsion and a global repscale switch. [evidence](../../regressions/forcefield/sdk-angle) |
 | ML potentials (ANI, MACE, DeepMD, …) | ○ | ○ | Entire catalogue ○ |

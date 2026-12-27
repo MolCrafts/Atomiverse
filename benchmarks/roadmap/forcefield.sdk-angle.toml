@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "SDK angle (SPICA)"
+scope = "Local MD and Evaluate with harmonic bending and typed 9–6, 12–4, 12–5 or 12–6 endpoint repulsion."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 energies, forces and virials in regressions/forcefield/sdk-angle. Liquid trimers in benchmarks/compare/angle-charmm/bulk.py --style sdk."
