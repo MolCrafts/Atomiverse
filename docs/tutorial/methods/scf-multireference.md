@@ -16,7 +16,7 @@ name: `cpu::scf::CISD<RHF>{rhf}.run(n_states)` (after `rhf.run(frame)`),
 `cpu::scf::FCI<RHF>{rhf}.run(frame)`. The active-space entries drive their own
 SCF; CASCI, CASSCF and FCI share one dense determinant-CI engine.
 
-The sections cover CPU only and energies only: CIS(D) on formaldehyde, the
+The examples cover energies for CIS(D) on formaldehyde, the
 full-valence CAS(2e,2o) family on H₂, and CASSCF(2,2) on H₂O (core and one
 virtual, so the orbital step runs), all in STO-3G.
 
@@ -46,16 +46,28 @@ print(result.e_fci, result.e_corr)  # about -1.137284 and -0.020525 Ha
 print(rhf.energy(), frame.meta["energy"])  # RHF in Ha and eV
 ```
 
-Each call solves RHF afresh. Read the total from `FCIResult.e_fci` and
-the difference from RHF from `FCIResult.e_corr`. Both are read-only and
+`scf.FCI` uses the backend of its reference. For CUDA, pass a `CudaRHF`
+reference or use `scf.CudaFCI(cuda_rhf)` to require one explicitly.
+
+```python
+cuda_rhf = scf.CudaRHF("STO-3G", tol=1e-12)
+cuda_ci = scf.FCI(cuda_rhf)
+result = cuda_ci.run(frame)
+print(result.e_fci, result.e_corr, cuda_rhf.energy())  # Hartree
+```
+
+The CI object borrows the reference and keeps it alive. Each call solves
+RHF afresh at the supplied geometry and preserves the force columns.
+Read the total from `FCIResult.e_fci` and the difference from RHF from `FCIResult.e_corr`. Both are read-only and
 in Hartree. The Frame retains the RHF energy in the Frame's units.
 
 FCI uses every orbital and electron of a closed-shell RHF reference.
 For M spatial orbitals and a electrons of each spin, there are
-`comb(M, a) ** 2` determinants. H₂ here has four. A failed SCF, more
-than 14 spatial orbitals or more than 2,000 determinants raises
-`ValueError` before any result is written to the Frame. For a smaller
-active space see CASCI below.
+`comb(M, a) ** 2` determinants. H₂ here has four. More than 14 spatial orbitals or
+2,000 determinants raises `ValueError`. If RHF fails to converge,
+the CPU method raises `ValueError` and the CUDA method raises `RuntimeError`. Neither
+publishes a failed solve to the Frame. For a smaller active space see
+CASCI below.
 
 ### Call
 

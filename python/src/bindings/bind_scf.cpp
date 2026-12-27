@@ -56,6 +56,7 @@
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
 #include "bind_uccsd.h"
 #include "scf_headers.h"
@@ -278,7 +279,9 @@ void bind_single_point(
         .def_prop_rw(
             "level_shift",
             [](const Handle& self) { return self.method.level_shift; },
-            [](Handle& self, double value) { self.method.level_shift = value; })
+            [](Handle& self, double value) { self.method.level_shift = value; },
+            "Virtual level shift [Hartree] after Fock mixing. RHF skips "
+            "magnitudes at or below 1e-4 and reports the physical energy.")
         .def_prop_rw(
             "max_memory_mb",
             [](const Handle& self) { return self.method.max_memory_mb; },
@@ -331,7 +334,7 @@ void bind_single_point(
                                              ? ATV::cpu::scf::InitGuess::Hcore
                                              : ATV::cpu::scf::InitGuess::MINAO;
             },
-            "Initial density policy; no converged state is reused.")
+            "Initial guess when no compatible converged density is available.")
         .def_prop_rw(
             "damping",
             [](const Handle& self) { return self.method.damping_factor; },
@@ -356,13 +359,15 @@ void bind_single_point(
             [](const Handle& self) { return self.method.diis_max_vectors; },
             [](Handle& self, int value) {
                 self.method.diis_max_vectors = value;
-            })
+            },
+            "Maximum history size. Each run starts with an empty history.")
         .def_prop_rw(
             "diis_start_cycle",
             [](const Handle& self) { return self.method.diis_start_iter; },
             [](Handle& self, int value) {
                 self.method.diis_start_iter = value;
-            });
+            },
+            "Zero-based first stored cycle. Extrapolation needs two vectors.");
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UHF>) {
         using Analysis = ATV::cpu::internal::LowdinAnalysis;
@@ -725,6 +730,10 @@ void bind_scf(nb::module_& m) {
             nb::keep_alive<1, 2>(),
             "Borrow a restricted Hartree-Fock engine for the vacuum model.");
 #endif
+    bind_rhf_polarizability(rhf, [](RHF& method, ATV::cpu::Frame& work) {
+        method.run(work);
+        return ATV::cpu::scf::Polarizability<RHF>{method}.run();
+    });
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
     && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmMechanical;
@@ -790,6 +799,45 @@ void bind_scf(nb::module_& m) {
             self.method.aux_basis = AuxBasis::Def2JKFIT;
         },
         "Auxiliary basis for fitted RHF and RI-MP2 (def2-universal-jkfit).");
+
+    auto bind_esp = [&]<class Model>(const char* name, const char* doc) {
+        nb::class_<Model>(m, name, doc)
+            .def(nb::init<>())
+            .def(
+                "grid",
+                [](const Model& model, nb::object frame) {
+                    auto ref = borrow_molpy_frame(frame);
+                    auto work = ATV::cpu::from_molpy(*ref);
+                    nb::gil_scoped_release release;
+                    return model.grid(work);
+                },
+                nb::arg("frame"),
+                "Return ordered probe triples in Frame length units. "
+                "Nonfinite coordinates or missing Bondi radii raise "
+                "ValueError.")
+            .def(
+                "fit",
+                [](const Model& model, const MethodHandle<RHF>& rhf,
+                   nb::object frame) {
+                    if (!rhf.completed || !rhf.method.converged()
+                        || !rhf.method.has_result())
+                        throw std::runtime_error(
+                            "ESP fit requires a completed, converged RHF run");
+                    auto ref = borrow_molpy_frame(frame);
+                    auto work = ATV::cpu::from_molpy(*ref);
+                    auto outputs = rhf.method.result_handle();
+                    nb::gil_scoped_release release;
+                    return model.fit(outputs, work);
+                },
+                nb::arg("rhf"), nb::arg("frame"),
+                "Fit charges in Frame order and charge units from the latest "
+                "converged RHF density. Supply the same geometry, species and "
+                "atom order as the solve. This is not checked.");
+    };
+    bind_esp.operator()<ATV::cpu::MKCharges>(
+        "MKCharges", "Merz-Kollman ESP fit on nested Bondi shells.");
+    bind_esp.operator()<ATV::cpu::ChelpgCharges>(
+        "ChelpgCharges", "CHELPG ESP fit on a 0.3 angstrom cubic grid.");
 
     struct CPCM {
         ATV::cpu::scf::WithSolvent<RHF> solvent;
@@ -1094,6 +1142,36 @@ void bind_scf(nb::module_& m) {
             "the undisplaced total energy in Frame units.");
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
+
+    using CC2 = ATV::cpu::scf::CC2<RHF>;
+    using ATV::cpu::scf::CC2Result;
+    nb::class_<CC2Result>(
+        m, "CC2Result",
+        "Closed-shell CC2 energies in Hartree and amplitude convergence.")
+        .def_ro("e_corr", &CC2Result::e_corr)
+        .def_ro("e_tot", &CC2Result::e_tot)
+        .def_ro("iterations", &CC2Result::iterations)
+        .def_ro("converged", &CC2Result::converged);
+    nb::class_<CC2>(m, "CC2",
+                    "Closed-shell RHF CC2 energy without gradients. Set "
+                    "diis=False for Jacobi updates. "
+                    "tol bounds the largest absolute amplitude change.")
+        .def(
+            "__init__",
+            [](CC2* self, MethodHandle<RHF>& rhf, bool diis, double tol,
+               int max_iter) {
+                new (self) CC2(rhf.method, diis, tol, max_iter);
+            },
+            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
+            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
+        .def_ro("diis", &CC2::diis)
+        .def_ro("tol", &CC2::tol)
+        .def_ro("max_iter", &CC2::max_iter)
+        .def("converged", &CC2::converged)
+        .def("run", &run_ci<CC2>, nb::arg("frame"),
+             "Run fresh RHF and CC2. Return CC2Result in Hartree and write "
+             "the total to frame.meta['energy'] in Frame units. Raises "
+             "ValueError if amplitudes fail to converge.");
 
     using Nevpt = ATV::cpu::scf::NEVPT2<RHF>;
     using ATV::cpu::scf::NEVPT2Result;

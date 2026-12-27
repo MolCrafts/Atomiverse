@@ -7,10 +7,13 @@ from atomiverse._binding import _cpp
 
 ADC = _cpp.ADC
 backend_info = _cpp.hf_backend_info
+CC2 = _cpp.CC2
+CC2Result = _cpp.CC2Result
 CASCI = _cpp.CASCI
 CASCIResult = _cpp.CASCIResult
 CCSD = _cpp.CCSD
 CCSDResult = _cpp.CCSDResult
+ChelpgCharges = _cpp.ChelpgCharges
 CPCM = _cpp.CPCM
 D4 = _cpp.D4
 DirectRPA = _cpp.DirectRPA
@@ -27,6 +30,7 @@ G0W0Result = _cpp.G0W0Result
 GHF = _cpp.GHF
 Hessian = _cpp.ScfHessian
 IPADC2Result = _cpp.IPADC2Result
+MKCharges = _cpp.MKCharges
 MomStyle = _cpp.MomStyle
 MP2 = _cpp.MP2
 MP2Hessian = _cpp.MP2Hessian

@@ -299,6 +299,8 @@ void bind_semiempirical(nb::module_& m) {
             // (energy [eV] + charges [e]) come back through the Frame;
             // NOTE the borrowed method's last_result() is NOT populated on
             // this path — the solve ran inside the per-rank materializers.
+            if (method.sqm)
+                throw std::runtime_error("AM1 SQM requires a local run");
             cpu::task::AM1Params p{};
             p.charge = method.charge;
             p.multiplicity = method.multiplicity;
@@ -355,7 +357,9 @@ void bind_semiempirical(nb::module_& m) {
         "and use metal units (ps, angstrom, eV). SCC failure raises "
         "RuntimeError. "
         "Set with_forces for analytic forces, compute_vip or compute_vea "
-        "for vertical ionization energy or electron affinity (eV).")
+        "for vertical ionization energy or electron affinity (eV). "
+        "Hessian.set_evaluator(method) enables forces on a private copy "
+        "of the ground-state settings.")
         .def(nb::init<int, int>(), nb::arg("charge") = 0,
              nb::arg("multiplicity") = 1)
         .def_ro("charge", &IPEA::charge)

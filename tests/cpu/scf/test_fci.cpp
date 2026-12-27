@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/scf/internal/casci_pack.h"
+#include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/fci_pack.h"
 
@@ -31,6 +32,12 @@ TEST(Fci, FciHamiltonianRejectsMissingEriAndUnsupportedReferences) {
     const SlaterDeterminant open{c, {0.0}, {1.0}, 1, c, {0.0}, {0.0}, 0};
     EXPECT_THROW(fci_hamiltonian(ints, open), std::invalid_argument);
     EXPECT_THROW(fci_energy(ints, open, 0.), std::invalid_argument);
+}
+
+TEST(CiDiagnostics, CheckedFciResultRejectsInaccurateEigenpair) {
+    const CiDiagnostics state{2e-10, 2., 2.};
+    EXPECT_THROW(state.checked_fci_result("FCI", 6, 225, 2, -7.1, -7.),
+                 std::runtime_error);
 }
 
 TEST(Fci, CasciEnergyIncludesFrozenCoreAndMatchesFullSpace) {

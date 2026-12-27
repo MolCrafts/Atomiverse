@@ -235,30 +235,34 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI,
     const int first_mos = static_cast<int>(no);
     const int second_mos = static_cast<int>(nv);
 
-    // Contract the leading AO index and append the MO index. In column-major
-    // BLAS the row-major buffers give C^T X^T, so each product already puts
-    // the next AO index first. Four rotations restore (i,a,j,b) order.
+    // Keep (lambda,sigma) contiguous. For fixed nu, the stride between
+    // successive mu (or i) columns is n^3 in BLAS's column-major view.
     using linalg::internal::gemm;
-    auto work = xt::xtensor<double, 4>::from_shape({n, n, n, no});
-    const int cube = static_cast<int>(n * n * n);
-    gemm('N', 'T', first_mos, cube, nao, 1.0, first.data(), first_mos,
-         ERI.data(), cube, 0.0, work.data(), first_mos);
-
+    const int pair = nao * nao;
+    const int stride = nao * pair;
+    auto half = xt::xtensor<double, 4>::from_shape({no, nv, n, n});
     {
-        auto half = xt::xtensor<double, 4>::from_shape({n, n, no, nv});
-        const int pairs = static_cast<int>(n * n * no);
-        gemm('N', 'T', second_mos, pairs, nao, 1.0, second.data(), second_mos,
-             work.data(), pairs, 0.0, half.data(), second_mos);
-
-        work.resize({n, no, nv, no});
-        const int triples = static_cast<int>(n * no * nv);
-        gemm('N', 'T', first_mos, triples, nao, 1.0, first.data(), first_mos,
-             half.data(), triples, 0.0, work.data(), first_mos);
+        auto quarter = xt::xtensor<double, 4>::from_shape({no, n, n, n});
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int nu = 0; nu < nao; ++nu)
+            gemm('N', 'T', pair, first_mos, nao, 1.0, &ERI(0, nu, 0, 0), stride,
+                 first.data(), first_mos, 0.0, &quarter(0, nu, 0, 0), stride);
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int i = 0; i < first_mos; ++i)
+            gemm('N', 'T', pair, second_mos, nao, 1.0, &quarter(i, 0, 0, 0),
+                 pair, second.data(), second_mos, 0.0, &half(i, 0, 0, 0), pair);
     }
+
+    // Each (i,a) now owns a contiguous AO matrix for the ket transform.
     auto result = xt::xtensor<double, 4>::from_shape({no, nv, no, nv});
-    const int rows = static_cast<int>(no * nv * no);
-    gemm('N', 'T', second_mos, rows, nao, 1.0, second.data(), second_mos,
-         work.data(), rows, 0.0, result.data(), second_mos);
+    transform_pair_rows(no * nv, first, second, result.data(),
+                        [&](std::size_t row, double* ao) {
+                            std::copy_n(half.data() + row * pair, pair, ao);
+                        });
     return result;
 }
 

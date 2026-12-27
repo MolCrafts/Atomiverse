@@ -103,6 +103,8 @@ class Evaluate:
         self._has_terms = False
         self._multipole_source = None
         self._has_sw = False
+        self._harmonic_only = False
+        self._work_cache = None
         self._charge_source: str | None = None
         self._oniom = None
         self._has_lj = False
@@ -178,6 +180,14 @@ class Evaluate:
                 self._oniom = method
                 if method.with_coulomb:
                     self._charge_source = "QmmmOniom"
+        self._harmonic_only = (
+            has_domain("potentials")
+            and isinstance(method, _cpp.BondHarmonic)
+            and (not self._has_terms or self._harmonic_only)
+        )
+        if self._harmonic_only:
+            self._spring_revision = object()
+        self._work_cache = None
         self._has_terms = True
         if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
             self._has_sw = True
