@@ -3,7 +3,7 @@ units metal
 atom_style full
 boundary p p p
 region box block 0 {side} 0 {side} 0 {side}
-create_box {ntypes} box bond/types {nbonds} extra/bond/per/atom 2 extra/special/per/atom 4
+create_box {ntypes} box bond/types {nbonds} extra/bond/per/atom 2 extra/special/per/atom 6
 {atoms}
 mass * 1
 pair_style zero 8

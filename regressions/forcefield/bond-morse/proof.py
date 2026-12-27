@@ -1,4 +1,4 @@
-"""Replay the six isolated bond pins through public Python drivers."""
+"""Replay the isolated bond pins through public Python drivers."""
 
 import json
 from pathlib import Path
@@ -81,8 +81,9 @@ if __name__ == "__main__":
         "periodic",
         "mixed",
         "overlap",
+        "batch",
     ]:
-        raise ValueError("Expected six distinct LAMMPS geometries")
+        raise ValueError("Expected seven distinct LAMMPS geometries")
     for case in cases:
         for driver_type in (Evaluate, MD):
             evaluate(case, driver_type)
