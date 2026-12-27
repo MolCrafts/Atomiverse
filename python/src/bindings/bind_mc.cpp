@@ -616,12 +616,13 @@ void bind_mc(nb::module_& m) {
         .def(nb::init<double>(), nb::arg("bond_sigma"));
     nb::class_<cpu::mc::CBMCMove, cpu::Mover>(
         m, "CBMCMove",
-        "Terminal configurational-bias regrowth on a flexible path.")
+        "Regrow a bonded path after its first tag. Side branches stay fixed.")
         .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
              nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
     nb::class_<cpu::mc::ExtendedCBMCMove, cpu::mc::CBMCMove>(
         m, "ExtendedCBMCMove",
-        "Fixed-endpoint configurational-bias regrowth on a flexible path.")
+        "Regrow a bonded path interior. Endpoints and side branches stay "
+        "fixed.")
         .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
              nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
 
