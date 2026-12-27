@@ -474,7 +474,10 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
-        Both require a local CPU driver.
+        ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
+        each step and publishes ``frame.meta["potential_drop"]``. Read
+        ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
+        These components require a local CPU driver.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
         and ``ElastanceObserver``. Each solver belongs to one live driver.
@@ -483,7 +486,7 @@ class MD:
         column and cannot be serialized into an MPI task.
         """
         local = isinstance(
-            component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043)
+            component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043, PotentialProfile)
         )
         if local and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
@@ -499,7 +502,7 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                "VirtualSites, a fixed LJ wall, "
+                "VirtualSites, PotentialProfile, a fixed LJ wall, "
                 "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
                 "ChargeChargeAutocorr or ElastanceObserver, got "
                 f"{type(component).__name__}"
@@ -728,7 +731,8 @@ class MD:
         positions / velocities / forces / energy back into *frame* in place.
 
         Raises ``RuntimeError`` before any compute if an electrostatic
-        evaluator is registered and *frame* has no per-atom ``charge``
+        evaluator or ``PotentialProfile`` is registered and *frame* has no
+        per-atom ``charge``
         column [e]: once the frame reaches C++ a missing column is
         indistinguishable from deliberate zeros, so it is caught here.
         Insert an explicit zero column to mean zero.
@@ -817,6 +821,7 @@ FixOscillatingEfield = _cpp.FixOscillatingEfield
 
 #: Electrode work in eV from fixed potentials [V] and current charges [e].
 ChargingWork = _cpp.ChargingWork
+PotentialProfile = _cpp.PotentialProfile
 FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallLJ126 = _cpp.FixWallLJ126
 FixWallLJ93 = _cpp.FixWallLJ93
@@ -848,6 +853,7 @@ __all__ = [
     "InitVelocity",
     "FixEfield",
     "ChargingWork",
+    "PotentialProfile",
     "FixOscillatingEfield",
     "FixWallLJ1043",
     "FixWallLJ126",

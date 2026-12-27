@@ -1,6 +1,16 @@
 schema = "atomiverse.benchmark-catalog/1"
 
 [[capabilities]]
+id = "forcefield.angle-cosine-squared"
+chapter = "force-fields.md"
+label = "Squared cosine angle (cosine/squared)"
+scope = "Local Evaluate and MD with per-type K and equilibrium angles."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Nine LAMMPS 20250722 energy, force and virial pins in regressions/forcefield/angle-cosine-squared. No live accuracy row."
+
+[[capabilities]]
 id = "optimization.distance"
 chapter = "optimization.md"
 label = "Fixed-cell distance-constrained minimization"
@@ -104,7 +114,7 @@ reason = "Archived LAMMPS coul/wolf comparison via C++ and Python in regressions
 id = "forcefield.tip4p.cut"
 chapter = "force-fields.md"
 label = "Implicit TIP4P with cutoff LJ and Coulomb"
-scope = "Single-rank C++ Evaluate with shifted O–O LJ, implicit M sites and shared 1–2 and 1–3 shell weights."
+scope = "Single-rank C++ Evaluate and local CPU Python Evaluate with shifted O–O LJ, implicit M sites and shared 1–2 and 1–3 shell weights."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
@@ -646,8 +656,8 @@ id = "dft.rks.energy"
 chapter = "dft.md"
 label = "RKS molecular energy"
 scope = "LSDA/STO-3G total energy, grid count and XC energy on water. STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
-rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy", "rks.wb97m.def2tzvppd.energy"]
-cpu_rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy", "rks.wb97m.def2tzvppd.energy"]
+rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.pw86pbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy", "rks.wb97m.def2tzvppd.energy"]
+cpu_rows = ["rks.lsda.sto3g.energy", "rks.pbe.sto3g.energy", "rks.pbesol.sto3g.energy", "rks.revpbe.sto3g.energy", "rks.rpbe.sto3g.energy", "rks.pw86pbe.sto3g.energy", "rks.blyp.sto3g.energy", "rks.b3lyp.sto3g.energy", "rks.pbe0.sto3g.energy", "rks.camb3lyp.sto3g.energy", "rks.pbe.def2svp.energy", "rks.pbe0.def2svp.energy", "rks.camb3lyp.def2svp.energy", "rks.wb97m.def2tzvppd.energy"]
 cuda_rows = ["rks.lsda.sto3g.energy"]
 cpu = "implemented"
 cuda = "implemented"
@@ -658,8 +668,8 @@ id = "dft.rks.gradient"
 chapter = "dft.md"
 label = "RKS molecular gradient"
 scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
-rows = ["rks.pbe.sto3g.forces", "rks.pbe0.sto3g.forces", "rks.camb3lyp.sto3g.forces", "rks.pbesol.sto3g.forces", "rks.revpbe.sto3g.forces", "rks.rpbe.sto3g.forces", "rks.pbe.def2svp.forces", "rks.pbe0.def2svp.forces", "rks.camb3lyp.def2svp.forces", "rks.wb97m.def2tzvppd.forces"]
-cpu_rows = ["rks.pbe.sto3g.forces", "rks.pbe0.sto3g.forces", "rks.camb3lyp.sto3g.forces", "rks.pbesol.sto3g.forces", "rks.revpbe.sto3g.forces", "rks.rpbe.sto3g.forces", "rks.pbe.def2svp.forces", "rks.pbe0.def2svp.forces", "rks.camb3lyp.def2svp.forces", "rks.wb97m.def2tzvppd.forces"]
+rows = ["rks.pbe.sto3g.forces", "rks.pbe0.sto3g.forces", "rks.camb3lyp.sto3g.forces", "rks.pbesol.sto3g.forces", "rks.revpbe.sto3g.forces", "rks.rpbe.sto3g.forces", "rks.pw86pbe.sto3g.forces", "rks.pbe.def2svp.forces", "rks.pbe0.def2svp.forces", "rks.camb3lyp.def2svp.forces", "rks.wb97m.def2tzvppd.forces"]
+cpu_rows = ["rks.pbe.sto3g.forces", "rks.pbe0.sto3g.forces", "rks.camb3lyp.sto3g.forces", "rks.pbesol.sto3g.forces", "rks.revpbe.sto3g.forces", "rks.rpbe.sto3g.forces", "rks.pw86pbe.sto3g.forces", "rks.pbe.def2svp.forces", "rks.pbe0.def2svp.forces", "rks.camb3lyp.def2svp.forces", "rks.wb97m.def2tzvppd.forces"]
 cuda_rows = []
 cpu = "implemented"
 cuda = "not_implemented"
@@ -670,8 +680,8 @@ id = "dft.uks.energy"
 chapter = "dft.md"
 label = "UKS molecular energy"
 scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion. Scalar CAM evidence including vacant spins is in regressions/scf/cam-scalar-extremes/REFERENCE.md."
-rows = ["uks.lsda.sto3g.energy", "uks.pbe.sto3g.energy", "uks.pbesol.sto3g.energy", "uks.revpbe.sto3g.energy", "uks.rpbe.sto3g.energy", "uks.pbe0.sto3g.energy", "uks.camb3lyp.sto3g.energy", "uks.pbe.def2svp.energy", "uks.pbe0.def2svp.energy", "uks.camb3lyp.def2svp.energy", "uks.wb97m.def2tzvppd.energy"]
-cpu_rows = ["uks.lsda.sto3g.energy", "uks.pbe.sto3g.energy", "uks.pbesol.sto3g.energy", "uks.revpbe.sto3g.energy", "uks.rpbe.sto3g.energy", "uks.pbe0.sto3g.energy", "uks.camb3lyp.sto3g.energy", "uks.pbe.def2svp.energy", "uks.pbe0.def2svp.energy", "uks.camb3lyp.def2svp.energy", "uks.wb97m.def2tzvppd.energy"]
+rows = ["uks.lsda.sto3g.energy", "uks.pbe.sto3g.energy", "uks.pbesol.sto3g.energy", "uks.revpbe.sto3g.energy", "uks.rpbe.sto3g.energy", "uks.pw86pbe.sto3g.energy", "uks.pbe0.sto3g.energy", "uks.camb3lyp.sto3g.energy", "uks.pbe.def2svp.energy", "uks.pbe0.def2svp.energy", "uks.camb3lyp.def2svp.energy", "uks.wb97m.def2tzvppd.energy"]
+cpu_rows = ["uks.lsda.sto3g.energy", "uks.pbe.sto3g.energy", "uks.pbesol.sto3g.energy", "uks.revpbe.sto3g.energy", "uks.rpbe.sto3g.energy", "uks.pw86pbe.sto3g.energy", "uks.pbe0.sto3g.energy", "uks.camb3lyp.sto3g.energy", "uks.pbe.def2svp.energy", "uks.pbe0.def2svp.energy", "uks.camb3lyp.def2svp.energy", "uks.wb97m.def2tzvppd.energy"]
 cuda_rows = []
 cpu = "implemented"
 cuda = "not_implemented"
@@ -682,8 +692,8 @@ id = "dft.uks.gradient"
 chapter = "dft.md"
 label = "UKS molecular gradient"
 scope = "STO-3G plus spherical def2-SVP for PBE/PBE0/standard CAM-B3LYP; explicit GGA-family, hybrid and full moving-grid force comparisons to live PySCF. CPU WB97M uses spherical def2-TZVPPD without VV10 or dispersion."
-rows = ["uks.lsda.sto3g.forces", "uks.pbe.sto3g.forces", "uks.pbesol.sto3g.forces", "uks.revpbe.sto3g.forces", "uks.rpbe.sto3g.forces", "uks.pbe0.sto3g.forces", "uks.camb3lyp.sto3g.forces", "uks.pbe.def2svp.forces", "uks.pbe0.def2svp.forces", "uks.camb3lyp.def2svp.forces", "uks.wb97m.def2tzvppd.forces"]
-cpu_rows = ["uks.lsda.sto3g.forces", "uks.pbe.sto3g.forces", "uks.pbesol.sto3g.forces", "uks.revpbe.sto3g.forces", "uks.rpbe.sto3g.forces", "uks.pbe0.sto3g.forces", "uks.camb3lyp.sto3g.forces", "uks.pbe.def2svp.forces", "uks.pbe0.def2svp.forces", "uks.camb3lyp.def2svp.forces", "uks.wb97m.def2tzvppd.forces"]
+rows = ["uks.lsda.sto3g.forces", "uks.pbe.sto3g.forces", "uks.pbesol.sto3g.forces", "uks.revpbe.sto3g.forces", "uks.rpbe.sto3g.forces", "uks.pw86pbe.sto3g.forces", "uks.pbe0.sto3g.forces", "uks.camb3lyp.sto3g.forces", "uks.pbe.def2svp.forces", "uks.pbe0.def2svp.forces", "uks.camb3lyp.def2svp.forces", "uks.wb97m.def2tzvppd.forces"]
+cpu_rows = ["uks.lsda.sto3g.forces", "uks.pbe.sto3g.forces", "uks.pbesol.sto3g.forces", "uks.revpbe.sto3g.forces", "uks.rpbe.sto3g.forces", "uks.pw86pbe.sto3g.forces", "uks.pbe0.sto3g.forces", "uks.camb3lyp.sto3g.forces", "uks.pbe.def2svp.forces", "uks.pbe0.def2svp.forces", "uks.camb3lyp.def2svp.forces", "uks.wb97m.def2tzvppd.forces"]
 cuda_rows = []
 cpu = "implemented"
 cuda = "not_implemented"
@@ -842,6 +852,16 @@ rows = []
 cpu = "pending_migration"
 cuda = "not_implemented"
 reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchmark framework has no live RKS response adapter."
+
+[[capabilities]]
+id = "md.velocity-verlet"
+chapter = "molecular-dynamics.md"
+label = "Velocity Verlet"
+scope = "Public Python MD with shifted LJ, 48,668 atoms at reduced density 0.8442, single rank and one CPU thread."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Standalone timing in benchmarks/compare/lj-lammps/verlet.py and LAMMPS 20250722 trajectory evidence in regressions/md/nve. CUDA comparison pending."
 
 [[capabilities]]
 id = "md.pimd"
@@ -1062,6 +1082,16 @@ cuda = "not_implemented"
 reason = "OpenMM trial energies and analytical Hastings ratios in regressions/mc/cbmc. No live accuracy row."
 
 [[capabilities]]
+id = "mc-local-closure"
+chapter = "sampling.md"
+label = "ConRot and parallel rotation on a reversible local branch"
+scope = "One ordered backbone path with a nonsingular retraceable root. No enumeration of closure roots."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic determinant ratios, stationary weights and public MC rollback in regressions/mc/metropolis/local_closure."
+
+[[capabilities]]
 id = "mc-nvt"
 chapter = "sampling.md"
 label = "Canonical Metropolis translations"
@@ -1225,11 +1255,11 @@ reason = "Public C++ checks for energy, charges and forces share the archived pi
 id = "semiempirical.gfn0"
 chapter = "semiempirical.md"
 label = "GFN0-xTB molecular energy, EEQ charges and analytic forces"
-scope = "Public C++ Evaluate in FP64 for isolated, closed-shell H/C/N/O molecules with integer occupations."
+scope = "Public C++ Evaluate and CPU Python Evaluate in FP64 for isolated, closed-shell H/C/N/O molecules with integer occupations."
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules. Native timing cases have no live accuracy row."
+reason = "Five archived xTB 6.8.0 comparisons in regressions/semiempirical/gfn0-xtb cover neutral and charged molecules through public.cpp and public.py. Native timing cases have no live accuracy row."
 
 [[capabilities]]
 id = "semiempirical.ipea"
@@ -1301,6 +1331,16 @@ cuda = "not_implemented"
 reason = "Archived analytic free-volume pin and Python replay in regressions/mc/metropolis. No live benchmark row."
 
 [[capabilities]]
+id = "sampling.kmc.clock"
+chapter = "sampling.md"
+label = "Continuous-time kMC"
+scope = "Public Python KMC with competing constant rates, discrete transitions and a physical clock in ps."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic channel probabilities and exponential waiting times in regressions/mc/kmc-clock-proof. No live benchmark row."
+
+[[capabilities]]
 id = "electrodes.response"
 chapter = "electrodes.md"
 label = "Electrode charge covariance and elastance"
@@ -1309,6 +1349,16 @@ rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Two-site closed forms with and without a moving ion in regressions/md/electrode-observables. No live benchmark row."
+
+[[capabilities]]
+id = "md.berendsen"
+chapter = "molecular-dynamics.md"
+label = "Berendsen barostat"
+scope = "Constant isotropic pressure with VelocityVerlet and shifted Lennard-Jones interactions in orthorhombic cells."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public CPU histories against LAMMPS in regressions/md/berendsen. The liquid timing client in benchmarks/compare/berendsen runs separately from scientific rows."
 
 [[capabilities]]
 id = "sampling.remd-python"

@@ -17,6 +17,7 @@
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/gb_obc2.h"
 #include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_cut.h"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
@@ -383,6 +384,13 @@ NB_MODULE(_atomiverse, m) {
             self.driver.set_evaluator_ref(pair);
             self.requires_charge |= coulomb;
         });
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pCut& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::PairLJCutParams& p) {

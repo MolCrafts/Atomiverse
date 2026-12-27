@@ -164,9 +164,13 @@ memory snapshots are not peak-memory measurements.
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
 ``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
-also accept ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
+also accept ``PW86PBE`` and ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+For molecular RKS and UKS, ``xc="PW86PBE"`` pairs original PW86 exchange
+with PBE correlation. Use ``forces(frame)`` for analytic forces including
+the response of the atom-centred grid.
 
 Convergence
 -----------

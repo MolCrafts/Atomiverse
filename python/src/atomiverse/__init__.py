@@ -34,6 +34,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``md.InitVelocity``                   ``InitVelocity``            ``cpu::md::InitVelocity``
 ``md.FixEfield``                      ``FixEfield``               ``cpu::md::FixEfield``
 ``md.ChargingWork``                   ``ChargingWork``            ``cpu::electrodes::ChargingWork``
+``md.PotentialProfile``               ``PotentialProfile``        ``cpu::PotentialProfile``
 ``md.ConfigurationalTemperature``     ``ConfigurationalTemperature`` ``cpu::ConfigurationalTemperature``
 ``minimizer.Minimize``                ``Minimize``                ``cpu::minimizer::Minimize``
 ``minimizer.LBFGS``                   ``LBFGS``                   ``cpu::minimizer::LBFGS``
@@ -50,6 +51,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``neighbor.NeighborList``             ``NeighborList``            ``cpu::md::NeighborList<>``
 ``potentials.pair.LJCut``             ``PairLJCut``               ``cpu::PairLJCut``
 ``potentials.pair.LJCutCoulLong``     ``PairLJCutCoulLong``       ``cpu::PairLJCutCoulLong``
+``potentials.pair.LJCutTip4pCut``     ``PairLJCutTip4pCut``       ``cpu::PairLJCutTip4pCut``
 ``potentials.pair.LJTypeCoeff``       ``LJTypeCoeff``             ``ATV::LJTypeCoeff``
 ``potentials.pair.R4TypeCoeff``       ``R4TypeCoeff``             ``ATV::R4TypeCoeff``
 ``potentials.pair.CoulDSF``           ``PairCoulDSF``             ``cpu::PairCoulDSF``
@@ -72,6 +74,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.bond.FeneExpand``        ``BondFeneExpand``          ``cpu::BondFeneExpand``
 ``potentials.angle.Harmonic``         ``AngleHarmonic``           ``cpu::AngleHarmonic``
 ``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
+``potentials.angle.CosineSquared``    ``AngleCosineSquared``      ``cpu::AngleCosineSquared``
 ``potentials.angle.Charmm``           ``AngleCharmm``             ``cpu::AngleCharmm``
 ``potentials.dihedral.MultiHarmonic`` ``DihedralMultiHarmonic``   ``cpu::DihedralMultiHarmonic``
 ``potentials.dihedral.Charmm``        ``DihedralCharmm``          ``cpu::DihedralCharmm``
@@ -129,6 +132,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``semiempirical.GasteigerCharges``    ``GasteigerCharges``        molpy GasteigerModel
 ``semiempirical.AM1Result``           ``AM1Result``               ``cpu::semiempirical::AM1Result``
 ``semiempirical.DFTB2``               ``DFTB2``                   ``cpu::semiempirical::DFTB2``
+``semiempirical.GFN0``                ``GFN0``                    ``cpu::semiempirical::GFN0``
 ``semiempirical.DftbBoundary``        ``DftbBoundary``            ``cpu::semiempirical::DftbBoundary``
 ``semiempirical.DftbSkSet``           ``DftbSkSet``               ``cpu::semiempirical::DftbSkSet``
 ``semiempirical.DftbSpinConstant``    ``DftbSpinConstant``        ``cpu::semiempirical::basis_data::DftbSpinConstant``
@@ -205,7 +209,8 @@ Fumi-Tosi table with a +D/r⁸ core), ``PairYukawa`` (screened, chargeless),
 ``PairWCA`` (purely repulsive, cutoff derived from σ) and ``PairDpd``
 (dissipative particle dynamics — a thermostat as well as a potential, so it
 replaces rather than joins one). Bonded styles are ``BondHarmonic`` /
-``BondFene``, ``AngleHarmonic`` / ``AngleCosine``, ``DihedralMultiHarmonic`` /
+``BondFene``, ``AngleHarmonic`` / ``AngleCosine`` / ``AngleCosineSquared``,
+``DihedralMultiHarmonic`` /
 ``DihedralCharmm`` / ``DihedralFourier`` and ``ImproperHarmonic`` /
 ``ImproperCvff``, each reading the matching
 topology block of the frame and indexing its parameters by that block's
@@ -317,6 +322,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "ImproperClass2Coeff": ("atomiverse.potentials.improper", "Class2Coeff"),
     "PairLJClass2CoulLong": ("atomiverse.potentials.pair", "LJClass2CoulLong"),
     "PairLJCutCoulLong": ("atomiverse.potentials.pair", "LJCutCoulLong"),
+    "PairLJCutTip4pCut": ("atomiverse.potentials.pair", "LJCutTip4pCut"),
     "LJTypeCoeff": ("atomiverse.potentials.pair", "LJTypeCoeff"),
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff"),
     "PairCoulDSF": ("atomiverse.potentials.pair", "CoulDSF"),
@@ -340,9 +346,11 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "BondFeneExpand": ("atomiverse.potentials.bond", "FeneExpand"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
+    "AngleCosineSquared": ("atomiverse.potentials.angle", "CosineSquared"),
     "AngleCharmm": ("atomiverse.potentials.angle", "Charmm"),
     "FixEfield": ("atomiverse.md", "FixEfield"),
     "ChargingWork": ("atomiverse.md", "ChargingWork"),
+    "PotentialProfile": ("atomiverse.md", "PotentialProfile"),
     "QEq": ("atomiverse.md", "QEq"),
     "ConfigurationalTemperature": ("atomiverse.md", "ConfigurationalTemperature"),
     "ConstPotBO": ("atomiverse.md", "ConstPotBO"),
@@ -393,6 +401,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PM3Result": ("atomiverse.semiempirical", "PM3Result"),
     "IPEA": ("atomiverse.semiempirical", "IPEA"),
     "DFTB0": ("atomiverse.semiempirical", "DFTB0"),
+    "GFN0": ("atomiverse.semiempirical", "GFN0"),
     "DFTB2": ("atomiverse.semiempirical", "DFTB2"),
     "DftbBoundary": ("atomiverse.semiempirical", "DftbBoundary"),
     "DftbSkSet": ("atomiverse.semiempirical", "DftbSkSet"),
@@ -522,6 +531,7 @@ _PUBLIC: tuple[str, ...] = (
     "ImproperClass2Coeff",
     "PairLJClass2CoulLong",
     "PairLJCutCoulLong",
+    "PairLJCutTip4pCut",
     "LJTypeCoeff",
     "R4TypeCoeff",
     "PairCoulDSF",
@@ -544,9 +554,11 @@ _PUBLIC: tuple[str, ...] = (
     "BondFeneExpand",
     "AngleHarmonic",
     "AngleCosine",
+    "AngleCosineSquared",
     "AngleCharmm",
     "FixEfield",
     "ChargingWork",
+    "PotentialProfile",
     "QEq",
     "ConfigurationalTemperature",
     "ConstPotBO",
@@ -596,6 +608,7 @@ _PUBLIC: tuple[str, ...] = (
     "PM3Result",
     "IPEA",
     "DFTB0",
+    "GFN0",
     "DFTB2",
     "DftbBoundary",
     "DftbSkSet",

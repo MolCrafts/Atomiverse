@@ -139,6 +139,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "MinimizeResult",
         "PairLJCut",
         "PairLJCutCoulLong",
+        "PairLJCutTip4pCut",
         "GbObc2",
         "BondClass2",
         "BondClass2Coeff",
@@ -199,6 +200,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "IPEA",
         "GasteigerCharges",
         "DFTB0",
+        "GFN0",
         "DFTB2",
         "DftbBoundary",
         "DftbSkSet",
@@ -270,8 +272,10 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         # pair: the cosine bending angle and the uniform electric field.
         "NvtSllod",
         "AngleCosine",
+        "AngleCosineSquared",
         "FixEfield",
         "ChargingWork",
+        "PotentialProfile",
         "QEq",
         # The Amber/GAFF improper of molpy force fields (atomiverse.forcefield).
         "ImproperCvff",
@@ -431,7 +435,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 169
+        assert len(_CANONICAL_ALL) == 173
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:

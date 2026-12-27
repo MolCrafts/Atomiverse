@@ -81,6 +81,8 @@ attach the component at `pre_force` to refresh charges as atoms move.
 
 ::: ATV::cpu::PairCoulSoft
 
+::: ATV::cpu::PairLJCutTip4pCut
+
 ::: ATV::cpu::PairLJPME
 
 ::: ATV::cuda::PairLJPME
@@ -395,6 +397,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cpu::md::NoseHooverNH
 
 ::: ATV::cuda::md::NoseHooverNH
+
+## Squared cosine angles
+
+::: ATV::cpu::AngleCosineSquared
 
 ## Harmonic impropers
 
