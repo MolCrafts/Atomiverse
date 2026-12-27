@@ -11,6 +11,7 @@ import pytest
 
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
+from benchmarks.scf.bench_guess import SPEC as GUESS
 from benchmarks.scf.bench_polarizability import SPEC as POLARIZABILITY
 from benchmarks.scf.bench_rhf import SPEC as RHF
 from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
@@ -71,6 +72,35 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
     assert hf._shared_libraries(tmp_path) == sorted(tmp_path / name for name in native)
     assert hf._shared_libraries(tmp_path, recursive=True) == sorted(
         [tmp_path / name for name in native] + [nested / "libgvhf.dylib"])
+
+
+def test_seed_result_preserves_metric_trace_in_normalized_coordinates():
+    metric = np.array([[4., 1.], [1., 1.]])
+    alpha = np.array([[0.25, 0.1], [0.1, 0.5]])
+    result = hf._seed_result((alpha, 2 * alpha), metric, {}, "6-31G")
+    assert result["metadata"]["resolved_settings"]["iterations"] == 0
+    np.testing.assert_allclose(result["observables"]["spin_electrons"], [1.7, 3.4])
+    np.testing.assert_allclose(result["observables"]["spin_density"][0], [[1., 0.2], [0.2, 0.5]])
+
+
+def test_guess_rows_compare_seeds_and_initial_energies_without_converged_state():
+    assert {r.task for r in GUESS.rows} == {"initial_density", "initial_energy"}
+    assert {r.model["init_guess"] for r in GUESS.rows} == {"hcore", "minao"}
+    for row in GUESS.rows:
+        assert row.capability == "hf.guess"
+        assert row.model["cartesian"] and row.model["max_cycle"] == 1
+        assert row.model["damping"] == 0
+        if row.task == "initial_density":
+            assert row.model["init_guess"] == "minao"
+            assert checks(row)["spin_density"].atol == 1e-9
+            assert checks(row)["spin_electrons"].atol == 1e-9
+        else:
+            assert row.task == "initial_energy"
+            assert checks(row)["energy_hartree"].atol == 1e-9
+        assert row.reference == "pyscf.cpu"
+        assert {p.id for p in row.participants} == {"atv.cpu", "pyscf.cpu"}
+        if row.model["init_guess"] == "hcore":
+            assert all(system.spin for system in row.systems)
 
 
 def test_hf_matrix_has_distinct_scientific_rows():
@@ -169,7 +199,7 @@ def test_device_rhf_includes_cartesian_and_spherical_g_energy_and_forces():
     for row in zinc:
         expected = [([30, 1, 1], 0)] if row.model["cartesian"] else [([30, 1], 1), ([30, 1, 1], 0)]
         assert [(s.atomic_numbers, s.charge) for s in row.systems] == expected
-        assert row.model["conv_tol_grad"] == 1e-10
+        assert row.model["conv_tol_grad"] == 1e-11
     assert all(not participant(row, "atv.cuda").available for row in ROHF.rows)
 
 
@@ -319,10 +349,22 @@ def test_public_adapter_fresh_state_and_actual_settings_metadata(lightweight_pub
     else:
         assert isinstance(actual["density_residual_tol"], float)
         assert isinstance(actual["orbital_residual_tol"], float)
+        assert actual["orbital_residual_tol"] == math.sqrt(actual["tol"])
         assert actual["orbital_residual_tol"] != row.model["conv_tol_grad"]
         assert isinstance(actual["conv_tol_grad"], str) and "not_exposed" in actual["conv_tol_grad"]
         assert actual["diis_space"] == "not_exposed"
         assert events.count("sync") == 2
+
+
+@pytest.mark.parametrize("cartesian", [False, True])
+@pytest.mark.parametrize("tol, expected", [(1e-12, 1e-11), (1e-24, 1e-12)])
+def test_cuda_rhf_reports_through_g_commutator_limit(lightweight_public_engines, monkeypatch,
+                                                    cartesian, tol, expected):
+    row = next(r for r in RHF.rows if r.task == "energy" and r.model["basis"] == "def2-TZVPPD"
+               and r.model["cartesian"] == cartesian)
+    monkeypatch.setitem(row.model, "conv_tol", tol)
+    run = hf.atv_adapter(row, row.systems[0], participant(row, "atv.cuda"), threads=1)
+    assert run()["metadata"]["resolved_settings"]["orbital_residual_tol"] == expected
 
 
 def test_cuda_rmp2_requires_device_correlation_binding(lightweight_public_engines, monkeypatch):
@@ -432,6 +474,16 @@ def test_selected_ci_adapter_constructs_fresh_reference_and_spin_product(lightwe
         assert resolved["ci"] == row.model["ci"]
         assert resolved["dimensions"] == [1, 1]
         assert "frozen" not in resolved
+
+
+def test_rhf_hessian_chain_matches_cartesian_response_contract():
+    from benchmarks.scf.bench_rhf_hessian import SPEC
+
+    row, = [r for r in SPEC.rows if hf.eight_water_chain() in r.systems]
+    assert row.model["basis"] == "6-31G*" and row.model["cartesian"]
+    assert row.model["conv_tol_grad"] == 1e-10
+    assert checks(row)["hessian"].atol == 1e-6
+    assert [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
 
 
 def test_polarizability_rows_preserve_scf_thresholds():

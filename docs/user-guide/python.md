@@ -1171,7 +1171,37 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
-**Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
+**Analytic RHF Hessians.** `RHFHessian` keeps its RHF reference alive.
+Each call runs a fresh SCF and solves the coupled-perturbed Hartree–Fock
+equations for nuclear displacements. The result is an independent float64
+array in eV/Å². Entry `[3*a+i, 3*b+j]` couples axis `i` of atom `a` to
+axis `j` of atom `b`, counting from zero in xyz order.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+h = av.RHFHessian(av.RHF("STO-3G")).run(frame)
+print(h.shape, h[2, 5], frame.meta["energy"])  # (6, 6), zz coupling, eV
+```
+
+Only the reference energy is written back in the Frame's units. Use a
+closed-shell molecule with a Cartesian all-electron basis, at least one
+virtual orbital, no density fitting and no X2C. A failed SCF raises an
+exception. This matrix is unweighted and includes translations and rotations.
+Frequency analysis is a separate operation.
+
+**Kohn–Sham Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
 [RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
 [UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
 independent symmetric float64 array in eV/Å². Index `3*a + i` selects
@@ -2647,6 +2677,11 @@ uses 100 K. The first step uses 97.5 K and the eighth uses 80 K.
 Continuing on the same Frame preserves the clock. These temperatures
 are thermostat targets, so the measured kinetic temperature can differ.
 
+For one CUDA GPU, use `av.MD(device="cuda", units="metal")` below.
+The graph reads the current step on the device at each replay. CUDA uses
+tagged Philox noise, so equal seeds give the same target schedule but
+different random forces on CPU and CUDA.
+
 ```python
 import atomiverse as av
 from examples.python.md_lj_argon import build_argon_frame
@@ -3189,11 +3224,22 @@ search and fractional occupations are what carry an electronic entropy.
 
 ### Forces and cell stress
 
+Keep the same `pw` instance for successive energy, force and stress calls.
+Standalone `forces` and `stress` calls reuse the preceding SCF and its
+`last_result` when the geometry, species, cell and settings match. Changing
+these inputs, calling `pw.run(frame)` explicitly or evaluating inside a parent
+driver starts a fresh solve and updates `last_result`.
+
 ```python
 forces = pw.forces(frame)   # (n_atoms, 3) [eV/Å]; also writes fx/fy/fz
 print(frame.meta["energy"])  # [eV] — the SCF that produced those forces
 stress = pw.stress(frame)   # Voigt xx, yy, zz, xy, xz, yz [eV/Å³]
 ```
+
+With an explicit `pw.fft_grid` and restricted fixed occupations, PW tightens
+the density stopping threshold to `min(tol, max(2e-14, 1e-4 * tol))`.
+Small force components can still change after the total energy stabilizes,
+so these calculations may need more SCF iterations.
 
 `forces` are analytic — local Hellmann-Feynman + Ewald ion-ion +
 Kleinman-Bylander nonlocal, evaluated at the converged density rather than
@@ -3204,10 +3250,8 @@ Nielsen-Martin cell derivative in the mechanical (CP2K) sign,
 constant returns a positive diagonal. Its returned vector is intensive
 [eV/Å³], while `frame.meta["stress"]` stores the extensive virial
 `stress * frame.box.volume()` [eV], excluding the kinetic contribution.
-Each standalone derivative call runs its own reference SCF and updates
-`last_result` with that call's convergence status and energy. Recorded
-closed-form domains consume certified unstrained final bands; other domains
-retain frozen-density NSCF strain differences. The current domain limits and
+Recorded closed-form domains consume certified unstrained final bands. Other
+domains retain frozen-density NSCF strain differences. The current domain limits and
 validation records are listed in the [DFT roadmap](../roadmap/dft.md).
 
 Note the unit split: `PWResult` keeps the solver's Rydberg — 1 Ry = ½

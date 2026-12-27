@@ -702,9 +702,10 @@ void bind_semiempirical(nb::module_& m) {
                 return stress;
             },
             nb::arg("frame"),
-            "Overwrite energy, charges and extensive virial [eV]; return "
-            "intensive Voigt stress (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
-            "Multi-k shear components are tensor entries.")
+            "Write energy, charges and extensive virial in Frame units. "
+            "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
+            "Frame pressure unit (eV/A^3 for electronic units). "
+            "Shear components are tensor entries at Gamma and on k meshes.")
         .def(
             "td_casida",
             [](const DFTB2& self, nb::object frame_obj, int n_states,

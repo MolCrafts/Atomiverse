@@ -328,6 +328,23 @@ class TestPwKnobRoundTrip:
         pw.fft_grid = (60, 64, 72)
         assert tuple(pw.fft_grid) == (60, 64, 72)
 
+    @pytest.mark.parametrize("axis", range(3))
+    def test_fft_grid_rejects_undersized_axis(self, axis: int) -> None:
+        pw = _si2_method()
+        grid = [24, 28, 30]
+        grid[axis] = 2
+        pw.fft_grid = grid
+        with pytest.raises(ValueError, match="fft_grid"):
+            pw.run(_si2_frame(_STRETCH))
+
+    def test_forces_rechecks_grid_after_run(self) -> None:
+        frame = _si2_frame(_STRETCH)
+        pw = _si2_method()
+        assert pw.run(frame).converged
+        pw.fft_grid = (24, 2, 30)
+        with pytest.raises(ValueError, match="fft_grid"):
+            pw.forces(frame)
+
     def test_spin_knobs_roundtrip(self) -> None:
         """Collinear switch + multiplicity (pw_solver.h:126-130)."""
         pw = _si2_method()

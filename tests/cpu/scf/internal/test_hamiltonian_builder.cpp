@@ -86,12 +86,14 @@ void expect_close(const RealMatrix& a, const RealMatrix& b, double tol) {
         EXPECT_NEAR(a.data()[i], b.data()[i], tol) << "element " << i;
 }
 
-internal::HamiltonianBuilder prepared(bool is_hf, double memory_mb) {
+internal::HamiltonianBuilder prepared(bool is_hf, double memory_mb,
+                                      XCType xc = XCType::PBE,
+                                      double alpha = -1.0) {
     const Fixture& fx = fixture();
     internal::HamiltonianBuilder hb;
-    hb.prepare(fx.ints.view(), is_hf, GridLevel::SG0, 50, 110, &fx.grid,
-               RI::None, AuxBasis::Def2JKFIT, Coulomb::Direct, 10, 1e-9,
-               memory_mb);
+    hb.prepare(fx.ints.view(), is_hf, xc, alpha, GridLevel::SG0, 50, 110,
+               &fx.grid, RI::None, AuxBasis::Def2JKFIT, Coulomb::Direct, 10,
+               1e-9, memory_mb);
     return hb;
 }
 
@@ -102,10 +104,25 @@ TEST(HamiltonianBuilder, PrepareRejectsCfmmWithRi) {
     internal::IntegralWorkspace pack(frame, BasisSet::STO3G, 0,
                                      /*compute_eri=*/false);
     internal::HamiltonianBuilder hb;
-    EXPECT_THROW(hb.prepare(pack, /*is_hf=*/true, GridLevel::SG1, 0, 0, nullptr,
-                            RI::J, AuxBasis::Def2JKFIT, Coulomb::CFMM, 10,
-                            1e-9),
+    EXPECT_THROW(hb.prepare(pack, /*is_hf=*/true, XCType::LSDA, -1.0,
+                            GridLevel::SG1, 0, 0, nullptr, RI::J,
+                            AuxBasis::Def2JKFIT, Coulomb::CFMM, 10, 1e-9),
                  std::runtime_error);
+}
+
+TEST(HamiltonianBuilder, PrepareSelectsExactExchangeBeforeFirstRiStep) {
+    const auto& fx = fixture();
+    const auto view = fx.ints.view();
+    internal::HamiltonianBuilder hb;
+    for (double mb : {0.0, 4000.0}) {
+        hb.prepare(view, true, XCType::LSDA, -1.0, GridLevel::SG0, 50, 110,
+                   nullptr, RI::J, AuxBasis::Def2JKFIT, Coulomb::Direct, 10,
+                   1e-9, mb);
+        EXPECT_TRUE(hb.coulomb_engine().prepared());
+        hb.prepare(view, false, XCType::PBE, -1.0, GridLevel::SG0, 50, 110,
+                   &fx.grid, RI::J);
+        EXPECT_FALSE(hb.coulomb_engine().prepared());
+    }
 }
 
 TEST(HamiltonianBuilder, StepBuildsHartreeFockFromLiteralJK) {
@@ -115,9 +132,9 @@ TEST(HamiltonianBuilder, StepBuildsHartreeFockFromLiteralJK) {
     for (double mb : {4000.0, 0.0}) {
         auto rhf = prepared(true, mb);
         auto uhf = prepared(true, mb);
-        for (int it = 0; it < 2; ++it) {
+        for (int it = -1; it < 2; ++it) {
             const RealMatrix Pa = spin_density(n, 0.1 * it);
-            const RealMatrix Pb = spin_density(n, 0.5 + 0.1 * it);
+            const RealMatrix Pb = it < 0 ? Pa : spin_density(n, 0.5 + 0.1 * it);
             const RealMatrix Pt = Pa + Pb;
             RealMatrix J, K, Ja, Ka, Jb, Kb;
             literal_jk(fx.eri, Pt, J, K);
@@ -127,13 +144,11 @@ TEST(HamiltonianBuilder, StepBuildsHartreeFockFromLiteralJK) {
             const RealMatrix P2 = 2.0 * Pa;
             RealMatrix J2, K2;
             literal_jk(fx.eri, P2, J2, K2);
-            const auto r =
-                rhf.step(view, true, true, XCType::LSDA, -1.0, P2, P2);
+            const auto r = rhf.step(view, true, P2, P2);
             expect_close(r.F_alpha, view.Hcore + J2 - 0.5 * K2, 1e-9);
             expect_close(r.F_beta, r.F_alpha, 0.0);
 
-            const auto u =
-                uhf.step(view, false, true, XCType::LSDA, -1.0, Pa, Pb);
+            const auto u = uhf.step(view, false, Pa, Pb);
             expect_close(u.J, J, 1e-9);
             expect_close(u.F_alpha, view.Hcore + J - Ka, 1e-9);
             expect_close(u.F_beta, view.Hcore + J - Kb, 1e-9);
@@ -152,7 +167,7 @@ TEST(HamiltonianBuilder, StepBuildsPureKsFockFromLiteralJAndGridVxc) {
         const RealMatrix P = 2.0 * Pa;
         RealMatrix J, K;
         literal_jk(fx.eri, P, J, K);
-        const auto r = hb.step(view, true, false, XCType::PBE, -1.0, P, P);
+        const auto r = hb.step(view, true, P, P);
         const RealMatrix Pc = xt::linalg::dot(
             view.c2s, RealMatrix(xt::linalg::dot(Pa, xt::transpose(view.c2s))));
         auto xc = evaluate_xc_batched(fx.grid, view.shells, view.n_ao_cart(),
@@ -173,9 +188,9 @@ TEST(HamiltonianBuilder, StepRetainsSmallKsCoulombIncrements) {
     const int n = fx.ints.n_basis;
     RealMatrix P = xt::zeros<double>({n, n});
     // Seed the direct engine, then change only the first s occupation.
-    hb.step(view, true, false, XCType::PBE, -1.0, P, P);
+    hb.step(view, true, P, P);
     P(0, 0) = 2e-15;
-    const auto r = hb.step(view, true, false, XCType::PBE, -1.0, P, P);
+    const auto r = hb.step(view, true, P, P);
     const double expected = fx.eri(0, 0, 0, 0) * P(0, 0);
     ASSERT_GT(expected, 1e-16);
     EXPECT_NEAR(r.J(0, 0), expected, expected * 1e-10);
@@ -186,17 +201,16 @@ TEST(HamiltonianBuilder, StepScalesExactExchangeOfHybrid) {
     const auto view = fx.ints.view();
     const int n = fx.ints.n_basis;
     for (bool restricted : {true, false}) {
-        auto hyb = prepared(false, 0.0);
-        auto pure = prepared(false, 0.0); // same functional, alpha forced to 0
+        auto hyb = prepared(false, 0.0, XCType::B3LYP);
+        auto pure = prepared(false, 0.0, XCType::B3LYP,
+                             0.0); // same functional, alpha forced to 0
         for (int it = 0; it < 2; ++it) {
             const RealMatrix Pa = spin_density(n, 0.3 * it);
             const RealMatrix Pb = spin_density(n, 0.9 + 0.3 * it);
             const RealMatrix P_in = restricted ? RealMatrix(2.0 * Pa) : Pa;
             const RealMatrix Pb_in = restricted ? P_in : Pb;
-            const auto h = hyb.step(view, restricted, false, XCType::B3LYP,
-                                    -1.0, P_in, Pb_in);
-            const auto p = pure.step(view, restricted, false, XCType::B3LYP,
-                                     0.0, P_in, Pb_in);
+            const auto h = hyb.step(view, restricted, P_in, Pb_in);
+            const auto p = pure.step(view, restricted, P_in, Pb_in);
             EXPECT_EQ(p.E_exact_exchange, 0.0);
             if (restricted) {
                 RealMatrix J, K;
@@ -226,10 +240,10 @@ TEST(HamiltonianBuilder, StepAddsErfExchangeOfRangeSeparatedHybrid) {
     const auto rsh = cpu::xc::rsh_exchange_params(XCType::CAMB3LYP);
     internal::ExactJK lr;
     lr.prepare(view, 0.0, false, rsh.mu);
-    auto hb = prepared(false, 0.0);
+    auto hb = prepared(false, 0.0, XCType::CAMB3LYP, 0.0);
     const RealMatrix Pa = spin_density(n, 0.0), Pb = spin_density(n, 1.3);
     // alpha forced to zero isolates the erf-attenuated term.
-    const auto u = hb.step(view, false, false, XCType::CAMB3LYP, 0.0, Pa, Pb);
+    const auto u = hb.step(view, false, Pa, Pb);
     RealMatrix Ka, Kb;
     const internal::JKRequest requests[] = {{&Pa, nullptr, &Ka, 1.0, 0},
                                             {&Pb, nullptr, &Kb, 1.0, 1}};
@@ -237,8 +251,8 @@ TEST(HamiltonianBuilder, StepAddsErfExchangeOfRangeSeparatedHybrid) {
     EXPECT_NEAR(u.E_exact_exchange,
                 -0.5 * rsh.beta * (xt::sum(Pa * Ka)() + xt::sum(Pb * Kb)()),
                 1e-9);
-    auto ref = prepared(false, 0.0);
-    const auto r = ref.step(view, false, false, XCType::CAMB3LYP, -1.0, Pa, Pb);
+    auto ref = prepared(false, 0.0, XCType::CAMB3LYP);
+    const auto r = ref.step(view, false, Pa, Pb);
     RealMatrix Ja, Ka1, Jb, Kb1;
     literal_jk(fx.eri, Pa, Ja, Ka1);
     literal_jk(fx.eri, Pb, Jb, Kb1);
@@ -250,8 +264,9 @@ TEST(HamiltonianBuilder, PrepareResolvesSmallRestrictedKsDensityIncrements) {
     const auto& fx = fixture();
     const auto view = fx.ints.view();
     internal::HamiltonianBuilder hb;
-    hb.prepare(view, false, GridLevel::SG0, 50, 110, &fx.grid, RI::None,
-               AuxBasis::Def2JKFIT, Coulomb::Direct, 10, 1e-9, 0.0, false);
+    hb.prepare(view, false, XCType::PBE, -1.0, GridLevel::SG0, 50, 110,
+               &fx.grid, RI::None, AuxBasis::Def2JKFIT, Coulomb::Direct, 10,
+               1e-9, 0.0, false);
     // For a single occupied AO, J_00 = P_00 (00|00) even when the
     // increment is smaller than the ordinary direct screening cutoff.
     RealMatrix delta = xt::zeros<double>(view.Hcore.shape()), J, K;

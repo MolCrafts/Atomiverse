@@ -83,23 +83,11 @@ static inline void contract_k_n(int n, int m, const double* p, double* k,
     }
 }
 
-bool try_contract_cached(const ShellBlockPairList& pairs, int n, int rank,
-                         int ranks, const std::vector<double>& eri, int mj,
-                         int mk, const double* pj, const double* pk,
-                         const double* sk, std::vector<std::vector<double>>& js,
-                         std::vector<std::vector<double>>& ks);
-
 bool try_contract_dense_cache(int n, int rank, int ranks,
-                              const std::vector<double>& eri, int mj, int mk,
+                              std::span<const double> eri, int mj, int mk,
                               const double* pj, const double* pk,
                               const double* sk,
                               std::vector<std::vector<double>>& js,
                               std::vector<std::vector<double>>& ks);
-
-bool try_contract_screened_symmetric_cache(
-    int n, int rank, int ranks, const std::vector<double>& eri,
-    const double* pj, const double* pk, const double* sk,
-    std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks,
-    std::span<const std::uint8_t> active_rows);
 
 } // namespace ATV::cpu::scf::internal::exact_jk_detail

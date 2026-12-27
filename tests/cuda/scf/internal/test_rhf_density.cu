@@ -49,3 +49,39 @@ TEST(RHFDensity,
         cudaFree(data);
     }
 }
+
+TEST(RHFDensity, StepCorrectsOccupiedVirtualResidualBeforeBackTransform) {
+    using namespace ATV;
+    ATV::cuda::Frame frame;
+    ATV::cuda::scf::SCFWorkspace ws;
+    ws.hermite = std::make_shared<ATV::cuda::scf::internal::HermiteIntegrals>();
+    ws.n = 2;
+    constexpr double error = 0x1p-42;
+    double values[34] = {1., error, -error, 1.};
+    values[8] = values[11] = 1.;
+    values[28] = values[32] = -1.;
+    values[31] = values[33] = 1.;
+    double* data = nullptr;
+    ATV_CUDA_CHECK(cudaMalloc(&data, sizeof(values)));
+    ATV_CUDA_CHECK(
+        cudaMemcpy(data, values, sizeof(values), cudaMemcpyHostToDevice));
+    ws.C = data;
+    ws.C_prime = data + 4;
+    ws.X = data + 8;
+    ws.P = data + 12;
+    ws.P_old = data + 16;
+    ws.Hcore = data + 20;
+    ws.work = data + 24;
+    ws.H = data + 28;
+    ws.eig = data + 32;
+    ATV::cuda::scf::internal::RHFDensity density{1};
+    const ATV::cuda::scf::internal::SolverContext ctx{nullptr, frame, 1};
+    density.build(ctx, ws);
+    density.step(ctx, ws);
+    ATV_CUDA_CHECK(
+        cudaMemcpy(values, data, sizeof(values), cudaMemcpyDeviceToHost));
+    EXPECT_DOUBLE_EQ(values[12], 2.);
+    EXPECT_NEAR(values[13], 0., 1e-16);
+    density.destroy(ctx, ws);
+    cudaFree(data);
+}

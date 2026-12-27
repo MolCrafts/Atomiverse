@@ -12,6 +12,8 @@ from pyscf import gto, scf
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True)
+    parser.add_argument("--basis", default="sto-3g")
+    parser.add_argument("--initial-only", action="store_true")
     args = parser.parse_args()
     scf.hf.remove_overlap_zero_eigenvalue = True
     scf.hf.overlap_zero_eigenvalue_threshold = 1e-6
@@ -21,7 +23,7 @@ def main():
             unit="Angstrom",
             charge=charge,
             spin=spin,
-            basis="sto-3g",
+            basis=args.basis,
             cart=True,
             verbose=0,
         )
@@ -59,6 +61,18 @@ def main():
             )
             seed = mf.init_guess_by_minao(breaksym=0)
         record.update(seed=seed.copy(), traces=[np.trace(p @ overlap) for p in seed])
+        if args.initial_only:
+            hcore = mf.get_hcore()
+            control = mf.init_guess_by_1e(breaksym=0)
+            record.update(
+                atoms=atoms,
+                atomic_numbers=mol.atom_charges(),
+                basis=args.basis,
+                initial_ha=mf.energy_tot(seed, hcore, mf.get_veff(mol, seed)),
+                hcore_ha=mf.energy_tot(control, hcore, mf.get_veff(mol, control)),
+            )
+            print(json.dumps(record, default=lambda a: a.tolist(), allow_nan=False))
+            continue
         energy = mf.kernel(dm0=seed)
         if not mf.converged:
             raise RuntimeError(f"{name}: UHF did not converge")
