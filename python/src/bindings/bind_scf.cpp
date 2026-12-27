@@ -1000,6 +1000,16 @@ void bind_scf(nb::module_& m) {
             "dipoles and strengths vanish. UKS combines both spin blocks "
             "(at most 512 singles), ignores channel and reports singlet as "
             "a placeholder.");
+
+    struct UKSResponse : Response {
+        explicit UKSResponse(MethodHandle<UKS>& mf) : Response{&mf} {}
+    };
+    nb::class_<UKSResponse, Response>(
+        m, "UKSTDDFT",
+        "Full spin-conserving TDDFT on a UKS reference. Retains mf and "
+        "uses its latest converged LSDA solve. See TDDFT.run for limits.")
+        .def(nb::init<MethodHandle<UKS>&>(), nb::arg("mf"),
+             nb::keep_alive<1, 2>());
 #else
     (void)m;
 #endif

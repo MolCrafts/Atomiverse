@@ -113,3 +113,18 @@ def test_standard_cam_uses_the_independent_full_functional():
         assert {item.model["basis"] for item in cam} == {"STO-3G", "def2-SVP"}
         assert {item.task for item in cam} == {"energy", "forces"}
         assert all(item.model["pyscf_xc"] == "HYB_GGA_XC_CAM_B3LYP" for item in cam)
+
+
+def test_uks_tddft_matches_spin_conserving_response_dimensions():
+    from benchmarks.scf.bench_uks_tddft import SPEC
+
+    oxygen, cluster = SPEC.rows
+    assert oxygen.model["n_states"] == 5
+    assert cluster.model["n_states"] == 24 * (31 - 24) + 22 * (31 - 22)
+    for item in SPEC.rows:
+        assert item.task == "tddft" and item.systems[0].spin == 2
+        assert item.model["method"] == "UKS" and item.model["xc"] == "LSDA"
+        assert {c.observable: c.atol for c in item.checks} == {
+            "energy_hartree": 1e-8,
+            "excitation_ev": 1e-4,
+        }

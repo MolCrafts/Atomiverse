@@ -64,10 +64,10 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 
 if _HAS_HF:
-    from atomiverse import TDDFT, ExcitationChannel, ExcitedStatesResult
+    from atomiverse import TDDFT, UKSTDDFT, ExcitationChannel, ExcitedStatesResult
     from atomiverse.scf import RHF, RKS, UHF, UKS
 else:  # capability-gated wheel: names resolve to nothing, classes skip
-    RHF = RKS = UHF = UKS = None  # type: ignore[misc, assignment]
+    RHF = RKS = UHF = UKS = TDDFT = UKSTDDFT = None  # type: ignore[misc, assignment]
 
 
 # ── Unit factors (core/units.h) ─────────────────────────────────────
@@ -570,6 +570,13 @@ class TestEcp:
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestUKSTDDFT:
+    def test_constructor_rejects_restricted_reference(self):
+        with pytest.raises(TypeError):
+            UKSTDDFT(RKS("STO-3G", "LSDA"))
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestTDDFT:
     def test_constructor_requires_ks(self):
         with pytest.raises(TypeError):
@@ -605,9 +612,10 @@ class TestTDDFT:
         with pytest.raises(RuntimeError, match="only LSDA"):
             TDDFT(mf).run(1)
 
-    def test_run_uks_retains_reference_and_combines_spin_blocks(self):
+    @pytest.mark.parametrize("response_type", [TDDFT, UKSTDDFT])
+    def test_run_uks_retains_reference_and_combines_spin_blocks(self, response_type):
         mf = UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
-        td = TDDFT(mf=mf)
+        td = response_type(mf=mf)
         mf.init_guess = "minao"
         mf.grid = "MatchPySCF"
         mf.run(_o2_frame())

@@ -794,11 +794,12 @@ reason = "PySCF 2.15.1 replay in regressions/scf/tddft/rks-tddft.py. The benchma
 id = "excited-states.uks-tddft"
 chapter = "excited-states.md"
 label = "Full LR-TDDFT (UKS)"
-scope = "Public Python spin-conserving LSDA response for triplet O2 in Cartesian STO-3G."
-rows = []
-cpu = "pending_migration"
+scope = "Spin-conserving LSDA response in Cartesian STO-3G for triplet O2 and O2 with three waters."
+rows = ["uks-tddft.o2_triplet", "uks-tddft.o2_water3"]
+cpu_rows = ["uks-tddft.o2_triplet", "uks-tddft.o2_water3"]
+cpu = "implemented"
 cuda = "not_implemented"
-reason = "PySCF 2.15.1 replay in regressions/scf/tddft/uks-tddft.py. No live UKS response adapter."
+reason = "Public UKSTDDFT against live PySCF and the triplet oxygen replay in regressions/scf/tddft/uks-tddft.py."
 
 [[capabilities]]
 id = "md.pimd"

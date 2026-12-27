@@ -215,6 +215,7 @@ RESPCharges = _cpp.RESPCharges
 UHF = _cpp.UHF
 RKS = _cpp.RKS
 TDDFT = _cpp.TDDFT
+UKSTDDFT = _cpp.UKSTDDFT
 UKS = _cpp.UKS
 ROHF = _cpp.ROHF
 GHF = _cpp.GHF
@@ -222,7 +223,7 @@ backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 __all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
 __all__ += ["Stability", "StabilityResult"]
-__all__ += ["TDDFT"]
+__all__ += ["TDDFT", "UKSTDDFT"]
 __all__ += ["RESPCharges"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):

@@ -251,3 +251,13 @@ threshold. For each group with adjacent gaps at most 1e-6 eV, compare the
 sum of strengths and the dipole product MᵀM. These quantities are unchanged
 by signs or orthogonal mixing within the group. The archived replay also
 checks the individual aligned vectors.
+
+## UKS full-response TDDFT
+
+Run `python -m benchmarks.scf.bench_uks_tddft` to compare five triplet
+oxygen roots with PySCF. The command prints the temporary report path.
+For the 11-atom system with three waters, run
+`python -m benchmarks.scf.bench_uks_tddft --tier performance --no-snapshot --out build/uks-tddft`.
+Both participants start with a fresh LSDA/STO-3G solve and compute all
+366 roots in this case. The benchmark compares the ground energy within
+1e-8 Ha and each ordered excitation within 1e-4 eV.

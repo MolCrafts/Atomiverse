@@ -880,7 +880,8 @@ phase. Triplet dipoles and strengths are zero. The result records the
 `channel`, `tda` (false for full response) and `alda` (true for LSDA).
 
 **Open-shell TDDFT.** For triplet oxygen, use a converged UKS reference
-with LSDA. The response conserves spin projection. Both spin blocks enter
+with LSDA. `scf.UKSTDDFT(mf)` accepts only UKS references and gives the
+same spectrum as `scf.TDDFT(mf)`. The response conserves spin projection. Both spin blocks enter
 one spectrum, so the solver ignores the channel argument and reports
 `ExcitationChannel.singlet` as a placeholder. The dense solver accepts up to
 512 occupied–virtual pairs in total and requires occupied orbitals of both
@@ -890,7 +891,7 @@ Request between 1 and 30 roots for this example.
 ```python
 import molpy
 import numpy as np
-from atomiverse import TDDFT, UKS
+from atomiverse import UKS, scf
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -907,7 +908,7 @@ mf.init_guess = "minao"
 mf.grid = "MatchPySCF"
 mf.run(frame)
 assert mf.converged()
-result = TDDFT(mf).run(5)
+result = scf.UKSTDDFT(mf).run(5)
 print(result.energy_ev)  # approximately 7.621, 7.642, 7.642, 8.386, 8.386 eV
 ```
 
