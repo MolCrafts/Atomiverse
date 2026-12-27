@@ -275,28 +275,6 @@ void AoDiisEigenDevice::download_P(double* P_host) const {
     check_cuda(cudaStreamSynchronize(stream_), "sync D2H P");
 }
 
-void AoDiisEigenDevice::download_C(double* C_host) const {
-    ensure_built_();
-    if (C_host == nullptr)
-        throw std::invalid_argument("AoDiisEigenDevice::download_C: null");
-    check_cuda(cudaMemcpyAsync(C_host, d_C_,
-                               static_cast<size_t>(n_) * m_ * sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H C");
-    check_cuda(cudaStreamSynchronize(stream_), "sync D2H C");
-}
-
-void AoDiisEigenDevice::download_eig(double* eig_host) const {
-    ensure_built_();
-    if (eig_host == nullptr)
-        throw std::invalid_argument("AoDiisEigenDevice::download_eig: null");
-    check_cuda(cudaMemcpyAsync(eig_host, d_eig_,
-                               static_cast<size_t>(m_) * sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H eig");
-    check_cuda(cudaStreamSynchronize(stream_), "sync D2H eig");
-}
-
 void AoDiisEigenDevice::reset() {
     if (d_c_)
         check_cuda(cudaMemsetAsync(d_c_, 0, pulay_bytes(max_vectors_), stream_),
@@ -382,7 +360,11 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
     }
 }
 
-void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control) {
+void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control,
+                                                 double* density,
+                                                 const double* physical_H) {
+    const bool shift =
+        !physical_H && level_shift_ > 0.0 && have_C_ && n_occ_ > 0;
     auto handle = static_cast<cublasHandle_t>(cublas_);
     auto sol = static_cast<cusolverDnHandle_t>(cusolver_);
     const int n = n_;
@@ -393,7 +375,8 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control) {
     // F′ = Xᵀ H X → d_Cp_
     // t1 = H X  (n×m)
     check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n, &one,
-                             d_H_, n, d_X_, n, &zero, d_t1_, n),
+                             physical_H ? physical_H : d_H_, n, d_X_, n, &zero,
+                             d_t1_, n),
                  "gemm HX");
     // Cp = Xᵀ t1  (m×m)
     check_cublas(cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m, m, n, &one,
@@ -402,7 +385,7 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control) {
 
     // Level shift on F′: F′ += λ(I − P′_occ), P′_occ = C′_occ C′_occᵀ
     // with C′_occ = Xᵀ S C_occ from previous C.
-    if (level_shift_ > 0.0 && have_C_ && n_occ_ > 0) {
+    if (shift) {
         // t1 = S C  (n×m) then use first n_occ columns as C_occ via lda n
         check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, n,
                                  &one, d_S_, n, d_C_, n, &zero, d_t1_, n),
@@ -444,17 +427,10 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control) {
     if (control) {
         latch_info<<<1, 1, 0, stream_>>>(control, d_info_);
         check_cuda(cudaGetLastError(), "latch eigen status");
-    } else {
-        int info = 0;
-        check_cuda(cudaMemcpyAsync(&info, d_info_, sizeof(int),
-                                   cudaMemcpyDeviceToHost, stream_),
-                   "D2H syevd info");
-        check_cuda(cudaStreamSynchronize(stream_), "sync syevd info");
-        if (info != 0)
-            throw std::runtime_error("AoDiisEigenDevice: syevd info="
-                                     + std::to_string(info));
+    } else if (!physical_H) {
+        download_eigenpair(nullptr, nullptr);
     }
-    if (level_shift_ > 0.0 && have_C_ && n_occ_ > 0) {
+    if (shift) {
         const int eblocks = grid_size(m, kDefaultBlock);
         unshift_virtual_eig_kernel<<<eblocks, kDefaultBlock, 0, stream_>>>(
             levels, level_shift_, n_occ_, m);
@@ -464,7 +440,8 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control) {
     check_cublas(cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, m, m, &one,
                              d_X_, n, d_Cp_, m, &zero, d_t1_, n),
                  "gemm X Cp");
-    have_C_ = true;
+    if (!physical_H)
+        have_C_ = true;
 
     // P = factor * C_occ * C_occᵀ
     if (n_occ_ <= 0) {
@@ -480,7 +457,7 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control) {
                      "gemm P=Cocc Coccᵀ");
     }
     commit_eigen<<<(n * n + 255) / 256, 256, 0, stream_>>>(
-        control, n, m, d_t2_, d_t1_, levels, d_P_, d_C_, d_eig_);
+        control, n, m, d_t2_, d_t1_, levels, density, d_C_, d_eig_);
     check_cuda(cudaGetLastError(), "commit eigenspace");
 }
 
@@ -526,7 +503,7 @@ void AoDiisEigenDevice::advance(ScfControl* control, bool point_scatter,
     // Use the Bloch solver's singularity guard for that noise floor.
     diis_extrapolate_(control, nullptr, point_scatter ? 1e-14 : 0.,
                       relative_shift);
-    diagonalize_and_density_(control);
+    diagonalize_and_density_(control, d_P_);
 }
 
 void AoDiisEigenDevice::advance_paired(AoDiisEigenDevice& other,
@@ -540,8 +517,8 @@ void AoDiisEigenDevice::advance_paired(AoDiisEigenDevice& other,
         throw std::invalid_argument(
             "paired GPW DIIS needs synchronized matching channels");
     diis_extrapolate_(control, &other, 0.);
-    diagonalize_and_density_(control);
-    other.diagonalize_and_density_(control);
+    diagonalize_and_density_(control, d_P_);
+    other.diagonalize_and_density_(control, other.d_P_);
 }
 
 double AoDiisEigenDevice::step(const double* H_host) {
@@ -571,23 +548,7 @@ void AoDiisEigenDevice::eigen_to_host(const double* H_host, double* eig_host,
                                static_cast<size_t>(n_) * n_ * sizeof(double),
                                cudaMemcpyHostToDevice, stream_),
                "H2D H eigen");
-    // Skip DIIS/level-shift for oracle: temporarily zero shift + clear C.
-    const double saved_shift = level_shift_;
-    const bool saved_have = have_C_;
-    level_shift_ = 0.0;
-    have_C_ = false;
-    diagonalize_and_density_();
-    level_shift_ = saved_shift;
-    have_C_ = saved_have;
-    check_cuda(cudaMemcpyAsync(eig_host, d_eig_,
-                               static_cast<size_t>(m_) * sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H eig");
-    check_cuda(cudaMemcpyAsync(C_host, d_C_,
-                               static_cast<size_t>(n_) * m_ * sizeof(double),
-                               cudaMemcpyDeviceToHost, stream_),
-               "D2H C");
-    check_cuda(cudaStreamSynchronize(stream_), "sync eigen");
+    eigen_from_device(d_H_, eig_host, C_host);
 }
 
 void AoDiisEigenDevice::reserve_force_state() {
@@ -619,16 +580,9 @@ void AoDiisEigenDevice::finalize_physical_force_state(const double* d_H) {
         throw std::logic_error(
             "AoDiisEigenDevice: reserve force state before SCF");
     const size_t bytes = static_cast<size_t>(n_) * n_ * sizeof(double);
-    // Keep the accepted SCF density intact. Direct the canonical solve
-    // into a separate projector even when the stream reports an error.
-    std::swap(d_P_, d_physical_P_);
-    try {
-        eigen_from_device(d_H, nullptr, nullptr);
-    } catch (...) {
-        std::swap(d_P_, d_physical_P_);
-        throw;
-    }
-    std::swap(d_P_, d_physical_P_);
+    if (!d_H)
+        throw std::invalid_argument("AoDiisEigenDevice: null physical H");
+    diagonalize_and_density_(nullptr, d_physical_P_, d_H);
     if (n_occ_ == 0) {
         check_cuda(cudaMemsetAsync(d_W_, 0, bytes, stream_), "zero physical W");
         return;
@@ -651,23 +605,13 @@ void AoDiisEigenDevice::eigen_from_device(const double* d_H, double* eig_host,
     if (d_H == nullptr)
         throw std::invalid_argument(
             "AoDiisEigenDevice::eigen_from_device: null d_H");
-    const size_t bytes =
-        static_cast<size_t>(n_) * static_cast<size_t>(n_) * sizeof(double);
-    if (d_H != d_H_) {
-        check_cuda(cudaMemcpyAsync(d_H_, d_H, bytes, cudaMemcpyDeviceToDevice,
-                                   stream_),
-                   "D2D H eigen");
-    }
-    // Payload eigen of raw KS H: no DIIS, no level shift (matches host
-    // store_converged_state / store_converged_state_uks → diagonalize_fock
-    // without Saunders–Hillier; RKS device-payload + UKS uks-payload-device).
-    const double saved_shift = level_shift_;
-    const bool saved_have = have_C_;
-    level_shift_ = 0.0;
-    have_C_ = false;
-    diagonalize_and_density_();
-    level_shift_ = saved_shift;
-    have_C_ = saved_have;
+    diagonalize_and_density_(nullptr, d_P_, d_H);
+    download_eigenpair(eig_host, C_host);
+}
+
+void AoDiisEigenDevice::download_eigenpair(double* eig_host,
+                                           double* C_host) const {
+    ensure_built_();
     // Boundary D2H only (post-convergence payload).
     if (eig_host != nullptr) {
         check_cuda(cudaMemcpyAsync(eig_host, d_eig_,
@@ -682,7 +626,14 @@ void AoDiisEigenDevice::eigen_from_device(const double* d_H, double* eig_host,
                             cudaMemcpyDeviceToHost, stream_),
             "D2H C payload");
     }
-    check_cuda(cudaStreamSynchronize(stream_), "sync eigen_from_device");
+    int info = 0;
+    check_cuda(cudaMemcpyAsync(&info, d_info_, sizeof(info),
+                               cudaMemcpyDeviceToHost, stream_),
+               "D2H syevd info");
+    check_cuda(cudaStreamSynchronize(stream_), "sync eigenpair");
+    if (info != 0)
+        throw std::runtime_error("AoDiisEigenDevice: syevd info="
+                                 + std::to_string(info));
 }
 
 } // namespace internal

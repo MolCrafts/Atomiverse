@@ -64,12 +64,6 @@ class AoDiisEigenDevice {
     /// @brief Download current density P (n×n, column-major).
     void download_P(double* P_host) const;
 
-    /// @brief Download MO coefficients C (n×m, column-major). Valid after eigen.
-    void download_C(double* C_host) const;
-
-    /// @brief Download eigenvalues ε (length m). Valid after eigen.
-    void download_eig(double* eig_host) const;
-
     /// @brief Clear DIIS history (call once per `GpwDft::run`).
     void reset();
 
@@ -130,8 +124,13 @@ class AoDiisEigenDevice {
     void reserve_force_state();
     /// Canonicalize the supplied physical KS H without DIIS/level shift,
     /// construct W=f C_occ eps C_occ^T on device, preserving the accepted SCF density.
-    /// No scientific payload is downloaded; only cuSOLVER status is a scalar.
+    /// Enqueue only. Retrieve status and orbitals with download_eigenpair
+    /// after force assembly and before the next solve.
     void finalize_physical_force_state(const double* d_H);
+    /// @brief Check solver status and retrieve the final eigenspace.
+    /// @param eig_host Optional eigenvalues [Hartree], length m.
+    /// @param C_host Optional AO coefficients, n×m column-major.
+    void download_eigenpair(double* eig_host, double* C_host) const;
     /// @brief Occupied projector of the final physical H, paired with W.
     /// @return Device matrix in AO order after finalize_physical_force_state.
     const double* d_physical_P() const { return d_physical_P_; }
@@ -154,8 +153,7 @@ class AoDiisEigenDevice {
     ///
     /// CUDA-only payload path: final Γ RKS (`cuda-gpw-device-payload`) and
     /// dual-spin Γ UKS (`cuda-gpw-uks-payload-device`) C/ε from device
-    /// `cusolverDnXsyevBatched` without host `diagonalize_fock` re-diag. D2D into `d_H_`,
-    /// then boundary D2H of eig + C (and densified `d_P_`).
+    /// `cusolverDnXsyevBatched` without host `diagonalize_fock` re-diag. Boundary D2H of eig + C (and densified `d_P_`).
     ///
     /// @param d_H     Device column-major H [Hartree], length n*n.
     /// @param eig_host length m eigenvalues [Hartree] ascending (may be null).
@@ -169,8 +167,8 @@ class AoDiisEigenDevice {
     void diis_extrapolate_(
         ScfControl* control, AoDiisEigenDevice* beta, double pivot_floor,
         double relative_shift = 0.); ///< d_H_ ← extrapolated H (or unchanged)
-    void diagonalize_and_density_(
-        ScfControl* control = nullptr); ///< d_H_ → d_C_, d_eig_, d_P_
+    void diagonalize_and_density_(ScfControl* control, double* density,
+                                  const double* physical_H = nullptr);
 
     cudaStream_t stream_ = nullptr;
     void* cublas_ = nullptr;

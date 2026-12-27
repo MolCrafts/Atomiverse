@@ -80,19 +80,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
-#if defined(ATV_GPU_HIP) || __has_include(<cuda_profiler_api.h>)
-#include <atomiverse/cuda/device/compat/cuda_profiler_api.h>
-#else
-// Minimal CUDA runtime packages omit the optional profiler header. These
-// stable C runtime entry points are exported by the already-linked cudart.
-extern "C" cudaError_t CUDARTAPI cudaProfilerStart(void);
-extern "C" cudaError_t CUDARTAPI cudaProfilerStop(void);
-#endif
-#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <exception>
 #include <functional>
 #include <future>
@@ -868,27 +860,6 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream) {
     host.box.set_cell(matrix);
     return host;
 }
-class ForceProfileRange {
-    cudaStream_t stream_;
-    bool active_ = false;
-
-  public:
-    explicit ForceProfileRange(cudaStream_t stream) : stream_(stream) {
-        if (std::getenv("ATV_GPW_PROFILE_FORCE")) {
-            check_cuda(cudaStreamSynchronize(stream_),
-                       "force capture initial fence");
-            check_cuda(cudaProfilerStart(), "start accepted force capture");
-            active_ = true;
-        }
-    }
-    ~ForceProfileRange() {
-        if (active_) {
-            cudaStreamSynchronize(stream_);
-            cudaProfilerStop();
-        }
-    }
-};
-
 struct ScalarPublication {
     double energy;
     double virial[6];
@@ -2319,13 +2290,10 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         build_energy_device(true);
 
         if (live_force) {
-            {
-                ForceProfileRange profile(stream);
-                ao_scf.finalize_physical_force_state(d_H_work);
-                force_workspace->evaluate(ao_scf.d_physical_P(), ao_scf.d_W(),
-                                          ks_sg->d_veff(), ks_sg->d_v_es(),
-                                          local_pp_on_grid);
-            } // End capture before all final Frame / last_result retrieval.
+            ao_scf.finalize_physical_force_state(d_H_work);
+            force_workspace->evaluate(ao_scf.d_physical_P(), ao_scf.d_W(),
+                                      ks_sg->d_veff(), ks_sg->d_v_es(),
+                                      local_pp_on_grid);
         }
         energies.download(result_, workspace, host_mg ? nullptr : fine, false);
         // CPU store_converged_state publishes the raw-H projector.
@@ -2337,8 +2305,7 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
                                        mat_bytes, cudaMemcpyDeviceToHost,
                                        stream),
                        "final physical projector");
-            ao_scf.download_eig(result_.eps.data());
-            ao_scf.download_C(result_.C.data());
+            ao_scf.download_eigenpair(result_.eps.data(), result_.C.data());
         } else {
             ao_scf.eigen_from_device(d_H_work, result_.eps.data(),
                                      result_.C.data());

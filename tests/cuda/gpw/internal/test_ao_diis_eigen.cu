@@ -220,11 +220,10 @@ TEST(AoDiisEigenDevice, EigenFromDeviceMatchesHostDiagonalizeAndDensity) {
     const double dP = max_abs_diff(P_h.data(), P_d.data(), n * n);
     EXPECT_LE(dP, 1e-10) << "max|P_from_device-host|=" << dP;
 
-    // download_eig / download_C boundary helpers match eigen_from_device buffers.
+    // Repeated retrieval matches eigen_from_device buffers.
     std::vector<double> eig2(static_cast<size_t>(m));
     std::vector<double> C2(static_cast<size_t>(n * m));
-    dev.download_eig(eig2.data());
-    dev.download_C(C2.data());
+    dev.download_eigenpair(eig2.data(), C2.data());
     EXPECT_LE(max_abs_diff(eig_d.data(), eig2.data(), m), 0.0);
     EXPECT_LE(max_abs_diff(C_d.data(), C2.data(), n * m), 0.0);
 
@@ -276,11 +275,26 @@ TEST(AoDiisEigenDevice,
     device.upload_P(accepted.data());
     device.reserve_force_state();
     for (int repeat = 0; repeat < 2; ++repeat) {
+#ifndef ATV_GPU_HIP
+        // A host wait or pageable status copy invalidates stream capture.
+        ASSERT_EQ(cudaStreamBeginCapture(boundary.stream,
+                                         cudaStreamCaptureModeThreadLocal),
+                  cudaSuccess);
+#endif
         device.finalize_physical_force_state(boundary.H);
+#ifndef ATV_GPU_HIP
+        cudaGraph_t graph;
+        cudaGraphExec_t exec;
+        ASSERT_EQ(cudaStreamEndCapture(boundary.stream, &graph), cudaSuccess);
+        ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, boundary.stream), cudaSuccess);
+        cudaGraphExecDestroy(exec);
+        cudaGraphDestroy(graph);
+#endif
         std::array<double, 9> got_P{}, got_W{}, physical{};
         std::array<double, 3> got_eig{};
         device.download_P(got_P.data());
-        device.download_eig(got_eig.data());
+        device.download_eigenpair(got_eig.data(), nullptr);
         ASSERT_EQ(cudaMemcpyAsync(physical.data(), device.d_physical_P(),
                                   sizeof(physical), cudaMemcpyDeviceToHost,
                                   boundary.stream),
@@ -324,6 +338,7 @@ TEST(AoDiisEigenDevice,
                  std::logic_error);
     device.reserve_force_state();
     device.finalize_physical_force_state(boundary.H);
+    device.download_eigenpair(nullptr, nullptr);
     std::array<double, 9> got_W{}, got_P{}, physical{};
     device.download_P(got_P.data());
     ASSERT_EQ(cudaMemcpyAsync(physical.data(), device.d_physical_P(),
