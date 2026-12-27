@@ -33,13 +33,19 @@ std::vector<Path> to_paths(const std::vector<std::array<TagInt, N>>& paths) {
     return result;
 }
 
-void validate_paths(const std::vector<Path>& paths, std::size_t minimum) {
+void validate_paths(const std::vector<Path>& paths, std::size_t length,
+                    bool exact = false) {
     if (paths.empty())
         throw std::invalid_argument(
             "Polymer move requires at least one tag path");
     for (const auto& path : paths) {
+        if (exact ? path.size() != length : path.size() < length)
+            throw std::invalid_argument(
+                std::string(exact ? "Polymer closure requires exactly "
+                                  : "Polymer move requires at least ")
+                + std::to_string(length) + " tags per path");
         const std::unordered_set<TagInt> unique(path.begin(), path.end());
-        if (path.size() < minimum || unique.size() != path.size())
+        if (unique.size() != path.size())
             throw std::invalid_argument(
                 "Polymer move requires distinct tags within each path");
     }
@@ -925,7 +931,7 @@ PolymerClosureMove::PolymerClosureMove(std::vector<Path> paths,
                                        bool all_roots)
     : paths_(std::move(paths)), max_angle_(max_angle), parallel_(parallel),
       all_roots_(all_roots) {
-    validate_paths(paths_, parallel ? 6 : 8);
+    validate_paths(paths_, parallel ? 6 : 8, /*exact=*/true);
     if (!(max_angle > 0 && max_angle <= std::numbers::pi))
         throw std::invalid_argument(
             "Polymer closure requires an angle in (0, pi] radians");
