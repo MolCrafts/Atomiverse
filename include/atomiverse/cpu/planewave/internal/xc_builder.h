@@ -42,7 +42,12 @@ namespace internal {
 /// allocated in `prepare()`; `step()` performs no heap allocation beyond
 /// workspace array resizes already owned by `PWWorkspace`.
 class XCBuilder {
+    bool qe_pw92_;
+
   public:
+    /// @brief Select the PW92 coefficients for all quadratures and responses.
+    explicit XCBuilder(bool qe_pw92 = false) : qe_pw92_(qe_pw92) {}
+
     /// @brief Reserve fixed LDA/GGA XC quadrature plans and shared scratch (idempotent).
     /// @param ws Plane-wave workspace (grid dims must be final).
     void prepare(const PWWorkspace& ws);

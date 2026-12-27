@@ -38,6 +38,21 @@ using ATV::cpu::linalg::RealMatrix;
 
 namespace {
 
+TEST(GpwResult, FixedRksColumnsUsesAORowsAfterRankReduction) {
+    GpwResult result;
+    result.eps_k = {{-1, 0}};
+    result.C_k.emplace_back(CplxMatrix::from_shape({3, 2}));
+    result.C_occ_k.resize(1);
+    result.C_occ_k.front().resize(3);
+    EXPECT_EQ(result.fixed_rks_columns(), std::vector<std::size_t>{1});
+    result.C_occ_k.front().resize(4);
+    EXPECT_THROW(result.fixed_rks_columns(), std::logic_error);
+    result.C_occ_k.front().resize(9);
+    EXPECT_THROW(result.fixed_rks_columns(), std::logic_error);
+    result.f_k = {{1.5, 0.5}};
+    EXPECT_TRUE(result.fixed_rks_columns().empty());
+}
+
 // ── Frames for the admission guards ───────────────────────────────────────
 
 ATV::cpu::Frame stress_guard_frame() {

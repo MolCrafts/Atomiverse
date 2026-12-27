@@ -414,6 +414,45 @@ TEST(Box, FaceHeightIsVolumeOverFaceArea) {
     EXPECT_NEAR(box.face_height(2), box.volume() / a.cross(b).norm(), 1e-13);
 }
 
+TEST(Box, MinImagePreservesCartesianComponentsWhenTranslationIsZero) {
+    Mat3 tilted = Mat3::diagonal(16, 20, 24);
+    tilted(0, 1) = 2;
+    tilted(0, 2) = 1;
+    tilted(1, 2) = 3;
+    for (double sign : {-1., 1.}) {
+        double x = sign, y = sign, z = 0;
+        Box(tilted).min_image(x, y, z);
+        EXPECT_EQ(x, sign);
+        EXPECT_EQ(y, sign);
+        EXPECT_EQ(z, 0);
+    }
+
+    Mat3 h = Mat3::diagonal(10, 10, 12);
+    h(0, 1) = 4;
+    const Box box(h);
+    // Babai selects b for (0, 5.25, 0) and zero for (4, 4.875, 0).
+    // Enumeration must reverse both choices. At exactly a/2 nearbyint
+    // retains the even seed, independently of the minimum norm.
+    for (auto r :
+         {// Translated residuals inside, on and outside the
+          // conservative radius of 2.5 along c.
+          ATV::Vec3{4, 10, 14.25}, ATV::Vec3{4, 10, 14.5},
+          ATV::Vec3{4, 10, 14.75}, ATV::Vec3{0, 5.25, 0},
+          ATV::Vec3{4, 4.875, 0}, ATV::Vec3{std::nextafter(5., 0.), 0, 0},
+          ATV::Vec3{5, 0, 0}, ATV::Vec3{std::nextafter(5., 6.), 0, 0}}) {
+        double rx = r[0], ry = r[1], rz = r[2];
+        min_image_triclinic_reference(rx, ry, rz, h, box.inv_cell());
+        double x = r[0], y = r[1], z = r[2];
+        box.min_image(x, y, z);
+        EXPECT_EQ(x * x + y * y + z * z, rx * rx + ry * ry + rz * rz);
+        EXPECT_EQ(x, rx);
+        EXPECT_EQ(y, ry);
+        EXPECT_EQ(z, rz);
+        if (r[0] == 5)
+            EXPECT_EQ(x, 5);
+    }
+}
+
 TEST(Box, MinImageFindsNearestImageWhereFractionalRoundingFails) {
     Mat3 h = Mat3::diagonal(10, 2, 8);
     h(0, 1) = 9;
@@ -568,6 +607,18 @@ TEST(Box, MinImageHandlesExtremeIntegerShear) {
     h(0, 1) = 1e16;
     h(1, 2) = 1e16;
     const Box box(h);
+    // Enumerate in the equivalent unit basis on both sides of the
+    // interior certificate, including its strict boundary.
+    for (double u : {std::nextafter(.25, 0.), .25, std::nextafter(.25, 1.)}) {
+        double x = u, y = 0, z = 0;
+        double rx = x, ry = y, rz = z;
+        min_image_triclinic_reference(rx, ry, rz, Mat3::identity(),
+                                      Mat3::identity());
+        box.min_image(x, y, z);
+        EXPECT_EQ(x, rx);
+        EXPECT_EQ(y, ry);
+        EXPECT_EQ(z, rz);
+    }
     double x = .25, y = .49, z = -.2;
     box.min_image(x, y, z);
     EXPECT_NEAR(x, .25, 1e-13);
@@ -575,7 +626,10 @@ TEST(Box, MinImageHandlesExtremeIntegerShear) {
     EXPECT_NEAR(z, -.2, 1e-13);
     // Public cell and coordinate system remain untouched by private reduction.
     EXPECT_DOUBLE_EQ(box.cell()(0, 1), 1e16);
-    Box assigned = Box::cubic(2);
+    // Assignment must replace the larger cell's interior bound too.
+    Mat3 large = Mat3::diagonal(64, 64, 64);
+    large(0, 1) = 1;
+    Box assigned(large);
     assigned = box;
     x = 1.25;
     y = -2.51;
@@ -598,6 +652,41 @@ TEST(Box, MinImageMatchesLatticeOracleForRotatedCell) {
     rotation(1, 1) = std::cos(.47);
     h = rotation * h;
     const Box box(h);
+    // Direct subtraction of a single lattice vector preserves the
+    // structural zeros of a short Cartesian residual in a rotated cell.
+    for (int j = 0; j < 3; ++j) {
+        for (double sign : {-1., 1.}) {
+            double x = sign * h(0, j) + .25;
+            double y = sign * h(1, j);
+            double z = sign * h(2, j);
+            const double residual = x - sign * h(0, j);
+            box.min_image(x, y, z);
+            EXPECT_EQ(x, residual);
+            EXPECT_EQ(y, 0);
+            EXPECT_EQ(z, 0);
+        }
+    }
+    for (double tiny : {0., 1e-30}) {
+        double x = 1.125, y = -.375, z = tiny;
+        double rx = x, ry = y, rz = z;
+        min_image_triclinic_reference(rx, ry, rz, h, box.inv_cell());
+        EXPECT_EQ(rx, x);
+        EXPECT_EQ(ry, y);
+        EXPECT_EQ(rz, z);
+        box.min_image(x, y, z);
+        EXPECT_EQ(x, rx);
+        EXPECT_EQ(y, ry);
+        EXPECT_EQ(z, rz);
+        // Center the same enumeration on the added lattice translation.
+        const auto shifted = h * ATV::Vec3{17, -31, 12} + ATV::Vec3{rx, ry, rz};
+        x = shifted[0];
+        y = shifted[1];
+        z = shifted[2];
+        box.min_image(x, y, z);
+        EXPECT_NEAR(x, rx, 2e-12);
+        EXPECT_NEAR(y, ry, 2e-12);
+        EXPECT_NEAR(z, rz, 2e-12);
+    }
     std::mt19937 rng(147u);
     std::uniform_real_distribution<double> fraction(-1.5, 1.5);
     for (int trial = 0; trial < 80; ++trial) {

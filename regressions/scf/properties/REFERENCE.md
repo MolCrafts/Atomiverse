@@ -339,6 +339,32 @@ and contraction lengths, setup and stored weights cost O(N²) for N Cartesian
 AOs. Evaluating G probes costs O(G N²) with O(G) output and fixed scratch
 per worker. The spherical transform adds O(N³) work.
 
+The constrained fit stores each design column contiguously. Workers own
+distinct rows of the lower triangle of DᵀD and the corresponding entries
+of DᵀV. Two adjacent dot products share a column read. Each product still
+accumulates in probe order in extended precision before conversion to
+double. For G probes and M sites the products cost O(G M²) time and
+the design occupies O(G M) space. The SVD cutoff and minimum-norm solve
+also apply to coincident sites.
+
+For uniform s/p contractions the CUDA RHF integral build shares Gaussian
+products across a tile of 128 bra pairs and two ket pairs. A product stores γ,
+1/(2γ), U, U−A, U−B and exp(−αβ |A−B|² / γ). Each row supplies one
+bra primitive product per column in each pass. The two rows read both
+products before the block advances. Each ket caches up to 16 products,
+broadcast across its row, and evaluates further products directly.
+Inactive lanes still participate in loading and both barriers. Each product also
+stores the nonnegative decay exponent αβ |A−B|² / γ. The [MP2 screening
+bound](../mp2/REFERENCE.md) applies to the sum of the two exponents.
+When the bra exponent alone exceeds the cutoff, the lane skips the entire
+ket loop. Otherwise it checks each sum before the Boys recurrence.
+The surviving terms retain their order and all eight ERI symmetries.
+For each Cartesian axis an s/p pair starts with (1, 0) or (U−A, h),
+where h = 1/(2γ). A p on B maps (a, b) to ((U−B)a+b, ha+(U−B)b, hb).
+This evaluates the same Hermite recurrence with three coefficients per
+axis. Force derivatives can raise a p to d and retain the general recurrence.
+With P primitives per shell, each quartet still costs O(P⁴) work.
+
 ### Python molecular replay
 
 With the HF extension installed, run
@@ -372,9 +398,10 @@ and again with the physical Fock on the final unmixed step.
 
 For spherical AOs, the normalized Cartesian-to-spherical matrix C from
 RHF setup gives tr(P Cᵀ I C) = tr((C P Cᵀ) I). Two GEMMs transform the
-density once. Each CUDA block owns one probe and reduces triangular AO
-pairs in a fixed order, weighting diagonal integrals by Pᵢᵢ and the rest
-by Pᵢⱼ + Pⱼᵢ. The existing nuclear attraction recurrence gives the
+density once. CUDA contracts the density into primitive-pair tiles,
+weighting diagonal integrals by Pᵢᵢ and the rest by Pᵢⱼ + Pⱼᵢ.
+Lanes evaluate probes and a segmented sum combines the tile contributions.
+The existing nuclear attraction recurrence gives the
 positive unit-probe integral before multiplication by −Z in the RHF
 Hamiltonian. Subtracting the contraction from DZ gives the molecular
 potential. Reversing this subtraction is the sign control.
@@ -532,6 +559,47 @@ results in electronic units (rounded to 12 decimal places).
 | Water RHF/6-31G* | −0.728401529200, 0.364200764600, 0.364200764600 | 0, 0, 0 |
 | Water RHF/STO-3G | −0.253021726339, 0.126510863169, 0.126510863169 | 0, 0, 0 |
 | OH UHF/STO-3G | −0.109597147000, 0.109597147000 | 1.055914866335, −0.055914866335 |
+
+### CUDA evaluation of the molecular potential
+
+For the s/p RHF density, index each AO pair by \(j(j+1)/2+i\) with
+\(i \le j\). Each block sorts a tile of bra pairs once for both ket rows
+by their two Cartesian components to reduce divergence in the Hermite
+recurrence. Only bra indices at most the ket index contribute. Each
+quartet writes all eight symmetry equivalents, so the dense tensor and
+its quartic cost are unchanged. The sort uses only block-local scratch.
+
+A stable flagged selection retains the Cartesian lattice order or the
+atom, shell and spiral order of the MK surface. Sites and radii are in Å.
+Both grids evaluate squared distances with nested fused multiply-adds
+in x, y, z order. A probe exactly at the exclusion radius is retained
+unless another site excludes it.
+Only the retained probes enter the Bohr-space design matrix.
+
+For primitive product exponent \(p\) and center \(P\), contract each
+Hermite coefficient with \(P_{ij}+P_{ji}\) for distinct Cartesian AOs
+and \(P_{ii}\) on the diagonal, including the Gaussian prefactor.
+Each lane evaluates a probe \(C\) starting from
+\(R^m_{000}=(-2p)^m F_m(p|P-C|^2)\). Descending degree keeps the
+lower-degree terms of layer \(m+1\) live until their last use.
+A segmented sum combines the tiles before subtracting the electronic
+term from \(DZ\). This is the same density trace as the CPU calculation.
+For fixed angular order the work scales with primitive pairs times
+probes. Probe batches bound the partial sums to 64 MiB or one probe's
+tiles, whichever is larger. The dense design still uses one double per
+probe and site.
+
+### CUDA molecular ESP diagonalization
+
+The molecular fit uses the RHF density. For the device cyclic Jacobi solver,
+a resident cooperative grid partitions the disjoint 2×2 matrix tiles and
+eigenvector row pairs of each round. Each block reads the same pivots before
+a grid barrier. The owners then apply `A_pq ← J_pᵀ A_pq J_q` and
+`C_q ← C_q J_q` before the next barrier. This is the same orthogonal
+similarity transform and accumulated eigenbasis used to form the occupied
+density. Block reductions supply the global off-diagonal Frobenius norm.
+Matrix updates cost O(n³) per sweep with O(n²) storage. Each block also
+recomputes O(n²) rotation coefficients per sweep.
 
 ## RHF dipole and quadrupole reference protocol
 

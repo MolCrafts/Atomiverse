@@ -77,6 +77,16 @@ net charge. For neutral Rb with def2-ECP, Python therefore uses 9 instead
 of 37 and returns zero net charge. The spin population needs no core
 correction.
 
+In Python, `RHF.mulliken()` and `UHF.mulliken()` return
+`(charges, spin_populations)` from the most recent converged determinant.
+Both arrays have shape `(n_atoms,)`, dtype `float64` and the original Frame
+order. Charges are in elementary charges, with effective nuclear charges
+for ECP centers. Spin populations count alpha minus beta electrons.
+The observer uses the physical overlap in the working Cartesian or
+spherical basis. Calling it before a solve or after a failed or
+unconverged solve raises `RuntimeError`. See the
+[water example](../user-guide/python.md#mulliken-charges-and-spin-populations).
+
 ::: ATV::cpu::lowdin_charge
 
 ::: ATV::cpu::lowdin_spin
@@ -131,6 +141,17 @@ fresh RHF without publishing probe results. The reference must describe
 canonical all-electron vacuum RHF. The analytic calculation requires a
 packed Coulomb cache within the RHF memory budget. See the
 [example](../tutorial/electronic-excitations.md#forces-on-an-excited-state).
+
+For two distinct zero-based excited singlets, use
+`av.TDA(rhf).nac_vectors(frame, state_i=0, state_j=1)` or
+`nac_strength` with the same arguments. The vector is an owned float64
+array of shape `(N, 3)`. The strength is its Euclidean norm. Both use
+inverse Frame length (Å⁻¹ for `electronic`). The C++ vector is flattened
+in atom order. C++ callers should omit the former unused fourth argument
+to `nac_strength`. Both calls solve fresh molecular RHF at each geometry,
+leaving the Frame and retained reference unchanged. See the
+[water example](../tutorial/electronic-excitations.md#singlet-derivative-couplings)
+for phase and root tracking.
 
 For [open-shell LSDA](../user-guide/python.md#spin-conserving-uks-excitations),
 Python `atomiverse.scf.UKSTDA(mf)` retains the UKS reference.

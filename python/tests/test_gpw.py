@@ -215,6 +215,7 @@ def test_spectral_mesh_snapshot(h, grid_local):
     mesh = method.last_result
     assert result.scf_converged and result.n_kpts == 2
     assert mesh.k_weights == [0.25, 0.75]
+    assert mesh.fixed_rks_columns == [1, 1]
     assert len(mesh.eps_k) == 2 and not mesh.eps_k_beta
     with pytest.raises(AttributeError):
         mesh.k_weights = []

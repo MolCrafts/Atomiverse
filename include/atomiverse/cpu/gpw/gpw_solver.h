@@ -144,6 +144,11 @@ inline void require_gpw_xc(xc::XCType xc) {
 
 /// @brief GPW SCF result with an energy decomposition.
 struct GpwResult {
+    /// @brief Count doubly occupied Bloch orbitals from fixed RKS coefficients.
+    /// @return Column counts in mesh order, empty for Γ-only, UKS or smearing.
+    /// @throws std::logic_error if the orbital dimensions disagree.
+    std::vector<std::size_t> fixed_rks_columns() const;
+
     double e_total =
         0.0; ///< total energy [Hartree] (free energy \(F\) when smearing).
     double e_kinetic = 0.0;  ///< Tr(P T)  (RKS: closed P; UKS: Tr((Pα+Pβ)T)).

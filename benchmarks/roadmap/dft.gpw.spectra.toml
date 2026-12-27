@@ -4,4 +4,4 @@ scope = "Si4 RKS/UKS, unequal Si mesh weights and smeared Na2 against CP2K 2026.
 rows = []
 cpu = "pending_migration"
 cuda = "not_implemented"
-reason = "Standalone public C++ and Python comparisons in benchmarks.periodic.gpw_spectra. A separate 150 Ry grid-sampled Na run must reproduce the historical energy. The Gamma-heavy Si integral is diagnostic. The weighted count and finite Gaussian window are checked separately."
+reason = "Standalone public C++ and Python comparisons in benchmarks.periodic.gpw_spectra. A separate 150 Ry grid-sampled Na run must reproduce the historical energy. Unequal Si weights require independent occupation and finite Gaussian window checks. The Gamma-heavy Si integral over the historical interval remains diagnostic."

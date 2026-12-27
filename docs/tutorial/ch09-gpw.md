@@ -432,7 +432,9 @@ dos.use_method_k_list = True
 dos.n_bins = 400
 curve = dos.compute(method, frame)
 assert path.scf_converged and curve.scf_converged
-print(path.gap_ha, mesh.k_weights, curve.n_elec_to_vbm)
+mesh = method.last_result
+electrons = sum(2 * w * n for w, n in zip(mesh.k_weights, mesh.fixed_rks_columns, strict=True))
+print(path.gap_ha, electrons, curve.n_elec_to_vbm)
 ```
 
 For a custom path, set `bands.kfrac = [(0, 0, 0), (.5, 0, .5)]` before
@@ -442,6 +444,10 @@ and identifies the point by its zero-based index.
 For an explicit mesh, pass `k_points=[(0, 0, 0), (.25, .25, .25)]`
 and `k_point_weights=[1, 3]` to `GpwDft`. The path stays separate from
 that quadrature. With fixed occupations the mesh's `f_k` is empty.
+For a restricted fixed-fill mesh, `fixed_rks_columns` counts doubly occupied
+orbitals at each point. It is empty for Γ-only, unrestricted or smeared
+calculations. The Gaussian integral `n_elec_to_vbm` includes only half of
+each peak centered at the VBM and can differ from the electron count.
 Set `degauss_ry` to a positive width in Ry for Fermi–Dirac occupations.
 For collinear spin use `n_alpha` and `n_beta` (both positive for bands).
 Read alpha or restricted levels from `eps_k` and beta from `eps_k_beta`.

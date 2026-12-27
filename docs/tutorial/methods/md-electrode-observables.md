@@ -686,6 +686,15 @@ edge gives −16.2856153618254 V with the current SI conversion.
 The archived table below uses the rounded constant. In reduced `lj`
 units the Coulomb constant is one and the drop is −1.1309733552923256.
 
+For a local GPU run, change the constructor to
+`MD(device="cuda", units="metal")`. Use the same profile and setters.
+The observer reads the current box at each step. If the xy area becomes
+nonpositive or nonfinite, the GPU run raises `ValueError` at retrieval
+even if the area recovered before the final step.
+The observer cannot be serialized as an MPI task. A zero-step run takes
+no sample. With multiple windows, each observer retains its own results
+and the last registered window supplies the Frame drop.
+
 MD keeps the observer alive. Each step replaces the profiles and the
 scalar drop. Each read of `rho`, `field` or `psi` gives an independent
 list that survives subsequent steps and deletion of the observer.
@@ -771,8 +780,9 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 units.annotate(frame, "metal")
 
-obs = ElectrodeChargeObserver([5, 9, 7, 2])
-sim = MD(device="cpu", units="metal")
+device = "cuda"  # use "cpu" for a local CPU run
+obs = ElectrodeChargeObserver([5, 9, 7, 2], device=device)
+sim = MD(device=device, units="metal")
 sim.set_integrator(VelocityVerlet(0.1))
 sim.set_evaluator(FixEfield(0, 0, 0))
 sim.set_observer(obs)
@@ -783,7 +793,9 @@ print(obs.electrode_type(3), obs.total_charge(3))  # 2 0.5
 
 `total_charges` returns a snapshot of all `n_electrodes` totals. Indices
 start at zero. The Frame entry `frame.meta["electrode_charge"]` holds only
-the first three totals, padded with zeros for shorter lists.
+the first three totals, padded with zeros for shorter lists. A zero-step
+run takes no sample. If you register several observers, each keeps its
+own totals and the last one registered writes the shared Frame entry.
 
 Both getters use the driver's run units. Frame metadata uses the Frame's
 source units. Here both use `metal`, so all charges are in elementary
@@ -791,6 +803,12 @@ charges (e). With the same Frame and an `si` driver, the getters return
 coulombs and the metadata stays in e.
 
 Use a local driver because this observer cannot be serialized into an MPI task.
+
+CUDA Python MD measures fixed charges on one GPU. It refreshes the charge
+input between runs and preserves double precision for these sums even in
+mixed and single precision. Native CUDA MD with a charge solver samples
+the current device charges at their stored precision. Read the observer
+after the run returns.
 
 ## Number density by atom type {#species-density-profile}
 

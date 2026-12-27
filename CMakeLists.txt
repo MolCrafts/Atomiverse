@@ -657,6 +657,9 @@ if(ATV_BUILD_GPU)
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
     if(ATV_BUILD_MC)
         list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/observe/widom.cu)
+        endif()
     endif()
     if(ATV_BUILD_PATH)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
@@ -691,7 +694,9 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_move.cu
             src/cuda/dynamics/fix_wall_lj1043.cu
             src/cuda/dynamics/fix_wall_lj.cu
+            src/cuda/observe/internal/potential_profile.cu
             src/cuda/dynamics/configurational_temperature.cu
+            src/cuda/observe/electrode_charge.cu
             src/cuda/dynamics/gear_pc.cu
             src/cuda/dynamics/brownian.cu
             src/cuda/dynamics/nose_hoover_nh.cu
@@ -823,6 +828,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/xc_response_kernel.cpp
         src/cpu/scf/xc_grid_engine.cpp
         src/cpu/scf/internal/tda_gradient.cpp
+        src/cpu/scf/internal/tda_nac.cpp
         src/cpu/scf/internal/mp2_gradient.cpp
         src/cpu/scf/internal/ccsd_gradient.cpp
         src/cpu/scf/internal/eom_ccsd_common.cpp
@@ -837,6 +843,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/orbital_canonicalization.cpp
         src/cpu/scf/internal/x2c.cpp
         # Multiscale electrostatic QM/MM (esmm-qmmm-03) — HF engine required.
+        src/cpu/multiscale/nuclear_site_engine.cpp
         src/cpu/multiscale/qmmm_electrostatic.cpp
         src/cpu/scf/stages/fock_stage.cpp
         src/cpu/scf/stages/mix_stage.cpp
@@ -1139,6 +1146,7 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/pw_forces.cpp
         src/cpu/planewave/internal/pw_stress.cpp
         src/cpu/planewave/internal/dispersion_term.cpp
+        src/cpu/planewave/internal/ts_dispersion.cpp
         src/cpu/planewave/internal/periodic_d2.cpp
         src/cpu/planewave/internal/periodic_d3.cpp
         src/cpu/planewave/internal/dfpt.cpp
@@ -1195,6 +1203,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/pw_forces.cu
             src/cuda/planewave/internal/pw_stress.cu
             src/cuda/planewave/internal/periodic_dispersion.cu
+            src/cuda/planewave/internal/ts_dispersion.cu
             src/cuda/planewave/pw_solver.cu
         )
         if(ATV_BUILD_CUDA)
@@ -1560,6 +1569,9 @@ if(ATV_BUILD_PYTHON)
     find_package(nanobind CONFIG REQUIRED)
 
     set(_ATV_NB_SRCS python/src/bindings/bind.cpp)
+    if(ATV_BUILD_PATH)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_bias.cpp)
+    endif()
     if(ATV_BUILD_POTENTIALS)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_potentials.cpp)
     endif()

@@ -77,6 +77,8 @@ def run_python(case, pin, backend):
                 )
                 columns.append(channel)
         records["ATV_DOS"] = [summary]
+        if len(mesh.k_weights) == 2 and mesh.fixed_rks_columns:
+            records["ATV_OCCUPIED"] = [[n] for n in mesh.fixed_rks_columns]
         records["ATV_BIN"] = list(zip(*columns, strict=True))
         points, alpha, beta = mesh.k_frac, mesh.eps_k, mesh.eps_k_beta
     channels = [alpha, beta] if result.nspin == 2 else [alpha]

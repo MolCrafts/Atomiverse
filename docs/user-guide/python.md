@@ -1258,6 +1258,36 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
 
+### Mulliken charges and spin populations
+
+After a converged molecular `RHF` or `UHF` calculation, call `mulliken()`
+without passing the frame again. For example, continue the water example
+above with neutral water and its doublet cation.
+
+```python
+q, spin = rhf.mulliken()
+print(q, spin)  # O, H, H in frame order. RHF spin is exactly zero.
+
+cation = av.UHF("STO-3G", 5, 4, charge=1)
+cation.run(frame)
+q, spin = cation.mulliken()
+print(q.sum(), spin.sum())  # approximately 1 e and 1 unpaired electron
+```
+
+Each call computes two independent NumPy arrays from the current determinant.
+Methods that run HF for you also refresh the reference. For example, after
+`scf.MP2(rhf).run(frame)`, `rhf.mulliken()` uses the RHF determinant for
+that frame, even if you never called `rhf.run(frame)` separately. The same
+applies to MP3, FCI, CASCI, CASSCF, NEVPT2, SelectedCI, CC2, CCSD, RTTDHF,
+MP2 Hessians, RHF polarizability and to UHF with UCCSD.
+If the run fails, `mulliken()` raises `RuntimeError` until a successful solve.
+The arrays you saved for water stay unchanged.
+
+A positive charge means an electron deficit. A negative spin population
+means more beta than alpha
+electrons on that atom. Mulliken populations depend on the basis set, so
+compare results at the same basis and geometry.
+
 ### Spin-conserving UHF excitations
 
 After `mf.run(frame)` converges a UHF reference, call
@@ -1611,6 +1641,25 @@ opt.set_evaluator(Harmonic([0.25], [8.0]))
 opt.run(frame, 1)
 np.testing.assert_array_equal(frame["atoms"]["x"], [15.25, 24.75])
 ```
+
+For **FIRE**, use the same dimer and replace the block starting at
+`opt = av.Minimize(...)` with the following lines. The first kick would
+move each atom 0.25 Å. The cap limits the drift to 0.125 Å while retaining
+the full pseudo-velocity for the next move.
+
+```python
+opt = av.Minimize(device="cuda", units="metal")
+opt.set_optimizer(av.FIRE(dt0=0.5, dt_max=1.0, max_step=0.125))
+opt.set_evaluator(Harmonic([0.25], [8.0]))
+result = opt.run(frame, 1)
+np.testing.assert_array_equal(frame["atoms"]["x"], [15.125, 24.875])
+```
+
+Use `device="cpu"` for the same check on CPU. CUDA FIRE accepts local,
+fixed-cell harmonic bonds and `ForceConverged`. Electronic evaluators
+require steepest descent. Each run starts with zero pseudo-velocity and
+leaves the physical velocities unchanged. A zero budget evaluates the
+initial forces without moving the atoms.
 
 `FIRE`'s defaults are ASE's and assume O(1) eV/Å forces. A soft system — an Ar
 Lennard-Jones dimer has a residual of ~10⁻² eV/Å — needs a longer pseudo-time
@@ -2205,8 +2254,16 @@ parents at order 110. Explicitly registering `FixEfield` at any other phase
 raises `ValueError`. To apply the field during the `force` phase, use
 `sim.set_evaluator(FixEfield(Ex, Ey, Ez))` instead.
 
-Passing any other component type to `sim.on(phase).add(...)` raises
-`TypeError` and lists the supported types.
+For local CUDA MD, the explicit phase API accepts only this
+`post_force` field binding. Use `sim.set_observer` for a
+`VirtualSites(device=device)` table and each fixed `FixWallLJ93` or
+`FixWallLJ126` face. Match their `device` to the driver (default `"cpu"`).
+The driver copies one table and keeps the walls alive so you can read
+`wall.last_reaction` after each run. The default order transfers the
+combined load before SHAKE or RATTLE, even at zero steps. See the
+[water example](../tutorial/methods/md-constraints.md#apply-a-field-and-a-wall-to-a-massless-site).
+
+Unsupported components passed to `sim.on(phase).add(...)` raise `TypeError`.
 
 The `set_evaluator` slot is plural, so a force field is several calls. Install a
 `NeighborList` covering the largest cutoff for `PairLJCut`, `PairMieCut`
@@ -2233,7 +2290,7 @@ own.
 | `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=-1)` | MTK NPT (`fix npt`) — replaces the plain integrator |
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `InitVelocity(T, seed)` | Maxwell-Boltzmann init |
-| `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges, with the edge drop in `frame.meta["potential_drop"]` |
+| `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges on either local device. The last registered window writes its edge drop to `frame.meta["potential_drop"]` |
 | `set_observer` | `md.SpeciesDensityProfile(species_types, n_bins, z_min, z_max)` | [Planar number density](../tutorial/methods/md-electrode-observables.md#species-density-profile) by force-field type, with in-window counts and a mean over steps |
 | `set_thermostat` | `NoseHoover(T, tau_T, dt)` | NVT thermostat |
 | `set_thermostat` | `Langevin(T_start, T_stop, damp, dt, seed)` | On CPU and CUDA, the integrator’s published timestep sets the random force amplitude (full `VelocityVerlet` step or outer rRESPA step). `dt` applies only if no timestep is published. |

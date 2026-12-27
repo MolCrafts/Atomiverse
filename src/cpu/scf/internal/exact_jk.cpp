@@ -54,7 +54,9 @@ template <typename Consume, typename Select>
 void visit_quartets(const ShellBlockPairList& pairs, int left,
                     Consume&& consume, Select&& select, double omega,
                     const std::vector<RealMatrix>* transforms = nullptr,
-                    const std::vector<int>* starts = nullptr) {
+                    const std::vector<int>* starts = nullptr,
+                    const double* central = nullptr,
+                    std::span<const char> stationary = {}) {
     const auto& bra = pairs.pairs[left];
     const auto& A = pairs.blocks[bra.si];
     const auto& B = pairs.blocks[bra.sj];
@@ -68,15 +70,19 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
             continue;
         const auto& C = pairs.blocks[ket.si];
         const auto& D = pairs.blocks[ket.sj];
-        const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
-        std::fill_n(block, size, 0.0);
-        if (omega > 0)
-            native::rys_eri_erf_block(A, B, C, D, omega, block);
-        else
-            native::eri_block(A, B, C, D, block);
         std::array<int, 4> dims{A.n_cart, B.n_cart, C.n_cart, D.n_cart};
         std::array<int, 4> offsets{A.ao_start, B.ao_start, C.ao_start,
                                    D.ao_start};
+        const bool reuse = central && stationary[bra.si] && stationary[bra.sj]
+                           && stationary[ket.si] && stationary[ket.sj];
+        if (!reuse) {
+            const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
+            std::fill_n(block, size, 0.0);
+            if (omega > 0)
+                native::rys_eri_erf_block(A, B, C, D, omega, block);
+            else
+                native::eri_block(A, B, C, D, block);
+        }
         if (transforms) {
             // Transform one shell quartet, never a dense n^4 intermediate.
             // Each axis is a small contraction with the existing basis map.
@@ -86,6 +92,11 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
             for (int axis = 0; axis < 4; ++axis) {
                 const auto& T = (*transforms)[shells[axis]];
                 const int old_dim = dims[axis], new_dim = T.shape()[1];
+                offsets[axis] = (*starts)[shells[axis]];
+                if (reuse) {
+                    dims[axis] = new_dim;
+                    continue;
+                }
                 int before = 1, after = 1;
                 for (int i = 0; i < axis; ++i)
                     before *= dims[i];
@@ -102,7 +113,6 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
                         }
                 std::copy_n(scratch, before * new_dim * after, block);
                 dims[axis] = new_dim;
-                offsets[axis] = (*starts)[shells[axis]];
             }
         }
         for (int ia = 0; ia < dims[0]; ++ia) {
@@ -119,8 +129,10 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
                         if (c < d || (left == right && ab < pair_index(c, d)))
                             continue;
                         const double v =
-                            block[((ia * dims[1] + ib) * dims[2] + ic) * dims[3]
-                                  + id];
+                            reuse ? central[pair_index(ab, pair_index(c, d))]
+                                  : block[((ia * dims[1] + ib) * dims[2] + ic)
+                                              * dims[3]
+                                          + id];
                         consume(a, b, c, d, v);
                     }
                 }
@@ -300,6 +312,20 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold) {
             offset += ns;
         }
     }
+    // A fixed-basis displacement leaves quartets of four stationary
+    // shells unchanged. Reuse them in working AO order after screening.
+    const auto* ref = ints.central_jk;
+    std::vector<char> stationary;
+    if (ref && ref->cached() && ref->omega_ == omega_ && ref->n_ == n_
+        && ref->pairs_.threshold == pairs_.threshold
+        && ref->pairs_.blocks.size() == pairs_.blocks.size()) {
+        for (std::size_t i = 0; i < pairs_.blocks.size(); ++i) {
+            const auto& block = pairs_.blocks[i];
+            const auto& old = ref->pairs_.blocks[i];
+            stationary.push_back(
+                std::equal(block.center, block.center + 3, old.center));
+        }
+    }
     // The old list retained a pair only above its cutoff. A quartet
     // of retained pairs was computed at or above the product cutoff.
     const auto missing = [this, previous_threshold](const ShellBlockPair& bra,
@@ -320,7 +346,8 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold) {
                 eri_[pair_index(pair_index(a, b), pair_index(c, d))] = v;
             },
             missing, omega_, transforms.empty() ? nullptr : &transforms,
-            transforms.empty() ? nullptr : &starts);
+            transforms.empty() ? nullptr : &starts,
+            stationary.empty() ? nullptr : ref->eri_.data(), stationary);
 }
 
 std::optional<double> ExactJK::coulomb_cache_screening_bound() const {

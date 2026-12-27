@@ -1,5 +1,6 @@
 """Synthetic checks for the GPW spectral pin and comparison formats."""
 
+import math
 from copy import deepcopy
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ from benchmarks.periodic.gpw_spectra import (
     deck,
     gaussian_window,
     group_cases,
+    panel_bound,
     parity,
     run,
     spectral_cases,
@@ -224,3 +226,73 @@ def test_deck_serializes_smeared_scf_settings():
     assert analytic.split()[-3:] == ["0.02", "4", "0.4"]
     assert "analytic_local" in analytic
     assert deck("na-path-grid", pin) == analytic.replace("analytic_local ", "")
+    assert deck("na-path", {"weight_kfrac": []}).split()[-3:] == ["0.02", "4", "0.4"]
+
+
+@pytest.mark.parametrize("cutoff", [0, 0.0125])
+def test_panel_bound_includes_both_limits_and_clipped_trapezoid(cutoff):
+    grid = np.array([-0.025, 0.0, 0.025])
+    exact, _ = gaussian_window([[0]], [1], grid, cutoff)
+    assert exact == pytest.approx(
+        0.682689492137086 + math.erf(cutoff / (0.025 * math.sqrt(2)))
+    )
+    peak = 2 / (0.025 * math.sqrt(2 * math.pi))
+    full = peak * 0.025 * (1 + math.exp(-0.5)) / 2
+    last = peak * cutoff * (1 + (math.exp(-0.5) - 1) * cutoff / 0.05)
+    bound = panel_bound([[0]], [1], grid, cutoff)
+    assert abs(full + last - exact) <= bound
+    assert bound == pytest.approx(
+        peak / 0.025**2 * (0.025**3 / 12 + 0.025 * cutoff**2 / 4 - cutoff**3 / 6)
+    )
+
+
+def test_check_separates_weighted_count_from_the_vbm_window():
+    mesh = [[0.75, 0, 0, 0], [0.25, 0.25, 0.25, 0.25]]
+    values = [[-0.5] * 5 + [0] * 3 + [0.5] * 44, [-0.25] * 8 + [0.5] * 44]
+    grid = np.linspace(-0.6, 0.6, 400)
+    pin = {
+        "energy_ha": -15,
+        "weight_kfrac": mesh,
+        "dos_ha_density_occupation": [[0, 1, 16]],
+        "bands": [
+            {
+                "spin": 1,
+                "k": k,
+                "energy_ev": [e * HARTREE_IN_EV for e in row[:16]],
+                "occupation": [2] * 8 + [0] * 8,
+            }
+            for (_, *k), row in zip(mesh, values, strict=True)
+        ],
+    }
+    records = {
+        "ATV_QUADRATURE": deepcopy(mesh),
+        "ATV_OCCUPIED": [[8], [8]],
+        "ATV_EDGES": [[0, 0.5]],
+        "ATV_DOS": [[-15, 0, 0.5, 13.75]],
+        # A linear ramp of area 13.75 ending halfway through a panel at VBM.
+        "ATV_BIN": [[e, 2 * 13.75 * (e + 0.6) / 0.6**2] for e in grid],
+        "ATV_MESH": [[1, *k, *row] for (_, *k), row in zip(mesh, values, strict=True)],
+    }
+    report = check("si-changed", records, pin)
+    classify_failures("si-changed", report)
+    assert not report["matched_failures"]
+    assert report["historical_failures"] == ["integral"]
+    assert not report["historical_interval_pass"]
+    assert report["weighted_electrons"] == report["cp2k_band_electrons"] == 16
+    assert report["cp2k_to_vbm"] == pytest.approx(13.75)
+    assert report["cp2k_window"] < report["cp2k_to_vbm"]
+    for label, i, j, value, failure in [
+        ("ATV_OCCUPIED", 1, 0, 7, "weighted_electrons"),
+        ("ATV_EDGES", 0, 0, 0.001, "vbm"),
+        ("ATV_BIN", 200, 1, 1, "sampled_integral"),
+        ("ATV_BIN", 5, 0, grid[5] + 0.0001, "grid"),
+        ("ATV_DOS", 0, 3, report["analytic"] + report["bound"] * 1.01, "finite_window"),
+    ]:
+        wrong = deepcopy(records)
+        wrong[label][i][j] = value
+        assert failure in check("si-changed", wrong, pin)["failures"]
+    wrong = deepcopy(records)
+    wrong["ATV_QUADRATURE"][0][0], wrong["ATV_QUADRATURE"][1][0] = 0.25, 0.75
+    assert "quadrature" in check("si-changed", wrong, pin)["failures"]
+    pin["bands"][0]["occupation"][7:9] = [0, 2]
+    assert "occupations" in check("si-changed", records, pin)["failures"]

@@ -115,7 +115,13 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
     // The one-time O(N⁵) quarter transforms: (ai|bj) and (ij|ab).
     if (cache) {
         ovov_ = ao2mo_cached_ov(*cache, Cv, Co, Cv, Co);
-        oovv_ = ao2mo_cached_ov(*cache, Co, Co, Cv, Cv);
+        // (ij|ab) = (ab|ij). Transform the smaller pair first to keep
+        // only min(no², nv²) rows in the half transform.
+        if (nv_ < no_)
+            oovv_ = xt::transpose(ao2mo_cached_ov(*cache, Cv, Cv, Co, Co),
+                                  {2, 3, 0, 1});
+        else
+            oovv_ = ao2mo_cached_ov(*cache, Co, Co, Cv, Cv);
         return;
     }
     ovov_ = transform_block_(eri_ao, Cv, Co, Cv, Co);
