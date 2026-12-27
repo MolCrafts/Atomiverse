@@ -4,9 +4,17 @@
 #include "atomiverse/cpu/scf/uhf.h"
 #include "water_chain.h"
 #include <iostream>
+#include <optional>
 #include <utility>
 
 namespace atv_perf::water_chain {
+// Energy convergence alone leaves DIIS orbital errors in the MP2 gaps.
+inline void reset_host(std::optional<ATV::cpu::scf::UHF>& host, int alpha) {
+    host.emplace(ATV::cpu::scf::BasisSet::STO3G, alpha, alpha - 1, 1, 1e-12,
+                 kMaxIterations);
+    host->conv_tol_grad = 1e-10;
+}
+
 inline auto cation(Session& s) {
     using namespace ATV;
     const int waters = s.size(4);

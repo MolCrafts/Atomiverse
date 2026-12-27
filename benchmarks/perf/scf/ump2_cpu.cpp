@@ -20,11 +20,8 @@ ATV_PERF_CASE(s, {"scf.ump2-cpu",
     std::optional<cpu::scf::UHF> host;
     wc::Result result{};
     const auto run = [&] {
-        if (!host || wc::cold(s.variant())) {
-            host.emplace(cpu::scf::BasisSet::STO3G, alpha, alpha - 1, 1, 1e-12,
-                         wc::kMaxIterations);
-            host->conv_tol_grad = 1e-10;
-        }
+        if (!host || wc::cold(s.variant()))
+            wc::reset_host(host, alpha);
         result = cpu::scf::MP2<cpu::scf::UHF>{*host}.run(frame, &guess);
     };
     s.warmup(run);

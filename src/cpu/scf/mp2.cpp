@@ -184,9 +184,7 @@ Channel contract_channel(const Matrix& half, const SpinBlock& left,
     mp_denominator(*ilo, *jlo, *ahi, *bhi);
     const double gap = -mp_denominator(*ihi, *jhi, *alo, *blo);
     const bool same = &left == &right;
-    const auto start = LogClock::now();
     const auto block = finish_ovov(half, no, nv, right.occ, right.vir, packed);
-    const auto transform_ms = elapsed_ms(start);
     double sum = 0;
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : sum) schedule(static) if (no * nv >= 64)
@@ -202,8 +200,6 @@ Channel contract_channel(const Matrix& half, const SpinBlock& left,
             }
         }
     }
-    ATV_DEBUG("[ump2] same_spin={} transform_ms={} reduce_ms={}", same,
-              transform_ms, elapsed_ms(start) - transform_ms);
     const double energy = same ? 0.25 * sum : sum;
     // (I - exchange)/2 is an orthogonal projection in the gap-weighted norm.
     const double delta = omitted_norm / std::sqrt(gap);
@@ -552,11 +548,8 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
         };
         const double na = norm(alpha), nb = norm(beta);
         const auto half = [&](const SpinBlock& spin) {
-            const auto start = LogClock::now();
-            auto rows = eri ? dense_half(*eri, spin.occ, spin.vir)
-                            : cached_half(*cache, spin.occ, spin.vir);
-            ATV_DEBUG("[ump2] packed={} half_ms={}", !eri, elapsed_ms(start));
-            return rows;
+            return eri ? dense_half(*eri, spin.occ, spin.vir)
+                       : cached_half(*cache, spin.occ, spin.vir);
         };
         Channel aa, ab, bb;
         if (alpha.same_spin() || opposite) {
@@ -599,7 +592,6 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
             }
             const auto [result, safe] = evaluate(
                 nullptr, refined ? &*refined : cached_jk, n * n * *schwarz);
-            ATV_DEBUG("[ump2] uhf_cache={}", safe);
             if (safe)
                 return result;
         }

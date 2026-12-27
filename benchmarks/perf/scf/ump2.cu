@@ -1,7 +1,6 @@
 /// @file benchmarks/perf/scf/ump2.cu
 /// @brief Paired public CPU and CUDA UMP2 calls on a water-chain cation.
 /// UHF selects a common root before timing. Each sample runs CPU then CUDA.
-#include "atomiverse/cpu/scf/uhf.h"
 #include "atomiverse/cuda/scf/mp2.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 #include "ump2_chain.h"
@@ -39,10 +38,8 @@ ATV_PERF_CASE(s, {"scf.ump2",
     wc::Result ref{}, result{};
     const auto pair = [&] {
         if (cold || !host) {
-            cpu_mp2.emplace(
-                host.emplace(basis, alpha, beta, 1, 1e-12, wc::kMaxIterations));
-            // Energy convergence alone leaves DIIS orbital errors in the MP2 gaps.
-            host->conv_tol_grad = 1e-10;
+            wc::reset_host(host, alpha);
+            cpu_mp2.emplace(*host);
             gpu_mp2.emplace(device.emplace(basis, alpha, beta, 1, 1e-12,
                                            wc::kMaxIterations));
         }
