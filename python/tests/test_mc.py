@@ -819,9 +819,7 @@ class TestMcErrors:
 def _linear_polymer_frame(chains):
     import molpy
 
-    points = np.asarray(
-        [point for chain in chains for point in chain], dtype=np.float64
-    )
+    points = np.asarray([point for chain in chains for point in chain], dtype=np.float64)
     atoms = molpy.Block()
     for d, name in enumerate(("x", "y", "z")):
         atoms.insert(name, points[:, d].copy())
@@ -848,7 +846,9 @@ def _linear_polymer_frame(chains):
 def test_python_polymer_movers_compose_with_bonded_evaluator():
     from atomiverse import BondHarmonic, CBMCMove, TorsionMove
 
-    frame = _linear_polymer_frame([[(4, 5, 6), (5, 5, 6), (5, 6, 6), (6, 6, 7)]])
+    frame = _linear_polymer_frame(
+        [[(4, 5, 6), (5, 5, 6), (5, 6, 6), (6, 6, 7)]]
+    )
     mc = MC(1.0, 6203)
     mc.set_evaluator(BondHarmonic([0.75], [1.0]))
     mc.set_mover(
@@ -901,9 +901,7 @@ def test_generalized_reptation_writes_accepted_bonds_back():
 
 
 @pytest.mark.parametrize("fixed_endpoint", [False, True])
-def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(
-    fixed_endpoint,
-):
+def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(fixed_endpoint):
     from atomiverse import BondHarmonic, CBMCMove, ExtendedCBMCMove
 
     frame = _linear_polymer_frame([[(4, 5, 6), (5, 5, 6), (6, 5, 6)]])

@@ -980,6 +980,16 @@ cuda = "implemented"
 reason = "Public MC replay of 200000 decisions against Metropolis probabilities from LAMMPS 20250722 energies in regressions/mc/metropolis/nvt_transaction. No live benchmark row."
 
 [[capabilities]]
+id = "mc-npt"
+chapter = "sampling.md"
+label = "Isothermal-isobaric volume sampling"
+scope = "Single-rank public Python NptMC with shifted PairLJCut, translations and isotropic moves uniform in volume."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic finite-N mean with second-virial correction, ideal width, volume Jacobian and final Evaluate check in regressions/mc/metropolis/npt_volume.py. No live benchmark row."
+
+[[capabilities]]
 id = "mc-transaction"
 chapter = "sampling.md"
 label = "Translation rollback"

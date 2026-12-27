@@ -1360,6 +1360,17 @@ print(npt.current_volume(), frame.box.volume())     # [Å³], the same cell
 print(npt.acceptance_ratio("box"))                  # volume moves alone
 ```
 
+Repeated calls to `npt.run(frame, n)` advance the same chain and accumulate
+acceptance counts. Read `frame.box.volume()` after each call to sample the
+accepted cell. To reproduce the finite-N volume check from the repository
+root, run the following example. It sets `units="lj"` explicitly, discards
+20,000 equilibration trials and checks the dilute vapor mean, width and final
+energy over 400,000 production trials.
+
+```bash
+python3 -B regressions/mc/metropolis/npt_volume.py
+```
+
 ```python
 # μVT (GCMC): displacements + insertion/deletion of one species.
 gcmc = av.GCMC(180.0, mu=-0.177, mass=39.948, seed=97)  # μ [eV], m [g/mol]
