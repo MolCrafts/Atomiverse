@@ -820,6 +820,49 @@ def _linear_polymer_frame(chains):
     return frame
 
 
+# draws.cpp in regressions/mc/metropolis/local_closure replays the path,
+# driver and Metropolis draws. Seeds 2 and 72 exceed 55/71 and 7/9.
+@pytest.mark.parametrize(
+    "parallel, s, seed, limit, accepted",
+    [
+        (False, -0.125, 2, 0.3550604306493742, False),
+        (False, 0.125, 1, 0.34201705474148597, True),
+        (True, 0.125, 72, 1.2761517621132585, False),
+        (True, -0.125, 7, 0.27677423017377223, True),
+        (False, None, 1, 0.2, False),
+        (True, None, 1, 0.2, False),
+    ],
+)
+def test_local_closure_transaction(parallel, s, seed, limit, accepted):
+    from atomiverse import BondHarmonic, ConRotMove, ParallelRotationMove
+
+    x, y, z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    if s is None:
+        bonds = ([x, y] * 4)[: 6 if parallel else 7]
+    elif parallel:
+        bonds = [x, (0, 1, s), x, (0, 1, 1), z, x]
+    else:
+        bonds = [x, (0, 1, s), (1, 0, -s), y, z, x, y]
+    points = np.cumsum([(4.0, 4.0, 4.0), *bonds], axis=0)
+    frame = _linear_polymer_frame([points])
+    mc = MC(1.0, seed, units="lj")
+    mc.set_evaluator(BondHarmonic([0.75], [1.0]))
+    mover = ParallelRotationMove if parallel else ConRotMove
+    mc.set_mover(mover([list(range(1, 7 if parallel else 9))], limit))
+    assert mc.run(frame, 1) == mc.attempts() == 1
+    assert mc.attempts("displace") == int(s is not None)
+    assert mc.accepts() == mc.accepts("displace") == accepted
+    if accepted:
+        points[2 : None if parallel else 3, 2] -= 2 * s
+    actual = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+    np.testing.assert_allclose(actual, points, rtol=0, atol=1e-8 if accepted else 0)
+    for key, start in (("atomi", 0), ("atomj", 1)):
+        np.testing.assert_array_equal(frame["bonds"][key], np.arange(len(bonds)) + start)
+    energy = 0.75 * np.sum((np.linalg.norm(bonds, axis=1) - 1) ** 2)
+    assert mc.current_energy() == pytest.approx(energy, abs=1e-10)
+    assert frame.meta["energy"] == pytest.approx(energy, abs=1e-10)
+
+
 def test_python_polymer_movers_compose_with_bonded_evaluator():
     from atomiverse import BondHarmonic, CBMCMove, TorsionMove
 
