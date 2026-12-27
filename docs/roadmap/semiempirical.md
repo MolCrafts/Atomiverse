@@ -71,7 +71,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | GFN1 | ◐ | ◐ | Closed-shell H/C/N/O free energies, analytic forces, occupations and charges compared through CPU and CUDA Evaluate with xtb 6.8.0 at 0, 300, 10000 and 20000 K. CUDA Evaluate uses a resident SCC graph with dense matrices. FP64 energy and each force component agree to 1e-9 relative on all 16 cases, including exact symmetry zeros. |
 | GFN2 | ◐ | ○ | H/C/N/O energy, analytic G and FD Hessian implemented; existing xtb cases pass, but tight external full-force-vector acceptance remains open |
 | GFN2 AES (quadrupole) + self-consistent D4 | ◐ | ○ | AES and D4 are present in SCC/Fock and gradient paths; current component/FD checks do not close the full external gradient evidence gap |
-| IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA; CHNO only |
+| IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA; CHNO only · Polar energies and signed forces through Python vs xtb 6.8.0 [evidence](../../regressions/semiempirical/ipea-xtb) |
 | Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ○ | ○ | `--gbsa` is not ALPB. Extra-Z tables too |
 | GFN-FF | ○ | ○ | Classical FF scope-out |
 
