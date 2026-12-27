@@ -218,11 +218,15 @@ TEST(DensityFitting, KFittedMatchesDensityRouteOnOccupiedOrbitals) {
 //    def2-SVP: d shells, Cartesian engine AOs). ────────────────────────
 TEST(DensityFitting,
      KFittedFromDensityMatchesLiteralContractionOfIndefiniteDensity) {
-    cpu::Frame f(3);
-    const int z[] = {8, 1, 1};
-    const double xyz[][3] = {
-        {0, 0, 0.1173}, {0, 0.7572, -0.4692}, {0, -0.7572, -0.4692}};
-    for (int i = 0; i < 3; ++i) {
+    // A distant O adds a partial AO tile with screened water pairs.
+    // The indefinite density still couples both fragments in exchange.
+    cpu::Frame f(4);
+    const int z[] = {8, 1, 1, 8};
+    const double xyz[][3] = {{0, 0, 0.1173},
+                             {0, 0.7572, -0.4692},
+                             {0, -0.7572, -0.4692},
+                             {12, 0, 0}};
+    for (int i = 0; i < 4; ++i) {
         f.span(kAtom_atomic_number)[i] = z[i];
         f.span(kAtom_x)[i] = xyz[i][0];
         f.span(kAtom_y)[i] = xyz[i][1];

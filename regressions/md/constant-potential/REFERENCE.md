@@ -1012,6 +1012,20 @@ pair energy, every force by tag and all six virials. FP64 tolerance is
 1e-9 relative for every nonzero value and 1e-12 absolute in the reported
 units for exact zeros.
 
+Replay the same pins through CPU Python `Evaluate` from the repository
+root with the native extension, molpy and mpmath available.
+
+```sh
+(cd tools/metalwalls_oracle/inputs/metalwalls/gaussian-electrode-charge &&
+ python -B pin_gaussian_coul.py cases.json) |
+ python -B regressions/md/constant-potential/gaussian-coul-python.py
+```
+
+The replay reads the independent JSON Lines directly, checks all 22
+evaluations against the bounds above, and checks the energy difference
+against the pinned diagonal. A final isolated type outside a nonempty
+table must raise even with self energy disabled.
+
 ### Geometry — toy \(Q\) vs point-charge \(A\)
 
 Two Gaussian sites at \(z=0\) and \(z=L=10\) Å, \(\eta=1.0\) Å⁻¹,
