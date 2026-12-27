@@ -1,0 +1,88 @@
+#pragma once
+
+#include "atomiverse/core/minimize/distance.h"
+#include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/component/criterion.h"
+#include "atomiverse/cpu/component/optimizer.h"
+#include <array>
+#include <map>
+#include <optional>
+#include <span>
+
+namespace ATV::cpu::minimizer {
+/// @brief Fixed-cell minimization on the manifold of selected bond lengths.
+/// Physical forces remain in fx/fy/fz. Stress includes the distance reactions.
+/// Use with DistanceConverged and optional atoms.fixed on one rank.
+class ProjectedGradient final : public Optimizer {
+  public:
+    /// @brief Select constraints by Frame bond type.
+    /// @param targets Bond type to positive distance [run length].
+    /// @param scale Initial descent scale [length/force].
+    /// @param max_step Maximum trial displacement per atom [length] before projection.
+    /// @param tolerance Maximum fractional length error.
+    /// @param projections Newton correction budget per component.
+    /// @param trials Maximum number of backtracking trials.
+    explicit ProjectedGradient(std::map<int, double> targets,
+                               double scale = 0.1, double max_step = 0.2,
+                               double tolerance = 1e-12, int projections = 32,
+                               int trials = 32);
+    /// @brief Component identifier.
+    /// @return Stable driver name.
+    std::string name() const override { return "projected_gradient"; }
+    /// @brief Search and post-evaluation stages.
+    /// @return Bindings for Minimize.
+    std::vector<DefaultBinding> default_bindings() const override;
+    /// @brief Resolve topology, reserve workspace and retract the initial state.
+    /// @param ctx Run setup.
+    void build(const BuildContext& ctx) override;
+    /// @brief Search from the last feasible state or publish projected forces.
+    /// @param ctx Current minimizer phase.
+    void launch(const LaunchContext& ctx) override;
+
+  private:
+    void setup_output(const LaunchContext& ctx) override;
+    struct Edge {
+        int i, j;
+        double target;
+        Vec3 r;
+        double diag = 0, lambda = 0, residual = 0, direction = 0, product = 0;
+    };
+    std::map<int, double> targets_;
+    double scale_, cap_, tol_;
+    int projections_, trials_;
+    std::uint64_t revision_ = 0;
+    std::vector<Edge> edges_;
+    std::vector<int> ends_, mobile_;
+    std::vector<Vec3> x_, origin_, force_, step_, reaction_, work_;
+    std::vector<std::array<ImageInt, 3>> images_;
+    std::optional<double> previous_energy_;
+    double max_force_ = 0, slope_ = 0, fixed_residual_ = 0;
+    bool project(const Box& box, bool tangent);
+    bool solve(std::span<Edge> edges);
+    void search(const LaunchContext& ctx);
+};
+
+/// @brief Require both distance feasibility and tangent stationarity.
+class DistanceConverged final : public Criterion {
+  public:
+    /// @brief Set simultaneous stopping thresholds.
+    /// @param force Maximum atomic projected force norm [force].
+    /// @param tolerance Maximum fractional distance error.
+    explicit DistanceConverged(double force, double tolerance = 1e-12);
+    /// @brief Convergence requirement.
+    /// @return True.
+    bool contributes_to_convergence() const override { return true; }
+    /// @brief Driver stop reason.
+    /// @return Stable identifier.
+    std::string name() const override { return "distance_converged"; }
+    /// @brief Verdict-only criterion.
+    void launch(const LaunchContext&) override {}
+    /// @brief Judge the published metrics.
+    /// @param state Completed iteration.
+    /// @return Converged when both bounds hold.
+    Verdict verdict(const LoopState& state) override;
+
+  private:
+    ATV::minimizer::internal::DistanceThresholds thresholds_;
+};
+} // namespace ATV::cpu::minimizer
