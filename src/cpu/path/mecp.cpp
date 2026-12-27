@@ -137,12 +137,16 @@ class CrossingStep final : public Optimizer {
     // The first force stage measures the initial point. Later stages take
     // one step using the projection from the preceding accepted point.
     void launch(const LaunchContext& ctx) override {
-        if (ctx.step == 0)
+        if (ctx.runtime.exec.initializing_forces) {
             sample(current);
-        else if (!advance())
-            residuals.failure = "line_search_failed";
-        if (residuals.failure.empty())
             project();
+        } else if (ctx.step > 0) {
+            if (advance())
+                project();
+            else
+                residuals.failure = "line_search_failed";
+        }
+        project();
         ctx.frame.meta.get(kEnergy) = current.frame.meta.get(kEnergy);
         for (auto key : positions)
             std::copy_n(current.frame.span(key).data(), ctx.frame.nlocal(),
@@ -308,6 +312,7 @@ BigInt MECP::run(Frame& frame, BigInt max_iter) {
     if (max_iter == std::numeric_limits<BigInt>::max())
         throw std::invalid_argument(
             "MECP: reserve one iteration for the initial evaluation");
+    loop.build();
     loop.run(work, max_iter + 1);
     reason_ = loop.converged()                 ? "converged"
               : step.residuals.failure.empty() ? "max_iter"
