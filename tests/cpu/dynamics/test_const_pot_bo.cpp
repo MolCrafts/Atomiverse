@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -295,6 +296,12 @@ TEST(ConstPotBO, ElectrodePotentialRejectsUnknownGroup) {
                                    .add_electrode_charge(1, -0.5)
                                    .add_electrode_charge(2, 0.5);
     EXPECT_THROW(conq.electrode_potential(2), std::out_of_range);
+}
+
+TEST(ConstPotBO, AddElectrodeChargeRejectsNonfiniteTargetOnTemporary) {
+    EXPECT_THROW(cpu::md::ConstPotBO(2.0).add_electrode_charge(
+                     1, std::numeric_limits<double>::infinity()),
+                 std::invalid_argument);
 }
 
 TEST(ConstPotBO, AddElectrodeRejectsNonPositiveGroupEta) {

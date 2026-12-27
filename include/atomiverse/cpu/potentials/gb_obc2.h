@@ -9,6 +9,10 @@
 #include <vector>
 
 namespace ATV::cpu {
+namespace internal {
+struct ObcWalk;
+}
+
 /// @brief Single-rank OBC-II generalized Born solvent with ACE surface energy.
 /// Every pair participates regardless of special bonds. Use distinct positions.
 /// Finite cutoffs include the boundary. Use a half list with cutoff plus
@@ -61,6 +65,7 @@ class GbObc2 final : public Potential, public NeighborConsumer {
     void launch(const LaunchContext&) override;
 
   private:
+    friend struct internal::ObcWalk;
     potentials::internal::ObcModel model_;
     double k_ = 0;
     std::vector<potentials::internal::ObcType> types_;
