@@ -1,5 +1,3 @@
-[[capabilities]]
-id = "dft.gpw.d2"
 chapter = "dft.md"
 label = "GPW periodic Grimme D2"
 scope = "Public GpwDft Gamma RKS PBEsol on H2 and a displaced water dimer with explicit D2 coefficients. Energy, full forces, diagonal stress and image-shell differences against CP2K 2026.2."

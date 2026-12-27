@@ -117,7 +117,7 @@ void BondFeneExpand::build(const BuildContext&) {
     ATV_CUDA_CHECK(cudaMemset(clamped_, 0, sizeof(int)));
 }
 
-void BondFeneExpand::compute(const LaunchContext& ctx) {
+void BondFeneExpand::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     if (!f.n_bonds())
         return;

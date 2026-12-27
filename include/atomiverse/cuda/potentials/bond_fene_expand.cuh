@@ -1,6 +1,6 @@
 #pragma once
 #include "atomiverse/core/internal/fene_expand.h"
-#include "atomiverse/cuda/potentials/bond.cuh"
+#include "atomiverse/cuda/component/potential.cuh"
 
 namespace ATV::python {
 struct FeneExpandBinding;
@@ -8,7 +8,7 @@ struct FeneExpandBinding;
 
 namespace ATV::cuda {
 /// @brief Expanded FENE spring and repulsive core at signed r - delta.
-class BondFeneExpand final : public Bond {
+class BondFeneExpand final : public Potential {
   public:
     /// @brief Supply one coefficient of each kind per bond type.
     /// @param K Positive stiffness [energy/length²].
@@ -24,6 +24,19 @@ class BondFeneExpand final : public Bond {
     /// @return The expanded FENE style name.
     std::string name() const override { return "fene_expand_bond"; }
 
+    /// @brief Classify this style for profiling.
+    /// @return The bonded category.
+    ProfileCategory profile_category() const override {
+        return ProfileCategory::bond;
+    }
+    /// @brief Select the rRESPA level.
+    /// @return The bond term.
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::bond;
+    }
+    /// @brief Evaluate expanded FENE bonds.
+    /// @param ctx Current step and requested tallies.
+    void launch(const LaunchContext& ctx) override;
     /// @brief The launch uses only preallocated storage.
     /// @return True.
     bool graph_capturable() const override { return true; }
@@ -41,7 +54,6 @@ class BondFeneExpand final : public Bond {
     friend struct ATV::python::FeneExpandBinding;
     using Row = ATV::internal::FeneExpandCoeff;
     explicit BondFeneExpand(const std::vector<Row>& rows) : coeffs_(rows) {}
-    void compute(const LaunchContext& ctx) override;
     std::vector<Row> coeffs_;
     Row* rows_ = nullptr;
     int* clamped_ = nullptr;
