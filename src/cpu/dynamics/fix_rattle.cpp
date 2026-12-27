@@ -362,6 +362,19 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
         cluster_of_tag_.emplace(t, cluster_id.at(find(v)));
     cluster_seen_.assign(static_cast<std::size_t>(n_clusters), 0);
     rows_cache_.clear();
+    // Independent projections cannot preserve a shared atom's other bonds.
+    if (algorithm_ == Algorithm::Rattle) {
+        for (auto* other = rt.md.rattle; other; other = other->next_shake_) {
+            if (other == this)
+                continue;
+            for (const auto& [t, cluster] : cluster_of_tag_)
+                if (other->cluster_of_tag_.contains(t))
+                    throw std::invalid_argument(
+                        "FixRattle observers share atom tag "
+                        + std::to_string(t)
+                        + ". Register all connected rules on one FixRattle.");
+        }
+    }
     // Explicit run(0) prepares the input before neighbor construction.
     // A direct start must keep the incoming velocities for the first kick
     // and drift. Distributed clusters still need ghosts after exchange.
@@ -375,14 +388,17 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
         solve_positions_(setup, /*drift=*/false);
         solve_velocities_(setup);
     }
-    if (!velocity_projection_) {
-        auto** link = ShakeChain::find(ctx.runtime.md.shake, this);
-        *link = this;
+    if (algorithm_ != Algorithm::Lincs) {
+        auto& head =
+            velocity_projection_ ? ctx.runtime.md.rattle : ctx.runtime.md.shake;
+        *ShakeChain::find(head, this) = this;
     }
 }
 
 void DistanceConstraints::destroy(const cpu::DestroyContext& ctx) {
-    ShakeChain::unlink(ctx.runtime.md.shake, this);
+    auto& head =
+        velocity_projection_ ? ctx.runtime.md.rattle : ctx.runtime.md.shake;
+    ShakeChain::unlink(head, this);
 }
 
 void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {

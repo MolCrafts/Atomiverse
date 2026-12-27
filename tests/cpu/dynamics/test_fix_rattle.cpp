@@ -129,6 +129,20 @@ TEST(FixRattle, NConstraintsCountsOneConstraintPerHeldBond) {
     EXPECT_EQ(rattle.n_constraints(ctx, f), 7);
 }
 
+TEST(FixRattle, BuildRejectsSharedAtomAcrossObservers) {
+    auto f = make_clusters();
+    f.add_bond(3, 8, 2);
+    cpu::Context ctx;
+    ctx.md.setup_only = true;
+    cpu::md::FixRattle methyl(2.0), hydroxyl(2.0), bridge(2.0);
+    methyl.constrain_bond(0, kCH);
+    hydroxyl.constrain_bond(1, kOH);
+    bridge.constrain_bond(2, bond(f, 3, 8));
+    methyl.build({ctx, f});
+    hydroxyl.build({ctx, f});
+    EXPECT_THROW(bridge.build({ctx, f}), std::invalid_argument);
+}
+
 TEST(FixRattle, BuildPreservesIncomingVelocityForFirstDrift) {
     auto f = make_clusters();
     auto rattle = make_rattle();

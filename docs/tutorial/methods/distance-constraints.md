@@ -51,6 +51,9 @@ rejected.
 
 ## Starting and continuing RATTLE
 
+Register all rules that share an atom on one `FixRattle` so they are solved
+together. Separate RATTLE observers must constrain disjoint sets of atoms.
+
 This example starts an unequal-mass dimer with a slightly stretched bond
 and a radial velocity. With a complete frame on one CPU rank, the first
 `run(frame, 0)` repairs the positions before the neighbor list and physical

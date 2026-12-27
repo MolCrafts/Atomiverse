@@ -175,6 +175,9 @@ struct DynamicsServices {
     /// SHAKE solvers borrowing the integrator's final drift, linked at build.
     md::DistanceConstraints* shake = nullptr;
 
+    /// RATTLE observers whose connected clusters must remain disjoint.
+    md::DistanceConstraints* rattle = nullptr;
+
     /// True at component build when the initial MD call requests zero steps.
     bool setup_only = false;
 
