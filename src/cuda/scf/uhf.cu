@@ -159,6 +159,9 @@ class UhfStage : public cuda::Component {
 class UhfConverged : public cuda::Criterion {
   public:
     bool contributes_to_convergence() const override { return true; }
+    internal::UhfAcceptance device_policy() const {
+        return {contributes_to_convergence()};
+    }
     explicit UhfConverged(UhfEngineSlot* slot) : slot_(slot) {}
     std::string name() const override { return "scf_converged"; }
     ATV::Verdict verdict(const cuda::LoopState&) override {
@@ -411,9 +414,9 @@ void UHF::pull_energy_(cuda::Context& ctx, cuda::Frame& frame) {
 void UHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
     if (this->backend_ && &this->backend_->context() == &ctx
         && &this->backend_->frame() == &frame) {
-        // The standalone Backend has an SCF Plan: prepare_run therefore
-        // does not perform the MD initial-force walk.
-        this->step_once(step);
+        DispatchGuard guard{*this};
+        this->backend_->execute_phases(
+            this->plan(), step, 0, static_cast<int>(this->plan().slots.size()));
     } else {
         this->step_borrowed_(ctx, frame, step);
     }
@@ -521,12 +524,24 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (!std::isfinite(conv_tol_grad) || conv_tol_grad < 0)
         throw std::invalid_argument(
             "CUDA UHF requires finite nonnegative conv_tol_grad");
-    if (criteria_.size() != 1
-        || !dynamic_cast<UhfConverged*>(criteria_.front()))
+    auto* criterion = criteria_.size() == 1
+                          ? dynamic_cast<UhfConverged*>(criteria_.front())
+                          : nullptr;
+    if (!criterion)
         throw std::invalid_argument(
             "CUDA UHF graph requires the built-in SCF criterion");
-    const auto final =
-        loop_->slot.cycle->replay(ctx.stream, frame, cap, conv_tol_grad);
+    const auto final = loop_->slot.cycle->replay(
+        ctx.stream,
+        [&](void* stream, int step) {
+            struct RestoreStream {
+                cuda::Context& ctx;
+                void* saved;
+                ~RestoreStream() { ctx.stream = saved; }
+            } restore{ctx, ctx.stream};
+            ctx.stream = stream;
+            step_stages_(ctx, frame, step);
+        },
+        criterion->device_policy(), cap, conv_tol_grad);
     const int iters = final.count;
     iterations_ = iters;
     if (this->publish_verdict_(final.decision) == Verdict::Stop)

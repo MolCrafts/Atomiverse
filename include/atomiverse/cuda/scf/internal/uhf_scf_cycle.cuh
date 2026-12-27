@@ -25,6 +25,7 @@
 #pragma once
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
+#include <functional>
 #include <memory>
 
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
@@ -57,8 +58,24 @@ struct UhfBeta {
     int n_occ = 0;
 };
 
-/// @brief Joint acceptance and next mixer selection for one UHF graph.
+/// Device policy supplied by the registered UHF criterion.
+struct UhfAcceptance {
+    bool required;
+    __host__ __device__ driver::internal::DeviceVerdict
+    judge(bool polish, bool candidate, const int* info) const {
+        driver::internal::DeviceVerdict decision{};
+        decision.stopped = info[0] || info[1] || info[2] || info[3];
+        decision.add(
+            0, polish && candidate ? Verdict::Converged : Verdict::Continue,
+            required);
+        return decision;
+    }
+};
+
+/// Iteration and mixer state for one UHF graph.
 struct UhfProgress {
+    static constexpr int history = 8;
+    static constexpr int last_variant = 2 * history - 1;
     int count = 0;
     int variant = 0;
     bool polish = false;
@@ -67,14 +84,9 @@ struct UhfProgress {
 
     __host__ __device__ void advance(bool candidate) {
         ++count;
-        decision = {};
-        decision.stopped = info[0] || info[1] || info[2] || info[3];
-        decision.add(
-            0, polish && candidate ? Verdict::Converged : Verdict::Continue,
-            true);
-        // Step zero has no history. Push 16 reuses the slot of push 8.
+        // Step zero has no history. A full ring repeats after history pushes.
         if (!polish)
-            variant = variant == 15 ? 8 : variant + 1;
+            variant = variant == last_variant ? history : variant + 1;
         polish = candidate && !polish;
     }
 };
@@ -99,8 +111,9 @@ class UhfScfCycle {
     void step_diagonalize(void* stream, cuda::Frame& frame, int step);
     void step_density(void* stream, cuda::Frame& frame, int step);
     void step_check(void* stream, cuda::Frame& frame, int step);
-    UhfProgress replay(void* stream, cuda::Frame& frame, int cap,
-                       double gradient_limit);
+    UhfProgress replay(void* stream,
+                       const std::function<void(void*, int)>& dispatch,
+                       UhfAcceptance criterion, int cap, double gradient_limit);
     double spin_square(void* stream) const;
     void destroy(void* stream, cuda::Frame& frame);
 
@@ -112,7 +125,7 @@ class UhfScfCycle {
   private:
     void* blas_workspace_ = nullptr;
     bool built_ = false;
-    bool polishing_ = false;
+    void* mix_branch_ = nullptr;
     UhfProgress* progress_ = nullptr;
 
     SCFWorkspace workspace_;

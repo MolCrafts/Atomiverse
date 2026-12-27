@@ -53,8 +53,10 @@ __global__ void choose_mix(const UhfProgress* state, int variant,
                                                 : variant == state->variant);
 }
 
-__global__ void advance_cycle(UhfProgress* state, const int* candidate, int cap,
+__global__ void advance_cycle(UhfProgress* state, const int* candidate,
+                              UhfAcceptance criterion, int cap,
                               cudaGraphConditionalHandle loop) {
+    state->decision = criterion.judge(state->polish, *candidate, state->info);
     state->advance(*candidate);
     cudaGraphSetConditional(loop, state->count < cap
                                       && state->decision.result()
@@ -147,8 +149,10 @@ UhfScfCycle::UhfScfCycle(int n_shells, int n_ao, int n_prim,
             "cuda::scf::UHF: n_shells, n_ao, n_prim must be >= 1");
     }
     eigen_ = std::make_unique<EigenSolver>();
-    diis_alpha_ = std::make_unique<DIISMixer>(8, 1, level_shift);
-    diis_beta_ = std::make_unique<DIISMixer>(8, 1, level_shift);
+    diis_alpha_ =
+        std::make_unique<DIISMixer>(UhfProgress::history, 1, level_shift);
+    diis_beta_ =
+        std::make_unique<DIISMixer>(UhfProgress::history, 1, level_shift);
     fock_ = std::make_unique<UHFFockDevice>(n_shells, n_ao, n_prim, alpha_mol,
                                             coeff_mol, L_mol, atom_of_mol,
                                             n_alpha, n_beta);
@@ -184,7 +188,6 @@ void UhfScfCycle::begin(void* stream) {
     auto cu = static_cast<cudaStream_t>(stream);
     workspace_.converged = false;
     workspace_.iteration = 0;
-    polishing_ = false;
     ATV_CUDA_CHECK(cudaMemsetAsync(workspace_.d_converged, 0, sizeof(int), cu));
     const size_t bytes =
         static_cast<size_t>(workspace_.n * workspace_.n) * sizeof(prec_t);
@@ -220,9 +223,29 @@ void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
     swap_beta(other, beta_view);
     if (delta) {
         delta->mix(*diis_alpha_, *diis_beta_, ctx, workspace_, other);
-    } else if (polishing_) {
-        diis_alpha_->canonicalize(ctx, workspace_);
-        diis_beta_->canonicalize(ctx, other);
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+    } else if (mix_branch_) {
+        auto body = static_cast<cudaStream_t>(stream);
+        for (int variant = 0; variant <= UhfProgress::last_variant; ++variant) {
+            graph_capture::splice_conditional(
+                body, static_cast<cudaStream_t>(mix_branch_),
+                cudaGraphCondTypeIf,
+                [&](cudaGraphConditionalHandle gate) {
+                    choose_mix<<<1, 1, 0, body>>>(progress_, variant, gate);
+                },
+                [&](cudaStream_t branch, cudaGraphConditionalHandle) {
+                    SolverContext mix{branch, frame, variant ? variant : step,
+                                      blas_workspace_};
+                    if (variant) {
+                        diis_alpha_->step(mix, workspace_, diis_beta_.get(),
+                                          &other);
+                    } else {
+                        diis_alpha_->canonicalize(mix, workspace_);
+                        diis_beta_->canonicalize(mix, other);
+                    }
+                });
+        }
+#endif
     } else {
         // Both Focks contain J[P_alpha + P_beta]. Extrapolate the pair
         // with one set of weights so they retain the same Coulomb field.
@@ -287,7 +310,9 @@ void UhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step) {
         delta->check(ctx, workspace_, beta_);
 }
 
-UhfProgress UhfScfCycle::replay(void* stream, cuda::Frame& frame, int cap,
+UhfProgress UhfScfCycle::replay(void* stream,
+                                const std::function<void(void*, int)>& dispatch,
+                                UhfAcceptance criterion, int cap,
                                 double gradient_limit) {
 #if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
     if (cap <= 0)
@@ -307,41 +332,23 @@ UhfProgress UhfScfCycle::replay(void* stream, cuda::Frame& frame, int cap,
     ATV_CUDA_CHECK(
         cudaStreamBeginCapture(cu, cudaStreamCaptureModeThreadLocal));
     try {
-        step_fock(cu, frame, 0);
-        step_mix(cu, frame, 0);
-        step_diagonalize(cu, frame, 0);
-        step_density(cu, frame, 0);
-        step_check(cu, frame, 0);
+        dispatch(cu, 0);
         graph_capture::splice_conditional(
             cu, capture.body, cudaGraphCondTypeWhile,
             [&](cudaGraphConditionalHandle loop) {
                 advance_cycle<<<1, 1, 0, cu>>>(
-                    progress_, workspace_.d_converged, cap, loop);
+                    progress_, workspace_.d_converged, criterion, cap, loop);
             },
             [&](cudaStream_t body, cudaGraphConditionalHandle loop) {
-                step_fock(body, frame, 1);
-                // Capture history pushes in order. Exactly one mixer runs per
-                // pass, and a polish leaves the next push unchanged.
-                for (int variant = 0; variant <= 15; ++variant) {
-                    graph_capture::splice_conditional(
-                        body, capture.branch, cudaGraphCondTypeIf,
-                        [&](cudaGraphConditionalHandle gate) {
-                            choose_mix<<<1, 1, 0, body>>>(progress_, variant,
-                                                          gate);
-                        },
-                        [&](cudaStream_t branch, cudaGraphConditionalHandle) {
-                            polishing_ = variant == 0;
-                            step_mix(branch, frame, variant ? variant : 1);
-                        });
-                }
-                step_diagonalize(body, frame, 1);
-                step_density(body, frame, 1);
-                step_check(body, frame, 1);
+                mix_branch_ = capture.branch;
+                dispatch(body, 1);
+                mix_branch_ = nullptr;
                 advance_cycle<<<1, 1, 0, body>>>(
-                    progress_, workspace_.d_converged, cap, loop);
+                    progress_, workspace_.d_converged, criterion, cap, loop);
             });
         ATV_CUDA_CHECK(cudaGetLastError());
     } catch (...) {
+        mix_branch_ = nullptr;
         cudaStreamEndCapture(cu, &capture.graph);
         throw;
     }
