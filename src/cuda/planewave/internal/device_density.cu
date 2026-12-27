@@ -932,8 +932,9 @@ const double* DeviceDensity::reduce_device(double vol_bohr, bool input_energy) {
     return d_scalars_;
 }
 
-DeviceDensity::IterationScalars DeviceDensity::reduce(double vol_bohr) {
-    reduce_device(vol_bohr);
+DeviceDensity::IterationScalars DeviceDensity::reduce(double vol_bohr,
+                                                      bool input_energy) {
+    reduce_device(vol_bohr, input_energy);
     double host[5] = {0, 0, 0, 0, 0};
     ATV_CUDA_CHECK(cudaMemcpyAsync(host, d_scalars_, 5 * sizeof(double),
                                    cudaMemcpyDeviceToHost, stream_));

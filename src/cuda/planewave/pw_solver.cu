@@ -850,9 +850,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         };
         loop_->density = [&](int iter) { den.collect(); };
         loop_->mix = [&](int iter) {
-            // DensityBuilder::finish, first half
-            den.mix(iter); // pulay_mix (host solve of the ≤ 8×8 DIIS system)
-            const auto s = den.reduce(static_cast<double>(vol_bohr));
+            // Match iteration_energy and DensityBuilder::finish. Pulay can
+            // make the update small even when the SCF residual is large.
+            const auto s = den.reduce(static_cast<double>(vol_bohr), true);
+            den.mix(iter);
 
             // The shared logger reads ws.E_xc; every other host density-side
             // array is stale after W2 and is deliberately never read again.

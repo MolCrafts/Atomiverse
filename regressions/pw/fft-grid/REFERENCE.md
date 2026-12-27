@@ -66,3 +66,10 @@ At this cutoff exchanging the first and third extents changes the results
 but still passes those numerical limits. The ordered mesh assertions in
 `PwSetup.SetupPwProblemAppliesExplicitGrid` distinguish that error, including
 after strain. This case tests a specified mesh, not convergence with mesh size.
+
+For restricted fixed occupations, each Davidson solve starts from the
+independent seed pool at the requested band tolerance. The SCF energy uses
+the input density that generated the potential. The stopping test measures
+‖ρ_out − ρ_in‖₂ before Pulay mixing, so damping a step cannot by itself
+satisfy the tolerance. Compare the two FP64 replays at 1e-9 relative per
+energy, force and stress component in addition to the QE limits above.
