@@ -22,7 +22,7 @@ PairTable::PairTable(std::vector<double> radii, std::vector<double> energy,
 
 PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs,
                      int length, std::array<double, 3> special)
-    : PairPotential(0), weights_(special) {
+    : weights_(special) {
     if (length < 2 || coeffs.empty()
         || coeffs.size() > intervals_.max_size() / (length - 1))
         throw std::invalid_argument(
@@ -164,7 +164,7 @@ void PairTable::build(const BuildContext& ctx) {
     special_.build(ctx.frame, weights_[0], weights_[1], weights_[2]);
 }
 
-void PairTable::compute(const LaunchContext& ctx) {
+void PairTable::launch(const LaunchContext& ctx) {
     const auto& f = ctx.frame;
     const int* types = nullptr;
     if (width_) {

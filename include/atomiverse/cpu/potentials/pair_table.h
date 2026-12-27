@@ -7,12 +7,13 @@
 #include <tuple>
 #include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
+#include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
-#include "atomiverse/cpu/potentials/pair.h"
 
 namespace ATV::cpu {
 /// @brief Independent energy and radial force samples in run units.
-class PairTable final : public PairPotential {
+class PairTable final : public Potential, public NeighborConsumer {
   public:
     /// @brief Radii, energies, radial forces, cutoff, endpoint force slopes
     /// and RSQ flag, with the same units as the uniform constructor.
@@ -44,12 +45,36 @@ class PairTable final : public PairPotential {
     /// @brief Identify this evaluator.
     /// @return Pair style name.
     std::string name() const override { return "table"; }
+    /// @brief Largest interaction radius across all tables.
+    /// @return Exclusive cutoff [length].
+    AccReal pair_cutoff() const { return cutoff_; }
+
+    /// @brief Declare the required pair list coverage.
+    /// @return Maximum interaction radius [length].
+    AccReal neighbor_cutoff() const override { return cutoff_; }
+
+    /// @brief Expose this consumer to the neighbor provider.
+    /// @return This object's neighbor contract.
+    const NeighborConsumer* as_neighbor_consumer() const override {
+        return this;
+    }
+
+    /// @brief Assign this interaction to the pair level of rRESPA.
+    /// @return Pair force term.
+    std::optional<ATV::md::RespaTerm> respa_term() const override {
+        return ATV::md::RespaTerm::pair;
+    }
+
     /// @brief Request stable types for typed tables.
     /// @return Required ghost fields.
     std::span<const GhostField> declare_ghosts() const override;
     /// @brief Prepare neighbor and special-bond storage.
     /// @param ctx Frame and runtime services.
     void build(const BuildContext& ctx) override;
+
+    /// @brief Accumulate table energies, forces and physical virials.
+    /// @param ctx Current frame and neighbor list.
+    void launch(const LaunchContext& ctx) override;
 
   private:
     struct Interval {
@@ -60,7 +85,7 @@ class PairTable final : public PairPotential {
         std::size_t offset;
     };
     Grid append(const Samples& samples, int length);
-    void compute(const LaunchContext& ctx) override;
+    AccReal cutoff_ = 0;
     std::vector<Grid> grids_;
     std::vector<Interval> intervals_;
     std::size_t width_ = 0;
