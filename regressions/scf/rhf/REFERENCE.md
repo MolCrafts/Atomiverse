@@ -1127,7 +1127,7 @@ launch. A resident grid divides the O(n²) matrix and eigenvector updates
 in each round, using one n² FP64 work matrix in global memory.
 Blocks compute the same pivot angles from the old diagonal, then apply
 A′ = Jᵀ A J and C′ = C J to disjoint tiles between grid barriers.
-The eigenvalue array holds one norm partial per block until sorting.
+Scratch immediately after the work matrix holds one norm partial per block.
 The sweep criterion and rotation order are unchanged.
 
 For symmetric exchange densities the dense CPU cache contracts each
