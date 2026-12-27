@@ -4,6 +4,7 @@
 """
 
 from atomiverse._binding import _cpp
+from ._dfield import FixDfield as FixDfield
 
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ChargingWork = _cpp.ChargingWork  # electrode work in eV from fixed potentials [V] and current charges [e]
@@ -16,6 +17,7 @@ FixOscillatingEfield = _cpp.FixOscillatingEfield
 FixRattle = _cpp.FixRattle
 FixShake = _cpp.FixShake
 FixSpringSelf = _cpp.FixSpringSelf
+FixViscous = _cpp.FixViscous
 FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallLJ126 = _cpp.FixWallLJ126
 FixWallLJ93 = _cpp.FixWallLJ93

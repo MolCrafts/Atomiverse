@@ -120,7 +120,9 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer {
         return *this;
     }
 
-    /// @return Live thermostat setpoint [K] — for diagnostics / observers.
+    /// @brief Setup uses the current step. Each Verlet or outer rRESPA
+    /// step uses its end temperature, including the final ramp endpoint.
+    /// @return Live thermostat setpoint [temperature] — for diagnostics / observers.
     ///         Equals `T_start` until the first `launch()` of a ramped run.
     double T_target() const noexcept { return T_live_; }
 

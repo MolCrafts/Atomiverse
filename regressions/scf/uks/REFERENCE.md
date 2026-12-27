@@ -11,7 +11,7 @@ Nuclear Hessian of the unrestricted Kohn–Sham energy via central finite
 difference of the **analytic** UKS nuclear forces (`UKS::forces` / KS
 gradient with grid-response XC), LSDA (Slater–VWN5) / STO-3G on triplet O₂
 (\(2S=2\), \(n_\alpha=9\), \(n_\beta=7\)). Public API:
-`cpu::scf::UKS{9,7,XCType::LSDA}.hessian(frame, &guess)` with ROKS density
+`cpu::scf::Hessian<cpu::scf::UKS>{uks}.run(frame, &guess)` with ROKS density
 warm-start (same multi-minima path as `uks-tda-o2-lsda`). Observable is the
 dense Cartesian Hessian in eV/Å² (Frame/vib contract).
 
@@ -101,6 +101,32 @@ Gated Cartesian elements (eV/Å²) — FD twin pin:
 
 Off-axis elements are numerically zero on this collinear geometry
 (\(\lesssim 10^{-8}\) eV/Å² in the PySCF FD twin).
+
+### Python replay and moving-grid comparison
+
+From the repository root, run the independent pin and the public comparison
+with PySCF 2.15.1 and an HF-enabled Python installation.
+
+```bash
+python tools/pyscf_oracle/pin_ks_hessian.py --cases o2 --mode both
+python -m benchmarks.compare.ks_hessian --system o2_triplet --threads 4
+```
+
+`hessian_2.14.0.json` transcribes the 9 archived (row, column, eV/Å²)
+triples and reference energy above. The energy must agree within
+1e-6 Ha. `hessian_2.15.1.jsonl` records two independent PySCF runs.
+Both replay modes use `pyscf.tools.finite_diff.kernel` for displacements,
+differencing and symmetrization. The archived mode supplies a gradient
+scanner that starts each SCF afresh with the default gradient. The matched
+calculation uses `mf.nuc_grad_method()` with grid response enabled, level 3 and no density
+pruning. Its scanner reuses the preceding solution. The Python call
+`scf.Hessian(uks).run(frame)` uses MINAO for the reference and
+the reference spin densities at each displacement.
+
+Compare every entry of the 6 × 6 matrix to the live moving-grid result
+within 0.02 eV/Å². Require a maximum antisymmetric residual of 1e-8 eV/Å²
+and reject a sign-reversed matrix. The benchmark row
+`uks.lsda.sto3g.hessian` also exercises the ethyl radical.
 
 ### Tolerance and its rationale
 

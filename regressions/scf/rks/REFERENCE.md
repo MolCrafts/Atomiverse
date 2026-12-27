@@ -396,17 +396,17 @@ E_{\mathrm{xc}}
 Concrete public API (no Config bag, no factory):
 
 ```cpp
-cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::B2PLYP);
-const double a_c = cpu::scf::hybrid_pt2_fraction(cpu::scf::XCType::B2PLYP);
-rks.mp2_os_scale = a_c;
-rks.mp2_ss_scale = a_c;
-auto dh = rks.mp2(frame);   // dh.e_tot [Ha] = E_KS + a_c * E_MP2
+const auto xc = ATV::cpu::xc::XCType::B2PLYP;
+ATV::cpu::scf::RKS rks(ATV::cpu::scf::BasisSet::STO3G, xc);
+ATV::cpu::scf::MP2<decltype(rks)> mp2{rks};
+mp2.os_scale = mp2.ss_scale = ATV::cpu::xc::hybrid_pt2_fraction(xc);
+auto dh = mp2.run(frame);   // dh.e_tot [Ha] = E_KS + a_c * E_MP2
 ```
 
 - Hybrid KS semi-local part: `0.47 * B88 + 0.73 * LYP` via `evaluate_xc`.
 - Exact exchange fraction: `hybrid_exchange_fraction(B2PLYP) = 0.53`.
 - PT2 scale: `hybrid_pt2_fraction(B2PLYP) = 0.27`, applied through
-  `mp2_os_scale` / `mp2_ss_scale` so both spin channels share a_c.
+  `os_scale` / `ss_scale` so both spin channels share a_c.
 - MP2 is the closed-shell canonical RMP2 kernel on the converged KS orbitals
   and orbital energies (same composition as offline PySCF `mp.MP2(mf)`).
 
@@ -482,6 +482,21 @@ Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).
 }
 ```
 
+#### Python replay with PySCF 2.15.1
+
+Run `python -B tools/pyscf_oracle/pin_scf.py b2plyp --geom water --basis sto-3g --conv-tol 1e-12`
+with one OpenMP and BLAS thread. PySCF 2.15.1 printed these Hartree values
+for the same input (`dft/rks.py:get_veff`, then `mp/mp2.py:kernel`).
+
+```json
+{"e_ks_ha":-75.19883236059154,"e_corr_os_ha":-0.042201144205103805,"e_corr_ss_ha":-0.002525235581344494,"e_corr_mp2_ha":-0.0447263797864483,"e_corr_ha":-0.012076122542341042,"e_tot_ha":-75.21090848313388}
+```
+
+The [Python example](../../../docs/user-guide/python.md) uses
+`RKS.b2plyp(frame)` with `tol=1e-12`. Check each energy within 1e-6 Ha
+and both identities below within 1e-12 Ha. The electronic Frame holds
+the correlated total in eV.
+
 ### Tolerance and its rationale
 
 **1 × 10⁻⁶ Ha** on e_ks, e_mp2 (unscaled), a_c·E_MP2, and e_tot. Job gate for
@@ -491,8 +506,8 @@ energy to micro-Hartree.
 
 ### What is checked
 
-`cpu::scf::RKS{XCType::B2PLYP}` with `mp2_os_scale = mp2_ss_scale = 0.27` and
-`mp2(frame)` converges the hybrid KS reference, reports finite energies, and
+`MP2<RKS>` with `os_scale = ss_scale = 0.27` and
+`mp2.run(frame)` converges the hybrid KS reference, reports finite energies, and
 matches the pinned e_ks / unscaled MP2 / PT2 / e_tot within 1e-6 Ha.
 Reconstructs `e_corr == a_c * (e_corr_os + e_corr_ss)` and
 `e_tot == e_ks + e_corr`.
@@ -526,7 +541,7 @@ No optimize pass required (ratio ≤ 10).
 Nuclear Hessian of the restricted Kohn–Sham energy via central finite
 difference of the **analytic** RKS nuclear forces (`RKS::forces` / KS
 gradient with grid-response XC), LSDA (Slater–VWN5) / STO-3G on water.
-Public API: `cpu::scf::RKS{XCType::LSDA}.hessian(frame)`. Observable is the
+Public API: `cpu::scf::Hessian<cpu::scf::RKS>{rks}.run(frame)`. Observable is the
 dense Cartesian Hessian in eV/Å² (Frame/vib contract).
 
 Full analytic CPKS (PySCF `hessian.RKS` closed form with nuclear XC second
@@ -618,6 +633,32 @@ Gated Cartesian elements (eV/Å²) — FD twin pin:
 | \(H_{yy}(7,7)\) | +47.406666805220 |
 | \(H_{zz}(8,8)\) | +26.895192389626 |
 
+### Python replay and moving-grid comparison
+
+From the repository root, run the independent pin and the public comparison
+with PySCF 2.15.1 and an HF-enabled Python installation.
+
+```bash
+python tools/pyscf_oracle/pin_ks_hessian.py --cases water --mode both
+python -m benchmarks.compare.ks_hessian --system water --threads 4
+```
+
+`hessian_2.14.0.json` transcribes the 14 archived (row, column, eV/Å²)
+triples and reference energy above. The energy must agree within
+1e-6 Ha. `hessian_2.15.1.jsonl` records two independent PySCF runs.
+Both replay modes use `pyscf.tools.finite_diff.kernel` for displacements,
+differencing and symmetrization. The archived mode supplies a gradient
+scanner that starts each SCF afresh with the default gradient. The matched
+calculation uses `mf.nuc_grad_method()` with grid response enabled, level 3 and no density
+pruning. Its scanner reuses the preceding solution. The Python call
+`scf.Hessian(rks).run(frame)` uses MINAO for the reference and
+a fresh MINAO guess at each displacement.
+
+Compare every entry of the 9 × 9 matrix to the live moving-grid result
+within 0.02 eV/Å². Require a maximum antisymmetric residual of 1e-8 eV/Å²
+and reject a sign-reversed matrix. The benchmark row
+`rks.lsda.sto3g.hessian` also exercises ethane.
+
 ### Tolerance and its rationale
 
 **2e-2 eV/Å² per gated element.** Atomiverse and the oracle share the same
@@ -675,6 +716,68 @@ prints got / want / tol and exits non-zero. ≤ 60 s, single node.
   force component for the independently known grid pruning/response difference.
 - **consumer:** external `ScaledSlater` subclass; public headers only, same
   molecular grid/Fock/analytic-force implementation as built-in XC. One CPU thread.
+
+## Water chain PBE0 total energy
+
+The [PySCF 2.15.1 record](water_chain16_pbe0.json) contains the input,
+resolved settings and returned energy for `rks.pbe0.def2svp.energy`.
+Reproduce it from the repository root with the benchmark dependencies
+and PySCF 2.15.1 installed.
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python -B - <<'PY'
+import json
+import pyscf
+from benchmarks.scf.dft import row, pyscf_adapter
+
+assert pyscf.__version__ == "2.15.1"
+r = row("RKS", "PBE0", "energy", ["water_chain16"], basis="def2-SVP")
+s = r.systems[0]
+p = next(p for p in r.participants if p.id == r.reference)
+result = pyscf_adapter(r, s, p, 8)()
+print(json.dumps(dict(program="PySCF", version=pyscf.__version__,
+                      system=s.model_dump(), model=r.model,
+                      energy_hartree=result["observables"]["energy_hartree"],
+                      resolved=result["metadata"]["resolved_settings"]), allow_nan=False))
+PY
+```
+
+PySCF printed `"energy_hartree": -1220.3961811397876` and
+`"iterations": 13`. The neutral singlet has 160 electrons and 384 spherical
+def2-SVP AOs. The level-3 grid uses Treutler–Ahlrichs radial points, NWChem
+pruning, Treutler radii adjustment, original Becke partitioning and zero
+small-density cutoff. From MINAO, use eight DIIS vectors starting at cycle
+1, no damping, at most 200 cycles, 1e-12 Ha energy and 1e-8 gradient
+thresholds. Compare the returned energy after PySCF's extra diagonalization
+to 1e-8 Ha absolute. Atomiverse retains the strict full commutator check.
+
+For spin-summed density P, PySCF `dft/rks.py` (`get_veff`, `energy_elec`)
+uses H + J − K/8 + Vxc and total energy
+Tr(PH) + Tr(PJ)/2 − Tr(PK)/16 + Exc + Enuc. The grid supplies 75% PBE
+exchange and full PBE correlation. The 4000 MB budget selects direct J/K
+for this chain. The restricted KS build screens density increments at
+1e-16 to limit drift in the Coulomb trace. Core, Coulomb and weighted grid
+reductions sum eight products pairwise and carry Neumaier compensation
+between groups. This takes linear work in the number of products and
+constant extra space per thread. It preserves small terms when larger
+contributions cancel between successive physical energies.
+
+### Spherical MINAO projection
+
+For the spherical target, transform the Cartesian target index of the
+cross overlap with the transpose of the Cartesian-to-spherical matrix
+before solving in the target overlap metric. The density trace is
+independent of AO normalization. On the unit test water geometry,
+PySCF printed `2.15.1 9.986265399988273` for the following calculation.
+Compare Tr(PS) within 1e-9 electrons.
+
+```python
+import pyscf,numpy as np
+from pyscf import gto,scf
+m=gto.M(atom="O 0 0 0.117; H 0 0.757 -0.468; H 0 -0.757 -0.468",basis="def2-SVP",cart=False)
+p=scf.hf.init_guess_by_minao(m)
+print(pyscf.__version__,np.trace(p@m.intor("int1e_ovlp")))
+```
 
 ## Molecular KS acceptance matrix
 

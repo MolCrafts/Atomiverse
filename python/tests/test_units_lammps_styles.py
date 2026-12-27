@@ -534,6 +534,20 @@ def test_respa_rejects_standalone_nose_hoover(device: str) -> None:
 
 
 @pytest.mark.parametrize("device", DEVICES)
+def test_verlet_langevin_cools_to_pure_drag(device: str) -> None:
+    frame = _atoms_frame([[2, 3, 4]], 1.0, 16.0, style="lj")
+    sim = MD(device=device, units="lj")
+    sim.set_integrator(VelocityVerlet(0.004))
+    sim.set_thermostat(Langevin(2, 0, 1, 0.004, 42))
+    sim.set_run_span(0, 8)
+    for steps in (0, 3, 4, 1):
+        sim.run(frame, steps)
+    force = _cols(frame, ("fx", "fy", "fz"))
+    velocity = _cols(frame, ("vx", "vy", "vz"))
+    np.testing.assert_allclose(force, -(velocity - 0.002 * force), rtol=1e-9, atol=0)
+
+
+@pytest.mark.parametrize("device", DEVICES)
 def test_respa_langevin_continues_outer_ramp_with_field(device: str) -> None:
     def run(chunks, count, constructor_dt):
         frame = _atoms_frame(

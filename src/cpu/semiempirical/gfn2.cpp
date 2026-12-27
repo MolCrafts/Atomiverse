@@ -7,18 +7,36 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
-#include "atomiverse/cpu/scf/dftd4.h"
+#include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
+
+extern "C" {
+void dpotrf_(const char*, const int*, double*, const int*, int*);
+void dtrtri_(const char*, const char*, const int*, double*, const int*, int*);
+void dtrmm_(const char*, const char*, const char*, const char*, const int*,
+            const int*, const double*, const double*, const int*, double*,
+            const int*);
+void dsytrd_(const char*, const int*, double*, const int*, double*, double*,
+             double*, double*, const int*, int*);
+void dstedc_(const char*, const int*, double*, double*, double*, const int*,
+             double*, const int*, int*, const int*, int*);
+void dormtr_(const char*, const char*, const char*, const int*, const int*,
+             const double*, const int*, const double*, double*, const int*,
+             double*, const int*, int*);
+}
 
 namespace ATV {
 namespace cpu {
@@ -120,9 +138,21 @@ struct Shell {
     int l = 0;
     int n_prim = 0;
     int ao0 = 0;
+    // Half-open AO interval containing all nonvanishing partner shells.
+    int partner_begin = 0;
+    int partner_end = 0;
     double zeta = 0;
     double alpha[4]{};
     double coeff[4]{};
+    double min_alpha = 0;
+
+    // Every integral and its gradient contain exp(-ab R²/(a+b)).
+    // The most diffuse pair minimizes ab/(a+b). Beyond 746 even
+    // its exponential rounds to zero in binary64 (1075 ln 2 < 746).
+    bool vanishes_with(const Shell& other, double r2) const {
+        return min_alpha * other.min_alpha * r2
+               > 746.0 * (min_alpha + other.min_alpha);
+    }
 };
 
 void primitive_ss(double a, double b, const double A[3], const double B[3],
@@ -135,7 +165,8 @@ void primitive_ss(double a, double b, const double A[3], const double B[3],
         r2 += d * d;
         P[k] = (a * A[k] + b * B[k]) / g;
     }
-    S00 = std::pow(kPi / g, 1.5) * std::exp(-mu * r2);
+    const double scale = kPi / g;
+    S00 = scale * std::sqrt(scale) * std::exp(-mu * r2);
 }
 
 // Cartesian second moment <r_a r_b> at origin 0 (s/p primitives).
@@ -216,6 +247,8 @@ void shell_ints(const Shell& si, const double Ai[3], const Shell& sj,
             double P[3];
             double S00;
             primitive_ss(a, b, Ai, Aj, S00, P);
+            if (S00 == 0)
+                continue;
             const double g = a + b;
             const double inv2g = 0.5 / g;
             const double dAi0 = (li == 1) ? (P[ci] - Ai[ci]) : 1.0;
@@ -283,129 +316,6 @@ double dcn_count_dr(double r, double r0) {
 
 using Grad3 = std::array<double, 3>;
 
-// dS/dA of a Cartesian s/p primitive pair (GFN0 kernel). dS/dB = -dS/dA.
-void primitive_overlap_grad(double a, const double A[3], int la, double b,
-                            const double B[3], int lb, double& s,
-                            double ds_dA[3]) {
-    const double gamma = a + b;
-    const double mu = a * b / gamma;
-    double R[3];
-    double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
-        R[k] = A[k] - B[k];
-        R2 += R[k] * R[k];
-    }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
-    double dS00[3];
-    for (int k = 0; k < 3; ++k)
-        dS00[k] = -2.0 * mu * R[k] * S00;
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
-
-    if (la == 0 && lb == 0) {
-        s = S00;
-        for (int k = 0; k < 3; ++k)
-            ds_dA[k] = dS00[k];
-        return;
-    }
-    if (la == 0) {
-        const int ib = lb - 1;
-        const double dlt = P[ib] - B[ib];
-        s = dlt * S00;
-        for (int k = 0; k < 3; ++k) {
-            const double ddlt = (k == ib) ? (a / gamma) : 0.0;
-            ds_dA[k] = ddlt * S00 + dlt * dS00[k];
-        }
-        return;
-    }
-    if (lb == 0) {
-        const int ia = la - 1;
-        const double dlt = P[ia] - A[ia];
-        s = dlt * S00;
-        for (int k = 0; k < 3; ++k) {
-            const double ddlt = (k == ia) ? (-b / gamma) : 0.0;
-            ds_dA[k] = ddlt * S00 + dlt * dS00[k];
-        }
-        return;
-    }
-    const int ia = la - 1;
-    const int ib = lb - 1;
-    const double dA = P[ia] - A[ia];
-    const double dB = P[ib] - B[ib];
-    s = dA * dB * S00;
-    if (ia == ib)
-        s += S00 / (2.0 * gamma);
-    for (int k = 0; k < 3; ++k) {
-        const double ddA = (k == ia) ? (-b / gamma) : 0.0;
-        const double ddB = (k == ib) ? (a / gamma) : 0.0;
-        ds_dA[k] = (ddA * dB + dA * ddB) * S00 + dA * dB * dS00[k];
-        if (ia == ib)
-            ds_dA[k] += dS00[k] / (2.0 * gamma);
-    }
-}
-
-void primitive_sd_grad(double a, const double A[3], int la, double b,
-                       const double B[3], int lb, double& s, double ds_dA[3],
-                       double D[3], double dD_dA[3][3]) {
-    const double gamma = a + b;
-    const double mu = a * b / gamma;
-    const double inv2g = 0.5 / gamma;
-    double R[3];
-    double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
-        R[k] = A[k] - B[k];
-        R2 += R[k] * R[k];
-    }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
-    double dS00[3];
-    for (int k = 0; k < 3; ++k)
-        dS00[k] = -2.0 * mu * R[k] * S00;
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
-    auto dP = [a, gamma](int k, int m) { return (k == m) ? (a / gamma) : 0.0; };
-
-    primitive_overlap_grad(a, A, la, b, B, lb, s, ds_dA);
-
-    if (la == 0 && lb == 0) {
-        for (int k = 0; k < 3; ++k) {
-            D[k] = P[k] * S00;
-            for (int m = 0; m < 3; ++m)
-                dD_dA[k][m] = dP(k, m) * S00 + P[k] * dS00[m];
-        }
-        return;
-    }
-    const int ci = (la == 0) ? 0 : (la - 1);
-    const int cj = (lb == 0) ? 0 : (lb - 1);
-    const double dAi0 = (la > 0) ? (P[ci] - A[ci]) : 1.0;
-    const double dAj0 = (lb > 0) ? (P[cj] - B[cj]) : 1.0;
-    for (int k = 0; k < 3; ++k) {
-        double t = P[k] * dAi0 * dAj0;
-        if (la > 0 && lb > 0 && ci == cj)
-            t += P[k] * inv2g;
-        if (la > 0 && ci == k)
-            t += inv2g * dAj0;
-        if (lb > 0 && cj == k)
-            t += inv2g * dAi0;
-        D[k] = S00 * t;
-        for (int m = 0; m < 3; ++m) {
-            const double ddAi =
-                (la > 0) ? (dP(ci, m) - ((m == ci) ? 1.0 : 0.0)) : 0.0;
-            const double ddAj = (lb > 0) ? dP(cj, m) : 0.0;
-            double dt = dP(k, m) * dAi0 * dAj0 + P[k] * ddAi * dAj0
-                        + P[k] * dAi0 * ddAj;
-            if (la > 0 && lb > 0 && ci == cj)
-                dt += dP(k, m) * inv2g;
-            if (la > 0 && ci == k)
-                dt += inv2g * ddAj;
-            if (lb > 0 && cj == k)
-                dt += inv2g * ddAi;
-            dD_dA[k][m] = dS00[m] * t + S00 * dt;
-        }
-    }
-}
-
 // Cartesian quadrupole <r_a r_b> at origin 0 and d/dA (s/p primitives).
 void cartesian_rr_grad(int ia, int ib, const double P[3], const double dS00[3],
                        double S00, double dAi0, double dAj0, double ddAi0[3],
@@ -463,28 +373,17 @@ void cartesian_rr_grad(int ia, int ib, const double P[3], const double dS00[3],
     }
 }
 
-void primitive_sdq_grad(double a, const double A[3], int la, double b,
-                        const double B[3], int lb, double& s, double ds_dA[3],
-                        double D[3], double dD_dA[3][3], double Q[6],
-                        double dQ_dA[6][3]) {
-    primitive_sd_grad(a, A, la, b, B, lb, s, ds_dA, D, dD_dA);
+void primitive_sdq_grad(double S00, const double P[3], double a,
+                        const double A[3], int la, double b, const double B[3],
+                        int lb, double& s, double ds_dA[3], double D[3],
+                        double dD_dA[3][3], double Q[6], double dQ_dA[6][3]) {
     const double gamma = a + b;
     const double mu = a * b / gamma;
     const double inv2g = 0.5 / gamma;
     const double a_over_g = a / gamma;
-    double R[3];
-    double R2 = 0;
-    for (int k = 0; k < 3; ++k) {
-        R[k] = A[k] - B[k];
-        R2 += R[k] * R[k];
-    }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
     double dS00[3];
     for (int k = 0; k < 3; ++k)
-        dS00[k] = -2.0 * mu * R[k] * S00;
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
+        dS00[k] = -2.0 * mu * (A[k] - B[k]) * S00;
     const int ci = (la == 0) ? 0 : (la - 1);
     const int cj = (lb == 0) ? 0 : (lb - 1);
     const double dAi0 = (la > 0) ? (P[ci] - A[ci]) : 1.0;
@@ -496,6 +395,23 @@ void primitive_sdq_grad(double a, const double A[3], int la, double b,
             ddAi0[m] = ((m == ci) ? a_over_g : 0.0) - ((m == ci) ? 1.0 : 0.0);
         if (lb > 0)
             ddAj0[m] = (m == cj) ? a_over_g : 0.0;
+    }
+    // The overlap polynomial also multiplies the product centre
+    // in each first moment. Differentiate both with one Gaussian factor.
+    const double overlap = dAi0 * dAj0 + (la && lb && ci == cj ? inv2g : 0.);
+    s = S00 * overlap;
+    for (int m = 0; m < 3; ++m)
+        ds_dA[m] =
+            dS00[m] * overlap + S00 * (ddAi0[m] * dAj0 + dAi0 * ddAj0[m]);
+    for (int k = 0; k < 3; ++k) {
+        const double left = la && ci == k ? inv2g : 0.;
+        const double right = lb && cj == k ? inv2g : 0.;
+        const double shift = left * dAj0 + right * dAi0;
+        D[k] = P[k] * s + S00 * shift;
+        for (int m = 0; m < 3; ++m)
+            dD_dA[k][m] = P[k] * ds_dA[m] + (k == m ? a_over_g * s : 0.)
+                          + dS00[m] * shift
+                          + S00 * (left * ddAj0[m] + right * ddAi0[m]);
     }
     static constexpr int kPack[6][2] = {{0, 0}, {0, 1}, {1, 1},
                                         {0, 2}, {1, 2}, {2, 2}};
@@ -538,8 +454,12 @@ void shell_sdq_grad(const Shell& si, const double Ai[3], int ui,
             double dDp[3][3];
             double Qp[6];
             double dQp[6][3];
-            primitive_sdq_grad(si.alpha[p], Ai, Li, sj.alpha[q], Aj, Lj, sp,
-                               dsp, Dp, dDp, Qp, dQp);
+            double S00, P[3];
+            primitive_ss(si.alpha[p], sj.alpha[q], Ai, Aj, S00, P);
+            if (S00 == 0)
+                continue;
+            primitive_sdq_grad(S00, P, si.alpha[p], Ai, Li, sj.alpha[q], Aj, Lj,
+                               sp, dsp, Dp, dDp, Qp, dQp);
             const double c = si.coeff[p] * sj.coeff[q];
             s += c * sp;
             for (int k = 0; k < 3; ++k) {
@@ -610,16 +530,18 @@ double dgamma_dr(double r, double gi, double gj) {
     return -std::pow(r, gexp - 1.0) / std::pow(t, 1.0 / gexp + 1.0);
 }
 
-struct SolveOut {
+} // namespace
+
+struct GFN2::SolveOut {
     double energy_eh = 0;
     double residual = 0;
     int iterations = 0;
-    std::vector<double> dq;
     std::vector<Grad3> grad; // ∇E [Eh/Bohr]; empty unless want_grad
 };
 
-SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
-                    double mix_beta, bool want_grad, Runtime* host = nullptr) {
+GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
+    const Frame& f = ctx.frame;
+    const bool want_grad = with_forces && ctx.forces_requested;
     const int n_at = f.nlocal();
     const int* type = f.span(kAtom_atomic_number).data();
     const StorageReal* xA = f.span(kAtom_x).data();
@@ -642,8 +564,11 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     }
     const int n_ao = ao0[static_cast<std::size_t>(n_at)];
     const int n_sh = sh0[static_cast<std::size_t>(n_at)];
-    if (n_ao < 1)
-        throw std::runtime_error("GFN2: no basis functions");
+    if (work_.empty() || vq_.size() != static_cast<std::size_t>(n_at)
+        || overlap_.shape()[0] != static_cast<std::size_t>(n_ao))
+        throw std::logic_error("GFN2: rebuild after a basis size change");
+    if (n_elec > 2.0 * n_ao)
+        throw std::invalid_argument("GFN2: charge exceeds orbital capacity");
     if (n_elec < 0 || std::fabs(n_elec - std::round(n_elec)) > 1e-9
         || static_cast<int>(std::lround(n_elec)) % 2 != 0)
         throw std::runtime_error(
@@ -670,8 +595,10 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
             sh.l = e.l[s];
             sh.n_prim = e.n_prim[s];
             sh.ao0 = iao;
+            sh.partner_begin = iao;
             sh.zeta = e.zeta[s];
             sto_ng(sh.n_prim, e.pqn[s], sh.l, sh.zeta, sh.alpha, sh.coeff);
+            sh.min_alpha = *std::min_element(sh.alpha, sh.alpha + sh.n_prim);
             shells[static_cast<std::size_t>(ish)] = sh;
             const int nao = 2 * sh.l + 1;
             for (int u = 0; u < nao; ++u) {
@@ -719,24 +646,26 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
         }
     }
 
-    linalg::RealMatrix S = xt::zeros<double>({n_ao, n_ao});
-    linalg::RealMatrix H0 = xt::zeros<double>({n_ao, n_ao});
-    std::vector<double> dip(static_cast<std::size_t>(3 * n_ao * n_ao), 0.0);
-    std::vector<double> quad(static_cast<std::size_t>(6 * n_ao * n_ao), 0.0);
-    auto D = [&](int k, int mu, int nu) -> double& {
-        return dip[static_cast<std::size_t>((k * n_ao + mu) * n_ao + nu)];
-    };
-    auto Q = [&](int k, int mu, int nu) -> double& {
-        return quad[static_cast<std::size_t>((k * n_ao + mu) * n_ao + nu)];
+    auto& S = overlap_;
+    auto& H0 = core_;
+    S.fill(0.0);
+    H0.fill(0.0);
+    // A screened pair can have been nonzero at the preceding geometry.
+    auto& dip = dip_;
+    auto& quad = quad_;
+    std::fill(dip.begin(), dip.end(), std::array<double, 3>{});
+    std::fill(quad.begin(), quad.end(), std::array<double, 6>{});
+    const auto pair_index = [n_ao](int mu, int nu) {
+        return static_cast<std::size_t>(mu) * n_ao + nu;
     };
 
     for (int ish = 0; ish < n_sh; ++ish) {
-        const Shell& si = shells[static_cast<std::size_t>(ish)];
+        Shell& si = shells[static_cast<std::size_t>(ish)];
         const int a = si.atom;
         const double* Ai = xyz[static_cast<std::size_t>(a)].data();
         const int nai = 2 * si.l + 1;
-        for (int jsh = 0; jsh < n_sh; ++jsh) {
-            const Shell& sj = shells[static_cast<std::size_t>(jsh)];
+        for (int jsh = 0; jsh <= ish; ++jsh) {
+            Shell& sj = shells[static_cast<std::size_t>(jsh)];
             const int b = sj.atom;
             const double* Aj = xyz[static_cast<std::size_t>(b)].data();
             const int naj = 2 * sj.l + 1;
@@ -745,6 +674,12 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
                 const double d = Ai[k] - Aj[k];
                 r2 += d * d;
             }
+            if (si.vanishes_with(sj, r2))
+                continue;
+            // Shells are visited in AO order, including every diagonal.
+            // Keep gaps inside the interval for arbitrary atom orderings.
+            si.partner_begin = std::min(si.partner_begin, sj.ao0);
+            sj.partner_end = si.ao0 + nai;
             const double r = std::sqrt(r2);
             // Π(R) = Π_l (1 + k_poly,l (R / (R_A + R_B))^{1/2}).
             const double rr =
@@ -777,17 +712,20 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
                                   + selfe[static_cast<std::size_t>(jsh)])
                                * ((a == b) ? 1.0 : hsc * shpoly);
             for (int u = 0; u < nai; ++u) {
-                for (int v = 0; v < naj; ++v) {
-                    double s = 0, d[3], q6[6];
-                    shell_ints(si, Ai, sj, Aj, u, v, s, d, q6);
+                for (int v = 0; v < (ish == jsh ? u + 1 : naj); ++v) {
                     const int mu = si.ao0 + u;
                     const int nu = sj.ao0 + v;
-                    S(mu, nu) = s;
-                    H0(mu, nu) = s * hij;
-                    for (int k = 0; k < 3; ++k)
-                        D(k, mu, nu) = d[k];
-                    for (int k = 0; k < 6; ++k)
-                        Q(k, mu, nu) = q6[k];
+                    const auto ij = pair_index(mu, nu);
+                    const auto ji = pair_index(nu, mu);
+                    double s;
+                    shell_ints(si, Ai, sj, Aj, u, v, s, dip[ij].data(),
+                               quad[ij].data());
+                    // Global-origin integrals are symmetric before the
+                    // distinct bra and ket origin shifts below.
+                    S(mu, nu) = S(nu, mu) = s;
+                    H0(mu, nu) = H0(nu, mu) = s * hij;
+                    dip[ji] = dip[ij];
+                    quad[ji] = quad[ij];
                 }
             }
         }
@@ -878,11 +816,6 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
                        / ((1.0 + ex) * (1.0 + ex));
     }
 
-    struct Moments {
-        std::vector<double> q;                 // physical charge [e]
-        std::vector<std::array<double, 3>> mu; // [e·Bohr]
-        std::vector<std::array<double, 6>> th; // packed [e·Bohr²]
-    };
     auto rthr = [](const std::array<double, 6>& t, const double v[3]) {
         return t[0] * v[0] * v[0] + 2.0 * t[1] * v[0] * v[1]
                + t[2] * v[1] * v[1] + 2.0 * t[3] * v[0] * v[2]
@@ -900,7 +833,10 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     // f_n(R) and its partial derivatives in R and R0.
     auto damp = [](double r, double rr0, double an, double& fn, double& dfdr,
                    double& dfdr0) {
-        const double xa = std::pow(rr0 / r, an);
+        static_assert(kGfn2AesDmp3 == 3 && kGfn2AesDmp5 == 4);
+        const double ratio = rr0 / r;
+        const double square = ratio * ratio;
+        const double xa = square * (an == 3 ? ratio : square);
         fn = 1.0 / (1.0 + 6.0 * xa);
         dfdr = 6.0 * an * fn * fn * xa / r;
         dfdr0 = -6.0 * an * fn * fn * xa / rr0;
@@ -977,27 +913,18 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
 
     // Integrals with the operator origin on the bra atom:
     //   dA(k,κ,ν) = ⟨κ|r_k − R_A|ν⟩,  tA(k,κ,ν) = traceless Θ about R_A.
-    std::vector<double> dA(static_cast<std::size_t>(3 * n_ao * n_ao), 0.0);
-    std::vector<double> tA(static_cast<std::size_t>(6 * n_ao * n_ao), 0.0);
-    auto DA = [&](int k, int mu, int nu) -> double& {
-        return dA[static_cast<std::size_t>((k * n_ao + mu) * n_ao + nu)];
-    };
-    auto TA = [&](int k, int mu, int nu) -> double& {
-        return tA[static_cast<std::size_t>((k * n_ao + mu) * n_ao + nu)];
-    };
     for (int mu = 0; mu < n_ao; ++mu) {
         const double* Ra = xyz[U(ao_atom[U(mu)])].data();
-        for (int nu = 0; nu < n_ao; ++nu) {
+        const Shell& shell = shells[U(ao_shell[U(mu)])];
+        for (int nu = shell.partner_begin; nu < shell.partner_end; ++nu) {
             const double s = S(mu, nu);
-            const double d0[3] = {D(0, mu, nu), D(1, mu, nu), D(2, mu, nu)};
-            const double q0[6] = {Q(0, mu, nu), Q(1, mu, nu), Q(2, mu, nu),
-                                  Q(3, mu, nu), Q(4, mu, nu), Q(5, mu, nu)};
+            const auto ij = pair_index(mu, nu);
+            auto& d = dip[ij];
+            auto& q = quad[ij];
+            // The quadrupole shift needs the original dipole.
+            origin_shift_quad(q.data(), d.data(), Ra, s, q.data());
             for (int k = 0; k < 3; ++k)
-                DA(k, mu, nu) = d0[k] - Ra[k] * s;
-            double tq[6];
-            origin_shift_quad(q0, d0, Ra, s, tq);
-            for (int k = 0; k < 6; ++k)
-                TA(k, mu, nu) = tq[k];
+                d[U(k)] -= Ra[k] * s;
         }
     }
 
@@ -1011,13 +938,14 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
         for (int mu = 0; mu < n_ao; ++mu) {
             const int a = ao_atom[U(mu)];
             double pop = 0;
-            for (int nu = 0; nu < n_ao; ++nu) {
+            const Shell& shell = shells[U(ao_shell[U(mu)])];
+            for (int nu = shell.partner_begin; nu < shell.partner_end; ++nu) {
                 const double p = Pm(mu, nu);
                 pop += p * S(mu, nu);
                 for (int k = 0; k < 3; ++k)
-                    m.mu[U(a)][U(k)] -= p * DA(k, mu, nu);
+                    m.mu[U(a)][U(k)] -= p * dip[pair_index(mu, nu)][U(k)];
                 for (int k = 0; k < 6; ++k)
-                    m.th[U(a)][U(k)] -= p * TA(k, mu, nu);
+                    m.th[U(a)][U(k)] -= p * quad[pair_index(mu, nu)][U(k)];
             }
             dn[U(ao_shell[U(mu)])] += pop;
         }
@@ -1031,9 +959,11 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     std::vector<int> Z(nat);
     for (int a = 0; a < n_at; ++a)
         Z[U(a)] = type[a];
-    auto d4_of = [&](const Moments& m, std::vector<double>& dEdq) {
-        return scf::dftd4_fixed_charges(Z, xyz, m.q, kGfn2D4S6, kGfn2D4S8,
-                                        kGfn2D4A1, kGfn2D4A2, kGfn2D4S9, dEdq);
+    auto& dEdq_d4 = dEdq_d4_;
+    auto d4_of = [&](const Moments& m, double s9) {
+        return scf::internal::fixed_charge_dispersion(
+            scf::internal::D4Reference::GFN2, Z, xyz, m.q, kGfn2D4S6, kGfn2D4S8,
+            kGfn2D4A1, kGfn2D4A2, s9, dEdq_d4);
     };
 
     // Shell potential ∂E/∂Δn_l of the isotropic terms.
@@ -1055,7 +985,7 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
 
     const std::size_t nmix = U(n_sh) + 9 * nat;
     auto pack = [&](const std::vector<double>& dn, const Moments& m) {
-        std::vector<double> x(nmix);
+        auto& x = packed_;
         for (int i = 0; i < n_sh; ++i)
             x[U(i)] = dn[U(i)];
         for (int a = 0; a < n_at; ++a) {
@@ -1064,7 +994,6 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
             for (int k = 0; k < 6; ++k)
                 x[U(n_sh) + 3 * nat + 6 * U(a) + U(k)] = m.th[U(a)][U(k)];
         }
-        return x;
     };
     auto unpack = [&](const std::vector<double>& x, std::vector<double>& dn,
                       Moments& m) {
@@ -1082,79 +1011,211 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
         }
     };
 
+    auto& dn_in = dn_in_;
+    auto& dn = dn_;
+    auto& vsh = vsh_;
+    auto& mom_in = input_;
+    auto& mom = output_;
+    auto& vq = vq_;
+    auto& vmu = vmu_;
+    auto& vth = vth_;
+
     // Fock matrix F = ∂E/∂P (symmetrised) for given potentials.
-    auto build_fock = [&](const std::vector<double>& vsh,
-                          const std::vector<std::array<double, 3>>& vmu,
-                          const std::vector<std::array<double, 6>>& vth) {
-        linalg::RealMatrix H = H0;
+    auto& H = fock_;
+    auto build_fock = [&] {
+        // The previous eigensolve overwrote even the screened entries.
+        H.fill(0.0);
         for (int mu = 0; mu < n_ao; ++mu) {
             const int a = ao_atom[U(mu)];
             const double va = vsh[U(ao_shell[U(mu)])];
-            for (int nu = 0; nu < n_ao; ++nu) {
+            const Shell& shell = shells[U(ao_shell[U(mu)])];
+            for (int nu = shell.partner_begin; nu <= mu; ++nu) {
                 const int b = ao_atom[U(nu)];
                 double h = 0.5 * S(mu, nu) * (va + vsh[U(ao_shell[U(nu)])]);
                 double m = 0;
                 for (int k = 0; k < 3; ++k)
-                    m += vmu[U(a)][U(k)] * DA(k, mu, nu)
-                         + vmu[U(b)][U(k)] * DA(k, nu, mu);
+                    m += vmu[U(a)][U(k)] * dip[pair_index(mu, nu)][U(k)]
+                         + vmu[U(b)][U(k)] * dip[pair_index(nu, mu)][U(k)];
                 for (int k = 0; k < 6; ++k)
-                    m += vth[U(a)][U(k)] * TA(k, mu, nu)
-                         + vth[U(b)][U(k)] * TA(k, nu, mu);
-                H(mu, nu) += h - 0.5 * m;
+                    m += vth[U(a)][U(k)] * quad[pair_index(mu, nu)][U(k)]
+                         + vth[U(b)][U(k)] * quad[pair_index(nu, mu)][U(k)];
+                H(mu, nu) = H(nu, mu) = H0(mu, nu) + (h - 0.5 * m);
             }
         }
-        return H;
     };
 
     internal::ChargeMixer mixer(mix_beta, 6);
-    linalg::RealMatrix P = xt::zeros<double>({n_ao, n_ao});
-    linalg::RealMatrix Cmat = xt::zeros<double>({n_ao, n_ao});
-    linalg::RealVector eps_mo = xt::zeros<double>({n_ao});
-    std::vector<double> dn_in(U(n_sh), 0.0), dn(U(n_sh), 0.0), vsh;
-    Moments mom_in, mom;
-    std::vector<double> vq;
-    std::vector<std::array<double, 3>> vmu;
-    std::vector<std::array<double, 6>> vth;
-    unpack(std::vector<double>(nmix, 0.0), dn_in, mom_in);
+    // S = L L^T stays fixed throughout this SCC solve. Refresh it on each
+    // launch because the geometry can change even at fixed basis size.
+    const auto check = [](int info, const char* routine) {
+        if (info != 0)
+            throw std::runtime_error(std::string("GFN2: ") + routine
+                                     + " failed, info=" + std::to_string(info));
+    };
+    const auto finite = [](double x) { return std::isfinite(x); };
+    if (!std::all_of(S.data(), S.data() + S.size(), finite))
+        throw std::invalid_argument("GFN2: non-finite overlap");
+    auto* inverse = inverse_cholesky_.data();
+    std::copy_n(S.data(), S.size(), inverse);
+    int info = 0;
+    dpotrf_("L", &n_ao, inverse, &n_ao, &info);
+    check(info, "dpotrf");
+    dtrtri_("L", "N", &n_ao, inverse, &n_ao, &info);
+    check(info, "dtrtri");
+
+    auto& Cmat = orbitals_;
+    auto& eps_mo = energies_;
+    const int lwork = static_cast<int>(work_.size());
+    const int liwork = static_cast<int>(iwork_.size());
+    const double one = 1.0;
+    auto diagonalize = [&](int columns) {
+        if (!std::all_of(H.data(), H.data() + H.size(), finite))
+            throw std::invalid_argument("GFN2: non-finite Fock matrix");
+        // Reduce L^-1 H L^-T = Q T Q^T in place. build_fock overwrites H.
+        dtrmm_("L", "L", "N", "N", &n_ao, &n_ao, &one, inverse, &n_ao, H.data(),
+               &n_ao);
+        dtrmm_("R", "L", "T", "N", &n_ao, &n_ao, &one, inverse, &n_ao, H.data(),
+               &n_ao);
+        dsytrd_("L", &n_ao, H.data(), &n_ao, eps_mo.data(),
+                off_diagonal_.data(), reflectors_.data(), work_.data(), &lwork,
+                &info);
+        check(info, "dsytrd");
+        dstedc_("I", &n_ao, eps_mo.data(), off_diagonal_.data(), Cmat.data(),
+                &n_ao, work_.data(), &lwork, iwork_.data(), &liwork, &info);
+        check(info, "dstedc");
+        if (!std::all_of(eps_mo.begin(), eps_mo.end(), finite))
+            throw std::runtime_error("GFN2: non-finite eigenvalue");
+        if (columns == 0)
+            return;
+        dormtr_("L", "L", "N", &n_ao, &columns, H.data(), &n_ao,
+                reflectors_.data(), Cmat.data(), &n_ao, work_.data(), &lwork,
+                &info);
+        check(info, "dormtr");
+        dtrmm_("L", "L", "T", "N", &n_ao, &columns, &one, inverse, &n_ao,
+               Cmat.data(), &n_ao);
+    };
+    auto& P = density_;
+    const int n_virt = n_ao - n_occ;
+    // Each tile spans the union of its shells' partner intervals. Entries
+    // outside are exactly zero in H and never read by moments_of.
+    auto tiles = [&](auto contract) {
+        constexpr int rows = 96;
+        for (int i = 0; i < n_ao; i += rows) {
+            const int count = std::min(rows, n_ao - i);
+            int lo = n_ao, hi = 0;
+            for (int j = i; j < i + count; ++j) {
+                const auto& sh = shells[U(ao_shell[U(j)])];
+                lo = std::min(lo, sh.partner_begin);
+                hi = std::max(hi, sh.partner_end);
+            }
+            contract(i, count, lo, hi - lo);
+        }
+    };
+    // The virtual-occupied block has no intra-band denominators.
+    auto predict = [&] {
+        using linalg::internal::gemm;
+        for (std::size_t i = 0; i < H.size(); ++i)
+            H.data()[i] -= reference_fock_.data()[i];
+        const double* occ = Cmat.data();
+        const double* virt = occ + U(n_occ) * U(n_ao);
+        double* rotation = work_.data();
+        tiles([&](int i, int rows, int lo, int width) {
+            gemm('N', 'N', rows, n_occ, width, 1., &H(i, lo), n_ao, occ + lo,
+                 n_ao, 0., P.data() + i, n_ao);
+        });
+        gemm('T', 'N', n_virt, n_occ, n_ao, 1., virt, n_ao, P.data(), n_ao, 0.,
+             rotation, n_virt);
+        for (int i = 0; i < n_occ; ++i)
+            for (int a = 0; a < n_virt; ++a)
+                rotation[U(i) * U(n_virt) + U(a)] /=
+                    eps_mo(i) - eps_mo(n_occ + a);
+        // C_trial = C_occ + C_virt K. Quadratic terms are discarded on
+        // refresh, before the residual can certify convergence.
+        std::copy_n(occ, U(n_occ) * U(n_ao), H.data());
+        gemm('N', 'N', n_ao, n_occ, n_virt, 1., virt, n_ao, rotation, n_virt,
+             1., H.data(), n_ao);
+    };
+    double previous = 1.0;
+    double update_dispersion = 0.0;
+    // Refresh the dispersion shift at least once per decade of residual
+    // reduction so the predictor does not converge to stale charges. Every
+    // diagonalization includes the charge response at its own SCC input.
+    auto shift = [&](bool trial) {
+        aes_eval(mom_in, vq, vmu, vth);
+        if (!trial || previous <= update_dispersion) {
+            d4_of(mom_in, 0.0); // neutral ATM has zero charge derivative
+            update_dispersion = 0.1 * previous;
+        }
+        for (int a = 0; a < n_at; ++a)
+            vq[U(a)] += dEdq_d4[U(a)];
+        shell_potential(dn_in, vq, vsh);
+        build_fock();
+    };
+    constexpr double local_residual = 0.1;
+    double refresh = 0.0;
+    bool predicting = false;
     std::vector<double> x_in(nmix, 0.0);
     SolveOut out;
-    linalg::RealMatrix H;
-    std::vector<double> x_out;
+    const auto& x_out = packed_;
     // Accept is empty: on the converging iteration `moments_of` already stored
     // the new moments in `dn` / `mom`. Mixing that iterate would move the pin.
     SccDriver scc;
     const SccOutcome outcome = scc.solve(
-        host, max_scc, scc_tol,
+        ctx.runtime.exec.runtime, max_scc, scc_tol,
         [&] {
             unpack(x_in, dn_in, mom_in);
-            aes_eval(mom_in, vq, vmu, vth);
-            std::vector<double> dEdq_d4;
-            d4_of(mom_in, dEdq_d4);
-            for (int a = 0; a < n_at; ++a)
-                vq[U(a)] += dEdq_d4[U(a)];
-            shell_potential(dn_in, vq, vsh);
-            H = build_fock(vsh, vmu, vth);
+            shift(predicting);
         },
         [&] {
-            auto sol = linalg::diagonalize_fock_generalized(H, S);
-            eps_mo = sol.first;
-            Cmat = sol.second;
-            P = xt::zeros<double>({n_ao, n_ao});
-            for (int o = 0; o < n_occ; ++o)
-                for (int mu = 0; mu < n_ao; ++mu)
-                    for (int nu = 0; nu < n_ao; ++nu)
-                        P(mu, nu) += 2.0 * Cmat(mu, o) * Cmat(nu, o);
-            moments_of(P, dn, mom);
-            x_out = pack(dn, mom);
+            for (;;) {
+                const bool reference = !predicting && previous < local_residual
+                                       && n_occ > 0 && n_virt > 0;
+                if (predicting) {
+                    predict();
+                } else {
+                    if (reference)
+                        std::copy_n(H.data(), H.size(), reference_fock_.data());
+                    diagonalize(reference ? n_ao : n_occ);
+                }
+                const double* c = predicting ? H.data() : Cmat.data();
+                if (predicting) {
+                    tiles([&](int i, int rows, int lo, int width) {
+                        linalg::internal::gemm('N', 'T', rows, width, n_occ, 2.,
+                                               c + i, n_ao, c + lo, n_ao, 0.,
+                                               &P(i, lo), n_ao);
+                    });
+                } else {
+                    linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2., c,
+                                           n_ao, c, n_ao, 0., P.data(), n_ao);
+                }
+                moments_of(P, dn, mom);
+                pack(dn, mom);
+                double residual = 0;
+                for (std::size_t i = 0; i < nmix; ++i) {
+                    const double delta = std::abs(x_out[i] - x_in[i]);
+                    if (!std::isfinite(delta))
+                        throw std::runtime_error(
+                            "GFN2: non-finite SCC residual");
+                    residual = std::max(residual, delta);
+                }
+                // Refresh at quadratic error scale or if the predictor
+                // leaves its local regime. Recheck the same SCC input.
+                if (predicting
+                    && (residual <= refresh || residual > 2 * previous)) {
+                    predicting = false;
+                    shift(false);
+                    continue;
+                }
+                if (reference && eps_mo(n_occ) - eps_mo(n_occ - 1) > 0.01) {
+                    refresh = std::max(scc_tol, residual * residual);
+                    predicting = residual < local_residual;
+                }
+                previous = residual;
+                break;
+            }
         },
-        [&] {
-            double residual = 0;
-            for (std::size_t i = 0; i < nmix; ++i)
-                residual = std::max(residual, std::abs(x_out[i] - x_in[i]));
-            out.residual = residual;
-            scc.set_residual(residual);
-        },
-        [&] {}, [&] { x_in = mixer.next(x_in, x_out); });
+        [&] { scc.set_residual(previous); }, [&] {},
+        [&] { x_in = mixer.next(x_in, x_out); });
     out.iterations = outcome.iterations;
     out.residual = outcome.residual;
     if (!outcome.converged)
@@ -1165,8 +1226,7 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
 
     // Energy and potentials of the converged density.
     const double e_aes = aes_eval(mom, vq, vmu, vth);
-    std::vector<double> dEdq_d4;
-    const scf::D4Result d4 = d4_of(mom, dEdq_d4);
+    const scf::D4Result d4 = d4_of(mom, kGfn2D4S9);
     for (int a = 0; a < n_at; ++a)
         vq[U(a)] += dEdq_d4[U(a)];
     shell_potential(dn, vq, vsh);
@@ -1187,7 +1247,6 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     const double e_d4 = d4.energy;
 
     out.energy_eh = e_h0 + e_ies + e3 + e_rep + e_d4 + e_aes;
-    out.dq = mom.q;
 
     if (!want_grad)
         return out;
@@ -1196,13 +1255,13 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     // Nuclear gradient. The SCC energy is stationary in P (F = ∂E/∂P),
     // so dE/dR = ∂E/∂R|_P − Tr(W ∂S/∂R), W = Σ_occ 2 ε_i c_i c_iᵀ.
     // ---------------------------------------------------------------
-    linalg::RealMatrix W = xt::zeros<double>({n_ao, n_ao});
-    for (int o = 0; o < n_occ; ++o) {
-        const double wfac = 2.0 * eps_mo(o);
+    // Reuse the last Fock buffer for the energy-weighted occupied columns.
+    for (int o = 0; o < n_occ; ++o)
         for (int mu = 0; mu < n_ao; ++mu)
-            for (int nu = 0; nu < n_ao; ++nu)
-                W(mu, nu) += wfac * Cmat(mu, o) * Cmat(nu, o);
-    }
+            H(mu, o) = eps_mo(o) * Cmat(mu, o);
+    auto& W = core_; // H0 is dead after the energy contraction.
+    linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2.0, H.data(), n_ao,
+                           Cmat.data(), n_ao, 0.0, W.data(), n_ao);
 
     std::vector<Grad3> g(nat, Grad3{0, 0, 0});
     std::vector<double> dEdcn(nat, 0.0);
@@ -1269,6 +1328,8 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
                 for (int sb = 0; sb < eb.n_shell; ++sb) {
                     const int jsh = js0 + sb;
                     const Shell& sj = shells[U(jsh)];
+                    if (si.vanishes_with(sj, r2))
+                        continue;
                     const double kpj = eb.shpoly[sj.l == 0 ? 0 : 1];
                     const double shpj = 1.0 + kpj * rr;
                     const double shpoly = shpi * shpj;
@@ -1426,9 +1487,54 @@ SolveOut solve_gfn2(const Frame& f, int charge, double scc_tol, int max_scc,
     return out;
 }
 
-} // namespace
-
-void GFN2::build(const BuildContext& /*ctx*/) {}
+void GFN2::build(const BuildContext& ctx) {
+    const int n = ctx.frame.nlocal();
+    if (n < 1)
+        throw std::invalid_argument("GFN2: empty frame");
+    const auto type = ctx.frame.span(kAtom_atomic_number);
+    int n_ao = 0;
+    std::size_t shells = 0;
+    for (int a = 0; a < n; ++a) {
+        const auto& row = element_row(type[a]);
+        n_ao += n_ao_of(row);
+        shells += row.n_shell;
+    }
+    // Explicit DSTEDC('I') workspace plus room for blocked SYTRD/ORMTR.
+    const auto nbf = static_cast<std::size_t>(n_ao);
+    if (nbf == 0
+        || 1.0 + 6.0 * n_ao + 2.0 * n_ao * n_ao
+               > std::numeric_limits<int>::max())
+        throw std::invalid_argument("GFN2: invalid basis dimension");
+    const std::array<std::size_t, 2> shape{nbf, nbf};
+    inverse_cholesky_.resize(shape);
+    orbitals_.resize(shape);
+    reference_fock_.resize(shape);
+    energies_.resize({nbf});
+    off_diagonal_.resize(nbf);
+    reflectors_.resize(nbf);
+    work_.resize(std::max(1 + 4 * nbf + nbf * nbf, 64 * nbf));
+    iwork_.resize(3 + 5 * nbf);
+    overlap_.resize(shape);
+    core_.resize(shape);
+    fock_.resize(shape);
+    density_.resize(shape);
+    dip_.resize(nbf * nbf);
+    quad_.resize(nbf * nbf);
+    for (auto* m : {&input_, &output_}) {
+        m->q.resize(n);
+        m->mu.resize(n);
+        m->th.resize(n);
+    }
+    vq_.resize(n);
+    vmu_.resize(n);
+    vth_.resize(n);
+    dEdq_d4_.resize(n);
+    dn_in_.resize(shells);
+    dn_.resize(shells);
+    vsh_.resize(shells);
+    packed_.resize(shells + 9 * static_cast<std::size_t>(n));
+    last_dq_.reserve(n);
+}
 
 void GFN2::launch(const LaunchContext& ctx) {
     if (units::needs_conversion(ctx.frame, "electronic")) {
@@ -1448,13 +1554,11 @@ void GFN2::launch(const LaunchContext& ctx) {
     if (!(mix_beta > 0.0) || mix_beta > 1.0)
         throw std::invalid_argument("GFN2: mix_beta must be in (0, 1]");
 
-    const bool do_f = with_forces && ctx.forces_requested;
-    const auto out = solve_gfn2(f, charge, scc_tol, max_scc, mix_beta, do_f,
-                                ctx.runtime.exec.runtime);
+    const auto out = solve(ctx);
     energy_ = out.energy_eh * units::kHartreeInEv;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
-    last_dq_ = out.dq;
+    last_dq_ = output_.q;
     f.meta.get(kEnergy) += energy_;
     f.meta.get(kEnergyElectronic) += energy_;
     StorageReal* qcol = f.span(kAtom_charge);
@@ -1462,7 +1566,7 @@ void GFN2::launch(const LaunchContext& ctx) {
     for (int a = 0; a < n; ++a)
         qcol[a] =
             static_cast<StorageReal>(last_dq_[static_cast<std::size_t>(a)]);
-    if (do_f) {
+    if (!out.grad.empty()) {
         AccReal* fx = f.span(kAtom_fx);
         AccReal* fy = f.span(kAtom_fy);
         AccReal* fz = f.span(kAtom_fz);

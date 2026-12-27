@@ -8,19 +8,41 @@
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
 #include <exception>
+#include <mutex>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
 
 namespace ATV::cuda::semiempirical {
+namespace {
+#ifndef ATV_GPU_HIP
+__global__ void continue_spin_scf(const internal::NddoMetrics* metrics, int cap,
+                                  cudaGraphConditionalHandle loop) {
+    cudaGraphSetConditional(loop, !metrics->failed && !metrics->converged
+                                      && metrics->iterations < cap);
+}
+#endif
+constexpr bool kStandaloneFp64 =
+    cuda::kPrecisionMode == cuda::PrecisionMode::Double
+    && std::is_same_v<StorageReal, double>;
+} // namespace
+
 AM1::AM1(int q, int mult, int cap, double dtol, double etol)
     : charge(q), multiplicity(mult), max_iter(cap), density_tol(dtol),
       energy_tol(etol), workspace_(std::make_unique<internal::NddoWorkspace>(
                             ATV::semiempirical::SemiEmpiricalMethod::AM1)) {
-    if (q != 0 || mult != 1)
+    if (q != 0 || mult < 1)
         throw std::invalid_argument(
-            "CUDA AM1 supports neutral closed-shell molecules only");
+            "CUDA AM1 requires zero charge and positive multiplicity");
+    // Each unpaired electron needs a distinct spatial orbital.
+    if (mult - 1 > internal::NddoWorkspace::kMaxUhfOrbitals)
+        throw std::invalid_argument(
+            "CUDA AM1 multiplicity exceeds the UHF orbital capacity");
+    if (mult > 1 && !kStandaloneFp64)
+        throw std::invalid_argument("CUDA AM1 UHF requires FP64 Frame storage");
+    workspace_->unpaired = mult - 1;
     start_();
     for (int i = 0; i < 4; ++i)
         this->on(static_cast<ATV::nddo::Phase>(i))
@@ -123,8 +145,7 @@ void AM1::shutdown() {
 void AM1::standalone_(const cpu::Frame& frame) {
     if (attached_)
         throw std::logic_error("A mounted CUDA AM1 runs through its parent");
-    if (cuda::kPrecisionMode != cuda::PrecisionMode::Double
-        || !std::is_same_v<StorageReal, double>)
+    if (!kStandaloneFp64)
         throw std::invalid_argument(
             "CUDA AM1 requires FP64 host and device Frame storage");
     if (frame.nlocal() <= 0 || frame.nghost() != 0)
@@ -225,19 +246,118 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream);
-    for (int i = 0; i < cap; ++i) {
-        this->step_borrowed_(ctx, frame, i);
-        const auto verdict = this->poll_criteria_(i, frame, ctx);
-        if (verdict != Verdict::Continue)
-            break;
+    const auto publish = [&] {
+        if (ctx.exec.forces_requested)
+            workspace_->compute_forces(frame, stream);
+        workspace_->publish(frame, stream, accumulate);
+    };
+    if (multiplicity > 1) {
+#ifdef ATV_GPU_HIP
+        // Stream order protects the pinned flags until their callback returns.
+        // A second chunk can run while the host retires the first.
+        struct Window {
+            std::mutex mutex;
+            std::condition_variable space;
+            internal::NddoMetrics* flags;
+            int pending = 0;
+            bool stopped = false;
+        } window{{}, {}, workspace_->host_metrics};
+        auto retire = [](void* data) noexcept {
+            auto& w = *static_cast<Window*>(data);
+            std::lock_guard lock(w.mutex);
+            w.stopped |= w.flags->failed || w.flags->converged;
+            --w.pending;
+            w.space.notify_one();
+        };
+        int submitted = 0;
+        try {
+            while (submitted < cap) {
+                {
+                    std::unique_lock lock(window.mutex);
+                    window.space.wait(lock, [&] {
+                        return window.stopped || window.pending < 2;
+                    });
+                    if (window.stopped)
+                        break;
+                    ++window.pending;
+                }
+                const int end = submitted + std::min(4, cap - submitted);
+                for (; submitted < end; ++submitted) {
+                    this->step_borrowed_(ctx, frame, submitted);
+                    workspace_->criterion.judge_spins(stream);
+                }
+                ATV_CUDA_CHECK(cudaMemcpyAsync(
+                    &window.flags->failed, &workspace_->metrics->failed,
+                    2 * sizeof(int), cudaMemcpyDeviceToHost, stream));
+                ATV_CUDA_CHECK(hipLaunchHostFunc(stream, retire, &window));
+            }
+            // Keep the callback target alive even if publication throws.
+            std::unique_lock lock(window.mutex);
+            window.space.wait(lock, [&] { return window.pending == 0; });
+        } catch (...) {
+            cudaStreamSynchronize(stream);
+            throw;
+        }
+#else
+        // Density planes rotate on commit. Capture the current addresses and
+        // tolerances once per standalone solve, before launching the loop.
+        struct SpinLoop {
+            cudaGraph_t graph = nullptr;
+            cudaGraphExec_t exec = nullptr;
+            ~SpinLoop() {
+                if (exec)
+                    cudaGraphExecDestroy(exec);
+                if (graph)
+                    cudaGraphDestroy(graph);
+            }
+        } scf;
+        ATV_CUDA_CHECK(cudaGraphCreate(&scf.graph, 0));
+        cudaGraphConditionalHandle loop;
+        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+            &loop, scf.graph, 1, cudaGraphCondAssignDefault));
+        cudaGraphNodeParams params{};
+        params.type = cudaGraphNodeTypeConditional;
+        params.conditional.handle = loop;
+        params.conditional.type = cudaGraphCondTypeWhile;
+        params.conditional.size = 1;
+        cudaGraphNode_t node;
+        ATV_CUDA_CHECK(
+            cudaGraphAddNode(&node, scf.graph, nullptr, nullptr, 0, &params));
+        ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+            stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
+            cudaStreamCaptureModeThreadLocal));
+        cudaGraph_t captured = nullptr;
+        try {
+            this->step_borrowed_(ctx, frame, 0);
+            workspace_->criterion.judge_spins(stream);
+            continue_spin_scf<<<1, 1, 0, stream>>>(workspace_->metrics, cap,
+                                                   loop);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        } catch (...) {
+            cudaStreamEndCapture(stream, &captured);
+            throw;
+        }
+        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+        ATV_CUDA_CHECK(cudaGraphInstantiate(&scf.exec, scf.graph, 0));
+        ATV_CUDA_CHECK(cudaGraphLaunch(scf.exec, stream));
+#endif
+        publish();
+        // The criterion reads the exact iteration count from device metrics.
+        this->poll_criteria_(0, frame, ctx);
+    } else {
+        for (int i = 0; i < cap; ++i) {
+            this->step_borrowed_(ctx, frame, i);
+            if (this->poll_criteria_(i, frame, ctx) != Verdict::Continue)
+                break;
+        }
     }
     if (!this->converged())
         throw std::runtime_error(
-            "CUDA AM1 SCF failed or exhausted its iteration budget");
-    if (ctx.exec.forces_requested)
-        workspace_->compute_forces(frame, stream);
-    workspace_->publish(frame, stream, accumulate);
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+            "CUDA AM1 SCF did not converge or encountered invalid data");
+    if (multiplicity == 1) {
+        publish();
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    }
     if (ctx.exec.forces_requested)
         cuda::throw_if_force_fault(frame);
     workspace_->result.converged = true;
@@ -343,6 +463,9 @@ void AM1::invalidate_inputs(InputChange changes, cuda::Context& ctx,
 void AM1::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (!workspace_)
         throw std::logic_error("Moved-from CUDA AM1");
+    if (multiplicity > 1)
+        throw std::invalid_argument(
+            "CUDA unrestricted AM1 requires standalone run or forces");
     if (active_ || (attached_ && attached_ != &ctx))
         throw std::logic_error("CUDA AM1 is already attached");
     release_backend_();
