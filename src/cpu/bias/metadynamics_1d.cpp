@@ -74,15 +74,16 @@ void Metadynamics1D::launch(const LaunchContext& ctx) {
         last_cv_ = cv_->evaluate(f, need_gradient ? grad_.data() : nullptr);
     }
 
-    const double inv_s2 = 1.0 / (sigma_ * sigma_);
     last_u_ = 0;
     double scale = 0;
     for (const auto& hill : hills_) {
-        const double d = last_cv_ - hill.center;
-        const double g = hill.height * std::exp(-0.5 * d * d * inv_s2);
+        // Normalize first so even a width whose square underflows is valid.
+        const double z = (last_cv_ - hill.center) / sigma_;
+        const double g = hill.height * std::exp(-0.5 * z * z);
         last_u_ += g;
-        if (need_gradient)
-            scale += d * g;
+        // In the far tail z can be infinite while the Gaussian is zero.
+        if (need_gradient && g != 0)
+            scale += z * g;
     }
 
     const bool production = !ctx.runtime.exec.initializing_forces
@@ -102,7 +103,7 @@ void Metadynamics1D::launch(const LaunchContext& ctx) {
     f.meta.get(kEnergy) += last_u_;
     if (scale == 0)
         return;
-    scale *= inv_s2;
+    scale /= sigma_;
     if (stress) {
         md::Voigt6 virial;
         tuple.geometry.virial(tuple.count, scale, virial.v);

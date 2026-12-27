@@ -54,3 +54,24 @@ def test_run_continues_until_frame_changes(argon_frame):
             md.run(fresh, 0)
             assert bias.n_hills() == hills
     assert fresh.meta["energy"] == expected == bias.last_bias_energy()
+
+
+@needs("ATV_BUILD_PATH", "ATV_BUILD_MD")
+@pytest.mark.parametrize("sigma", [1e-160, np.nextafter(0.0, 1.0)])
+def test_run_evaluates_narrow_hill_at_center_and_in_tail(argon_frame, sigma):
+    argon_frame["atoms"].insert("tag", np.arange(10, 18, dtype=np.int32))
+    bias = av.Metadynamics1D(av.DistanceCV(10, 11), 0.1, sigma, 300, pace=2)
+    md = av.MD(units="lj")
+    md.set_integrator(av.VelocityVerlet(0.0))
+    md.set_evaluator(bias)
+    md.run(argon_frame, 4)
+    assert argon_frame.meta["energy"] == 0.1
+    for axis in "xyz":
+        np.testing.assert_array_equal(argon_frame["atoms"]["f" + axis], 0)
+
+    argon_frame["atoms"]["x"][1] += 0.5
+    md.run(argon_frame, 0)
+    assert bias.n_hills() == 1
+    assert argon_frame.meta["energy"] == 0
+    for axis in "xyz":
+        np.testing.assert_array_equal(argon_frame["atoms"]["f" + axis], 0)

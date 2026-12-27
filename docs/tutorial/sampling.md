@@ -37,7 +37,9 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 ## Deposit hills on a tagged distance
 
 On one rank, use a positive Gaussian height in run energy units and width
-in CV units. In metal units the example uses 0.1 eV and 0.2 Å at 300 K.
+in CV units. At its center a hill contributes its full height and zero
+force for any finite positive width, even when the squared width underflows.
+In metal units the example uses 0.1 eV and 0.2 Å at 300 K.
 A bias factor of 10 reduces successive heights according to the bias already
 present at the current distance. Set it to 1 for constant heights.
 
