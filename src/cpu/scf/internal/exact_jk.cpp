@@ -164,7 +164,10 @@ inline void contract_k(int n, int m, const double* p, double* k,
 } // namespace
 
 void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
-                      double omega) {
+                      double omega, double threshold) {
+    if (!std::isfinite(threshold) || threshold < 0)
+        throw std::invalid_argument(
+            "Schwarz cutoff must be finite and nonnegative");
     if (!std::isfinite(memory_mb) || memory_mb < 0)
         throw std::invalid_argument(
             "max_memory_mb must be finite and nonnegative");
@@ -228,8 +231,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     if (!from_dense) {
         if (ints.shells.empty())
             throw std::invalid_argument("ExactJK requires shells or ERIs");
-        // Match PySCF's default direct-SCF integral threshold.
-        pairs_ = ShellBlockPairList(ints, 1e-13);
+        pairs_ = ShellBlockPairList(ints, threshold);
     }
     // PySCF RHF._is_mem_enough: nbf**4 / 1e6 + current_memory < .95 * max_memory.
     // Use actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.
@@ -259,37 +261,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
                         }
                 }
         } else {
-            std::vector<RealMatrix> transforms;
-            std::vector<int> starts;
-            if (ints.spherical()) {
-                int offset = 0;
-                for (const auto& block : pairs_.blocks) {
-                    const int ns = 2 * block.l + 1;
-                    RealMatrix T = xt::zeros<double>({block.n_cart, ns});
-                    for (int i = 0; i < block.n_cart; ++i)
-                        for (int j = 0; j < ns; ++j)
-                            T(i, j) = ints.c2s(block.ao_start + i, offset + j);
-                    transforms.push_back(std::move(T));
-                    starts.push_back(offset);
-                    offset += ns;
-                }
-            }
-            const auto unit = [](const ShellBlockPair&, const ShellBlockPair&) {
-                return 1.0;
-            };
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-            for (int left = 0; left < static_cast<int>(pairs_.pairs.size());
-                 ++left)
-                visit_quartets(
-                    pairs_, left,
-                    [&](int a, int b, int c, int d, double v) {
-                        eri_[pair_index(pair_index(a, b), pair_index(c, d))] =
-                            v;
-                    },
-                    unit, omega_, transforms.empty() ? nullptr : &transforms,
-                    transforms.empty() ? nullptr : &starts);
+            fill_cache(ints, 0.);
         }
     } else {
         n_ = ints.n_ao_cart();
@@ -299,6 +271,58 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     }
     ATV_INFO("[exact_jk] cache_bytes={} build_ms={:.3f} mpi_ranks={} omega={}",
              cache_bytes(), elapsed_ms(start), ranks_, omega_);
+}
+
+ExactJK::ExactJK(const IntegralView& ints, const ExactJK& source,
+                 double threshold) {
+    if (!source.coulomb_cache_screening_bound() || source.pairs_.blocks.empty()
+        || source.n_ != ints.n_basis || ints.shells.empty()
+        || !(threshold > 0 && threshold < source.pairs_.threshold))
+        throw std::invalid_argument("ExactJK: expected a screened Coulomb "
+                                    "cache and a smaller positive threshold");
+    n_ = source.n_;
+    pairs_ = ShellBlockPairList(ints, threshold);
+    eri_ = source.eri_;
+    fill_cache(ints, source.pairs_.threshold);
+}
+
+void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold) {
+    std::vector<RealMatrix> transforms;
+    std::vector<int> starts;
+    if (ints.spherical()) {
+        int offset = 0;
+        for (const auto& block : pairs_.blocks) {
+            const int ns = 2 * block.l + 1;
+            RealMatrix T = xt::zeros<double>({block.n_cart, ns});
+            for (int i = 0; i < block.n_cart; ++i)
+                for (int j = 0; j < ns; ++j)
+                    T(i, j) = ints.c2s(block.ao_start + i, offset + j);
+            transforms.push_back(std::move(T));
+            starts.push_back(offset);
+            offset += ns;
+        }
+    }
+    // The old list retained a pair only above its cutoff. A quartet
+    // of retained pairs was computed at or above the product cutoff.
+    const auto missing = [previous_threshold](const ShellBlockPair& bra,
+                                              const ShellBlockPair& ket) {
+        if (previous_threshold > 0 && bra.schwarz > previous_threshold
+            && ket.schwarz > previous_threshold
+            && bra.schwarz * ket.schwarz >= previous_threshold)
+            return 0.0;
+        return 1.0;
+    };
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
+    for (int left = 0; left < static_cast<int>(pairs_.pairs.size()); ++left)
+        visit_quartets(
+            pairs_, left,
+            [&](int a, int b, int c, int d, double v) {
+                eri_[pair_index(pair_index(a, b), pair_index(c, d))] = v;
+            },
+            missing, omega_, transforms.empty() ? nullptr : &transforms,
+            transforms.empty() ? nullptr : &starts);
 }
 
 std::optional<double> ExactJK::coulomb_cache_screening_bound() const {

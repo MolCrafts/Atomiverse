@@ -53,6 +53,7 @@
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/minimize/cell_relax.cuh"
+#include "atomiverse/cuda/minimize/projected_gradient.cuh"
 
 namespace ATV {
 namespace cuda {

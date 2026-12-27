@@ -94,14 +94,57 @@ test. Each matrix product uses primitive blocks or reverse incidence.
 Storage and work per Krylov iteration are linear in atom and primitive
 counts, including for duplicate rows.
 
+On CPU each atom owns a contiguous range of (row, leg) entries in
+primitive order. Fixed atoms have empty ranges. The transpose product
+gathers three components together. Both products write Ax − c y directly
+after accumulating each output, so y can hold the previous recurrence
+vector. The same operation with c = 1 forms Ax − b for the explicit
+stationarity test at every iteration. For m rows and n Cartesian components
+the two solve directions share 2(m + n) + max(m, n) scratch doubles.
+Two vectors have the right-hand side length and three have the solution
+length.
+
+## Fixed-budget comparison
+
+Build `atv_perf` with benchmarks, minimization, evaluation, neighbors and
+potentials enabled. From the repository root with NumPy and OpenMM installed,
+run the following command for a build in `build`.
+
+```sh
+python benchmarks/compare/internal-coordinates-openmm/compare.py build/bin/atv_perf --side 23 --steps 10 --threads 8
+```
+
+The periodic box contains four sites per cell at number density 0.8.
+Use the same numerical length and energy scales in both programs, mapping
+one run length to 1 nm and one energy unit to 1 kJ/mol in OpenMM. Each
+chain excludes all intrachain pairs. The shifted Lennard-Jones cutoff is
+2.5 and the native neighbor skin is 0.3. The comparison checks the initial
+energy and force norm to 1e-5 relative for the mixed-precision OpenMM CPU
+workload. The Reference replay above supplies the componentwise accuracy
+checks.
+
+Both minimizers use zero stopping thresholds. OpenMM counts accepted moves
+in a warmup to keep Python callbacks out of timing. The native case checks
+the move count on every sample. Five alternating pairs time the public
+minimization calls from fresh positions. Compare the minimum `t_s` with
+the minimum `t_oracle_s`. Setup is reported separately. Wilson steps and
+Cartesian L-BFGS steps can reach different energies after a fixed number
+of moves.
+
 ## Fragment solver checks
 
-The device solver assigns a cooperative block to each connected component.
+The CUDA solver assigns one warp to a fragment when both matrix dimensions
+fit. Otherwise a cooperative launch divides resident blocks into teams.
+Each team strides over fragments and tiles the Cartesian and primitive
+indices across its warps. CUB reduces each warp’s partial norm or slope.
+One lane per warp contributes to a team scalar by atomic maximum or sum.
+A barrier separates initialization, accumulation and broadcast. The
+whole grid synchronizes only when a single team occupies it.
 Setup reads ordered local legs after tag resolution and stores the reverse
-incidence of each mobile site. A block gathers each component of Bᵀh in
+incidence of each mobile site. A team gathers each component of Bᵀh in
 row order. It uses a maximum followed by a sum of scaled squares for each
 Krylov norm, and keeps the LSQR and nonlinear correction loops inside the
-block. Five vectors of length max(3N,M) suffice for the Krylov workspace
+team. Five vectors of length max(3N,M) suffice for the Krylov workspace
 on a fragment of N sites and M rows. Each product takes O(N + M) work.
 An isolated site has M = 0 and retains its Cartesian direction.
 
@@ -124,7 +167,7 @@ coordinates. Compare the energy, all six virial components and all forces
 against that record with the componentwise tolerances above. This isolates
 the force calculation from the optimizer's choice of coordinates.
 
-For each candidate, a block reduces the actual Cartesian slope and maximum
+For each candidate, a team reduces the actual Cartesian slope and maximum
 absolute displacement of one fragment. A device reduction sums the slopes
 and LSQR counts, takes the largest displacement and propagates any failure.
 A singular fragment vetoes the entire candidate before any position changes.
@@ -158,3 +201,12 @@ enables force replay only for valid descending retries. The terminal verdict
 guards the entire move independently of this predicate. Restoration precedes
 metric publication. For displacement use the saved position shifted by
 −H times the change in image counters, including moves beyond half a cell.
+
+
+For a fixed cell the optimizer prepares two CUDA graphs at setup. One
+tests whether a trial is active before transforming coordinates and
+reducing the initial slope. The other tests whether the trial requested
+forces before reducing the endpoint slope. An inactive proposal clears
+both force flags. The force callback stays on the driver stream between
+graphs. A host criterion or enclosing capture uses predicated kernels.
+The first accepted state survives all remaining scheduled retries.

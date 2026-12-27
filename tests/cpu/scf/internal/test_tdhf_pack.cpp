@@ -314,18 +314,31 @@ TEST(TDHFPack, RpaMatchesFullNonsymmetricSpectrum) {
     }
 }
 
-TEST(TDHFPack, RpaNormalizesXtXMinusYtYToOne) {
+TEST(TDHFPack, RpaNormalizesAndSatisfiesBothCoupledEquations) {
     auto syn = make_synthetic(6, 2, 0x5eedULL, 0.03);
     OrbitalHessian h{syn.det, syn.eri};
-    TDHFPack pack{h, Channel::singlet};
-    const auto roots = pack.rpa(3);
-    for (int s = 0; s < 3; ++s) {
-        double xx = 0.0, yy = 0.0;
-        for (int r = 0; r < h.n_ov(); ++r) {
-            xx += roots.X(s, r) * roots.X(s, r);
-            yy += roots.Y(s, r) * roots.Y(s, r);
+    for (Channel ch : {Channel::singlet, Channel::triplet}) {
+        const auto plus = h.dense_plus(ch), minus = h.dense_minus(ch);
+        for (int threshold : {0, h.n_ov()}) {
+            TDHFPack pack{h, ch};
+            pack.dense_threshold = threshold;
+            const auto roots = pack.rpa(3);
+            for (int s = 0; s < 3; ++s) {
+                SCOPED_TRACE(::testing::Message()
+                             << "threshold " << threshold << " root " << s);
+                const RealVector x = xt::view(roots.X, s, xt::all());
+                const RealVector y = xt::view(roots.Y, s, xt::all());
+                const RealVector p = x + y, q = x - y;
+                EXPECT_GT(xt::linalg::norm(y), 1e-6);
+                EXPECT_NEAR(xt::linalg::dot(p, q)(), 1.0, 1e-10);
+                const RealVector rp =
+                    xt::linalg::dot(plus, p) - roots.omega(s) * q;
+                const RealVector rm =
+                    xt::linalg::dot(minus, q) - roots.omega(s) * p;
+                EXPECT_LT(xt::linalg::norm(rp), 1e-9);
+                EXPECT_LT(xt::linalg::norm(rm), 1e-9);
+            }
         }
-        EXPECT_NEAR(xx - yy, 1.0, 1e-10) << "root " << s;
     }
 }
 
@@ -360,6 +373,36 @@ TEST(TDHFPack, RpaRootsLieBelowTdaRoots) {
 // Dense (n_ov ≤ threshold) vs matrix-free Davidson (threshold 0):
 // synthetic HF kernel (n_ov = 12, parity to 1e-8) and KS water (1e-7).
 TEST(TDHFPack, TdaDavidsonMatchesDense) {
+    // Three degenerate gaps. The first coordinate is an exact eigenvector,
+    // but the antisymmetric combination of the other two lies lower.
+    RealMatrix C = xt::eye<double>(4);
+    SlaterDeterminant det{C, RealVector{-1., 0., 0., 0.},
+                          RealVector{1., 0., 0., 0.}, 1};
+    xt::xtensor<double, 4> eri = xt::zeros<double>({4, 4, 4, 4});
+    for (int a : {1, 2, 3})
+        for (int b : {1, 2, 3}) {
+            const double v = a == b ? 0.1 : (a > 1 && b > 1 ? 0.05 : 0.);
+            eri(a, 0, b, 0) = eri(0, a, b, 0) = eri(a, 0, 0, b) =
+                eri(0, a, 0, b) = v;
+        }
+    OrbitalHessian frontier{det, eri};
+    TDHFPack one{frontier, Channel::singlet, 0.0};
+    one.dense_threshold = 0;
+    EXPECT_NEAR(one.tda(1).omega(0), 1.1, 1e-12);
+
+    // The 1 Ha gap is an exact eigenvector at 1.2 Ha after Coulomb
+    // repulsion. The uncoupled 1.01 Ha root lies outside the gap window.
+    SlaterDeterminant split{C, RealVector{-1., 0., 0.01, 1.},
+                            RealVector{1., 0., 0., 0.}, 1};
+    eri.fill(0.);
+    eri(1, 0, 1, 0) = eri(0, 1, 1, 0) = eri(1, 0, 0, 1) = eri(0, 1, 0, 1) = 0.1;
+    OrbitalHessian separated{split, eri};
+    TDHFPack lowest{separated, Channel::singlet};
+    const double dense_root = lowest.tda(1).omega(0);
+    EXPECT_NEAR(dense_root, 1.01, 1e-12);
+    lowest.dense_threshold = 0;
+    EXPECT_NEAR(lowest.tda(1).omega(0), dense_root, 1e-12);
+
     auto syn = make_synthetic(7, 3, 0xf00dULL, 0.03); // n_ov = 12
     OrbitalHessian h{syn.det, syn.eri};
     for (Channel ch : {Channel::singlet, Channel::triplet}) {
@@ -371,6 +414,17 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
         for (int s = 0; s < 3; ++s)
             EXPECT_NEAR(td_i.omega(s), td_d.omega(s), 1e-8) << "tda root " << s;
     }
+
+    // Coupled rotations require more corrections than the 60-vector
+    // workspace. A restart must preserve all four low Ritz pairs.
+    auto coupled = make_synthetic(22, 10, 0xf00dULL, 0.01);
+    OrbitalHessian large{coupled.det, coupled.eri};
+    TDHFPack direct{large, Channel::singlet};
+    TDHFPack iterative{large, Channel::singlet};
+    iterative.dense_threshold = 0;
+    const auto exact = direct.tda(4), restarted = iterative.tda(4);
+    for (int s = 0; s < 4; ++s)
+        EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-8);
 
     const Water& w = water();
     for (Channel ch : {Channel::singlet, Channel::triplet}) {

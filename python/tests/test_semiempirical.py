@@ -202,6 +202,15 @@ class TestAM1:
         assert m.density_tol == pytest.approx(1e-8)
         assert m.energy_tol == pytest.approx(1e-10)
 
+    def test_doublet_requires_odd_electron_count(self) -> None:
+        frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
+        with pytest.raises(RuntimeError, match="multiplicity"):
+            av.AM1(multiplicity=2).run(frame)
+        ion = av.AM1(charge=1, multiplicity=2)
+        ion.run(frame)
+        assert ion.has_density()
+        assert sum(ion.last_result().mulliken_charges) == pytest.approx(1.0)
+
     def test_kwargs_roundtrip(self) -> None:
         """Constructor kwargs land on the matching members."""
         m = av.AM1(
@@ -805,3 +814,99 @@ class TestAM1BCCCharges:
         with pytest.raises(ValueError, match="no bonds"):
             molecule = molpy.Atomistic.from_frame(_make_acetate_frame(with_bonds=False))
             av.AM1BCCCharges(method=av.AM1(charge=-1)).assign(molecule)
+
+
+class TestGFN0:
+    def test_constructor(self):
+        from atomiverse.semiempirical import GFN0
+
+        assert av.GFN0 is GFN0
+        method = GFN0()
+        assert method.charge == 0
+        assert not method.with_forces
+        with pytest.raises(AttributeError):
+            method.charge = 1
+
+    def test_single_point_ammonium(self):
+        frame = _make_ch4_frame()
+        frame.meta["units_style"] = "metal"
+        frame["atoms"]["atomic_number"] = np.array([7, 1, 1, 1, 1], dtype=np.uint32)
+        frame["atoms"]["mass"] = np.array([14.007] + [1.008] * 4)
+        frame["atoms"]["charge"] = np.full(5, 42.0)
+        method = av.GFN0(charge=1)
+        av.single_point(frame, method)
+        assert method.charge == 1
+        assert np.isfinite(method.last_energy())
+        assert frame.meta["energy"] == pytest.approx(method.last_energy())
+        assert np.sum(frame["atoms"]["charge"]) == pytest.approx(1.0)
+
+    def test_evaluate_reuses_method(self):
+        frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
+        frame.meta["units_style"] = "metal"
+        method = av.GFN0()
+        driver = av.Evaluate(units="metal").set_evaluator(method)
+        method.with_forces = True
+        driver.run(frame)
+        energy = method.last_energy()
+        force = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
+        assert np.isfinite(force).all() and np.any(force)
+        method.with_forces = False
+        del method
+        frame["atoms"]["x"] = np.array([0.0, 1.1, -0.24])
+        driver.run(frame)
+        assert frame.meta["energy"] != pytest.approx(energy)
+        for key in ("fx", "fy", "fz"):
+            np.testing.assert_array_equal(frame["atoms"][key], np.zeros(3))
+
+    @pytest.mark.parametrize("z,reason", [(9, "unsupported"), (7, "odd")])
+    def test_single_point_rejects_invalid_molecule(self, z, reason):
+        frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
+        frame.meta["units_style"] = "metal"
+        frame["atoms"]["atomic_number"] = np.array([z, 1, 1], dtype=np.uint32)
+        with pytest.raises((ValueError, RuntimeError), match=reason):
+            av.single_point(frame, av.GFN0())
+
+
+class TestIPEA:
+    def test_constructor_and_controls(self):
+        from atomiverse.semiempirical import IPEA
+
+        assert IPEA is av.IPEA
+        method = IPEA(charge=2, multiplicity=1)
+        assert (method.charge, method.multiplicity) == (2, 1)
+        assert not (method.with_forces or method.compute_vip or method.compute_vea)
+        method.scc_tol, method.max_scc, method.mix_beta = 1e-9, 150, 0.3
+        assert (method.scc_tol, method.max_scc, method.mix_beta) == (1e-9, 150, 0.3)
+
+    def test_single_point_publishes_requested_results(self, ch4_frame):
+        method = av.IPEA()
+        av.single_point(ch4_frame, method)
+        assert method.last_vip() == method.last_vea() == 0
+        method.with_forces = method.compute_vip = method.compute_vea = True
+        av.single_point(ch4_frame, method)
+        assert ch4_frame.meta["energy"] == pytest.approx(method.last_energy())
+        assert method.last_energy() < 0
+        assert method.last_vip() > 0 > method.last_vea()
+        assert 0 < method.last_scc_iterations() <= method.max_scc
+        assert method.last_scc_residual() < method.scc_tol
+        for axis in "xyz":
+            force = np.asarray(ch4_frame["atoms"]["f" + axis])
+            assert np.linalg.norm(force) > 0
+            assert abs(force.sum()) < 1e-6
+
+    @pytest.mark.parametrize("charge,spin", [(0, 3), (1, 1)])
+    def test_single_point_rejects_open_shell(self, ch4_frame, charge, spin):
+        with pytest.raises(RuntimeError, match="closed.shell"):
+            av.single_point(ch4_frame, av.IPEA(charge, spin))
+
+    def test_single_point_rejects_unsupported_species(self):
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box.cube(20.0)
+        atoms = molpy.Block()
+        for axis in "xyz":
+            atoms.insert(axis, np.zeros(1))
+        atoms.insert("atomic_number", np.array([9], dtype=np.uint32))
+        frame["atoms"] = atoms
+        with pytest.raises(RuntimeError, match="unsupported element Z=9"):
+            av.single_point(frame, av.IPEA())
