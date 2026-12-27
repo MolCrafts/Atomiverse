@@ -5,7 +5,7 @@ required participants are Atomiverse CPU and a live independent executable.
 Both methods define a CUDA participant, required with `--require-cuda`.
 The smoke tier runs the two restricted PBEsol cases. Acceptance adds the
 remaining PBE-family cases, mixed PW H₂O, two GPW H₂ geometry cases, GPW H₂
-multigrid, and GPW Si₄ and H₃ k-point cases. Each
+multigrid, GPW Si₄ and H₃ k-point cases, and [isolated MT water](#isolated-gpw-water). Each
 participant runs one fresh cold calculation and at least one fresh warm
 calculation per case.
 
@@ -100,7 +100,8 @@ cmake --build build --target atv_periodic_dft --parallel 4
 ```
 
 Use Python 3.12+ with NumPy and Pydantic, QE 7.6, and CP2K 2026.2 built with
-LibXC. Set the executable locations if the programs are outside `PATH`.
+LibXC. GPW acceptance also requires molpy and the Atomiverse Python extension
+built with GPW enabled for the isolated water cases. Set the executable locations if the programs are outside `PATH`.
 The default native participant is `build/bin/atv_periodic_dft`. Override it
 for another build directory.
 `CP2K_DATA_DIR` defaults to `share/cp2k/data` in the executable's prefix.
@@ -189,3 +190,4 @@ and forces only. The [water gates](../../regressions/gpw/rks/REFERENCE.md#isolat
 allow 1e-3 Ha in energy and 1e-3 Ha/Bohr per force component. The net force
 must lie within 5e-4 Ha/Bohr of the archived CP2K vector. Its norm must also
 stay below that limit for centered water, padded water and the tetramer.
+Centered water retains the original −17.21233714458516 Ha pin within 1e-3 Ha.

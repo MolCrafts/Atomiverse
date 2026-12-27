@@ -375,6 +375,8 @@ def method_spec(method: str) -> Method:
                     "reference_net": [math.fsum(axis) for axis in zip(*pin["forces_hartree_per_bohr"])],
                     "bound_net": path.name in {"h2o_forces_mt.inp", "padded.inp", "cluster.inp"},
                 }
+                if path.name == "h2o_forces_mt.inp":
+                    controls["centered_energy"] = -17.21233714458516
             system, geometry = _fixture(method, system_id, path, spin)
             if fixture_id == "h2-rks-small-relative-multigrid":
                 # CP2K assigns all 557 H₂ products to the coarsest grid at 10⁻⁶ Ry.
@@ -459,11 +461,18 @@ def method_spec(method: str) -> Method:
                 grid_label = " / CP2K MGRID defaults"
             if plus_u:
                 grid_label = f" / net Mulliken +U {basis}"
+            capability = f"dft.{method}.periodic"
+            if mt:
+                capability = "dft.gpw.mt"
+            elif plus_u:
+                capability = "dft.gpw.plus-u"
+            elif local_pw:
+                capability = "dft.pw.pz81"
             rows.append(
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
                     label=f"{method.upper()} {system.label} / {xc}{weight_label}{grid_label}",
-                    capability="dft.gpw.mt" if mt else "dft.gpw.plus-u" if plus_u else "dft.pw.pz81" if local_pw else f"dft.{method}.periodic",
+                    capability=capability,
                     task="energy_forces" if mt or plus_u else "energy_forces_stress",
                     model={
                         "method": method,

@@ -771,10 +771,10 @@ def mt_water_adapter(row: Row, system: System, participant: Participant, threads
     """Run a fresh isolated mixed-species GPW calculation through the public binding."""
     import molpy
     import numpy as np
-    from atomiverse import _atomiverse, gpw
+    from atomiverse import gpw
 
     model = row.model
-    binary = Path(_atomiverse.__file__)
+    binary = Path(sys.modules[gpw.GpwDft.__module__].__file__)
     identity = file_hash(binary)
 
     def run():
@@ -799,6 +799,8 @@ def mt_water_adapter(row: Row, system: System, participant: Participant, threads
         result = method.last_result
         if not result.converged:
             raise NotConverged("Isolated water GPW SCF did not converge")
+        if "centered_energy" in model and abs(result.e_total - model["centered_energy"]) > 1e-3:
+            raise ScientificFailure("Isolated water energy differs from the original centered CP2K pin")
         net = forces.sum(axis=0)
         error = math.dist(net, model["reference_net"])
         if error > 5e-4 or (model["bound_net"] and math.hypot(*net) > 5e-4):
