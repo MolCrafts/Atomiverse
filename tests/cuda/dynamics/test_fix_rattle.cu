@@ -47,6 +47,13 @@ TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse) {
     atv_test::dynamics::StreamDeviceInput input(host);
     const ATV::cuda::geom_t cell[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
     input.context.host_box.assign_cell(cell);
+    cpu::Frame expected(host);
+    cpu::Context context;
+    context.md.setup_only = true;
+    cpu::md::FixRattle reference(0.1);
+    reference.constrain_bond(0, 1);
+    reference.build({context, expected});
+
     input.context.md.setup_only = true;
     Rattle fix(0.1);
     fix.constrain_bond(0, 1);
@@ -55,6 +62,9 @@ TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse) {
     fix.destroy({input.context, input.frame});
     ATV::cuda::to_cpu(input.frame, host);
     constexpr double tol = 10 * Rattle::default_tolerance();
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+        for (int i : {0, 1})
+            EXPECT_NEAR(host.span(key)[i], expected.span(key)[i], tol);
     EXPECT_NEAR(host.span(kAtom_x)[0], 6.03125, tol);
     EXPECT_NEAR(host.span(kAtom_x)[1], 5.03125, tol);
     for (int i : {0, 1})
