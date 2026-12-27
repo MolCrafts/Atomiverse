@@ -9,8 +9,11 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
 import atomiverse as av
+from atomiverse._binding import _cpp
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
+
+DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaHessian") else ["cpu"]
 
 Q = [[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)]
 MONO = [
@@ -77,15 +80,16 @@ def check_spectrum(actual, expected, rtol=1e-6):
     np.testing.assert_allclose(actual[~zero], expected[~zero], rtol=rtol, atol=0)
 
 
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("n, expected", [(1, MONO), (2, ALTERNATING)])
-def test_crystal_spectrum(n, expected):
+def test_crystal_spectrum(n, expected, device):
     unit = chain(n)
     columns = {
         key: np.array(unit["atoms"][key])
         for key in ("x", "y", "z", "atomic_number", "mass")
     }
     box = np.array(unit.box.matrix)
-    result = driver().run(unit)
+    result = driver(device=device).run(unit)
     assert isinstance(result, av.PhononResult)
     assert (result.n_unit, result.n_atoms) == (n, 4 * n)
     assert (result.na, result.nb, result.nc) == (4, 1, 1)
@@ -96,7 +100,7 @@ def test_crystal_spectrum(n, expected):
     check_spectrum(
         result.frequencies, sorted(expected[0] + 2 * expected[2] + expected[3])
     )
-    path = av.PhononDispersion()
+    path = av.PhononDispersion(device=device)
     path.qfrac = Q
     result.hessian[:] = 0  # exported arrays are independent copies
     bands = path.compute(result, unit)
@@ -112,8 +116,9 @@ def test_crystal_spectrum(n, expected):
     np.testing.assert_array_equal(unit.box.matrix, box)
 
 
+@pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("n, expected", [(1, MONO), (2, ALTERNATING)])
-def test_refined_force_constants(n, expected):
+def test_refined_force_constants(n, expected, device):
     # Diagonal entries of K from analytic_chain.py (Python 3.12.3).
     spring = np.diag(
         [0.003350315552562333, 0.0006479570338544173, 0.0006479570338544173]
@@ -124,12 +129,23 @@ def test_refined_force_constants(n, expected):
     hessian = np.kron(2 * identity - neighbors, spring)
     folded = sorted(expected[0] + 2 * expected[2] + expected[3])
     unit = chain(n)
-    path = av.PhononDispersion()
+    path = av.PhononDispersion(device=device)
     path.qfrac = Q
-    phonon = driver(displacement=2**-14, richardson=True)
+    phonon = driver(device=device, displacement=2**-14, richardson=True)
     for _ in range(2):
         result = phonon.run(unit)
         actual = result.hessian
+        vectors = result.normal_modes
+        np.testing.assert_allclose(vectors.T @ vectors, np.eye(3 * count), atol=1e-12)
+        if device == "cuda":
+            cpu = driver(displacement=2**-14, richardson=True).run(unit)
+            np.testing.assert_allclose(actual, cpu.hessian, atol=2e-13, rtol=0)
+            check_spectrum(result.frequencies, [0] * 3 + list(cpu.frequencies[3:]), rtol=1e-9)
+            reference = av.PhononDispersion()
+            reference.qfrac = Q
+            bands = reference.compute(cpu, unit).frequencies_cm
+            bands[0, :3] = 0
+            check_spectrum(path.compute(result, unit).frequencies_cm, bands, rtol=1e-9)
         np.testing.assert_allclose(actual, hessian, atol=2e-13, rtol=0)
         nonzero = hessian != 0
         np.testing.assert_allclose(actual[nonzero], hessian[nonzero], rtol=1e-9, atol=0)

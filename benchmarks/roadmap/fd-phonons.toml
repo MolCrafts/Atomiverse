@@ -1,7 +1,7 @@
 chapter = "dft.md"
 label = "FD phonons / ω(q)"
-scope = "Periodic LJCut supercells and interpolated unit-cell spectra through Python."
+scope = "Orthorhombic single-type LJCut supercells and interpolated unit-cell spectra through Python."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Analytic carbon and alternating carbon-silicon chains in regressions/response/phonons. No live benchmark row."

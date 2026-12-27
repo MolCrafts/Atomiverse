@@ -49,23 +49,32 @@ atoms.insert("atomic_number", np.array([6, 14], dtype=np.uint32))
 atoms.insert("mass", np.array([12.011, 28.085]))
 unit["atoms"] = atoms
 
-driver = av.Phonon(na=4, nb=1, nc=1, displacement=2**-14, richardson=True)
+device = "cpu"  # or "cuda" with a CUDA build
+driver = av.Phonon(na=4, displacement=2**-14, richardson=True, device=device)
 driver.set_evaluator(LJCut(1.0, 64.0 / 1.2, 96.0))
 driver.set_neighbor(NeighborList(96.0, 0.3))
 result = driver.run(unit)
 
-path = av.PhononDispersion()
+path = av.PhononDispersion(device=device)
 path.qfrac = [[q, 0, 0] for q in (0, 1/8, 1/4, 1/2)]
 bands = path.compute(result, unit)
 print(bands.frequencies_cm)
 ```
 
+Set `device="cuda"` on either constructor independently. CUDA requires a
+fully periodic orthorhombic box. Use one single-type LJCut with unit pair
+weights, no tail correction and a neighbor cutoff covering the interaction.
+Allow room for the largest displacement within half the shortest supercell
+edge. Dense indexing limits the supercell to 15,446 atoms and the path to
+`Q * (3*n)**2 <= 2147483391` elements. Device memory and solver workspace
+can impose smaller limits. Results live on the host and work on either device.
+
 Choose a positive finite `displacement` in Å (default 0.001). The example
 uses a step that is exactly representable at every chain site.
 With `richardson=True`, the driver combines central differences at the
 requested step and twice that step. This cancels the leading truncation
-error for smooth forces and costs 12N displaced evaluations instead of
-the default 6N. Both choices use one final diagonalization. Check that
+error for smooth forces and doubles the force work. CUDA batches the
+displacements for each interacting pair. Both choices use one final diagonalization. Check that
 neither step crosses a force discontinuity, and compare nearby step sizes
 to detect roundoff or noise in the forces.
 

@@ -152,7 +152,11 @@ to combine steps h and 2h for smooth forces at twice the displacement cost.
 Its ``run(frame)`` returns a ``PhononResult`` with all supercell modes,
 including translations. Assign unit reciprocal coordinates to
 ``PhononDispersion().qfrac`` and call ``compute(result, frame)`` on that
-path for a ``PhononDispersionResult`` in cm⁻¹.
+path for a ``PhononDispersionResult`` in cm⁻¹. Both constructors take
+``device="cpu"`` (default) or ``device="cuda"``. CUDA supports fully periodic
+orthorhombic cells with one single-type LJCut, unit pair weights and no
+tail correction. The dense solve allows up to 15,446 supercell atoms,
+subject to available memory.
 
 These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises

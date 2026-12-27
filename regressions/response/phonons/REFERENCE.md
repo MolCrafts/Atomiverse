@@ -387,3 +387,29 @@ adds cross-image products. The force contracts center derivatives of the
 same product expansion and uses the adjoint grid transfer. Closed-form
 Gaussian electrostatics and s/p/d Gaussian Fourier-moment gradients
 independently test these primitives.
+
+### CUDA evaluation of the analytic chains
+
+Run `python -m pytest python/tests/test_phonon.py` with a CUDA build.
+The chain tests apply the same spring, folded-mode and dispersion bounds
+above on both devices. Eigenvector signs and bases of degenerate spaces
+can differ.
+
+For a periodic orthorhombic supercell, build the full cluster CSR once
+with the largest displacement added to the neighbor cutoff. Each unordered
+pair contributes a block \(K_{ba}=[F_b(r-h e_a)-F_b(r+h e_a)]/(2h)\)
+to both diagonal blocks and its negative to both cross blocks. This
+follows from the opposite displacements of the relative coordinate and
+Newton's third law. Richardson extrapolation commutes with the scatter.
+The work is linear in candidate pairs before dense symmetrization and
+the cubic full Γ solve. The eigenvectors are transposed from cuSOLVER
+column-major storage for the host result.
+
+Only the first \(3n\) rows of the Hessian are needed for the q path.
+Each component of a closest orthorhombic image is a floor or ceiling
+of the fractional shift. An eight-bit mask records all tied corners
+with the same distance tolerance as the CPU. For each q, unit atom and
+supercell partner, average the corresponding complex phases and add
+the phased block into the unit matrix. This costs \(O(QnN)\) for
+\(n\) unit and \(N\) supercell atoms. Hermitian averaging and inverse
+mass factors precede a complex batched eigensolve of cost \(O(Qn^3)\).
