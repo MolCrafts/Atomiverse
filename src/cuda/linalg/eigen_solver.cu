@@ -51,7 +51,7 @@ __global__ void pack_lower_kernel(const double* H, double* C, int n,
 }
 
 /// Each round rotates disjoint column pairs. One thread updates each
-/// unordered 2x2 tile and its transpose, another updates each vector row.
+/// unordered 2x2 tile in lower storage, another updates each vector row.
 /// Grid barriers protect the old diagonal during rotation construction
 /// and separate consecutive rounds. Global scratch holds A and O(n) scalars.
 __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
@@ -109,12 +109,17 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
     // off-diagonal entry were this small, their combined Frobenius norm
     // would be less than half the stopping threshold.
     const double pivot_floor = 0.5 * sqrt(threshold2) / n;
+    // Each pair of coordinates has a single owner in a round. Keep its
+    // update once, even when later rounds access it in the opposite order.
+    const auto lower = [leading](int i, int j) {
+        return max(i, j) + min(i, j) * leading;
+    };
     bool done = false;
     for (int sweep = 0; sweep <= kMaxSweeps; ++sweep) {
         double off2 = 0;
         for (int ij = tid; ij < nn; ij += stride) {
             const int i = ij % n, j = ij / n;
-            const double value = A[i + j * leading];
+            const double value = A[lower(i, j)];
             if (!isfinite(value))
                 atomicExch(status, n + 2);
             else if (i != j)
@@ -144,7 +149,7 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
                 right[pair] = j;
                 double t = 0, c = 1, s = 0;
                 if (i < n && j < n) {
-                    const double b = A[i + j * leading];
+                    const double b = A[lower(i, j)];
                     if (fabs(b) > pivot_floor) {
                         const double delta =
                             0.5 * (A[j + j * leading] - A[i + i * leading]);
@@ -160,7 +165,7 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
             grid.sync();
 
             // Each warp spans several adjacent pairs in both dimensions,
-            // coalescing stores to the tile and its transpose. Enumerate only
+            // coalescing stores on either side of the diagonal. Enumerate only
             // upper-triangular tiles, including the partial final column.
             constexpr int side = 8;
             const int tiles = (pairs + side - 1) / side;
@@ -177,20 +182,19 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
                 const int k = left[q], l = right[q];
                 if (r == q) {
                     if (i < n && j < n) {
-                        const double b = A[i + j * leading];
+                        const double b = A[lower(i, j)];
                         A[i + i * leading] =
                             fma(-tangent[r], b, A[i + i * leading]);
                         A[j + j * leading] =
                             fma(tangent[r], b, A[j + j * leading]);
-                        A[i + j * leading] = 0;
-                        A[j + i * leading] = 0;
+                        A[lower(i, j)] = 0;
                     }
                     continue;
                 }
-                const double a00 = i < n && k < n ? A[i + k * leading] : 0;
-                const double a01 = i < n && l < n ? A[i + l * leading] : 0;
-                const double a10 = j < n && k < n ? A[j + k * leading] : 0;
-                const double a11 = j < n && l < n ? A[j + l * leading] : 0;
+                const double a00 = i < n && k < n ? A[lower(i, k)] : 0;
+                const double a01 = i < n && l < n ? A[lower(i, l)] : 0;
+                const double a10 = j < n && k < n ? A[lower(j, k)] : 0;
+                const double a11 = j < n && l < n ? A[lower(j, l)] : 0;
                 const double cr = cosine[r], sr = sine[r];
                 const double cq = cosine[q], sq = sine[q];
                 const double t00 = fma(-sr, a10, cr * a00);
@@ -202,13 +206,13 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
                 const double b10 = fma(-sq, t11, cq * t10);
                 const double b11 = fma(sq, t10, cq * t11);
                 if (i < n && k < n)
-                    A[i + k * leading] = A[k + i * leading] = b00;
+                    A[lower(i, k)] = b00;
                 if (i < n && l < n)
-                    A[i + l * leading] = A[l + i * leading] = b01;
+                    A[lower(i, l)] = b01;
                 if (j < n && k < n)
-                    A[j + k * leading] = A[k + j * leading] = b10;
+                    A[lower(j, k)] = b10;
                 if (j < n && l < n)
-                    A[j + l * leading] = A[l + j * leading] = b11;
+                    A[lower(j, l)] = b11;
             }
             // Rows are the fast dimension: adjacent lanes read/write adjacent
             // elements of the two eigenvector columns owned by this pair.
