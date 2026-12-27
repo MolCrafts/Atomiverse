@@ -24,6 +24,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -175,6 +176,18 @@ RealVector dense_times(const RealMatrix& M, const RealVector& v) {
 }
 
 } // namespace
+
+TEST(OrbitalHessian, ConstructorTransformsPackedPairsLikeDenseEri) {
+    auto ref = make_h2_reference(0.735);
+    IntegralWorkspace pack{make_h2(0.735), cpu::scf::BasisSet::STO3G, 0, false};
+    cpu::scf::internal::ExactJK cache;
+    cache.prepare(pack.view());
+    const OrbitalHessian packed{ref.det, pack.ERI, &cache};
+    const OrbitalHessian dense{ref.det, ref.eri};
+    for (auto ch : {Channel::singlet, Channel::triplet})
+        EXPECT_NEAR(packed.dense_plus(ch)(0, 0), dense.dense_plus(ch)(0, 0),
+                    1e-12);
+}
 
 TEST(OrbitalHessian, NOvCountsOneOccupiedVirtualPairOfH2) {
     auto ref = make_h2_reference(0.735);

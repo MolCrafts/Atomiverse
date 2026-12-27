@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/grid.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/one_electron.h"
 #include "atomiverse/cpu/scf/internal/stability.h"
@@ -846,10 +847,15 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
     if (analytic) {
         RHF probe{src.basis, src.charge, src.tol, src.max_iter};
         converge(probe, frame);
-        probe.materialize_eri_();
-        return internal::tda_analytic_forces(frame, probe.integral_view_(),
-                                             probe.determinant(),
-                                             probe.energy(), state);
+        const auto pack = probe.integral_view_();
+        internal::ExactJK local;
+        const auto* jk = probe.post_hf_coulomb_cache_();
+        if (!jk) {
+            local.prepare(pack, std::numeric_limits<double>::max());
+            jk = &local;
+        }
+        return internal::tda_analytic_forces(
+            frame, pack, *jk, probe.determinant(), probe.energy(), state);
     }
     Frame work(frame);
     auto energy = [&]() {

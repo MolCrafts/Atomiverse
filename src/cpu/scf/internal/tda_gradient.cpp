@@ -10,6 +10,7 @@
 
 #include "atomiverse/cpu/linalg/linear_solve.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 #include "atomiverse/cpu/scf/internal/tdhf_pack.h"
 
@@ -47,10 +48,10 @@ RealMatrix cis_difference(const RealMatrix& u) {
 
 std::vector<double> tda_analytic_forces(const Frame& frame,
                                         const IntegralView& pack,
+                                        const ExactJK& jk,
                                         const SlaterDeterminant& det,
                                         double energy, int state) {
-    const auto& eri = pack.ERI;
-    const OrbitalHessian oh{det, eri};
+    const OrbitalHessian oh{det, pack.ERI, &jk};
     if (state < 0 || state >= oh.n_ov())
         throw std::invalid_argument("TDA::forces: state out of range");
     const auto roots = TDHFPack{oh, Channel::singlet}.tda(state + 1);
@@ -70,20 +71,12 @@ std::vector<double> tda_analytic_forces(const Frame& frame,
 
     // U = sqrt(2) X. Combining the two exchange channels before the
     // contraction gives 2J(T)-K(T), where T must remain nonsymmetric.
-    RealMatrix gd = xt::zeros<double>({n, n}), gt = gd;
-#pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            double d = 0, tr = 0;
-            for (int k = 0; k < n; ++k)
-                for (int l = 0; l < n; ++l) {
-                    const double f = 2 * eri(i, j, k, l) - eri(i, k, j, l);
-                    d += f * diff(k, l);
-                    tr += f * t(k, l);
-                }
-            gd(i, j) = d;
-            gt(i, j) = tr;
-        }
+    RealMatrix jd, gd, jt, gt;
+    const JKRequest requests[] = {{&diff, &jd, &gd, -1.0},
+                                  {&t, &jt, &gt, -1.0}};
+    jk.compute(requests);
+    gd += 2.0 * jd;
+    gt += 2.0 * jt;
     const RealMatrix g = dot(xt::transpose(c), dot(gt, c));
     const RealMatrix goo = xt::view(g, o, o), gvv = xt::view(g, v, v),
                      gvo = xt::view(g, v, o);
@@ -98,15 +91,9 @@ std::vector<double> tda_analytic_forces(const Frame& frame,
     const CisDerivative cis{diff + zs, t};
 
     // Add the relaxed response to the occupied overlap multiplier.
-#pragma omp parallel for schedule(static)
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            double d = 0;
-            for (int k = 0; k < n; ++k)
-                for (int l = 0; l < n; ++l)
-                    d += (2 * eri(i, j, k, l) - eri(i, k, j, l)) * zs(k, l);
-            gd(i, j) += d;
-        }
+    RealMatrix jz, kz;
+    jk.compute(zs, jz, kz);
+    gd += 2.0 * jz - kz;
     RealMatrix im = xt::zeros<double>({nm, nm});
     xt::view(im, o, o) =
         dot(xt::transpose(co), dot(gd, co)) + dot(xt::transpose(gvo), u);

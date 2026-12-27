@@ -464,64 +464,31 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
             // Nuclear attraction derivatives: contributions from each nucleus
             for (int c = 0; c < natm; ++c) {
                 double dV_center_i[3] = {0, 0, 0};
-                double dV_nuc_c[3] = {0, 0, 0};
-
+                double dV_center_j[3] = {};
+                double dV_nuc_c[3] = {};
+                // Each primitive needs only two center derivatives. The
+                // operator derivative follows by simultaneous translation.
                 for (int p = 0; p < shells[i].n_prim; ++p) {
                     for (int q = 0; q < shells[j].n_prim; ++q) {
-                        double ci = shells[i].coeff[p];
-                        double cj = shells[j].coeff[q];
-
-                        // d/dA (center of shell i) -- angular momentum raising on A
-                        double dV_dA[3];
+                        const double scale = shells[i].coeff[p]
+                                             * shells[j].coeff[q]
+                                             * (-atoms[c].Z);
+                        double da[3], db[3];
                         nuclear_deriv_prim_center_general(
                             a_ang, b_ang, shells[i].alpha[p], shells[i].center,
                             shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            dV_dA);
-
-                        // d/dC (nuclear position) -- via translational invariance
-                        double dV_dC[3];
-                        nuclear_deriv_prim_nuc_general(
-                            a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                            shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            dV_dC);
-
-                        for (int d = 0; d < 3; ++d) {
-                            dV_center_i[d] +=
-                                ci * cj * (-atoms[c].Z) * dV_dA[d];
-                            dV_nuc_c[d] += ci * cj * (-atoms[c].Z) * dV_dC[d];
-                        }
-                    }
-                }
-
-                // For V, the Gaussian center derivative d/dA_d applies to atom_i.
-                // The derivative d/dB_d (center of shell j) is obtained via
-                // translational invariance: dV/dA + dV/dB + dV/dC = 0
-                // so dV/dB = -(dV/dA + dV/dC).
-                // But we already computed dV/dC via translational invariance too.
-                // Actually: dV_dC above already uses d/dC = -(d/dA + d/dB).
-                // So we need dV/dB separately.
-                //
-                // Compute d/dB (center of shell j) by angular momentum raising on B.
-                double dV_center_j[3] = {0, 0, 0};
-                for (int p = 0; p < shells[i].n_prim; ++p) {
-                    for (int q = 0; q < shells[j].n_prim; ++q) {
-                        double ci = shells[i].coeff[p];
-                        double cj = shells[j].coeff[q];
-
-                        // d/dB uses raising on center B -- swap roles of A and B
-                        double dV_dB[3];
+                            da);
                         nuclear_deriv_prim_center_general(
                             b_ang, a_ang, shells[j].alpha[q], shells[j].center,
                             shells[i].alpha[p], shells[i].center, atoms[c].pos,
-                            dV_dB);
-
+                            db);
                         for (int d = 0; d < 3; ++d) {
-                            dV_center_j[d] +=
-                                ci * cj * (-atoms[c].Z) * dV_dB[d];
+                            dV_center_i[d] += scale * da[d];
+                            dV_center_j[d] += scale * db[d];
+                            dV_nuc_c[d] -= scale * (da[d] + db[d]);
                         }
                     }
                 }
-
                 for (int d = 0; d < 3; ++d) {
                     dV(atom_i, d, i, j) += static_cast<double>(dV_center_i[d]);
                     dV(atom_j, d, i, j) += static_cast<double>(dV_center_j[d]);
