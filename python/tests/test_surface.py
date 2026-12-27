@@ -81,10 +81,11 @@ _HAS_CUDA_HF: bool = extension_available() and hasattr(_cpp, "CudaRHF")
 # The concrete Gaussian SCF methods (spec py-scf-single-point).
 _SCF_METHODS: tuple[str, ...] = (
     "Stability", "StabilityResult",
-    "TDA", "TDDFT", "ExcitationChannel", "ExcitedStatesResult",
+    "TDA", "TDDFT", "UKSTDA", "ExcitationChannel", "ExcitedStatesResult",
     "RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "MP2", "MP2Result", "MP3", "MP3Result",
     "ADC", "IPADC2Result",
     "FCI", "FCIResult",
+    "G0W0", "G0W0Result",
     "SelectedCI", "SelectedCIResult",
 )
 _CUDA_SCF_METHODS: tuple[str, ...] = ("CudaRHF", "CudaRKS", "CudaUHF", "CudaMP2")
@@ -107,9 +108,11 @@ _CANONICAL_NEW_NAMES: tuple[str, ...] = (
 _CANONICAL_ALL: frozenset[str] = frozenset(
     {
         "MD",
+        "Remd",
         "set_units",
         "units_style",
         "VelocityVerlet",
+        "Brownian",
         "NVELimit",
         "NoseHooverNH",
         "ParrinelloRahmanNPT",
@@ -120,6 +123,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "Langevin",
         "CSVR",
         "Minimize",
+        "NEB",
+        "BasinHopping",
         "SteepestDescent",
         "LBFGS",
         "CG",
@@ -149,6 +154,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairCoulDSF",
         "PairCoulWolf",
         "PairCoulCut",
+        "PairGaussianCoul",
         "CoulLong",
         "NeighborList",
         "BondHarmonic",
@@ -201,8 +207,10 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "kDftbSpinConstantsLdaHa",
         "single_point",
         "Evaluate",
+        "SoftCorePerturbation",
         "TDA",
         "TDDFT",
+        "UKSTDA",
         "ExcitationChannel",
         "ExcitedStatesResult",
         "Stability",
@@ -219,6 +227,8 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "IPADC2Result",
         "FCI",
         "FCIResult",
+        "G0W0",
+        "G0W0Result",
         "SelectedCI",
         "SelectedCIResult",
         "RKS",
@@ -241,7 +251,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "ConjugateGradient",
         "BandCholesky",
         # Force-field catalogue growth (spec py-pair-styles): six pair
-        # styles and three bonded styles, all unconditional — they are
+        # styles and four bonded styles, all unconditional — they are
         # plain `cpu/potentials/` components with no build flag of their
         # own, exactly like PairLJCut / BondHarmonic beside them.
         "PairMorse",
@@ -251,6 +261,7 @@ _CANONICAL_ALL: frozenset[str] = frozenset(
         "PairWCA",
         "PairDpd",
         "BondFene",
+        "BondFeneExpand",
         "DihedralCharmm",
         "DihedralFourier",
         "TorsionTerm",
@@ -294,6 +305,7 @@ _PAIR_STYLE_NAMES: tuple[str, ...] = (
     "PairWCA",
     "PairDpd",
     "BondFene",
+    "BondFeneExpand",
     "DihedralCharmm",
     "ImproperHarmonic",
 )
@@ -419,7 +431,7 @@ class TestCanonicalSurface:
 
     def test_public_names_are_the_honest_surface(self) -> None:
         """The public candidate list is fixed; availability filters __all__."""
-        assert len(_CANONICAL_ALL) == 159
+        assert len(_CANONICAL_ALL) == 169
         assert set(av._PUBLIC) == set(_CANONICAL_ALL)
 
     def test_all_is_the_carried_subset(self) -> None:
@@ -613,6 +625,7 @@ class TestCoulombSurface:
         from atomiverse.potentials.pair import CoulCut
 
         assert av.PairCoulCut is CoulCut
+        assert av.PairGaussianCoul is av.potentials.pair.GaussianCoul
         assert av.PairCoulDSF is av.potentials.pair.CoulDSF
         assert av.PairCoulWolf is av.potentials.pair.CoulWolf
 
@@ -753,7 +766,7 @@ class TestMinimizerSurface:
 
 @needs("ATV_BUILD_POTENTIALS")
 class TestPairStyleSurface:
-    """The six pair styles and three bonded styles are static names.
+    """The six pair styles and four bonded styles are static names.
 
     No capability probe and no build-flag ``AttributeError`` path: a
     real-space style is part of ``ATV_BUILD_POTENTIALS``

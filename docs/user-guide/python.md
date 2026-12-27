@@ -151,12 +151,12 @@ and writes positions / velocities / forces / energy back into the same
 Current surface:
 
 - **MD** — the `MD` driver and its components under the canonical C++
-  (LAMMPS-style) names: `VelocityVerlet`, `NoseHooverNH`,
+  (LAMMPS-style) names: `VelocityVerlet`, `Brownian`, `NoseHooverNH`,
   `ParrinelloRahmanNPT`, `InitVelocity`, `NoseHoover`, `Langevin`, `CSVR`,
   `BerendsenBarostat`, `NeighborList`, `Thermo`, `XYZ`, `MrecRecorder`.
 - **Real-space force field** — the plural `set_evaluator` menu. Pair styles
   `PairLJCut`, `PairMorse`, `PairBuck`, `PairBorn`, `PairYukawa`, `PairWCA`
-  and `PairDpd`; bonded styles `BondHarmonic`, `BondFene`, `AngleHarmonic`,
+  and `PairDpd`; bonded styles `BondHarmonic`, `BondFene`, `BondFeneExpand`, `AngleHarmonic`,
   `AngleCosine`, `DihedralMultiHarmonic`, `DihedralCharmm` and
   `ImproperHarmonic`; the uniform field `FixEfield` (`atomiverse.md`). A
   real-space style has no build flag of its own, so all of them are in every
@@ -246,6 +246,53 @@ ke = frame.meta["kinetic"]                  # float [eV]
 print(f"PE = {pe:.4f} eV,  KE = {ke:.4f} eV,  x[0] = {x[0]:.3f} Å")
 ```
 
+## Brownian diffusion and drift
+
+After `import atomiverse as av`, use `av.Brownian(dt, D, temperature=300, seed=1)`
+for overdamped motion. To import the class directly, use
+`from atomiverse.md.integrator import Brownian`.
+Each coordinate moves by `D F dt / (k_B T)` plus independent Gaussian noise
+with standard deviation `sqrt(2 D dt)`. Read positions to measure diffusion.
+The integrator leaves velocities unchanged. Do not add a thermostat or use
+the MPI task launcher.
+
+In this reduced-unit example a unit charge in a field of 0.5 has mean
+displacement 0.05 along x after 100 steps. A single particle will fluctuate
+around that mean.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(20)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([10.0]))
+    atoms.insert("v" + axis, np.zeros(1))
+atoms.insert("tag", np.array([1], dtype=np.int32))
+atoms.insert("type_id", np.ones(1, dtype=np.uint32))
+atoms.insert("mass", np.ones(1))
+atoms.insert("charge", np.ones(1))
+frame["atoms"] = atoms
+
+sim = av.MD(device="cpu", units="lj")
+sim.set_integrator(av.Brownian(dt=0.01, D=0.125, temperature=1.25, seed=271828))
+sim.set_evaluator(av.FixEfield(0.5, 0.0, 0.0))
+sim.run(frame, 100)
+print(frame["atoms"]["x"][0] - 10.0)
+```
+
+Use positive `dt`, `D` and temperature in the run's time, length²/time and
+temperature units. For example, `metal` uses ps, Å²/ps and K. The read-only
+`dt` and `D` properties retain those units. Keep atom tags distinct and
+stable. The seed, tag and absolute step determine each noise draw, so
+reordering atoms preserves their draws. The seed is now mixed before the
+first draw to prevent seeds two apart from sharing noise across coordinates.
+Replaying a seed from before this fix gives a different trajectory.
+
 ## Namespaces: canonical deep paths + top-level convenience
 
 The deep paths are canonical and mirror the C++ backend directory layout;
@@ -275,6 +322,53 @@ block, dtype `int32` (molpy's dtype for them). A run reads them, counts every
 wrap of an atom back into the cell, and writes them back, so
 \(x + H\,(ix, iy, iz)\) is the unwrapped position on both backends. A 64-bit
 column is rejected, not narrowed: insert `np.int32` values.
+
+## Expanded FENE bonds
+
+Use `BondFeneExpand` for beads whose spring and repulsive Lennard-Jones
+core both act at the **signed** distance `s = r - delta`. Supply one value
+per zero-based bond type in each vector. In the run's units, `K` is a
+positive energy per length squared, `R0` and `sigma` are positive lengths,
+`epsilon` is a nonnegative energy and `delta` is a signed length.
+All coefficients must be finite.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.potentials.bond import FeneExpand
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 5.25]))
+for axis in "yz":
+    atoms.insert(axis, np.full(2, 4.0))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+sim = Evaluate(device="cpu", units="lj")
+sim.set_evaluator(FeneExpand(K=[30], R0=[1.5], epsilon=[1], sigma=[1], delta=[0.25]))
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The same evaluator works with local `MD.set_evaluator`. It has no MPI task
+payload. The core vanishes at and beyond `abs(s) = 2**(1/6) * sigma`.
+Exclude directly bonded pairs from additional LJ terms with `s12=0` to
+avoid counting repulsion twice. Set `epsilon=0` to omit the bonded core.
+
+For `q = 1 - (s/R0)**2` below 0.1 the component warns and uses 0.1 for
+both spring energy and force. The evaluator rejects `abs(s) >= 2 * R0`
+before clamping, including equality at either limit.
+Coincident atoms, nonfinite distances and `r = delta` also raise errors.
+The virial uses the full minimum-image displacement.
 
 ## Charged systems: Coulomb and PME
 
@@ -424,6 +518,46 @@ separately. For fixed-cell `MD` use the same registration with
 so the physical height remains `z + Lz * iz`. Rebuild before the occupied
 height range grows by more than `1 / alpha` from its initial value.
 
+### Fixed Gaussian charges
+
+Use `av.PairGaussianCoul` (also `av.potentials.pair.GaussianCoul`) with
+`Evaluate` to compute the real-space energy and forces for fixed charges.
+In this example type 0 is a point ion and type 1 has inverse width
+0.8 Å⁻¹. The hard cutoff excludes pairs at or beyond 3 Å.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.75, 1.0]))
+atoms.insert("y", np.array([1.50, 1.0]))
+atoms.insert("z", np.array([1.25, 1.0]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([1, 0], dtype=np.uint32))
+atoms.insert("charge", np.array([0.75, -0.5]))
+frame["atoms"] = atoms
+
+driver = av.Evaluate(device="cpu", units="metal")
+driver.set_neighbor(av.NeighborList(3.0, 0.3))
+driver.set_evaluator(av.PairGaussianCoul(3.0, eta_by_type=[0.0, 0.8]))
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+Supply both `charge` (in elementary charges here) and `type_id`. Each
+nonpositive entry denotes a point charge. A nonempty table must cover
+every type, even isolated sites. Pass `[]` for all points. By default the
+Gaussian self energy contributes to `energy` and `energy_pair` (eV), with
+zero force and virial. Set `include_self=False` to omit it. This evaluator
+leaves charges fixed and performs no reciprocal sum. Each driver copies
+the parameters at registration, so you can reuse the same
+`PairGaussianCoul` object across drivers.
+
 ## OBC-II implicit solvent
 
 Use `GbObc2` with `Evaluate` for the solvent contribution to energy and
@@ -460,9 +594,8 @@ neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
 need a positive cutoff and a half list covering it. OBC-II includes pairs
 exactly at the cutoff. If the list cutoff equals the OBC-II cutoff, use
 a positive skin as above. With zero skin, set the list cutoff higher.
-Only the periodic
-mode uses minimum images. Supply unique tags and a cell at least twice
-the cutoff wide in every direction. Keep nonperiodic coordinates inside
+Only the periodic mode uses minimum images. Supply unique tags and a cell
+at least twice the cutoff wide in every direction. Keep nonperiodic coordinates inside
 the box and use distinct positions.
 
 Radii and cutoff use run lengths (Å here). Intrinsic radii must exceed
@@ -472,10 +605,11 @@ kJ/mol/nm². Set it to zero for polar energy alone.
 
 Read the energies in run units (kcal/mol here) after a successful run.
 The next evaluation replaces the results. Each read of `born_radii` and
-`radius_tags` gives an independent NumPy copy. Match forces in `fx`,
-`fy`, `fz` to the returned atom tags. A neighbor build can reorder atoms.
-Before reusing a mixed-type frame, restore `type_id` in the returned tag
-order because the input type column keeps its original order.
+`radius_tags` gives an independent NumPy copy. Use the paired tags to look up
+radii because the neighbor list can sort atoms internally. `Evaluate.run`
+writes forces and charges back in the original molpy row order. You can
+edit charges and run again on the same frame without moving types, species,
+masses or topology endpoints.
 
 ## Force fields from molpy
 
@@ -795,6 +929,47 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 *Live Textbook of Physical Chemistry* §28.2, cross-checked against PySCF
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
+
+### Spin-conserving UKS excitations
+
+To compute the lowest five Tamm–Dancoff excitations of triplet oxygen, use
+the LSDA functional and set the quadrature before running the reference.
+Keep the same grid for the response.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(50.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 15.999]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))
+frame["atoms"] = atoms
+
+mf = av.UKS("STO-3G", 9, 7, xc="LSDA", charge=0, tol=1e-12)
+mf.grid = "MatchPySCF"
+mf.run(frame)
+if not mf.converged():
+    raise RuntimeError("UKS did not converge")
+spectrum = av.UKSTDA(mf).run(n_states=5)
+print(spectrum.energy_ev, spectrum.oscillator_strength)
+print(spectrum.transition_dipole_au)
+```
+
+Both spins must have occupied orbitals. With *N* basis functions and
+spin populations *a* and *b*, the dense solver requires
+`1 <= n_states <= a*(N-a) + b*(N-b) <= 512`. It returns the lowest roots
+in ascending order, including degeneracies and any low or negative modes.
+There is no spin-flip or singlet/triplet selector. The shared result keeps
+`spectrum.channel` at `av.ExcitationChannel.singlet` as a placeholder. For
+unrestricted references this value says nothing about the spin purity of
+the roots. GGA and hybrid references raise an error.
 
 ### Checking spin in an unrestricted calculation
 
@@ -1675,6 +1850,43 @@ sim.run(frame, 100)
 
 The first `run` rejects a standalone `NoseHoover` thermostat under rRESPA.
 The `NoseHooverNH` integrator has its own level hooks.
+
+#### Harmonic bonds at zero separation
+
+For a zero-rest tether, let `d` be the minimum-image displacement from
+atom j to atom i. The energy is `K * dot(d, d)` and the force on i is
+`-2 * K * d`. Both vanish when the atoms coincide. With positive rest
+length the force direction at coincidence is undefined. The default
+evaluator follows LAMMPS and returns zero force and virial while keeping
+the energy `K * r0**2`.
+
+This example uses reduced LJ units. Bond type 1 reads entry 1 of each
+coefficient list, so entry 0 is unused.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import Evaluate
+from atomiverse.potentials import bond
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([4.0, 4.0]))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 1)]:
+    bonds.insert(key, np.array([value], dtype=np.uint64))
+frame["bonds"] = bonds
+
+Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [0, 0])).run(frame)
+assert frame.meta["energy_bond"] == 0
+assert not np.any(frame.meta["stress"])
+assert all(not np.any(frame["atoms"][key]) for key in ("fx", "fy", "fz"))
+```
 
 #### Weighted CHARMM torsions
 

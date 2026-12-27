@@ -19,6 +19,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``md.set_units``                      ``set_units``               ``Driver::set_units`` default
 ``md.units_style``                    ``units_style``             ``Driver::units`` default
 ``md.integrator.VelocityVerlet``      ``VelocityVerlet``          ``cpu::md::VelocityVerlet``
+``md.integrator.Brownian``            ``Brownian``                ``cpu::md::Brownian``
 ``md.integrator.NVELimit``            ``NVELimit``                ``cpu::md::NVELimit``
 ``md.integrator.NoseHooverNH``       ``NoseHooverNH``           ``cpu::md::NoseHooverNH``
 ``md.integrator.ParrinelloRahmanNPT`` ``ParrinelloRahmanNPT``     ``cpu::md::ParrinelloRahmanNPT``
@@ -54,6 +55,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.pair.CoulDSF``           ``PairCoulDSF``             ``cpu::PairCoulDSF``
 ``potentials.pair.CoulWolf``          ``PairCoulWolf``            ``cpu::PairCoulWolf``
 ``potentials.pair.CoulCut``           ``PairCoulCut``             ``cpu::PairCoulCut``
+``potentials.pair.GaussianCoul``      ``PairGaussianCoul``        ``cpu::PairGaussianCoul``
 ``potentials.pair.Morse``             ``PairMorse``               ``cpu::PairMorse``
 ``potentials.pair.Buck``              ``PairBuck``                ``cpu::PairBuck``
 ``potentials.pair.Born``              ``PairBorn``                ``cpu::PairBorn``
@@ -67,6 +69,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``longrange.KSpacePPPM``              ``KSpacePPPM``              ``cpu::KSpacePPPM``
 ``potentials.bond.Harmonic``          ``BondHarmonic``            ``cpu::BondHarmonic``
 ``potentials.bond.Fene``              ``BondFene``                ``cpu::BondFene``
+``potentials.bond.FeneExpand``        ``BondFeneExpand``          ``cpu::BondFeneExpand``
 ``potentials.angle.Harmonic``         ``AngleHarmonic``           ``cpu::AngleHarmonic``
 ``potentials.angle.Cosine``           ``AngleCosine``             ``cpu::AngleCosine``
 ``potentials.angle.Charmm``           ``AngleCharmm``             ``cpu::AngleCharmm``
@@ -110,6 +113,8 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.IPADC2Result``                  ``IPADC2Result``            ``cpu::scf::IPADC2Result``
 ``scf.FCI``                           ``FCI``                     ``cpu::scf::FCI<RHF>``
 ``scf.FCIResult``                     ``FCIResult``               ``cpu::scf::FCIResult``
+``scf.G0W0``                          ``G0W0``                    ``cpu::scf::G0W0<RHF>``
+``scf.G0W0Result``                    ``G0W0Result``              ``cpu::scf::G0W0Result``
 ``scf.SelectedCI``                    ``SelectedCI``              ``cpu::scf::SelectedCI``
 ``scf.SelectedCIResult``              ``SelectedCIResult``        ``cpu::scf::SelectedCIResult``
 ``scf.CudaMP2``                       ``CudaMP2``                 ``cuda::scf::MP2``
@@ -117,6 +122,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``scf.CudaRKS``                       ``CudaRKS``                 ``cuda::scf::RKS``
 ``scf.CudaUHF``                       ``CudaUHF``                 ``cuda::scf::UHF``
 ``scf.RKS``                           ``RKS``                     ``cpu::scf::RKS``
+``scf.UKSTDA``                        ``UKSTDA``                  ``cpu::scf::TDA<UKS>``
 ``scf.UKS``                           ``UKS``                     ``cpu::scf::UKS``
 ``semiempirical.AM1``                 ``AM1``                     ``cpu::semiempirical::AM1``
 ``semiempirical.AM1BCCCharges``       ``AM1BCCCharges``           ``cpu::semiempirical::AM1BCCCharges``
@@ -264,10 +270,12 @@ __version__ = "0.1.0"
 # import time (avoids stale editable maps and circular loads).
 _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "MD": ("atomiverse.md", "MD"),
+    "Remd": ("atomiverse.md", "Remd"),
     "set_units": ("atomiverse.md", "set_units"),
     "units_style": ("atomiverse.md", "units_style"),
     "InitVelocity": ("atomiverse.md", "InitVelocity"),
     "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet"),
+    "Brownian": ("atomiverse.md.integrator", "Brownian"),
     "NVELimit": ("atomiverse.md.integrator", "NVELimit"),
     "NoseHooverNH": ("atomiverse.md.integrator", "NoseHooverNH"),
     "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT"),
@@ -282,7 +290,9 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
         "ConfigurationalThermostat",
     ),
     "BerendsenBarostat": ("atomiverse.md.barostat", "BerendsenBarostat"),
+    "BasinHopping": ("atomiverse.minimizer", "BasinHopping"),
     "Minimize": ("atomiverse.minimizer", "Minimize"),
+    "NEB": ("atomiverse.path", "NEB"),
     "SteepestDescent": ("atomiverse.minimizer", "SteepestDescent"),
     "LBFGS": ("atomiverse.minimizer", "LBFGS"),
     "CG": ("atomiverse.minimizer", "CG"),
@@ -313,6 +323,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PairCoulWolf": ("atomiverse.potentials.pair", "CoulWolf"),
     "GbObc2": ("atomiverse.potentials", "GbObc2"),
     "PairCoulCut": ("atomiverse.potentials.pair", "CoulCut"),
+    "PairGaussianCoul": ("atomiverse.potentials.pair", "GaussianCoul"),
     "PairMorse": ("atomiverse.potentials.pair", "Morse"),
     "PairBuck": ("atomiverse.potentials.pair", "Buck"),
     "PairBorn": ("atomiverse.potentials.pair", "Born"),
@@ -326,6 +337,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "KSpacePPPM": ("atomiverse.longrange", "KSpacePPPM"),
     "BondHarmonic": ("atomiverse.potentials.bond", "Harmonic"),
     "BondFene": ("atomiverse.potentials.bond", "Fene"),
+    "BondFeneExpand": ("atomiverse.potentials.bond", "FeneExpand"),
     "AngleHarmonic": ("atomiverse.potentials.angle", "Harmonic"),
     "AngleCosine": ("atomiverse.potentials.angle", "Cosine"),
     "AngleCharmm": ("atomiverse.potentials.angle", "Charmm"),
@@ -408,6 +420,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "BandCholesky": ("atomiverse.finite_element", "BandCholesky"),
     "single_point": ("atomiverse.driver", "single_point"),
     "Evaluate": ("atomiverse.driver", "Evaluate"),
+    "SoftCorePerturbation": ("atomiverse.perturbation", "SoftCorePerturbation"),
     "PW": ("atomiverse.pw", "PW"),
     "PWResult": ("atomiverse.pw", "PWResult"),
     "NormConservingPotential": ("atomiverse.pw", "NormConservingPotential"),
@@ -430,6 +443,8 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "IPADC2Result": ("atomiverse.scf", "IPADC2Result"),
     "FCI": ("atomiverse.scf", "FCI"),
     "FCIResult": ("atomiverse.scf", "FCIResult"),
+    "G0W0": ("atomiverse.scf", "G0W0"),
+    "G0W0Result": ("atomiverse.scf", "G0W0Result"),
     "SelectedCI": ("atomiverse.scf", "SelectedCI"),
     "SelectedCIResult": ("atomiverse.scf", "SelectedCIResult"),
     "CudaMP2": ("atomiverse.scf", "CudaMP2"),
@@ -437,6 +452,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "CudaRKS": ("atomiverse.scf", "CudaRKS"),
     "CudaUHF": ("atomiverse.scf", "CudaUHF"),
     "RKS": ("atomiverse.scf", "RKS"),
+    "UKSTDA": ("atomiverse.scf", "UKSTDA"),
     "TDDFT": ("atomiverse.scf", "TDDFT"),
     "UKS": ("atomiverse.scf", "UKS"),
 }
@@ -445,6 +461,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
 # reciprocal solver lives in `longrange` (a `potentials` module) but is built
 # by `kspace`, which pulls `potentials` in.
 _NAME_DOMAINS: dict[str, str] = {
+    "Remd": "path",
     "BondClass2": "class2",
     "BondClass2Coeff": "class2",
     "AngleClass2": "class2",
@@ -462,9 +479,11 @@ _NAME_DOMAINS: dict[str, str] = {
 # carries, computed on first access in `__getattr__`.
 _PUBLIC: tuple[str, ...] = (
     "MD",
+    "Remd",
     "set_units",
     "units_style",
     "VelocityVerlet",
+    "Brownian",
     "NVELimit",
     "NoseHooverNH",
     "ParrinelloRahmanNPT",
@@ -478,6 +497,8 @@ _PUBLIC: tuple[str, ...] = (
     "ConfigurationalThermostat",
     "BerendsenBarostat",
     "Minimize",
+    "NEB",
+    "BasinHopping",
     "SteepestDescent",
     "LBFGS",
     "CG",
@@ -507,6 +528,7 @@ _PUBLIC: tuple[str, ...] = (
     "PairCoulWolf",
     "GbObc2",
     "PairCoulCut",
+    "PairGaussianCoul",
     "PairMorse",
     "PairBuck",
     "PairBorn",
@@ -519,6 +541,7 @@ _PUBLIC: tuple[str, ...] = (
     "NeighborList",
     "BondHarmonic",
     "BondFene",
+    "BondFeneExpand",
     "AngleHarmonic",
     "AngleCosine",
     "AngleCharmm",
@@ -594,6 +617,7 @@ _PUBLIC: tuple[str, ...] = (
     "BandCholesky",
     "single_point",
     "Evaluate",
+    "SoftCorePerturbation",
     "Stability",
     "StabilityResult",
     "RHF",
@@ -611,9 +635,12 @@ _PUBLIC: tuple[str, ...] = (
     "IPADC2Result",
     "FCI",
     "FCIResult",
+    "G0W0",
+    "G0W0Result",
     "SelectedCI",
     "SelectedCIResult",
     "RKS",
+    "UKSTDA",
     "TDDFT",
     "UKS",
     "CudaMP2",

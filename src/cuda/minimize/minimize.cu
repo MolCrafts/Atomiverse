@@ -24,7 +24,8 @@ __global__ void decide(State* state, const Verdict* votes, const bool* required,
     if (!state->enabled)
         return;
     driver::internal::DeviceVerdict decision;
-    decision.stopped = state->internal_invalid || state->internal_exhausted;
+    decision.stopped = state->internal_invalid || state->internal_exhausted
+                       || state->distance_failed;
     for (std::size_t i = 0; i < count; ++i)
         decision.add(i, votes[i], required[i]);
     if (fault && fault->kinds) {
@@ -176,7 +177,8 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 && t != typeid(PairLJCut) && t != typeid(NeighborList)
                 && t != typeid(AngleHarmonic) && t != typeid(DihedralFourier)
                 && t != typeid(InternalCoordinates) && !traced
-                && t != typeid(FIRE) && t != typeid(IsotropicCellRelax)
+                && t != typeid(FIRE) && t != typeid(ProjectedGradient)
+                && t != typeid(IsotropicCellRelax)
                 && t != typeid(AnisotropicCellRelax)
                 && t != typeid(JointIsotropicRelax)
                 && !dynamic_cast<const internal::PredicatedForce*>(&component)
@@ -219,6 +221,30 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
                 resident &= bool(policies.back());
             }
         }
+        ProjectedGradient* projected = nullptr;
+        for (auto* component : this->plan_.components())
+            if (auto* p = dynamic_cast<ProjectedGradient*>(component))
+                projected = p;
+        auto* distance =
+            criteria_.size() == 1
+                ? dynamic_cast<DistanceConverged*>(criteria_.front())
+                : nullptr;
+        if (projected) {
+            if (!distance)
+                throw std::invalid_argument("Use DistanceConverged alone "
+                                            "with CUDA ProjectedGradient");
+            for (const auto& slot : this->plan_.slots)
+                for (const auto& op : slot.ops)
+                    if (op.component->changes_box(slot.phase))
+                        throw std::invalid_argument(
+                            "ProjectedGradient requires a fixed cell");
+            // Unpredicated extensions must see exactly the committed steps.
+            batch.single_step = !resident;
+            resident = max_iter > 0;
+            projected->prepare(frame, {context, backend_->frame()});
+        } else if (distance)
+            throw std::invalid_argument(
+                "Use DistanceConverged with CUDA ProjectedGradient");
         if (resident) {
             batch.prepare(retain_trace, stream);
             const auto count = criteria_.size();
@@ -318,6 +344,8 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             if (stopped && context.capture)
                 context.capture->drain(true);
         }
+        if (projected)
+            projected->finish(frame, {context, backend_->frame()});
         this->backend_->set_report_step(-1);
         // LAMMPS Min::run: a stop before MAXITER forces output of the
         // final state (dumps and thermo, each unless already written).

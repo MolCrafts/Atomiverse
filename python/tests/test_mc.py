@@ -793,7 +793,7 @@ class TestMcErrors:
             sim.attempts("wiggle")
 
 
-def _linear_polymer_frame(chains):
+def _linear_polymer_frame(chains, extra_bonds=()):
     import molpy
 
     points = np.asarray([point for chain in chains for point in chain], dtype=np.float64)
@@ -807,6 +807,7 @@ def _linear_polymer_frame(chains):
     for chain in chains:
         edges.extend((i, i + 1) for i in range(base, base + len(chain) - 1))
         base += len(chain)
+    edges.extend(extra_bonds)
     topology = np.asarray(edges, dtype=np.uint32)
     bonds = molpy.Block()
     bonds.insert("atomi", topology[:, 0].copy())
@@ -891,6 +892,43 @@ def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(fix
     assert frame["atoms"]["x"][0] == 4.0
     if fixed_endpoint:
         assert frame["atoms"]["x"][2] == 6.0
+
+
+@pytest.mark.parametrize("bridge", [False, True])
+@pytest.mark.parametrize("accept", [False, True])
+def test_cbmc_moves_only_the_selected_backbone(bridge, accept):
+    from atomiverse import BondHarmonic, CBMCMove, ExtendedCBMCMove
+
+    backbone = [(29.8, 5, 5), (0.4, 5, 5), (1, 5, 5), (1.6, 5, 5)]
+    frame = _linear_polymer_frame(
+        [backbone, [(0.4, 5.6, 5), (0.4, 6.2, 5)], [(1, 4.4, 5)]],
+        extra_bonds=[(1, 4), (2, 6)],
+    )
+    tags = [7, 42, 18, 25, 12, 77, 94]
+    atoms = frame["atoms"]
+    atoms.insert("tag", np.array(tags, dtype=np.int32))
+    atoms.insert("type_id", np.zeros(7, dtype=np.uint32))
+    for axis in ("ix", "iy", "iz"):
+        atoms.insert(axis, np.arange(7, dtype=np.int32))
+    before = {key: np.array(atoms[key]).copy() for key in ("x", "y", "z", "ix", "iy", "iz")}
+    driver = MC(100.0 if accept else 0.001, 191, units="lj")
+    driver.set_evaluator(BondHarmonic([2.0], [0.6]))
+    driver.set_evaluator(LJCut(0.015, 0.24, 2.5))
+    driver.set_neighbor(NeighborList(2.5, 0.4))
+    mover = ExtendedCBMCMove if bridge else CBMCMove
+    driver.set_mover(mover([tags[:4 if bridge else 3]], 2, 0.6, 0.1))
+    driver.run(frame, 0)
+    initial = driver.current_energy()
+    assert driver.run(frame, 1) == driver.attempts() == 1
+    assert driver.accepts() == int(accept)
+    fixed = [0, 3, 4, 5, 6] if accept else list(range(7))
+    for key, values in before.items():
+        np.testing.assert_array_equal(np.asarray(frame["atoms"][key])[fixed], values[fixed])
+    if accept:
+        assert driver.current_energy() > initial
+        assert all(frame["atoms"]["x"][i] != before["x"][i] for i in (1, 2))
+    else:
+        assert driver.current_energy() == initial
 
 
 def test_mc_constructors_use_explicit_or_current_unit_style():
