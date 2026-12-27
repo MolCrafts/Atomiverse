@@ -637,3 +637,46 @@ with the new pins. For an origin displacement d and total charge q it adds
 ΔM = qddᵀ − dμᵀ − μdᵀ before traceless projection and subtracts qd from μ.
 The fixed-origin ion comparison must fail without this shift. Interchanging
 xy and xz must also fail for the rotated water.
+
+## Terminal OH doublet on a water chain
+
+`uhf-lowdin-chain.jsonl` records PySCF 2.15.1 UHF for the first 89 atoms of
+`benchmarks.scf.hf.thirty_two_water_chain()` in Å. Removing the last hydrogen
+of the thirtieth water leaves 29 waters and OH. The neutral Cartesian STO-3G
+calculation has 209 AOs and 150 α and 149 β electrons. With eight threads,
+MINAO, 1e-10 Ha energy tolerance, 1e-8 orbital gradient tolerance and a
+200-cycle cap, PySCF converged in 50 cycles at −2248.2499137739055 Ha.
+
+To regenerate the populations from the repository root, run the following
+with PySCF and the benchmark dependencies installed.
+
+```python
+from pyscf import gto, scf
+from benchmarks.scf.hf import thirty_two_water_chain
+from tools.pin_charges_oracle import lowdin_populations
+
+c = thirty_two_water_chain()
+mol = gto.M(atom=list(zip(c.atomic_numbers[:89], c.positions_angstrom[:89])),
+            unit="Angstrom", basis="sto-3g", cart=True, charge=0, spin=1)
+mf = scf.UHF(mol)
+mf.init_guess, mf.conv_tol, mf.conv_tol_grad, mf.max_cycle = "minao", 1e-10, 1e-8, 200
+mf.kernel()
+q, spin = lowdin_populations(mf)[:2]
+print(q.tolist(), spin.tolist())
+```
+
+The helper applies PySCF `lo.orth.orth_ao` with ordinary Löwdin
+orthogonalization after unit normalization. For T = CᵀS it transforms
+each spin density from `scf.uhf.make_rdm1` as T Pσ Tᵀ. PySCF
+`mulliken_pop` and `mulliken_spin_pop` then use identity overlap.
+
+With the HF extension installed, run
+`OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 python regressions/scf/properties/uhf_lowdin_chain.py`.
+Each record contains the first and repeated charge and spin arrays for one
+fresh determinant. The external absolute bound is 1e-6 per atom and the
+totals must be within 1e-10 of zero charge and unit spin. The independent
+repeatability check requires |x − r| ≤ 1e-9 |r| for every finite component,
+including exact agreement at zero. The replay checks a compensating spin
+perturbation on two atoms before solving. Independent solves currently fail
+the spin repeatability check even when the frozen observations and external
+comparison pass.

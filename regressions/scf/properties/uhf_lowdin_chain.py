@@ -11,6 +11,7 @@ from atomiverse.scf import UHF
 
 
 def check_components(actual, reference):
+    assert np.isfinite(actual).all() and np.isfinite(reference).all()
     np.testing.assert_allclose(actual, reference, rtol=1e-9, atol=0, equal_nan=False)
 
 
@@ -80,7 +81,8 @@ def main():
 
     for first, repeated in trials:
         np.testing.assert_allclose(first, expected, rtol=0, atol=1e-6)
-        np.testing.assert_allclose(first.sum(axis=1), [0, 1], atol=1e-10, rtol=0)
+        for pair in (first, repeated):
+            np.testing.assert_allclose(pair.sum(axis=1), [0, 1], atol=1e-10, rtol=0)
         check_components(repeated, first)
     for first, _ in trials[1:]:
         check_components(first, trials[0][0])
