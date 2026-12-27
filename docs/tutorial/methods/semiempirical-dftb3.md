@@ -48,6 +48,11 @@ av.Evaluate(units="metal").set_evaluator(method).run(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"], frame["atoms"]["fx"])
 ```
 
+The driver reuses the molecular workspace across geometry changes and atom
+reordering. Start a new driver run if the atom count, basis size or number
+of occupied orbitals changes. Each evaluation starts with zero charge
+fluctuations and an empty mixing history.
+
 The stopping criterion is the maximum change in atomic population in e.
 The defaults are `scc_tol = 1e-8`, `max_scc = 50` and `mix_beta = 0.65`
 for 3ob. Exhausting the budget raises an error. The molecular method uses

@@ -60,10 +60,12 @@ struct DFTB3::Molecular {
     Runtime* host;
     SccDriver driver;
 
-    Molecular(Frame& f, Runtime* parent, double beta)
-        : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n),
-          y(n), bz(n), dist(static_cast<size_t>(n) * n), q(n), next(n), v(n),
-          kernel(n), mixer(beta, 6), host(parent) {
+    // A driver may reorder atoms between force calls. Rebind AO ranges to
+    // the current rows while retaining storage for the same basis size.
+    int bind_atoms(Frame& f) {
+        if (f.nlocal() != n)
+            throw std::invalid_argument(
+                "DFTB3: rebuild after changing atom count");
         const auto z = f.span(kAtom_atomic_number);
         int electrons = 0;
         for (int a = 0; a < n; ++a) {
@@ -77,8 +79,15 @@ struct DFTB3::Molecular {
             throw std::invalid_argument(
                 "DFTB3: closed shell requires even electron count");
 
+        return electrons / 2;
+    }
+
+    Molecular(Frame& f, Runtime* parent, double beta)
+        : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n),
+          y(n), bz(n), dist(static_cast<size_t>(n) * n), q(n), next(n), v(n),
+          kernel(n), mixer(beta, 6), host(parent) {
+        occ = bind_atoms(f);
         m = offset.back();
-        occ = electrons / 2;
         eigen.emplace(m);
         force.emplace(m, occ);
         for (auto& axis : forces)
@@ -113,14 +122,16 @@ struct DFTB3::Molecular {
         Runtime::ScopedPlan register_sites(*host, *driver.execution_plan());
     }
 
-    ~Molecular() { driver.destroy_on(*host); }
+    ~Molecular() {
+        if (standalone)
+            driver.destroy_on(*standalone);
+    }
 
     double prepare_geometry(Frame& f, const DFTB3& method) {
         const auto z = f.span(kAtom_atomic_number);
-        if (f.nlocal() != n
-            || !std::equal(species.begin(), species.end(), z.data()))
+        if (bind_atoms(f) != occ || offset.back() != m)
             throw std::invalid_argument(
-                "DFTB3: rebuild after changing molecular species");
+                "DFTB3: rebuild after changing basis size or occupancy");
         h0.fill(0.);
         s.fill(0.);
         std::fill(q.begin(), q.end(), 0.);
@@ -189,7 +200,11 @@ void DFTB3::build(const BuildContext& ctx) {
             ctx.frame, ctx.runtime.exec.runtime, mix_beta);
 }
 
-void DFTB3::destroy(const DestroyContext&) { workspace_.reset(); }
+void DFTB3::destroy(const DestroyContext& ctx) {
+    if (workspace_ && ctx.runtime.exec.runtime)
+        workspace_->driver.destroy_on(*ctx.runtime.exec.runtime);
+    workspace_.reset();
+}
 
 double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate) {
     std::optional<Molecular> local;
