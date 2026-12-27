@@ -172,7 +172,8 @@ double pair_hscale(const Gfn1System& sys, int i, int j) {
 } // namespace
 
 namespace internal {
-void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge) {
+void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge,
+                   int multiplicity) {
     sys.n_at = n_at;
     sys.el.resize(static_cast<std::size_t>(n_at));
     sys.xyz.resize(static_cast<std::size_t>(n_at));
@@ -186,10 +187,14 @@ void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge) {
     if (n_elec < 0 || n_elec > capacity)
         throw std::invalid_argument(
             "GFN1: charge puts electron count outside orbital capacity");
-    if (n_elec % 2 != 0)
-        throw std::runtime_error(
-            "GFN1: closed shell requires an even electron count");
-    sys.n_occ = static_cast<int>(n_elec / 2);
+    if (multiplicity < 1)
+        throw std::invalid_argument("GFN1: multiplicity must be positive");
+    sys.unpaired = multiplicity - 1;
+    if (sys.unpaired > n_elec || (n_elec - sys.unpaired) % 2 != 0
+        || sys.unpaired > capacity - n_elec)
+        throw std::invalid_argument("GFN1: multiplicity incompatible with "
+                                    "electron count or orbital capacity");
+    sys.n_occ = static_cast<int>((n_elec - sys.unpaired) / 2);
 
     sys.atom_sh0.resize(static_cast<std::size_t>(n_at) + 1, 0);
     sys.sh.reserve(2 * static_cast<std::size_t>(n_at));
@@ -350,7 +355,7 @@ struct ThermalScc {
         energies.resize({static_cast<std::size_t>(n)});
         for (auto* matrix : {&H, &out.P, &out.W})
             matrix->resize(sys.S.shape());
-        filling.emplace(n, sys.n_occ, kelvin);
+        filling.emplace(n, sys.n_occ, kelvin, sys.unpaired);
         ao_shift.resize(n);
         q_out.resize(sys.n_sh);
         q_at.resize(sys.n_at);
@@ -772,7 +777,8 @@ void GFN1::build(const BuildContext& ctx) {
         return;
     const int* type = f.span(kAtom_atomic_number);
     try {
-        prepare_basis(w.thermal.sys, type, n, charge);
+        prepare_basis(w.thermal.sys, type, n, charge, multiplicity);
+        w.thermal.prepare(electronic_temperature);
     } catch (const std::logic_error&) {
         w.invalid_basis = std::current_exception();
         return;
@@ -788,7 +794,7 @@ void GFN1::build(const BuildContext& ctx) {
         w.energy = units::convert(1., to.energy(), from.energy());
         w.force = units::convert(1., to.force(), from.force());
     }
-    w.thermal.prepare(electronic_temperature);
+
     w.d3.resize(n);
     std::copy_n(type, n, w.d3.z.begin());
     w.grad_ha_bohr.resize(n);
@@ -822,10 +828,6 @@ void GFN1::launch(const LaunchContext& ctx) {
         throw std::invalid_argument("GFN1: empty frame");
     if (!(mix_beta > 0.0) || mix_beta > 1.0)
         throw std::invalid_argument("GFN1: mix_beta must be in (0, 1]");
-    if (multiplicity != 1)
-        throw std::runtime_error(
-            "GFN1: open shell (multiplicity!=1) is not a product path; "
-            "closed-shell only (see queue spin-gfn-xtb)");
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);

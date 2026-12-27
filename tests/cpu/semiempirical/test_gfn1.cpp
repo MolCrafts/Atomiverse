@@ -55,12 +55,19 @@ TEST(GFN1, LaunchRejectsUnsupportedElement) {
     qm::expect_launch_rejects_fluorine(g, {"Z=9", "H/C/N/O"});
 }
 
-TEST(GFN1, LaunchRejectsOpenShell) {
+TEST(GFN1, LaunchRejectsIncompatibleSpin) {
     auto f = qm::make_h2();
     cpu::Context ctx;
-    GFN1 g{/*charge=*/0, /*multiplicity=*/3};
-    g.build({ctx, f});
-    EXPECT_THROW(g.launch({ctx, f, 0, 0}), std::runtime_error);
+    // H2 has four spatial orbitals. Seven electrons cannot form a quartet.
+    for (auto [charge, mult] :
+         {std::pair{0, -1}, {0, 0}, {0, 2}, {0, 5}, {-5, 4}, {1, 1}}) {
+        GFN1 g(charge, mult);
+        g.build({ctx, f});
+        EXPECT_THROW(g.launch({ctx, f, 0, 0}), std::invalid_argument);
+    }
+    GFN1 thermal(0, 3, 0.1001);
+    thermal.build({ctx, f});
+    EXPECT_THROW(thermal.launch({ctx, f, 0, 0}), std::invalid_argument);
 }
 
 TEST(GFN1, LaunchPublishesFiniteNegativeEnergy) {
@@ -107,7 +114,7 @@ TEST(Gfn1, UpdateGeometryRefreshesMatricesInPlace) {
     auto f = qm::make_water();
     cpu::semiempirical::internal::Gfn1System sys;
     const int* z = f.span(kAtom_atomic_number);
-    cpu::semiempirical::internal::prepare_basis(sys, z, f.nlocal(), 0);
+    cpu::semiempirical::internal::prepare_basis(sys, z, f.nlocal(), 0, 1);
     StorageReal* x = f.span(kAtom_x);
     const auto saved = x[1];
     const auto* overlap = sys.S.data();

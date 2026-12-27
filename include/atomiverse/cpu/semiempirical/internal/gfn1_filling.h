@@ -14,15 +14,20 @@ namespace ATV::cpu::semiempirical::internal {
 
 class Gfn1Filling {
   public:
-    Gfn1Filling(int orbitals, int pairs, double kelvin)
+    Gfn1Filling(int orbitals, int pairs, double kelvin, int unpaired = 0)
         : pairs_(pairs),
           width_(electronic::internal::Gfn1Fermi::width(kelvin)) {
-        if (orbitals <= 0 || pairs < 0 || pairs > orbitals)
+        if (orbitals <= 0 || pairs < 0 || pairs > orbitals || unpaired < 0
+            || unpaired > orbitals - pairs)
             throw std::invalid_argument(
                 "GFN1: electron count outside orbital capacity");
+        if (unpaired && width_ > 0)
+            throw std::invalid_argument(
+                "GFN1: open shells require electronic temperature <= 0.1 K");
         eps_.resize(orbitals);
         occ.assign(orbitals, 0.);
         std::fill_n(occ.begin(), pairs, 2.);
+        std::fill_n(occ.begin() + pairs, unpaired, 1.);
         scaled_.resize({occ.size(), occ.size()});
     }
 
