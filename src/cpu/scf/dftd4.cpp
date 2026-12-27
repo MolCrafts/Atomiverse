@@ -24,7 +24,10 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include <xtensor-blas/xlapack.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -192,56 +195,18 @@ void apply_cn_forces(const std::vector<double>& dEdCN,
     }
 }
 
-/// @brief Dense linear solve A x = b (partial pivoting); A is ndim×ndim row-major.
-void solve_linear(const std::vector<double>& Aflat,
-                  const std::vector<double>& b, int ndim,
-                  std::vector<double>& sol) {
-    std::vector<double> aug(static_cast<std::size_t>(ndim * (ndim + 1)));
-    for (int i = 0; i < ndim; ++i) {
-        for (int j = 0; j < ndim; ++j)
-            aug[static_cast<std::size_t>(i * (ndim + 1) + j)] =
-                Aflat[static_cast<std::size_t>(i * ndim + j)];
-        aug[static_cast<std::size_t>(i * (ndim + 1) + ndim)] =
-            b[static_cast<std::size_t>(i)];
-    }
-    for (int col = 0; col < ndim; ++col) {
-        int piv = col;
-        double best =
-            std::abs(aug[static_cast<std::size_t>(col * (ndim + 1) + col)]);
-        for (int r = col + 1; r < ndim; ++r) {
-            const double v =
-                std::abs(aug[static_cast<std::size_t>(r * (ndim + 1) + col)]);
-            if (v > best) {
-                best = v;
-                piv = r;
-            }
-        }
-        if (best < 1.0e-18)
+// The EEQ matrix is symmetric, so its row-major buffer is also the
+// column-major LAPACK input. Keep the pivoted LU for the charge adjoint.
+void solve_eeq(std::vector<double>& matrix, std::vector<double>& rhs,
+               std::vector<int>& pivots) {
+    const int n = static_cast<int>(rhs.size());
+    pivots.resize(rhs.size());
+    if (cxxlapack::gesv(n, 1, matrix.data(), n, pivots.data(), rhs.data(), n)
+        != 0)
+        throw std::runtime_error("D4: singular EEQ matrix");
+    for (std::size_t i = 0; i < rhs.size(); ++i)
+        if (std::abs(matrix[i * (rhs.size() + 1)]) < 1.0e-18)
             throw std::runtime_error("D4: singular EEQ matrix");
-        if (piv != col) {
-            for (int c = col; c <= ndim; ++c)
-                std::swap(aug[static_cast<std::size_t>(col * (ndim + 1) + c)],
-                          aug[static_cast<std::size_t>(piv * (ndim + 1) + c)]);
-        }
-        const double diag =
-            aug[static_cast<std::size_t>(col * (ndim + 1) + col)];
-        for (int r = col + 1; r < ndim; ++r) {
-            const double f =
-                aug[static_cast<std::size_t>(r * (ndim + 1) + col)] / diag;
-            for (int c = col; c <= ndim; ++c)
-                aug[static_cast<std::size_t>(r * (ndim + 1) + c)] -=
-                    f * aug[static_cast<std::size_t>(col * (ndim + 1) + c)];
-        }
-    }
-    sol.resize(static_cast<std::size_t>(ndim));
-    for (int i = ndim - 1; i >= 0; --i) {
-        double s = aug[static_cast<std::size_t>(i * (ndim + 1) + ndim)];
-        for (int j = i + 1; j < ndim; ++j)
-            s -= aug[static_cast<std::size_t>(i * (ndim + 1) + j)]
-                 * sol[static_cast<std::size_t>(j)];
-        sol[static_cast<std::size_t>(i)] =
-            s / aug[static_cast<std::size_t>(i * (ndim + 1) + i)];
-    }
 }
 
 /// @brief ∂/∂r [erf(b r)/r] = (2/√π) b exp(−(b r)²)/r − erf(b r)/r².
@@ -671,13 +636,11 @@ void eeq_charges(const std::vector<int>& Z,
                  const double cell[3], bool periodic, double charge,
                  std::vector<double>& q) {
     const int n = static_cast<int>(Z.size());
-    std::vector<double> A, rhs, cn;
-    build_eeq_system(Z, pos, cell, periodic, charge, A, rhs, cn);
-    std::vector<double> sol;
-    solve_linear(A, rhs, n + 1, sol);
-    q.resize(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-        q[static_cast<std::size_t>(i)] = sol[static_cast<std::size_t>(i)];
+    std::vector<double> A, cn;
+    std::vector<int> pivots;
+    build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn);
+    solve_eeq(A, q, pivots);
+    q.resize(static_cast<std::size_t>(n)); // Drop the charge multiplier.
 }
 
 // One evaluation fixes ga and gc. Pack the one-based reference states of
@@ -1164,20 +1127,19 @@ void dftd4_grad(const std::vector<int>& Z,
     cn_d4(Z, pos, cell, periodic, cn_cut, cn_d, &dcn_d4);
 
     // ---- EEQ charges + matrix for adjoint (or the caller's charges) ----
-    std::vector<double> A, rhs, cn_eeq_v;
+    std::vector<double> A, cn_eeq_v;
     std::vector<std::vector<DCN>> dcn_eeq;
-    std::vector<double> sol;
+    std::vector<int> pivots;
     std::vector<double> q(static_cast<std::size_t>(n));
     if (q_fixed) {
         if (static_cast<int>(q_fixed->size()) != n)
             throw std::runtime_error("D4: fixed charges size mismatch");
         q = *q_fixed;
     } else {
-        build_eeq_system(Z, pos, cell, periodic, charge, A, rhs, cn_eeq_v,
+        build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn_eeq_v,
                          &dcn_eeq);
-        solve_linear(A, rhs, n + 1, sol);
-        for (int i = 0; i < n; ++i)
-            q[static_cast<std::size_t>(i)] = sol[static_cast<std::size_t>(i)];
+        solve_eeq(A, q, pivots);
+        q.resize(static_cast<std::size_t>(n));
     }
 
     const ReferenceStates refs(Z, ga, gc);
@@ -1477,11 +1439,12 @@ void dftd4_grad(const std::vector<int>& Z,
 
     // ---- EEQ adjoint: M λ = (∂E/∂q, 0); force from λᵀ (∂rhs − ∂M sol) ----
     const int ndim = n + 1;
-    std::vector<double> g(static_cast<std::size_t>(ndim), 0.0);
-    for (int i = 0; i < n; ++i)
-        g[static_cast<std::size_t>(i)] = dEdq[static_cast<std::size_t>(i)];
-    std::vector<double> lambda;
-    solve_linear(A, g, ndim, lambda);
+    auto lambda = std::move(dEdq);
+    lambda.push_back(0.0);
+    if (cxxlapack::getrs('T', ndim, 1, A.data(), ndim, pivots.data(),
+                         lambda.data(), ndim)
+        != 0)
+        throw std::runtime_error("D4: EEQ adjoint solve failed");
 
     // (a) rhs depends on CN_eeq: x_i = −χ + kcn · cn / √(cn+ε)
     // dx/dcn = kcn · (½ cn + ε) / (cn+ε)^{3/2}

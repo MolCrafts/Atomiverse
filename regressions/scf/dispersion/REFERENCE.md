@@ -264,7 +264,10 @@ storage. Charged BJ and neutral ATM contractions share these coefficients
 because only their weights change. For the multicharge
 `model/eeq.f90:get_amat_0d` system M y = b, the adjoint solve
 Mᵀ λ = (∂E/∂q, 0) gives the response λᵀ(db − dM y) by differentiation.
-This uses one additional dense solve and avoids a 3N × N charge Jacobian.
+The symmetric EEQ matrix admits the same storage in row and column order.
+LAPACK GESV factors it once with partial pivoting for the charges. GETRS
+reuses those factors for the transpose solve in O(N²) work, avoiding a
+second O(N³) factorization and a 3N × N charge Jacobian.
 ATM weights use zero charges and retain the coordination derivative.
 
 ### Molecular device replay
