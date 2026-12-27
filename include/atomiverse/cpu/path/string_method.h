@@ -23,7 +23,7 @@ class StringMethod {
     /// @brief Maximum steepest-descent step [length/force].
     double step = 0.01;
     /// @brief Outer iterations.
-    int max_iter = 200;
+    BigInt max_iter = 200;
     /// @brief Stop when max |F_perp| < f_tol.
     double f_tol = 0.05;
 
@@ -33,7 +33,7 @@ class StringMethod {
     /// @param max_iter Outer iterations.
     /// @param f_tol Perpendicular force threshold [energy/length].
     explicit StringMethod(int n_images = 12, double step = 0.01,
-                          int max_iter = 200, double f_tol = 0.05);
+                          BigInt max_iter = 200, double f_tol = 0.05);
 
     /// @brief Write physical energy and all three force columns only.
     using ForceFn = std::function<void(cpu::Frame&)>;
@@ -52,7 +52,7 @@ class StringMethod {
     /// @param start First endpoint and image template.
     /// @param end Last endpoint with corresponding Cartesian rows.
     /// @return Completed updates, at most max_iter.
-    int run(const cpu::Frame& start, const cpu::Frame& end);
+    BigInt run(const cpu::Frame& start, const cpu::Frame& end);
 
     /// @brief Inspect the final maximum.
     /// @return Maximum physical energy in evaluator units.

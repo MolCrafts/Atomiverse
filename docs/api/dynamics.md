@@ -408,6 +408,7 @@ for the outcome. See the [quartic bond example](../user-guide/methods.md#finding
 ## Fixed-image strings
 
 `atomiverse.path.StringMethod(n_images=12, step=0.01, max_iter=200, f_tol=0.05)`
+accepts a signed 64-bit update budget and returns the completed update count from `run`. It
 requires at least three images including the two endpoints, positive finite
 `step` (length/force), a positive iteration budget and finite nonnegative
 `f_tol` (force). Zero tolerance disables early stopping.

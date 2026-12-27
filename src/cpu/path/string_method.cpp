@@ -39,7 +39,7 @@ void interpolate(cpu::Frame& f, const cpu::Frame& a, const cpu::Frame& b,
 
 } // namespace
 
-StringMethod::StringMethod(int n_images_, double step_, int max_iter_,
+StringMethod::StringMethod(int n_images_, double step_, BigInt max_iter_,
                            double f_tol_)
     : n_images(n_images_), step(step_), max_iter(max_iter_), f_tol(f_tol_) {
     validate_();
@@ -290,7 +290,7 @@ void StringMethod::validate_endpoints_(const cpu::Frame& start,
                         "StringMethod requires finite coordinates");
         }
 }
-int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
+BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
     validate_endpoints_(start, end);
     images_.assign(n_images, start);
     images_.back() = end;
@@ -314,7 +314,7 @@ int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
     for (auto& values : projections_)
         values.resize(3 * n);
     converged_ = false;
-    int updates = 0;
+    BigInt updates = 0;
     while (updates < max_iter && !converged_) {
         evolve_once_();
         ++updates;

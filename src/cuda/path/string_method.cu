@@ -15,7 +15,7 @@ namespace {
 constexpr int width = 256;
 using Handle = cudaGraphConditionalHandle;
 using Control = minimizer::internal::State;
-constexpr int chunk = minimizer::internal::TraceBlock::capacity;
+constexpr BigInt chunk = minimizer::internal::TraceBlock::capacity;
 struct Band {
     int n, m, size, tiles;
     double *x, *trial, *force, *p, *energy, *chord, *dot, *norm, *arc,
@@ -157,7 +157,7 @@ __global__ void redistribute(Band b) {
 __global__ void enter(Control* s, Handle h) {
     cudaGraphSetConditional(h, s->enabled);
 }
-__global__ void finish(Band b, Handle h, int budget, double tol) {
+__global__ void finish(Band b, Handle h, BigInt budget, double tol) {
     auto& s = *b.state;
     ++s.completed;
     if (!isfinite(b.arc[b.m - 1]))
@@ -186,7 +186,7 @@ struct Workspace {
     }
 };
 } // namespace
-int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
+BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
     ready_ = false;
     const int n = start.nlocal(), m = n_images;
     if (n > 0 && m > INT_MAX / 3 / n)
@@ -275,7 +275,7 @@ int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
         ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
         return graph;
     });
-    for (int remaining = max_iter; remaining > 0;) {
+    for (BigInt remaining = max_iter; remaining > 0;) {
         auto count = w.batch.next_chunk(remaining);
         if (!count)
             break;

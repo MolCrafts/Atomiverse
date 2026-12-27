@@ -22,7 +22,7 @@ class StringMethod final : private cpu::path::StringMethod {
     /// @param start Fixed first image and template.
     /// @param end Fixed last image in matching atom order and units.
     /// @return Number of completed updates.
-    int run(const cpu::Frame& start, const cpu::Frame& end);
+    BigInt run(const cpu::Frame& start, const cpu::Frame& end);
     /// @brief Inspect one final energy.
     /// @param i Zero-based image index.
     /// @return Physical energy in model units.

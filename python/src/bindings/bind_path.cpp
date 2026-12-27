@@ -146,7 +146,7 @@ struct StringBinding {
     std::vector<double> coordinates;
     bool running = false;
 
-    StringBinding(int count, double step, int budget, double tolerance)
+    StringBinding(int count, double step, BigInt budget, double tolerance)
         : method(count, step, budget, tolerance) {}
 
     void require_idle() const {
@@ -181,7 +181,7 @@ struct StringBinding {
         });
     }
 
-    int run(nb::object start, nb::object end) {
+    BigInt run(nb::object start, nb::object end) {
         require_idle();
         auto a = cpu::from_molpy(*borrow_molpy_frame(start));
         auto b = cpu::from_molpy(*borrow_molpy_frame(end));
@@ -328,7 +328,7 @@ static void bind_string(nb::module_& m, const char* name) {
     nb::class_<PythonString> cls(m, name,
                                  "Fixed-image Cartesian string. Step is "
                                  "length/force and f_tol is force.");
-    cls.def(nb::init<int, double, int, double>(), nb::arg("n_images") = 12,
+    cls.def(nb::init<int, double, BigInt, double>(), nb::arg("n_images") = 12,
             nb::arg("step") = 0.01, nb::arg("max_iter") = 200,
             nb::arg("f_tol") = 0.05)
         .def(

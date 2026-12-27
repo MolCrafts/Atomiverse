@@ -180,7 +180,7 @@ def test_string_run_rejects_inconsistent_endpoints():
             string.run(start, end)
 
 
-@pytest.mark.parametrize(
+string_methods = pytest.mark.parametrize(
     "method",
     [atomiverse.path.StringMethod]
     + (
@@ -189,8 +189,18 @@ def test_string_run_rejects_inconsistent_endpoints():
         else []
     ),
 )
-def test_string_projected_force_is_an_interior_snapshot(method):
 
+
+@string_methods
+def test_string_run_stops_early_with_large_budget(method):
+    string = method(3, max_iter=2**32)
+    string.use_double_well()
+    assert string.run(endpoint(-1.0), endpoint(1.0)) == 1
+    assert string.converged
+
+
+@string_methods
+def test_string_projected_force_is_an_interior_snapshot(method):
     string = method(3, step=0.125, max_iter=1)
     string.use_double_well()
     with pytest.raises(RuntimeError, match="run first"):
