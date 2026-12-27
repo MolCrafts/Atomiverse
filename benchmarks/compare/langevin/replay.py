@@ -203,21 +203,21 @@ def noise(pin, device="cpu"):
             )
             md.run(frame, step)
             raw[i, j] = [columns(frame, k) for k in "fv"]
-    cpu = moments(raw, NOISE_SEEDS)
+    result = moments(raw, NOISE_SEEDS)
     bound = 5 / np.sqrt(8 * 4096 * 3)
     for key, target, limit in (
         ("mean", 0, bound),
         ("second", 1, bound * np.sqrt(2)),
         ("correlation", 0, bound),
     ):
-        a, b = np.array(cpu[key]), np.array(pin[key])
+        a, b = np.array(result[key]), np.array(pin[key])
         if a.shape != b.shape or not (
             np.all(abs(a - target) <= limit)
             and np.all(abs(b - target) <= limit)
             and np.all(abs(a - b) <= np.sqrt(2) * limit)
         ):
             raise ValueError((key, a, b, limit))
-    print(json.dumps(dict(cpu=cpu, lammps=pin)))
+    print(json.dumps({device: result, "lammps": pin}))
 
 
 def diffusion(device="cpu"):
