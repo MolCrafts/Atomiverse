@@ -197,14 +197,15 @@ xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas,
     const auto nb = betas.size();
     const auto nd = alphas.size() * nb;
     auto matrix = xt::xtensor<double, 2>::from_shape({nd, nd});
-    ci_matrix(alphas, betas, h, g, v_shift, matrix);
+    internal::ci_matrix(alphas, betas, h, g, v_shift, matrix);
     return matrix;
 }
 
-void ci_matrix(const std::vector<std::uint64_t>& alphas,
-               const std::vector<std::uint64_t>& betas,
-               const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g,
-               double v_shift, xt::xtensor<double, 2>& matrix) {
+void internal::ci_matrix(const std::vector<std::uint64_t>& alphas,
+                         const std::vector<std::uint64_t>& betas,
+                         const xt::xtensor<double, 2>& h,
+                         const xt::xtensor<double, 4>& g, double v_shift,
+                         xt::xtensor<double, 2>& matrix) {
     const auto nb = betas.size();
     const auto nd = alphas.size() * nb;
     if (matrix.shape(0) != nd || matrix.shape(1) != nd)

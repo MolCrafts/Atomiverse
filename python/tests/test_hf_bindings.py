@@ -309,6 +309,20 @@ def test_cpu_casscf_writes_optimized_total_in_frame_units(style, ev_factor):
     assert frame.meta["energy"] == pytest.approx(result.e_casscf * 27.211386245988 * ev_factor, abs=1e-8)
 
 
+def test_cpu_casscf_refreshes_reference_populations():
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    method = scf.CASSCF(rhf, 2, 2)
+    hydrogen = h2_frame()
+    method.run(hydrogen)
+    np.testing.assert_allclose(rhf.lowdin_charge(hydrogen), [0, 0], atol=1e-12)
+
+    water = water_frame()
+    method.run(water)
+    charges = rhf.lowdin_charge(water)
+    rhf.run(water)
+    np.testing.assert_allclose(charges, rhf.lowdin_charge(water), atol=1e-12)
+
+
 def test_cpu_casscf_rejects_invalid_reference_and_active_space():
     with pytest.raises(TypeError):
         scf.CASSCF(scf.UHF("STO-3G", n_alpha=1, n_beta=1), 2, 2)
@@ -329,10 +343,14 @@ def test_cpu_casscf_rejects_invalid_reference_and_active_space():
 def test_cpu_casscf_exhausted_macroiterations_preserve_frame():
     frame = water_frame()
     frame.meta["energy"] = -314.15
-    method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 2, 2, orb_tol=1e-8, max_macro=1)
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    rhf.run(h2_frame())
+    method = scf.CASSCF(rhf, 2, 2, orb_tol=1e-8, max_macro=1)
     with pytest.raises(ValueError, match="orbital gradient did not converge"):
         method.run(frame)
     assert frame.meta["energy"] == -314.15
+    with pytest.raises(RuntimeError, match="requires a converged solve"):
+        rhf.lowdin_charge(frame)
 
 
 def test_rhf_damping_rejects_invalid_fractions_without_changing_state():

@@ -140,11 +140,13 @@ xt::xtensor<double, 2> ci_matrix(const std::vector<std::uint64_t>& alphas,
                                  const xt::xtensor<double, 4>& g,
                                  double v_shift);
 
+namespace internal {
 /// Fill a preallocated determinant matrix in the same ordering.
 void ci_matrix(const std::vector<std::uint64_t>& alphas,
                const std::vector<std::uint64_t>& betas,
                const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g,
                double v_shift, xt::xtensor<double, 2>& matrix);
+} // namespace internal
 
 struct CiDiagnostics {
     double residual;    // ||Hc - Ec|| / ||c|| [Ha]

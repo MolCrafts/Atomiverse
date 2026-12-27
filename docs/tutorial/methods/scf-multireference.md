@@ -79,7 +79,8 @@ atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
-method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), ncas=2, nelecas=2)
+rhf = scf.RHF("STO-3G", tol=1e-12)
+method = scf.CASSCF(rhf, ncas=2, nelecas=2)
 result = method.run(frame)
 print(result.e_casscf, result.e_corr)  # about -74.964277 and -0.001254 Ha
 print(result.ncore, result.iterations, result.converged)
@@ -87,7 +88,11 @@ print(frame.meta["energy"])  # optimized total in eV
 ```
 
 Python keeps the closed-shell RHF reference alive. Each call solves RHF
-again. The read-only result gives the total including nuclear repulsion
+again. After success, `rhf.lowdin_charge(frame)` uses the new RHF
+determinant. If the run fails, Löwdin analysis remains unavailable
+until the next successful solve.
+
+The read-only result gives the total including nuclear repulsion
 and its difference from RHF in Hartree. The Frame receives the optimized
 total in its own units. Only energies are available.
 

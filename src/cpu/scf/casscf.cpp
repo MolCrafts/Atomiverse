@@ -413,7 +413,7 @@ void CasscfCycle::casci() {
             std::copy_n(&mo->coulomb(U, V, 0, 0), na * na, &g_act(u, v, 0, 0));
         }
     }
-    ci_matrix(ci.alphas, ci.betas, h_eff, g_act, e_core, hci);
+    internal::ci_matrix(ci.alphas, ci.betas, h_eff, g_act, e_core, hci);
     const int nd = ci.c.size();
     if (nd == 1) {
         ci.energy = hci(0, 0);
