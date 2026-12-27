@@ -1,0 +1,203 @@
+#include "atomiverse/cuda/observe/widom.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <vector>
+
+#include <thrust/device_vector.h>
+#include <thrust/sort.h>
+#include <thrust/transform_reduce.h>
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
+
+namespace ATV::cuda {
+namespace {
+struct Axis {
+    double length, inverse;
+    int cells;
+
+    __device__ int bin(double x) const {
+        const double f = x * inverse;
+        return min(cells - 1, int((f - floor(f)) * cells));
+    }
+    __device__ int neighbor(int i, int offset) const {
+        const int j = i + offset - 1;
+        return j < 0 ? cells - 1 : (j == cells ? 0 : j);
+    }
+    __device__ double image(double d) const {
+        return d - length * nearbyint(d * inverse);
+    }
+};
+
+struct Grid {
+    Axis x, y, z;
+    __device__ int index(int i, int j, int k) const {
+        return (k * y.cells + j) * x.cells + i;
+    }
+};
+
+struct Coordinates {
+    double *x, *y, *z;
+};
+
+__global__ void assign_cells(Grid grid, Coordinates r, int n, int* keys,
+                             int* rows) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    keys[i] =
+        grid.index(grid.x.bin(r.x[i]), grid.y.bin(r.y[i]), grid.z.bin(r.z[i]));
+    rows[i] = i;
+}
+
+__global__ void gather(Coordinates src, Coordinates dst, int n, const int* keys,
+                       const int* rows, int2* ranges) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    const int j = rows[i], key = keys[i];
+    dst.x[i] = src.x[j];
+    dst.y[i] = src.y[j];
+    dst.z[i] = src.z[j];
+    if (i == 0 || keys[i - 1] != key)
+        ranges[key].x = i;
+    if (i + 1 == n || keys[i + 1] != key)
+        ranges[key].y = i + 1;
+}
+
+struct Weights {
+    double minimum, sum;
+};
+
+struct Merge {
+    double temperature;
+    __host__ __device__ Weights operator()(Weights a, Weights b) const {
+        if (!a.sum)
+            return b;
+        if (!b.sum)
+            return a;
+        if (a.minimum == b.minimum)
+            return {a.minimum, a.sum + b.sum};
+        if (a.minimum < b.minimum)
+            return {a.minimum,
+                    a.sum + b.sum * exp((a.minimum - b.minimum) / temperature)};
+        return {b.minimum,
+                b.sum + a.sum * exp((b.minimum - a.minimum) / temperature)};
+    }
+};
+
+template <bool hard>
+struct Insert {
+    Grid grid;
+    Coordinates r;
+    const int2* ranges;
+    double rc2, sig6, epsilon, shift;
+
+    __device__ Weights operator()(double3 t) const {
+        const auto [x, y, z] = grid;
+        const int a = x.bin(t.x), b = y.bin(t.y), c = z.bin(t.z);
+        double du = 0;
+        // At most three distinct bins on each periodic axis.
+        for (int k = 0; k < min(3, z.cells); ++k)
+            for (int j = 0; j < min(3, y.cells); ++j)
+                for (int i = 0; i < min(3, x.cells); ++i) {
+                    const int2 range = ranges[grid.index(
+                        x.neighbor(a, i), y.neighbor(b, j), z.neighbor(c, k))];
+                    for (int q = range.x; q < range.y; ++q) {
+                        const double dx = x.image(t.x - r.x[q]),
+                                     dy = y.image(t.y - r.y[q]),
+                                     dz = z.image(t.z - r.z[q]);
+                        const double d2 = dx * dx + dy * dy + dz * dz;
+                        if (d2 >= rc2)
+                            continue;
+                        if constexpr (hard)
+                            return {};
+                        if (d2 == 0)
+                            return {};
+                        const double inv = 1.0 / d2, u = inv * inv * inv * sig6;
+                        du += 4 * epsilon * (u * u - u) - shift;
+                    }
+                }
+        return isfinite(du) ? Weights{du, 1} : Weights{};
+    }
+};
+} // namespace
+
+void Widom::sample(const cpu::Frame& frame) {
+    if (!frame.box.is_orthorhombic())
+        throw std::invalid_argument("Widom requires an orthorhombic box");
+    auto& w = state_;
+    const int n = frame.nlocal();
+    // Limit the range table to O(N) even for a dilute snapshot.
+    const int limit = std::clamp(int(std::ceil(std::cbrt(double(n)))), 1, 1290);
+    auto axis = [&](int d) {
+        const double length = frame.box.length(d);
+        if (!(length > 0))
+            throw std::invalid_argument("Widom: box edges must be > 0");
+        return Axis{
+            length, 1 / length,
+            std::max(1, int(std::min(double(limit), length / w.cutoff)))};
+    };
+    const Grid grid{axis(0), axis(1), axis(2)};
+    // The public seed contract uses the same serial engine as cpu::Widom.
+    auto rng = w.rng_;
+    std::uniform_real_distribution<double> uniform;
+    std::vector<double3> sites(w.n_trials);
+    for (auto& t : sites)
+        t = {uniform(rng) * grid.x.length, uniform(rng) * grid.y.length,
+             uniform(rng) * grid.z.length};
+
+    thrust::device_vector<double3> trials(sites.begin(), sites.end());
+    thrust::device_vector<int2> ranges(
+        grid.x.cells * grid.y.cells * grid.z.cells, int2{});
+    thrust::device_vector<int> keys(n), rows(n);
+    thrust::device_vector<double> data(6ULL * n);
+    double* p = data.data().get();
+    Coordinates sorted{};
+    if (n) {
+        const Coordinates src{p, p + n, p + 2ULL * n};
+        sorted = {p + 3ULL * n, p + 4ULL * n, p + 5ULL * n};
+        auto upload = [n](double* out, auto column) {
+            ATV_CUDA_CHECK(cudaMemcpyAsync(out, column.data(),
+                                           n * sizeof(double),
+                                           cudaMemcpyHostToDevice));
+        };
+        upload(src.x, frame.span(kAtom_x));
+        upload(src.y, frame.span(kAtom_y));
+        upload(src.z, frame.span(kAtom_z));
+        assign_cells<<<grid_size(n), kDefaultBlock>>>(
+            grid, src, n, keys.data().get(), rows.data().get());
+        ATV_CUDA_CHECK(cudaGetLastError());
+        thrust::sort_by_key(keys.begin(), keys.end(), rows.begin());
+        gather<<<grid_size(n), kDefaultBlock>>>(
+            src, sorted, n, keys.data().get(), rows.data().get(),
+            ranges.data().get());
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
+    const double s = w.sigma;
+    const Merge merge{w.temperature};
+    auto reduce = [&]<bool hard>() {
+        Insert<hard> insert{grid,
+                            sorted,
+                            ranges.data().get(),
+                            w.cutoff * w.cutoff,
+                            s * s * s * s * s * s,
+                            w.epsilon,
+                            w.v_shift_};
+        return thrust::transform_reduce(trials.begin(), trials.end(), insert,
+                                        Weights{}, merge);
+    };
+    const auto batch = w.potential == cpu::WidomPotential::hard_sphere
+                           ? reduce.operator()<true>()
+                           : reduce.operator()<false>();
+    const auto total = merge({w.min_du_, w.scaled_sum_}, batch);
+    w.min_du_ = total.minimum;
+    w.scaled_sum_ = total.sum;
+    w.n_insertions_ += w.n_trials;
+    w.rng_ = rng;
+}
+} // namespace ATV::cuda

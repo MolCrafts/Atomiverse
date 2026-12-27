@@ -3,9 +3,23 @@
 import math
 
 import atomiverse as av
+from atomiverse._binding import _cpp
 import molpy
 import numpy as np
 import pytest
+
+
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaWidom") else ["cpu"])
+def widom(request):
+    from functools import partial
+
+    return partial(av.Widom, device=request.param)
+
+
+def test_device_selection():
+    assert isinstance(av.Widom(1, 1, 1, 2.5), av.Widom)
+    with pytest.raises(ValueError, match="device"):
+        av.Widom(1, 1, 1, 2.5, device="unknown")
 
 
 def _host(count=1, units="lj"):
@@ -20,8 +34,8 @@ def _host(count=1, units="lj"):
     return frame
 
 
-def test_lj_empty_host():
-    w = av.Widom(temperature=1.0, epsilon=0.5, sigma=1.0, cutoff=2.5)
+def test_lj_empty_host(widom):
+    w = widom(temperature=1.0, epsilon=0.5, sigma=1.0, cutoff=2.5)
     w.sample(_host(0))
     assert w.n_insertions == 1000
     assert w.boltzmann_avg == 1.0
@@ -32,7 +46,7 @@ def test_lj_empty_host():
 
 
 @pytest.mark.parametrize("r", [0.0, 0.5, 1.125])
-def test_lj_seeded_insertion_at_low_temperature(r):
+def test_lj_seeded_insertion_at_low_temperature(widom, r):
     frame = _host()
     frame.box = molpy.Box.cube(8.0)
     # First three mt19937_64 draws for seed 1, scaled to the box.
@@ -41,7 +55,7 @@ def test_lj_seeded_insertion_at_low_temperature(r):
     for axis, draw in zip("xyz", draws):
         atoms.insert(axis, np.array([draw / 2**61 + (r if axis == "x" else 0)]))
     frame["atoms"] = atoms
-    w = av.Widom(0.001, 1.0, 1.0, 2.5, 1, 1)
+    w = widom(0.001, 1.0, 1.0, 2.5, 1, 1)
     w.sample(frame)
     assert w.n_insertions == 1
     energy = math.inf
@@ -60,9 +74,9 @@ def test_lj_seeded_insertion_at_low_temperature(r):
     assert w.mu_ex == pytest.approx(min(0, energy) + 0.001 * math.log(2), abs=1e-14)
 
 
-def test_hard_sphere_free_volume_and_seeded_reset():
+def test_hard_sphere_free_volume_and_seeded_reset(widom):
     frame = _host()
-    w = av.Widom(
+    w = widom(
         temperature=298.15,
         diameter=2.0,
         n_trials=500_000,
@@ -90,8 +104,8 @@ def test_hard_sphere_free_volume_and_seeded_reset():
     assert w.boltzmann_avg == first
 
 
-def test_all_overlaps_count():
-    w = av.Widom(1.0, 12.0, 100, 42, av.WidomPotential.hard_sphere)
+def test_all_overlaps_count(widom):
+    w = widom(1.0, 12.0, 100, 42, av.WidomPotential.hard_sphere)
     w.sample(_host())
     assert w.n_insertions == 100
     assert w.boltzmann_avg == 0
@@ -99,17 +113,17 @@ def test_all_overlaps_count():
 
 
 @pytest.mark.parametrize("units", [None, "metal"])
-def test_units_required(units):
-    w = av.Widom(1.0, 1.0, 1.0, 2.5)
+def test_units_required(widom, units):
+    w = widom(1.0, 1.0, 1.0, 2.5)
     with pytest.raises(ValueError, match="units"):
         w.sample(_host(units=units))
     assert w.n_insertions == 0
 
 
-def test_tilted_cell_rejected():
+def test_tilted_cell_rejected(widom):
     frame = _host()
     frame.box = molpy.Box(molpy.core.Cell.matrix([[12, 1, 0], [0, 12, 0], [0, 0, 12]]))
-    w = av.Widom(1.0, 1.0, 1.0, 2.5)
+    w = widom(1.0, 1.0, 1.0, 2.5)
     with pytest.raises(ValueError, match="orthorhombic"):
         w.sample(frame)
     assert w.n_insertions == 0
@@ -118,7 +132,7 @@ def test_tilted_cell_rejected():
 @pytest.mark.parametrize(
     "field", ["temperature", "epsilon", "sigma", "cutoff", "n_trials"]
 )
-def test_invalid_lj_parameters(field):
+def test_invalid_lj_parameters(widom, field):
     args = {
         "temperature": 1.0,
         "epsilon": 1.0,
@@ -128,9 +142,9 @@ def test_invalid_lj_parameters(field):
     }
     args[field] = 0
     with pytest.raises(ValueError, match=field):
-        av.Widom(**args)
+        widom(**args)
 
 
-def test_invalid_hard_sphere_tag():
+def test_invalid_hard_sphere_tag(widom):
     with pytest.raises(ValueError, match="hard_sphere"):
-        av.Widom(1.0, 2.0, 5, 1, av.WidomPotential.lj_cut)
+        widom(1.0, 2.0, 5, 1, av.WidomPotential.lj_cut)

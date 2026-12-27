@@ -26,6 +26,9 @@
 #include "atomiverse/cpu/component/observer.h"
 
 namespace ATV {
+namespace cuda {
+class Widom;
+}
 namespace cpu {
 
 /// @brief Test-particle interaction model for Widom ΔU.
@@ -108,6 +111,8 @@ class Widom : public Observer {
     long long n_insertions() const { return n_insertions_; }
 
   private:
+    friend class ATV::cuda::
+        Widom;           // Shares the snapshot RNG and running statistics.
     double boltz_ = 1.0; ///< The run's boltz, cached at build().
     void validate_params_() const;
     double delta_u_(const Frame& frame, double x, double y, double z) const;
