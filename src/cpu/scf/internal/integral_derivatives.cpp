@@ -297,16 +297,12 @@ deriv_to_spherical(const xt::xtensor<double, 4>& d_cart,
 
     const int natm = static_cast<int>(d_cart.shape(0));
     xt::xtensor<double, 4> d_sph = xt::empty<double>({natm, 3, n_sph, n_sph});
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
         // One row of C^T dO per worker. The right product then reads
         // only the entries used by its output column.
         std::vector<double> row(n_cart);
-#ifdef _OPENMP
 #pragma omp for collapse(3) schedule(static)
-#endif
         for (int a = 0; a < natm; ++a)
             for (int d = 0; d < 3; ++d)
                 for (int i = 0; i < n_sph; ++i) {
@@ -500,9 +496,7 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
         shell_owner(shells, atoms, n_cart, "pvp_nuclear_deriv");
 
     // Each triangular row owns both (i,j) and (j,i) for all three centers.
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
     for (int i = 0; i < n_cart; ++i) {
         const int atom_i = shell_to_atom[static_cast<std::size_t>(i)];
         int a_ang[3];

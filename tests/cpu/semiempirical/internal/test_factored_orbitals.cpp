@@ -1,22 +1,22 @@
-#include "atomiverse/cpu/semiempirical/internal/ipea_orbitals.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include <gtest/gtest.h>
 
 using ATV::cpu::linalg::RealMatrix;
-using ATV::cpu::semiempirical::internal::IpeaOrbitals;
+using ATV::cpu::semiempirical::internal::FactoredOrbitals;
 
-TEST(IpeaOrbitals, BacktransformRecoversOccupiedGeneralizedEigenpairs) {
+TEST(FactoredOrbitals, BacktransformRecoversOccupiedGeneralizedEigenpairs) {
     RealMatrix s = {{1., .2, -.1}, {.2, 1., .35}, {-.1, .35, 1.}};
     RealMatrix h = {{-.9, .1, .05}, {.1, -.36, .2}, {.05, .2, .15}};
-    IpeaOrbitals solver(3);
-    const auto* storage = solver.coefficients().data();
+    FactoredOrbitals solver(3);
+    ATV::cpu::linalg::RealVector eps = {0., 0., 0.};
     for (double shift : {-.12, .23}) {
         s(0, 1) = s(1, 0) = shift;
         solver.factor(s);
         h(1, 1) += shift;
-        solver.diagonalize(h);
-        const auto& eps = solver.eigenvalues();
-        solver.backtransform(2);
-        const auto& c = solver.coefficients();
+        auto c = h;
+        const auto* storage = c.data();
+        solver.diagonalize(c, eps);
+        solver.backtransform(c, 2);
         EXPECT_EQ(storage, c.data());
         for (int k = 0; k < 2; ++k) {
             double norm[2] = {};
@@ -36,8 +36,8 @@ TEST(IpeaOrbitals, BacktransformRecoversOccupiedGeneralizedEigenpairs) {
     }
 }
 
-TEST(IpeaOrbitals, FactorRejectsIndefiniteOverlap) {
+TEST(FactoredOrbitals, FactorRejectsIndefiniteOverlap) {
     RealMatrix s = {{1., 2.}, {2., 1.}};
-    IpeaOrbitals solver(2);
+    FactoredOrbitals solver(2);
     EXPECT_THROW(solver.factor(s), std::runtime_error);
 }
