@@ -111,10 +111,24 @@ def main():
     )
     gradient = -forces / (deck["hartree_eV"] * deck["bohr_per_A"])
     np.testing.assert_allclose(gradient, want, rtol=0, atol=1e-5)
+    analytic = HERE.parents[1] / "scf/embedding/pyscf_point_charge.jsonl"
+    pin = json.loads(analytic.read_text().splitlines()[0])
+    assert pin["case"] == "axial" and pin["converged"]
+    energy_error = abs(energy / deck["hartree_eV"] - pin["energy_ha"])
+    assert energy_error <= 1e-8
+    error = -gradient - np.asarray(pin["forces_ha_bohr"])
+    assert np.max(abs(error)) <= 1e-5
+    assert (
+        np.linalg.norm(error.sum(axis=0)) * deck["hartree_eV"] * deck["bohr_per_A"]
+        <= 1e-9
+    )
     print(
         json.dumps(
             {
                 "case": "water",
+                "analytic_pyscf": pin["pyscf"],
+                "energy_error_ha": energy_error,
+                "analytic_force_error_au": np.max(abs(error)),
                 "pyscf": "2.14.0",
                 "max_abs_au": np.max(abs(gradient - want)),
                 "energy": energy,

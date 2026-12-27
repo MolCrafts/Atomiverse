@@ -82,3 +82,16 @@ def test_evaluate_requires_engine():
     term = av.QmmmElectrostatic([], 5, 3)
     with pytest.raises(RuntimeError, match="set_engine"):
         av.Evaluate(units="metal").set_evaluator(term).run(helium_pair())
+
+
+def test_evaluate_drops_site_after_cutoff_crossing():
+    term = av.QmmmElectrostatic([], 5, 2)
+    term.set_engine(av.NuclearSiteEngine())
+    frame = helium_pair()
+    driver = av.Evaluate(units="metal").set_evaluator(term)
+    driver.run(frame)
+    assert term.last_qm_energy() > 0
+    frame["atoms"].insert("x", np.array([0.0, 2.01]))
+    driver.run(frame)
+    assert frame.meta["energy"] == term.last_qm_energy() == 0
+    np.testing.assert_array_equal(frame["atoms"]["fx"], [0, 0])

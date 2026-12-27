@@ -36,3 +36,8 @@ TEST(NuclearSiteEngine, EvaluateRejectsCoincidentSite) {
     EXPECT_THROW(engine.evaluate({ctx, f, 0, 0, false, false}),
                  std::invalid_argument);
 }
+
+TEST(NuclearSiteEngine, SetSiteSelfEnergyRejectsSitePairs) {
+    cpu::NuclearSiteEngine engine;
+    EXPECT_THROW(engine.set_site_self_energy(true), std::invalid_argument);
+}

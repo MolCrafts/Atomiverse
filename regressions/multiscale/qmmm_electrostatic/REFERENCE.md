@@ -64,3 +64,17 @@ site reaction locally and stores the opposite contributions in a private
 array of nuclear forces. Summing these arrays recovers the gradient of
 the same interaction group. For M selected sites, N capped nuclei and T
 workers this takes O(MN + TN) work and O(M + TN) storage after selection.
+
+The same water run must also match the axial PySCF 2.15.1
+[analytic capture](../../scf/embedding/pyscf_point_charge.jsonl) within
+1e-8 Hartree in energy and 1e-5 Hartree/Bohr per force component, with
+a net force difference at most 1e-9 eV/Å.
+
+For the bare cross term, run the comparison below with OpenMM installed.
+It checks the 128 nuclei and 50,525 sites against OpenMM Reference before
+alternating five coordinate updates and energy/force reads with OpenMM CPU.
+Both programs reuse their evaluator and neither solves an SCF problem.
+
+```sh
+OMP_NUM_THREADS=8 python benchmarks/compare/qmmm-electrostatic-openmm/compare.py
+```
