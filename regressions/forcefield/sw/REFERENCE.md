@@ -90,3 +90,23 @@ negative leg sum for the center. Six image moments and energy reduce
 through block partials. For bounded image multiplicity the work is
 linear in candidate pairs plus the sum of squared coordination counts,
 with linear storage in centers and accepted legs.
+
+## Python replay and bulk comparison
+
+From the repository root with the double-precision Python extension and
+matching molpy installed, run `python regressions/forcefield/sw/sw.py`.
+The client uses the same deck and tolerances as the C++ comparison. It
+permutes all atom columns together, checks the returned tags and compares
+both calls on the same frame to each of the 22 pins. It also checks all
+11 angular differences on each pass. Each JSON line gives the case, mode,
+pass index (`repeat`), LAMMPS version and values in the order above.
+
+With LAMMPS 20250722 also importable, run
+`OMP_NUM_THREADS=1 python -m benchmarks.compare.sw-lammps.compare`.
+The standalone comparison uses displaced periodic Si (48,668 atoms at
+0.055 atoms/Å³) and zinc blende GaN (46,656 atoms). Each mode rebuilds
+neighbours with a 0.3 Å skin on every single point. One warmup precedes
+five alternating measurements. Setup and observable checks are outside
+the timed calls. For identical parameters the bulk comparison sets the
+Si equilibrium cosine to −1/3 in a temporary copy of Si.sw. The archived
+pins and their replay use the original rounded parameter.

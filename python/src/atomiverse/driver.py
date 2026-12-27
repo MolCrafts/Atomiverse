@@ -147,7 +147,12 @@ class Evaluate:
         return self
 
     def set_neighbor(self, component: object):
-        """Install the neighbor list. Coulomb and Lennard-Jones read it."""
+        """Install the neighbor list for short-range interactions.
+
+        For StillingerWeber, use the table's neighbor_cutoff in angstrom
+        and specify the skin separately. Evaluate keeps input row order
+        so that forces stay aligned with species and topology.
+        """
         self._cpp.set_neighbor(component)
         self._built = False
         return self

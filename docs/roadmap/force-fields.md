@@ -127,7 +127,7 @@ stack, which reduces the total only.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | EAM | ✓ | ○ | MPI; ghost-of-ghost halo |
-| Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See `regressions/forcefield/sw/REFERENCE.md`. |
+| Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See `regressions/forcefield/sw/REFERENCE.md`. CPU Python Evaluate supports both tables and angular settings. |
 | Tersoff / MEAM / ReaxFF / AIREBO | ○ | ○ | |
 
 ## 5. Coarse-grained / ML
