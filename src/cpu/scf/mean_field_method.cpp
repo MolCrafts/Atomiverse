@@ -1215,7 +1215,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             init_guess == InitGuess::MINAO && !valid_guess_alpha;
         int missing_z = 0;
         const bool want_minao =
-            request_minao && minao_supported(ints, &missing_z);
+            request_minao
+            && minao_supported(ints, &missing_z, restricted && !is_hf);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);
@@ -1433,7 +1434,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         // SCF converged, or ε would carry the fit error as an artifact.
         deshift.prepare(ints, is_hf, grid_level, n_radial, n_angular,
                         fixed_grid, ri, aux_basis, coulomb, cfmm_order,
-                        cfmm_threshold, max_memory_mb, mpi);
+                        cfmm_threshold, max_memory_mb, mpi, restricted);
         internal::FockResult fock = deshift.step(
             ints, restricted, is_hf, xc_type_, hybrid_alpha_override, P_alpha_,
             P_beta_, xc_functional_.get());
@@ -1828,7 +1829,7 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
     internal::HamiltonianBuilder hb;
     hb.prepare(ints, is_hf, grid_level, n_radial, n_angular, fixed_grid, ri,
                aux_basis, coulomb, cfmm_order, cfmm_threshold, max_memory_mb,
-               mpi);
+               mpi, restricted);
     const internal::FockResult fock =
         hb.step(ints, restricted, is_hf, xc_type_, hybrid_alpha_override, P_a,
                 P_b, xc_functional_.get());

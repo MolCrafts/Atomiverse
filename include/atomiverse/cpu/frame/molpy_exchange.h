@@ -20,6 +20,9 @@
 /// @see molpy_cxx/bridge.h (molpy molcxx) for the molpy CXX FFI bridge
 #pragma once
 
+#include <span>
+#include <string_view>
+
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/molpy.hpp"
 
@@ -53,10 +56,13 @@ namespace cpu {
 /// `Element::fill_atomic_numbers`.
 ///
 /// @param src molpy.Frame to read (introspected by block/column name).
+/// @param elsewhere Further blocks that the caller reads itself; any other
+///                  unknown block is refused.
 /// @return Newly constructed cpu::Frame with all available fields filled.
 /// @throws std::runtime_error if a required field is missing, or a column
 /// has another dtype than this boundary reads (named by molpy).
-Frame from_molpy(const molrs::FrameRef& src);
+Frame from_molpy(const molrs::FrameRef& src,
+                 std::span<const std::string_view> elsewhere = {});
 
 /// Unit-aware import: requires source units and prepares a private copy in
 /// target_profile. Export to the original Frame restores its original units.
@@ -65,7 +71,8 @@ Frame from_molpy(const molrs::FrameRef& src, std::string_view target_profile);
 /// Transitional run boundary: annotated inputs convert automatically;
 /// unannotated legacy inputs retain their old run-relative interpretation.
 Frame from_molpy_for_run(const molrs::FrameRef& src,
-                         std::string_view target_profile);
+                         std::string_view target_profile,
+                         std::span<const std::string_view> elsewhere = {});
 
 /// @brief Export a cpu::Frame into an existing molpy.Frame.
 ///

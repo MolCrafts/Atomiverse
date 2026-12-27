@@ -81,6 +81,9 @@ void bind_fem(nb::module_& m);
 #ifdef ATV_HAS_GPW
 void bind_gpw(nb::module_& m);
 #endif
+#if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
+void bind_continuum(nb::module_& m);
+#endif
 #ifdef ATV_HAS_PW
 void bind_pw(nb::module_& m);
 #endif
@@ -266,6 +269,12 @@ NB_MODULE(_atomiverse, m) {
             nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
 #ifdef ATV_HAS_POTENTIALS
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::StillingerWeber& method) {
+                self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
         .def(
             "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::GbObc1& method) {
@@ -539,6 +548,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_GPW
     bind_gpw(m);
+#endif
+#if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
+    bind_continuum(m);
 #endif
 #ifdef ATV_HAS_PW
     bind_pw(m);
