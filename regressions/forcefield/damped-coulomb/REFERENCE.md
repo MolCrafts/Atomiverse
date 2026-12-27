@@ -55,8 +55,12 @@ therefore need their own comparison.
 ## Public replay
 
 For the Python replay, install the FP64 extension with POTENTIALS,
-NEIGHBOR and EVALUATE and its matching molpy. Enable MD for the zero-step
-runs and CUDA for the device runs. From the repository root run
+NEIGHBOR and EVALUATE and its matching molpy. The CPU zero-step MD replay
+requires `ATV_BUILD_MD=ON`. Both CUDA replays require `ATV_BUILD_CUDA=ON`
+and `ATV_BUILD_MD=ON`, including `--device cuda` alone. That command uses
+Evaluate, whose CUDA neighbor and damped Coulomb setters are built with MD.
+
+From the repository root run
 
 ```sh
 export ATV_LOG_LEVEL=warn

@@ -436,6 +436,10 @@ the potential and force toward zero at the cutoff. Wolf shifts the
 energy and force independently. Both include self energy for every charge,
 even an isolated one. Neither takes a reciprocal solver.
 
+To use `device="cuda"` in either example below, build the Python extension
+with `ATV_BUILD_CUDA=ON` and `ATV_BUILD_MD=ON`. The CUDA `Evaluate` and
+`MD` drivers share the neighbor and damped Coulomb bindings.
+
 ```python
 import atomiverse as av
 import molpy
