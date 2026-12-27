@@ -120,7 +120,7 @@ stack, which reduces the total only.
 | Mie (mie/cut) | ✓ | ✓ | Local MD and Evaluate with scalar and mixed typed Mie coefficients, pair cutoffs and optional shifts. [evidence](../../regressions/forcefield/mie-cut) |
 | Wolf Coulomb | ✓ | ✓ | C++ `PairCoulWolf` with independent energy and force shifts, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/REFERENCE.md) CPU Python supports local Evaluate, MD and Minimize. CUDA Python supports local Evaluate and MD. Both drivers match the LAMMPS pins on both backends. |
 | Reaction-field | ○ | ○ | |
-| LJ-PME | ✓ | ✓ | C++ `PairLJPME`, single rank or single GPU, fixed mesh and atom set. FP64 CUDA matched CPU within 1e-9 relative (1e-12 absolute at zero). Evaluate and deforming orthorhombic MD matched LAMMPS 20250722 dispersion PPPM for energy, forces and six virials. Full and split pins with geometric, arithmetic and explicit mixing in `regressions/longrange/lj-pme`. Python CPU PairLJPME in Evaluate and local MD replays all 15 LAMMPS 20250722 records and the deforming cell. |
+| LJ-PME | ✓ | ✓ | C++ `PairLJPME`, single rank or single GPU, fixed mesh and atom set. FP64 CUDA matched CPU within 1e-9 relative (1e-12 absolute at zero). Evaluate and deforming orthorhombic MD matched LAMMPS 20250722 dispersion PPPM for energy, forces and six virials. Full and split pins with geometric, arithmetic and explicit mixing in `regressions/longrange/lj-pme`. Python CPU PairLJPME in Evaluate and local MD replays all 15 LAMMPS 20250722 records and the deforming cell. The paired Python replay also verifies CUDA on all 15 records and the same MD trajectory, including box lengths and tag-ordered coordinates. |
 
 ## 3. Polarizable
 

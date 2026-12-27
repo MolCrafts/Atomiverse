@@ -7,6 +7,10 @@
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
+#if defined(ATV_HAS_KSPACE) && defined(ATV_HAS_NEIGHBOR)
+#include "atomiverse/cuda/longrange/lj_pme.cuh"
+#include "lj_pme_params.h"
+#endif
 #if defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER)
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 #endif
@@ -271,6 +275,20 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls) {
     bind_cuda_evaluator<Handle, cuda::semiempirical::PM3>(cls);
 #endif
 }
+#if defined(ATV_HAS_KSPACE) && defined(ATV_HAS_NEIGHBOR)
+template <class Handle>
+void bind_cuda_lj_pme(nb::class_<Handle>& cls) {
+    cls.def(
+        "set_evaluator",
+        [](Handle& self, const ATV::python::LJPMEParams& p) {
+            self.require_configurable();
+            self.driver.set_evaluator(cuda::PairLJPME{p.rows, p.cutoff, p.alpha,
+                                                      p.mesh, p.order, p.mix,
+                                                      p.part, p.special});
+        },
+        nb::arg("evaluator"));
+}
+#endif
 #if defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER)
 template <class Handle>
 void bind_cuda_lj_cut(nb::class_<Handle>& cls) {
@@ -876,6 +894,9 @@ void bind_cuda(nb::module_& m) {
     bind_cuda_evaluators(eval);
 #ifdef ATV_HAS_NEIGHBOR
     bind_cuda_neighbor(eval);
+#ifdef ATV_HAS_KSPACE
+    bind_cuda_lj_pme(eval);
+#endif
 #endif
 #ifdef ATV_HAS_POTENTIALS
     nb::class_<cuda::Ewald2D>(
@@ -1259,6 +1280,9 @@ void bind_cuda(nb::module_& m) {
             "One continuous run.");
     bind_cuda_classical(md);
     bind_cuda_neighbor(md);
+#ifdef ATV_HAS_KSPACE
+    bind_cuda_lj_pme(md);
+#endif
 #ifdef ATV_HAS_POTENTIALS
     bind_cuda_evaluator<CudaMdHandle, cuda::Ewald2D, RequiredColumns::Charge>(
         md);

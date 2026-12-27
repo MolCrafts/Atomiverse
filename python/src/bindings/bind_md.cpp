@@ -235,6 +235,17 @@ struct MdHandle {
         unmirrored_.push_back("respa");
     }
 
+    void set_thermo(int every, std::vector<std::string> keywords) {
+        if (keywords.empty()) {
+            set_categorical("set_thermo", cpu::task::ThermoParams{every},
+                            cpu::Thermo{every});
+            return;
+        }
+        require_configurable_("set_thermo");
+        driver.set_thermo(every, std::move(keywords));
+        unmirrored_.push_back("custom thermo");
+    }
+
     void set_deform(const std::string& mode, double rate, double dt, int axis) {
         require_configurable_("set_deform");
         ATV::python::register_deform<cpu::md::Deform>(driver, mode, rate, dt,
@@ -2180,14 +2191,9 @@ void bind_md(nb::module_& m) {
                                    cpu::md::NeighborList<>{p.cutoff, p.skin});
           },
           nb::arg("comp"), "LAMMPS-style set_neighbor.")
-        .def(
-            "set_thermo",
-            [](MdHandle& self, int every) {
-                self.set_categorical("set_thermo",
-                                     cpu::task::ThermoParams{every},
-                                     cpu::Thermo{every});
-            },
-            nb::arg("every"), "LAMMPS-style set_thermo(N) print cadence.")
+        .def("set_thermo", &MdHandle::set_thermo, nb::arg("every"),
+             nb::arg("keywords") = std::vector<std::string>{},
+             "LAMMPS-style set_thermo(N) print cadence.")
         .def(
             "set_record",
             [](MdHandle& self, const cpu::task::ThermoParams& p) {

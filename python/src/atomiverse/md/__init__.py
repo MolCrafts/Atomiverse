@@ -722,6 +722,10 @@ class MD:
     def set_thermo(self, every: int, *, keywords: list[str] | None = None) -> MD:
         """Set thermo print cadence (``Driver::set_thermo(N)``).
 
+        Local runs can select thermo columns with ``keywords``. Request
+        ``["pe", "press"]`` for energy and virial evaluation. Omit the list
+        or pass an empty list for the default output and MPI support.
+
         Both backends: CPU ``cpu::md::MD::set_thermo``, CUDA
         ``cuda::md::MD::set_thermo`` (lines printed by a worker thread from
         the driver's shared capture buffer, never a stepping-thread sync).
@@ -733,17 +737,8 @@ class MD:
         ``run(frame, 1000)`` at ``every=100`` prints steps 0, 100, …, 1000.
         ``every=0`` prints the first and last step of each run only
         (LAMMPS ``thermo 0``).
-
-        On CUDA use ``keywords=["step", "pe", "press"]`` to request the
-        pressure virial on printed steps. Omit keywords or pass an empty
-        list for the default columns on either device.
         """
-        if keywords:
-            if self.device != "cuda":
-                raise ValueError("custom thermo keywords require local CUDA MD")
-            self._cpp.set_thermo(int(every), keywords)
-        else:
-            self._cpp.set_thermo(int(every))
+        self._cpp.set_thermo(int(every), [] if keywords is None else keywords)
         self._built = False
         return self
 
