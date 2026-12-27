@@ -115,9 +115,9 @@ TEST(HamiltonianBuilder, StepBuildsHartreeFockFromLiteralJK) {
     for (double mb : {4000.0, 0.0}) {
         auto rhf = prepared(true, mb);
         auto uhf = prepared(true, mb);
-        for (int it = 0; it < 2; ++it) {
+        for (int it = -1; it < 2; ++it) {
             const RealMatrix Pa = spin_density(n, 0.1 * it);
-            const RealMatrix Pb = spin_density(n, 0.5 + 0.1 * it);
+            const RealMatrix Pb = it < 0 ? Pa : spin_density(n, 0.5 + 0.1 * it);
             const RealMatrix Pt = Pa + Pb;
             RealMatrix J, K, Ja, Ka, Jb, Kb;
             literal_jk(fx.eri, Pt, J, K);

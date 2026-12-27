@@ -37,6 +37,19 @@ bool try_contract_screened_symmetric_cache(
             if (active_rows[row])
                 active_pairs.push_back({a, b, row});
 
+    // Consecutive active partners of c give unit-stride reads of both
+    // the packed ERIs and the two density columns.
+    struct Run {
+        int c, first, last;
+        std::size_t base;
+    };
+    std::vector<Run> runs;
+    for (const auto& [c, d, cd] : active_pairs) {
+        if (runs.empty() || runs.back().c != c || runs.back().last != d)
+            runs.push_back({c, d, d, cd - d});
+        ++runs.back().last;
+    }
+
     const auto nn = static_cast<std::size_t>(n) * n;
     const auto np = static_cast<std::size_t>(n) * (n + 1) / 2;
     // Fold both orientations even when the Coulomb density is nonsymmetric.
@@ -72,27 +85,42 @@ bool try_contract_screened_symmetric_cache(
             const double* const row = eri.data() + ab * (ab + 1) / 2;
             const double p_ab = p[ab];
             double j_ab = 0.0;
-            for (std::int64_t t = 0; t < i; ++t) {
-                const auto& inner = active_pairs[t];
-                const auto cd = inner.row;
-                const double v = row[cd];
-                if (v == 0.0)
-                    continue;
-                j_ab += v * p[cd];
-                j[cd] += v * p_ab;
-                // Accumulate one pair ordering into columns a and b.
-                // The other ordering contributes its transpose because
-                // pk is symmetric. Fold once per thread after the walk.
-                const int c = inner.a, d = inner.b;
-                const double w = v * sk[0];
-                k[c + a * n] += w * pk[d + b * n];
-                if (a != b)
-                    k[c + b * n] += w * pk[d + a * n];
-                if (c != d) {
-                    k[d + a * n] += w * pk[c + b * n];
-                    if (a != b)
-                        k[d + b * n] += w * pk[c + a * n];
+            double* const ka = k + a * n;
+            double* const kb = k + b * n;
+            const double* const pa = pk + a * n;
+            const double* const pb = pk + b * n;
+            for (const auto& [c, first, last, base] : runs) {
+                if (base + first >= ab)
+                    break;
+                const int stop = c == a ? std::min(last, b) : last;
+                double ac = 0., bc = 0.;
+                // Accumulate one pair ordering. The transpose is folded
+                // once per thread below. A diagonal cd has only one ordering.
+                for (int d = first; d < std::min(stop, c); ++d) {
+                    const auto cd = base + d;
+                    const double v = row[cd];
+                    j_ab += v * p[cd];
+                    j[cd] += v * p_ab;
+                    const double w = v * sk[0];
+                    ac += w * pb[d];
+                    ka[d] += w * pb[c];
+                    if (a != b) {
+                        bc += w * pa[d];
+                        kb[d] += w * pa[c];
+                    }
                 }
+                if (stop > c) {
+                    const auto cd = base + c;
+                    const double v = row[cd];
+                    j_ab += v * p[cd];
+                    j[cd] += v * p_ab;
+                    ac += v * sk[0] * pb[c];
+                    if (a != b)
+                        bc += v * sk[0] * pa[c];
+                }
+                ka[c] += ac;
+                if (a != b)
+                    kb[c] += bc;
             }
             const double diagonal = row[ab];
             if (diagonal != 0.0)

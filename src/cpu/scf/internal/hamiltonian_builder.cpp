@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/scf/internal/hamiltonian_builder.h"
 
+#include <algorithm>
 #include <optional>
 #include <stdexcept>
 
@@ -182,6 +183,11 @@ FockResult HamiltonianBuilder::step(
     // E_K = -1/2 Tr[P_total K_s]. Unrestricted: K_s = alpha K[P_sigma].
     RealMatrix J, K_alpha, K_beta;
     std::vector<JKRequest> requests;
+    // Equal spin densities have identical exchange. Keep the original
+    // alpha channel so its incremental history remains usable after a split.
+    const bool shared_exchange =
+        !mpi_ && !restricted && exact_k && P_alpha.shape() == P_beta.shape()
+        && std::equal(P_alpha.begin(), P_alpha.end(), P_beta.begin());
     if (restricted) {
         if (exact_j || exact_k)
             requests.push_back({&P_total, exact_j ? &J : nullptr,
@@ -192,11 +198,15 @@ FockResult HamiltonianBuilder::step(
             requests.push_back({&P_total, &J, nullptr, 1.0, 0});
         if (exact_k) {
             requests.push_back({&P_alpha, nullptr, &K_alpha, alpha_hf, 1});
-            requests.push_back({&P_beta, nullptr, &K_beta, alpha_hf, 2});
+            if (!shared_exchange)
+                requests.push_back({&P_beta, nullptr, &K_beta, alpha_hf, 2});
         }
     }
     if (!requests.empty())
         exact_engine_(integrals, 0.0).step(requests);
+
+    if (shared_exchange)
+        K_beta = K_alpha;
 
     // ── Fitted / multipole replacements (engine space, bridged back).
     if (ri_ != RI::None || coulomb_ == Coulomb::CFMM || (want_k && !exact_k)) {
