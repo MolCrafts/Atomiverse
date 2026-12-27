@@ -2,6 +2,7 @@
 /// @brief Periodic image tiles for CP2K calculate_dispersion_d2_pairpot.
 #include "atomiverse/cuda/gpw/internal/periodic_d2.cuh"
 
+#include "atomiverse/cpu/gpw/internal/periodic_d2.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d2.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
@@ -113,8 +114,10 @@ __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
                     continue;
                 const Site right = sites[j];
                 const auto q = right.position;
-                const double d[] = {(q.x - r.x) + t.x, (q.y - r.y) + t.y,
-                                    (q.z - r.z) + t.z};
+                const double d[] = {
+                    ((q.x - r.x) + t.x) * units::kAngstromInBohr,
+                    ((q.y - r.y) + t.y) * units::kAngstromInBohr,
+                    ((q.z - r.z) + t.z) * units::kAngstromInBohr};
                 const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
                 if (r2 <= 1e-6 || r2 > cutoff2)
                     continue;
@@ -197,22 +200,14 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model,
     if (!n || !model.scale || model.cutoff_bohr <= 0.001)
         return;
 
-    const cpu::pw::internal::DispersionGeometry geometry(frame,
-                                                         model.cutoff_bohr, 0);
-    const auto lengths =
-        frame.box.to_cartesian({1, 1, 1}) * units::kAngstromInBohr;
-    const double extent =
-        std::max({lengths[0], lengths[1], lengths[2], model.cutoff_bohr});
-    // Bound the histogram even in a dilute cell. Pad the inclusive cutoff
-    // against rounding when the shifted center falls on a bin face.
-    const double width =
-        std::max(model.cutoff_bohr
-                     + 16 * std::numeric_limits<double>::epsilon() * extent,
-                 extent / std::cbrt(8.0 * n));
+    const cpu::gpw::internal::D2Geometry geometry(
+        frame, model.cutoff_bohr, std::numeric_limits<double>::epsilon());
+    const auto& lengths = geometry.lengths;
+    const double width = geometry.width;
     Grid grid{int(lengths[0] / width) + 1, int(lengths[1] / width) + 1,
               int(lengths[2] / width) + 1, width};
     const long bins = long(grid.nx) * grid.ny * grid.nz;
-    const size_t shifts = geometry.shifts.size() / 2 + 1;
+    const size_t shifts = geometry.shifts.size();
     const int tiles = 1 + (n - 1) / bins / threads;
     if (bins >= std::numeric_limits<int>::max()
         || shifts > size_t(std::numeric_limits<int>::max()) / n / tiles)
@@ -246,7 +241,7 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model,
         s.sites.host[i] = {{r[0], r[1], r[2]}, table.species[i]};
     }
     std::transform(
-        geometry.shifts.end() - shifts, geometry.shifts.end(), s.shifts.host,
+        geometry.shifts.begin(), geometry.shifts.end(), s.shifts.host,
         [](const auto& t) { return make_double3(t[0], t[1], t[2]); });
     std::copy(table.pairs.begin(), table.pairs.end(), s.pairs.host);
     s.sites.upload(n, stream);

@@ -1,6 +1,7 @@
 /// @file tests/cpu/gpw/internal/test_periodic_d2.cpp
 #include "atomiverse/cpu/gpw/internal/periodic_d2.h"
 #include "atomiverse/cpu/planewave/internal/periodic_d2.h"
+#include "d2_helpers.h"
 #include <gtest/gtest.h>
 
 using namespace ATV;
@@ -48,4 +49,10 @@ TEST(PeriodicD2, PeriodicD2GpwExcludesNearCoincidencesAndZeroScale) {
     EXPECT_EQ(periodic_d2(frame, {1, 6, {}}).energy_ha, 0);
     frame.span(kAtom_x)[1] = 1;
     EXPECT_EQ(periodic_d2(frame, {0, 6, {}}).energy_ha, 0);
+}
+
+TEST(PeriodicD2, PeriodicD2IncludesTranslatedCutoffPairsOnlyThroughBoundary) {
+    atv_test::check_d2_cutoff([](const auto& frame, const auto& model) {
+        return periodic_d2(frame, model).energy_ha;
+    });
 }

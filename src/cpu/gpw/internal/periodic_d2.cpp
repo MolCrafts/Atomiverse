@@ -10,18 +10,47 @@
 
 namespace ATV::cpu::gpw::internal {
 
-D2Images::D2Images(const Frame& frame, double cutoff)
-    : geometry(frame, cutoff, 0) {
-    const int n = frame.nlocal();
-    const auto& positions = geometry.positions;
-    const auto& shifts = geometry.shifts;
-    const double cutoff2 = cutoff * cutoff;
-    const Vec3 lengths =
-        frame.box.to_cartesian({1, 1, 1}) * units::kAngstromInBohr;
+D2Geometry::D2Geometry(const Frame& frame, double cutoff_bohr, double epsilon)
+    : lengths(frame.box.to_cartesian({1, 1, 1})), positions(frame.nlocal()) {
+    // Fractional round trips and converting endpoints separately can move
+    // an exact cutoff pair outside the sphere. Convert only displacements.
+    for (int i = 0; i < frame.nlocal(); ++i) {
+        auto& r = positions[i];
+        r = {frame.span(kAtom_x)[i], frame.span(kAtom_y)[i],
+             frame.span(kAtom_z)[i]};
+        frame.box.wrap_into(r[0], r[1], r[2], nullptr);
+    }
+    const double cutoff = cutoff_bohr * units::kBohrInAngstrom;
+    const double extent =
+        std::max({lengths[0], lengths[1], lengths[2], cutoff});
+    // Pad only the candidate search and bound the bin count in dilute cells.
+    width = std::max(cutoff + 16 * epsilon * extent,
+                     extent / std::cbrt(8.0 * frame.nlocal()));
 
+    int bound[3], count = 1;
+    for (int a = 0; a < 3; ++a) {
+        const double m = std::ceil(cutoff / lengths[a]);
+        if (!(m > 0
+              && (2 * m + 1) * count < std::numeric_limits<int>::max() / 2))
+            throw std::length_error("GPW D2: image bounds exceeded");
+        bound[a] = int(m);
+        count *= 2 * bound[a] + 1;
+    }
+    shifts.reserve(count / 2 + 1);
+    for (int x = 0; x <= bound[0]; ++x)
+        for (int y = x ? -bound[1] : 0; y <= bound[1]; ++y)
+            for (int z = x || y ? -bound[2] : 0; z <= bound[2]; ++z)
+                shifts.push_back(
+                    {x * lengths[0], y * lengths[1], z * lengths[2]});
+}
+
+D2Images::D2Images(const Frame& frame, double cutoff)
+    : geometry(frame, cutoff, std::numeric_limits<StorageReal>::epsilon()) {
+    const int n = frame.nlocal();
+    const auto& [lengths, positions, shifts, reach] = geometry;
     // Central rows precede ghosts. Negative translations are obtained
     // by reversing the endpoints of a positive translation.
-    for (int s = int(shifts.size() / 2); s < int(shifts.size()); ++s) {
+    for (int s = 0; s < int(shifts.size()); ++s) {
         for (int j = 0; j < n; ++j) {
             const auto p = positions[j] + shifts[s];
             double gap2 = 0;
@@ -29,7 +58,7 @@ D2Images::D2Images(const Frame& frame, double cutoff)
                 const double gap = p[a] - std::clamp(p[a], 0., lengths[a]);
                 gap2 += gap * gap;
             }
-            if (gap2 <= cutoff2)
+            if (gap2 <= reach * reach)
                 rows.push_back({j, s});
         }
     }
@@ -49,13 +78,6 @@ D2Images::D2Images(const Frame& frame, double cutoff)
         y[k] = p[1];
         z[k] = p[2];
     }
-    // CellList uses a strict cutoff. Pad the search for storage rounding
-    // and bound the bin count in dilute cells with very short cutoffs.
-    const double extent =
-        std::max({lengths[0], lengths[1], lengths[2], cutoff});
-    const double reach = std::max(
-        cutoff + 16 * std::numeric_limits<StorageReal>::epsilon() * extent,
-        extent / std::cbrt(8.0 * n));
     md::CellList cells(reach, 0);
     cells.init(images, reach);
     cells.build(images);
@@ -96,7 +118,8 @@ pw::internal::DispersionTerm periodic_d2(const Frame& frame,
             const auto [j, s] = rows[index];
             if (i == j && representative[tables.species[i]] != i)
                 continue;
-            const auto d = (positions[j] - positions[i]) + shifts[s];
+            const auto d = ((positions[j] - positions[i]) + shifts[s])
+                           * units::kAngstromInBohr;
             const double r2 = d.norm_squared();
             if (r2 <= 1e-6 || r2 > cutoff2)
                 continue;

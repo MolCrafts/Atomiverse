@@ -1,4 +1,5 @@
 /// @file tests/cuda/gpw/internal/test_periodic_d2.cu
+#include "../../../cpu/gpw/internal/d2_helpers.h"
 #include "atomiverse/cpu/gpw/internal/periodic_d2.h"
 #include "atomiverse/cuda/gpw/internal/periodic_d2.cuh"
 #include <gtest/gtest.h>
@@ -55,4 +56,10 @@ TEST(PeriodicD2, RetrieveRejectsNonfinitePairAmongFiniteTiles) {
     const pw::D2 model{1, 14, {{1, {5, 1.9}}, {8, {1e200, 2.5}}}};
     PeriodicD2 term(frame, model, nullptr);
     EXPECT_THROW(term.retrieve(), std::runtime_error);
+}
+
+TEST(PeriodicD2, RetrieveIncludesTranslatedCutoffPairsOnlyThroughBoundary) {
+    atv_test::check_d2_cutoff([](const auto& frame, const auto& model) {
+        return PeriodicD2(frame, model, nullptr).retrieve().energy_ha;
+    });
 }

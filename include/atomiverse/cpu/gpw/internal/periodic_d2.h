@@ -7,6 +7,14 @@
 
 namespace ATV::cpu::gpw::internal {
 
+/// @brief Orthorhombic GPW search geometry in Å for both backends.
+struct D2Geometry {
+    D2Geometry(const Frame& frame, double cutoff_bohr, double epsilon);
+    Vec3 lengths;
+    std::vector<Vec3> positions, shifts;
+    double width;
+};
+
 /// @brief Explicit image rows for the positive GPW translation half.
 struct D2Images {
     struct Image {
@@ -14,7 +22,7 @@ struct D2Images {
         int shift;
     };
     D2Images(const Frame& frame, double cutoff);
-    pw::internal::DispersionGeometry geometry;
+    D2Geometry geometry;
     std::vector<Image> rows;
     md::PairList list;
 };
