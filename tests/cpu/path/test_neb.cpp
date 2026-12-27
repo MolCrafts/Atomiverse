@@ -47,6 +47,24 @@ TEST_F(NebCoupling, LaunchReflectsHighestInteriorWithoutSpring) {
     EXPECT_DOUBLE_EQ(band.frame(2).span(kAtom_fy)[0], 4.);
 }
 
+TEST_F(NebCoupling, LaunchChoosesFirstTiedMaximum) {
+    band.frame(1).meta.get(kEnergy) = 5;
+    coupling.launch({ctx, initial, slot_of(Phase::couple), 1});
+    EXPECT_EQ(coupling.climbing_image(), 1);
+    EXPECT_DOUBLE_EQ(band.frame(1).span(kAtom_fx)[0], -3.);
+    EXPECT_DOUBLE_EQ(band.frame(2).span(kAtom_fx)[0], -2.);
+}
+
+TEST_F(NebCoupling, LaunchWeightsBentTangentAtExtremum) {
+    // Image 2 has incoming (2,0), outgoing (0,1) and gaps 4 and 2.
+    // The weighted tangent is (1,1) before normalization.
+    band.frame(3).span(kAtom_x)[0] = 3;
+    band.frame(3).span(kAtom_y)[0] = 1;
+    coupling.launch({ctx, initial, slot_of(Phase::couple), 1});
+    EXPECT_NEAR(band.frame(2).span(kAtom_fx)[0], -4., 1e-14);
+    EXPECT_NEAR(band.frame(2).span(kAtom_fy)[0], -3., 1e-14);
+}
+
 TEST(BandLBFGS, LaunchRequiresEveryInteriorNormBelowTolerance) {
     cpu::Frame initial(1);
     cpu::ReplicaSet band(initial, cpu::IdentityReplication({0., 1., 2., 3.}));

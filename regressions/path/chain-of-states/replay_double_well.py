@@ -1,5 +1,6 @@
 """Check the last evaluated band through the public Frame API."""
 
+import argparse
 import json
 import time
 from pathlib import Path
@@ -8,6 +9,10 @@ import molpy
 import numpy as np
 from atomiverse import BondClass2, BondClass2Coeff
 from atomiverse.path import NEB
+
+parser = argparse.ArgumentParser()
+parser.add_argument("--device", default="cpu")
+device = parser.parse_args().device
 
 root = Path(__file__).parent
 deck = json.loads((root / "double_well.json").read_text())
@@ -43,6 +48,7 @@ def replay(case, climb, budget):
         climbing=climb,
         climb_after=0 if projection else deck["climb_after"],
         ftol=deck["ftol"],
+        device=device,
     )
     band.set_evaluator(BondClass2([BondClass2Coeff(*deck["bond"])]))
     t0 = time.perf_counter()
@@ -98,7 +104,11 @@ def replay(case, climb, budget):
     elif budget == 1 or not climb:
         assert ci == -1 and band.converged == (not climb)
         assert max(energy) - energy[0] < pin["barrier"] - 1e-6
+    elif budget == 22:
+        assert steps == budget and not band.converged and peak >= deck["ftol"]
+        assert ci == 2
     else:
+        assert steps == 23 and ci == 2
         assert band.converged and 0 < ci < count - 1 and steps > deck["climb_after"]
         assert peak < deck["ftol"]
         assert abs(energy[ci] - energy[0] - pin["barrier"]) <= 1e-6
@@ -112,3 +122,5 @@ replay("projection", True, 1)
 replay("barrier", True, 1)
 replay("barrier", False, 250)
 replay("barrier", True, 250)
+for budget in (22, 23, 24):
+    replay("barrier", True, budget)
