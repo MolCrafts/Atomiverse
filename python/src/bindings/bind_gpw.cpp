@@ -32,11 +32,13 @@ struct Summary {
     decltype(GpwResult::eps_k_beta) eps_k_beta;
     decltype(GpwResult::f_k) f_k;
     decltype(GpwResult::f_k_beta) f_k_beta;
+    std::vector<std::size_t> fixed_rks_columns;
 
     explicit Summary(const GpwResult& r)
         : e_total(r.e_total), converged(r.converged), iters(r.iters),
           k_frac(r.k_frac), k_weights(r.k_weights), eps_k(r.eps_k),
-          eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta) {}
+          eps_k_beta(r.eps_k_beta), f_k(r.f_k), f_k_beta(r.f_k_beta),
+          fixed_rks_columns(r.fixed_rks_columns()) {}
 };
 
 // A native build infers n_occ only once. Track the species used for that
@@ -151,6 +153,9 @@ void bind_gpw(nb::module_& m) {
         .def_ro("eps_k_beta", &Summary::eps_k_beta)
         .def_ro("f_k", &Summary::f_k)
         .def_ro("f_k_beta", &Summary::f_k_beta)
+        .def_ro("fixed_rks_columns", &Summary::fixed_rks_columns,
+                "Doubly occupied columns per fixed RKS mesh point. Empty for "
+                "Gamma-only, UKS or smeared calculations.")
         .def_ro("iters", &Summary::iters, "SCF iteration count.");
     nb::class_<PeriodicGpw>(
         m, "GpwDft",

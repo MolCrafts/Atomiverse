@@ -16,6 +16,8 @@ import numpy as np
 from benchmarks.framework.comparison import compare_values
 from benchmarks.scf.hf import HARTREE_IN_EV
 
+SIGMA = 0.025  # Ha, Dos default
+SI_WEIGHTS = {"si-weighted": [1, 3], "si-moderate": [2, 3], "si-changed": [3, 1]}
 PINS = Path(__file__).resolve().parents[2] / "regressions/gpw/bands-dos/cp2k.json"
 
 
@@ -41,9 +43,7 @@ def inputs(case, pin):
     points = []
     if len(pin["weight_kfrac"]) == 2:
         # Independent inputs. CP2K supplies the normalized reference only.
-        weights = {"si-weighted": [1, 3], "si-moderate": [2, 3], "si-changed": [3, 1]}[
-            case
-        ]
+        weights = SI_WEIGHTS[case]
         points = [(0, 0, 0), (0.25, 0.25, 0.25)]
     samples = ((3 if na else 4) + int("long" in case)) if "path" in case else 0
     return (
@@ -171,6 +171,8 @@ def parity(case, records, cpu):
     labels = {rows, summary, "ATV_EDGES", "ATV_QUADRATURE"}
     if not path:
         labels.add("ATV_BIN")
+    if case in SI_WEIGHTS:
+        labels.add("ATV_OCCUPIED")
     failures = []
     for key in sorted(labels):
         actual, reference = records.get(key), cpu.get(key)
@@ -187,20 +189,55 @@ def parity(case, records, cpu):
     return failures
 
 
-def gaussian_window(levels, weights, grid, cutoff):
-    """Integrate the spin-degenerate Si spectrum and bound linear interpolation."""
-    sigma = 0.025
-    scale = math.sqrt(2) * sigma
-    integral = math.fsum(
-        weight * (math.erf((cutoff - e) / scale) - math.erf((grid[0] - e) / scale))
+def gaussian_integral(levels, weights, lower, upper):
+    """Spin-paired Gaussian area, subtracting survival functions in the right tail."""
+    scale = math.sqrt(2) * SIGMA
+    return math.fsum(
+        weight
+        * (
+            math.erfc((lower - e) / scale) - math.erfc((upper - e) / scale)
+            if e < lower
+            else math.erfc((e - upper) / scale) - math.erfc((e - lower) / scale)
+        )
         for weight, row in zip(weights, levels, strict=True)
         for e in row
     )
+
+
+def panel_bound(levels, weights, grid, cutoff):
+    """Integrate the linear interpolation error bound over each clipped panel."""
+    stop = np.searchsorted(grid, cutoff)
+    h = np.diff(grid[: stop + 1])
+    q = np.minimum(h, cutoff - grid[: len(h)])
+    z = (grid[: len(h) + 1, None, None] - np.asarray(levels)) / SIGMA
+    curvature = np.abs(z**2 - 1) * np.exp(-0.5 * z**2)
+    maxima = np.maximum(curvature[:-1], curvature[1:])
+    # Interior extrema of |(z²-1) exp(-z²/2)| occur at 0 and ±sqrt(3).
+    for t in (-math.sqrt(3), 0, math.sqrt(3)):
+        inside = (z[:-1] <= t) & (t <= z[1:])
+        np.maximum(
+            maxima, abs(t * t - 1) * math.exp(-0.5 * t * t), out=maxima, where=inside
+        )
+    m = 2 * (maxima.sum(axis=2) @ weights) / (SIGMA**3 * math.sqrt(2 * math.pi))
+    # Allow eight rounding operations per level and bin, scaled by total mass.
+    rounding = (
+        8
+        * np.finfo(float).eps
+        * (np.size(levels) + len(grid))
+        * 2
+        * np.shape(levels)[1]
+    )
+    return math.fsum(m * q**2 * (h / 4 - q / 6)) + rounding
+
+
+def gaussian_window(levels, weights, grid, cutoff):
+    """Integrate the spin-degenerate Si spectrum and bound linear interpolation."""
+    integral = gaussian_integral(levels, weights, grid[0], cutoff)
     # The interpolation error kernel is bounded by h²/8 even on the
     # clipped interval. Bound curvature only up to its right grid point.
     h = np.diff(grid).max()
     right = grid[min(np.searchsorted(grid, cutoff), len(grid) - 1)]
-    z = (right - np.asarray(levels)) / sigma
+    z = (right - np.asarray(levels)) / SIGMA
     slope = -z * np.exp(-0.5 * z**2)
     peak = math.exp(-0.5)
     # Total variation of -z exp(-z²/2) from -infinity, turning at ±1.
@@ -208,7 +245,7 @@ def gaussian_window(levels, weights, grid, cutoff):
         z < -1, slope, np.where(z < 1, 2 * peak - slope, 4 * peak + slope)
     )
     curvature = (
-        2 * np.dot(weights, variation.sum(axis=1)) / (math.sqrt(2 * math.pi) * sigma**2)
+        2 * np.dot(weights, variation.sum(axis=1)) / (math.sqrt(2 * math.pi) * SIGMA**2)
     )
     return integral, h**2 * curvature / 8
 
@@ -230,6 +267,8 @@ def check(case, records, pin):
         shapes["ATV_DOS"] = (1, 6 if uks else 4)
         shapes["ATV_MESH"] = (len(ref), 4 + (18 if na else 52))
         shapes["ATV_BIN"] = (400, 4 if uks else 2)
+    if case in SI_WEIGHTS:
+        shapes["ATV_OCCUPIED"] = (2, 1)
     for label, shape in shapes.items():
         data = np.asarray(records.get(label))
         if (
@@ -315,27 +354,72 @@ def check(case, records, pin):
             occupations, [8, 8] if uks else [18 if na else 16], 1e-6, 0
         )["pass"]
         checks["integral"] = abs(details[0] - occupations.sum()) <= (2 if na else 1.5)
-        if not na and not uks and len(mesh) == 2:
-            # Fixed occupations in the Si RKS decks. Compare the weighted
-            # count independently of the broadened spectrum through the VBM.
-            count = sum(
-                w * sum(row["occupation"])
-                for w, row in zip(mesh[:, 0], ref, strict=True)
+        if case in SI_WEIGHTS:
+            weights = mesh[:, 0]
+            pinned = np.asarray(pin["weight_kfrac"])[:, 0]
+            expected = np.asarray(SI_WEIGHTS[case]) / sum(SI_WEIGHTS[case])
+            checks["quadrature"] &= (
+                np.all(weights > 0)
+                and compare_values(weights, expected, 1e-12, 0)["pass"]
             )
-            checks["weighted_electrons"] = abs(count - 16) <= 1e-12
-            lower = bins[0, 0]
+            checks["k"] &= compare_values(rows[:, 1:4], mesh[:, 1:], 1e-12, 0)["pass"]
+            checks["spin"] &= np.all(rows[:, 0] == 1)
+            columns = np.asarray(records["ATV_OCCUPIED"])[:, 0]
+            filled = np.asarray([row["occupation"] for row in ref])
+            checks["occupations"] = (
+                np.all(columns == 8)
+                and filled.shape == levels.shape
+                and np.array_equal(filled, 2 * (np.arange(count) < columns[:, None]))
+                and np.all(np.diff(levels, axis=1) >= 0)
+            )
+            electrons = 2 * np.dot(weights, columns)
+            band_count = np.dot(pinned, filled.sum(axis=1))
+            checks["weighted_electrons"] = (
+                abs(electrons - 16) <= 1e-12 and abs(band_count - 16) <= 1e-12
+            )
+            grid = bins[:, 0]
+            checks["grid"] &= compare_values(
+                grid,
+                np.linspace(
+                    values.min() - 4 * SIGMA, values.max() + 4 * SIGMA, len(grid)
+                ),
+                1e-12,
+                0,
+            )["pass"]
             upper = records["ATV_EDGES"][0][0]
             checks["vbm"] = abs(upper - values[:, 7].max()) <= 1e-12
-            exact, bound = gaussian_window(values, mesh[:, 0], bins[:, 0], upper)
-            checks["finite_window"] = (
-                lower < upper <= bins[-1, 0] and abs(details[0] - exact) <= bound
+            # Integrate the emitted curve independently of the native clients.
+            clipped = np.minimum(grid, upper)
+            density = np.interp(clipped, grid, bins[:, 1])
+            sampled = np.dot(np.diff(clipped), (density[:-1] + density[1:]) / 2)
+            checks["sampled_integral"] = math.isclose(
+                sampled, details[0], rel_tol=len(grid) * np.finfo(float).eps
             )
+            exact, variation = gaussian_window(values, weights, grid, upper)
+            bound = min(variation, panel_bound(values, weights, grid, upper))
+            residual = details[0] - exact
+            checks["finite_window"] = (
+                grid[0] < upper <= grid[-1] and abs(residual) <= bound
+            )
+
+            # CP2K prints only the lowest bands. Bound missing tails by the
+            # last printed level at each k, independently of the ATV spectrum.
+            edge = levels[:, 7].max()
+            cp_lower = levels.min() - 4 * SIGMA
+            missing = values.shape[1] - count
             diagnostics.update(
                 cp2k_electrons=float(occupations.sum()),
-                weighted_electrons=count,
+                cp2k_band_electrons=band_count,
+                cp2k_to_vbm=gaussian_integral(levels, pinned, -math.inf, edge),
+                cp2k_window=gaussian_integral(levels, pinned, cp_lower, edge),
+                cp2k_tail_bound=missing
+                * gaussian_integral(levels[:, -1:], pinned, -math.inf, edge),
+                weighted_electrons=electrons,
                 integral=details[0],
+                historical_interval_pass=bool(checks["integral"]),
                 analytic=exact,
                 bound=bound,
+                residual=residual,
             )
         if not na:
             checks["mesh_gap"] = gap * HARTREE_IN_EV >= 0.1

@@ -63,6 +63,9 @@ void measure_spectrum(Method& method, ATV::cpu::Frame& frame, int samples,
         }
         std::cout << "ATV_EDGES " << r.e_vbm_ha << ' ' << r.e_cbm_ha << '\n';
         const auto& scf = method.last_result();
+        if (scf.k_weights.size() == 2)
+            for (auto count : scf.fixed_rks_columns())
+                std::cout << "ATV_OCCUPIED " << count << '\n';
         emit("ATV_MESH", scf.k_frac, scf.eps_k, scf.eps_k_beta);
     }
     const auto& mesh = method.last_result();
