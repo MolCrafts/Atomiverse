@@ -45,6 +45,7 @@
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
+#include "atomiverse/cuda/scf/internal/multipoles.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_identity.cuh"
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
 #include "atomiverse/cuda/scf/internal/polar_response.cuh"
@@ -217,6 +218,10 @@ struct RhfLoopState {
     internal::EriPairOrder order;
     std::vector<double> positions_bohr;
     bool analyze = false;
+#ifndef ATV_GPU_HIP
+    bool publish_moments = false;
+    std::optional<internal::Multipoles> moments;
+#endif
     std::shared_ptr<const LowdinOutputs> populations;
     RhfStage fock;
     RhfStage mix;
@@ -244,6 +249,13 @@ RHF::RHF(cpu::scf::BasisSet basis_in, int charge_in, double tol_in,
       loop_(std::make_unique<RhfLoopState>()) {
     wire_stages_();
 }
+
+#ifndef ATV_GPU_HIP
+RHF& RHF::with_multipoles(bool enabled) & {
+    loop_->publish_moments = enabled;
+    return *this;
+}
+#endif
 
 RHF& RHF::with_lowdin(bool enabled) & {
     loop_->analyze = enabled;
@@ -530,6 +542,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (esp)
         esp->prepare(static_cast<cudaStream_t>(ctx.stream),
                      &loop_->slot.cycle->workspace());
+#ifndef ATV_GPU_HIP
+    if (loop_->moments)
+        loop_->moments->prepare(loop_->slot.cycle->workspace(),
+                                static_cast<cudaStream_t>(ctx.stream));
+#endif
     internal::Lowdin analysis;
     if (loop_->analyze)
         analysis.build(static_cast<cudaStream_t>(ctx.stream),
@@ -602,6 +619,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         energy_ha_ =
             esp->solve(&loop_->slot.cycle->workspace(), &frame.scalars->energy);
     } else if (retrieve) {
+#ifndef ATV_GPU_HIP
+        if (loop_->moments)
+            loop_->moments->enqueue(ws, static_cast<cudaStream_t>(ctx.stream));
+#endif
         if (loop_->analyze)
             analysis.enqueue();
         if (nuclear_forces && loop_->embedding)
@@ -754,6 +775,17 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after,
         });
         return;
     }
+#ifndef ATV_GPU_HIP
+    struct ClearMoments {
+        RhfLoopState& state;
+        ~ClearMoments() { state.moments.reset(); }
+    } clear{*loop_};
+    if (loop_->publish_moments && !after && !populations) {
+        if (!point_charges.empty())
+            throw std::invalid_argument("Multipoles require unembedded RHF");
+        loop_->moments.emplace();
+    }
+#endif
     cache_host_types(frame);
     try {
         this->setup_pass(frame);
@@ -762,6 +794,23 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after,
                          /*host_current=*/true, nullptr, false, nullptr,
                          nullptr, nullptr, after, nullptr, populations);
         this->teardown_pass(frame, !populations && compute_force);
+#ifndef ATV_GPU_HIP
+        if (loop_->moments) {
+            const double* packet = loop_->moments->host;
+            auto publish = [&](auto key, auto values, double scale) {
+                for (double& v : values)
+                    v = *packet++ * scale;
+                if (frame.meta.contains(key.key))
+                    frame.meta.set(key, values);
+                else
+                    frame.meta.insert(key, values);
+            };
+            constexpr double a = units::kBohrInAngstrom;
+            publish(kMultipoleOrigin, MetaF64x3{}, a);
+            publish(kDipole, MetaF64x3{}, a);
+            publish(kQuadrupole, MetaF64x6{}, a * a);
+        }
+#endif
     } catch (...) {
         energy_available_ = false;
         try {

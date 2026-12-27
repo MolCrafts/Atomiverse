@@ -110,6 +110,13 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @return This method.
     RHF& with_lowdin(bool enabled = true) &;
 
+#ifndef ATV_GPU_HIP
+    /// @brief Publish nuclear-centred moments in Frame units on mutable standalone runs.
+    /// @param enabled Request origin, dipole and traceless quadrupole.
+    /// @return This RHF method.
+    RHF& with_multipoles(bool enabled = true) &;
+#endif
+
     /// @brief Retain the latest successful standalone Löwdin analysis.
     /// @return Immutable snapshot, valid across reruns and method destruction.
     std::shared_ptr<const LowdinOutputs> result_handle() const;

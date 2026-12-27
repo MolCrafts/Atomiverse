@@ -81,3 +81,27 @@ def test_with_gradient_controls_nested_forces_without_changing_moments():
         else:
             assert np.linalg.norm(frame["atoms"]["fz"]) > 0
     np.testing.assert_allclose(moments[1:], [moments[0]] * 2, atol=1e-12, rtol=0)
+
+
+@pytest.mark.parametrize("basis", ["STO-3G", "6-31G*", "def2-SVP"])
+def test_cuda_run_matches_cpu_moments(basis):
+    from atomiverse import scf
+    from test_scf import _make_frame
+
+    if "CudaRHF" not in scf.__all__:
+        pytest.skip("requires CUDA HF")
+    results = []
+    for cls in (av.RHF, scf.CudaRHF):
+        frame = _make_frame(
+            [8, 1, 1], [16, 1, 1], [(1, 2, 3), (1.4, 2.8, 3.4), (0.1, 2.1, 3.3)]
+        )
+        frame.meta["units_style"] = "metal"
+        method = cls(basis, tol=1e-13, max_iter=200)
+        if cls is av.RHF:
+            method.with_gradient(False)
+            method.conv_tol_dm = 1e-10
+            av.Evaluate(units="metal").set_evaluator(method, multipoles=True).run(frame)
+        else:
+            method.with_multipoles().run(frame)
+        results.append(np.concatenate([frame.meta[key] for key in KEYS]))
+    np.testing.assert_allclose(*results, atol=1e-6, rtol=0)

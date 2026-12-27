@@ -23,6 +23,7 @@
 ::: ATV::cuda::scf::MP2
 ::: ATV::cuda::scf::RHF
 ::: ATV::cuda::scf::RHF::polarizability
+::: ATV::cuda::scf::RHF::with_multipoles
 ::: ATV::cuda::scf::RKS
 ::: ATV::cuda::scf::RKS::energy
 ::: ATV::cuda::scf::RKS::grid_electrons

@@ -160,6 +160,17 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
         nb::arg("max_iter") = 100);
     bind_method(rhf);
+#ifndef ATV_GPU_HIP
+    rhf.def(
+        "with_multipoles",
+        [](CudaHfHandle<RHF>& self, bool enabled) -> CudaHfHandle<RHF>& {
+            self.method.with_multipoles(enabled);
+            return self;
+        },
+        nb::arg("enabled") = true, nb::rv_policy::reference_internal,
+        "Publish nuclear charge centre, dipole and traceless quadrupole in "
+        "Frame units on run().");
+#endif
     bind_npa<ATV::cuda::scf::NPA>(rhf);
 #ifndef ATV_GPU_HIP
     bind_rhf_polarizability<CudaHfHandle<RHF>::require_local>(

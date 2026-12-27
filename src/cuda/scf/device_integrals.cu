@@ -17,6 +17,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/dense_eri.h"
+#include "atomiverse/cuda/scf/internal/multipoles.cuh"
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
 #include "atomiverse/cuda/scf/internal/ts_response.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
@@ -141,56 +142,184 @@ __device__ void os_overlap_1d_device(work_t PA, work_t PB, work_t inv2g,
 
 // One lane owns both symmetric entries and reuses the three 1D
 // overlap tables for all Cartesian moments. Raise the polynomial only.
+template <bool Permanent = false>
 __global__ void position_integrals(double* out, SCFWorkspace ws,
-                                   const int* offsets) {
+                                   const int* offsets,
+                                   const double* density = nullptr) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const int j = blockIdx.y * blockDim.y + threadIdx.y;
-    if (i >= ws.n || j > i)
-        return;
-    const int a = ws.d_ao_shell[i], b = ws.d_ao_shell[j];
-    int l[3], r[3];
-    cart_ang_device(ws.d_shell_L[a], ws.d_ao_cart[i], l);
-    cart_ang_device(ws.d_shell_L[b], ws.d_ao_cart[j], r);
-    const double* A = ws.d_shell_center + 3 * a;
-    const double* B = ws.d_shell_center + 3 * b;
-    double sum[3] = {};
-    const int p_begin = offsets ? offsets[a] : a * ws.n_prim;
-    const int p_end = offsets ? offsets[a + 1] : p_begin + ws.n_prim;
-    const int q_begin = offsets ? offsets[b] : b * ws.n_prim;
-    const int q_end = offsets ? offsets[b + 1] : q_begin + ws.n_prim;
-    for (int p = p_begin; p < p_end; ++p) {
-        for (int q = q_begin; q < q_end; ++q) {
-            const double x = ws.d_shell_alpha[p], y = ws.d_shell_alpha[q];
-            const double g = x + y;
-            double s[3], moment[3];
-            for (int d = 0; d < 3; ++d) {
-                double table[6 * 5]; // raised g against g
-                const double delta = A[d] - B[d];
-                const double base =
-                    sqrt(ATV::units::pi / g) * exp(-x * y / g * delta * delta);
-                os_overlap_1d_device(-y * delta / g, x * delta / g, 0.5 / g,
-                                     base, l[d] + 1, r[d], table);
-                const int index = l[d] * (r[d] + 1) + r[d];
-                s[d] = table[index];
-                moment[d] = table[index + r[d] + 1] + A[d] * s[d];
+    double sum[Permanent ? 9 : 3] = {};
+    if (i < ws.n && j <= i) {
+        const int a = ws.d_ao_shell[i], b = ws.d_ao_shell[j];
+        int l[3], r[3];
+        cart_ang_device(ws.d_shell_L[a], ws.d_ao_cart[i], l);
+        cart_ang_device(ws.d_shell_L[b], ws.d_ao_cart[j], r);
+        const double* A = ws.d_shell_center + 3 * a;
+        const double* B = ws.d_shell_center + 3 * b;
+
+        const int p_begin = offsets ? offsets[a] : a * ws.n_prim;
+        const int p_end =
+            offsets ? (Permanent ? p_begin + ws.d_nprim[a] : offsets[a + 1])
+                    : p_begin + ws.n_prim;
+        const int q_begin = offsets ? offsets[b] : b * ws.n_prim;
+        const int q_end =
+            offsets ? (Permanent ? q_begin + ws.d_nprim[b] : offsets[b + 1])
+                    : q_begin + ws.n_prim;
+        for (int p = p_begin; p < p_end; ++p) {
+            for (int q = q_begin; q < q_end; ++q) {
+                const double x = ws.d_shell_alpha[p], y = ws.d_shell_alpha[q];
+                const double g = x + y;
+                double s[3], moment[3], second[3];
+                for (int d = 0; d < 3; ++d) {
+                    double table[(Permanent ? 7 : 6) * 5]; // raised g against g
+                    const double delta = A[d] - B[d];
+                    const double base = sqrt(ATV::units::pi / g)
+                                        * exp(-x * y / g * delta * delta);
+                    os_overlap_1d_device(-y * delta / g, x * delta / g, 0.5 / g,
+                                         base, l[d] + (Permanent ? 2 : 1), r[d],
+                                         table);
+                    const int index = l[d] * (r[d] + 1) + r[d];
+                    s[d] = table[index];
+                    const double center = A[d] - (Permanent ? out[d] : 0.);
+                    const int stride = r[d] + 1;
+                    moment[d] = table[index + stride] + center * s[d];
+                    if constexpr (Permanent)
+                        second[d] =
+                            table[index + 2 * stride]
+                            + center * (moment[d] + table[index + stride]);
+                }
+                const double c = ws.d_shell_coeff[p] * ws.d_shell_coeff[q];
+                for (int d = 0; d < 3; ++d)
+                    sum[d] += c * moment[d] * s[(d + 1) % 3] * s[(d + 2) % 3];
+                if constexpr (Permanent) {
+                    sum[3] += c * second[0] * s[1] * s[2];
+                    sum[4] += c * moment[0] * moment[1] * s[2];
+                    sum[5] += c * moment[0] * moment[2] * s[1];
+                    sum[6] += c * s[0] * second[1] * s[2];
+                    sum[7] += c * s[0] * moment[1] * moment[2];
+                    sum[8] += c * s[0] * s[1] * second[2];
+                }
             }
-            const double c = ws.d_shell_coeff[p] * ws.d_shell_coeff[q];
-            for (int d = 0; d < 3; ++d)
-                sum[d] += c * moment[d] * s[(d + 1) % 3] * s[(d + 2) % 3];
+        }
+        if constexpr (Permanent) {
+            const double weight = -(i == j ? 1. : 2.) * density[i + ws.n * j];
+            for (double& component : sum)
+                component *= weight;
+        } else
+            for (int d = 0; d < 3; ++d) {
+                double* axis = out + d * ws.n * ws.n;
+                axis[i + ws.n * j] = axis[j + ws.n * i] = sum[d];
+            }
+    }
+    if constexpr (Permanent) {
+        using Reduce =
+            cub::BlockReduce<double, 32, cub::BLOCK_REDUCE_WARP_REDUCTIONS, 4>;
+        __shared__ typename Reduce::TempStorage scratch;
+        for (int k = 0; k < 9; k++) {
+            double value = Reduce(scratch).Sum(sum[k]);
+            if (threadIdx.x == 0 && threadIdx.y == 0)
+                atomicAdd(out + 3 + k, value);
+            __syncthreads();
         }
     }
-    for (int d = 0; d < 3; ++d) {
-        double* axis = out + d * ws.n * ws.n;
-        axis[i + ws.n * j] = axis[j + ws.n * i] = sum[d];
+}
+#ifndef ATV_GPU_HIP
+namespace internal {
+namespace {
+// packet: origin, dipole, packed quadrupole, temporary total charge.
+template <bool Centered>
+__global__ void nuclear_moments(SCFWorkspace w, double* packet) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= w.natm)
+        return;
+    double z = w.d_atom_Z[i];
+    const double* r = w.d_atom_pos + 3 * i;
+    if constexpr (!Centered) {
+        atomicAdd(packet + 12, z);
+        for (int d = 0; d < 3; d++)
+            atomicAdd(packet + d, z * r[d]);
+    } else {
+        int k = 6;
+        for (int d = 0; d < 3; d++) {
+            double m = z * (r[d] - packet[d]);
+            atomicAdd(packet + 3 + d, m);
+            for (int e = d; e < 3; e++)
+                atomicAdd(packet + k++, m * (r[e] - packet[e]));
+        }
     }
 }
+__global__ void normalize_origin(double* p) {
+    for (int d = 0; d < 3; d++)
+        p[d] /= p[12];
+}
+__global__ void buckingham(double* q) {
+    double trace = q[0] + q[3] + q[5];
+    for (int k = 0; k < 6; k++)
+        q[k] = .5 * (3 * q[k] - ((k == 0 || k == 3 || k == 5) ? trace : 0));
+}
+} // namespace
+Multipoles::~Multipoles() {
+    if (blas)
+        cublasDestroy(blas);
+    if (host)
+        cudaFreeHost(host);
+    if (device)
+        cudaFree(device);
+}
+void Multipoles::prepare(const SCFWorkspace& w, cudaStream_t stream) {
+    if (w.n_cart < w.n || w.max_l > 4 || (!w.d_c2s && w.n_cart != w.n))
+        throw std::invalid_argument(
+            "Multipoles require Cartesian or spherical RHF through g");
+    size_t scratch = 0;
+    if (w.d_c2s) {
+        scratch = size_t(w.n_cart) * (w.n + w.n_cart);
+        if (cublasCreate(&blas) != CUBLAS_STATUS_SUCCESS
+            || cublasSetStream(blas, stream) != CUBLAS_STATUS_SUCCESS)
+            throw std::runtime_error("Multipole transform setup failed");
+    }
+    ATV_CUDA_CHECK(device_malloc(&device, (13 + scratch) * sizeof(double)));
+    ATV_CUDA_CHECK(cudaMallocHost(&host, 12 * sizeof(double)));
+    ATV_CUDA_CHECK(cudaMemsetAsync(device, 0, 13 * sizeof(double), stream));
+}
+void Multipoles::enqueue(const SCFWorkspace& w, cudaStream_t stream) {
+    int blocks = (w.natm + 127) / 128;
+    nuclear_moments<false><<<blocks, 128, 0, stream>>>(w, device);
+    normalize_origin<<<1, 1, 0, stream>>>(device);
+    nuclear_moments<true><<<blocks, 128, 0, stream>>>(w, device);
+    const int n = w.n, nc = w.n_cart;
+    const double* density = w.P;
+    if (w.d_c2s) {
+        double* tmp = device + 13;
+        double* cart = tmp + nc * n;
+        const double one = 1, zero = 0;
+        if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, nc, n, n, &one, w.d_c2s,
+                        nc, w.P, n, &zero, tmp, nc)
+                != CUBLAS_STATUS_SUCCESS
+            || cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, nc, nc, n, &one, tmp,
+                           nc, w.d_c2s, nc, &zero, cart, nc)
+                   != CUBLAS_STATUS_SUCCESS)
+            throw std::runtime_error("Multipole density transform failed");
+        density = cart;
+    }
+    auto basis = w;
+    basis.n = nc;
+    position_integrals<true>
+        <<<dim3((nc + 31) / 32, (nc + 3) / 4), dim3(32, 4), 0, stream>>>(
+            device, basis, w.d_prim_off, density);
+    buckingham<<<1, 1, 0, stream>>>(device + 6);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(host, device, 12 * sizeof(double),
+                                   cudaMemcpyDeviceToHost, stream));
+}
+} // namespace internal
+#endif
 
 void launch_position_integrals(double* moments, const SCFWorkspace& ws,
                                const int* offsets, void* stream) {
     const int blocks = (ws.n + 15) / 16;
-    position_integrals<<<dim3(blocks, blocks), dim3(16, 16), 0,
-                         static_cast<cudaStream_t>(stream)>>>(moments, ws,
-                                                              offsets);
+    position_integrals<false>
+        <<<dim3(blocks, blocks), dim3(16, 16), 0,
+           static_cast<cudaStream_t>(stream)>>>(moments, ws, offsets);
 }
 
 __device__ work_t overlap_prim_3d_device(const int a_ang[3], const int b_ang[3],
