@@ -47,7 +47,8 @@ edge, coordinate, velocity and force component must agree to 1e-8
 relative with zero absolute tolerance. Tags, zeros and stationary
 Atomiverse coordinates and edges are exact.
 
-The timing client melts 23³ FCC cells at reduced density 0.8442,
-then starts both programs from the same positions and velocities.
+The timing client melts a 25 × 25 × 20 FCC lattice (50,000 atoms) at reduced
+density 0.8442. Both programs start with the same orthorhombic box,
+positions and velocities.
 It alternates five pairs of single-thread runs with 20 warmup and
 100 measured steps each, comparing final volumes as well.

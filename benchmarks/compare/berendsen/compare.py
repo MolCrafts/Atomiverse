@@ -33,7 +33,7 @@ def liquid():
         sim.commands_string(f"""
 units lj
 lattice fcc 0.8442
-region cell block 0 23 0 23 0 23
+region cell block 0 25 0 25 0 20
 create_box 1 cell
 create_atoms 1 box
 {PAIR}
@@ -42,17 +42,18 @@ fix melt all nvt temp 1.5 1.5 0.1
 timestep 0.005
 run 500 post no
 """)
-        side = sim.get_thermo("lx")
+        lengths = [sim.get_thermo(key) for key in ("lx", "ly", "lz")]
         x, v = (
             np.array(sim.gather_atoms(key, 1, 3)).reshape(-1, 3) for key in ("x", "v")
         )
-        return side, x % side, v
+        assert len(x) == 50_000
+        return lengths, x % lengths, v
 
 
-def reference(side, x, v):
+def reference(lengths, x, v):
     with lammps(cmdargs=ARGS) as sim:
         sim.commands_string(f"""units lj
-region cell block 0 {side} 0 {side} 0 {side} units box
+region cell block 0 {lengths[0]} 0 {lengths[1]} 0 {lengths[2]} units box
 create_box 1 cell
 """)
         n = len(x)
@@ -70,10 +71,10 @@ run {WARM} post no
         return perf_counter() - start, sim.get_thermo("vol")
 
 
-def cpu(side, x, v):
+def cpu(lengths, x, v):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
-    frame.box = molpy.Box.cube(side)
+    frame.box = molpy.Box.from_lengths_tilts(lengths, [0.0] * 3)
     atoms = molpy.Block()
     atoms.insert("tag", np.arange(1, len(x) + 1, dtype=np.int32))
     atoms.insert("type_id", np.ones(len(x), dtype=np.uint32))
