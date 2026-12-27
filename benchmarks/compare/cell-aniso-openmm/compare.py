@@ -127,19 +127,22 @@ for run in range(args.repeat + 1):
         energy = frame.meta["energy"]
         virial = np.asarray(frame.meta["stress"])
         edges = np.asarray(frame.box.lengths)
-        elapsed = perf_counter() - start
-        measurements[device] = elapsed
+        measurements[device] = perf_counter() - start
+        endpoint = (coords, forces, energy, virial, edges)
+        if not all(np.isfinite(value).all() for value in endpoint):
+            raise ValueError(f"{device}: nonfinite endpoint")
+        residual = np.max(np.abs(virial[:2] * pressure_scale / edges.prod() - target))
+        if not np.isfinite(residual):
+            raise ValueError(f"{device}: nonfinite pressure residual")
         if result.iterations != steps or result.converged or result.stop_reason:
             raise ValueError(f"{device}: unexpected termination")
         if args.device == "both":
-            endpoint = (coords, forces, energy, virial, edges)
             if device == "cpu":
                 reference_endpoint = tuple(np.copy(value) for value in endpoint)
             else:
                 for value, ref in zip(endpoint, reference_endpoint, strict=True):
                     np.testing.assert_allclose(value, ref, rtol=1e-9, atol=0)
 
-    residual = np.max(np.abs(virial[:2] * pressure_scale / edges.prod() - target))
     np.testing.assert_array_equal(coords[:, 2], xyz[:, 2])
     if edges[2] != length or virial[2] == 0:
         raise ValueError("lost masked reaction")
@@ -201,8 +204,8 @@ for run in range(args.repeat + 1):
         (forces, force),
         (virial, expected),
     ):
-        if not np.isfinite(actual).all() or not np.isfinite(reference).all():
-            raise ValueError("nonfinite endpoint")
+        if not np.isfinite(reference).all():
+            raise ValueError("OpenMM: nonfinite endpoint")
         np.testing.assert_allclose(actual, reference, rtol=1e-9, atol=0)
     if run:
         times.append((cpu, oracle))

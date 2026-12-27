@@ -106,6 +106,8 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python benchmarks/compare/cell-aniso-op
 With the same arguments, append `--device both` to alternate CPU and CUDA
 without importing OpenMM. Each pair checks the endpoint at the FP64 bound.
 Use `--device cuda` for isolated profiling or `--device cpu` for a CPU run.
+Every mode rejects nonfinite coordinates, forces, energy, virial, box
+lengths or pressure residuals after timing each device.
 
 The default 256 Å periodic cube holds a connected
 32 × 32 × 32 grid with 95,232 nearest-neighbor springs at 8 Å spacing.
