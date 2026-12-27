@@ -189,12 +189,16 @@ rust::Vec<std::uint64_t> endpoint_rows(const molrs::FrameRef& src,
 
 template <typename T>
 void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
-    std::vector<double> values(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-        values[static_cast<std::size_t>(i)] = static_cast<double>(source[i]);
-    molrs::frame_set_column_f64(
-        dst, "atoms", key,
-        ::rust::Slice<const double>(values.data(), values.size()));
+    // The bridge copies the slice into molpy storage during the call.
+    // Only narrower columns need a conversion buffer.
+    const auto size = static_cast<std::size_t>(n);
+    if constexpr (std::is_same_v<T, double>) {
+        molrs::frame_set_column_f64(dst, "atoms", key, {source, size});
+    } else {
+        std::vector<double> values(size);
+        std::copy_n(source, size, values.data());
+        molrs::frame_set_column_f64(dst, "atoms", key, {values.data(), size});
+    }
 }
 
 } // namespace
