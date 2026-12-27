@@ -84,8 +84,9 @@ struct BoxGeometry {
     /// @brief Apply minimum-image convention, in place.
     ///
     /// Orthorhombic path uses the `nearbyint` form (branch-free,
-    /// identical across host/device); triclinic uses the inv_cell
-    /// roundtrip.
+    /// identical across host/device); triclinic rounds in fractional space but
+    /// subtracts whole lattice vectors in Cartesian space. This preserves
+    /// exact planar zeros without suppressing small physical components.
     template <typename U>
     __host__ __device__ __forceinline__ void min_image(U& dx, U& dy,
                                                        U& dz) const noexcept {
@@ -100,12 +101,14 @@ struct BoxGeometry {
                 U(inv_cell[3]) * dx + U(inv_cell[4]) * dy + U(inv_cell[5]) * dz;
             U fz =
                 U(inv_cell[6]) * dx + U(inv_cell[7]) * dy + U(inv_cell[8]) * dz;
-            fx -= nearbyint(fx);
-            fy -= nearbyint(fy);
-            fz -= nearbyint(fz);
-            dx = U(cell[0]) * fx + U(cell[1]) * fy + U(cell[2]) * fz;
-            dy = U(cell[3]) * fx + U(cell[4]) * fy + U(cell[5]) * fz;
-            dz = U(cell[6]) * fx + U(cell[7]) * fy + U(cell[8]) * fz;
+            fx = nearbyint(fx);
+            fy = nearbyint(fy);
+            fz = nearbyint(fz);
+            if (fx == 0 && fy == 0 && fz == 0)
+                return;
+            dx -= U(cell[0]) * fx + U(cell[1]) * fy + U(cell[2]) * fz;
+            dy -= U(cell[3]) * fx + U(cell[4]) * fy + U(cell[5]) * fz;
+            dz -= U(cell[6]) * fx + U(cell[7]) * fy + U(cell[8]) * fz;
         }
     }
 
