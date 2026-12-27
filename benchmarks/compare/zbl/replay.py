@@ -53,7 +53,6 @@ if __name__ == "__main__":
         bounds = 1e-8 * abs(ref)
         if case["case"] in ("r=3", "r=3.05", "r=3.1"):
             np.testing.assert_array_equal(ref, 0)
-            bounds.fill(0)
         for driver in (MD, Evaluate):
             result = evaluate(case, driver)
             error = abs(result - ref)

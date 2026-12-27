@@ -21,10 +21,8 @@ constexpr double metal_scale = 14.399645;
 
 constexpr int bins = 1024;
 struct Screening {
-    struct Derivatives {
-        double value, slope, first_moment, second_moment;
-    };
-    static Derivatives direct(double r, double inv) {
+    double value, slope, first_moment, second_moment;
+    static Screening direct(double r, double inv) {
         double value = 0, slope = 0, first = 0, second = 0;
         for (int m = 0; m < 4; ++m) {
             const double lambda = decay[m] * inv;
@@ -191,12 +189,11 @@ void PairZBL::launch(const LaunchContext& ctx) {
             }
             const double r = std::sqrt(p.r2), q = 1 / r;
             const auto s = Screening::direct(r, e.inverse_length);
-            const double s0 = s.value, slope = s.slope;
             const double t = std::max(0., r - inner);
             const double derivative =
-                e.scale * (slope - s0 * q) * q + t * t * (e.a + t * e.b);
-            const double energy =
-                e.scale * s0 * q + e.c + t * t * t * (e.a / 3 + (e.b / 4) * t);
+                e.scale * (s.slope - s.value * q) * q + t * t * (e.a + t * e.b);
+            const double energy = e.scale * s.value * q + e.c
+                                  + t * t * t * (e.a / 3 + (e.b / 4) * t);
             return {-q * derivative * conversion, energy * conversion};
         }
     };
