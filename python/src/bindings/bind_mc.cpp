@@ -193,7 +193,7 @@ struct McHandle {
         auto fref = borrow_molpy_frame(frame_obj);
         if (!materialized_) {
             if (mover_ && mover_->changes_connectivity())
-                validate_bond_annotations_(frame_obj);
+                validate_annotations_(frame_obj);
             work_ = cpu::from_molpy_for_run(*fref, driver->units().name());
             materialized_ = true;
         }
@@ -281,40 +281,49 @@ struct McHandle {
             rebuild_atoms_block_(frame_obj);
         cpu::to_molpy(work_, fref);
         if (driver->changed_connectivity())
-            write_bonds_(frame_obj);
+            write_connectivity_(frame_obj);
     }
 
-    static void validate_bond_annotations_(const nb::object& frame_obj) {
+    static void validate_annotations_(const nb::object& frame_obj) {
         if (!nb::cast<bool>(
                 frame_obj.attr("keys")().attr("__contains__")("bonds")))
             throw std::invalid_argument(
                 "Connectivity-changing MC requires a bonds block");
-        const nb::object bonds = frame_obj["bonds"];
         const auto np = nb::module_::import_("numpy");
-        for (const auto& key : bonds.attr("keys")()) {
-            const auto name = nb::cast<std::string>(key);
-            if (name == "atomi" || name == "atomj")
-                continue;
-            const nb::object values = np.attr("asarray")(bonds[key]);
-            if (nb::len(values) > 1
+        for (const bool angular : {false, true}) {
+            const char* block = angular ? "angles" : "bonds";
+            if (angular
                 && !nb::cast<bool>(
-                    np.attr("all")(np.attr("equal")(values, values[0]))
-                        .attr("item")()))
-                throw std::invalid_argument("Connectivity-changing MC requires "
-                                            "uniform bond annotations");
+                    frame_obj.attr("keys")().attr("__contains__")(block)))
+                continue;
+            const nb::object topology = frame_obj[block];
+            for (const auto& key : topology.attr("keys")()) {
+                const auto name = nb::cast<std::string>(key);
+                if (name == "atomi" || name == "atomj"
+                    || (angular && name == "atomk"))
+                    continue;
+                const nb::object values = np.attr("asarray")(topology[key]);
+                if (nb::len(values) > 1
+                    && !nb::cast<bool>(
+                        np.attr("all")(np.attr("equal")(values, values[0]))
+                            .attr("item")()))
+                    throw std::invalid_argument(
+                        "Connectivity-changing MC requires "
+                        "uniform topology annotations");
+            }
         }
     }
 
-    void write_bonds_(nb::object& frame_obj) {
-        const auto tags = work_.span(kAtom_tag);
+    void write_connectivity_(nb::object& frame_obj) {
+        const auto& index = work_.meta.get(cpu::kTagIndex);
         const auto count = work_.span(kAtom_num_bond);
         const auto target = work_.span(kAtom_bond_atom);
         std::vector<std::uint32_t> from;
         std::vector<std::uint32_t> to;
         for (int row = 0; row < work_.nlocal(); ++row) {
             for (int col = 0; col < count[row]; ++col) {
-                from.push_back(static_cast<std::uint32_t>(tags[row]));
-                to.push_back(static_cast<std::uint32_t>(target(row, col)));
+                from.push_back(row);
+                to.push_back(index.at(target(row, col)));
             }
         }
         auto bonds = frame_obj["bonds"].attr("copy")();
@@ -323,6 +332,27 @@ struct McHandle {
         bonds.attr("insert")("atomj",
                              numpy_column<std::uint32_t>(to.data(), to.size()));
         frame_obj["bonds"] = std::move(bonds);
+        const auto angles = work_.span(kAtom_num_angle);
+        const auto ends = work_.span(kAtom_angle_atom);
+        from.clear();
+        to.clear();
+        std::vector<std::uint32_t> centers;
+        for (int row = 0; row < work_.nlocal(); ++row)
+            for (int col = 0; col < angles[row]; ++col) {
+                from.push_back(index.at(ends(row, 2 * col)));
+                centers.push_back(row);
+                to.push_back(index.at(ends(row, 2 * col + 1)));
+            }
+        if (centers.empty())
+            return;
+        auto block = frame_obj["angles"].attr("copy")();
+        block.attr("insert")(
+            "atomi", numpy_column<std::uint32_t>(from.data(), from.size()));
+        block.attr("insert")("atomj", numpy_column<std::uint32_t>(
+                                          centers.data(), centers.size()));
+        block.attr("insert")("atomk",
+                             numpy_column<std::uint32_t>(to.data(), to.size()));
+        frame_obj["angles"] = std::move(block);
     }
 
     /// @brief Replace the molpy `atoms` block with one at the chain's current
@@ -657,7 +687,9 @@ void bind_mc(nb::module_& m) {
     nb::class_<cpu::mc::GeneralizedReptationMove, cpu::Mover>(
         m, "GeneralizedReptationMove",
         "Transfer a terminal bead between equivalent linear chains in a "
-        "variable-length ensemble.")
+        "variable-length ensemble. Supply uniform bonds and optionally one "
+        "uniform angle per interior bead. bond_sigma is the Cartesian Gaussian "
+        "width in run length units.")
         .def(nb::init<double>(), nb::arg("bond_sigma"));
     nb::class_<cpu::mc::CBMCMove, cpu::Mover>(
         m, "CBMCMove",

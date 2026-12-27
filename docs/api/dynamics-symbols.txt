@@ -18,6 +18,7 @@
 ::: ATV::cpu::GbObc2
 ::: ATV::cpu::mc::MC
 ::: ATV::cpu::mc::WangLandau
+::: ATV::cpu::mc::GeneralizedReptationMove
 ::: ATV::cpu::md::Brownian
 ::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO

@@ -1161,3 +1161,78 @@ def test_identity_exchange_rejects_invalid_tag_pairs():
         with pytest.raises(ValueError, match=message):
             mc.run(frame, 1)
         assert list(frame["atoms"]["x"]) == [2, 4, 5]
+
+
+@pytest.mark.parametrize("stiff", [True, False])
+def test_generalized_reptation_roundtrips_centered_angles(stiff):
+    import molpy
+    from atomiverse import AngleHarmonic, BondHarmonic, GeneralizedReptationMove
+
+    frame = _linear_polymer_frame(
+        [[(29, 5, 6), (0, 5, 6), (0, 6, 6)], [(4, 8, 6), (5, 8, 6)]]
+    )
+    tags = np.array([71, 5, 11, 49, 2], dtype=np.int32)
+    atoms = frame["atoms"].copy()
+    atoms.insert("tag", tags)
+    frame["atoms"] = atoms
+    angles = molpy.Block()
+    for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
+        angles.insert(key, np.array([value], dtype=np.uint32))
+    frame["angles"] = angles
+    stiffness = 1e9 if stiff else 0.1
+    accepts = 0
+    for seed in range(24):
+        driver = MC(1.0, seed)
+        driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+        driver.set_evaluator(AngleHarmonic([stiffness], [np.pi / 2]))
+        driver.set_mover(GeneralizedReptationMove(1.0))
+        old = {
+            (name, key): frame[name][key].copy()
+            for name in ("atoms", "bonds", "angles")
+            for key in frame[name].keys()
+        }
+        driver.run(frame, 1)
+        accepts += driver.accepts()
+        if not driver.accepts():
+            for (name, key), value in old.items():
+                np.testing.assert_array_equal(frame[name][key], value)
+        np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+        a, b, c = [int(frame["angles"]["atom" + key][0]) for key in "ijk"]
+        i, j = [frame["bonds"]["atom" + key] for key in "ij"]
+        edges = {frozenset(pair) for pair in zip(i, j)}
+        assert {frozenset((a, b)), frozenset((b, c))} <= edges
+        xyz = np.stack([frame["atoms"][key] for key in "xyz"], axis=1)
+
+        def delta(i, j):
+            v = xyz[i] - xyz[j]
+            return v - 30 * np.rint(v / 30)
+
+        u, v = delta(a, b), delta(c, b)
+        theta = np.arccos(u @ v / (np.linalg.norm(u) * np.linalg.norm(v)))
+        expected = 0.5 * np.sum(delta(i, j) ** 2) + stiffness * (theta - np.pi / 2) ** 2
+        assert driver.current_energy() == pytest.approx(expected, rel=1e-12)
+    assert accepts == 0 if stiff else accepts > 1
+
+
+def test_generalized_reptation_rejects_nonuniform_angle_annotations():
+    import molpy
+    from atomiverse import BondHarmonic, GeneralizedReptationMove
+
+    frame = _linear_polymer_frame(
+        [[(1, 2, 3), (2, 2, 3), (3, 3, 3)], [(1, 5, 3), (2, 5, 3), (3, 6, 3)]]
+    )
+    angles = molpy.Block()
+    for key, values in {
+        "atomi": [0, 3],
+        "atomj": [1, 4],
+        "atomk": [2, 5],
+        "type_id": [0, 0],
+        "label": [8, 9],
+    }.items():
+        angles.insert(key, np.array(values, dtype=np.uint32))
+    frame["angles"] = angles
+    driver = MC(1.0, 4)
+    driver.set_evaluator(BondHarmonic([0.5], [0.0]))
+    driver.set_mover(GeneralizedReptationMove(1.0))
+    with pytest.raises(ValueError, match="uniform topology annotations"):
+        driver.run(frame, 1)
