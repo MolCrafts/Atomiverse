@@ -282,12 +282,7 @@ def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
     }
     for key, values in columns.items():
         atoms.insert(key, values.copy())
-    endpoints = {
-        "bonds": "ij",
-        "angles": "ijk",
-        "dihedrals": "ijkl",
-        "impropers": "ijkl",
-    }
+    endpoints = {"bonds": "ij", "angles": "ijk", "dihedrals": "ijkl", "impropers": "ijkl"}
     rows = [2, 0, 3, 1]
     for name, keys in endpoints.items():
         block = molpy.Block()
@@ -312,7 +307,7 @@ def test_run_preserves_atom_and_topology_identity_after_sort(explicit):
             np.testing.assert_array_equal(f["atoms"][key], values)
         for name, keys in endpoints.items():
             resolved = [returned[f[name]["atom" + key][0]] for key in keys]
-            np.testing.assert_array_equal(resolved, tags[rows[: len(keys)]])
+            np.testing.assert_array_equal(resolved, tags[rows[:len(keys)]])
 
 
 def test_multi_harmonic_requires_a_row_for_the_raw_type():
