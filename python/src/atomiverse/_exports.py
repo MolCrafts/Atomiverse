@@ -32,6 +32,8 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "Brownian": ("atomiverse.md.integrator", "Brownian", "cpu::md::Brownian"),
     "CASCI": ("atomiverse.scf", "CASCI", "cpu::scf::CASCI<RHF>"),
     "CASCIResult": ("atomiverse.scf", "CASCIResult", "cpu::scf::CASCIResult"),
+    "CASSCF": ("atomiverse.scf", "CASSCF", "cpu::scf::CASSCF<RHF>"),
+    "CASSCFResult": ("atomiverse.scf", "CASSCFResult", "cpu::scf::CASSCFResult"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove", "cpu::mc::CBMCMove"),
     "CC2": ("atomiverse.scf", "CC2", "cpu::scf::CC2<RHF>"),
     "CC2Result": ("atomiverse.scf", "CC2Result", "cpu::scf::CC2Result"),

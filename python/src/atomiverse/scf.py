@@ -196,6 +196,12 @@ Constructors
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
 
+``CASSCF(rhf, ncas, nelecas[, orb_tol, max_macro])``
+    Optimize closed-shell orbitals and active-space CI coefficients.
+    The method keeps the RHF reference alive and solves it afresh on each
+    call. The read-only result reports ``e_casscf`` and ``e_corr`` in Hartree.
+    The Frame receives the optimized total in its own units. Energy only.
+
 ``DirectRPA(rhf)``
     Retains a closed-shell RHF reference. After a converged ``rhf.run(frame)``,
     ``DirectRPA(rhf).run()`` returns a ``DirectRPAResult`` without changing

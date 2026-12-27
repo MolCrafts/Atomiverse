@@ -1248,6 +1248,59 @@ void bind_scf(nb::module_& m) {
              "Run fresh RHF and full CI. Return FCIResult in Hartree and leave "
              "the RHF energy in frame.meta['energy'] in Frame units.");
 
+    using Casscf = ATV::cpu::scf::CASSCF<RHF>;
+    using ATV::cpu::scf::CASSCFResult;
+    nb::class_<CASSCFResult>(m, "CASSCFResult",
+                             "Optimized total and correlation energies in "
+                             "Hartree, active space and macroiteration count.")
+        .def_ro("e_casscf", &CASSCFResult::e_casscf)
+        .def_ro("e_corr", &CASSCFResult::e_corr)
+        .def_ro("ncas", &CASSCFResult::ncas)
+        .def_ro("nelecas", &CASSCFResult::nelecas)
+        .def_ro("ncore", &CASSCFResult::ncore)
+        .def_ro("iterations", &CASSCFResult::iterations)
+        .def_ro("converged", &CASSCFResult::converged);
+
+    struct CasscfHandle {
+        MethodHandle<RHF>& reference;
+        Casscf method;
+    };
+    nb::class_<CasscfHandle>(
+        m, "CASSCF",
+        "Closed-shell orbital-optimized active-space energy. Keeps rhf alive. "
+        "Defaults to max(rhf.tol, 1e-8) Hartree and 50 macroiterations.")
+        .def(
+            "__init__",
+            [](CasscfHandle* self, MethodHandle<RHF>& rhf, int ncas,
+               int nelecas) {
+                new (self) CasscfHandle{rhf, Casscf(rhf.method, ncas, nelecas)};
+            },
+            nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
+            nb::keep_alive<1, 2>())
+        .def(
+            "__init__",
+            [](CasscfHandle* self, MethodHandle<RHF>& rhf, int ncas,
+               int nelecas, double orb_tol, int max_macro) {
+                new (self) CasscfHandle{
+                    rhf, Casscf(rhf.method, ncas, nelecas, orb_tol, max_macro)};
+            },
+            nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
+            nb::arg("orb_tol"), nb::arg("max_macro"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](CasscfHandle& self, nb::object frame) {
+                self.reference.completed = false;
+                auto result = run_ci(self.method, std::move(frame));
+                self.reference.mark_completed();
+                return result;
+            },
+            nb::arg("frame"),
+            "Solve RHF afresh and optimize the orbitals. Write the correlated "
+            "total in Frame units and return CASSCFResult. RHF populations "
+            "refer to the new reference determinant after success. Invalid "
+            "active spaces or unconverged orbital iterations raise "
+            "ValueError.");
+
     using ATV::cpu::scf::SelectedCI;
     using ATV::cpu::scf::SelectedCIResult;
     using Masks = nb::ndarray<nb::numpy, std::uint64_t, nb::ndim<1>>;

@@ -34,6 +34,8 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "Brownian": ("atomiverse.md.integrator", "Brownian"),
     "CASCI": ("atomiverse.scf", "CASCI"),
     "CASCIResult": ("atomiverse.scf", "CASCIResult"),
+    "CASSCF": ("atomiverse.scf", "CASSCF"),
+    "CASSCFResult": ("atomiverse.scf", "CASSCFResult"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove"),
     "CC2": ("atomiverse.scf", "CC2"),
     "CC2Result": ("atomiverse.scf", "CC2Result"),
