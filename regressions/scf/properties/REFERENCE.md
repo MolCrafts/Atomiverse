@@ -391,3 +391,40 @@ results in electronic units (rounded to 12 decimal places).
 | Water RHF/6-31G* | −0.728401529200, 0.364200764600, 0.364200764600 | 0, 0, 0 |
 | Water RHF/STO-3G | −0.253021726339, 0.126510863169, 0.126510863169 | 0, 0, 0 |
 | OH UHF/STO-3G | −0.109597147000, 0.109597147000 | 1.055914866335, −0.055914866335 |
+
+## RHF dipole and quadrupole reference protocol
+
+Generate the reference from the repository root with PySCF 2.15.1.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_rhf_multipoles.py > regressions/scf/properties/rhf_multipoles.jsonl
+```
+
+The input deck in the script uses the water geometry above, its rigid rotation
+and translation, asymmetric H₃O⁺ and its translation. Each JSON line includes
+the geometry, Cartesian basis, convergence settings and PySCF version.
+The ion also uses a fixed origin of (0.4, −0.3, 0.2) Bohr as a control.
+
+PySCF's `scf/hf.py` functions `make_rdm1`, `dip_moment` and `quad_moment`
+use the spin-summed density. Relative to the nuclear charge centre, subtract
+the electronic first and second moments from the nuclear moments to obtain
+the dipole and second moment matrix M. Compare (3M − I tr M)/2 in the order
+xx, xy, xz, yy, yz, zz. The absolute tolerance for every dipole and quadrupole
+component, including zeros, is 1e-6 in atomic units.
+
+The observer shifts shell centres to the nuclear charge centre before calling
+`scf::internal::moment_block`. For each shell pair A,B it forms only the tile
+P_AB = Σᵢ fᵢ (C_A u_Ai)(C_B u_Bi)ᵀ. Here u is the MO coefficient vector,
+f includes spin occupancy and C is the shell's spherical-to-Cartesian map
+(identity for Cartesian bases). This is the AB block of C P Cᵀ by linearity.
+The same tile contracts all nine operators. Symmetry doubles off-diagonal
+shell pairs. For bounded shell size and contraction length this costs
+O(n² n_occ) work for n Cartesian AOs and constant scratch space.
+
+Run `python regressions/scf/properties/rhf_multipoles.py` from the repository
+root with the HF extension installed. The replay converts metal units to
+atomic units, checks the archived water dipole and compares all components
+with the new pins. For an origin displacement d and total charge q it adds
+ΔM = qddᵀ − dμᵀ − μdᵀ before traceless projection and subtracts qd from μ.
+The fixed-origin ion comparison must fail without this shift. Interchanging
+xy and xz must also fail for the rotated water.

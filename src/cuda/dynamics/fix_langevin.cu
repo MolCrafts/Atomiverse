@@ -28,9 +28,8 @@ apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
                const mixed_t* __restrict__ mass,
                const std::int64_t* __restrict__ tag, ForceFault* fault,
                std::uint64_t seed, const long long* step_ptr, long long step,
-               bool setup, bool respa, ATV::md::internal::LangevinRamp ramp,
-               mixed_t damp, mixed_t dt, mixed_t ftm2v, mixed_t boltz,
-               mixed_t mvv2e, int n) {
+               bool setup, ATV::md::internal::LangevinRamp ramp, mixed_t damp,
+               mixed_t dt, mixed_t ftm2v, mixed_t boltz, mixed_t mvv2e, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
@@ -38,7 +37,7 @@ apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
     // The live setpoint follows the device step (matches CPU
     // compute_target), so a replayed graph ramps like the eager launch.
     const long long now = current_step(step_ptr, step);
-    const mixed_t T_live = static_cast<mixed_t>(ramp.target(now, respa, setup));
+    const mixed_t T_live = static_cast<mixed_t>(ramp.target(now, setup));
     const auto counter = ATV::md::internal::langevin_counter(now, setup);
     const mixed_t m = mass[i];
     // gfactor1 (drag): `-m / (damp · ftm2v)`. Force = gfactor1 · v.
@@ -66,8 +65,7 @@ apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __restrict__ vy,
 
 void FixLangevin::before_launch(const LaunchContext& ctx) {
     // Host mirror of the device setpoint for T_target(); no device work.
-    T_live_ = ramp_.target(ctx.step, ctx.runtime.md.respa != nullptr,
-                           ctx.initializing_forces);
+    T_live_ = ramp_.target(ctx.step, ctx.initializing_forces);
 }
 
 void FixLangevin::launch(const LaunchContext& ctx) {
@@ -86,8 +84,8 @@ void FixLangevin::launch(const LaunchContext& ctx) {
         frame.atoms.vx, frame.atoms.vy, frame.atoms.vz, frame.atoms.fx,
         frame.atoms.fy, frame.atoms.fz, frame.atoms.mass, frame.atoms.tag,
         frame.force_fault, seed_, step_ptr, static_cast<long long>(ctx.step),
-        ctx.initializing_forces, ctx.runtime.md.respa != nullptr, ramp_,
-        static_cast<mixed_t>(damp_), static_cast<mixed_t>(dt_),
+        ctx.initializing_forces, ramp_, static_cast<mixed_t>(damp_),
+        static_cast<mixed_t>(dt_),
         static_cast<mixed_t>(ctx.runtime.units.velocity_impulse.scale()),
         static_cast<mixed_t>(ctx.runtime.units.boltzmann_constant()),
         static_cast<mixed_t>(ctx.runtime.units.kinetic_energy.scale()), n);

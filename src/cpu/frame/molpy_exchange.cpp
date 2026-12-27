@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "../io/molpy_meta.h"
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "rust/cxx.h"
@@ -41,12 +42,16 @@ std::string as_string(const rust::String& value) {
     return {value.data(), value.size()};
 }
 
-void validate_columns(const molrs::FrameRef& src, const char* block,
-                      std::initializer_list<std::string_view> allowed) {
+void validate_columns(
+    const molrs::FrameRef& src, const char* block,
+    std::initializer_list<std::string_view> allowed,
+    internal::FixedAtoms fixed = internal::FixedAtoms::reject) {
     if (!molrs::frame_has_block(src, block))
         return;
     for (const rust::String& raw : molrs::frame_block_columns(src, block)) {
         const std::string column = as_string(raw);
+        if (fixed == internal::FixedAtoms::import_mask && column == "fixed")
+            continue;
         if (!contains(column, allowed))
             throw std::runtime_error("cpu::from_molpy: unsupported column '"
                                      + std::string(block) + "." + column + "'");
@@ -54,7 +59,8 @@ void validate_columns(const molrs::FrameRef& src, const char* block,
 }
 
 void validate_exchange_schema(const molrs::FrameRef& src,
-                              std::span<const std::string_view> elsewhere) {
+                              std::span<const std::string_view> elsewhere,
+                              internal::FixedAtoms fixed) {
     for (const rust::String& raw : molrs::frame_block_names(src)) {
         const std::string block = as_string(raw);
         if (!contains(block,
@@ -81,7 +87,8 @@ void validate_exchange_schema(const molrs::FrameRef& src,
                       "fz",      "mass",        "charge",  "atomic_number",
                       "type_id", "type",        "element", "formal_charge",
                       "h_count", "is_aromatic", "tag",     "ix",
-                      "iy",      "iz"});
+                      "iy",      "iz"},
+                     fixed);
     validate_columns(
         src, "bonds",
         {"atomi", "atomj", "type_id", "type", "bond_type", "bond_number"});
@@ -220,8 +227,9 @@ void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
 Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                             TagIndex index,
                             std::optional<std::string_view> run_profile,
-                            std::span<const std::string_view> elsewhere) try {
-    validate_exchange_schema(src, elsewhere);
+                            std::span<const std::string_view> elsewhere,
+                            FixedAtoms fixed, SpecialList special) try {
+    validate_exchange_schema(src, elsewhere, fixed);
     auto x = require_f64(src, "atoms", "x", empty_host);
     auto y = require_f64(src, "atoms", "y", empty_host);
     auto z = require_f64(src, "atoms", "z", empty_host);
@@ -259,6 +267,20 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     copy_optional_f64(src, "fz", frame.span(kAtom_fz), n);
     copy_optional_f64(src, "mass", frame.span(kAtom_mass), n);
     copy_optional_f64(src, "charge", frame.span(kAtom_charge), n);
+
+    if (fixed == FixedAtoms::import_mask && has_column(src, "atoms", "fixed")) {
+        const auto values = molrs::frame_column_i32(src, "atoms", "fixed");
+        if (values.size() != x.size())
+            throw std::runtime_error(
+                "Supply one int32 atoms.fixed value per atom");
+        frame.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core,
+                                              0, kColNone, kDynamicFieldId});
+        auto mask = frame.span(ATV::minimizer::kAtomFixed);
+        for (int i = 0; i < n; ++i) {
+            ATV::minimizer::internal::require_fixed_value(values[i]);
+            mask[i] = values[i];
+        }
+    }
 
     if (has_column(src, "atoms", "tag")) {
         auto tags = molrs::frame_column_i32(src, "atoms", "tag");
@@ -372,7 +394,8 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.add_improper(atomi[k], atomj[k], atomk[k], atoml[k],
                                checked_int(kind[k], "topology type_id"));
     }
-    frame.build_special_list();
+    if (special == SpecialList::build)
+        frame.build_special_list();
 
     if (molrs::frame_has_box(src)) {
         const auto box_data = molrs::frame_box(src);

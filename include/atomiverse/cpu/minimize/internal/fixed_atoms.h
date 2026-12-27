@@ -25,9 +25,7 @@ inline std::optional<int> mobile_count(const Frame& f, bool migrating) {
     const auto fixed = f.span(kAtomFixed);
     int mobile = 0;
     for (int i = 0; i < f.nlocal(); ++i) {
-        if (fixed[i] != 0 && fixed[i] != 1)
-            throw std::invalid_argument(
-                "Set atoms.fixed to 0 (mobile) or 1 (fixed) on each atom.");
+        ATV::minimizer::internal::require_fixed_value(fixed[i]);
         mobile += fixed[i] == 0;
     }
     return mobile;

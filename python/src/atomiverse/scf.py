@@ -117,6 +117,14 @@ Constructors
     and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
+``Hessian(ks).run(frame)``
+    Keep an RKS or UKS reference and return its symmetric Cartesian energy
+    Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
+    is written to the frame. Both signs of every displacement inherit
+    the core potential ``ks.ecp`` and the orbital shift ``ks.level_shift``
+    (default zero Hartree). An unconverged SCF raises ``RuntimeError``. For UKS, both spin diagnostics describe the restored
+    reference after success and raise ``RuntimeError`` after a failed call.
+
 ``TDA(mf).run(n_states, channel=ExcitationChannel.singlet)``
     Tamm-Dancoff excitation energies (eV) on a converged RKS reference.
     Triplets have zero transition dipoles and oscillator strengths.
@@ -167,6 +175,8 @@ Constructors
     ``cvs_ip_adc2(n_core, n_states=1)``. Both return ``IPADC2Result`` with
     ascending ``energy_ev`` and all-electron ``e_corr_mp2_ha``. Neither reruns
     RHF or changes the Frame energy.
+    Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
+    spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
@@ -187,6 +197,11 @@ Constructors
     direct-RPA screened spectrum. Check ``G0W0Result.converged`` before
     reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
     The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
+
+``NEVPT2(rhf).run(frame, ncas, nelecas)``
+    Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
+    orbitals and an even electron count. Returned energies are in Hartree,
+    with e_corr relative to e_casscf. Frame retains the RHF energy.
 
 ``FCI(rhf)``
     Run fresh closed-shell RHF and full configuration interaction with
@@ -312,6 +327,7 @@ if hasattr(_cpp, "CudaRHF"):
     CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
+    CudaRTTDHF = _cpp.CudaRTTDHF
     CudaUHF = _cpp.CudaUHF
     CudaUCCSD = _cpp.CudaUCCSD
     cuda_backend_info = _cpp.cuda_hf_backend_info
@@ -320,6 +336,7 @@ if hasattr(_cpp, "CudaRHF"):
         "CudaMP2",
         "CudaRHF",
         "CudaRKS",
+        "CudaRTTDHF",
         "CudaUHF",
         "CudaUCCSD",
         "cuda_backend_info",

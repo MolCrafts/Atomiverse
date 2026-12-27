@@ -378,6 +378,8 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
+        src/cpu/semiempirical/dftb_3ob_sk.cpp
+        src/cpu/semiempirical/dftb3_3ob.cpp
         src/cpu/semiempirical/dftb3.cpp
         src/cpu/semiempirical/dftb3_scc.cpp
         src/cpu/semiempirical/dftb_spin.cpp
@@ -642,6 +644,7 @@ if(ATV_BUILD_GPU)
         src/cuda/device/event_ring.cu
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
+        src/cuda/observe/classical_polarization.cu
     )
     if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS
@@ -683,6 +686,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_settle.cu
             src/cuda/dynamics/virtual_sites.cu
             src/cuda/dynamics/fix_efield.cu
+            src/cuda/dynamics/fix_dfield.cu
             src/cuda/dynamics/qeq.cu
             src/cuda/dynamics/fix_addforce.cu
             src/cuda/dynamics/fix_move.cu
@@ -848,8 +852,11 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp
+        src/cpu/scf/rt_td.cpp
+        src/cpu/scf/internal/rt_propagator.cpp
         src/cpu/scf/cisd.cpp
         src/cpu/scf/adc.cpp
+        src/cpu/scf/internal/ea_adc.cpp
         src/cpu/scf/g0w0.cpp
         src/cpu/scf/rpa.cpp
         src/cpu/scf/bse.cpp
@@ -890,6 +897,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/fci.cpp
         src/cpu/scf/casscf.cpp
         src/cpu/scf/nevpt2.cpp
+        src/cpu/scf/internal/nevpt2_contractions.cpp
         src/cpu/scf/orbital_info_observer.cpp
         # Car–Parrinello fictitious-mass dynamics (cpu/electronic/cpmd.cpp):
         # depends only on cpu/linalg, and every consumer (Gaussian SCF here,
@@ -927,6 +935,8 @@ if(ATV_BUILD_HF)
         target_sources(atomiverse PRIVATE
             src/cuda/observe/hirshfeld.cu
             src/cuda/scf/rhf.cu
+            src/cuda/scf/rt_td.cu
+            src/cuda/scf/rt_moments.cu
             src/cuda/observe/esp_charges.cu
             src/cuda/scf/rks.cu
             src/cuda/scf/lsda_grid.cu
@@ -1595,7 +1605,8 @@ if(ATV_BUILD_PYTHON)
     # CUDA Evaluate / MD / Minimize handles. Semiempirical is one client,
     # not the gate (bind.cpp mirrors this condition).
     if(ATV_BUILD_GPU AND (ATV_BUILD_SEMIEMPIRICAL OR ATV_BUILD_MD
-                           OR ATV_BUILD_MINIMIZER))
+                           OR ATV_BUILD_MINIMIZER
+                           OR (ATV_BUILD_POTENTIALS AND ATV_BUILD_EVALUATE)))
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda.cu)
     endif()
     if(ATV_BUILD_HF)
