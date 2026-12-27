@@ -106,3 +106,14 @@ def test_thermal_electronic_energy_excludes_d3(hydrogen):
     assert d.internal_energy - d.last_e_rep() - d.last_e_disp() == pytest.approx(
         electronic, abs=1e-12
     )
+
+
+def test_d3_options():
+    d = av.DFTB2(av.DftbSkSet.mio)
+    assert not d.d3_atm
+    assert (d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2) == (1, 0.5883, 0.5719, 3.6017)
+    d.d3_atm = True
+    assert d.d3_atm and not d.d3
+    d.d3_cutoff = 20.0
+    d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2 = 0, 1, 2, 3
+    assert (d.d3_cutoff, d.d3_s6, d.d3_s8, d.d3_a1, d.d3_a2) == (20, 0, 1, 2, 3)
