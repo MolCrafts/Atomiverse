@@ -320,7 +320,7 @@ python3 -m pytest -q python/tests/test_voronoi_volume.py
 ```
 
 ```text
-Python 3.12.16 closed-form geometry
+Python 3.12.3 closed-form geometry
 FCC sites 32 site_A3 16.85478575 box_A3 539.353144
 unequal_A3 56 40 64 box_A3 160
 ```
