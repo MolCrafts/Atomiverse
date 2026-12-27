@@ -100,7 +100,7 @@ for coordination numbers. Set the net molecular charge for EEQ in units
 of the elementary charge (default zero, `charge=1` for ammonium).
 The default `s9=0` omits ATM. Setting `s9=1` retains the same pair fit.
 
-Supply a nonempty Frame with declared units, positions and unsigned
+Supply a nonempty Frame with declared units, distinct atomic positions and unsigned
 `atomic_number` values with D4 reference states (Z = 1–94). The box is
 ignored. Forces are analytic negative energy gradients, returned as an
 independent float64 array of shape `(N, 3)`. This isolated calculation

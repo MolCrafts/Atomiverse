@@ -934,6 +934,15 @@ class TestD4:
         assert D4().energy(frame) == 0
         np.testing.assert_array_equal(D4().forces(frame), np.zeros((1, 3)))
 
+    def test_coincident_atoms(self):
+        from atomiverse.scf import D4
+
+        frame = _make_frame([1, 1, 8], [1, 1, 16], [(0, 0, 0), (0, 0, 0), (0, 1, 0)])
+        d4 = D4()
+        for method in (d4.energy, d4.forces):
+            with pytest.raises(RuntimeError, match="D4: coincident atomic positions"):
+                method(frame)
+
     def test_empty_frame_rejected_by_exchange(self):
         from atomiverse.scf import D4
 

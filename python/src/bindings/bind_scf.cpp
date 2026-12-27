@@ -420,9 +420,11 @@ void bind_scf(nb::module_& m) {
 
     using ATV::cpu::scf::D4;
     constexpr D4 defaults{};
-    nb::class_<D4>(m, "D4",
-                   "Isolated D4 with BJ damping. Charge is in e, a2 in Bohr. "
-                   "PBE defaults with ATM off (s9=1 enables ATM).")
+    nb::class_<D4>(
+        m, "D4",
+        "Isolated D4 with BJ damping. Charge is in e, a2 in Bohr. "
+        "Requires distinct atomic positions. PBE defaults with ATM off "
+        "(s9=1 enables ATM).")
         .def(nb::init<double, double, double, double, double, double, double,
                       double, double>(),
              nb::kw_only(), nb::arg("s6") = defaults.s6,

@@ -452,6 +452,8 @@ void cn_eeq(const std::vector<int>& Z,
                     pos[static_cast<std::size_t>(i)][2]
                     - (pos[static_cast<std::size_t>(j)][2] + t[2]);
                 const double r2 = dx * dx + dy * dy + dz * dz;
+                if (!periodic && i != j && r2 == 0.0)
+                    throw std::runtime_error("D4: coincident atomic positions");
                 if (r2 > cut2 || r2 < 1.0e-12)
                     continue;
                 const double r = std::sqrt(r2);
