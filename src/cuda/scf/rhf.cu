@@ -583,9 +583,10 @@ template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool,
                                    bool, MP2*, bool, SelectedCI*,
                                    internal::IpRequest*, internal::EspFit*);
 #ifndef ATV_GPU_HIP
-template int RHF::drive_loop_<CCSD>(cuda::Context&, cuda::Frame&, int, bool,
-                                    bool, CCSD*, bool, SelectedCI*,
-                                    internal::IpRequest*, internal::EspFit*);
+template int RHF::drive_loop_<CCSD<RHF>>(cuda::Context&, cuda::Frame&, int,
+                                         bool, bool, CCSD<RHF>*, bool,
+                                         SelectedCI*, internal::IpRequest*,
+                                         internal::EspFit*);
 template int RHF::drive_loop_<internal::FCIDevice>(
     cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*, bool,
     SelectedCI*, internal::IpRequest*, internal::EspFit*);

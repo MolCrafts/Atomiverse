@@ -626,6 +626,80 @@ class TestEcp:
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestUCCSD:
+    def test_run_publishes_triplet_total_and_keeps_reference(self):
+        from atomiverse.scf import UCCSD
+
+        mf = UHF("STO-3G", 9, 7, tol=1e-12)
+        mf.init_guess = "minao"
+        mf.conv_tol_grad = 1e-8
+        method = UCCSD(mf)
+        frame = _o2_frame()
+        first = method.run(frame)
+        assert mf.energy() == pytest.approx(-147.6339467854502, abs=1e-8)
+        assert first.e_corr == pytest.approx(-0.10798953758869409, abs=1e-6)
+        assert first.e_tot == pytest.approx(-147.7419363230389, abs=1e-6)
+        assert first.converged and 1 < first.iterations <= 100
+        assert 0 <= method.residual_max <= method.residual_l2 < 1e-10
+        del mf
+        second = method.run(frame)
+        assert second.e_tot == pytest.approx(first.e_tot, abs=1e-10)
+        assert frame.meta["energy"] == pytest.approx(second.e_tot * _HARTREE_IN_EV, abs=1e-9)
+
+    @pytest.mark.parametrize("scf_cap, cc_cap", [(1, 100), (100, 1)])
+    def test_run_does_not_publish_failed_energy(self, scf_cap, cc_cap):
+        from atomiverse.scf import UCCSD
+
+        mf = UHF("STO-3G", 9, 7, tol=1e-12, max_iter=scf_cap)
+        mf.init_guess = "minao"
+        frame = _o2_frame()
+        frame.meta["energy"] = 42.0
+        with pytest.raises(ValueError, match="did not converge"):
+            UCCSD(mf, max_iter=cc_cap).run(frame)
+        assert frame.meta["energy"] == 42.0
+
+
+@pytest.mark.skipif(not (_HAS_HF and hasattr(_cpp, "CudaUCCSD")), reason="extension built without CUDA HF")
+class TestCudaUCCSD:
+    @pytest.mark.parametrize("na, nb", [(9, 7), (5, 4), (5, 5), (1, 1)])
+    def test_run_matches_cpu(self, na, nb):
+        from atomiverse.scf import UCCSD, CudaUCCSD, CudaUHF
+
+        if na == 9:
+            frame = _o2_frame()
+        elif nb == 4:
+            frame = _make_frame([8, 1], [15.999, 1.008], [(0., 0., 0.), (0., 0., .969660)])
+        elif na == 5:
+            frame = _h2o_pyscf_frame()
+        else:
+            frame = _make_frame([1, 1], [1.008, 1.008], [(0., 0., 0.), (0., 0., .74)])
+        cpu = UHF("STO-3G", na, nb, tol=1e-12)
+        cpu.init_guess = "minao"
+        cpu.conv_tol_grad = 1e-8
+        expected = UCCSD(cpu).run(frame)
+        gpu = CudaUHF("STO-3G", na, nb, tol=1e-12)
+        method = CudaUCCSD(gpu)
+        result = method.run(frame)
+        assert gpu.last_scf_on_device() and gpu.converged() and result.converged
+        assert gpu.energy() == pytest.approx(cpu.energy(), rel=1e-9)
+        assert result.e_corr == pytest.approx(expected.e_corr, rel=1e-9)
+        assert result.e_tot == pytest.approx(expected.e_tot, rel=1e-9)
+        assert 0 <= method.residual_max <= method.residual_l2 < 1e-10
+        assert frame.meta["energy"] == pytest.approx(result.e_tot * _HARTREE_IN_EV, abs=1e-9)
+
+    @pytest.mark.parametrize("scf_cap, cc_cap", [(1, 100), (100, 1)])
+    def test_run_preserves_frame_on_failure(self, scf_cap, cc_cap):
+        from atomiverse.scf import CudaUCCSD, CudaUHF
+
+        frame = _o2_frame()
+        frame.meta["energy"] = 42.0
+        method = CudaUCCSD(CudaUHF("STO-3G", 9, 7, max_iter=scf_cap), max_iter=cc_cap)
+        with pytest.raises((RuntimeError, ValueError), match="did not converge"):
+            method.run(frame)
+        assert frame.meta["energy"] == 42.0
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestTDDFT:
     def test_constructor_requires_rks(self):
         with pytest.raises(TypeError):

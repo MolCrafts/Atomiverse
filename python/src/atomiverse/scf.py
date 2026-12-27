@@ -224,6 +224,8 @@ Stability = _cpp.Stability
 StabilityResult = _cpp.StabilityResult
 RESPCharges = _cpp.RESPCharges
 UHF = _cpp.UHF
+UCCSD = _cpp.UCCSD
+CCSDResult = _cpp.CCSDResult
 RKS = _cpp.RKS
 TDDFT = _cpp.TDDFT
 UKS = _cpp.UKS
@@ -232,6 +234,7 @@ ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+__all__ += ["UCCSD", "CCSDResult"]
 __all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
 __all__ += ["Stability", "StabilityResult"]
 __all__ += ["TDDFT", "UKSTDA"]
@@ -239,6 +242,7 @@ __all__ += ["RESPCharges"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
+
         class MP2(_cpp.MP2):
             """MP2 on the supplied RHF reference, including fitted CPU references."""
 
@@ -282,6 +286,15 @@ if hasattr(_cpp, "CudaRHF"):
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
     CudaUHF = _cpp.CudaUHF
+    CudaUCCSD = _cpp.CudaUCCSD
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
-    __all__ += ["CudaMP2", "CudaRHF", "CudaRKS", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+    __all__ += [
+        "CudaMP2",
+        "CudaRHF",
+        "CudaRKS",
+        "CudaUHF",
+        "CudaUCCSD",
+        "cuda_backend_info",
+        "cuda_synchronize",
+    ]

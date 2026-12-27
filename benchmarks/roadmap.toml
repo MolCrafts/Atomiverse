@@ -133,6 +133,17 @@ cuda = "not_implemented"
 reason = "Only fresh public-API CPU executions of the declared fixed-geometry inputs qualify; local dirty/unattested builds retain provisional roadmap status."
 
 [[capabilities]]
+id = "post-hf.uccsd.energy"
+chapter = "post-hf.md"
+label = "Canonical UCCSD ground-state energy"
+scope = "All-electron UHF and UCCSD in Cartesian STO-3G for triplet oxygen, water and hydrogen. Compare energies and packed residuals with PySCF."
+rows = ["uccsd.sto3g.energy"]
+cpu_rows = ["uccsd.sto3g.energy"]
+cuda_rows = ["uccsd.sto3g.energy"]
+cpu = "implemented"
+cuda = "implemented"
+reason = "The public UCCSD energy path uses a borrowed UHF reference. No frozen core, triples or gradients."
+[[capabilities]]
 id = "excited-states.direct-rpa"
 chapter = "excited-states.md"
 label = "Molecular direct RPA"
