@@ -1545,13 +1545,16 @@ at most 1e-8 Ha. The largest difference across 147 comparisons was
 Regenerate `rhf_cdiis_chain_pyscf.jsonl` with PySCF 2.15.1. The archived
 runs used separate processes and OpenBLAS Haswell dispatch on x86-64.
 SciPy 1.18.1 can itself raise an internal LAPACK error in PySCF's
-`lib/diis.py:DIIS.extrapolate` on these histories. The live benchmark and pin command therefore select SciPy's
+`lib/diis.py:DIIS.extrapolate` on these histories.
+The live benchmark and the pin command without options use SciPy's
 `eigh(driver="evd")` for that module's symmetric DIIS solve only.
 PySCF still constructs the matrix, selects the modes and mixes the
-Fock matrices. The archived energies came from the default driver.
-A failed or incomplete
-run supplies no reference for its row. Check for 146 records and one
-strict record before combining them.
+Fock matrices. To reproduce the archived driver selection, pass
+`--driver default` to both pin commands below. This leaves PySCF's solver
+unchanged. Each new record includes `pyscf_diis_driver` (`default` or
+`evd`). The original records omit this field and used the default driver.
+A failed or incomplete run supplies no reference for its row. Check for
+146 records and one strict record before combining them.
 
 ```sh
 export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
