@@ -68,8 +68,10 @@ maps atomic numbers to (C6 in Ry Bohr⁶, radius in Bohr) overrides.
 
 ``UpfPseudopotential(path)`` reads a scalar NC UPF once and checks its element,
 valence and physical channels. Both providers use the same PW operators.
-Supply one provider for each atomic number in the frame. Provider order is
-independent of atom order.
+To use multiple providers for one element, set ``atoms.pw_species`` to a
+``uint64`` column of zero-based indices into ``potentials``. Each selected
+provider must match the atom's ``atomic_number``. Without this column, supply
+exactly one provider for each atomic number in the frame.
 Scalar XML UPFs support nonlinear core correction when core_correction is true
 and PP_NLCC supplies the radial core density. Positional UPF v1 cores, USPP,
 PAW and spin-orbit potentials are refused.
