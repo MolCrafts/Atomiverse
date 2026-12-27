@@ -7,7 +7,7 @@ them from the repository root with eight OpenMP and BLAS threads.
 d=regressions/scf/rhf/water-chain
 OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 \
 python -B tools/pyscf_oracle/pin_rhf_water_chain.py \
-  --inputs "$d/inputs.jsonl" --out "$d/pyscf.jsonl" \
+  --inputs "$d/inputs.jsonl" --out raw-replay.jsonl \
   --basis sto-3g --guess minao --tol 1e-12 --density-tol 1e-12 \
   --commutator-tol 1e-6 --max-cycle 200 --level-shift 0
 python -B "$d/check.py" cpu
@@ -93,3 +93,56 @@ Both PySCF 2.15.1 canonical checks passed, with density changes of
 to the difference of these two values gives a minimum relative error
 of 1.61105e−7 for any single answer compared with both runs. The replay
 continues to compare against the archived value at 1e−9.
+
+## Independent precision study
+
+Use fresh output paths. The raw command above saves the entire iteration
+history and exits unsuccessfully if any solve exhausts its budget. The study
+records failed solves too. Each case runs in a fresh process. Set
+`PIN_WORKERS` to limit concurrent processes (default one).
+
+```bash
+d=regressions/scf/rhf/water-chain
+OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=8 \
+python -B tools/pyscf_oracle/pin_rhf_water_chain_precision.py \
+  --inputs "$d/inputs.jsonl" --out precision.jsonl
+python -B -m unittest discover -s "$d"
+python -B "$d/compare.py" raw-replay.jsonl precision.jsonl
+```
+
+For each chain translate x by its mean. Verify all pair displacements,
+species and permutations under x reversal (reverse monomer order) and
+y reversal (swap the two H atoms). Retain the original axes. PySCF
+`grad.rhf.grad_elec` contracts derivatives of the core, Coulomb, exchange
+and overlap integrals with the density and energy-weighted density.
+Negate its sum with `grad_nuc`. Apply PySCF `grad.rhf.symmetrize` to this
+force, equivalent to averaging I, Rx, Ry and RxRy acting on both atom
+indices and vectors. Store the unprojected values, pair bounds, correction,
+net force, torque and norm of FDS − SDF from a rebuilt physical Fock.
+The compact case stays in C1 without projection.
+
+PySCF 2.15.1 ran at one and eight OpenMP threads with BLAS set to one,
+using screened direct J/K (threshold 1e-16) and cached packed integrals.
+Compare every ordered pair at the replay limits. The comparison exits
+unsuccessfully on disagreement or incomplete convergence. The controls
+exercise the same force comparison using the archive and deliberate
+corruptions. For an independently certified set the replay command is
+`python -B "$d/check.py" cpu certified.jsonl`.
+
+**Certification failed.** In two sweeps only the dimer passed all pairwise
+checks. In the second sweep the 30-water projected x force on atom 43
+was 1.2638506120560976e-9 (one thread, direct) and
+1.2638497776541056e-9 (one thread, cached) Ha/Bohr. The respective
+physical commutator norms were 1.0677623753624142e-12 and
+1.0832429645583114e-12. The relative difference was 6.6021e-7.
+The compact cached one-thread solve exhausted 200 cycles in both sweeps.
+The other compact runs differed by up to 2.6360e-9 relative in the second
+sweep. The initial eight-thread raw compact solve also exhausted 200 cycles.
+Its repeat converged in 142 cycles before the final check. All 11 raw
+CPU replays missed the relative force limit.
+
+No certified file is published. Establishing the small longitudinal
+components requires independent higher-precision analytic gradients.
+PySCF's libcint interface uses double-precision inputs and outputs.
+Increasing precision after the derivative contractions cannot recover
+digits lost there.

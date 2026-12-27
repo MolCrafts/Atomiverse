@@ -9,6 +9,20 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 
+def observations(path, study=False):
+    keys = {}
+    for line in path.read_text().splitlines():
+        case = json.loads(line)
+        json.dumps(case, allow_nan=False)
+        key = (case["waters"], case.get("width"))
+        if study:
+            key += (case["mode"], case["threads"])
+        if key in keys:
+            raise ValueError(f"Duplicate observation {key}")
+        keys[key] = case
+    return keys
+
+
 def check_forces(case, actual, results):
     expected = np.asarray(case["forces_au"])
     waters = case["waters"]
@@ -113,9 +127,14 @@ def check(case, method):
 if __name__ == "__main__":
     from atomiverse import scf
 
-    if sys.argv[1:] not in ([], ["cpu"], ["cuda"]):
-        sys.exit("usage: check.py [cpu|cuda]")
-    method = scf.CudaRHF if sys.argv[1:] == ["cuda"] else scf.RHF
-    records = Path(__file__).with_name("pyscf.jsonl").read_text().splitlines()
-    outcomes = [check(json.loads(line), method) for line in records]
+    if len(sys.argv) > 3 or (len(sys.argv) > 1 and sys.argv[1] not in ("cpu", "cuda")):
+        sys.exit("usage: check.py [cpu|cuda [reference.jsonl]]")
+    method = scf.CudaRHF if sys.argv[1:2] == ["cuda"] else scf.RHF
+    directory = Path(__file__).parent
+    records = observations(
+        Path(sys.argv[2]) if len(sys.argv) == 3 else directory / "pyscf.jsonl"
+    )
+    if records.keys() != observations(directory / "inputs.jsonl").keys():
+        sys.exit("Incomplete or unexpected reference cases")
+    outcomes = [check(case, method) for case in records.values()]
     sys.exit(0 if all(outcomes) else 1)

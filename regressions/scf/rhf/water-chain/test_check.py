@@ -4,8 +4,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from check import check_forces
-from compare import observations
+from check import check_forces, observations
 
 
 class ForceGate(unittest.TestCase):

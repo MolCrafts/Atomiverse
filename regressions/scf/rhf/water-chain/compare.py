@@ -6,21 +6,7 @@ from itertools import permutations, product
 from pathlib import Path
 
 import numpy as np
-from check import check_forces
-
-
-def observations(path, study=False):
-    keys = {}
-    for line in path.read_text().splitlines():
-        case = json.loads(line)
-        json.dumps(case, allow_nan=False)
-        key = (case["waters"], case.get("width"))
-        if study:
-            key += (case["mode"], case["threads"])
-        if key in keys:
-            raise ValueError(f"Duplicate observation {key}")
-        keys[key] = case
-    return keys
+from check import check_forces, observations
 
 
 def compare(reference, other):
