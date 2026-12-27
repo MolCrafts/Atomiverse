@@ -89,6 +89,123 @@ void check_cbmc_coordinates(Move& move, int expected_calls) {
 }
 
 template <class Move>
+void check_cbmc_trees(bool bridge) {
+    using namespace ATV;
+    MoverHarness h(9);
+    auto& f = h.frame;
+    initialize_polymer(f, {{29.8, 5, 5},
+                           {0.4, 5, 5},
+                           {1, 5, 5},
+                           {1.6, 5, 5},
+                           {0.4, 6, 5},
+                           {0.4, 7, 5},
+                           {1, 4, 5},
+                           {0.01, 5, 6},
+                           {29.8, 6, 5}});
+    for (int row : {3, 5, 6, 7})
+        f.span(kAtom_num_bond)[row] = 0;
+    f.add_bond(12, 15, 0);
+    f.add_bond(13, 17, 0);
+    f.add_bond(12, 18, 0);
+    f.add_bond(11, 19, 0);
+    f.build_special_list();
+    f.span(kAtom_image)(5, 1) = -2;
+    const auto before = f;
+    const int owner[] = {-1, 1, 2, bridge ? -1 : 2, 1, 1, 2, 1, -1};
+    bool crossed = false;
+    auto check = [&](bool restored) {
+        for (int i = 0; i < f.nlocal(); ++i) {
+            const int root = owner[i];
+            int d = 0;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+                auto delta = [&](int row) {
+                    return f.span(key)[row] - before.span(key)[row]
+                           + 30.0
+                                 * (f.span(kAtom_image)(row, d)
+                                    - before.span(kAtom_image)(row, d));
+                };
+                if (restored || root < 0) {
+                    EXPECT_EQ(f.span(key)[i], before.span(key)[i]);
+                    EXPECT_EQ(f.span(kAtom_image)(i, d),
+                              before.span(kAtom_image)(i, d));
+                } else {
+                    EXPECT_NEAR(delta(i), delta(root), 1e-5);
+                    if (i != root
+                        && f.span(kAtom_image)(i, d)
+                               != before.span(kAtom_image)(i, d))
+                        crossed = true;
+                }
+                EXPECT_EQ(f.span(kAtom_nspecial)(i, d),
+                          before.span(kAtom_nspecial)(i, d));
+                ++d;
+            }
+            EXPECT_EQ(f.span(kAtom_tag)[i], before.span(kAtom_tag)[i]);
+            EXPECT_EQ(f.span(kAtom_type)[i], before.span(kAtom_type)[i]);
+            EXPECT_EQ(f.span(kAtom_num_bond)[i],
+                      before.span(kAtom_num_bond)[i]);
+            for (int j = 0; j < before.span(kAtom_num_bond)[i]; ++j) {
+                EXPECT_EQ(f.span(kAtom_bond_atom)(i, j),
+                          before.span(kAtom_bond_atom)(i, j));
+                EXPECT_EQ(f.span(kAtom_bond_type)(i, j),
+                          before.span(kAtom_bond_type)(i, j));
+            }
+            for (int j = 0; j < before.span(kAtom_nspecial)(i, 2); ++j)
+                EXPECT_EQ(f.span(kAtom_special)(i, j),
+                          before.span(kAtom_special)(i, j));
+        }
+    };
+    int calls = 0;
+    bool invalid = false, fail = false;
+    const std::function<AccReal()> score = [&]() -> AccReal {
+        ++calls;
+        check(false);
+        if (fail)
+            throw std::runtime_error("trial energy failed");
+        return invalid ? std::numeric_limits<AccReal>::infinity() : 0;
+    };
+    h.ctx.mc.evaluate_trial = &score;
+    std::vector<TagInt> path{11, 12, 13};
+    if (bridge)
+        path.push_back(14);
+    for (double bias : {0., 1.}) {
+        Move move({path}, 2, 0.3, bias, true);
+        h.rng.seed(191);
+        move.launch(h.launch());
+        EXPECT_EQ(calls, bias == 0 ? 0 : 8);
+        EXPECT_EQ(h.txn.size(), bridge ? 6u : 7u);
+        check(false);
+        ASSERT_NE(move.last_proposal(), nullptr);
+        EXPECT_EQ(move.last_proposal()->log_ratio,
+                  h.txn.require_log_proposal_ratio());
+        h.txn.rollback(f);
+        check(true);
+        if (bias > 0) {
+            fail = true;
+            EXPECT_THROW(move.launch(h.launch()), std::runtime_error);
+            EXPECT_EQ(move.last_proposal(), nullptr);
+            h.txn.rollback(f); // MC owns exception rollback.
+            check(true);
+            fail = false;
+            invalid = true;
+            move.launch(h.launch());
+            EXPECT_EQ(move.last_proposal(), nullptr);
+            EXPECT_EQ(h.txn.verb, cpu::mc::Transaction::Verb::None);
+            check(true);
+        }
+    }
+    EXPECT_TRUE(crossed);
+    for (int other : {11, 13, 12, 15, 16}) {
+        // A fixed anchor, a second owner, a cycle, a duplicate and a self-loop.
+        f.add_bond(16, other, 0);
+        Move move({path}, 2, 0.3, 1, true);
+        EXPECT_THROW(move.launch(h.launch()), std::invalid_argument);
+        EXPECT_EQ(h.txn.size(), 0u);
+        f = before;
+        check(true);
+    }
+}
+
+template <class Move>
 void check_cbmc_invalid_edges() {
     using namespace ATV;
     MoverHarness harness(4);

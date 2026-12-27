@@ -417,6 +417,14 @@ TEST(ExtendedCBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages) {
     atv_test::montecarlo::check_cbmc_coordinates(bridge, 12);
 }
 
+TEST(CBMCMove, LaunchTranslatesOnlySinglyAttachedTrees) {
+    atv_test::montecarlo::check_cbmc_trees<cpu::mc::CBMCMove>(false);
+}
+
+TEST(ExtendedCBMCMove, LaunchTranslatesOnlySinglyAttachedTrees) {
+    atv_test::montecarlo::check_cbmc_trees<cpu::mc::ExtendedCBMCMove>(true);
+}
+
 TEST(CBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
     atv_test::montecarlo::check_cbmc_invalid_edges<cpu::mc::CBMCMove>();
 }
