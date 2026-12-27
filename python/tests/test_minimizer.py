@@ -514,13 +514,13 @@ def test_anisotropic_run_masks_compressed_axis(check_x: bool) -> None:
     """Only x bears stress. Holding it fixed leaves a reaction on that axis."""
     from atomiverse.minimizer import AnisotropicCellRelax, StressConverged
 
-    frame = _compressed_cell_frame()
+    frame = _dimer_frame(_CELL_DX)  # Keep periodic images outside the cutoff.
     opt = _cell_relax_minimize(
         AnisotropicCellRelax(P_target=0, alpha0=_CELL_ALPHA, relax_x=False),
         StressConverged(sigma_target=0, stol=1e-12, check_x=check_x),
     )
     result = opt.run(frame, 1)
-    np.testing.assert_array_equal(frame.box.lengths, [_CELL_L0] * 3)
+    np.testing.assert_array_equal(frame.box.lengths, [_DIMER_BOX] * 3)
     assert frame.meta["stress"][0] > 0
     assert result.iterations == 1
     assert result.converged is (not check_x)
