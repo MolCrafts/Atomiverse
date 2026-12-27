@@ -46,6 +46,18 @@ def systems(*names: str) -> list[System]:
     return [System.model_validate(canonical[name]) for name in names]
 
 
+def ethyl_water_chain(radical: System) -> System:
+    from benchmarks.framework.specification import System
+
+    chain = systems("water_chain16")[0]
+    # Seven waters keep both spin transforms within the in-core benchmark.
+    return System(id="ethyl_water7", label="Ethyl radical beside a seven-water chain",
+                  tiers=["performance"], spin=radical.spin,
+                  atomic_numbers=radical.atomic_numbers + chain.atomic_numbers[:21],
+                  positions_angstrom=radical.positions_angstrom
+                  + [[x + 6, y, z] for x, y, z in chain.positions_angstrom[:21]])
+
+
 def eight_water_chain() -> System:
     from benchmarks.framework.specification import System
 

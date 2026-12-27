@@ -1,8 +1,8 @@
 chapter = "post-hf.md"
 label = "All-electron molecular ROMP2 energy"
-scope = "Fresh ROHF and MP2 for triplet oxygen in Cartesian STO-3G and the ethyl radical in spherical def2-TZVP. Compare reference, spin channels, correlation and total with PySCF UMP2."
-rows = ["romp2.sto3g.energy", "romp2.tzvp.energy"]
-cpu_rows = ["romp2.sto3g.energy", "romp2.tzvp.energy"]
+scope = "Fresh ROHF and MP2 for triplet oxygen in Cartesian STO-3G, the ethyl radical in spherical def2-TZVP and ethyl beside seven waters in spherical def2-SVP. Compare reference, spin channels, correlation and total with PySCF UMP2."
+rows = ["romp2.sto3g.energy", "romp2.tzvp.energy", "romp2.svp.energy"]
+cpu_rows = ["romp2.sto3g.energy", "romp2.tzvp.energy", "romp2.svp.energy"]
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Python scf.MP2 accepts ROHF with frozen=0 on CPU. This benchmark requires a Python open-shell MP2 binding."

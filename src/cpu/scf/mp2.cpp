@@ -45,8 +45,8 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
     {
         auto ao =
             xt::xtensor<double, 2>::from_shape({Co.shape(0), Co.shape(0)});
-        auto av =
-            xt::xtensor<double, 2>::from_shape({Co.shape(0), Cv.shape(1)});
+        auto tmp = xt::xtensor<double, 2>::from_shape(
+            {Co.shape(0), std::min(Co.shape(1), Cv.shape(1))});
         auto product =
             xt::xtensor<double, 1>::from_shape({pack_output ? stride : 0});
 #pragma omp for schedule(static)
@@ -61,12 +61,19 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
                     continue;
                 }
             }
-            // In row-major storage the
-            // two GEMMs form AO * Cv and then Co^T * (AO * Cv).
-            gemm('N', 'N', nv, n, n, 1.0, Cv.data(), nv, ao.data(), n, 0.0,
-                 av.data(), nv);
-            gemm('N', 'T', nv, no, n, 1.0, av.data(), nv, Co.data(), no, 0.0,
-                 dest, nv);
+            // Form Co^T * AO * Cv in row-major order. Contract the smaller
+            // MO block first to minimize both scratch and the n^2 term.
+            if (no < nv) {
+                gemm('N', 'T', n, no, n, 1., ao.data(), n, Co.data(), no, 0.,
+                     tmp.data(), n);
+                gemm('N', 'N', nv, no, n, 1., Cv.data(), nv, tmp.data(), n, 0.,
+                     dest, nv);
+            } else {
+                gemm('N', 'N', nv, n, n, 1., Cv.data(), nv, ao.data(), n, 0.,
+                     tmp.data(), nv);
+                gemm('N', 'T', nv, no, n, 1., tmp.data(), nv, Co.data(), no, 0.,
+                     dest, nv);
+            }
             if constexpr (pack_output)
                 store_row(row, dest);
         }

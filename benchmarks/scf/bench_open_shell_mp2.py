@@ -2,13 +2,17 @@
 
 from benchmarks.framework.specification import Check, Method, Row
 from benchmarks.scf.dft import systems
-from benchmarks.scf.hf import row
+from benchmarks.scf.hf import ethyl_water_chain, row
 
 _rows = []
 for reference, method in (("UHF", "ump2"), ("ROHF", "romp2")):
-    for basis, slug, molecule in (("STO-3G", "sto3g", "o2_triplet"), ("def2-TZVP", "tzvp", "ethyl")):
+    for basis, slug, molecule in (
+        ("STO-3G", "sto3g", "o2_triplet"),
+        ("def2-TZVP", "tzvp", "ethyl"),
+        ("def2-SVP", "svp", "ethyl_water7"),
+    ):
         hf = row(reference, f"{slug}.energy", "energy", basis, [], guess="minao")
-        system = systems(molecule)[0]
+        system = ethyl_water_chain(systems("ethyl")[0]) if molecule == "ethyl_water7" else systems(molecule)[0]
         if molecule == "o2_triplet":
             system.tiers = ["smoke", "acceptance"]
         checks = [

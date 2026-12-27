@@ -451,3 +451,15 @@ entries sit outside the generated block.
 python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --write
 python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --check
 ```
+
+## Open-shell MP2
+
+Time UMP2 and diagonal-denominator ROMP2 on a doublet ethyl radical beside
+seven waters (28 atoms, spherical def2-SVP). Each call starts from MINAO
+and includes the reference SCF. The comparison checks the HF, total,
+correlation, opposite-spin and same-spin energies against PySCF.
+
+```bash
+python -m benchmarks run --method open_shell_mp2 --tier performance --system ethyl_water7 \
+  --threads 8 --repeats 5 --warmup 1 --timeout 300 --out build/mp2-chain
+```
