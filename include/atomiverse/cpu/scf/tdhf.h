@@ -93,41 +93,37 @@ class TDA {
     run(int n_states,
         ExcitationChannel channel = ExcitationChannel::singlet) const;
 
-    /// @brief Nuclear forces on TDA root `state` [eV/Å].
-    ///
-    /// Closed-shell RHF only (`TDA<RHF>`). Default path is analytic CIS
-    /// (`pyscf.grad.tdrhf` shape: integral derivatives + Z-vector). Set
-    /// `analytic` false for a central difference of the TDA energy with
-    /// step `h` [Å].
-    /// @param frame Geometry [Å]. Mutated and restored on the FD path.
-    /// @param state Excited root index (0-based).
-    /// @param h Finite-difference step [Å]. Ignored when `analytic` is true.
-    /// @param analytic True (default) for the analytic CIS gradient.
-    /// @return Per-atom forces, 3N interleaved (fx, fy, fz) [eV/Å].
+    /// @brief Total forces −∇(E_RHF + ω) for an isolated singlet CIS root.
+    /// Solves a fresh canonical all-electron vacuum RHF at the given geometry.
+    /// @param frame Geometry in Frame units. No Frame results are published.
+    /// @param state Zero-based excited root index.
+    /// @param h Central difference step in Frame length units, ignored for analytic forces.
+    /// @param analytic Use integral derivatives and one adjoint solve when true.
+    /// @return Interleaved (fx,fy,fz) per atom in Frame force units.
     std::vector<double> forces(cpu::Frame& frame, int state = 0,
                                double h = 1e-3, bool analytic = true) const;
 
-    /// @brief First-order NAC vector d_ij = ⟨Ψ_i|∇_R|Ψ_j⟩ [1/Å].
+    /// @brief Singlet coupling d_ij = ⟨Ψ_i|∇_R|Ψ_j⟩ for molecular RHF.
     ///
-    /// Chernyak–Mukamel form from the TDA force difference over the energy
-    /// gap. Phase fixed so the first large component of the ordered pair
-    /// is positive. Closed-shell RHF only.
-    /// @param frame Geometry [Å].
-    /// @param state_i Root i (0-based).
-    /// @param state_j Root j (0-based). Must differ from i.
-    /// @return d_ij [1/Å], length 3N. d_ji = −d_ij.
+    /// Centered 0.002 Å differences of phase-aligned CIS overlaps. For
+    /// i < j the first component exceeding 1e-8 /Å in magnitude is positive.
+    /// @param frame Geometry in run units, left unchanged.
+    /// @param state_i Zero-based singlet root.
+    /// @param state_j Distinct zero-based singlet root.
+    /// @return Interleaved 3N components in inverse run length (native Å⁻¹).
+    ///         Reversing the pair negates the vector.
+    /// @throws std::invalid_argument For invalid indices or reference settings.
+    /// @throws std::runtime_error For failed solves or unresolved roots.
     std::vector<double> nac_vectors(cpu::Frame& frame, int state_i = 0,
                                     int state_j = 1) const;
 
-    /// @brief NAC strength ‖d_ij‖ [1/Å].
-    /// @param frame Geometry [Å].
-    /// @param state_i Lower root index when the caller orders them.
-    /// @param state_j Upper root index.
-    /// @param h Unused. Kept so existing call sites that passed an FD step
-    ///        still compile; the vector uses the fixed 2e-3 Å FD forces.
-    /// @return Euclidean norm of `nac_vectors` [1/Å].
-    double nac_strength(cpu::Frame& frame, int state_i = 0, int state_j = 1,
-                        double h = 2e-3) const;
+    /// @brief Euclidean norm of the singlet derivative coupling.
+    /// @param frame Geometry in run units, left unchanged.
+    /// @param state_i Zero-based singlet root.
+    /// @param state_j Distinct zero-based singlet root.
+    /// @return Norm in inverse run length (native Å⁻¹).
+    double nac_strength(cpu::Frame& frame, int state_i = 0,
+                        int state_j = 1) const;
 
   private:
     const Method* mf_ = nullptr;

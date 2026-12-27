@@ -2,6 +2,7 @@
 /// @brief Davidson subspace utilities (moved verbatim from pw_davidson.cpp).
 
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include <algorithm>
 #include <cmath>
@@ -197,30 +198,57 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig,
 // The prefix has already passed both projection sweeps. Compact only
 // independent new directions into the same column storage.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng,
-                   int kept, int n_sub) {
-    for (int j = kept; j < n_sub; ++j) {
-        auto* vj = &sub_vectors[static_cast<size_t>(j) * ng];
-        for (int pass = 0; pass < 2; ++pass) {
-            for (int k = 0; k < kept; ++k) {
-                const auto* vk = &sub_vectors[static_cast<size_t>(k) * ng];
-                std::complex<AccReal> ov(0, 0);
-                for (int ig = 0; ig < ng; ++ig)
-                    ov += std::conj(vk[ig]) * vj[ig];
-                for (int ig = 0; ig < ng; ++ig)
-                    vj[ig] -= ov * vk[ig];
+                   int kept, int n_sub, std::vector<double>& overlaps,
+                   bool real_bloch, AccReal min_norm2,
+                   std::vector<int>* dropped) {
+    // Split each panel in two. Once the left half is orthonormal, project
+    // all remaining columns twice with X -= Q (Q† X). For reflected Bloch
+    // columns the imaginary part of Q† X cancels pairwise.
+    const int rows = real_bloch ? 2 * ng : ng;
+    const auto gemm = real_bloch ? dgemm_ : zgemm_;
+    constexpr double one[] = {1, 0}, zero[] = {0, 0}, minus_one[] = {-1, 0};
+
+    auto column = [&](int i) {
+        return sub_vectors.data() + static_cast<std::size_t>(i) * ng;
+    };
+    auto append = [&](auto&& self, int prefix, int first, int count) -> void {
+        const int rank = kept - prefix;
+        if (rank > 0) {
+            const auto* q = reinterpret_cast<const double*>(column(prefix));
+            auto* x = reinterpret_cast<double*>(column(first));
+            const auto size =
+                static_cast<std::size_t>(rank) * count * (real_bloch ? 1 : 2);
+            if (overlaps.size() < size)
+                overlaps.resize(size);
+            for (int pass = 0; pass < 2; ++pass) {
+                gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, q,
+                     &rows, x, &rows, zero, overlaps.data(), &rank);
+                gemm("N", "N", &rows, &count, &rank, minus_one, q, &rows,
+                     overlaps.data(), &rank, one, x, &rows);
             }
         }
-        AccReal nrm2 = 0;
-        for (int ig = 0; ig < ng; ++ig)
-            nrm2 += std::norm(vj[ig]);
-        if (nrm2 < AccReal(1e-12))
-            continue; // linearly dependent — drop
-        AccReal inv = AccReal(1) / std::sqrt(nrm2);
-        auto* vk = &sub_vectors[static_cast<size_t>(kept) * ng];
-        for (int ig = 0; ig < ng; ++ig)
-            vk[ig] = vj[ig] * inv;
-        ++kept;
-    }
+        if (count > 1) {
+            const int start = kept;
+            self(self, start, first, count / 2);
+            self(self, start, first + count / 2, count - count / 2);
+            return;
+        }
+        const auto* v = column(first);
+        AccReal norm2 = 0;
+        for (int i = 0; i < ng; ++i)
+            norm2 += std::norm(v[i]);
+        if (norm2 < min_norm2) {
+            if (dropped)
+                dropped->push_back(first);
+            return;
+        }
+        auto* out = column(kept++);
+        const AccReal scale = 1 / std::sqrt(norm2);
+        for (int i = 0; i < ng; ++i)
+            out[i] = v[i] * scale;
+    };
+    if (n_sub > kept)
+        append(append, 0, kept, n_sub - kept);
     return kept;
 }
 
@@ -229,7 +257,9 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                   const xt::xarray<std::complex<AccReal>>& trial, int n_bands,
                   std::vector<std::complex<AccReal>>& sub_vectors,
                   std::vector<std::complex<AccReal>>* seeds,
-                  std::span<const int> partner) {
+                  std::span<const int> partner, std::vector<double>* scratch) {
+    std::vector<double> local;
+    auto& overlaps = scratch ? *scratch : local;
     int ng = modes.count();
     int nb = n_bands;
     const bool have_wavefunctions =
@@ -244,7 +274,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
             return kept;
         sub_vectors.insert(sub_vectors.end(), trial.begin(),
                            trial.begin() + static_cast<std::size_t>(nb) * ng);
-        return orthonormalize(sub_vectors, ng, kept, kept + nb);
+        return orthonormalize(sub_vectors, ng, kept, kept + nb, overlaps);
     }
 
     // ── Initialize subspace: lowest T(G) plane waves ──
@@ -266,10 +296,22 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
             n_atom_states += 2 * orbitals[ia][iw].l + 1;
 
     int n_sub;
+    std::vector<bool> selected;
     if (n_atom_states >= nb) {
         n_sub = n_atom_states; // QE: start from atomic wavefunctions
     } else {
         n_sub = std::min(ng, nb * 4);
+        if (!partner.empty()) {
+            // Close the kinetic pool under reflection even when the cutoff
+            // splits a degenerate shell. Keep every original direction.
+            selected.resize(ng);
+            for (int j = 0; j < n_sub; ++j) {
+                const int i = diag[j].idx;
+                selected[i] = selected[partner[i]] = true;
+            }
+            n_sub = static_cast<int>(
+                std::count(selected.begin(), selected.end(), true));
+        }
     }
     const int warm_states = have_wavefunctions ? nb : 0;
     sub_vectors.assign(static_cast<std::size_t>(n_sub + warm_states) * ng,
@@ -329,50 +371,38 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
                 }
             }
         }
-        n_sub = j; // actual count
+        n_sub = orthonormalize(sub_vectors, ng, 0, j, overlaps);
+    } else if (partner.empty()) {
+        for (int j = 0; j < n_sub; ++j)
+            sub_vectors[static_cast<std::size_t>(j) * ng + diag[j].idx] = 1;
     } else {
-        // Complete any reflection pairs split by the kinetic cutoff. The
-        // cosine and sine columns span both plane waves and let Davidson
-        // keep its real projection and paired FFTs from the first sweep.
-        std::vector<bool> selected(ng);
-        for (int j = 0; j < n_sub; ++j) {
-            const int i = diag[j].idx;
-            selected[i] = true;
-            if (!partner.empty())
-                selected[partner[i]] = true;
-        }
-        n_sub = static_cast<int>(
-            std::count(selected.begin(), selected.end(), true));
-        sub_vectors.resize(static_cast<std::size_t>(n_sub + warm_states) * ng);
-        int j = 0;
+        // Cosine and sine columns are orthonormal by construction and
+        // satisfy v(-q) = conj(v(q)), enabling real Davidson projections.
+        const AccReal scale = 1 / std::sqrt(AccReal(2));
+        auto* column = sub_vectors.data();
         for (const auto& mode : diag) {
-            const int i = mode.idx;
-            if (!selected[i])
+            const int i = mode.idx, j = partner[i];
+            if (!selected[i] || j < i)
                 continue;
-            const int k = partner.empty() ? i : partner[i];
-            auto* column =
-                sub_vectors.data() + static_cast<std::size_t>(j++) * ng;
-            if (i == k) {
+            if (i == j) {
                 column[i] = 1;
             } else {
-                const AccReal scale = std::sqrt(AccReal(.5));
-                column[i] = i < k ? std::complex<AccReal>(scale, 0)
-                                  : std::complex<AccReal>(0, scale);
-                column[k] = std::conj(column[i]);
+                column[i] = column[j] = scale;
+                column += ng;
+                column[i] = {0, scale};
+                column[j] = {0, -scale};
             }
+            column += ng;
         }
     }
 
-    // Kinetic columns are orthonormal by construction.
-    const int kept =
-        n_atom_states >= nb ? orthonormalize(sub_vectors, ng, 0, n_sub) : n_sub;
+    const int kept = n_sub;
     // Rank-deficient pools still need the joint top-up below. Never cache
     // those extra directions, which depend on the incoming trial orbitals.
     if (seeds && kept >= nb)
         seeds->assign(sub_vectors.begin(),
                       sub_vectors.begin()
                           + static_cast<std::size_t>(kept) * ng);
-    n_sub = kept;
     if (have_wavefunctions) {
         // Keep the atomic/kinetic seed pool: after H changes, old occupied
         // vectors alone could be an exact excited invariant subspace with
@@ -382,7 +412,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
             for (int ig = 0; ig < ng; ++ig)
                 sub_vectors[static_cast<std::size_t>(n_sub + band) * ng + ig] =
                     trial(band, ig);
-        n_sub = orthonormalize(sub_vectors, ng, kept, kept + nb);
+        n_sub = orthonormalize(sub_vectors, ng, kept, kept + nb, overlaps);
     }
 
     // Top up with lowest-T(G) plane waves if drops left fewer than nb.

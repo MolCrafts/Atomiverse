@@ -380,7 +380,13 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             units::require_frame_units(frame, this->units_.style);
         if (!this->backend_)
             this->backend_ = std::make_unique<typename Base::BackendT>();
-        this->backend_->init();
+        // Evaluate retrieves immediately after its only step. Retrieval
+        // checks the device fault record before publishing results, so no
+        // later step can consume a poll from the pinned ring.
+        if constexpr (kind_of(PhaseEnum{}) == PhaseKind::Evaluate)
+            this->backend_->init_pass_();
+        else
+            this->backend_->init();
         // LAMMPS `units`: one style for the run, on the Context before any
         // component builds.
         this->backend_->context().units =

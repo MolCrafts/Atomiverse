@@ -867,6 +867,47 @@ TEST(XCBuilder, StepSpinUsesSignedTotalAndClippedPolarizationForLsdaMp1) {
     EXPECT_NE(ws.E_xc, 0);
 }
 
+TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 2);
+    XCBuilder builder;
+    builder.prepare(ws);
+    ws.rho_spin_G[0].fill(Complex(0));
+    ws.rho_spin_G[1].fill(Complex(0));
+    ws.rho_spin_G[0][0] = .05;
+    ws.rho_spin_G[1][0] = -.01;
+    ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
+    auto h = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H,
+                                                           "GTH-PBE-q1");
+    for (auto type : kFunctionals) {
+        if (!cpu::xc::is_pbe_family(type))
+            continue;
+        cpu::pw::PW method{{h}, 6, 2, type};
+        method.spin_polarized = true;
+        method.smearing = electronic::Smearing::methfessel_paxton;
+        builder.configure_spin(method);
+        builder.step_spin(ws, type);
+        // Uniform field, QE 7.6 point.cpp local row.
+        constexpr double energy = -.013726600509598378;
+        constexpr double integral =
+            -.05 * .45276250200344215 + .01 * .19279332738966373;
+        EXPECT_NEAR(ws.E_xc / ws.omega, energy, 1e-13);
+        EXPECT_NEAR(ws.e_xc_int_spin / ws.omega, integral, 1e-13);
+        EXPECT_NEAR(builder.virial_ha()[0] / ws.omega, integral - energy,
+                    1e-13);
+        if (type == cpu::xc::XCType::PBE) {
+            builder.step_spin(ws, type,
+                              electronic::PbeEndpoint::Libxc722Analytic);
+            EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
+        }
+        method.mp_order = 2;
+        builder.configure_spin(method);
+        builder.step_spin(ws, type);
+        EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
+    }
+}
+
 TEST(XCBuilder, StepSpinKeepsEnergyVariationAndDoubleCountingForSignedFields) {
     for (auto type :
          {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol,
@@ -884,6 +925,38 @@ TEST(XCBuilder, StepSpinKeepsEnergyVariationAndDoubleCountingForSignedFields) {
         XCBuilder builder;
         builder.prepare(ws);
         expect_energy_adjoint(ws, builder, type);
+    }
+}
+
+TEST(XCBuilder, StepSpinMasksOnlyLocalPbePotentialForInactiveSpin) {
+    GVectorList modes;
+    PWWorkspace ws;
+    configure(ws, modes, 2);
+    for (auto& spin : ws.rho_spin_G)
+        spin.fill(Complex(0));
+    ws.rho_spin_G[0][0] = .2;
+    XCBuilder builder;
+    builder.prepare(ws);
+    constexpr auto pbe = cpu::xc::XCType::PBE;
+    for (double offset : {0., -.01}) {
+        // beta = offset + amplitude cos(pi x), always nonpositive.
+        const double amplitude = offset == 0 ? 0 : .004;
+        ws.rho_spin_G[1][0] = offset;
+        ws.rho_spin_G[1][1] = ws.rho_spin_G[1][2] = amplitude / 2;
+        ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
+        builder.step_spin(ws, pbe);
+        // Unit constant direction selects the local mean. The cosine
+        // direction tests the flux through <q_beta, D cos(pi x)>.
+        EXPECT_NEAR(ws.V_xc_spin_G[1][0].real(), 0., 1e-12);
+        double work = 0;
+        for (int i = 0; i < 8; ++i) {
+            const double d = -M_PI * std::sin(i * M_PI / 4);
+            const double g = amplitude * d;
+            const auto point = cpu::xc::evaluate_xc(pbe, .2, 0., 0., 0., g * g);
+            work += 2 * point.vsigma_bb * g * d / 8;
+        }
+        EXPECT_NEAR(ws.V_xc_spin_G[1][1].real(), work, 1e-12);
+        EXPECT_NEAR(ws.V_xc_spin_G[1][1].imag(), 0., 1e-12);
     }
 }
 
@@ -1137,4 +1210,24 @@ TEST(XcPredictor, AdvanceStopsAtFinalBandsOrHalfBudget) {
     EXPECT_TRUE(budget.active());
     budget.advance(9, 1, false); // iteration 10 of 20 starts the reserve
     EXPECT_FALSE(budget.active());
+}
+
+TEST(XCBuilder, StepSpinProjectsBeforeLibxc722Screening) {
+    PWWorkspace ws;
+    GVectorList modes;
+    configure(ws, modes, 2);
+    for (auto& channel : ws.rho_spin_G)
+        channel.fill(Complex{});
+    ws.rho_spin_G[0][0] = 1e-13;
+    ws.rho_spin_G[1][0] = -.01;
+    ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
+    XCBuilder builder;
+    builder.prepare(ws);
+    constexpr auto analytic = ATV::electronic::PbeEndpoint::Libxc722Analytic;
+    builder.step_spin(ws, cpu::xc::XCType::PBE, analytic);
+    EXPECT_LT(ws.E_xc, 0);
+    EXPECT_LT(ws.V_xc_spin_G[0][0].real(), 0);
+    EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
+    EXPECT_THROW(builder.step_spin(ws, cpu::xc::XCType::LSDA, analytic),
+                 std::invalid_argument);
 }

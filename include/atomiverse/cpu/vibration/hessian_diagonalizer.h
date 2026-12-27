@@ -4,7 +4,7 @@
 ///
 /// Bound at `vib::Phase::diagonalize` at order +1 (last), after link 1's
 /// `Symmetrize` (@ -1) and this spec's `MassWeighting` (@ 0). On the
-/// finalize pass it computes the observables of PySCF
+/// finalize pass it computes the modes of PySCF
 /// `pyscf/hessian/thermo.py::harmonic_analysis`:
 ///
 ///   1. Recenter atomic coordinates on the mass center.
@@ -13,9 +13,9 @@
 ///      come from the coordinates in the principal-axis frame.
 ///   3. Classify the rotor (`_get_rotor_type`) on the principal-axis
 ///      rotational constants — LINEAR keeps only 5 TR vectors.
-///   4. Factor the TR vectors by Householder QR, retaining the
-///      orthogonal complement `bvec` implicitly.
-///   5. Restrict the mass-weighted Hessian to `bvec`, diagonalize it,
+///   4. Factor the TR vectors by QR and apply the reflectors to
+///      both sides of the Hessian.
+///   5. Diagonalize the trailing block in the orthogonal complement,
 ///      yielding exactly `3N-6` (`3N-5` linear) force constants.
 ///   6. Convert force constants to wavenumbers via `nist_constants.h`
 ///      (negative for imaginary `lambda < 0`).

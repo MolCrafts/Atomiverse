@@ -1,6 +1,7 @@
 # mc/metropolis
 
-The C++ cases are archived. The Python replays below run independently.
+The C++ cases are archived. Run the NPT, Widom and grand-canonical Python
+replays independently from the repository root.
 
 
 ## Reference — NPT (isothermal–isobaric) MC of the truncated-and-shifted LJ vapor
@@ -217,20 +218,101 @@ panels is converged far below the statistical tolerance.
 | ε/k_B, σ | 120 K, 3.4 Å (argon-flavoured) |
 | T* | 1.5 (supercritical — no phase boundary anywhere near) |
 | Box | L = 12σ, V = 1728σ³ |
-| z·σ³ | 0.010 and 0.030 (⟨N⟩ ≈ 18 and 55) |
+| z·σ³ | 0.010 and 0.030 (⟨N⟩ ≈ 18 and 57) |
 | Moves | 50% single-particle translation, 50% insert/delete |
 
 ### Tolerance
 
-5× the standard error of the block-averaged ⟨N⟩ (correlation-inflated:
-samples 10 sweeps apart decorrelate over ~⟨N⟩ sweeps) **plus** the magnitude
-of the first *neglected* term of the activity expansion, `3·b₃·z³·V`. The
-third cluster integral obeys `b₃ = 2b₂² − B₃/2` (Hill §15-3); at T* = 1.5 the
-LJ third virial coefficient B₃ is positive and partially cancels, so
-`|b₃| ≤ 2.5·b₂²` is a safe bound (b₂*² ≈ 3.17, B₃* ≈ +2). At zσ³ = 0.03 this
-allows ~1.1 atoms on ⟨N⟩ ≈ 57 — and the *measured* excess over the
-second-order prediction, ≈ +1.1 atoms, is exactly this third-order physics
-showing up with the predicted sign and size. At zσ³ = 0.01 the allowance
-shrinks to 0.04 atoms and the statistical term dominates. Fixed seeds make
-the run deterministic; the check is against the analytic value, never
-against our own previous output.
+After 50,000 equilibration trials, record the population every ten trials
+for 40,000 samples. For mean M and population variance S² = mean(N²) − M²,
+use the archived correlation estimate SE = √(S²/40000) √(1 + M/10).
+Each chain must satisfy both checks independently.
+
+- |M − Npred| ≤ 5 SE + A, with Npred = 1728 (z* − 2 B₂* z*²).
+- Cumulative insertion and deletion acceptance ratios must each exceed 0.01,
+  including equilibration.
+
+The allowance A = 7.5 B₂*² z*³ V* accounts for the first omitted term
+3 b₃ z³ V. The archive uses |b₃| ≤ 2.5 B₂² from b₃ = 2 b₂² − B₃/2
+(Hill §15-3), with B₂*² ≈ 3.17 and B₃* ≈ +2 at this temperature.
+
+### Generate the pins and replay the chains
+
+With Python, molpy and Atomiverse with MC enabled, run
+
+```sh
+python -B regressions/mc/metropolis/gcmc_population_pin.py
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -B regressions/mc/metropolis/gcmc_population.py
+```
+
+The first command needs only the Python standard library. Python 3.12.3
+gave B₂* = −1.7801271385956514 with 200,000 Simpson panels and
+−1.78012713859563 with 400,000 (required relative agreement 1e−12).
+The pins use the first value. In the archived `lj` convention k_B = h = mvv2e = 1,
+m = 39.948 and T = 180, so Λ = 0.0047046388726666956 and the total chemical
+potential is μ = T log((z*/σ³) Λ³).
+
+| z* | μ | Npred | A | Initial N | Seed |
+|---|---|---|---|---|---|
+| 0.010 | −4383.740748487518 | 17.895211939098658 | 0.041068330079159054 | 14 | 97 |
+| 0.030 | −4185.990536527259 | 57.37690745188791 | 1.1088449121372943 | 45 | 98 |
+
+The second command starts each chain on a simple cubic lattice at
+floor(0.8 Npred). Each public `GCMC` driver keeps one Frame between calls
+to `run`. The translation limit is 0.4σ and the neighbor skin is 1.0.
+Each JSON line reports one chain. A translation-only control repeats each
+seed and schedule with exchange disabled. It must keep its initial population,
+make zero exchange attempts and miss the population bound. Expect
+`"passed": false` for both controls. An incomplete run or nonfinite result
+fails the replay even for a control.
+
+## Widom insertion with a shifted Lennard-Jones ghost
+
+From the repository root, generate the reference and replay the public API.
+
+```bash
+python -B tools/openmm_oracle/pin_widom.py tools/openmm_oracle/inputs/widom.json --platform Reference > regressions/mc/metropolis/widom_lj.jsonl
+python -B regressions/mc/metropolis/widom_snapshot.py --cuda
+```
+
+Omit `--cuda` for CPU alone. The deck records the first three MT19937-64
+draws for seed 1, the host coordinates and the expected minimum-image
+offsets. The site is the vector of draws divided by $2^{64}$ and multiplied
+by the box length. Use one nm and one kJ/mol per reduced length and energy
+unit. OpenMM 8.6.1.dev-b399af4 evaluates a periodic CustomNonbondedForce
+with one ghost–host interaction group, switching and long-range correction
+disabled. Its potential energy is the insertion energy directly.
+
+For one trial require $\mu_{ex}=\Delta U$ within 1e-14 relative for a single
+pair and 1e-9 for multiple hosts, with exact zero at the cutoff. The unshifted
+energy must fail the same comparison inside the cutoff. Compare the mean
+weight with $\exp(-\Delta U/T)$ and both outputs between devices within
+1e-9 relative. The replay also checks the analytic hard-sphere pin above.
+
+For batched CPU snapshots, link host rows by periodic cell once and visit
+only the neighboring cells for each site. Any pair inside the cutoff lies
+in the same or an adjacent cell along each axis, including across a face.
+For $N$ hosts, $M$ trials and mean neighborhood population $k$, this takes
+$O(N + Mk)$ work and $O(N)$ extra space. Single trials, boxes where every
+cell is a neighbor and allocation-free observer launches scan rows directly.
+
+The CUDA snapshot uses the CPU seed stream and sorts private coordinates
+by periodic cell on the device. The bin width is at least the interaction
+range unless the entire axis fits in one bin. Each trial visits up to 27 distinct
+bins. When the estimated neighborhood contains at least 32 hosts, a warp
+shares the bins and votes on overlaps. Otherwise each thread handles a trial.
+Hard spheres use integer success counts. The host fills a pinned staging
+buffer in seed order and uploads into alternating device buffers. A separate
+stream evaluates the previous batch while the next one is generated and
+copied. This bounds trial storage independently of the number of attempts.
+For $d \leftarrow d - L\,\mathrm{round}(d/L)$ and $u=(\sigma/|d|)^6$,
+sum $4\epsilon(u^2-u)$ minus its cutoff value strictly inside the cutoff.
+A coincidence or a hard-sphere overlap contributes zero weight.
+For finite trials retain the minimum energy $m$ and
+$S=\sum_i\exp((m-\Delta U_i)/T)$. To combine batches rescale each sum by
+$\exp((m_{new}-m_{old})/T)$ before addition. Counting all $M$ attempts
+gives $\mu_{ex}=m-T\log(S/M)$ even when the mean weight rounds to zero
+or infinity. With no finite trial the mean is zero and the potential is NaN.
+For $N$ hosts the fixed-width radix sort and range table cost $O(N)$.
+Insertion costs $O(M)$ at fixed bulk density and cutoff with bounded
+mean cell occupancy, or $O(MN)$ if all hosts share one bin.

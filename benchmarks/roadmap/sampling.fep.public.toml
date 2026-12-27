@@ -3,5 +3,5 @@ label = "Paired soft-core perturbation windows"
 scope = "Local Python SoftCorePerturbation for one LJSoft or CoulSoft term at fixed coordinates, including both energies, B minus A and both coupling derivatives."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
-reason = "OpenMM Reference windows in regressions/sampling/free-energy. The paired Python driver uses CPU Evaluate."
+cuda = "implemented"
+reason = "OpenMM Reference windows in regressions/sampling/free-energy. The public replay checks both Evaluate backends and the final Frame against B alone."

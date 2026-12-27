@@ -5,6 +5,7 @@
 ///        Sternheimer `dfpt_q_force_constants`).
 
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
+#include "atomiverse/cpu/planewave/internal/scf_loop.h"
 
 #include <algorithm>
 #include <cmath>
@@ -103,6 +104,7 @@ void diagonalize_complex_C(const std::vector<std::complex<AccReal>>& C, int n,
 
 DfptPhononResult DfptPhonon::compute(const PW& method,
                                      const cpu::Frame& frame) const {
+    internal::require_secondary_scf(method);
     // The response occupied-space projectors and occupation thresholds
     // currently assume probability weights. Ground-state MP supports signed
     // quasi-occupations; carrying those through Sternheimer response needs

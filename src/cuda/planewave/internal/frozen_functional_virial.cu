@@ -11,6 +11,7 @@
 #include "atomiverse/cuda/planewave/internal/frozen_functional_virial.cuh"
 #include "atomiverse/cuda/planewave/internal/grid_map.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"
+#include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
 #include "atomiverse/cuda/planewave/internal/xc_frozen_virial.cuh"
 #include <algorithm>
 #include <cmath>
@@ -1067,6 +1068,9 @@ struct FrozenFunctionalWorkspace::Impl {
         }
         final_orbital_density(den, solver, spin_view, occupations);
         enqueue_derivatives(den, solver);
+        if (den.ts)
+            den.ts->add_derivatives(need_force ? forces : nullptr,
+                                    need_stress ? terms[6].virial_ha : nullptr);
         certify_frozen_derivatives(terms, forces, rho_ref, den.device_rho_G(),
                                    rho_orb, ng0, natoms, need_force,
                                    need_stress, device_certificate, conversion,

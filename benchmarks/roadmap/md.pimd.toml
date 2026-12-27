@@ -1,6 +1,6 @@
 chapter = "molecular-dynamics.md"
 label = "Free and harmonically trapped ring polymers"
-scope = "Equal masses, exact internal modes, centroid positions and finite-P squared gyration radius."
+scope = "Equal masses, exact internal modes, centroid positions and finite-P squared gyration radius with optional local PILE."
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"

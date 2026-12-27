@@ -7,8 +7,7 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/wave_fft.h"
-#include <algorithm>
-#include <array>
+#include <vector>
 
 namespace ATV {
 namespace cpu {
@@ -25,6 +24,8 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 /// @brief Convenience overload allocating its own FFT scratch per call.
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g);
+
+struct PWKMesh;
 
 /// Packed nonlocal operator and scratch for one fixed k-sphere.
 struct ProjectorPanel {
@@ -50,8 +51,10 @@ class DavidsonSolver {
     DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50)
         : n_bands_(n_bands), tol_(tol), max_iter_(max_iter) {}
 
-    /// @brief Size the FFT work buffer to the workspace grid (idempotent).
-    void prepare(const PWWorkspace& ws);
+    /// @brief Size FFT and block scratch for the solve.
+    /// @param ws Workspace with the FFT grid.
+    /// @param mesh All k-spheres visited by the staged solver.
+    void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr);
 
     /// @brief Prepare the independent starting pool before SCF launch.
     /// @param ws Workspace bound to one local k point.
@@ -80,7 +83,10 @@ class DavidsonSolver {
     int max_iter_ = 50;
     FFTWBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;
-    std::vector<std::complex<AccReal>> sub_vectors_;
+    ProjectorPanel panel_;
+    std::vector<int> bands_, dropped_;
+    std::vector<std::complex<AccReal>> basis_, applied_, residuals_;
+    std::vector<AccReal> residual_norm2_;
 };
 
 } // namespace internal

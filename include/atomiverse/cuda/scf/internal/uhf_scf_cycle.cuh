@@ -23,6 +23,7 @@
 /// `pyscf.x2c.sfx2c1e_grad` (x2c-1e forces), `pyscf.df.df_jk.density_fit`
 /// (RI JK selector), `pyscf.hessian.rhf.Hessian` (CPHF; `Hessian<UHF>`).
 #pragma once
+#include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
 #include <memory>
 
@@ -66,7 +67,7 @@ class UhfScfCycle {
                 int natm);
     ~UhfScfCycle();
 
-    void build(void* stream, cuda::Frame& frame,
+    void build(void* stream, cuda::Frame& frame, EriPairOrder& order,
                const double* positions_bohr = nullptr);
     void begin(void* stream);
     DeltaScf* delta = nullptr;

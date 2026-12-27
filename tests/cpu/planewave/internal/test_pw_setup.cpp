@@ -7,6 +7,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
+#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
 #include "cpu/planewave/internal/pw_test_helpers.h"
@@ -29,6 +30,27 @@ using namespace ATV::cpu::pw::internal;
 namespace {
 namespace pwt = atv_test::planewave;
 } // namespace
+
+TEST(PwSetup, SeedGthSpinDensityAddsTranslatedGaussianAndKeepsCharge) {
+    const std::array<std::shared_ptr<const electronic::NormConservingPotential>,
+                     1>
+        potentials{std::make_shared<cpu::pw::GthPseudopotential>(
+            molrs::Element::H, "GTH-PBE-q1")};
+    PWSetup setup;
+    setup.ions.vol_bohr = 10;
+    setup.ions.atom_species = {0};
+    setup.ions.positions = {{1., 0., 0.}};
+    setup.gv0.g = {{0., 0., 0.}, {2., 0., 0.}};
+    setup.gv0.ekin = {0, 2};
+    PWWorkspace ws;
+    ws.n_g = 2;
+    ws.rho_G = xt::zeros<std::complex<AccReal>>({2});
+    ws.rho_G[0] = .1;
+    seed_gth_spin_density(setup, potentials, ws);
+    EXPECT_EQ(ws.rho_G[0], std::complex<double>(.1));
+    EXPECT_NEAR(std::abs(ws.rho_G[1] - std::polar(.1 * std::exp(-.72), -2.)), 0,
+                1e-15);
+}
 
 TEST(PwSetup, IterationEnergyUsesBothSpinChannelsForDoubleCounting) {
     using Complex = std::complex<AccReal>;

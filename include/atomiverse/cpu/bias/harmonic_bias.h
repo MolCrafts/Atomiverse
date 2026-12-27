@@ -16,10 +16,6 @@ namespace bias {
 
 class RmsdCV;
 
-namespace internal {
-struct Tuple;
-}
-
 /// @brief Harmonic restraint. Built-in distance, angle, dihedral and RMSD CVs also
 /// contribute the requested virial. The signed torsion displacement is unwrapped.
 class HarmonicBias : public cpu::Bias {
@@ -44,8 +40,9 @@ class HarmonicBias : public cpu::Bias {
     double k_;
     double center_;
     std::vector<double> grad_;
-    using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&,
-                                        bool);
+    template <class CV>
+    void launch_impl(const LaunchContext& ctx);
+    using Compact = void (HarmonicBias::*)(const LaunchContext&);
     Compact compact_ = nullptr;
     const RmsdCV* rmsd_ = nullptr;
     void invalidate_inputs(InputChange, const BuildContext&) override;

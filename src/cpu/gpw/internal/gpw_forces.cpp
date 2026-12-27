@@ -23,9 +23,7 @@
 #include <stdexcept>
 #include <vector>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
@@ -186,7 +184,8 @@ GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k) {
 ///        here as well double-counts and differentiates the wrong functional.
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                   const std::vector<const GpwAtom*>& centers, const double L[3],
-                  const int m[3], double reach, bool with_local) {
+                  const int m[3], double reach, bool with_local,
+                  bool with_nonlocal) {
     if (centers.empty() || a.empty() || b.empty())
         return 0.0;
     const double* ac = a[0].center;
@@ -232,6 +231,8 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                                 v += cc
                                      * gth_local_sr(pp, qq, apos, C.rloc,
                                                     C.cloc);
+                            if (!with_nonlocal)
+                                continue;
                             for (const auto& ch : C.nonlocal)
                                 v += cc * gth_nonlocal(pp, qq, apos, ch);
                         }
@@ -508,7 +509,16 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
         profile ? ForceClock::now() : ForceClock::time_point{};
     // ── AO-basis Pulay terms (periodic image sums) ──────────────────────────
     // Use P_tot for kinetic / V_pp (spin-independent operators).
-    const auto centers = vpp_centers(atoms, analytic_loc);
+    // Differentiate O† h O with the same projector images as assemble_gamma.
+    // Each dO is contracted once per AO and projector, independent of the ket.
+    add_nonlocal_kb_k_forces(geometry, dphi, owner,
+                             std::span<const RealMatrix>(&Ptot, 1),
+                             /*screen=*/1e-12, forces);
+    std::vector<const GpwAtom*> all;
+    if (analytic_loc)
+        for (const auto& atom : atoms)
+            if (!atom.cloc.empty())
+                all.push_back(&atom);
     // Each task owns one force component. Keep its integral accumulation
     // order fixed; integral scratch is local or thread-local.
 #pragma omp parallel for collapse(2) schedule(static, 1)
@@ -527,32 +537,27 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                                            mimg, reach, s, t);
                     f += 2.0 * (*W_use)(mu, nu) * s; // + W dS (+U fold inside)
                     f -= 2.0 * Ptot(mu, nu) * t;     // - P dT
-                    if (!centers.empty())
+                    if (analytic_loc)
                         f -= 2.0 * Ptot(mu, nu)
-                             * vpp_images(dmu, basis[nu], centers,
+                             * vpp_images(dmu, basis[nu], all,
                                           geometry.cell.data(), mimg, reach,
-                                          analytic_loc);
+                                          true, false);
                 }
             }
-            if (!has_vpp_operator(atoms[A], analytic_loc)) {
-                forces[A][k] = f;
-                continue;
-            }
-            const std::vector<const GpwAtom*> onlyA = {&atoms[A]};
-            // GTH operator-center derivative (∂_C, trans. inv.): +2 Σ_{μ,ν} P dμ·v_A·ν.
-            for (int mu = 0; mu < nb; ++mu) {
-                const GridBasisFunction& dmu = dphi[mu][k];
-                const double rdmu = drad[mu][k];
-                for (int nu = 0; nu < nb; ++nu) {
-                    const double reach =
-                        rdmu + radii[static_cast<std::size_t>(nu)];
-                    f += 2.0 * Ptot(mu, nu)
-                         * vpp_images(dmu, basis[nu], onlyA,
-                                      geometry.cell.data(), mimg, reach,
-                                      analytic_loc);
+            // Translating a local potential reverses the two AO derivatives.
+            if (analytic_loc && !atoms[A].cloc.empty()) {
+                const std::vector<const GpwAtom*> onlyA = {&atoms[A]};
+                for (int mu = 0; mu < nb; ++mu) {
+                    for (int nu = 0; nu < nb; ++nu) {
+                        const double reach = drad[mu][k] + radii[nu];
+                        f += 2.0 * Ptot(mu, nu)
+                             * vpp_images(dphi[mu][k], basis[nu], onlyA,
+                                          geometry.cell.data(), mimg, reach,
+                                          true, false);
+                    }
                 }
             }
-            forces[A][k] = f;
+            forces[A][k] += f;
         }
     }
 
@@ -571,6 +576,12 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
             for (int axis = 0; axis < 3; ++axis)
                 forces[atom][axis] -=
                     ga[atom][axis] + (uks ? gb[atom][axis] : 0);
+    } else if (!cbg.tiles.empty()) {
+        const auto ao_forces =
+            panel_forces(grid, cbg, dphi, Ptot_vec, veff, eps);
+        for (int u = 0; u < nb; ++u)
+            for (int d = 0; d < 3; ++d)
+                forces[owner[u]][d] += ao_forces[u][d];
     } else {
         // g -> active index into cbg (for the grid term's Pχ lookup).
         std::vector<long> g2a(static_cast<std::size_t>(ng), -1);
@@ -761,7 +772,7 @@ constexpr double kTwoPiF = 6.283185307179586476925286766559;
 void pair_ST_k(const GridBasisFunction& a, const GridBasisFunction& b,
                const double L[3], const int m[3], double reach,
                const std::vector<KPoint>& kpts, std::vector<Cplx>& s_out,
-               std::vector<Cplx>& t_out) {
+               std::vector<Cplx>& t_out, const OrbitalSupport& support) {
     const int nk = static_cast<int>(kpts.size());
     s_out.assign(static_cast<std::size_t>(nk), Cplx(0, 0));
     t_out.assign(static_cast<std::size_t>(nk), Cplx(0, 0));
@@ -782,6 +793,12 @@ void pair_ST_k(const GridBasisFunction& a, const GridBasisFunction& b,
                 double s_im = 0.0, t_im = 0.0;
                 for (const auto& pa : a)
                     for (const auto& pb : b) {
+                        if (!support.radii.empty()) {
+                            const double r =
+                                support.radius(pa) + support.radius(pb);
+                            if (dx * dx + dy * dy + dz * dz > r * r)
+                                continue;
+                        }
                         GridPrimitive q = pb;
                         q.center[0] += T[0];
                         q.center[1] += T[1];
@@ -898,9 +915,6 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
     if (cfg.nonperiodic)
         throw std::runtime_error(
             "gpw_forces kpoints: nonperiodic not supported on k-path");
-    if (!cfg.local_pp_on_grid)
-        throw std::runtime_error(
-            "gpw_forces kpoints: requires local_pp_on_grid (energy foothold)");
     if (uks && cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE
         && cfg.xc != xc::XCType::PBEsol && cfg.xc != xc::XCType::RevPBE
         && cfg.xc != xc::XCType::RPBE && cfg.xc != xc::XCType::BLYP
@@ -1053,9 +1067,9 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
                                z_keys)) {
             constexpr double kBuildScreen = 1e-12; // matches the SCF S_k build
             std::vector<CplxMatrix> S_k, T_k;
-            internal::build_overlap_kinetic_k(basis, radii,
-                                              geometry.cell.data(), mimg,
-                                              kBuildScreen, kpts, S_k, T_k);
+            internal::build_overlap_kinetic_k(
+                basis, radii, geometry.cell.data(), mimg, kBuildScreen, kpts,
+                S_k, T_k, cfg.local_pp_on_grid ? 0 : eps);
             std::vector<double> weights(static_cast<std::size_t>(nk));
             for (int ik = 0; ik < nk; ++ik)
                 weights[static_cast<std::size_t>(ik)] =
@@ -1208,8 +1222,12 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
 
     // Overlap and kinetic Pulay terms. Nonlocal force uses the same
     // separable Bloch projector overlaps as the SCF operator.
-    internal::add_nonlocal_kb_k_forces(geometry, dphi, owner, P_k,
-                                       /*screen=*/1e-12, forces);
+    const double orbital_eps = cfg.local_pp_on_grid ? 0 : eps;
+    const OrbitalSupport support(basis, orbital_eps);
+    if (!cfg.local_pp_on_grid)
+        add_local_k_forces(geometry, dphi, owner, P_k, eps, forces);
+    internal::add_nonlocal_kb_k_forces(geometry, dphi, owner, std::span(P_k),
+                                       /*screen=*/1e-12, forces, orbital_eps);
     for (int k = 0; k < 3; ++k) {
 #pragma omp parallel
         {
@@ -1220,13 +1238,14 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
             for (int mu = 0; mu < nb; ++mu) {
                 const int A = owner[static_cast<std::size_t>(mu)];
                 const GridBasisFunction& dmu = dphi[mu][k];
-                const double rdmu = drad[mu][k];
+                const double rdmu =
+                    cfg.local_pp_on_grid ? drad[mu][k] : radii[mu];
                 double f = 0.0;
                 for (int nu = 0; nu < nb; ++nu) {
                     const double reach =
                         rdmu + radii[static_cast<std::size_t>(nu)];
                     pair_ST_k(dmu, basis[nu], geometry.cell.data(), mimg, reach,
-                              kpts, s_k, t_k);
+                              kpts, s_k, t_k, support);
                     for (int ik = 0; ik < nk; ++ik) {
                         const double wk =
                             kpts[static_cast<std::size_t>(ik)].weight;
@@ -1370,7 +1389,8 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
         }
     }
 
-    add_ionic_grid_forces(grid, atoms, true, v_es, &rho, forces);
+    add_ionic_grid_forces(grid, atoms, true, v_es,
+                          cfg.local_pp_on_grid ? &rho : nullptr, forces);
 
     const auto core_overlap =
         make_core_overlap_model(atoms, geometry.cell.data(), true);

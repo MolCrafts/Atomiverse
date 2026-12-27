@@ -207,6 +207,54 @@ TEST(MD, RunWithoutCriterionSpendsFullBudget) {
     EXPECT_EQ(integ.step_count, 5);
 }
 
+TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias) {
+    using namespace ATV;
+    struct CountingBias : cpu::Bias {
+        BigInt budget = 0;
+        std::string name() const override { return "counting_bias"; }
+        void reserve_history(BigInt launches) override { budget = launches; }
+        void launch(const cpu::LaunchContext&) override {}
+    } bias;
+    StubIntegrator integ;
+    cpu::md::MD d;
+    d.on(md::Phase::initial_integrate).add_ref(integ);
+    d.set_evaluator_ref(bias);
+    d.set_evaluator_ref(bias);
+    d.build();
+    auto frame = make_trivial_frame();
+    d.run(frame, 4);
+    EXPECT_EQ(bias.budget, 8);
+}
+
+TEST(MD, RunRejectsNestedHistoryBiasBeforeStepping) {
+    using namespace ATV;
+    struct HistoryBias : cpu::Bias {
+        std::string name() const override { return "history_bias"; }
+        bool requires_md_history() const override { return true; }
+        void launch(const cpu::LaunchContext&) override {
+            ADD_FAILURE() << "History bias launched without a budget";
+        }
+    } bias;
+    StubIntegrator inner_integ, outer_integ;
+    StubForceEvaluator force;
+    cpu::md::MD inner, outer;
+    inner.on(md::Phase::initial_integrate).add_ref(inner_integ);
+    inner.set_evaluator_ref(bias);
+    outer.on(md::Phase::initial_integrate).add_ref(outer_integ);
+    outer.on(md::Phase::force).add_ref(force);
+    outer.on(md::Phase::end_of_step).add_ref(inner, 0, 5);
+    outer.build();
+    auto frame = make_trivial_frame();
+    try {
+        outer.run(frame, 1);
+        FAIL() << "Expected nested history rejection";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("history_bias: use MD"),
+                  std::string::npos);
+    }
+    EXPECT_EQ(outer_integ.step_count, 0);
+}
+
 /// B) A component that requests a stop still stops the loop.
 TEST(MD, RunStopsAfterStepThatRequestsStop) {
     using namespace ATV;
