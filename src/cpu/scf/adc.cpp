@@ -653,21 +653,18 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
         // On restart, apply the same basis change to the cached images.
         const bool has_image = W.size() == V.size();
         auto& v = V.back();
-        // A nearly dependent correction loses orthogonality on the first
-        // pass. Reproject before normalizing its small remaining component.
-        for (int pass = 0; pass < 2; ++pass)
-            for (std::size_t j = 0; j + 1 < V.size(); ++j) {
-                double dot = 0.0;
+        for (std::size_t j = 0; j + 1 < V.size(); ++j) {
+            double dot = 0.0;
+            for (int i = 0; i < dim; ++i)
+                dot += V[j][static_cast<std::size_t>(i)]
+                       * v[static_cast<std::size_t>(i)];
+            for (int i = 0; i < dim; ++i)
+                v[static_cast<std::size_t>(i)] -=
+                    dot * V[j][static_cast<std::size_t>(i)];
+            if (has_image)
                 for (int i = 0; i < dim; ++i)
-                    dot += V[j][static_cast<std::size_t>(i)]
-                           * v[static_cast<std::size_t>(i)];
-                for (int i = 0; i < dim; ++i)
-                    v[static_cast<std::size_t>(i)] -=
-                        dot * V[j][static_cast<std::size_t>(i)];
-                if (has_image)
-                    for (int i = 0; i < dim; ++i)
-                        W.back()[i] -= dot * W[j][i];
-            }
+                    W.back()[i] -= dot * W[j][i];
+        }
         double nrm = 0.0;
         for (double x : v)
             nrm += x * x;
@@ -734,14 +731,13 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             throw std::runtime_error(
                 std::string(api) + ": Davidson found too few real Ritz values");
 
-        const bool restart = m + nroots > max_space;
+        // If repeated restarts stall a cluster of roots, retain a longer
+        // correction history in the second half of the iteration budget.
+        const int limit = cycle < max_cycle / 2 ? max_space : 2 * max_space;
+        const bool restart = m + nroots > limit;
         std::vector<std::vector<double>> ritz, images;
         std::vector<std::vector<double>> residuals;
         for (int r = 0; r < nroots; ++r) {
-            // Neighbouring Ritz pairs help resolve crossings, but their
-            // residuals must not veto a converged requested spectrum.
-            if (r == requested && residuals.empty())
-                break;
             const int k = idx[static_cast<std::size_t>(r)];
             roots[static_cast<std::size_t>(r)] =
                 wr[static_cast<std::size_t>(k)];
