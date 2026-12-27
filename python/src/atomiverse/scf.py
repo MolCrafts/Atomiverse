@@ -114,8 +114,8 @@ Constructors
     Keep an RKS or UKS reference and return its symmetric Cartesian energy
     Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
     is written to the frame. Both signs of every displacement inherit
-    ``ks.ecp`` and ``ks.level_shift`` in Hartree (default zero). An unconverged SCF raises
-    RuntimeError. For UKS, both spin diagnostics describe the restored
+    the core potential ``ks.ecp`` and the orbital shift ``ks.level_shift``
+    (default zero Hartree). An unconverged SCF raises ``RuntimeError``. For UKS, both spin diagnostics describe the restored
     reference after success and raise ``RuntimeError`` after a failed call.
 
 ``TDA(mf).run(n_states, channel=ExcitationChannel.singlet)``
