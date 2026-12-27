@@ -59,7 +59,7 @@ def test_run_boundary_and_snapshots(model):
         assert np.all(radii > 1.41)
     tags[0] = 99
     assert gb.radius_tags[0] == 12
-    driver.run(_frame(distance=3, charge=0))
+    driver.run(_frame(distance=3, charge=0.0))
     assert gb.polar_energy == 0
     assert np.all(gb.born_radii > radii)
 

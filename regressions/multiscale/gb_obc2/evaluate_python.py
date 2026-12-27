@@ -11,6 +11,11 @@ import molpy
 import numpy as np
 from atomiverse.units import from_style
 
+# Reserve the numeric stream for the comparator. Native driver diagnostics
+# use the process stdout descriptor independently of Python's print().
+results = os.fdopen(os.dup(sys.stdout.fileno()), "w")
+os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+
 tokens = iter(sys.stdin.read().split())
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
@@ -84,4 +89,7 @@ for count in tokens:
         *(0.1 * gb.born_radii[np.argsort(n - gb.radius_tags)]),
         *(41.84 * forces[np.argsort(order)].ravel()),
         *(4.184 * np.asarray(frame.meta["stress"])),
+        file=results,
+        flush=True,
     )
+    del driver
