@@ -180,6 +180,16 @@ other methods and higher MP orders is unchanged.
 As in QE's `PW/src/c_bands.f90` and `KS_Solvers/Davidson/cegterg.f90`,
 each spin and k point has its own trial space. The frozen solve rebuilds
 Hamiltonian images from the matching SCF vectors plus independent seeds.
+When atomic orbitals cannot supply B bands, the kinetic pool starts with
+B + 3⌈B^(2/3)⌉ low-energy modes, bounded by the plane-wave count and
+completed under reflection where applicable. In three dimensions the
+padding scales with the surface area of the kinetic sphere. This reduces
+the size of the projected matrix before the first Davidson expansion.
+For intermediate spin SCF steps, the band tolerance starts at 1e−3 Ha
+and tightens monotonically to one tenth of the density residual, down to
+the final target of 0.1 times the SCF tolerance. Acceptance requires that
+target and an independent seed pool. The frozen solve keeps its separate
+certification threshold.
 At a restart on sweep j (zero based), retain the corrections if the worst
 squared residual is at least r₀²(t²/r₀²)^(j/39), where t = 5e−11 Ha.
 The geometric schedule detects clusters that lose progress on a thin
@@ -205,8 +215,8 @@ done
 The public Python forces and energy must agree with the independent
 `bands` invocation within 1e−9 in atomic units. All ten polarized pins
 pass the limits above, including every occupation sign and the weighted
-minority sign. Maximum errors are 1.09e−8 Ha, 4.46e−7 Ha/Bohr,
-1.17e−5 per occupation and 2.99e−6 in magnetization. At .002 Ry the QE
+minority sign. Maximum errors are 1.09e−8 Ha, 4.47e−7 Ha/Bohr,
+1.22e−5 per occupation and 2.91e−6 in magnetization. At .002 Ry the QE
 minority counts are −6.33629430860281e−85 for PBE H, −6.7404011627099e−85
 for PBEsol H and −8.80836972966704e−85 for PBE H₂. The uncorrected
 fill reports zero for all three. The .04 Ry H₂ mesh can also stop in QE
@@ -214,7 +224,7 @@ with a charge error. Only a converged polarized capture qualifies.
 
 The native sweep covers both functionals, H and H₂, Γ and 2×2×2, and
 all three widths. Across 864 bands the largest residual was 4.99e−11 Ha
-and the largest squared-norm error was 3.34e−15. Seven captured QE
+and every squared norm passed the 1e−8 limit. Seven captured QE
 solutions collapsed to zero moment (all six Γ H₂ cases and PBE H₂
 on the .025 Ry mesh). Seven more lacked converged QE references
 (Γ H at .002 and .025 Ry for both functionals and the three PBEsol H₂
