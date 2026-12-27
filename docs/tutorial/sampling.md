@@ -36,9 +36,10 @@ contexts for NVT/NPT) and [classical MD](ch10-classical-md.md).
 
 ## Deposit hills on a tagged distance
 
-Use `Metadynamics1D` with `MD` on one rank. MD reserves space for the
-hills before each run. Other drivers, including `Minimize`, reject this
-bias during setup. For a fixed restraint, use `HarmonicBias`.
+Use `Metadynamics1D` with a top-level `MD` driver on one rank. Only
+the top-level driver reserves space for hills before each run. Nested
+`MD` and other drivers, including `Minimize`, reject this bias during
+setup. For a fixed restraint, use `HarmonicBias`.
 
 Use a positive Gaussian height in run energy units and width
 in CV units. At its center a hill contributes its full height and zero

@@ -23,7 +23,7 @@ struct Tuple;
 /// Deposit on production calls 1 + pace, 1 + 2 pace, ... . Setup and trials only read history.
 class Metadynamics1D : public cpu::Bias {
   public:
-    /// @brief Bias a single CV in single-rank MD. Other drivers reject this bias.
+    /// @brief Bias a single CV in top-level, single-rank MD only.
     /// @param cv Owned collective variable.
     /// @param height Initial hill height h0 [run energy units].
     /// @param sigma Hill width [CV unit].

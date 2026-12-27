@@ -1176,11 +1176,15 @@ void Runtime::build_plan(const Plan<cpu::Component>& plan) {
     std::vector<cpu::Component*> acquired;
     try {
         for (auto* c : plan.components()) {
-            if (plan.kind != PhaseKind::MD) {
+            // Only the root plan enters MD::run to reserve history. Nested
+            // plans run on the borrowed runtime with no trajectory budget.
+            if (&plan != plan_ || plan.kind != PhaseKind::MD) {
                 if (auto* bias = dynamic_cast<const Bias*>(c);
                     bias && bias->requires_md_history())
                     throw std::invalid_argument(
-                        c->name() + ": use MD to reserve hill history");
+                        c->name()
+                        + ": use MD as the top-level driver to reserve hill "
+                          "history");
             }
             if (multi_rank_dd(context_) && c->requires_full_frame())
                 throw std::runtime_error(
