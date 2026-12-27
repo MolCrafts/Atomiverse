@@ -14,7 +14,9 @@ from tools.qe_oracle.pin_periodic_dispersion import LIMITS, digest, load, maxima
 def main():
     pin = load(Path(__file__).with_name("pins.jsonl"))["si2-skew"]
     deck = Path("tools/qe_oracle/inputs/pw-fft-grid/si2-skew.in")
-    pseudo = Path("regressions/pw/pbe-family/qe-inputs/si2-rks-pbesol/Si_GTH_PBE_q4.gth")
+    pseudo = Path(
+        "regressions/pw/pbe-family/qe-inputs/si2-rks-pbesol/Si_GTH_PBE_q4.gth"
+    )
     for path in (deck, pseudo):
         if digest(path) != pin["sha256"][path.name]:
             raise ValueError(f"{path.name} differs from the pinned QE input")
