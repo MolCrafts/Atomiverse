@@ -599,9 +599,9 @@ struct ProjectionRow {
 #endif
 
 template <class Equation, class Apply>
-double DistanceConstraints::project_sweep_(int begin, int end, bool coupled,
-                                           Equation equation,
-                                           Apply apply) const {
+double DistanceConstraints::project_cluster_(int begin, int end, bool coupled,
+                                             int& iter, Equation equation,
+                                             Apply apply) const {
     const auto shared_mass = [&](int p, int q) ATV_RATTLE_INLINE {
         // Signed inverse mass of the shared endpoint, zero for disjoint rows.
         return local_imi_[p]
@@ -611,8 +611,24 @@ double DistanceConstraints::project_sweep_(int begin, int end, bool coupled,
                      * ((local_j_[p] == local_j_[q])
                         - (local_j_[p] == local_i_[q]));
     };
-    return ATV::md::internal::rattle_sweep(begin, end, coupled, tol_, equation,
-                                           apply, shared_mass);
+    // The topology stays fixed through all Newton corrections and the
+    // residual check. Select the coupled block once per cluster.
+    const auto solve = [&]<int Rows>() {
+        const int stop = Rows ? begin + Rows : end;
+        double worst = 0;
+        for (iter = 0; iter < max_iter_; ++iter) {
+            worst = ATV::md::internal::rattle_sweep(
+                begin, stop, Rows != 0, tol_, equation, apply, shared_mass);
+            if (worst <= tol_)
+                break;
+        }
+        return worst;
+    };
+    if (coupled && end - begin == 2)
+        return solve.template operator()<2>();
+    if (coupled && end - begin == 3)
+        return solve.template operator()<3>();
+    return solve.template operator()<0>();
 }
 
 void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
@@ -620,15 +636,14 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
     cpu::Frame& f = ctx.frame;
     // Validate each span once. Projection only updates existing rows, so
     // the column addresses stay valid across all constraint sweeps.
-    auto* const x = f.span(kAtom_x).data();
-    auto* const y = f.span(kAtom_y).data();
-    auto* const z = f.span(kAtom_z).data();
-    auto* const vx = f.span(kAtom_vx).data();
-    auto* const vy = f.span(kAtom_vy).data();
-    auto* const vz = f.span(kAtom_vz).data();
+    auto* __restrict x = f.span(kAtom_x).data();
+    auto* __restrict y = f.span(kAtom_y).data();
+    auto* __restrict z = f.span(kAtom_z).data();
+    auto* __restrict vx = f.span(kAtom_vx).data();
+    auto* __restrict vy = f.span(kAtom_vy).data();
+    auto* __restrict vz = f.span(kAtom_vz).data();
     const cpu::Box& box = f.box;
     const double inv_dt = 1.0 / dt_;
-    const double tol = tol_;
     const int max_iter = max_iter_;
     const int n_clusters = static_cast<int>(local_offset_.size()) - 1;
     const double virial_factor =
@@ -642,7 +657,7 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
         drift && algorithm_ == Algorithm::Rattle
         && !cpu::multi_rank_dd(ctx.runtime)
         && (ctx.runtime.md.pair_list || ctx.runtime.md.full_pair_list);
-    auto* const image = f.span(kAtom_image).data();
+    auto* __restrict image = f.span(kAtom_image).data();
     bool crossed = false;
     double w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0;
     int most_iters = 0;
@@ -680,25 +695,22 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
         const bool star =
             k1 - k0 == 3 && (center(local_i_[k0]) || center(local_j_[k0]));
         int iter = 0;
-        double worst = 0.0;
-        for (; iter < max_iter; ++iter) {
-            worst = project_sweep_(
-                k0, k1, !star,
-                [&](int q) ATV_RATTLE_INLINE {
-                    const int i = local_i_[q], j = local_j_[q];
-                    std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
-                                            z[i] - z[j]};
-                    box.min_image(r[0], r[1], r[2]);
-                    const double sigma =
-                        r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - local_d2_[q];
-                    return ProjectionRow{r,
-                                         {ref_sx_[q], ref_sy_[q], ref_sz_[q]},
-                                         -0.5 * sigma,
-                                         std::abs(sigma) / local_d2_[q],
-                                         5e-13};
-                },
-                [&](int q, const std::array<double, 3>& direction,
-                    double g) ATV_RATTLE_INLINE {
+        const double worst = project_cluster_(
+            k0, k1, !star, iter,
+            [&](int q) ATV_RATTLE_INLINE {
+                const int i = local_i_[q], j = local_j_[q];
+                std::array<double, 3> r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
+                box.min_image(r[0], r[1], r[2]);
+                const double sigma =
+                    r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - local_d2_[q];
+                return ProjectionRow{r,
+                                     {ref_sx_[q], ref_sy_[q], ref_sz_[q]},
+                                     -0.5 * sigma,
+                                     std::abs(sigma) / local_d2_[q],
+                                     5e-13};
+            },
+            [&](int q, const std::array<double, 3>& direction, double g)
+                ATV_RATTLE_INLINE {
                     const int i = local_i_[q], j = local_j_[q];
                     const double sx = direction[0], sy = direction[1],
                                  sz = direction[2];
@@ -729,9 +741,6 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
                         vz[j] -= gj * sz * inv_dt;
                     }
                 });
-            if (worst <= tol)
-                break;
-        }
         most_iters = std::max(most_iters, iter);
         if (iter >= max_iter)
             failed_residual = std::max(failed_residual, worst);
@@ -751,14 +760,13 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
 
 void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
     cpu::Frame& f = ctx.frame;
-    const auto* const x = f.span(kAtom_x).data();
-    const auto* const y = f.span(kAtom_y).data();
-    const auto* const z = f.span(kAtom_z).data();
-    auto* const vx = f.span(kAtom_vx).data();
-    auto* const vy = f.span(kAtom_vy).data();
-    auto* const vz = f.span(kAtom_vz).data();
+    const auto* __restrict x = f.span(kAtom_x).data();
+    const auto* __restrict y = f.span(kAtom_y).data();
+    const auto* __restrict z = f.span(kAtom_z).data();
+    auto* __restrict vx = f.span(kAtom_vx).data();
+    auto* __restrict vy = f.span(kAtom_vy).data();
+    auto* __restrict vz = f.span(kAtom_vz).data();
     const cpu::Box& box = f.box;
-    const double tol = tol_;
     const int max_iter = max_iter_;
     const int n_clusters = static_cast<int>(local_offset_.size()) - 1;
     int most_iters = 0;
@@ -770,38 +778,32 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
         const int k0 = local_offset_[static_cast<std::size_t>(c)];
         const int k1 = local_offset_[static_cast<std::size_t>(c) + 1];
         int iter = 0;
-        double worst = 0.0;
-        for (; iter < max_iter; ++iter) {
-            worst = project_sweep_(
-                k0, k1, /*coupled=*/true,
-                [&](int q) ATV_RATTLE_INLINE {
+        const double worst = project_cluster_(
+            k0, k1, /*coupled=*/true, iter,
+            [&](int q) ATV_RATTLE_INLINE {
+                const int i = local_i_[q], j = local_j_[q];
+                std::array<double, 3> r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
+                box.min_image(r[0], r[1], r[2]);
+                const double rv = r[0] * (vx[i] - vx[j])
+                                  + r[1] * (vy[i] - vy[j])
+                                  + r[2] * (vz[i] - vz[j]);
+                return ProjectionRow{r, r, -rv, std::abs(rv) / local_d2_[q],
+                                     0.0};
+            },
+            [&](int q, const std::array<double, 3>& direction, double g)
+                ATV_RATTLE_INLINE {
                     const int i = local_i_[q], j = local_j_[q];
-                    std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
-                                            z[i] - z[j]};
-                    box.min_image(r[0], r[1], r[2]);
-                    const double rv = r[0] * (vx[i] - vx[j])
-                                      + r[1] * (vy[i] - vy[j])
-                                      + r[2] * (vz[i] - vz[j]);
-                    return ProjectionRow{r, r, -rv, std::abs(rv) / local_d2_[q],
-                                         0.0};
-                },
-                [&](int q, const std::array<double, 3>& direction, double g)
-                    ATV_RATTLE_INLINE {
-                        const int i = local_i_[q], j = local_j_[q];
-                        const double rx = direction[0], ry = direction[1],
-                                     rz = direction[2];
-                        const double ki = g * local_imi_[q];
-                        const double kj = g * local_imj_[q];
-                        vx[i] += ki * rx;
-                        vy[i] += ki * ry;
-                        vz[i] += ki * rz;
-                        vx[j] -= kj * rx;
-                        vy[j] -= kj * ry;
-                        vz[j] -= kj * rz;
-                    });
-            if (worst <= tol)
-                break;
-        }
+                    const double rx = direction[0], ry = direction[1],
+                                 rz = direction[2];
+                    const double ki = g * local_imi_[q];
+                    const double kj = g * local_imj_[q];
+                    vx[i] += ki * rx;
+                    vy[i] += ki * ry;
+                    vz[i] += ki * rz;
+                    vx[j] -= kj * rx;
+                    vy[j] -= kj * ry;
+                    vz[j] -= kj * rz;
+                });
         most_iters = std::max(most_iters, iter);
         if (iter >= max_iter)
             failed_residual = std::max(failed_residual, worst);
