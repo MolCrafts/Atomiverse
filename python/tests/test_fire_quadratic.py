@@ -3,13 +3,18 @@
 import molpy
 import numpy as np
 import pytest
+from atomiverse._binding import _cpp
 from atomiverse.minimizer import FIRE, ForceConverged, Minimize
 from atomiverse.potentials.bond import Harmonic
 
 
 @pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
+)
+@pytest.mark.parametrize(
     "cap,budget,steps,offsets",
     [
+        pytest.param(1 / 8, 1, 1, [7 / 8], id="capped-drift"),
         pytest.param(0, 4, 4, [-7315 / 16384], id="first-reset"),
         pytest.param(
             15 / 16,
@@ -21,7 +26,7 @@ from atomiverse.potentials.bond import Harmonic
         pytest.param(0, 2**40, 2, [5 / 16], id="early-stop"),
     ],
 )
-def test_run_fire_quadratic(cap, budget, steps, offsets):
+def test_run_fire_quadratic(device, cap, budget, steps, offsets):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     frame.box = molpy.Box.cube(64)
@@ -32,13 +37,15 @@ def test_run_fire_quadratic(cap, budget, steps, offsets):
     atoms.insert("z", np.full(n, 16.0))
     atoms.insert("mass", np.ones(n))
     atoms.insert("atomic_number", np.ones(n, dtype=np.uint32))
+    for axis in "xyz":
+        atoms.insert("v" + axis, np.full(n, 0.125))
     frame["atoms"] = atoms
     bonds = molpy.Block()
     for key, indices in (("atomi", [0, 2]), ("atomj", [1, 3]), ("type_id", [0, 1])):
         bonds.insert(key, np.array(indices[: len(offsets)], dtype=np.uint32))
     frame["bonds"] = bonds
 
-    opt = Minimize(device="cpu", units="metal")
+    opt = Minimize(device=device, units="metal")
     opt.set_optimizer(FIRE(1 / 4, 3 / 8, 1, 3 / 2, 1 / 2, 1 / 2, 1 / 2, cap))
     opt.set_evaluator(Harmonic([1, 4], [4, 4]))
     early = steps < budget
@@ -51,3 +58,21 @@ def test_run_fire_quadratic(cap, budget, steps, offsets):
     x = np.asarray(frame["atoms"]["x"])
     np.testing.assert_allclose(x[1::2] - 18, offsets, rtol=1e-9, atol=0)
     np.testing.assert_allclose(14 - x[::2], offsets, rtol=1e-9, atol=0)
+
+    right = -4 * np.array([1, 4][: len(offsets)]) * offsets
+    np.testing.assert_allclose(
+        frame["atoms"]["fx"],
+        np.column_stack((-right, right)).ravel(),
+        rtol=1e-9,
+        atol=0,
+    )
+    np.testing.assert_allclose(
+        frame.meta["stress"],
+        [(4 + 2 * np.array(offsets)) @ right, 0, 0, 0, 0, 0],
+        rtol=1e-9,
+        atol=0,
+    )
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"]["v" + axis], 0.125)
+    with pytest.raises(RuntimeError, match="already run"):
+        opt.set_optimizer(FIRE())
