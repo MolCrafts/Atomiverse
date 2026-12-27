@@ -27,6 +27,15 @@ done
 rm "$PYSCF_CONFIG_FILE"
 unset PYSCF_CONFIG_FILE
 python tools/pyscf_oracle/pin_ee_water.py
+export PYSCF_CONFIG_FILE=$(mktemp)
+printf '%s\n' 'lib_linalg_helper_davidson_lindep = 1e-28' \
+    'adc_radc_RADC_tol_residual = 1e-8' 'adc_radc_RADC_max_cycle = 200' > "$PYSCF_CONFIG_FILE"
+for method in adc2 adc2x; do
+    python tools/pyscf_oracle/pin_scf.py "$method" --geom h10-ring --basis sto-3g \
+        --cart --nstates 10 --conv-tol 1e-12
+done
+rm "$PYSCF_CONFIG_FILE"
+unset PYSCF_CONFIG_FILE
 python regressions/scf/adc/ee_adc2.py
 ```
 
@@ -83,8 +92,11 @@ the summation order for each dot product and Ritz vector component.
 Residuals cannot reach a symmetry sector absent from the initial guesses.
 Both variants seed the lowest singles diagonals up to half the Davidson
 space, reserving the rest for corrections. The iterative solver refines
-up to two extra roots through restarts so that neighbouring levels can
-change order before the requested prefix is returned. A small residual alone cannot
+up to 2hv extra roots through restarts, where h and v count occupied and
+virtual orbitals within 1e-8 Ha of the HOMO and LUMO respectively. Each
+frontier pair can contribute a distinct symmetry component. Scaling the
+two extra search directions by this multiplicity lets levels change order
+as doubles mix in. A small residual alone cannot
 certify the global ordering, so the replay uses larger PySCF searches.
 
 The three-root replay exercises a restart of the nonsymmetric solver.
@@ -99,7 +111,19 @@ Restart only when these corrections would overflow the space. For searches
 still active after 40 of 80 cycles, triple the space limit to retain more
 correction directions between restarts. Storage for vectors and images
 remains O(D k). Once every requested residual meets the threshold, stop
-without requiring convergence of the two unrequested neighbours.
+without requiring convergence of the unrequested neighbours.
+
+### Degenerate frontier orbitals in H10
+
+Place ten hydrogens at equal angles in the xy plane on a circle of radius
+1.4 / (2 sin(π/10)) Å, starting on the positive x axis. Both frontier
+levels are doubly degenerate. With only two extra search directions,
+a request for two ADC(2)-x roots converged to S1 and S8 (6.83619441 eV).
+Retaining eight extra directions resolves the S2/S3 pair at 4.84024247 eV.
+PySCF 2.15.1 gives S2 at 7.20353530 eV for ADC(2). The replay uses RHF
+energy and gradient thresholds of 1e-9 and compares every prefix of one
+through ten roots to the ten-root PySCF runs above (Davidson residual
+1e-8), with the same 1e-4 eV bound per root.
 
 ### ADC(2) and ADC(2)-x singles intermediate
 
@@ -869,7 +893,7 @@ Root 2 is a satellite. Indices below start at 1.
 
 ## Dense neutral singlets of water
 
-The last two rows of `ee_adc2.jsonl` cover all ten requested roots for
+The two water rows of `ee_adc2.jsonl` cover all ten requested roots for
 O(0,0,0), H(0,±0.757,0.587) Å in Cartesian STO-3G. The pin script uses
 PySCF 2.15.1 `RADCEE.gen_matvec` to form the 110-dimensional matrix M.
 For orthonormal columns B spanning singles and pair-symmetric doubles,

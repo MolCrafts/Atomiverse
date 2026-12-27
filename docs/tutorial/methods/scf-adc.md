@@ -72,7 +72,11 @@ and rerun the example. The three ADC(2)-x energies are approximately
 At a shorter C–O distance of 1.15 Å, the third and fourth ADC(2)-x
 states lie only 0.00168 eV apart. Compare `adc.adc2x(3).energy_ev` with
 `adc.adc2x(8).energy_ev[:3]` after rerunning RHF at that distance.
-Both methods use neighbouring states to resolve close levels. Only the
+Both methods retain more neighbouring states when the highest occupied
+or lowest virtual level is degenerate. For example, the
+[hydrogen ring](../../../regressions/scf/adc/REFERENCE.md#degenerate-frontier-orbitals-in-h10)
+has two ADC(2)-x states at 4.84024 eV. Calling `adc.adc2x(2)` includes
+the first of these, and `adc.adc2x(3)` includes both. Only the
 requested states must meet the Davidson residual threshold of 1e-8.
 
 ## Common setup
