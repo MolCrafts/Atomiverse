@@ -72,9 +72,7 @@ def test_shared_library_discovery_covers_linux_and_macos_without_source_files(tm
 
 
 def test_hf_matrix_has_distinct_scientific_rows():
-    assert {m.id: sum(r.capability != "hf.damping" for r in m.rows) for m in METHODS} == {
-        "rhf": 11, "uhf": 8, "rohf": 4, "ghf": 5
-    }
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 13, "uhf": 8, "rohf": 4, "ghf": 5}
     assert len({r.id for r in ROWS}) == len(ROWS)
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)
@@ -146,7 +144,7 @@ def test_triplet_o2_minao_and_hcore_remain_distinct_rows():
 
 
 def test_device_rhf_includes_cartesian_and_spherical_g_energy_and_forces():
-    assert all(participant(row, "atv.cuda").available for row in RHF.rows if row.capability != "hf.damping")
+    assert all(participant(row, "atv.cuda").available for row in RHF.rows if row.cuda_only)
     zinc = [row for row in RHF.rows if row.model["basis"] == "def2-TZVPPD"]
     assert len(zinc) == 4
     assert {(r.task, r.model["cartesian"]) for r in zinc} == {

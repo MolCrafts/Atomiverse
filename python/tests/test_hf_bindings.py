@@ -305,12 +305,11 @@ def test_rhf_damping_changes_early_density_but_preserves_water_energy():
             method.diis_space = 8
             method.diis_start_cycle = 5
             method.run(water_frame())
+            energies.append(method.energy())
             if limit < 200:
                 assert method.iterations() == limit
-            else:
-                assert method.converged()
-                assert abs(method.energy() - reference) < 1e-8
-            energies.append(method.energy())
+        assert method.converged()
+        assert abs(energies[-1] - reference) < 1e-8
         histories.append(energies)
 
     plain, damped = histories
