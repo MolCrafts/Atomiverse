@@ -1018,38 +1018,41 @@ void Frame::build_special_list() {
     // tags are permuted or several shortest paths reach the same atom.
     std::vector<int> visited(static_cast<std::size_t>(n), -1);
     std::vector<int> pending;
-    // Keep the completed walks packed in the queue, each prefixed by
-    // its root. The last shell count gives the length of each walk.
-    pending.reserve(static_cast<std::size_t>(n) + adjacency.size());
+    // Pack only output rows. A leaf can contribute to a shell but its
+    // only edge leads back to an already visited row.
+    pending.reserve(adjacency.size());
     int widest = 0;
     for (int root = 0; root < n; ++root) {
         const auto start = pending.size();
-        pending.push_back(root);
         visited[root] = root;
-        auto begin = start;
         int* shells = counts + 3 * static_cast<std::size_t>(root);
+        bool expandable = false;
+        auto visit = [&](int row) {
+            for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
+                const int next = adjacency[j];
+                if (visited[next] == root)
+                    continue;
+                visited[next] = root;
+                pending.push_back(next);
+                expandable |= offsets[next + 1] - offsets[next] > 1;
+            }
+        };
+        visit(root);
+        auto begin = start;
         for (int depth = 0; depth < 3; ++depth) {
             const auto end = pending.size();
-            for (auto i = begin; i < end; ++i) {
-                const int row = pending[i];
-                for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
-                    const int next = adjacency[j];
-                    if (visited[next] == root)
-                        continue;
-                    visited[next] = root;
-                    pending.push_back(next);
-                }
-            }
-            begin = end;
-            const int count = static_cast<int>(pending.size() - start - 1);
-            if (begin == pending.size()) {
-                // An empty frontier leaves every later cumulative count unchanged.
+            if (end - begin > 1)
+                std::sort(pending.begin() + begin, pending.end());
+            const int count = static_cast<int>(end - start);
+            if (!expandable || depth == 2) {
                 std::fill(shells + depth, shells + 3, count);
                 break;
             }
-            if (pending.size() - begin > 1)
-                std::sort(pending.begin() + begin, pending.end());
             shells[depth] = count;
+            expandable = false;
+            for (auto i = begin; i < end; ++i)
+                visit(pending[i]);
+            begin = end;
         }
         widest = std::max(widest, shells[2]);
     }
@@ -1061,7 +1064,6 @@ void Frame::build_special_list() {
     auto values = span(kAtom_special);
     std::size_t pos = 0;
     for (int row = 0; row < n; ++row) {
-        ++pos; // Skip the root.
         for (int i = 0; i < counts[3 * static_cast<std::size_t>(row) + 2]; ++i)
             values(row, i) = tags[pending[pos++]];
     }
