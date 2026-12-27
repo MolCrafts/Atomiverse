@@ -287,6 +287,10 @@ TEST(PairCoulCut, SetSpecialBondsKeepsIntermolecularPair) {
     EXPECT_NEAR(f.meta.get(kEnergy), e_ref, 1e-12);
 }
 
+TEST(PairCoulCut, LaunchRefreshesFilteredRowsOnSourceChange) {
+    pot_test::expect_filtered_source_change(cpu::PairCoulCut{4});
+}
+
 TEST(PairCoulCut, SetSpecialBondsHalvesOneFourPair) {
     pot_test::expect_half_one_four_weight_halves_energy_and_force(
         [] { return cpu::PairCoulCut(20.0); });

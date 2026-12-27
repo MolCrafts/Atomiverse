@@ -859,3 +859,7 @@ __all__ = [
     "FixLincs",
     "ZeroMomentum",
 ]
+
+if hasattr(_cpp, "Remd"):
+    Remd = _cpp.Remd
+    __all__.append("Remd")

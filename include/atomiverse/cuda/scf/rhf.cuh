@@ -222,6 +222,8 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    friend class TkatchenkoScheffler;
+    cpu::scf::GradientResult ts_reference_(cpu::Frame& frame);
     friend class MP2;
     friend class RTTDHF;
     using AfterSCF = std::function<void(const SCFWorkspace&)>;
