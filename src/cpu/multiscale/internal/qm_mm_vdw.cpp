@@ -1,13 +1,10 @@
 /// @file src/cpu/multiscale/internal/qm_mm_vdw.cpp
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"
 
-#include <bit>
 #include <cmath>
 #include <iterator>
 #include <stdexcept>
 #include <string>
-
-#include <xsimd/xsimd.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 
@@ -105,78 +102,53 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame,
             }
             double value() const { return sum + correction; }
         } qx, qy, qz;
-        const auto accumulate = [&](int j) {
-            double dx = x[j] - xi;
-            // In free space an axial separation alone can rule out a pair
-            // before fetching the other coordinates.
-            if (!image && dx * dx >= cutoff2_)
-                return;
-            double dy = y[j] - yi;
-            double dz = z[j] - zi;
-            if (image)
-                frame.box.min_image(dx, dy, dz);
-            const double r2 = dx * dx + dy * dy + dz * dz;
-            if (r2 >= cutoff2_)
-                return;
-            const auto p = lookup_(ti, type[j]);
-            if (r2 == 0.0) {
-                if (p.eps != 0 || (qi != 0 && charge[j] != 0))
-                    throw std::invalid_argument(
-                        "QmMmVdw: coincident interacting sites at QM row "
-                        + std::to_string(iq) + " and MM row "
-                        + std::to_string(j));
-                return;
-            }
-            const double inv2 = 1 / r2;
-            const double s2 = p.eps ? p.sigma2 * inv2 : 0;
-            const double s = s2 * s2 * s2;
-            const double ec = qi ? qi * charge[j] * std::sqrt(inv2) : 0;
-            electrostatic += ec;
-            lj += 4 * p.eps * (s * s - s) - p.shift;
-            if (fx) {
-                const double f = (24 * p.eps * (2 * s * s - s) + ec) * inv2;
-                // Round once so both atoms receive opposite pair forces.
-                const double px = std::fma(f, dx, 0.0);
-                const double py = std::fma(f, dy, 0.0);
-                const double pz = std::fma(f, dz, 0.0);
-                qx.add(-px);
-                fx[j] += px;
-                qy.add(-py);
-                fy[j] += py;
-                qz.add(-pz);
-                fz[j] += pz;
-            }
-        };
-        // Screen whole free-space batches against the cutoff cube. Keep
-        // the scalar sphere test and compensated sum in original row order.
-        using Batch = xsimd::batch<StorageReal>;
-        constexpr int width = Batch::size;
-        const Batch cutoff(static_cast<StorageReal>(cutoff_));
+        // Visit contiguous MM intervals between successive QM rows.
         int j = 0;
         for (std::size_t k = 0; k <= qm_rows.size(); ++k) {
             const int end = k < qm_rows.size() ? qm_rows[k] : n;
-            if (!image) {
-                for (; end - j >= width; j += width) {
-                    auto outside =
-                        xsimd::abs(Batch::load_unaligned(x + j) - Batch(xi))
-                        > cutoff;
-                    if (xsimd::all(outside))
-                        continue;
-                    outside |=
-                        xsimd::abs(Batch::load_unaligned(y + j) - Batch(yi))
-                        > cutoff;
-                    outside |=
-                        xsimd::abs(Batch::load_unaligned(z + j) - Batch(zi))
-                        > cutoff;
-                    for (auto lanes = (~outside).mask(); lanes;
-                         lanes &= lanes - 1)
-                        accumulate(j + std::countr_zero(lanes));
+            for (; j < end; ++j) {
+                double dx = x[j] - xi;
+                // In free space an axial separation alone can rule out a pair
+                // before fetching the other coordinates.
+                if (!image && dx * dx >= cutoff2_)
+                    continue;
+                double dy = y[j] - yi;
+                double dz = z[j] - zi;
+                if (image)
+                    frame.box.min_image(dx, dy, dz);
+                const double r2 = dx * dx + dy * dy + dz * dz;
+                if (r2 >= cutoff2_)
+                    continue;
+                const auto p = lookup_(ti, type[j]);
+                if (r2 == 0.0) {
+                    if (p.eps != 0 || (qi != 0 && charge[j] != 0))
+                        throw std::invalid_argument(
+                            "QmMmVdw: coincident interacting sites at QM row "
+                            + std::to_string(iq) + " and MM row "
+                            + std::to_string(j));
+                    continue;
+                }
+                const double inv2 = 1 / r2;
+                const double s2 = p.eps ? p.sigma2 * inv2 : 0;
+                const double s = s2 * s2 * s2;
+                const double ec = qi ? qi * charge[j] * std::sqrt(inv2) : 0;
+                electrostatic += ec;
+                lj += 4 * p.eps * (s * s - s) - p.shift;
+                if (fx) {
+                    const double f = (24 * p.eps * (2 * s * s - s) + ec) * inv2;
+                    // Round once so both atoms receive opposite pair forces.
+                    const double px = std::fma(f, dx, 0.0);
+                    const double py = std::fma(f, dy, 0.0);
+                    const double pz = std::fma(f, dz, 0.0);
+                    qx.add(-px);
+                    fx[j] += px;
+                    qy.add(-py);
+                    fy[j] += py;
+                    qz.add(-pz);
+                    fz[j] += pz;
                 }
             }
-            for (; j < end; ++j)
-                accumulate(j);
-            if (k < qm_rows.size())
-                ++j;
+            ++j;
         }
         if (fx) {
             fx[iq] += qx.value();
