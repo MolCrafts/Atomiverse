@@ -88,7 +88,8 @@ void bind_semiempirical(nb::module_& m);
 #endif
 #if defined(ATV_HAS_CUDA)                                                      \
     && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD)                  \
-        || defined(ATV_HAS_MINIMIZER))
+        || defined(ATV_HAS_MINIMIZER)                                          \
+        || (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
 void bind_cuda(nb::module_& m);
 #endif
 #ifdef ATV_HAS_HF
@@ -546,7 +547,8 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #if defined(ATV_HAS_CUDA)                                                      \
     && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD)                  \
-        || defined(ATV_HAS_MINIMIZER))
+        || defined(ATV_HAS_MINIMIZER)                                          \
+        || (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
     bind_cuda(m);
 #endif
 #ifdef ATV_HAS_HF
