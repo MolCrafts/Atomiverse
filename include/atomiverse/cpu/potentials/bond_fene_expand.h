@@ -3,8 +3,13 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/internal/fene_expand.h"
 #include "atomiverse/cpu/potentials/bond.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
+
+namespace ATV::python {
+struct FeneExpandBinding;
+}
 
 namespace ATV::cpu {
 
@@ -37,11 +42,8 @@ class BondFeneExpand final : public Bond {
 
   private:
     void compute(const LaunchContext& ctx) override;
-    struct Coeff {
-        double k, inv_r02, spring, sigma2, cutoff2, four_eps, delta,
-            max_extension;
-    };
-    std::vector<Coeff> coeffs_;
+    friend struct ATV::python::FeneExpandBinding;
+    std::vector<ATV::internal::FeneExpandCoeff> coeffs_;
     md::BondedTupleCache cache_;
 };
 } // namespace ATV::cpu

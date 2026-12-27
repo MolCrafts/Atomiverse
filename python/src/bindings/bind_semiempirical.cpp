@@ -49,6 +49,7 @@
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/gfn0.h"
+#include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
@@ -59,6 +60,7 @@
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/semiempirical/am1_bcc_charges.h"
+#include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #endif
 
 #ifdef ATV_HAS_MPI
@@ -117,6 +119,52 @@ ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
     }
     cpu::to_molpy(work, *fref);
     return to_force_array(flat);
+}
+
+template <class Method, class... Base>
+void bind_gfn1(nb::module_& m, const char* name, const char* device) {
+    nb::class_<Method, Base...>(m, name,
+                                "Closed-shell molecular GFN1-xTB for H/C/N/O.")
+        .def_prop_ro("device", [device](const Method&) { return device; })
+        .def_rw("with_forces", &Method::with_forces,
+                "Add analytic forces when mounted on a driver.")
+        .def(nb::init<int, int, double>(), nb::arg("charge") = 0,
+             nb::arg("multiplicity") = 1,
+             nb::arg("electronic_temperature") = 0.)
+        .def_ro("charge", &Method::charge)
+        .def_ro("multiplicity", &Method::multiplicity)
+        .def_ro("electronic_temperature", &Method::electronic_temperature,
+                "Electronic temperature in kelvin.")
+        .def_rw("scc_tol", &Method::scc_tol,
+                "Maximum shell residual in electrons.")
+        .def_rw("max_scc", &Method::max_scc, "SCC iteration limit.")
+        .def_rw("mix_beta", &Method::mix_beta,
+                "Charge mixing fraction in (0, 1].")
+        .def("run", &dftb_run<Method>, nb::arg("frame"),
+             "Write Helmholtz free energy and preserve existing forces.")
+        .def("forces", &dftb_forces<Method>, nb::arg("frame"),
+             "Write free energy and forces and return the (N, 3) forces.")
+        .def("last_energy", &Method::last_energy, "Free energy in eV.")
+        .def("last_internal_energy", &Method::last_internal_energy,
+             "Internal energy in eV.")
+        .def("last_entropy", &Method::last_entropy,
+             "Electronic entropy in k_B.")
+        .def("last_electron_count", &Method::last_electron_count,
+             "Density trace.")
+        .def("last_scc_iterations", &Method::last_scc_iterations)
+        .def("last_scc_residual", &Method::last_scc_residual)
+        .def(
+            "last_occupations",
+            [](const Method& method) {
+                return to_vector_array(method.last_occupations());
+            },
+            "Orbital occupations in electrons, copied in energy order.")
+        .def(
+            "last_charges",
+            [](const Method& method) {
+                return to_vector_array(method.last_charges());
+            },
+            "Mulliken charges in e, copied in Frame order.");
 }
 
 template <class AM1BCCCharges>
@@ -217,6 +265,10 @@ void bind_semiempirical(nb::module_& m) {
     using cpu::semiempirical::TdDftbResult;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
+    bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    bind_gfn1<cuda::semiempirical::GFN1>(m, "_CudaGFN1", "cuda");
+#endif
     bind_nddo_method<AM1>(m, "AM1", "cpu", true);
     bind_nddo_method<cpu::semiempirical::RM1>(m, "RM1", "cpu", true);
     bind_nddo_method<cpu::semiempirical::MNDO>(m, "MNDO", "cpu");
@@ -504,10 +556,16 @@ void bind_semiempirical(nb::module_& m) {
     m.attr("k3obHubbardDerivsHa") =
         nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3>(m, "DFTB3",
-                      "Neutral closed-shell CHNO. Choose threeob for molecular "
+                      "Neutral closed-shell CHNO. Choose threeob for cluster "
+                      "(default) or lattice Γ Ewald "
                       "DampXH and assign hubbard_du_ha explicitly. Pass the "
                       "method to Evaluate.set_evaluator for a driver run.")
         .def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
+        .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"),
+             nb::arg("boundary"))
+        .def_ro("boundary", &DFTB3::boundary,
+                "ThreeOb cluster or periodic Γ lattice. MioSketch retains its "
+                "legacy lattice sum.")
         .def_rw("hubbard_du_ha", &DFTB3::hubbard_du_ha,
                 "Hubbard derivatives by atomic number [Ha].")
         .def_rw("scc_tol", &DFTB3::scc_tol, "Maximum charge residual [e].")
@@ -650,9 +708,10 @@ void bind_semiempirical(nb::module_& m) {
                 return stress;
             },
             nb::arg("frame"),
-            "Overwrite energy, charges and extensive virial [eV]; return "
-            "intensive Voigt stress (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
-            "Multi-k shear components are tensor entries.")
+            "Write energy, charges and extensive virial in Frame units. "
+            "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
+            "Frame pressure unit (eV/A^3 for electronic units). "
+            "Shear components are tensor entries at Gamma and on k meshes.")
         .def(
             "td_casida",
             [](const DFTB2& self, nb::object frame_obj, int n_states,
@@ -738,6 +797,15 @@ void bind_semiempirical(nb::module_& m) {
              "Full classical energy in run units.")
         .def("last_low_model_energy", &QmmmOniom::last_low_model_energy,
              "Classical energy subtracted in run units.")
+        .def("last_middle_model_energy", &QmmmOniom::last_middle_model_energy,
+             "M(S) before subtraction in run units.")
+        .def("last_middle_intermediate_energy",
+             &QmmmOniom::last_middle_intermediate_energy, "M(I) in run units.")
+        .def("last_low_intermediate_energy",
+             &QmmmOniom::last_low_intermediate_energy,
+             "L(I) before subtraction in run units.")
+        .def("last_n_intermediate_links", &QmmmOniom::last_n_intermediate_links,
+             "Number of intermediate link hydrogens.")
         .def("last_n_links", &QmmmOniom::last_n_links,
              "Number of high-level link hydrogens.");
     auto bind_engine = [&]<typename E>() {

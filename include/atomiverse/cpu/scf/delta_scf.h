@@ -5,6 +5,7 @@
 /// Occupation entry on a free-standing determinant is
 /// `SlaterDeterminant::with_occupation` (Gilbert–Besley–Gill ΔSCF/MOM).
 #pragma once
+#include <optional>
 
 namespace ATV {
 namespace cpu {
@@ -23,6 +24,10 @@ struct DeltaScfResult {
     bool converged = false;
     /// @brief Excited-state SCF iteration count (dimensionless).
     int iterations = 0;
+    int ground_iterations = 0; ///< Ground-state iteration count.
+    std::optional<double>
+        particle_character;               ///< UKS alpha particle projection.
+    std::optional<double> hole_character; ///< UKS alpha hole projection.
 };
 
 } // namespace scf

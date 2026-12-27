@@ -1,0 +1,7 @@
+chapter = "molecular-dynamics.md"
+label = "Line force projection (LAMMPS fix lineforce)"
+scope = "Single-rank Verlet with FixLineForce on all owned atoms or a current type."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Public MD replay of LAMMPS 20250722 in regressions/md/force-projection."

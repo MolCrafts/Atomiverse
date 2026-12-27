@@ -46,11 +46,12 @@ and ``n_imaginary`` counts them.
 
 Using a supplied Hessian
 ------------------------
-Call ``Hessian().run_from_cartesian(frame, hessian_ev_ang2)`` with a finite,
+Call ``Hessian(device="cuda").run_from_cartesian(frame, hessian_ev_ang2)``
+or use the default CPU driver. Supply a finite,
 symmetric float64 NumPy array of shape (3N, 3N) in eV/Å². Order coordinates
 as x, y, z for each atom in Frame order. The driver uses standard masses
 from ``atomic_number`` and returns mass-weighted modes in columns. This
-call leaves the force plan unbuilt and skips thermochemistry. Its zero
+call preserves the force plan and skips thermochemistry. Its zero
 thermochemistry fields are placeholders.
 
 Finite differences require a force source
@@ -178,7 +179,7 @@ def Hessian(
     Set temperature in K, pressure in bar, spin multiplicity and rotational
     symmetry number for RRHO. Attach BondHarmonic, AngleHarmonic, PairLJCut
     or CoulLong plus KSpaceEwald. Pair terms require a NeighborList.
-    CPU also supports run_from_cartesian(frame, hessian_ev_ang2) for supplied
+    Use run_from_cartesian(frame, hessian_ev_ang2) on either device for supplied
     symmetric float64 curvature in eV/Å². CPU accepts AM1, IPEA and optional
     TSV and XYZ output paths. CUDA uses
     metal units. run(frame) preserves the frame and returns HessianResult.

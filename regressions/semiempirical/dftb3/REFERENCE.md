@@ -313,3 +313,58 @@ F0x analytic=-14.8265853692  fd=-14.8265872815  |d|=1.912e-06 eV/Å
 ### Perf
 
 `perf_exempt: true` — no matched DFTB+ DFTB3 Hamiltonian to wall against.
+
+## Periodic 3ob-3-1 at Γ
+
+`ewald.tag` records DFTB+ 26.1 (conda nompi 101) convergence and the
+unrounded Mermin energy, signed Cartesian forces and gross charges from
+`results.tag`. Use the same 3ob-3-1 tables and environment as above.
+
+```bash
+for c in tools/tb_oracle/inputs/dftbplus/dftb3-ewald/*; do
+    echo "CASE ${c##*/}"
+    bash tools/tb_oracle/run_dftbplus_pin.sh "$c" 3ob
+done
+python regressions/semiempirical/dftb3/ewald.py
+```
+
+Each neutral closed-shell deck requests ThirdOrderFull, exponent 4,
+0 K, SCC error 1e-10 e and 200 iterations. Set EwaldTolerance explicitly
+to 1e-13 for both sums. With the DFTB+ default, the doubled water cell
+missed the charge bound by 8.73e-9 e. The comparison uses the molecular
+conversion for both GenFormat coordinates and cell vectors, dividing Å
+by 0.529177249 to recover Bohr before conversion to Frame lengths.
+Absolute bounds are 1e-6 eV for energy, 1e-7 e per gross charge and
+1e-5 eV/Å per signed force component. Net charge and each net force
+component must be within 1e-10 in the corresponding units.
+
+Compare Γ to Γ for each input separately. The doubled and 4×4×4 water
+cells sample different primitive-cell k points from the single water
+cell. The shear tests cell orientation and urea exercises all four
+elements. The 12, 24 and 48 Å water energies approach the molecular
+water pin. Removing the reciprocal matrix term changes the polar
+energy by 0.0560 eV relative to DFTB+.
+
+The functional follows DFTB+ 26.1 `coulomb.F90` (invRPeriodic,
+derivEwaldReciprocal), `shortgamma.F90` (updateShortGammaValues_),
+`thirdorder.F90` (getShifts, addGradientDc) and `scc.F90` (addForceDc).
+In atomic units the periodic point matrix sums erfc(αr)/r over images
+except the origin self term, adds the positive reciprocal hemisphere
+with weights 8π exp(−k²/(4α²))/(Vk²) times cos(k·R_ab), subtracts
+π/(Vα²) everywhere and subtracts 2α/√π on the diagonal.
+Two blocked matrix products contract cosine and sine phases in O(N²K)
+work for K reciprocal vectors. The force uses O(NK) structure factors.
+The real-space walk projects each cutoff sphere onto inverse-cell rows.
+It adds onsite U, subtracts damped Slater screening once per image and
+sums the orbital blocks at Γ. Self images carry half repulsion and no
+net nuclear force.
+
+For electron excess q and directed D_ab = (∂γ_ab/∂U_a) U′_a, the
+origin contributes U′_a/2 to D_aa. All nonzero images use the full
+short-range derivative including damping. The Coulomb tail has zero
+U derivative. The stored matrices give
+E₂ = qᵀγq/2, E₃ = (q²)ᵀDq/3 and
+v = γq + (2q ⊙ Dq + Dᵀq²)/3 in O(N²) per shift.
+The overlap multiplies (v_a + v_b)/2. Analytic forces contract each
+translated block with the density and energy-weighted density, then
+include repulsion and both directed charge gradients. Gross charge is −q.

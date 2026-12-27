@@ -541,8 +541,9 @@ def test_hessian_rejects_invalid_device_or_cuda_output() -> None:
             Hessian(device="cuda")
 
 
-def test_run_from_cartesian_owns_result_without_building_plan(ar_dimer_frame):
-    driver = Hessian()
+@pytest.mark.parametrize("device", _DEVICES)
+def test_run_from_cartesian_owns_result_without_building_plan(ar_dimer_frame, device):
+    driver = Hessian(device=device)
     stretch = np.array([0, 0, 1, 0, 0, -1])
     exact = _K_EV_PER_A2 * np.outer(stretch, stretch)
     matrix = np.zeros((6, 12))[:, ::2]
@@ -559,10 +560,17 @@ def test_run_from_cartesian_owns_result_without_building_plan(ar_dimer_frame):
     driver.set_evaluator(LJCut(_EPS_EV, _SIGMA_A, _CUTOFF_A))
     driver.set_neighbor(NeighborList(_CUTOFF_A, _SKIN_A))
     assert driver.run(ar_dimer_frame).zpe > 0
+    after = driver.run_from_cartesian(ar_dimer_frame, exact[::-1, ::-1])
+    np.testing.assert_array_equal(after.hessian, exact[::-1, ::-1])
+    assert after.zpe == after.s_tot == driver.last_result().g_tot == 0
+    with pytest.raises(ValueError, match="3N"):
+        driver.run_from_cartesian(ar_dimer_frame, np.eye(3))
+    np.testing.assert_array_equal(driver.last_result().hessian, after.hessian)
 
 
-def test_run_from_cartesian_rejects_invalid_input(ar_dimer_frame):
-    driver = Hessian()
+@pytest.mark.parametrize("device", _DEVICES)
+def test_run_from_cartesian_rejects_invalid_input(ar_dimer_frame, device):
+    driver = Hessian(device=device)
     with pytest.raises(TypeError):
         driver.run_from_cartesian(ar_dimer_frame, np.eye(6, dtype=np.float32))
     with pytest.raises(ValueError, match="3N"):
