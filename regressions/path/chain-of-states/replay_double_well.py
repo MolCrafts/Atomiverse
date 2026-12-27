@@ -37,7 +37,7 @@ def endpoint(xs):
     return frame
 
 
-def replay(case, climb, budget):
+def replay(case, climb, budget, backend):
     projection = case == "projection"
     start, end = map(endpoint, deck[case])
     count = 3 if projection else deck["images"]
@@ -48,7 +48,7 @@ def replay(case, climb, budget):
         climbing=climb,
         climb_after=0 if projection else deck["climb_after"],
         ftol=deck["ftol"],
-        device=device,
+        device=backend,
     )
     band.set_evaluator(BondClass2([BondClass2Coeff(*deck["bond"])]))
     t0 = time.perf_counter()
@@ -72,10 +72,14 @@ def replay(case, climb, budget):
     np.testing.assert_array_equal(force[[0, -1]], 0.0)
     peak = np.linalg.norm(force[1:-1], axis=2).max()
     ci = band.climbing_image
+    stress = np.array([f.meta["stress"] for f in images])
     print(
         json.dumps(
             {
                 "case": case,
+                "device": backend,
+                "budget": budget,
+                "stress": stress.tolist(),
                 "climbing": climb,
                 "iterations": steps,
                 "converged": band.converged,
@@ -104,9 +108,11 @@ def replay(case, climb, budget):
     elif budget == 1 or not climb:
         assert ci == -1 and band.converged == (not climb)
         assert max(energy) - energy[0] < pin["barrier"] - 1e-6
-    elif budget == 22:
-        assert steps == budget and not band.converged and peak >= deck["ftol"]
-        assert ci == 2
+    elif budget < 23:
+        assert steps == budget and not band.converged
+        assert ci == (-1 if budget <= deck["climb_after"] else 2)
+        if budget == 22:
+            assert peak >= deck["ftol"]
     else:
         assert steps == 23 and ci == 2
         assert band.converged and 0 < ci < count - 1 and steps > deck["climb_after"]
@@ -116,11 +122,21 @@ def replay(case, climb, budget):
             energy[[0, ci, -1]], pin["stationary_energy"], atol=1e-6, rtol=0
         )
 
+    return (steps, ci, band.converged), (xyz, energy, force, stress)
 
-replay("projection", False, 1)
-replay("projection", True, 1)
-replay("barrier", True, 1)
-replay("barrier", False, 250)
-replay("barrier", True, 250)
-for budget in (22, 23, 24):
-    replay("barrier", True, budget)
+
+def check(case, climb, budget):
+    status, values = replay(case, climb, budget, device)
+    if device == "cuda":
+        reference, expected = replay(case, climb, budget, "cpu")
+        assert status == reference
+        for actual, target in zip(values, expected, strict=True):
+            np.testing.assert_allclose(actual, target, rtol=1e-9, atol=0)
+
+
+check("projection", False, 1)
+check("projection", True, 1)
+check("barrier", False, 250)
+check("barrier", True, 250)
+for budget in range(1, 25):
+    check("barrier", True, budget)

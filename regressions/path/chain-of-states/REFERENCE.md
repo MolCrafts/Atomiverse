@@ -194,7 +194,7 @@ projected zeros to 16 double epsilons. Frozen endpoint forces are exact.
 
 Run both commands above with `--device cuda` to check the same pins.
 The device stores each image in a separate slice of the replica slabs.
-Bond tiles accumulate fixed-point forces and reduce physical energy and
+Bond tiles accumulate FP64 gradients directly and reduce physical energy and
 virial by image. Harmonic bonds use the Class2 polynomial with zero cubic
 and quartic coefficients, with the Cartesian quadratic for zero rest length.
 The first maximum over interior energies selects the climber. Parallel
@@ -206,3 +206,14 @@ product for the next pass. A global maximum sets the displacement scale.
 Work per evaluation is O(MB + mMN) for B bonds per image. Device storage
 is O(B + mMN), including the shared topology. A conditional graph stops
 on the first terminal evaluation, even when a second chunk is queued.
+
+The quartic replay repeats the band with every budget from 1 through 24.
+With `--device cuda` it checks each evaluated snapshot against the CPU
+using 1e−9 relative tolerance and no absolute allowance for positions,
+energy, projected force and physical virial. The climbing index, stop
+evaluation and convergence flag must match exactly. The Class2 derivative
+uses a fused multiply-add for each displacement term. Rounding the inner
+product before adding the quadratic coefficient can change the last bit
+of a physical force. Projection can amplify that error when the physical
+force lies almost entirely along the path. Keeping the private optimizer
+gradient in FP64 also avoids a force-unit conversion before projection.
