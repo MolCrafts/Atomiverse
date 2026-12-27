@@ -27,7 +27,9 @@
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
+#include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
+#include "gfn0_bindings.h"
 #endif
 #include "atomiverse/cuda/semiempirical/am1_solver.cuh"
 #include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
@@ -758,6 +760,9 @@ void bind_cuda(nb::module_& m) {
     bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc2, true>(eval);
 #endif
 #if defined(ATV_HAS_SEMIEMPIRICAL) && !defined(ATV_GPU_HIP)
+    bind_gfn0_method<cuda::semiempirical::GFN0, cuda::Component>(m, "_CudaGFN0",
+                                                                 "cuda");
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::semiempirical::GFN0>(eval);
     eval.def("set_gasteiger", [](CudaEvaluateHandle& self) {
         self.require_configurable();
         self.driver.set_evaluator(cuda::semiempirical::GasteigerCharges{});

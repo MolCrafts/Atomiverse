@@ -137,7 +137,18 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
 #: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
 IPEA = _cpp.IPEA
 DFTB0 = _cpp.DFTB0
-GFN0 = _cpp.GFN0
+
+
+def GFN0(charge: int = 0, *, device: str = "cpu"):
+    """Return the native GFN0-xTB method for an isolated closed-shell H/C/N/O molecule.
+
+    Supply the net charge in e and the same device ("cpu" or "cuda") as Evaluate.
+    Every call publishes energy and Hamiltonian EEQ charges. Set with_forces
+    to True for analytic forces. Occupations are integers.
+    """
+    return backend_type(device, "GFN0", "_CudaGFN0")(charge)
+
+
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).
 #:

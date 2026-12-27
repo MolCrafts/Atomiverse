@@ -22,6 +22,7 @@
 /// the atoms charge column, forces onto fx/fy/fz.
 
 #include "force_array.h"
+#include "gfn0_bindings.h"
 #include "molpy_frame_bridge.h"
 #include "nddo_bindings.h"
 #include "result_array.h"
@@ -336,17 +337,7 @@ void bind_semiempirical(nb::module_& m) {
         "launcher the solve runs on the worker ranks and only the Frame "
         "comes back).");
 
-    nb::class_<GFN0, cpu::Component>(
-        m, "GFN0",
-        "Non-SCC GFN0-xTB for isolated closed-shell H/C/N/O molecules with "
-        "integer occupations. Pass the net charge in e. Evaluate in metal "
-        "units writes energy (eV) and replaces atom charges with Hamiltonian "
-        "EEQ charges (e) on every call.")
-        .def(nb::init<int>(), nb::arg("charge") = 0)
-        .def_ro("charge", &GFN0::charge, "Net molecular charge (e).")
-        .def_rw("with_forces", &GFN0::with_forces,
-                "Include analytic forces (eV/Å). Default is False.")
-        .def("last_energy", &GFN0::last_energy, "Last total energy (eV).");
+    bind_gfn0_method<GFN0, cpu::Component>(m, "GFN0", "cpu");
 
     using cpu::semiempirical::IPEA;
     nb::class_<IPEA, cpu::Component>(
