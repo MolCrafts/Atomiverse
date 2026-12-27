@@ -1,6 +1,7 @@
 #pragma once
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
+#include "scatter_sum.cuh"
 #include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
 
 namespace ATV::cuda::gpw::internal {
@@ -33,7 +34,7 @@ __global__ void compact_density_kernel(DeviceCbgView cbg, int nb,
 // one triangle so both projections see exactly the same symmetric matrix.
 __global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
                                          double weight, const double* veff,
-                                         double* V) {
+                                         ScatterSum V) {
     const int a = blockIdx.x * compact_warps + threadIdx.y;
     if (a >= cbg.n_active)
         return;
@@ -44,7 +45,7 @@ __global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
         const double vj = vw * cbg.fv[j];
         for (auto i = start; i <= j; ++i) {
             const int u = cbg.fu[i];
-            atomicAdd(V + min(u, v) + nb * max(u, v), vj * cbg.fv[i]);
+            V.add(min(u, v) + nb * max(u, v), vj * cbg.fv[i]);
         }
     }
 }

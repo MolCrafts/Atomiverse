@@ -21,6 +21,7 @@
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cfloat>
 #include <cmath>
 #include <stdexcept>
 
@@ -390,7 +391,9 @@ __global__ void trial_snapshot(Frame::Atoms atoms, SystemScalars* scalars,
 ///        origin (finite energy and slope, g·d < 0). A search that cannot
 ///        start is sent back to the origin by the following `line_move`.
 __global__ void line_begin(const acc_t* __restrict__ ls, LineState* state,
-                           volatile int* verdict, const int* enabled) {
+                           volatile int* verdict, const int* enabled, Ring ring,
+                           const acc_t* dir_max, const internal::State* batch,
+                           bool at_start) {
     if (enabled && !*enabled)
         return;
     const acc_t gd = ls[1], e0 = ls[2];
@@ -399,6 +402,18 @@ __global__ void line_begin(const acc_t* __restrict__ ls, LineState* state,
         v = kNonfiniteOrigin;
     else if (!(gd < acc_t(0)))
         v = kNoDescent;
+    else {
+        // Only the first two unchanged measurements may supply the
+        // criterion's missing energy difference. Read live graph state.
+        if (batch)
+            at_start = batch->completed == 0
+                       || (batch->completed == 1
+                           && batch->metrics.max_displacement == 0);
+        constexpr double eps = DBL_EPSILON;
+        if (at_start && ring.stored() == 0 && *dir_max <= 128 * eps
+            && -gd <= 4 * eps * fabs(e0))
+            v = kNoDescent;
+    }
     state->verdict = v;
     state->attempt = 0;
     state->move = v != kSearching;
@@ -768,9 +783,18 @@ void LBFGS::launch(const LaunchContext& ctx) {
             ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled);
         if (ls_enabled_) {
             auto* state = static_cast<LineState*>(d_line_state_);
+            auto* batch = ctx.runtime.opt.batch;
+            // A batch delivers trace records asynchronously. Never read
+            // that vector here while its callback may be appending to it.
+            const bool host_start =
+                !batch
+                && ((step_ == 0 && trace_.empty())
+                    || (step_ == 1 && trace_.size() == 1
+                        && trace_.front().max_displacement == 0));
             line_begin<<<1, 1, 0, stream>>>(
-                d_ls_, state, ctx.runtime.opt.batch ? nullptr : d_verdict_,
-                ctx.runtime.opt.enabled);
+                d_ls_, state, batch ? nullptr : d_verdict_,
+                ctx.runtime.opt.enabled, ring, d_dot_ + kDirMax,
+                batch ? batch->device : nullptr, host_start);
             line_move<<<grid, block, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
                 d_image_prev_, d_xprev_, d_dir_, state, ctx.runtime.host_box,
@@ -779,7 +803,8 @@ void LBFGS::launch(const LaunchContext& ctx) {
     };
     // The legacy default stream cannot be captured (component tests drive
     // the optimizer on it); an enclosing capture records the kernels itself.
-    if (ctx.runtime.opt.batch)
+    // Keep the first two host trace decisions out of the reused graph.
+    if (ctx.runtime.opt.batch || (ls_enabled_ && step_ < 2))
         enqueue();
     else
         replay(graphs_[with_pair ? 1 : 0], stream, enqueue);

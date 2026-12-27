@@ -6,6 +6,7 @@ Python example (the latter needs Atomiverse and molpy).
 ```sh
 python3 -B regressions/minimizer/lbfgs-stationary-roundoff/pin.py
 python3 -B regressions/minimizer/lbfgs-stationary-roundoff/replay.py
+python3 -B regressions/minimizer/lbfgs-stationary-roundoff/replay.py --device cuda
 ```
 
 The input in `replay.py` places a bonded pair at (5,5,5) and (6,5,5) Å in
@@ -41,3 +42,22 @@ This is a conservative scale for this cancellation, not a force tolerance.
 The guard uses the global slope and maximum component already available,
 so it costs constant work and no extra reductions. The ordinary force phase
 remeasures the unchanged origin. Only the criterion can declare convergence.
+
+The CUDA replay runs fresh CPU and FP64 CUDA frames. The configurational
+virial vanishes because the pair forces cancel along the bond. Require
+each stress entry within 1e−9 eV of zero and compare energy, forces and
+stress to the CPU at 1e−9 relative with no absolute allowance. The scalar
+FP64 LJ force evaluates 2x²−x with one fused multiply-add so rounding the
+energy product separately cannot change the residual against the spring.
+
+The CPU search uses strong Wolfe. The CUDA Armijo origin check reads the
+history count, reduced direction maximum, slope and energy on device.
+A held step restores coordinates and images and disables trial forces.
+Submission starts with one iteration and doubles to 32, with at most
+two chunks outstanding. The criterion still sees each accepted measurement.
+
+For the control, increasing K by δ = 1e−5 eV/Å² changes U′(1) by −2δ.
+A zero-step evaluation must return x forces (−2δ, +2δ) and zero transverse
+forces. One step must increase the separation, violating the stationary
+coordinate check. Disabling the roundoff guard instead exhausts Armijo
+at the unperturbed origin.

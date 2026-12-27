@@ -11,34 +11,10 @@ import pyscf
 from pyscf import gto, scf
 
 
-def observe(deck, name, scale, args):
-    xyz = np.array(deck["xyz_A"], float)
-    n = len(xyz)
-    nq = 3 if scale is None else 2
-    capped = xyz[:3].copy()
-    if scale is not None:
-        xyz[2] = xyz[0] + (xyz[2] - xyz[0]) / 0.709
-        capped[2] = (1 - scale) * xyz[0] + scale * xyz[2]
-    mol = gto.M(
-        atom=list(zip("OHH", capped)), unit="Angstrom", basis="sto-3g", verbose=0
-    )
-    mf = scf.RHF(mol)
-    mf.conv_tol = args.conv_tol
-    mf.kernel()
-    assert mf.converged
-    row = dict(
-        case=name,
-        xyz_A=xyz.tolist(),
-        qm_count=nq,
-        scale=scale,
-        pyscf=pyscf.__version__,
-        energy_Ha=mf.e_tot,
-        gradient_Ha_Bohr=mf.nuc_grad_method().kernel().tolist(),
-        openmm=mm.version.full_version,
-        platform=args.platform,
-    )
+def cross_context(deck, nq, platform):
+    n = len(deck["types"])
     system = mm.System()
-    for _ in xyz:
+    for _ in range(n):
         system.addParticle(1)
     # Lepton mixes diagonals except for the explicit 1–3 override.
     ev = 96.48533212331002
@@ -63,12 +39,43 @@ def observe(deck, name, scale, args):
         force.setCutoffDistance(rc)
         force.setForceGroup(group)
         system.addForce(force)
-    ctx = mm.Context(
-        system, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName(args.platform)
+    return mm.Context(
+        system, mm.VerletIntegrator(0.001), mm.Platform.getPlatformByName(platform)
     )
+
+
+def observe(deck, name, scale, args):
+    xyz = np.array(deck["xyz_A"], float)
+    nq = 3 if scale is None else 2
+    capped = xyz[:3].copy()
+    if scale is not None:
+        if "snapshots" not in deck:
+            xyz[2] = xyz[0] + (xyz[2] - xyz[0]) / 0.709
+        capped[2] = (1 - scale) * xyz[0] + scale * xyz[2]
+    mol = gto.M(
+        atom=list(zip("OHH", capped)), unit="Angstrom", basis="sto-3g", verbose=0
+    )
+    mf = scf.RHF(mol)
+    mf.conv_tol = args.conv_tol
+    mf.kernel()
+    assert mf.converged
+    row = dict(
+        case=name,
+        conv_tol=args.conv_tol,
+        cycles=mf.cycles,
+        xyz_A=xyz.tolist(),
+        qm_count=nq,
+        scale=scale,
+        pyscf=pyscf.__version__,
+        energy_Ha=mf.e_tot,
+        gradient_Ha_Bohr=mf.nuc_grad_method().kernel().tolist(),
+        openmm=mm.version.full_version,
+        platform=args.platform,
+    )
+    ctx = cross_context(deck, nq, args.platform)
     ctx.setPositions(xyz / 10)
     kj = unit.kilojoule_per_mole
-    for group, key in enumerate(expressions):
+    for group, key in enumerate(("lj", "coul")):
         state = ctx.getState(energy=True, forces=True, groups={group})
         row[key] = dict(
             energy_kJ_mol=state.getPotentialEnergy().value_in_unit(kj),
@@ -86,5 +93,7 @@ if __name__ == "__main__":
     parser.add_argument("--conv-tol", type=float, default=1e-12)
     args = parser.parse_args()
     deck = json.loads(args.input.read_text())
-    for name, scale in deck["cases"].items():
+    for snapshot in deck.get("snapshots", []):
+        observe(deck | snapshot, snapshot["case"], snapshot["scale"], args)
+    for name, scale in deck.get("cases", {}).items():
         observe(deck, name, scale, args)

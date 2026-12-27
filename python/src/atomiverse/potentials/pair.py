@@ -113,6 +113,9 @@ GaussianCoul = _cpp.PairGaussianCoul
 #: Normalized Mie well. Use MieCut(epsilon, sigma, n, m, cutoff) or
 #: MieCut(coeffs, cutoff, mix="geometric") with a covering NeighborList.
 MieCut = _cpp.PairMieCut
+
+#: SDK 9–6 with explicit cross coefficients and optional energy shift.
+SDK = _cpp.PairSDK
 #: Linear energy and force over radius on a squared-distance grid.
 Table = _cpp.PairTable
 
@@ -187,6 +190,7 @@ __all__ = [
     "Buck",
     "Born",
     "Yukawa",
+    "SDK",
     "Table",
     "WCA",
     "LJSoft",

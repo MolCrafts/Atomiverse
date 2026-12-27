@@ -41,6 +41,7 @@
 ::: ATV::cpu::md::FixWallLJ1043
 ::: ATV::cpu::md::FixWallLJ126
 ::: ATV::cpu::md::FixWallLJ93
+::: ATV::cpu::md::FixWallMorse
 ::: ATV::cpu::md::FixWallReflect
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::md::NeighborList
@@ -51,6 +52,7 @@
 ::: ATV::cpu::md::VirtualSites::Redistribute
 ::: ATV::cpu::minimizer::BasinHopping
 ::: ATV::cpu::minimizer::LBFGS
+::: ATV::cpu::minimizer::MinimaHopping
 ::: ATV::cpu::minimizer::Minimize
 ::: ATV::cpu::minimizer::SteepestDescent
 ::: ATV::cpu::PairCoulSoft
@@ -61,6 +63,7 @@
 ::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::PairMieCut
+::: ATV::cpu::PairSDK
 ::: ATV::cpu::PairTable
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::HRemd
@@ -95,6 +98,7 @@
 ::: ATV::cuda::minimizer::FIRE
 ::: ATV::cuda::minimizer::LBFGS
 ::: ATV::cuda::minimizer::Minimize
+::: ATV::cuda::minimizer::SteepestDescent
 ::: ATV::cuda::PairGaussianCoul
 ::: ATV::cuda::PairLJCut
 ::: ATV::cuda::PairLJCutCoulLong
