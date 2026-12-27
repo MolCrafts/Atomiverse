@@ -270,7 +270,7 @@ TEST(AtomIdentityExchangeMove, BuildIndexesAllOwnedTags) {
         frame.clear_tag_index();
         frame.rebuild_tag_index(0, count);
         component.build({context, frame});
-        const auto& index = frame.meta.get(kTagIndex);
+        const auto& index = frame.meta.get(cpu::kTagIndex);
         EXPECT_EQ(index.at(17), 0);
         EXPECT_EQ(index.at(83), 1);
     }
