@@ -19,6 +19,7 @@
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
 ::: ATV::cpu::md::FixSpringSelf
+::: ATV::cpu::md::FixViscous
 ::: ATV::cpu::md::FixWallLJ
 ::: ATV::cpu::md::FixWallLJ1043
 ::: ATV::cpu::md::FixWallLJ126
@@ -39,6 +40,7 @@
 ::: ATV::cpu::PairGaussianCoul
 ::: ATV::cpu::PairLJCut
 ::: ATV::cpu::PairLJCutTip4pCut
+::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJSoft
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::HRemd
