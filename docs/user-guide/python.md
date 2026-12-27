@@ -1226,6 +1226,27 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
 
+### Mulliken charges and spin populations
+
+After a converged molecular `RHF` or `UHF` calculation, call `mulliken()`
+without passing the frame again. For example, continue the water example
+above with neutral water and its doublet cation.
+
+```python
+q, spin = rhf.mulliken()
+print(q, spin)  # O, H, H in frame order. RHF spin is exactly zero.
+
+cation = av.UHF("STO-3G", 5, 4, charge=1)
+cation.run(frame)
+q, spin = cation.mulliken()
+print(q.sum(), spin.sum())  # approximately 1 e and 1 unpaired electron
+```
+
+Each call returns two independent NumPy arrays. A positive charge means an
+electron deficit. A negative spin population means more beta than alpha
+electrons on that atom. Mulliken populations depend on the basis set, so
+compare results at the same basis and geometry.
+
 ### Spin-conserving UKS excitations
 
 To compute the lowest five Tamm–Dancoff excitations of triplet oxygen, use
