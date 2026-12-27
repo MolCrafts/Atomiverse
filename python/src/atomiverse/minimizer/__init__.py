@@ -245,10 +245,11 @@ class Minimize:
                     _cpp.FIRE,
                     _cpp._CudaSteepestDescent,
                     _cpp.AnisotropicCellRelax,
+                    _cpp.JointIsotropicRelax,
                 ),
             ):
                 raise TypeError(
-                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG or AnisotropicCellRelax"
+                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG, AnisotropicCellRelax or JointIsotropicRelax"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
@@ -309,11 +310,6 @@ class Minimize:
         All convergence requirements must pass on the same step. A stop
         request takes precedence even when all requirements pass.
         """
-        if self.device == "cuda" and type(criterion) not in (
-            _cpp.ForceConverged,
-            _cpp.StressConverged,
-        ):
-            raise TypeError("CUDA Minimize supports ForceConverged or StressConverged")
         if type(criterion) not in _CRITERION_TYPES:
             supported = ", ".join(t.__name__ for t in _CRITERION_TYPES)
             raise TypeError(
