@@ -269,6 +269,9 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     // near-degenerate frontier. With neither Coulomb nor exchange the
     // triplet diagonal is exactly the independent-particle gap.
     const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.0);
+    for (int r = 0; r < n; ++r)
+        if (!std::isfinite(gaps(r)) || !std::isfinite(diag(r)))
+            throw std::runtime_error("TDHFPack::tda: nonfinite diagonal");
     const double cutoff = gaps(seed_indices(gaps, k).back()) + 1e-3; // Ha
     // Interactions can push a frontier excitation above an uncoupled
     // state outside the gap window. Seed both sectors exactly once.
@@ -286,6 +289,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     RealMatrix projected = xt::zeros<double>({cap, cap});
     RealMatrix X = xt::empty<double>({n, guards}),
                AX = xt::empty<double>({n, guards});
+    std::vector<double> norms(k);
     int m = 0, first = 0, restarts = 0;
     for (int r = 0; r < n; ++r)
         if (seeds(r))
@@ -316,6 +320,12 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                 projected(i, j) = projected(j, i) = value;
             }
         RealMatrix H = xt::view(projected, xt::range(0, m), xt::range(0, m));
+        // In a complete basis the symmetric finite-difference XC operator
+        // is V H Vᵀ. Test its residual using V H in place of the raw,
+        // slightly nonsymmetric products. RHF always checks the direct A·X.
+        if (fxc_ && m == n)
+            gemm('N', 'N', n, n, n, 1., V.data(), n, H.data(), n, 0., W.data(),
+                 n);
         auto [w, S] = xt::linalg::eigh(H);
         const bool restart = cap < n && m + k > cap;
         const int keep = restart ? guards : k;
@@ -323,7 +333,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
              n);
         gemm('N', 'N', n, keep, m, 1., W.data(), n, S.data(), m, 0., AX.data(),
              n);
-        std::vector<double> norms(k);
+
         double worst = 0.;
         for (int s = 0; s < k; ++s) {
             double squared = 0.;
@@ -388,8 +398,10 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                 break;
         }
         if (m == first)
-            throw std::runtime_error(
-                "TDHFPack::tda: Davidson stagnated above residual tolerance");
+            throw std::runtime_error("TDHFPack::tda: Davidson stagnated above "
+                                     "residual tolerance at dimension "
+                                     + std::to_string(m) + " of "
+                                     + std::to_string(n));
     }
     throw std::runtime_error(
         "TDHFPack::tda: Davidson did not converge in 300 iterations "

@@ -415,21 +415,32 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
             EXPECT_NEAR(td_i.omega(s), td_d.omega(s), 1e-8) << "tda root " << s;
     }
 
-    // The equally spaced orbital ladder gives clusters of equal gaps.
-    // Eight coupled roots exhaust the initial Davidson workspace.
-    auto coupled = make_synthetic(26, 12, 0xf00dULL, 0.01);
+    // Coupled rotations require more corrections than the 60-vector
+    // workspace. A restart must preserve all four low Ritz pairs.
+    auto coupled = make_synthetic(22, 10, 0xf00dULL, 0.01);
     OrbitalHessian large{coupled.det, coupled.eri};
+    TDHFPack direct{large, Channel::singlet};
+    TDHFPack iterative{large, Channel::singlet};
+    iterative.dense_threshold = 0;
+    const auto exact = direct.tda(4), restarted = iterative.tda(4);
+    for (int s = 0; s < 4; ++s)
+        EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-8);
+
+    // The equally spaced orbital ladder gives clusters of equal gaps.
+    // Eight clustered roots exhaust the initial Davidson workspace.
+    auto clustered = make_synthetic(26, 12, 0xf00dULL, 0.01);
+    OrbitalHessian cluster{clustered.det, clustered.eri};
     for (Channel ch : {Channel::singlet, Channel::triplet}) {
-        TDHFPack direct{large, ch}, iterative{large, ch};
-        iterative.dense_threshold = 0;
-        const auto exact = direct.tda(8), restarted = iterative.tda(8);
-        const RealMatrix A = large.dense_A(ch, 1.);
+        TDHFPack reference{cluster, ch}, solver{cluster, ch};
+        solver.dense_threshold = 0;
+        const auto exact = reference.tda(8), restarted = solver.tda(8);
+        const RealMatrix A = cluster.dense_A(ch, 1.);
         for (int s = 0; s < 8; ++s) {
             EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-9);
             double squared = 0.;
-            for (int i = 0; i < large.n_ov(); ++i) {
+            for (int i = 0; i < cluster.n_ov(); ++i) {
                 double r = -restarted.omega(s) * restarted.X(s, i);
-                for (int j = 0; j < large.n_ov(); ++j)
+                for (int j = 0; j < cluster.n_ov(); ++j)
                     r += A(i, j) * restarted.X(s, j);
                 squared += r * r;
                 EXPECT_EQ(restarted.Y(s, i), 0.);
@@ -437,7 +448,7 @@ TEST(TDHFPack, TdaDavidsonMatchesDense) {
             EXPECT_LT(std::sqrt(squared), 1e-9);
             for (int t = 0; t <= s; ++t) {
                 double dot = 0.;
-                for (int i = 0; i < large.n_ov(); ++i)
+                for (int i = 0; i < cluster.n_ov(); ++i)
                     dot += restarted.X(s, i) * restarted.X(t, i);
                 EXPECT_NEAR(dot, s == t ? 1. : 0., 1e-12);
             }
