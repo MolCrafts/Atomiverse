@@ -551,12 +551,12 @@ struct GFN1::Workspace {
         return ptr;
     }
     void product(const double* a, const double* b, double* result,
-                 bool transpose = false) {
+                 cublasOperation_t left = CUBLAS_OP_N,
+                 cublasOperation_t right = CUBLAS_OP_N, double alpha = 1,
+                 double beta = 0) {
         const int n = s.n;
-        const double one = 1, zero = 0;
-        check(cublasDgemm(blas, CUBLAS_OP_N,
-                          transpose ? CUBLAS_OP_T : CUBLAS_OP_N, n, n, n, &one,
-                          a, n, b, n, &zero, result, n));
+        check(cublasDgemm(blas, left, right, n, n, n, &alpha, a, n, b, n, &beta,
+                          result, n));
     }
     void prepare(const BuildContext& ctx, const GFN1& method) {
         auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -694,10 +694,19 @@ struct GFN1::Workspace {
             .add(SccStage{
                 "scc_diagonalize", [this, stream] {
                     product(h, x, tmp);
-                    product(x, tmp, orth);
+                    product(x, tmp, orth, CUBLAS_OP_T);
                     eigen.launch(s.n, orth, u, s.eps, stream, info,
                                  &s.state->error);
                     product(x, u, c);
+                    // The next Hamiltonian is nearly diagonal in this orbital
+                    // basis. One Newton step on C^T S C keeps the accumulated
+                    // basis S-orthonormal to roundoff across Jacobi solves.
+                    product(s.g.overlap, c, tmp);
+                    product(c, tmp, orth, CUBLAS_OP_T);
+                    ATV_CUDA_CHECK(
+                        cudaMemcpyAsync(x, c, sizeof(double) * s.n * s.n,
+                                        cudaMemcpyDeviceToDevice, stream));
+                    product(c, orth, x, CUBLAS_OP_N, CUBLAS_OP_N, -0.5, 1.5);
                     filling->fill(s.eps, s.occ, &s.state->entropy, stream);
                     filling->density(blas, c, s.occ, nullptr, tmp, p, stream);
                 }});
@@ -732,7 +741,7 @@ struct GFN1::Workspace {
         eigen.launch(s.n, s.g.overlap, u, s.eps, stream, info, &s.state->error);
         inverse_root<<<grid_size(s.n * s.n), kDefaultBlock, 0, stream>>>(s, u,
                                                                          tmp);
-        product(tmp, u, x, true);
+        product(tmp, u, x, CUBLAS_OP_N, CUBLAS_OP_T);
         loop.solve(stream);
         scc->electronic_energy(s.out, s.g.gamma, s.cubic, p, s.g.h0,
                                kelvin * units::kB_ev_per_k

@@ -351,3 +351,13 @@ preserves the eigenvalues. The device compares the off-diagonal Frobenius
 norm to eight FP64 epsilons times the original norm and ranks the diagonal
 with column index as a tie breaker. The four-index molecular HF size bound
 does not apply to these two-index matrices.
+
+At each geometry the first SCC solve starts in the symmetric inverse
+square root of the overlap S. Subsequent solves use the previous orbitals
+C to reduce Jacobi sweeps as the Hamiltonian stabilizes. With G = Cᵀ S C,
+one Newton correction gives X = C (3I − G) / 2. The overlap error
+Xᵀ S X − I is quadratic in G − I, so roundoff does not accumulate to
+first order. Diagonalizing Xᵀ H X and back-transforming with X solves the
+same generalized eigenproblem H C = S C ε in the full orbital space.
+The correction costs three O(N³) matrix products and reuses the existing
+O(N²) scratch. The Jacobi and SCC stopping criteria stay unchanged.
