@@ -833,21 +833,110 @@ std::vector<DefaultBinding> AtomIdentityExchangeMove::default_bindings() const {
     return proposal_binding();
 }
 
+void AtomIdentityExchangeMove::build(const BuildContext& ctx) {
+    auto& frame = ctx.frame;
+    // An incoming index can cover only part of the owned rows.
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, frame.nlocal());
+    const auto& index = frame.meta.get(kTagIndex);
+    if (index.size() != static_cast<std::size_t>(frame.nlocal()))
+        throw std::runtime_error(
+            "Polymer moves require unique owned atom tags");
+    for (const auto& pair : pairs_)
+        for (const auto tag : pair)
+            if (!index.contains(tag))
+                throw std::invalid_argument(
+                    "Polymer move references an unknown atom tag");
+}
+
 void AtomIdentityExchangeMove::launch(const LaunchContext& ctx) {
     if (ctx.step < 0)
         return;
     require_mc(ctx);
     auto& frame = ctx.frame;
     auto& txn = *ctx.runtime.mc.proposal;
-    const Topology topology(frame);
     const auto& tags = pairs_[pick(*ctx.runtime.mc.rng, pairs_.size())];
-    const int a = topology.row_for(tags[0]);
-    const int b = topology.row_for(tags[1]);
-    if (!topology.neighbors[a].empty() || !topology.neighbors[b].empty())
+    const auto owned = frame.span(kAtom_tag);
+    const auto& index = frame.meta.get(kTagIndex);
+    const int n = frame.nlocal();
+    const auto row_for = [&](TagInt tag) {
+        const auto it = index.find(tag);
+        if (it != index.end() && it->second >= 0 && it->second < n
+            && owned[it->second] == tag)
+            return it->second;
+        // A population move can compact the owned rows between proposals.
+        int row = -1;
+        for (int i = 0; i < n; ++i) {
+            if (owned[i] != tag)
+                continue;
+            if (row >= 0)
+                throw std::runtime_error(
+                    "Polymer moves require unique owned atom tags");
+            row = i;
+        }
+        return row;
+    };
+    const int a = row_for(tags[0]);
+    const int b = row_for(tags[1]);
+    if (a < 0 || b < 0)
         throw std::invalid_argument(
-            "AtomIdentityExchangeMove requires two unbonded atoms");
+            "Polymer move references an unknown atom tag");
 
-    txn.begin(Transaction::Verb::Displace, frame);
+    if (frame.has_bonded()) {
+        const auto selected = [&](TagInt tag) {
+            return tag == tags[0] || tag == tags[1];
+        };
+        const auto count = frame.span(kAtom_num_bond);
+        const auto partners = frame.span(kAtom_bond_atom);
+        const auto types = frame.span(kAtom_bond_type);
+        // A bond is stored once, on either endpoint. Compare the two
+        // optional (center, type) records, including the both-empty case.
+        std::optional<std::pair<int, int>> left, right;
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < count[i]; ++j) {
+                int terminal = i;
+                int center = row_for(partners(i, j));
+                if (center < 0)
+                    throw std::runtime_error(
+                        "Polymer moves require all bonded atoms on one rank");
+                if (center == a || center == b)
+                    std::swap(terminal, center);
+                if (terminal != a && terminal != b)
+                    continue;
+                auto& edge = terminal == a ? left : right;
+                if (edge || center == a || center == b)
+                    throw std::invalid_argument(
+                        "AtomIdentityExchangeMove requires distinct terminal "
+                        "sites");
+                edge.emplace(center, types(i, j));
+            }
+        }
+        if (left != right)
+            throw std::invalid_argument(
+                "AtomIdentityExchangeMove requires two unbonded atoms or "
+                "matching terminal bonds to one center");
+
+        const auto involves_pair = [&](auto counts, auto atoms, int width) {
+            if (counts[a] || counts[b])
+                return true;
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < width * counts[i]; ++j)
+                    if (selected(atoms(i, j)))
+                        return true;
+            return false;
+        };
+        if (involves_pair(frame.span(kAtom_num_angle),
+                          frame.span(kAtom_angle_atom), 2)
+            || involves_pair(frame.span(kAtom_num_dihedral),
+                             frame.span(kAtom_dihedral_atom), 3)
+            || involves_pair(frame.span(kAtom_num_improper),
+                             frame.span(kAtom_improper_atom), 3))
+            throw std::invalid_argument(
+                "AtomIdentityExchangeMove sites cannot participate in angles, "
+                "dihedrals or impropers");
+    }
+
+    txn.begin(Transaction::Verb::Displace, frame, 2);
     txn.record_touch(frame, a);
     txn.record_touch(frame, b);
     txn.log_proposal_ratio = 0;
@@ -904,11 +993,24 @@ void CBMCMove::launch(const LaunchContext& ctx) {
     const auto path = topology.bonded_path(paths_[pick(rng, paths_.size())]);
     const std::size_t end = path.size() - (fixed_endpoint_ ? 1 : 0);
     const std::vector<int> moving(path.begin() + 1, path.begin() + end);
-    for (std::size_t i = 1; i < end; ++i) {
-        const std::size_t degree = i + 1 == path.size() ? 1 : 2;
-        if (topology.neighbors[path[i]].size() != degree)
+    // bonded_path already established every consecutive edge. Any extra
+    // edge within the selection is a duplicate or a chord. Off-path beads
+    // stay fixed and contribute only through the full trial energy.
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        const auto& edges = topology.neighbors[path[i]];
+        const auto degree =
+            std::count_if(edges.begin(), edges.end(), [&](const auto& edge) {
+                const int neighbor = edge.first;
+                if ((i > 0 && neighbor == path[i - 1])
+                    || (i + 1 < path.size() && neighbor == path[i + 1]))
+                    return true;
+                return std::find(path.begin(), path.end(), neighbor)
+                       != path.end();
+            });
+        if (degree != (i == 0 || i + 1 == path.size() ? 1 : 2))
             throw std::invalid_argument(
-                "CBMC requires a branch-free regrown segment");
+                "CBMC path must have exactly one bond between consecutive "
+                "tags and no other internal bonds");
     }
 
     std::vector<Vec3> old(path.size());

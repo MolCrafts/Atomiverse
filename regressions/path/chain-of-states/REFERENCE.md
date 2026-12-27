@@ -90,8 +90,37 @@ band — that belongs in `benchmarks/`, against an external engine.
 - E, Ren, Vanden-Eijnden, *Phys. Rev. B* **66**, 052301 (2002)
 - Müller & Brown, *Theor. Chim. Acta* **53**, 75 (1979)
 
-Saddle energy ≈ −40.665 (same constants as `reg_neb_muller_brown`).
-Skeleton gate: |E_max − E_saddle| < 15 on a fixed-N string between the two wells.
+The projected evolution follows [E, Ren and Vanden-Eijnden](https://doi.org/10.1103/PhysRevB.66.052301).
+For $u=x-x^0$, $v=y-y^0$ and each Gaussian $g=A\exp(au^2+buv+cv^2)$
+from the table above, sum $g$ for energy and
+$-g(2au+bv,bu+2cv,0)$ for force.
+
+Start 21 equally spaced images on the segment A to B at z = 0.
+With unit neighbor chord $t$, use $p=F-(F\cdot t)t$ on the evaluated band.
+For stability on steep slopes, cap the nominal step of 0.002 so that
+$|\Delta r|=\min(0.002|p|,|r_{i+1}-r_{i-1}|/4)$ along $p$.
+A zero chord uses the full unprojected step. Keep the endpoints fixed
+and interpolate along cumulative Cartesian arc length. Increasing target
+lengths require only one forward segment scan. Work and storage for the
+update are linear in images times atoms, excluding force evaluation.
+Stop after 80 updates or when the maximum perpendicular norm falls below 0.2.
+
+With PATH enabled and the matching Python extension, run from this directory.
+
+```sh
+python3 pin_string_muller_brown.py string_muller_brown.json > string_muller_brown.jsonl
+python3 replay_string_muller_brown.py
+```
+
+The FP64 replay requires endpoint displacements below $10^{-9}$ and
+$|E_{max}+40.665|<15$. At every returned coordinate compare both energy
+accessors and each physical force component to the formula within
+$10^{-10}$ absolute in model units. Check the maximum against the largest
+analytic image energy to the same bound. A callback adding one energy unit
+with unchanged forces must pass the broad saddle check and fail the image
+energy check. Report the update count and convergence separately. These
+checks establish a saddle neighborhood and consistent final evaluations.
+They make no claim of saddle convergence or image insertion.
 
 ## Tagged quartic bond
 

@@ -250,6 +250,11 @@ void DavidsonSolver::step(PWWorkspace& ws,
     int nb = n_bands_;
     int nr = ws.nr;
 
+    if (ng < nb)
+        throw std::invalid_argument(
+            "PW: too few plane waves at a k-point for the requested bands, "
+            "increase ecut_ry.");
+
     ws.eigenvalues.resize({static_cast<std::size_t>(nb)});
 
     // FFT work buffer for H·ψ (one grid per worker) — pre-allocated in

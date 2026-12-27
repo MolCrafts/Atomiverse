@@ -31,10 +31,13 @@ DfptPhonon = _cpp.DfptPhonon
 DfptPhononResult = _cpp.DfptPhononResult
 PW = _cpp.PW
 PWResult = _cpp.PWResult
+BerryPolarization = _cpp.BerryPolarization
+BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
 __all__ = [
     "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
+    "BerryPolarization", "BerryPolarizationResult",
     "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",
 ]
