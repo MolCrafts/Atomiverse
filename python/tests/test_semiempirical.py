@@ -892,13 +892,14 @@ def test_gfn2_single_point_reports_exhausted_scc(ch4_frame):
 class TestGFN0:
     from atomiverse._binding import _cpp
 
-    devices = ("cpu", "cuda") if hasattr(_cpp, "_CudaGFN0") else ("cpu",)
+    devices = ("cpu", "cuda") if hasattr(_cpp, "_cuda_gasteiger") else ("cpu",)
 
     def test_backend_selection(self):
         assert av.GFN0().device == "cpu"
         with pytest.raises(ValueError, match="Unknown device"):
             av.GFN0(device="other")
         if "cuda" in self.devices:
+            assert hasattr(self._cpp, "_CudaGFN0")
             with pytest.raises(ValueError, match="same device"):
                 av.Evaluate().set_evaluator(av.GFN0(device="cuda"))
         else:
