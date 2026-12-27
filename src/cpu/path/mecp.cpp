@@ -63,7 +63,7 @@ void evaluate(Frame& surface, const Frame& point,
 struct Point {
     Frame frame;
     std::vector<double> x, g, n;
-    double ea, eb;
+    double ea = 0, eb = 0;
     Point(const Frame& input, int dim) : frame(input), x(dim), g(dim), n(dim) {}
     double gap() const { return ea - eb; }
     double merit(double rho) const {
@@ -146,7 +146,6 @@ class CrossingStep final : public Optimizer {
             else
                 residuals.failure = "line_search_failed";
         }
-        project();
         ctx.frame.meta.get(kEnergy) = current.frame.meta.get(kEnergy);
         for (auto key : positions)
             std::copy_n(current.frame.span(key).data(), ctx.frame.nlocal(),
@@ -267,7 +266,6 @@ class CrossingStep final : public Optimizer {
             next[j] = trial.g[j] + lambda * trial.n[j];
         history.push(trial.x.data(), next.data(), dim);
         std::swap(current, trial);
-
         ++updates;
         return true;
     }
