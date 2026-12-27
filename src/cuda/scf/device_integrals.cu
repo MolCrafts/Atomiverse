@@ -2,7 +2,7 @@
 /// @brief GPU molecular integral kernels — pure-s (W0–3) and s+p MD/OS (W4).
 ///
 /// Pure-s: 1 thread / shell pair|quartet, F0 Boys, fused 1e.
-/// s+p (l≤1): 1 thread / AO pair|quartet; OS overlap/kinetic; MD nuclear + ERI.
+/// s+p (l≤1): 1 thread / AO pair|quartet; OS overlap/kinetic; MD nuclear + Gaussian moment ERI.
 ///
 /// References:
 ///   Szabo & Ostlund, Modern Quantum Chemistry, Appendix A
@@ -394,7 +394,9 @@ __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
     return prefactor * V;
 }
 
-/// Primitive ERI (ab|cd) for l≤1 — port of CPU eri_prim_md.
+/// Primitive ERI (ab|cd). Use direct moments for unraised s/p quartets
+/// and the general MD recurrence for derivatives.
+template <bool direct_sp = false>
 __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
                                      const int c_ang[3], const int d_ang[3],
                                      work_t alpha_a, const work_t A[3],
@@ -463,8 +465,68 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
     const int Lz2 = c_ang[2] + d_ang[2];
     const int Ltot = Lx1 + Ly1 + Lz1 + Lx2 + Ly2 + Lz2; // ≤5 with force raise
 
-    work_t Fm[kDeviceREri];
+    work_t Fm[kDeviceREri]{};
     ATV::boys_sequence(Ltot, Tval, Fm);
+
+    if constexpr (direct_sp) {
+        // At x = t² in the Boys integral each p factor has a linear
+        // conditional mean. An s factor is the constant one.
+        struct Linear {
+            work_t base, slope;
+        };
+        const auto mean = [&](const int* ang, const work_t* offset,
+                              work_t shift) {
+            for (int axis = 0; axis < 3; ++axis)
+                if (ang[axis])
+                    return Linear{offset[axis], shift * PQ[axis]};
+            return Linear{1, 0};
+        };
+        const auto parallel = [](const int* left, const int* right) {
+            return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+        };
+        const work_t u = gamma2 / delta, v = gamma1 / delta;
+        const Linear a = mean(a_ang, PA, -u), b = mean(b_ang, PB, -u);
+        const Linear c = mean(c_ang, QC, v), d = mean(d_ang, QD, v);
+
+        // Wick expansion. The product of second moments includes all
+        // terms without cross-electron covariances.
+        struct Quadratic {
+            work_t constant, linear, square;
+        };
+        const auto pair = [](Linear l, Linear r, work_t variance,
+                             work_t shift) {
+            return Quadratic{l.base * r.base + variance,
+                             l.base * r.slope + l.slope * r.base
+                                 - variance * shift,
+                             l.slope * r.slope};
+        };
+        const auto ab = pair(a, b, parallel(a_ang, b_ang) * inv2g1, u);
+        const auto cd = pair(c, d, parallel(c_ang, d_ang) * inv2g2, v);
+        work_t value =
+            ab.constant
+                * (cd.constant * Fm[0] + cd.linear * Fm[1] + cd.square * Fm[2])
+            + ab.linear
+                  * (cd.constant * Fm[1] + cd.linear * Fm[2]
+                     + cd.square * Fm[3])
+            + ab.square
+                  * (cd.constant * Fm[2] + cd.linear * Fm[3]
+                     + cd.square * Fm[4]);
+
+        // Each cross pair contributes x/(2 delta) on matching axes.
+        const auto remaining = [&](Linear l, Linear r) {
+            return l.base * r.base * Fm[1]
+                   + (l.base * r.slope + l.slope * r.base) * Fm[2]
+                   + l.slope * r.slope * Fm[3];
+        };
+        const int ac = parallel(a_ang, c_ang), ad = parallel(a_ang, d_ang);
+        const int bc = parallel(b_ang, c_ang), bd = parallel(b_ang, d_ang);
+        const work_t cross = 0.5 / delta;
+        value += cross
+                 * (ac * remaining(b, d) + ad * remaining(b, c)
+                    + bc * remaining(a, d) + bd * remaining(a, c)
+                    + cross * (ac * bd + ad * bc) * Fm[2]);
+        return prefactor * value;
+    }
 
     work_t E1[3][kDeviceMDEDim], E2[3][kDeviceMDEDim];
     for (int d = 0; d < 3; ++d) {
@@ -1006,7 +1068,7 @@ __global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
     pairs[index] = pair;
 }
 
-// Wave 7: s/p ERI is register-heavy (MD raise to d, nested 4-prim loops).
+// The four primitive loops and Gaussian moments are register-heavy.
 // __launch_bounds__(256, 2) targets ≥2 blocks/SM occupancy.
 __global__ void __launch_bounds__(256, 2)
     compute_eri_sp_kernel(prec_t* ERI, const prec_t* shell_alpha,
@@ -1088,10 +1150,10 @@ __global__ void __launch_bounds__(256, 2)
                         if (bounded
                             && ab + ar * as / (ar + as) * cd2 > kEriUnderflow)
                             continue;
-                        result +=
-                            cp * cq * cr * cs
-                            * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, ap,
-                                                 A, aq, B, ar, C, as, D);
+                        result += cp * cq * cr * cs
+                                  * eri_prim_md_device<true>(
+                                      a_ang, b_ang, c_ang, d_ang, ap, A, aq, B,
+                                      ar, C, as, D);
                     }
                 }
             }
