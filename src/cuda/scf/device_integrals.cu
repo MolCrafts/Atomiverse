@@ -2394,11 +2394,15 @@ __global__ void rhf_forces_2e_sp_kernel(
         const int j = (t / n) % n;
         const int k = (t / n2) % n;
         const int l = t / n3;
+        // Pure J: all four differentiated centres give the same sum
+        // under (ij|kl) permutations. Fuse the equivalent ket orders too.
+        if (coulomb_only && k > l)
+            continue;
         const work_t Pij = static_cast<work_t>(P[i + j * n]);
         const work_t Pkl = static_cast<work_t>(P[k + l * n]);
         const work_t Pik = static_cast<work_t>(P[i + k * n]);
         const work_t Pjl = static_cast<work_t>(P[j + l * n]);
-        const work_t factor =
+        work_t factor =
             response
                 ? response[i + j * n] * Pkl - 0.5 * response[i + k * n] * Pjl
                 : work_t(0.5) * Pij * Pkl
@@ -2406,6 +2410,8 @@ __global__ void rhf_forces_2e_sp_kernel(
         if (fabs(factor) < work_t(1e-18))
             continue;
 
+        if (coulomb_only)
+            factor *= k == l ? 4. : 8.;
         const int sa = ao_shell[i], sb = ao_shell[j];
         const int sc = ao_shell[k], sd = ao_shell[l];
         int aa[3], bb[3], cc[3], dd[3];
@@ -2437,6 +2443,8 @@ __global__ void rhf_forces_2e_sp_kernel(
 
 #pragma unroll
         for (int which = 0; which < 4; ++which) {
+            if (coulomb_only && which != 0)
+                break;
             work_t dE[3];
             sp_eri_deriv_center(which, aa, bb, cc, dd, aA, cA, Apos, aB, cB,
                                 Bpos, aC, cC, Cpos, aD, cD, Dpos, n_prim, dE);

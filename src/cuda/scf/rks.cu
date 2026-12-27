@@ -37,12 +37,14 @@ using Sum = cub::BlockReduce<double, threads>;
 // The Coulomb and XC matrices are still physical here. CDIIS may subsequently
 // overwrite work, so reduce the energy before handing it to the mixer.
 __global__ void physical_fock(SCFWorkspace w, const double* v, double* energy,
-                              double* physical) {
+                              double* physical, const Result* result) {
     double sum = 0;
     for (int i = blockIdx.x * threads + threadIdx.x; i < w.n * w.n;
          i += threads * gridDim.x) {
         double j = w.P_old[i];
-        physical[i] = w.work[i] = w.Hcore[i] + j + v[i];
+        w.work[i] = w.Hcore[i] + j + v[i];
+        if (!result->iterations)
+            physical[i] = w.work[i];
         sum += w.P[i] * (w.Hcore[i] + 0.5 * j);
     }
     __shared__ Sum::TempStorage temp;
@@ -51,7 +53,7 @@ __global__ void physical_fock(SCFWorkspace w, const double* v, double* energy,
         energy[blockIdx.x] = e + (blockIdx.x == 0 ? *w.d_V_nuc : 0);
 }
 
-// A candidate must survive a full unmixed density update. The second
+// An LSDA candidate must survive a full unmixed density update. The second
 // physical build supplies all three observables at that same density.
 __global__ void squared_error(const double* error, int nn, double* partial) {
     int i = blockIdx.x * threads + threadIdx.x;
@@ -62,7 +64,7 @@ __global__ void squared_error(const double* error, int nn, double* partial) {
         partial[blockIdx.x] = sum;
 }
 __global__ void criterion(Result* result, const double* totals, int step,
-                          double tol, double grad) {
+                          double tol, double grad, bool pbe) {
     if (result->iterations || result->failed)
         return;
     double norm2 = totals[3];
@@ -73,9 +75,9 @@ __global__ void criterion(Result* result, const double* totals, int step,
     }
     bool candidate =
         step > 0 && fabs(energy - result->energy) < tol && norm2 < grad * grad;
-    if (candidate && result->polishing)
-        result->iterations = step;
-    result->polishing = candidate;
+    if (candidate && (pbe || result->polishing))
+        result->iterations = step + int(pbe);
+    result->polishing = !pbe && candidate;
     result->energy = energy;
     result->count = totals[0];
     result->exc = totals[1];
@@ -85,8 +87,9 @@ __global__ void select_fock(const Result* result, SCFWorkspace w) {
     if (i < w.n * w.n && (result->polishing || result->failed))
         w.H[i] = w.P_old[i];
 }
-__global__ void advance(Result* result, const int* info, SCFWorkspace w) {
-    if (result->iterations)
+__global__ void advance(Result* result, const int* info, SCFWorkspace w,
+                        int step) {
+    if (result->iterations && result->iterations <= step)
         return;
     if (info[0] || info[1]) {
         if (!threadIdx.x && !blockIdx.x)
@@ -115,6 +118,7 @@ struct RKS::Cycle {
     void* scratch = nullptr;
     size_t bytes = 0;
     double tol, grad;
+    bool gga = false;
     Cycle(SolverContext context,
           const cpu::scf::internal::CartesianShellPack& shells, int occ,
           double tolerance, double gradient)
@@ -159,6 +163,7 @@ struct RKS::Cycle {
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, partial, totals,
                                               blocks, stream));
         ATV_CUDA_CHECK(device_malloc(&scratch, bytes));
+        gga = pbe;
         grid.build(atoms, w, stream, pbe);
         internal::UhfMinaoGuess guess(z, w.natm);
         guess.build(w, stream);
@@ -177,7 +182,7 @@ struct RKS::Cycle {
                                      w.P, 1, &zero, w.P_old, 1));
             grid.integrate(w.P, v, totals, blas, stream);
             physical_fock<<<blocks, threads, 0, stream>>>(w, v, partial,
-                                                          physical);
+                                                          physical, device);
             ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch, bytes, partial,
                                                   totals + 2, blocks, stream));
             break;
@@ -189,7 +194,8 @@ struct RKS::Cycle {
                                                           partial);
             ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch, bytes, partial,
                                                   totals + 3, blocks, stream));
-            criterion<<<1, 1, 0, stream>>>(device, totals, step, tol, grad);
+            criterion<<<1, 1, 0, stream>>>(device, totals, step, tol, grad,
+                                           gga);
             mixer.step(ctx, w);
             select_fock<<<blocks, threads, 0, stream>>>(device, w);
             break;
@@ -205,7 +211,7 @@ struct RKS::Cycle {
                                      &zero, w.P_old, n));
             break;
         case Phase::check:
-            advance<<<blocks, threads, 0, stream>>>(device, info, w);
+            advance<<<blocks, threads, 0, stream>>>(device, info, w, step);
             break;
         default:
             break;
@@ -297,8 +303,9 @@ void RKS::solve(cpu::Frame& frame, cpu::scf::GradientResult* gradient) {
         internal::UccsdWindow<Result> window(stream);
         std::vector<double> raw(gradient ? 3 * na : 0);
         cycle_ = &cycle;
-        for (int i = 0; i <= max_iter && window.next();) {
-            for (int k = 0; k < 4 && i <= max_iter; ++k, ++i)
+        const int last = max_iter - int(cycle.gga);
+        for (int i = 0; i <= last && window.next();) {
+            for (int k = 0; k < 4 && i <= last; ++k, ++i)
                 backend_->execute_phases(plan(), i, 0, plan().slots.size());
             window.publish(cycle.device);
         }
@@ -319,6 +326,10 @@ void RKS::solve(cpu::Frame& frame, cpu::scf::GradientResult* gradient) {
                                  w.d_shell_center, w.d_shell_atom, w.d_shell_L,
                                  w.d_ao_shell, w.d_ao_cart, w.d_atom_Z,
                                  w.d_atom_pos, w.n, w.n_prim, na, stream, true);
+            // Like CPU DensityStage, PBE accepts the mixed occupied projector
+            // and semicanonicalizes with the preceding physical Fock.
+            cycle.grid.integrate(w.P, cycle.v, cycle.totals, cycle.blas,
+                                 stream);
             cycle.grid.gradient(w, cycle.blas, stream);
             ATV_CUDA_CHECK(cudaMemcpyAsync(raw.data(), g,
                                            raw.size() * sizeof(double),

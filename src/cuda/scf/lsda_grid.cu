@@ -19,7 +19,7 @@ using cpu::scf::XCGridBasis;
 using cpu::scf::internal::BeckeGrid;
 constexpr int B = XCGridBasis::kBlockSize;
 struct Parent {
-    int atom, point;
+    int start, point;
 };
 __global__ void partition(GridPoint* raw, const GridPoint* templates,
                           const Parent* parent, const BeckeGrid::Pair* pairs,
@@ -28,8 +28,15 @@ __global__ void partition(GridPoint* raw, const GridPoint* templates,
     int i = blockIdx.x * B + threadIdx.x;
     if (i >= count)
         return;
-    auto p = templates[parent[i].point];
-    int a = parent[i].atom;
+    int a = 0, end = na;
+    while (a + 1 < end) {
+        int mid = (a + end) / 2;
+        if (parent[mid].start <= i)
+            a = mid;
+        else
+            end = mid;
+    }
+    auto p = templates[parent[a].point + i - parent[a].start];
     p.parent_atom = a;
     p.x += xyz[3 * a];
     p.y += xyz[3 * a + 1];
@@ -210,14 +217,17 @@ void LsdaGrid::build(const cpu::scf::native::Atom* atoms,
         templates.insert(templates.end(), atomic[z].begin(), atomic[z].end());
     }
     std::vector<Parent> parents;
+    size_t total = 0;
     for (int a = 0; a < ws.natm; ++a) {
         int z = atoms[a].Z;
-        for (int j = 0; j < static_cast<int>(atomic[z].size()); ++j)
-            parents.push_back({a, offsets[z] + j});
+        parents.push_back({static_cast<int>(total), offsets[z]});
+        total += atomic[z].size();
+        if (total > INT_MAX / ws.natm)
+            throw std::overflow_error("RKS partition index range");
     }
-    if (parents.empty() || parents.size() + B > INT_MAX / n_)
+    if (!total || total + B > INT_MAX / n_)
         throw std::overflow_error("RKS grid index range");
-    int count = parents.size();
+    int count = total;
     thrust::device_vector<BeckeGrid::Pair> dp(grid.pairs());
     thrust::device_vector<GridPoint> dt(templates), raw(count), points(count);
     thrust::device_vector<Parent> da(parents);

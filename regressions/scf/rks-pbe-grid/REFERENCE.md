@@ -31,3 +31,9 @@ d log wparent = d log Qparent − Σa (Qa / Σb Qb) d log Qa.
 These contractions cost O(points × (AOs² + atoms²)) alongside the dense
 O(AOs⁴) Coulomb derivative. The overlap term uses W = P F P / 2 with the
 physical Fock at the accepted spin-summed density.
+
+For the Coulomb derivative, exchanging bra and ket or swapping the
+functions within either pair leaves the density product unchanged.
+Compute only the first-center derivative with multiplicity four, then
+combine off-diagonal ket orders with a further factor of two. This
+symmetry applies before XC assembly and assumes zero exact exchange.
