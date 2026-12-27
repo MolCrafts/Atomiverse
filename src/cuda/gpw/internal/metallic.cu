@@ -290,6 +290,8 @@ Metallic::Metallic(int nao, std::span<const int> ranks,
     allocate(weights_, w.size());
     allocate(spin_, spin.size());
     allocate(result_, 1);
+    // The initial UKS density has integer occupations and zero entropy.
+    ATV_CUDA_CHECK(cudaMemset(result_.get(), 0, sizeof(Filling)));
     allocate(partial_, blocks_);
     allocate(scaled_, size_t(nao) * max_rank);
     allocate(trial_, size_t(nao) * nao);

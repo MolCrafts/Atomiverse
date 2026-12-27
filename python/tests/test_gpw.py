@@ -221,6 +221,23 @@ def test_stress_rejects_other_scf_paths(h, options):
     assert frame.meta["energy"] == 42.0
 
 
+def test_stress_thermal_gamma_publishes_owned_filling(h):
+    method = GpwDft([h], 80, "PBE", degauss_ry=0.3)
+    frame = hydrogen()
+    method.build(frame)
+    sigma = method.stress(frame)
+    result = method.last_result
+    assert result.converged
+    assert result.n_elec_occ == pytest.approx(2, abs=1e-10)
+    assert result.e_entropy < 0
+    assert np.isfinite(result.e_fermi)
+    assert sum(result.f_k[0]) == pytest.approx(result.n_elec_occ, abs=1e-10)
+    np.testing.assert_allclose(frame.meta["stress"], sigma * frame.box.volume())
+    saved = result.f_k
+    method.build(frame)
+    assert result.f_k == saved
+
+
 def test_stress_invalid_cell_and_nonconvergence_do_not_publish(h):
     method = GpwDft([h], 80, "PBE", max_iter=1)
     frame = hydrogen()

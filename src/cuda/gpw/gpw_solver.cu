@@ -1359,17 +1359,9 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
         }
     }
 
-    if (metal) {
-        if (!uks) {
-            refill(nullptr);
-            read_filling();
-        } else {
-            // The initial UKS density has integer occupations and zero entropy.
-            check_cuda(
-                cudaMemsetAsync(const_cast<internal::Filling*>(metal->result()),
-                                0, sizeof(internal::Filling), stream),
-                "initialize UKS entropy");
-        }
+    if (metal && !uks) {
+        refill(nullptr);
+        read_filling();
     }
 
     auto assemble_Hk = [&](int ik, const double* d_veff) -> const void* {
@@ -1559,7 +1551,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     if (metal) {
         // Keep the accepted density for derivatives. The final KS eigenspace
         // and occupations are evaluated without Pulay extrapolation.
-        res.e_entropy = read_filling().minus_ts;
+
         auto save = [&](const auto& spin, auto& density) {
             if (!res.converged)
                 return;
@@ -1574,6 +1566,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
             save(kdiis_beta, workspace.accepted_P_k_beta);
         refill(nullptr);
         const auto f = read_filling();
+        res.e_entropy = f.minus_ts;
         res.e_fermi = f.mu;
         res.n_elec_occ = f.alpha + f.beta;
         auto retrieve = [&](const auto& spin, int channel, int nocc, auto& eps,

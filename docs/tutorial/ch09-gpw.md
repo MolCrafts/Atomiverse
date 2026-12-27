@@ -525,6 +525,33 @@ this case says nothing about metallicity.
 energy grid. It integrates each linear segment through the cutoff.
 For example, `gpw.integrate_dos_to([0, 1, 3], [0, 2, 6], 3)` returns 9.
 
+### Fermi–Dirac filling
+
+Use a positive `degauss_ry` to set the thermal width in Ry. Zero selects
+integer occupations. The following calculation uses the silicon Frame and
+`si` kind from the Python example above.
+
+```python
+thermal = gpw.GpwDft([si], 150, "PBE", k_mesh=(2, 2, 2), degauss_ry=0.02)
+thermal.build(frame)
+result = thermal.run(frame)
+if result.converged:
+    print(result.e_total, result.e_fermi, result.e_entropy, result.n_elec_occ)
+```
+
+For a CUDA build use `gpw.CudaGpwDft` with the same arguments, positive
+DIIS depth and grid-local GTH potentials. In C++ set `smearing` to
+`ATV::electronic::Smearing::fermi_dirac` and `degauss` to the width in Ry.
+The calculation retains every independent orbital, even when
+`extra_bands` is zero. With UKS, `n_alpha` and `n_beta` initialize the
+spin densities. Both spins then share one chemical potential.
+
+The result reports free energy, chemical potential and the contribution
+−TS in Hartree. The Frame energy already includes −TS. Apply `k_weights`
+once when summing `f_k` and, for UKS, `f_k_beta` to recover `n_elec_occ`.
+The first three entries of `stress(frame)` are compression-positive normal
+stresses in eV/Å³. Shear entries are placeholders.
+
 ## Questions for reflection
 
 Why are basis size and density cutoff independent convergence variables? What can a rigid-translation test expose that a single energy comparison cannot?

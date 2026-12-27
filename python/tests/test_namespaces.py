@@ -94,6 +94,8 @@ _DEEP_MODULES: tuple[str, ...] = tuple(_MODULE_FLAGS)
 
 def _needs_name(name: str, module: str) -> pytest.MarkDecorator:
     """Skip mark for a top-level name on an extension that does not carry it."""
+    if name == "CudaGpwDft":
+        return needs("ATV_BUILD_CUDA", "ATV_BUILD_GPW")
     if name.startswith("Cuda"):
         return pytest.mark.skipif(not _HAS_CUDA_HF, reason="needs a CUDA HF build")
     return needs(*_MODULE_FLAGS[module], *PUBLIC_NAMES.get(name, ())[2:])

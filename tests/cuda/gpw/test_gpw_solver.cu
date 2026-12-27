@@ -168,6 +168,30 @@ TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma) {
     EXPECT_TRUE(bloch.v_locsr.empty());
 }
 
+TEST(GpwDft, UsesKpathRoutesThermalGammaThroughBlochAfterMove) {
+    auto method = frame_method();
+    EXPECT_FALSE(method.uses_kpath());
+    method.smearing = ATV::electronic::Smearing::fermi_dirac;
+    method.degauss = 0.17;
+    method.extra_bands = 3;
+    auto moved = std::move(method);
+    EXPECT_TRUE(moved.uses_kpath());
+    EXPECT_DOUBLE_EQ(moved.degauss, 0.17);
+    EXPECT_EQ(moved.extra_bands, 3);
+}
+
+TEST(GpwDft, BuildRejectsInvalidFilling) {
+    auto method = frame_method();
+    auto frame = h2_frame();
+    method.smearing = ATV::electronic::Smearing::fermi_dirac;
+    method.degauss = 0;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    method.degauss = 0.1;
+    method.smearing = ATV::electronic::Smearing::methfessel_paxton;
+    EXPECT_THROW(method.build(frame), std::invalid_argument);
+    expect_frame_outputs_preserved(frame);
+}
+
 TEST(GpwDft, BuildAcceptsMultiKMesh) {
     auto frame = h2_frame();
     auto method = frame_method();
