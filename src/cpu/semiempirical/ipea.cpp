@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
+#include "atomiverse/cpu/semiempirical/internal/ipea_basis.h"
 #include "atomiverse/cpu/semiempirical/internal/ipea_cubic.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
@@ -143,17 +145,16 @@ void sto_ng(int ng, int n, int l, double zeta, std::vector<double>& alpha,
     }
 }
 
-struct Prim {
-    double a = 0;
-    double c = 0;
-};
+using internal::IpeaBasis;
+using Prim = IpeaBasis::Primitive;
 
 struct Shell {
     int atom = 0;
     int l = 0;
     int ao0 = 0;
     int nao = 1;
-    bool valence = true;
+    int basis_slot = 0;
+    std::span<const double> scale;
     double h = 0;        ///< CN-shifted onsite [Hartree].
     double kcn = 0;      ///< dh/dCN = −kcn [Hartree].
     double shpoly = 0;   ///< k_poly.
@@ -161,7 +162,7 @@ struct Shell {
     double n0 = 0;
     double gam3 = 0; ///< Atomic Γ (same on every shell of the atom).
     double rad = 0;
-    std::vector<Prim> prim;
+    std::span<const Prim> prim;
 };
 
 double ov1d(int la, int lb, double alpha, double beta, double Aa, double Ba) {
@@ -235,16 +236,32 @@ void orthogonalize_s(std::vector<Prim>& target, const std::vector<Prim>& ref) {
     renormalize(target, 0);
 }
 
-void fill_shell_prims(Shell& sh, const IpeaElement& el, int ish,
-                      const Shell* ortho_against) {
-    std::vector<double> alpha, coeff;
-    sto_ng(el.nprim[ish], el.pqn[ish], el.ang[ish], el.zeta[ish], alpha, coeff);
-    sh.prim.resize(alpha.size());
-    for (std::size_t i = 0; i < alpha.size(); ++i)
-        sh.prim[i] = {alpha[i], coeff[i]};
-    if (ortho_against)
-        orthogonalize_s(sh.prim, ortho_against->prim);
+} // namespace
+
+internal::IpeaBasis::IpeaBasis() {
+    for (std::size_t i = 0; i < kIpeaNElements; ++i) {
+        const auto& el = kIpeaElements[i];
+        for (int a = 0; a < el.n_shell; ++a) {
+            const auto slot = i * stride + a;
+            auto& prim = primitives[slot];
+            std::vector<double> alpha, coeff;
+            sto_ng(el.nprim[a], el.pqn[a], el.ang[a], el.zeta[a], alpha, coeff);
+            for (std::size_t k = 0; k < alpha.size(); ++k)
+                prim.push_back({alpha[k], coeff[k]});
+            // All IPEA rows start with the valence s contraction.
+            if (!el.valence[a])
+                orthogonalize_s(prim, primitives[i * stride]);
+
+            for (std::size_t j = 0; j < kIpeaNElements; ++j) {
+                const auto& other = kIpeaElements[j];
+                for (int b = 0; b < other.n_shell; ++b)
+                    scale[slot][j * stride + b] = hscale_pair(el, a, other, b);
+            }
+        }
+    }
 }
+
+namespace {
 
 // xtb scf_module.F90 intcut at accuracy <= 1. Use the same primitive
 // pairs for the overlap and its derivative.
@@ -323,8 +340,8 @@ void add_shell_block(const Shell& a, const double A[3], const Shell& b,
 double gamma_ko(double r, double eta_a, double eta_b) {
     // Harmonic-mean hardness; Klopman–Ohno with gexp = 1 (IPEA alphaj).
     const double eta = 2.0 / (1.0 / eta_a + 1.0 / eta_b);
-    const double g = kIpeaGExp;
-    return 1.0 / std::pow(std::pow(r, g) + std::pow(eta, -g), 1.0 / g);
+    static_assert(kIpeaGExp == 1.0);
+    return 1.0 / (r + 1.0 / eta);
 }
 
 double d3_cn(double r, double rcovab) {
@@ -344,13 +361,13 @@ struct IpeaSystem {
     std::vector<double> cn;
     std::vector<Shell> sh;
     std::vector<int> atom_sh0;
-    std::vector<int> atom_nsh;
     linalg::RealMatrix S;
     linalg::RealMatrix H0;
     std::vector<double> gamma;
 };
 
 void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge) {
+    static const IpeaBasis basis;
     sys.n_at = n_at;
     sys.el.resize(static_cast<std::size_t>(n_at));
     sys.xyz.resize(static_cast<std::size_t>(n_at));
@@ -365,7 +382,6 @@ void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge) {
     sys.n_elec = static_cast<int>(std::lround(n_elec));
 
     sys.atom_sh0.resize(static_cast<std::size_t>(n_at) + 1, 0);
-    sys.atom_nsh.resize(static_cast<std::size_t>(n_at), 0);
     int ao = 0;
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *sys.el[static_cast<std::size_t>(a)];
@@ -377,43 +393,24 @@ void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge) {
             sh.l = ea.ang[ish];
             sh.nao = (sh.l == 0) ? 1 : 3;
             sh.ao0 = ao;
-            sh.valence = ea.valence[ish];
+            sh.basis_slot =
+                static_cast<int>(&ea - kIpeaElements) * IpeaBasis::stride + ish;
+            sh.prim = basis.primitives[sh.basis_slot];
+            sh.scale = basis.scale[sh.basis_slot];
             sh.kcn = ea.kcn[ish];
             sh.shpoly = ea.shpoly[ish];
             sh.hardness = ea.gam * ea.lgam[ish];
             sh.n0 = ea.refocc[ish];
             sh.gam3 = ea.gam3;
             sh.rad = ea.rad;
-            fill_shell_prims(sh, ea, ish, nullptr);
             ao += sh.nao;
             sys.sh.push_back(std::move(sh));
-            ++sys.atom_nsh[static_cast<std::size_t>(a)];
         }
     }
     sys.atom_sh0[static_cast<std::size_t>(n_at)] =
         static_cast<int>(sys.sh.size());
     sys.n_sh = static_cast<int>(sys.sh.size());
     sys.n_ao = ao;
-
-    // Extra (n+1)s is Gram–Schmidt against the atom's valence s (tblite
-    // orthogonalize). Redo after the vector is stable.
-    for (int a = 0; a < n_at; ++a) {
-        const int s0 = sys.atom_sh0[static_cast<std::size_t>(a)];
-        const int ns = sys.atom_nsh[static_cast<std::size_t>(a)];
-        const Shell* val_s = nullptr;
-        for (int i = 0; i < ns; ++i) {
-            Shell& sh = sys.sh[static_cast<std::size_t>(s0 + i)];
-            if (sh.l == 0 && sh.valence)
-                val_s = &sh;
-        }
-        for (int i = 0; i < ns; ++i) {
-            Shell& sh = sys.sh[static_cast<std::size_t>(s0 + i)];
-            if (sh.l == 0 && !sh.valence && val_s) {
-                const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-                fill_shell_prims(sh, ea, i, val_s);
-            }
-        }
-    }
 
     sys.S = xt::zeros<double>({sys.n_ao, sys.n_ao});
     sys.H0 = xt::zeros<double>({sys.n_ao, sys.n_ao});
@@ -435,11 +432,7 @@ double pair_hscale(const IpeaSystem& sys, int i, int j) {
     const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
     const double pi = 1.0 + si.shpoly * rr;
     const double pj = 1.0 + sj.shpoly * rr;
-    const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
-    const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
-    const int ish = i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
-    const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
-    return hscale_pair(ea, ish, eb, jsh) * pi * pj;
+    return si.scale[sj.basis_slot] * pi * pj;
 }
 
 void update_geometry(IpeaSystem& sys, const StorageReal* x,
@@ -489,20 +482,11 @@ void update_geometry(IpeaSystem& sys, const StorageReal* x,
                 sys.xyz[static_cast<std::size_t>(sj.atom)].data();
             const double hij = 0.5 * (si.h + sj.h) * pair_hscale(sys, i, j);
             add_shell_block(si, Ai, sj, Bj, sys.S, sys.H0, hij);
-        }
-    }
-
-    for (int i = 0; i < sys.n_sh; ++i) {
-        const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-        const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
-        for (int j = 0; j < sys.n_sh; ++j) {
-            const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-            const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
             const double dx = Ai[0] - Bj[0];
             const double dy = Ai[1] - Bj[1];
             const double dz = Ai[2] - Bj[2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] =
+            sys.gamma[i * sys.n_sh + j] = sys.gamma[j * sys.n_sh + i] =
                 gamma_ko(r, si.hardness, sj.hardness);
         }
     }
@@ -786,16 +770,6 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
 
 namespace {
 
-double dgamma_ko_dr(double r, double eta_a, double eta_b) {
-    if (r < 1e-14)
-        return 0;
-    const double g = kIpeaGExp;
-    const double eta = 2.0 / (1.0 / eta_a + 1.0 / eta_b);
-    const double u = std::pow(r, g) + std::pow(eta, -g);
-    const double gam = 1.0 / std::pow(u, 1.0 / g);
-    return -std::pow(r, g - 1.0) * std::pow(gam, g + 1.0);
-}
-
 // dE/dR [Hartree/Bohr] of the IPEA energy at frozen SCC density.
 void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
                       std::vector<double>& dEdcn,
@@ -841,11 +815,7 @@ void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
             const double rr = std::sqrt(r / radsum);
             const double pi = 1.0 + si.shpoly * rr;
             const double pj = 1.0 + sj.shpoly * rr;
-            const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-            const auto& eb = *sys.el[static_cast<std::size_t>(b)];
-            const int ish = i - sys.atom_sh0[static_cast<std::size_t>(a)];
-            const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(b)];
-            const double hs = hscale_pair(ea, ish, eb, jsh);
+            const double hs = si.scale[sj.basis_slot];
             const double scale = hs * pi * pj;
             const double drr_dr = 0.5 * rr / r;
             const double dscale_dr =
@@ -854,7 +824,8 @@ void nuclear_gradient(const IpeaSystem& sys, const SccOut& scc, const int* type,
             const double vij = 0.5
                                * (scc.V[static_cast<std::size_t>(i)]
                                   + scc.V[static_cast<std::size_t>(j)]);
-            const double dgdR = dgamma_ko_dr(r, si.hardness, sj.hardness);
+            const double gamma = sys.gamma[i * sys.n_sh + j];
+            const double dgdR = -gamma * gamma;
             const double qg = q[static_cast<std::size_t>(i)]
                               * q[static_cast<std::size_t>(j)] * dgdR;
 
