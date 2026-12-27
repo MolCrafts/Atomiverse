@@ -51,9 +51,10 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t,
     }
 
     // S = (I+P)/2 + sqrt(3)(I-P)/2, where P exchanges the particles.
-    // Pack S B for the operator and -t S^-1 for the occupied transition.
+    // Pack S B for the operator and -t S for the occupied transition.
+    // radc_ea.get_trans_moments_orbital adds the antisymmetric part
+    // to -t before normalization, giving -t G S^-1 = -t S.
     const double minus = (1 - std::sqrt(3.0)) / 2;
-    const double inverse = (1 - 1 / std::sqrt(3.0)) / 2;
     for (int i = 0; i < o; ++i)
         for (int b = 0; b < v; ++b)
             for (int c = 0; c < v; ++c) {
@@ -63,8 +64,8 @@ EaAdc::EaAdc(const Tensor& g, const Tensor& t,
                     coupling_(r, a) = (1 - minus) * g(o + a, o + b, c, i)
                                       + minus * g(o + a, o + c, b, i);
                 for (int j = 0; j < o; ++j)
-                    occupied_(j, v + r) = -(1 - inverse) * t(j, i, b, c)
-                                          - inverse * t(j, i, c, b);
+                    occupied_(j, v + r) =
+                        -(1 - minus) * t(j, i, b, c) - minus * t(j, i, c, b);
             }
     // radc_amplitudes.compute_amplitudes: -t1^(2), using simultaneous
     // exchange of the two occupied and two virtual indices of t2.

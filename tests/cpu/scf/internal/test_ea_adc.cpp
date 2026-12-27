@@ -18,14 +18,15 @@ TEST(EaAdc, ApplyUsesSymmetricParticleExchange) {
     EXPECT_DOUBLE_EQ(y[9], 4);
 }
 
-TEST(EaAdc, StrengthsTransformAntisymmetricDoublesBackToPhysicalMetric) {
+TEST(EaAdc, StrengthsIncludeExchangeInOccupiedTransition) {
     EaAdc::Tensor t = xt::zeros<double>({2, 2, 2, 2});
     t(0, 1, 0, 1) = t(1, 0, 1, 0) = 0.3;
     EaAdc op(xt::zeros<double>({4, 4, 2, 2}), t, {-2, -1, 1, 2});
     EaAdc::Matrix y = xt::zeros<double>({1, 10});
     y(0, 7) = 1 / std::sqrt(2.0);
     y(0, 8) = -y(0, 7);
-    EXPECT_NEAR(op.strengths(y)[0], 0.03, 1e-14);
+    // S acts by sqrt(3) on the antisymmetric pair. Spin sum cancels 1/2.
+    EXPECT_NEAR(op.strengths(y)[0], 0.27, 1e-14);
 }
 
 TEST(EaAdc, SolveRetainsNegativeRootsAndSatelliteBeyondSingles) {
