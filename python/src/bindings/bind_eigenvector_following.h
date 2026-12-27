@@ -52,18 +52,19 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
         nb::object meta = image.attr("meta");
         const bool tagged = has_molpy_column(*src, "atoms", "tag");
         const auto n = static_cast<size_t>(frame.nlocal());
-        nb::object atoms = image["atoms"];
         // Create the output storage once. molpy's numeric Block reads are
         // writable views. Reborrow after Python, which may replace a column.
         const std::vector<double> zeros(n);
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             molrs::frame_set_column_f64(*ref, key.block, key.key,
                                         {zeros.data(), n});
+        nb::object atoms = image["atoms"];
         auto column = [&](const char* name, auto scalar) {
             nb::ndarray<nb::numpy, decltype(scalar), nb::ndim<1>, nb::c_contig,
                         nb::device::cpu>
                 view;
-            if (!nb::try_cast(atoms[name], view, false) || view.size() != n)
+            nb::object array = atoms[name];
+            if (!nb::try_cast(array, view, false) || view.size() != n)
                 throw std::invalid_argument(
                     "Supply one value per atom in the original column dtype");
             return view;
@@ -80,6 +81,7 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
                 std::copy_n(f.span(key).data(), n, values.data());
             }
             callback(image);
+            atoms = image["atoms"];
             auto check_identity = [&](const char* name, auto key, bool present,
                                       auto scalar) {
                 if (present != nb::cast<bool>(atoms.attr("__contains__")(name)))
