@@ -13,7 +13,7 @@ def molecular_frame(numbers, xyz):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
-    for key, values in zip("xyz", np.asarray(xyz).T, strict=True):
+    for key, values in zip("xyz", np.asarray(xyz, dtype=float).T, strict=True):
         atoms.insert(key, values.copy())
     atoms.insert("atomic_number", np.asarray(numbers, dtype=np.uint32))
     frame["atoms"] = atoms
@@ -87,6 +87,9 @@ def replay(devices, files):
                 exact, bound = reference(case, records, xyz)
             else:
                 h, bound = curvature(case)
+                if "curvature" in case:
+                    block = np.asarray(case["curvature"])
+                    h = np.block([[block, -block], [-block, block]])
                 exact = h
             for reverse in (False, True):
                 for device in devices:
