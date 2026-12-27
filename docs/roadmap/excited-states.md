@@ -21,7 +21,10 @@ Response and many-body methods on HF/KS references. Legend:
 | Spin-flip TDA / TDDFT | ✓ | ○ | `SfTDA<UHF>::run` / `SfTDHF<UHF>::run` |
 | CIS/TDA analytic forces | ✓ | ○ | `TDA<RHF>::forces`. Analytic by default with optional central differences. Total forces on isolated RHF singlets through TDA.forces. First two roots of Cartesian water/STO-3G and formaldehyde/6-31G* against PySCF 2.15.1 within 1e-5 Ha/Bohr per component. [evidence](../../regressions/scf/tddft/cis-grad) |
 | TDA NAC vectors | ◐ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. No external pin; self-pinned cases removed |
-| Real-time / CVS / REW TDDFT | ○ | ○ | |
+| Real-time TDHF (RHF) | ◐ | ◐ | `RTTDHF::run(frame)` with fixed nuclei and an electric impulse. Frozen and self-consistent evolution. CUDA requires conditional graphs, unshifted molecular RHF through g and a dense ERI tensor with at most 215 Cartesian orbitals. H₂ and water STO-3G pins in `regressions/scf/rt-td`. |
+| Real-time TDDFT | ○ | ○ | |
+| CVS TDDFT | ○ | ○ | |
+| REW TDDFT | ○ | ○ | |
 
 ## 2. ADC
 
@@ -31,7 +34,7 @@ Response and many-body methods on HF/KS references. Legend:
 | ADC(2)-x | ✓ | ○ | `ADC<RHF>::adc2x` |
 | IP-ADC(2) | ✓ | ✓ | Closed-shell RHF, Cartesian STO-3G. The five lowest ionizations of water and formaldehyde match PySCF 2.15.1. Use `ADC<RHF>::ip_adc2(count)` or `cuda::scf::ADC::ip_adc2(frame, count)`. After `rhf.run(frame)`, Python exposes `ADC(rhf).ip_adc2(n_states)` on CPU. [evidence](../../regressions/scf/adc/ip_adc2.py) |
 | CVS-IP-ADC(2) | ✓ | ✓ | `cvs_ip_adc2` selects the lowest occupied orbitals and retains all-electron MP2. PySCF pins in `regressions/scf/adc/REFERENCE.md` cover one core in water and formaldehyde and all 114 roots for two formaldehyde cores. CUDA supports up to 16 roots when the IP space exceeds 215 configurations. After `rhf.run(frame)`, Python exposes `ADC(rhf).cvs_ip_adc2(n_core, n_states)` on CPU. [evidence](../../regressions/scf/adc/ip_adc2.py) |
-| EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` |
+| EA-ADC(2) | ✓ | ○ | `ADC<RHF>::ea_adc2` Signed energies and spin-summed pole strengths via ADC(RHF).ea_adc2(n_states) [evidence](../../regressions/scf/adc) |
 | ADC(3) / other CVS channels / ADC gradient | ○ | ○ | |
 
 ## 3. EOM coupled cluster

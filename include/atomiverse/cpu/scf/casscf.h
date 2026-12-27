@@ -40,7 +40,7 @@ struct CASSCFResult {
     bool converged = false;
 };
 
-// Pack-based entry is private — see internal/casscf_pack.h (NEVPT2).
+// SC-NEVPT2 reuses the orbital driver with a private BFGS update.
 // Public: CASSCF<RHF> (post_hf.h), `Driver<mc::Phase>`, closed-shell RHF.
 
 } // namespace scf

@@ -93,3 +93,14 @@ TEST(ChargingWork, ConstructorRejectsDuplicateType) {
     EXPECT_THROW(cpu::electrodes::ChargingWork({1, 1}, {0.5, -0.5}),
                  std::invalid_argument);
 }
+
+TEST(ChargingWork, LaunchConvertsAppliedPotentialToRealUnits) {
+    auto f = make_parallel_plate();
+    cpu::Context ctx;
+    ctx.units = units::from_style("real");
+    cpu::electrodes::ChargingWork work({1, 2}, {0.5, -0.5});
+    work.build({ctx, f});
+    work.launch({ctx, f, 0, 0});
+    EXPECT_NEAR(work.last_work(), -0.4 * ctx.units.electric_potential(1.0),
+                1e-12);
+}

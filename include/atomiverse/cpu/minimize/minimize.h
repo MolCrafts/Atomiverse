@@ -126,7 +126,7 @@ class Minimize : public Driver<ATV::minimizer::Phase> {
     BigInt run(molrs::FrameRef& frame, BigInt max_iter) {
         cpu::Frame work = cpu::internal::materialize(
             frame, cpu::internal::EmptyHost::reject, std::move(import_index_),
-            this->units().name());
+            this->units().name(), {}, cpu::internal::FixedAtoms::import_mask);
         const BigInt iters = run(work, max_iter);
         cpu::to_molpy(work, frame);
         import_index_ = std::move(work.meta.get(kTagIndex));

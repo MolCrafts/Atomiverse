@@ -34,6 +34,9 @@
 #include "potential_headers.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
+#ifdef ATV_HAS_KSPACE
+#include "lj_pme_params.h"
+#endif
 #endif
 #include "atv_source_stamp.h"
 #include "molpy_frame_bridge.h"
@@ -44,6 +47,7 @@
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/cpu/semiempirical/mndo_solver.h"
 #include "atomiverse/cpu/semiempirical/pm3_solver.h"
@@ -92,11 +96,13 @@ void bind_semiempirical(nb::module_& m);
 #endif
 #if defined(ATV_HAS_CUDA)                                                      \
     && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD)                  \
-        || defined(ATV_HAS_MINIMIZER))
+        || defined(ATV_HAS_MINIMIZER)                                          \
+        || (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
 void bind_cuda(nb::module_& m);
 #endif
 #ifdef ATV_HAS_HF
 void bind_scf(nb::module_& m);
+void mount_rhf_multipoles(ATV::cpu::Evaluate&, ATV::cpu::DriverNode&);
 #ifdef ATV_HAS_CUDA
 void bind_cuda_scf(nb::module_& m);
 #endif
@@ -267,6 +273,12 @@ NB_MODULE(_atomiverse, m) {
                 self.driver.set_evaluator_ref(method);
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::semiempirical::DFTB3& method) {
+                self.driver.set_evaluator_ref(method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
 #ifdef ATV_HAS_POTENTIALS
         .def(
@@ -298,6 +310,14 @@ NB_MODULE(_atomiverse, m) {
                 self.requires_charge = true;
             },
             nb::arg("method"))
+#endif
+#ifdef ATV_HAS_HF
+        .def(
+            "set_rhf_multipoles",
+            [](EvaluateHandle& self, ATV::cpu::DriverNode& method) {
+                mount_rhf_multipoles(self.driver, method);
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
 #endif
         .def(
             "set_evaluator",
@@ -476,6 +496,12 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_KSPACE
     evaluate.def(
         "set_evaluator",
+        [](EvaluateHandle& self, const ATV::python::LJPMEParams& p) {
+            self.driver.set_evaluator(p.component());
+        },
+        nb::arg("evaluator"));
+    evaluate.def(
+        "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::KSpacePmeParams& p) {
             self.driver.set_evaluator(
                 ATV::cpu::KSpacePME{p.alpha, p.grid_spacing, p.order});
@@ -560,7 +586,8 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #if defined(ATV_HAS_CUDA)                                                      \
     && (defined(ATV_HAS_SEMIEMPIRICAL) || defined(ATV_HAS_MD)                  \
-        || defined(ATV_HAS_MINIMIZER))
+        || defined(ATV_HAS_MINIMIZER)                                          \
+        || (defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)))
     bind_cuda(m);
 #endif
 #ifdef ATV_HAS_HF

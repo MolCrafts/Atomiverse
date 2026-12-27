@@ -47,8 +47,15 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
     ri_ = ri;
     // Every exact Coulomb build (Direct and the CFMM near field) uses the one
     // exact engine. Exchange-only use under RI::J is prepared on first need.
-    if (ri_ == RI::None)
-        exact_.prepare(integrals, memory_mb_, mpi_);
+    if (ri_ == RI::None) {
+        // Direct J accumulates screened density differences. In KS the
+        // dropped contributions enter Tr(P J)/2 even at a stationary
+        // density. Keep the per-quartet cutoff below the energy resolution.
+        if (is_hf)
+            exact_.prepare(integrals, memory_mb_, mpi_);
+        else
+            exact_.prepare(integrals, memory_mb_, mpi_, 0.0, 1e-16);
+    }
     if (ri_ != RI::None) {
         if (integrals.shells.empty())
             throw std::runtime_error(
