@@ -51,10 +51,16 @@ int WangLandau::bin_(double energy) const {
                               : offset / width_;
     const int last = static_cast<int>(log_dos_.size()) - 1;
     int i = static_cast<int>(std::min(scaled, static_cast<double>(last)));
-    // Correct rounding of the scaled index on either side of an internal edge.
-    if (i > 0 && energy < lower_ + i * width_)
+    // Interpolate from the endpoints so a rounded width cannot shift an edge.
+    const auto edge = [&](int k) {
+        const int bins = last + 1;
+        return ((bins - k) * static_cast<long double>(lower_)
+                + k * static_cast<long double>(upper_))
+               / bins;
+    };
+    if (i > 0 && energy < edge(i))
         --i;
-    else if (i < last && energy >= lower_ + (i + 1) * width_)
+    else if (i < last && energy >= edge(i + 1))
         ++i;
     return i;
 }
