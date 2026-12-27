@@ -62,7 +62,7 @@ class ElectrodeChargeObserver : public Observer {
     std::size_t n_electrodes() const { return electrode_types_.size(); }
 
     /// @brief Atom type id for electrode `e`.
-    /// @param e Electrode index in `[0, n_electrodes())`).
+    /// @param e Zero-based electrode index.
     /// @return Type id.
     int electrode_type(std::size_t e) const { return electrode_types_.at(e); }
 
