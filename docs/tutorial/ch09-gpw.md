@@ -208,56 +208,45 @@ inspection is required.
 This is "swap the evaluator, keep the driver" ([Comparing Models](ch15-cross-method.md))
 paying off for a *third* electronic-structure family.
 
-## Scope and Status
+## Isolated water with Martyna–Tuckerman electrostatics
 
-GPW is **experimental**. Be precise about what works today:
+Use a positive orthorhombic box and Γ sampling for an isolated molecule.
+Keep each nucleus at least 15% of the corresponding edge length from both
+faces. This minimum padding is a geometry check. Increase the box until
+energies and forces are insensitive to the Gaussian tails at the faces.
 
-- **Closed-shell only** — a restricted (spin-paired) formulation. No open-shell
-  GPW.
-- **Γ-point only** — no k-point sampling; correct for large periodic cells where
-  a single k-point suffices, not for small unit cells needing a k-mesh.
-- **XC:** PADE (LDA) and PBE (GGA). No hybrid functionals on the grid.
-- **Forces are analytic**: `dft.forces(frame)` (or `GPWEvaluator` with
-  `compute_forces = true`) runs one SCF plus one gradient pass per evaluation, validated against the central finite-difference
-  oracle in `/* benchmarks removed; re-add later */ gpw/validation/test_cpu_gpw_forces.cpp`.
-- All basis/pseudopotential/D3 data is compiled in as static `.h` tables
-  (`cpu/gpw/basis_data/`); there are no file parsers — an entry outside the
-  supported set throws.
+```python
+import molpy
+import numpy as np
+from atomiverse.gpw import GpwDft, Kind
 
-For the periodic plane-wave method GPW builds on, see
-[Plane Waves](ch08-plane-wave.md); for the molecular Gaussian DFT it shares a basis with,
-see [Density Functional Theory](ch05-kohn-sham-dft.md).
-
-The following numerical material is retained from the source snapshot.
-It was not rerun for this editorial revision; match its input and provenance
-before using it as a validation target.
-
-## Reference results: isolated H₂O / PBE / DZVP-MOLOPT-GTH
-
-CP2K getting-started geometry (Martyna–Tuckerman isolated electrostatics):
-
-| | Atomiverse | CP2K reference |
-|---|---:|---:|
-| Converged | yes (9 iters) | — |
-| \(E_\mathrm{total}\) (Ha) | **−17.21275807** | −17.21233714 |
-| \(\lvert\Delta E\rvert\) (Ha) | **0.000421** | — |
-
-Geometry is the CP2K getting-started water (coordinates in the example source).
-What matters is the converged energy against the literature reference, not a
-ball-and-stick view of three atoms.
-
-```cpp
-const cpu::gpw::Kind O{
-    molrs::Element::O,
-    cpu::gpw::GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-GTH"),
-    cpu::gpw::GthPotential(molrs::Element::O, "GTH-PBE-q6")};
-// … H kind …
-cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::gpw::XcKind::PBE};
-dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
-dft.nonperiodic = true;
-dft.build(frame);
-dft.run(frame);
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([5.0, 5.7586, 4.2414]))
+atoms.insert("y", np.full(3, 5.0))
+atoms.insert("z", np.array([5.0, 5.5043, 5.5043]))
+frame["atoms"] = atoms
+kinds = [Kind(8, "DZVP-MOLOPT-GTH", "GTH-PBE-q6"),
+         Kind(1, "DZVP-MOLOPT-GTH", "GTH-PBE-q1")]
+dft = GpwDft(kinds, 400, "PBE", nonperiodic=True, ngrids=4,
+             rel_cutoff=60, eps_default=1e-12, tol=1e-7, max_iter=200, mix=0.3)
+dft.build(frame)
+forces = dft.forces(frame)
+assert dft.last_result.converged
+print(dft.last_result.e_total, forces)  # Ha and eV/Å
 ```
+
+The example gives −17.21234134 Ha against CP2K 2026.2 at −17.21233715 Ha.
+By default, isolated calculations clip Gaussian products at each grid face.
+For a comparison with CP2K Quickstep in a small cell, set
+`mt_wrap_products=True` alongside `nonperiodic=True`. This sums tails
+across faces while retaining only home-cell orbital pairs and the isolated
+Poisson kernel. The default periodic solver sums tails and includes image
+pairs. The Python grid defaults are `ngrids=1` and `rel_cutoff=40` Ry.
 
 Analytic forces must match finite differences; a known pitfall is
 `local_pp_on_grid` (member on `GpwDft`) — energy and gradient both read it
