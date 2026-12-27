@@ -1,6 +1,7 @@
 /// @file cuda/semiempirical/gfn1.cu
 /// @brief Isolated thermal SCC with device-resident acceptance and mixing.
 #include "../../cpu/semiempirical/gfn1_basis.h"
+#include "../../cpu/semiempirical/gfn1_mixing.h"
 #include "../../cpu/semiempirical/gfn1_single_point.h"
 #include "../../cpu/semiempirical/gfn1_symmetry.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
@@ -29,7 +30,7 @@ using namespace ATV::cpu::semiempirical::basis_data;
 namespace basis = ATV::cpu::semiempirical::internal::basis;
 using G = internal::Gfn1Geometry;
 using Vec = G::Vector;
-constexpr int depth = 6;
+using cpu::semiempirical::internal::gfn1_max_history;
 
 // Only the four immutable element rows are expanded on the host.
 struct Element {
@@ -51,10 +52,10 @@ struct State {
     ConvergenceMetrics metrics;
     Verdict vote;
     double entropy, trace, internal, energy, nuclear;
-    double gram[depth][depth], coef[depth + 1];
+    double gram[gfn1_max_history][gfn1_max_history], coef[gfn1_max_history + 1];
 };
 struct System {
-    int atoms, n;
+    int atoms, n, depth;
     State* state;
     const Element* table;
     int *z, *offset, *ao_shell, *size;
@@ -236,8 +237,9 @@ constexpr int shell_threads = 64;
 __global__ void residual(System s, double beta) {
     int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
     auto& st = *s.state;
+    const int depth = s.depth;
     const int row = st.iterations % depth;
-    using Products = ::cuda::std::array<double, depth>;
+    using Products = ::cuda::std::array<double, gfn1_max_history>;
     Products products{};
     if (i < m) {
         double d = s.out[i] - s.q[i];
@@ -254,16 +256,17 @@ __global__ void residual(System s, double beta) {
     }
     using Sum = cub::BlockReduce<Products, shell_threads>;
     __shared__ Sum::TempStorage tmp;
-    const auto dots = Sum(tmp).Reduce(products, SumComponents<double, depth>{});
+    const auto dots =
+        Sum(tmp).Reduce(products, SumComponents<double, gfn1_max_history>{});
     if (!threadIdx.x)
         for (int j = 0; j < depth && j <= st.iterations; ++j)
             atomicAdd(&st.gram[row][j], dots[j]);
 }
-// Fixed 7x7 bordered system. Match ChargeMixer's pivot floor and
+// Bounded bordered system. Match ChargeMixer's pivot floor and
 // discard only the oldest residual on a rank-deficient history.
-__device__ bool coefficients(State& st) {
+__device__ bool coefficients(State& st, int depth) {
     int m = st.count;
-    double a[depth + 1][depth + 2] = {}, scale = 0;
+    double a[gfn1_max_history + 1][gfn1_max_history + 2] = {}, scale = 0;
     for (int i = 0; i < m; ++i) {
         for (int j = 0; j < m; ++j) {
             a[i][j] = st.gram[(st.first + i) % depth][(st.first + j) % depth];
@@ -342,7 +345,7 @@ __global__ void finish_iteration(State* state, int budget, bool required,
                                             budget, st.error);
     cudaGraphSetConditional(again, st.more);
 }
-__global__ void prepare_mix(State* state) {
+__global__ void prepare_mix(State* state, int depth) {
     auto& st = *state;
     if (!st.more)
         return;
@@ -353,7 +356,7 @@ __global__ void prepare_mix(State* state) {
         st.first = (st.first + 1) % depth;
     else
         ++st.count;
-    while (st.count > 1 && !coefficients(st)) {
+    while (st.count > 1 && !coefficients(st, depth)) {
         --st.count;
         st.first = (st.first + 1) % depth;
     }
@@ -371,7 +374,7 @@ __global__ void mix(System s) {
         return;
     double q = 0;
     for (int j = 0; j < st.count; ++j)
-        q += st.coef[j] * s.history[((st.first + j) % depth) * m + i];
+        q += st.coef[j] * s.history[((st.first + j) % s.depth) * m + i];
     s.q[i] = q;
 }
 __global__ void site_symmetries(System s) {
@@ -656,8 +659,9 @@ struct GFN1::Workspace {
         s.charges = allocate<double>(a);
         for (auto ptr : {&s.neutral, &s.q, &s.out, &s.v})
             *ptr = allocate<double>(m);
-        s.diff = allocate<double>(m * depth);
-        s.history = allocate<double>(m * depth);
+        s.depth = cpu::semiempirical::internal::gfn1_history_depth(m);
+        s.diff = allocate<double>(m * s.depth);
+        s.history = allocate<double>(m * s.depth);
         s.occ = allocate<double>(n);
         s.eps = allocate<double>(n);
         scratch = allocate<double>(a);
@@ -722,7 +726,7 @@ struct GFN1::Workspace {
             .add(SccStage{
                 "scc_mix", [this, stream] {
                     loop.check(s.state, stream);
-                    prepare_mix<<<1, 1, 0, stream>>>(s.state);
+                    prepare_mix<<<1, 1, 0, stream>>>(s.state, s.depth);
                     mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(
                         s);
                 }});

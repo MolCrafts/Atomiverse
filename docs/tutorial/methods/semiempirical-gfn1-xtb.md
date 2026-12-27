@@ -133,9 +133,9 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 3. **SCC.** Shell charges \(q_i = n_i - n_i^0\) (Mulliken). Klopman–Ohno
    \(\gamma_{ij}\) with \(g_{\exp}=2\) and harmonic-mean shell hardness.
    On-site third-order \(E_{\Gamma}=\frac13\sum_A\Gamma_A q_A^3\). Anderson
-   mixing uses the fraction `mix_beta`. For \(M\) shells, the CPU retains up
-   to \(\min(16, \max(6, \lfloor\sqrt{M}\rfloor))\) residuals and CUDA retains
-   up to six. Both require \(\max|\Delta q_{\mathrm{shell}}| <
+   mixing uses the fraction `mix_beta`. For \(M\) shells, both backends retain up
+   to \(\min(16, \max(6, \lfloor\sqrt{M}\rfloor))\) residuals.
+   Both require \(\max|\Delta q_{\mathrm{shell}}| <
    \texttt{scc\_tol}\). Equality requires another iteration. A negative or
    nonfinite residual stops the calculation with an error before results
    are published. Use spin-summed occupations in both the density and energy-weighted density.

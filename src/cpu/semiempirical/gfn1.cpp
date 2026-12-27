@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn1_geometry.h"
+#include "gfn1_mixing.h"
 #include "gfn1_single_point.h"
 #include "gfn1_symmetry.h"
 
@@ -352,12 +353,7 @@ struct ThermalScc {
         q_at.resize(sys.n_at);
         out.V.resize(sys.n_sh);
         out.q.resize(sys.n_sh);
-        // More independent shell modes can require more dense SCC solves.
-        // Bound the Gram work (shells * depth²) by the charge-shift cost,
-        // retaining the six-vector minimum and limiting workspace growth.
-        const int depth =
-            std::clamp(static_cast<int>(std::sqrt(sys.n_sh)), 6, 16);
-        mixer.emplace(0.4, depth);
+        mixer.emplace(0.4, internal::gfn1_history_depth(sys.n_sh));
         mixer->reset(sys.n_sh, 0.4);
         using Phase = ATV::scc::Phase;
         using internal::SccStep;

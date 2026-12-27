@@ -325,8 +325,9 @@ prefix sum assigns the AO ranges. The overlap eigendecomposition gives
 X = U diag(λ⁻¹ᐟ²) Uᵀ once per geometry. A conditional CUDA graph iterates
 Xᵀ H X, filling, P and shell excess while the maximum residual equals or exceeds
 the requested tolerance. A sticky error terminates the graph and prevents
-publication. The bordered Anderson system retains up to six residuals,
-dropping the oldest on a singular pivot. This costs O(N³) per step and
+publication. The bordered Anderson system uses the CPU shell-count bound
+for the residual history and drops the oldest on a singular pivot. A larger
+subspace can reduce the number of dense diagonalizations. This costs O(N³) per step and
 O(N²) storage. The accepted P, input potential and eigenpairs survive
 until the gradient is complete.
 
