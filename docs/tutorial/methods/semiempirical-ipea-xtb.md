@@ -55,6 +55,19 @@ print(np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))  # eV/Å
 print(method.last_scc_iterations(), method.last_scc_residual())  # steps, e
 ```
 
+For a CUDA ground-state single point, reuse the frame above and select
+the same device on the method and the driver.
+
+```python
+method = atv.IPEA(device="cuda")
+method.with_forces = True
+atv.single_point(frame, method, device="cuda")
+print(frame.meta["energy"], frame["atoms"]["charge"])
+```
+
+This path uses dense matrices with 32-bit indices and integer occupations.
+Use the default method for vertical ion solves or Hessians.
+
 Each call replaces the atomic charges, even for energy-only calculations.
 They sum to the molecular charge. Positive values indicate an electron
 deficit. The charges stay in the initial charge state when you request

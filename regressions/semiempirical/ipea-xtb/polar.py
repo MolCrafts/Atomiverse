@@ -1,5 +1,6 @@
 """Replay the versioned IPEA records through the public single-point entry."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -9,7 +10,7 @@ import numpy as np
 import atomiverse as atv
 
 
-def compare(pin):
+def compare(pin, device="cpu"):
     rows = [line.split() for line in pin["xyz_angstrom"]]
     numbers = {"H": 1, "C": 6, "N": 7, "O": 8}
     atoms = molpy.Block()
@@ -22,10 +23,11 @@ def compare(pin):
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(60.0)
     frame["atoms"] = atoms
-    method = atv.IPEA()
+    method = atv.IPEA(device=device)
     method.with_forces = True
-    method.compute_vip = method.compute_vea = "IP_eV" in pin
-    atv.single_point(frame, method)
+    if "IP_eV" in pin:
+        method.compute_vip = method.compute_vea = True
+    atv.single_point(frame, method, device=device)
     residual = method.last_scc_residual()
     print(
         "xtb",
@@ -41,7 +43,7 @@ def compare(pin):
     charges = np.asarray(frame["atoms"]["charge"])
     print("charges (e)", charges, "sum", charges.sum())
     np.testing.assert_allclose(charges.sum(), method.charge, atol=1e-9, rtol=0)
-    if method.compute_vip:
+    if "IP_eV" in pin:
         values = [method.last_vip(), method.last_vea()]
         print("VIP, VEA (eV)", values)
         np.testing.assert_allclose(
@@ -68,9 +70,18 @@ def compare(pin):
         # Normal forces isolate the long-range interaction between planar waters.
         np.testing.assert_allclose(
             forces[:, 2], np.array(pin["forces_eV_A"])[:, 2], atol=1e-7, rtol=0
-        )
+        )    return energy, forces, charges
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    args = parser.parse_args()
     for line in Path(__file__).with_name("xtb-6.8.0.jsonl").read_text().splitlines():
-        compare(json.loads(line))
+        record = json.loads(line)
+        cpu = compare(record)
+        if cpu is not None and args.device == "cuda":
+            gpu = compare(record, "cuda")
+            for actual, expected in zip(gpu, cpu):
+                print("CUDA minus CPU", actual - expected)
+                np.testing.assert_allclose(actual, expected, rtol=1e-9, atol=0)

@@ -941,6 +941,24 @@ class TestGFN0:
 
 
 class TestIPEA:
+    def test_cuda_ground_state(self, ch4_frame):
+        from atomiverse._binding import _cpp
+
+        if not hasattr(_cpp, "_CudaIPEA"):
+            with pytest.raises(ValueError, match="CUDA"):
+                av.IPEA(device="cuda")
+            return
+        method = av.IPEA(device="cuda")
+        assert method.device == "cuda"
+        method.max_scc = 1
+        with pytest.raises(RuntimeError, match="SCC did not converge"):
+            av.single_point(ch4_frame, method, device="cuda")
+        method.max_scc = 250
+        av.single_point(ch4_frame, method, device="cuda")
+        charges = np.asarray(ch4_frame["atoms"]["charge"])
+        assert abs(charges.sum()) < 1e-9
+        assert np.any(charges)
+
     @needs("ATV_BUILD_VIB")
     def test_hessian_owns_force_settings(self, ch4_frame):
         method = av.IPEA()

@@ -11,15 +11,16 @@ class Gfn1Geometry : public ::testing::Test {
   protected:
     struct Data {
         G::Atom atoms[2] = {{1, 0.5, 1, 0}, {1, 0.5, 1, 0}};
-        G::Shell shells[4] = {{0, 1, 0, 1, -1, 0.5, 0, 1},
+        int offsets[3] = {0, 3, 5}, centers[5] = {0, 0, 0, 1, 1};
+        G::Shell shells[5] = {{0, 1, 0, 1, -1, 0.5, 0, 1},
                               {1, 3, 0, 1, 0, 0, 0, 1},
                               {4, 1, 0, 1, -1, 0, 0, 1},
                               {5, 1, 0, 1, 0, 0, 0, 1}};
         G::Primitive prim{1, 1};
         G::Vector xyz[2] = {{{1, 0, 0}}, {{0, 0, 0}}};
-        double hs[16], onsite[4], gamma[16], scale[16], s[36], h[36], rep[2];
-        G::Vector ds[36], grad[2];
-        double p[36], w[36], v[4], q[4], scratch[2];
+        double hs[25], onsite[5], gamma[25], scale[25], s[49], h[49], rep[2];
+        G::Vector ds[49], grad[2];
+        double p[49], w[49], v[5], q[5], scratch[2];
     } host{}, *d = nullptr;
     G g{};
     const double overlap =
@@ -70,5 +71,22 @@ TEST_F(Gfn1Geometry, GradientIncludesSignedFractionalPulayWeight) {
         EXPECT_DOUBLE_EQ(a.x[1], 0);
         EXPECT_DOUBLE_EQ(a.x[2], 0);
     }
+}
+TEST_F(Gfn1Geometry, GradientUsesIpeaExtraShellAndLinearScreening) {
+    host.shells[4] = {6, 1, 0, 1, 0, 0, 0, 1};
+    host.q[2] = .5;
+    host.q[4] = -.25;
+    host.w[4] = host.w[24] = 0;
+    ASSERT_EQ(cudaMemcpy(d, &host, sizeof(Data), cudaMemcpyHostToDevice),
+              cudaSuccess);
+    g.ipea = {5, d->offsets, d->centers};
+    g.update(2, 7, nullptr);
+    g.gradient(2, 7, d->p, d->w, d->v, d->q, d->scratch, d->grad, nullptr);
+    ASSERT_EQ(cudaMemcpy(&host, d, sizeof(Data), cudaMemcpyDeviceToHost),
+              cudaSuccess);
+    EXPECT_DOUBLE_EQ(host.gamma[2 * 5 + 4], .5);
+    EXPECT_DOUBLE_EQ(host.gamma[2], 1.);
+    EXPECT_DOUBLE_EQ(host.grad[0].x[0], .03125);
+    EXPECT_DOUBLE_EQ(host.grad[1].x[0], -.03125);
 }
 } // namespace
