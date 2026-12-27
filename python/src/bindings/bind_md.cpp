@@ -257,6 +257,8 @@ struct MdHandle {
     template <typename Observer>
     void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
+        constexpr bool charge_observer =
+            std::is_same_v<Observer, cpu::ElectrodeChargeObserver>;
         if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO>) {
             if (electrode_solver_)
                 throw std::invalid_argument("MD already has a ConstPotBO");
@@ -265,14 +267,12 @@ struct MdHandle {
                     "ConstPotBO already attached to another MD driver");
             electrode_solver_ = &observer;
             unmirrored_coulomb_ = true;
-        } else if constexpr (std::is_same_v<Observer,
-                                            cpu::ElectrodeChargeObserver>
+        } else if constexpr (charge_observer
                              || std::is_same_v<Observer,
                                                cpu::ChargeChargeAutocorr>
                              || std::is_same_v<Observer,
                                                cpu::ElastanceObserver>) {
-            if constexpr (std::is_same_v<Observer,
-                                         cpu::ElectrodeChargeObserver>) {
+            if constexpr (charge_observer) {
                 observe_charge_ = true;
             } else if (observer.solver() != electrode_solver_)
                 throw std::invalid_argument(
@@ -420,23 +420,20 @@ struct MdHandle {
     /// @param frame Borrowed molpy Frame about to be advanced.
     /// @throws std::runtime_error for missing charge or electrode type inputs.
     void require_charge_column(const molrs::FrameRef& frame) const {
-        if (observe_charge_) {
-            if (!has_molpy_column(frame, "atoms", "type_id"))
-                throw std::runtime_error("ElectrodeChargeObserver requires "
-                                         "atoms.type_id. Add a UInt "
-                                         "column of atom types before run().");
-            if (!has_molpy_column(frame, "atoms", "charge"))
-                throw std::runtime_error(
-                    "ElectrodeChargeObserver requires atoms.charge. Add "
-                    "charges "
-                    "[e] before run(), including explicit zeros.");
+        if (observe_charge_ && !has_molpy_column(frame, "atoms", "type_id"))
+            throw std::runtime_error("ElectrodeChargeObserver requires "
+                                     "atoms.type_id. Add a UInt "
+                                     "column of atom types before run().");
+        const bool needs_charge =
+            observe_charge_ || unmirrored_coulomb_
+            || std::any_of(mirror.begin(), mirror.end(),
+                           is_coulomb_entry<MDComponentEntry>);
+        if (!needs_charge || has_molpy_column(frame, "atoms", "charge"))
             return;
-        }
-        const bool coulomb = unmirrored_coulomb_
-                             || std::any_of(mirror.begin(), mirror.end(),
-                                            is_coulomb_entry<MDComponentEntry>);
-        if (!coulomb || has_molpy_column(frame, "atoms", "charge"))
-            return;
+        if (observe_charge_)
+            throw std::runtime_error(
+                "ElectrodeChargeObserver requires atoms.charge. Add "
+                "charges [e] before run(), including explicit zeros.");
         throw std::runtime_error(
             "this MD run registers a Coulomb evaluator but the molpy.Frame "
             "has no per-atom 'charge' column, so every charge would be taken "
