@@ -37,7 +37,9 @@ chain in that order, then potential and kinetic terms in the same order.
 Their respective widths are mt, 1 (iso) or 3 (xz), and mp. The xz vector
 ends with strain energy. The inactive y direction contributes the constant
 −P V₀/2 = −0.54 in `compute_scalar`. The replay checks that term separately
-and adds it to the Frame extended energy for comparison. Initially the
+and adds it to the Frame extended energy for comparison. Under `iso` it
+subtracts the two extra \(k_BT\,\eta_1\) of `compute_scalar` (see *Barostat
+chain energy* below). Initially the
 chains and cell rates are zero, so the initial energy before that offset
 is pe + ke.
 
