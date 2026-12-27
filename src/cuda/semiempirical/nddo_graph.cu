@@ -200,20 +200,30 @@ __global__ void gather_vectors(BlockJacobi b, int n, double* c,
 } // namespace
 
 void NddoWorkspace::setup_solver() {
-    check_solver(cusolverDnCreateParams(&solver_params));
-    const int order = n <= capture_limit ? n : width;
-    const int batches = (n + order - 1) / order;
-    std::size_t host_bytes = 0;
-    check_solver(cusolverDnXsyevBatched_bufferSize(
-        solver, solver_params, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
-        order, CUDA_R_64F, c, order, CUDA_R_64F, eigenvalues, CUDA_R_64F,
-        &eigen_bytes, &host_bytes, batches));
-    if (host_bytes)
-        throw std::runtime_error(
-            "CUDA NDDO requires a device-only eigensolver");
-    const auto extra =
-        n > capture_limit ? BlockJacobi::bytes(order * batches) : 0;
-    if (n > capture_limit) {
+    std::size_t extra = 0;
+    if (n <= capture_limit) {
+        check_solver(cusolverDnCreateParams(&solver_params));
+        std::size_t host_bytes = 0;
+        check_solver(cusolverDnXsyevBatched_bufferSize(
+            solver, solver_params, CUSOLVER_EIG_MODE_VECTOR,
+            CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n, CUDA_R_64F,
+            eigenvalues, CUDA_R_64F, &eigen_bytes, &host_bytes, 1));
+        if (host_bytes)
+            throw std::runtime_error(
+                "CUDA NDDO requires a device-only eigensolver");
+    } else {
+        // A pivot fits the small-matrix Jacobi solver. Keep its columns
+        // sorted so the lower block receives the lower half of the spectrum.
+        static_assert(width <= 32);
+        const int batches = (n + width - 1) / width;
+        check_solver(cusolverDnCreateSyevjInfo(&pivot_params));
+        check_solver(cusolverDnXsyevjSetSortEig(pivot_params, 1));
+        int work_size = 0;
+        check_solver(cusolverDnDsyevjBatched_bufferSize(
+            solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, width, c,
+            width, eigenvalues, &work_size, pivot_params, batches));
+        eigen_bytes = sizeof(double) * work_size;
+        extra = BlockJacobi::bytes(width * batches);
         cudaStream_t stream;
         check_blas(cublasGetStream(blas, &stream));
         initialize_basis<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(
@@ -225,18 +235,14 @@ void NddoWorkspace::setup_solver() {
 }
 
 void NddoWorkspace::diagonalize(cudaStream_t stream) {
-    auto solve = [&](int order, int count, double* matrix, double* values,
-                     int* info) {
-        check_solver(cusolverDnXsyevBatched(
-            solver, solver_params, CUSOLVER_EIG_MODE_VECTOR,
-            CUBLAS_FILL_MODE_LOWER, order, CUDA_R_64F, matrix, order,
-            CUDA_R_64F, values, CUDA_R_64F, eigen_work, eigen_bytes, nullptr, 0,
-            info, count));
-    };
     if (n <= capture_limit) {
         ATV_CUDA_CHECK(cudaMemcpyAsync(c, f, sizeof(double) * n * n,
                                        cudaMemcpyDeviceToDevice, stream));
-        solve(n, 1, c, eigenvalues, &metrics->eigen_info);
+        check_solver(cusolverDnXsyevBatched(
+            solver, solver_params, CUSOLVER_EIG_MODE_VECTOR,
+            CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n, CUDA_R_64F,
+            eigenvalues, CUDA_R_64F, eigen_work, eigen_bytes, nullptr, 0,
+            &metrics->eigen_info, 1));
         return;
     }
     BlockJacobi b(n, eigen_work + eigen_bytes / sizeof(double));
@@ -285,7 +291,11 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
         cudaStreamCaptureModeThreadLocal));
     pack_pairs<<<grid, kDefaultBlock, 0, stream>>>(b);
     const int batches = b.size / width;
-    solve(width, batches, b.pivots, b.levels, b.info);
+    check_solver(cusolverDnDsyevjBatched(
+        solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, width,
+        b.pivots, width, b.levels, eigen_work,
+        static_cast<int>(eigen_bytes / sizeof(double)), b.info, pivot_params,
+        batches));
     // Right multiply both A and V by the block diagonal rotation.
     // Left multiply only the upper (A) rows by its transpose.
     const int ld = 2 * b.size;

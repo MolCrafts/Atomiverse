@@ -197,7 +197,7 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix) {
         sei::NddoMetrics status{};
         // Reverse the coupling on replay. The spectrum is unchanged but
         // the orbitals must follow the new matrix.
-        for (double coupling : {-1., 1.}) {
+        for (double coupling : {-1., 1., 0.}) {
             std::fill(a.begin(), a.end(), 0.);
             for (int i = 0; i < n; ++i) {
                 a[i * n + i] = 2.;
@@ -233,7 +233,9 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix) {
             for (int j = 0; j < n; ++j) {
                 ASSERT_NEAR(
                     values[j],
-                    2. - 2. * std::cos((j + 1) * std::acos(-1.) / (n + 1)),
+                    2.
+                        - 2. * std::abs(coupling)
+                              * std::cos((j + 1) * std::acos(-1.) / (n + 1)),
                     1.e-11);
                 double norm = 0.;
                 for (int i = 0; i < n; ++i) {

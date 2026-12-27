@@ -394,8 +394,10 @@ pending densities remain outside the captured buffers.
 CUDA 13.0 synchronizes inside the batched solve above order 512, which
 invalidates stream capture. For larger Fock matrices, a nested device loop
 uses block Jacobi diagonalization. Each round pairs disjoint block columns
-in a round-robin schedule. The batched solver diagonalizes their principal
-submatrices. For the resulting block rotation Q, update A ← Qᵀ A Q and
+in a round-robin schedule. cuSOLVER DsyevjBatched diagonalizes
+the 32 × 32 principal submatrices directly by Jacobi rotations, avoiding
+tridiagonal reduction and secular equation solves for each small pivot.
+Sorting sends the lower 16 levels to the lower numbered block. For the resulting block rotation Q, update A ← Qᵀ A Q and
 V ← V Q. Start with V = I on a new workspace or after a failed solve.
 Otherwise use the preceding polar-corrected eigenvectors as V. Form
 A = Vᵀ F V in the pairing scratch space with two O(n³) products. This
@@ -415,7 +417,8 @@ matrix. Replay the graph on that matrix and on order 768 with diagonal
 2 and adjacent entries −1. For j = 1,…,n compare the sorted spectrum to
 2 − 2 cos(jπ/(n+1)) within 1e-11, each unit vector residual divided by
 4 below 1e-11 and max|VᵀV − I| below 1e-12. A nonfinite diagonal must
-set the device error on replay.
+set the device error on replay. Replay with zero coupling also checks a
+fully degenerate spectrum without assuming a unique eigenbasis.
 
 To reproduce the large capture case, use `make_frame(128)[0]` and
 `CONTROLS` from `benchmarks/perf/semiempirical/nddo_forces/run.py`.

@@ -142,6 +142,7 @@ struct NddoWorkspace {
     void rotate(const cuda::Frame& frame, cudaStream_t stream,
                 cudaGraphConditionalHandle loop);
     cusolverDnParams_t solver_params = nullptr;
+    syevjInfo_t pivot_params = nullptr;
     std::size_t eigen_bytes = 0;
     const void *x = nullptr, *y = nullptr, *z = nullptr;
 

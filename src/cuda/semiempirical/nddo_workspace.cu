@@ -189,6 +189,9 @@ void NddoWorkspace::release(bool keep_observers) noexcept {
         checks = device_checks = nullptr;
         check_capacity = 0;
     }
+    if (pivot_params)
+        cusolverDnDestroySyevjInfo(pivot_params);
+    pivot_params = nullptr;
     if (solver_params)
         cusolverDnDestroyParams(solver_params);
     solver_params = nullptr;
