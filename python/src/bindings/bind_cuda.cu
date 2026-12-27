@@ -191,7 +191,27 @@ struct CudaEvaluateHandle {
         if (requires_type && !has_molpy_column(*frame, "atoms", "type_id"))
             throw std::runtime_error(
                 "Evaluator requires type_id in frame['atoms']");
-        auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
+        using cpu::internal::SpecialList;
+        auto special = SpecialList::build;
+#ifdef ATV_HAS_MD
+        // Like CPU Evaluate, direct bonds and angles need endpoints only.
+        // Keep exclusion shells for mixed plans and unknown components.
+        const auto components = driver.plan().components();
+        if (!components.empty()
+            && std::all_of(
+                components.begin(), components.end(),
+                [](const cuda::Component* c) {
+                    return dynamic_cast<const cuda::Bond*>(c)
+                           || dynamic_cast<const cuda::Angle*>(c)
+                           || dynamic_cast<const cuda::ZeroForces*>(c)
+                           || dynamic_cast<const cuda::ZeroEnergy*>(c)
+                           || dynamic_cast<const cuda::ZeroStress*>(c);
+                }))
+            special = SpecialList::omit;
+#endif
+        auto work = cpu::internal::materialize(
+            *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
+            {}, cpu::internal::FixedAtoms::reject, special);
         {
             nb::gil_scoped_release release;
             driver.run(work);
