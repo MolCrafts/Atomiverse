@@ -1097,9 +1097,6 @@ std::vector<double> davidson_ea_adc_(const xt::xtensor<double, 2>& Mab,
         bool all_conv = true;
         std::vector<std::vector<double>> residuals;
         for (int r = 0; r < nroots; ++r) {
-            // Neighbours refine the search until all requested pairs converge.
-            if (r == requested && residuals.empty())
-                break;
             roots[static_cast<std::size_t>(r)] =
                 real_ritz[static_cast<std::size_t>(r)].first;
             const int idx = real_ritz[static_cast<std::size_t>(r)].second;
