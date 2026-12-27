@@ -557,6 +557,31 @@ TEST(XcFunctional, EvaluateXcPbeFamilyDerivativesMatchFiniteDifference) {
     }
 }
 
+TEST(XcFunctional, EvaluateXcRestrictedBlypMatchesLibxc) {
+    // tools/pyscf_oracle/pin_blyp.py, PySCF 2.15.1 / LibXC 7.2.2.
+    constexpr double pins[][5] = {
+        {0.8, 0, -0.7316714671564145, -0.9653428651501456,
+         -0.006631724775145514},
+        {0.4, 0.01, -0.5869246446718895, -0.7729429479258393,
+         -0.016267618282405034},
+        {0.2, 0.3, -0.5129441170685983, -0.5898190178260618,
+         -0.02222171130175936},
+        {0.0001, 1e-9, -0.04701999672765145, -0.04861933270603072,
+         -514.3198588239858},
+        {0.000001, 1e-12, -0.03727311076574345, -0.016117968634619385,
+         -12587.54709805012},
+    };
+    for (const auto& [rho, sigma, exc, vrho, vsigma] : pins) {
+        SCOPED_TRACE(rho);
+        const double s = sigma / 4;
+        const auto v = evaluate_xc(XCType::BLYP, rho / 2, rho / 2, s, s, s);
+        EXPECT_NEAR(v.energy_density / rho, exc, 1e-12);
+        EXPECT_NEAR((v.vrho_alpha + v.vrho_beta) / 2, vrho, 1e-12);
+        EXPECT_NEAR((v.vsigma_aa + v.vsigma_ab + v.vsigma_bb) / 4, vsigma,
+                    1e-12);
+    }
+}
+
 TEST(XcFunctional, EvaluateXcOptB88VdWDiffersFromBlypAndPbeAtFiniteGradient) {
     // optB88 beta/gamma != B88; pure OptB88VdW uses PW92, not LYP.
     auto blyp = evaluate_xc(XCType::BLYP, 0.3, 0.3, 0.2, 0.1, 0.2);
