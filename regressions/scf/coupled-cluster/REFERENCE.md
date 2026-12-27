@@ -6,6 +6,19 @@
 `atomiverse` with HF enabled. Run it without arguments. Older sections below
 retain historical commands for the retired regression runner.
 
+### Python energy replay
+
+With the HF extension and molpy installed, run
+`python regressions/scf/coupled-cluster/ccsd-python.py` from the repository
+root. The replay reads the H₂ and water pins below and the corresponding
+geometries from `benchmarks/systems/hf.json`. For Jacobi and DIIS it checks
+each energy within 1e-6 Ha, the total decomposition within 1e-12 Ha, and
+the Frame total within 1e-8 eV. Correlation energies must agree between
+modes within 1e-9 Ha. Fresh references must succeed at the reported cap
+and fail one iteration earlier. He/STO-3G has exactly zero correlation
+and zero amplitude iterations. The C++ client also checks the const Frame
+sentinel.
+
 ### CUDA energy comparison
 
 With CUDA enabled compile the same client as CUDA C++20. The paired check

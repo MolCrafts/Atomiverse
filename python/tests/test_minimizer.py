@@ -522,6 +522,20 @@ def test_triclinic_cell_relax_is_accepted_as_an_optimizer() -> None:
     assert Minimize().set_optimizer(optimizer) is not None
 
 
+def test_triclinic_cell_relax_shears_cell_in_one_step() -> None:
+    """A diagonal dimer drives symmetric xy shear and leaves z unchanged."""
+    from atomiverse.minimizer import StressConverged, TriclinicCellRelax
+
+    frame = _dimer_frame(2.0, box_length=24.0)
+    frame["atoms"].insert("y", np.array([4.0, 6.0]))
+    optimizer = TriclinicCellRelax(alpha0=0.02, max_strain=0.05, bulk_mod=1.0)
+    opt = _cell_relax_minimize(optimizer, StressConverged())
+    assert opt.run(frame, 1).iterations == 1
+    h = np.asarray(frame.box.matrix)
+    assert h[0, 1] == h[1, 0] > 0
+    np.testing.assert_array_equal(h[2], [0, 0, 24])
+
+
 def test_joint_isotropic_relax_is_accepted_as_an_optimizer() -> None:
     """JointIsotropicRelax constructs with cell AND atom step knobs.
 
@@ -538,6 +552,33 @@ def test_joint_isotropic_relax_is_accepted_as_an_optimizer() -> None:
         bulk_mod=1.0,
     )
     assert Minimize().set_optimizer(optimizer) is not None
+
+
+def test_joint_isotropic_relax_scales_the_atomic_step() -> None:
+    """The affine map acts on both displaced endpoints, reaching exact rest."""
+    from atomiverse.minimizer import JointIsotropicRelax
+
+    frame = _dimer_frame(2, 16)
+    for axis in "xyz":
+        np.asarray(frame["atoms"][axis])[:] += 1
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+
+    opt = Minimize(device="cpu", units="lj")
+    opt.set_optimizer(JointIsotropicRelax(atom_step=0.125, alpha0=384, max_scale=0.125))
+    opt.set_evaluator(BondHarmonic([2], [2.53125]))
+    result = opt.run(frame, 1)
+    assert result.iterations == 1 and not result.converged
+    np.testing.assert_array_equal(frame.box.matrix, 18 * np.eye(3))
+    np.testing.assert_array_equal(frame["atoms"]["x"], [0.984375, 3.515625])
+    for axis in "yz":
+        np.testing.assert_array_equal(frame["atoms"][axis], [1.125, 1.125])
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], [0, 0])
+    assert frame.meta["energy"] == 0
+    np.testing.assert_array_equal(frame.meta["stress"], np.zeros(6))
 
 
 # ── ac-003: ONE evaluator dispatch table ────────────────────────────

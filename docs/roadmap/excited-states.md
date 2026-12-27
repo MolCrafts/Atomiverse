@@ -17,7 +17,7 @@ Response and many-body methods on HF/KS references. Legend:
 | TDA-TDDFT (RKS) | ✓ | ○ | `TDA<RKS>::run` (`pyscf.tdscf.rks.TDA`). LDA/GGA/global hybrids, singlet + triplet; range-separated hybrids throw a ValueError in Python. `RKSTDA(mf).run` reproduces PySCF LSDA and B3LYP roots in both spin channels. [evidence](../../regressions/scf/tddft/rks-tda.jsonl) |
 | TDA-TDDFT (UKS) | ✓ | ○ | `TDA<UKS>::run` (`pyscf.tdscf.uks.TDA`). Spin-conserving LSDA through Python `UKSTDA(mf).run(n_states)` against PySCF 2.15.1 (O₂ and H₂O⁺). [evidence](../../regressions/scf/tddft) |
 | Full LR-TDDFT (RKS) | ✓ | ○ | `TDDFT<RKS>::run` (`pyscf.tdscf.rks.TDDFT`). Casida A/B, singlet + triplet; range-separated hybrids throw a ValueError in Python. `TDDFT(mf).run` reproduces PySCF PBE and B3LYP spectra. [evidence](../../regressions/scf/tddft/rks-tddft.jsonl) |
-| Full LR-TDDFT (UKS) | ✓ | ○ | `TDDFT<UKS>::run` (`pyscf.tdscf.uks.TDDFT`). Pure LSDA |
+| Full LR-TDDFT (UKS) | ✓ | ○ | `TDDFT<UKS>::run` (`pyscf.tdscf.uks.TDDFT`). Pure LSDA via Python `TDDFT(mf).run`. The PySCF pin uses `tdscf.TDDFT`, which selects `CasidaTDDFT` for LSDA. [evidence](../../regressions/scf/tddft/uks-tddft.jsonl) |
 | Spin-flip TDA / TDDFT | ✓ | ○ | `SfTDA<UHF>::run` / `SfTDHF<UHF>::run` |
 | CIS/TDA analytic forces | ◐ | ○ | `TDA<RHF>::forces`. Default analytic; FD fallback. No external pin; self-pinned cases removed |
 | TDA NAC vectors | ◐ | ○ | `TDA<RHF>::nac_vectors`. No FSSH consumer yet. No external pin; self-pinned cases removed |

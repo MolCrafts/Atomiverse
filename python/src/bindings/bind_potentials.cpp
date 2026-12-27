@@ -97,29 +97,45 @@ void bind_potentials(nb::module_& m) {
         .value("NoCutoff", Gb::Mode::NoCutoff)
         .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
         .value("CutoffPeriodic", Gb::Mode::CutoffPeriodic);
-    gb.def(nb::init<std::vector<double>, std::vector<double>, Gb::Mode, double,
-                    double, double, double>(),
-           nb::arg("radii"), nb::arg("scales"),
-           nb::arg("mode") = Gb::Mode::NoCutoff, nb::arg("cutoff") = 0.,
-           nb::arg("solute") = 1., nb::arg("solvent") = 78.3,
-           nb::arg("gamma") = 2.25936)
-        .def_prop_ro(
-            "born_radii",
-            [](const Gb& term) { return to_vector_array(term.born_radii()); },
-            nb::rv_policy::move,
-            "Copy of Born radii in run lengths, aligned with radius_tags.")
-        .def_prop_ro(
-            "radius_tags",
-            [](const Gb& term) {
-                using Tags = nb::ndarray<nb::numpy, TagInt, nb::ndim<1>>;
-                auto tags = term.radius_tags();
-                return to_owned_array<Tags>(tags, {tags.size()});
-            },
-            nb::rv_policy::move, "Copy of atom tags paired with born_radii.")
-        .def_prop_ro("polar_energy", &Gb::polar_energy,
-                     "Polar energy in run units.")
-        .def_prop_ro("ace_energy", &Gb::ace_energy,
-                     "Surface energy in run units.");
+    auto first = nb::class_<cpu::GbObc1>(
+        m, "GbObc1",
+        "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "
+        "radii (run lengths) and screening scales by type_id. Cutoff uses run "
+        "lengths and excludes the boundary. The half-list interaction cutoff "
+        "must cover the OBC-I cutoff even with a skin. Zero skin is allowed. "
+        "Solute and solvent are relative "
+        "permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
+    first.attr("Mode") = gb.attr("Mode");
+    auto bind_obc = []<typename Term>(nb::class_<Term>& cls, double gamma) {
+        cls.def(nb::init<std::vector<double>, std::vector<double>, Gb::Mode,
+                         double, double, double, double>(),
+                nb::arg("radii"), nb::arg("scales"),
+                nb::arg("mode") = Gb::Mode::NoCutoff, nb::arg("cutoff") = 0.,
+                nb::arg("solute") = 1., nb::arg("solvent") = 78.3,
+                nb::arg("gamma") = gamma)
+            .def_prop_ro(
+                "born_radii",
+                [](const Term& term) {
+                    return to_vector_array(term.born_radii());
+                },
+                nb::rv_policy::move,
+                "Copy of Born radii in run lengths, aligned with radius_tags.")
+            .def_prop_ro(
+                "radius_tags",
+                [](const Term& term) {
+                    using Tags = nb::ndarray<nb::numpy, TagInt, nb::ndim<1>>;
+                    auto tags = term.radius_tags();
+                    return to_owned_array<Tags>(tags, {tags.size()});
+                },
+                nb::rv_policy::move,
+                "Copy of atom tags paired with born_radii.")
+            .def_prop_ro("polar_energy", &Term::polar_energy,
+                         "Polar energy in run units.")
+            .def_prop_ro("ace_energy", &Term::ace_energy,
+                         "Surface energy in run units.");
+    };
+    bind_obc(gb, 2.25936);
+    bind_obc(first, 28.3919551 / (4 * std::numbers::pi));
 
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",
@@ -683,6 +699,15 @@ void bind_potentials(nb::module_& m) {
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"),
              nb::arg("delta"));
 
+    nb::class_<cpu::BondMorse, cpu::Component>(
+        m, "BondMorse",
+        "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
+        "positive D0 [energy], alpha [inverse length] and r0 [length] per "
+        "zero-based bond type in run units. At overlap the force is zero.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>>(),
+             nb::arg("D0"), nb::arg("alpha"), nb::arg("r0"));
+
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",
         "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"
@@ -1127,6 +1152,15 @@ void bind_potentials(nb::module_& m) {
         .def(nb::init<std::vector<double>, std::vector<double>,
                       std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("theta0"), nb::arg("Kub"), nb::arg("r0"));
+
+    nb::class_<cpu::AngleFourier, cpu::Component>(
+        m, "AngleFourier",
+        "Local Fourier angle K(C0 + C1 cos(theta) + C2 cos(2 theta)). "
+        "Supply equal nonempty finite lists per zero-based angle type. "
+        "K has energy units and C0, C1, C2 are dimensionless.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>>(),
+             nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",

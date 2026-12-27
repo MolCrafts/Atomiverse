@@ -61,6 +61,18 @@ Example::
 Constructors
 ------------
 
+``CPCM(basis, eps=78.4, radii_scale=1.2, charge=0, tol=1e-9, max_iter=100)``
+    Closed-shell molecular RHF with a self-consistent reaction field.
+    The dielectric and modified Bondi radius scale must be finite and positive.
+    The cavity supports only H, He, C, N, O, F, Ne, P, S, Cl and Br.
+    For any other element, ``run(frame)`` raises ``ValueError`` even if the
+    basis set covers it. The basis must also cover every atom.
+    Each sphere starts with 302 Lebedev points. After ``run(frame)``,
+    ``e_solvent()`` gives the electrostatic contribution and ``energy()``
+    gives the total, both in Hartree. The Frame stores the total in run units.
+    Check ``converged()`` before reading either energy. Both raise
+    ``RuntimeError`` unless the latest run completed and converged.
+
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
     Closed-shell Hartree-Fock. For energies set ``rhf.ri`` to ``"J"`` to fit
     Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
@@ -88,7 +100,9 @@ Constructors
 
 ``GHF(basis, n_electrons, tol=1e-10, max_iter=200, spin_rotation=0.2)``
     Real two-component spinor HF. ``spin_rotation`` forwards the native per-AO
-    initial moment rotation [radians]. After convergence,
+    initial moment rotation [radians]. For a spin-free Hamiltonian,
+    ``forces(frame)`` returns analytic forces (eV/Å in electronic units)
+    and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
 ``TDA(mf).run(n_states, channel=ExcitationChannel.singlet)``

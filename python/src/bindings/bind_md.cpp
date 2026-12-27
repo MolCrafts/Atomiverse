@@ -29,6 +29,7 @@
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -56,11 +57,13 @@
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
@@ -75,11 +78,15 @@
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/dynamics/virtual_sites.h"
 #include "atomiverse/cpu/frame/input_snapshot.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/observe/charge_autocorr.h"
 #include "atomiverse/cpu/observe/elastance_observer.h"
+#include "atomiverse/cpu/observe/electrode_charge.h"
 #include "atomiverse/cpu/observe/potential_profile.h"
+#include "atomiverse/cpu/observe/voronoi_volume.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
 // `evaluator_setters.h`, which owns their build gates. `potential_headers.h`
@@ -173,6 +180,7 @@ struct MdHandle {
         require_configurable_("set_evaluator");
         driver.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
+        requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
         unmirrored_.push_back(name);
     }
 
@@ -215,7 +223,14 @@ struct MdHandle {
     template <typename Wall>
     void set_wall(Wall& wall) {
         require_configurable_("set_evaluator");
-        driver.on(ATV::md::Phase::post_force).add_ref(wall, 100);
+        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>) {
+            if (!attached_springs_.insert(&wall).second)
+                throw std::invalid_argument(
+                    "FixSpringSelf already attached to MD");
+            springs_.push_back(&wall);
+        }
+        driver.on(ATV::md::Phase::post_force)
+            .add_ref(wall, wall.default_bindings().front().order);
         unmirrored_.push_back(wall.name());
     }
 
@@ -243,7 +258,12 @@ struct MdHandle {
     const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
     std::set<const cpu::Component*> electrode_observers_;
 
+    inline static std::set<const cpu::md::FixSpringSelf*> attached_springs_;
+    std::vector<const cpu::md::FixSpringSelf*> springs_;
+
     ~MdHandle() {
+        for (auto* spring : springs_)
+            attached_springs_.erase(spring);
         if (electrode_solver_)
             attached_solvers_.erase(electrode_solver_);
     }
@@ -252,6 +272,8 @@ struct MdHandle {
     template <typename Observer>
     void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
+        constexpr bool charge_observer =
+            std::is_same_v<Observer, cpu::ElectrodeChargeObserver>;
         if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO>) {
             if (electrode_solver_)
                 throw std::invalid_argument("MD already has a ConstPotBO");
@@ -260,10 +282,14 @@ struct MdHandle {
                     "ConstPotBO already attached to another MD driver");
             electrode_solver_ = &observer;
             unmirrored_coulomb_ = true;
-        } else if constexpr (std::is_same_v<Observer, cpu::ChargeChargeAutocorr>
+        } else if constexpr (charge_observer
+                             || std::is_same_v<Observer,
+                                               cpu::ChargeChargeAutocorr>
                              || std::is_same_v<Observer,
                                                cpu::ElastanceObserver>) {
-            if (observer.solver() != electrode_solver_)
+            if constexpr (charge_observer) {
+                observe_charge_ = true;
+            } else if (observer.solver() != electrode_solver_)
                 throw std::invalid_argument(
                     "register the same ConstPotBO with MD.set_observer first");
             if (!electrode_observers_.insert(&observer).second)
@@ -409,14 +435,23 @@ struct MdHandle {
     /// column and the check passes.
     ///
     /// @param frame Borrowed molpy Frame about to be advanced.
-    /// @throws std::runtime_error when a charge reader is registered and
-    ///         the frame's `atoms` block has no `charge` column.
+    /// @throws std::runtime_error for missing charge or electrode type inputs.
     void require_charge_column(const molrs::FrameRef& frame) const {
-        const bool coulomb = unmirrored_coulomb_
-                             || std::any_of(mirror.begin(), mirror.end(),
-                                            is_coulomb_entry<MDComponentEntry>);
-        if (!coulomb || has_molpy_column(frame, "atoms", "charge"))
+        if (observe_charge_ && !has_molpy_column(frame, "atoms", "type_id"))
+            throw std::runtime_error("ElectrodeChargeObserver requires "
+                                     "atoms.type_id. Add a UInt "
+                                     "column of atom types before run().");
+        const bool needs_charge =
+            observe_charge_ || unmirrored_coulomb_
+            || std::any_of(mirror.begin(), mirror.end(),
+                           is_coulomb_entry<MDComponentEntry>);
+        if (!needs_charge || has_molpy_column(frame, "atoms", "charge"))
             return;
+        if (observe_charge_)
+            throw std::runtime_error(
+                "ElectrodeChargeObserver requires atoms.charge. Add "
+                "charges in the Frame's source units before run(), "
+                "including explicit zeros.");
         throw std::runtime_error(
             "this MD run requires charges but the molpy.Frame "
             "has no per-atom 'charge' column, so every charge would be taken "
@@ -502,6 +537,10 @@ struct MdHandle {
         auto frame = borrow_molpy_frame(frame_obj);
         if (charging_work)
             require_charging_work_inputs(*frame, driver.units().name());
+        if (requires_mass_ && !has_molpy_column(*frame, "atoms", "mass"))
+            throw std::runtime_error(
+                "FixGravity requires atoms.mass in run units. Before run(), "
+                "use frame[\"atoms\"].insert(\"mass\", masses).");
         require_charge_column(*frame);
         cpu::Frame incoming =
             cpu::from_molpy_for_run(*frame, driver.units().name());
@@ -570,6 +609,8 @@ struct MdHandle {
     std::vector<std::string> unmirrored_;
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
+    bool requires_mass_ = false;
+    bool observe_charge_ = false;
 };
 
 struct MdPhaseBuilder {
@@ -662,7 +703,8 @@ void bind_md(nb::module_& m) {
     nb::class_<cpu::task::FixRattleParams>(
         m, "FixRattle",
         "RATTLE distance constraints: positions, tangent velocities and "
-        "constraint virial.")
+        "constraint virial. On one CPU rank, start with run(frame, 0) to "
+        "project positions and velocities before the first force evaluation.")
         .def(nb::init<double, double, int>(), nb::arg("dt"),
              nb::arg("tolerance") = constraint_tolerance,
              nb::arg("max_iter") = 500)
@@ -757,6 +799,16 @@ void bind_md(nb::module_& m) {
              nb::arg("electrode_types"), nb::arg("potential_V"))
         .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
                      "Charging work at the last evaluation [eV].");
+
+    using Gravity = cpu::md::FixGravity;
+    nb::class_<Gravity>(
+        m, "FixGravity",
+        "Uniform gravity requires atoms.mass. Supply signed force per "
+        "mass and a nonzero direction, normalized internally.")
+        .def(nb::init<double, double, double, double>(), nb::arg("magnitude"),
+             nb::arg("dx"), nb::arg("dy"), nb::arg("dz"))
+        .def_prop_ro("last_energy", &Gravity::last_energy,
+                     "Potential energy from stored positions in run units.");
 
     using Wave = cpu::md::FixOscillatingEfield;
     nb::class_<Wave>(
@@ -923,6 +975,32 @@ void bind_md(nb::module_& m) {
                      "T_C1 [temperature] at the last predicted state "
                      "(configurational thermostat only).");
 
+    nb::class_<cpu::VoronoiVolume>(
+        m, "VoronoiVolume",
+        "Unweighted periodic Voronoi cells for all sites in a snapshot.")
+        .def(nb::init<>())
+        .def(
+            "volumes",
+            [](const cpu::VoronoiVolume& self, nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work =
+                    units::convert(cpu::internal::materialize(
+                                       *ref, cpu::internal::EmptyHost::allow),
+                                   "metal");
+                nb::gil_scoped_release release;
+                return self.volumes(work);
+            },
+            nb::arg("frame"),
+            "Return a list of volumes in Å³ in molpy.Frame row order. "
+            "Nonfinite coordinates raise ValueError with the zero-based row "
+            "index. "
+            "The input is unchanged. Supply physical units and a zero-origin, "
+            "fully periodic orthorhombic box. Empty frames and missing or "
+            "triclinic boxes raise ValueError. Missing coordinates, nonzero "
+            "origins and partial periodicity raise RuntimeError. Sites closer "
+            "than 1e-6 Å under periodic images raise RuntimeError with their "
+            "row indices.");
+
     using cpu::PotentialProfile;
     nb::class_<PotentialProfile, cpu::Component>(
         m, "PotentialProfile",
@@ -952,9 +1030,9 @@ void bind_md(nb::module_& m) {
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
-        "Gaussian constant-potential charge solve before forces. Configure "
-        "groups before running. Each type must occur in the Frame. A solver "
-        "can be attached to only one live MD driver.")
+        "Gaussian electrode solve before forces at fixed potential or charge. "
+        "Configure groups before running. Each type must occur in the Frame. "
+        "A solver can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
         .def(
             "add_electrode",
@@ -971,6 +1049,24 @@ void bind_md(nb::module_& m) {
             nb::arg("type"), nb::arg("psi"), nb::arg("eta"),
             nb::rv_policy::reference_internal,
             "Add a type at psi [V] with its own width [1/Å].")
+        .def(
+            "add_electrode_charge",
+            [](BO& bo, int type, double q_total) -> BO& {
+                return bo.add_electrode_charge(type, q_total);
+            },
+            nb::arg("type"), nb::arg("q_total"),
+            nb::rv_policy::reference_internal,
+            "Set a finite total charge [e] for this type and return self. "
+            "Any fixed charge takes precedence over neutrality projection.")
+        .def("electrode_potential", &BO::electrode_potential, nb::arg("group"),
+             "Potential [V] by zero-based registration order. A fixed-charge "
+             "group reads zero until the first solve, then its floating "
+             "potential.")
+        .def_prop_ro("delta_psi", &BO::delta_psi,
+                     "Last registered potential minus the first [V].")
+        .def_prop_ro("solve_residual", &BO::solve_residual,
+                     "Infinity norm of the last AQ + b - Psi in run energy per "
+                     "charge units.")
         .def_rw("electroneutrality", &BO::electroneutrality,
                 "Project total electrode charge to zero by default.")
         .def_rw("global_electroneutrality", &BO::global_electroneutrality,
@@ -995,6 +1091,35 @@ void bind_md(nb::module_& m) {
         .def_prop_ro("C0", &Corr::C0, "Population variance [e²].")
         .def("C_lag", &Corr::C_lag, nb::arg("lag"),
              "Covariance [e²] at lag in samples, zero if unavailable.");
+
+    using Charge = cpu::ElectrodeChargeObserver;
+    nb::class_<Charge, cpu::Component>(
+        m, "ElectrodeChargeObserver",
+        "Sum atoms.charge at each step end for distinct atoms.type_id "
+        "values in request order. Getters use the driver's run units. Frame "
+        "metadata uses the Frame's source units. Missing types contribute "
+        "zero. No solver required.")
+        .def(
+            "__init__",
+            [](Charge* self, std::vector<int> types) {
+                if (std::set<int>(types.begin(), types.end()).size()
+                    != types.size())
+                    throw std::invalid_argument(
+                        "ElectrodeChargeObserver requires distinct electrode "
+                        "types");
+                new (self) Charge(std::move(types));
+            },
+            nb::arg("electrode_types"))
+        .def_prop_ro("n_electrodes", &Charge::n_electrodes,
+                     "Number of requested types.")
+        .def_prop_ro("total_charges", &Charge::total_charges,
+                     "Snapshot of the latest totals in request order, in the "
+                     "driver's run units.")
+        .def("electrode_type", &Charge::electrode_type, nb::arg("e"),
+             "Atom type at zero-based electrode index e.")
+        .def("total_charge", &Charge::total_charge, nb::arg("e"),
+             "Latest total in the driver's run units at zero-based "
+             "electrode index e.");
 
     using Elastance = cpu::ElastanceObserver;
     nb::class_<Elastance, cpu::Component>(
@@ -1416,6 +1541,19 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Spring = cpu::md::FixSpringSelf;
+    nb::class_<Spring>(
+        m, "FixSpringSelf",
+        "Tether atoms to initial unwrapped positions. K is energy/length² "
+        "in run units. Choose xyz, xy, xz, yz, x, y or z and optionally "
+        "an initial type_id. Continued runs retain the same origins.")
+        .def(nb::init<double, std::string, std::optional<int>>(), nb::arg("K"),
+             nb::arg("direction") = "xyz", nb::arg("type_id") = nb::none())
+        .def_prop_ro("device", [](const Spring&) { return "cpu"; })
+        .def_prop_ro("last_energy", &Spring::last_energy,
+                     "Spring energy in run units.");
+    md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"),
+           nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
                               "Fixed planar LJ wall in run units. Axis 0/1/2, "
@@ -1580,6 +1718,8 @@ void bind_md(nb::module_& m) {
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Corr>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<Charge>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
         .def("set_observer", &MdHandle::set_local_observer_<Elastance>,
              nb::arg("comp"), nb::keep_alive<1, 2>())
         .def(
@@ -1638,6 +1778,12 @@ void bind_md(nb::module_& m) {
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
             self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, Gravity& gravity) {
+            self.set_local_evaluator(gravity, "FixGravity");
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(

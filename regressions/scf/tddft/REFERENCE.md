@@ -1579,3 +1579,24 @@ enters quadratically, twice this fraction times the largest pinned
 strength (0.059) gives about 7.5e-6. The energy factor contributes
 less than 8e-7 at the lowest excitation (0.078 Ha). Round this estimate
 up to 1e-5. An absolute comparison also works at zero.
+
+## Python UKS full response on triplet oxygen
+
+The two records in [uks-tddft.jsonl](uks-tddft.jsonl) are a PySCF 2.15.1
+replay of the 2.14.0 oxygen case above, in full-response and TDA order.
+Use neutral Cartesian STO-3G O₂ along z at 1.2075 Å, spin 2 (9α, 7β),
+LDA,VWN and the level-3 grid. From the repository root, run
+
+```sh
+for method in uks-tddft uks-tda; do
+  python tools/pyscf_oracle/pin_scf.py "$method" --geom o2 --basis sto-3g \
+    --spin 2 --charge 0 --cart --xc LDA,VWN --nstates 5 --conv-tol 1e-12
+done
+python regressions/scf/tddft/uks-tddft.py
+```
+
+PySCF's `tdscf.TDDFT` selects `tdscf.uks.CasidaTDDFT` for pure LSDA.
+The Python replay uses MINAO and the same dense A/B solver as the C++
+case. Require a converged triplet, ground energy within 1e-4 Ha and each
+ordered root within 1e-4 eV (27.211386245988 eV/Ha). The fourth root
+must also differ from the TDA control by at least 0.005 eV.
