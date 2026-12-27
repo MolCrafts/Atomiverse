@@ -27,4 +27,4 @@ cuda_rows = [
 ]
 cpu = "implemented"
 cuda = "implemented"
-reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."
+reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass. Both public CPU energy paths also pass the extended chain checks. See regressions/scf/rhf/water-chain/REFERENCE.md."

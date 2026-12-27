@@ -250,6 +250,41 @@ for depth, start in [(2, 1), (8, 4)]:
     print(depth, start, rhf.converged(), rhf.iterations(), rhf.energy())  # Ha
 ```
 
+**Checking the density change.** In a chain of parallel waters, changes
+in the total energy can become small while the orbitals still change.
+Set `conv_tol_dm` to require the Frobenius norm of the change in the
+spin-summed AO density to fall below a chosen limit. Zero disables this
+additional check. The energy and orbital residual checks still apply.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+waters = 2
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(max(40.0, 4.0 * waters + 20.0))
+frame["atoms"] = molpy.Block({
+    "atomic_number": np.tile(np.array([8, 1, 1], dtype=np.uint32), waters),
+    "mass": np.tile([15.999, 1.008, 1.008], waters),
+    "x": np.repeat(4.0 * np.arange(waters), 3),
+    "y": np.tile([0.0, 0.7572, -0.7572], waters),
+    "z": np.tile([0.1173, -0.4692, -0.4692], waters),
+})
+rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-6
+rhf.conv_tol_dm = 1e-12
+forces = rhf.forces(frame)  # eV/Å
+if not rhf.converged():
+    raise RuntimeError("RHF did not converge")
+print(rhf.iterations(), rhf.energy(), forces[0])  # cycles, Ha, eV/Å
+```
+
+Convergence alone does not guarantee relative accuracy for tiny force
+components. In longer chains the forces along the chain nearly cancel
+near the midpoint.
+
 **Level shift** (Saunders & Hillier, *Int. J. Quantum Chem.* **7**, 699
 (1973), DOI [10.1002/qua.560070407](https://doi.org/10.1002/qua.560070407))
 attacks the oscillation mechanism directly. Shifting the Fock matrix by

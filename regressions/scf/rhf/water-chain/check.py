@@ -12,6 +12,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
 
+def check_forces(case, actual, results):
+    expected = np.asarray(case["forces_au"])
+    waters = case["waters"]
+    if actual.shape != expected.shape or not np.isfinite(actual).all():
+        raise ValueError("Expected finite forces for every atom and axis")
+    # Reflection in y fixes every O. Reflection about the midpoint
+    # fixes all atoms of the central monomer in an odd chain.
+    zero = np.zeros_like(expected, dtype=bool)
+    zero[::3, 1] = True
+    if waters % 2:
+        center = 3 * (waters // 2)
+        zero[center : center + 3, 0] = True
+    diff = abs(actual - expected)
+    relative = diff[~zero] / abs(expected[~zero])
+    worst = tuple(np.argwhere(~zero)[relative.argmax()])
+    results.update(
+        worst_atom=int(worst[0]),
+        axis="xyz"[worst[1]],
+        actual_au=actual[worst],
+        expected_au=expected[worst],
+        max_abs_au=diff.max(),
+        max_relative=relative.max(),
+        symmetry_differences_au=(actual - expected)[zero].tolist(),
+    )
+    return diff.max() <= 1e-6 and relative.max() <= 1e-9
+
+
 def check(case, method):
     numbers, positions = zip(*case["atoms_angstrom"], strict=True)
     waters = case["waters"]
@@ -30,7 +57,8 @@ def check(case, method):
         rhf = method(
             "STO-3G", charge=case["charge"], tol=case["tol"], max_iter=case["max_cycle"]
         )
-        rhf.level_shift = case["level_shift"]
+        if rhf.level_shift != case["level_shift"]:
+            raise ValueError("RHF level shift differs from pin")
         if method is scf.RHF:
             rhf.init_guess = case["guess"]
             rhf.conv_tol_grad = case["commutator_tol"]
@@ -45,25 +73,8 @@ def check(case, method):
         }
         passed &= rhf.converged() and error <= min(1e-8, abs(case["energy_ha"]) * 1e-9)
         if operation == "forces":
-            expected = np.asarray(case["forces_au"])
             actual = np.asarray(value) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
-            if actual.shape != expected.shape or not np.isfinite(actual).all():
-                raise ValueError("Expected finite forces for every atom and axis")
-            # Reflection in y fixes every O. Reflection about the midpoint
-            # fixes all atoms of the central monomer in an odd chain.
-            zero = np.zeros_like(expected, dtype=bool)
-            zero[::3, 1] = True
-            if waters % 2:
-                center = 3 * (waters // 2)
-                zero[center : center + 3, 0] = True
-            diff = abs(actual - expected)
-            relative = diff[~zero] / abs(expected[~zero])
-            results.update(
-                max_abs_au=diff.max(),
-                max_relative=relative.max(),
-                symmetry_differences_au=(actual - expected)[zero].tolist(),
-            )
-            passed &= diff.max() <= 1e-6 and relative.max() <= 1e-9
+            passed &= check_forces(case, actual, results)
     print(json.dumps({**results, "passed": bool(passed)}, allow_nan=False), flush=True)
     return passed
 
