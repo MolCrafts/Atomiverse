@@ -268,6 +268,66 @@ def test_cpu_correlation_keeps_reference_alive_and_checks_frozen_occupation(name
     assert frame.meta["energy"] == -314.15
 
 
+@pytest.mark.parametrize(
+    "scales, expected_corr",
+    [
+        ({}, -0.035545651646918),
+        ({"os_scale": 1.0, "ss_scale": 1.0}, -0.035545651646918),
+        ({"os_scale": 1.2, "ss_scale": 1 / 3}, -0.040895594622714),
+        ({"os_scale": 1.3, "ss_scale": 0.0}, -0.043570566110612),
+        ({"os_scale": 0.25, "ss_scale": 1.75}, -0.011931160254476714),
+        ({"os_scale": 0.0, "ss_scale": 1.0}, -0.002029831561832),
+    ],
+)
+def test_mp2_spin_scaling(scales, expected_corr):
+    # PySCF 2.15.1, regressions/scf/mp2/spin-scaling.jsonl
+    frame = water_frame()
+    rhf = scf.RHF("STO-3G", tol=1e-12)
+    rhf.set_threads(1)
+    rhf.conv_tol_grad = 1e-8
+    method = scf.MP2(rhf, **scales)
+    result = method.run(frame)
+    hf = -74.96302313846287
+    np.testing.assert_allclose(
+        [rhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_corr, result.e_tot],
+        [hf, -0.033515820085086, -0.002029831561832, expected_corr, hf + expected_corr],
+        atol=1e-8,
+        rtol=0,
+    )
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8, rel=0)
+    for name in ("os_scale", "ss_scale"):
+        assert getattr(method, name) == scales.get(name, 1.0)
+
+
+def test_mp2_scale_arguments():
+    rhf = scf.RHF("STO-3G")
+    method = scf.MP2(rhf, 1, ss_scale=0.0)
+    result = method.run(water_frame())
+    assert method.frozen == result.frozen == 1
+    assert method.os_scale == 1.0 and result.e_corr == result.e_corr_os < 0
+    for name in ("os_scale", "ss_scale"):
+        with pytest.raises(AttributeError):
+            setattr(method, name, 2.0)
+        for invalid in (np.nan, np.inf, -np.inf):
+            with pytest.raises(ValueError, match="finite"):
+                scf.MP2(rhf, **{name: invalid})
+        with pytest.raises(TypeError):
+            scf.MP3(rhf, **{name: 1.0})
+    with pytest.raises(TypeError):
+        scf.MP2(rhf, 0, 1.2, 1 / 3)
+    with pytest.raises(ValueError, match="nonnegative"):
+        scf.MP2(rhf, -1, os_scale=1.2)
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_mp2_cuda_dispatch_requires_unit_scales():
+    rhf = scf.CudaRHF("STO-3G")
+    assert isinstance(scf.MP2(rhf, os_scale=1.0, ss_scale=1.0), scf.CudaMP2)
+    for name in ("os_scale", "ss_scale"):
+        with pytest.raises(ValueError, match="CPU RHF"):
+            scf.MP2(rhf, **{name: 0.0})
+
+
 def water_frame():
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
