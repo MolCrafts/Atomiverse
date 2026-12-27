@@ -42,6 +42,9 @@ def test_evaluate_retains_method_and_coupling():
     gc.collect()
     driver.run(frame)
     assert frame.meta["energy"] == pytest.approx(total)
+    np.testing.assert_allclose(
+        frame.meta["stress"], [3 * frame["atoms"]["fx"][1], 0, 0, 0, 0, 0], rtol=1e-12
+    )
 
 
 @pytest.mark.parametrize(

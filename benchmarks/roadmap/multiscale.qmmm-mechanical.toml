@@ -1,6 +1,6 @@
 chapter = "multiscale.md"
 label = "Mechanical QM/MM embedding"
-scope = "Single-rank Python Evaluate with vacuum RHF, projected link forces and classical cross LJ and Coulomb. MM internal energy is separate."
+scope = "Single-rank Python Evaluate with vacuum RHF, projected link forces and the extensive virial from vacuum and classical cross LJ and Coulomb. MM internal energy is separate."
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"

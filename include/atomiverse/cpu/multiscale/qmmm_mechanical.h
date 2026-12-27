@@ -18,6 +18,7 @@ namespace cpu {
 /// @brief Mechanical embedding: E_QM(vacuum) + E_QM–MM^{LJ} + E_QM–MM^{Coul}.
 ///
 /// The QM region comes from `kAtomQm`. Any `QmEngine` can evaluate it.
+/// Requested stress includes the capped vacuum and cross-pair virials.
 /// Coordinates and classical charges must be finite on every row.
 /// In periodic cells the QM region must fit in the nearest images around
 /// its first atom. Each link follows the minimum image from its QM host.

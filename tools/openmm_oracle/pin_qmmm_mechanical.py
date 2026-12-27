@@ -14,13 +14,21 @@ from pyscf import gto, scf
 def observe(deck, name, scale, args):
     xyz = np.array(deck["xyz_A"], float)
     n = len(xyz)
-    nq = 3 if scale is None else 2
-    capped = xyz[:3].copy()
+    nq = deck.get("qm_count", 3 if scale is None else 2)
+    capped = xyz[: nq + int(scale is not None)].copy()
     if scale is not None:
-        xyz[2] = xyz[0] + (xyz[2] - xyz[0]) / 0.709
-        capped[2] = (1 - scale) * xyz[0] + scale * xyz[2]
+        xyz[nq] = xyz[0] + (xyz[nq] - xyz[0]) / 0.709
+        capped[nq] = (1 - scale) * xyz[0] + scale * xyz[nq]
     mol = gto.M(
-        atom=list(zip("OHH", capped)), unit="Angstrom", basis="sto-3g", verbose=0
+        atom=list(
+            zip(
+                [*deck["atomic_number"][:nq]] + ([1] if scale is not None else []),
+                capped,
+            )
+        ),
+        unit="Angstrom",
+        basis="sto-3g",
+        verbose=0,
     )
     mf = scf.RHF(mol)
     mf.conv_tol = args.conv_tol
@@ -76,7 +84,7 @@ def observe(deck, name, scale, args):
             .value_in_unit(kj / unit.nanometer)
             .tolist(),
         )
-    print(json.dumps(row))
+    return row, mf.cycles
 
 
 if __name__ == "__main__":
@@ -87,4 +95,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     deck = json.loads(args.input.read_text())
     for name, scale in deck["cases"].items():
-        observe(deck, name, scale, args)
+        row, _ = observe(deck, name, scale, args)
+        print(json.dumps(row))

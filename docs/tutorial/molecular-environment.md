@@ -223,7 +223,13 @@ term.set_engine(av.RHF("STO-3G"))
 av.Evaluate(units="metal").set_evaluator(term).run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 print(term.last_qm_energy(), term.last_mm_energy(), term.last_coul_energy())
+print(frame.meta["stress"])  # xx, yy, zz, xy, xz, yz in eV
 ```
+
+The compression-positive virial in `frame.meta["stress"]` includes the
+projected vacuum forces and the minimum-image cross pairs. It is extensive.
+Divide by the volume for pressure units. Mount a separate MM evaluator to
+include interactions within the classical region.
 
 Supply a `uint64` mask with 1 for QM and 0 for MM, including at least one
 QM atom. Use a single rank and build with HF, SEMIEMPIRICAL, EVALUATE,

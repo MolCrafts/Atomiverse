@@ -158,3 +158,24 @@ TEST(QmMmVdw, LaunchEmptyTableNeedsNoTypes) {
     f.block("atoms").erase(kAtom_type.key);
     EXPECT_EQ(vdw.launch(f, {0}, true), 0);
 }
+
+TEST(QmMmVdw, CrossAddsImagedVirialWithoutWritingUnrequestedForces) {
+    QmMmVdw pairs({}, 5);
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(12);
+    frame.span(kAtom_x)[1] = 11;
+    frame.span(kAtom_y)[1] = 2;
+    frame.span(kAtom_z)[1] = 2;
+    frame.span(kAtom_charge)[0] = frame.span(kAtom_charge)[1] = 1;
+    auto& stress = frame.meta.get(kStress);
+    stress[0] = 7;
+    // Minimum image (-1,2,2), r=3 and k/r^3=1.
+    pairs.cross(frame, {0}, false, 27, true);
+    const double expected[] = {8, 4, 4, -2, -2, 4};
+    for (int k = 0; k < 6; ++k)
+        EXPECT_NEAR(stress[k], expected[k], 1e-13);
+    EXPECT_EQ(frame.span(kAtom_fx)[1], 0);
+    pairs.cross(frame, {0}, true, 27);
+    EXPECT_NEAR(stress[0], 8, 1e-13);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], -frame.span(kAtom_fx)[1]);
+}

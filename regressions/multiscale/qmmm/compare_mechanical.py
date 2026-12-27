@@ -32,7 +32,7 @@ def evaluate(row, lj, charged, deck=DECK):
     frame["atoms"] = atoms
     if row["scale"]:
         bonds = molpy.Block()
-        for key, value in dict(atomi=0, atomj=2, type_id=1).items():
+        for key, value in dict(atomi=0, atomj=row["qm_count"], type_id=1).items():
             bonds.insert(key, np.array([value], np.uint64))
         frame["bonds"] = bonds
     coeffs = [av.LJTypeCoeff(*p) for p in deck["lj_eV_A"]] if lj else []
@@ -47,13 +47,20 @@ def evaluate(row, lj, charged, deck=DECK):
     elapsed = perf_counter() - start
     assert coupling.last_n_links() == int(bool(row["scale"]))
     forces = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
-    return coupling, forces, frame.meta["energy"], elapsed, rhf.iterations()
+    return (
+        coupling,
+        forces,
+        frame.meta["energy"],
+        elapsed,
+        rhf.iterations(),
+        np.array(frame.meta["stress"]),
+    )
 
 
 def check(row):
-    vacuum, f0, *_ = evaluate(row, False, False)
-    neutral, fl, *_ = evaluate(row, True, False)
-    full, f, total, elapsed, it = evaluate(row, True, True)
+    vacuum, f0, *_, w0 = evaluate(row, False, False)
+    neutral, fl, *_, wl = evaluate(row, True, False)
+    full, f, total, elapsed, it, w = evaluate(row, True, True)
     eq = full.last_qm_energy()
     np.testing.assert_allclose(eq, row["energy_Ha"] * HA, atol=1e-8 * HA, rtol=0)
     assert eq == vacuum.last_qm_energy() == neutral.last_qm_energy()
@@ -71,6 +78,16 @@ def check(row):
     target = weights @ qm
     bound = weights.sum(axis=1)[:, None] * 1e-6 * AU
     assert np.all(abs(f0 - target) <= bound)
+    xyz = np.array(row["xyz_A"])
+    dr = xyz - xyz[0]
+    voigt = ([0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2])
+
+    def check_virial(actual):
+        expected = (dr.T @ target)[voigt]
+        limit = (abs(dr).T @ np.broadcast_to(bound, target.shape))[voigt]
+        assert np.all(abs(actual - expected) <= limit), (actual, expected, limit)
+
+    check_virial(w0)
     energy = row["energy_Ha"] * HA
     tolerance = 1e-8 * HA
     for key, observed, measured in [
@@ -84,6 +101,7 @@ def check(row):
         np.testing.assert_allclose(measured, force, atol=0, rtol=1e-8)
         target += force
         bound = bound + abs(force) * 1e-8
+        check_virial(wl if key == "lj" else w)
         energy += e
         tolerance += abs(e) * 1e-8
     np.testing.assert_allclose(
@@ -104,6 +122,7 @@ def check(row):
                 pyscf=row["pyscf"],
                 total_eV=total,
                 max_error_eV_A=float(np.max(abs(f - target))),
+                virial_eV=w.tolist(),
                 iterations=it,
                 public_s=elapsed,
             )

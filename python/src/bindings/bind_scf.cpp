@@ -773,6 +773,7 @@ void bind_scf(nb::module_& m) {
     nb::class_<QmmmMechanical, ATV::cpu::Component>(
         m, "QmmmMechanical",
         "Vacuum RHF plus shifted LJ and bare Coulomb across atoms.qm. "
+        "Frame stress includes the extensive vacuum and cross virials. "
         "Use with Evaluate. Energies and cutoff follow run units. "
         "Coordinates and classical charges must be finite on every row. "
         "Periodic QM regions must fit in the nearest images around the first "

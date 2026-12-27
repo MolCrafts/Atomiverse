@@ -27,6 +27,15 @@ both classical groups. Only the QM calculation includes the cap.
 
 ### Independent observables
 
+The replay checks the extensive virial in xx, yy, zz, xy, xz, yz order for
+vacuum, LJ and charged calculations. It forms the position-force product
+from the printed gradients and group forces after projection, relative to
+real row zero. Each bound sums absolute coordinate differences times the
+corresponding force bounds. Net force checks constrain origin dependence.
+The implementation uses the affine cap position directly since its moment
+equals the two projected parent moments, and adds minimum-image pair moments.
+
+
 For a pairwise energy, subtracting the two intraregion energies from the
 whole classical energy leaves exactly the interaction group Q × M.
 OpenMM's `ReferenceCalcCustomNonbondedForceKernel` in
