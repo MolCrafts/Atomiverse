@@ -814,7 +814,3 @@ PME and PPPM deposit rounded multiples of 2⁻⁴⁴ elementary charges. A conve
 or signed sum outside the 64-bit range raises an accumulation fault. The
 integer mesh is independent of deposit order within range. FFTs, interpolation
 and reductions retain their floating-point tolerances.
-
-Closed-shell NDDO uses the device iteration count and both SCF thresholds.
-The graph uses stable density storage. Trial publication copies to a separate
-plane so acceptance can rotate the history without changing the graph.

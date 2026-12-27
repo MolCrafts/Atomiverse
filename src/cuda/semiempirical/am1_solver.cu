@@ -5,7 +5,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/am1_solver.cuh"
-#include "nddo_loop.cuh"
+#include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
@@ -17,6 +17,13 @@
 
 namespace ATV::cuda::semiempirical {
 namespace {
+#ifndef ATV_GPU_HIP
+__global__ void continue_spin_scf(const internal::NddoMetrics* metrics, int cap,
+                                  cudaGraphConditionalHandle loop) {
+    cudaGraphSetConditional(loop, !metrics->failed && !metrics->converged
+                                      && metrics->iterations < cap);
+}
+#endif
 constexpr bool kStandaloneFp64 =
     cuda::kPrecisionMode == cuda::PrecisionMode::Double
     && std::is_same_v<StorageReal, double>;
@@ -292,24 +299,57 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
             throw;
         }
 #else
-        internal::launch_scf(*workspace_, stream, cap,
-                             [&] { this->step_borrowed_(ctx, frame, 0); });
+        // Density planes rotate on commit. Capture the current addresses and
+        // tolerances once per standalone solve, before launching the loop.
+        struct SpinLoop {
+            cudaGraph_t graph = nullptr;
+            cudaGraphExec_t exec = nullptr;
+            ~SpinLoop() {
+                if (exec)
+                    cudaGraphExecDestroy(exec);
+                if (graph)
+                    cudaGraphDestroy(graph);
+            }
+        } scf;
+        ATV_CUDA_CHECK(cudaGraphCreate(&scf.graph, 0));
+        cudaGraphConditionalHandle loop;
+        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+            &loop, scf.graph, 1, cudaGraphCondAssignDefault));
+        cudaGraphNodeParams params{};
+        params.type = cudaGraphNodeTypeConditional;
+        params.conditional.handle = loop;
+        params.conditional.type = cudaGraphCondTypeWhile;
+        params.conditional.size = 1;
+        cudaGraphNode_t node;
+        ATV_CUDA_CHECK(
+            cudaGraphAddNode(&node, scf.graph, nullptr, nullptr, 0, &params));
+        ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+            stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
+            cudaStreamCaptureModeThreadLocal));
+        cudaGraph_t captured = nullptr;
+        try {
+            this->step_borrowed_(ctx, frame, 0);
+            workspace_->criterion.judge_spins(stream);
+            continue_spin_scf<<<1, 1, 0, stream>>>(workspace_->metrics, cap,
+                                                   loop);
+            ATV_CUDA_CHECK(cudaGetLastError());
+        } catch (...) {
+            cudaStreamEndCapture(stream, &captured);
+            throw;
+        }
+        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+        ATV_CUDA_CHECK(cudaGraphInstantiate(&scf.exec, scf.graph, 0));
+        ATV_CUDA_CHECK(cudaGraphLaunch(scf.exec, stream));
 #endif
         publish();
         // The criterion reads the exact iteration count from device metrics.
         this->poll_criteria_(0, frame, ctx);
     } else {
-#ifdef ATV_GPU_HIP
         for (int i = 0; i < cap; ++i) {
             this->step_borrowed_(ctx, frame, i);
             if (this->poll_criteria_(i, frame, ctx) != Verdict::Continue)
                 break;
         }
-#else
-        internal::launch_scf(*workspace_, stream, cap,
-                             [&] { this->step_borrowed_(ctx, frame, 0); });
-        this->poll_criteria_(0, frame, ctx);
-#endif
     }
     if (!this->converged())
         throw std::runtime_error(
@@ -342,7 +382,7 @@ AM1Result& AM1::run_host_(const cpu::Frame& frame, bool force_request) {
         solve_(ctx, this->backend_->frame(), -1, false);
         workspace_->download(static_cast<cudaStream_t>(ctx.stream));
         ctx.exec.evaluation_transaction->enlist(*this);
-        workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
+        workspace_->stage();
         evaluation.accept();
     } catch (...) {
         workspace_->result.converged = false;
@@ -473,7 +513,7 @@ int AM1::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {
                 throw std::logic_error(
                     "CUDA NDDO requires its parent's evaluation transaction");
             ctx.exec.evaluation_transaction->enlist(*this);
-            workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
+            workspace_->stage();
         }
         return iterations;
     } catch (...) {

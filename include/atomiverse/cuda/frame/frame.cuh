@@ -89,6 +89,8 @@ struct ForceFault {
     static constexpr unsigned kAccumulation = 2u; ///< Fixed-point sum wrapped.
     static constexpr unsigned kBond = 4u;         ///< FENE bond reached R0.
     static constexpr unsigned kCapacity = 8u; ///< Neighbor reserve overflowed.
+    /// The list overflowed before the initial half kick. No step to resume.
+    static constexpr unsigned kSetupCapacity = 512u;
     /// A holonomic constraint (SETTLE / RATTLE) could not be satisfied.
     static constexpr unsigned kConstraint = 16u;
     /// A multi-GPU halo or migration reserve overflowed (`required` rows).
@@ -98,8 +100,6 @@ struct ForceFault {
     static constexpr unsigned kHalo = 64u;
     /// Invalid isolated molecular geometry or elemental identity.
     static constexpr unsigned kMolecule = 128u;
-    static constexpr unsigned kSetupCapacity =
-        256u;            ///< No first half kick to resume.
     unsigned kinds = 0;  ///< Bitwise OR of fault kinds.
     int row = -1;        ///< First offending local row, -1 if unknown.
     long long step = -1; ///< Step at which integration was refused, -1 if none.

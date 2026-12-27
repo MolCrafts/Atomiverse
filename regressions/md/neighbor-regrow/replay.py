@@ -1,6 +1,7 @@
 """Exercise zero-step setup and continuing MD against the LJ slab pins."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -43,6 +44,9 @@ def public_run(device):
     sim.set_neighbor(av.NeighborList(2.5, 0.3))
     sim.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5))
     sim.set_thermo(1)
+    if device == "cuda":
+        # Demand the virial on each step, including setup.
+        sim.set_pressure_series(os.devnull, 1, 1.0, 0)
     for i, pin in enumerate(pins):
         sim.run(f, int(i != 0))
         atoms = f["atoms"]

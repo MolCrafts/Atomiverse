@@ -4,8 +4,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include "atomiverse/cuda/semiempirical/mndo_solver.cuh"
-#include "nddo_loop.cuh"
 #include <algorithm>
 #include <cmath>
 #include <exception>
@@ -225,18 +225,12 @@ int MNDO::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream);
-#ifdef ATV_GPU_HIP
     for (int i = 0; i < cap; ++i) {
         this->step_borrowed_(ctx, frame, i);
         const auto verdict = this->poll_criteria_(i, frame, ctx);
         if (verdict != Verdict::Continue)
             break;
     }
-#else
-    internal::launch_scf(*workspace_, stream, cap,
-                         [&] { this->step_borrowed_(ctx, frame, 0); });
-    this->poll_criteria_(0, frame, ctx);
-#endif
     if (!this->converged())
         throw std::runtime_error(
             "CUDA MNDO SCF failed or exhausted its iteration budget");
@@ -268,7 +262,7 @@ MNDOResult& MNDO::run_host_(const cpu::Frame& frame, bool force_request) {
         solve_(ctx, this->backend_->frame(), -1, false);
         workspace_->download(static_cast<cudaStream_t>(ctx.stream));
         ctx.exec.evaluation_transaction->enlist(*this);
-        workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
+        workspace_->stage();
         evaluation.accept();
     } catch (...) {
         workspace_->result.converged = false;
@@ -399,7 +393,7 @@ int MNDO::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
                 throw std::logic_error(
                     "CUDA NDDO requires its parent's evaluation transaction");
             ctx.exec.evaluation_transaction->enlist(*this);
-            workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
+            workspace_->stage();
         }
         return iterations;
     } catch (...) {

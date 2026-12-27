@@ -283,11 +283,3 @@ validation status in the roadmap before relying on a backend.
 ## Questions for reflection
 
 Which atomic reference terms cancel between isomers of the same composition? Why should an inexpensive optimized geometry be checked before using it in a different electronic method?
-
-### Reading a closed-shell convergence result
-
-After `method.run(frame)`, use `method.last_result().iterations` to read the
-number of completed density updates. The first energy change is infinite, so
-a one-iteration budget cannot establish convergence. Both thresholds must
-hold on the same update. A rejected trial leaves the last accepted density
-available for the next warm start.

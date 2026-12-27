@@ -21,7 +21,7 @@ struct NddoMetrics {
     // Independent primitive outputs. The criterion owns the convergence flag.
     double trial_delta, spectral_bound[2];
     int spin_info[2], failed, converged;
-    int core_error = 0, pair_error = 0, eigen_info = 0, identity_changed = 0;
+    int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
 };
 
@@ -83,7 +83,7 @@ struct NddoWorkspace {
     void check(cudaStream_t stream);
     void compute_forces(const cuda::Frame& frame, cudaStream_t stream);
     void record_energy(double energy);
-    void stage(cudaStream_t stream);
+    void stage() noexcept;
     void commit() noexcept;
     void discard() noexcept { pending = false; }
     void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate);
@@ -102,10 +102,6 @@ struct NddoWorkspace {
 #ifdef ATV_GPU_HIP
     syevjInfo_t jacobi = nullptr;
 #else
-    cudaGraphExec_t closed_exec = nullptr;
-    cudaStream_t captured_stream = nullptr;
-    int captured_cap = 0;
-    double captured_density = 0, captured_energy = 0;
     cusolverDnParams_t spin_params = nullptr;
     std::size_t spin_bytes = 0;
 #endif
@@ -116,7 +112,7 @@ struct NddoWorkspace {
     // UHF doubles F/C/next and keeps total, alpha, beta together in
     // each current, accepted and pending density allocation.
     double* matrices = nullptr;
-    double* pair_tiles = nullptr; // Geometry cache stored in matrices.
+    double* pair_tiles = nullptr; // UHF only, stored in matrices.
     double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
     double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
     double* pending_p = nullptr;

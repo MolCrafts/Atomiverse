@@ -153,6 +153,8 @@ class Backend {
     /// its neighbor phase, and every frame captured since is void (skipped
     /// by its consumers), so `resume_step` of that step continues the run
     /// exactly. rRESPA runs and other fault kinds are not recovered.
+    /// @param first First submitted step index.
+    /// @param end Exclusive end of the submitted step range.
     /// @return The faulting step, or -1 when the fault is not recoverable
     ///         (`retrieve()` then reports it).
     BigInt recover_capacity_fault(BigInt first, BigInt end);

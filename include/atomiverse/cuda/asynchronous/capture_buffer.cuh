@@ -139,8 +139,9 @@ class CaptureBuffer {
     void check() { ledger_.check(); }
     /// @brief Every capture consumed (precondition: the compute stream was
     ///        synchronized); @p raise throws an unseen failure once.
-    void discard_frozen();
     void drain(bool raise) { ledger_.drain(raise); }
+    /// @brief Seal invalid tickets and reopen the frozen label after recovery.
+    void discard_frozen();
     /// @brief Drain quietly (stream synchronized first), join the workers.
     void stop() noexcept;
     /// @brief Stop and free the device / pinned resources.

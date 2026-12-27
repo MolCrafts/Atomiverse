@@ -291,7 +291,7 @@ void NeighborList::build(const BuildContext& ctx) {
     s.buf.resize_pairs(std::max(s.pair_capacity, 1));
 
     // Publish OpenMM cluster CSR (force source of truth). Contents filled on
-    // first rebuild in launch(); addresses stable for the run.
+    // first rebuild in launch(). Addresses change only at fault recovery.
     pairs_.cutoff = cutoff_;
     pairs_.skin = skin_;
     pairs_.cl_row_ptr = s.buf.row_ptr.data();
