@@ -592,7 +592,8 @@ the PME discretization budget at 0.5 Å / order 6; the equivalent C++ case
 
 Use `av.Ewald2D` once for the complete Coulomb interaction of a neutral
 orthorhombic slab. Omit `CoulLong` and all reciprocal partners. The local
-driver needs a half neighbor list covering the real cutoff, which must be
+driver needs a neighbor list covering the real cutoff (half list on CPU,
+cluster tiles on CUDA). The cutoff must be
 less than half each planar period. There are no bonded exclusions or
 neutralizing background.
 
@@ -613,14 +614,24 @@ atoms.insert("y", np.array([2.0, 2.0]))
 atoms.insert("z", np.array([1.0, 91.0]))
 frame["atoms"] = atoms
 
-sim = av.Evaluate(units="lj")
+device = "cpu"  # Set to "cuda" for a single GPU.
+sim = av.Evaluate(units="lj", device=device)
 sim.set_neighbor(av.NeighborList(4.7, 0.2))
-sim.set_evaluator(av.Ewald2D(alpha=1.35, cutoff=4.7))
+sim.set_evaluator(av.Ewald2D(alpha=1.35, cutoff=4.7, device=device))
 sim.run(frame)
 print(frame.meta["energy"])  # about 4.35828
+
+md = av.MD(units="lj", device=device)
+md.set_neighbor(av.NeighborList(4.7, 0.2))
+md.set_evaluator(av.Ewald2D(1.35, 4.7, device=device))
+md.set_integrator(av.VelocityVerlet(0.001))
+md.set_thermo(1)
+md.run(frame, 1)
 ```
 
-The ions are 90 lengths apart along z. The dimensionless `accuracy`
+Keep the storage box periodic on all axes. Only x and y have electrostatic
+images, so the ions are 90 lengths apart along z even though the wrapped
+distance is 2. The dimensionless `accuracy`
 (default `1e-16`) controls the reciprocal tail. Choose `alpha` in inverse
 run lengths and `cutoff` in run lengths to suppress the real-space tail
 separately. For fixed-cell `MD` use the same registration with

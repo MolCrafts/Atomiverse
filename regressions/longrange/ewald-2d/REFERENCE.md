@@ -159,16 +159,22 @@ run the [public Python client](ewald-2d.py) from the repository root.
 
 ```sh
 OMP_NUM_THREADS=2 python regressions/longrange/ewald-2d/ewald-2d.py
+OMP_NUM_THREADS=2 python regressions/longrange/ewald-2d/ewald-2d.py --device both
 ```
 
-Each JSON record gives the case, maximum relative error on nonzero
+The default runs CPU alone. Use `--device cuda` for one GPU, or `--device both`
+to run the same deck on fresh frames and check CUDA against CPU as well as
+each against Parry. The paired check uses 1e−9 relative per nonzero component
+and 1e−12 absolute for the reflection zeros identified above.
+
+Each JSON record gives the device, case, maximum relative error on nonzero
 components and values in pin order. Storage order is reversed before
 evaluation. Both vacuum heights are checked against the same pin.
 The client reads the extensive configurational virial from
 `frame.meta["stress"]` directly. It also checks the reconstructed height
 before and after passing each crossing frame to a fresh `Evaluate`.
 
-All 25 static, four MD and two crossing reevaluations passed the bounds
+On CPU, all 25 static, four MD and two crossing reevaluations passed the bounds
 above. The largest relative error was 3.12 × 10⁻¹². The final control for
 the short cell clears `iz` and requires the energy to miss the crossing
 pin. It gave −0.48624 instead of 4.35828 in reduced units.

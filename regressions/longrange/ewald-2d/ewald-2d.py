@@ -1,5 +1,6 @@
 """Replay the Parry pins through the local Python drivers."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -34,11 +35,11 @@ def slab(rows, units, height, speed=0.0):
     return frame
 
 
-def run(frame, alpha, cutoff, accuracy, steps=None):
+def run(frame, alpha, cutoff, accuracy, device, steps=None):
     units = frame.meta["units_style"]
-    sim = av.Evaluate(units=units) if steps is None else av.MD(units=units)
+    sim = (av.Evaluate if steps is None else av.MD)(units=units, device=device)
     sim.set_neighbor(av.NeighborList(cutoff, 0.2))
-    sim.set_evaluator(av.Ewald2D(alpha, cutoff, accuracy))
+    sim.set_evaluator(av.Ewald2D(alpha, cutoff, accuracy, device=device))
     if steps is None:
         sim.run(frame)
     else:
@@ -54,7 +55,7 @@ def run(frame, alpha, cutoff, accuracy, steps=None):
     return np.r_[frame.meta["energy"], forces.ravel(), frame.meta["stress"]]
 
 
-def check(label, values):
+def check(label, values, device, cpu=None):
     name = label.split("-")[0]
     ref = PINS[name]
     np.testing.assert_equal(values.shape, ref.shape)
@@ -69,18 +70,27 @@ def check(label, values):
     assert np.all(rel <= 1e-9), (label, rel)
     np.testing.assert_allclose(values[1:-6].reshape(-1, 3).sum(axis=0), 0, atol=1e-12)
     np.testing.assert_allclose(values[-6:-3].sum(), values[0], rtol=1e-9, atol=0)
+    record = {
+        "case": label,
+        "device": device,
+        "max_relative": float(rel.max()),
+        "values": values.tolist(),
+    }
+    if cpu is not None:
+        np.testing.assert_allclose(values[zero], cpu[zero], rtol=0, atol=1e-12)
+        parity = np.abs((values[~zero] - cpu[~zero]) / cpu[~zero])
+        assert np.all(parity <= 1e-9), (label, parity)
+        record["max_relative_to_cpu"] = float(parity.max())
     print(
-        json.dumps(
-            {"case": label, "max_relative": float(rel.max()), "values": values.tolist()}
-        ),
+        json.dumps(record),
         flush=True,
     )
 
 
-def crossing(rows, height, split):
+def crossing(rows, height, split, device):
     frame = slab(rows, "lj", height, 2000.0)
     for suffix, steps in (("", 1), ("-evaluate", None)):
-        check(f"cross-{height}{suffix}", run(frame, *split, steps=steps))
+        yield f"cross-{height}{suffix}", run(frame, *split, device, steps=steps)
         atoms = frame["atoms"]
         second = np.argmax(atoms["tag"])
         image = atoms["iz"][second]
@@ -88,13 +98,17 @@ def crossing(rows, height, split):
         assert abs(atoms["z"][second] + height * image - 93) < 1e-7
     if height == 92:
         frame["atoms"]["iz"] = np.zeros(2, dtype=np.int32)
-        wrong = run(frame, *split)
+        wrong = run(frame, *split, device)
         assert np.isfinite(wrong[0])
         assert abs(wrong[0] / PINS["cross"][0] - 1) > 1e-9
-        print(json.dumps({"case": "cleared-iz", "energy": float(wrong[0])}))
+        print(
+            json.dumps(
+                {"case": "cleared-iz", "device": device, "energy": float(wrong[0])}
+            )
+        )
 
 
-def main():
+def replay(device):
     seen = set()
     with (HERE / "input.txt").open() as deck:
         for line in deck:
@@ -104,19 +118,35 @@ def main():
                 [next(deck).split() for _ in range(int(count))], dtype=float
             )
             frame = slab(rows, units, float(height))
-            check(label, run(frame, *split))
+            yield label, run(frame, *split, device)
             seen.add(label)
             if label == "far-base":
                 for steps, name in enumerate(("far", "md1")):
-                    check(name, run(slab(rows, units, 92), *split, steps=steps))
+                    yield name, run(slab(rows, units, 92), *split, device, steps=steps)
                 for length in (92, 120):
-                    crossing(rows, length, split)
+                    yield from crossing(rows, length, split, device)
 
     assert seen == {
         f"{name}-{variant}"
         for name in PINS.keys() - {"cross", "md1"}
         for variant in ("base", "vacuum", "translate", "image", "tail")
     }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--device", choices=("cpu", "cuda", "both"), default="cpu")
+    device = parser.parse_args().device
+    if device == "both":
+        for (label, cpu), (other, gpu) in zip(
+            replay("cpu"), replay("cuda"), strict=True
+        ):
+            assert label == other
+            check(label, cpu, "cpu")
+            check(label, gpu, "cuda", cpu)
+    else:
+        for label, values in replay(device):
+            check(label, values, device)
 
 
 if __name__ == "__main__":
