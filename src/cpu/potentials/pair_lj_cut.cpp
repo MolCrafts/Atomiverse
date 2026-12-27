@@ -188,6 +188,18 @@ void PairLJCut::build(const BuildContext& ctx) {
         }
         table_->build(max_type + 1, energy_shift_);
         n_types_ = table_->n_types();
+        // An explicit cross coefficient can activate a type with no diagonal.
+        // Only the LJ-only SIMD walk uses this mask. The r^-4 walk has its
+        // own cutoffs.
+        active_lj_types_.resize(n_types_);
+        auto first = table_->pairs().begin();
+        for (auto& active : active_lj_types_) {
+            active =
+                std::any_of(first, first + n_types_, [](const LJPairCoeff& c) {
+                    return c.cut_ljsq > 0;
+                });
+            first += n_types_;
+        }
     }
     types_source_ = nullptr;
     if (!table_) {
@@ -301,6 +313,7 @@ struct LJCutSimdKernel : LJCutKernel {
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;
     const StorageReal* pz = nullptr;
+    const std::uint8_t* active_lj_types = nullptr;
     bool gather = false; ///< per-pair coefficients / weights: gathered loop
 
     const std::array<int, 2>* short_pairs = nullptr;
@@ -462,6 +475,10 @@ struct LJCutSimdKernel : LJCutKernel {
 
         for (int ii = ii_begin; ii < ii_end; ++ii) {
             const int i = L.ilist[ii];
+            if constexpr (Gather) {
+                if (multi && !active_lj_types[type[i]])
+                    continue;
+            }
             const Row ri = Gather ? row(i) : Row{};
             const int jnum = L.numneigh[i];
             const int entry0 = L.firstneigh[i];
@@ -746,6 +763,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         sums = loop_.run(walk, rows, base);
     } else {
         LJCutSimdKernel simd{base};
+        simd.active_lj_types = active_lj_types_.data();
         simd.px = f.span(kAtom_x);
         simd.py = f.span(kAtom_y);
         simd.pz = f.span(kAtom_z);
@@ -847,6 +865,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
 void PairLJCut::destroy(const DestroyContext& ctx) {
     (void)ctx;
     special_ = {};
+    active_lj_types_.clear();
     short_pairs_.clear();
     offsets_.clear();
     full_rows_.clear();
@@ -856,7 +875,7 @@ void PairLJCut::destroy(const DestroyContext& ctx) {
 }
 
 std::size_t PairLJCut::memory_bytes() const {
-    return special_.memory_bytes()
+    return special_.memory_bytes() + active_lj_types_.size()
            + short_pairs_.size() * sizeof(short_pairs_[0])
            + offsets_.size() * sizeof(offsets_[0])
            + full_rows_.size() * sizeof(int);

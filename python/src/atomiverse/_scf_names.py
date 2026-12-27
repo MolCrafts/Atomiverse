@@ -7,6 +7,8 @@ from atomiverse._binding import _cpp
 
 ADC = _cpp.ADC
 backend_info = _cpp.hf_backend_info
+CC2 = _cpp.CC2
+CC2Result = _cpp.CC2Result
 CASCI = _cpp.CASCI
 CASCIResult = _cpp.CASCIResult
 CCSD = _cpp.CCSD

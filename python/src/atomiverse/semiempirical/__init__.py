@@ -8,6 +8,10 @@ differential overlap* — and AM1, *Austin Model 1*, is one parameterization of
 it. The result costs far less than a Gaussian-basis Hartree-Fock solve and far
 more than a classical force field, and it is only as good as its fit.
 
+For closed-shell H/C/N/O molecules, pass ``IPEA()`` to
+``Hessian.set_evaluator``. The driver enables analytic forces internally
+and returns the Cartesian Hessian in eV/Å² and projected modes in cm⁻¹.
+
 ``AM1`` publishes energy [eV], Mulliken charges [e] and nuclear forces
 [eV/Å], so it serves both single points and dynamics: hand it to
 ``atomiverse.driver.single_point`` for one solve, call ``forces(frame)`` for
