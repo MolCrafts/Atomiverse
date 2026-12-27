@@ -201,8 +201,11 @@ TEST(Multigrid, MultigridDensityCenterGradientRetainsWrappedDensityTails) {
         basis[0][0].l[0] = angular;
         for (int levels : {1, 2}) {
             const auto mg = make_multigrid(cell, 100, levels, 5);
-            const auto products =
-                build_products(mg, basis, cell, 20, 1e-12, false);
+            auto products = build_products(mg, basis, cell, 20, 1e-12, false);
+            // Isolate the home pair to test its periodic sum without cross-image terms.
+            for (auto& level : products.by_level)
+                for (auto& product : level)
+                    product.periodic = true;
             const auto& grid = mg.levels[0];
             std::vector<double> potential(grid.npts());
             for (long i = 0; i < grid.npts(); ++i) {
