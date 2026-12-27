@@ -69,7 +69,8 @@ diff regressions/md/langevin/lammps-20250722.jsonl "$scratch/pins.jsonl"
 ```
 
 With Atomiverse and matching molpy installed, run the archived comparison
-and then the live benchmark (the latter also imports LAMMPS).
+and then the live benchmark (the latter also imports LAMMPS). Pass
+`--device cuda` to `replay.py` to run the same checks on a GPU.
 
 ```bash
 export OMP_NUM_THREADS=1

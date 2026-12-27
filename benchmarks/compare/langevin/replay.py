@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +51,7 @@ def system(
     damp=1,
     seed=1327,
     *,
+    device="cpu",
     pair=False,
     types=1,
     units="lj",
@@ -70,7 +72,7 @@ def system(
         atoms.insert(axis, pos.copy())
         atoms.insert("v" + axis, vel.copy())
     frame["atoms"] = atoms
-    md = av.MD(device="cpu", units=units)
+    md = av.MD(device=device, units=units)
     md.set_integrator(av.VelocityVerlet(dt))
     if pair:
         md.set_neighbor(av.NeighborList(2.5, 0.3))
@@ -124,7 +126,8 @@ def reject(f, reference, tol):
     raise AssertionError("force control passed")
 
 
-def trajectories(pins):
+def trajectories(pins, device="cpu"):
+    liquid = partial(system, device=device, pair=True, types=[1, 2, 1])
     initial = pins[0]
     x, v = (np.reshape(initial[k], (3, 3)) for k in "xv")
     args = (x, v, np.array([1.0, 2.0, 1.0]), 9.0)
@@ -143,27 +146,24 @@ def trajectories(pins):
             pin["mvv2e"],
         ) != (20250722, drag, step, DT, 1, 1, 1):
             raise ValueError("unexpected Verlet pin")
-        result = advance(
-            *system(*args, 0 if drag else None, pair=True, types=[1, 2, 1]), step
-        )
+        result = advance(*liquid(*args, 0 if drag else None), step)
         worst = max(worst, compare(result, pin, 1e-8))
         if step == 0:
             setup.append(result["f"])
-    reference = np.subtract(pins[5]["f"], initial["f"])
+    reference = np.subtract(pins[len(STEPS)]["f"], initial["f"])
     worst = max(worst, compare(dict(f=setup[1] - setup[0]), dict(f=reference), 1e-8))
     reject(
-        advance(*system(*args, 0, damp=1.1, pair=True, types=[1, 2, 1]), 0)["f"]
-        - setup[0],
+        advance(*liquid(*args, 0, damp=1.1), 0)["f"] - setup[0],
         reference,
         1e-8,
     )
-    continued = system(*args, 1, pair=True, types=[1, 2, 1], thermostat_dt=2 * DT)
+    continued = liquid(*args, 1, thermostat_dt=2 * DT)
     prefix = 0
     boundary = 0.0
     for chunk in (0, 3, 4, 5):
         prefix += chunk
         state = advance(*continued, chunk)
-        fresh = advance(*system(*args, 1, pair=True, types=[1, 2, 1]), prefix)
+        fresh = advance(*liquid(*args, 1), prefix)
         boundary = max(boundary, compare(state, fresh, 1e-9))
         if prefix == 7:
             state["f"][0] += 1
@@ -180,7 +180,7 @@ def trajectories(pins):
     )
 
 
-def noise(pin):
+def noise(pin, device="cpu"):
     if (
         pin["version"] != 20250722
         or pin["seeds"] != list(range(12345, 12353))
@@ -197,6 +197,7 @@ def noise(pin):
                 np.ones(len(x)),
                 16.0,
                 1.0,
+                device=device,
                 seed=seed,
                 thermostat_dt=2 * DT,
             )
@@ -219,7 +220,7 @@ def noise(pin):
     print(json.dumps(dict(cpu=cpu, lammps=pin)))
 
 
-def diffusion():
+def diffusion(device="cpu"):
     kb = 1.380649e-23 * 6.02214076e23 / 4184
     mvv2e = 1.0e7 / 4184
     temperature = 0.02 * mvv2e / (kb * 10)
@@ -235,6 +236,7 @@ def diffusion():
             temperature,
             10,
             seed,
+            device=device,
             units="real",
             dt=0.5,
         )
@@ -264,9 +266,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "--samples", type=Path, help="print the noise pin from raw LAMMPS samples"
     )
-    samples = parser.parse_args().samples
-    if samples:
-        with np.load(samples) as archive:
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    args = parser.parse_args()
+    if args.samples:
+        with np.load(args.samples) as archive:
             seeds = range(12345, 12353)
             np.testing.assert_array_equal(archive["seeds"], list(seeds))
             np.testing.assert_array_equal(archive["steps"], NOISE)
@@ -281,6 +284,6 @@ if __name__ == "__main__":
             )
     else:
         *pins, pin = map(json.loads, PINS.read_text().splitlines())
-        trajectories(pins)
-        noise(pin)
-        diffusion()
+        trajectories(pins, args.device)
+        noise(pin, args.device)
+        diffusion(args.device)
