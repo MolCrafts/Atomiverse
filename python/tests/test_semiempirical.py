@@ -807,6 +807,41 @@ class TestAM1BCCCharges:
             av.AM1BCCCharges(method=av.AM1(charge=-1)).assign(molecule)
 
 
+def test_gfn2_single_point_converges_on_water():
+    xyz = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]])
+    method = av.GFN2()
+    method.scc_tol = 1e-8
+    frame = _make_water_frame(xyz, _BOX_FORCE)
+    av.single_point(frame, method)
+    energy = frame.meta["energy"]
+    assert np.isfinite(energy) and abs(energy) > 1
+    assert 0 < method.last_scc_iterations <= method.max_scc
+    assert 0 <= method.last_scc_residual < method.scc_tol
+    assert len(method.last_mulliken_dq) == 3
+
+
+def test_gfn2_single_point_forces_on_stretched_water():
+    xyz = np.array([[0.0, 0.0, 0.0], [1.10, 0.0, 0.0], [-0.24, 0.93, 0.0]])
+    method = av.GFN2()
+    method.with_forces = True
+    frame = _make_water_frame(xyz, _BOX_FORCE)
+    av.single_point(frame, method)
+    force = np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
+    np.testing.assert_allclose(force.sum(axis=0), 0.0, atol=1e-10, rtol=0)
+    assert abs(force[0, 0]) + abs(force[1, 1]) > 1e-3
+
+    h = 1e-4  # Å
+    for atom, axis in ((0, 0), (1, 1)):
+        step = np.zeros_like(xyz)
+        step[atom, axis] = h
+        minus = _make_water_frame(xyz - step, _BOX_FORCE)
+        plus = _make_water_frame(xyz + step, _BOX_FORCE)
+        av.single_point(minus, av.GFN2())
+        av.single_point(plus, av.GFN2())
+        fd = (minus.meta["energy"] - plus.meta["energy"]) / (2 * h)
+        assert abs(force[atom, axis] - fd) <= 1e-4  # eV/Å
+
+
 def test_gfn2_single_point_publishes_in_frame_order():
     xyz = np.array([[0.0, 0.0, 0.0], [1.10, 0.0, 0.0], [-0.24, 0.93, 0.0]])
     method = av.GFN2(charge=0)
