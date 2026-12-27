@@ -1,7 +1,7 @@
 # longrange/pppm
 
 These are archived cases. The former regression runner has been removed.
-Only the single-rank client below is a standalone program.
+The single-rank C++ and Python clients run outside the test suite.
 
 ## Single-rank ik PPPM
 
@@ -48,7 +48,7 @@ for line in open("regressions/longrange/pppm/lammps-20250722.jsonl"):
         print(mode, c["name"], c["order"], c["accuracy"], c["cutoff"],
               c["alpha"], *c["mesh"], *c["cell"], len(c["atoms"]), *sum(c["atoms"], []))
 PY
-OMP_NUM_THREADS=1 ATV_LOG_LEVEL=off ./cpu_pppm < cases.in
+OMP_NUM_THREADS=1 ./cpu_pppm < cases.in
 ```
 
 Cell entries are row-major with lattice vectors in columns. Atoms are
@@ -79,6 +79,61 @@ to LAMMPS within 1e-8 relative, and energy, force components and virial
 components between FP64 backends within 1e-9 relative. For zero references
 use 1e-12 absolute. The LAMMPS influence prefactor is 12.5663706 and
 Atomiverse uses full precision 4π.
+
+### Public Python replay
+
+Use the FP64 CPU build above with Python enabled, matching molpy and
+the single-rank LAMMPS 20250722 Python module. With the compiled C++
+client at `./cpu_pppm`, run from the repository root
+
+```sh
+export OMP_NUM_THREADS=1
+export PYTHONPATH=".:${PYTHONPATH:-}"
+python -m regressions.longrange.pppm.replay ./cpu_pppm
+python benchmarks/compare/pppm-lammps/compare.py
+```
+
+Lines beginning with `{` are JSON records. The replay checks each stored
+input against `tools/lammps_oracle/pin_pppm.py` and calls its `pin` function
+again for each live snapshot. It calls `KSpacePPPM.from_accuracy` in LJ
+units and checks the eight significant digits of the printed G vector.
+It retains full precision for both halves of the interaction. Explicit
+requests go through the constructor with their original counts. The C++
+MD companion reports the actual mesh after setup and each continuation.
+
+The Python checks use the componentwise bounds above for Evaluate and
+MD against LAMMPS and for live versus fresh Atomiverse results, including
+all six Atomiverse virials. Only coordinate checks identify periodic images.
+To repeat the negative control below on Python, use the modified extension
+with the unchanged companion. The first affected odd-order case stops
+the replay. To isolate the order-5 tie, run the following and require an
+assertion on `pe` with the modified extension and success with the original.
+
+```sh
+python - <<'PY'
+import json
+from atomiverse import Evaluate, KSpacePPPM
+from regressions.longrange.pppm.replay import compare, frame_for, install, snapshot
+with open("regressions/longrange/pppm/lammps-20250722.jsonl") as stream:
+    r = next(c for c in map(json.loads, stream) if c["name"] == "p5-1-0-odd")
+frame = frame_for(r)
+driver = Evaluate(device="cpu", units="lj")
+install(driver, KSpacePPPM(r["alpha"], mesh=r["mesh"], order=5), r["cutoff"])
+driver.run(frame)
+compare(r["name"], snapshot(frame), r, external=True)
+PY
+```
+
+The timing client uses the equilibrated liquid from the Berendsen benchmark
+with 50,000 particles at density 0.8442. It assigns equal populations of
+±1 charges and alternates five trials per engine. It separates setup and
+run(0) from 20 timed NVE steps after three warmup steps. Both engines use
+order 5, a 64 × 64 × 54 mesh, α = 0.8, cutoff 3.4, skin 0.3 and dt = 0.001.
+Both final cells are checked for each trial. Trajectory energies are
+diagnostics. LAMMPS applies `fix deform` at the end of a step, while
+Atomiverse remaps during initial integration. The client also records
+LAMMPS run(0) energy after the last remap. Use the replay above for
+comparisons at identical Cartesian coordinates.
 
 ### Replay findings
 

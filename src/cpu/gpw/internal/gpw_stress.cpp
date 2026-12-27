@@ -90,14 +90,6 @@ std::vector<GpwAtom> scale_axis(const std::vector<GpwAtom>& atoms, int ax,
     return out;
 }
 
-std::vector<GridBasisFunction> global_basis(const std::vector<GpwAtom>& atoms) {
-    std::vector<GridBasisFunction> b;
-    for (const auto& a : atoms)
-        for (const auto& bf : a.basis)
-            b.push_back(bf);
-    return b;
-}
-
 double core_self_energy(const GpwAtom& a) {
     return a.z_val * a.z_val / (2.0 * a.rloc * std::sqrt(M_PI));
 }

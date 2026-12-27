@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -47,13 +48,12 @@ double dot(const Vec3& a, const Vec3& b) {
     return a.x * b.x + a.y * b.y + a.z * b.z;
 }
 
-Vec3 normalized(const Vec3& v) {
+bool normalize(Vec3& v) {
     const double n = std::sqrt(dot(v, v));
-    if (!(n > 0.0))
-        throw std::runtime_error(
-            "FixSettle: degenerate water geometry — the three sites are "
-            "collinear or coincident, so the body frame is undefined");
-    return {v.x / n, v.y / n, v.z / n};
+    if (!(n > 0.0) || !std::isfinite(n))
+        return false;
+    v = {v.x / n, v.y / n, v.z / n};
+    return true;
 }
 
 /// `sqrt` of a quantity that is non-negative in exact arithmetic; rounding can
@@ -64,15 +64,17 @@ double safe_sqrt(double v) { return std::sqrt(v > 0.0 ? v : 0.0); }
 
 FixSettle::FixSettle(double dt, double d_oh, double d_hh)
     : dt_(dt), d_oh_(d_oh), d_hh_(d_hh) {
-    if (!(dt > 0.0))
-        throw std::invalid_argument("FixSettle: dt must be > 0");
-    if (!(d_oh > 0.0) || !(d_hh > 0.0))
-        throw std::invalid_argument("FixSettle: distances must be > 0");
+    set_timestep(dt);
+    if (!std::isfinite(d_oh) || !std::isfinite(d_hh) || d_oh <= 0 || d_hh <= 0)
+        throw std::invalid_argument(
+            "FixSettle: distances must be finite and positive");
     if (d_hh >= 2.0 * d_oh)
         throw std::invalid_argument("FixSettle: triangle inequality violated");
 }
 
 void FixSettle::add_water(TagInt tag_O, TagInt tag_H1, TagInt tag_H2) {
+    if (!ref_.empty())
+        throw std::logic_error("FixSettle: register waters before build");
     if (tag_O == tag_H1 || tag_O == tag_H2 || tag_H1 == tag_H2)
         throw std::invalid_argument("FixSettle: water tags must be distinct");
     waters_.push_back({tag_O, tag_H1, tag_H2, -1, -1, -1});
@@ -171,46 +173,36 @@ void FixSettle::build(const BuildContext& ctx) {
     const auto mass = ctx.frame.span(kAtom_mass);
     for (const auto& w : waters_) {
         const double ma = mass[w.ih1], mb = mass[w.ih2];
-        if (!(ma > 0.0) || !(mass[w.io] > 0.0))
-            throw std::runtime_error("FixSettle: water masses must be > 0");
+        if (!std::isfinite(ma) || !std::isfinite(mb)
+            || !std::isfinite(mass[w.io]) || ma <= 0 || mb <= 0
+            || mass[w.io] <= 0)
+            throw std::runtime_error(
+                "FixSettle: water masses must be finite and positive");
         if (std::fabs(ma - mb) > 1e-12 * std::max(ma, mb))
             throw std::runtime_error(
                 "FixSettle: the two hydrogens of a water must have equal mass "
                 "— SETTLE's closed form assumes an isosceles triangle. Use "
                 "FixRattle for an asymmetric rigid triple.");
     }
-    ref_.assign(waters_.size() * 9, 0.0);
+    ref_.assign(waters_.size() * 6, 0.0);
 }
 
 void FixSettle::snapshot_(const Frame& f) {
-    // Only the registered waters, and only their own nine coordinates: the
-    // reference is a per-molecule quantity, so an N-sized shadow of the whole
-    // frame would be O(N) of pure waste every step.
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
-    if (ref_.size() != waters_.size() * 9)
-        ref_.assign(waters_.size() * 9, 0.0);
+#pragma omp parallel for schedule(static)
     for (std::size_t k = 0; k < waters_.size(); ++k) {
         const Water& w = waters_[k];
-        double* r = ref_.data() + 9 * k;
-        // Unwrap about the oxygen: the integrator wraps coordinates into the
-        // box, so a molecule straddling a face has its hydrogens an image away.
-        double h1x = x[w.ih1] - x[w.io], h1y = y[w.ih1] - y[w.io],
-               h1z = z[w.ih1] - z[w.io];
-        double h2x = x[w.ih2] - x[w.io], h2y = y[w.ih2] - y[w.io],
-               h2z = z[w.ih2] - z[w.io];
-        f.box.min_image(h1x, h1y, h1z);
-        f.box.min_image(h2x, h2y, h2z);
-        r[0] = x[w.io];
-        r[1] = y[w.io];
-        r[2] = z[w.io];
-        r[3] = r[0] + h1x;
-        r[4] = r[1] + h1y;
-        r[5] = r[2] + h1z;
-        r[6] = r[0] + h2x;
-        r[7] = r[1] + h2y;
-        r[8] = r[2] + h2z;
+        double* r = ref_.data() + 6 * k;
+        // Keep the two minimum-image bonds in oxygen-relative coordinates.
+        for (int h : {w.ih1, w.ih2}) {
+            r[0] = x[h] - x[w.io];
+            r[1] = y[h] - y[w.io];
+            r[2] = z[h] - z[w.io];
+            f.box.min_image(r[0], r[1], r[2]);
+            r += 3;
+        }
     }
 }
 
@@ -225,12 +217,17 @@ void FixSettle::settle_positions_(Frame& f) const {
     auto z = f.span(kAtom_z);
     const auto mass = f.span(kAtom_mass);
 
+    auto vx = f.span(kAtom_vx);
+    auto vy = f.span(kAtom_vy);
+    auto vz = f.span(kAtom_vz);
+    const double inv_dt = 1.0 / dt_;
+
     // Waters are disjoint (checked at build), so each is solved by one
     // thread; failures are flagged and thrown after the region.
     const std::ptrdiff_t n_waters = static_cast<std::ptrdiff_t>(waters_.size());
-    int out_of_plane = 0, degenerate = 0;
+    int no_rotation = 0, degenerate = 0;
 #pragma omp parallel for schedule(static)                                      \
-    reduction(max : out_of_plane, degenerate)
+    reduction(max : no_rotation, degenerate)
     for (std::ptrdiff_t k = 0; k < n_waters; ++k) {
         const Water& w = waters_[static_cast<std::size_t>(k)];
         const int o = w.io, a = w.ih1, b = w.ih2;
@@ -239,33 +236,29 @@ void FixSettle::settle_positions_(Frame& f) const {
         const double ra = 2.0 * m_h * height / m_total;
         const double rb = height - ra;
 
-        // Unconstrained triangle, unwrapped about the oxygen for the same
-        // reason the reference is.
-        const Vec3 o1{x[o], y[o], z[o]};
-        double b1x = x[a] - o1.x, b1y = y[a] - o1.y, b1z = z[a] - o1.z;
-        double c1x = x[b] - o1.x, c1y = y[b] - o1.y, c1z = z[b] - o1.z;
-        f.box.min_image(b1x, b1y, b1z);
-        f.box.min_image(c1x, c1y, c1z);
+        // Centre the prediction relative to oxygen. Forming a lab-frame
+        // centre first loses the small displacement used for the impulse.
+        Vec3 b1{x[a] - x[o], y[a] - y[o], z[a] - z[o]};
+        Vec3 c1{x[b] - x[o], y[b] - y[o], z[b] - z[o]};
+        f.box.min_image(b1.x, b1.y, b1.z);
+        f.box.min_image(c1.x, c1.y, c1.z);
+        const double scale = -m_h / m_total;
+        const Vec3 a1{scale * (b1.x + c1.x), scale * (b1.y + c1.y),
+                      scale * (b1.z + c1.z)};
+        b1 = {b1.x + a1.x, b1.y + a1.y, b1.z + a1.z};
+        c1 = {c1.x + a1.x, c1.y + a1.y, c1.z + a1.z};
 
-        // Centre of mass of the unconstrained configuration — SETTLE keeps it
-        // exactly where the unconstrained update put it.
-        const Vec3 com{o1.x + m_h * (b1x + c1x) / m_total,
-                       o1.y + m_h * (b1y + c1y) / m_total,
-                       o1.z + m_h * (b1z + c1z) / m_total};
-        const Vec3 a1{o1.x - com.x, o1.y - com.y, o1.z - com.z};
-        const Vec3 b1{o1.x + b1x - com.x, o1.y + b1y - com.y,
-                      o1.z + b1z - com.z};
-        const Vec3 c1{o1.x + c1x - com.x, o1.y + c1y - com.y,
-                      o1.z + c1z - com.z};
-
-        // Reference bond vectors (constraint-satisfying, pre-move).
-        const double* r = ref_.data() + 9 * k;
-        const Vec3 b0{r[3] - r[0], r[4] - r[1], r[5] - r[2]};
-        const Vec3 c0{r[6] - r[0], r[7] - r[1], r[8] - r[2]};
+        const double* r = ref_.data() + 6 * k;
+        const Vec3 b0{r[0], r[1], r[2]};
+        const Vec3 c0{r[3], r[4], r[5]};
 
         // Body frame: z′ normal to the REFERENCE triangle, x′ ⊥ (oxygen, z′).
-        const Vec3 ez = normalized(cross(b0, c0));
-        const Vec3 ex = normalized(cross(a1, ez));
+        Vec3 ez = cross(b0, c0);
+        Vec3 ex = cross(a1, ez);
+        if (!normalize(ez) || !normalize(ex)) {
+            degenerate = 1;
+            continue;
+        }
         const Vec3 ey = cross(ez, ex);
 
         // Project. By construction a1·x′ = 0 and the reference bonds have no
@@ -280,11 +273,15 @@ void FixSettle::settle_positions_(Frame& f) const {
         const double sinphi = za1d / ra;
         const double cosphi = safe_sqrt(1.0 - sinphi * sinphi);
         if (!(cosphi > 0.0)) {
-            out_of_plane = 1;
+            no_rotation = 1;
             continue;
         }
         const double sinpsi = (zb1d - zc1d) / (2.0 * rc * cosphi);
-        const double cospsi = safe_sqrt(1.0 - sinpsi * sinpsi);
+        if (!(std::fabs(sinpsi) <= 1.0)) {
+            no_rotation = 1;
+            continue;
+        }
+        const double cospsi = std::sqrt(1.0 - sinpsi * sinpsi);
 
         const double ya2d = ra * cosphi;
         const double xb2d = -rc * cospsi;
@@ -304,8 +301,13 @@ void FixSettle::settle_positions_(Frame& f) const {
             degenerate = 1;
             continue;
         }
+        const double discriminant = al2be2 - gamma * gamma;
+        if (!(discriminant >= 0.0)) {
+            no_rotation = 1;
+            continue;
+        }
         const double sinthe =
-            (alpha * gamma - beta * safe_sqrt(al2be2 - gamma * gamma)) / al2be2;
+            (alpha * gamma - beta * std::sqrt(discriminant)) / al2be2;
         const double costhe = safe_sqrt(1.0 - sinthe * sinthe);
 
         // Constrained positions in the body frame — eq. A12.
@@ -319,36 +321,42 @@ void FixSettle::settle_positions_(Frame& f) const {
         const double yc3d = -xb2d * sinthe + yc2d * costhe;
         const double zc3d = zc1d;
 
-        auto place = [&](double xd, double yd, double zd, int row) {
-            x[row] = static_cast<StorageReal>(com.x + ex.x * xd + ey.x * yd
-                                              + ez.x * zd);
-            y[row] = static_cast<StorageReal>(com.y + ex.y * xd + ey.y * yd
-                                              + ez.y * zd);
-            z[row] = static_cast<StorageReal>(com.z + ex.z * xd + ey.z * yd
-                                              + ez.z * zd);
+        // Work in the same unwrapped COM frame as the prediction. Adding
+        // just the displacement preserves each atom's periodic image and
+        // transfers the constraint impulse to its half-step velocity.
+        auto place = [&](double xd, double yd, double zd, Vec3 predicted,
+                         int row) {
+            const double dx = ex.x * xd + ey.x * yd + ez.x * zd - predicted.x;
+            const double dy = ex.y * xd + ey.y * yd + ez.y * zd - predicted.y;
+            const double dz = ex.z * xd + ey.z * yd + ez.z * zd - predicted.z;
+            x[row] += static_cast<StorageReal>(dx);
+            y[row] += static_cast<StorageReal>(dy);
+            z[row] += static_cast<StorageReal>(dz);
+            // Constraint impulses lie in the reference plane. Discard
+            // cancellation noise along its normal before dividing by dt,
+            // since that component would survive the velocity projection.
+            const double out = dot(ez, {dx, dy, dz});
+            vx[row] += static_cast<StorageReal>((dx - out * ez.x) * inv_dt);
+            vy[row] += static_cast<StorageReal>((dy - out * ez.y) * inv_dt);
+            vz[row] += static_cast<StorageReal>((dz - out * ez.z) * inv_dt);
         };
-        place(xa3d, ya3d, za3d, o);
-        place(xb3d, yb3d, zb3d, a);
-        place(xc3d, yc3d, zc3d, b);
+        place(xa3d, ya3d, za3d, a1, o);
+        place(xb3d, yb3d, zb3d, b1, a);
+        place(xc3d, yc3d, zc3d, c1, b);
     }
-    if (out_of_plane)
+    if (no_rotation)
         throw std::runtime_error(
-            "FixSettle: the unconstrained oxygen left the plane by more "
-            "than the molecule's own size — the timestep is far too large "
-            "for this constraint");
+            "FixSettle: no rigid rotation satisfies the predicted motion. "
+            "Reduce the timestep");
     if (degenerate)
         throw std::runtime_error(
-            "FixSettle: degenerate reference triangle (α² + β² = 0)");
+            "FixSettle: degenerate water geometry. Check the initial triangle");
 }
 
 void FixSettle::settle_velocities_(Frame& f) const {
-    // SETTLE velocity stage (Miyamoto & Kollman 1992, §II.B): the three
-    // bond-direction impulses τ that zero every bond's relative velocity
-    // solve one 3×3 linear system per water, exactly — no iteration. With
-    // e_c the unit bond of constraint c = (p_c, q_c) and v_c its relative
-    // velocity along e_c, A τ = −v with
-    //   A_cd = e_c·e_d [(δ(p_c,p_d) − δ(p_c,q_d))/m_{p_c}
-    //                  − (δ(q_c,p_d) − δ(q_c,q_d))/m_{q_c}].
+    // Solve the SETTLE velocity projection in the rigid tangent space.
+    // Subtracting constraint impulses from an almost pure stretch loses
+    // the direction of the small remaining rotation.
     auto vx = f.span(kAtom_vx);
     auto vy = f.span(kAtom_vy);
     auto vz = f.span(kAtom_vz);
@@ -357,6 +365,11 @@ void FixSettle::settle_velocities_(Frame& f) const {
     const auto z = f.span(kAtom_z);
     const auto mass = f.span(kAtom_mass);
     const std::ptrdiff_t n_waters = static_cast<std::ptrdiff_t>(waters_.size());
+    // The position stage subtracts two body-frame coordinates of order
+    // d_oh and divides by dt. Allow for rounding in the two rotations
+    // and the difference of the resulting site displacements.
+    const double resolution =
+        16 * std::numeric_limits<double>::epsilon() * d_oh_ / dt_;
     int singular = 0;
     double worst = 0.0; // largest |e·Δv| / |Δv| left after the solve
 #pragma omp parallel for schedule(static) reduction(max : singular, worst)
@@ -366,81 +379,111 @@ void FixSettle::settle_velocities_(Frame& f) const {
         // Constraints as (plus, minus) local indices into atom[]: O–H1,
         // O–H2, H1–H2.
         const int pc[3] = {0, 0, 1}, qc[3] = {1, 2, 2};
-        double inv_m[3];
-        for (int a = 0; a < 3; ++a)
-            inv_m[a] = 1.0 / mass[atom[a]];
-        double e[3][3], v[3];
+        Vec3 r[3], v[3];
+        double inertia = 0.0;
+        Vec3 angular{};
+        double length_product = 1.0, mass_product = 1.0;
         for (int c = 0; c < 3; ++c) {
             const int i = atom[pc[c]], j = atom[qc[c]];
-            double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
-            f.box.min_image(dx, dy, dz);
-            const double inv_r = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
-            e[c][0] = dx * inv_r;
-            e[c][1] = dy * inv_r;
-            e[c][2] = dz * inv_r;
-            v[c] = e[c][0] * (vx[i] - vx[j]) + e[c][1] * (vy[i] - vy[j])
-                   + e[c][2] * (vz[i] - vz[j]);
+            r[c] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
+            f.box.min_image(r[c].x, r[c].y, r[c].z);
+            v[c] = {vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]};
+            // Pair sums give M times the inertia and angular momentum
+            // about the centre of mass without subtracting lab-frame means.
+            const double weight = mass[i] * mass[j];
+            const Vec3 l = cross(r[c], v[c]);
+            angular.x += weight * l.x;
+            angular.y += weight * l.y;
+            angular.z += weight * l.z;
+            const double rr = dot(r[c], r[c]);
+            inertia += weight * rr;
+            length_product *= rr;
+            mass_product *= mass[i] + mass[j];
         }
-        double A[3][3];
-        for (int c = 0; c < 3; ++c)
-            for (int d = 0; d < 3; ++d) {
-                const double ee =
-                    e[c][0] * e[d][0] + e[c][1] * e[d][1] + e[c][2] * e[d][2];
-                const double sp =
-                    ((pc[c] == pc[d]) - (pc[c] == qc[d])) * inv_m[pc[c]];
-                const double sq =
-                    ((qc[c] == pc[d]) - (qc[c] == qc[d])) * inv_m[qc[c]];
-                A[c][d] = ee * (sp - sq);
-            }
-        // Cramer on the symmetric positive-definite 3×3.
-        const double c00 = A[1][1] * A[2][2] - A[1][2] * A[2][1];
-        const double c01 = A[1][2] * A[2][0] - A[1][0] * A[2][2];
-        const double c02 = A[1][0] * A[2][1] - A[1][1] * A[2][0];
-        const double det = A[0][0] * c00 + A[0][1] * c01 + A[0][2] * c02;
-        if (!(std::fabs(det) > 1e-14 * A[0][0] * A[1][1] * A[2][2])) {
+        const double total = mass[w.io] + mass[w.ih1] + mass[w.ih2];
+        Vec3 normal = cross(r[0], r[1]);
+        // det(J M^-1 J^T) divided by the product of its diagonal
+        // entries, factored to avoid cancellation near collinearity.
+        if (!(total * inertia * dot(normal, normal)
+              > 1e-14 * mass_product * length_product)
+            || !normalize(normal)) {
             singular = 1;
             continue;
         }
-        const double inv_det = 1.0 / det;
-        const double b0 = -v[0], b1 = -v[1], b2 = -v[2];
-        const double tau[3] = {
-            (b0 * c00 + b1 * (A[0][2] * A[2][1] - A[0][1] * A[2][2])
-             + b2 * (A[0][1] * A[1][2] - A[0][2] * A[1][1]))
-                * inv_det,
-            (b0 * c01 + b1 * (A[0][0] * A[2][2] - A[0][2] * A[2][0])
-             + b2 * (A[0][2] * A[1][0] - A[0][0] * A[1][2]))
-                * inv_det,
-            (b0 * c02 + b1 * (A[0][1] * A[2][0] - A[0][0] * A[2][1])
-             + b2 * (A[0][0] * A[1][1] - A[0][1] * A[1][0]))
-                * inv_det};
-        double dv[3][3] = {};
-        for (int c = 0; c < 3; ++c)
-            for (int d = 0; d < 3; ++d) {
-                dv[pc[c]][d] += tau[c] * e[c][d] * inv_m[pc[c]];
-                dv[qc[c]][d] -= tau[c] * e[c][d] * inv_m[qc[c]];
-            }
-        double vnew[3][3];
-        for (int a = 0; a < 3; ++a) {
-            const int r = atom[a];
-            vx[r] += static_cast<StorageReal>(dv[a][0]);
-            vy[r] += static_cast<StorageReal>(dv[a][1]);
-            vz[r] += static_cast<StorageReal>(dv[a][2]);
-            vnew[a][0] = vx[r];
-            vnew[a][1] = vy[r];
-            vnew[a][2] = vz[r];
-        }
-        // The solve is exact up to round-off; a residual well above it means
-        // a corrupted (NaN / degenerate) molecule, never an approximation.
+        // Bond impulses lie in the plane. Keep the normal velocity of
+        // each site and only the common rigid rotation in the plane.
+        const double omega = dot(normal, angular) / inertia;
+        Vec3 tangent[3];
+        // Project H1–H2 directly too. For rotation about that axis the
+        // two O–H projections coincide, so subtracting them would measure
+        // roundoff against an almost zero relative speed.
         for (int c = 0; c < 3; ++c) {
-            double rel[3], norm2 = 0.0;
-            for (int d = 0; d < 3; ++d) {
-                rel[d] = vnew[pc[c]][d] - vnew[qc[c]][d];
-                norm2 += rel[d] * rel[d];
+            const Vec3 t = cross(normal, r[c]);
+            const double vn = dot(normal, v[c]);
+            tangent[c] = {omega * t.x + vn * normal.x,
+                          omega * t.y + vn * normal.y,
+                          omega * t.z + vn * normal.z};
+        }
+        // Reconstruct coincident velocities together. Otherwise adding
+        // translation rounds each component of a vanishing difference
+        // independently, destroying its direction in the stored columns.
+        for (auto& t : tangent)
+            if (dot(t, t) <= resolution * resolution)
+                t = {};
+        if (dot(tangent[2], tangent[2]) == 0.0) {
+            // With coincident H velocities the common O–H difference
+            // must be perpendicular to BOTH bonds. Averaging the full
+            // tangents would retain a spurious in-plane rotation.
+            double speed =
+                0.5 * (dot(normal, tangent[0]) + dot(normal, tangent[1]));
+            if (speed != 0.0) {
+                // Round the scalar speed once using the component most
+                // exposed to drift rounding along the normal. Independent
+                // rounding can tilt a slow rotation out of the tangent space.
+                const Vec3 drift{vx[w.io], vy[w.io], vz[w.io]};
+                auto axis = &Vec3::x;
+                for (auto d : {&Vec3::y, &Vec3::z})
+                    if (std::abs(drift.*d * (normal.*d))
+                        > std::abs(drift.*axis * (normal.*axis)))
+                        axis = d;
+                if (normal.*axis != 0.0) {
+                    const StorageReal h = static_cast<StorageReal>(
+                        drift.*axis - speed * (normal.*axis));
+                    // A nearly vanishing normal component must not
+                    // amplify one storage ulp into a change of motion.
+                    const double rounded = (drift.*axis - h) / (normal.*axis);
+                    if (std::abs(rounded - speed)
+                        <= std::numeric_limits<StorageReal>::epsilon()
+                               * std::abs(drift.*axis))
+                        speed = rounded;
+                }
             }
-            const double along =
-                e[c][0] * rel[0] + e[c][1] * rel[1] + e[c][2] * rel[2];
-            const double r = std::fabs(along) / std::sqrt(norm2 + 1e-300);
-            worst = std::max(worst, std::isfinite(r) ? r : 1e300);
+            tangent[0] = tangent[1] = {speed * normal.x, speed * normal.y,
+                                       speed * normal.z};
+        }
+        // Recover one shared translation by conservation of momentum.
+        // Add it last so a pure stretch gives three identical velocities.
+        const auto store = [&](auto column, double Vec3::* axis) {
+            const double oxygen =
+                column[w.io]
+                + (mass[w.ih1] * (tangent[0].*axis - v[0].*axis)
+                   + mass[w.ih2] * (tangent[1].*axis - v[1].*axis))
+                      / total;
+            column[w.io] = static_cast<StorageReal>(oxygen);
+            column[w.ih1] = static_cast<StorageReal>(oxygen - tangent[0].*axis);
+            column[w.ih2] = static_cast<StorageReal>(oxygen - tangent[1].*axis);
+        };
+        store(vx, &Vec3::x);
+        store(vy, &Vec3::y);
+        store(vz, &Vec3::z);
+        // Check the actual Frame after reconstruction and storage rounding.
+        for (int c = 0; c < 3; ++c) {
+            const int i = atom[pc[c]], j = atom[qc[c]];
+            const Vec3 stored{vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]};
+            const double along = dot(r[c], stored) / std::sqrt(dot(r[c], r[c]));
+            const double ratio =
+                std::fabs(along) / std::sqrt(dot(stored, stored) + 1e-300);
+            worst = std::max(worst, std::isfinite(ratio) ? ratio : 1e300);
         }
     }
     if (singular)
@@ -539,6 +582,7 @@ void FixSettle::launch(const LaunchContext& ctx) {
         return;
     }
     if (ctx.at(ATV::md::Phase::final_integrate)) {
+        resolve_rows_(f);
         comm_mode_ = CommMode::VP;
         if (cpu::Comm* comm = ctx.runtime.md.comm)
             comm->forward_comm(*this);

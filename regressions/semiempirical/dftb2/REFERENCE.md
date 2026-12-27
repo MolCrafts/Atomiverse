@@ -1355,3 +1355,128 @@ externally pinned water. Energy, charges and every force component must agree
 within 1e-10 in their native eV, e and eV/Å units. Unsupported-element rejection
 must leave the method retryable. These are internal consistency checks that
 supplement the unchanged DFTB+ oracle; they are not new external evidence.
+
+## Polar multi-k SCC-DFTB2
+
+DFTB+ 26.1 (conda nompi 101), mio-1-1, neutral restricted water in the
+24-atom 7 Å cube of `dftb2-ewald-gamma`. The processed input selects
+Relatively Robust diagonalization and the banner reports six Anderson
+vectors. Both calculations start from neutral atoms with mixing 0.3,
+200 iterations at most and SCC and Ewald tolerances of 1e-11. No D3 or
+third-order term enters. The three fractional x coordinates are −1/3, 0,
+1/3 with equal weights. At zero temperature each point has 32 occupied
+bands. The highest occupied and lowest empty levels over the entire mesh
+are −0.264175354232343 and 0.332203636659019 Ha.
+
+Run from the repository root with DFTB+ on PATH, `MIO` set to the
+mio-1-1 directory and `TMPDIR` set to a writable scratch directory.
+
+```sh
+I=tools/tb_oracle/inputs/dftbplus
+R=regressions/semiempirical/dftb2
+python tools/tb_oracle/pin_dftb2_k.py --executable "$(command -v dftb+)" \
+  --sk-dir "$MIO" --input "$I/dftb2-kpoints/polar.hsd" \
+  --geometry "$I/dftb2-ewald-gamma/geo.gen" --scratch "$TMPDIR" \
+  --output "$R/dftb2-k-pin.json"
+python "$R/dftb2_k.py"
+```
+
+The [tagged pin](dftb2-k-pin.json) records input and ordered SKF hashes,
+forces in atom-major xyz triples and the full column-major stress tensor
+in native and electronic units. Conversion uses 27.211386245988 eV/Ha
+and 0.529177210903 Å/bohr. Regenerating the tables in scratch with
+`tools/gen_dftb_mio_tables.py` reproduced both checked-in headers.
+
+| DFTB+ output | Ha |
+| --- | ---: |
+| results.tag mermin_energy (zero temperature) | −32.6358422295459 |
+| detailed.out Energy SCC | 0.1379630988 |
+| detailed.out Repulsive energy | 0.6186556656 |
+
+The total is −888.0665083712996 eV. Absolute bounds are 1e-6 eV for
+both public solves, 1e-5 eV/Å per force and 1e-5 eV/Å³ per stress entry.
+The SCC and repulsive diagnostics use 1e-3 eV. Require max |Δq| above
+0.1 e and SCC residual at most 1e-11 e. Compare all entries for folded
+and full meshes within 1e-10 in their respective units, and repeat with
+the real-space cutoff raised from 10 to 14 Å within 1e-7.
+Γ alone and a DFTB+ mesh with weights (1/4, 1/2, 1/4) must miss the
+energy bound. The latter gives −888.0647309533357 eV.
+
+At fixed fractional coordinates and k points, differentiate the two DFTB+
+energy pairs at h = ±1e-4 using −[E(h)−E(−h)]/(2hΩ). Simple xy shear
+adds hy to x. Symmetric shear adds hy/2 to x and hx/2 to y. Both recover
+the printed xy stress (0.00016365765 eV/Å³) within the stress bound.
+The analytic kernel varies xy and yx together by the full step, so its
+combined bond, self-image and Ewald derivative needs a factor of 1/2
+for shear only.
+
+DFTB+ 26.1 source under `src/dftbp` uses `readKPoints` in
+`dftbplus/parser.F90`, `unpackHS_cmplx_kpts` in `dftb/sparse2dense.F90`,
+`getDensityMatrix_cmplx` and `getEDensityMatrix_cmplx` in
+`dftb/densitymatrix.F90`, and `addStress` in `dftb/coulomb.F90`.
+For each k, Atomiverse tests that S − 1e-12 I is positive definite and
+caches the Cholesky factor of the unshifted overlap S = LL†. LAPACK
+ZHEGST reduces H to L⁻¹ H L⁻†. For its eigenvectors Y, solving L†C = Y
+gives HC = SC diag(ε) and C†SC = I without forming an inverse or
+diagonalizing S. The restricted occupied columns
+give P = 2CC† and W = 2C diag(ε) C†. BLAS forms these products.
+Only diag(PS) enters the Mulliken populations, so contracting rows with
+conjugated overlap rows takes quadratic work. Diagonalization remains
+cubic per k and iteration, with quadratic storage per k.
+As in the restricted Γ solve, the restricted mesh retains the eigenpairs
+that produced the accepted Mulliken populations. The band sum and Pulay
+density W use those eigenpairs, so P, W and the reported charges all
+describe the same iterate. This saves one diagonalization per k after
+convergence without changing the charge residual or mixing rule.
+
+The CPU Anderson mixer divides its residual Gram block by the largest
+absolute entry before solving the constrained Pulay system. This positive
+scalar leaves the minimum of the squared residual under Σ c = 1 unchanged.
+It keeps the pivot test relative to the residual scale as charges converge.
+The SCC stopping decision still uses the original charge residual in e.
+
+## Molecular shell spin
+
+DFTB+ 26.1 (conda nompi 101), mio-1-1 and the PBE spin matrices in the
+input decks. Run from the repository root with the offline DFTB+ environment
+and the Python package available.
+
+```bash
+for name in o2 no o2-stretched; do
+  bash tools/tb_oracle/run_dftbplus_pin.sh tools/tb_oracle/inputs/dftbplus/shell-spin-$name mio
+done
+python benchmarks/compare/dftb2-shell-spin-dftbplus/run.py
+```
+
+All three cases converged at SCC tolerance 1e-10 within 100 iterations.
+[shell-spin.json](shell-spin.json) records the final SCC row and the
+`results.tag` arrays in printed order. At zero temperature the total energy
+is `extrapolated0_energy` in this release. Convert Ha to eV by multiplying
+by 27.211386245988 and Ha/bohr to eV/Å by multiplying by that factor
+and 1.8897261245650618. Each force on atom two is opposite to atom one's.
+
+| Molecule | Bond (Å) | Total (Ha) | First Fx (Ha/bohr) | Atomic spins (e) |
+|---|---:|---:|---:|---|
+| O₂ triplet | 1.21 | -6.50479665490979 | -0.00848167163347602 | 1, 1 |
+| NO doublet | 1.20 | -5.61667150394443 | 0.0963792001711212 | 0.681176609220274, 0.318823390779725 |
+| O₂ triplet | 1.30 | -6.49633528327569 | 0.0955135156934253 | 1, 1 |
+
+Absolute gates are 1e-3 eV for energy, 1e-3 eV/Å per Cartesian component,
+1e-5 e per spin and 1e-10 e for the spin sum. Replacing every W entry
+with its element's pp value must fail the NO spin gate.
+
+DFTB+ 26.1 `dftb/spin.F90` (`getSpinShift`, `Spin_getOrbitalEquiv`) groups
+Mulliken spin by shell. As in `dftb/hamiltonian.F90` (`getSccHamiltonian`),
+each AO pair adds half its overlap times the sum of endpoint potentials
+\(V_A\pm (W_A m_A)_l\). The same factor multiplies the overlap derivative
+in the force. W is constant. The energy adds half the quadratic form
+\(m_A^T W_A m_A\) to the ordinary SCC functional, following
+`dftb/getenergies.F90` (`calcEnergies`). The shell contraction takes linear
+time in atom count for mio. The two dense generalized eigensolves dominate
+at cubic cost in AO count. The force calculation reuses their densities.
+
+For five alternating fresh energy and force calculations, append `--side 5`
+to the Python command. This places 125 parallel triplet O₂ molecules on a
+6 Å grid in vacuum with fixed total spin imbalance 250. Set the same thread
+count in `OMP_NUM_THREADS` and `OPENBLAS_NUM_THREADS`. Timing includes
+the public Python forces call and the DFTB+ executable invocation respectively.

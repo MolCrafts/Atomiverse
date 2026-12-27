@@ -65,6 +65,7 @@ int run() {
     auto frame = make_o2_offeq();
 
     cpu::Evaluate eval;
+    eval.set_units("metal");
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch,
                                    /*charge=*/0, /*multiplicity=*/3};
     // Isolated molecule in an isolation box — the DFTB+ twin is a `C`

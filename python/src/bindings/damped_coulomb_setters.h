@@ -20,7 +20,7 @@ struct DampedParams {
         configure(check);
     }
 
-    void configure(Pair& pair) const {
+    void configure(auto& pair) const {
         pair.set_special_bonds(s12, s13, s14);
         if (coulomb)
             pair.set_coulomb_constant(*coulomb);

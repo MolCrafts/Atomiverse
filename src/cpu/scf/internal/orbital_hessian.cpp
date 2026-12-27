@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -16,6 +17,8 @@
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rpa.h"
 
 namespace ATV {
@@ -32,7 +35,8 @@ double coulomb_weight(Channel ch) {
 } // namespace
 
 OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
-                               const xt::xtensor<double, 4>& eri_ao) {
+                               const xt::xtensor<double, 4>& eri_ao,
+                               const ExactJK* cache) {
     if (!det.restricted())
         throw std::invalid_argument(
             "OrbitalHessian: requires a restricted (closed-shell RHF) "
@@ -74,10 +78,16 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
             + ", n_virt=0) — there are no occ→virt rotations, the orbital "
               "Hessian is undefined (e.g. He/STO-3G: one basis function, "
               "one doubly occupied orbital)");
-    if (static_cast<int>(eri_ao.shape()[0]) != n
-        || static_cast<int>(eri_ao.shape()[1]) != n
-        || static_cast<int>(eri_ao.shape()[2]) != n
-        || static_cast<int>(eri_ao.shape()[3]) != n)
+    if (cache) {
+        const std::size_t pairs = std::size_t(n) * (n + 1) / 2;
+        if (!cache->coulomb_cache_screening_bound()
+            || cache->cache_bytes() != pairs * (pairs + 1) / 2 * sizeof(double))
+            throw std::invalid_argument(
+                "OrbitalHessian: expected bare AO cache matching determinant");
+    } else if (static_cast<int>(eri_ao.shape()[0]) != n
+               || static_cast<int>(eri_ao.shape()[1]) != n
+               || static_cast<int>(eri_ao.shape()[2]) != n
+               || static_cast<int>(eri_ao.shape()[3]) != n)
         throw std::invalid_argument(
             "OrbitalHessian: AO ERI dimension "
             + std::to_string(eri_ao.shape()[0]) + " != determinant AO "
@@ -103,6 +113,11 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
     }
 
     // The one-time O(N⁵) quarter transforms: (ai|bj) and (ij|ab).
+    if (cache) {
+        ovov_ = ao2mo_cached_ov(*cache, Cv, Co, Cv, Co);
+        oovv_ = ao2mo_cached_ov(*cache, Co, Co, Cv, Cv);
+        return;
+    }
     ovov_ = transform_block_(eri_ao, Cv, Co, Cv, Co);
     oovv_ = transform_block_(eri_ao, Co, Co, Cv, Cv);
 }
@@ -111,24 +126,57 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(
     const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
     const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,
     const xt::xtensor<double, 2>& C3) {
-    // Read the row-major tensors as column-major (last axis, other axes).
-    // GEMM writes (other axes, transformed axis), placing the new axis
-    // first in row-major storage. Four rotations restore chemist order.
+    // For row-major X[rows,n] and C[n,k], the next quarter needs
+    // (X C)^T[k,rows]. Column-major BLAS sees both inputs transposed
+    // and writes X C straight into that layout. Rotating the last axis
+    // to the front four times restores chemist order [p,q,r,s].
+    static_assert(xt::xtensor<double, 4>::static_layout
+                  == xt::layout_type::row_major);
+    static_assert(xt::xtensor<double, 2>::static_layout
+                  == xt::layout_type::row_major);
     xt::xtensor<double, 4> cur;
+    const auto* input = &eri_ao;
     for (const auto* coeff : {&C3, &C2, &C1, &C0}) {
-        const auto& src = cur.size() == 0 ? eri_ao : cur;
-        const auto& sh = src.shape();
-        const auto cols = coeff->shape()[1];
-        const int rows = static_cast<int>(sh[0] * sh[1] * sh[2]);
-        const int k = static_cast<int>(sh[3]);
-        auto next =
-            xt::xtensor<double, 4>::from_shape({cols, sh[0], sh[1], sh[2]});
-        linalg::internal::gemm('T', 'T', rows, static_cast<int>(cols), k, 1,
-                               src.data(), k, coeff->data(),
-                               static_cast<int>(cols), 0, next.data(), rows);
+        const auto& sh = input->shape();
+        const auto rows = sh[0] * sh[1] * sh[2];
+        if (rows > std::numeric_limits<int>::max())
+            throw std::overflow_error(
+                "OrbitalHessian: quarter transform exceeds BLAS integer range");
+        const int m = static_cast<int>(rows);
+        const int n = static_cast<int>(sh[3]);
+        const int k = static_cast<int>(coeff->shape(1));
+        auto next = xt::xtensor<double, 4>::from_shape(
+            {coeff->shape(1), sh[0], sh[1], sh[2]});
+        linalg::internal::gemm('T', 'T', m, k, n, 1.0, input->data(), n,
+                               coeff->data(), k, 0.0, next.data(), m);
         cur = std::move(next);
+        input = &cur;
     }
     return cur;
+}
+
+RealVector OrbitalHessian::sigma_A(const RealVector& v, Channel ch,
+                                   double alpha_hf) const {
+    if (static_cast<int>(v.size()) != n_ov())
+        throw std::invalid_argument(
+            "OrbitalHessian::sigma_A: expected n_ov amplitudes");
+    // In [(A+B) + (A-B)]/2 the (aj|bi) exchange terms cancel.
+    const double coul = 0.5 * coulomb_weight(ch);
+    RealVector y = xt::empty<double>({v.size()});
+#pragma omp parallel for collapse(2) schedule(static)
+    for (int a = 0; a < nv_; ++a) {
+        for (int i = 0; i < no_; ++i) {
+            const int p = a * no_ + i;
+            double acc = (eps_virt_(a) - eps_occ_(i)) * v(p);
+            for (int b = 0; b < nv_; ++b)
+                for (int j = 0; j < no_; ++j)
+                    acc += (coul * ovov_(a, i, b, j)
+                            - alpha_hf * oovv_(i, j, a, b))
+                           * v(b * no_ + j);
+            y(p) = acc;
+        }
+    }
+    return y;
 }
 
 RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch,
