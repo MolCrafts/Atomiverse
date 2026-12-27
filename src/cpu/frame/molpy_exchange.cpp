@@ -327,7 +327,7 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame,
 void internal::refresh_geometry(const molrs::FrameRef& src, Frame& frame,
                                 std::span<StorageReal> staging) try {
     const auto columns =
-        validate_exchange_schema(src, {}, FixedAtoms::reject, false);
+        validate_exchange_schema(src, {}, FixedAtoms::reject, false, false);
     if (molrs::frame_block_n_rows(src, "atoms")
         != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error("cpu::from_molpy: atom count changed");
