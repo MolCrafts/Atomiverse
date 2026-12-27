@@ -97,6 +97,22 @@ TEST_F(AngleFourier, LaunchConstantOnlyLeavesForcesZero) {
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[3], 0);
 }
 
+TEST_F(AngleFourier, LaunchRejectsPeriodicCoincidenceOnEitherLeg) {
+    cpu::AngleFourier angle({2}, {3}, {6}, {1});
+    angle.build({ctx, f});
+    f.span(kAtom_x)[0] = 10;
+    EXPECT_THROW(angle.launch({ctx, f, 0, 0, false, false}),
+                 std::runtime_error);
+
+    f.span(kAtom_x)[0] = 3;
+    f.span(kAtom_y)[2] = -10;
+    EXPECT_THROW(angle.launch({ctx, f, 1, 0, true, true}), std::runtime_error);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 0);
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergyAngle), 0);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[2], 0);
+    EXPECT_DOUBLE_EQ(f.meta.get(kStress)[3], 0);
+}
+
 TEST_F(AngleFourier, LaunchRejectsMissingEndpoint) {
     f.span(kAtom_angle_atom)(1, 0) = 42;
     cpu::AngleFourier angle({1}, {1}, {1}, {1});
