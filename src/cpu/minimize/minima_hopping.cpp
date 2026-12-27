@@ -214,14 +214,19 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
             || units::for_frame(local_.units(), direction).reference()
                    != context.units.reference())
             throw std::invalid_argument("Incompatible velocity Frame");
+        const auto tags = frame.span(kAtom_tag);
+        const auto direction_tags = direction.span(kAtom_tag);
+        const auto direction_masses = direction.span(kAtom_mass);
+        const auto velocities = {direction.span(kAtom_vx),
+                                 direction.span(kAtom_vy),
+                                 direction.span(kAtom_vz)};
         bool relative = false;
         for (int i = 0; i < n; ++i) {
-            if (direction.span(kAtom_tag)[i] != frame.span(kAtom_tag)[i]
-                || direction.span(kAtom_mass)[i] != masses[i])
+            if (direction_tags[i] != tags[i]
+                || direction_masses[i] != masses[i])
                 throw std::invalid_argument(
                     "Velocity Frame tags and masses must match");
-            for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
-                const auto v = direction.span(key);
+            for (const auto& v : velocities) {
                 if (!std::isfinite(v[i]))
                     throw std::invalid_argument("Expected finite velocities");
                 relative |= v[i] != v[0];
@@ -244,10 +249,11 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
         double sum = 0;
         for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
             auto v = trial.span(key);
+            const auto* velocity = dir ? dir->span(key).data() : nullptr;
             double momentum = 0;
             for (int i = 0; i < n; ++i) {
-                v[i] = dir ? dir->span(key)[i]
-                           : gaussian(rng) / std::sqrt(masses[i]);
+                v[i] = velocity ? velocity[i]
+                                : gaussian(rng) / std::sqrt(masses[i]);
                 momentum += masses[i] * v[i];
             }
             for (int i = 0; i < n; ++i) {
@@ -263,9 +269,11 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
         if (!std::isfinite(scale) || scale <= 0)
             throw std::invalid_argument(
                 "Expected a finite nonzero relative velocity");
-        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+        for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
+            auto v = trial.span(key);
             for (int i = 0; i < n; ++i)
-                trial.span(key)[i] *= scale;
+                v[i] *= scale;
+        }
         internal::EscapeMinimum stop(count_, trial);
         {
             md::MD dynamics;
