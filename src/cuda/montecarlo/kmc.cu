@@ -1,5 +1,6 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/montecarlo/kmc.h"
+#include "atomiverse/cuda/montecarlo/mc.cuh"
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -100,7 +101,34 @@ struct Publication {
     int active;
     KMC::Record records[chunk];
 };
-struct Window {
+using sampling::Phase;
+
+struct Batch final : Component {
+    Channels channels;
+    Lanes lanes;
+    int n;
+    std::uint64_t seed;
+    int* live;
+    KMC::Record* trace;
+    int steps = 0;
+
+    Batch(Channels graph, Lanes data, int size, std::uint64_t key, int* active,
+          KMC::Record* records)
+        : channels(graph), lanes(data), n(size), seed(key), live(active),
+          trace(records) {}
+
+    std::string name() const override { return "kmc_events"; }
+    void launch(const LaunchContext& ctx) override {
+        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        ATV_CUDA_CHECK(cudaMemsetAsync(live, 0, sizeof(int), stream));
+        evolve<<<1 + (n - 1) / threads, threads, 0, stream>>>(
+            channels, lanes, n, seed, steps, live, trace);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
+};
+
+struct Window final : Component {
+    const Batch& batch;
     std::mutex mutex;
     std::condition_variable ready;
     int pending = 0;
@@ -108,16 +136,31 @@ struct Window {
     Publication* host = nullptr;
     std::vector<KMC::Record>* history;
     size_t delivered = 0;
-    cudaStream_t stream = nullptr;
-    explicit Window(std::vector<KMC::Record>* out) : history(out) {
+    Window(const Batch& events, std::vector<KMC::Record>* out)
+        : batch(events), history(out) {}
+    std::string name() const override { return "kmc_progress"; }
+    void build(const BuildContext&) override {
         ATV_CUDA_CHECK(cudaMallocHost(&host, sizeof(Publication)));
     }
-    ~Window() {
-        if (stream) {
-            cudaStreamSynchronize(stream);
-            cudaStreamDestroy(stream);
-        }
-        cudaFreeHost(host);
+    void destroy(const DestroyContext&) override { cudaFreeHost(host); }
+
+    bool admit() {
+        std::unique_lock lock(mutex);
+        ready.wait(lock, [&] { return pending < 2; });
+        if (stopped)
+            return false;
+        ++pending;
+        return true;
+    }
+    void launch(const LaunchContext& ctx) override {
+        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&host->active, batch.live, sizeof(int),
+                                       cudaMemcpyDeviceToHost, stream));
+        if (history)
+            ATV_CUDA_CHECK(cudaMemcpyAsync(host->records, batch.trace,
+                                           batch.steps * sizeof(KMC::Record),
+                                           cudaMemcpyDeviceToHost, stream));
+        ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, Window::publish, this));
     }
     static void publish(void* data) noexcept {
         auto& w = *static_cast<Window*>(data);
@@ -132,6 +175,35 @@ struct Window {
         w.stopped |= w.host->active == 0;
         --w.pending;
         w.ready.notify_one();
+    }
+};
+
+// Kinetic sampling has no atom or force stages. Its resident data are the
+// ensemble lanes, so load the sampling plan without materializing geometry.
+class KineticLoop final : public Driver<Phase> {
+    void validate_components() const override {
+        if (mounted().size() != 2)
+            throw std::logic_error("KMC requires event and progress stages");
+    }
+
+  public:
+    void run(Batch& batch, Window& window, BigInt remaining) {
+        on(Phase::propose).add_ref(batch);
+        on(Phase::end_of_step).add_ref(window);
+        build();
+        DispatchGuard guard{*this};
+        backend_ = std::make_unique<Backend>();
+        backend_->init();
+        backend_->load(plan());
+        backend_->build_components();
+        for (BigInt i = 0; remaining > 0 && window.admit(); ++i) {
+            batch.steps = int(std::min<BigInt>(remaining, chunk));
+            remaining -= batch.steps;
+            backend_->execute_phases(i, slot_of(Phase::propose),
+                                     slot_of(Phase::end_of_step) + 1);
+        }
+        backend_->sync();
+        backend_->destroy_components();
     }
 };
 } // namespace
@@ -217,7 +289,6 @@ std::vector<BigInt> KMC::advance(std::span<cpu::Frame> frames, BigInt budget,
     std::vector<double> time(n), wait(n);
     std::vector<std::int64_t> id(n);
     std::vector<BigInt> done(n);
-    constexpr MetaKey<double> previous{"kmc_time", true};
     for (int i = 0; i < n; ++i) {
         auto& m = frames[i].meta;
         if (!m.contains(kKineticState.key))
@@ -226,12 +297,7 @@ std::vector<BigInt> KMC::advance(std::span<cpu::Frame> frames, BigInt budget,
         if (it == g.index.end())
             throw std::invalid_argument("unknown kmc_state");
         state[i] = it->second;
-        if (m.contains(kKineticTime.key))
-            time[i] = m.get(kKineticTime);
-        else if (m.contains(previous.key))
-            time[i] = m.get(previous);
-        if (!std::isfinite(time[i]) || time[i] < 0)
-            throw std::invalid_argument("Invalid KMC clock");
+        time[i] = cpu::mc::internal::initial_clock(frames[i]);
     }
     offsets_.resize(n);
     if (history)
@@ -251,33 +317,10 @@ std::vector<BigInt> KMC::advance(std::span<cpu::Frame> frames, BigInt budget,
         raw_pointer_cast(waits.data()),  raw_pointer_cast(ids.data()),
         raw_pointer_cast(counts.data()), raw_pointer_cast(offsets.data()),
         raw_pointer_cast(flags.data())};
-    Window w(history);
-    ATV_CUDA_CHECK(cudaStreamCreate(&w.stream));
-    int* live = raw_pointer_cast(active.data());
-    for (BigInt remaining = budget; remaining > 0;) {
-        {
-            std::unique_lock lock(w.mutex);
-            w.ready.wait(lock, [&] { return w.pending < 2; });
-            if (w.stopped)
-                break;
-            ++w.pending;
-        }
-        int steps = int(std::min<BigInt>(remaining, chunk));
-        remaining -= steps;
-        ATV_CUDA_CHECK(cudaMemsetAsync(live, 0, sizeof(int), w.stream));
-        evolve<<<1 + (n - 1) / threads, threads, 0, w.stream>>>(
-            channels, lanes, n, seed_, steps, live,
-            raw_pointer_cast(trace.data()));
-        ATV_CUDA_CHECK(cudaGetLastError());
-        ATV_CUDA_CHECK(cudaMemcpyAsync(&w.host->active, live, sizeof(int),
-                                       cudaMemcpyDeviceToHost, w.stream));
-        if (history)
-            ATV_CUDA_CHECK(cudaMemcpyAsync(
-                w.host->records, raw_pointer_cast(trace.data()),
-                steps * sizeof(Record), cudaMemcpyDeviceToHost, w.stream));
-        ATV_CUDA_CHECK(cudaLaunchHostFunc(w.stream, Window::publish, &w));
-    }
-    ATV_CUDA_CHECK(cudaStreamSynchronize(w.stream));
+    Batch batch(channels, lanes, n, seed_, raw_pointer_cast(active.data()),
+                raw_pointer_cast(trace.data()));
+    Window window(batch, history);
+    KineticLoop{}.run(batch, window, budget);
     thrust::copy(states.begin(), states.end(), state.begin());
     thrust::copy(flags.begin(), flags.end(), status.begin());
     thrust::copy(times.begin(), times.end(), time.begin());

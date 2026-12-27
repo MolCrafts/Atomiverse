@@ -2,11 +2,13 @@
 /// @brief Event components and solvers for continuous-time KMC.
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <random>
 #include <span>
+#include <stdexcept>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -34,6 +36,21 @@ inline constexpr MetaKey<MetaF64x3> kKineticDisplacement{"kmc_displacement",
                                                          true};
 inline constexpr MetaKey<bool> kKineticHasDisplacement{"kmc_has_displacement",
                                                        true};
+
+namespace internal {
+// Prefer the explicit ps clock when resuming a Frame with both keys.
+inline double initial_clock(const cpu::Frame& frame) {
+    constexpr MetaKey<double> previous{"kmc_time", true};
+    double time = 0.0;
+    if (frame.meta.contains(kKineticTime.key))
+        time = frame.meta.get(kKineticTime);
+    else if (frame.meta.contains(previous.key))
+        time = frame.meta.get(previous);
+    if (!std::isfinite(time) || time < 0.0)
+        throw std::invalid_argument("KMC time must be finite and nonnegative");
+    return time;
+}
+} // namespace internal
 
 struct EventResult {
     /// Stable channel identity, independent of the current rate vector index.

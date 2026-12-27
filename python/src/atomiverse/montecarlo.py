@@ -208,8 +208,8 @@ Configure ``KMC(seed=...)`` with ``set_event(StateTransitions(edges))`` and
 ``set_solver(LinearKineticSolver())``.
 Each edge is ``(source, destination, rate)`` with a rate in inverse picoseconds.
 On a ``molpy.Frame``, set the integer initial label in ``meta["kmc_state"]``.
-The driver writes ``kmc_time_ps``, ``kmc_waiting_time_ps`` and
-``kmc_event_id`` to Frame metadata after each event. ``StateTransitions``
+After a run, Frame metadata holds the clock ``kmc_time_ps`` and the last
+event's ``kmc_waiting_time_ps`` and ``kmc_event_id``. ``StateTransitions``
 uses the zero-based table row as its channel ID. A custom C++ Event can
 report an unwrapped ``kmc_displacement`` in Frame length units when
 ``kmc_has_displacement`` is true. Collect output at each event to obtain
@@ -219,8 +219,11 @@ the event, so use that state for residence-time averages.
 ``run(frame, n_events)`` returns the number executed and can stop at an
 absorbing state. Supply isolated state labels via ``states``. KMC uses no
 trial acceptance statistics. The rates are constant between events. Their
-physical interpretation depends on the supplied model. The solver receives
-a full, freshly enumerated rate vector on each step.
+physical interpretation depends on the supplied model. On CPU, the solver
+receives a freshly enumerated rate vector on each step. CUDA requires a
+fixed ``StateTransitions`` table. It builds cumulative rates per state in
+``set_event`` and selects each channel by prefix search. Use ``run_history``
+on CUDA to collect every transition for a single trajectory.
 
 The quantitative ensemble physics is pinned in ``regressions/mc/`` —
 ``npt_lj`` for <V> and its exact NPT width, ``gcmc_lj`` for <N>(z) against
