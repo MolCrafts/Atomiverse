@@ -791,6 +791,15 @@ void bind_semiempirical(nb::module_& m) {
              "Full classical energy in run units.")
         .def("last_low_model_energy", &QmmmOniom::last_low_model_energy,
              "Classical energy subtracted in run units.")
+        .def("last_middle_model_energy", &QmmmOniom::last_middle_model_energy,
+             "M(S) before subtraction in run units.")
+        .def("last_middle_intermediate_energy",
+             &QmmmOniom::last_middle_intermediate_energy, "M(I) in run units.")
+        .def("last_low_intermediate_energy",
+             &QmmmOniom::last_low_intermediate_energy,
+             "L(I) before subtraction in run units.")
+        .def("last_n_intermediate_links", &QmmmOniom::last_n_intermediate_links,
+             "Number of intermediate link hydrogens.")
         .def("last_n_links", &QmmmOniom::last_n_links,
              "Number of high-level link hydrogens.");
     auto bind_engine = [&]<typename E>() {

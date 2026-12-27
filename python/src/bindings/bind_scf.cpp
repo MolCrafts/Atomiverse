@@ -743,6 +743,18 @@ void bind_scf(nb::module_& m) {
     using ATV::cpu::QmmmOniom;
     nb::borrow<nb::class_<QmmmOniom, ATV::cpu::Component>>(m.attr("QmmmOniom"))
         .def(
+            "set_middle_engines",
+            [](QmmmOniom& self, MethodHandle<RHF>& intermediate,
+               MethodHandle<RHF>& model) -> QmmmOniom& {
+                return self.set_middle_engines_ref(intermediate.method,
+                                                   model.method);
+            },
+            nb::arg("intermediate"), nb::arg("model"),
+            nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
+            nb::keep_alive<1, 3>(),
+            "Borrow two distinct RHF engines for atoms.qm_intermediate and its "
+            "subset atoms.qm. Use the same basis. Charges may differ.")
+        .def(
             "set_engine",
             [](QmmmOniom& self, MethodHandle<RHF>& engine) -> QmmmOniom& {
                 return self.set_engine_ref(engine.method);
