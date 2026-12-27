@@ -49,14 +49,13 @@ ATV_CV_HD inline double dot(const double* a, const double* b) {
 
 // Distance and angle share the vertex-to-first leg. A collinear angle
 // retains its value and zero gradients, as in the dense CV protocol.
-template <bool CrossProductAngle = false, int N, class MinImage,
-          class TorsionSine = decltype(nullptr)>
+template <int N, class MinImage, class Filter = decltype(nullptr)>
 #if !defined(__CUDACC__) && !defined(__HIPCC__)
 [[gnu::always_inline]]
 #endif
 ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image,
                                bool derivatives, Geometry& out,
-                               TorsionSine torsion_sine = nullptr) {
+                               Filter filter = nullptr) {
     static_assert(N >= 2 && N <= 4);
     auto& a = out.offset[0];
     auto& b = out.offset[2];
@@ -71,8 +70,8 @@ ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image,
         // The filtered evaluator already returns +0 for exact planarity.
         // Its -0 means a negative orientation underflowed on normalization.
         double sine = t.sin_phi == 0 ? 0.0 : t.sin_phi;
-        if constexpr (!std::is_same_v<TorsionSine, decltype(nullptr)>)
-            sine = torsion_sine(t, r);
+        if constexpr (!std::is_same_v<Filter, decltype(nullptr)>)
+            sine = filter.torsion_sine(t, r);
         out.value = atan2(sine, t.cos_phi);
         if (!derivatives)
             return true;
@@ -115,19 +114,10 @@ ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image,
             const double rb = sqrt(dot(b, b));
             if (!(rb > 0))
                 return false;
-            if constexpr (CrossProductAngle) {
+            if constexpr (!std::is_same_v<Filter, decltype(nullptr)>) {
                 // The cosine can round to ±1 while the plane is still defined.
                 double n[3];
-                // Compensate the rounded second product in each determinant.
-                // A single fused subtraction can leave a residual even for
-                // opposite legs, which normalization would turn into a force.
-                for (int d = 0; d < 3; ++d) {
-                    const int j = (d + 1) % 3, k = (d + 2) % 3;
-                    const double product = a[k] * b[j];
-                    n[d] =
-                        fma(a[j], b[k], -product) + fma(-a[k], b[j], product);
-                }
-                const double area = sqrt(dot(n, n));
+                const double area = filter.angle_normal(r, a, b, n);
                 out.value = atan2(area, dot(a, b));
                 if (!derivatives || area == 0)
                     return true;

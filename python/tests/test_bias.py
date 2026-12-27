@@ -147,3 +147,25 @@ def test_trans_after_bond_subtraction(image):
         expected = -pi if x > trans else pi
         assert bias.last_cv() == expected
         assert bias.last_bias_energy() == (expected - 0.5) ** 2
+
+
+@needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize("image", [0, 20])
+def test_collinear_angle_after_bond_subtraction(image):
+    # The imaged legs are (1-t, 1, 0) and exactly -3 times that vector.
+    t = 2.0**-53
+    frame = molpy.Frame()
+    frame.box = molpy.Box.cube(20.0)
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+    atoms.insert("mass", np.ones(3))
+    atoms.insert("x", np.array([1.0 + image, t, -3 + 4 * t]))
+    atoms.insert("y", np.array([1.0, 0.0, -3.0]))
+    atoms.insert("z", np.zeros(3))
+    frame["atoms"] = atoms
+    bias = av.HarmonicBias(av.AngleCV(1, 2, 3), 1, 0)
+    av.Evaluate(units="metal").set_evaluator(bias).run(frame)
+    assert bias.last_cv() == pi
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], 0)

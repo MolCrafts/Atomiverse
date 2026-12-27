@@ -121,6 +121,13 @@ TEST(AngleCV, EvaluateResolvesBendNearStraightDiagonal) {
     for (double v : grad)
         EXPECT_EQ(v, 0);
 
+    // Both x differences round to ±1, but the exact normal is +2t z.
+    f.span(kAtom_x)[1] = 0x1p-56;
+    EXPECT_DOUBLE_EQ(cv.evaluate(f, grad), units::pi);
+    EXPECT_DOUBLE_EQ(grad[0], 0.5);
+    EXPECT_DOUBLE_EQ(grad[1], -0.5);
+    f.span(kAtom_x)[1] = 0;
+
     f.span(kAtom_z)[2] = 1e-9;
     const double h = f.span(kAtom_z)[2];
     const double length = std::sqrt(2.);

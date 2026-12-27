@@ -68,7 +68,8 @@ print(window.last_cv(), window.last_bias_energy())  # π/2 rad, about 3.084 eV
 
 Use `av.DistanceCV(17, 4)` for a distance or `av.AngleCV(17, 4, 81)`
 for the angle at tag 4. Each bond uses the minimum image. Zero lengths
-and undefined torsion planes raise errors. Exactly collinear bonds give
+and undefined torsion planes raise errors. Collinearity is judged from the
+stored coordinates and their lattice translations. Exactly collinear bonds give
 an angle of 0 or π and zero gradient. A small bend defines a plane and
 can produce a finite restoring force even very close to π. A planar
 torsion with two defined planes is valid.

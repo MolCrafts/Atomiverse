@@ -37,76 +37,126 @@ struct Expansion {
             parts[kept++] = x;
         size = kept;
     }
+
+    void add_product(double x, double y) {
+        const double high = x * y;
+        add(std::fma(x, y, -high));
+        add(high);
+    }
+
+    double leading() const { return size ? parts[size - 1] : 0.0; }
 };
 
-// Recover the lattice index from the translation already selected by
-// Box::min_image. Rounding the raw fractional bond would change the
-// selected image in skew cells.
-inline double expanded_triple(const double r[][3], const Box& box,
-                              const double bonds[3][3]) {
-    Expansion<8> exact[3][3]; // two endpoints and three split products
-    for (int i = 0; i < 3; ++i) {
+// Two endpoints and three split products per component.
+using ExactBond = Expansion<8>[3];
+
+struct GeometryFilter {
+    const Box& box;
+
+    // Recover the image selected by min_image. Rounding the raw fractional
+    // bond instead would change the selected image in skew cells.
+    void expand(const double* from, const double* to, const double* bond,
+                ExactBond& exact) const {
         Vec3 shift{};
         for (int d = 0; d < 3; ++d)
-            shift[d] = (r[i + 1][d] - r[i][d]) - bonds[i][d];
+            shift[d] = (to[d] - from[d]) - bond[d];
         const auto image = box.to_fractional(shift);
         for (int d = 0; d < 3; ++d) {
-            auto& component = exact[i][d];
-            component.add(r[i + 1][d]);
-            component.add(-r[i][d]);
+            exact[d].add(to[d]);
+            exact[d].add(-from[d]);
             for (int j = 0; j < 3; ++j) {
                 const double n = -std::nearbyint(image[j]);
-                if (n == 0)
-                    continue;
-                const double h = box.cell()(d, j), high = n * h;
-                component.add(std::fma(n, h, -high));
-                component.add(high);
+                if (n != 0)
+                    exact[d].add_product(n, box.cell()(d, j));
             }
         }
     }
-    // Each nonzero component occupies at least one distinct binary64
-    // bit position, from the smallest subnormal through the largest power.
-    Expansion<2098> sum;
-    auto product = [&](double x, double y, double z) {
-        const double xy = x * y;
-        for (double factor : {std::fma(x, y, -xy), xy}) {
-            const double high = factor * z;
-            sum.add(std::fma(factor, z, -high));
-            sum.add(high);
-        }
-    };
-    for (int i = 0; i < 3; ++i) {
-        for (int sign : {1, -1}) {
-            const auto& a = exact[0][i];
-            const auto& b = exact[1][(i + 3 + sign) % 3];
-            const auto& c = exact[2][(i + 3 - sign) % 3];
-            for (int x = 0; x < a.size; ++x)
-                for (int y = 0; y < b.size; ++y)
-                    for (int z = 0; z < c.size; ++z)
-                        product(sign * a.parts[x], b.parts[y], c.parts[z]);
-        }
-    }
-    return sum.size ? sum.parts[sum.size - 1] : 0.0;
-}
 
-inline double torsion_sine(const dihedral_geom::Geometry& t,
-                           const double r[][3], const Box& box) {
-    const double bonds[3][3] = {
-        {t.b1x, t.b1y, t.b1z}, {t.b2x, t.b2y, t.b2z}, {t.b3x, t.b3y, t.b3z}};
-    double triple = t.b1x * t.n2x + t.b1y * t.n2y + t.b1z * t.n2z;
-    // Include the pre-image scale: translation can cancel most of a
-    // bond or introduce error along an otherwise zero Cartesian axis.
-    double scale = 1;
-    for (int i = 0; i < 3; ++i) {
+    // Translation can cancel most of a bond, so include the pre-image scale.
+    static double scale(const double* from, const double* to,
+                        const double* bond) {
         double length = 0;
         for (int d = 0; d < 3; ++d)
-            length += std::abs(r[i + 1][d] - r[i][d]) + std::abs(bonds[i][d]);
-        scale *= length;
+            length += std::abs(to[d] - from[d]) + std::abs(bond[d]);
+        return length;
     }
-    if (std::abs(triple) <= 16 * std::numeric_limits<double>::epsilon() * scale)
-        triple = expanded_triple(r, box, bonds);
-    return triple * t.b2_len * t.n1_inv * t.n2_inv;
-}
+
+    static constexpr double roundoff =
+        16 * std::numeric_limits<double>::epsilon();
+
+    double angle_normal(const double r[][3], const double* a, const double* b,
+                        double* n) const {
+        for (int d = 0; d < 3; ++d) {
+            const int j = (d + 1) % 3, k = (d + 2) % 3;
+            const double product = a[k] * b[j];
+            n[d] =
+                std::fma(a[j], b[k], -product) + std::fma(-a[k], b[j], product);
+        }
+        const double area = std::sqrt(ATV::bias::internal::dot(n, n));
+        if (area > roundoff * scale(r[1], r[0], a) * scale(r[1], r[2], b))
+            return area;
+
+        // Reconstruct both legs before normalizing. Even the sign of a
+        // determinant can be lost in the endpoint subtractions.
+        ExactBond u, v;
+        expand(r[1], r[0], a, u);
+        expand(r[1], r[2], b, v);
+        for (int d = 0; d < 3; ++d) {
+            Expansion<256> sum; // two 8 by 8 products, split into two parts
+            for (int sign : {1, -1}) {
+                const auto& x = u[(d + 3 + sign) % 3];
+                const auto& y = v[(d + 3 - sign) % 3];
+                for (int i = 0; i < x.size; ++i)
+                    for (int j = 0; j < y.size; ++j)
+                        sum.add_product(sign * x.parts[i], y.parts[j]);
+            }
+            n[d] = sum.leading();
+        }
+        return std::hypot(n[0], n[1], n[2]);
+    }
+
+    double expanded_triple(const double r[][3],
+                           const double bonds[3][3]) const {
+        ExactBond exact[3];
+        for (int i = 0; i < 3; ++i)
+            expand(r[i], r[i + 1], bonds[i], exact[i]);
+        // Each nonzero component occupies at least one distinct binary64
+        // bit position, from the smallest subnormal through the largest power.
+        Expansion<2098> sum;
+        auto product = [&](double x, double y, double z) {
+            const double xy = x * y;
+            for (double factor : {std::fma(x, y, -xy), xy}) {
+                sum.add_product(factor, z);
+            }
+        };
+        for (int i = 0; i < 3; ++i) {
+            for (int sign : {1, -1}) {
+                const auto& a = exact[0][i];
+                const auto& b = exact[1][(i + 3 + sign) % 3];
+                const auto& c = exact[2][(i + 3 - sign) % 3];
+                for (int x = 0; x < a.size; ++x)
+                    for (int y = 0; y < b.size; ++y)
+                        for (int z = 0; z < c.size; ++z)
+                            product(sign * a.parts[x], b.parts[y], c.parts[z]);
+            }
+        }
+        return sum.leading();
+    }
+
+    double torsion_sine(const dihedral_geom::Geometry& t,
+                        const double r[][3]) const {
+        const double bonds[3][3] = {{t.b1x, t.b1y, t.b1z},
+                                    {t.b2x, t.b2y, t.b2z},
+                                    {t.b3x, t.b3y, t.b3z}};
+        double triple = t.b1x * t.n2x + t.b1y * t.n2y + t.b1z * t.n2z;
+        double bound = roundoff;
+        for (int i = 0; i < 3; ++i)
+            bound *= scale(r[i], r[i + 1], bonds[i]);
+        if (std::abs(triple) <= bound)
+            triple = expanded_triple(r, bonds);
+        return triple * t.b2_len * t.n1_inv * t.n2_inv;
+    }
+};
 
 struct Tuple {
     ATV::bias::internal::Geometry geometry;
@@ -227,15 +277,12 @@ compact(const Frame& frame, const TagInt (&tags)[N], int (&rows)[N],
         r[i][1] = y[row];
         r[i][2] = z[row];
     }
-    if (!ATV::bias::internal::evaluate</*CrossProductAngle=*/true>(
+    if (!ATV::bias::internal::evaluate(
             r,
             [&](double& dx, double& dy, double& dz) {
                 frame.box.min_image(dx, dy, dz);
             },
-            derivatives, result.geometry,
-            [&](const auto& t, const auto& positions) {
-                return torsion_sine(t, positions, frame.box);
-            }))
+            derivatives, result.geometry, GeometryFilter{frame.box}))
         throw std::runtime_error(
             N == 2   ? "DistanceCV: zero separation"
             : N == 3 ? "AngleCV: zero bond length"

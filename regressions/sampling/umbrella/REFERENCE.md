@@ -195,3 +195,11 @@ Subtracting C from D rounds the x component. OpenMM Reference
 8.6.1.dev-b399af4 gives +π and 6.978011747499565 eV for k = 2 eV/rad²
 and center 0.5 rad. Increasing D.x by one representable step makes
 the determinant negative, while decreasing it makes it positive.
+
+For an angle, apply the same filter to the length of the cross product
+of the two imaged legs, using the product of their two scales. Recompute
+all three determinants from expanded legs before normalizing an uncertain
+normal. This costs constant work and distinguishes a straight line from
+a bend hidden by rounded bond differences. For t = 2⁻⁵³ the legs
+(1 − t, 1, 0) and −3(1 − t, 1, 0) give exactly zero force by the
+collinear convention, including when the first endpoint is one cell away.
