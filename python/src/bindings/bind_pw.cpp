@@ -178,10 +178,10 @@ void validate_execution(const Method& solver) {
 #endif
 }
 
-/// @brief Run one plane-wave SCF, take the analytic ionic forces, and write
+/// @brief Reuse or run the plane-wave SCF, take the analytic ionic forces, and write
 ///        both back to the borrowed molpy.Frame.
 ///
-/// `PW::forces` runs one SCF and writes both the forces and the energy of
+/// `PW::forces` writes both the forces and the energy of
 /// that same SCF onto the frame, so the number and the forces describe the
 /// same converged density; `PW::last_result()` holds that SCF afterwards.
 ///
@@ -466,7 +466,8 @@ void bind_method(nb::module_& m, const char* name) {
             "electron count have incompatible parity, or Frame species differ "
             "from the provider atomic number.")
         .def("forces", &pw_forces<PW>, nb::arg("frame"),
-             "Return the analytic ionic forces F = -dE/dR as "
+             "Reuse a matching SCF or solve again. Return the analytic ionic "
+             "forces F = -dE/dR as "
              "an (n_atoms, 3) array [eV/A] — local Hellmann-Feynman + Ewald "
              "ion-ion + Kleinman-Bylander nonlocal, computed from the "
              "converged density rather than by differencing energies. The "
@@ -478,7 +479,8 @@ void bind_method(nb::module_& m, const char* name) {
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")
         .def("stress", &pw_cell_stress<PW>, nb::arg("frame"),
-             "Return the compression-positive cell stress "
+             "Reuse a matching SCF or solve again. Return the compression-"
+             "positive cell stress "
              "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
              "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
              "compressed cell gives a positive diagonal. Reports on the cell "

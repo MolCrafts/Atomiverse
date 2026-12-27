@@ -435,17 +435,19 @@ PWResult& PW::run(const cpu::Frame& frame) {
             n_dav, internal::band_residual_target(tol), 40);
         davidson_bands_ = n_dav;
     }
-    davidson_->set_tolerance(internal::band_residual_target(tol));
+    const auto band_target = internal::band_residual_target(tol);
+    davidson_->set_tolerance(
+        use_smear || spin_polarized
+            ? band_target
+            : internal::fixed_band_solve_target(band_target));
     // V(G-G') needs only the actual Fourier support, whereas nonlinear
     // XC quadrature retains the padded setup grid. Use a smaller smooth
     // even length only if both V and every k-sphere difference fit strictly
     // below Nyquist. Transform the new potential once per SCF sweep.
     internal::PWWorkspace compact;
     auto& band_ws =
-        use_smear || spin_polarized
-            ? internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k)
-            : ws;
-    density_->prepare(spin_polarized ? ws : band_ws);
+        internal::prepare_band_workspace(ws, compact, prob.mesh.gv_k);
+    density_->prepare(use_smear && !spin_polarized ? band_ws : ws);
     internal::DensityBuilder compact_density;
     const bool compact_spin = spin_polarized && compact.fft;
     if (compact_spin)
@@ -475,7 +477,13 @@ PWResult& PW::run(const cpu::Frame& frame) {
             spin_density.extract(band_ws, rho);
         };
     davidson_->prepare(band_ws, &prob.mesh);
-    internal::ConvergenceCheck convergence{AccReal(tol), 2};
+    std::vector<internal::ProjectorPanel> panels(n_kpts);
+    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
+        panels[ik].prepare(prob.mesh.point(ik), n_dav);
+    const auto density_target = !use_smear && !spin_polarized && fft_grid[0]
+                                    ? internal::fixed_grid_density_target(tol)
+                                    : AccReal(tol);
+    internal::ConvergenceCheck convergence{density_target, 2};
     // Publish the actual accepted-iteration energy and mixing residual before
     // user mix stages/criteria run, with the same eV metric convention as CUDA.
     const auto publish_metrics = [&](AccReal energy_ha, AccReal residual,
@@ -491,15 +499,20 @@ PWResult& PW::run(const cpu::Frame& frame) {
     // ── SCF loop (all product paths → Driver stages) ──
     // Path-local StepFns capture prologue state; drive_stage_loop_ owns
     // iteration + PwConverged. Residual free `for (iter) { break; }` is gone.
-    // Smeared solves share independent Davidson seeds across spins at each
+    // Share independent Davidson seeds across smeared spins at each
     // k point, with fresh pools for each geometry. Ritz vectors stay separate.
-    std::vector<std::vector<std::complex<AccReal>>> seeds(use_smear ? n_kpts
-                                                                    : 0);
-    if (use_smear)
+    std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
+    const auto initial_point = band_ws.point();
+    for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
+        band_ws.bind(prob.mesh.point(ik));
+        davidson_->prepare_seeds(band_ws, seeds[ik]);
+    }
+    band_ws.bind(initial_point);
+    if (use_smear || !spin_polarized)
         reset_built_driver_();
     // After removing internal stages, any remaining user stage or criterion
     // can observe or accept an iterate, so it needs the full solve.
-    const bool can_predict = use_smear && criteria_.empty() && pending_.empty();
+    const bool can_predict = criteria_.empty() && pending_.empty();
     if (use_smear && spin_polarized) {
         // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
         // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
@@ -538,7 +551,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                         const std::size_t sk =
                             static_cast<std::size_t>(s * n_kpts + ik);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
-                        davidson_->step(band_ws, &seeds[ik], trial_only);
+                        davidson_->step(band_ws, &seeds[ik], trial_only,
+                                        &panels[ik]);
                         evals_sk[sk].assign(band_ws.eigenvalues.begin(),
                                             band_ws.eigenvalues.end());
                         if (static_cast<int>(evals_sk[sk].size()) > n_bs)
@@ -761,7 +775,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     // independent pool before any potentially accepted step.
                     const bool trial_only = can_predict && !band_tol.at_target()
                                             && iter_log + 1 < max_iter;
-                    davidson_->step(band_ws, &seeds[ik], trial_only);
+                    davidson_->step(band_ws, &seeds[ik], trial_only,
+                                    &panels[ik]);
                     std::swap(band_ws.wfc, orbitals);
 
                     bands.store(ik,
@@ -899,7 +914,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
                          ik += layout.nprocs) {
                         band_ws.bind(prob.mesh.point(ik));
 
-                        davidson_->step(band_ws);
+                        davidson_->step(band_ws, &seeds[ik], false,
+                                        &panels[ik]);
 
                         const AccReal weight = prob.mesh.kg.weights[ik];
                         for (int b = 0; b < n_occ[s]; ++b)
@@ -962,29 +978,47 @@ PWResult& PW::run(const cpu::Frame& frame) {
         AccReal e_band = 0;
         int iter_log = 0;
 
-        reset_built_driver_();
+        ws.wfc_k.resize(n_kpts);
+        internal::BandTolerance band_tol{tol};
+        bool trial_only = can_predict && !band_tol.at_target() && max_iter > 1;
         ensure_driver_built_(
             /*veff=*/
             [&]() {
                 poisson_->step(ws);
                 xc_->step(ws, xc);
-                veff_->step(ws);
+                veff_->step(ws, &band_ws);
             },
             /*diag=*/
             [&]() {
+                // Only unaccepted sweeps may use the residual schedule.
+                davidson_->set_tolerance(internal::fixed_band_solve_target(
+                    trial_only ? band_tol.current() : band_target));
                 const auto saved_point = ws.point();
+                const auto band_point = band_ws.point();
                 density_->begin(ws);
                 e_band = 0;
                 for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs) {
                     ws.bind(prob.mesh.point(ik));
 
-                    davidson_->step(ws);
+                    if (compact.fft)
+                        compact.bind(prob.mesh.point(ik));
+                    auto& orbitals = ws.wfc_k[ik];
+                    std::swap(band_ws.wfc, orbitals);
+                    davidson_->step(band_ws, &seeds[ik], trial_only,
+                                    &panels[ik], /*converge_trial=*/true);
+                    // Accumulate density on the requested grid.
+                    if (compact.fft) {
+                        std::swap(compact.wfc, ws.wfc);
+                        std::swap(compact.eigenvalues, ws.eigenvalues);
+                        compact.bind(band_point);
+                    }
 
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < n_bands_r; ++b)
                         e_band += weight * ws.eigenvalues[b] * AccReal(2);
 
                     density_->accumulate_kpoint(ws, weight, n_bands_r);
+                    std::swap(ws.wfc, orbitals);
 
                     ws.bind(saved_point);
                 }
@@ -1009,7 +1043,13 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 const auto terms = internal::iteration_energy(
                     ws, e_band, prob.ions.ew_total, vol_bohr);
                 const auto residual = density_->finish(ws);
-                loop_converged_ = convergence.step(residual);
+                // As for smeared spins, a crossing calls for an independent
+                // seed pool before accepting a sweep. Restore it within one
+                // decade of convergence and on the last allowed iteration.
+                loop_converged_ = convergence.step(residual) && !trial_only;
+                band_tol.tighten(residual);
+                trial_only = can_predict && residual > 10 * density_target
+                             && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
                 result_.energy_ha = static_cast<double>(terms.total);
                 result_.energy =
@@ -1046,6 +1086,11 @@ PWResult& PW::run(const cpu::Frame& frame) {
     if (ts)
         dispersion_term_ =
             std::make_unique<internal::DispersionTerm>(std::move(ts->term));
+    // Keep only the identity here. The first derivative request extracts
+    // bands lazily from this solve, including after an energy-only run.
+    final_state_ =
+        std::make_unique<internal::FinalStateCache>(internal::FinalStateCache{
+            internal::solve_key(frame, *this), std::nullopt});
     return result_;
 }
 
@@ -1132,14 +1177,10 @@ void PW::evaluate_(const Frame& frame,
                    internal::FinalBandState* analytic_state) {
     if (frame.nlocal() == 0 && (forces_out || stress_out))
         throw std::invalid_argument("PW derivatives require a nonempty frame");
-    // Standalone forces() then stress() at the same geometry and settings
-    // share one SCF and one final-band extraction; nested solves always run.
-    auto key = internal::solve_key(frame, *this);
-    if (nested_active_ || !final_state_ || !(final_state_->key == key)) {
+    // Nested requests always execute the parent stages.
+    if (nested_active_ || !final_state_
+        || !(final_state_->key == internal::solve_key(frame, *this)))
         run(frame);
-        final_state_ = std::make_unique<internal::FinalStateCache>(
-            internal::FinalStateCache{std::move(key), std::nullopt});
-    }
     if (stress_out && !result_.converged)
         throw std::runtime_error("PW stress: unconverged reference SCF");
     electronic_derivatives_(frame, forces_out, stress_out, analytic_state);

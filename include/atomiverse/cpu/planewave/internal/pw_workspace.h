@@ -89,7 +89,7 @@ struct PWWorkspace {
 
     // Wavefunctions: wfc[b][ig] for band b, G-vector ig
     xt::xarray<std::complex<AccReal>> wfc;
-    /// Converged bands per k-point (restricted smearing): wfc_k[ik] has the
+    /// Converged bands per k-point (restricted SCF): wfc_k[ik] has the
     /// layout of `wfc` on that point's sphere. Kept for post-SCF density,
     /// force and stress evaluation without re-solving.
     std::vector<xt::xarray<std::complex<AccReal>>> wfc_k;
