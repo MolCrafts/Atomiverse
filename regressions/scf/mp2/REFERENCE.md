@@ -341,6 +341,20 @@ digits; ⟨S²⟩ − 2 ≈ 3.410858×10⁻³ (same contamination).
 
 ## Open-shell UMP2 spin channels
 
+For CUDA s/p Coulomb integrals, let the two Gaussian products have
+exponents \(p,q\), centers \(P,Q\) and \(d=p+q\). At \(x=t^2\) in the Boys
+integral the electron means are \(P-xq(P-Q)/d\) and \(Q+xp(P-Q)/d\).
+The variances are \((1-xq/d)/(2p)\) and \((1-xp/d)/(2q)\), with same-axis
+cross covariance \(x/(2d)\). Each p factor selects a coordinate relative
+to its orbital center. Expanding the Gaussian moment into products of
+means and all disjoint covariance pairs gives a polynomial of degree at
+most four. Integrating each \(x^m\) against the Coulomb weight gives
+\(F_m(pq|P-Q|^2/d)\). This evaluates the same Cartesian integrals in
+constant work per primitive quartet without a Hermite table. The dense
+tensor still costs fourth order in the number of AOs at fixed contraction
+length. Raised derivative quartets retain the general recurrence.
+
+
 [Standalone C++ case](ump2-open-shell.cpp), linked against `atomiverse` with HF
 enabled. The reference is PySCF 2.15.1, Cartesian STO-3G, all electrons
 correlated, unscaled. All three UHF calculations printed `converged: true`.

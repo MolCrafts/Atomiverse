@@ -392,6 +392,8 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
                                    {0, 0, 0, 0},
                                    {3, 3, 3, 3},
                                    {0, 3, 0, 3},
+                                   {0, 1, 0, 2},
+                                   {1, 2, 2, 1},
                                    {0, 3, 1, 3}}) {
             const auto a = input.block(shells[0]), b = input.block(shells[1]),
                        c = input.block(shells[2]), d = input.block(shells[3]);

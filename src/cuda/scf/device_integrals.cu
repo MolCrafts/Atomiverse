@@ -392,7 +392,9 @@ __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
     return prefactor * V;
 }
 
-/// Primitive ERI (ab|cd) for l≤1 — port of CPU eri_prim_md.
+/// Primitive ERI (ab|cd). Derivatives can raise a p shell to d and
+/// require the general Hermite recurrence from CPU eri_prim_md.
+template <bool UnraisedSP = false>
 __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
                                      const int c_ang[3], const int d_ang[3],
                                      work_t alpha_a, const work_t A[3],
@@ -461,8 +463,65 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
     const int Lz2 = c_ang[2] + d_ang[2];
     const int Ltot = Lx1 + Ly1 + Lz1 + Lx2 + Ly2 + Lz2; // ≤5 with force raise
 
-    work_t Fm[kDeviceREri];
+    work_t Fm[kDeviceREri]{};
     ATV::boys_sequence(Ltot, Tval, Fm);
+
+    if constexpr (UnraisedSP) {
+        // At Boys variable x = t^2 the joint Gaussian means and covariances
+        // are affine in x. An s orbital contributes 1, a p orbital its
+        // selected coordinate. Pair the four factors by Wick's theorem.
+        struct Linear {
+            work_t constant, slope;
+        };
+        const auto project = [](const int* l, const work_t* v) {
+            return l[0] ? v[0] : l[1] ? v[1] : l[2] ? v[2] : work_t(0);
+        };
+        const auto mean = [&](const int* l, const work_t* offset,
+                              work_t scale) {
+            return Linear{(l[0] || l[1] || l[2]) ? project(l, offset)
+                                                 : work_t(1),
+                          scale * project(l, PQ)};
+        };
+        const auto same_axis = [](const int* i, const int* j) {
+            return i[0] * j[0] + i[1] * j[1] + i[2] * j[2];
+        };
+        const work_t left = -gamma2 / delta, right = gamma1 / delta;
+        const Linear a = mean(a_ang, PA, left), b = mean(b_ang, PB, left);
+        const Linear c = mean(c_ang, QC, right), d = mean(d_ang, QD, right);
+        struct Quadratic {
+            work_t c0, c1, c2;
+        };
+        const auto product = [](Linear u, Linear v, work_t variance,
+                                work_t slope) {
+            return Quadratic{u.constant * v.constant + variance,
+                             u.slope * v.constant + u.constant * v.slope
+                                 + variance * slope,
+                             u.slope * v.slope};
+        };
+        const auto ab = product(a, b, inv2g1 * same_axis(a_ang, b_ang), left);
+        const auto cd = product(c, d, inv2g2 * same_axis(c_ang, d_ang), -right);
+        // ab*cd includes both within-pair contractions. Each cross-pair
+        // contraction contributes x/(2 delta) times the two remaining means.
+        const work_t cross = work_t(0.5) / delta;
+        const work_t ac = cross * same_axis(a_ang, c_ang);
+        const work_t ad = cross * same_axis(a_ang, d_ang);
+        const work_t bc = cross * same_axis(b_ang, c_ang);
+        const work_t bd = cross * same_axis(b_ang, d_ang);
+        const auto mixed = [&](Linear u, Linear v) {
+            return u.constant * v.constant * Fm[1]
+                   + (u.slope * v.constant + u.constant * v.slope) * Fm[2]
+                   + u.slope * v.slope * Fm[3];
+        };
+        const work_t integral =
+            ab.c0 * cd.c0 * Fm[0] + (ab.c0 * cd.c1 + ab.c1 * cd.c0) * Fm[1]
+            + (ab.c0 * cd.c2 + ab.c1 * cd.c1 + ab.c2 * cd.c0 + ac * bd
+               + ad * bc)
+                  * Fm[2]
+            + (ab.c1 * cd.c2 + ab.c2 * cd.c1) * Fm[3] + ab.c2 * cd.c2 * Fm[4]
+            + ac * mixed(b, d) + ad * mixed(b, c) + bc * mixed(a, d)
+            + bd * mixed(a, c);
+        return prefactor * integral;
+    }
 
     work_t E1[3][kDeviceMDEDim], E2[3][kDeviceMDEDim];
     for (int d = 0; d < 3; ++d) {
@@ -1023,10 +1082,10 @@ __global__ void __launch_bounds__(256, 2)
                             static_cast<work_t>(shell_alpha[sd * n_prim + s]);
                         work_t cs =
                             static_cast<work_t>(shell_coeff[sd * n_prim + s]);
-                        result +=
-                            cp * cq * cr * cs
-                            * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, ap,
-                                                 A, aq, B, ar, C, as, D);
+                        result += cp * cq * cr * cs
+                                  * eri_prim_md_device<true>(
+                                      a_ang, b_ang, c_ang, d_ang, ap, A, aq, B,
+                                      ar, C, as, D);
                     }
                 }
             }
