@@ -48,7 +48,8 @@ boundary f f f
 region domain block -2 {N + 2} -2 {N + 2} -2 {N + 2} units box
 create_box 1 domain
 mass 1 1""")
-    assert ref.create_atoms(COUNT, tags, [1] * COUNT, x.ravel(), v.ravel()) == COUNT
+    created = ref.create_atoms(COUNT, tags, [1] * COUNT, x.ravel(), v.ravel())
+    assert created == COUNT
     ref.commands_string(f"""fix step all nve
 fix faces all wall/reflect {" ".join(walls)} units box
 timestep {DT}

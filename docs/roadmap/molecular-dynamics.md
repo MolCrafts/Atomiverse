@@ -101,6 +101,7 @@ cluster hardware.
 | Virtual sites | ✓ | ✓ | Weighted3 (TIP4P) and OutOfPlane3 (TIP5P) with independent massless sites, periodic placement and redistributed virial. CPU and single-GPU FP64 Velocity Verlet checked against OpenMM Reference 8.6.1 snapshots in `regressions/md/virtual-sites/`. |
 | External loads on virtual sites | ✓ | ○ | Redistribute fields and fixed wall loads before distance constraints. Local CPU Python MD partitions field and fixed wall loads before distance constraints. LAMMPS TIP4P and LJ 9-3 and 12-6 wall pins cover initial forces and the replay checks continuation. [evidence](../../regressions/md/virtual-sites-force-order) |
 | General rigid bodies | ○ | ○ | |
+| Fixed specular walls (wall/reflect) | ✓ | ○ | [evidence](../../regressions/md/wall-reflect) |
 
 ## 4. Nonequilibrium
 

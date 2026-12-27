@@ -158,6 +158,8 @@ eval.run(f);
 
 ::: ATV::cpu::md::FixWallLJ1043
 
+::: ATV::cpu::md::FixWallReflect
+
 ::: ATV::cuda::md::FixWallLJ1043
 
 ::: ATV::cuda::md::FixWallLJ

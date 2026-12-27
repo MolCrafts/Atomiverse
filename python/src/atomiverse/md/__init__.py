@@ -469,6 +469,8 @@ class MD:
 
         A single ``VirtualSites`` table is copied on registration. Fixed
         LJ walls are borrowed so their last diagnostics remain readable.
+        These require a local CPU driver.
+
         FixWallReflect mirrors strict crossings after the Verlet drift.
         Register one face at a time on a local driver without a periodic box.
 
@@ -479,7 +481,8 @@ class MD:
         column and cannot be serialized into an MPI task.
         """
         local = isinstance(
-            component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043, FixWallReflect)
+            component,
+            (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043, FixWallReflect),
         )
         if local and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")

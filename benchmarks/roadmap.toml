@@ -902,6 +902,16 @@ cuda = "pending_migration"
 reason = "Public CPU and CUDA checks include the complete 114-root PySCF 2.15.1 spectrum in regressions/scf/adc. The scientific campaign has no live ADC adapter."
 
 [[capabilities]]
+id = "md.wall-reflect"
+chapter = "molecular-dynamics.md"
+label = "Fixed specular walls (wall/reflect)"
+scope = "Ordered numeric faces on all owned particles after ordinary Velocity Verlet drift without a periodic cell."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 trajectories in regressions/md/wall-reflect and paired runs in benchmarks/compare/wall-reflect."
+
+[[capabilities]]
 id = "md.virtual-sites"
 chapter = "molecular-dynamics.md"
 label = "Weighted3 and OutOfPlane3 virtual sites"
