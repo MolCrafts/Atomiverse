@@ -3,5 +3,5 @@ label = "Morse bond"
 scope = "Single-rank Evaluate and MD with per-type D0, alpha and r0 and explicit Frame bonds."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Public Python LAMMPS 20250722 replay in regressions/forcefield/bond-morse and chain comparison in benchmarks/compare/bond-morse."
