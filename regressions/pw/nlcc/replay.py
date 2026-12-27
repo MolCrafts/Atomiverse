@@ -15,7 +15,7 @@ from tools.qe_oracle.pin_periodic_dispersion import digest
 
 ROOT = Path(__file__).resolve().parent
 CASES = {"rks-on", "rks-off", "uks-on", "uks-off"}
-HA_EV = 27.211386245988
+FRAME_RY_EV = 13.605693  # cpu/planewave/qe_units.h, used for Frame publication
 
 
 def complete(path):
@@ -66,20 +66,20 @@ def evaluate(name, provider):
         raise ValueError(f"{name}: failed force evaluation")
     published = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
     np.testing.assert_array_equal(published, forces)
-    np.testing.assert_allclose(frame.meta["energy"], result.energy_ha * HA_EV, rtol=1e-12)
+    np.testing.assert_allclose(frame.meta["energy"], result.energy * FRAME_RY_EV, rtol=1e-12)
     stress = method.stress(frame)
     final = method.last_result
     if not final.converged or stress.shape != (6,):
         raise ValueError(f"{name}: failed stress evaluation")
     np.testing.assert_allclose(frame.meta["stress"], stress * frame.box.volume(), rtol=1e-12)
-    np.testing.assert_allclose(frame.meta["energy"], result.energy_ha * HA_EV, rtol=1e-12)
+    np.testing.assert_allclose(frame.meta["energy"], result.energy * FRAME_RY_EV, rtol=1e-12)
     return {
         "case": name,
         "iterations": [result.iterations, final.iterations],
         "converged": result.converged and final.converged,
         "energy": result.energy_ha,
         "smearing": result.e_entropy / 2,
-        "forces": (forces.ravel() * (0.529177210903 / HA_EV)).tolist(),
+        "forces": (forces.ravel() * (0.529177210903 / 27.211386245988)).tolist(),
         "stress": stress.tolist(),
     }
 
