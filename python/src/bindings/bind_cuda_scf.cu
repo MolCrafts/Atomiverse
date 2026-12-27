@@ -20,6 +20,9 @@
 #include "atomiverse/cuda/scf/mp2.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/rks.cuh"
+#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/scf/tdhf.cuh"
+#endif
 #include "atomiverse/cuda/scf/uhf.cuh"
 
 #include <nanobind/stl/string.h>
@@ -164,6 +167,30 @@ void bind_cuda_scf(nb::module_& m) {
 #ifndef ATV_GPU_HIP
     bind_rhf_polarizability<CudaHfHandle<RHF>::require_local>(
         rhf, &RHF::polarizability);
+    using Response = ATV::cuda::scf::TDHF<RHF>;
+    using ATV::cpu::scf::ExcitationChannel;
+    nb::class_<Response>(
+        m, "CudaTDHF",
+        "Dense Cartesian TDHF on a retained, converged CudaRHF reference.")
+        .def(
+            "__init__",
+            [](Response* self, CudaHfHandle<RHF>& rhf) {
+                new (self) Response(rhf.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](const Response& method, int n_states,
+               ExcitationChannel channel) {
+                CudaHfHandle<RHF>::require_local();
+                nb::gil_scoped_release release;
+                return method.run(n_states, channel);
+            },
+            nb::arg("n_states"),
+            nb::arg("channel") = ExcitationChannel::singlet,
+            "Return the lowest n_states energies (eV), transition dipoles "
+            "(a.u.) and oscillator strengths. Unstable channels raise "
+            "RuntimeError.");
 #endif
 
     bind_rt_td<ATV::cuda::scf::RTTDHF, CudaHfHandle<RHF>,

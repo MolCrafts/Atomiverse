@@ -156,6 +156,8 @@ Constructors
 
 ``TDHF(rhf).run(n_states, channel=ExcitationChannel.singlet)``
     Full response including de-excitations on the retained RHF reference.
+    Call ``rhf.run(frame)`` first. A ``CudaRHF`` reference selects ``CudaTDHF``,
+    which uses dense response matrices and at most 215 Cartesian orbitals.
     Request 1 through the number of occupied–virtual pairs. The result uses
     the same units as CIS. An unstable channel raises ``RuntimeError``.
 
@@ -401,3 +403,16 @@ if hasattr(_cpp, "CudaRHF"):
         "cuda_backend_info",
         "cuda_synchronize",
     ]
+
+
+if hasattr(_cpp, "CudaTDHF"):
+    CudaTDHF = _cpp.CudaTDHF
+    __all__.append("CudaTDHF")
+
+    class TDHF(_cpp.TDHF):
+        """Full response on the backend of a converged RHF reference."""
+
+        def __new__(cls, rhf):
+            if isinstance(rhf, CudaRHF):
+                return CudaTDHF(rhf)
+            return super().__new__(cls)
