@@ -11,7 +11,7 @@
 /// silently degrades to a different Hamiltonian. Supported today:
 /// restricted (nspin = 1) with fixed closed-shell occupations **or**
 /// metallic smearing (Fermi–Dirac / Gaussian / Methfessel–Paxton) and
-/// `XCType::LSDA` or the PBE family (`PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`);
+/// `XCType::LSDA` or PZ81 (resident Gamma Fermi-Dirac or fixed spin) or the PBE family (`PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`);
 /// collinear UKS (`spin_polarized`, integer multiplicity) with the same XC set,
 /// fixed occupation **or** metallic smear with shared μ. Methfessel–Paxton
 /// corrections admit signed quasi-occupations outside the probability range.
@@ -87,7 +87,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     const double ecut_ry;
     /// @brief Monkhorst-Pack mesh size per dimension (dimensionless).
     const int k_mesh;
-    /// @brief Exchange–correlation functional. Device paths accept LSDA and
+    /// @brief Exchange–correlation functional. Device paths accept LSDA,
+    ///        PZ81 (resident Gamma Fermi-Dirac or fixed spin) and
     ///        the pure PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE); `run()` throws
     ///        for every other functional.
     const cpu::xc::XCType xc;
@@ -166,7 +167,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///
     /// @param frame Atom positions [Å], types (Z), and simulation cell.
     /// @return Owned `PWResult` (valid until the next `run()`).
-    /// @throws std::invalid_argument for an `xc` outside LSDA and the pure
+    /// @throws std::invalid_argument for an `xc` outside LSDA, PZ81 and the pure
     ///         PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE), multiplicity without
     ///         spin, `degauss ≤ 0` with smear, non-positive
     ///         `tol`/`mix_beta`, `pulay_depth < 1`, `max_iter < 1`,
@@ -191,10 +192,14 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     PWResult& forces(cpu::Frame& frame);
 
     /// @brief One reference SCF plus six-component cell stress.
-    ///        Gamma RKS/UKS FD and nonempty fixed LSDA/PBE-family use
-    ///        certified unstrained final bands and closed-form assembly.
-    ///        UKS checks the orbital XC domain; finite floor/cap domains use
-    ///        the existing numerical epilogue after the two spin band solves.
+    ///        Resident Gamma PZ81 uses certified final bands and analytic
+    ///        stress for restricted and collinear Fermi–Dirac occupations
+    ///        and for fixed collinear occupations, even with an empty
+    ///        minority channel. Its signed continuation covers that limit.
+    ///        Other LSDA and PBE-family Gamma RKS/UKS FD and nonempty
+    ///        fixed cases use closed-form assembly within the qualified
+    ///        XC domain. UKS floor or polarization cap hits there trigger
+    ///        the numerical epilogue after both spin band solves.
     ///        Other domains use frozen-density NSCF strain differences
     ///        (h=2e-3). Neither path starts another reference SCF.
     ///        Returns σ [eV/Å³] and writes
