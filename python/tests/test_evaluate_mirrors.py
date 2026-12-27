@@ -148,6 +148,12 @@ def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
 def _assert_bond_result(f, device, energy, force, offset, start):
     rtol = 1e-12 if device == "cpu" else 1e-9
     virial = -np.outer(offset, force)
+    if device == "cuda" and _cpp._cuda_force_fp32:
+        # force_codec.h stores 2**32 ticks per kJ/mol/nm. Force columns
+        # scale in float32 before truncation, while virials use raw forces.
+        scale = 2**32 * 964.8533212331002
+        ticks = np.trunc(force.astype(np.float32) * np.float32(scale))
+        force = ticks.astype(np.float64) / scale
     expected = np.zeros((4, 3))
     expected[start : start + 2] = force, -force
     for key in ("energy", "energy_bond"):
