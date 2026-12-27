@@ -1,0 +1,147 @@
+"""Replay distorted-water AM1 NVE and optionally check independent SQM pins."""
+
+import argparse
+import json
+from pathlib import Path
+import sys
+import time
+
+import atomiverse as av
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from python_nddo_checks import columns, frame_for, near
+
+# 1 g/mol per particle times (Å/fs)^2, expressed in eV.
+MV2 = 1e-3 / 6.02214076e23 * 1e10 / 1.602176634e-19
+
+
+def trajectory(pin, device, dt_fs):
+    frame = frame_for(pin)
+    frame.meta["units_style"] = "metal"
+    atoms = frame["atoms"]
+    masses = np.array([16.0, 1.0, 1.0])
+    atoms["mass"][:] = masses
+    hydrogen = np.array([[0.01, 0.002, 0], [-0.003, 0.008, 0.001]])
+    velocity = np.vstack((-hydrogen.sum(axis=0) / 16, hydrogen))
+    for key, values in zip(("vx", "vy", "vz"), velocity.T):
+        atoms[key][:] = values * 1000
+    method = av.AM1(
+        charge=0,
+        multiplicity=1,
+        max_iter=400,
+        density_tol=1e-10,
+        energy_tol=1e-12,
+        device=device,
+    )
+    md = av.MD(device=device, units="metal")
+    md.set_integrator(av.VelocityVerlet(dt_fs / 1000))
+    md.set_evaluator(method)
+    stride = round(0.5 / dt_fs)
+    rows = []
+    for i in range(21):
+        count = stride if i else 0
+        md.enable_profiling()
+        md.run(frame, count)
+        result = method.last_result()
+        if md.profile()["steps"] != count or not result.converged:
+            raise ValueError(f"incomplete trajectory at sample {i}")
+        xyz = columns(frame, ("x", "y", "z"))
+        v = columns(frame, ("vx", "vy", "vz")) / 1000
+        f = columns(frame, ("fx", "fy", "fz"))
+        u, k = float(frame.meta["energy"]), float(frame.meta["kinetic"])
+        if not np.isfinite([xyz, v, f]).all() or not np.isfinite([u, k]).all():
+            raise ValueError(f"nonfinite sample {i}")
+        near(k, 0.5 * MV2 * np.sum(masses[:, None] * v**2), 1e-12)
+        if not i:
+            near(v, velocity, 1e-15)
+            near(u, pin["total_energy_ev"], 1e-6)
+            near(f, pin["forces_ev_angstrom"], 1e-5)
+        rows.append(
+            dict(
+                dt_fs=dt_fs,
+                time_fs=0.5 * i,
+                xyz=xyz.tolist(),
+                velocity=v.tolist(),
+                forces=f.tolist(),
+                energy=u,
+                kinetic=k,
+                iterations=result.iterations,
+            )
+        )
+    total = np.array([r["energy"] + r["kinetic"] for r in rows])
+    drift = np.max(np.abs(total - total[0]))
+    if not 0 < drift <= 0.001:
+        raise ValueError(f"energy drift {drift} eV")
+    return rows, drift
+
+
+def compare(rows, path):
+    refs = [json.loads(line) for line in path.read_text().splitlines()]
+    du, df = [], []
+    for row, ref in zip(rows, refs, strict=True):
+        if (row["dt_fs"], row["time_fs"]) != (ref["dt_fs"], ref["time_fs"]):
+            raise ValueError("missing or out-of-order SQM sample")
+        near(row["xyz"], ref["xyz"], 1e-10)
+        du.append(
+            abs(
+                (row["energy"] - rows[0]["energy"])
+                - (ref["energy"] - refs[0]["energy"])
+            )
+        )
+        forces = np.asarray(ref["forces"])
+        if forces.shape != (3, 3):
+            raise ValueError("incomplete SQM forces")
+        df.append(np.abs(forces - row["forces"]))
+    energy, force = np.max(du), np.max(df)
+    print(
+        refs[0]["version"],
+        "max |ΔU error| (eV)",
+        energy,
+        "max |force error| (eV/Å)",
+        force,
+    )
+    if not (energy <= 1e-6 and force <= 1e-5):
+        raise ValueError("SQM trajectory comparison failed")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--samples", type=Path)
+    parser.add_argument("--reference", type=Path)
+    parser.add_argument("--device", default="cpu")
+    args = parser.parse_args()
+    pin = json.loads(
+        (ROOT / "tools/tb_oracle/inputs/mopac/live-23.2.5/pins.json").read_text()
+    )["am1-water"]
+    rows, drifts = [], []
+    for dt in (0.1, 0.05):
+        start = time.perf_counter()
+        samples, drift = trajectory(pin, args.device, dt)
+        elapsed = time.perf_counter() - start
+        rows.extend(samples)
+        drifts.append(drift)
+        print(
+            args.device,
+            "3 atoms",
+            dt,
+            "fs",
+            drift,
+            "eV drift",
+            10 / dt / elapsed,
+            "steps/s",
+        )
+    print("drift ratio", drifts[1] / drifts[0])
+    if drifts[1] > 0.4 * drifts[0]:
+        raise ValueError("timestep refinement failed")
+    if args.samples:
+        args.samples.write_text(
+            "".join(json.dumps(row, allow_nan=False) + "\n" for row in rows)
+        )
+    if args.reference:
+        compare(rows, args.reference)
+
+
+if __name__ == "__main__":
+    main()
