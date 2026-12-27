@@ -143,6 +143,9 @@ spectroscopic standards.
 
 ## Following a dipole after an impulse
 
+Configure with `-DATV_BUILD_HF=ON` to install the RTTDHF headers. The CUDA
+example also requires `-DATV_BUILD_CUDA=ON`.
+
 This C++ example kicks H₂ along its bond and prints the dipole after
 one atomic time unit. The nuclei stay fixed. Use a closed-shell molecule
 in vacuum and an unshifted RHF reference. The method runs RHF itself.
