@@ -68,7 +68,8 @@ TEST_F(Dftb3Lattice, RefreshCountsOnsiteAndNonzeroSelfImages) {
     EXPECT_NEAR(kernel.gamma(0, 0), u[0] - 2.837297479480619 / 32., 1e-12);
     EXPECT_DOUBLE_EQ(kernel.gamma_charge_derivative(0, 0), du[0] / 2);
     cell = Mat3::diagonal(8., 8., 8.);
-    refresh(lattice);
+    se::Dftb3Lattice small(2);
+    refresh(small);
     EXPECT_LT(kernel.gamma(0, 0), u[0] - 2.837297479480619 / 8.);
     EXPECT_NE(kernel.gamma_charge_derivative(0, 0), du[0] / 2);
     EXPECT_NE(s(0, 0), 0.);

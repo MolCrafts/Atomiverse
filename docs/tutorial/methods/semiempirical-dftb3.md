@@ -80,7 +80,9 @@ print(frame.meta["energy"], frame["atoms"]["charge"], forces)
 ```
 
 Use a positive-volume cell periodic in all three directions. Skew cells are
-allowed. Keep the cell neutral and closed shell with H, C, N and O only.
+allowed. Keep the cell fixed within a driver run. Start a new run after changing
+the cell so the evaluator can rebuild the bond and reciprocal image lists.
+Keep the cell neutral and closed shell with H, C, N and O only.
 The Hamiltonian, overlap and repulsion include periodic images. Ewald
 summation handles the Coulomb tail and DampXH acts on short-range screening.
 Changing the supercell changes Γ sampling. Compare against the same supercell

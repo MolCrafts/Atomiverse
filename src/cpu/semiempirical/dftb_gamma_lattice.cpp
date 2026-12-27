@@ -146,13 +146,6 @@ void GammaLattice::refresh_points(const double* x, const double* y,
     const auto n = static_cast<std::size_t>(n_);
     const double real_cutoff = real_cutoff_;
     const double* u_eV = u_.data();
-    x_.assign(x, x + n);
-    y_.assign(y, y + n);
-    z_.assign(z, z + n);
-    g_.assign(n * n, 0.);
-    auto at = [&](std::size_t a, std::size_t b) -> double& {
-        return g_[a * n + b];
-    };
     const double volume = box.volume();
     if (!(volume > 0.0))
         throw std::runtime_error(
@@ -163,10 +156,20 @@ void GammaLattice::refresh_points(const double* x, const double* y,
         for (int j = 0; j < 3; ++j)
             changed |= cell_(i, j) != box.cell()(i, j);
     if (changed) {
+        if (volume_ != 0.)
+            throw std::logic_error(
+                "GammaLattice: rebuild after changing the cell");
         volume_ = volume;
         cell_ = box.cell();
         ewald_.rebuild(box.inv_cell());
     }
+    x_.assign(x, x + n);
+    y_.assign(y, y + n);
+    z_.assign(z, z + n);
+    g_.assign(n * n, 0.);
+    auto at = [&](std::size_t a, std::size_t b) -> double& {
+        return g_[a * n + b];
+    };
     const longrange::EwaldSum& ewald = ewald_;
 
     const double C = u_.empty() ? 1. : units::coulomb;

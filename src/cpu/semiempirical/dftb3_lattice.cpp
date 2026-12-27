@@ -50,9 +50,17 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species,
     for (int d = 0; d < 3; ++d)
         images *=
             1 + static_cast<std::size_t>(2 * max_bond / box.face_height(d));
-    for (int a = 0; a < n; ++a)
-        rows[a].reserve(images * (n - a - 1));
+    // The first refresh (build) fixes the reciprocal basis and row capacities.
+    // Later refreshes must fit even if the species assignment changes.
     points.refresh_points(x.data(), y.data(), z.data(), box);
+    for (int a = 0; a < n - 1; ++a) {
+        const auto required = images * (n - a - 1);
+        if (!rows[a].capacity())
+            rows[a].reserve(required);
+        else if (required > rows[a].capacity())
+            throw std::logic_error(
+                "DFTB3: rebuild for larger bond image ranges");
+    }
     const auto& cell = box.cell();
     double rep = 0;
     int invalid = 0;
