@@ -20,6 +20,7 @@
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #include "capture_stats.h"
 #include "deform_setter.h"
+#include "electrode_history.h"
 #include "evaluator_setters.h"
 #ifdef ATV_HAS_KSPACE
 #include "lj_pme_params.h"
@@ -291,6 +292,7 @@ struct MdHandle {
     // borrowed address valid until the owning handle is destroyed.
     inline static std::set<const cpu::md::ConstPotBO*> attached_solvers_;
     const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
+    python::ElectrodeAttachments<cpu::ElectrodeChargeObserver> charges_;
     std::set<const cpu::Component*> electrode_observers_;
 
     inline static std::set<const cpu::Bias*> attached_springs_;
@@ -307,9 +309,6 @@ struct MdHandle {
     template <typename Observer>
     void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
-        constexpr bool charge_observer =
-            std::is_same_v<Observer, cpu::ElectrodeChargeObserver>
-            || std::is_same_v<Observer, cpu::CapacitanceChargeFluctuation>;
         constexpr bool solver_observer =
             std::is_same_v<Observer, cpu::ChargeChargeAutocorr>
             || std::is_same_v<Observer, cpu::ElastanceObserver>;
@@ -321,15 +320,18 @@ struct MdHandle {
                     "ConstPotBO already attached to another MD driver");
             electrode_solver_ = &observer;
             unmirrored_coulomb_ = true;
-        } else if constexpr (charge_observer || solver_observer
+        } else if constexpr (std::is_same_v<Observer,
+                                            cpu::ElectrodeChargeObserver>) {
+            charges_.attach(observer);
+            charge_reader_ = "ElectrodeChargeObserver";
+        } else if constexpr (solver_observer
+                             || std::is_same_v<
+                                 Observer, cpu::CapacitanceChargeFluctuation>
                              || std::is_same_v<Observer,
                                                cpu::SpeciesDensityProfile>) {
-            if constexpr (charge_observer) {
-                charge_reader_ =
-                    std::is_same_v<Observer, cpu::ElectrodeChargeObserver>
-                        ? "ElectrodeChargeObserver"
-                        : "CapacitanceChargeFluctuation";
-            }
+            if constexpr (std::is_same_v<Observer,
+                                         cpu::CapacitanceChargeFluctuation>)
+                charge_reader_ = "CapacitanceChargeFluctuation";
             if constexpr (solver_observer) {
                 if (observer.solver() != electrode_solver_)
                     throw std::invalid_argument("register the same ConstPotBO "
@@ -684,6 +686,8 @@ struct MdHandle {
 #endif
         {
             nb::gil_scoped_release release;
+            for (auto* observer : charges_.observers)
+                observer->prepare(n_steps, continued);
             driver.run(target, n_steps);
         }
         if (fresh) {
@@ -1257,11 +1261,17 @@ void bind_md(nb::module_& m) {
         "zero. No solver required.")
         .def(
             "__init__",
-            [require_distinct_types](Charge* self, std::vector<int> types) {
+            [require_distinct_types](Charge* self, std::vector<int> types,
+                                     BigInt every) {
                 require_distinct_types(types, "ElectrodeChargeObserver");
-                new (self) Charge(std::move(types));
+                new (self) Charge(std::move(types), every);
             },
-            nb::arg("electrode_types"))
+            nb::arg("electrode_types"), nb::arg("capture_every") = 0)
+        .def_prop_ro("sample_steps", &Charge::sample_steps,
+                     "Snapshot of zero-based sampled MD steps.")
+        .def_prop_ro(
+            "sample_charges", &python::electrode_samples<Charge>,
+            "Charge snapshots in run units, indexed by sample then electrode.")
         .def_prop_ro("n_electrodes", &Charge::n_electrodes,
                      "Number of requested types.")
         .def_prop_ro("total_charges", &Charge::total_charges,

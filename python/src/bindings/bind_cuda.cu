@@ -25,6 +25,7 @@
 #endif
 #include "capture_stats.h"
 #include "deform_setter.h"
+#include "electrode_history.h"
 #include "endpoint_energies.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
@@ -552,7 +553,7 @@ struct CudaMdHandle {
     using Profile = cuda::md::internal::PotentialProfile;
     std::vector<std::unique_ptr<Profile>> profiles;
     cuda::md::MD driver;
-    std::vector<cuda::ElectrodeChargeObserver*> electrodes;
+    python::ElectrodeAttachments<cuda::ElectrodeChargeObserver> charges;
     bool charging_work = false;
     bool requires_charge = false;
     bool ran = false;
@@ -569,7 +570,7 @@ struct CudaMdHandle {
         auto frame = borrow_molpy_frame(obj);
         if (charging_work)
             require_charging_work_inputs(*frame, driver.units().name());
-        if (!electrodes.empty()) {
+        if (!charges.observers.empty()) {
             if (!has_molpy_column(*frame, "atoms", "type_id"))
                 throw std::runtime_error(
                     "ElectrodeChargeObserver requires atoms.type_id. Add a "
@@ -615,8 +616,11 @@ struct CudaMdHandle {
                 *work = std::move(incoming);
         }
         cpu::Frame& target = fresh ? *fresh : *work;
-        if (!electrodes.empty())
-            python::ElectrodeBoundary::prepare(*electrodes.front(), target);
+        for (auto* observer : charges.observers)
+            observer->prepare(steps, !fresh);
+        if (!charges.observers.empty())
+            python::ElectrodeBoundary::prepare(*charges.observers.front(),
+                                               target);
         {
             nb::gil_scoped_release release;
 #ifdef ATV_HAS_IO
@@ -653,8 +657,8 @@ struct CudaMdHandle {
         if (steps > 0)
             for (const auto& profile : profiles)
                 profile->publish(*work);
-        if (steps && !electrodes.empty()) {
-            const auto& totals = electrodes.back()->total_charges();
+        if (steps && !charges.observers.empty()) {
+            const auto& totals = charges.observers.back()->total_charges();
             MetaF64x3 prefix{};
             std::copy_n(totals.begin(), std::min(totals.size(), std::size_t{3}),
                         prefix.begin());
@@ -717,7 +721,13 @@ void bind_cuda_nemd(nb::module_& m) {
     nb::class_<Charge, cuda::Component>(m, "_CudaElectrodeChargeObserver",
                                         "Local end-of-step charge sums in "
                                         "driver units, published on retrieval.")
-        .def(nb::init<std::vector<int>>(), nb::arg("electrode_types"))
+        .def(nb::init<std::vector<int>, BigInt>(), nb::arg("electrode_types"),
+             nb::arg("capture_every") = 0)
+        .def_prop_ro("sample_steps", &Charge::sample_steps,
+                     "Snapshot of zero-based sampled MD steps.")
+        .def_prop_ro(
+            "sample_charges", &python::electrode_samples<Charge>,
+            "Charge snapshots in run units, indexed by sample then electrode.")
         .def_prop_ro("n_electrodes", &Charge::n_electrodes)
         .def_prop_ro("total_charges", &Charge::total_charges)
         .def("electrode_type", &Charge::electrode_type, nb::arg("e"))
@@ -1202,13 +1212,8 @@ void bind_cuda(nb::module_& m) {
             "set_observer",
             [](CudaMdHandle& self, cuda::ElectrodeChargeObserver& observer) {
                 self.require_configurable();
-                if (std::find(self.electrodes.begin(), self.electrodes.end(),
-                              &observer)
-                    != self.electrodes.end())
-                    throw std::invalid_argument(
-                        "ElectrodeChargeObserver already registered");
+                self.charges.attach(observer);
                 self.driver.set_observer_ref(observer);
-                self.electrodes.push_back(&observer);
             },
             nb::arg("observer"), nb::keep_alive<1, 2>())
         .def(
