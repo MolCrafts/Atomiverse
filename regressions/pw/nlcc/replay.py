@@ -80,9 +80,9 @@ def evaluate(name, provider):
         raise ValueError(f"{name}: failed force evaluation")
     published = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
     np.testing.assert_array_equal(published, forces)
-    np.testing.assert_allclose(
-        frame.meta["energy"], result.energy * FRAME_RY_EV, rtol=1e-12
-    )
+    energy_ev = result.energy * FRAME_RY_EV
+    np.testing.assert_allclose(frame.meta["energy"], energy_ev, rtol=1e-12)
+
     stress = method.stress(frame)
     final = method.last_result
     if not final.converged or stress.shape != (6,):
@@ -90,9 +90,7 @@ def evaluate(name, provider):
     np.testing.assert_allclose(
         frame.meta["stress"], stress * frame.box.volume(), rtol=1e-12
     )
-    np.testing.assert_allclose(
-        frame.meta["energy"], result.energy * FRAME_RY_EV, rtol=1e-12
-    )
+    np.testing.assert_allclose(frame.meta["energy"], energy_ev, rtol=1e-12)
     return {
         "case": name,
         "iterations": [result.iterations, final.iterations],
@@ -109,7 +107,7 @@ def check(path, pins):
     for name, row in native.items():
         if row["converged"] is not True:
             raise ValueError(f"{name}: unconverged")
-    report, passed = pin_nlcc.compare(native, pins)
+    report, _ = pin_nlcc.compare(native, pins)
     for line in report:
         if "core_effect" in line:
             spin = line["core_effect"]
@@ -117,14 +115,14 @@ def check(path, pins):
                 data[spin + "-on"]["smearing"] - data[spin + "-off"]["smearing"]
                 for data in (native, pins)
             )
-            line["residual"]["smearing"] = abs(actual - oracle)
+            residual = abs(actual - oracle)
+            line["residual"]["smearing"] = residual
             line["oracle"]["smearing"] = abs(oracle)
-            line["passed"] &= abs(actual - oracle) <= 2 * pin_nlcc.SMEARING_LIMIT
+            line["passed"] &= residual <= 2 * pin_nlcc.SMEARING_LIMIT
             if spin == "rks":
                 line["passed"] &= abs(oracle) > pin_nlcc.SMEARING_LIMIT
-            passed &= line["passed"]
         print(json.dumps(line, allow_nan=False))
-    return passed and len(report) == 6
+    return len(report) == 6 and all(line["passed"] for line in report)
 
 
 def main():
@@ -146,10 +144,11 @@ def main():
     with TemporaryDirectory() as directory:
         off = Path(directory) / "Si-off.upf"
         off.write_text(text.replace('core_correction="T"', 'core_correction="F"'))
+        stripped = UpfPseudopotential(str(off))
+        core = stripped if args.strip_all else UpfPseudopotential(str(source))
         with args.output.open("w") as output:
             for name in sorted(pins):
-                path = off if args.strip_all or name.endswith("-off") else source
-                record = evaluate(name, UpfPseudopotential(str(path)))
+                record = evaluate(name, stripped if name.endswith("-off") else core)
                 print(json.dumps(record, allow_nan=False), file=output, flush=True)
     return not check(args.output, pins)
 
