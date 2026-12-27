@@ -11,6 +11,7 @@
 #pragma once
 
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -19,6 +20,15 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 namespace internal {
+
+/// @brief Spin-adapted non-separable AO pair density for dense ERI contraction.
+/// @param t2 Dimensionless canonical doubles amplitudes [i,j,a,b].
+/// @param Co Occupied AO coefficients [p,i].
+/// @param Cv Virtual AO coefficients [p,a].
+/// @return Pair-symmetrized density [p,q,r,s].
+xt::xtensor<double, 4> mp2_pair_density(const xt::xtensor<double, 4>& t2,
+                                        const RealMatrix& Co,
+                                        const RealMatrix& Cv);
 
 /// @brief Analytic RMP2 nuclear forces [eV/Å] on the total MP2 energy
 ///        E_HF + E_corr.

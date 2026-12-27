@@ -82,17 +82,56 @@ and traceless quadrupole (Buckingham):
 \]
 
 Origin shift \(\mathbf d\): \(\boldsymbol\mu'=\boldsymbol\mu-q_{\mathrm{tot}}\mathbf d\).
-Neutral systems are origin-independent; charged systems must report the origin.
+A neutral molecule’s dipole is independent of the origin. Its quadrupole can still change when the dipole is nonzero. For an ion, both moments depend on the origin.
 This engine uses the **centre of nuclear charge** (`kMultipoleOrigin`).
 
 ### Practice
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
-rhf.run(frame);
-
 cpu::MultipoleObserver obs{rhf.result_handle()};
-// meta: kDipole, kQuadrupole, kMultipoleOrigin
+cpu::Evaluate eval;
+eval.set_units("metal");
+eval.on(evaluate::Phase::evaluate).add_ref(rhf);
+eval.on(evaluate::Phase::finalize).add_ref(obs);
+eval.build();
+eval.run(frame);
+const auto mu = frame.meta.get(kDipole);             // e Å
+const auto theta = frame.meta.get(kQuadrupole);      // e Å², xx xy xz yy yz zz
+const auto origin = frame.meta.get(kMultipoleOrigin); // Å
+```
+
+In Python, request both moments from one all-electron RHF evaluator.
+The driver keeps the method alive. It clears previous moments on each call
+and publishes new values only after convergence. Ghost centres, explicit
+ECPs and bases with default ECPs are unsupported.
+RHF and the observer use the nearest image of each nucleus relative to the
+first atom. For an isolated molecule, choose a box large enough to keep the
+intended geometry within half a box length of that atom along each axis.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+rhf = av.RHF("6-31G*", tol=1e-12, max_iter=200)
+driver = av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True)
+driver.run(frame)
+if not rhf.converged():
+    raise RuntimeError("RHF did not converge")
+print(frame.meta["multipole_origin"])  # Å
+print(frame.meta["dipole"])           # e Å, x y z
+print(frame.meta["quadrupole"])       # e Å², xx xy xz yy yz zz
 ```
 
 ### Results

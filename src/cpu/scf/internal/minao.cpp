@@ -108,7 +108,7 @@ bool minao_supported(const internal::IntegralView& integrals, int* missing_z,
                      bool allow_spherical) {
     if (missing_z)
         *missing_z = 0;
-    // Preserve the starting state of methods without spherical MINAO.
+    // Preserve the HF starting density, which can select the SCF root.
     if (integrals.spherical() && !allow_spherical)
         return false;
     // ECP packs: the MINAO reference densities are all-electron; projecting
@@ -135,16 +135,12 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
     if (n_minao == 0) // All centers are ghosts.
         return xt::zeros<double>({n_target, n_target});
 
-    // ── 2. Target-basis shells already normalized by build_integrals
-    //        — just borrow the pointers.
-    //        Reconstruct native::Shell views from the internal::IntegralWorkspace to avoid
-    //        depending on its internal shell_data layout past its lifetime.
-    //        Use the already-stored `shells` vector directly.
-    const auto& target_shells = integrals.shells;
+    // The engine stores Cartesian target shells even for spherical AOs.
     const int n_cart = integrals.n_ao_cart();
+    const auto& target_shells = integrals.shells;
     if (static_cast<int>(target_shells.size()) != n_cart)
-        throw std::runtime_error("MINAO: target shell count != Cartesian AO "
-                                 "count (expected one Shell per AO)");
+        throw std::runtime_error("MINAO: target shell count != n_ao_cart "
+                                 "(expected one Shell per AO)");
 
     // ── 3. Cross-overlap S_cross[i, j] = <target_i | minao_j> ──────────
     RealMatrix S_cross = xt::zeros<double>({n_cart, n_minao});
@@ -155,8 +151,8 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
         }
     }
 
-    // Only the target index is Cartesian. Project it before solving in
-    // the working metric, since projecting a Cartesian solution is inequivalent.
+    // Only the target index transforms. The metric below is already
+    // spherical, so project the overlap before solving in that metric.
     if (integrals.spherical())
         S_cross = xt::linalg::dot(xt::transpose(integrals.c2s), S_cross);
 
