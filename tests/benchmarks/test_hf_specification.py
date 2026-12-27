@@ -155,7 +155,8 @@ def test_spin_square_checks_broken_branch_and_absolute_error():
     assert {s.id for r in rows for s in r.systems} == {"h2", "h2_plus", "oh", "o2_triplet", "h2_broken"}
     for row in rows:
         assert row.capability == "hf.spin_square"
-        assert {p.backend for p in row.participants} == {"cpu"}
+        expected = {"cpu", "cuda"} if row.model["init_guess"] == "minao" else {"cpu"}
+        assert {p.backend for p in row.participants} == expected
         gate = checks(row)["spin_square"]
         assert gate.atol == 1e-9 and gate.rtol == 0
     broken = next(s for r in rows for s in r.systems if s.id == "h2_broken")

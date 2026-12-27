@@ -74,6 +74,8 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
     reference = Participant(id="pyscf.cpu", engine="pyscf", backend="cpu", role="oracle", required=True,
                             entrypoint="benchmarks.scf.hf:pyscf_adapter")
     if task == "spin_square":
+        if method == "UHF" and basis == "STO-3G" and guess == "minao":
+            return [cpu, Participant(id="atv.cuda", backend="cuda", **common), reference]
         return [cpu, reference]
     cuda_reason = None
     if method not in {"RHF", "UHF"}:
@@ -352,6 +354,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     solver.level_shift = row.model["level_shift"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
+            elif participant.backend == "cuda" and method == "UHF":
+                solver.conv_tol_grad = row.model["conv_tol_grad"]
             if row.task == "initial_density":
                 a, b, overlap = solver.initial_density(frame, with_overlap=True)
                 return _seed_result((a, b), overlap, meta, solver.basis)
@@ -559,6 +563,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     damping="not_exposed", diis_space="not_exposed", diis_start_cycle="not_exposed",
                     last_scf_on_device=bool(solver.last_scf_on_device()),
                     last_force_on_device=bool(solver.last_force_on_device()) if row.task == "forces" else "not_requested")
+                if method == "UHF":
+                    observed.update(conv_tol_grad=solver.conv_tol_grad,
+                                    orbital_residual_tol=min(orbital_limit, math.sqrt(2) * solver.conv_tol_grad))
             return {"observables": observables, "metadata": {**meta, "resolved_settings": observed}}
         finally:
             del correlation, solver, frame

@@ -34,6 +34,7 @@
 ::: ATV::cuda::scf::UHF
 ::: ATV::cuda::scf::UHF::delta_scf
 ::: ATV::cuda::scf::UHF::determinant
+::: ATV::cuda::scf::UHF::spin_square
 ::: ATV::cuda::semiempirical::GasteigerCharges
 ::: ATV::cuda::single_point
 ::: ATV::cuda::Widom
