@@ -57,11 +57,11 @@ TEST(FixSettle, LaunchRaisesConstraintFaultWhereCpuThrowsOnOutOfPlaneOxygen) {
     }
 }
 
-TEST(FixSettle, LaunchPreservesCommonVelocityUnderTranslation) {
-    // The translation snapshot of the RATTLE pin has zero relative speed.
+namespace {
+void check_coincident_hydrogens(double hh, double oxygen_speed) {
     cpu::Frame f(3);
     f.box = cpu::Box::cubic(24);
-    constexpr double oh = 0.9572, hh = 1.5139006545273224;
+    constexpr double oh = 0.9572;
     for (int i = 0; i < 3; ++i) {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = i ? 2 : 1;
@@ -71,7 +71,7 @@ TEST(FixSettle, LaunchPreservesCommonVelocityUnderTranslation) {
         f.span(kAtom_z)[i] = 9;
         f.span(kAtom_vx)[i] = 0.012;
         f.span(kAtom_vy)[i] = 0.014;
-        f.span(kAtom_vz)[i] = 0.016;
+        f.span(kAtom_vz)[i] = i ? 0.016 : 0.016 + oxygen_speed;
     }
     f.rebuild_tag_index(0, 3);
     cuda::md::MD sim;
@@ -87,7 +87,28 @@ TEST(FixSettle, LaunchPreservesCommonVelocityUnderTranslation) {
     sim.run(f, 1);
     for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz}) {
         const auto v = f.span(key);
-        EXPECT_EQ(v[0], v[1]);
-        EXPECT_EQ(v[0], v[2]);
+        EXPECT_EQ(v[1], v[2]);
+        if (oxygen_speed == 0)
+            EXPECT_EQ(v[0], v[1]);
+    }
+    if (oxygen_speed != 0) {
+        const auto vz = f.span(kAtom_vz);
+        EXPECT_NEAR(vz[0] - vz[1], oxygen_speed,
+                    std::nextafter(0.016, 1.) - 0.016);
     }
 }
+} // namespace
+
+TEST(FixSettle, LaunchPreservesCommonVelocityUnderTranslation) {
+    check_coincident_hydrogens(1.5139006545273224, 0);
+}
+
+#ifndef ATV_CUDA_PRECISION_SINGLE
+TEST(FixSettle, LaunchPreservesSlowRotationAboutHydrogenAxis) {
+    // 1e-11 rad/fs about H–H. The oxygen speed increment is below one
+    // float ulp of the drift, so this requires double-precision velocities.
+    constexpr double hh = 1.5139;
+    check_coincident_hydrogens(
+        hh, 1e-11 * std::sqrt(0.9572 * 0.9572 - hh * hh / 4));
+}
+#endif

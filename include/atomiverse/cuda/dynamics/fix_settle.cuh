@@ -29,7 +29,9 @@ namespace md {
 ///   unconstrained one's centre of mass (closed-form φ, ψ, θ) and adds the
 ///   in-plane displacement divided by dt to each half-step velocity;
 /// - `final_integrate` @ +200 solves the three bond-direction impulses of
-///   the velocity constraint exactly (one 3×3 system per water).
+///   the velocity constraint exactly (one 3×3 system per water). For rotation
+///   about H–H, the hydrogens share one velocity while oxygen retains its
+///   resolved motion normal to the molecular plane.
 ///
 /// Where the CPU twin throws (oxygen out of plane, degenerate reference,
 /// singular velocity system, a velocity residual not below 1e-8 of the
