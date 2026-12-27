@@ -727,18 +727,15 @@ void add_gamma_gradient(const internal::GammaLattice& gam,
 
 template <class Density>
 void analytic_forces_stress(
-    int n_at, int n_ao, int n_alpha, int n_beta,
-    const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-    const int* type, const StorageReal* x, const StorageReal* y,
-    const StorageReal* z, const cpu::Box& box,
+    int n_at, const std::vector<const DftbElementRow*>& el,
+    const std::vector<int>& ao0, const int* type, const StorageReal* x,
+    const StorageReal* y, const StorageReal* z, const cpu::Box& box,
     const internal::GammaLattice& gam, const std::vector<double>& dq,
     const std::vector<double>& mspin, const std::vector<double>& spin_w_ev,
-    const linalg::RealMatrix& Ca, const linalg::RealMatrix& Cb,
-    const linalg::RealVector& eps_a_orb, const linalg::RealVector& eps_b_orb,
-    AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
+    const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx,
+    AccReal* fy, AccReal* fz, bool want_forces,
     double* stress_voigt /* nullable, length 6 */, const Density& Pa,
-    const Density& Pb, const internal::ShellSpin* shells = nullptr,
-    const linalg::RealMatrix* thermal_w = nullptr) {
+    const Density& Pb, const internal::ShellSpin* shells = nullptr) {
     // In resolved mode add ±(W m) at the two AO endpoints below.
     // The charge potential remains common to every shell on the atom.
     std::vector<double> eps_at_a(static_cast<std::size_t>(n_at), 0.0);
@@ -754,16 +751,6 @@ void analytic_forces_stress(
         eps_at_b[static_cast<std::size_t>(a)] = shift - vs;
     }
 
-    linalg::RealMatrix alpha, beta;
-    if (!thermal_w) {
-        alpha.resize({static_cast<size_t>(n_ao), static_cast<size_t>(n_ao)});
-        beta.resize(alpha.shape());
-        std::vector<double> scaled;
-        weighted_density(Ca, eps_a_orb, n_ao, n_alpha, 1., alpha, scaled);
-        weighted_density(Cb, eps_b_orb, n_ao, n_beta, 1., beta, scaled);
-    }
-    const auto& Wa = thermal_w ? *thermal_w : alpha;
-    const auto& Wb = thermal_w ? *thermal_w : beta;
     // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
     // whole basis and re-zeroing it per pair-image made the force walk
     // O(N²·n_ao²): 141 MB of memset for every bond in a 1088-atom cell.
@@ -1311,20 +1298,27 @@ struct DFTB2::Workspace {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
     std::optional<internal::Gfn1Filling> filling;
-    linalg::RealMatrix half_w;
+    std::vector<double> scaled;
     int pairs = -1;
-    void prepare_filling(int n, int occupied) {
-        if (owner->electronic_temperature > 0
-            && (!filling || pairs != occupied
-                || filling->occ.size() != static_cast<std::size_t>(n))) {
-            if (owner->sk_set == DftbSkSet::MioSketch)
-                half_w.resize(H.shape());
+    template <class Lookup>
+    void prepare_filling(const Frame& frame, Lookup lookup) {
+        int n = 0;
+        double electrons = -static_cast<double>(owner->charge);
+        const auto species = frame.span(kAtom_atomic_number);
+        for (int a = 0; a < frame.nlocal(); ++a) {
+            const auto& element = lookup(species[a]);
+            n += element.n_ao;
+            electrons += element.n_val;
+        }
+        const int occupied = resolve_occupancy(electrons, 1).n_alpha;
+        if (!filling || pairs != occupied
+            || filling->occ.size() != static_cast<std::size_t>(n)) {
             filling.emplace(n, occupied,
                             internal::Gfn1Filling::HartreeWidth{
                                 owner->electronic_temperature
                                 * units::kB_ev_per_k / kHa2eV});
+            pairs = occupied;
         }
-        pairs = occupied;
     }
     void restricted_density(int n, int occupied, double to_ha) {
         if (filling) {
@@ -1428,6 +1422,14 @@ struct DFTB2::Workspace {
         if (owner->multiplicity == 1 || !owner->shell_resolved_spin)
             shells.reset();
         if (owner->multiplicity == 1) {
+            // Both molecular SK sets have at most four orbitals per atom.
+            owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
+            if (owner->electronic_temperature > 0 && n > 0) {
+                if (owner->sk_set == DftbSkSet::ThreeOb)
+                    prepare_filling(frame, element_3ob);
+                else if (owner->sk_set == DftbSkSet::MioSketch)
+                    prepare_filling(frame, element_row);
+            }
             atomic_w.assign(n, 0.0);
             spin_species.assign(species, species + n);
             return;
@@ -1630,7 +1632,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2: n_occ exceeds basis size");
     prepare_gamma(n_at, n_ao, false);
-    prepare_filling(n_ao, n_occ);
+    pairs = n_occ;
     build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
 
     const std::size_t n = static_cast<std::size_t>(n_at);
@@ -2413,28 +2415,31 @@ double DFTB2::Workspace::launch_mio(
         return energy;
 
     double stress_buf[6] = {0, 0, 0, 0, 0, 0};
-    if (occ.unrestricted)
-        analytic_forces_stress(n_at, n_ao, res.n_alpha, res.n_beta, el, ao0,
-                               type, x, y, z, f.box, gam, res.dq, out_spin,
-                               spin_w_ev, *res.Ca, *res.Cb, *res.eps_a,
-                               *res.eps_b, fx, fy, fz, with_forces,
-                               with_stress ? stress_buf : nullptr, P, Pb,
-                               shells ? &*shells : nullptr);
-    else {
-        // Restricted: C^α = C^β = C, ε^α = ε^β = ε, n_α = n_β = n_occ,
-        // m ≡ 0 ⇒ P^α = P^β = P/2, W^α = W^β = W/2.
-        // Keep the xtensor expression lazy so only contracted entries are scaled.
+    // The gradient uses pair derivatives and the converged densities only.
+    // Reuse H0 and S after their last read in the SCC energy.
+    auto& Wa = H0;
+    auto& Wb = S;
+    if (occ.unrestricted) {
+        weighted_density(*res.Ca, *res.eps_a, n_ao, res.n_alpha, 1., Wa,
+                         scaled);
+        weighted_density(*res.Cb, *res.eps_b, n_ao, res.n_beta, 1., Wb, scaled);
+        analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq,
+                               out_spin, spin_w_ev, Wa, Wb, fx, fy, fz,
+                               with_forces, with_stress ? stress_buf : nullptr,
+                               P, Pb, shells ? &*shells : nullptr);
+    } else {
+        // Both spin channels share half of the restricted P and W.
         if (filling) {
-            filling->density(*res.C, half_w, true);
-            half_w *= 0.5 * kHa2eV;
+            filling->density(*res.C, Wa, true);
+            Wa *= 0.5 * kHa2eV;
+        } else {
+            weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 1., Wa, scaled);
         }
         const auto half_density = 0.5 * P;
-        analytic_forces_stress(n_at, n_ao, res.n_occ, res.n_occ, el, ao0, type,
-                               x, y, z, f.box, gam, res.dq, res.spin, spin_w_ev,
-                               *res.C, *res.C, *res.eps, *res.eps, fx, fy, fz,
+        analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq,
+                               res.spin, spin_w_ev, Wa, Wa, fx, fy, fz,
                                with_forces, with_stress ? stress_buf : nullptr,
-                               half_density, half_density, nullptr,
-                               filling ? &half_w : nullptr);
+                               half_density, half_density);
     }
 
     if (with_stress) {
@@ -2462,7 +2467,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(
     };
 
     prepare_gamma(n_at, n_ao, false);
-    prepare_filling(n_ao, n_occ);
+    pairs = n_occ;
     H0.fill(0.0);
     S.fill(0.0);
 
