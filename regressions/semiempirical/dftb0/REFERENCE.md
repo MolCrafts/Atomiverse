@@ -510,6 +510,15 @@ residual. Two dense products form CX and CY. The final compensated
 contractions omit second-order terms. Cost remains cubic with quadratic
 storage. Energy-only calls still use the ordinary occupied product.
 
+The CPU projects the residual with DGEMM and reflects one compensated
+triangle of T because S is symmetric. For forces, both backends contract
+only diagonal entries and upper density blocks within the Slater–Koster
+cutoff (whole row tiles on CPU). Each in-range block includes angular
+zeros whose derivatives can be nonzero. Mulliken populations read that
+same triangle by symmetry and omit zero overlap terms. This reduces the
+final contraction to O(number of retained entries × occupied orbitals)
+without truncating eigenvectors or changing the dense solve.
+
 ### CHNO128 non-SCC cluster
 
 Run the public client from the repository root. The

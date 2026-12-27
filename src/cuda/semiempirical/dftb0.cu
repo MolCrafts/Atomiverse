@@ -106,7 +106,8 @@ __device__ double repulsion(Table t, const double* data, double r,
 template <bool Gradient>
 __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
                       const Table* tables, const double* data, int n, double* h,
-                      double* s, double* terms, Bond* bonds, int* error) {
+                      double* s, double* terms, Bond* bonds, int* error,
+                      unsigned char* needed) {
     int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
     int id = blockIdx.x * 4 + warp;
     if (id >= count * count)
@@ -165,6 +166,8 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
         double w = i ? (j ? u[p] * u[q] : -u[p]) : (j ? u[q] : 1);
         double pi = k == 2 ? double(i == j) - w : 0;
         if (!Gradient) {
+            // Angular derivatives may survive a zero matrix element.
+            needed[ij] = 1;
             h[ij] = h[ji] = w * (v[k] - (k == 2 ? v[3] : 0))
                             + (k == 2 && i == j ? v[3] : 0);
             s[ij] = s[ji] = w * (v[k + 5] - (k == 2 ? v[8] : 0))
@@ -439,9 +442,9 @@ __global__ void correction(Dftb0Density d, const double* sc, const double* low,
 }
 
 __global__ void contract(Dftb0Density d, const double* cx, const double* cy,
-                         double* p, double* w) {
+                         double* p, double* w, const unsigned char* needed) {
     int id = blockIdx.x * blockDim.x + threadIdx.x;
-    if (id < d.n * d.n)
+    if (id < d.n * d.n && (needed[id] || id % d.n == id / d.n))
         d.contract(id, cx, cy, p, w);
 }
 
@@ -455,7 +458,10 @@ __global__ void observables(int count, const Site* sites, int n,
     for (int j = threadIdx.x; j < n; j += blockDim.x) {
         for (int i = 0; i < site.count; i++) {
             int index = site.first + i + n * j;
-            pop += density[index] * overlap[index];
+            if (overlap[index] != 0) {
+                int row = site.first + i;
+                pop += density[min(row, j) + n * max(row, j)] * overlap[index];
+            }
         }
     }
     using Reduce = cub::BlockReduce<double, 128>;
@@ -523,7 +529,7 @@ struct DFTB0::Workspace {
     thrust::device_vector<int> status;
     thrust::device_vector<Bond> bonds, force;
     int jacobi_blocks = 0;
-    thrust::device_vector<unsigned char> scratch, blas_work;
+    thrust::device_vector<unsigned char> scratch, blas_work, needed;
     double *h, *s, *l, *a, *c, *p, *w, *scaled, *eps, *terms, *energy, *q;
 
     ~Workspace() {
@@ -590,6 +596,7 @@ struct DFTB0::Workspace {
         force.resize(count);
         bonds.resize(count * count);
         const size_t nn = size_t(n) * n;
+        needed.resize(nn);
         storage.resize(8 * nn + n + count * count + occ + 1 + count);
         h = storage.data().get();
         s = h + nn;
@@ -659,6 +666,8 @@ void DFTB0::launch(const LaunchContext& ctx) {
     auto tables = d.tables.data().get();
     auto data = d.data.data().get();
     auto bonds = d.bonds.data().get();
+    auto needed = d.needed.data().get();
+    ATV_CUDA_CHECK(cudaMemsetAsync(needed, 0, d.needed.size(), stream));
     int blocks = (m + 127) / 128, tiles = (m * m + 3) / 4;
     ATV_CUDA_CHECK(cudaMemsetAsync(d.h, 0, bytes, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(d.s, 0, bytes, stream));
@@ -667,7 +676,7 @@ void DFTB0::launch(const LaunchContext& ctx) {
                                          status);
     pairs<false><<<tiles, 128, 0, stream>>>(f.atoms, ctx.runtime.host_box, m,
                                             sites, tables, data, n, d.h, d.s,
-                                            d.terms, nullptr, status);
+                                            d.terms, nullptr, status, needed);
 
     // Reduce to L^-1 H L^-T, retaining both inputs for the residual.
     ATV_CUDA_CHECK(
@@ -726,11 +735,11 @@ void DFTB0::launch(const LaunchContext& ctx) {
                                                d.w);
         product(CUBLAS_OP_N, CUBLAS_OP_N, d.occ, n, &one, c, d.p, d.l);
         product(CUBLAS_OP_N, CUBLAS_OP_N, d.occ, n, &one, c, d.w, d.scaled);
-        contract<<<(n * n + 127) / 128, 128, 0, stream>>>(density, d.l,
-                                                          d.scaled, d.p, d.w);
+        contract<<<(n * n + 127) / 128, 128, 0, stream>>>(
+            density, d.l, d.scaled, d.p, d.w, needed);
         pairs<true><<<tiles, 128, 0, stream>>>(f.atoms, ctx.runtime.host_box, m,
                                                sites, tables, data, n, d.p, d.w,
-                                               nullptr, bonds, status);
+                                               nullptr, bonds, status, nullptr);
     }
     observables<<<m, 128, 0, stream>>>(m, sites, n, d.p, d.s,
                                        ctx.forces_requested ? bonds : nullptr,

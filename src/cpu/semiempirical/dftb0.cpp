@@ -76,6 +76,7 @@ struct DFTB0::Workspace {
     // Interleave adjacent rows to expose independent FMA chains.
     static constexpr int tile = 16;
     std::vector<int> species, ao0;
+    std::vector<unsigned char> needed;
     std::vector<int> active_columns, active_count;
     std::vector<const DftbElementRow*> el;
     linalg::RealMatrix H0, S, P, W;
@@ -123,6 +124,7 @@ DFTB0::Workspace::Workspace(const Frame& f) {
             block.dH0[k].resize({4, 4});
             block.dS[k].resize({4, 4});
         }
+    needed.resize(n * n);
     active_count.resize((n + tile - 1) / tile);
     active_columns.resize(active_count.size() * n);
     scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
@@ -145,6 +147,7 @@ bool DFTB0::Workspace::matches(const Frame& f) const {
 void DFTB0::Workspace::assemble(const Frame& f) {
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
     const auto type = f.span(kAtom_atomic_number);
+    std::fill(needed.begin(), needed.end(), 0);
     H0.fill(0.0);
     S.fill(0.0);
     // Match the CUDA bond norm in both walks. A one-ulp radius change
@@ -183,6 +186,11 @@ void DFTB0::Workspace::assemble(const Frame& f) {
             if (r > rcut)
                 continue;
             const int ib = ao0[static_cast<std::size_t>(b)];
+            // A zero angular factor can have a nonzero derivative. Keep
+            // the entire in-range block, including structural zeros.
+            for (int j = ib; j < ib + eb.n_ao; ++j)
+                std::fill_n(needed.data() + std::size_t(j) * n_ao + ia, ea.n_ao,
+                            1);
             const auto& sk_ab = pair_sk(type[a], type[b]);
             const auto& sk_ba = pair_sk(type[b], type[a]);
             internal::MioSketchPair{ea, eb, sk_ab}.add_block(dx, dy, dz, r, H0,
@@ -280,14 +288,30 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
                                     active_columns.data() + block * density.n,
                                     active_count[block]);
         });
-        // H0 is dead after the residual. Reuse it for contiguous rows
-        // of C transposed during the metric and residual projections.
+        // The residual is already compensated. Project it with BLAS and
+        // reserve compensated products for one triangle of O^T S O.
+        dgemm_("T", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, r, &n_ao, &zero,
+               W.data(), &n_ao);
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(workers) if (workers > 1)
+#endif
         for (int j = 0; j < n_ao; ++j)
             for (int i = 0; i < n_ao; ++i)
                 H0(i, j) = c[j + i * density.n];
         columns(n_occ, [&]<int width>(std::ptrdiff_t id) {
-            density.correction<width>(id, sc, low, r, P.data(), W.data(),
-                                      H0.data());
+            if (id % density.n <= id / density.n)
+                density.metric_tile<width>(id, sc, low, H0.data(), r);
+        });
+        columns(n_occ, [&]<int width>(std::ptrdiff_t id) {
+            auto j = id / density.n;
+            for (int t = 0; t < width; ++t) {
+                auto i = id % density.n + t;
+                double metric =
+                    i < n_occ ? r[std::min(i, j) + density.n * std::max(i, j)]
+                              : 0;
+                density.apply(id + t, W.data()[id + t], metric, P.data(),
+                              W.data());
+            }
         });
         dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, P.data(), &n_ao,
                &zero, sc, &n_ao);
@@ -296,7 +320,12 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
         columns(n_ao, [&]<int width>(std::ptrdiff_t id) {
             // Forces visit only a < b. Keep whole tiles crossing the
             // diagonal and cycle columns across workers for load balance.
-            if (id % density.n > id / density.n)
+            auto i = id % density.n, j = id / density.n;
+            if (i > j)
+                return;
+            if (i + width <= j
+                && std::none_of(needed.data() + id, needed.data() + id + width,
+                                [](auto v) { return v; }))
                 return;
             density.contract<width>(id, sc, low, P.data(), W.data());
         });
@@ -305,7 +334,9 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
         double population = 0;
         for (int mu = ao0[a]; mu < ao0[a + 1]; ++mu)
             for (int nu = 0; nu < n_ao; ++nu)
-                population += P(std::min(mu, nu), std::max(mu, nu)) * S(mu, nu);
+                if (S(mu, nu) != 0)
+                    population +=
+                        P(std::min(mu, nu), std::max(mu, nu)) * S(mu, nu);
         charges[a] = el[a]->n_val - population;
         if (!std::isfinite(charges[a]))
             throw std::runtime_error("DFTB0: non-finite Mulliken charge");

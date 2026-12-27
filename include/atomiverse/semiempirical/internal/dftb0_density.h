@@ -67,43 +67,53 @@ struct Dftb0Density {
     // X and Y correct Cocc and Cocc*eps respectively in the MO basis.
     // No division within an occupied multiplet. An unresolved Fermi
     // degeneracy keeps the eigensolver's choice of occupied space.
-    // Pass ct = transpose(c) for contiguous access across a CPU tile.
-    template <int Width = 1>
+    ATV_DFTB_HD void apply(std::ptrdiff_t id, double projection, double metric,
+                           double* x, double* y) const {
+        auto i = id % n, j = id / n;
+        if (i < occ) {
+            x[id] = -0.5 * metric;
+            y[id] = projection + eps[i] * x[id];
+        } else {
+            double gap = eps[j] - eps[i];
+            x[id] = fabs(gap) > 1e-10 ? projection / gap : 0;
+            y[id] = eps[j] * x[id];
+        }
+    }
+
+    template <int Width>
+    ATV_DFTB_HD void metric_tile(std::ptrdiff_t id, const double* sc,
+                                 const double* low, const double* ct,
+                                 double* metric) const {
+        auto i = id % n, j = id / n;
+        Sum sum[Width];
+        for (int k = 0; k < n; ++k)
+            for (int t = 0; t < Width; ++t) {
+                double u = ct[i + t + n * k];
+                sum[t].product(u, sc[k + n * j]);
+                sum[t].lo += u * low[k + n * j];
+            }
+        for (int t = 0; t < Width && i + t <= j; ++t) {
+            sum[t].add(-double(i + t == j));
+            metric[id + t] = sum[t].hi + sum[t].lo;
+        }
+    }
+
     ATV_DFTB_HD void correction(std::ptrdiff_t id, const double* sc,
                                 const double* low, const double* r, double* x,
-                                double* y, const double* ct = nullptr) const {
+                                double* y) const {
         auto i = id % n, j = id / n;
-        double v[Width]{};
-        Sum metric[Width];
-        // Select once per tile so the projection loop can vectorize
-        // across rows. A straddling tile needs the metric for its prefix.
-        auto project = [&]<bool WithMetric>() {
-            for (int k = 0; k < n; ++k) {
-                for (int t = 0; t < Width; ++t) {
-                    double u = ct ? ct[i + t + n * k] : c[k + n * (i + t)];
-                    v[t] += u * r[k + n * j];
-                    if constexpr (WithMetric) {
-                        metric[t].product(u, sc[k + n * j]);
-                        metric[t].lo += u * low[k + n * j];
-                    }
-                }
-            }
-        };
-        if (i < occ)
-            project.template operator()<true>();
-        else
-            project.template operator()<false>();
-        for (int t = 0; t < Width; ++t) {
-            if (i + t < occ) {
-                metric[t].add(-double(i + t == j));
-                x[id + t] = -0.5 * (metric[t].hi + metric[t].lo);
-                y[id + t] = v[t] + eps[i + t] * x[id + t];
-            } else {
-                double gap = eps[j] - eps[i + t];
-                x[id + t] = fabs(gap) > 1e-10 ? v[t] / gap : 0;
-                y[id + t] = eps[j] * x[id + t];
+        double v = 0;
+        Sum metric;
+        for (int k = 0; k < n; ++k) {
+            double u = c[k + n * i];
+            v += u * r[k + n * j];
+            if (i < occ) {
+                metric.product(u, sc[k + n * j]);
+                metric.lo += u * low[k + n * j];
             }
         }
+        metric.add(-double(i == j));
+        apply(id, v, metric.hi + metric.lo, x, y);
     }
 
     template <int Width = 1>

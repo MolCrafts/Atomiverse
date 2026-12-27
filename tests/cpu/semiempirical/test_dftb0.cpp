@@ -84,6 +84,9 @@ TEST(DFTB0, ForcesFactorizeForSeparatedDimers) {
         frame.span(kAtom_z)[i] = 0;
     }
     method.forces(frame);
+    // Move one bond across the density tile boundary in the same workspace.
+    std::swap(frame.span(kAtom_y)[1], frame.span(kAtom_y)[2 * count - 1]);
+    method.forces(frame);
     for (int i = 0; i < 2 * count; ++i) {
         EXPECT_NEAR(frame.span(kAtom_fx)[i], pair.span(kAtom_fx)[i % 2], 1e-10);
         EXPECT_NEAR(frame.span(kAtom_fy)[i], 0, 1e-10);
