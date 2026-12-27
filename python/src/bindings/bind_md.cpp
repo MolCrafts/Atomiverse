@@ -105,6 +105,7 @@
 #include "atomiverse/cpu/observe/species_density_profile.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "charging_work.h"
 #include "dfield.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
@@ -892,18 +893,8 @@ void bind_md(nb::module_& m) {
             "temperature [temperature], tau [time] (LAMMPS Tdamp), dt [time], "
             "engineering rate [1/time], direction 0..5, chain length tchain.");
 
-    nb::class_<cpu::electrodes::ChargingWork>(
-        m, "ChargingWork",
-        "Add -sum(Psi * Q) to Evaluate or MD energy without changing forces or "
-        "solving charges. Supply unique electrode_types (atoms.type_id) and "
-        "matching potential_V in volts. Unlisted types contribute zero. "
-        "Requires "
-        "atoms.charge in e, metal units and a local run.")
-        .def(nb::init<std::vector<int>, std::vector<double>>(),
-             nb::arg("electrode_types"), nb::arg("potential_V"))
-        .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
-                     "Charging work at the last evaluation [eV].");
-
+    ATV::python::bind_charging_work<cpu::electrodes::ChargingWork>(
+        m, "ChargingWork", "cpu");
     ATV::python::bind_dfield<cpu::md::FixDfield>(m, "FixDfield", "cpu");
 
     using Gravity = cpu::md::FixGravity;
