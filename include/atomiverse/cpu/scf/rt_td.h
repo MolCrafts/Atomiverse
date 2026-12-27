@@ -25,6 +25,8 @@ class RTTDHF {
     RTTDHF(RHF& reference, double timestep, BigInt steps,
            std::array<double, 3> kick, bool frozen = false, BigInt stride = 1);
     /// @brief Solve RHF and propagate the occupied orbitals.
+    /// Reference preparation caps the gradient tolerance at 1e-12 Hartree
+    /// and restores the borrowed setting on return or exception.
     /// @param frame Molecular geometry in run units. Retains ground-state RHF results.
     /// @throws std::length_error If the estimated trajectory and workspace exceed the RHF memory budget.
     /// @return Dipole, invariant and density history in atomic units.

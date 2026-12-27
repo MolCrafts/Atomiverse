@@ -1,3 +1,4 @@
+#include "atomiverse/core/scf/rt_td.h"
 #include "atomiverse/cpu/units/frame.h"
 /// @file cuda/scf/rhf.cu
 /// @brief cuda::scf::RHF — concrete restricted HF on the CUDA backend.
@@ -517,7 +518,9 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ip)
         adc.emplace(loop_->slot.cycle->workspace(), *ip,
                     internal::SolverContext{ctx.stream, frame, 0});
-    loop_->slot.cycle->begin(ctx.stream, after ? 1e-12 : (esp ? 1e-11 : 0.));
+    loop_->slot.cycle->begin(
+        ctx.stream, after ? ATV::scf::internal::RTImpulse::gradient_limit
+                          : (esp ? 1e-11 : 0.));
 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;

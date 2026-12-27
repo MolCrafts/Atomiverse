@@ -189,7 +189,9 @@ For `ATV::cpu::scf::RTTDHF`, use a converged, all-electron molecular RHF
 reference with integral Aufbau occupations. Keep direct Coulomb and exact
 exchange (`Coulomb::Direct`, `RI::None`). Omit X2C, effective core potentials,
 ghost atoms, external fields, embedding charges and solvent. The impulse
-enters through the kick argument.
+enters through the kick argument. To prevent zero-field drift, `RTTDHF`
+limits the RHF orbital gradient to 1e-12 Hartree during preparation. It
+keeps tighter thresholds and restores the caller’s setting even on failure.
 
 The default `RHF::max_memory_mb` is 4000 MB. The estimate includes every
 sample, complex work matrices and 16 bytes per AO pair per saved density.
@@ -210,7 +212,6 @@ allow 22000 MB on a host with enough free memory. With a populated CPU
 ```cpp
 using namespace ATV::cpu::scf;
 RHF hf(BasisSet::STO3G, 0, 1e-10, 200);
-hf.conv_tol_grad = 1e-12;
 hf.max_memory_mb = 22000;
 RTTDHF rt(hf, .01, 10, {0., 0., 1e-4}, false, 10);
 auto trace = rt.run(frame);

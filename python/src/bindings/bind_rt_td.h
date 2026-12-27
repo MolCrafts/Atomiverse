@@ -41,5 +41,6 @@ void bind_rt_td(nb::module_& m, const char* name) {
             },
             nb::arg("frame"),
             "Solve RHF and return an RTTrajectory in atomic units. "
+            "Reference preparation limits the gradient to 1e-12 Hartree. "
             "The Frame retains ground-state results.");
 }

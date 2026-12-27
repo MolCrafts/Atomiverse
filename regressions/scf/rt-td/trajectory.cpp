@@ -35,7 +35,6 @@ int main(int argc, char** argv) {
     frame.box = cpu::Box::cubic(40.);
     cpu::scf::RHF hf(basis, 0, 1e-12, 200);
     // The energy tolerance alone permits a sqrt(tol) orbital residual.
-    hf.conv_tol_grad = 1e-12;
     cpu::scf::RTTDHF rt(hf, std::stod(argv[2]), std::stoll(argv[3]),
                         {0, 0, std::stod(argv[4])}, std::stoi(argv[5]),
                         std::stoll(argv[6]));

@@ -57,6 +57,7 @@ struct RTSnapshots {
 };
 
 struct RTImpulse {
+    static constexpr double gradient_limit = 1e-12; // Hartree
     double dt;
     RTSnapshots snapshots;
     std::array<double, 3> kick;
