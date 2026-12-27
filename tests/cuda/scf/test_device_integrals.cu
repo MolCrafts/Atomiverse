@@ -418,13 +418,14 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     }
 }
 
-TEST(DeviceIntegrals,
-     LaunchEriSpPreservesExceptionalArithmeticAtZeroPrefactor) {
-    for (double separation : {1e3, 1e200}) {
+TEST(DeviceIntegrals, LaunchEriSpPreservesScaledAndExceptionalQuartets) {
+    for (double separation : {5.0, 1e3, 1e200}) {
         SCOPED_TRACE(separation);
-        PrimitiveQuartet input(15);
+        const bool scaled = separation == 5.0;
+        PrimitiveQuartet input(scaled ? 0 : 15);
         input.alpha.fill(1.0);
-        input.coefficient.fill(cpu::scf::native::phys_norm_p(1.0));
+        input.coefficient.fill(scaled ? 1e12
+                                      : cpu::scf::native::phys_norm_p(1.0));
         input.center.fill(0.0);
         for (int shell = 0; shell < 4; ++shell)
             input.center[shell * 3] = shell % 2 ? separation : -separation;
@@ -456,7 +457,13 @@ TEST(DeviceIntegrals,
         ATV_CUDA_CHECK(cudaMemcpyAsync(&got, input.d_eri + index, sizeof(got),
                                        cudaMemcpyDeviceToHost, input.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
-        if (separation == 1e3)
+        if (scaled) {
+            // Coincident product centers give F0(0)=1. Despite exp(-100)
+            // the four contraction coefficients make this ssss term large.
+            const double expected =
+                std::pow(units::pi, 2.5) / 4 * std::exp(-100.0) * 1e48;
+            EXPECT_NEAR(got, expected, 1e-13 * expected);
+        } else if (separation == 1e3)
             EXPECT_EQ(got, 0.0);
         else
             EXPECT_FALSE(std::isfinite(got));

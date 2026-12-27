@@ -1003,3 +1003,26 @@ for each component, with exact equality at zero.
 | 2.15.1 | water_chain8 | STO-3G | 0 | -599.6949297548852 | -599.9800849170757 | -0.2851551621905644 | -0.2688466879657287 | -0.016308474224835705 |
 | 2.15.1 | water | STO-3G | 1 | -74.96302313846294 | -74.99846907968485 | -0.03544594122190882 | -0.03342671149347248 | -0.0020192297284363364 |
 | 2.15.1 | water | 6-31G* | 1 | -76.01050498825711 | -76.19662452851072 | -0.18611954025360813 | -0.1384888817393655 | -0.04763065851424264 |
+
+### CUDA primitive screening for s/p integrals
+
+For each Cartesian Gaussian of exponent \(a\), reserve \(a/16\) to
+bound the angular factor. Its absolute value times the reserved Gaussian
+is at most \(h=1\) for s or \(h=\sqrt{8/a}\) for p, by maximizing
+\(r\exp(-ar^2/16)\). The positive Coulomb kernel then permits an ssss
+bound with exponents scaled by \(15/16\). Since \(F_0\le1\), applying
+the arithmetic–geometric mean inequality to the two pair sums and their
+total bounds the prefactor constant by
+\(2\pi^{5/2}(16/15)^{5/2}/8 < 6\).
+
+Write \(u=ab|A-B|^2/(a+b)+cd|C-D|^2/(c+d)\). For a quartet of
+contracted shells compute
+\(B=6\prod_{S}\sum_{i\in S}|c_i|h_i a_i^{-5/8}\).
+Omit primitive terms only when \(B\exp(-15u/16)<10^{-29}\) Ha.
+The product of sums already covers all omitted terms together, leaving
+a factor of ten margin below \(10^{-28}\) Ha per AO integral.
+The kernel computes the bound in linear time in the contraction length,
+then visits at most the original fourth power of that length. Lanes share
+a ket pair and traverse bra diagonals to group similar distances. Extreme
+inputs retain the unscreened recurrence. No UHF cache or channel error
+check changes.

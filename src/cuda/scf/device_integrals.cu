@@ -977,13 +977,16 @@ __global__ void __launch_bounds__(256, 2)
         int rem = q % (n_ao * n_ao * n_ao);
         int lam = rem / (n_ao * n_ao);
         rem = rem % (n_ao * n_ao);
-        int nu = rem / n_ao;
-        int mu = rem % n_ao;
+        // Traverse diagonals so nearby lanes tend to have similar pair
+        // distances and take the same Gaussian screening branches.
+        const int mu = rem % n_ao;
+        const int nu = mu + rem / n_ao;
+        if (nu >= n_ao)
+            continue;
 
         // One owner per real-AO Coulomb symmetry orbit. All eight writes
         // below belong to this owner, including coincident-index cases.
-        if (mu > nu || lam > sig
-            || nu * (nu + 1) / 2 + mu > sig * (sig + 1) / 2 + lam)
+        if (lam > sig || nu * (nu + 1) / 2 + mu > sig * (sig + 1) / 2 + lam)
             continue;
         const int sa = ao_shell[mu], sb = ao_shell[nu];
         const int sc = ao_shell[lam], sd = ao_shell[sig];
@@ -1006,23 +1009,51 @@ __global__ void __launch_bounds__(256, 2)
                        static_cast<work_t>(shell_centers[sd * 3 + 1]),
                        static_cast<work_t>(shell_centers[sd * 3 + 2])};
 
+        // Reserve 1/16 of each exponent to absorb a possible p factor.
+        // AM-GM on the remaining ssss prefactor bounds it by
+        // 6 * product(alpha^(-5/8)). See regressions/scf/mp2/REFERENCE.md.
+        work_t bound = 6;
+        bool bounded = true;
+        for (int axis = 0; axis < 3; ++axis)
+            bounded = bounded && fabs(A[axis]) <= 1e10 && fabs(B[axis]) <= 1e10
+                      && fabs(C[axis]) <= 1e10 && fabs(D[axis]) <= 1e10;
+        const int shells[] = {sa, sb, sc, sd};
+        for (int shell : shells) {
+            work_t sum = 0;
+            for (int i = 0; i < n_prim; ++i) {
+                const int k = shell * n_prim + i;
+                const work_t alpha = shell_alpha[k];
+                const work_t coeff = fabs(shell_coeff[k]);
+                bounded =
+                    bounded && alpha >= 1e-10 && alpha <= 1e10 && coeff <= 1e20;
+                const work_t angular = shell_L[shell] ? sqrt(8 / alpha) : 1;
+                sum += coeff * angular * pow(alpha, -0.625);
+            }
+            bound *= sum;
+        }
+        const work_t cutoff =
+            bounded ? log(1e29 * bound) * (16.0 / 15.0) : INFINITY;
+        const work_t ab2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+        const work_t cd2 = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
         work_t result = 0;
-        for (int p = 0; p < n_prim; ++p) {
-            work_t ap = static_cast<work_t>(shell_alpha[sa * n_prim + p]);
-            work_t cp = static_cast<work_t>(shell_coeff[sa * n_prim + p]);
-            for (int qq = 0; qq < n_prim; ++qq) {
-                work_t aq = static_cast<work_t>(shell_alpha[sb * n_prim + qq]);
-                work_t cq = static_cast<work_t>(shell_coeff[sb * n_prim + qq]);
-                for (int r = 0; r < n_prim; ++r) {
-                    work_t ar =
-                        static_cast<work_t>(shell_alpha[sc * n_prim + r]);
-                    work_t cr =
-                        static_cast<work_t>(shell_coeff[sc * n_prim + r]);
-                    for (int s = 0; s < n_prim; ++s) {
-                        work_t as =
-                            static_cast<work_t>(shell_alpha[sd * n_prim + s]);
-                        work_t cs =
-                            static_cast<work_t>(shell_coeff[sd * n_prim + s]);
+        // The ket is common to adjacent lanes. Cull entire bra loops first.
+        for (int r = 0; r < n_prim; ++r) {
+            const work_t ar = shell_alpha[sc * n_prim + r];
+            const work_t cr = shell_coeff[sc * n_prim + r];
+            for (int s = 0; s < n_prim; ++s) {
+                const work_t as = shell_alpha[sd * n_prim + s];
+                const work_t cs = shell_coeff[sd * n_prim + s];
+                const work_t cd = ar * as / (ar + as) * cd2;
+                if (cd > cutoff)
+                    continue;
+                for (int p = 0; p < n_prim; ++p) {
+                    const work_t ap = shell_alpha[sa * n_prim + p];
+                    const work_t cp = shell_coeff[sa * n_prim + p];
+                    for (int qq = 0; qq < n_prim; ++qq) {
+                        const work_t aq = shell_alpha[sb * n_prim + qq];
+                        const work_t cq = shell_coeff[sb * n_prim + qq];
+                        if (cd + ap * aq / (ap + aq) * ab2 > cutoff)
+                            continue;
                         result +=
                             cp * cq * cr * cs
                             * eri_prim_md_device(a_ang, b_ang, c_ang, d_ang, ap,
