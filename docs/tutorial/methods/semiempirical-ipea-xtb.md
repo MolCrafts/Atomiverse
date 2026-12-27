@@ -59,6 +59,51 @@ For vertical ionization energy or electron affinity, enable `compute_vip` or
 Each option adds a separate charged solve at the same geometry.
 `last_energy()` always reports the initial charge state's energy in eV.
 
+## Isolated Born–Oppenheimer dynamics
+
+For a neutral, closed-shell molecule containing only H, C, N and O, attach
+IPEA to the MD force slot. Enable analytic forces before the first call.
+Leave both ion calculations off. This water example runs four NVE steps
+of 0.1 fs each. The box keeps the molecule away from boundaries and the
+electronic calculation treats it as isolated.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))  # u
+atoms.insert("x", np.array([5.0, 5.96, 4.76]))  # Å
+atoms.insert("y", np.array([5.0, 5.0, 5.93]))
+atoms.insert("z", np.full(3, 5.0))
+atoms.insert("vx", np.array([0.2, 1.1, -0.6]))  # Å/ps
+atoms.insert("vy", np.array([-0.1, 0.4, 0.8]))
+atoms.insert("vz", np.array([0.3, -0.7, 0.5]))
+frame["atoms"] = atoms
+
+method = atv.IPEA()
+method.with_forces = True
+md = atv.MD(units="metal")
+md.set_integrator(atv.VelocityVerlet(0.0001))  # ps
+md.set_evaluator(method)
+md.run(frame, 0)  # prepare forces without moving the nuclei
+print(frame["atoms"]["fx"])  # eV/Å
+md.run(frame, 2)
+md.run(frame, 2)
+print(frame.meta["energy"], method.last_scc_residual())  # eV, e
+```
+
+To restart, save the Frame after a successful call, including all three
+full-step velocity columns. A fresh driver with the same settings recomputes
+the initial forces. If SCC fails, the call raises `RuntimeError`. Restore the
+last saved Frame before retrying because the failed call can leave a partial
+step in memory.
+
 ## Method
 
 Closed-shell total energy on the public surface (internals in Hartree / Bohr):
@@ -475,7 +520,52 @@ as [`ipea-xtb-small`](#ipea-xtb-small) (0.05 eV). Measured ionized residuals
 are **0.103 eV** (IP) and **0.125 eV** (EA). Fair wall
 \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}} = 2.0 \le 10\).
 
-### Method
+### Isolated Born–Oppenheimer dynamics
+
+For a neutral, closed-shell molecule containing only H, C, N and O, attach
+IPEA to the MD force slot. Enable analytic forces before the first call.
+Leave both ion calculations off. This water example runs four NVE steps
+of 0.1 fs each. The box keeps the molecule away from boundaries and the
+electronic calculation treats it as isolated.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))  # u
+atoms.insert("x", np.array([5.0, 5.96, 4.76]))  # Å
+atoms.insert("y", np.array([5.0, 5.0, 5.93]))
+atoms.insert("z", np.full(3, 5.0))
+atoms.insert("vx", np.array([0.2, 1.1, -0.6]))  # Å/ps
+atoms.insert("vy", np.array([-0.1, 0.4, 0.8]))
+atoms.insert("vz", np.array([0.3, -0.7, 0.5]))
+frame["atoms"] = atoms
+
+method = atv.IPEA()
+method.with_forces = True
+md = atv.MD(units="metal")
+md.set_integrator(atv.VelocityVerlet(0.0001))  # ps
+md.set_evaluator(method)
+md.run(frame, 0)  # prepare forces without moving the nuclei
+print(frame["atoms"]["fx"])  # eV/Å
+md.run(frame, 2)
+md.run(frame, 2)
+print(frame.meta["energy"], method.last_scc_residual())  # eV, e
+```
+
+To restart, save the Frame after a successful call, including all three
+full-step velocity columns. A fresh driver with the same settings recomputes
+the initial forces. If SCC fails, the call raises `RuntimeError`. Restore the
+last saved Frame before retrying because the failed call can leave a partial
+step in memory.
+
+## Method
 
 \[
 \mathrm{IP}_v = \bigl(E(N-1)-E(N)\bigr)[\mathrm{eV}] - \Delta_{\mathrm{IPEA}},
@@ -579,7 +669,52 @@ projection the nine vibrational wavenumbers are written on
 `HessianResult::hessian` [eV/Å²]. Fair wall
 \(T_{\mathrm{ATV}}/T_{\mathrm{xtb}}\approx 0.061\le 10\).
 
-### Method
+### Isolated Born–Oppenheimer dynamics
+
+For a neutral, closed-shell molecule containing only H, C, N and O, attach
+IPEA to the MD force slot. Enable analytic forces before the first call.
+Leave both ion calculations off. This water example runs four NVE steps
+of 0.1 fs each. The box keeps the molecule away from boundaries and the
+electronic calculation treats it as isolated.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))  # u
+atoms.insert("x", np.array([5.0, 5.96, 4.76]))  # Å
+atoms.insert("y", np.array([5.0, 5.0, 5.93]))
+atoms.insert("z", np.full(3, 5.0))
+atoms.insert("vx", np.array([0.2, 1.1, -0.6]))  # Å/ps
+atoms.insert("vy", np.array([-0.1, 0.4, 0.8]))
+atoms.insert("vz", np.array([0.3, -0.7, 0.5]))
+frame["atoms"] = atoms
+
+method = atv.IPEA()
+method.with_forces = True
+md = atv.MD(units="metal")
+md.set_integrator(atv.VelocityVerlet(0.0001))  # ps
+md.set_evaluator(method)
+md.run(frame, 0)  # prepare forces without moving the nuclei
+print(frame["atoms"]["fx"])  # eV/Å
+md.run(frame, 2)
+md.run(frame, 2)
+print(frame.meta["energy"], method.last_scc_residual())  # eV, e
+```
+
+To restart, save the Frame after a successful call, including all three
+full-step velocity columns. A fresh driver with the same settings recomputes
+the initial forces. If SCC fails, the call raises `RuntimeError`. Restore the
+last saved Frame before retrying because the failed call can leave a partial
+step in memory.
+
+## Method
 
 Central FD of the analytic forces, then symmetrized. With \(g=-F\) and
 \(h=10^{-3}\) Å (`cpu::vib::kHessianStepAngstrom`):
