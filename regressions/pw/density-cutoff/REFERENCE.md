@@ -41,3 +41,42 @@ sign and xx, yy, zz, xy, xz, yz order. Across the five cases the largest
 absolute errors were 4.38e-7 Ha, 1.62e-5 Ha/Bohr and 5.42e-7 eV/Å³
 (rounded up). Restoring the fixed fourfold sphere makes
 `PwSetup.SetupPwProblemExpandsOnlyDensitySphere` fail with equal mode counts.
+
+## Sampling the silicon supercell
+
+Run these commands at the repository root with the benchmark dependencies,
+the Python extension and QE 7.6 (`pw.x`) on PATH for the QE run.
+
+```bash
+python benchmarks/compare/pw-density-cutoff/run.py --engine cpu
+python benchmarks/compare/pw-density-cutoff/run.py --engine qe
+```
+
+Each command prints a final JSON record with the free energy (Ha), forces
+(Ha/Bohr), stress (eV/Å³), SCF iterations and elapsed seconds. Both use the
+[distorted 16-atom cell](../pbe-family/qe-inputs/si2-rks-pbesol/si16.in),
+40 bands, 12/72 Ry cutoffs and the same 80 × 40 × 40 grids. The full
+unshifted 4³ mesh uses fractional coordinates (i, j, k)/4 with each index
+from 0 through 3. QE uses `K_POINTS automatic` with zero shifts,
+`nosym` and `noinv`. Pass `--mesh N` to both commands to change the number
+of points per axis. The optional `--atoms 32` selects the larger 80-band
+deck and requires a separate sampling check.
+
+For this 16-atom cell, require the free energy per atom to change by less
+than 1 meV from the selected mesh to each of the next two finer meshes.
+This sampling criterion is independent of the same-mesh comparison limits
+above and applies only to the free energy at the stated cutoffs.
+
+QE 7.6 printed the following total free energies (the `!` line in Ry,
+divided by two). The 3³ to 4³ change is 8.02 meV/atom. Relative to 4³,
+5³ and 6³ differ by 0.131 and 0.828 meV/atom respectively in both codes.
+
+| Points per axis | QE free energy (Ha) |
+| --- | ---: |
+| 3 | -62.583634170 |
+| 4 | -62.588351475 |
+| 5 | -62.588274490 |
+| 6 | -62.587864430 |
+
+Across 4³, 5³ and 6³ the maximum absolute PW differences from QE were
+below 3.49e-8 Ha, 7.36e-7 Ha/Bohr and 7.65e-7 eV/Å³.
