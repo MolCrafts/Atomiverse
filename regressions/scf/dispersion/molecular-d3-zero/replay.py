@@ -17,10 +17,11 @@ pins = [
 ]
 atm = pins.pop()
 assert atm["input"] == "triangle.xyz" and atm["parameters"]["s9"] == 1
-assert len({pin["input"] for pin in pins}) == len(pins) == 10
+names = {pin["input"] for pin in pins}
+assert len(names) == len(pins) == 10
+assert {"triangle.xyz", "dimer.xyz"} <= names
 
 driver = av.Evaluate(device="cpu", units="metal").set_evaluator(av.D3Zero())
-controls = set()
 for pin in pins:
     name = pin["input"]
     assert pin["parameters"]["s9"] == 0, name
@@ -51,8 +52,5 @@ for pin in pins:
             assert energy < 0 and abs(de) <= 1e-8 * abs(pin["energy"]), name
         if name == "triangle.xyz":
             assert abs(energy - atm["energy"]) > 1e-8
-            controls.add("ATM")
         if name == "dimer.xyz":
             assert np.max(np.abs(-gradient - pin["gradient"])) > 1e-6
-            controls.add("force sign")
-assert controls == {"ATM", "force sign"}

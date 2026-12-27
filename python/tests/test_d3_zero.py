@@ -14,16 +14,12 @@ from atomiverse.scf import D3Zero
 
 
 def _frame(numbers, xyz):
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "metal"
-    frame.box = molpy.Box.cube(100)
-    atoms = molpy.Block()
+    atoms = dict(zip("xyz", np.asarray(xyz, dtype=float).T, strict=True))
     if numbers is not None:
-        atoms.insert("atomic_number", np.array(numbers, dtype=np.uint32))
-    for axis, column in zip("xyz", np.array(xyz, dtype=float).T):
-        atoms.insert(axis, column.copy())
-    frame["atoms"] = atoms
-    return frame
+        atoms["atomic_number"] = np.asarray(numbers, dtype=np.uint32)
+    return molpy.Frame(
+        {"atoms": atoms}, meta={"units_style": "metal"}, box=molpy.Box.cube(100)
+    )
 
 
 def test_set_evaluator_retains_temporary_and_returns_dimer_forces():
