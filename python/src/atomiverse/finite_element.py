@@ -10,8 +10,9 @@ parts, each replaceable on its own::
     residual = problem.run(frame)
 
 ====================  ========================================================
-``set_element``       ``LinearTetrahedron``, ``QuadraticTetrahedron``
-``set_weak_form``     ``Elasticity``, ``Conduction``
+``set_element``       ``LinearSegment``, ``LinearTetrahedron``,
+                      ``QuadraticTetrahedron``, ``LinearHexahedron``
+``set_weak_form``     ``AxialBar``, ``Elasticity``, ``Conduction``
 ``set_linear_solver`` ``ConjugateGradient``, ``BandCholesky``
 ====================  ========================================================
 
@@ -30,14 +31,16 @@ block         column        dtype    content
                                      ``element.nodes()``
 ============  ============  =======  =======================================
 
-``X`` is ``ux``, ``uy``, ``uz`` [m] with forces [N] for ``Elasticity`` and
+``X`` is ``ux``, ``uy``, ``uz`` [m] with forces [N] for ``Elasticity``, only
+``ux`` for ``AxialBar`` (a bar of ``LinearSegment`` along x), and
 ``temperature`` [K] with a heat flow [W] for ``Conduction``. Every column of
 the chosen weak form is required. Any consistent unit system works.
 
 ``element.faces()`` gives the share of a uniform flux that each node of a face
 carries, which turns a pressure into node loads.
 
-A linear tetrahedron is too stiff in bending; use ``QuadraticTetrahedron``.
+The linear tetrahedron and hexahedron are too stiff in bending; use
+``QuadraticTetrahedron`` or ``QuadraticHexahedron`` there.
 
 CPU only: there is no ``device=`` argument. The names exist on an extension
 built with the ``fem`` module (``ATV_BUILD_FEM=ON``); on one built without it,
@@ -54,10 +57,14 @@ require_domain(__name__, "fem")
 StaticProblem = _cpp.StaticProblem
 
 #: Elements — ``cpu::fem::Element``.
+LinearSegment = _cpp.LinearSegment
 LinearTetrahedron = _cpp.LinearTetrahedron
 QuadraticTetrahedron = _cpp.QuadraticTetrahedron
+LinearHexahedron = _cpp.LinearHexahedron
+QuadraticHexahedron = _cpp.QuadraticHexahedron
 
 #: Weak forms — ``cpu::fem::WeakForm``.
+AxialBar = _cpp.AxialBar
 Elasticity = _cpp.Elasticity
 Conduction = _cpp.Conduction
 
@@ -67,8 +74,12 @@ BandCholesky = _cpp.BandCholesky
 
 __all__ = [
     "StaticProblem",
+    "LinearSegment",
     "LinearTetrahedron",
     "QuadraticTetrahedron",
+    "LinearHexahedron",
+    "QuadraticHexahedron",
+    "AxialBar",
     "Elasticity",
     "Conduction",
     "ConjugateGradient",

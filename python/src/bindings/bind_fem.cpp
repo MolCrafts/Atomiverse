@@ -25,7 +25,8 @@ namespace fem = ATV::cpu::fem;
 
 void bind_fem(nb::module_& m) {
     nb::class_<fem::Element>(m, "_Element")
-        .def("order", &fem::Element::order, "Degree of the shape functions.")
+        .def("order", &fem::Element::order,
+             "Degree up to which every polynomial is reproduced.")
         .def(
             "nodes",
             [](const fem::Element& self) {
@@ -49,6 +50,9 @@ void bind_fem(nb::module_& m) {
             },
             "The nodes on each boundary face, as (node, share of a uniform "
             "flux) pairs.");
+    nb::class_<fem::LinearSegment, fem::Element>(
+        m, "LinearSegment", "Two nodes on a line; the gradient is constant.")
+        .def(nb::init<>());
     nb::class_<fem::LinearTetrahedron, fem::Element>(
         m, "LinearTetrahedron", "Four nodes; the gradient is constant.")
         .def(nb::init<>());
@@ -56,6 +60,16 @@ void bind_fem(nb::module_& m) {
         m, "QuadraticTetrahedron",
         "Ten nodes: the corners, then the middles of the edges 01, 12, 02, "
         "03, 13 and 23 (the order of VTK).")
+        .def(nb::init<>());
+    nb::class_<fem::QuadraticHexahedron, fem::Element>(
+        m, "QuadraticHexahedron",
+        "Twenty nodes: those of a LinearHexahedron, then the edge middles "
+        "around the bottom, around the top and up the sides.")
+        .def(nb::init<>());
+    nb::class_<fem::LinearHexahedron, fem::Element>(
+        m, "LinearHexahedron",
+        "Eight nodes: around the bottom face, then around the top face (the "
+        "order of VTK). The shares of a face are those of a parallelogram.")
         .def(nb::init<>());
 
     nb::class_<fem::WeakForm>(m, "_WeakForm");
@@ -65,6 +79,12 @@ void bind_fem(nb::module_& m) {
         "forces [N].")
         .def(nb::init<double, double>(), nb::arg("youngs_modulus"),
              nb::arg("poisson_ratio"));
+    nb::class_<fem::AxialBar, fem::WeakForm>(
+        m, "AxialBar",
+        "A straight bar along x that only stretches, for LinearSegment. "
+        "Unknown: ux [m]; load: force [N]. axial_stiffness is Young's modulus "
+        "times cross-section [N].")
+        .def(nb::init<double>(), nb::arg("axial_stiffness"));
     nb::class_<fem::Conduction, fem::WeakForm>(
         m, "Conduction",
         "Steady heat conduction. Unknown: temperature [K]; load: heat flow "

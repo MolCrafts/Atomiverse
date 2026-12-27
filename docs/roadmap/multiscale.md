@@ -66,3 +66,15 @@ link cuts derived from mask × bonds.
 | ---------- | :-: | :--: | ----- |
 | Counterpoise correction | ✓ | ○ | |
 | SAPT / EDA families | ○ | ○ | |
+
+## 6. Atoms and continuum
+
+Guide: [atoms on a solid](../user-guide/finite-elements.md#tie-atoms-to-a-moving-solid).
+`ContinuumTie` joins atoms to a solid that `ElasticSolid` or another program
+moves; the elements and materials are listed under [Finite elements](finite-elements.md).
+
+| Capability | CPU | CUDA | Notes |
+| ---------- | :-: | :--: | ----- |
+| Atoms tied to an elastic solid | ✓ | ○ | `ContinuumTie` with `ElasticSolid`. 1D against an exact normal mode to 1e-11 of the amplitude; 3D conserves energy to second order (`examples/cpp/13_continuum_3d.cpp`). Follows a barostat and runs on several MPI ranks, but the Python launcher does not carry it [evidence](../../examples/cpp/12_continuum_1d.cpp) |
+| Atoms tied to a solid in another program | ✓ | ○ | Text protocol over a pipe, reduced units; within 1e-13 of a separate reference at every step [evidence](../../examples/extensions/continuum_coupling/elastic_block.py) |
+| Static coupling, heat exchange, moving contact | ○ | ○ | |
