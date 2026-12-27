@@ -426,16 +426,22 @@ TEST(ExtendedCBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
 }
 
 TEST(ConRotMove, LaunchWeightsBothLocalRoots) {
-    check_local_closure<cpu::mc::ConRotMove, 8>(false);
+    check_closure<cpu::mc::ConRotMove, 8>(false);
 }
 TEST(ParallelRotationMove, LaunchWeightsBothLocalRoots) {
-    check_local_closure<cpu::mc::ParallelRotationMove, 6>(false);
+    check_closure<cpu::mc::ParallelRotationMove, 6>(false);
+}
+TEST(ConRotMove, LaunchIncludesUnequalRootCountsInBothDirections) {
+    check_closure<cpu::mc::ConRotMove, 8>(false, true);
+}
+TEST(ParallelRotationMove, LaunchSamplesBothDirectionsWithRigidTail) {
+    check_closure<cpu::mc::ParallelRotationMove, 6>(false, true);
 }
 TEST(ConRotMove, LaunchRejectsSingularPlanarChain) {
-    check_local_closure<cpu::mc::ConRotMove, 8>(true);
+    check_closure<cpu::mc::ConRotMove, 8>(true);
 }
 TEST(ParallelRotationMove, LaunchRejectsSingularPlanarChain) {
-    check_local_closure<cpu::mc::ParallelRotationMove, 6>(true);
+    check_closure<cpu::mc::ParallelRotationMove, 6>(true);
 }
 
 TEST(GeneralizedReptationMove, BuildRejectsRingsAndInvalidBendingTopology) {
