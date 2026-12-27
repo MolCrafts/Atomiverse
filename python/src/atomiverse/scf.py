@@ -117,6 +117,13 @@ Constructors
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
 
+``CCSD(rhf, diis=True, tol=1e-10, max_iter=100)``
+    Fresh closed-shell RHF followed by all-electron CCSD. Set ``diis=False``
+    for Jacobi. Convergence requires max absolute unmixed amplitude change
+    below ``tol``. The read-only result gives ``e_corr`` and ``e_tot`` in Hartree,
+    ``iterations`` and ``converged``. The Frame receives the correlated total
+    in its units. Exhausting the amplitude budget raises ValueError.
+
 ``FCI(rhf)``
     Run fresh closed-shell RHF and full configuration interaction with
     all electrons and orbitals (up to 14 spatial orbitals and 2,000
@@ -247,6 +254,11 @@ if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
     MP3 = _cpp.MP3
     MP3Result = _cpp.MP3Result
     __all__ += ["MP3", "MP3Result"]
+
+if hasattr(_cpp, "CCSD") and hasattr(_cpp, "CCSDResult"):
+    CCSD = _cpp.CCSD
+    CCSDResult = _cpp.CCSDResult
+    __all__ += ["CCSD", "CCSDResult"]
 
 if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
     FCI = _cpp.FCI

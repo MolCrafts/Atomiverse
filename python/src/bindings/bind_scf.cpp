@@ -588,6 +588,35 @@ void bind_scf(nb::module_& m) {
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
+    using RestrictedCCSD = ATV::cpu::scf::CCSD<RHF>;
+    using ATV::cpu::scf::CCSDResult;
+    nb::class_<CCSDResult>(
+        m, "CCSDResult",
+        "Restricted CCSD energies in Hartree and amplitude convergence.")
+        .def_ro("e_corr", &CCSDResult::e_corr)
+        .def_ro("e_tot", &CCSDResult::e_tot)
+        .def_ro("iterations", &CCSDResult::iterations)
+        .def_ro("converged", &CCSDResult::converged);
+    nb::class_<RestrictedCCSD>(
+        m, "CCSD",
+        "All-electron closed-shell CCSD. Disable DIIS for Jacobi updates.")
+        .def(
+            "__init__",
+            [](RestrictedCCSD* self, MethodHandle<RHF>& rhf, bool diis,
+               double tol, int max_iter) {
+                new (self) RestrictedCCSD(rhf.method, diis, 0, tol, max_iter);
+            },
+            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
+            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
+        .def_ro("diis", &RestrictedCCSD::diis)
+        .def_ro("tol", &RestrictedCCSD::tol)
+        .def_ro("max_iter", &RestrictedCCSD::max_iter)
+        .def("converged",
+             [](const RestrictedCCSD& self) { return self.converged(); })
+        .def("run", &run_ci<RestrictedCCSD>, nb::arg("frame"),
+             "Run fresh RHF and CCSD. Return CCSDResult in Hartree and publish "
+             "the total in Frame units.");
+
     using FullCI = ATV::cpu::scf::FCI<RHF>;
     using ATV::cpu::scf::FCIResult;
     nb::class_<FCIResult>(m, "FCIResult",
