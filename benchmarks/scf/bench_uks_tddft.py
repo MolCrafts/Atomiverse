@@ -42,11 +42,29 @@ for molecule, roots in ((_oxygen, 5), (_cluster, 366)):
     )
 
 if __name__ == "__main__":
-    import sys
+    import argparse
     import tempfile
+    from pathlib import Path
 
-    from benchmarks.__main__ import method_main
+    from benchmarks.framework.execution import run_campaign
+    from benchmarks.framework.reporting import report
 
-    if len(sys.argv) == 1:
-        sys.argv.extend(["--no-snapshot", "--out", tempfile.mkdtemp(prefix="uks-tddft-")])
-    raise SystemExit(method_main(SPEC))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tier", choices=("smoke", "acceptance", "performance"), default="smoke")
+    parser.add_argument("--out", type=Path)
+    args = parser.parse_args()
+    out = args.out or Path(tempfile.mkdtemp(prefix="uks-tddft-"))
+    bundle = run_campaign(
+        [SPEC],
+        tier=args.tier,
+        repeats=5 if args.tier == "performance" else 1,
+        warmup=1,
+        threads=1,
+        timeout=300,
+        out=out,
+        root=Path(__file__).resolve().parents[2],
+    )
+    report(bundle, out, snapshot=False)
+    print(bundle.summary)
+    print(out / "matrix.html")
+    raise SystemExit(0 if bundle.summary["complete"] else 1)
