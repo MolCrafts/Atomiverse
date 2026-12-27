@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #ifdef _OPENMP
@@ -83,24 +84,19 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx) {
         drops_.dropped += cache_.dropped_at_build;
     }
     // Even ranks with a current or empty cache must join the same verdict.
-    // Combine both errors in the usual completeness reduction.
+    // One reduction on success. Only a failed rebuild needs the shared
+    // partner diagnostic, which must also run on every rank.
+    bool missing = cache_.dropped_at_build != 0;
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime)) {
-        long long errors[] = {cache_.dropped_at_build != 0, invalid};
+        long long errors[] = {missing, invalid};
         MPI_Allreduce(MPI_IN_PLACE, errors, 2, MPI_LONG_LONG_INT, MPI_MAX,
                       ctx.runtime.md.dd->cart_comm);
-        if (errors[0]) {
-            cache_.clear();
-            throw std::runtime_error(
-                "DihedralMultiHarmonic: bonded partner is absent from "
-                "owned/ghost rows; "
-                "check topology tags and increase the communication halo");
-        }
+        missing = errors[0] != 0;
         invalid = errors[1];
     }
 #endif
-    // On a single rank, retire the failed cache before reporting the drop.
-    if (cache_.dropped_at_build)
+    if (missing)
         std::exchange(cache_, {})
             .require_complete(ctx, "DihedralMultiHarmonic");
     if (invalid != valid) {

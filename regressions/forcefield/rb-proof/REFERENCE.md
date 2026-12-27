@@ -12,6 +12,7 @@ with lammps.lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
     print(json.dumps(dict(p.rb_pins(sim)), indent=2, allow_nan=False))
 PY
 python regressions/forcefield/rb-proof/evaluate.py
+python regressions/forcefield/rb-proof/evaluate.py cuda
 ```
 
 Each array gives unnormalized step-zero PE, 12 xyz force triples in atom
