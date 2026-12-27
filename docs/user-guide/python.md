@@ -2362,7 +2362,18 @@ sim.run(frame, 100)
 The first `run` rejects a standalone `NoseHoover` thermostat under rRESPA.
 The `NoseHooverNH` integrator has its own level hooks.
 
-#### Harmonic bonds at zero separation
+#### Harmonic bond types and zero separation
+
+Pass equally long lists of force constants `K` and rest lengths `r0` to
+`bond.Harmonic`. The default CPU `Evaluate` raises `ValueError` at
+`set_evaluator` if the lengths differ. During `run`, Frame conversion raises
+`RuntimeError` if an unsigned bond `type_id` exceeds the maximum value of
+a C++ `int`. For types that fit in an `int`, evaluation raises `ValueError`
+if `type_id >= len(K)`.
+
+Type 0 uses the first entries. For one-based types, pad both lists at
+index 0. Empty lists can only describe a frame without bonds. Zero force
+constants and zero rest lengths are valid.
 
 For a zero-rest tether, let `d` be the minimum-image displacement from
 atom j to atom i. The energy is `K * dot(d, d)` and the force on i is
