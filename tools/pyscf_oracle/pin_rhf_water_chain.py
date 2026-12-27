@@ -94,22 +94,41 @@ def solve(settings, waters, width=None):
     mf.check_convergence = check
     # PySCF returns immediately if its extra diagonalization fails. Continue
     # from that determinant, counting rejected checks against the same budget.
+    record = {
+        "pyscf": pyscf.__version__,
+        "threads": pyscf.lib.num_threads(),
+        "history": history,
+        "waters": waters,
+        **({"width": width} if width is not None else {}),
+        "atoms_angstrom": geometry,
+        "basis": mol.basis,
+        "cart": mol.cart,
+        "charge": mol.charge,
+        "spin": mol.spin,
+        "guess": mf.init_guess,
+        "tol": mf.conv_tol,
+        "density_tol": settings.density_tol,
+        "commutator_tol": settings.commutator_tol,
+        "max_cycle": settings.max_cycle,
+        "level_shift": mf.level_shift,
+        "damp": mf.damp,
+    }
+    if mode:
+        record["mode"] = mode
     seed = None
     while len(history) < settings.max_cycle:
         mf.max_cycle = settings.max_cycle - len(history)
         start = len(history)
         mf.kernel(dm0=seed)
-        if len(history) > settings.max_cycle:
-            raise RuntimeError("Canonical check exceeded cycle budget")
         if len(history) == start + mf.cycles + 1:
             history[-1]["canonical_check"] = True
+        if len(history) > settings.max_cycle:
+            return dict(record, error="Canonical check exceeded cycle budget")
         if mf.converged and len(history) == start + mf.cycles + 1:
             break
         seed = mf.make_rdm1()
     else:
-        raise RuntimeError(
-            f"{waters} waters failed after {len(history)} cycles: {history[-2:]}"
-        )
+        return dict(record, error="SCF cycle budget exhausted")
     gradient = mf.nuc_grad_method()
     diagnostics = {}
     if mode:
@@ -119,7 +138,6 @@ def solve(settings, waters, width=None):
         fock = mf.get_hcore() + mf.get_veff(mol, dm)
         fds = fock @ dm @ mf.get_ovlp()
         diagnostics = dict(
-            mode=mode,
             group=mol.groupname,
             cached=mf._eri is not None,
             screening=mf.direct_scf_tol,
@@ -138,24 +156,8 @@ def solve(settings, waters, width=None):
     else:
         forces = -gradient.kernel()
     return {
+        **record,
         **diagnostics,
-        "pyscf": pyscf.__version__,
-        "threads": pyscf.lib.num_threads(),
-        "history": history,
-        "waters": waters,
-        **({"width": width} if width is not None else {}),
-        "atoms_angstrom": geometry,
-        "basis": mol.basis,
-        "cart": mol.cart,
-        "charge": mol.charge,
-        "spin": mol.spin,
-        "guess": mf.init_guess,
-        "tol": mf.conv_tol,
-        "density_tol": settings.density_tol,
-        "commutator_tol": settings.commutator_tol,
-        "max_cycle": settings.max_cycle,
-        "level_shift": mf.level_shift,
-        "damp": mf.damp,
         "cycles": len(history) - 1,
         "first": history[0],
         "last": history[-2],
@@ -185,6 +187,7 @@ def run_case(settings, line):
 
 if __name__ == "__main__":
     args = arguments()
+    failed = False
     with (
         multiprocessing.get_context("spawn").Pool(
             int(os.environ.get("PIN_WORKERS", 1)), maxtasksperchild=1
@@ -194,6 +197,8 @@ if __name__ == "__main__":
         for case in pool.imap(
             partial(run_case, args), args.inputs.read_text().splitlines()
         ):
+            failed |= "error" in case
             record = json.dumps(case, allow_nan=False)
             print(record, file=output, flush=True)
             print(record, flush=True)
+    sys.exit(int(failed))
