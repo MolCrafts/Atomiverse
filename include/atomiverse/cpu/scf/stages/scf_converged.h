@@ -131,6 +131,10 @@ class ScfConverged : public cpu::Criterion {
     /// @return ‖err‖_F [dimensionless Frobenius norm].
     double diis_error() const { return diis_error_; }
 
+    /// @brief Latest change in total AO density.
+    /// @return Frobenius norm [electrons], or infinity before measurement.
+    double density_change() const { return density_change_; }
+
     /// @brief Reset the rolling energy state at the start of a new run.
     ///
     /// Restores the prev-energy sentinel so the next `launch()` reports ΔE = +∞.

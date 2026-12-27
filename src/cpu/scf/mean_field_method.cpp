@@ -1399,10 +1399,20 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     const auto loop_start = LogClock::now();
     int executed = 0;
     for (iter_ = 0; iter_ < budget; ++iter_) {
+        if constexpr (std::is_same_v<D, RHF>) {
+            // As in the PySCF water-chain solve, finish on the physical
+            // Fock once density changes approach the DIIS noise floor.
+            // Extrapolated eigenvalues also enter the Pulay force.
+            const auto dm_tol = static_cast<const D*>(this)->conv_tol_dm;
+            if (dm_tol > 0 && !shift_active && damping_factor == 0 && !soscf
+                && mixer == MixerKind::CDIIS && mom == MomStyle::Off
+                && converged_stage_->density_change() < std::sqrt(dm_tol))
+                mix_stage_->use_diis_ = false;
+        }
         // diis_active is (diis_->size() >= 2) AFTER the MixStage's step this
         // iteration. DIISMixer::step pushes one
         // pair then trims to max_vectors, so size == min(pushes, max_vectors).
-        if (use_diis && iter_ >= diis_start_iter) {
+        if (mix_stage_->use_diis_ && iter_ >= diis_start_iter) {
             diis_pairs_ = std::min(diis_pairs_ + 1, diis_max_vectors);
             diis_active_ = (diis_pairs_ >= 2);
         } else {
