@@ -15,7 +15,7 @@ struct RpmdHandle {
     nb::object owner, bead_template;
     RpmdHandle(int p, double temperature, double dt, double trap,
                const std::optional<std::string>& name)
-        : style(python::resolve_units(name)),
+        : style(units::parse_style(python::resolve_units(name))),
           driver(p, temperature, dt, trap, units::from_style(style)) {}
     void initialize(nb::iterable beads) {
         std::vector<cpu::Frame> frames;
