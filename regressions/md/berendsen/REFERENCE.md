@@ -23,7 +23,9 @@ of eight steps. Doubling the contraction modulus must fail on the first box.
 The default replay uses CPU. With an FP64 CUDA build, `--device cuda`
 first checks CPU and then runs the same public `MD.run(frame, count)`
 calls on CUDA. Each partition starts fresh and keeps its driver and Frame
-between calls. Lines beginning with `{` contain JSON observations in tag order
+between calls. The comparison covers isotropic relaxation in orthorhombic
+cells with VelocityVerlet and shifted LJ interactions. Berendsen coupling
+suppresses volume fluctuations, so use it for relaxation only. Lines beginning with `{` contain JSON observations in tag order
 or the negative control verdict. The replay checks each split and whole-run
 boundary against the corresponding single-step result. These checks and
 CPU/CUDA comparisons include every component of both stress tensors and
@@ -80,6 +82,7 @@ It alternates five pairs of single-thread runs with 20 warmup and
 
 The first command alternates CPU and LAMMPS. The second alternates CUDA
 and CPU using the saved positions, velocities, cell and reference final
-volume without importing LAMMPS. Both check final volumes at 1e-8 relative
-tolerance with zero absolute tolerance. Add `--profile` to the second
+volume without importing LAMMPS. Final volumes must match LAMMPS within
+1e-8 relative and CUDA must match CPU within 1e-9 relative. Both checks
+use zero absolute tolerance. Add `--profile` to the second
 command for a single CUDA run without CPU timing.

@@ -155,8 +155,8 @@ if __name__ == "__main__":
             times.append(other_s)
         print(json.dumps(dict(**record, oracle_volume=oracle_volume)), flush=True)
         np.testing.assert_allclose(volume, oracle_volume, rtol=1e-8, atol=0)
-        if not args.profile:
-            np.testing.assert_allclose(volume, other_volume, rtol=1e-8, atol=0)
+        if args.load and not args.profile:
+            np.testing.assert_allclose(volume, other_volume, rtol=1e-9, atol=0)
         samples.append(t_s)
     if args.save:
         np.savez(
