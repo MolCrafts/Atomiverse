@@ -67,6 +67,20 @@ at most 10¹⁶. Thus the omitted magnitude per primitive is below
 10²⁸ × 21000⁴ × exp(−180) < 10⁻³² Ha. Outside these bounds the original
 underflow check remains in force.
 
+A tighter bound uses the same O(n² p²) pair pass. For each primitive
+pair set g = α + β, R = |A − B| and L = l_A + l_B. At distance r from
+the Gaussian product center, the Cartesian factor is bounded by (R+r)^L.
+For k = 0, 1, 2 the maximum of r^k exp(−gr²/2) is at most g^(−k/2).
+Expand the polynomial and retain the other half of the Gaussian. This
+bounds the product by (R + g^(−1/2))^L times a Gaussian of exponent g/2,
+with the original attenuation. For two such Gaussians of original
+exponents g and h, F₀ ≤ 1 and g+h ≥ 2√(gh) bound the Coulomb prefactor
+by 8π^(5/2)/(gh)^(5/4). Thus the per-pair maximum M over 1 and all
+16|c_A c_B|(R + g^(−1/2))^L / g^(5/4) gives a separable upper bound
+because 16² > 8π^(5/2). Within the same bounded domain, decay above
+75 + log M_AB + log M_CD implies magnitude below exp(−75) < 10⁻³² Ha.
+The kernel uses the smaller of the two cutoffs.
+
 Before forming
 the restricted density, one Newton polar update U ← U(3I − UᵀU)/2 in the
 orthonormal basis squares small normalization errors in O(n³) work. This

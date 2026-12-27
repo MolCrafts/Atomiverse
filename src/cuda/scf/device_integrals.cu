@@ -971,7 +971,8 @@ constexpr work_t kSpDecay = 180;
 
 // Group pairs with the same Cartesian recurrence and similar Gaussian
 // attenuation. The key affects scheduling only, never integral screening.
-__global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
+__global__ void eri_pair_keys(double* keys, int* pairs, double* bounds,
+                              const double* alpha, const double* coeff,
                               const double* centers, const int* angular,
                               const int* shell, const int* cart, int n,
                               int np) {
@@ -986,6 +987,26 @@ __global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
     const double* A = centers + 3 * a;
     const double* B = centers + 3 * b;
     const double distance2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
+    // Bound the absolute Cartesian factors by widening each product
+    // Gaussian once. Store the largest log prefactor across primitives
+    // (derivation in the NPA reference). Negative values select the
+    // underflow-only or unrestricted arithmetic domains.
+    bool screen = true, bounded = true;
+    for (int d = 0; d < 3; ++d) {
+        screen = screen && fabs(A[d]) <= 1e4 && fabs(B[d]) <= 1e4;
+        bounded = bounded && fabs(A[d]) <= 1e10 && fabs(B[d]) <= 1e10;
+    }
+    const int shells[] = {a, b};
+    for (int k = 0; k < np; ++k) {
+        for (int shell : shells) {
+            const int t = shell * np + k;
+            screen = screen && alpha[t] >= 1e-4 && alpha[t] <= 1e4
+                     && fabs(coeff[t]) <= 1e4;
+            bounded = bounded && alpha[t] >= 1e-10 && alpha[t] <= 1e10
+                      && fabs(coeff[t]) <= 1e10;
+        }
+    }
+    double scale = 1;
     // Group lanes that enter the same primitive loops. Each fractional
     // bit predicts whether one primitive pair can survive on its own.
     // Rounding a long key only merges scheduling groups. Break ties by
@@ -997,6 +1018,15 @@ __global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
         for (int q = 0; q < np; ++q) {
             const double ap = alpha[a * np + p], aq = alpha[b * np + q];
             const double decay = ap * aq / (ap + aq) * distance2;
+            if (screen) {
+                const double g = ap + aq;
+                const double radius = sqrt(distance2) + rsqrt(g);
+                double factor = 16 * fabs(coeff[a * np + p] * coeff[b * np + q])
+                                / (g * sqrt(sqrt(g)));
+                for (int l = 0; l < angular[a] + angular[b]; ++l)
+                    factor *= radius;
+                scale = fmax(scale, factor);
+            }
             if (decay >= 0 && decay <= kSpDecay) {
                 key += bit;
                 work += 1 - decay / kSpDecay;
@@ -1007,6 +1037,7 @@ __global__ void eri_pair_keys(double* keys, int* pairs, const double* alpha,
     const int index = j * (j + 1) / 2 + i;
     keys[index] = key + bit * work / (np * np);
     pairs[index] = pair;
+    bounds[pair] = screen ? log(scale) : (bounded ? -1.0 : -2.0);
 }
 
 // Wave 7: s/p ERI is register-heavy (MD raise to d, nested 4-prim loops).
@@ -1016,7 +1047,8 @@ __global__ void __launch_bounds__(256, 2)
                           const prec_t* shell_coeff,
                           const prec_t* shell_centers, const int* shell_L,
                           const int* ao_shell, const int* ao_cart, int n_ao,
-                          int n_prim, const int* pairs, int count) {
+                          int n_prim, const int* pairs, int count,
+                          const double* bounds) {
     const int idx = blockIdx.x * blockDim.x + threadIdx.x;
     for (int q = idx; q < count * count; q += blockDim.x * gridDim.x) {
         const int i = q % count, j = q / count;
@@ -1048,32 +1080,11 @@ __global__ void __launch_bounds__(256, 2)
                        static_cast<work_t>(shell_centers[sd * 3 + 1]),
                        static_cast<work_t>(shell_centers[sd * 3 + 2])};
 
-        // Hoist the exact-zero shortcut in eri_prim_md_device. Within
-        // these bounds the polynomial arguments stay below 1e16, the
-        // coefficient product is finite and the Gaussian prefactor before
-        // attenuation is below 1e27. Even 1e27 * exp(-840) rounds to zero
-        // in FP64. Outside this domain keep the full arithmetic.
-        bool bounded = true;
-        bool screen = true;
-        for (int d = 0; d < 3; ++d) {
-            screen = screen && fabs(A[d]) <= 1e4 && fabs(B[d]) <= 1e4
-                     && fabs(C[d]) <= 1e4 && fabs(D[d]) <= 1e4;
-            bounded = bounded && fabs(A[d]) <= 1e10 && fabs(B[d]) <= 1e10
-                      && fabs(C[d]) <= 1e10 && fabs(D[d]) <= 1e10;
-        }
-        const int shells[] = {sa, sb, sc, sd};
-        for (int shell : shells) {
-            for (int i = 0; i < n_prim; ++i) {
-                const int k = shell * n_prim + i;
-                screen = screen && shell_alpha[k] >= 1e-4
-                         && shell_alpha[k] <= 1e4
-                         && fabs(shell_coeff[k]) <= 1e4;
-                bounded = bounded && shell_alpha[k] >= 1e-10
-                          && shell_alpha[k] <= 1e10
-                          && fabs(shell_coeff[k]) <= 1e10;
-            }
-        }
-        const work_t cutoff = screen ? kSpDecay : kEriUnderflow;
+        const double left = bounds[first], right = bounds[second];
+        const bool bounded = left >= -1 && right >= -1;
+        const work_t cutoff = left >= 0 && right >= 0
+                                  ? fmin(kSpDecay, 75 + left + right)
+                                  : kEriUnderflow;
         const work_t ab2 = dist2_device(A[0], A[1], A[2], B[0], B[1], B[2]);
         const work_t cd2 = dist2_device(C[0], C[1], C[2], D[0], D[1], D[2]);
         work_t result = 0;
@@ -1125,7 +1136,8 @@ void internal::EriPairOrder::reserve(void* stream) {
     double* key;
     int* pair;
     void* temp;
-    ATV_CUDA_CHECK(device_malloc(&key, 2 * capacity * sizeof(double)));
+    ATV_CUDA_CHECK(
+        device_malloc(&key, (2 * capacity + max_ao * max_ao) * sizeof(double)));
     keys.reset(key);
     ATV_CUDA_CHECK(device_malloc(&pair, 2 * capacity * sizeof(int)));
     indices.reset(pair);
@@ -1149,9 +1161,10 @@ void launch_eri_sp(internal::EriPairOrder& order, double* ERI,
         throw std::logic_error("ERI pair storage missing or too small");
     auto* keys = order.keys.get();
     auto* pairs = order.indices.get();
+    auto* bounds = keys + 2 * count;
     eri_pair_keys<<<cuda::grid_size(n_ao * n_ao, threads), threads, 0, s>>>(
-        keys, pairs, shell_alpha, shell_centers, shell_L, ao_shell, ao_cart,
-        n_ao, n_prim);
+        keys, pairs, bounds, shell_alpha, shell_coeff, shell_centers, shell_L,
+        ao_shell, ao_cart, n_ao, n_prim);
     ATV_CUDA_CHECK(cudaGetLastError());
     std::size_t bytes = order.bytes;
     ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
@@ -1171,7 +1184,7 @@ void launch_eri_sp(internal::EriPairOrder& order, double* ERI,
                            : ((occ_cap * 4 < cover) ? occ_cap * 4 : cover);
     compute_eri_sp_kernel<<<blocks, threads, 0, s>>>(
         ERI, shell_alpha, shell_coeff, shell_centers, shell_L, ao_shell,
-        ao_cart, n_ao, n_prim, pairs + count, count);
+        ao_cart, n_ao, n_prim, pairs + count, count, bounds);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

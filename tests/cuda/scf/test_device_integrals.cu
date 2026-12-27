@@ -442,6 +442,38 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     }
 }
 
+TEST(DeviceIntegrals, LaunchEriSpScreensByWeightedPairMagnitude) {
+    PrimitiveQuartet q(0);
+    cuda::scf::internal::EriPairOrder order;
+    order.reserve(q.stream);
+    q.alpha.fill(1);
+    q.center.fill(0);
+    q.center[3] = std::sqrt(90.0);
+    q.d_alpha = q.copy(q.alpha);
+    q.d_center = q.copy(q.center);
+    // (01|01) has total decay 90. Large coefficients lift it above
+    // the omission bound even though the unweighted integral is tiny.
+    for (double weight : {1.0, 1e4}) {
+        q.coefficient.fill(weight);
+        q.d_coefficient = q.copy(q.coefficient);
+        cuda::scf::launch_eri_sp(
+            order, q.d_eri, q.d_alpha, q.d_coefficient, q.d_center, q.d_angular,
+            q.d_start, q.d_ao_shell, q.d_ao_cart, 4, q.n, 1, q.stream);
+        double value;
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&value, q.d_eri + q.n + q.n * q.n * q.n,
+                                       sizeof(value), cudaMemcpyDeviceToHost,
+                                       q.stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+        if (weight == 1) {
+            EXPECT_EQ(value, 0);
+        } else {
+            const double exact =
+                std::pow(ATV::units::pi, 2.5) / 4 * std::exp(-90.0) * 1e16;
+            EXPECT_NEAR(value, exact, exact * 1e-12);
+        }
+    }
+}
+
 TEST(DeviceIntegrals,
      LaunchEriSpPreservesExceptionalArithmeticAtZeroPrefactor) {
     for (double separation : {1e3, 1e200}) {
