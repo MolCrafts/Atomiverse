@@ -290,7 +290,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     RealMatrix X = xt::empty<double>({n, guards}),
                AX = xt::empty<double>({n, guards});
     std::vector<double> norms(k);
-    int m = 0, first = 0, restarts = 0;
+    int m = 0, first = 0;
     for (int r = 0; r < n; ++r)
         if (seeds(r))
             V(r, m++) = 1.0;
@@ -347,10 +347,6 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
             worst = std::max(worst, norms[s]);
         }
         if (worst < kDavidsonResTol) {
-            ATV_SCF_DEBUG(
-                "TDA {} roots={} cycles={} restarts={} max_residual={} Ha",
-                ch_ == Channel::singlet ? "singlet" : "triplet", k, iter + 1,
-                restarts, worst);
             Roots out;
             out.omega = xt::view(w, xt::range(0, k));
             out.X = xt::transpose(xt::view(X, xt::all(), xt::range(0, k)));
@@ -362,7 +358,6 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
             // A(VS) = (AV)S. The retained projection is diagonal in the
             // Ritz basis, and there is room for a full correction block.
             m = keep;
-            ++restarts;
             std::copy_n(X.data(), X.size(), V.data());
             std::copy_n(AX.data(), AX.size(), W.data());
             projected.fill(0.);
