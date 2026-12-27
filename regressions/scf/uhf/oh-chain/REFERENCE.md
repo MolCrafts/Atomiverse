@@ -62,3 +62,13 @@ in charge for sixteen OH. These are failed comparisons. With projected
 MINAO and default mixing, five OH exhausted 200 cycles and sixteen OH
 still missed by 0.00328 electrons. Use fresh methods and match both
 the seed and the mixing controls to select the archived states.
+
+For the sixteen-radical benchmark, use the same environment and a fresh
+output directory. The framework interleaves Atomiverse and PySCF for five
+warm samples each, reversing their order on alternate repeats. Each call
+starts from MINAO and checks the resulting energy and spin square.
+
+```sh
+python -m benchmarks.scf.bench_uhf --tier performance --system oh16 \
+  --threads 8 --warmup 1 --repeats 5 --out build/uhf-oh16
+```
