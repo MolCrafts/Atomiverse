@@ -86,14 +86,18 @@ __device__ double interaction(System s, const BoxGeometry<double>& box,
                 value += weight * C * eta;
                 continue;
             }
-            double t = r * eta, u = t * t, g = erf(t) / r;
+            const double t = r * eta, u = t * t;
+            // As in PairGaussianCoul, beyond 27 the Gaussian correction
+            // to both the potential and the field is below FP64 precision.
+            const bool far = t > 27;
+            const double g = (far ? 1.0 : erf(t)) / r;
             value += weight * g;
             if (field) {
                 double scale =
                     t < 0.05
                         ? 2 * C * eta * eta * eta
                               * (1. / 3 - u * (1. / 5 - u * (1. / 14 - u / 54)))
-                        : (g - C * eta * exp(-u)) / (r * r);
+                        : (far ? g : g - C * eta * exp(-u)) / (r * r);
                 field->x += weight * scale * dx;
                 field->y += weight * scale * dy;
                 field->z += weight * scale * dz;
