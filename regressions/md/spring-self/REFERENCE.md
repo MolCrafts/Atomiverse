@@ -27,7 +27,8 @@ gradient of `K d·d / 2` is `−K d`. Atomiverse stores origins by tag, resolves
 rows after permutations and accumulates the forces and energy in one linear
 pass over selected atoms. No spring virial is added.
 
-The replay sets only the initial and displaced inputs. It compares
+The replay permutes all input columns at displacement to check that origins
+follow tags across continued calls. It compares
 `spring` (fix scalar), `pe` (including the fix), positions and total forces
 in tag order to 1e-8 relative with exact zeros. Images must match exactly.
 A short skin triggers image updates on both crossings. The metal-unit mass

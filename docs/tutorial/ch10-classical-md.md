@@ -543,7 +543,7 @@ frame["atoms"] = atoms
 
 sim = MD(device="cpu", units="metal")
 sim.set_integrator(VelocityVerlet(0.001))
-spring = FixSpringSelf(K=2.0, direction="xy", type_id=1)
+spring = FixSpringSelf(K=2.0, direction="xy", type_id=1, device="cpu")
 sim.set_evaluator(spring)
 sim.run(frame, 0)
 atoms = frame["atoms"]

@@ -14,6 +14,12 @@ from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 
 
+def test_device_selection():
+    assert FixSpringSelf(1, device="cpu").device == "cpu"
+    with pytest.raises(ValueError, match="Unknown device"):
+        FixSpringSelf(1, device="unknown")
+
+
 def test_constructor_and_ownership():
     with pytest.raises(ValueError):
         FixSpringSelf(0)

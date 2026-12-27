@@ -9,6 +9,7 @@ from ._dfield import FixDfield as FixDfield
 from ._sites import FixWallLJ126 as FixWallLJ126
 from ._sites import FixWallLJ93 as FixWallLJ93
 from ._sites import VirtualSites as VirtualSites
+from ._spring_self import FixSpringSelf as FixSpringSelf
 
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
@@ -21,7 +22,6 @@ FixOscillatingEfield = _cpp.FixOscillatingEfield
 FixRattle = _cpp.FixRattle
 FixSettle = _cpp.FixSettle
 FixShake = _cpp.FixShake
-FixSpringSelf = _cpp.FixSpringSelf
 FixViscous = _cpp.FixViscous
 FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallReflect = _cpp.FixWallReflect

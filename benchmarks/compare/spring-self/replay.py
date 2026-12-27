@@ -53,6 +53,10 @@ def replay():
                 atoms.insert(axis, np.array(pin["x"][d::3]))
                 atoms.insert("v" + axis, np.array(pin["v"][d::3]))
                 atoms.insert("i" + axis, np.array(pin["image"][d::3], dtype=np.int32))
+            if stage == "displaced":
+                # Move every tag, including the unselected atom.
+                for key in atoms.keys():
+                    atoms[key][:] = atoms[key][[2, 0, 1]]
             frame["atoms"] = atoms
         sim.run(frame, int(stage in ("first", "second")))
         atoms = frame["atoms"]
