@@ -646,6 +646,70 @@ LocalMatrix<Scalar> overlap_block(const ATV::semiempirical::AM1Parameter& pi,
         return out;
     }
 
+    if (pi.sqm != pj.sqm)
+        throw std::invalid_argument("Mixed NDDO overlap conventions");
+    if (pi.sqm) {
+        if (pi.principal_s < 1 || pi.principal_s > 2 || pj.principal_s < 1
+            || pj.principal_s > 2)
+            throw std::invalid_argument("SQM overlap requires 1s or 2s/2p");
+        // Stewart, JCP 52, 431 (1970), separate STO-6G fits for 1s, 2s, 2p
+        // as used by SQM 19 qm2_h1elec. Contract normalized Cartesian
+        // primitives once per shell pair, including all p components.
+        constexpr double alpha[][6] = {
+            {23.10303149, 4.235915534, 1.185056519, 0.4070988982, 0.1580884151,
+             0.06510953954},
+            {27.68496241, 5.077140627, 1.42678605, 0.2040335729, 0.09260298399,
+             0.04416183978},
+            {5.868285913, 1.530329631, 0.5475665231, 0.2288932733, 0.1046655969,
+             0.04948220127}};
+        constexpr double coeff[][6] = {
+            {0.00916359628, 0.04936149294, 0.1685383049, 0.3705627997,
+             0.4164915298, 0.1303340841},
+            {-0.004151277819, -0.02067024148, -0.05150303337, 0.3346271174,
+             0.5621061301, 0.1712994697},
+            {0.007924233646, 0.05144104825, 0.189840006, 0.4049863191,
+             0.4012362861, 0.1051855189}};
+        const double inv = 1 / pi.bohr_angstrom();
+        for (int l = 0; l <= (pi.n_orbitals > 1); ++l)
+            for (int m = 0; m <= (pj.n_orbitals > 1); ++m) {
+                const int i = pi.principal_s - 1 + l,
+                          j = pj.principal_s - 1 + m;
+                const double zi = l ? pi.zp : pi.zs, zj = m ? pj.zp : pj.zs;
+                Scalar constant = 0, radial = 0;
+                for (int u = 0; u < 6; ++u)
+                    for (int v = 0; v < 6; ++v) {
+                        const double a = alpha[i][u] * zi * zi,
+                                     b = alpha[j][v] * zj * zj;
+                        const double t = 1 / (a + b),
+                                     norm = 2 * sqrt(a * b) * t;
+                        const Scalar s = coeff[i][u] * coeff[j][v] * norm
+                                         * sqrt(norm)
+                                         * exp((-a * b * t * inv * inv) * r2);
+                        if (l && m) {
+                            constant += s * norm;
+                            radial -= s * (2 * norm * a * b * t * inv * inv);
+                        } else if (l || m) {
+                            radial += s
+                                      * (l ? 2 * sqrt(a) * b : -2 * sqrt(b) * a)
+                                      * t * inv;
+                        } else
+                            constant += s;
+                    }
+                if (l && m) {
+                    for (int d = 0; d < 3; ++d)
+                        for (int e = 0; e < 3; ++e)
+                            out.at(d + 1, e + 1) =
+                                radial * x_j_minus_i[d] * x_j_minus_i[e]
+                                + (d == e ? constant : Scalar(0));
+                } else if (l || m) {
+                    for (int d = 0; d < 3; ++d)
+                        out.at(l * (d + 1), m * (d + 1)) =
+                            radial * x_j_minus_i[d];
+                } else
+                    out.at(0, 0) = constant;
+            }
+        return out;
+    }
     std::array<Scalar, 76> c{};
     Scalar r = 0.0;
     coe(x_j_minus_i[0], x_j_minus_i[1], x_j_minus_i[2], pi.n_orbitals,

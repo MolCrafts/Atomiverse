@@ -165,6 +165,14 @@ void expect_matches_pyscf(const cpu::scf::RealMatrix& atv, const double* ref,
 
 // H2O (7 AOs) and CH4 (9 AOs) / STO-3G: element-wise to 1e-6 and Tr(PS).
 TEST(Minao, BuildMinaoDensityMatchesPyscf) {
+    {
+        // PySCF 2.15.1, spherical water in regressions/scf/rks/REFERENCE.md.
+        const cpu::scf::internal::IntegralWorkspace pack{
+            make_water(), cpu::scf::BasisSet::Def2SVP, 0, false};
+        ASSERT_TRUE(cpu::scf::minao_supported(pack, nullptr, true));
+        const auto density = cpu::scf::build_minao_density(pack);
+        EXPECT_NEAR(xt::sum(density * pack.S)(), 9.986265399988273, 1e-9);
+    }
     // PySCF 2.15.1, regressions/scf/uhf/minao-pyscf-2.15.1.jsonl.
     struct Pin {
         int z;
@@ -363,6 +371,20 @@ TEST(Minao, MinaoSupportedRejectsMissingDataAndUnsupportedPacks) {
     missing_z = 18;
     EXPECT_FALSE(minao_supported(ecp, &missing_z));
     EXPECT_EQ(missing_z, 0);
+}
+
+TEST(Minao, BuildMinaoDensityProjectsIntoSphericalMetric) {
+    using namespace cpu::scf;
+    const cpu::scf::internal::IntegralWorkspace pack{make_water(),
+                                                     BasisSet::Def2SVP};
+    ASSERT_TRUE(pack.spherical());
+    ASSERT_TRUE(minao_supported(pack, nullptr, true));
+    const auto density = build_minao_density(pack);
+    ASSERT_EQ(density.shape(), pack.S.shape());
+    // PySCF 2.15.1 scf.hf.init_guess_by_minao, spherical def2-SVP water.
+    EXPECT_NEAR(xt::sum(density * pack.S)(), 9.986265399988273, 1e-6);
+    EXPECT_NEAR(std::sqrt(xt::sum(density * density)()), 3.1506766448927674,
+                1e-6);
 }
 
 TEST(Minao, BuildMinaoDensityRejectsSingularOverlap) {

@@ -23,6 +23,7 @@
 #include "atomiverse/cpu/scf/internal/ucphf_pack.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
+#include "atomiverse/cpu/scf/post_hf.h"
 
 namespace ATV {
 namespace cpu {
@@ -231,7 +232,21 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
     for (int b = 0; b < 3; ++b)
         for (int p = 0; p < nov; ++p)
             rhs(p, b) = -B(b, p);
+    const auto checked_norm = [](const RealMatrix& m) {
+        if (!xt::all(xt::isfinite(m)))
+            throw std::runtime_error(
+                "Polarizability::run: nonfinite CPHF matrix");
+        return xt::linalg::norm(m, xt::linalg::normorder::inf);
+    };
+    const double h_norm = checked_norm(Aplus);
+    const double b_norm = checked_norm(rhs);
     const RealMatrix U = xt::linalg::solve(Aplus, rhs);
+    const double scale = h_norm * checked_norm(U) + b_norm;
+    const RealMatrix residual = xt::linalg::dot(Aplus, U) - rhs;
+    // Cross multiplication also requires an exact zero residual at zero scale.
+    if (!std::isfinite(scale) || checked_norm(residual) > 1e-11 * scale)
+        throw std::runtime_error(
+            "Polarizability::run: excessive CPHF residual");
 
     // α_ab = −4 Σ_ai U^b_ai ⟨a|r_a|i⟩  [a.u.].
     xt::xtensor<double, 2> alpha = xt::zeros<double>({3, 3});
@@ -242,10 +257,15 @@ xt::xtensor<double, 2> Polarizability<Method>::run() const {
                 acc += U(p, b) * B(a, p);
             alpha(a, b) = -4.0 * acc;
         }
-    // Exact symmetry up to solver noise — enforce it.
+    if (!xt::all(xt::isfinite(alpha)))
+        throw std::runtime_error("Polarizability::run: nonfinite response");
+    // Check reciprocity on the raw tensor before removing roundoff.
     for (int a = 0; a < 3; ++a)
         for (int b = 0; b < a; ++b) {
-            const double s = 0.5 * (alpha(a, b) + alpha(b, a));
+            if (std::abs(alpha(a, b) - alpha(b, a)) > 1e-10)
+                throw std::runtime_error(
+                    "Polarizability::run: asymmetric response");
+            const double s = 0.5 * alpha(a, b) + 0.5 * alpha(b, a);
             alpha(a, b) = s;
             alpha(b, a) = s;
         }
@@ -407,12 +427,34 @@ void require_exact_eri(RI ri) {
 
 template <typename Method>
 void copy_scf_controls(const Method& src, Method& dst) {
+    dst.ecp = src.ecp;
     dst.tol = src.tol;
     dst.max_iter = src.max_iter;
+    dst.max_memory_mb = src.max_memory_mb;
     dst.init_guess = src.init_guess;
     dst.damping_factor = src.damping_factor;
+    dst.level_shift = src.level_shift;
     dst.diis_max_vectors = src.diis_max_vectors;
     dst.diis_start_iter = src.diis_start_iter;
+}
+
+// Each MP2 displacement starts with a fresh RHF. Copy solver controls only.
+// Hessian::run rejects extensions that change the reference Hamiltonian.
+void copy_displaced_rhf_controls(const RHF& src, RHF& dst, int threads) {
+    copy_scf_controls(src, dst);
+    dst.conv_tol_grad = src.conv_tol_grad;
+    dst.use_diis = src.use_diis;
+    dst.mixer = src.mixer;
+    dst.mixer_switch_tol = src.mixer_switch_tol;
+    dst.level_shift = src.level_shift;
+    dst.lindep_threshold = src.lindep_threshold;
+    dst.max_memory_mb = src.max_memory_mb;
+    dst.soscf = src.soscf;
+    dst.soscf_start = src.soscf_start;
+    dst.soscf_max_micro = src.soscf_max_micro;
+    dst.soscf_trust = src.soscf_trust;
+    dst.mpi = src.mpi;
+    dst.set_threads(threads);
 }
 
 template <typename Method>
@@ -518,6 +560,38 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame,
         });
 }
 
+template <>
+vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame,
+                                          const SCFInitialGuess* guess) {
+    if (units::needs_conversion(frame, "electronic"))
+        return units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            return run(native, guess);
+        });
+    const auto& ref = *mf_->mf_;
+    if (ref.solvent_eps_ > 0.0)
+        throw std::invalid_argument(
+            "MP2 Hessian does not support continuum solvation");
+    if (mf_->frozen != 0 || mf_->os_scale != 1 || mf_->ss_scale != 1
+        || ref.ri != RI::None || ref.coulomb != Coulomb::Direct
+        || angular_convention(ref.basis)
+               != basis_data::AngularConvention::Cartesian
+        || ref.periodic || ref.x2c || ref.d4 || !ref.ecp.empty()
+        || !ref.ghost_atoms.empty() || !ref.point_charges.empty()
+        || ref.external_field != std::array<double, 3>{}
+        || ref.mom != MomStyle::Off || ref.is_cpmd() || ref.is_xl_bomd())
+        throw std::invalid_argument(
+            "MP2 Hessian requires molecular Cartesian RHF, frozen=0, unscaled "
+            "all-electron MP2 and no reference extensions");
+
+    mf_->run(frame, guess);
+    return central_difference_nuclear_hessian(frame, [&](Frame& displaced) {
+        RHF fresh(ref.basis, ref.charge);
+        copy_displaced_rhf_controls(ref, fresh, ref.requested_threads_);
+        return MP2<RHF>{fresh}.forces(displaced, guess);
+    });
+}
+
+template class Hessian<MP2<RHF>>;
 template class Hessian<RHF>;
 template class Hessian<UHF>;
 template class Hessian<RKS>;

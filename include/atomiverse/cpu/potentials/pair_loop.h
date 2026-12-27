@@ -23,6 +23,8 @@
 ///     bool skip(const Row& ri) const;
 ///     // optional: evaluate distinct coincident sites unless singular
 ///     bool singular_at_zero(int j) const;
+///     // or, for pair-dependent coefficients and exclusions:
+///     bool singular_at_zero(int i, int j) const;
 ///     // optional: walk rows [ii_begin, ii_end) of `rows` itself (a SIMD
 ///     // ket loop) instead of the generic survivor walk; adds their forces
 ///     // to `f` (i and every partner) and energy / virial to `acc`.
@@ -258,14 +260,17 @@ class PairLoop {
     // endpoint after the team joins, never throw inside an OpenMP region.
     template <class K>
     static bool skip_zero_(const K& kernel, int i, int j, bool& singular) {
-        if constexpr (requires { kernel.singular_at_zero(j); }) {
-            if (i == j)
-                return true;
-            const bool hard = kernel.singular_at_zero(j);
-            singular |= hard;
-            return hard;
-        }
-        return true;
+        if (i == j)
+            return true;
+        bool hard;
+        if constexpr (requires { kernel.singular_at_zero(i, j); })
+            hard = kernel.singular_at_zero(i, j);
+        else if constexpr (requires { kernel.singular_at_zero(j); })
+            hard = kernel.singular_at_zero(j);
+        else
+            return true;
+        singular |= hard;
+        return hard;
     }
 
     // Row types are spelled through declval, not through the parameter `k`:

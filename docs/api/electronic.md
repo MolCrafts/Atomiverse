@@ -7,6 +7,9 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+For the correlation energy and full singlet spectrum, see the
+[Direct RPA Python example](../tutorial/methods/scf-green-function.md#direct-rpa-in-python).
+
 After `rhf.run(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
 shows the Python equivalent.
@@ -64,9 +67,61 @@ before calling `run(frame)`. The [initial guess example](../tutorial/ch18-scf-te
 shows how to inspect both spin densities with `method.initial_density(frame)`,
 read the first energy and interpret the projected charge.
 
+::: ATV::cpu::scf::MomStyle
+
+::: ATV::cpu::scf::DeltaScfResult
+
+For an all-electron calculation, call `uhf.delta_scf(frame, from, to)`,
+then pass `uhf.result_handle()` and the same frame to `cpu::lowdin_charge`
+and `cpu::lowdin_spin` for the excited-state populations.
+
+The two-argument C++ charge function uses the full atomic number. With
+an effective core potential (ECP), it overstates the net charge by the
+number of replaced core electrons. Python's `uhf.delta_scf(..., lowdin=True)`
+subtracts those electrons from the nuclear charge before computing the
+net charge. For neutral Rb with def2-ECP, Python therefore uses 9 instead
+of 37 and returns zero net charge. The spin population needs no core
+correction.
+
+::: ATV::cpu::lowdin_charge
+
+::: ATV::cpu::lowdin_spin
+
+## Spin-conserving UHF excitations
+
 Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
+
+In Python, `UHFTDA` retains the UHF reference. The dense calculation
+allows at most 512 occupied–virtual pairs across both spins, even when
+requesting just one root. The following example requests the lowest three
+roots above 0.001 Ha for triplet oxygen.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 15.999]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+mf = av.UHF("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+mf.init_guess = "minao"
+mf.conv_tol_grad = 1e-12
+mf.run(frame)
+roots = av.UHFTDA(mf).run(n_states=3)
+print(roots.energy_ev, roots.oscillator_strength, roots.transition_dipole_au)
+```
+
+## Excited-state results and methods
 
 ::: ATV::cpu::scf::ExcitationChannel
 

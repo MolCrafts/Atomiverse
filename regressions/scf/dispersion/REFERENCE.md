@@ -247,6 +247,14 @@ Require finite values, |E − E_ref| ≤ 10⁻⁶ Ha and |F + gradient_ref| ≤
 differences. These retain the molecular energy gate above and the
 [analytic force gate](../../gpw/d4/REFERENCE.md) with isolated inputs.
 
+With the HF-enabled Python package and molpy installed, run the same
+checks from the repository root with
+`python regressions/scf/dispersion/d4-molecular.py`. The replay calls
+`atomiverse.scf.D4(charge=charge, s9=s9)` on the XYZ geometry and prints
+the energy and forces for each pin. As a negative control, forcing
+`s9=0` for both cluster evaluations must fail the ATM energy check by
+about 2.70 × 10⁻⁵ Ha.
+
 The reference follows dftd4 `disp.f90:get_dispersion`,
 `model/d4.f90:get_atomic_c6`, `damping/rational.f90:get_dispersion_derivs`
 and `damping/atm.f90:get_atm_dispersion_derivs`. For R distinct element
@@ -256,7 +264,10 @@ storage. Charged BJ and neutral ATM contractions share these coefficients
 because only their weights change. For the multicharge
 `model/eeq.f90:get_amat_0d` system M y = b, the adjoint solve
 Mᵀ λ = (∂E/∂q, 0) gives the response λᵀ(db − dM y) by differentiation.
-This uses one additional dense solve and avoids a 3N × N charge Jacobian.
+The symmetric EEQ matrix admits the same storage in row and column order.
+LAPACK GESV factors it once with partial pivoting for the charges. GETRS
+reuses those factors for the transpose solve in O(N²) work, avoiding a
+second O(N³) factorization and a 3N × N charge Jacobian.
 ATM weights use zero charges and retain the coordination derivative.
 
 ### Molecular device replay

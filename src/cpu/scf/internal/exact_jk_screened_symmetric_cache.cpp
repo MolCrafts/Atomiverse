@@ -7,9 +7,7 @@
 #include "exact_jk_contraction.h"
 #include "exact_jk_symmetric_exchange.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 namespace ATV::cpu::scf::internal::exact_jk_detail {
 namespace {
@@ -79,21 +77,15 @@ bool try_contract_screened_symmetric_cache(
     }
 
     const auto end = static_cast<std::int64_t>(active_pairs.size());
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
     {
         int tid = 0;
-#ifdef _OPENMP
         tid = omp_get_thread_num();
-#endif
         js[tid].assign(nn, 0.0);
         double* const j = js[tid].data();
         ks[tid].assign(nn, 0.0);
         double* const k = ks[tid].data();
-#ifdef _OPENMP
 #pragma omp for schedule(static, 4) nowait
-#endif
         for (std::int64_t i = 0; i < end; ++i) {
             const auto& [a, b, ab] = active_pairs[i];
             // MPI distributes the original S8 rows.

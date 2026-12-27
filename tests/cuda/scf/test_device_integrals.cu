@@ -14,7 +14,6 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-#include "../../../src/cuda/scf/internal/esp_fit.cuh"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
@@ -24,6 +23,7 @@
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/dense_eri.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
 using namespace ATV;
@@ -344,9 +344,9 @@ TEST(DeviceIntegrals, LaunchDipoleSpMatchesCpuMultipoles) {
                             cpu.dipole(axis)(i, j), 1e-12);
 }
 
-TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
-    // Four displaced xxx primitives. The diagonal is the center times the
-    // Gaussian sixth moment, including the original contraction weight.
+TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesGaussianMomentsThroughG) {
+    // For xxx and zzzz the diagonal is the center times the sixth and
+    // eighth Gaussian moments respectively, with original contraction weights.
     PrimitiveQuartet q(0);
     cuda::scf::SCFWorkspace ws;
     ws.n = q.n;
@@ -354,52 +354,65 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
     ws.d_shell_coeff = q.d_coefficient;
     ws.d_shell_center = q.d_center;
     ws.d_ao_shell = q.d_ao_shell;
-    ws.d_ao_cart = q.d_ao_cart;
-    const std::array<int, 4> angular{3, 3, 3, 3};
-    const std::array<int, 5> offsets{0, 1, 2, 3, 4};
-    ws.d_shell_L = q.copy(angular);
-    double* out;
-    q.allocate(out, 48);
-    cuda::scf::launch_position_integrals(out, ws, q.copy(offsets), q.stream);
-    std::array<double, 48> moments;
-    ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
-                                   cudaMemcpyDeviceToHost, q.stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
-    for (int i = 0; i < 4; ++i) {
-        const double g = 2 * q.alpha[i];
-        const double norm = q.coefficient[i] * q.coefficient[i]
-                            * std::pow(units::pi / g, 1.5) * 15
-                            / (8 * g * g * g);
-        for (int d = 0; d < 3; ++d)
-            EXPECT_NEAR(moments[16 * d + 5 * i], norm * q.center[3 * i + d],
-                        1e-12);
+    for (int l : {3, 4}) {
+        int cart = l == 3 ? 0 : 14;
+        const std::array<int, 4> components{cart, cart, cart, cart};
+        ws.d_ao_cart = q.copy(components);
+        const std::array<int, 4> angular{l, l, l, l};
+        const std::array<int, 5> offsets{0, 1, 2, 3, 4};
+        ws.d_shell_L = q.copy(angular);
+        double* out;
+        q.allocate(out, 48);
+        cuda::scf::launch_position_integrals(out, ws, q.copy(offsets),
+                                             q.stream);
+        std::array<double, 48> moments;
+        ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
+                                       cudaMemcpyDeviceToHost, q.stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+        for (int i = 0; i < 4; ++i) {
+            const double g = 2 * q.alpha[i];
+            const double norm = q.coefficient[i] * q.coefficient[i]
+                                * std::pow(units::pi / g, 1.5) * 15
+                                / (8 * g * g * g) * (l == 4 ? 7 / (2 * g) : 1.);
+            for (int d = 0; d < 3; ++d)
+                EXPECT_NEAR(moments[16 * d + 5 * i], norm * q.center[3 * i + d],
+                            1e-12);
+        }
     }
 }
 
-TEST(DeviceIntegrals, ElectronicPotentialIntegratesCartesianGPair) {
-    PrimitiveQuartet q(0);
+TEST(DeviceIntegrals, LaunchResponseEriSpScreensOnlySmallPairProducts) {
+    PrimitiveQuartet input(0);
+    input.center[9] = 14.;
     cuda::scf::SCFWorkspace ws;
-    ws.n_cart = ws.n_prim = 1;
-    ws.max_l = 4;
-    const std::array<double, 1> alpha{0.5}, unit{1};
-    const std::array<double, 3> origin{};
-    const std::array<int, 1> zero{0}, angular{4};
-    ws.d_shell_alpha = q.copy(alpha);
-    ws.d_shell_coeff = q.copy(unit);
-    ws.d_shell_center = q.copy(origin);
-    ws.d_ao_shell = q.copy(zero);
-    ws.d_shell_L = q.copy(angular);
-    ws.d_ao_cart = q.copy(zero);
-    double* out;
-    q.allocate(out, 1);
-    cuda::scf::internal::electronic_potential(
-        ws, q.copy(unit), ws.d_shell_center, 1, out, q.stream);
-    double value;
-    ATV_CUDA_CHECK(cudaMemcpyAsync(&value, out, sizeof(value),
-                                   cudaMemcpyDeviceToHost, q.stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
-    // Integral of x^8 exp(-r^2)/r: angular factor 4π/9, radial Γ(5)/2.
-    EXPECT_NEAR(value, 16 * units::pi / 3, 1e-12);
+    ws.n = input.n;
+    ws.n_prim = 1;
+    ws.d_shell_center = input.copy(input.center);
+    ws.d_shell_alpha = input.d_alpha;
+    ws.d_shell_coeff = input.d_coefficient;
+    ws.d_shell_L = input.d_angular;
+    ws.d_ao_shell = input.d_ao_shell;
+    ws.d_ao_cart = input.d_ao_cart;
+    ws.ERI = input.d_eri;
+    std::array<double, 256> got;
+    ATV_CUDA_CHECK(cudaMemsetAsync(ws.ERI, 0xff, sizeof(got), input.stream));
+    cuda::scf::internal::launch_response_eri_sp(ws, input.stream);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), ws.ERI, sizeof(got),
+                                   cudaMemcpyDeviceToHost, input.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    // (03|03) is tiny but must be retained as a bound. (00|33) has
+    // separated charge distributions and remains appreciable.
+    EXPECT_GT(got[12 * 17], 0.);
+    EXPECT_GT(got[15 * 17], 0.); // (33|33) also has a nonzero first index.
+    EXPECT_LT(got[12 * 17], 1e-32);
+    EXPECT_EQ(got[12], 0.);
+    EXPECT_EQ(got[3 * 16], 0.);
+    double expected;
+    cpu::scf::native::eri_block(input.block(0), input.block(0), input.block(3),
+                                input.block(3), &expected);
+    EXPECT_GT(expected, 1e-3);
+    EXPECT_NEAR(got[15], expected, 2e-12);
+    EXPECT_NEAR(got[15 * 16], expected, 2e-12);
 }
 
 TEST(DeviceIntegrals, LaunchPositionIntegralsRaisesGAgainstPAndG) {
@@ -472,13 +485,81 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {
     }
 }
 
-TEST(DeviceIntegrals,
-     LaunchEriSpPreservesExceptionalArithmeticAtZeroPrefactor) {
-    for (double separation : {1e3, 1e200}) {
+TEST(DeviceIntegrals, LaunchEriSpSharesProductsAcrossPartialPairTiles) {
+    PrimitiveQuartet storage(0);
+    constexpr int shells = 9, n = 25, primitives = 3;
+    std::array<double, shells * primitives> alpha{}, coeff{};
+    std::array<double, shells * 3> center{};
+    std::array<int, shells> angular{};
+    std::array<int, shells + 1> start{};
+    std::vector<int> owner, cart;
+    for (int s = 0; s < shells; ++s) {
+        angular[s] = s == 0 ? 0 : 1;
+        start[s] = static_cast<int>(owner.size());
+        for (int c = 0; c < (angular[s] ? 3 : 1); ++c) {
+            owner.push_back(s);
+            cart.push_back(c);
+        }
+        center[3 * s] = 0.13 * s;
+        center[3 * s + 1] = 0.31 * (s % 3);
+        center[3 * s + 2] = -0.24 * (s % 4);
+        alpha[primitives * s] = 0.41 + 0.02 * s;
+        alpha[primitives * s + 1] = 1.15 + 0.03 * s;
+        coeff[primitives * s] = 0.78;
+        coeff[primitives * s + 1] = -0.23;
+        alpha[primitives * s + 2] = 0.7;
+        coeff[primitives * s + 2] = 0.15;
+    }
+    start[shells] = n;
+    // Screen the tight-tight product of shells 7 and 8.
+    alpha[primitives * 7 + 1] = alpha[primitives * 8 + 1] = 500.0;
+    double* eri = nullptr;
+    std::vector<double> got(n * n * n * n);
+    storage.allocate(eri, got.size());
+    cuda::scf::launch_eri_sp(
+        eri, storage.copy(alpha), storage.copy(coeff), storage.copy(center),
+        storage.copy(angular), storage.copy(start), storage.copy(owner),
+        storage.copy(cart), shells, n, primitives, storage.stream);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), eri, got.size() * sizeof(double),
+                                   cudaMemcpyDeviceToHost, storage.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(storage.stream));
+    const auto block = [&](int s) -> cpu::scf::native::ShellBlock {
+        return {primitives,
+                &alpha[primitives * s],
+                &coeff[primitives * s],
+                {center[3 * s], center[3 * s + 1], center[3 * s + 2]},
+                angular[s],
+                angular[s] ? 3 : 1,
+                start[s]};
+    };
+    // 325 AO pairs leave the last ket alone. Include s/s and s/p pairs
+    // in the first tile and check the reflected stores in each case.
+    for (auto [a, b] :
+         {std::pair{0, 0}, std::pair{0, 8}, std::pair{7, 8}, std::pair{8, 8}}) {
+        std::array<double, 81> ref{};
+        cpu::scf::native::eri_block(block(a), block(b), block(8), block(8),
+                                    ref.data());
+        int index = 0;
+        for (int i = start[a]; i < start[a + 1]; ++i)
+            for (int j = start[b]; j < start[b + 1]; ++j)
+                for (int k = start[8]; k < n; ++k)
+                    for (int l = start[8]; l < n; ++l) {
+                        const double value = got[i + n * (j + n * (k + n * l))];
+                        EXPECT_NEAR(value, ref[index++], 2e-12);
+                        EXPECT_EQ(value, got[l + n * (k + n * (j + n * i))]);
+                    }
+    }
+}
+
+TEST(DeviceIntegrals, LaunchEriSpPreservesScaledAndExceptionalQuartets) {
+    for (double separation : {5.0, 1e3, 1e200}) {
         SCOPED_TRACE(separation);
-        PrimitiveQuartet input(15);
+        const bool scaled = separation == 5.0;
+        PrimitiveQuartet input(scaled ? 0 : 15);
         input.alpha.fill(1.0);
-        input.coefficient.fill(cpu::scf::native::phys_norm_p(1.0));
+        input.coefficient.fill(scaled ? 1e12
+                                      : cpu::scf::native::phys_norm_p(1.0));
         input.center.fill(0.0);
         for (int shell = 0; shell < 4; ++shell)
             input.center[shell * 3] = shell % 2 ? separation : -separation;
@@ -510,7 +591,13 @@ TEST(DeviceIntegrals,
         ATV_CUDA_CHECK(cudaMemcpyAsync(&got, input.d_eri + index, sizeof(got),
                                        cudaMemcpyDeviceToHost, input.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
-        if (separation == 1e3)
+        if (scaled) {
+            // Coincident product centers give F0(0)=1. Despite exp(-100)
+            // the four contraction coefficients make this ssss term large.
+            const double expected =
+                std::pow(units::pi, 2.5) / 4 * std::exp(-100.0) * 1e48;
+            EXPECT_NEAR(got, expected, 1e-13 * expected);
+        } else if (separation == 1e3)
             EXPECT_EQ(got, 0.0);
         else
             EXPECT_FALSE(std::isfinite(got));

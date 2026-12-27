@@ -4,7 +4,6 @@
 
 #include <array>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,7 +11,6 @@
 #include "atomiverse/cpu/component/qm_engine.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/driver/driver.h"
-#include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
@@ -162,7 +160,8 @@ class DFTB2 : public cpu::Semiempirical,
               public cpu::Driver<ATV::scc::Phase>,
               public cpu::QmEngine {
   public:
-    /// @brief SCC residual tolerance on max |Δq| (and |Δm| when open shell) [e].
+    /// @brief SCC tolerance on the largest absolute input-output change [e]
+    /// in atomic charge or active spin (atomic for HOAO, per shell for resolved spin).
     double scc_tol = 1e-8;
     /// @brief Maximum SCC iterations (dimensionless). Exhausting it throws.
     int max_scc = 50;
@@ -285,18 +284,13 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// with \(W_A\) that HOAO scalar [eV] and
     /// \(m_A=N_{\alpha,A}-N_{\beta,A}\) the Mulliken spin population [e].
-    /// This is DFTB+ `ShellResolvedSpin = No`. Setting
-    /// `shell_resolved_spin` true throws (`dftb-shell-resolved-spin`); the
-    /// unimplemented shell-resolved path (per-shell Mulliken spin \(p_{Al}\)
-    /// [e] contracted with the full \(W_{ll'}\) matrix) is not computed.
+    /// This is the default (DFTB+ ShellResolvedSpin = No).
     std::vector<basis_data::DftbSpinConstant> spin_w_ha{};
 
-    /// @brief When true, request DFTB+ `ShellResolvedSpin = Yes` (unimplemented).
-    ///
-    /// Default path collapses `spin_w_ha` [Ha] to the highest-occupied
-    /// atomic orbital (HOAO) diagonal and converts Ha→eV, equivalent to
-    /// DFTB+ `ShellResolvedSpin = No`. `true` throws `std::runtime_error`
-    /// naming `dftb-shell-resolved-spin` when the spin channel is taken.
+    /// @brief Use full symmetric W [Ha] for open-shell mio clusters.
+    /// Each atom contributes half the quadratic form of its Mulliken shell
+    /// spins [e] with W converted to eV. Closed shells ignore this flag.
+    /// Periodic open shells and triplet TD require the default false.
     bool shell_resolved_spin = false;
 
     /// @brief SCC-DFTB2.
@@ -354,8 +348,8 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// Along a trajectory the converged Mulliken \f$\Delta q\f$ is a smooth
     /// function of time, so the previous steps predict the next one. Kolafa's
-    /// always-stable predictor–corrector (`electronic::ASPCPredictor`, the
-    /// same one Gaussian SCF and GPW use on the density matrix) is applied to
+    /// always-stable predictor–corrector uses the same weights as Gaussian
+    /// SCF and GPW, applied to
     /// the \f$[\Delta q, m]\f$ vector, which is the layout `ChargeMixer`
     /// already mixes.
     ///
@@ -367,32 +361,20 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// Off by default — a single point has no history to extrapolate from.
     ///
-    /// @param order Lagrange extrapolation order K (dimensionless, ≥ 0).
-    ///              Prediction needs K+1 recorded steps.
+    /// @param order Kolafa order K (dimensionless, ≥ 0).
+    ///              Prediction needs K+2 recorded steps.
     /// @return `*this`, so the call chains into a component registration.
     /// @throws std::invalid_argument when `order < 0`.
-    DFTB2& predictor(int order = 3) & {
-        dq_predictor_.emplace(order);
-        predictor_n_at_ = 0;
-        return *this;
-    }
+    DFTB2& predictor(int order = 3) &;
 
     /// @brief Rvalue overload of @ref predictor, for
     ///        `on(phase).add(DFTB2{}.predictor(3))`.
-    /// @param order Lagrange extrapolation order K (dimensionless, ≥ 0).
-    DFTB2&& predictor(int order = 3) && {
-        dq_predictor_.emplace(order);
-        predictor_n_at_ = 0;
-        return std::move(*this);
-    }
+    /// @param order Kolafa order K (dimensionless, ≥ 0).
+    DFTB2&& predictor(int order = 3) && { return std::move(predictor(order)); }
 
     /// @brief Drop the extrapolation history (geometry discontinuity/restart).
     ///        No-op when no predictor is armed.
-    void reset_predictor() {
-        if (dq_predictor_)
-            dq_predictor_->reset();
-        predictor_n_at_ = 0;
-    }
+    void reset_predictor();
 
     /// @brief Component name token `"dftb2"` (dimensionless).
     std::string name() const override { return "dftb2"; }
@@ -400,6 +382,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Attach the SCC stages to the parent Runtime, when present.
     /// @param ctx Parent build context.
     void build(const BuildContext& ctx) override;
+
+    /// @brief Prepare the spin basis and attach the nested SCC stages.
+    /// @param rt Parent runtime with the molecular frame.
+    void build_on(Runtime& rt) override;
 
     /// @brief Release the SCC stages from the parent Runtime.
     /// @param ctx Parent destruction context.
@@ -414,18 +400,15 @@ class DFTB2 : public cpu::Semiempirical,
     /// @throws std::invalid_argument when `sk_set` is `Unset`, when
     ///         `multiplicity != 1` and `spin_w_ha` is empty, when the Frame
     ///         is empty, or when a numeric parameter is out of range.
-    /// @throws std::runtime_error when `shell_resolved_spin` is true on an
-    ///         open-shell run, or when a requested SK / k-mesh / boundary
+    /// @throws std::runtime_error for an unsupported SK / k-mesh / boundary
     ///         combination is not implemented.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief `QmEngine` name token; same as `name()` (`"dftb2"`).
     std::string qm_engine_name() const override { return name(); }
     /// @brief Compile the private QM plan without a persistent Runtime mount.
-    /// @param qm_ctx Driver build context (unused by DFTB2).
-    void prepare(const BuildContext&) override {
-        cpu::Driver<ATV::scc::Phase>::build();
-    }
+    /// @param qm_ctx Build context with the molecular species.
+    void prepare(const BuildContext& qm_ctx) override;
     /// @brief `QmEngine` evaluate; forwards to `launch`.
     /// @param qm_ctx Driver launch context (non-owning `frame` + services).
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
@@ -460,8 +443,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Last DFTB+U Dudarev correction [eV] (0 when all `u_eff` are 0).
     double last_e_u() const { return e_u_; }
 
-    /// @brief SCC residual max|Δq_out − Δq_in| at exit [e]; below `scc_tol`
-    ///        whenever `launch` returned (it throws otherwise).
+    /// @brief Largest absolute SCC input-output change at exit [e] over atomic
+    /// charges and active spins (atomic for HOAO, per shell for resolved spin).
     double last_scc_residual() const { return scc_residual_; }
 
     /// @brief SCC iterations the last solve took (dimensionless).
@@ -494,7 +477,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV).
     /// The Hermitian eigenproblem \(\Omega F=\omega^2 F\) with
     /// \(\Omega_{ia,jb}=\delta_{ij}\delta_{ab}(\varepsilon_a-\varepsilon_i)^2
-    /// +2\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
+    /// +4\lambda\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
     /// \sqrt{\varepsilon_b-\varepsilon_j}\) is solved densely.
     ///
     /// **Stateless / Frame-in.** This runs its own converged restricted SCC at
@@ -505,11 +488,11 @@ class DFTB2 : public cpu::Semiempirical,
     /// **Energies + oscillator strengths** (length form, singlet). No
     /// excited-state gradients. The triplet kernel needs `spin_w_ha` (HOAO
     /// collapse of the published PBE table); empty `spin_w_ha` throws.
-    /// Absolute excitation energies are not DFTB+/mio-1-1 numbers for
-    /// anything but the structural limits gated in
+    /// For DFTB+/mio-1-1 excitation energy checks see
     /// `regressions/semiempirical/td-dftb/`.
     ///
-    /// @param frame          Geometry [Å] + atomic number Z in the atomic_number column.
+    /// @param frame          Geometry in Frame units (Å if unspecified) and
+    ///                       atomic number Z in the atomic_number column.
     ///                       Read-only; nothing is written to it.
     /// @param n_states       Number of lowest excitations to return
     ///                       (dimensionless), 1 ≤ n_states ≤ n_pair.
@@ -558,8 +541,6 @@ class DFTB2 : public cpu::Semiempirical,
     double e_rep_ = 0;
     double e_disp_ = 0;
     double e_u_ = 0;
-    std::optional<electronic::ASPCPredictor> dq_predictor_;
-    int predictor_n_at_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;
     std::array<double, 6> last_stress_{};

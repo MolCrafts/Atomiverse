@@ -239,6 +239,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend class TDA;
     template <typename Method>
     friend class TDHF;
+    friend class RTTDHF;
     template <typename Method>
     friend class TDDFT;
     template <typename Method>
@@ -467,8 +468,10 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void evaluate(const cpu::LaunchContext& qm_ctx) override;
     cpu::EmbeddingEngine* as_embedding() override { return this; }
     void reset_history() override;
-    void set_embedding_sites(std::vector<cpu::EmbeddingSite> sites) override {
-        point_charges = std::move(sites);
+    std::vector<cpu::EmbeddingSite>&
+    embedding_sites(std::size_t capacity) override {
+        point_charges.reserve(capacity);
+        return point_charges;
     }
     void set_site_self_energy(bool enabled) override {
         embed_self_energy = enabled;
@@ -752,7 +755,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     /// @brief Materialize working-basis ERIs only for a post-HF consumer.
     void materialize_eri_();
-    /// Borrow the current molecular RHF Coulomb cache after convergence.
+    /// Borrow the current molecular RHF, UHF or RKS Coulomb cache after convergence.
     [[nodiscard]] const internal::ExactJK* post_hf_coulomb_cache_() const;
     [[nodiscard]] const RealMatrix& post_hf_fitted_pairs_() const;
 

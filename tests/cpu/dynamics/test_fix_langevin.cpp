@@ -133,7 +133,34 @@ TEST(FixLangevin, LaunchUsesCompletedOuterStepForRespaRamp) {
     context.md.respa = nullptr;
     context.md.respa_level = -1;
     thermostat.launch({context, frame, phase, last - 1});
-    EXPECT_EQ(thermostat.T_target(), 250);
+    EXPECT_EQ(thermostat.T_target(), 300);
+}
+
+TEST(FixLangevin, LaunchVerletTracksCoolingAcrossSetupAndClampsOutsideSpan) {
+    const int phase = ATV::slot_of(ATV::md::Phase::post_force);
+    ATV::cpu::Frame frame(1);
+    frame.span(ATV::kAtom_tag)[0] = 1;
+    frame.span(ATV::kAtom_mass)[0] = 1;
+    ATV::cpu::Context context;
+    ATV::cpu::md::FixLangevin bath{2, 0, 1, .004, 42};
+    bath.set_run_span(3, 11);
+    for (int step = 1; step <= 12; ++step) {
+        if (step == 3 || step == 6 || step == 11) {
+            context.exec.initializing_forces = true;
+            bath.initialize_forces({context, frame, phase, step});
+            EXPECT_EQ(bath.T_target(), (11 - step) * .25);
+            context.exec.initializing_forces = false;
+        }
+        bath.launch({context, frame, phase, step});
+        EXPECT_EQ(bath.T_target(), step < 3     ? 2.
+                                   : step >= 10 ? 0.
+                                                : (10 - step) * .25);
+    }
+    bath.set_run_span(3, 3).launch({context, frame, phase, 9});
+    EXPECT_EQ(bath.T_target(), 2);
+    ATV::cpu::md::FixLangevin constant{3, 3, 1, .004, 42};
+    constant.set_run_span(3, 11).launch({context, frame, phase, 7});
+    EXPECT_EQ(constant.T_target(), 3);
 }
 
 TEST(FixLangevin, SetTimestepRejectsNonPositiveOrNonFiniteValues) {

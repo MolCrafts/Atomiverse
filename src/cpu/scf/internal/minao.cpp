@@ -106,12 +106,12 @@ static void build_minao_ao_list(const internal::IntegralView& integrals,
 
 } // namespace
 
-bool minao_supported(const internal::IntegralView& integrals, int* missing_z) {
+bool minao_supported(const internal::IntegralView& integrals, int* missing_z,
+                     bool allow_spherical) {
     if (missing_z)
         *missing_z = 0;
-    // Spherical-convention packs: the MINAO cross-overlap machinery is
-    // Cartesian. A different guess can select a different SCF solution.
-    if (integrals.spherical())
+    // Preserve the HF starting density, which can select the SCF root.
+    if (integrals.spherical() && !allow_spherical)
         return false;
     // ECP packs: the MINAO reference densities are all-electron; projecting
     // them onto a valence-only pack would over-count the (removed) core.
@@ -137,15 +137,12 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
     if (n_minao == 0) // All centers are ghosts.
         return xt::zeros<double>({n_target, n_target});
 
-    // ── 2. Target-basis shells already normalized by build_integrals
-    //        — just borrow the pointers.
-    //        Reconstruct native::Shell views from the internal::IntegralWorkspace to avoid
-    //        depending on its internal shell_data layout past its lifetime.
-    //        Use the already-stored `shells` vector directly.
+    // The engine stores Cartesian target shells even for spherical AOs.
+    const int n_cart = integrals.n_ao_cart();
     const auto& target_shells = integrals.shells;
-    if (static_cast<int>(target_shells.size()) != n_target)
-        throw std::runtime_error(
-            "MINAO: target shell count != n_basis (expected one Shell per AO)");
+    if (static_cast<int>(target_shells.size()) != n_cart)
+        throw std::runtime_error("MINAO: target shell count != n_ao_cart "
+                                 "(expected one Shell per AO)");
 
     // ── 3. Cross-overlap S_cross[i, j] = <target_i | minao_j> ──────────
     // Share primitive recurrences across all Cartesian components of a
@@ -156,7 +153,7 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
     for (const auto& ao : minao_aos)
         auxiliary.push_back(ao.shell);
     const auto blocks = blocks_from_shells(auxiliary);
-    RealMatrix S_cross = xt::empty<double>({n_target, n_minao});
+    RealMatrix S_cross = xt::empty<double>({n_cart, n_minao});
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
@@ -172,6 +169,11 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
                         buf[ia * b.n_cart + ib];
         }
     }
+
+    // Only the target index transforms. The metric below is already
+    // spherical, so project the overlap before solving in that metric.
+    if (integrals.spherical())
+        S_cross = xt::linalg::dot(xt::transpose(integrals.c2s), S_cross);
 
     // ── 4. Solve S_target * mo = S_cross ───────────────────────────────
     //       xt::linalg::solve dispatches to LAPACK dgesv.

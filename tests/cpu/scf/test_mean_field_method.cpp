@@ -238,11 +238,12 @@ TEST(MeanFieldMethod, QmEngineNameIsNotEmpty) {
         EXPECT_FALSE(e->qm_engine_name().empty());
 }
 
-TEST(MeanFieldMethod, SetEmbeddingSitesStoresPointCharges) {
+TEST(MeanFieldMethod, EmbeddingSitesReservesAndStoresPointCharges) {
     RHF rhf{BasisSet::STO3G};
     cpu::EmbeddingEngine* emb = rhf.as_embedding();
     ASSERT_NE(emb, nullptr);
-    emb->set_embedding_sites({{0.0, 0.0, 3.0, 0.5}});
+    EXPECT_GE(emb->embedding_sites(1).capacity(), 1u);
+    emb->embedding_sites(0) = {{0.0, 0.0, 3.0, 0.5}};
     EXPECT_EQ(rhf.point_charges.size(), 1u);
 }
 

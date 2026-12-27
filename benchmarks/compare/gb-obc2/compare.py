@@ -9,14 +9,18 @@ from time import perf_counter
 import atomiverse as av
 import molpy
 import numpy as np
-import openmm as mm
 from atomiverse.units import from_style
 
 threads = os.environ["OMP_NUM_THREADS"]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--system", choices=("lattice", "villin"), default="lattice")
 parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
+parser.add_argument(
+    "--cuda", action="store_true", help="pair CPU with CUDA instead of OpenMM"
+)
 args = parser.parse_args()
+if not args.cuda or args.system == "villin":
+    import openmm as mm
 
 side = 37
 if args.system == "lattice":
@@ -80,37 +84,48 @@ driver.build()
 cpu_setup = perf_counter() - start
 
 start = perf_counter()
-system = mm.System()
-system.setDefaultPeriodicBoxVectors(*np.diag(box / 10))
-if args.model == "obc1":
-    from openmm.app.internal.customgbforces import GBSAOBC1Force
+if args.cuda:
+    from atomiverse.potentials import cuda
 
-    force = GBSAOBC1Force(
-        solventDielectric=78.3, soluteDielectric=1, SA="ACE", cutoff=1.0, kappa=0
+    gpu_model = cuda.GbObc1 if args.model == "obc1" else cuda.GbObc2
+    gpu_gb = gpu_model(
+        radii, scales, model.Mode.CutoffPeriodic, 10, factor, 78.3 * factor
     )
+    gpu = av.Evaluate(device="cuda", units="real")
+    gpu.set_neighbor(av.NeighborList(10, 0.5)).set_evaluator(gpu_gb)
+    gpu.build()
 else:
-    force = mm.GBSAOBCForce()
-    force.setSolventDielectric(78.3)
-    force.setSoluteDielectric(1.0)
-    force.setSurfaceAreaEnergy(2.25936)
-force.setNonbondedMethod(force.CutoffPeriodic)
-force.setCutoffDistance(1.0)
-for charge, t in zip(q, kind):
-    system.addParticle(12)
-    params = [float(charge), radii[t] / 10, scales[t]]
+    system = mm.System()
+    system.setDefaultPeriodicBoxVectors(*np.diag(box / 10))
     if args.model == "obc1":
-        force.addParticle(params)
+        from openmm.app.internal.customgbforces import GBSAOBC1Force
+
+        force = GBSAOBC1Force(
+            solventDielectric=78.3, soluteDielectric=1, SA="ACE", cutoff=1.0, kappa=0
+        )
     else:
-        force.addParticle(*params)
-if args.model == "obc1":
-    force.finalize()
-system.addForce(force)
-context = mm.Context(
-    system,
-    mm.VerletIntegrator(0.001),
-    mm.Platform.getPlatformByName("CPU"),
-    {"Threads": threads},
-)
+        force = mm.GBSAOBCForce()
+        force.setSolventDielectric(78.3)
+        force.setSoluteDielectric(1.0)
+        force.setSurfaceAreaEnergy(2.25936)
+    force.setNonbondedMethod(force.CutoffPeriodic)
+    force.setCutoffDistance(1.0)
+    for charge, t in zip(q, kind):
+        system.addParticle(12)
+        params = [float(charge), radii[t] / 10, scales[t]]
+        if args.model == "obc1":
+            force.addParticle(params)
+        else:
+            force.addParticle(*params)
+    if args.model == "obc1":
+        force.finalize()
+    system.addForce(force)
+    context = mm.Context(
+        system,
+        mm.VerletIntegrator(0.001),
+        mm.Platform.getPlatformByName("CPU"),
+        {"Threads": threads},
+    )
 print(
     json.dumps(
         {
@@ -122,13 +137,15 @@ print(
             "dielectric_scale": factor,
             "convergence": "single point, no iteration thresholds",
             "threads": int(threads),
-            "platform": context.getPlatform().getName(),
-            "precision": "Atomiverse FP64, OpenMM CPU float GBSA buffers",
+            "platform": "CUDA" if args.cuda else context.getPlatform().getName(),
+            "precision": "FP64"
+            if args.cuda
+            else "Atomiverse FP64, OpenMM CPU float GBSA buffers",
             "cutoff_nm": 1.0,
             "atomiverse": av.__version__,
-            "openmm": mm.version.full_version,
+            "openmm": None if args.cuda else mm.version.full_version,
             "cpu_setup_s": cpu_setup,
-            "oracle_setup_s": perf_counter() - start,
+            "cuda_setup_s" if args.cuda else "oracle_setup_s": perf_counter() - start,
             "iterations": 1,
             "load_before": os.getloadavg(),
         }
@@ -136,11 +153,8 @@ print(
     flush=True,
 )
 
-samples = []
-for step in range(6):
-    # Move even and odd types in opposite directions, below half the skin.
-    xyz[:, 0] += 0.0037 * (2 * (kind % 2) - 1)
-    frame["atoms"].insert("x", xyz[:, 0].copy())
+
+def evaluate(driver):
     start = perf_counter()
     driver.run(frame)
     energy = frame.meta["energy"] * 4.184
@@ -148,19 +162,32 @@ for step in range(6):
         np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")]) * 41.84
     )
     virial = np.asarray(frame.meta["stress"]) * 4.184
-    cpu = perf_counter() - start
+    return perf_counter() - start, energy, forces, virial
 
-    context.setPositions(xyz / 10)
-    start = perf_counter()
-    state = context.getState(getEnergy=True, getForces=True)
-    reference = state.getPotentialEnergy().value_in_unit(mm.unit.kilojoules_per_mole)
-    ref_forces = state.getForces(asNumpy=True).value_in_unit(
-        mm.unit.kilojoules_per_mole / mm.unit.nanometer
-    )
-    # Six wrapped force moments cost a tensor reduction. Periodic image
-    # corrections are unavailable from getState, so do not use them as pins.
-    moments = (xyz.T @ ref_forces / 10)[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]
-    oracle = perf_counter() - start
+
+paired_time = "cuda_t_s" if args.cuda else "t_oracle_s"
+samples = []
+for step in range(6):
+    # Move even and odd types in opposite directions, below half the skin.
+    xyz[:, 0] += 0.0037 * (2 * (kind % 2) - 1)
+    frame["atoms"].insert("x", xyz[:, 0].copy())
+    cpu, energy, forces, virial = evaluate(driver)
+    if args.cuda:
+        oracle, reference, ref_forces, moments = evaluate(gpu)
+    else:
+        context.setPositions(xyz / 10)
+        start = perf_counter()
+        state = context.getState(getEnergy=True, getForces=True)
+        reference = state.getPotentialEnergy().value_in_unit(
+            mm.unit.kilojoules_per_mole
+        )
+        ref_forces = state.getForces(asNumpy=True).value_in_unit(
+            mm.unit.kilojoules_per_mole / mm.unit.nanometer
+        )
+        # Six wrapped force moments cost a tensor reduction. Periodic image
+        # corrections are unavailable from getState, so do not use them as pins.
+        moments = (xyz.T @ ref_forces / 10)[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]]
+        oracle = perf_counter() - start
     if not (np.isfinite(virial).all() and np.isfinite(moments).all()):
         raise ValueError("nonfinite force moment")
     delta = forces - ref_forces[np.asarray(frame["atoms"]["tag"])]
@@ -170,9 +197,9 @@ for step in range(6):
                 "step": step,
                 "warmup": step == 0,
                 "t_s": cpu,
-                "t_oracle_s": oracle,
+                paired_time: oracle,
                 "energy": energy,
-                "oracle_energy": reference,
+                "cuda_energy" if args.cuda else "oracle_energy": reference,
                 "max_force_difference": float(np.max(np.abs(delta))),
             },
             allow_nan=False,
@@ -186,7 +213,7 @@ print(
     json.dumps(
         {
             "t_s": min(x for x, y in samples),
-            "t_oracle_s": min(y for x, y in samples),
+            paired_time: min(y for x, y in samples),
             "load_after": os.getloadavg(),
         }
     )
