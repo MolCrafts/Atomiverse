@@ -24,7 +24,7 @@ Run `OMP_NUM_THREADS=1 python replay.py` with the installed package.
 Check integer counts, images and permutations exactly, energy (eV) and
 log updates to absolute 1e-12. Use [0.5, 2.5) eV with two bins, plus
 [1, 3) for exact lower and internal edges and [0, 2) for upper exclusion.
-The negative control credits an excluded trial to the proposed bin and
+The negative control credits a rejected trial to the other bin and
 must fail the histogram check.
 
 * Seeds 1 through 64 start with γ = 1. Check every 100 trials at flatness
@@ -58,3 +58,8 @@ The linearized relaxation time is therefore B/γ trials. This choice gives
 each stage at least one relaxation time, independent of the target DOS.
 All seeds, check intervals, flatness, log factors, trial budgets and error
 bounds above apply unchanged.
+
+For the negative control in a scratch build, change the histogram increment
+in `WangLandau::after_stages` to increment the next bin modulo B on rollback.
+Run `ctest -R WangLandau` and `python replay.py --deterministic`. Both
+the rejected-visit unit test and the [0, 2) exchange must detect the error.

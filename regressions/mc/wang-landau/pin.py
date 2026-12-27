@@ -43,7 +43,7 @@ print(
             window=[0.5, 2.5],
             edges=[1, 2, 3],
             excluded=[0, 1, 2],
-            rejected=dict(histogram=[1, 0], log_dos=[1, 0]),
+            rejected=dict(histogram=[0, 1], log_dos=[0, 1]),
             same_bin=dict(histogram=[0, 1], log_dos=[0, 1]),
             refined=dict(histogram=[0, 0], log_dos=[1, 1], gamma=0.5),
             tolerance=1e-12,

@@ -55,8 +55,8 @@ def deterministic():
     assert mc.wang_landau_histogram == [0, 0]
     mc.run(frame, 1)
     check_state(mc, frame, sites, 1, 0, 1)
-    assert mc.wang_landau_histogram == PIN["rejected"]["histogram"][::-1]
-    assert mc.wang_landau_log_dos == PIN["rejected"]["log_dos"][::-1]
+    assert mc.wang_landau_histogram == PIN["rejected"]["histogram"]
+    assert mc.wang_landau_log_dos == PIN["rejected"]["log_dos"]
 
     mc, frame = chain(42, high=True, pairs=[(2, 3)])
     mc.run(frame, 1)
