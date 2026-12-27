@@ -482,16 +482,33 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
     std::vector<double> scratch((extended ? 4 : 1)
                                 * static_cast<std::size_t>(nd));
     if (dim <= kDenseCap) {
-        xt::xtensor<double, 2> H = xt::zeros<double>(
-            {static_cast<std::size_t>(dim), static_cast<std::size_t>(dim)});
+        // Singlet doubles identify (ia,jb) with (jb,ia). Expand each
+        // independent amplitude into both slots and average the image
+        // back into that coordinate. Singles and diagonal pairs map to
+        // themselves. Independent ordered columns admit spurious roots.
+        std::vector<std::pair<int, int>> basis;
+        for (int p = 0; p < ns; ++p)
+            basis.emplace_back(p, p);
+        for (int p = 0; p < ns; ++p)
+            for (int q = 0; q <= p; ++q) {
+                const int i = p / nvir, a = p % nvir;
+                const int j = q / nvir, b = q % nvir;
+                basis.emplace_back(ns + idx_ijab(i, j, a, b, nocc, nvir),
+                                   ns + idx_ijab(j, i, b, a, nocc, nvir));
+            }
+
+        xt::xtensor<double, 2> H({basis.size(), basis.size()});
         std::vector<double> e(static_cast<std::size_t>(dim), 0.0);
         std::vector<double> s;
-        for (int k = 0; k < dim; ++k) {
-            e[static_cast<std::size_t>(k)] = 1.0;
+        for (std::size_t k = 0; k < basis.size(); ++k) {
+            const auto [p, q] = basis[k];
+            e[p] = e[q] = 1.0;
             matvec_(Mss, bl, eps, nocc, nvir, extended, e, s, scratch);
-            for (int i = 0; i < dim; ++i)
-                H(i, k) = s[static_cast<std::size_t>(i)];
-            e[static_cast<std::size_t>(k)] = 0.0;
+            for (std::size_t i = 0; i < basis.size(); ++i) {
+                const auto [u, v] = basis[i];
+                H(i, k) = 0.5 * (s[u] + s[v]);
+            }
+            e[p] = e[q] = 0.0;
         }
         auto w = dgeev_real_sorted_(H);
         if (static_cast<int>(w.size()) < nroots)

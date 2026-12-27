@@ -26,10 +26,11 @@ for request in h2co-short:12 h2co:32; do
 done
 rm "$PYSCF_CONFIG_FILE"
 unset PYSCF_CONFIG_FILE
+python tools/pyscf_oracle/pin_ee_water.py
 python regressions/scf/adc/ee_adc2.py
 ```
 
-The geometry in Å is C(0,0,0), O(0,0,1.21), H(0,±0.943,−0.587).
+The formaldehyde geometry in Å is C(0,0,0), O(0,0,1.21), H(0,±0.943,−0.587).
 PySCF uses `adc/radc.py:RADC.kernel` with `method_type="ee"` and
 `adc/radc_ee.py:get_imds` and `matvec` for the singlet problem.
 RHF and ADC energy tolerances are 1e-12 Ha. The Davidson residual
@@ -856,3 +857,20 @@ Root 2 is a satellite. Indices below start at 1.
 | h2co | 2 | 112 | 41.239955326059864 | 1122.196353144705 |
 | h2co | 2 | 113 | 41.35725732852715 | 1125.38830324127 |
 | h2co | 2 | 114 | 41.548468202942395 | 1130.5914161994165 |
+
+## Dense neutral singlets of water
+
+The last two rows of `ee_adc2.jsonl` cover all ten requested roots for
+O(0,0,0), H(0,±0.757,0.587) Å in Cartesian STO-3G. The pin script uses
+PySCF 2.15.1 `RADCEE.gen_matvec` to form the 110-dimensional matrix M.
+For orthonormal columns B spanning singles and pair-symmetric doubles,
+it checks that M preserves the subspace and diagonalizes BᵀMB.
+The unrestricted coordinate search admits a spurious ADC(2) root at
+55.9112196269 eV. Its normalized vector differs from its pair exchange
+by 0.4411 in norm. The physical S10 is 55.9895712789 eV for ADC(2)
+and 32.1708279513 eV for ADC(2)-x. Each root must agree within 1e-4 eV.
+
+For n singles the dense solver uses d = n + n(n+1)/2 coordinates.
+It copies each double amplitude into both exchanged slots and averages
+the two output slots. This is the same restriction in an unnormalized
+basis, with d matrix actions followed by an O(d³) eigensolve.

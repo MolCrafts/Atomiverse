@@ -59,6 +59,13 @@ in eV and the MP2 correlation energy in Hartree. The first excitation is
 about 4.535 eV for ADC(2) and 3.318 eV for ADC(2)-x. The extended method
 includes first-order interactions between double excitations.
 
+For small systems both methods diagonalize the singlet matrix directly.
+Exchanging the two occupied–virtual pairs leaves a singlet double excitation
+unchanged, so it enters the matrix only once. For example, water in the
+[archived STO-3G case](../../../regressions/scf/adc/REFERENCE.md#dense-neutral-singlets-of-water)
+has ten singles and 55 independent doubles. Calling `adc.adc2(n_states=10)`
+on that reference gives 55.98957 eV for the tenth excitation.
+
 To try a stretched C–O bond, change `1.21` to `1.30` in the z coordinates
 and rerun the example. The three ADC(2)-x energies are approximately
 2.209, 8.395 and 10.172 eV. With `n_states=4` the next energy is 10.247 eV.
