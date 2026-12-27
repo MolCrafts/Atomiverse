@@ -18,12 +18,19 @@ def pin(order, series, every, window=None):
     for values in zip(*retained):
         mean = sum(values, F()) / n
         d = [q - mean for q in values]
-        channels.append([
-            sum(x * y for x, y in zip(d, d[k:])) / (n - k) for k in range(n)
-        ])
-    return dict(types=[1, 2, 3, 4], electrodes=order, inputs=rows, steps=steps,
-                every=every, totals=expected, corr=list(zip(*channels)),
-                capacitance=[c[0] / kbt for c in channels])
+        channels.append(
+            [sum(x * y for x, y in zip(d, d[k:])) / (n - k) for k in range(n)]
+        )
+    return dict(
+        types=[1, 2, 3, 4],
+        electrodes=order,
+        inputs=rows,
+        steps=steps,
+        every=every,
+        totals=expected,
+        corr=list(zip(*channels)),
+        capacitance=[c[0] / kbt for c in channels],
+    )
 
 
 if __name__ == "__main__":
