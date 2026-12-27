@@ -300,3 +300,34 @@ solves gave x forces on atom 43 of 1.2638498052255045e-9 and
 Only the dimer passed all comparisons. These observations rule out
 derivative thread scheduling alone as the explanation. They do not
 certify a replacement reference.
+
+### Nuclear attraction and a change of origin
+
+The precision command also resolves the one-electron core by nucleus.
+For point charges the core is T − Σₐ Zₐ Vₐ, where PySCF's
+`with_rinv_at_nucleus(a)` selects Vₐ for `int1e_rinv`. Sum in extended
+precision and round once for the SCF solver. For the bra derivative use
+`int1e_ipkin` and `int1e_iprinv` with the opposite sign, retaining
+extended precision for the sum. PySCF's `grad.rhf.hcore_generator`
+still supplies the operator derivative and both AO legs. This costs one
+AO matrix per nucleus in work and one matrix at a time in storage.
+The unit test above compares both sums to the unsplit PySCF calls.
+
+At fixed orbitals, translate all centres used by the core derivative
+by ⅛ Bohr along x. Verify that each shifted coordinate is represented
+exactly. Keep the overlap, derivative J/K and nuclear repulsion terms
+unchanged. A common translation leaves every relative displacement in
+the core integrals unchanged. Compare the resulting `translated_core_au`
+to the primary force with the same componentwise checks as the thread
+control. This tests sensitivity to the choice of origin alone.
+
+All 44 PySCF 2.15.1 solves converged. The largest relative change from
+translation was 1.44031e-13. Changing derivative threads at fixed
+density still gave 1.29175e-9 for 22 waters and 1.29014e-9 for 30.
+Independent one-thread cached and direct solves for 28 waters gave
+1.6648819695998469e-9 and 1.6648826400063738e-9 Ha/Bohr on atom 40
+along x, differing by 4.02675e-7 relative despite identical reported
+energies. The compact control differed by up to 5.84118e-9 across
+solves. Only the dimer passed all checks. The separate sums leave the
+individual libcint integrals, SCF diagonalization and native J/K in
+double precision. The result does not certify a new pin.
