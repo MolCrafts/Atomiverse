@@ -148,6 +148,25 @@ TEST(PairMieCut, LaunchPreservesTinyMixedWellDepth) {
     }
 }
 
+TEST(PairMieCut, LaunchRetainsDepthWhenCubedSizeRatioUnderflows) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(12);
+    f.span(kAtom_type)[1] = 1;
+    f.span(kAtom_x)[1] = 0.5;
+    PairMieCut pair(
+        {{{0, 0}, {1e300, 1e-110, 120, 6}}, {{1, 1}, {1e300, 1, 120, 6}}}, 3,
+        "sixthpower");
+    double energy;
+    pt::Voigt stress;
+    pt::run_style(pair, f, energy, stress);
+    // Mixed epsilon is 2e-30 and (sigma/r)^6 is 32 to double precision.
+    const double scale = 2e-30 * 120 / 114 * std::pow(20., 1. / 19);
+    const double repulsion = std::ldexp(1., 100);
+    EXPECT_NEAR(energy, scale * (repulsion - 32), 1e-11);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -2 * scale * (120 * repulsion - 6 * 32),
+                1e-8);
+}
+
 TEST(PairMieCut, LaunchPreservesMixedExponentGap) {
     // Unequal diagonals whose independently rounded sixth-power means coincide.
     {

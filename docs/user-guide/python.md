@@ -2180,6 +2180,8 @@ gaps separately so adjacent exponents retain the well depth.
 `sixthpower` takes the
 sixth root of the mean sixth power for those four quantities and multiplies
 the geometric epsilon by 2 σᵢ³ σⱼ³ / (σᵢ⁶ + σⱼ⁶).
+For very different sizes, the rule scales the well depth one factor at a
+time so that underflow of the cubed size ratio cannot erase the interaction.
 Use `special=(s12, s13, s14)` for bonded shell weights, all one by default.
 Local `MD` accepts the same evaluator and requires a neighbor list covering
 `pair.cutoff`, the largest interaction radius. Launcher serialization is

@@ -123,8 +123,10 @@ PairMieCut::PairMieCut(
                 eps = geometric(x[0], y[0]);
                 if (mix == "sixthpower") {
                     const auto [lo, hi] = std::minmax(x[1], y[1]);
-                    const double ratio = std::pow(lo / hi, 3);
-                    eps *= 2 * ratio / (1 + ratio * ratio);
+                    const double r = lo / hi;
+                    // Fold the size ratio into the depth one factor at a time.
+                    // r^3 alone can underflow even when the mixed depth is finite.
+                    eps = eps * r * r * (2 * r / (1 + std::pow(r, 6)));
                 }
                 sigma = distance(x[1], y[1]);
                 n = distance(x[2], y[2]);
