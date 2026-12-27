@@ -132,6 +132,11 @@ without running SCF again or changing the Frame. A failed or unconverged
 `run` or `forces` call makes the populations unavailable until the next
 successful solve.
 
+For an effective core potential (ECP), `lowdin_charge` subtracts the
+valence population from the effective nuclear charge. For example, gold
+with def2-ECP contributes 19 positive charges after removal of 60 core
+electrons. Changing `ecp` affects the next solve only.
+
 For the OH doublet, the charges sum to zero and the spin populations
 sum to one electron.
 
