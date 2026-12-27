@@ -76,6 +76,11 @@ TEST_F(DihedralTable, LaunchInterpolatesClosingCellAndHonorsOutputRequests) {
     EXPECT_NEAR(frame.meta.get(kStress)[0], 1, 1e-14);
 }
 
+TEST_F(DihedralTable, LaunchRejectsNonfiniteAngleBeforeIndexing) {
+    frame.span(kAtom_z)[3] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(table.launch({ctx, frame, 0, 0}), std::runtime_error);
+}
+
 TEST_F(DihedralTable, LaunchRejectsInvalidTopology) {
     frame.span(kAtom_num_dihedral)[1] = -1;
     EXPECT_THROW(table.launch({ctx, frame, 0, 0}), std::runtime_error);

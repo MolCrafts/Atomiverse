@@ -15,14 +15,11 @@ table = (
     / "tools/lammps_oracle/inputs/dihedral-table/torsions.table"
 )
 DATA = {}
-for block in table.read_text().strip().split("\n\n")[::2]:
-    name, header = block.splitlines()
-    values = np.loadtxt(
-        table,
-        skiprows=table.read_text().splitlines().index(name) + 3,
-        max_rows=int(header.split()[1]),
-        ndmin=2,
-    )
+blocks = table.read_text().strip().split("\n\n")
+for header_block, samples in zip(blocks[::2], blocks[1::2], strict=True):
+    name, header = header_block.splitlines()
+    values = np.loadtxt(samples.splitlines(), ndmin=2)
+    assert len(values) == int(header.split()[1])
     angles, energies = values[:, 1:3].T
     torques = values[:, 3] if values.shape[1] == 4 else np.array([])
     if "DEGREES" in header:
@@ -104,7 +101,8 @@ def evaluate(case, driver_type):
                 **result,
             ),
             allow_nan=False,
-        )
+        ),
+        flush=True,
     )
 
 

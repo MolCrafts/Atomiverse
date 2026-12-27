@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -158,20 +159,13 @@ void DihedralTable::compute(const LaunchContext& ctx) {
     if (rebuild)
         cache_.mark_built(ctx);
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 5;
-    if (n_tuples == 0)
-        return;
+    std::atomic<bool> invalid{false};
     const int* __restrict tup = cache_.flat.data();
-
-    // Dihedral virial = (-b1)⊗F1 + b2⊗(F3+F4) + b3⊗F4 (with i2 as the
-    // reference atom and Newton's 3rd F2 = -(F1+F3+F4)) — translation/PBC
-    // invariant. Each term is one Voigt6::add_pair.
 
     const StorageReal* __restrict x_ptr = f.span(kAtom_x);
     const StorageReal* __restrict y_ptr = f.span(kAtom_y);
     const StorageReal* __restrict z_ptr = f.span(kAtom_z);
 
-    // Open this launch's chunks of the Runtime's accumulators once,
-    // before the parallel region (see md::ForcePass).
     md::ForcePass forces(ctx);
 
     // Each chunk keeps its own energy and virial and stores them once;
@@ -204,6 +198,10 @@ void DihedralTable::compute(const LaunchContext& ctx) {
                     continue;
 
                 double u = std::atan2(g.sin_phi, g.cos_phi) * inv_step_;
+                if (!std::isfinite(u)) {
+                    invalid.store(true, std::memory_order_relaxed);
+                    continue;
+                }
                 if (u < 0)
                     u += points_;
                 if (u >= points_)
@@ -246,6 +244,15 @@ void DihedralTable::compute(const LaunchContext& ctx) {
             }
             forces.store(c, energy_total, vir_local);
         });
+    // Empty ranks also participate in the geometry verdict.
+    int bad = invalid.load(std::memory_order_relaxed);
+#ifdef ATV_HAS_MPI
+    if (multi_rank_dd(ctx.runtime))
+        MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX,
+                      ctx.runtime.md.dd->cart_comm);
+#endif
+    if (bad)
+        throw std::runtime_error("DihedralTable: nonfinite torsion angle");
     const double energy_total = forces.energy();
     const md::Voigt6 vir = forces.virial();
 

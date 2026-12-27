@@ -46,6 +46,7 @@ kind = start_row % 2
 
 
 def cpu_run():
+    setup = perf_counter()
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(SIDE)
@@ -77,10 +78,16 @@ def cpu_run():
     md.set_thermo(STEPS)
     start = perf_counter()
     md.run(frame, STEPS)
-    return perf_counter() - start, frame.meta["energy"], frame.meta["energy_dihedral"]
+    return (
+        perf_counter() - start,
+        start - setup,
+        frame.meta["energy"],
+        frame.meta["energy_dihedral"],
+    )
 
 
 def oracle_run(sim, path):
+    setup = perf_counter()
     table = path.with_suffix(".table")
     coeffs = "\n".join(f'dihedral_coeff {i} "{table}" B{i}' for i in (1, 2))
     sim.commands_string(f"""clear
@@ -107,7 +114,12 @@ thermo_modify norm no
 """)
     start = perf_counter()
     sim.command(f"run {STEPS} post no")
-    return perf_counter() - start, sim.get_thermo("pe"), sim.get_thermo("edihed")
+    return (
+        perf_counter() - start,
+        start - setup,
+        sim.get_thermo("pe"),
+        sim.get_thermo("edihed"),
+    )
 
 
 if __name__ == "__main__":
@@ -194,14 +206,18 @@ if __name__ == "__main__":
                         trial=trial,
                         t_s=cpu[0],
                         t_oracle_s=ref[0],
-                        energies=cpu[1:],
-                        reference=ref[1:],
+                        setup_s=cpu[1],
+                        oracle_setup_s=ref[1],
+                        energies=cpu[2:],
+                        reference=ref[2:],
                     ),
                     allow_nan=False,
                 ),
                 flush=True,
             )
-            np.testing.assert_allclose(cpu[1:], ref[1:], rtol=1e-8, atol=0)
+            np.testing.assert_allclose(
+                cpu[2:], ref[2:], rtol=1e-8, atol=0, equal_nan=False
+            )
             times.append((cpu[0], ref[0]))
         best, oracle = np.min(times, axis=0)
         print(
