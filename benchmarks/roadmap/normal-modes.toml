@@ -1,7 +1,8 @@
 chapter = "molecular-dynamics.md"
 label = "Projected molecular normal modes"
-scope = "Signed frequencies and mass-weighted eigenspaces for harmonic dimers, a tetrahedron and an isolated atom."
-rows = []
+scope = "Signed frequencies and mass-weighted eigenspaces for harmonic dimers, a tetrahedron, an isolated atom, bent molecules, LJ clusters and fixed-cell Ewald."
+rows = ["normal-modes.molecular", "normal-modes.atom"]
+cuda_rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Archived public CPU and CUDA checks against analytic subspaces and a PySCF dimer pin. Live benchmark rows pending."
+reason = "Live CPU Cartesian checks against analytic spring subspaces and the PySCF OH mode. Archived CPU and CUDA finite differences also checked against PySCF on refined OpenMM curvature."

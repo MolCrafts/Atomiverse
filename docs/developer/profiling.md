@@ -327,8 +327,7 @@ spans every device. The step loop of a run is the NVTX range
 `multi_gpu/run` and its end-of-run wait `multi_gpu/retrieve`: the loop
 keeps every count on the device, so an `nsys profile --trace=cuda,nvtx` of
 the `md.multi-gpu-nve` case of `atv_perf` (`python -m benchmarks profile nsys --case md.multi-gpu-nve`) shows no synchronize and no blocking `cudaMemcpy`
-inside `multi_gpu/run` (iron law 10). The former `AV_MG_PROFILE` environment switch, which
-synchronized every device around each phase, is gone.
+inside `multi_gpu/run` (iron law 10).
 
 ## Workflow
 

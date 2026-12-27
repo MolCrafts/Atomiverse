@@ -25,9 +25,12 @@ maps atomic numbers to (C6 in Ry Bohr⁶, radius in Bohr) overrides.
 valence and physical channels. Both providers use the same PW operators.
 Supply one provider for each atomic number in the frame. Provider order is
 independent of atom order.
-USPP, PAW and spin-orbit potentials are refused. Gamma phonons also exclude
-NLCC. Use DfptPhonon().compute(pw, frame) with fixed occupations for signed
-frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
+Scalar XML UPFs support nonlinear core correction when core_correction is true
+and PP_NLCC supplies the radial core density. Positional UPF v1 cores, USPP,
+PAW and spin-orbit potentials are refused.
+Gamma phonons also exclude NLCC. Use ``DfptPhonon().compute(pw, frame)``
+with fixed occupations for signed frequencies in cm⁻¹ and Cartesian force
+constants in eV/Å².
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``run`` preserves force columns;
@@ -51,7 +54,12 @@ BerryPolarizationResult = _cpp.BerryPolarizationResult
 NormConservingPotential = _cpp.NormConservingPotential
 GthPseudopotential = _cpp.GthPseudopotential
 UpfPseudopotential = _cpp.UpfPseudopotential
+Bands = _cpp.Bands
+BandsResult = _cpp.BandsResult
+Dos = _cpp.Dos
+DosResult = _cpp.DosResult
 __all__ = [
+    "Bands", "BandsResult", "Dos", "DosResult",
     "D2", "TS", "PW", "PWResult", "DfptPhonon", "DfptPhononResult",
     "BerryPolarization", "BerryPolarizationResult",
     "NormConservingPotential", "GthPseudopotential", "UpfPseudopotential",

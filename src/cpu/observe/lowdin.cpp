@@ -3,6 +3,7 @@
 /// @brief Löwdin population analysis implementation. @see lowdin.h
 
 #include "atomiverse/cpu/observe/internal/lowdin.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 
 #include <cmath>
 #include <stdexcept>
@@ -31,8 +32,10 @@ constexpr double kCenterTol = 1e-8;
 
 } // namespace
 
-internal::LowdinAnalysis::LowdinAnalysis(const MeanFieldOutputs& handle)
-    : outputs(handle) {
+internal::LowdinAnalysis::LowdinAnalysis(
+    const MeanFieldOutputs& handle,
+    const std::vector<scf::basis_data::AtomEcp>* ecp)
+    : outputs(handle), table(ecp) {
     if (!outputs.result || !outputs.shells || !outputs.ready)
         throw std::invalid_argument(
             "lowdin: null MeanFieldOutputs (did you forget "
@@ -190,8 +193,11 @@ std::vector<double> internal::LowdinAnalysis::charge(const Frame& frame) const {
     const auto pop = populations(frame, outputs.result->density_total());
     const auto type = frame.span(kAtom_atomic_number);
     std::vector<double> q(pop.size());
-    for (std::size_t A = 0; A < pop.size(); ++A)
-        q[A] = static_cast<double>(type[static_cast<int>(A)]) - pop[A];
+    for (std::size_t A = 0; A < pop.size(); ++A) {
+        const int z = type[static_cast<int>(A)];
+        const auto* row = table ? scf::internal::ecp_row(*table, z) : nullptr;
+        q[A] = z - (row ? row->n_core : 0) - pop[A];
+    }
     if (units::has_frame_units(frame)) {
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));

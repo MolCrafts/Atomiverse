@@ -3,6 +3,8 @@
 
 #include "atomiverse/cpu/scf/internal/hamiltonian_builder.h"
 
+#include "ao_transform.h"
+
 #include <optional>
 #include <stdexcept>
 
@@ -24,8 +26,7 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
                                  int n_angular, const MolecularGrid* fixed_grid,
                                  RI ri, AuxBasis aux_basis, Coulomb coulomb,
                                  int cfmm_order, double cfmm_threshold,
-                                 double max_memory_mb, bool mpi,
-                                 bool restricted) {
+                                 double max_memory_mb, bool mpi) {
     // New geometry: invalidate the AO-on-grid cache so the first KS step()
     // rebuilds Phi/dPhi against the grid built below.
     xc_basis_.built = false;
@@ -47,14 +48,15 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
     // Every exact Coulomb build (Direct and the CFMM near field) uses the one
     // exact engine. Exchange-only use under RI::J is prepared on first need.
     if (ri_ == RI::None) {
-        // Screening each density increment at 1e-13 can move the RKS
-        // Coulomb trace by more than a 1e-12 Ha convergence threshold.
-        if (restricted && !is_hf)
-            exact_.prepare(integrals, memory_mb_, mpi_, 0.0, 1e-15);
-        else
+        // Direct J accumulates screened density differences. In KS the
+        // dropped contributions enter Tr(P J)/2 even at a stationary
+        // density. Keep the per-quartet cutoff below the energy resolution.
+        if (is_hf)
             exact_.prepare(integrals, memory_mb_, mpi_);
-        df_.reset();
-    } else {
+        else
+            exact_.prepare(integrals, memory_mb_, mpi_, 0.0, 1e-16);
+    }
+    if (ri_ != RI::None) {
         if (integrals.shells.empty())
             throw std::runtime_error(
                 "HamiltonianBuilder: RI requested but the integral pack "
@@ -65,6 +67,8 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
         ATV_INFO("[scf] density-fitting workspace built n_ao={} n_aux={} "
                  "ms={:.1f}",
                  df_->n_ao(), df_->n_aux(), elapsed_ms(t_df));
+    } else {
+        df_.reset();
     }
 
     if (coulomb_ == Coulomb::CFMM) {
@@ -131,35 +135,12 @@ FockResult HamiltonianBuilder::step(
     // `c2s`; the exact J/K engine takes and returns working-basis matrices.
     const bool sph = integrals.spherical();
     const auto& Csp = integrals.c2s;
-    // Csp is shell-local. For A = Csp (density) or Cspᵀ (operator),
-    // form T = M Aᵀ and A T in O(nnz(A) (rows(A) + cols(A))) work.
-    // Scan the transform once per product, skipping only exact zeros.
-    const auto transform = [](const RealMatrix& M, const auto& A) {
-        const auto [rows, cols] = A.shape();
-        RealMatrix T = xt::zeros<double>({cols, rows});
-        RealMatrix result = xt::zeros<double>({rows, rows});
-        for (std::size_t i = 0; i < rows; ++i)
-            for (std::size_t k = 0; k < cols; ++k) {
-                const double a = A(i, k);
-                if (a != 0.0)
-                    for (std::size_t j = 0; j < cols; ++j)
-                        T(j, i) += a * M(j, k);
-            }
-        for (std::size_t i = 0; i < rows; ++i)
-            for (std::size_t k = 0; k < cols; ++k) {
-                const double a = A(i, k);
-                if (a != 0.0)
-                    for (std::size_t j = 0; j < rows; ++j)
-                        result(i, j) += a * T(k, j);
-            }
-        return result;
-    };
     const auto to_eng = [&](const RealMatrix& M) {
-        return sph ? transform(M, Csp) : M;
+        return sph ? transform_ao_matrix(M, Csp) : M;
     };
     const auto to_ao = [&](RealMatrix M) {
         if (sph)
-            return transform(M, xt::transpose(Csp));
+            return transform_ao_matrix(M, xt::transpose(Csp));
         return M;
     };
 

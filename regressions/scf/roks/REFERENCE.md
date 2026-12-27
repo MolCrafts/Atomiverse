@@ -1,7 +1,29 @@
 # scf/roks
 
-One case; every section below is run by `atv_regressions --case scf/roks` and keeps its own oracle record.
+The archived C++ cases are `roks-o2-sto3g.cpp` and `roks-grad-o2-sto3g.cpp`.
+The live Python comparison is `benchmarks/scf/bench_roks.py`.
 
+## Python verification against PySCF 2.15.1
+
+```bash
+python tools/pyscf_oracle/pin_scf.py roks --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --xc LDA,VWN --conv-tol 1e-12 --grad
+```
+
+```json
+{"pyscf":"2.15.1","converged":true,"nao":10,"e_tot_ha":-147.19371544851825,"multiplicity":3.0,"s2":2.0,"grad_ha_bohr":[[3.5366301935779944e-16,2.8056098007701273e-16,0.16292653404646806],[-2.691128363853568e-16,-4.175056078368739e-16,-0.16292653404647517]]}
+```
+
+For both `run(frame)` and `forces(frame)`, compare `energy()` within 1e-6 Ha.
+Multiply electronic forces by Bohr in Å divided by Hartree in eV and compare
+with the **negative** default-response gradient within 2e-5 Ha/Bohr per
+component. Require each net force component below 1e-8 Ha/Bohr and absolute
+determinant spin contamination at most 1e-10. The live rows use full grid
+response with tighter 1e-8 Ha and 1e-6 Ha/Bohr bounds.
+
+PySCF couples the spin potentials from `dft/roks.py:get_veff` through
+`scf/rohf.py:get_roothaan_fock`. Its gradient uses the physical spin Focks
+in `grad/rohf.py:make_rdm1e`. Atomiverse checks the actual occupied orbital
+overlap through `spin_contamination()`, Nβ − ‖Cα,occᵀ S Cβ,occ‖².
 
 ## O2 triplet ROKS/LSDA/STO-3G — reference values
 

@@ -97,6 +97,8 @@ no `*Config` bag and no factory.
 - `cpu::PotentialProfile` — `Observer`, default `end_of_step` @ +45, bound with
   `set_observer_ref`: the planar electrostatic potential profile \(\Psi(z)\).
 
+Pass only imposed potentials to `ChargingWork`. Omit groups whose total charge
+is prescribed, as in [mixed control](md-constant-potential.md#mixed-control).
 The archived case also includes the section
 `thermo-integration-capacitance` (`REQUIRES KSPACE MD`, see `case.cmake`), which
 has no section on this page.
@@ -141,7 +143,7 @@ bo.electroneutrality = true;
 
 cpu::md::MD sim;
 // … neighbor, Coulomb/PME, integrator …
-sim.set_observer_ref(bo);
+sim.on(md::Phase::pre_force).add_ref(bo, -50);
 sim.set_evaluator(cpu::electrodes::ChargingWork({1, 2}, {0.0, psi_top}));
 sim.set_observer_ref(cap);             // CapacitanceChargeFluctuation / PotentialProfile
 sim.build();
@@ -160,7 +162,7 @@ sim.run(frame, nsteps);
 
 Differential and integral capacitance of a constant-potential electrode cell
 from electrode total-charge statistics. `cpu::CapacitanceChargeFluctuation` is a
-frame-immutable Observer that samples \(Q = \sum_{i\in e_0} q_i\) each launch
+charge observer that samples \(Q = \sum_{i\in e_0} q_i\) each launch
 (primary electrode = type-list index 0), accumulates moments, and publishes
 
 \[
@@ -189,15 +191,16 @@ C_{\mathrm{diff}}
 with \(Q\) the total charge on the primary electrode [e], \(T\) [K], and
 
 \[
-k_{\mathrm{B}} = 8.617333262\times 10^{-5}\,\mathrm{eV\,K^{-1}}
+k_{\mathrm{B}} = \frac{1.380649\times 10^{-23}}{1.602176634\times 10^{-19}}\,\mathrm{eV\,K^{-1}}
 \]
 
 (CODATA 2018, `units::kB_ev_per_k`), so \(k_{\mathrm{B}}T\) is in eV.
-Population variance uses the running moments \(\sum Q\), \(\sum Q^2\) over \(N\)
-samples:
+The observer updates the mean and sum of squared deviations with Welford’s
+algorithm. This preserves small fluctuations and gives exactly zero differential
+capacitance for constant charge. For \(N\) samples the population variance is
 
 \[
-\mathrm{Var}(Q) = \frac{1}{N}\sum_s Q_s^2 - \Bigl(\frac{1}{N}\sum_s Q_s\Bigr)^2.
+\mathrm{Var}(Q) = \frac{1}{N}\sum_s (Q_s-\langle Q\rangle)^2.
 \]
 
 When a fixed potential difference \(\Delta\Psi\) [V] is known and nonzero, the
@@ -222,7 +225,7 @@ If \(\Delta\Psi = 0\), the integral route is disabled (`C_int` = NaN; meta key
 | Primary electrode | type list index 0 → type **1** (left wall) |
 | Binding | `cpu::md::MD` with `VelocityVerlet{0.0}` and a zero `FixAddForce` as the energy source; observer at default `end_of_step` @ +50; one `run(frame, 1)` per sample after setting the wall totals |
 
-Closed form:
+The archived physical example uses a rounded Boltzmann constant.
 
 \[
 \langle Q\rangle = 0.5\,\mathrm{e},\qquad
@@ -245,6 +248,51 @@ block averaging / bootstrap error bars and finite-sample bias corrections.
 
 ### Usage
 
+Register the observer once. It reads the charges already on the Frame at
+the end of each step, so a zero-step run adds no sample. This example
+assigns equal shares of each wall charge to four stationary atoms.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import CapacitanceChargeFluctuation, units
+from atomiverse.md import MD, FixEfield
+from atomiverse.md.integrator import VelocityVerlet
+
+atoms = molpy.Block()
+atoms.insert("x", np.tile(np.arange(4, dtype=float), 2))
+atoms.insert("y", np.zeros(8))
+atoms.insert("z", np.repeat([0.0, 10.0], 4))
+atoms.insert("mass", np.full(8, 12.0))
+atoms.insert("type_id", np.repeat([1, 2], 4).astype(np.uint32))
+frame = molpy.Frame()
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+units.annotate(frame, "metal")
+
+cap = CapacitanceChargeFluctuation([1, 2], temperature_K=300, delta_psi_V=1)
+sim = MD(units="metal").set_observer(cap)
+sim.set_integrator(VelocityVerlet(0.1))
+sim.set_evaluator(FixEfield(0, 0, 0))
+for charge in (0.4, 0.6, 0.4, 0.6):
+    frame["atoms"].insert("charge", np.repeat([charge / 4, -charge / 4], 4))
+    sim.run(frame, 1)
+
+print(cap.n_samples, cap.mean_charge, cap.charge_variance)  # 4, 0.5 e, 0.01 e²
+print(cap.differential_capacitance, cap.integral_capacitance)  # ≈0.38681727, 0.5 e/V
+```
+
+Use distinct type IDs. Reversing the order changes the sign of the mean
+and integral capacitance in this example. Use `cap.total_charge(i)` for
+the latest total at zero-based index `i`. The Frame stores the first three
+totals in `electrode_charge`, padded with zeros, and the two estimates in
+`capacitance_diff` and `capacitance_integral`. Omitting `delta_psi_V` or
+setting it to zero leaves the integral metadata untouched and returns NaN
+for `cap.integral_capacitance`. Call `cap.reset()` to start a new sampling
+window with the same parameters.
+
+The archived C++ example uses reduced units.
+
 ```cpp
 cpu::CapacitanceChargeFluctuation obs(
     /*electrode_types=*/{1, 2},  // index 0 = primary Q
@@ -261,7 +309,7 @@ for (int s = 0; s < 4; ++s) {
     sim.run(frame, 1);
 }
 
-// Members [e], [e²], [e/V]
+// Results in reduced units
 const double mean_Q = obs.mean_charge();
 const double var_Q  = obs.charge_variance();
 const double C_diff = obs.differential_capacitance();    // Var/(kB T)
@@ -285,30 +333,16 @@ Limmer et al., *J. Chem. Phys.* **139**, 184704 (2013) (charge-fluctuation
 | \(N\) samples | **4** | 4 | exact | synthetic series length |
 | \(\langle Q\rangle\) [e] | **0.5** | 0.5 | **1e-12** | mean of \(\{0.4,0.6,0.4,0.6\}\) |
 | \(\mathrm{Var}(Q)\) [e²] | **0.01** | 0.01 | **1e-12** | population variance |
-| \(C_{\mathrm{diff}}\) [e/V] | **0.38681727072485284** | \(0.01/(k_B\cdot 300)\) | **1e-12** | `units::kB_ev_per_k` |
+| \(C_{\mathrm{diff}}\) [e/V] | **0.3868172707183361** | \(0.01/(k_B\cdot 300)\) | **1e-12** | `units::kB_ev_per_k` |
 | \(C_{\mathrm{int}}\) [e/V] | **0.5** | \(0.5/1.0\) | **1e-12** | \(\Delta\Psi = 1\) V |
 | meta `kCapacitanceDiff` | same as \(C_{\mathrm{diff}}\) | same | **1e-12** | Frame write-back |
 | meta `kCapacitanceIntegral` | same as \(C_{\mathrm{int}}\) | same | **1e-12** | Frame write-back |
 
-Tolerance is machine-eps scale: exact rational moments + the shared \(k_B\)
-constant. It catches wrong electrode selection, double-counting, unit mistakes
-in \(k_B T\), or inverted \(C=\mathrm{Var}/(kT)\) algebra. The section also
-checks the computed \(C_{\mathrm{diff}}\) against the printed constant
-`PIN_C_DIFF 0.38681727072485284` to 1e-14 (recorded constants: `PIN_MEAN_Q 0.5`,
-`PIN_VAR_Q 0.01`, `PIN_C_INT 0.5`).
-
-Offline repro (no MetalWalls/LAMMPS binary required):
-
-```bash
-python3 - <<'PY'
-kB = 8.617333262e-5
-Q = [0.4, 0.6, 0.4, 0.6]
-mean = sum(Q)/len(Q)
-var = sum(q*q for q in Q)/len(Q) - mean*mean
-print(mean, var, var/(kB*300), mean/1.0)
-PY
-# → 0.5  0.01  0.38681727072485284  0.5
-```
+The Python example uses `metal` units and the exact SI definitions of
+the Boltzmann constant and elementary charge. The archived C++ check
+uses reduced units with `k_B = 1`, giving `0.01 / 300`. The regression
+checks the rounded physical value above and the reduced and metal
+values independently to an absolute tolerance of `1e-14`.
 
 ### Limitations
 
@@ -737,8 +771,9 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 units.annotate(frame, "metal")
 
-obs = ElectrodeChargeObserver([5, 9, 7, 2])
-sim = MD(device="cpu", units="metal")
+device = "cuda"  # use "cpu" for a local CPU run
+obs = ElectrodeChargeObserver([5, 9, 7, 2], device=device)
+sim = MD(device=device, units="metal")
 sim.set_integrator(VelocityVerlet(0.1))
 sim.set_evaluator(FixEfield(0, 0, 0))
 sim.set_observer(obs)
@@ -749,7 +784,9 @@ print(obs.electrode_type(3), obs.total_charge(3))  # 2 0.5
 
 `total_charges` returns a snapshot of all `n_electrodes` totals. Indices
 start at zero. The Frame entry `frame.meta["electrode_charge"]` holds only
-the first three totals, padded with zeros for shorter lists.
+the first three totals, padded with zeros for shorter lists. A zero-step
+run takes no sample. If you register several observers, each keeps its
+own totals and the last one registered writes the shared Frame entry.
 
 Both getters use the driver's run units. Frame metadata uses the Frame's
 source units. Here both use `metal`, so all charges are in elementary
@@ -757,3 +794,62 @@ charges (e). With the same Frame and an `si` driver, the getters return
 coulombs and the metadata stays in e.
 
 Use a local driver because this observer cannot be serialized into an MPI task.
+
+CUDA Python MD measures fixed charges on one GPU. It refreshes the charge
+input between runs and preserves double precision for these sums even in
+mixed and single precision. Native CUDA MD with a charge solver samples
+the current device charges at their stored precision. Read the observer
+after the run returns.
+
+## Number density by atom type {#species-density-profile}
+
+Use `SpeciesDensityProfile` to see how ions layer near a flat electrode.
+Pass distinct force-field IDs from `atoms.type_id` in the order you want
+the rows. No charges or electrode solver are required. Register the observer
+on a local driver. It cannot be serialized into an MPI task.
+
+This stationary slab puts two type-7 atoms in the first bin and one
+type-2 atom in the second. The type-7 atom at the upper edge is excluded.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixGravity, SpeciesDensityProfile
+from atomiverse.md.integrator import VelocityVerlet
+
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.array([7, 7, 2, 7], dtype=np.uint32))
+atoms.insert("mass", np.ones(4))
+atoms.insert("x", np.arange(1.0, 5.0))
+atoms.insert("y", np.ones(4))
+atoms.insert("z", np.array([2.0, 3.0, 5.0, 10.0]))
+for axis in "xyz":
+    atoms.insert("v" + axis, np.zeros(4))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.ortho([10.0, 10.0, 12.0])
+frame["atoms"] = atoms
+
+profile = SpeciesDensityProfile([7, 2], n_bins=4, z_min=2, z_max=10)
+sim = MD(device="cpu", units="metal")
+sim.set_integrator(VelocityVerlet(0.001))
+sim.set_evaluator(FixGravity(0, 0, 0, 1))
+sim.set_observer(profile)
+sim.run(frame, 1)
+assert profile.binned_counts == [2, 1]
+assert profile.z_center(0) == 3.0
+assert profile.density[0][0] == 0.01
+assert profile.mean_density == profile.density
+profile.reset()
+```
+
+The window is `[z_min, z_max)`. Each step divides each bin count by the
+current slab volume \(L_x L_y\,\Delta z\), with \(\Delta z\) given by
+`profile.dz`. In metal units lengths are in Å and densities in Å⁻³.
+`binned_counts` gives one total per type inside the window.
+`density` and `mean_density` are independent lists of rows in
+`species_types` order, with bins in increasing z. Empty bins contribute
+zero. The mean includes each step since construction or `reset()`, even
+across calls to `run`. Reset clears the mean and `n_samples` while keeping
+the last density and counts.

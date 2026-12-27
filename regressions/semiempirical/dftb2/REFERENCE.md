@@ -1434,3 +1434,49 @@ absolute entry before solving the constrained Pulay system. This positive
 scalar leaves the minimum of the squared residual under Σ c = 1 unchanged.
 It keeps the pivot test relative to the residual scale as charges converge.
 The SCC stopping decision still uses the original charge residual in e.
+
+## Molecular shell spin
+
+DFTB+ 26.1 (conda nompi 101), mio-1-1 and the PBE spin matrices in the
+input decks. Run from the repository root with the offline DFTB+ environment
+and the Python package available.
+
+```bash
+for name in o2 no o2-stretched; do
+  bash tools/tb_oracle/run_dftbplus_pin.sh tools/tb_oracle/inputs/dftbplus/shell-spin-$name mio
+done
+python benchmarks/compare/dftb2-shell-spin-dftbplus/run.py
+```
+
+All three cases converged at SCC tolerance 1e-10 within 100 iterations.
+[shell-spin.json](shell-spin.json) records the final SCC row and the
+`results.tag` arrays in printed order. At zero temperature the total energy
+is `extrapolated0_energy` in this release. Convert Ha to eV by multiplying
+by 27.211386245988 and Ha/bohr to eV/Å by multiplying by that factor
+and 1.8897261245650618. Each force on atom two is opposite to atom one's.
+
+| Molecule | Bond (Å) | Total (Ha) | First Fx (Ha/bohr) | Atomic spins (e) |
+|---|---:|---:|---:|---|
+| O₂ triplet | 1.21 | -6.50479665490979 | -0.00848167163347602 | 1, 1 |
+| NO doublet | 1.20 | -5.61667150394443 | 0.0963792001711212 | 0.681176609220274, 0.318823390779725 |
+| O₂ triplet | 1.30 | -6.49633528327569 | 0.0955135156934253 | 1, 1 |
+
+Absolute gates are 1e-3 eV for energy, 1e-3 eV/Å per Cartesian component,
+1e-5 e per spin and 1e-10 e for the spin sum. Replacing every W entry
+with its element's pp value must fail the NO spin gate.
+
+DFTB+ 26.1 `dftb/spin.F90` (`getSpinShift`, `Spin_getOrbitalEquiv`) groups
+Mulliken spin by shell. As in `dftb/hamiltonian.F90` (`getSccHamiltonian`),
+each AO pair adds half its overlap times the sum of endpoint potentials
+\(V_A\pm (W_A m_A)_l\). The same factor multiplies the overlap derivative
+in the force. W is constant. The energy adds half the quadratic form
+\(m_A^T W_A m_A\) to the ordinary SCC functional, following
+`dftb/getenergies.F90` (`calcEnergies`). The shell contraction takes linear
+time in atom count for mio. The two dense generalized eigensolves dominate
+at cubic cost in AO count. The force calculation reuses their densities.
+
+For five alternating fresh energy and force calculations, append `--side 5`
+to the Python command. This places 125 parallel triplet O₂ molecules on a
+6 Å grid in vacuum with fixed total spin imbalance 250. Set the same thread
+count in `OMP_NUM_THREADS` and `OPENBLAS_NUM_THREADS`. Timing includes
+the public Python forces call and the DFTB+ executable invocation respectively.

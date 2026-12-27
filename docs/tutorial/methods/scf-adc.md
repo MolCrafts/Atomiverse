@@ -294,12 +294,44 @@ Recorded `ratio_atv_over_pyscf=0.1907`, `within_10x=true` (3-atom system).
 electron-attachment propagator — singles are the virtual (1p) space with
 second-order intermediate \(M_{ab}\); doubles are 2p–1h with a
 **zeroth-order** diagonal only; singles–doubles coupling is first order via
-\((ia|bc)\). Eigenproblem: non-symmetric matvec Davidson on the 1p + 2p–1h
-space, Ritz values ascending; positive \(\omega\) means endothermic
-attachment. Twin: PySCF `radc_ea`, `method='adc(2)'`, `method_type='ea'`.
+\((ia|bc)\). A symmetric exchange transformation permits dense diagonalization
+or block Davidson in the full 1p + 2p–1h space. Roots are sorted by signed \(\omega=E(N+1)-E(N)\) in eV.
+Negative values indicate bound attachment and positive values indicate
+endothermic attachment. Requests beyond the virtual orbital count include
+the 2p–1h sector in the initial guesses. Twin: PySCF `radc_ea`, `method='adc(2)'`, `method_type='ea'`.
 `n_states` must lie in
 \([1,\,n_{\mathrm{virt}} + n_{\mathrm{occ}} n_{\mathrm{virt}}^2]\). No
 EA-ADC(2)-x and no continuum / complex absorbing potential treatment.
+
+### Python example
+
+Run a closed-shell RHF calculation before requesting attachment roots.
+`ADC` retains the reference and reads its latest result on every call.
+The default is one root. Each entry of `spec_factor` is the dimensionless
+spin-summed pole strength of the corresponding entry of `energy_ev`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import ADC, RHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+rhf = RHF("STO-3G", tol=1e-12)
+rhf.run(frame)
+result = ADC(rhf).ea_adc2(n_states=2)
+for energy, strength in zip(result.energy_ev, result.spec_factor):
+    print(f"{energy:.6f} eV  {strength:.6f}")
+print("MP2 correlation (Ha)", result.e_corr_mp2_ha)
+```
 
 ### System and oracle
 
@@ -311,13 +343,13 @@ H₂, charge 0, singlet; H(0,0,0), H(0,0,0.74) Å (`pin_scf` `h2`;
 | \(E_{\mathrm{RHF}}\) | −1.116759307396 Ha | 1e-6 Ha | reference |
 | \(E_{\mathrm{corr}}^{\mathrm{MP2}}\) | −0.013138073590 Ha | 1e-6 Ha | diagnostic |
 | **EA-ADC(2) EA0 \(\omega\)** | **0.684281565504 Ha = 18.620249979933 eV** | **1e-4 eV** | **product gate** |
-| EA-ADC(2) EA1 \(\omega\) | 1.920840843660 Ha ≈ 52.269 eV | — | not gated |
+| EA-ADC(2) EA1 \(\omega\) | 1.920840843660 Ha ≈ 52.269 eV | 1e-7 Ha | Python replay |
 
 Repro with `--nstates 2`. On this minimal basis the LUMO is unbound relative
 to the \(N\)-electron ground state (EA0 ≈ 18.62 eV endothermic); STO-3G
 attachment roots for H₂ are basis-limited, so do not treat the 18.62 eV pin as
-a physical electron affinity. Roadmap: EA-ADC(2) energy ✓,
-properties/gradients ○.
+a physical electron affinity. The two pole strengths are approximately
+1.989501 and 0.010513.
 
 ### Performance
 
