@@ -715,7 +715,7 @@ struct ReferenceStates {
     int stride = 0;
 
     ReferenceStates(const std::vector<int>& Z, double ga, double gc,
-                    D4Reference model = D4Reference::EEQ) {
+                    D4Reference model = D4Reference::EEQ, double width = 0) {
         offset.fill(-1);
         for (int z : Z) {
             if (offset[z] >= 0)
@@ -902,6 +902,23 @@ double triple_scale(int ii, int jj, int kk) {
     return 0.5;     // ijj' / iji'
 }
 
+// xtb 6.8.0 smooth_cutoff, differentiated with respect to squared
+// distance for the ATM edge derivatives. Callers reject r² > cutoff².
+struct DispersionSwitch {
+    double weight;
+    double dr2;
+};
+
+DispersionSwitch dispersion_switch(double r2, double cutoff, double width) {
+    const double inner = cutoff - width;
+    if (r2 <= inner * inner)
+        return {1, 0};
+    const double r = std::sqrt(r2);
+    const double x = (cutoff - r) / width;
+    return {x * x * x * (10 + x * (-15 + 6 * x)),
+            -15 * x * x * (1 - x) * (1 - x) / (width * r)};
+}
+
 /// @brief Axilrod–Teller–Muto three-body (dftd4 get_atm_dispersion_energy).
 ///
 /// C6 matrix must be the **neutral-charge** reweight (q=0), matching
@@ -917,7 +934,8 @@ double disp3_atm(const std::vector<int>& Z,
                  const std::vector<std::vector<double>>& c6, double s9,
                  double a1, double a2, double alp, double disp3_cut,
                  std::vector<std::array<double, 3>>* forces = nullptr,
-                 std::vector<std::vector<double>>* dEdc6 = nullptr) {
+                 std::vector<std::vector<double>>* dEdc6 = nullptr,
+                 double width = 0) {
     if (std::abs(s9) < 1.0e-30)
         return 0.0;
     const int n = static_cast<int>(Z.size());
@@ -1019,7 +1037,15 @@ double disp3_atm(const std::vector<int>& Z,
                         const double rr = ang * fdmp;
                         // Per-atom: energy_i -= dE/3 with dE = rr*c9*triple
                         // → total E += -rr*c9*triple
-                        const double e_t = -rr * c9 * triple;
+                        const auto ij =
+                            dispersion_switch(r2ij, disp3_cut, width);
+                        const auto jk =
+                            dispersion_switch(r2jk, disp3_cut, width);
+                        const auto ik =
+                            dispersion_switch(r2ik, disp3_cut, width);
+                        const double weight = ij.weight * jk.weight * ik.weight;
+                        const double raw = -rr * c9 * triple;
+                        const double e_t = raw * weight;
                         energy += e_t;
 
                         if (dEdc6) {
@@ -1064,11 +1090,17 @@ double disp3_atm(const std::vector<int>& Z,
                                     0.375 * (dP_de - 2.5 * P / e) / r5
                                     - 1.5 / (e * r3);
                                 const double dfdmp = fdmp * fdmp * u * alp / e;
-                                return G * (dang * fdmp + ang * dfdmp);
+                                return G * (dang * fdmp + ang * dfdmp) * weight;
                             };
-                            const double dij = dE_dr2(dP_dx, x);
-                            const double djk = dE_dr2(dP_dy, y);
-                            const double dik = dE_dr2(dP_dz, z);
+                            const double dij =
+                                dE_dr2(dP_dx, x)
+                                + raw * ij.dr2 * jk.weight * ik.weight;
+                            const double djk =
+                                dE_dr2(dP_dy, y)
+                                + raw * jk.dr2 * ik.weight * ij.weight;
+                            const double dik =
+                                dE_dr2(dP_dz, z)
+                                + raw * ik.dr2 * ij.weight * jk.weight;
                             // ∂r²ij/∂R_j = 2v_ij (v_ij = R_j+T_j−R_i), etc.;
                             // F = −∇E. Self-image edges cancel identically.
                             auto& fi = (*forces)[static_cast<std::size_t>(iat)];
@@ -1177,7 +1209,7 @@ void dftd4_grad(const std::vector<int>& Z,
                 std::vector<std::array<double, 3>>& forces,
                 const std::vector<double>* q_fixed = nullptr,
                 std::vector<double>* dEdq_out = nullptr,
-                D4Reference model = D4Reference::EEQ) {
+                D4Reference model = D4Reference::EEQ, double width = 0) {
     const int n = static_cast<int>(Z.size());
     forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
     energy = 0.0;
@@ -1364,8 +1396,9 @@ void dftd4_grad(const std::vector<int>& Z,
                 const double t6 = 1.0 / den6;
                 const double t8 = 1.0 / den8;
                 const double edisp = s6 * t6 + s8 * rrij * t8;
-                energy += -fac * c6ij * edisp;
-                pair_dedc6 += -fac * edisp;
+                const auto sw = dispersion_switch(r2, disp2_cut, width);
+                energy += -fac * c6ij * edisp * sw.weight;
+                pair_dedc6 += -fac * edisp * sw.weight;
 
                 // E = −fac c6 edisp; ∂E/∂R = −fac c6 ∂edisp/∂R
                 // ∂t6/∂R = −6 R^5 / den6² , ∂t8/∂R = −8 R^7 / den8²
@@ -1374,7 +1407,8 @@ void dftd4_grad(const std::vector<int>& Z,
                     fac * c6ij
                     * (s6 * (6.0 * r6 / dr) / (den6 * den6)
                        + s8 * rrij * (8.0 * r8 / dr) / (den8 * den8));
-                const double pref = dE_dR / dr;
+                const double pref =
+                    dE_dR / dr * sw.weight - 2 * fac * c6ij * edisp * sw.dr2;
                 const double fx = pref * rx;
                 const double fy = pref * ry;
                 const double fz = pref * rz;
@@ -1441,7 +1475,7 @@ void dftd4_grad(const std::vector<int>& Z,
             std::vector<double>(static_cast<std::size_t>(n), 0.0));
         constexpr double kAlpAtm = 16.0;
         energy += disp3_atm(Z, pos, cell, periodic, c6a, s9, a1, a2, kAlpAtm,
-                            disp3_cut, &forces, &dEdc6a);
+                            disp3_cut, &forces, &dEdc6a, width);
 
         // C6 → gw0 → CN_d4 chain (folds into the shared CN force pass below).
         std::vector<std::vector<double>> dEdgw0(
@@ -1693,7 +1727,7 @@ D4Result internal::fixed_charge_dispersion(
     const std::vector<double>& q, double s6, double s8, double a1, double a2,
     double s9, std::vector<double>& dEdq) {
     constexpr double kGa = 3.0, kGc = 2.0, kWf = 6.0;
-    constexpr double kCnCut = 30.0, kDisp2Cut = 60.0, kDisp3Cut = 40.0;
+    const bool gfn2 = model == D4Reference::GFN2;
     const int n = static_cast<int>(Z.size());
     D4Result res;
     res.forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
@@ -1706,8 +1740,8 @@ D4Result internal::fixed_charge_dispersion(
         require_z(z);
     const double cell[3] = {0.0, 0.0, 0.0};
     dftd4_grad(Z, pos_bohr, cell, /*periodic=*/false, s6, s8, a1, a2, kGa, kGc,
-               kWf, 0.0, kCnCut, kDisp2Cut, s9, kDisp3Cut, res.energy,
-               res.forces, &q, &dEdq, model);
+               kWf, 0.0, 30.0, gfn2 ? 50.0 : 60.0, s9, gfn2 ? 25.0 : 40.0,
+               res.energy, res.forces, &q, &dEdq, model, gfn2 ? 0.05 : 0.0);
     return res;
 }
 
