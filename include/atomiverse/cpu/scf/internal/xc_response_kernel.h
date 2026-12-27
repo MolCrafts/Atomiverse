@@ -59,6 +59,12 @@ class XcResponseKernel {
     RealMatrix dense() const;
 
   private:
+    struct GridResponse {
+        std::vector<double> mo, hessian;
+    };
+    void linearize(const XCGridBasis::Block& block, std::vector<double>& coeff,
+                   GridResponse& response) const;
+    std::vector<GridResponse> local_;
     xc::BuiltinXc functional_;
     MolecularGrid grid_;
     XCGridBasis basis_;

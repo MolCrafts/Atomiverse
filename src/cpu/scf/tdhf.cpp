@@ -261,17 +261,34 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     const int n = hessian_.n_ov();
     const int k = n_states;
     const RealVector diag = hessian_.diagonal_plus(ch_, alpha_hf_);
-    const int max_subspace = std::min(n, std::max(60, 12 * k));
+    // A single coordinate can converge in the wrong symmetry sector.
+    // As in PySCF tdscf/rhf.py:TDA.get_init_guess, include the entire
+    // near-degenerate frontier. With neither Coulomb nor exchange the
+    // triplet diagonal is exactly the independent-particle gap.
+    const RealVector gaps = hessian_.diagonal_plus(Channel::triplet, 0.0);
+    const double cutoff = gaps(seed_indices(gaps, k).back()) + 1e-3; // Ha
+    // Interactions can push a frontier excitation above an uncoupled
+    // state outside the gap window. Seed both sectors exactly once.
+    xt::xtensor<bool, 1> seeds = gaps <= cutoff;
+    for (int idx : seed_indices(diag, k))
+        seeds(idx) = true;
     const int max_iter = 300;
 
     std::vector<RealVector> V, W; // orthonormal subspace and A·V products
-    for (int idx : seed_indices(diag, k)) {
+    auto append = [&](RealVector&& direction) {
+        W.push_back(0.5 * (plus_(direction) + minus_(direction)));
+        V.push_back(std::move(direction));
+    };
+    for (int idx = 0; idx < n; ++idx) {
+        if (!seeds(idx))
+            continue;
         RealVector b = xt::zeros<double>({static_cast<std::size_t>(n)});
         b(idx) = 1.0;
-        V.push_back(b);
-        W.push_back(0.5 * (plus_(b) + minus_(b)));
+        append(std::move(b));
     }
 
+    const int max_subspace =
+        std::min(n, std::max(60, static_cast<int>(V.size()) + 11 * k));
     for (int iter = 0; iter < max_iter; ++iter) {
         const int m = static_cast<int>(V.size());
         RealMatrix H = xt::zeros<double>(
@@ -289,10 +306,17 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
         auto [w, S] = xt::linalg::eigh(H);
 
         // Ritz vectors + residuals for the k lowest roots.
-        std::vector<RealVector> x(static_cast<std::size_t>(k)),
-            res(static_cast<std::size_t>(k));
+        // Thick restart as in stability.cpp. Rotate the cached products
+        // with the basis so retaining nearby roots costs no kernel calls.
+        const bool restart = m == max_subspace && m < n;
+        const int keep = restart ? 2 * k : k;
+        std::vector<RealVector> x, ax, res;
+        x.reserve(keep);
+        res.reserve(k);
+        if (restart)
+            ax.reserve(keep);
         bool all_conv = true;
-        for (int s = 0; s < k; ++s) {
+        for (int s = 0; s < keep; ++s) {
             RealVector xs = xt::zeros<double>({static_cast<std::size_t>(n)});
             RealVector as = xt::zeros<double>({static_cast<std::size_t>(n)});
             for (int p = 0; p < m; ++p) {
@@ -302,25 +326,29 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                     as(r) += c * W[static_cast<std::size_t>(p)](r);
                 }
             }
-            RealVector rs = as - w(s) * xs;
-            if (std::sqrt(vdot(rs, rs)) >= kDavidsonResTol)
-                all_conv = false;
-            x[static_cast<std::size_t>(s)] = std::move(xs);
-            res[static_cast<std::size_t>(s)] = std::move(rs);
+            if (s < k) {
+                res.emplace_back(as - w(s) * xs);
+                if (std::sqrt(vdot(res.back(), res.back())) >= kDavidsonResTol)
+                    all_conv = false;
+            }
+            x.push_back(std::move(xs));
+            if (restart)
+                ax.push_back(std::move(as));
         }
 
-        bool expanded = false;
-        bool cap_blocked = false;
+        if (restart && !all_conv) {
+            V.swap(x);
+            W.swap(ax);
+        }
+        const auto initial_size = V.size();
         if (!all_conv && m < n) {
             for (int s = 0; s < k; ++s) {
                 if (std::sqrt(vdot(res[static_cast<std::size_t>(s)],
                                    res[static_cast<std::size_t>(s)]))
                     < kDavidsonResTol)
                     continue;
-                if (static_cast<int>(V.size()) >= max_subspace) {
-                    cap_blocked = true;
+                if (static_cast<int>(V.size()) >= max_subspace)
                     break;
-                }
                 RealVector t = xt::zeros<double>({static_cast<std::size_t>(n)});
                 for (int r = 0; r < n; ++r) {
                     double denom = w(s) - diag(r);
@@ -329,20 +357,27 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
                     t(r) = res[static_cast<std::size_t>(s)](r) / denom;
                 }
                 if (orthonormalize_against(t, V) > 0.0) {
-                    V.push_back(t);
-                    W.push_back(0.5 * (plus_(t) + minus_(t)));
-                    expanded = true;
+                    append(std::move(t));
                 }
             }
         }
-        if (!all_conv && cap_blocked && !expanded)
-            throw std::runtime_error(
-                "TDHFPack::tda: Davidson did not converge within the "
-                "subspace cap ("
-                + std::to_string(max_subspace)
-                + " vectors, n_ov = " + std::to_string(n) + ") — no fallback");
+        // Finite-difference XC can leave a residual inside the current
+        // span. Complete the basis one independent direction at a time
+        // if none of the preconditioned corrections survived projection.
+        if (!all_conv && m < n && V.size() == initial_size) {
+            for (int r = 0; r < n; ++r) {
+                RealVector t = xt::zeros<double>({static_cast<std::size_t>(n)});
+                t(r) = 1.0;
+                if (orthonormalize_against(t, V) > 0.0) {
+                    append(std::move(t));
+                    break;
+                }
+            }
+        }
 
-        if (all_conv || m == n || !expanded) {
+        // At full dimension H is the complete symmetrized operator,
+        // including for finite-difference XC products.
+        if (all_conv || m == n) {
             Roots out;
             out.omega = xt::zeros<double>({static_cast<std::size_t>(k)});
             out.X = xt::zeros<double>(

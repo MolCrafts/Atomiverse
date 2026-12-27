@@ -29,6 +29,7 @@
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -56,11 +57,13 @@
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/fix_lincs.h"
 #include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/fix_rattle.h"
 #include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_spring_self.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/gear_pc.h"
@@ -177,6 +180,7 @@ struct MdHandle {
         require_configurable_("set_evaluator");
         driver.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
+        requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
         unmirrored_.push_back(name);
     }
 
@@ -219,7 +223,14 @@ struct MdHandle {
     template <typename Wall>
     void set_wall(Wall& wall) {
         require_configurable_("set_evaluator");
-        driver.on(ATV::md::Phase::post_force).add_ref(wall, 100);
+        if constexpr (std::is_same_v<Wall, cpu::md::FixSpringSelf>) {
+            if (!attached_springs_.insert(&wall).second)
+                throw std::invalid_argument(
+                    "FixSpringSelf already attached to MD");
+            springs_.push_back(&wall);
+        }
+        driver.on(ATV::md::Phase::post_force)
+            .add_ref(wall, wall.default_bindings().front().order);
         unmirrored_.push_back(wall.name());
     }
 
@@ -247,7 +258,12 @@ struct MdHandle {
     const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
     std::set<const cpu::Component*> electrode_observers_;
 
+    inline static std::set<const cpu::md::FixSpringSelf*> attached_springs_;
+    std::vector<const cpu::md::FixSpringSelf*> springs_;
+
     ~MdHandle() {
+        for (auto* spring : springs_)
+            attached_springs_.erase(spring);
         if (electrode_solver_)
             attached_solvers_.erase(electrode_solver_);
     }
@@ -521,6 +537,10 @@ struct MdHandle {
         auto frame = borrow_molpy_frame(frame_obj);
         if (charging_work)
             require_charging_work_inputs(*frame, driver.units().name());
+        if (requires_mass_ && !has_molpy_column(*frame, "atoms", "mass"))
+            throw std::runtime_error(
+                "FixGravity requires atoms.mass in run units. Before run(), "
+                "use frame[\"atoms\"].insert(\"mass\", masses).");
         require_charge_column(*frame);
         cpu::Frame incoming =
             cpu::from_molpy_for_run(*frame, driver.units().name());
@@ -589,6 +609,7 @@ struct MdHandle {
     std::vector<std::string> unmirrored_;
     /// Local charge readers supplement the mirror scan in require_charge_column.
     bool unmirrored_coulomb_ = false;
+    bool requires_mass_ = false;
     bool observe_charge_ = false;
 };
 
@@ -682,7 +703,8 @@ void bind_md(nb::module_& m) {
     nb::class_<cpu::task::FixRattleParams>(
         m, "FixRattle",
         "RATTLE distance constraints: positions, tangent velocities and "
-        "constraint virial.")
+        "constraint virial. On one CPU rank, start with run(frame, 0) to "
+        "project positions and velocities before the first force evaluation.")
         .def(nb::init<double, double, int>(), nb::arg("dt"),
              nb::arg("tolerance") = constraint_tolerance,
              nb::arg("max_iter") = 500)
@@ -777,6 +799,16 @@ void bind_md(nb::module_& m) {
              nb::arg("electrode_types"), nb::arg("potential_V"))
         .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
                      "Charging work at the last evaluation [eV].");
+
+    using Gravity = cpu::md::FixGravity;
+    nb::class_<Gravity>(
+        m, "FixGravity",
+        "Uniform gravity requires atoms.mass. Supply signed force per "
+        "mass and a nonzero direction, normalized internally.")
+        .def(nb::init<double, double, double, double>(), nb::arg("magnitude"),
+             nb::arg("dx"), nb::arg("dy"), nb::arg("dz"))
+        .def_prop_ro("last_energy", &Gravity::last_energy,
+                     "Potential energy from stored positions in run units.");
 
     using Wave = cpu::md::FixOscillatingEfield;
     nb::class_<Wave>(
@@ -998,9 +1030,9 @@ void bind_md(nb::module_& m) {
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
-        "Gaussian constant-potential charge solve before forces. Configure "
-        "groups before running. Each type must occur in the Frame. A solver "
-        "can be attached to only one live MD driver.")
+        "Gaussian electrode solve before forces at fixed potential or charge. "
+        "Configure groups before running. Each type must occur in the Frame. "
+        "A solver can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
         .def(
             "add_electrode",
@@ -1017,6 +1049,24 @@ void bind_md(nb::module_& m) {
             nb::arg("type"), nb::arg("psi"), nb::arg("eta"),
             nb::rv_policy::reference_internal,
             "Add a type at psi [V] with its own width [1/Å].")
+        .def(
+            "add_electrode_charge",
+            [](BO& bo, int type, double q_total) -> BO& {
+                return bo.add_electrode_charge(type, q_total);
+            },
+            nb::arg("type"), nb::arg("q_total"),
+            nb::rv_policy::reference_internal,
+            "Set a finite total charge [e] for this type and return self. "
+            "Any fixed charge takes precedence over neutrality projection.")
+        .def("electrode_potential", &BO::electrode_potential, nb::arg("group"),
+             "Potential [V] by zero-based registration order. A fixed-charge "
+             "group reads zero until the first solve, then its floating "
+             "potential.")
+        .def_prop_ro("delta_psi", &BO::delta_psi,
+                     "Last registered potential minus the first [V].")
+        .def_prop_ro("solve_residual", &BO::solve_residual,
+                     "Infinity norm of the last AQ + b - Psi in run energy per "
+                     "charge units.")
         .def_rw("electroneutrality", &BO::electroneutrality,
                 "Project total electrode charge to zero by default.")
         .def_rw("global_electroneutrality", &BO::global_electroneutrality,
@@ -1491,6 +1541,19 @@ void bind_md(nb::module_& m) {
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver; },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+    using Spring = cpu::md::FixSpringSelf;
+    nb::class_<Spring>(
+        m, "FixSpringSelf",
+        "Tether atoms to initial unwrapped positions. K is energy/length² "
+        "in run units. Choose xyz, xy, xz, yz, x, y or z and optionally "
+        "an initial type_id. Continued runs retain the same origins.")
+        .def(nb::init<double, std::string, std::optional<int>>(), nb::arg("K"),
+             nb::arg("direction") = "xyz", nb::arg("type_id") = nb::none())
+        .def_prop_ro("device", [](const Spring&) { return "cpu"; })
+        .def_prop_ro("last_energy", &Spring::last_energy,
+                     "Spring energy in run units.");
+    md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"),
+           nb::keep_alive<1, 2>());
     auto bind_wall = [&]<typename Wall>(const char* name) {
         nb::class_<Wall> wall(m, name,
                               "Fixed planar LJ wall in run units. Axis 0/1/2, "
@@ -1715,6 +1778,12 @@ void bind_md(nb::module_& m) {
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
             self.charging_work = true;
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, Gravity& gravity) {
+            self.set_local_evaluator(gravity, "FixGravity");
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(

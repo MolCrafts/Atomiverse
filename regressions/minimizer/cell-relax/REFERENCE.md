@@ -13,6 +13,46 @@ position and force triples in tag order, then xx, yy, zz, xy, xz, yz.
 At budget zero the initial force evaluation populates the Frame. The
 optimizer's two pressure accessors remain at their reset values until a step.
 
+### Public Python replay
+
+With matching molpy and Atomiverse packages, run from the repository root
+in Bash. Keep diagnostics separate from the data rows.
+
+```bash
+set -o pipefail
+case_dir=regressions/minimizer/cell-relax
+ATV_LOG_LEVEL=warn OMP_NUM_THREADS=1 python "$case_dir/replay.py" | python "$case_dir/check.py"
+```
+
+The replay calls `Minimize.run(frame, budget)` with fresh periodic Frames.
+It reads the count and verdict from the result and derives pressure and
+residual from the returned extensive stress and volume as described below.
+Only the zero-budget rows use the reset pressure convention. The joint,
+zero and uphill cases require both pressure and force convergence. The
+binary-exact reduced step uses the default force criterion alone. It
+reaches zero force, virial and energy at x = 0.984375 and 3.515625,
+y = z = 1.125. Its displacement and first energy change prevent convergence.
+The replay checks this endpoint and the masked equilibrium separately,
+then supplies the same 13 rows and FP64 bounds to the checker as C++.
+
+For the bulk comparison, install OpenMM alongside the packages and run
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 ATV_LOG_LEVEL=warn python benchmarks/compare/joint-relax-openmm/compare.py
+```
+
+The initial density is 0.05 atoms/Å³. Each of 24,576 independent periodic
+springs starts at 2.7–3.3 Å with a random orientation. Each endpoint has
+one partner, so the sum of minimum-image separation and endpoint force
+outer products gives the full virial in linear time. OpenMM Reference
+supplies energies and forces at the initial and eight updated geometries.
+The comparison applies the same joint update and checks the maximum force
+norm, maximum absolute displacement component, both RMS values over 3N
+components and the absolute energy change for convergence. It compares
+the final geometry, forces, energy, pressure and virial before accepting
+each time. Construction and the first comparison are outside the five
+alternating measurements.
+
 ### Python anisotropic replay
 
 From the repository root with the matching Atomiverse and molpy packages,

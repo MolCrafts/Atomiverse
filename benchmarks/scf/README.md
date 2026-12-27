@@ -98,6 +98,13 @@ STO-3G water and an eight-water chain. The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
 
+`--method rccsd` compares fresh RHF plus all-electron CCSD in Cartesian
+STO-3G with PySCF for He, H₂, water and the 16-water chain. Jacobi and
+DIIS each check reference, correlation and total energies to 1e-6 Ha.
+The empty virtual space gives zero correlation analytically. Both solvers
+use an amplitude tolerance of 1e-10. Atomiverse checks the largest unmixed
+change, while PySCF checks the packed norm and a 1e-10 Ha energy change.
+
 `--method ri_mp2` compares fresh RI-JK RHF and RI-MP2 calls for water and
 eight waters in spherical def2-SVP. Both programs use def2-universal-jkfit
 throughout. Each of the five energies above must agree with PySCF DFRMP2
@@ -258,6 +265,32 @@ threshold. For each group with adjacent gaps at most 1e-6 eV, compare the
 sum of strengths and the dipole product MᵀM. These quantities are unchanged
 by signs or orthogonal mixing within the group. The archived replay also
 checks the individual aligned vectors.
+
+## RKS Tamm–Dancoff spectra
+
+With the HF extension and PySCF on the Python path, run
+
+```bash
+python -m benchmarks.scf.bench_rks_tda --tier performance --threads 8 --repeats 5 --out /tmp/rks-tda
+```
+
+Each sample solves LSDA/STO-3G on the eight-water chain with level-3
+quadrature, then requests eight singlets and eight triplets from that
+reference. Both engines use SCF thresholds of 1e-10 Ha in energy and
+1e-5 in orbital gradient, with no separate density threshold. The TDA
+residual threshold is 1e-9 Ha. Each excitation must agree within 1e-4 eV.
+
+## UKS full-response TDDFT
+
+Run `python -m benchmarks.scf.bench_uks_tddft` to compare five triplet
+oxygen roots with PySCF. The command prints the temporary report path.
+The report takes backend availability, chapter and scope from the
+[UKS TDDFT catalog entry](../roadmap/excited-states.uks-tddft.toml).
+For the 11-atom system with three waters, run
+`python -m benchmarks.scf.bench_uks_tddft --tier performance --out build/uks-tddft`.
+Both participants start with a fresh LSDA/STO-3G solve and compute all
+366 roots in this case. The benchmark compares the ground energy within
+1e-8 Ha and each ordered excitation within 1e-4 eV.
 
 ## Clean molecular HF campaign
 
