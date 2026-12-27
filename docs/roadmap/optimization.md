@@ -42,7 +42,7 @@ triclinic cell updates require an evaluator with triclinic support.
 | Dimer | ✓ | ✓ | Cartesian rotation and reflected translation via `Dimer::run`. Signed and coupled quadratic checks in `regressions/path/saddle-search`. |
 | Growing string | ○ | ○ | Growing a path requires inserting images during optimization. |
 | Fixed-image simplified string | ✓ | ○ | [evidence](../../regressions/path/chain-of-states) |
-| IRC | ✓ | ○ | |
+| IRC | ✓ | ○ | [evidence](../../regressions/path/saddle-search) |
 | Eigenvector-following TS | ○ | ○ | |
 | MECP / conical intersection | ○ | ○ | |
 | Basin / minima hopping | ✓ | ○ | Single-rank fixed-cell Metropolis [basin hopping](../../regressions/minimizer/basin-hopping) and isolated-system minima hopping with adaptive NVE escapes in C++ and Python. [evidence](../../regressions/minimizer/minima-hopping) |

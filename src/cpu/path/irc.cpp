@@ -1,13 +1,13 @@
 /// @file src/cpu/path/irc.cpp
 #include "atomiverse/cpu/path/irc.h"
-#include "internal/muller_brown.h"
-#include <algorithm>
-#include <limits>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "internal/muller_brown.h"
 
 namespace ATV {
 namespace cpu {
@@ -86,6 +86,8 @@ void Irc::branch_(cpu::Frame f, double mx, double my, Branch& branch) const {
         const auto& point = branch.samples[s * n];
         const double fx = point[3], fy = point[4], fz = point[5];
         const double fn = std::hypot(fx, fy, fz);
+        if (!std::isfinite(fn))
+            throw std::invalid_argument("Irc: nonfinite force norm");
         branch.converged = fn < f_tol;
         if (branch.converged || s == max_steps)
             return;

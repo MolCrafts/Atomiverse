@@ -494,6 +494,39 @@ distribution functions, virial stress, Mulliken populations, and electron
 densities. Writing them out is a separate **Recorder** component (XYZ, cube,
 thermo). See [Chapter 13](../tutorial/ch13-observables.md).
 
+## Following an intrinsic reaction coordinate
+
+Start at the first Müller–Brown saddle and supply a direction in the xy
+plane. `Irc` normalizes the direction, displaces a copy of the saddle each
+way and follows the force downhill. The model uses one unit-mass particle.
+The Frame unit label is for exchange only. All model values are dimensionless.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import Irc
+
+saddle = molpy.Frame()
+saddle.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, value in zip("xyz", (-0.822, 0.624, 0.0)):
+    atoms.insert(key, np.array([value]))
+saddle["atoms"] = atoms
+
+irc = Irc(step=0.02, max_steps=300, f_tol=0.05, kick=0.15)
+irc.use_muller_brown()
+irc.run(saddle, mode_x=0.0, mode_y=1.0)
+print(irc.forward_final_energy, irc.backward_final_energy)
+print(irc.forward_converged, irc.backward_converged)
+end = irc.forward_image(irc.forward_updates)
+print(end["atoms"]["x"], end["atoms"]["fx"])
+```
+
+The forward branch enters well A and the backward branch enters well C.
+Both use all 300 updates. A fixed step can overshoot a minimum, so a low
+energy alone does not show force convergence. Reverse the mode to exchange
+the two paths. Use `forward_image(0)` to inspect the first kicked point.
+
 ## Following a fixed-image string
 
 Use `StringMethod` to relax a fixed number of Cartesian images between

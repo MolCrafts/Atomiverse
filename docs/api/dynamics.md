@@ -407,6 +407,27 @@ for the outcome. See the [quartic bond example](../user-guide/methods.md#finding
 
 ## Fixed-image strings
 
+`atomiverse.path.Irc(step=0.01, max_steps=500, f_tol=0.001, kick=0.05)`
+traces the [one-particle Müller–Brown path](../user-guide/methods.md#following-an-intrinsic-reaction-coordinate).
+Call `use_muller_brown()` before `run(saddle, mode_x=0.0, mode_y=1.0)`.
+The saddle must contain one finite xyz row. The supplied planar mode must
+be finite and nonzero. The method assumes unit mass and leaves the input
+unchanged. Python exposes only this dimensionless surface.
+
+Use finite positive lengths for `kick` and `step`, a finite positive force
+threshold `f_tol` and an integer `max_steps` from 1 through 2147483646.
+Each branch takes fixed Euler steps along the unit force until its norm
+is strictly below `f_tol` or the branch exhausts its update budget.
+
+Read `forward_energies` (a tuple), `forward_final_energy`, `forward_updates`
+and `forward_converged` after a successful run. Replace `forward_` with
+`backward_` for the opposite direction. Each history starts at the kick and
+contains one more sample than the update count. `forward_image(i)` and
+`backward_image(i)` return independent Frames with positions, forces and
+energy for zero-based indices. A failed rerun preserves both prior results.
+
+::: ATV::cpu::path::Irc
+
 `atomiverse.path.StringMethod(n_images=12, step=0.01, max_iter=200, f_tol=0.05)`
 requires at least three images including the two endpoints, positive finite
 `step` (length/force), a positive iteration budget and finite nonnegative

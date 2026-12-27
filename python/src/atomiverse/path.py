@@ -1,4 +1,4 @@
-"""Cartesian strings and elastic bands, plus replica exchange and path integrals with md."""
+"""Reaction paths, Cartesian strings, elastic bands and replica methods."""
 
 from ._binding import backend_type, has_domain, require_cpp, require_domain
 

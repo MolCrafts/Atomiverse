@@ -1,13 +1,13 @@
 /// @file src/cpu/path/string_method.cpp
 #include "atomiverse/cpu/path/string_method.h"
 
-#include "internal/muller_brown.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "internal/muller_brown.h"
 
 namespace ATV {
 namespace cpu {
