@@ -383,6 +383,11 @@ norm to eight FP64 epsilons times the original norm. Through order 215,
 the grid keeps the rotation table in shared memory and uses a CUB radix
 sort for eigenpairs. Larger two-index matrices use global scratch for
 rotations and rank the diagonal with column index as a tie breaker.
+For these matrices a pivot of magnitude at most τ/(2N), where τ is the
+Frobenius stopping threshold, selects the identity rotation. Two identity
+rotations leave their tile untouched. Skipped entries remain in the matrix
+and count toward the full convergence check. If all N(N−1) off-diagonal
+entries satisfy this bound, their combined norm is below τ/2.
 
 For fixed-geometry GFN1 evaluations in mixed and single precision,
 Evaluate supplies the original FP64 positions and restores them on exit.

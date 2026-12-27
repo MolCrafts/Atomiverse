@@ -51,6 +51,9 @@ TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange) {
         h[i * (n + 1) + 1] = 1;
     }
     h.back() = 1;
+    // A sub-threshold coupling between blocks must not mix degenerate
+    // eigenspaces while the order-one pivots are still being resolved.
+    h[2] = 1e-18;
     double* data;
     int* info;
     ATV_CUDA_CHECK(cudaMalloc(&data, (2 * n * n + n) * sizeof(double)));
@@ -75,6 +78,22 @@ TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange) {
                     : i == n / 2 ? 1.
                                  : 2 + delta,
                     1e-13);
+    ATV_CUDA_CHECK(cudaMemcpy(h.data(), vectors, n * n * sizeof(double),
+                              cudaMemcpyDeviceToHost));
+    for (int col = 0; col < n; ++col) {
+        double norm2 = 0;
+        int block = -1;
+        for (int row = 0; row < n; ++row) {
+            const double x = h[col * n + row];
+            if (x == 0)
+                continue;
+            if (block < 0)
+                block = row / 2;
+            EXPECT_EQ(row / 2, block);
+            norm2 += x * x;
+        }
+        EXPECT_NEAR(norm2, 1., 1e-14);
+    }
     ATV_CUDA_CHECK(cudaFree(info));
     ATV_CUDA_CHECK(cudaFree(data));
 }

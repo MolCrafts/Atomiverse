@@ -112,6 +112,10 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
     grid.sync();
     const double threshold2 =
         kRelativeTolerance * kRelativeTolerance * stats[1];
+    // Leave tiny pivots in A for the full norm check. Even if every
+    // off-diagonal entry were this small, their combined Frobenius norm
+    // would be less than half the stopping threshold.
+    const double pivot_floor = 0.5 * sqrt(threshold2) / n;
     bool done = false;
     for (int sweep = 0; sweep <= kMaxSweeps; ++sweep) {
         double off2 = 0;
@@ -148,7 +152,7 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
                 double t = 0, c = 1, s = 0;
                 if (i < n && j < n) {
                     const double b = A[i + j * leading];
-                    if (b != 0) {
+                    if (fabs(b) > pivot_floor) {
                         const double delta =
                             0.5 * (A[j + j * leading] - A[i + i * leading]);
                         t = b / (delta + copysign(hypot(delta, b), delta));
@@ -164,7 +168,7 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
 
             for (int task = tid; task < pairs * pairs; task += stride) {
                 const int r = task / pairs, q = task % pairs;
-                if (r > q)
+                if (r > q || (sine[r] == 0 && sine[q] == 0))
                     continue;
                 const int i = left[r], j = right[r];
                 const int k = left[q], l = right[q];
@@ -207,14 +211,14 @@ __global__ void large_jacobi_kernel(const double* H, double* A, double* C,
             // elements of the two eigenvector columns owned by this pair.
             for (int task = tid; task < n * pairs; task += stride) {
                 const int row = task % n, pair = task / n;
+                // An odd-order bye always has zero sine as well.
+                if (sine[pair] == 0)
+                    continue;
                 const int i = left[pair], j = right[pair];
-                const double x = i < n ? C[row + i * leading] : 0;
-                const double y = j < n ? C[row + j * leading] : 0;
-                if (i < n)
-                    C[row + i * leading] =
-                        fma(-sine[pair], y, cosine[pair] * x);
-                if (j < n)
-                    C[row + j * leading] = fma(sine[pair], x, cosine[pair] * y);
+                const double x = C[row + i * leading];
+                const double y = C[row + j * leading];
+                C[row + i * leading] = fma(-sine[pair], y, cosine[pair] * x);
+                C[row + j * leading] = fma(sine[pair], x, cosine[pair] * y);
             }
             grid.sync();
         }
