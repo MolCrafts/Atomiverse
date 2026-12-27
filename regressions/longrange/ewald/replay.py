@@ -82,7 +82,7 @@ def check(rows, cuda=False):
             )
             if device == "cuda":
                 report["max_relative_cpu"] = np.max(np.abs((actual - cpu) / cpu))
-            print(json.dumps(report))
+            print(json.dumps(report), flush=True)
             np.testing.assert_allclose(actual, ref, rtol=1e-8, atol=0)
             if device == "cuda":
                 np.testing.assert_allclose(actual, cpu, rtol=1e-9, atol=0)
