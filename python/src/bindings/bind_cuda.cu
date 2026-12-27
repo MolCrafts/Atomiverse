@@ -68,6 +68,7 @@
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#include "cuda_perturbation.cuh"
 #include "dfield.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
@@ -143,6 +144,7 @@ void require_local_cuda() {
 }
 struct CudaEvaluateHandle {
 #ifdef ATV_HAS_MD
+    double energy_a = 0;
     using EndpointWork = cuda::internal::HarmonicEndpointWork;
     std::vector<cpu::task::BondHarmonicParams> springs;
     python::SoftTerms soft_terms;
@@ -395,7 +397,12 @@ void bind_cuda_neighbor(nb::class_<Handle>& cls) {
         "set_neighbor",
         [](Handle& self, const cpu::task::NeighborListParams& p) {
             self.require_configurable();
-            self.driver.set_neighbor(cuda::NeighborList{p.cutoff, p.skin});
+            cuda::NeighborList list{p.cutoff, p.skin};
+            // Evaluate rebuilds once per pass. There is no later step to
+            // reuse a conditional skin graph before teardown.
+            if constexpr (std::is_same_v<Handle, CudaEvaluateHandle>)
+                list.set_rebuild_on_request(true);
+            self.driver.set_neighbor(std::move(list));
         },
         nb::arg("neighbor"));
 }
@@ -752,6 +759,17 @@ void bind_cuda(nb::module_& m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_cuda_classical(eval);
+    eval.def("_separate_endpoints",
+             [](CudaEvaluateHandle& self) {
+                 self.require_configurable();
+                 // Equal-order operations execute in registration order between A and B.
+                 auto slot = self.driver.on(ATV::evaluate::Phase::evaluate);
+                 slot.add(python::CudaEndpointEnergy{self.energy_a}, 0);
+                 slot.add(cuda::ZeroForces{}, 0);
+                 slot.add(cuda::ZeroEnergy{}, 0);
+                 slot.add(cuda::ZeroStress{}, 0);
+             })
+        .def_ro("_energy_a", &CudaEvaluateHandle::energy_a);
     // Evaluate has no bond/angle slot. The force phase is set_evaluator.
     eval.def(
         "set_evaluator",
