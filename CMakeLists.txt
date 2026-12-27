@@ -440,8 +440,10 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_langevin.cpp
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_move.cpp
         src/cpu/dynamics/fix_dfield.cpp
+        src/cpu/dynamics/fix_gravity.cpp
         src/cpu/dynamics/fix_oscillating_efield.cpp
         src/cpu/dynamics/fix_wall_lj1043.cpp
         src/cpu/dynamics/fix_wall_lj.cpp
@@ -1559,6 +1561,9 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_FEM)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)
+    endif()
+    if(ATV_BUILD_GPW)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_gpw.cpp)
     endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)

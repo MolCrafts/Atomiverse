@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "Grand-canonical vapor population"
+scope = "Public Python single-species GCMC with energy-shifted Lennard-Jones interactions at two activities, including exchange acceptance and translation-only controls."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic Mayer activity pins in regressions/mc/metropolis/REFERENCE.md and replay in regressions/mc/metropolis/gcmc_population.py. No live benchmark row."

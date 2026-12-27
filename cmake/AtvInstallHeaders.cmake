@@ -101,6 +101,7 @@ function(atv_install_headers target)
         "^cuda/(component/(component|context)\\.cuh|device/timer\\.h|driver/driver_node\\.h|frame/(frame|box|types)\\.cuh)$"
         "^cpu/montecarlo/transaction\\.h$"
         "^cpu/neighbor/pair_list\\.h$"
+        "^cpu/potentials/force_scratch\\.h$"
         "^cpu/potentials/lj_type_coeff\\.h$")
     if(ATV_BUILD_PW)
         list(APPEND shared "^cpu/xc/xc_functional\\.h$")

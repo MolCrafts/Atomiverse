@@ -1,11 +1,12 @@
-"""Cartesian elastic bands and, with the md module, replica exchange and path integral dynamics."""
+"""Cartesian strings and elastic bands, plus replica exchange and path integrals with md."""
 
 from ._binding import has_domain, require_cpp, require_domain
 
 require_domain(__name__, "path")
 
 NEB = require_cpp().NEB
-__all__ = ["NEB"]
+StringMethod = require_cpp().StringMethod
+__all__ = ["NEB", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd
