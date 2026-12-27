@@ -70,3 +70,23 @@ def test_run_requires_registered_force_field_types():
     with pytest.raises(RuntimeError, match="atom type 2"):
         model.run(frame, units="metal")
     assert "charge" not in frame["atoms"].keys()
+
+
+def test_run_refreshes_periodic_geometry_and_preserves_charge_on_failure():
+    frame = _pair()
+    frame.box = molpy.Box.cube(10.0)
+    model = av.QEq(2.0).set_type(1, 4, 12).set_type(2, 7, 14)
+    frame.meta["units_style"] = "lj"
+    for distance, expected in [(8, 3 / 25), (7, 3 / 26)]:
+        frame["atoms"].insert("x", np.array([1.0, 1.0 + distance]))
+        model.run(frame, units="lj")
+        np.testing.assert_allclose(
+            frame["atoms"]["charge"], [-expected, expected], rtol=1e-12
+        )
+        assert tuple(model.pcg_iterations) == (0, 0)
+
+    before = np.array(frame["atoms"]["charge"], copy=True)
+    frame["atoms"].insert("x", np.ones(2))
+    with pytest.raises(RuntimeError, match="coincident"):
+        model.run(frame, units="lj")
+    np.testing.assert_array_equal(frame["atoms"]["charge"], before)

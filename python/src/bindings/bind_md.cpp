@@ -769,6 +769,8 @@ void bind_md(nb::module_& m) {
             nb::arg("frame"), nb::arg("units") = nb::none(),
             "Solve a positive-definite hardness matrix in run units (default "
             "units_style()). Write only atoms.charge in Frame units.")
+        .def_prop_ro("pcg_iterations", &QEq::pcg_iterations,
+                     "PCG updates for -chi and -1 (both zero for Cholesky).")
         .def_prop_ro("charges", &QEq::charges,
                      "Charges in row order [run charge].")
         .def_prop_ro("net_charge", &QEq::net_charge,
