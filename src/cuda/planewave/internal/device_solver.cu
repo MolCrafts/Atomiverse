@@ -232,8 +232,8 @@ __device__ double fermi_fraction(double argument) {
 using BandReduction = cub::BlockReduce<double, kBlock>;
 
 __global__ void reset_filling(FermiState* state) {
-    state->mu = state->charge = state->magnetization = state->band =
-        state->entropy_energy = state->lower = state->upper = 0;
+    state->mu = state->charge = state->beta = state->magnetization =
+        state->band = state->entropy_energy = state->lower = state->upper = 0;
 }
 
 __global__ void spectrum_extent(const double* levels, int count,
@@ -323,8 +323,11 @@ __global__ void fill_spectrum(const double* levels, double* occupations,
     };
     add(&state->charge, f);
     add(&state->band, band);
-    if (channels == 2)
+    if (channels == 2) {
         add(&state->magnetization, i < bands ? f : -f);
+        // Subtracting magnetization from charge loses small minority tails.
+        add(&state->beta, i < bands ? 0. : f);
+    }
     if (alpha < 0)
         add(&state->entropy_energy, entropy);
 }
@@ -967,6 +970,8 @@ void DeviceBandSolver::release() noexcept {
     device_free(d_state_);
     device_free(d_levels_);
     device_free(d_fermi_);
+    if (h_spin_occ_)
+        cudaFreeHost(h_spin_occ_);
     if (h_fermi_)
         cudaFreeHost(h_fermi_);
     device_free(d_spectrum_);
@@ -1498,6 +1503,9 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
             d_ritz_cache_, 0, ritz_stride_ * sizeof(*d_ritz_cache_), stream_));
     }
     d_levels_ = device_alloc<double>(2 * channels * n_bands_);
+    const size_t spin_bytes = 2 * n_bands_ * sizeof(double);
+    if (channels == 2 && fixed_alpha < 0)
+        ATV_CUDA_CHECK(cudaMallocHost(&h_spin_occ_, spin_bytes));
     if (!destination) {
         d_fermi_ = device_alloc<FermiState>(1);
         ATV_CUDA_CHECK(cudaMallocHost(&h_fermi_, sizeof(FermiState)));
@@ -1615,6 +1623,9 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels,
     }
     ATV_CUDA_CHECK(cudaGraphInstantiate(&scf_graph_, run_, 0));
     ATV_CUDA_CHECK(cudaGraphLaunch(scf_graph_, stream_));
+    if (h_spin_occ_)
+        ATV_CUDA_CHECK(cudaMemcpyAsync(h_spin_occ_, occupations, spin_bytes,
+                                       cudaMemcpyDeviceToHost, stream_));
 #else
     throw std::runtime_error("Gamma SCF graph requires CUDA 12.4");
 #endif

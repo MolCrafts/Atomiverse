@@ -592,6 +592,27 @@ class TestPwResultFields:
         )
         return result
 
+    if hasattr(_cpp, "CudaPW"):
+        @pytest.mark.parametrize(("spin", "filling", "multiplicity"), [
+            (False, "fermi_dirac", 1), (True, "none", 3), (True, "fermi_dirac", 3),
+        ])
+        def test_cuda_spin_population(self, spin, filling, multiplicity):
+            method = _cpp.CudaPW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
+                                 k_mesh=1)
+            method.spin_polarized = spin
+            method.multiplicity = multiplicity
+            method.smearing = filling
+            method.degauss = 0.02
+            result = method.run(_si2_frame(_STRETCH))
+            assert result.n_elec_occ == pytest.approx(8, abs=1e-9)
+            if spin and filling != "none":
+                alpha, beta = np.asarray(result.scf_occupations).reshape(2, -1)
+                assert beta.sum() == pytest.approx(result.n_dn, abs=1e-12)
+                assert alpha.sum() - beta.sum() == pytest.approx(result.magnetization, abs=1e-12)
+            else:
+                assert result.scf_occupations == []
+                assert result.n_dn == pytest.approx(3 if spin else 4, abs=1e-12)
+
     def test_n_kpts_is_one_at_gamma(self, si2_result: "PWResult") -> None:
         """k_mesh = 1 is the Γ point only, so the Monkhorst-Pack set has a
         single member (pw_solver.h:65-66)."""
