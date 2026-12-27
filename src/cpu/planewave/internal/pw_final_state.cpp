@@ -170,8 +170,9 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
                                spin);
         xc.prepare(ws);
         veff.prepare(ws);
-        auto& orbitals =
-            spin ? prepare_band_workspace(ws, compact, mesh.gv_k) : ws;
+        auto& orbitals = (spin || !smear)
+                             ? prepare_band_workspace(ws, compact, mesh.gv_k)
+                             : ws;
         if (compact.fft)
             compact.wfc = std::move(ws.wfc);
         davidson.prepare(orbitals);

@@ -80,14 +80,17 @@ the input density that generated the potential. The stopping test measures
 satisfy the tolerance. Compare the two FP64 replays at 1e-9 relative per
 energy, force and stress component in addition to the QE limits above.
 
-The SCF band solve can use a smaller FFT for the local product Vψ.
+The SCF and final band solves can use a smaller FFT for the local product Vψ.
 For each axis the transform length exceeds twice both the largest absolute
 potential index and the largest within-sphere difference |G − G′| across
 all k points. The periodic convolution therefore cannot wrap a potential
 coefficient onto a different requested difference. This reduces each
-transform to O(M log M) for the compact volume M. Density accumulation,
-XC quadrature and the final independent residual check retain the requested
-mesh. The public replay requests energy and then both derivatives from the same
+transform to O(M log M) for the compact volume M. The final orbital density uses the same
+compact transform because its Fourier coefficients also involve only
+differences G − G′. The restricted SCF density, XC quadrature and independent
+residual check retain the requested mesh.
+
+The public replay requests energy and then both derivatives from the same
 method and frame. After each SCF the solver records its existing solve key
 in O(N) time and storage for N atoms. Matching geometry, species, cell
 and solver settings let derivative requests use the accepted workspace
