@@ -1,9 +1,78 @@
 # md/npt
 
-One case; every section below is run by `atv_regressions --case md/npt` and keeps its own oracle record.
+## Public diagonal MTK and chain replay
 
+External reference from single-rank LAMMPS 22 Jul 2025 Update 4
+(`version() == 20250722`). From the repository root, use the LAMMPS Python
+module for the pin and a build with MD, IO, Python and KSPACE for the replay.
+The bulk comparison needs both modules in the same environment.
 
-## npt_lj — MTK NoseHooverNH on a 64-atom LJ liquid
+```bash
+export OMP_NUM_THREADS=1
+python tools/lammps_oracle/pin_mtk.py > mtk.jsonl
+cmp mtk.jsonl regressions/md/npt/mtk.jsonl
+python benchmarks/compare/lammps-units/mtk.py
+python benchmarks/compare/lammps-units/mtk.py --bulk
+```
+
+The deck `tools/lammps_oracle/inputs/mtk/in.lj` fixes the four atoms,
+velocities and unshifted pair potential. Each record of [mtk.jsonl](mtk.jsonl)
+uses LJ units and extensive energies. The pin substitutes `iso` or separate
+`x` and `z` pressure controls (target 0.005, damping 0.1) and crosses
+`tchain` and `pchain` lengths 1 and 3. Each group records steps 0 through
+20 using `run 1 pre no post no` after setup. The pin requires an identical
+endpoint from a fresh `run 20`. Lines 84 and 168 give these (3,3) endpoints.
+
+| Axes | Step | pe | vol | econserve |
+|---|---:|---:|---:|---:|
+| iso | 20 | -3.625988808795326 | 174.45357171806077 | -1.8849358039661217 |
+| x,z | 20 | -3.2994572143895 | 187.04760046821553 | -2.3004139202410796 |
+
+LAMMPS `src/fix_nh.cpp` defines the split in `initial_integrate` and
+`final_integrate`, the chain sweeps in `nhc_temp_integrate` and
+`nhc_press_integrate`, and the diagonal updates in `nh_omega_dot`,
+`nh_v_press` and `remap`. The diagnostic `nh` follows `compute_vector`.
+It lists coordinates and rates for the atom chain, cell and pressure
+chain in that order, then potential and kinetic terms in the same order.
+Their respective widths are mt, 1 (iso) or 3 (xz), and mp. The xz vector
+ends with strain energy. The inactive y direction contributes the constant
+−P V₀/2 = −0.54 in `compute_scalar`. The replay checks that term separately
+and adds it to the Frame extended energy for comparison. Initially the
+chains and cell rates are zero, so the initial energy before that offset
+is pe + ke.
+
+The replay checks step numbers through the Mrec recorder, restores LAMMPS
+ID order from zero-based tags, subtracts the current box lower bounds and
+uses minimum images. The position limit is 1e-8 in LJ length units. The
+relative limit is 1e-8 per component for velocity, force, box lengths,
+volume, temperature (2K/9), pressure ((stress + stress_kinetic)/V in
+xx, yy, zz, xy, xz, yz order), pe, ke, total and extended energy.
+The same bounds apply to fresh one-step and uninterrupted runs.
+Across 168 samples the largest relative force error was 5.43e-12 and
+the largest relative total energy error was 1.50e-14. Against the (3,3)
+reference, changing only mt or only mp at step 20 produced force errors
+above 2e-3 for both axis settings.
+
+The independent 100-step metal replay uses the 64-ion
+`benchmarks/compare/lammps-units/data/metal/in.npt.lmp` settings with
+α = 0.59233 Å⁻¹, a 24³ mesh and order 5. The historical charged decks
+retain the scales of `lammps_units.cpp::expect_trajectory` (state below
+5e-6, energy below 1e-6, pressure and relative volume change below 1e-5).
+Run `compare_lammps_units --gtest_filter='*NptMatchesLammpsFixNpt*'`
+for lj, real and metal. These charged systems use different real-space
+erfc approximations. The strict LJ comparison above uses no charges.
+
+Bulk mode starts with 24 × 24 × 24 FCC cells at density 0.9. LAMMPS
+removes 6,144 atoms at random (seed 94173), leaving 49,152 atoms at
+density 0.8. After 500 NVT steps, both engines start each of five
+alternating trials from the same equilibrated positions and velocities.
+Both use 10 warmup and 100 timed NPT steps, a cutoff of 2.5 and skin of
+0.3 with displacement checks. Final pe, ke, pressure and volume must agree
+within 1e-8 relative.
+
+## npt_lj — MTK NoseHooverNH on a 216-atom LJ liquid
+
+The remaining runner commands are historical.
 
 **One case, multi-device:** `reg_npt_lj_mtk --device=cpu|cuda|both`.
 Named `npt_lj_mtk` so the binary does not collide with `mc/npt_lj`.

@@ -67,11 +67,11 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| GFN0 | ✓ | ✓ | Isolated closed-shell H/C/N/O with integer occupations. FP64 Evaluate publishes energy and EEQ charges with or without analytic forces. FD Hessian evidence covers CPU only |
+| GFN0 | ✓ | ✓ | Isolated closed-shell H/C/N/O with integer occupations. FP64 Evaluate publishes energy and EEQ charges with or without analytic forces. FD Hessian evidence covers CPU only · CPU Python Evaluate replays five xTB 6.8.0 cases. [evidence](../../regressions/semiempirical/gfn0-xtb) |
 | GFN1 | ✓ | ○ | H/C/N/O; analytic G; FD Hessian; integer occ; existing xtb cases pass |
 | GFN2 | ◐ | ○ | H/C/N/O energy, analytic G and FD Hessian implemented; existing xtb cases pass, but tight external full-force-vector acceptance remains open |
 | GFN2 AES (quadrupole) + self-consistent D4 | ◐ | ○ | AES and D4 are present in SCC/Fock and gradient paths; current component/FD checks do not close the full external gradient evidence gap |
-| IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA; CHNO only |
+| IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA; CHNO only · Polar energies and signed forces through Python vs xtb 6.8.0 [evidence](../../regressions/semiempirical/ipea-xtb) |
 | Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ○ | ○ | `--gbsa` is not ALPB. Extra-Z tables too |
 | GFN-FF | ○ | ○ | Classical FF scope-out |
 

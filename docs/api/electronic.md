@@ -9,6 +9,32 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::scf::RHF
 
+::: ATV::cpu::scf::MP2
+
+::: ATV::cpu::scf::MP2Result
+
+::: ATV::cpu::RESPCharges
+
+::: ATV::cpu::scf::DirectRPA
+
+::: ATV::cpu::scf::DirectRPAResult
+
+::: ATV::cpu::scf::FCI
+
+::: ATV::cpu::scf::FCIResult
+
+::: ATV::cpu::scf::G0W0
+
+::: ATV::cpu::scf::G0W0Result
+
+After `rhf.run(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
+stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
+shows the Python equivalent.
+
+::: ATV::cpu::scf::Stability
+
+::: ATV::cpu::scf::StabilityResult
+
 ::: ATV::cpu::scf::SelectedCI
 
 ::: ATV::cpu::scf::SelectedCIResult
@@ -27,7 +53,24 @@ Spin-conserving UHF response uses `TDA<UHF> td{mf}` after `mf.run(frame)`.
 Call `td.run(n_states)` for energies and length-gauge properties, then
 `td.amplitudes()` for the jointly normalized alpha and beta blocks.
 
+::: ATV::cpu::scf::ExcitationChannel
+
+::: ATV::cpu::scf::ExcitedStatesResult
+
 ::: ATV::cpu::scf::TDA
+
+For [open-shell LSDA](../user-guide/python.md#spin-conserving-uks-excitations),
+Python `atomiverse.scf.UKSTDA(mf)` retains the UKS reference.
+After convergence, `run(n_states)` returns an owned `ExcitedStatesResult`.
+Its array properties return independent NumPy copies of the energies in eV
+(`energy_ev`), dimensionless `oscillator_strength`, and length-gauge dipoles
+(`transition_dipole_au`, shape `(n_states, 3)`, in e·Bohr).
+The `channel` value `ExcitationChannel.singlet` is a placeholder for UKS.
+Both `tda` and `alda` are true. Dipole signs depend on the eigenvector phase.
+
+::: ATV::cpu::scf::TDDFT
+
+::: ATV::cpu::scf::KRHF
 
 ::: ATV::cpu::scf::KUHF
 
@@ -38,8 +81,23 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 ::: ATV::cpu::scf::RKS::grid_xc_energy
 
 ::: ATV::cpu::scf::D3Zero
+::: ATV::cpu::scf::XDM
+::: ATV::cuda::scf::XDM
+
+::: ATV::cpu::scf::D3BJ
+
+::: ATV::cpu::scf::TkatchenkoScheffler
+
+::: ATV::cuda::scf::TkatchenkoScheffler
 
 ::: ATV::cpu::scf::UKS
+
+Python `UHF.spin_square()` and `UKS.spin_square()` read the converged
+determinant after `run(frame)` or `forces(frame)`. The return value is a
+single dimensionless ⟨S²⟩. On both classes, `spin_contamination()` returns
+⟨S²⟩ − S(S + 1) for S = |Nα − Nβ|/2. Both calls raise `RuntimeError`
+when the result is unavailable.
+See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestricted-calculation).
 
 ::: ATV::cpu::scf::SlaterDeterminant
 
@@ -61,6 +119,10 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::pw::PW
 
+::: ATV::cpu::pw::BerryPolarization
+
+::: ATV::cpu::pw::BerryPolarizationResult
+
 ::: ATV::pw::Dispersion
 
 ::: ATV::pw::D3
@@ -78,6 +140,8 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 ::: ATV::dispersion::d2_element
 
 ::: ATV::cpu::gpw::GpwDft
+
+::: ATV::cpu::semiempirical::GasteigerCharges
 
 ::: ATV::cpu::gpw::PlusU
 
@@ -99,8 +163,12 @@ Call `td.run(n_states)` for energies and length-gauge properties, then
 
 ::: ATV::cpu::semiempirical::DFTB2
 
+::: ATV::cpu::semiempirical::GFN0
+
 ::: ATV::cuda::semiempirical::GFN0
 
 ::: ATV::cpu::semiempirical::GFN1
+
+::: ATV::cpu::semiempirical::IPEA
 
 ::: ATV::electronic::XcFunctional

@@ -62,6 +62,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 
@@ -185,7 +186,7 @@ ForceArray pw_forces(PW& solver, nb::object frame_obj) {
     return to_force_array(std::span<const double>(flat.data(), flat.size()));
 }
 
-/// @brief Run one plane-wave SCF and return the analytic cell stress.
+/// @brief Run one plane-wave SCF and return the cell stress.
 ///
 /// Stress is the derivative of the energy with respect to a *strain* of the
 /// cell. Writes extensive virial and energy back while preserving geometry. Mechanical (CP2K) sign convention,
@@ -199,8 +200,7 @@ ForceArray pw_forces(PW& solver, nb::object frame_obj) {
 ///         cell.
 /// @throws std::invalid_argument (Python `ValueError`) from `PW::stress`:
 ///         odd valence-electron count on the restricted fixed-occupation
-///         path, `spin_polarized` with metallic smearing (no analytic stress
-///         path), incompatible multiplicity parity, empty frame.
+///         path, incompatible multiplicity parity, empty frame.
 VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
     auto fref = borrow_molpy_frame(frame_obj);
     ATV::cpu::Frame work = periodic_frame(*fref);
@@ -225,6 +225,54 @@ VectorArray pw_cell_stress(PW& solver, nb::object frame_obj) {
 void bind_pw(nb::module_& m) {
 
 #ifdef ATV_HAS_PW
+    using ATV::cpu::pw::BerryPolarization;
+    using ATV::cpu::pw::BerryPolarizationResult;
+    nb::class_<BerryPolarizationResult>(
+        m, "BerryPolarizationResult",
+        "Owned Berry phases and polarization in the direct lattice basis.")
+        .def_ro("phase_el", &BerryPolarizationResult::phase_el,
+                "Electronic phase [rad], averaged over spins.")
+        .def_ro("p_el_frac", &BerryPolarizationResult::p_el_frac,
+                "Spin-summed electronic contribution [e].")
+        .def_ro("p_ion_frac", &BerryPolarizationResult::p_ion_frac,
+                "Unreduced ionic sum in all directions [e].")
+        .def_ro("p_frac", &BerryPolarizationResult::p_frac,
+                "Centered total [e], period 2 for restricted even valences, 1 "
+                "otherwise.")
+        .def_ro("dipole_e_ang", &BerryPolarizationResult::dipole_e_ang,
+                "Cartesian dipole from selected directions [e Angstrom].")
+        .def_ro("computed", &BerryPolarizationResult::computed,
+                "Directions included in the total.")
+        .def_ro("scf_converged", &BerryPolarizationResult::scf_converged,
+                "Whether the density converged.")
+        .def_ro("energy_ry", &BerryPolarizationResult::energy_ry,
+                "SCF energy [Ry].");
+    nb::class_<BerryPolarization>(m, "BerryPolarization",
+                                  "Formal polarization for fixed-occupation "
+                                  "insulators. Requires a resolved gap across "
+                                  "the sampled strings and spins.")
+        .def(nb::init<>())
+        .def_rw("k_perp", &BerryPolarization::k_perp,
+                "Transverse mesh size per axis (>= 1).")
+        .def_rw("k_string", &BerryPolarization::k_string,
+                "Points per string excluding the repeated endpoint (>= 2).")
+        .def_rw("directions", &BerryPolarization::directions,
+                "Three lattice-axis flags. Omitted phases and totals are zero.")
+        .def(
+            "compute",
+            [](const BerryPolarization& berry, const PW& method,
+               nb::object frame) {
+                auto ref = borrow_molpy_frame(frame);
+                const auto work = periodic_frame(*ref);
+                nb::gil_scoped_release release;
+                return berry.compute(method, work);
+            },
+            nb::arg("method"), nb::arg("frame"),
+            "Run SCF and frozen-potential strings without writing to the "
+            "periodic Frame. Restricted calculations require an even number "
+            "of valence electrons. Increase ecut_ry if the basis cannot fit "
+            "the SCF bands or an extra empty band on the strings.");
+
     nb::class_<PWResult>(m, "PWResult",
                          "Result of a plane-wave DFT calculation.")
         .def_prop_ro(
@@ -315,7 +363,8 @@ void bind_pw(nb::module_& m) {
             nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
             "Construct with one immutable NC potential per element, cutoff "
-            "[Ry] and k mesh.")
+            "[Ry] and k mesh. For Slater exchange, select xc='PZ81' "
+            "for Perdew-Zunger correlation or xc='LSDA' for VWN5.")
         .def_prop_ro(
             "potentials", [](const PW& pw) { return pw.potentials; },
             "The immutable NC potentials shared by this method.")
@@ -382,9 +431,11 @@ void bind_pw(nb::module_& m) {
                 "ATV::electronic::Smearing width [Ry] (Quantum ESPRESSO "
                 "`degauss`), default "
                 "0.02. Must be > 0 whenever smearing is not 'none'.")
-        .def_rw("mp_order", &PW::mp_order,
-                "Methfessel-Paxton expansion order N (default 1), read only "
-                "by the 'methfessel_paxton' smearing.")
+        .def_rw(
+            "mp_order", &PW::mp_order,
+            "Methfessel-Paxton expansion order N (default 1), read only "
+            "by the 'methfessel_paxton' smearing. Collinear LSDA at order 1 "
+            "clips the polarization and retains signed density weights.")
         .def_rw("extra_bands", &PW::extra_bands,
                 "Empty bands beyond ceil(N_e/2) to solve for when smearing "
                 "is on (default 4, per spin channel when collinear). "
@@ -446,20 +497,19 @@ void bind_pw(nb::module_& m) {
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")
         .def("stress", &pw_cell_stress, nb::arg("frame"),
-             "Run one SCF and return the analytic Nielsen-Martin cell stress "
+             "Run one SCF and return the compression-positive cell stress "
              "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
              "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
              "compressed cell gives a positive diagonal. Reports on the cell "
              "without moving atoms: energy [eV] and the extensive virial "
              "[eV] overwrite frame metadata; last_result holds that SCF.\n\n"
-             "Cost is one SCF plus twelve non-self-consistent strained "
-             "diagonalizations (the Nielsen-Martin form of the cell "
-             "derivative), not twelve full SCFs.\n\n"
+             "Collinear LSDA with first-order Methfessel-Paxton smearing "
+             "uses the analytic tensor with signed occupations. Other "
+             "settings may require strained diagonalizations.\n\n"
              "Raises RuntimeError on a frame with no box (or one of zero "
              "volume), and ValueError on an odd valence-electron count "
-             "without spin_polarized or smearing, on spin_polarized combined "
-             "with a smearing (no analytic stress path yet), and on a frame "
-             "with no atoms.")
+             "without spin_polarized or smearing, on incompatible spin "
+             "multiplicity or on a frame with no atoms.")
         .def_prop_ro(
             "last_result",
             [](const PW& solver) { return solver.last_result(); },

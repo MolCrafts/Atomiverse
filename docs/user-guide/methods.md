@@ -258,6 +258,9 @@ applies to lengths in run units and to angular increments in radians.
 Frame bonds, angles and signed proper torsions define the coordinates.
 Add evaluators for the physical energy terms you need. Use a fixed cell
 on one device with stable local atom rows and nonsingular geometry.
+For the CUDA example, use a device that supports cooperative launches
+when a fragment has more than 32 Cartesian components or internal
+coordinates. The solver distributes that fragment across resident blocks.
 Set the integer column `atoms.fixed` to 1 for anchors and 0 elsewhere.
 Anchors retain their reactions and contribute to the virial. Only mobile
 atoms enter the Cartesian convergence test.
@@ -321,9 +324,9 @@ See [Chapter 12](../tutorial/ch12-geometry-optimization.md).
 
 ## Monte Carlo
 
-NVT Metropolis sampling. The MC driver reuses the MD force pipeline for trial
-energies, so a system you can run with MD you can also sample with MC — you only
-add a **Mover**.
+For NVT Metropolis sampling, choose a mover to propose trial configurations
+and an evaluator to score them. The trial budget counts both accepted and
+rejected moves.
 
 ```cpp
 #include "atomiverse/cpu/montecarlo/mc.h"
@@ -340,6 +343,52 @@ mc.build();
 mc.run(frame, 100000);                    // 100k trial moves
 double e = mc.current_energy();            // (eV); mc.acceptance_ratio() in [0,1]
 ```
+
+### Single-device translations
+
+This CUDA C++ example starts two atoms in a periodic box in reduced LJ
+units. Compile it as a `.cu` file with C++20 and link against `atomiverse`
+with CUDA and MC enabled. The neighbor cutoff must cover the pair cutoff
+before adding the skin.
+
+```cpp
+#include <cstdio>
+#include "atomiverse/cuda/montecarlo/mc.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(12.0);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1.0;
+        frame.span(kAtom_type)[i] = 0;
+        frame.span(kAtom_x)[i] = 1.25 - i;
+        frame.span(kAtom_y)[i] = 4.0 + 0.5 * i;
+        frame.span(kAtom_z)[i] = 4.0 + 0.25 * i;
+    }
+
+    ATV::cuda::mc::MC chain(0.5, 17);
+    chain.set_units("lj");
+    chain.set_mover(ATV::cuda::mc::TranslateMove{0.1});
+    chain.set_neighbor(ATV::cuda::NeighborList{3.0, 0.3});
+    chain.set_evaluator(ATV::cuda::PairLJCut{1.0, 1.0, 3.0});
+    chain.build();
+    chain.run(frame, 1000);
+    std::printf("acceptance=%g energy=%g\n", chain.acceptance_ratio(),
+                chain.current_energy());
+}
+```
+
+Use one translation mover and one shifted LJ evaluator on a local Frame
+without ghost atoms. Each attempt displaces one atom by up to 0.1 along
+each axis. A rejection restores the previous coordinates, periodic image,
+energy, forces and virial. Calling `run` again continues the Philox stream
+and accumulates the acceptance counts. Equal seeds give different native
+CPU and CUDA streams. See the [sampling roadmap](../roadmap/sampling.md)
+for coverage.
 
 ## Semiempirical and tight binding
 
@@ -432,3 +481,48 @@ Derived quantities are **Observer** components that any driver can carry: radial
 distribution functions, virial stress, Mulliken populations, and electron
 densities. Writing them out is a separate **Recorder** component (XYZ, cube,
 thermo). See [Chapter 13](../tutorial/ch13-observables.md).
+
+## Finding a barrier with climbing-image NEB
+
+This quartic bond has minima at lengths of 1 and 3 Å. Stretch it about its center
+using six images. The initial interpolation misses the saddle at 2 Å.
+Build with `ATV_BUILD_PATH` and `ATV_BUILD_CLASS2` for this example.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import BondClass2, BondClass2Coeff
+from atomiverse.path import NEB
+
+
+def endpoint(r):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(20.0)
+    atoms = molpy.Block()
+    atoms.insert("tag", np.array([41, 7], dtype=np.int32))
+    atoms.insert("x", np.array([-r / 2, r / 2]))
+    atoms.insert("y", np.zeros(2))
+    atoms.insert("z", np.zeros(2))
+    atoms.insert("mass", np.ones(2))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+        bonds.insert(key, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    return frame
+
+
+band = NEB(endpoint(3), n_images=6, spring_k=2.0, ftol=1e-8)
+band.set_evaluator(BondClass2([BondClass2Coeff(1, 2.0, -2.0, 0.0, 1.0)]))
+band.run(endpoint(1), max_iter=250)
+if not band.converged:
+    raise RuntimeError("The band needs more iterations")
+saddle = band.images[band.climbing_image]
+print(saddle.meta["energy"] - band.images[0].meta["energy"])  # 1 eV
+```
+
+The endpoints stay fixed. Each image contains the physical energy and
+**projected** forces at the last evaluated positions. Inspect `converged`
+even when `run` returns the full budget. With `climbing=False` the band
+can converge with the saddle between images, underestimating the barrier.

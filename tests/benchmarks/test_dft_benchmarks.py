@@ -19,10 +19,12 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "PBEsol",
         "RevPBE",
         "RPBE",
+        "PW86PBE",
         "PBE0",
         "BLYP",
         "B3LYP",
         "CAMB3LYP",
+        "WB97M",
     }
     for item in rows:
         reference = next(p for p in item.participants if p.id == item.reference)
@@ -48,6 +50,19 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
             )
 
 
+@pytest.mark.parametrize("spec,charge", [(RKS, 0), (UKS, 1)])
+def test_wb97m_excludes_nonlocal_correlation_and_dispersion(spec, charge):
+    rows = [item for item in spec.rows if item.model["xc"] == "WB97M"]
+    assert {item.task for item in rows} == {"energy", "forces"}
+    for item in rows:
+        model = item.model
+        assert model["basis"] == "def2-TZVPPD" and not model["cartesian"]
+        assert model["pyscf_xc"] == "wb97m-v"
+        assert model["nlc"] == 0 and model["disp"] is None
+        assert model["alignment"] == 1 and not model["sort_grids"]
+        assert all(s.charge == s.spin == charge for s in item.systems)
+
+
 def test_gaussian_cuda_ks_cannot_fall_back_before_importing_native_runtime(monkeypatch):
     item = next(item for item in RKS.rows if item.id == "rks.pbe.sto3g.energy")
     cuda = next(p for p in item.participants if p.backend == "cuda")
@@ -63,6 +78,7 @@ def test_gaussian_cuda_ks_cannot_fall_back_before_importing_native_runtime(monke
 
 def test_functionals_distinguish_vwn5_and_vwn_rpa_without_double_hybrid_aliases():
     assert PYSCF_XC["LSDA"] == "LDA_X,LDA_C_VWN"
+    assert PYSCF_XC["PW86PBE"] == "GGA_X_PW86,GGA_C_PBE"
     assert "LDA_C_VWN_RPA" in PYSCF_XC["B3LYP"]
     assert "0.25*HF" in PYSCF_XC["PBE0"]
     with pytest.raises(ValueError, match="unsupported"):
