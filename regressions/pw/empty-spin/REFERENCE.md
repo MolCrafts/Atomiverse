@@ -61,7 +61,7 @@ mesh. Each calculation starts fully polarized and fills four bands per
 spin with a common chemical potential. The QE XML gives negative minority
 populations for all twelve H cases. H₂ has both positive and negative
 minority occupations and a positive weighted sum (+.0034024034023246445).
-The three .002 Ry mesh decks are separate failed classification controls.
+The three .002 Ry mesh decks are signed tail controls.
 
 For GTH with an empty spin seed, use the Gaussian density of QE 7.6
 `upflib/gth.f90` (`gth_grid_for_rho`, `atmlength`, ABINIT group).
@@ -153,20 +153,34 @@ them against a third combined request. LSDA requires the analytic tensor
 witness. GGA uses numerical stress and extracts the final bands separately
 from the converged density. The final residual limit is 1e−10 Ha per band.
 The `fd` invocation runs independent full SCFs for both signs of each of
-six strains at each step. The `stress` invocation isolates one public call.
+six strains at each step. PBE-family MP1 starts each sample from the central
+spin density mapped by Miller index and scaled by the cell volume ratio.
+This keeps the .025 Ry H and .04 Ry H₂ controls on the same magnetic
+branch with fresh orbitals and mixing history for every strain. The `stress` invocation isolates one public call.
 The checker compares the minority population sign, exact emptiness and
 presence of each occupation sign against the pin. The separate Python
 client checks public observables only. A passing public energy cannot
 certify the sign of an exponentially small occupation.
 
-## Excluded trials
+## Extreme MP1 tails
 
 Collapsed H₂ solutions do not qualify. At .002 Ry on the mesh, QE 7.6
 gives minority populations of −6.33629430860281e−85 for PBE H,
 −6.7404011627099e−85 for PBEsol H and −8.80836972966704e−85 for PBE H₂.
-The native occupations vanish. These are classification failures even
-when the energy, forces and stress agree. No change to the shared smearing
-tail convention is included.
+Use `replay.py` for the direct SCF population, electron count, entropy energy
+and unweighted occupations. The printed QE entropy contribution rounds to
+zero here. The absolute entropy-energy limit is 2e−5 Ry (the free-energy
+limit in Ry). Check every minority occupation sign alongside the absolute
+occupation gate. The independent final-band witness remains `check.py`.
+
+For x = (ε − μ)/σ, QE 7.6 `wgauss(-x,1)` and `-w1gauss(-x,1)` reduce to
+f = G − xg/2 and s = (1/4 − x²/2)g, with g = exp(−min(200,x²))/√π.
+G is erfc(x)/2 strictly below √200 and zero otherwise. One linear pass
+computes both terms after the shared chemical-potential search, weighting
+each spin orbital once for N and −σΣws. The count must agree within 1e−10.
+Only collinear PW MP1 uses this convention. The shared mathematical law
+keeps its exact empty tail. See the [routine pins](../../../tools/qe_oracle/inputs/pw-smearing/README.md)
+for comparisons at identical x, independent of SCF and μ differences.
 
 ## Fourier support of the spin orbitals
 

@@ -23,6 +23,7 @@
 ::: ATV::cpu::pw::Dos
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
+::: ATV::cpu::pw::PWResult
 ::: ATV::cpu::NuclearSiteEngine
 ::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
