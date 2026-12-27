@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -16,7 +17,11 @@ namespace ATV {
 namespace cpu {
 
 BondHarmonic::BondHarmonic(std::vector<double> K, std::vector<double> r0)
-    : K_(std::move(K)), r0_(std::move(r0)) {}
+    : K_(std::move(K)), r0_(std::move(r0)) {
+    if (K_.size() != r0_.size())
+        throw std::invalid_argument(
+            "BondHarmonic: K and r0 must have the same length");
+}
 
 void BondHarmonic::build(const BuildContext& ctx) {
     int n_threads = 1;
@@ -48,12 +53,19 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     // Tuple cache: tag→local hash resolution happens only when row
     // indices may have moved (migration / halo full rebuild), not every
     // step. Layout: {i, j, type} per bond.
-    if (cache_.stale(ctx)) {
+    int invalid_type = 0;
+    const bool rebuild = cache_.stale(ctx);
+    if (rebuild) {
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
         for (int i = 0; i < nlocal; ++i) {
             const int nb = num_bond[i];
             for (int m = 0; m < nb; ++m) {
+                const int type = bond_type(i, m);
+                if (type < 0 || static_cast<std::size_t>(type) >= K_.size()) {
+                    invalid_type = 1;
+                    continue;
+                }
                 const int j = rv.resolve(bond_atom(i, m));
                 if (j < 0) {
                     ++cache_.dropped_at_build;
@@ -61,13 +73,27 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
                 }
                 cache_.flat.push_back(i);
                 cache_.flat.push_back(j);
-                cache_.flat.push_back(bond_type(i, m));
+                cache_.flat.push_back(type);
             }
         }
+    }
+#ifdef ATV_HAS_MPI
+    // A peer may be rebuilding even when our own cache is current.
+    if (multi_rank_dd(ctx.runtime))
+        MPI_Allreduce(MPI_IN_PLACE, &invalid_type, 1, MPI_INT, MPI_MAX,
+                      ctx.runtime.md.dd->cart_comm);
+#endif
+    if (invalid_type) {
+        cache_.clear();
+        throw std::invalid_argument(
+            "BondHarmonic: supply K and r0 for every raw bond type "
+            "(0 <= type < K.size())");
+    }
+    cache_.require_complete(ctx, "BondHarmonic");
+    if (rebuild) {
         cache_.mark_built(ctx);
         drops_.dropped += cache_.dropped_at_build;
     }
-    cache_.require_complete(ctx, "BondHarmonic");
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 3;
     if (n_tuples == 0)
         return;

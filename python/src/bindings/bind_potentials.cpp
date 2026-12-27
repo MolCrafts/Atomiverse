@@ -1093,7 +1093,9 @@ void bind_potentials(nb::module_& m) {
         m, "BondHarmonic",
         "Harmonic bond potential V = K(r - r0)^2. For r0 = 0 the force on "
         "i is -2K times the minimum-image displacement xi - xj. At coincidence "
-        "CPU evaluation gives zero force and virial and retains K*r0^2.")
+        "CPU evaluation gives zero force and virial and retains K*r0^2. "
+        "CPU Evaluate.set_evaluator requires equal lengths for K and r0. "
+        "run requires 0 <= type_id < len(K) for every bond.")
         .def(
             "__init__",
             [](cpu::task::BondHarmonicParams* p, std::vector<double> K,
