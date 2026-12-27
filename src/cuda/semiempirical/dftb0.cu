@@ -427,11 +427,43 @@ __global__ void check_solution(int n, int occ, const double* eps,
 
 using ATV::semiempirical::internal::Dftb0Density;
 
+// A warp of residual outputs shares one list across all occupied states.
+// Compact only columns with a nonzero H or S entry in these rows.
+constexpr int row_tile = 32;
+__global__ void active_columns(int n, const double* h, const double* s,
+                               int* lists) {
+    using Scan = cub::BlockScan<int, threads>;
+    __shared__ Scan::TempStorage temp;
+    int first = blockIdx.x * row_tile;
+    int* list = lists + blockIdx.x * (n + 1);
+    int count = 0;
+    for (int base = 0; base < n; base += threads) {
+        int col = base + threadIdx.x;
+        int active = 0;
+        if (col < n)
+            for (int i = first; i < min(first + row_tile, n); ++i)
+                if (h[i + n * col] != 0 || s[i + n * col] != 0) {
+                    active = 1;
+                    break;
+                }
+        int offset, total;
+        Scan(temp).ExclusiveSum(active, offset, total);
+        if (active)
+            list[1 + count + offset] = col;
+        count += total;
+        __syncthreads();
+    }
+    if (!threadIdx.x)
+        list[0] = count;
+}
+
 __global__ void residual(Dftb0Density d, const double* h, const double* s,
-                         double* sc, double* low, double* r) {
-    int id = blockIdx.x * blockDim.x + threadIdx.x;
-    if (id < d.n * d.occ)
-        d.residual(id, h, s, sc, low, r);
+                         double* sc, double* low, double* r, const int* lists) {
+    int row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row < d.n) {
+        const int* list = lists + (row / row_tile) * (d.n + 1);
+        d.residual(row + blockIdx.y * d.n, h, s, sc, low, r, list + 1, list[0]);
+    }
 }
 
 __global__ void correction(Dftb0Density d, const double* sc, const double* low,
@@ -526,7 +558,7 @@ struct DFTB0::Workspace {
     thrust::device_vector<Table> tables;
     thrust::device_vector<double> data, storage, work;
     thrust::device_vector<double*> factor;
-    thrust::device_vector<int> status;
+    thrust::device_vector<int> status, columns;
     thrust::device_vector<Bond> bonds, force;
     int jacobi_blocks = 0;
     thrust::device_vector<unsigned char> scratch, blas_work, needed;
@@ -593,6 +625,7 @@ struct DFTB0::Workspace {
         tables = index;
         data = packed;
         status.resize(4);
+        columns.resize(((n + row_tile - 1) / row_tile) * (n + 1));
         force.resize(count);
         bonds.resize(count * count);
         const size_t nn = size_t(n) * n;
@@ -729,8 +762,12 @@ void DFTB0::launch(const LaunchContext& ctx) {
         Dftb0Density density{n, d.occ, c, d.eps};
         double* r = d.c;
         int blocks = (n * d.occ + 127) / 128;
-        residual<<<blocks, 128, 0, stream>>>(density, d.h, d.s, d.l, d.scaled,
-                                             r);
+        auto columns = d.columns.data().get();
+        active_columns<<<(n + row_tile - 1) / row_tile, threads, 0, stream>>>(
+            n, d.h, d.s, columns);
+        dim3 grid((n + threads - 1) / threads, d.occ);
+        residual<<<grid, threads, 0, stream>>>(density, d.h, d.s, d.l, d.scaled,
+                                               r, columns);
         correction<<<blocks, 128, 0, stream>>>(density, d.l, d.scaled, r, d.p,
                                                d.w);
         product(CUBLAS_OP_N, CUBLAS_OP_N, d.occ, n, &one, c, d.p, d.l);

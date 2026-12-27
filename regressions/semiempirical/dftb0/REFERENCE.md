@@ -510,6 +510,12 @@ residual. Two dense products form CX and CY. The final compensated
 contractions omit second-order terms. Cost remains cubic with quadratic
 storage. Energy-only calls still use the ordinary occupied product.
 
+On CUDA, a block scan compacts the active columns of H⁰ and S for each
+strip of 32 rows. A column is omitted only if both matrices vanish throughout
+the strip. All occupied states reuse its list, so the quadratic scan reduces
+the compensated residual work to O(n × occupied states × mean list length)
+without approximating small matrix entries.
+
 The CPU projects the residual with DGEMM and reflects one compensated
 triangle of T because S is symmetric. For forces, both backends contract
 only diagonal entries and upper density blocks within the Slater–Koster
