@@ -1297,7 +1297,7 @@ opt.set_optimizer(av.CG())                          # or FIRE(dt0=1.0, dt_max=20
 opt.add_criterion(av.ForceConverged(ftol=0.01, rms_ftol=0.005))
 ```
 
-For **fixed-step Fletcher–Reeves**, choose a local CPU run. Each call to
+For **fixed-step Fletcher–Reeves**, run locally without the MPI launcher. Each call to
 `run` starts along the force. Later directions add the previous direction
 weighted by the ratio of successive squared force norms. An uphill or
 flat direction restarts along the force. The update uses `alpha0` directly
@@ -1306,7 +1306,10 @@ it if the energy rises. Omitting the keyword keeps Polak–Ribière⁺ with a
 strong Wolfe line search and a default trial step of 0.01.
 
 This harmonic dimer starts 2 Å beyond equilibrium. Each atom moves 0.25 Å
-toward the other on the first step.
+toward the other on the first step. To run the same example on a GPU,
+change the driver to `av.Minimize(device="cuda", units="metal")`. Keep the
+same harmonic bond coefficients and pass `fixed_fletcher_reeves=True`.
+CUDA rejects the default CG line search.
 
 ```python
 import molpy
