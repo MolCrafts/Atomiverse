@@ -2,6 +2,7 @@
 /// @brief Simplified string method (E–Ren–Vanden-Eijnden) (CPU).
 #pragma once
 
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -74,6 +75,7 @@ class StringMethod {
     ForceFn force_;
     bool double_well_ = false;
     std::vector<cpu::Frame> images_;
+    std::vector<std::array<const StorageReal*, 3>> positions_;
     std::vector<std::vector<StorageReal>> evolved_;
     std::vector<double> arc_;
     std::vector<std::vector<double>> projections_;

@@ -179,11 +179,13 @@ void StringMethod::evaluate_() {
         force_(image);
         if (!std::isfinite(image.meta.get(kEnergy)))
             throw std::invalid_argument("StringMethod requires finite energy");
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+            const auto values = image.span(key);
             for (int a = 0; a < image.nlocal(); ++a)
-                if (!std::isfinite(image.span(key)[a]))
+                if (!std::isfinite(values[a]))
                     throw std::invalid_argument(
                         "StringMethod requires finite forces fx, fy, fz");
+        }
     }
 }
 
@@ -192,21 +194,24 @@ void StringMethod::evolve_once_() {
     double max_fperp = 0;
     evaluate_();
 
+    // Frame::block binds resolution state even on a const lookup. Resolve
+    // shared neighbor columns once before workers read the same image.
+    const int n = images_.front().nlocal();
+    for (int i = 0; i < N; ++i) {
+        const auto& image = images_[i];
+        positions_[i] = {image.span(kAtom_x).data(), image.span(kAtom_y).data(),
+                         image.span(kAtom_z).data()};
+    }
     bool invalid = false;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) reduction(max : max_fperp)           \
-    reduction(|| : invalid) if (images_.size() * images_[0].nlocal() >= 16384)
+    reduction(|| : invalid) if (images_.size() * n >= 16384)
 #endif
     for (int i = 1; i < N - 1; ++i) {
         // Tangent from finite difference of neighbors.
-        const int n = images_[0].nlocal();
         auto& tau = projections_[i - 1];
-        auto next_x = images_[i + 1].span(kAtom_x);
-        auto next_y = images_[i + 1].span(kAtom_y);
-        auto next_z = images_[i + 1].span(kAtom_z);
-        auto prev_x = images_[i - 1].span(kAtom_x);
-        auto prev_y = images_[i - 1].span(kAtom_y);
-        auto prev_z = images_[i - 1].span(kAtom_z);
+        const auto [next_x, next_y, next_z] = positions_[i + 1];
+        const auto [prev_x, prev_y, prev_z] = positions_[i - 1];
         double tnorm = 0;
         for (int a = 0; a < n; ++a) {
             const double tx = next_x[a] - prev_x[a];
@@ -227,9 +232,7 @@ void StringMethod::evolve_once_() {
         auto force_fx = im.span(kAtom_fx);
         auto force_fy = im.span(kAtom_fy);
         auto force_fz = im.span(kAtom_fz);
-        auto pos_x = im.span(kAtom_x);
-        auto pos_y = im.span(kAtom_y);
-        auto pos_z = im.span(kAtom_z);
+        const auto [pos_x, pos_y, pos_z] = positions_[i];
         double fdot = 0;
         for (int a = 0; a < n; ++a) {
             fdot += force_fx[a] * tau[static_cast<size_t>(3 * a)]
@@ -292,6 +295,7 @@ int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
                     static_cast<double>(i) / (n_images - 1));
     // Redistribution needs only the evolved coordinates, never a second
     // copy of the topology and all other Frame columns.
+    positions_.resize(n_images);
     evolved_.resize(n_images);
     for (auto& xyz : evolved_)
         xyz.resize(3 * n);
