@@ -307,7 +307,7 @@ atomic numbers for the standard masses. No forces are evaluated.
 Thermochemistry fields are unused zero placeholders.
 
 Run the same seven cases through Python with
-`python -m benchmarks run --method normal-modes --tier acceptance --threads 1 --out results`.
+`python -m benchmarks run --method normal-modes --tier acceptance --threads 1 --no-snapshot --out results`.
 Each case supplies the exact blocks to `Hessian.run_from_cartesian`. The
 molecular row checks frequencies and projector errors. The atom row
 requires a (3, 0) mode matrix, no frequencies and no imaginary modes.
