@@ -81,7 +81,7 @@ bands.set_diamond_path(4)
 path = bands.compute(pw, frame)
 dos = Dos()
 dos.k_mesh = 4
-dos.sigma_ry = 0.05
+dos.sigma_ry = 0.05  # Gaussian width in Ry, finite and positive
 mesh = dos.compute(pw, frame)
 assert path.scf_converged and mesh.scf_converged
 print(path.eigenvalues_ry[0], path.eigenvalues_beta_ry[0])

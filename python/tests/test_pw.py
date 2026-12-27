@@ -730,6 +730,15 @@ class TestPwBomd:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestSpectra:
+    @pytest.mark.parametrize("width", [np.inf, -np.inf, np.nan, 0.0, -0.05])
+    def test_compute_rejects_invalid_dos_width(self, width):
+        from atomiverse.pw import Dos
+
+        dos = Dos()
+        dos.sigma_ry = width
+        with pytest.raises(ValueError, match="sigma_ry"):
+            dos.compute(_si2_method(), _si2_frame(_STRETCH))
+
     def test_compute_rejects_odd_electron_count_with_restricted_fixed_occupations(self):
         from atomiverse.pw import Bands, Dos
 

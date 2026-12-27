@@ -175,7 +175,7 @@ class Dos {
     int k_mesh = 4;
     /// @brief Bands per k-point (must cover valence + some conduction).
     int n_bands = 8;
-    /// @brief Gaussian broadening width [Ry].
+    /// @brief Finite, positive Gaussian broadening width [Ry].
     double sigma_ry = 0.05;
     /// @brief Number of energy bins for \(D(E)\).
     int n_bins = 200;

@@ -537,8 +537,9 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
         throw std::invalid_argument("Dos::compute: n_bands must be >= 2");
     if (k_mesh < 1)
         throw std::invalid_argument("Dos::compute: k_mesh must be >= 1");
-    if (!(sigma_ry > 0.0))
-        throw std::invalid_argument("Dos::compute: sigma_ry must be > 0");
+    if (!std::isfinite(sigma_ry) || sigma_ry <= 0.0)
+        throw std::invalid_argument(
+            "Dos::compute: sigma_ry must be finite and positive");
     if (n_bins < 2)
         throw std::invalid_argument("Dos::compute: n_bins must be >= 2");
 

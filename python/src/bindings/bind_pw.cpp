@@ -537,7 +537,8 @@ void bind_pw(nb::module_& m) {
         .def(nb::init<>())
         .def_rw("k_mesh", &Dos::k_mesh)
         .def_rw("n_bands", &Dos::n_bands)
-        .def_rw("sigma_ry", &Dos::sigma_ry)
+        .def_rw("sigma_ry", &Dos::sigma_ry,
+                "Finite, positive Gaussian width [Ry].")
         .def_rw("n_bins", &Dos::n_bins)
         .def_rw("e_min_ry", &Dos::e_min_ry)
         .def_rw("e_max_ry", &Dos::e_max_ry)
