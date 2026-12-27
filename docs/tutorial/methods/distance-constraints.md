@@ -56,6 +56,13 @@ together. Separate RATTLE observers must constrain disjoint sets of atoms.
 A nonfinite position or velocity residual fails the projection, even if
 every other constraint is within tolerance.
 
+For an open chain, register the bond type once as in the example below.
+The edges may appear in any order and either orientation. For four or more
+edges the direct chain solver projects all velocities together, then checks
+every bond against `tolerance`. Allow at least two iterations for a correction
+and its check. Position corrections still use iterative sweeps and may need
+a larger budget. A closing edge or a branch prevents the chain solve.
+
 This example starts an unequal-mass dimer with a slightly stretched bond
 and a radial velocity. With a complete frame on one CPU rank or one GPU, the first
 `run(frame, 0)` repairs the positions before the neighbor list and physical

@@ -109,7 +109,7 @@ equations. For positions, branched stars retain sequential corrections.
 A correction at the center changes the residual of every other arm.
 Matching the order of these impulses matters because even a difference
 within the position tolerance can change the next force and NPT virial.
-The position matrix can be nonsymmetric. Nearly singular blocks and other
+The position matrix can be nonsymmetric. Nearly singular blocks and remaining non-path
 sizes use scalar sweeps. Both stages remeasure the residual on the updated
 Frame before accepting the result. Each sweep takes linear work in the
 number of edges, with at most 500 sweeps.
@@ -122,3 +122,47 @@ with the same row equations and stopping threshold. Each sweep takes
 linear work in the number of constraints and a grid barrier per color.
 This applies to initial repairs, reaction stress, drift and velocity kicks.
 The molecular cases above retain the fused small-cluster solve.
+
+## Open-chain velocity projection
+
+Run `python regressions/dynamics/rattle/curved_chain.py` from the repository
+root. LAMMPS 22 July 2025 limits the clusters discovered by FixShake and
+solved by FixRattle. The 600-edge case therefore uses an analytic reference.
+
+For the oriented minimum-image bond vector r, let J have endpoint blocks
++r and −r. Minimizing half the squared mass norm of the velocity change
+subject to Jv′ = 0 gives
+
+    (J M⁻¹ Jᵀ) λ = −Jv
+    v′ = v + M⁻¹ Jᵀ λ
+
+In path order the diagonal is (1/mᵢ + 1/mⱼ)|r|². Only consecutive
+rows share an atom, contributing their dot product times its inverse mass
+and the product of the two endpoint signs. The matrix is positive definite
+for positive masses and nonzero edges because removing each leaf proves
+row independence. LDLᵀ elimination and substitution take linear work and
+storage. Each impulse conserves momentum. The solver rechecks the updated
+velocities and can reuse the factors within the iteration budget.
+The path permutation leaves the position and virial order intact.
+
+Use the LJ settings in `replay.trajectory` with 601 type-2 atoms in a cube
+of side 180, consecutive unit bonds, a = 2πi/607, R = 0.4/sin(π/607),
+p = i mod 2 and i starting at zero. Add (R cos a, R sin a, 0.6p) to
+(90,90,90), increase the first x by 0.005 and set velocities to
+(0.02 cos a, 0.01 sin a, 0.03p). With dt 0.001 and 500 iterations the
+scalar velocity sweep passed setup but failed after the first final kick.
+Skipping satisfied rows moved a residual back one edge per sweep. At
+sweep 500 the in-sweep maximum was 1.1456294815354792e-12 and a frozen
+scan gave 1.1456304111010155e-12 on zero-based row 97.
+
+| Public call | Max length error | Max absolute r·Δv / target² | Max momentum change |
+|---|---:|---:|---:|
+| run(frame, 0) | 2.88e-13 | 9.46e-18 | 7.11e-15 |
+| run(frame, 4) | 4.52e-13 | 3.88e-18 | 7.11e-15 |
+
+For a separate setup on the unperturbed arc, add M⁻¹Jᵀλ with
+λᵢ = 0.01 cos aᵢ to the translation (0.02, −0.01, 0.03). The translation
+is tangent and the perturbation mass-orthogonal to every tangent vector,
+so the exact projection is the translation. The maximum component error
+was 6.94e-18. All three checks require finite states and absolute errors
+at most 1e-12.

@@ -364,6 +364,8 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
         cluster_of_tag_.emplace(t, cluster_id.at(find(v)));
     cluster_seen_.assign(static_cast<std::size_t>(n_clusters), 0);
     index_paths_();
+    if (!path_rows_.empty())
+        local_path_start_.resize(constraints_.size());
     rows_cache_.clear();
     // Independent projections cannot preserve a shared atom's other bonds.
     if (algorithm_ == Algorithm::Rattle) {
@@ -488,8 +490,6 @@ void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {
     std::sort(clusters.begin(), clusters.end());
 
     local_offset_.assign(1, 0);
-    if (!path_rows_.empty())
-        local_path_start_.resize(constraints_.size());
     local_i_.clear();
     local_j_.clear();
     local_d2_.clear();
