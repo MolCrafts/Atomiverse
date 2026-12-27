@@ -241,7 +241,8 @@ def test_check_separates_weighted_count_from_the_vbm_window():
         "ATV_OCCUPIED": [[8], [8]],
         "ATV_EDGES": [[0, 0.5]],
         "ATV_DOS": [[-15, 0, 0.5, 13.75]],
-        "ATV_BIN": [[e, 1] for e in grid],
+        # A linear ramp of area 13.75 ending halfway through a panel at VBM.
+        "ATV_BIN": [[e, 2 * 13.75 * (e + 0.6) / 0.6**2] for e in grid],
         "ATV_MESH": [[1, *k, *row] for (_, *k), row in zip(mesh, values, strict=True)],
     }
     report = check("si-changed", records, pin)
@@ -255,6 +256,7 @@ def test_check_separates_weighted_count_from_the_vbm_window():
     for label, i, j, value, failure in [
         ("ATV_OCCUPIED", 1, 0, 7, "weighted_electrons"),
         ("ATV_EDGES", 0, 0, 0.001, "vbm"),
+        ("ATV_BIN", 200, 1, 1, "sampled_integral"),
         ("ATV_BIN", 5, 0, grid[5] + 0.0001, "grid"),
         ("ATV_DOS", 0, 3, report["analytic"] + report["bound"] * 1.01, "finite_window"),
     ]:

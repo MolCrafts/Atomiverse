@@ -232,13 +232,12 @@ def panel_bound(levels, weights, grid, cutoff):
 
 def gaussian_window(levels, weights, grid, cutoff):
     """Integrate the spin-degenerate Si spectrum and bound linear interpolation."""
-    sigma = SIGMA
     integral = gaussian_integral(levels, weights, grid[0], cutoff)
     # The interpolation error kernel is bounded by h²/8 even on the
     # clipped interval. Bound curvature only up to its right grid point.
     h = np.diff(grid).max()
     right = grid[min(np.searchsorted(grid, cutoff), len(grid) - 1)]
-    z = (right - np.asarray(levels)) / sigma
+    z = (right - np.asarray(levels)) / SIGMA
     slope = -z * np.exp(-0.5 * z**2)
     peak = math.exp(-0.5)
     # Total variation of -z exp(-z²/2) from -infinity, turning at ±1.
@@ -246,7 +245,7 @@ def gaussian_window(levels, weights, grid, cutoff):
         z < -1, slope, np.where(z < 1, 2 * peak - slope, 4 * peak + slope)
     )
     curvature = (
-        2 * np.dot(weights, variation.sum(axis=1)) / (math.sqrt(2 * math.pi) * sigma**2)
+        2 * np.dot(weights, variation.sum(axis=1)) / (math.sqrt(2 * math.pi) * SIGMA**2)
     )
     return integral, h**2 * curvature / 8
 
@@ -389,6 +388,13 @@ def check(case, records, pin):
             )["pass"]
             upper = records["ATV_EDGES"][0][0]
             checks["vbm"] = abs(upper - values[:, 7].max()) <= 1e-12
+            # Integrate the emitted curve independently of the native clients.
+            clipped = np.minimum(grid, upper)
+            density = np.interp(clipped, grid, bins[:, 1])
+            sampled = np.dot(np.diff(clipped), (density[:-1] + density[1:]) / 2)
+            checks["sampled_integral"] = math.isclose(
+                sampled, details[0], rel_tol=len(grid) * np.finfo(float).eps
+            )
             exact, variation = gaussian_window(values, weights, grid, upper)
             bound = min(variation, panel_bound(values, weights, grid, upper))
             residual = details[0] - exact

@@ -658,6 +658,11 @@ point, the omitted 36 sorted levels contribute at most
 as `cp2k_tail_bound`. These analytic diagnostics leave the independent
 energy and level checks unchanged.
 
+The `sampled_integral` check integrates the emitted densities by trapezoids,
+interpolating the density at the VBM to clip the final panel. Require
+agreement with the reported integral within \(400\epsilon_{64}\) relative
+to allow for FP64 summation over the grid.
+
 For each grid panel starting at \(a\) with width \(h\), clip
 \(q=\min(h,\max(0,V-a))\). Integrating the interpolation error
 \(Mx(h-x)/2\) gives \(M(hq^2/4-q^3/6)\). Bound \(M\) by the sum
