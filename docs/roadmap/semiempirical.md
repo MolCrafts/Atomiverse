@@ -50,7 +50,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald |
 | DFTB3 | ✓ | ○ | Neutral closed-shell CHNO molecules with 3ob-3-1. DFTB+ 26.1 pins cover energy, gross charges and signed nuclear forces. Periodic MioSketch remains an undamped mixed set. No spin, stress, k mesh or dispersion. [evidence](../../regressions/semiempirical/dftb3) |
 | DFTB3 γ^h (DampXH) | ✓ | ○ | Molecular 3ob exponent 4 on X–H and H–H, including both directed Hubbard derivatives and their force contributions. [evidence](../../regressions/semiempirical/dftb3) |
-| DFTB3 Ewald γ | ○ | ○ | Periodic γ cut at the SK sphere; DFTB2 γ is Ewald |
+| DFTB3 Ewald γ | ✓ | ○ | Neutral closed-shell 3ob-3-1 at Γ with DampXH and periodic SK images. DFTB+ 26.1 pins cover energy, gross charges and signed forces. [evidence](../../regressions/semiempirical/dftb3) |
 | Collinear spin-DFTB2 | ✓ | ○ | MioSketch HOAO (`ShellResolvedSpin = No`); ThreeOb open shell throws |
 | Shell-resolved collinear spin | ✓ | ○ | Molecular mio DFTB2 with full W matrices, atomic spin and analytic forces against DFTB+ 26.1 (O₂ and NO) [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB+U | ✓ | ○ | Equal-filling energy; analytic F and per-shell \(U_\ell\) still ○ |
@@ -63,7 +63,8 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress [evidence](../../regressions/semiempirical/dftb2) Also displaced 512-carbon diamond on a folded 2×2×2 mesh. |
 | DFTB2 analytic gradient / stress | ✓ | ○ | Supported molecular/periodic variants; +U derivatives remain unavailable; external multi-k and periodic-stress evidence is limited as above |
 | TD-DFTB | ✓ | ○ | Closed-shell Γ mio excitation energies via DFTB2.td_casida. DFTB+ 26.1 H₄ and H₂O singlets and triplets within 1e-4 eV. Gradients, 3ob and open shells remain open. [evidence](../../regressions/semiempirical/td-dftb) |
-| LC-DFTB / Fermi filling / GBSA | ○ | ○ | |
+| LC-DFTB / Fermi filling / GBSA | ○ | ○ | LC-DFTB and GBSA remain open. Restricted molecular Fermi filling has a separate row. |
+| DFTB2 molecular Fermi filling | ✓ | ○ | Restricted Γ clusters, mio and 3ob. DFTB+ 26.1 occupations, charges, entropy, internal and Mermin energies and analytic forces. [evidence](../../regressions/semiempirical/dftb2) |
 
 ## 3. Extended tight binding (xTB)
 

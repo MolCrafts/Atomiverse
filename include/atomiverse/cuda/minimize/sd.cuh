@@ -35,6 +35,7 @@
 
 #include "atomiverse/cuda/component/optimizer.cuh"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -60,7 +61,9 @@ class SteepestDescent : public cuda::Optimizer {
   public:
     /// @brief Construct a steepest-descent step.
     /// @param alpha Acceleration multiplier in squared run time units.
-    explicit SteepestDescent(double alpha) : alpha_(alpha) {}
+    /// @param max_step Optional per-atom displacement bound in run length units.
+    explicit SteepestDescent(double alpha,
+                             std::optional<double> max_step = std::nullopt);
 
     /// @brief Component name.
     /// @return "steepest_descent".
@@ -103,7 +106,8 @@ class SteepestDescent : public cuda::Optimizer {
     }
 
   private:
-    double alpha_;    ///< Step size (pseudo-timestep) [fs].
+    double alpha_;
+    double limit_;    ///< Zero disables the displacement bound.
     BigInt step_ = 0; ///< Optimizer step counter.
 
     ConvCheck conv_; ///< Metric reduction (publishes; never decides).

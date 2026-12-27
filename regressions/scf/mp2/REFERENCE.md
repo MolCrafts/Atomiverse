@@ -543,9 +543,10 @@ the leading AO indices in panels of occupied orbitals. Both paths take
 and no amplitude tensor. Empty excitation spaces contribute zero.
 
 Let \(q\) bound each omitted Cartesian integral. If \(N_\mathrm{cart}^2 q\)
-exceeds 1e-12 Ha, a private copy of the packed UHF cache fills only newly
-admitted quartets at Schwarz cutoff \(10^{-13}/N_\mathrm{cart}^2\).
-This leaves the converged reference unchanged. With the resulting bound
+exceeds 1e-12 Ha, a private copy of the packed UHF or ROHF cache fills only newly
+admitted quartets at Schwarz cutoff \(10^{-16}/N_\mathrm{cart}^2\).
+The tighter cutoff leaves room for amplification by diffuse virtual
+orbitals. The converged reference stays unchanged. With the resulting bound
 \(q'\), the denominator-weighted perturbation for spin pair \(st\) is at most
 
 \[
@@ -672,6 +673,34 @@ a spin-contaminated UHF one. Product gate: `e_corr` (and consistency of
 Oracle protocol: `docs/tutorial/appendix-pyscf-oracle.md` (offline pin only;
 **never** import/invoke PySCF from CMake, ctest, or Atomiverse C++).
 Pin helper: `tools/pyscf_oracle/pin_scf.py romp2`.
+
+### Python open-shell replay with PySCF 2.15.1
+
+```bash
+OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 python tools/pyscf_oracle/pin_scf.py romp2 --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --conv-tol 1e-12
+```
+
+The converged ROHF reference gave −147.63216699068235 Ha.
+`pyscf.scf.addons.convert_to_uhf` splits the occupations without another
+SCF solve. In `pyscf/mp/mp2.py`, `MP2Base.kernel` can select iterative
+amplitudes for this noncanonical reference. Set `exclude_t1=True` on
+`mp.UMP2(mf)` to retain the 2.14.0 diagonal-denominator doubles sum.
+The energy-only call uses `kernel(with_t2=False)`.
+
+| PySCF 2.15.1 (Ha) | Same spin | Opposite spin | Correlation | Total |
+|---|---:|---:|---:|---:|
+| Diagonal denominators | −0.04701174217640009 | −0.049706974215507814 | −0.0967187163919079 | −147.72888570707426 |
+| Default iterative diagnostic | — | — | −0.09788382387595722 | −147.7300508145583 |
+
+Use the [Python example](../../../docs/tutorial/methods/scf-mp2.md#compare-ump2-and-romp2-on-triplet-oxygen)
+to compare `scf.MP2(mf).run(frame)` against the diagonal row and the
+[tight UHF pins](#tight-uhf-orbital-gradients). Check the reference first
+within 1e-8 Ha and each channel, correlation and total within 1e-6 Ha.
+For UHF also require 1e-9 relative on nonzero tight pins and 1e-12 Ha
+on zero. Check channel addition, total addition and the converted Frame
+total within 1e-12 Ha. The live comparison in
+`benchmarks/scf/bench_open_shell_mp2.py` also covers the ethyl doublet
+(9α, 8β) in spherical def2-TZVP using `benchmarks/systems/dft.json`.
 
 ### Geometry and settings
 

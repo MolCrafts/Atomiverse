@@ -102,6 +102,11 @@ class GammaLattice {
                  const double* z, const cpu::Box& box, bool periodic,
                  double real_cutoff, double accuracy);
 
+    /// Periodic point charges in atomic units, with no onsite or screening.
+    GammaLattice(int atoms, double cutoff_bohr, double accuracy);
+    void refresh_points(const double* x, const double* y, const double* z,
+                        const Box& box);
+
     /// @brief Atom count.
     int size() const noexcept { return n_; }
 
@@ -164,6 +169,7 @@ class GammaLattice {
     double short_cutoff() const noexcept { return short_cutoff_; }
 
   private:
+    std::vector<double> cs, sn, csw, snw;
     int n_ = 0;
     bool periodic_ = false;
     double alpha_ = 0.0;

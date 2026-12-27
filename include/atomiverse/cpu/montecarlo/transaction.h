@@ -76,6 +76,11 @@ class Transaction {
     ///        fills it each `propose` phase).
     Transaction() = default;
 
+    /// @brief Reserve rollback storage during mover setup without taking a snapshot.
+    /// @param source Frame providing the atom column layout.
+    /// @param rows Maximum number of touched rows per proposal.
+    void reserve_rows(const cpu::Frame& source, int rows);
+
     /// @brief Start recording a proposal: clears the previous patch, stamps
     ///        the verb, and captures the pre-trial `nlocal` so rollback can
     ///        restore the population count for any verb.

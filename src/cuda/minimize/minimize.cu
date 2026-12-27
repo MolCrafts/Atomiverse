@@ -121,8 +121,10 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
     if (max_iter < 0)
         throw std::invalid_argument(
             "Minimize iteration budget must be nonnegative");
+    bool descent = false;
     internal::CellRun* cell = nullptr;
     for_each_pending_mut([&](Component& c) {
+        descent |= dynamic_cast<SteepestDescent*>(&c) != nullptr;
         if (auto* iso = dynamic_cast<IsotropicCellRelax*>(&c))
             cell = &iso->run_;
         if (auto* aniso = dynamic_cast<AnisotropicCellRelax*>(&c))
@@ -138,6 +140,17 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
         cell->stop_on_nan = false;
     }
     const auto mobile = cpu::minimizer::internal::mobile_count(frame, false);
+    if (descent) {
+        const auto mass = frame.span(kAtom_mass);
+        const int* fixed =
+            mobile ? frame.span(ATV::minimizer::kAtomFixed).data() : nullptr;
+        for (int i = 0; i < frame.nlocal(); ++i) {
+            if ((!fixed || !fixed[i])
+                && (!std::isfinite(mass[i]) || mass[i] <= 0))
+                throw std::invalid_argument(
+                    "Set finite positive atoms.mass for every mobile atom");
+        }
+    }
     // Keep the immutable mask alive through graph destruction, including
     // partial teardown on failure. No mask storage for unselected runs.
     std::unique_ptr<int, decltype(&cudaFree)> mask(nullptr, cudaFree);
@@ -294,7 +307,10 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter) {
             DispatchGuard guard{*this};
             BigInt s = 0;
             while (s < max_iter) {
-                const auto count = batch.next_chunk(max_iter - s);
+                // Ramp from one iteration to a full trace block. Early
+                // convergence then leaves few predicated trials in flight.
+                const auto count =
+                    batch.next_chunk(std::min(s + 1, max_iter - s));
                 if (!count)
                     break;
                 const auto end = s + count;

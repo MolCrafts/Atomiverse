@@ -2,6 +2,7 @@
 /// @brief molpy.Frame <-> canonical CPU block Frame.
 
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
@@ -93,12 +94,12 @@ Columns validate_exchange_schema(const molrs::FrameRef& src,
     // molecule (`formal_charge`, `h_count`, `is_aromatic`, and a bond's
     // `bond_type` / `bond_number` class): graph annotations, not physics.
     auto atoms = validate_columns(
-        src, "atoms", {"x",       "y",           "z",         "vx",
-                       "vy",      "vz",          "fx",        "fy",
-                       "fz",      "mass",        "charge",    "atomic_number",
-                       "type_id", "type",        "element",   "formal_charge",
-                       "h_count", "is_aromatic", "tag",       "ix",
-                       "iy",      "iz",          "group_mask"},
+        src, "atoms", {"x",       "y",           "z",          "vx",
+                       "vy",      "vz",          "fx",         "fy",
+                       "fz",      "mass",        "charge",     "atomic_number",
+                       "type_id", "type",        "element",    "formal_charge",
+                       "h_count", "is_aromatic", "tag",        "ix",
+                       "iy",      "iz",          "group_mask", "pw_species"},
         fixed, qm_mask, intermediate);
     validate_columns(
         src, "bonds",
@@ -119,8 +120,7 @@ bool has_column(const Columns& columns, std::string_view key) {
     return false;
 }
 
-/// @brief Read one optional per-atom identity column (`atomic_number` /
-///        `type_id`, molpy UInt) into its `int` Frame column.
+/// @brief Read an optional molpy UInt identity column into its int Frame column.
 /// @param max Largest value the column may hold (118 for Z).
 /// @return False when the source does not carry the column.
 bool copy_identity(const molrs::FrameRef& src, const Columns& columns,
@@ -378,6 +378,14 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.span(kAtom_type), n))
         frame.block("atoms").erase(kAtom_type.key);
 
+    if (has_column(columns, "pw_species")) {
+        frame.block("atoms").insert(kAtomPwSpecies.key,
+                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core,
+                                               0, kColNone, kDynamicFieldId});
+        copy_identity(src, columns, "pw_species",
+                      std::numeric_limits<int>::max(),
+                      frame.span(kAtomPwSpecies), n);
+    }
     if (has_column(columns, "group_mask")) {
         frame.block("atoms").insert(kAtomGroupMask.key,
                                     ColumnSpec{ColDType::Int, 1, ColGroup::Core,

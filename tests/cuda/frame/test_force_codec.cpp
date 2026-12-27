@@ -81,6 +81,16 @@ TEST(ForceCodec, SumFixedPreservesCancellationInEveryOrder) {
     } while (std::next_permutation(values.begin(), values.end()));
 }
 
+TEST(ForceCodec, SumFixedResolvesAdjacentOpposingForces) {
+    // Adjacent binary64 spring forces cancel down to a single ulp.
+    const double a = 0.75, b = std::nextafter(a, 1.);
+    ForceWords left{}, right{}, sum{};
+    ASSERT_TRUE(encode_force(a, left));
+    ASSERT_TRUE(encode_force(-b, right));
+    ASSERT_TRUE(force_codec::sum_fixed(left, right, sum));
+    EXPECT_NEAR(decode_force<double>(sum), a - b, 1e-9 * (b - a));
+}
+
 TEST(ForceCodec, SumFixedAccumulatesLargeOpposingForces) {
     for (int sign : {-1, 1}) {
         ForceWords large{}, opposing{};

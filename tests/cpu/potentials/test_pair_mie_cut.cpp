@@ -28,6 +28,28 @@ TEST(PairMieCut, ConstructorRejectsInvalidCoefficients) {
                  std::invalid_argument);
 }
 
+TEST(PairMieCut, CoefficientsPreserveOverrideShiftAndShellWeights) {
+    constexpr std::array weights{0.25, 0.5, 0.75};
+    const PairMieCut pair({{{0, 0}, {1, 1, 13.5, 5.25}},
+                           {{1, 1}, {2, 1, 10, 6}},
+                           {{1, 0}, {1, 1, 12, 6, 2}}},
+                          3, "geometric", true, weights);
+    const auto& table = pair.coefficients();
+    ASSERT_EQ(table.width, 2u);
+    ASSERT_EQ(table.entries.size(), 4u);
+    EXPECT_EQ(table.weights, weights);
+    EXPECT_EQ(table.max_cutoff, pair.pair_cutoff());
+    EXPECT_FALSE(table.lj);
+    for (int index : {1, 2}) {
+        const auto& cross = table.entries[index];
+        EXPECT_EQ(cross.rc2, 4);
+        // At sigma the unshifted 12-6 energy vanishes and r F = 24.
+        const auto value = cross.radial(1, table.weights[0]);
+        EXPECT_NEAR(value.energy, 1.0 / 64 - 1.0 / 4096, 1e-15);
+        EXPECT_NEAR(value.fpair, 6, 1e-14);
+    }
+}
+
 TEST(PairMieCut, DeclareGhostsRequiresTypeOnlyForTable) {
     PairMieCut scalar(1, 1, 12, 6, 3);
     PairMieCut typed({{{0, 0}, {1, 1, 12, 6}}}, 3);

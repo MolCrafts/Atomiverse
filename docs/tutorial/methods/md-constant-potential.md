@@ -17,7 +17,7 @@ A prescribed charge is the group total and takes precedence over neutrality.
 Pass only applied-potential groups to `ChargingWork`.
 
 Build fixes membership by `kAtom_tag`. Rows may reorder while the same sites
-remain owned. By default the solver reuses the original geometry. Set
+remain owned. With the one-argument constructor the solver reuses the original geometry. Set
 `rebuild_matrix_every_step = true` before building for moving walls or a
 changing cell. This refreshes the numerical factors without changing groups.
 
@@ -94,12 +94,70 @@ so \(\sum_i Q_i = 0\). The dense path uses a Cholesky / SPD inverse
 (`src/cpu/dynamics/const_pot_bo.cpp`); residual and group totals are
 diagnostics on the component.
 
-**Lattice treatment.** \(A\) and \(b\) use **real-space 2D \(xy\) Gaussian
+**One-argument constructor.** \(A\) and \(b\) use **real-space 2D \(xy\) Gaussian
 lattice images** with half-range `xy_image_range` (0 = primary cell /
-min-image). There is no reciprocal-space electrode matrix
-(`ewald/electrode`) and no 2D Ewald electrode kernel: the truncated image sum
+min-image). The truncated image sum
 converges to the 2D-periodic elastance only as \(O(1/R)\), so each section
 states the image range it runs and how far that sits from the oracle.
+
+## Open-z Ewald cell
+
+Use `ConstPotBO(eta, alpha, cutoff, accuracy)` for an orthorhombic
+cell periodic in x and y. The solver reconstructs physical z from the
+wrapped position and image counter. Changing the empty height has no
+effect if the physical coordinates stay fixed.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, ConstPotBO
+from atomiverse.md.integrator import VelocityVerlet
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.from_lengths_tilts([6, 7, 18], [0, 0, 0])
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2, 3], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2, 3], dtype=np.uint32))
+atoms.insert("mass", np.array([197., 197., 23.]))
+atoms.insert("charge", np.array([0., 0., 0.3]))
+atoms.insert("x", np.array([1., 1., 2.]))
+atoms.insert("y", np.array([2., 2., 3.]))
+atoms.insert("z", np.array([2., 6., 4.]))
+frame["atoms"] = atoms
+
+bo = ConstPotBO(eta=1.4, alpha=0.5, cutoff=10, accuracy=1e-20)
+bo.add_electrode(1, -0.35).add_electrode(2, 0.6, 1.9)
+sim = MD(units="metal").set_integrator(VelocityVerlet(0.0001))
+sim.set_observer(bo)
+sim.run(frame, 0)
+print(frame["atoms"]["charge"], frame.meta["energy"])
+print(bo.potential_offset, bo.constrained_residual)
+```
+
+Here eta and alpha are inverse Å. The real sum includes at least
+`cutoff` Å and expands to cover the broadest Gaussian. The dimensionless
+`accuracy` between zero and one controls the Gaussian tails in both sums.
+Use a complete Frame and fixed planar lengths. Moving electrode sites
+automatically refresh the matrix. This dense solver requires applied
+potentials (V) and global neutrality. Leave finite-image, partial-force,
+external-field, Thomas–Fermi, CG and predictor options disabled.
+
+The slab already supplies **all** Coulomb forces, virials and energy U,
+including ion images and self corrections. Do not attach another Coulomb
+or Ewald evaluator. To obtain the fixed-voltage energy Ω, subtract
+the sum of applied voltages times group charges in metal units, or use
+`ChargingWork` once. The one-argument constructor keeps its original
+charge-update behavior.
+
+The gauge is the finite part of Parry’s zero mode, without a background.
+In ascending site-tag order, reshape `bo.last_matrix` to a square matrix A
+and read b from `bo.ion_potentials`. In metal units A is in eV/e² and
+AQ + b is in volts. Each site reaches its applied voltage plus
+`bo.potential_offset`. The raw `solve_residual` includes this common
+shift, while `constrained_residual` removes it. `ElastanceObserver`
+reports the spectral condition on neutral charge variations (one for
+a single site). `matrix_condition` remains the diagonal diagnostic.
 
 ## Oracles
 

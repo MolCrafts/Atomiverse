@@ -1062,7 +1062,8 @@ def test_single_candidate_cbmc_reference_density_cancels_matched_bond_energy(fix
 
 @pytest.mark.parametrize("bridge", [False, True])
 @pytest.mark.parametrize("accept", [False, True])
-def test_cbmc_moves_only_the_selected_backbone(bridge, accept):
+@pytest.mark.parametrize("move_branches", [False, True])
+def test_cbmc_path_and_branch_displacements(bridge, accept, move_branches):
     from atomiverse import BondHarmonic, CBMCMove, ExtendedCBMCMove
 
     backbone = [(29.8, 5, 5), (0.4, 5, 5), (1, 5, 5), (1.6, 5, 5)]
@@ -1082,12 +1083,28 @@ def test_cbmc_moves_only_the_selected_backbone(bridge, accept):
     driver.set_evaluator(LJCut(0.015, 0.24, 2.5))
     driver.set_neighbor(NeighborList(2.5, 0.4))
     mover = ExtendedCBMCMove if bridge else CBMCMove
-    driver.set_mover(mover([tags[:4 if bridge else 3]], 2, 0.6, 0.1))
+    options = {"move_branches": True} if move_branches else {}
+    move = mover([tags[:4 if bridge else 3]], 2, 0.6, 0.1, **options)
+    assert move.last_proposal is None
+    driver.set_mover(move)
     driver.run(frame, 0)
     initial = driver.current_energy()
     assert driver.run(frame, 1) == driver.attempts() == 1
     assert driver.accepts() == int(accept)
+    stats = move.last_proposal
+    for direction in ("forward", "reverse"):
+        pools = np.asarray(stats[direction]).reshape(2, 2)
+        np.testing.assert_allclose(pools.sum(axis=1), 1.0, atol=1e-10, rtol=0)
     fixed = [0, 3, 4, 5, 6] if accept else list(range(7))
+    if accept and move_branches:
+        fixed = [0, 3] if bridge else [0]
+        for key in "xyz":
+            image = "i" + key
+            delta = np.asarray(frame["atoms"][key]) - before[key]
+            delta += 30.0 * (np.asarray(frame["atoms"][image]) - before[image])
+            np.testing.assert_allclose(delta[[4, 5, 6]], delta[[1, 1, 2]], atol=1e-13, rtol=0)
+            if not bridge:
+                assert delta[3] == pytest.approx(delta[2], abs=1e-13)
     for key, values in before.items():
         np.testing.assert_array_equal(np.asarray(frame["atoms"][key])[fixed], values[fixed])
     if accept:
