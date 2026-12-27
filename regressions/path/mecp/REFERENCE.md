@@ -26,3 +26,11 @@ displacement cap and tests E₀ + ρ|c| with ρ > |λ| and slope gᵀp − ρ|c|
 Accepted L-BFGS differences use g + λn with one λ for both endpoints.
 Projection costs linear work and history costs O(memory × mobile atoms)
 in time and space, in addition to the two surface evaluations per trial.
+
+Exact output of the independent pin:
+
+```jsonl
+{"python": "3.12.3", "case": "free", "inputs": {"h": [2, 4, 6, 2, 4, 6], "a": [1, 2, 0, 1, 0, 0], "b": 3, "fixed": []}, "q": ["3/4", "3/4", "0", "3/4", "0", "0"], "energy_a": "9/4", "energy_b": "9/4", "gap": "0", "projected_force_squared": "0"}
+{"python": "3.12.3", "case": "fixed", "inputs": {"h": [2, 4, 6, 2, 4, 6], "a": [1, 2, 0, 1, 0, 0], "b": 3, "fixed": [1, 0, 0]}, "q": ["2/3", "2/3", "0", "1", "0", "0"], "energy_a": "7/3", "energy_b": "7/3", "gap": "0", "projected_force_squared": "0"}
+{"python": "3.12.3", "case": "curved", "inputs": {"h": [2, 4, 6], "gap": "x-1-y^2"}, "q": ["1", "0", "0"], "energy_a": "1", "energy_b": "1", "gap": "0", "projected_force_squared": "0"}
+```

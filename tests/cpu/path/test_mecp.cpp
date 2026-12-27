@@ -6,13 +6,6 @@
 namespace {
 using namespace ATV;
 
-TEST(MECP, ConstructorRejectsInvalidParameters) {
-    EXPECT_THROW(cpu::path::MECP(NAN), std::invalid_argument);
-    EXPECT_THROW(cpu::path::MECP(1., 0), std::invalid_argument);
-    EXPECT_THROW(cpu::path::MECP(1., 1., -1), std::invalid_argument);
-    EXPECT_THROW(cpu::path::MECP(1., 1., 1., 0), std::invalid_argument);
-}
-
 class MECP : public testing::Test {
   protected:
     cpu::Frame frame{2};
@@ -34,6 +27,13 @@ class MECP : public testing::Test {
         method.set_surface_b([surface](cpu::Frame& f) { surface(f, -1); });
     }
 };
+
+TEST_F(MECP, ConstructorRejectsInvalidParameters) {
+    EXPECT_THROW(cpu::path::MECP(NAN), std::invalid_argument);
+    EXPECT_THROW(cpu::path::MECP(1., 0), std::invalid_argument);
+    EXPECT_THROW(cpu::path::MECP(1., 1., -1), std::invalid_argument);
+    EXPECT_THROW(cpu::path::MECP(1., 1., 1., 0), std::invalid_argument);
+}
 
 TEST_F(MECP, RunCorrectsGapWithParallelGradientsOnLastUpdate) {
     ASSERT_EQ(method.run(frame, 1), 1);
