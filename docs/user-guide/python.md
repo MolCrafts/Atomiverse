@@ -1242,8 +1242,13 @@ q, spin = cation.mulliken()
 print(q.sum(), spin.sum())  # approximately 1 e and 1 unpaired electron
 ```
 
-Each call returns two independent NumPy arrays. A positive charge means an
-electron deficit. A negative spin population means more beta than alpha
+Each call computes two independent NumPy arrays from the current determinant.
+If an FCI calculation reuses `rhf` for another molecule, the next
+`rhf.mulliken()` uses the refreshed RHF reference for that molecule.
+The arrays you saved for water stay unchanged.
+
+A positive charge means an electron deficit. A negative spin population
+means more beta than alpha
 electrons on that atom. Mulliken populations depend on the basis set, so
 compare results at the same basis and geometry.
 

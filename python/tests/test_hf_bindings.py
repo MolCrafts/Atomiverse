@@ -402,6 +402,19 @@ def test_cpu_fci_leaves_reference_energy_on_frame():
     assert frame.meta["energy"] == pytest.approx(rhf.energy() * 27.211386245988, abs=1e-8)
 
 
+@pytest.mark.parametrize("read_water", [False, True])
+def test_mulliken_tracks_rhf_reference_replaced_by_fci(read_water):
+    rhf = scf.RHF("STO-3G")
+    rhf.run(water_frame())
+    if read_water:
+        assert rhf.mulliken()[0].shape == (3,)
+
+    scf.FCI(rhf).run(h2_frame())
+    charges, spins = rhf.mulliken()
+    np.testing.assert_allclose(charges, np.zeros(2), atol=1e-12)
+    np.testing.assert_array_equal(spins, np.zeros(2))
+
+
 def test_cpu_fci_requires_closed_shell_rhf():
     with pytest.raises(TypeError):
         scf.FCI(scf.UHF("STO-3G", n_alpha=1, n_beta=1))

@@ -108,11 +108,9 @@ class MethodHandle : public ATV::cpu::DriverNode {
     bool completed = false;
     const std::vector<ATV::cpu::scf::basis_data::AtomEcp>* solved_ecp = nullptr;
 
-    std::optional<ATV::cpu::internal::Mulliken> mulliken;
     std::shared_ptr<const ATV::cpu::internal::LowdinAnalysis> lowdin;
 
     void mark_completed() {
-        mulliken.reset();
         lowdin.reset();
         // Retain the static table for this determinant even if the caller
         // changes the ECP family before requesting populations.
@@ -368,14 +366,14 @@ void bind_single_point(
                 if (!self.completed)
                     throw std::runtime_error(
                         "Mulliken analysis requires a converged solve");
-                if (!self.mulliken)
-                    self.mulliken.emplace(self.method);
-                const auto& result = *self.mulliken;
+                // FCI can refresh RHF without calling mark_completed().
+                const ATV::cpu::internal::Mulliken result(self.method);
                 return nb::make_tuple(to_vector_array(result.charges),
                                       to_vector_array(result.spins));
             },
             "Return (charges in e, alpha minus beta populations in electrons) "
-            "as independent float64 arrays in Frame atom order. RHF spin is "
+            "from the current determinant as independent float64 arrays "
+            "in Frame atom order. RHF spin is "
             "zero. Raises RuntimeError unless the latest solve converged.");
         using Analysis = ATV::cpu::internal::LowdinAnalysis;
         const auto bind_lowdin = [&](const char* name, auto observe,
