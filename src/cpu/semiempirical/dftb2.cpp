@@ -2711,9 +2711,10 @@ DFTB2::DFTB2(DFTB2&& other)
       multiplicity(std::move(other.multiplicity)),
       electronic_temperature(other.electronic_temperature),
       d3(std::move(other.d3)), d3_periodic(std::move(other.d3_periodic)),
-      d3_cutoff(std::move(other.d3_cutoff)), d3_s6(std::move(other.d3_s6)),
-      d3_s8(std::move(other.d3_s8)), d3_a1(std::move(other.d3_a1)),
-      d3_a2(std::move(other.d3_a2)), k_mesh(std::move(other.k_mesh)),
+      d3_atm(other.d3_atm), d3_cutoff(std::move(other.d3_cutoff)),
+      d3_s6(std::move(other.d3_s6)), d3_s8(std::move(other.d3_s8)),
+      d3_a1(std::move(other.d3_a1)), d3_a2(std::move(other.d3_a2)),
+      k_mesh(std::move(other.k_mesh)),
       k_time_reversal(std::move(other.k_time_reversal)),
       u_eff(std::move(other.u_eff)), spin_w_ha(std::move(other.spin_w_ha)),
       shell_resolved_spin(std::move(other.shell_resolved_spin)),
@@ -3210,7 +3211,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         const gpw::D3Result res = gpw::dftd3_pbe_bj(
             Z, pos, cell, periodic, dispersion::D3Params{},
             d3_cutoff * units::kAngstromInBohr, d3_s6, d3_s8, d3_a1, d3_a2,
-            /*cp2k_cn=*/false, /*calculate_c9=*/false);
+            /*cp2k_cn=*/false, d3_atm);
 
         e_disp_ = res.energy * units::kHartreeInEv;
         energy_ += e_disp_;

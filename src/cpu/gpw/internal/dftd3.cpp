@@ -15,6 +15,7 @@
 #include <limits>
 #include <stdexcept>
 
+#include "atomiverse/core/planewave/internal/d3.h"
 #include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 
@@ -596,6 +597,104 @@ void cnparam_grimme(double rab, double rcovab, double& cnab, double& dcnab) {
     dcnab = -ff * ff * kK1 * rr / rab * ee;
 }
 
+// Logarithmic derivatives of sqrt(C6) multiply the whole triangle energy.
+struct AtmPair {
+    double root, radius, left, right;
+};
+struct AtmImage {
+    int atom;
+    double squared;
+    std::array<double, 3> displacement;
+};
+std::size_t pair_slot(int i, int j) {
+    return static_cast<std::size_t>(j) * (j + 1) / 2 + i; // i <= j
+}
+
+// simple-dftd3 1.7.0 damping/atm.f90, get_atm_dispersion_derivs.
+// The BJ traversal already visits each forward image within the common cutoff.
+void accumulate_grimme_atm(const std::vector<std::vector<AtmImage>>& images,
+                           const std::vector<AtmPair>& pairs, double cutoff2,
+                           double& energy, D3Result& result,
+                           std::vector<double>& adjoint) {
+    const int n = static_cast<int>(images.size());
+#ifdef _OPENMP
+#pragma omp parallel if (n > 8)
+#endif
+    {
+        D3Result local;
+        local.forces.resize(n);
+        std::vector<double> cn(n);
+        auto edge = [&](int i, int j, const AtmPair& pair,
+                        const std::array<double, 3>& d, double slope,
+                        double e) {
+            cn[i] += e * pair.left;
+            cn[j] += e * pair.right;
+            for (int a = 0; a < 3; ++a) {
+                const double f = slope * d[a];
+                local.forces[i][a] += f;
+                local.forces[j][a] -= f;
+                local.virial[a] -= f * d[a];
+            }
+            // Both off-diagonal strain entries vary together in DFTB2.
+            local.virial[3] -= 2 * slope * d[0] * d[1];
+            local.virial[4] -= 2 * slope * d[0] * d[2];
+            local.virial[5] -= 2 * slope * d[1] * d[2];
+        };
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic) nowait
+#endif
+        for (int i = 0; i < n; ++i) {
+            const auto& list = images[i];
+            // Keep both image orders for equal atom indices (triple_scale).
+            std::size_t first = 0;
+            for (const auto& ij : list) {
+                const int j = ij.atom;
+                while (list[first].atom < j)
+                    ++first;
+                const auto& ab = pairs[pair_slot(i, j)];
+                for (auto it = list.begin() + first; it != list.end(); ++it) {
+                    const int k = it->atom;
+                    std::array<double, 3> d;
+                    double z = 0;
+                    for (int a = 0; a < 3; ++a) {
+                        d[a] = it->displacement[a] - ij.displacement[a];
+                        z += d[a] * d[a];
+                    }
+                    if (z > cutoff2 || z <= 1e-6)
+                        continue;
+                    const auto& ac = pairs[pair_slot(i, k)];
+                    const auto& bc = pairs[pair_slot(j, k)];
+                    const double weight =
+                        i == k ? 1. / 6 : (i == j || j == k ? 0.5 : 1.);
+                    const double c9 = weight * ab.root * ac.root * bc.root;
+                    const auto term = pw::internal::d3::triangle(
+                        ij.squared, it->squared, z,
+                        ab.radius * ac.radius * bc.radius);
+                    const double e = c9 * term.energy;
+                    local.energy += e;
+                    edge(i, j, ab, ij.displacement, 2 * c9 * term.derivative[0],
+                         e);
+                    edge(i, k, ac, it->displacement,
+                         2 * c9 * term.derivative[1], e);
+                    edge(j, k, bc, d, 2 * c9 * term.derivative[2], e);
+                }
+            }
+        }
+#ifdef _OPENMP
+#pragma omp critical(atv_d3_atm_reduce)
+#endif
+        {
+            energy += local.energy;
+            for (int i = 0; i < n; ++i) {
+                adjoint[i] += cn[i];
+                for (int a = 0; a < 3; ++a)
+                    result.forces[i][a] += local.forces[i][a];
+            }
+            for (int v = 0; v < 6; ++v)
+                result.virial[v] += local.virial[v];
+        }
+    }
+}
 } // namespace
 
 D3Result dftd3_pbe_bj(const std::vector<int>& Z,
@@ -655,6 +754,9 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
 
     std::vector<double> dEdCN(n, 0.0);
     double energy = 0.0;
+    const bool grimme_atm = calculate_c9 && !cp2k_cn;
+    std::vector<AtmPair> pairs(grimme_atm ? pair_slot(0, n) : 0);
+    std::vector<std::vector<AtmImage>> images(grimme_atm ? n : 0);
 
     for (int i = 0; i < n; ++i) {
         const int za = Z[i];
@@ -667,6 +769,9 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
             getc6(refs, cn[i], cn[j], c6, dc6a, dc6b);
             if (c6 <= 0.0)
                 continue;
+            if (grimme_atm)
+                pairs[pair_slot(i, j)] = {std::sqrt(c6), params.r0ab[za][zb],
+                                          dc6a / (2 * c6), dc6b / (2 * c6)};
             const double r2r4ab = params.r2r4[za] * params.r2r4[zb];
             const double c8 = 3.0 * c6 * r2r4ab;
             const double dc8a = 3.0 * dc6a * r2r4ab;
@@ -693,6 +798,8 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                         const double r2 = rx * rx + ry * ry + rz * rz;
                         if (r2 > rcut2 || r2 <= 1.0e-6)
                             continue;
+                        if (grimme_atm)
+                            images[i].push_back({j, r2, {-rx, -ry, -rz}});
                         const double dr = std::sqrt(r2);
                         const double r6 = r2 * r2 * r2;
                         const double r8 = r6 * r2;
@@ -749,7 +856,9 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
         }
     }
 
-    if (calculate_c9) {
+    if (grimme_atm) {
+        accumulate_grimme_atm(images, pairs, rcut2, energy, res, dEdCN);
+    } else if (calculate_c9) {
         // D3 ATM uses s9 = s6 (CP2K qs_dispersion_d3), independent of BJ s8.
         accumulate_atm_c9(Z, pos_bohr, cell_bohr, periodic, params, cn, rcut,
                           /*s9=*/s6, energy, res.forces, dEdCN);

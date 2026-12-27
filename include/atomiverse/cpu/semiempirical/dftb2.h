@@ -122,9 +122,9 @@ enum class DftbBoundary {
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
 /// damping set (s6, s8, a1, a2) as used by DFTB+ / simple-dftd3 `--bj dftb3`.
 /// It is added on top of **either** `sk_set` path, with its own analytic
-/// gradient and (when requested) pair-virial / strain-FD stress, so
+/// gradient and (when requested) image-aware virial stress, so
 /// \(F = -\nabla E\) and \(\sigma = -(1/\Omega)\partial E/\partial\varepsilon\)
-/// hold for the total. Three-body ATM is off.
+/// hold for the total. Three-body ATM is opt-in via `d3_atm`.
 /// Default (`d3_periodic = false`): isolated-cluster D3 (no lattice images) —
 /// correct for molecules / large boxes and the water-dimer pin. Set
 /// `d3_periodic = true` for an orthorhombic lattice-image D3 sum.
@@ -217,7 +217,9 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief When true with `d3`, lattice-sum D3 over the orthorhombic box.
     ///        Default false preserves the molecular water-dimer pin.
     bool d3_periodic = false;
-    /// @brief D3 real-space pair cutoff [Å]. Default 49.8485 Å = 94.2 Bohr,
+    /// @brief Include Axilrod–Teller–Muto triples (s9 = 1) when d3 is enabled.
+    bool d3_atm = false;
+    /// @brief Common pair, coordination and ATM edge cutoff [Å]. Default 49.8485 Å = 94.2 Bohr,
     ///        the legacy `dftd3` `rthr` convention.
     ///
     /// Irrelevant for an isolated cluster (every pair is inside it), but it
