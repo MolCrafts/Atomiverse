@@ -375,6 +375,17 @@ void bind_potentials(nb::module_& m) {
             "etail/V and pressure beyond each pair's cutoff (default off); "
             "returns self.");
 
+    nb::class_<cpu::PairLJExpand, cpu::Component>(
+        m, "PairLJExpand",
+        "Single-type LJ at r - delta in run units. Positive epsilon (energy), "
+        "sigma and cutoff (length). Signed delta (length) requires cutoff + "
+        "delta > 0. Excludes r >= cutoff + delta. The default shift subtracts "
+        "ordinary LJ at that radius and can leave a jump. Singular at r = 0 "
+        "or r = delta.")
+        .def(nb::init<double, double, double, double, bool>(),
+             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"),
+             nb::arg("cutoff"), nb::arg("energy_shift") = true);
+
     using Tip4p = cpu::PairLJCutTip4pCut;
     nb::class_<Tip4p>(
         m, "PairLJCutTip4pCut",
@@ -1157,7 +1168,9 @@ void bind_potentials(nb::module_& m) {
             "Construct with force constants K [energy/rad^2] and equilibrium "
             "angles theta0 [rad]. Entry t is used for angles whose `angles` "
             "block `type_id` equals t (the raw id, no offset): 1-based ids "
-            "leave entry 0 unused but it must be present. CPU and CUDA.");
+            "leave entry 0 unused but it must be present. Supply equal-length "
+            "finite tables. K includes the half factor. Forces use the "
+            "minimum image of each leg and a sine floor of 0.001.");
 
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
         m, "AngleCosineSquared",
@@ -1214,6 +1227,8 @@ void bind_potentials(nb::module_& m) {
             "per dihedral type, its k-th entry multiplying cos^k(phi). Row t "
             "is used for dihedrals whose `dihedrals` block `type_id` equals t "
             "(the raw id, no offset): 1-based ids leave row 0 unused but it "
-            "must be present. The CUDA kernel takes at most five entries "
+            "must be present. Supply a row for every referenced raw ID. "
+            "Empty and all-zero rows contribute zero. The CUDA kernel "
+            "takes at most five entries "
             "(cos^0..cos^4, LAMMPS multi/harmonic).");
 }

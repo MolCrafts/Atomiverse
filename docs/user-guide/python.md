@@ -289,6 +289,52 @@ print(atoms["x"] + 10.0 * atoms["ix"])
 print(frame.meta["energy"] + frame.meta["kinetic"])
 ```
 
+## Expanded Lennard-Jones pairs
+
+Use `PairLJExpand(epsilon, sigma, delta, cutoff, energy_shift=True)` for
+one set of coefficients shared by all pairs. The same class is available
+as `atomiverse.potentials.pair.LJExpand`. Use finite run units, with
+positive `epsilon` in energy units and positive `sigma` and `cutoff` in
+length units. The signed length `delta` moves the core and the physical
+cutoff together. Set the neighbor radius to at least `cutoff + delta`,
+which must be positive.
+
+For example, this dimer has physical separation 1.25 and effective
+separation 1.0 in reduced units.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.array([4.0, 5.25]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 4.0))
+frame["atoms"] = atoms
+
+sim = av.Evaluate(device="cpu", units="lj")
+sim.set_neighbor(av.NeighborList(2.75, 0.3))
+sim.set_evaluator(av.PairLJExpand(1.0, 1.0, delta=0.25, cutoff=2.5))
+sim.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The interaction vanishes at and beyond the physical cutoff. Inside it,
+the LJ distance is `r - delta`. Negative distances retain their sign in
+the force. Coincident atoms and `r == delta` raise an error.
+
+The default matches LAMMPS 22 July 2025 with `pair_modify shift yes`.
+It subtracts ordinary LJ at `cutoff + delta`, so the energy can jump at
+the cutoff when `delta` is nonzero. Set `energy_shift=False` for the
+unshifted energy. Both choices give the same forces. The local evaluator
+uses unit pair weights without type mixing or tail corrections.
+
 ## Brownian diffusion and drift
 
 After `import atomiverse as av`, use `av.Brownian(dt, D, temperature=300, seed=1)`
@@ -1014,6 +1060,22 @@ there rather than at construction.
 Deep path: `av.scf.RHF`, … . These methods drive their own SCF loop, so they
 are used directly; `single_point(frame, rhf)` accepts them and simply calls
 `run`.
+
+**Vertical excitations.** Call
+`uhf.delta_scf(frame, from_mo, to_mo, style="imom", lowdin=True)`
+with zero-based occupied and virtual alpha indices.
+`"imom"` freezes the reference orbitals and `"mom"` updates them.
+The returned `atomiverse.scf.DeltaScfResult` gives `e_ground` and
+`e_excited` in Hartree, `delta_e_ev` in eV, and `iterations` and
+`converged` for the excited solve. The frame receives the excited energy.
+Invalid promotions raise `ValueError`. Unconverged solves and nonpositive
+gaps raise `RuntimeError`. These failures leave the input frame unchanged.
+
+The optional analysis uses the selected excited occupations. It adds
+overlap diagonalization and density transformations without another SCF.
+`lowdin_charge` (frame charge units) and `lowdin_spin` (alpha minus beta
+electron counts) are independent NumPy arrays in atom order. Both are
+`None` by default. See the [water promotion example](../tutorial/methods/scf-uhf.md#excited-state-lowdin-populations-in-python).
 
 **Worked example — water, RHF/STO-3G.**
 
@@ -1998,6 +2060,50 @@ own.
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
 
+#### Harmonic angles
+
+Pass `atomiverse.potentials.angle.Harmonic(K, theta0)` to
+`Evaluate.set_evaluator` or `MD.set_evaluator`. Each bend contributes
+`K (θ − theta0)²` to `energy_angle`. K includes the half factor and uses
+the run's energy unit per radian squared. Convert equilibrium angles
+from degrees to radians. Supply two nonempty, equally long lists of
+finite values indexed by the raw angle `type_id`. Leave space for unused IDs.
+
+The three angle columns hold zero-based atom rows. Use distinct nonzero
+legs from the middle atom. The evaluator takes each leg's minimum
+image separately and floors the sine in the force denominator at 0.001.
+This regularizes nearly straight bends without changing their energy.
+
+Here type 2 selects a 60° equilibrium angle. The first leg crosses the
+periodic boundary, giving a 90° bend and an energy of 2(π/6)² eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.potentials.angle import Harmonic
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(10.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([9.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 1.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([2], dtype=np.uint64))
+frame["angles"] = angles
+driver = Evaluate(device="cpu", units="metal")
+driver.set_evaluator(Harmonic([0, 0, 2], [0, 0, np.deg2rad(60)]))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+```
+
 #### Squared cosine bending
 
 For a right angle with a target of 60°, the squared cosine difference is
@@ -2264,6 +2370,42 @@ Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [0, 0])).run(frame)
 assert frame.meta["energy_bond"] == 0
 assert not np.any(frame.meta["stress"])
 assert all(not np.any(frame["atoms"][key]) for key in ("fx", "fy", "fz"))
+```
+
+#### Multi-harmonic torsions
+
+`dihedral.MultiHarmonic(Cn)` reads row `Cn[t]` for the raw dihedral
+`type_id` **t**. Entry **k** multiplies **cos(φ)ᵏ** in the run's energy
+units. Supply a row for every referenced ID. The CPU evaluator raises
+`ValueError` for an out-of-range ID before accumulating any torsions.
+An empty or all-zero row contributes zero and still requires valid atom
+partners. For one-based IDs, keep row zero as padding.
+
+This example uses one active torsion and one disabled torsion.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import Evaluate
+from atomiverse.potentials import dihedral
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+for key, values in zip("xyz", ([4, 5, 6, 6, 7], [4, 4, 5, 6, 6], [4, 4, 4, 5, 6])):
+    atoms.insert(key, np.array(values, dtype=float))
+atoms.insert("type_id", np.zeros(5, dtype=np.uint64))
+frame["atoms"] = atoms
+torsions = molpy.Block()
+for i, key in enumerate("ijkl"):
+    torsions.insert("atom" + key, np.array([i, i + 1], dtype=np.uint64))
+torsions.insert("type_id", np.array([1, 2], dtype=np.uint64))
+frame["dihedrals"] = torsions
+
+rows = [[0] * 5, [0.5, -1.3, 0.8, 0.4, -0.2], [0] * 5]
+Evaluate(device="cpu", units="lj").set_evaluator(dihedral.MultiHarmonic(rows)).run(frame)
+print(frame.meta["energy"])
 ```
 
 #### Weighted CHARMM torsions
@@ -2572,7 +2714,7 @@ print(polymer.n_beads_count(), polymer.free_particle_rg2_analytic())
 
 The initial positions and velocities set the centroid. Missing velocities
 start at zero. The seed selects independent Gaussian internal coordinates
-and velocities at the requested temperature. Each call advances the exact
+and velocities at the requested temperature. By default each call advances the exact
 harmonic modes by `dt * steps_per_block * n_blocks` and writes centroid
 positions back to the Frame. Reuse the same unchanged Frame to continue.
 Start a fresh `Pimd` with a different seed for an independent sample.
@@ -2586,7 +2728,30 @@ in run units. Both use the internal normal modes, so translating a free polymer
 leaves its measured spread unchanged even at large unwrapped coordinates.
 After a run, `free_particle_rg2_analytic()` gives the free finite-bead thermal
 expectation at that mass, even if a trap was used. The propagation assumes
-unwrapped positions and includes no thermostat or interactions between atoms.
+unwrapped positions and independent atoms.
+
+### Local PILE thermostat
+
+To sample with Langevin noise, enable local PILE before the first run.
+For example, start a fresh trajectory from the Frame above and continue it
+for two more blocks.
+
+```python
+thermal = Pimd(4, 0.75, 0.007, steps_per_block=3, seed=42, units="lj")
+thermal.set_local_pile(tau_centroid=0.04)
+thermal.run(frame, n_blocks=2)
+thermal.run(frame, n_blocks=2)
+print(thermal.radius_of_gyration_sq())
+```
+
+Give a finite positive centroid relaxation time in the same units as
+`dt` (reduced time for `lj`, ps for `metal`). The centroid friction is its
+reciprocal. Each internal mode uses twice its free frequency, even in a
+trap. Every timestep applies independent Gaussian velocity updates before
+and after the exact rotation. A free centroid diffuses, so its position
+has no stationary distribution. Reuse the driver and unchanged Frame to
+preserve the modes and random streams. Local PILE supports free and
+harmonically trapped modes only and excludes custom bead programs.
 
 ## Plane-wave DFT (`pw` module)
 

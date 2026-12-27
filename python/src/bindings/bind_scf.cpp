@@ -47,6 +47,7 @@
 
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
 
@@ -61,6 +62,7 @@
 
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -72,13 +74,20 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/observe/resp_charges.h"
-#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #ifdef _OPENMP
 #include <omp.h>
 #endif
 
 namespace {
+
+template <typename Method>
+struct MethodOptions {};
+
+template <>
+struct MethodOptions<ATV::cpu::scf::UHF> {
+    bool delta_scf_lowdin = false;
+};
 
 /// @brief Python-side owner of one concrete mean-field method.
 ///
@@ -91,6 +100,7 @@ class MethodHandle : public ATV::cpu::DriverNode {
   public:
     Method method; ///< Concrete C++ method; parameters are members.
 
+    [[no_unique_address]] MethodOptions<Method> options;
     // Invalidate before borrowing the next Frame, which can itself fail.
     bool completed = false;
     const std::vector<ATV::cpu::scf::basis_data::AtomEcp>* solved_ecp = nullptr;
@@ -353,19 +363,9 @@ void bind_single_point(
                             "Löwdin analysis requires a converged solve");
                     auto ref = borrow_molpy_frame(frame);
                     auto work = ATV::cpu::from_molpy(*ref);
-                    // The charge observer subtracts populations from Z before
-                    // unit conversion. Supply valence Z on the private copy.
-                    if (self.solved_ecp && observe == &Analysis::charge) {
-                        using ATV::cpu::scf::internal::ecp_row;
-                        auto z = work.span(ATV::kAtom_atomic_number);
-                        for (int i = 0; i < work.nlocal(); ++i)
-                            if (const auto* row =
-                                    ecp_row(*self.solved_ecp, z[i]))
-                                z[i] -= row->n_core;
-                    }
                     if (!self.lowdin)
-                        self.lowdin =
-                            std::make_shared<Analysis>(method.result_handle());
+                        self.lowdin = std::make_shared<Analysis>(
+                            method.result_handle(), self.solved_ecp);
                     const auto analysis = self.lowdin;
                     std::vector<double> values;
                     {
@@ -381,13 +381,12 @@ void bind_single_point(
             "Return ordinary Löwdin charges in Frame charge units as a "
             "fresh float64 array in atom order. ECP centers use the retained "
             "effective nuclear charge. Pass the same geometry "
-            "and species as the latest converged run or forces call.");
+            "and species as the latest converged solve.");
         bind_lowdin(
             "lowdin_spin", &Analysis::spin,
             "Return ordinary Löwdin alpha minus beta populations in "
             "electrons as a fresh float64 array in atom order. Pass the "
-            "same geometry and species as the latest converged run or "
-            "forces call.");
+            "same geometry and species as the latest converged solve.");
     }
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::UHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UKS>) {
@@ -731,6 +730,22 @@ void bind_scf(nb::module_& m) {
             "writing Frame fields. "
             "A fresh RHF is solved. Set analytic=False for central differences "
             "with h in Frame length units.");
+    using TDHF = ATV::cpu::scf::TDHF<RHF>;
+    nb::class_<TDHF>(
+        m, "TDHF",
+        "Full TDHF on a retained RHF reference. Call rhf.run(frame) first.")
+        .def(
+            "__init__",
+            [](TDHF* self, MethodHandle<RHF>& ref) {
+                new (self) TDHF(ref.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def("run", &TDHF::run, nb::arg("n_states"),
+             nb::arg("channel") = ExcitationChannel::singlet,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states roots (1 to n_occ * n_virt) in eV, "
+             "transition dipoles in atomic units and dimensionless strengths. "
+             "An unstable channel raises RuntimeError.");
     using Stability = ATV::cpu::scf::Stability<RHF>;
     using ATV::cpu::scf::StabilityResult;
     nb::class_<StabilityResult>(
@@ -971,6 +986,15 @@ void bind_scf(nb::module_& m) {
             "n_beta",
             [](const MethodHandle<UHF>& self) { return self.method.n_beta; },
             "Spin-down electron count fixed at construction (read-only).");
+    uhf.def(
+        "with_lowdin",
+        [](MethodHandle<UHF>& self, bool enabled) -> MethodHandle<UHF>& {
+            self.options.delta_scf_lowdin = enabled;
+            return self;
+        },
+        nb::arg("enabled") = true, nb::rv_policy::reference_internal,
+        "Return this UHF instance and enable excited-state Löwdin charge and "
+        "spin for subsequent delta_scf calls. Pass False to disable.");
     bind_single_point(uhf);
     using ATV::cpu::scf::CCSDResult;
     using Uccsd = ATV::cpu::scf::CCSD<UHF>;
@@ -1000,6 +1024,84 @@ void bind_scf(nb::module_& m) {
              "Run fresh RHF and CCSD. Return CCSDResult in Hartree and publish "
              "the total in Frame units.");
     bind_uccsd<Uccsd, MethodHandle<UHF>>(m, "UCCSD");
+
+    using ATV::cpu::scf::DeltaScfResult;
+    using ATV::cpu::scf::MomStyle;
+    nb::enum_<MomStyle>(m, "MomStyle")
+        .value("IMOM", MomStyle::IMOM)
+        .value("MOM", MomStyle::MOM);
+    nb::class_<DeltaScfResult>(
+        m, "DeltaScfResult", nb::dynamic_attr(),
+        "Ground and excited energies [Ha], gap [eV], excited convergence and "
+        "iteration count. lowdin_charge and lowdin_spin are owned arrays or "
+        "None.")
+        .def_ro("e_ground", &DeltaScfResult::e_ground)
+        .def_ro("e_excited", &DeltaScfResult::e_excited)
+        .def_ro("delta_e_ev", &DeltaScfResult::delta_e_ev)
+        .def_ro("converged", &DeltaScfResult::converged)
+        .def_ro("iterations", &DeltaScfResult::iterations);
+    uhf.def(
+        "delta_scf",
+        [](MethodHandle<UHF>& self, nb::object frame, int from, int to,
+           nb::object style, std::optional<bool> request_lowdin) {
+            self.completed = false;
+            const bool lowdin =
+                request_lowdin.value_or(self.options.delta_scf_lowdin);
+            MomStyle selection;
+            if (nb::isinstance<nb::str>(style)) {
+                const auto name = nb::cast<std::string>(style);
+                if (name == "imom")
+                    selection = MomStyle::IMOM;
+                else if (name == "mom")
+                    selection = MomStyle::MOM;
+                else
+                    throw std::invalid_argument(
+                        "style must be 'imom' or 'mom'");
+            } else {
+                selection = nb::cast<MomStyle>(style);
+            }
+            auto fref = borrow_molpy_frame(frame);
+            auto work = ATV::cpu::from_molpy(*fref);
+            DeltaScfResult result;
+            std::vector<double> charge, spin;
+            {
+                nb::gil_scoped_release release;
+                result = self.method.delta_scf(work, from, to, selection);
+                if (!(result.e_excited > result.e_ground))
+                    throw std::runtime_error(
+                        "UHF.delta_scf: excited root collapsed");
+            }
+            self.mark_completed();
+            if (lowdin) {
+                const auto analysis =
+                    std::make_shared<ATV::cpu::internal::LowdinAnalysis>(
+                        self.method.result_handle(), self.solved_ecp);
+                self.lowdin = analysis;
+                nb::gil_scoped_release release;
+                charge = analysis->charge(work);
+                spin = analysis->spin(work);
+            }
+            auto out = nb::cast(std::move(result));
+            out.attr("lowdin_charge") =
+                lowdin ? nb::cast(to_vector_array(charge)) : nb::none();
+            out.attr("lowdin_spin") =
+                lowdin ? nb::cast(to_vector_array(spin)) : nb::none();
+            ATV::cpu::to_molpy(work, *fref);
+            return out;
+        },
+        nb::arg("frame"), nb::arg("from_mo"), nb::arg("to_mo"),
+        nb::arg("style") = "imom", nb::kw_only(),
+        nb::arg("lowdin") = nb::none(),
+        "Promote one alpha electron (zero-based occupied to virtual MO). "
+        "Use 'imom' for a frozen reference or 'mom' to update it each cycle. "
+        "Each call starts a fresh ground-state solve. ECP charges use the "
+        "valence nuclear charge. "
+        "Return DeltaScfResult and publish the excited energy on success. "
+        "lowdin=None uses the with_lowdin setting (off by default). "
+        "An explicit bool overrides it for this call only. "
+        "lowdin=True adds normalized excited-state charges in frame units and "
+        "alpha minus beta electron counts per atom. Invalid promotions raise "
+        "ValueError. Failed convergence or root collapse raises RuntimeError.");
 
     using ATV::cpu::scf::ROHF;
     nb::class_<MethodHandle<ROHF>, ATV::cpu::DriverNode> rohf(
