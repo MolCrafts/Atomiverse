@@ -907,11 +907,11 @@ meta-GGA, GAPW/PAW, stock VV10. rVV10 ships.
 | RKS / UKS | ✓ | ◐ | [scf/rks][scf-rks], [scf/uks][scf-uks]. Water LSDA/STO-3G covers total energy, grid electron count and XC energy against PySCF 2.15.1. CUDA RKS supports this energy path with H, C, N, O and F. CUDA UKS, other functionals and gradients remain open. |
 | ROKS | ✓ | ○ | [scf/roks][scf-roks]: energy + analytic gradient Python ROKS.run, triplet O₂ LSDA energy and determinant spin against PySCF [evidence](../../regressions/scf/roks) |
 | RKS / UKS analytic gradient | ✓ | ○ | Current live matrix (campaign `2026-10-26-dft-wave2`): standard CAM and PBE-family full forces, plus the previous LSDA/PBE/PBE0 envelope; spherical def2-SVP for PBE/PBE0/CAM, including non-symmetric water and empty-spin H₂⁺. The archived external-provider pins cover scaled Slater only; other models remain open · Spherical def2-SVP PBEsol, revPBE and RPBE moving-grid forces agree with PySCF 2.15.1 on water, asymmetric water, H₂⁺ and triplet O₂. [scf/gga-family-def2svp](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/gga-family-def2svp/REFERENCE.md) PBEsol also matches all 69 components for the seven-water chain with terminal OH. |
-| UKS ΔKS frozen IMOM | ○ | ○ |  |
+| UKS ΔKS frozen IMOM | ✓ | ○ | [evidence](../../regressions/scf/uks/delta-ks) |
 | External CPU XC provider | ✓ | ○ | [Independent installed project](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/extensions/xc/README.md); batched rho/sigma contract on existing RKS/UKS, energy + first derivatives; the cited force pins exercise rho-only exchange. No injected PW/GPW, ROKS, meta-GGA, hybrid or response kernel support |
 | ROKS analytic gradient | ✓ | ○ | [scf/roks][scf-roks], `roks-grad-o2-sto3g`: PySCF full gradient Python ROKS.forces, triplet O₂ LSDA against PySCF with full grid response [evidence](../../regressions/scf/roks) |
 | RKS / UKS Hessian | ✓ | ○ | [scf/rks][scf-rks], [scf/uks][scf-uks]: `Hessian<Method>::run`, FD of analytic forces, PySCF FD-gradient pins (not full CPKS) Python `scf.Hessian(ks).run(frame)` supports both references. [evidence](../../regressions/scf/rks) |
-| Molecular DFT+U / ΔSCF-DFT / GKS | ○ | ○ | Periodic DFT+U is GPW (§4) |
+| Molecular DFT+U / ΔSCF-DFT / GKS | ◐ | ○ | Periodic DFT+U is GPW (§4) Only UKS ΔKS with frozen IMOM is covered. Molecular DFT+U and GKS remain open. [evidence](../../regressions/scf/uks/delta-ks) |
 
 ## 2. Functionals (molecular + shared)
 

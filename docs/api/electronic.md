@@ -104,6 +104,19 @@ unconverged solve raises `RuntimeError`. See the
 
 ::: ATV::cpu::lowdin_spin
 
+## Vertical UKS excitations
+
+`UKS.delta_scf(frame, from_mo, to_mo)` promotes one alpha electron
+between zero-based ground-state MO indices using frozen IMOM.
+`DeltaScfResult` reports `e_ground` and `e_excited` in Hartree,
+`delta_e_ev` in eV, `ground_iterations`, excited `iterations` and
+dimensionless particle and hole projections. Successful calls publish
+the excited energy in eV on the Frame. Read the final masks from
+`occupations_alpha` and `occupations_beta` as independent snapshots.
+See the [water example](../tutorial/methods/scf-uks.md#vertical-excitation-with-frozen-imom).
+
+::: ATV::cpu::scf::UKS::delta_scf
+
 ## Spin-conserving UHF excitations
 
 Natural population analysis runs the borrowed molecular RHF or UHF

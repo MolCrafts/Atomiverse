@@ -1641,8 +1641,8 @@ void bind_scf(nb::module_& m) {
     nb::class_<DeltaScfResult>(
         m, "DeltaScfResult", nb::dynamic_attr(),
         "Ground and excited energies [Ha], gap [eV], excited convergence and "
-        "iteration count. lowdin_charge and lowdin_spin are owned arrays or "
-        "None.")
+        "iteration counts. UKS reports particle and hole projections. UHF "
+        "adds lowdin_charge and lowdin_spin arrays or None.")
         .def_ro("e_ground", &DeltaScfResult::e_ground)
         .def_ro("e_excited", &DeltaScfResult::e_excited)
         .def_ro("delta_e_ev", &DeltaScfResult::delta_e_ev)
