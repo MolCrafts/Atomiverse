@@ -433,7 +433,8 @@ struct MdHandle {
         if (observe_charge_)
             throw std::runtime_error(
                 "ElectrodeChargeObserver requires atoms.charge. Add "
-                "charges [e] before run(), including explicit zeros.");
+                "charges in the Frame's source units before run(), "
+                "including explicit zeros.");
         throw std::runtime_error(
             "this MD run registers a Coulomb evaluator but the molpy.Frame "
             "has no per-atom 'charge' column, so every charge would be taken "

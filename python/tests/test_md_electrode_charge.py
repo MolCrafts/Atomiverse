@@ -85,8 +85,10 @@ def test_run_requires_columns_without_coulomb_evaluator(column):
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_neighbor(NeighborList(3.0, 0.3))
     sim.set_evaluator(LJCut(0.01, 1.0, 3.0))
-    with pytest.raises(RuntimeError, match=f"ElectrodeChargeObserver.*{column}"):
+    with pytest.raises(RuntimeError, match=f"ElectrodeChargeObserver.*{column}") as exc:
         sim.run(cell([1], [0.0], omit=column), 1)
+    if column == "charge":
+        assert "Frame's source units" in str(exc.value)
 
 
 def test_invalid_requests():

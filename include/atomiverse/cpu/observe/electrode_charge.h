@@ -7,7 +7,7 @@
 /// measures whatever is already on the Frame (fixed charges or a prior
 /// const-pot Component).
 ///
-/// Units: elementary charge [e] on the public surface.
+/// The getters report charge in the driver's run units.
 ///
 /// Refs: MetalWalls electrode charge diagnostics (JOSS 10.21105/joss.02373);
 /// LAMMPS `compute reduce sum` on group charge (oracle twin for fixed-q).
@@ -66,13 +66,13 @@ class ElectrodeChargeObserver : public Observer {
     /// @return Type id.
     int electrode_type(std::size_t e) const { return electrode_types_.at(e); }
 
-    /// @brief Total charge on electrode `e` from the last launch [e].
+    /// @brief Total charge on electrode `e` from the last launch.
     /// @param e Electrode index.
-    /// @return \(Q_{\mathrm{tot},e}\) [e].
+    /// @return \(Q_{\mathrm{tot},e}\) in the driver's run units.
     double total_charge(std::size_t e) const { return totals_.at(e); }
 
-    /// @brief All electrode totals from the last launch [e].
-    /// @return Reference to length-`n_electrodes` vector.
+    /// @brief All electrode totals from the last launch.
+    /// @return Reference to the totals in the driver's run units, in electrode order.
     const std::vector<double>& total_charges() const { return totals_; }
 
   private:
