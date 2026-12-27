@@ -79,6 +79,8 @@ def trajectory(pin, device, dt_fs):
 
 def compare(rows, path):
     refs = [json.loads(line) for line in path.read_text().splitlines()]
+    if not refs:
+        raise ValueError("empty oracle archive")
     mopac = "oracle_version" in refs[0]
     if mopac:
         sys.path.insert(0, str(ROOT / "tools/tb_oracle"))
@@ -96,7 +98,9 @@ def compare(rows, path):
             ref["forces"] = ref["forces_ev_angstrom"]
         version = "OpenMOPAC 23.2.5"
     else:
-        version = refs[0]["version"]
+        version = "AMBER SQM VERSION 19"
+        if any(ref["version"] != version for ref in refs):
+            raise ValueError("unexpected SQM version")
     du, df = [], []
     for row, ref in zip(rows, refs, strict=True):
         if (row["dt_fs"], row["time_fs"]) != (ref["dt_fs"], ref["time_fs"]):

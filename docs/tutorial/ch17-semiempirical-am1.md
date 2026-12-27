@@ -252,9 +252,12 @@ for sample in range(21):
 
 The first call prepares the forces. The columns give time in fs and total
 energy in eV. Halve the step and take ten steps per interval to check the
-drift over the same 10 fs. This checks short-time integration. The AM1
-conventions used here and in AmberTools SQM give different water forces,
-even at the initial geometry.
+drift over the same 10 fs. For an independent check, compare the
+potential changes and forces at each sample with OpenMOPAC 23.2.5 single
+points. The [water replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/am1/REFERENCE.md)
+uses this convention because native AM1 evaluates analytic Slater overlaps.
+AmberTools SQM uses an STO-6G expansion and gives different water forces
+even at the starting geometry.
 
 ## Geometry optimization
 

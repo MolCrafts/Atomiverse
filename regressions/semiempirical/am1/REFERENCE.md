@@ -477,7 +477,33 @@ existing external full-force fixtures. Exactly constant sampled energy is
 rejected for this excited fixture, rather than presented as a zero refinement
 ratio. Drivers are destroyed before moving or destroying their bound Frames.
 
-## Python AM1 NVE and matched SQM single points
+## Python AM1 NVE against OpenMOPAC 23.2.5
+
+Use OpenMOPAC for the native AM1 Hamiltonian. The comparison uses the
+same distorted water, keywords and energy convention as the initial pin.
+At each sampled geometry, compare U(t)−U(0) within 1e-6 eV and each force
+component within 1e-5 eV/Å. The AUX extractor divides the printed total
+energy and negated Cartesian gradients by 23.060547830619029 kcal/mol per eV.
+Over 42 records the maximum errors were 3.711e-7 eV and 4.177e-7 eV/Å.
+The samples test the potential and forces along the path. OpenMOPAC does
+not advance the trajectory.
+
+Replay from the repository root with the native Python package installed.
+To regenerate the independent single points, set MOPAC to the OpenMOPAC
+23.2.5 executable and run the last command. The archive includes each
+input deck and its hash, the binary hash and the extracted AUX values.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export TMPDIR="${TMPDIR:-/tmp}"
+python -B regressions/semiempirical/am1/python_bomd.py \
+    --reference tools/tb_oracle/inputs/mopac/live-23.2.5/am1-bomd.jsonl \
+    --samples "$TMPDIR/am1-samples.jsonl"
+python -B tools/tb_oracle/pin_am1_bomd.py --mopac "$MOPAC" \
+    --samples "$TMPDIR/am1-samples.jsonl" --output "$TMPDIR/am1-bomd-mopac.jsonl"
+```
+
+### SQM compatibility check
 
 From the repository root with the native Python package installed, use
 one thread for the replay. The pin command requires the conda AmberTools
