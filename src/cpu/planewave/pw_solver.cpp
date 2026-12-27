@@ -275,6 +275,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
         return run(native);
     }
 
+    return run_native_(frame, nullptr);
+}
+
+PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
     // Any SCF replaces the state a cached derivative final state belongs to.
     final_state_.reset();
     dispersion_term_.reset();
@@ -357,20 +361,28 @@ PWResult& PW::run(const cpu::Frame& frame) {
             ws.rho_spin_G_old[s].resize({ng});
             ws.V_xc_spin_G[s].resize({ng});
         }
-        // A uniform empty-spin guess can converge to a different magnetic
-        // state across infinitesimal strains. Use QE's GTH atomic seed.
-        if (n_beta == 0 && cpu::xc::is_pbe_family(xc)
-            && smearing == electronic::Smearing::methfessel_paxton
-            && mp_order == 1)
-            internal::seed_gth_spin_density(prob, potentials, ws);
-        // Seed spin densities by splitting the atomic total density.
-        const AccReal fa =
-            (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec) : AccReal(0.5);
-        const AccReal fb =
-            (n_elec > 0) ? AccReal(n_beta) / AccReal(n_elec) : AccReal(0.5);
+        if (spin_reference) {
+            internal::seed_strained_spin_density(
+                *spin_reference->setup_, spin_reference->workspace_->density(),
+                prob, ws);
+        } else {
+            // A uniform empty-spin guess can converge to a different magnetic
+            // state across infinitesimal strains. Use QE's GTH atomic seed.
+            if (n_beta == 0 && cpu::xc::is_pbe_family(xc)
+                && smearing == electronic::Smearing::methfessel_paxton
+                && mp_order == 1)
+                internal::seed_gth_spin_density(prob, potentials, ws);
+            // Seed spin densities by splitting the atomic total density.
+            const AccReal fa = (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec)
+                                            : AccReal(0.5);
+            const AccReal fb =
+                (n_elec > 0) ? AccReal(n_beta) / AccReal(n_elec) : AccReal(0.5);
+            for (int ig = 0; ig < ws.n_g; ++ig) {
+                ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
+                ws.rho_spin_G[1][ig] = fb * ws.rho_G[ig];
+            }
+        }
         for (int ig = 0; ig < ws.n_g; ++ig) {
-            ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
-            ws.rho_spin_G[1][ig] = fb * ws.rho_G[ig];
             ws.rho_spin_G_old[0][ig] = ws.rho_spin_G[0][ig];
             ws.rho_spin_G_old[1][ig] = ws.rho_spin_G[1][ig];
         }
