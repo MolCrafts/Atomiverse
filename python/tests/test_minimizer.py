@@ -304,15 +304,32 @@ def test_cg_fixed_steps_and_fresh_history(device, alpha, initial, expected) -> N
     opt.set_optimizer(CG(alpha, fixed_fletcher_reeves=True))
     opt.set_evaluator(BondHarmonic([0.25], [8.0]))
     frame = _dimer_frame(8 + 2 * initial, 40)
+    # Keep both endpoints inside the box even on the uphill restart.
+    np.asarray(frame["atoms"]["x"])[:] += 16 - initial
     frame.meta["units_style"] = "metal"
     bonds = molpy.Block()
     for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
         bonds.insert(key, np.array([value], dtype=np.uint32))
     frame["bonds"] = bonds
+    first_step = None
     for budget in [*range(len(expected)), 1]:
         sample = frame.copy()
         assert opt.run(sample, budget).iterations == budget
-        assert _separation(sample) / 2 - 4 == expected[budget]
+        if device == "cpu":
+            assert _separation(sample) / 2 - 4 == expected[budget]
+        else:
+            # Mixed CUDA computes the bond force in FP32. The FP64 replay
+            # separately checks every coordinate at full precision.
+            x = np.asarray(sample["atoms"]["x"])
+            offset = 4 + expected[budget]
+            np.testing.assert_array_equal(
+                x.astype(np.float32), [20 - offset, 20 + offset]
+            )
+            if budget == 1:
+                if first_step is None:
+                    first_step = x.copy()
+                else:
+                    np.testing.assert_array_equal(x, first_step)
 
     with pytest.raises(RuntimeError, match="already run"):
         opt.set_optimizer(CG(alpha, fixed_fletcher_reeves=True))

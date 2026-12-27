@@ -1,4 +1,4 @@
-"""CPU geometry minimization — categorical setters matching C++.
+"""Geometry minimization — categorical setters matching C++.
 
 Mirrors ``cpu::minimizer::Minimize`` (headers under ``cpu/minimize/``)::
 
@@ -226,7 +226,7 @@ class Minimize:
         with the initial geometry.
         """
         if self.device == "cuda":
-            if type(component) not in (_cpp.CG, _cpp._CudaSteepestDescent):
+            if not isinstance(component, (_cpp.CG, _cpp._CudaSteepestDescent)):
                 raise TypeError(
                     "CUDA Minimize accepts SteepestDescent or fixed-step CG"
                 )
