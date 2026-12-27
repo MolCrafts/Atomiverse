@@ -1,6 +1,7 @@
 /// @file Periodic GPW on a borrowed molpy Frame.
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
+#include "result_array.h"
 #include "xc_names.h"
 
 #include <nanobind/stl/array.h>
