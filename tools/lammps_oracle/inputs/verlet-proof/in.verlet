@@ -1,0 +1,26 @@
+units lj
+atom_style atomic
+atom_modify map array
+boundary p p p
+region cell block 0 10 0 10 0 10
+create_box 2 cell
+create_atoms 1 single 9.995 2 3
+create_atoms 2 single 1.21 2.23 3.17
+create_atoms 1 single 8.78 6.14 5.75
+create_atoms 2 single 0.004 6 6
+mass 1 1
+mass 2 2
+set atom 1 vx 1.85 vy -0.18 vz 0.11
+set atom 2 vx 0.67 vy 0.22 vz -0.12
+set atom 3 vx -0.72 vy 0.15 vz 0.24
+set atom 4 vx -1.76 vy -0.24 vz 0.18
+pair_style lj/cut 2.5
+pair_coeff * * 1 1
+pair_modify shift yes
+neighbor 0.3 bin
+neigh_modify delay 0 every 1 check yes
+timestep 0.005
+fix integrate all nve
+thermo_style custom step pe ke etotal nbuild
+thermo_modify norm no
+run 0

@@ -48,6 +48,22 @@ TEST(RestrictedBands, StoreKeepsOnlyTheLowestRequestedBands) {
     EXPECT_THROW(bands.store(0, eigenvalues, -1), std::invalid_argument);
 }
 
+TEST(RestrictedBands, RefineMuRejectsInvalidWeightsAndWidth) {
+    constexpr std::array<AccReal, 1> values{1};
+    EXPECT_THROW(RestrictedBands::refine_mu(values, {}, 1, 1, 0),
+                 std::invalid_argument);
+    EXPECT_THROW(RestrictedBands::refine_mu(values, values, 1, 0, 0),
+                 std::invalid_argument);
+}
+
+TEST(RestrictedBands, RefineMuRemovesPopulationErrorAndPreservesGapPlateau) {
+    constexpr std::array<AccReal, 2> energies{-1, 1};
+    constexpr std::array<AccReal, 2> weights{1, 1};
+    EXPECT_NEAR(RestrictedBands::refine_mu(energies, weights, 2, 1, 1e-10), 0.,
+                1e-15);
+    EXPECT_EQ(RestrictedBands::refine_mu(energies, weights, 2, .001, .25), .25);
+}
+
 TEST(RestrictedBands, FillConservesElectronsAndWeightsBandEnergyOnce) {
     const auto bands = filled_bands();
     AccReal electrons = 0, band_energy = 0;
