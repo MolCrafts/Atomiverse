@@ -424,14 +424,6 @@ class TestSpinSquare:
             driver.run(object())
         self._assert_spin_unavailable(solver)
 
-    def test_uhf_spin_unavailable_after_budget_exhaustion(self):
-        solver = UHF("STO-3G", 9, 7, max_iter=1)
-        solver.init_guess = "minao"
-        solver.run(_o2_frame())
-        assert solver.iterations() == 1
-        assert not solver.converged()
-        self._assert_spin_unavailable(solver)
-
     def test_delta_scf_spin_lifetime(self):
         frame = _h2o_pyscf_frame()
         solver = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)

@@ -89,9 +89,22 @@ client at `./cpu_pppm`, run from the repository root
 ```sh
 export OMP_NUM_THREADS=1
 export PYTHONPATH=".:${PYTHONPATH:-}"
-python -m regressions.longrange.pppm.replay ./cpu_pppm
+python -m regressions.longrange.pppm.replay ./cpu_pppm > cpu.out
+grep '^{' cpu.out > cpu.jsonl
 python benchmarks/compare/pppm-lammps/compare.py
 ```
+
+For FP64 CUDA, use the CUDA extension and companion with the CPU records.
+
+```sh
+python -m regressions.longrange.pppm.replay ./cuda_pppm cpu.jsonl
+```
+
+The second argument selects CUDA and supplies the frozen LAMMPS records,
+so this pass needs no LAMMPS installation. MD requests `pe` and `press`
+every step to activate virial evaluation. Both Python drivers are checked
+against the corresponding CPU snapshots, including all six virials. The
+CUDA companion independently checks the mesh after each segment.
 
 Lines beginning with `{` are JSON records. The replay checks each stored
 input against `tools/lammps_oracle/pin_pppm.py` and calls its `pin` function
@@ -124,12 +137,17 @@ compare(r["name"], snapshot(frame), r, external=True)
 PY
 ```
 
+With a CUDA build, run `OMP_NUM_THREADS=1 python benchmarks/compare/pppm-lammps/compare.py --cuda`
+to include CUDA alongside CPU and LAMMPS for both fixed and stretching cells.
+Each trial adds `cuda_setup_s`, `cuda` (elapsed seconds) and `cuda_pe`.
+The best CUDA time for each cell appears in `t_cuda_s`.
+
 The timing client uses the equilibrated liquid from the Berendsen benchmark
 with 50,000 particles at density 0.8442. It assigns equal populations of
 ±1 charges and alternates five trials per engine. It separates setup and
 run(0) from 20 timed NVE steps after three warmup steps. Both engines use
 order 5, a 64 × 64 × 54 mesh, α = 0.8, cutoff 3.4, skin 0.3 and dt = 0.001.
-Both final cells are checked for each trial. Trajectory energies are
+All final cells are checked for each trial. Trajectory energies are
 diagnostics. LAMMPS applies `fix deform` at the end of a step, while
 Atomiverse remaps during initial integration. The client also records
 LAMMPS run(0) energy after the last remap. Use the replay above for

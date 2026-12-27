@@ -142,6 +142,14 @@ __version__ = "0.1.0"
 # import time (avoids stale editable maps and circular loads). The names are
 # the lines of `_exports.py`; everything below is derived from them.
 
+# The deep modules themselves (`atomiverse.md`, `atomiverse.potentials`, ...),
+# resolved lazily like the names above, so `atomiverse.md.MD` needs no explicit
+# `import atomiverse.md`: every module a compute name lives in, and the
+# force-field compiler, which exports no top-level name.
+_DEEP_MODULES: frozenset[str] = frozenset(
+    {entry[0].split(".")[1] for entry in _COMPUTE_EXPORTS.values()} | {"forcefield"}
+)
+
 # Names whose product module is not the one their deep module needs: the
 # reciprocal solver lives in `longrange` (a `potentials` module) but is built
 # by `kspace`, which pulls `potentials` in.
@@ -212,11 +220,15 @@ def __getattr__(name: str) -> Any:
         # when unknown). See cmake/AtvSourceStamp.cmake.
         require_cpp()
         return getattr(_cpp, name)
-    if name not in _COMPUTE_EXPORTS:
+    attr: str | None
+    if name in _DEEP_MODULES:
+        mod_name, attr = f"{__name__}.{name}", None
+    elif name in _COMPUTE_EXPORTS:
+        mod_name, attr = _COMPUTE_EXPORTS[name][:2]
+    else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     # Extension must be present before any compute symbol resolves.
     require_cpp()
-    mod_name, attr = _COMPUTE_EXPORTS[name][:2]
     domain = _NAME_DOMAINS.get(name)
     if domain is not None and not has_domain(domain):
         raise AttributeError(missing_domain_message(f"{__name__}.{name}", domain))
@@ -230,11 +242,11 @@ def __getattr__(name: str) -> Any:
         raise AttributeError(
             missing_domain_message(f"{__name__}.{name}", exc.module)
         ) from exc
-    value = getattr(mod, attr)
+    value = mod if attr is None else getattr(mod, attr)
     globals()[name] = value  # cache
     return value
 
 
 def __dir__() -> list[str]:
-    names = list(globals().keys()) + list(_COMPUTE_EXPORTS.keys())
+    names = [*globals(), *_COMPUTE_EXPORTS, *_DEEP_MODULES]
     return sorted(set(names))
