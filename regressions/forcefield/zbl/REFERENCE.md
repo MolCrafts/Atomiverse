@@ -52,22 +52,39 @@ inner boundary the polynomial starts at third order. The constant
 therefore applies throughout the core. All unordered species pairs are
 prepared at setup so incoming ghost species can index either row directly.
 
-The dimensionless screening function is common to every species. Below
-r/a = 64 the kernel evaluates a degree-nine Taylor polynomial and its
-derivative together by Horner recurrence on intervals of width 1/32.
-Each exponential argument moves by at most 3.19980/64 from the center.
-The relative truncation bound for its derivative is
-exp(0.1) × 0.05⁹ / 9! < 6e-18 before rounding. Positive screening
-weights preserve that bound for the sum. Larger arguments use direct
-exponentials. The last 1/64 of the switch width also uses direct
-exponentials because the residual energy falls as (R − r)³ and rounding
-in the separate terms can dominate it. Setup and this interval use the
-same exponential products, with separate multiplies and adds as in
-LAMMPS. The kernel applies the run Coulomb scale divided by the LAMMPS
-metal scale after adding the shift and switch. This keeps the rounding
-of the cancelling terms independent of the Coulomb conversion.
-Work is linear in visited neighbor entries with fixed
-screening storage.
+For each unordered pair of locally present species with R/a ≤ 64,
+setup divides squared distance into 1024 uniform intervals of width w.
+One cache line stores eight Taylor coefficients of the **switched**
+energy per interval. With y the interval center and u = (r² − y)/y,
+each screened term f = K c exp(−λr)/r satisfies
+4(1 + u) f″ + 6 f′ = λ² y f, with derivatives taken in u. Thus
+
+```text
+L = λ sqrt(y)
+c₀ = f(sqrt(y))
+c₁ = −(1 + L) c₀ / 2
+cₙ = (L² cₙ₋₂ − (n−1)(4n−2) cₙ₋₁) / (4n(n−1))
+```
+
+Sum the four series and add C. Above the onset, add the quartic at
+the center and integrate its derivative in u, y (A t² + B t³)/(2r),
+using the binomial series of r and 1/r. Rescale coefficient n by
+(w/y)ⁿ. The pair loop evaluates the polynomial and its derivative in
+v = (r² − y)/w together by Horner recurrence. The Cartesian force
+factor is −2 (dU/dv)/w. This avoids square roots and exponentials
+in the tabulated region and keeps force consistent with energy.
+
+The first 64 intervals use direct exponentials to keep |u| ≤ 1/129
+in the expansion. Intervals touching the switch onset or extending into
+the last 1/64 of the switch also use direct evaluation. The former can
+straddle two polynomials and the latter lose precision as the energy
+vanishes cubically. Incoming species without tables and R/a > 64 use
+the same direct formula. Separate products and sums preserve LAMMPS
+cutoff cancellation before the Coulomb scale conversion. Setup costs
+64 KiB per tabulated species pair plus the fixed switch table. Each
+neighbor visit costs constant time. The interval-edge unit test checks
+both sides of every interior boundary against direct evaluation for
+Z = 1 and 118 at the same 1e-8 relative tolerance.
 
 Each bulk command runs one engine on the same input. The comparison uses 46,656 atoms at 0.08 Å⁻³ with identical seeded
 displacements, velocities, masses, a 0.3 Å skin and a 1e-6 ps step.

@@ -65,4 +65,28 @@ TEST_F(PairZBL, LaunchMatchesEnergyDerivativeAcrossSwitch) {
     }
     EXPECT_EQ(sample(3), std::make_pair(0., 0.));
 }
+TEST_F(PairZBL, LaunchMatchesDirectEvaluationAtIntervalEdges) {
+    // The fixture builds before any nuclei are assigned, so this pair
+    // initially follows the direct path used for newly arriving species.
+    for (int z : {1, 118}) {
+        sample(1, z, z);
+        cpu::PairZBL cached{1, 3};
+        cached.build({ctx, f});
+        for (int b = 1; b < 1024; ++b) {
+            const double edge = 3 * std::sqrt(b / 1024.);
+            for (double r :
+                 {std::nextafter(edge, 0.), std::nextafter(edge, 3.)}) {
+                const auto [energy, force] = sample(r, z, z);
+                f.span(kAtom_fx)[0] = f.span(kAtom_fx)[1] = 0;
+                f.meta.set(kEnergy, 0.);
+                cached.launch({ctx, f, 0, 0});
+                EXPECT_NEAR(f.meta.get(kEnergy), energy,
+                            1e-8 * std::abs(energy))
+                    << r;
+                EXPECT_NEAR(f.span(kAtom_fx)[0], force, 1e-8 * std::abs(force))
+                    << r;
+            }
+        }
+    }
+}
 } // namespace

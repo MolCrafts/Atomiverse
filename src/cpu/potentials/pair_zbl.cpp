@@ -1,5 +1,6 @@
 // LAMMPS stable_22Jul2025 pair_zbl.cpp (set_coeff, compute) and pair_zbl_const.h.
 #include "atomiverse/cpu/potentials/pair_zbl.h"
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -65,7 +66,8 @@ void PairZBL::build(const BuildContext& ctx) {
             if (z[i] > 0 && z[i] < stride)
                 present[z[i]] = true;
     }
-    const double width = r * r / bins;
+    const auto count = std::count(std::begin(present), std::end(present), true);
+    intervals_.reserve(count * (count + 1) / 2 * bins);
     double powers[stride];
     for (int i = 1; i < stride; ++i)
         powers[i] = std::pow(i, 0.23);
@@ -88,69 +90,71 @@ void PairZBL::build(const BuildContext& ctx) {
                 || !std::isfinite(e.c))
                 throw std::invalid_argument(
                     "zbl switch cannot be represented for these radii");
-            if (present[i] && present[j] && inv * r <= 64
-                && std::isfinite(1 / width)) {
-                e.offset = static_cast<int>(intervals_.size());
-                intervals_.resize(intervals_.size() + bins);
-                // Expand in u = (r² - y)/y. Avoid the pole, the bin
-                // containing the switch onset and the cancelling endpoint.
-                for (int b = 64; b < bins; ++b) {
-                    if ((b + 1) * width > (r - h / 64) * (r - h / 64))
-                        break;
-                    if (b * width <= inner_ * inner_
-                        && (b + 1) * width >= inner_ * inner_)
-                        continue;
-                    auto& bin = intervals_[e.offset + b];
-                    const double y = (b + 0.5) * width, radius = std::sqrt(y);
-                    auto& c = bin.energy;
-                    // Each screened Coulomb term satisfies
-                    // 4(1+u) f'' + 6 f' = (lambda * radius)^2 f.
-                    for (int m = 0; m < 4; ++m) {
-                        const double l = decay[m] * inv * radius;
-                        double prev = k * weights[m] * std::exp(-l) / radius;
-                        double cur = -0.5 * (1 + l) * prev;
-                        c[0] += prev;
-                        c[1] += cur;
-                        for (int n = 2; n < 8; ++n) {
-                            const double next =
-                                (l * l * prev - (n - 1) * (4 * n - 2) * cur)
-                                / (4 * n * (n - 1));
-                            c[n] += next;
-                            prev = cur;
-                            cur = next;
-                        }
-                    }
-                    c[0] += e.c;
-                    if (radius > inner_) {
-                        const double t = radius - inner_;
-                        c[0] += t * t * t * (e.a / 3 + t * (e.b / 4));
-                        // Integrate y/2 times (A t² + B t³)/r using
-                        // the binomial series for r and 1/r.
-                        double root = radius, reciprocal = 1 / radius;
-                        for (int n = 0; n < 7; ++n) {
-                            const double slope =
-                                n == 0 ? t * t * (e.a + t * e.b) / radius
-                                       : (n == 1 ? e.b * y : 0)
-                                             + (e.a - 3 * inner_ * e.b) * root
-                                             + inner_ * inner_
-                                                   * (e.a - inner_ * e.b)
-                                                   * reciprocal;
-                            c[n + 1] += 0.5 * y * slope / (n + 1);
-                            root *= (0.5 - n) / (n + 1);
-                            reciprocal *= (-0.5 - n) / (n + 1);
-                        }
-                    }
-                    // Change variables to a displacement in bin widths.
-                    double scale = width / y;
-                    for (int n = 1; n < 8; ++n) {
-                        c[n] *= scale;
-                        scale *= width / y;
-                    }
-                }
-            }
+            if (present[i] && present[j] && inv * r <= 64)
+                tabulate(e);
             table_[i * stride + j] = table_[j * stride + i] = e;
         }
 }
+
+void PairZBL::tabulate(Entry& e) {
+    const double width = cutoff_ * cutoff_ / bins;
+    const double limit = cutoff_ - (cutoff_ - inner_) / 64;
+    e.offset = static_cast<int>(intervals_.size());
+    intervals_.resize(intervals_.size() + bins);
+    // Expand in u = (r² - y)/y. Avoid the pole, the bin
+    // containing the switch onset and the cancelling endpoint.
+    for (int b = 64; b < bins; ++b) {
+        if ((b + 1) * width > limit * limit)
+            break;
+        if (b * width <= inner_ * inner_ && (b + 1) * width >= inner_ * inner_)
+            continue;
+        auto& bin = intervals_[e.offset + b];
+        const double y = (b + 0.5) * width, radius = std::sqrt(y);
+        auto& c = bin.energy;
+        // Each screened Coulomb term satisfies
+        // 4(1+u) f'' + 6 f' = (lambda * radius)^2 f.
+        for (int m = 0; m < 4; ++m) {
+            const double l = decay[m] * e.inverse_length * radius;
+            double prev = e.scale * weights[m] * std::exp(-l) / radius;
+            double cur = -0.5 * (1 + l) * prev;
+            c[0] += prev;
+            c[1] += cur;
+            for (int n = 2; n < 8; ++n) {
+                const double next = (l * l * prev - (n - 1) * (4 * n - 2) * cur)
+                                    / (4 * n * (n - 1));
+                c[n] += next;
+                prev = cur;
+                cur = next;
+            }
+        }
+        c[0] += e.c;
+        if (radius > inner_) {
+            const double t = radius - inner_;
+            c[0] += t * t * t * (e.a / 3 + t * (e.b / 4));
+            // Integrate y/2 times (A t² + B t³)/r using
+            // the binomial series for r and 1/r.
+            double root = radius, reciprocal = 1 / radius;
+            for (int n = 0; n < 7; ++n) {
+                const double slope =
+                    n == 0 ? t * t * (e.a + t * e.b) / radius
+                           : (n == 1 ? e.b * y : 0)
+                                 + (e.a - 3 * inner_ * e.b) * root
+                                 + inner_ * inner_ * (e.a - inner_ * e.b)
+                                       * reciprocal;
+                c[n + 1] += 0.5 * y * slope / (n + 1);
+                root *= (0.5 - n) / (n + 1);
+                reciprocal *= (-0.5 - n) / (n + 1);
+            }
+        }
+        // Change variables to a displacement in bin widths.
+        double scale = width / y;
+        for (int n = 1; n < 8; ++n) {
+            c[n] *= scale;
+            scale *= width / y;
+        }
+    }
+}
+
 void PairZBL::launch(const LaunchContext& ctx) {
     const auto& f = ctx.frame;
     const auto z = f.span(kAtom_atomic_number);
@@ -169,7 +173,7 @@ void PairZBL::launch(const LaunchContext& ctx) {
         md::PairTerm operator()(const Entry* row, const md::PairSite& p,
                                 const md::PairChunk&) const {
             const auto& e = row[z[p.j]];
-            if (e.offset >= 0) {
+            if (e.offset >= 0 && p.r2 < rc2) {
                 const double x = p.r2 * index_scale;
                 const int b = std::min(bins - 1, static_cast<int>(x));
                 const auto& c = intervals[e.offset + b].energy;

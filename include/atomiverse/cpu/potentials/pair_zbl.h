@@ -52,6 +52,7 @@ class PairZBL final : public Potential, public NeighborConsumer {
         double scale, inverse_length, a, b, c;
         int offset = -1;
     };
+    void tabulate(Entry& e);
     static constexpr int stride = 119;
     double inner_, cutoff_;
     std::vector<Entry> table_;
