@@ -61,6 +61,7 @@ def check_forces(case, actual, results):
 def check(case, method):
     import molpy
     from atomiverse import scf
+
     from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
     numbers, positions = zip(*case["atoms_angstrom"], strict=True)

@@ -21,6 +21,9 @@ class ForceGate(unittest.TestCase):
             with self.subTest(key=key, changes=changes):
                 pin = pins[key]
                 actual = np.array(pin["forces_au"])
+                if len(changes) == 2:
+                    actual[46, 0] = -actual[43, 0]
+                    pin = dict(pin, forces_au=actual.tolist())
                 self.assertTrue(check_forces(pin, actual, {}))
                 for index in changes:
                     if index in ((33, 0), (0, 1)):
