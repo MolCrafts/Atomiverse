@@ -569,14 +569,38 @@ __global__ void quartets(Basis b, const Tile* tiles, int count,
         // until the ket wraps, including batches starting inside a ket.
         Product ab;
         for (SortKey p = first; p < limit; ++p) {
+            if (p != first && ++n == sh[3].offset + sh[3].count) {
+                n = sh[3].offset;
+                if (++m == sh[2].offset + sh[2].count) {
+                    m = sh[2].offset;
+                    if (++j == sh[1].offset + sh[1].count) {
+                        j = sh[1].offset;
+                        ++i;
+                    }
+                }
+            }
             if (p == first || (m == sh[2].offset && n == sh[3].offset))
                 ab = Product(b, sh[0], sh[1], i, j, rec.e[0], derivative,
                              derivative);
             Product cd(b, sh[2], sh[3], m, n, rec.e[1], derivative, 0);
             double pq = ab.p * cd.p, sum = ab.p + cd.p;
-            coulomb(rec, b.simplex, l, pq / sum, ab.center, cd.center);
             double pref =
                 2 * M_PI * M_PI * sqrt(M_PI / sum) * ab.factor * cd.factor / pq;
+            // A vanished prefactor contributes exactly zero. Restrict the
+            // shortcut to finite polynomial ranges so extreme inputs retain
+            // the original NaN/overflow behaviour. The decision is block-wide.
+            if constexpr (!derivative) {
+                if (pref == 0 && ab.p >= 1e-8 && cd.p >= 1e-8 && sum <= 1e8) {
+                    bool bounded = true;
+                    for (int h = 0; h < 4; ++h)
+                        for (int d = 0; d < 3; ++d)
+                            bounded = bounded
+                                      && fabs(b.pos[3 * sh[h].atom + d]) <= 1e8;
+                    if (bounded)
+                        continue;
+                }
+            }
+            coulomb(rec, b.simplex, l, pq / sum, ab.center, cd.center);
             for (int k = start + threadIdx.x; k < stop; k += blockDim.x) {
                 Power a[4];
                 int ix[4], rem = k;
@@ -604,16 +628,6 @@ __global__ void quartets(Basis b, const Tile* tiles, int count,
                 }
             }
             __syncthreads();
-            if (++n == sh[3].offset + sh[3].count) {
-                n = sh[3].offset;
-                if (++m == sh[2].offset + sh[2].count) {
-                    m = sh[2].offset;
-                    if (++j == sh[1].offset + sh[1].count) {
-                        j = sh[1].offset;
-                        ++i;
-                    }
-                }
-            }
         }
         if constexpr (derivative)
             publish<width>(tile, g, partial, stride, tmp);
