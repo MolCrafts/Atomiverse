@@ -318,7 +318,7 @@ struct SccOut {
 struct ThermalScc {
     Gfn1System sys;
     SccOut out;
-    internal::ChargeMixer mixer{0.4, 6};
+    std::optional<internal::ChargeMixer> mixer;
     std::vector<double> q_out, q_at;
     linalg::RealMatrix H;
     std::optional<internal::IpeaOrbitals> orbitals;
@@ -337,7 +337,13 @@ struct ThermalScc {
         q_at.resize(sys.n_at);
         out.V.resize(sys.n_sh);
         out.q.resize(sys.n_sh);
-        mixer.reset(sys.n_sh, 0.4);
+        // More independent shell modes can require more dense SCC solves.
+        // Bound the Gram work (shells * depth²) by the charge-shift cost,
+        // retaining the six-vector minimum and limiting workspace growth.
+        const int depth =
+            std::clamp(static_cast<int>(std::sqrt(sys.n_sh)), 6, 16);
+        mixer.emplace(0.4, depth);
+        mixer->reset(sys.n_sh, 0.4);
         using Phase = ATV::scc::Phase;
         using internal::SccStep;
         scc.on(Phase::shift)
@@ -419,7 +425,7 @@ struct ThermalScc {
                                            out.q =
                                                criterion.accepts()
                                                    ? q_out
-                                                   : mixer.next(out.q, q_out);
+                                                   : mixer->next(out.q, q_out);
                                        }});
         scc.add_criterion_ref(criterion);
     }
@@ -431,7 +437,7 @@ struct ThermalScc {
         tolerance = scc_tol;
         auto& q = out.q;
         std::fill(q.begin(), q.end(), 0.);
-        mixer.reset(sys.n_sh, mix_beta);
+        mixer->reset(sys.n_sh, mix_beta);
         // S = L L^T is independent of the SCC charge shifts.
         orbitals->factor(sys.S);
         out.residual = 0;

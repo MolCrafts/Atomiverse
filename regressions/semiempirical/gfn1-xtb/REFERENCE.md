@@ -206,6 +206,10 @@ Factor the overlap once per geometry. On CPU use S = LLᵀ and solve
 (L⁻¹HL⁻ᵀ)U = Uε. Recover C = L⁻ᵀU only through the last orbital of
 nonzero occupation, including the fractional tail. This gives HC = SCε
 and CᵀSC = I while avoiding full dense products with S⁻¹ᐟ².
+CPU charge mixing retains up to min(16, max(6, floor(√M))) residuals
+for M shells. This gives the normalized Pulay solve more charge modes
+before dropping old vectors, with O(M depth²) Gram work bounded by
+O(M²). Singular histories still shrink and the stopping test is unchanged.
 CUDA uses symmetric orthogonalization.
 At each SCC iteration solve for the chemical potential with unit orbital
 weights and spin degeneracy two, refining the count by safeguarded Newton
