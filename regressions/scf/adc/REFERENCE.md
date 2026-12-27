@@ -103,6 +103,25 @@ once to the singles matrix. The occupied-only and virtual-only corrections
 remain separate. For o occupied and v virtual orbitals the product costs
 O(o³v³) with O(o²v²) temporary storage.
 
+### Neutral singles–doubles coupling
+
+For both methods, write the trial singles as X and doubles as Y. For each
+occupied–virtual pair JD, form the matrix
+`P[JD,IC] = Σa X[I,a](JD|aC) − Σi (JD|Ii)X[i,C]`.
+Adding `P[JD,IC] + P[IC,JD]` to IJCD gives the four singles-to-doubles
+terms of PySCF's `radc_ee.matvec`.
+
+For the reverse direction, the contribution to ID is
+
+- `Σiab (2 Y[Ii,ba] − Y[Ii,ab])(ia|bD)`
+- plus `Σiaj (Y[ij,Da] − 2 Y[ji,Da])(ia|jI)`.
+
+The first product uses (ia|Db) = (ia|bD) after swapping dummy virtual
+indices. The second swaps dummy occupied indices. Neither requires
+symmetry of Y. Both products reuse P for their packed coefficients.
+The coupling costs O(o²v³ + o³v²) per vector and uses one o²v² buffer,
+shared with the extended doubles terms below.
+
 ### ADC(2)-x doubles contractions
 
 For each trial vector, reshape its doubles part as `Y[IJ,CD]`. Occupied

@@ -349,111 +349,61 @@ void matvec_(const xt::xtensor<double, 2>& Mss, const MoBlocks& bl,
         }
     }
 
-    const auto& ovvv = bl.ovvv;
-    const auto& ovoo = bl.ovoo;
-
-    // s2 += einsum('Ia,JDaC->IJCD', Y, ovvv) + einsum('Ja,ICaD->IJCD', Y, ovvv)
-    // Y[I,a], ovvv[J,D,a,C]=(JD|aC) wait: ovvv is (ia|bc)=[i,a,b,c]
-    // einsum Ia,JDaC->IJCD : Y[I,a] * v[J,D,a,C] → s2[I,J,C,D]?
-    // PySCF: v_ceee = ovvv unpacked as (nocc,nvir,nvir,nvir) = (i,a,b,c)=(ia|bc)
-    // M_11Y0 = einsum('Ia,JDaC->IJCD', Y, v_ceee)
-    //   Y[I,a] * v[J,D,a,C] → out[I,J,C,D]
-    // Indices: I J C D with v_ceee[J,D,a,C] = (J D | a C)
-    for (int I = 0; I < nocc; ++I) {
-        for (int J = 0; J < nocc; ++J) {
-            for (int C = 0; C < nvir; ++C) {
-                for (int D = 0; D < nvir; ++D) {
-                    double acc = 0.0;
-                    for (int a = 0; a < nvir; ++a) {
-                        const double Y_Ia =
-                            r[static_cast<std::size_t>(idx_ia(I, a, nvir))];
-                        const double Y_Ja =
-                            r[static_cast<std::size_t>(idx_ia(J, a, nvir))];
-                        // v[J,D,a,C] = ovvv(J,D,a,C)
-                        acc += Y_Ia * ovvv(J, D, a, C);
-                        // einsum Ja,ICaD->IJCD : Y[J,a]*v[I,C,a,D]
-                        acc += Y_Ja * ovvv(I, C, a, D);
-                    }
-                    s[static_cast<std::size_t>(
-                        ns + idx_ijab(I, J, C, D, nocc, nvir))] += acc;
-                }
-            }
-        }
-    }
-
-    // s2 -= einsum('iC,JDIi->IJCD', Y, ovoo)  : Y[i,C]*ovoo[J,D,I,i]
-    // s2 -= einsum('iD,ICJi->IJCD', Y, ovoo)
-    for (int I = 0; I < nocc; ++I) {
-        for (int J = 0; J < nocc; ++J) {
-            for (int C = 0; C < nvir; ++C) {
-                for (int D = 0; D < nvir; ++D) {
-                    double acc = 0.0;
-                    for (int i = 0; i < nocc; ++i) {
-                        acc += r[static_cast<std::size_t>(idx_ia(i, C, nvir))]
-                               * ovoo(J, D, I, i);
-                        acc += r[static_cast<std::size_t>(idx_ia(i, D, nvir))]
-                               * ovoo(I, C, J, i);
-                    }
-                    s[static_cast<std::size_t>(
-                        ns + idx_ijab(I, J, C, D, nocc, nvir))] -= acc;
-                }
-            }
-        }
-    }
-
-    // s1 += -einsum('Iiab,iabD->ID', r2, ovvv) + 2*einsum('Iiab,ibDa->ID', r2, ovvv)
-    for (int I = 0; I < nocc; ++I) {
-        for (int D = 0; D < nvir; ++D) {
-            double acc = 0.0;
-            for (int i = 0; i < nocc; ++i)
-                for (int a = 0; a < nvir; ++a)
-                    for (int b = 0; b < nvir; ++b) {
-                        const double r2 = r[static_cast<std::size_t>(
-                            ns + idx_ijab(I, i, a, b, nocc, nvir))];
-                        // - r2[I,i,a,b] * ovvv[i,a,b,D]
-                        acc -= r2 * ovvv(i, a, b, D);
-                        // +2 r2[I,i,a,b] * ovvv[i,b,D,a]
-                        acc += 2.0 * r2 * ovvv(i, b, D, a);
-                    }
-            s[static_cast<std::size_t>(idx_ia(I, D, nvir))] += acc;
-        }
-    }
-
-    // s1 -= 2*einsum('ijDa,jaiI->ID', r2, ovoo) + einsum('ijDa,iajI->ID', r2, ovoo)
-    for (int I = 0; I < nocc; ++I) {
-        for (int D = 0; D < nvir; ++D) {
-            double acc = 0.0;
-            for (int i = 0; i < nocc; ++i)
-                for (int j = 0; j < nocc; ++j)
-                    for (int a = 0; a < nvir; ++a) {
-                        const double r2 = r[static_cast<std::size_t>(
-                            ns + idx_ijab(i, j, D, a, nocc, nvir))];
-                        // -2 * r2[i,j,D,a] * ovoo[j,a,i,I]
-                        acc -= 2.0 * r2 * ovoo(j, a, i, I);
-                        // + r2[i,j,D,a] * ovoo[i,a,j,I]
-                        acc += r2 * ovoo(i, a, j, I);
-                    }
-            s[static_cast<std::size_t>(idx_ia(I, D, nvir))] += acc;
-        }
-    }
-
-    if (!extended)
-        return;
-
-    // ── ADC(2)-x first-order doubles–doubles (PySCF radc_ee matvec) ──────
-    // Row-major Y[IJ,ab]. BLAS sees transposes, so reverse the factors
-    // in Y * vvvv + oooo * Y. Both ladders use the solve's packed blocks.
     using linalg::internal::gemm;
     const int oo = nocc * nocc;
     const int vv = nvir * nvir;
     const double* y = r.data() + ns;
     double* sigma = s.data() + ns;
+    double* P = scratch.data();
+
+    // For each JD, P[JD,IC] = (r1 ovvv[JD] - ovoo[JD] r1)[I,C].
+    // Row-major blocks appear transposed to BLAS.
+    for (int jd = 0; jd < ns; ++jd) {
+        gemm('N', 'N', nvir, nocc, nvir, 1., bl.ovvv.data() + jd * vv, nvir,
+             r.data(), nvir, 0., P + jd * ns, nvir);
+        gemm('N', 'N', nvir, nocc, nocc, -1., r.data(), nvir,
+             bl.ovoo.data() + jd * oo, nocc, 1., P + jd * ns, nvir);
+    }
+    for (int i = 0; i < nocc; ++i)
+        for (int j = 0; j < nocc; ++j)
+            for (int a = 0; a < nvir; ++a)
+                for (int b = 0; b < nvir; ++b) {
+                    const int ia = idx_ia(i, a, nvir), jb = idx_ia(j, b, nvir);
+                    sigma[idx_ijab(i, j, a, b, nocc, nvir)] +=
+                        P[ia * ns + jb] + P[jb * ns + ia];
+                }
+
+    // Back coupling to singles. Exchange the virtual indices of y in
+    // the direct term using (ia|Db) = (ia|bD), then contract over iab.
+    for (int ij = 0; ij < oo; ++ij)
+        for (int a = 0; a < nvir; ++a)
+            for (int b = 0; b < nvir; ++b) {
+                const int k = ij * vv + a * nvir + b;
+                P[k] = 2. * y[ij * vv + b * nvir + a] - y[k];
+            }
+    gemm('N', 'N', nvir, nocc, ns * nvir, 1., bl.ovvv.data(), nvir, P,
+         ns * nvir, 1., s.data(), nvir);
+
+    // P[iaj,D] = y[ij,Da] - 2 y[ji,Da]. Contract Pᵀ ovoo over iaj.
+    for (int i = 0; i < nocc; ++i)
+        for (int a = 0; a < nvir; ++a)
+            for (int j = 0; j < nocc; ++j)
+                for (int D = 0; D < nvir; ++D)
+                    P[(idx_ia(i, a, nvir) * nocc + j) * nvir + D] =
+                        y[idx_ijab(i, j, D, a, nocc, nvir)]
+                        - 2. * y[idx_ijab(j, i, D, a, nocc, nvir)];
+    gemm('N', 'T', nvir, nocc, ns * nocc, 1., P, nvir, bl.ovoo.data(), nocc, 1.,
+         s.data(), nvir);
+
+    if (!extended)
+        return;
+
+    // ADC(2)-x doubles ladders Y * vvvv + oooo * Y.
     gemm('N', 'N', vv, oo, vv, 1., bl.vvvv.data(), vv, y, vv, 1., sigma, vv);
     gemm('N', 'N', vv, oo, oo, 1., y, vv, bl.oooo.data(), oo, 1., sigma, vv);
 
     // P[IC,ia] = Y[Ii,Ca], Q[IC,ia] = Y[Ii,aC]. Form the mixed terms
     // once and scatter both permutations without assuming Y is symmetric.
-    double* P = scratch.data();
     double* Q = P + nd;
     double* T = Q + nd;
     double* Z = T + nd;
@@ -529,8 +479,8 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
     constexpr int kDenseCap = 400; // full dgeev only for tiny spaces
     const char* api = extended ? "ADC::adc2x" : "ADC::adc2";
 
-    std::vector<double> scratch(extended ? 4 * static_cast<std::size_t>(nd)
-                                         : 0);
+    std::vector<double> scratch((extended ? 4 : 1)
+                                * static_cast<std::size_t>(nd));
     if (dim <= kDenseCap) {
         xt::xtensor<double, 2> H = xt::zeros<double>(
             {static_cast<std::size_t>(dim), static_cast<std::size_t>(dim)});
