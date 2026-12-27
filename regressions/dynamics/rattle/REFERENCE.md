@@ -108,7 +108,11 @@ bᵢ = −rᵢ · (v₁ − v₂) for the two endpoints of row i, so the same
 operation removes the normal velocity directly.
 
 Two- and three-row blocks use constant-size determinant expansions per
-sweep. A triangle and three bonds sharing a center use the same equations.
+sweep. For velocities, triangles and three bonds sharing a center use the same
+equations. For positions, branched stars retain sequential corrections.
+A correction at the center changes the residual of every other arm.
+Matching the order of these impulses matters because even a difference
+within the position tolerance can change the next force and NPT virial.
 The position matrix can be nonsymmetric. Nearly singular blocks and other
 sizes use scalar sweeps. Both stages remeasure the residual on the updated
 Frame before accepting the result.

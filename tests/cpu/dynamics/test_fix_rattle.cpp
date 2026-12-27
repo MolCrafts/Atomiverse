@@ -194,6 +194,25 @@ TEST(FixRattle, LaunchPostIntegrateRestoresEveryClusterAcrossBoundary) {
     EXPECT_GE(rattle.last_position_iters(), 1);
 }
 
+TEST(FixRattle, LaunchPostIntegrateLeavesSatisfiedStarArmsStationary) {
+    auto f = make_clusters();
+    auto rattle = make_rattle(1e-4);
+    cpu::Context ctx;
+    rattle.build({ctx, f});
+    rattle.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
+    // Correcting the stretched first arm moves the heavy center by less
+    // than the tolerance on either other arm. Neither needs an impulse.
+    f.span(kAtom_x)[1] += 0.001;
+    rattle.launch({ctx, f, slot_of(md::Phase::post_integrate), 0});
+    EXPECT_NE(f.span(kAtom_vx)[1], 0.0);
+    for (int i : {2, 3}) {
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vx)[i], 0.0);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vy)[i], 0.0);
+        EXPECT_DOUBLE_EQ(f.span(kAtom_vz)[i], 0.0);
+        EXPECT_LE(std::abs(std::pow(bond(f, 0, i) / kCH, 2) - 1), 1e-4);
+    }
+}
+
 TEST(FixRattle, LaunchPostIntegrateConservesMomentum) {
     auto f = make_clusters();
     auto rattle = make_rattle();

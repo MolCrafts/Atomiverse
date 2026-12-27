@@ -39,8 +39,8 @@ namespace md {
 /// RATTLE corrects positions and half-step velocities in `post_integrate`,
 /// then projects velocities onto the constraint tangent space after the final
 /// half-kick. On one rank an initial run(frame, 0) projects the input state
-/// before neighbor setup. Two or three coupled constraints use a direct
-/// solve for each correction when the matrix is well conditioned.
+/// before neighbor setup. Small coupled blocks use direct solves except for position
+/// sweeps on branched stars and ill-conditioned blocks.
 ///
 /// LINCS (FixLincs) runs RATTLE's two stages and shares its bindings, virial
 /// convention and initial virial, but replaces the projection sweeps
@@ -329,7 +329,7 @@ class DistanceConstraints : public cpu::Constraint,
 
     /// @brief Apply one cluster correction and return its pre-update error.
     template <class Equation, class Apply>
-    double project_sweep_(int begin, int end, Equation equation,
+    double project_sweep_(int begin, int end, bool coupled, Equation equation,
                           Apply apply) const;
 
     /// @brief Project positions, with a half-step impulse only after drift.

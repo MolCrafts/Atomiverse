@@ -577,7 +577,7 @@ struct ProjectionRow {
 // blocks together, as in LAMMPS FixRattle::vrattle3 and vrattle3angle.
 // The position Jacobian need not be symmetric after drift.
 template <class Equation, class Apply>
-double DistanceConstraints::project_sweep_(int begin, int end,
+double DistanceConstraints::project_sweep_(int begin, int end, bool coupled,
                                            Equation equation,
                                            Apply apply) const {
     const auto diagonal = [&](int k, const ProjectionRow& row) {
@@ -592,7 +592,7 @@ double DistanceConstraints::project_sweep_(int begin, int end,
                      * ((local_j_[p] == local_j_[q])
                         - (local_j_[p] == local_i_[q]));
     };
-    if (end - begin == 2) {
+    if (coupled && end - begin == 2) {
         const int p = begin, q = p + 1;
         const auto a = equation(p), b = equation(q);
         const double worst = std::max(a.error, b.error);
@@ -609,7 +609,7 @@ double DistanceConstraints::project_sweep_(int begin, int end,
             return worst;
         }
     }
-    if (end - begin == 3) {
+    if (coupled && end - begin == 3) {
         const int p = begin, q = p + 1, t = p + 2;
         const auto a = equation(p), b = equation(q), c = equation(t);
         const double worst = std::max({a.error, b.error, c.error});
@@ -685,11 +685,20 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
     for (int c = 0; c < n_clusters; ++c) {
         const int k0 = local_offset_[static_cast<std::size_t>(c)];
         const int k1 = local_offset_[static_cast<std::size_t>(c) + 1];
+        // In a branched star a center displacement changes every arm.
+        // Preserve the sequential drift impulses used by the device:
+        // even sub-tolerance differences in x feed forces and NPT virials.
+        const auto center = [&](int i) {
+            return (local_i_[k0 + 1] == i || local_j_[k0 + 1] == i)
+                   && (local_i_[k0 + 2] == i || local_j_[k0 + 2] == i);
+        };
+        const bool star =
+            k1 - k0 == 3 && (center(local_i_[k0]) || center(local_j_[k0]));
         int iter = 0;
         double worst = 0.0;
         for (; iter < max_iter; ++iter) {
             worst = project_sweep_(
-                k0, k1,
+                k0, k1, !star,
                 [&](int q) {
                     const int i = local_i_[q], j = local_j_[q];
                     std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
@@ -776,7 +785,7 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
         double worst = 0.0;
         for (; iter < max_iter; ++iter) {
             worst = project_sweep_(
-                k0, k1,
+                k0, k1, /*coupled=*/true,
                 [&](int q) {
                     const int i = local_i_[q], j = local_j_[q];
                     std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
