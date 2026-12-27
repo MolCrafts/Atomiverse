@@ -61,8 +61,8 @@ def richardson(d):
     return fine, abs(fine - coarse)
 
 
-def reference(case, records, xyz):
-    """All bounds depend only on the deck and independent samples."""
+def refined_curvature(case, records, xyz):
+    """Recover the symmetric matrix supplied to PySCF and its FD error budget."""
     dim = xyz.size
     differences = []
     for step in 0.001 / np.array(case["refinement"]):
@@ -77,6 +77,12 @@ def reference(case, records, xyz):
     exact = (fine + fine.T) / 2
     bound = 4 * abs(differences[0] - differences[1]) / 3 + 2 * change + 1e-9
     bound = (bound + bound.T) / 2
+    return exact, bound
+
+
+def reference(case, records, xyz):
+    """All bounds depend only on the deck and independent samples."""
+    exact, bound = refined_curvature(case, records, xyz)
     if "charge" not in case:
         analytic = np.zeros_like(exact)
         remainder = np.full_like(exact, 1e-9)
