@@ -132,6 +132,19 @@ TEST(DFTB2, RunAcceptsMolecularShellSpin) {
     EXPECT_NEAR(d.last_mulliken_spin()[0], 1.0, 1e-8);
 }
 
+// O2 has equal atomic spins already at the first iteration. Its opposite
+// s and p residuals must still prevent convergence.
+TEST(DFTB2, RunRejectsUnconvergedShellRedistribution) {
+    auto f = make_o2();
+    DFTB2 d{DftbSkSet::MioSketch, 0, 3};
+    d.boundary = DftbBoundary::cluster;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    d.shell_resolved_spin = true;
+    d.max_scc = 1;
+    qm::expect_throw_has<std::runtime_error>([&] { d.run(f); },
+                                             {"SCC did not converge"});
+}
+
 TEST(DFTB2, RunRejectsPeriodicShellSpin) {
     auto f = make_o2();
     DFTB2 d{DftbSkSet::MioSketch, 0, 3};

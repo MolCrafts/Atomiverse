@@ -80,21 +80,13 @@ void build_density(const linalg::RealMatrix& C, int n_ao, int n_occ,
            &n_ao, &beta, P.data(), &n_ao);
 }
 
-/// @brief Density \f$P=f\,C_{occ}C_{occ}^{\mathsf T}\f$ and its
-///        energy-weighted partner \f$W=f\,C_{occ}\,\mathrm{diag}(\varepsilon)
-///        \,C_{occ}^{\mathsf T}\f$ [e], [eV·e].
-///
-/// Two GEMMs sharing one scaled copy of the occupied block. As scalar triple
-/// loops the pair costs `2 * n_occ * n_ao^2` strided accesses per spin channel
-/// — 2.9e10 for a 1088-atom cell, which was 83% of a single-point run.
+/// Energy-weighted occupied density W [eV·e]. The ordinary density P
+/// is already available from the final SCC diagonalization.
 void build_density_weighted(const linalg::RealMatrix& C,
                             const linalg::RealVector& eps_orb, int n_ao,
-                            int n_occ, double fill, linalg::RealMatrix& P,
-                            linalg::RealMatrix& W,
+                            int n_occ, double fill, linalg::RealMatrix& W,
                             std::vector<double>& scaled) {
     const double beta = 0.0;
-    dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &fill, C.data(), &n_ao, C.data(),
-           &n_ao, &beta, P.data(), &n_ao);
     scaled.resize(static_cast<std::size_t>(n_ao)
                   * static_cast<std::size_t>(n_occ));
     for (int o = 0; o < n_occ; ++o) {
@@ -816,9 +808,10 @@ void analytic_forces_stress(
     const linalg::RealMatrix& Ca, const linalg::RealMatrix& Cb,
     const linalg::RealVector& eps_a_orb, const linalg::RealVector& eps_b_orb,
     AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
-    double* stress_voigt /* nullable, length 6 */,
-    const internal::ShellSpin* shells = nullptr) {
-    // ε^σ_A = Σ_B γ_AB Δq_B ± W_A m_A (γ_AB already lattice-summed).
+    double* stress_voigt /* nullable, length 6 */, const linalg::RealMatrix& Pa,
+    const linalg::RealMatrix& Pb, const internal::ShellSpin* shells = nullptr) {
+    // In resolved mode add ±(W m) at the two AO endpoints below.
+    // The charge potential remains common to every shell on the atom.
     std::vector<double> eps_at_a(static_cast<std::size_t>(n_at), 0.0);
     std::vector<double> eps_at_b(static_cast<std::size_t>(n_at), 0.0);
     for (int a = 0; a < n_at; ++a) {
@@ -832,16 +825,12 @@ void analytic_forces_stress(
         eps_at_b[static_cast<std::size_t>(a)] = shift - vs;
     }
 
-    linalg::RealMatrix Pa = xt::zeros<double>({n_ao, n_ao});
-    linalg::RealMatrix Pb = xt::zeros<double>({n_ao, n_ao});
     linalg::RealMatrix Wa = xt::zeros<double>({n_ao, n_ao});
     linalg::RealMatrix Wb = xt::zeros<double>({n_ao, n_ao});
     {
         std::vector<double> scaled;
-        build_density_weighted(Ca, eps_a_orb, n_ao, n_alpha, 1.0, Pa, Wa,
-                               scaled);
-        build_density_weighted(Cb, eps_b_orb, n_ao, n_beta, 1.0, Pb, Wb,
-                               scaled);
+        build_density_weighted(Ca, eps_a_orb, n_ao, n_alpha, 1.0, Wa, scaled);
+        build_density_weighted(Cb, eps_b_orb, n_ao, n_beta, 1.0, Wb, scaled);
     }
 
     // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
@@ -1796,7 +1785,8 @@ void analytic_forces_3ob(
     linalg::RealMatrix W = xt::zeros<double>({n_ao, n_ao});
     {
         std::vector<double> scaled;
-        build_density_weighted(C, eps, n_ao, n_occ, 2.0, P, W, scaled);
+        build_density(C, n_ao, n_occ, 2.0, P);
+        build_density_weighted(C, eps, n_ao, n_occ, 2.0, W, scaled);
     }
 
     // Ha/Bohr → eV/Å: F_eV_A = F_Ha_Bohr * kHa2eV / kBohr2A
@@ -2367,7 +2357,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
         std::copy(spin_guess, spin_guess + ns, mspin.begin());
     std::vector<double> dq_out(n, 0.0);
     std::vector<double> mspin_out(ns, 0.0);
-    // Seed high-spin magnetization so the first iteration is not spin-null.
+    // Place each atom’s share on its outer shell. Fixed occupations and
+    // affine mixing preserve the total magnetization.
     if (!spin_guess && n_alpha != n_beta) {
         const double m_tot = static_cast<double>(n_alpha - n_beta);
         for (int a = 0; a < n_at; ++a)
@@ -2394,7 +2385,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
         host, max_scc, scc_tol,
         [&] {
             dVc.assign(static_cast<std::size_t>(n_at), 0.0);
-            dVs.assign(static_cast<std::size_t>(n_at), 0.0);
+
             for (int a = 0; a < n_at; ++a) {
                 double shift = 0;
                 for (int b = 0; b < n_at; ++b)
@@ -2924,18 +2915,22 @@ double DFTB2::Workspace::launch_mio(
 
     double stress_buf[6] = {0, 0, 0, 0, 0, 0};
     if (occ.unrestricted)
-        analytic_forces_stress(
-            n_at, n_ao, res.n_alpha, res.n_beta, el, ao0, type, x, y, z, f.box,
-            gam, res.dq, res.spin, spin_w_ev, *res.Ca, *res.Cb, *res.eps_a,
-            *res.eps_b, fx, fy, fz, with_forces,
-            with_stress ? stress_buf : nullptr, shells ? &*shells : nullptr);
-    else
+        analytic_forces_stress(n_at, n_ao, res.n_alpha, res.n_beta, el, ao0,
+                               type, x, y, z, f.box, gam, res.dq, res.spin,
+                               spin_w_ev, *res.Ca, *res.Cb, *res.eps_a,
+                               *res.eps_b, fx, fy, fz, with_forces,
+                               with_stress ? stress_buf : nullptr, P, Pb,
+                               shells ? &*shells : nullptr);
+    else {
         // Restricted: C^α = C^β = C, ε^α = ε^β = ε, n_α = n_β = n_occ,
         // m ≡ 0 ⇒ P^α = P^β = P/2, W^α = W^β = W/2.
+        const linalg::RealMatrix half_density = 0.5 * P;
         analytic_forces_stress(n_at, n_ao, res.n_occ, res.n_occ, el, ao0, type,
                                x, y, z, f.box, gam, res.dq, res.spin, spin_w_ev,
                                *res.C, *res.C, *res.eps, *res.eps, fx, fy, fz,
-                               with_forces, with_stress ? stress_buf : nullptr);
+                               with_forces, with_stress ? stress_buf : nullptr,
+                               half_density, half_density);
+    }
 
     if (with_stress) {
         for (int v = 0; v < 6; ++v) {
