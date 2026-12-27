@@ -40,7 +40,14 @@ class DensityBuilder {
     /// @return Density matrix [n × n].
     RealMatrix step(const RealMatrix& C, int n_occ, int n_basis,
                     double factor = 1.0) const {
-        return linalg::build_density_matrix(C, n_occ, n_basis, factor);
+        auto density = linalg::build_density_matrix(C, n_occ, n_basis, factor);
+        // Different BLAS edge tiles may round the two halves of C Cᵀ
+        // differently. Publish one triangle so ExactJK can use pair symmetry
+        // without approximating any nonsymmetric input density.
+        for (int i = 0; i < n_basis; ++i)
+            for (int j = 0; j < i; ++j)
+                density(i, j) = density(j, i);
+        return density;
     }
 
     /// @brief Extract one n×n spin block from a 2n×2n spinor matrix in the

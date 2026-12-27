@@ -15,7 +15,7 @@ SPEC = Method(id="fci", rows=[Row(
     task="energy",
     model={**_rhf.model, "correlation": "FCI"},
     systems=[*_rhf.systems, _dication],
-    participants=[_participants["atv.cpu"], _participants["pyscf.cpu"]],
+    participants=[_participants["atv.cpu"], _participants["atv.cuda"], _participants["pyscf.cpu"]],
     reference="pyscf.cpu",
     checks=[
         Check(observable=name, unit="Ha", atol=1e-8,

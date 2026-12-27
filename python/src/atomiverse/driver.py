@@ -103,7 +103,12 @@ class Evaluate:
         self._has_terms = False
         self._multipole_source = None
         self._has_sw = False
+        self._harmonic_only = False
+        self._work_cache = None
         self._charge_source: str | None = None
+        self._oniom = None
+        self._has_lj = False
+        self._has_coul_cut = False
         self._cpp = backend_type(device, "_Evaluate", "_CudaEvaluate")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
@@ -126,6 +131,10 @@ class Evaluate:
         One all-electron RHF may publish dipole (x, y, z), traceless quadrupole
         (xx, xy, xz, yy, yz, zz) and multipole_origin in Frame metadata.
         The origin is the nuclear charge centre. All values use run units.
+
+        Register QmmmOniom at most once. Combining it with PairLJCut or
+        PairLJCutCoulLong raises ValueError in either order. A separate
+        PairCoulCut is allowed only when QmmmOniom has Coulomb disabled.
         """
         # A classical parameter mirror has no device. A borrowed electronic
         # method does, and it has to match this driver.
@@ -151,8 +160,34 @@ class Evaluate:
                 self._gasteiger = method
                 self._built = False
                 return self
+        check_low = self.device == "cpu" and hasattr(_cpp, "QmmmOniom")
+        if check_low:
+            oniom = isinstance(method, _cpp.QmmmOniom)
+            lj = isinstance(method, (_cpp.PairLJCut, _cpp.PairLJCutCoulLong))
+            coul = isinstance(method, _cpp.PairCoulCut)
+            if oniom and self._oniom is not None:
+                raise ValueError("Register QmmmOniom only once")
+            if (oniom and (self._has_lj or (method.with_coulomb and self._has_coul_cut))) or (
+                self._oniom is not None and (lj or (coul and self._oniom.with_coulomb))
+            ):
+                raise ValueError("QmmmOniom already owns this low interaction")
         if not multipoles:
             self._cpp.set_evaluator(method)
+        if check_low:
+            self._has_lj |= lj
+            self._has_coul_cut |= coul
+            if oniom:
+                self._oniom = method
+                if method.with_coulomb:
+                    self._charge_source = "QmmmOniom"
+        self._harmonic_only = (
+            has_domain("potentials")
+            and isinstance(method, _cpp.BondHarmonic)
+            and (not self._has_terms or self._harmonic_only)
+        )
+        if self._harmonic_only:
+            self._spring_revision = object()
+        self._work_cache = None
         self._has_terms = True
         if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
             self._has_sw = True

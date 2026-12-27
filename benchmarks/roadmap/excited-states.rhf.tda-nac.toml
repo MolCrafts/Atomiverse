@@ -1,0 +1,7 @@
+chapter = "excited-states.md"
+label = "TDA NAC vectors"
+scope = "Phase-aligned molecular RHF singlet derivative coupling vectors and norms."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "PySCF 2.15.1 spin determinant overlaps for water and formaldehyde in regressions/scf/tddft/tda-nac."

@@ -67,6 +67,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.md.thermostat": ("ATV_BUILD_MD",),
     "atomiverse.recorder": ("ATV_BUILD_MD",),
     "atomiverse.minimizer": ("ATV_BUILD_MINIMIZER",),
+    "atomiverse.bias": ("ATV_BUILD_PATH",),
     "atomiverse.path": ("ATV_BUILD_PATH",),
     "atomiverse.neighbor": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.potentials": ("ATV_BUILD_POTENTIALS",),

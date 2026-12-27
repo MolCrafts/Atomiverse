@@ -265,3 +265,54 @@ seed and schedule with exchange disabled. It must keep its initial population,
 make zero exchange attempts and miss the population bound. Expect
 `"passed": false` for both controls. An incomplete run or nonfinite result
 fails the replay even for a control.
+
+## Widom insertion with a shifted Lennard-Jones ghost
+
+From the repository root, generate the reference and replay the public API.
+
+```bash
+python -B tools/openmm_oracle/pin_widom.py tools/openmm_oracle/inputs/widom.json --platform Reference > regressions/mc/metropolis/widom_lj.jsonl
+python -B regressions/mc/metropolis/widom_snapshot.py --cuda
+```
+
+Omit `--cuda` for CPU alone. The deck records the first three MT19937-64
+draws for seed 1, the host coordinates and the expected minimum-image
+offsets. The site is the vector of draws divided by $2^{64}$ and multiplied
+by the box length. Use one nm and one kJ/mol per reduced length and energy
+unit. OpenMM 8.6.1.dev-b399af4 evaluates a periodic CustomNonbondedForce
+with one ghost–host interaction group, switching and long-range correction
+disabled. Its potential energy is the insertion energy directly.
+
+For one trial require $\mu_{ex}=\Delta U$ within 1e-14 relative for a single
+pair and 1e-9 for multiple hosts, with exact zero at the cutoff. The unshifted
+energy must fail the same comparison inside the cutoff. Compare the mean
+weight with $\exp(-\Delta U/T)$ and both outputs between devices within
+1e-9 relative. The replay also checks the analytic hard-sphere pin above.
+
+For batched CPU snapshots, link host rows by periodic cell once and visit
+only the neighboring cells for each site. Any pair inside the cutoff lies
+in the same or an adjacent cell along each axis, including across a face.
+For $N$ hosts, $M$ trials and mean neighborhood population $k$, this takes
+$O(N + Mk)$ work and $O(N)$ extra space. Single trials, boxes where every
+cell is a neighbor and allocation-free observer launches scan rows directly.
+
+The CUDA snapshot uses the CPU seed stream and sorts private coordinates
+by periodic cell on the device. The bin width is at least the interaction
+range unless the entire axis fits in one bin. Each trial visits up to 27 distinct
+bins. When the estimated neighborhood contains at least 32 hosts, a warp
+shares the bins and votes on overlaps. Otherwise each thread handles a trial.
+Hard spheres use integer success counts. The host fills a pinned staging
+buffer in seed order and uploads into alternating device buffers. A separate
+stream evaluates the previous batch while the next one is generated and
+copied. This bounds trial storage independently of the number of attempts.
+For $d \leftarrow d - L\,\mathrm{round}(d/L)$ and $u=(\sigma/|d|)^6$,
+sum $4\epsilon(u^2-u)$ minus its cutoff value strictly inside the cutoff.
+A coincidence or a hard-sphere overlap contributes zero weight.
+For finite trials retain the minimum energy $m$ and
+$S=\sum_i\exp((m-\Delta U_i)/T)$. To combine batches rescale each sum by
+$\exp((m_{new}-m_{old})/T)$ before addition. Counting all $M$ attempts
+gives $\mu_{ex}=m-T\log(S/M)$ even when the mean weight rounds to zero
+or infinity. With no finite trial the mean is zero and the potential is NaN.
+For $N$ hosts the fixed-width radix sort and range table cost $O(N)$.
+Insertion costs $O(M)$ at fixed bulk density and cutoff with bounded
+mean cell occupancy, or $O(MN)$ if all hosts share one bin.

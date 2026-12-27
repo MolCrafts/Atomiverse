@@ -10,9 +10,7 @@
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -67,12 +65,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                 peak = std::max(peak, std::abs(value));
         const ShellBlockPairList bpl{integrals, 1e-15 / (peak * peak)};
         const int n_pairs = static_cast<int>(bpl.pairs.size());
-        const int nT =
-#ifdef _OPENMP
-            omp_get_max_threads();
-#else
-            1;
-#endif
+        const int nT = omp_get_max_threads();
         std::vector<xt::xtensor<double, 2>> grad_local(
             nT, xt::zeros<double>({static_cast<std::size_t>(natm),
                                    static_cast<std::size_t>(3)}));
@@ -84,17 +77,11 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             return Paa(i, j) * Paa(k, l) + Pbb(i, j) * Pbb(k, l)
                    + Pab(i, j) * Pab(k, l) + Pba(i, j) * Pba(k, l);
         };
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
         {
             std::vector<double> deriv_A, deriv_B, deriv_C;
-#ifdef _OPENMP
             auto& Gl = grad_local[omp_get_thread_num()];
 #pragma omp for schedule(static, 1)
-#else
-            auto& Gl = grad_local[0];
-#endif
             for (int left = 0; left < n_pairs; ++left) {
                 const auto& bra = bpl.pairs[left];
                 const int ia = bra.si, ib = bra.sj;
@@ -272,14 +259,9 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
     //      accumulate into per-thread [natm, 3] force arrays.
     //   5. Reduce thread-local arrays into `grad` at the end.
     //
-    // AO canonical ordering inside the block quartet: global indices
-    // (i, j, k, l) must satisfy i≥j, k≥l, (i,j)≥(k,l). When the outer
-    // block pair has si>sj (distinct blocks), i>j is automatic; the
-    // same holds across bra/ket when the block pairs differ. Only
-    // same-block cases (si==sj, or bp_l==bp_r) need explicit AO-level
-    // canonicalization.
-
-    const ShellBlockPairList bpl{integrals, /*thr=*/1e-10};
+    // Keep weak pairs until the quartet check. Even (AA|AB) can have
+    // a measurable derivative when the AB Schwarz factor is below 1e-10.
+    const ShellBlockPairList bpl{integrals, /*thr=*/1e-15};
     const int n_bpairs = static_cast<int>(bpl.pairs.size());
 
     // Shell-block → atom mapping (each block is single-centered).
@@ -317,35 +299,24 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
         const double t = xt::amax(xt::abs(cis->transition))();
         D_max += 2 * D_max * xt::amax(xt::abs(cis->relaxed))() + 3 * t * t;
     }
-    const double schwarz_tol = 1e-13;
+    const double schwarz_tol = 1e-15;
 
     // Same-center terms can dwarf the net gradient. Keep guard digits through
     // cancellation and assign shell-pair rows cyclically for repeatable sums.
-    const int nT =
-#ifdef _OPENMP
-        omp_get_max_threads();
-#else
-        1;
-#endif
+    const int nT = omp_get_max_threads();
     std::vector<xt::xtensor<long double, 2>> grad_local(
         nT, xt::zeros<long double>(
                 {static_cast<std::size_t>(natm), static_cast<std::size_t>(3)}));
 
+    std::vector<std::vector<double>> scratch(nT);
     const auto t_two_e = LogClock::now();
     ATV_DEBUG("[gradient] two_e engine=native block-deriv natm={} basis={} "
               "blocks={} block_pairs={}",
               natm, n, bpl.blocks.size(), n_bpairs);
 
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static, 1)
-#endif
     for (int left = 0; left < n_bpairs; ++left) {
-        const int tid =
-#ifdef _OPENMP
-            omp_get_thread_num();
-#else
-            0;
-#endif
+        const int tid = omp_get_thread_num();
         auto& Gl = grad_local[tid];
         const auto& bp_l = bpl.pairs[left];
         const auto& Bsi = bpl.blocks[bp_l.si];
@@ -367,30 +338,48 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
             const int k0 = Bsk.ao_start, l0 = Bsl.ao_start;
             const int atom_k = block_to_atom[bp_r.si];
             const int atom_l = block_to_atom[bp_r.sj];
+            // A simultaneous displacement of all four shells is a translation.
+            if (atom_i == atom_j && atom_i == atom_k && atom_i == atom_l)
+                continue;
             const bool diag_ket = (bp_r.si == bp_r.sj);
             const bool same_pair = (left == right);
             const int bra_ket_m = same_pair ? 1 : 2;
             const int block_n = na * nb * nc * nd;
 
-            std::vector<double> deriv_A(3 * block_n, 0.0);
-            std::vector<double> deriv_B(3 * block_n, 0.0);
-            std::vector<double> deriv_C(3 * block_n, 0.0);
-            native::internal::rys_eri_block_deriv_abc(
-                Bsi, Bsj, Bsk, Bsl, deriv_A.data(), deriv_B.data(),
-                deriv_C.data());
-            std::vector<double> lr_A, lr_B, lr_C;
-            if (beta_lr != 0.0) {
-                lr_A.assign(3 * block_n, 0.0);
-                lr_B.assign(3 * block_n, 0.0);
-                lr_C.assign(3 * block_n, 0.0);
-                native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 0, rsh.mu,
-                                                lr_A.data());
-                native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 1, rsh.mu,
-                                                lr_B.data());
-                native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl, 2, rsh.mu,
-                                                lr_C.data());
+            // For a 3+1 quartet only the lone shell needs differentiation.
+            // The other atom receives its negative by translation invariance.
+            const int atoms[] = {atom_i, atom_j, atom_k, atom_l};
+            int lone = -1;
+            if (atom_i == atom_j) {
+                if (atom_k == atom_i)
+                    lone = 3;
+                else if (atom_l == atom_i)
+                    lone = 2;
+            } else if (atom_k == atom_l) {
+                if (atom_i == atom_k)
+                    lone = 1;
+                else if (atom_j == atom_k)
+                    lone = 0;
             }
-
+            const int stride = 3 * block_n;
+            const int count = lone >= 0 ? 1 : 3;
+            auto& buf = scratch[tid];
+            buf.assign(stride * count * (beta_lr != 0.0 ? 2 : 1), 0.0);
+            double* deriv_A = buf.data();
+            double* lr_A = deriv_A + stride * count;
+            if (lone >= 0) {
+                native::rys_eri_block_deriv(Bsi, Bsj, Bsk, Bsl, lone, deriv_A);
+            } else {
+                native::internal::rys_eri_block_deriv_abc(
+                    Bsi, Bsj, Bsk, Bsl, deriv_A, deriv_A + stride,
+                    deriv_A + 2 * stride);
+            }
+            if (beta_lr != 0.0) {
+                for (int h = 0; h < count; ++h)
+                    native::rys_eri_erf_block_deriv(Bsi, Bsj, Bsk, Bsl,
+                                                    lone >= 0 ? lone : h,
+                                                    rsh.mu, lr_A + h * stride);
+            }
             // Multiplicities are BLOCK-level (matching the libcint
             // branch above and operators.cpp's Fock build): within a
             // canonical shell-block quartet we iterate every AO tuple
@@ -455,22 +444,30 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                             const int ao_idx =
                                 ((ia * nb + ib) * nc + ic) * nd + id;
                             for (int axis = 0; axis < 3; ++axis) {
-                                const double dA =
-                                    deriv_A[axis * block_n + ao_idx];
-                                const double dB =
-                                    deriv_B[axis * block_n + ao_idx];
-                                const double dC =
-                                    deriv_C[axis * block_n + ao_idx];
+                                const int idx = axis * block_n + ao_idx;
+                                const double dA = deriv_A[idx];
+                                if (lone >= 0) {
+                                    double term = factor * dA;
+                                    if (beta_lr != 0.0)
+                                        term += factor_lr * lr_A[idx];
+                                    Gl(atoms[lone], axis) += term;
+                                    // The partner shell lies on the other atom.
+                                    Gl(atoms[lone ^ 1], axis) -= term;
+                                    continue;
+                                }
+                                const double dB = deriv_A[stride + idx];
+                                const double dC = deriv_A[2 * stride + idx];
                                 const double dD = -(dA + dB + dC);
                                 Gl(atom_i, axis) += factor * dA;
                                 Gl(atom_j, axis) += factor * dB;
                                 Gl(atom_k, axis) += factor * dC;
                                 Gl(atom_l, axis) += factor * dD;
                                 if (beta_lr != 0.0) {
-                                    const int idx = axis * block_n + ao_idx;
                                     const double a = factor_lr * lr_A[idx];
-                                    const double b = factor_lr * lr_B[idx];
-                                    const double c = factor_lr * lr_C[idx];
+                                    const double b =
+                                        factor_lr * lr_A[stride + idx];
+                                    const double c =
+                                        factor_lr * lr_A[2 * stride + idx];
                                     Gl(atom_i, axis) += a;
                                     Gl(atom_j, axis) += b;
                                     Gl(atom_k, axis) += c;

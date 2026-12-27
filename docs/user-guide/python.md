@@ -1171,7 +1171,37 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
-**Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
+**Analytic RHF Hessians.** `RHFHessian` keeps its RHF reference alive.
+Each call runs a fresh SCF and solves the coupled-perturbed Hartree–Fock
+equations for nuclear displacements. The result is an independent float64
+array in eV/Å². Entry `[3*a+i, 3*b+j]` couples axis `i` of atom `a` to
+axis `j` of atom `b`, counting from zero in xyz order.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+h = av.RHFHessian(av.RHF("STO-3G")).run(frame)
+print(h.shape, h[2, 5], frame.meta["energy"])  # (6, 6), zz coupling, eV
+```
+
+Only the reference energy is written back in the Frame's units. Use a
+closed-shell molecule with a Cartesian all-electron basis, at least one
+virtual orbital, no density fitting and no X2C. A failed SCF raises an
+exception. This matrix is unweighted and includes translations and rotations.
+Frequency analysis is a separate operation.
+
+**Kohn–Sham Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
 [RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
 [UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
 independent symmetric float64 array in eV/Å². Index `3*a + i` selects
@@ -1257,6 +1287,49 @@ section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTe
 *Live Textbook of Physical Chemistry* §28.2, cross-checked against PySCF
 2.13), inside that section's stated **1 × 10⁻³ Ha** window. `python/tests/test_scf.py`
 grades this same geometry against the same number and window.
+
+### Mulliken charges and spin populations
+
+After a converged molecular `RHF` or `UHF` calculation, call `mulliken()`
+without passing the frame again. For example, continue the water example
+above with neutral water and its doublet cation.
+
+```python
+q, spin = rhf.mulliken()
+print(q, spin)  # O, H, H in frame order. RHF spin is exactly zero.
+
+cation = av.UHF("STO-3G", 5, 4, charge=1)
+cation.run(frame)
+q, spin = cation.mulliken()
+print(q.sum(), spin.sum())  # approximately 1 e and 1 unpaired electron
+```
+
+Each call computes two independent NumPy arrays from the current determinant.
+Methods that run HF for you also refresh the reference. For example, after
+`scf.MP2(rhf).run(frame)`, `rhf.mulliken()` uses the RHF determinant for
+that frame, even if you never called `rhf.run(frame)` separately. The same
+applies to MP3, FCI, CASCI, CASSCF, NEVPT2, SelectedCI, CC2, CCSD, RTTDHF,
+MP2 Hessians, RHF polarizability and to UHF with UCCSD.
+If the run fails, `mulliken()` raises `RuntimeError` until a successful solve.
+The arrays you saved for water stay unchanged.
+
+A positive charge means an electron deficit. A negative spin population
+means more beta than alpha
+electrons on that atom. Mulliken populations depend on the basis set, so
+compare results at the same basis and geometry.
+
+### Spin-conserving UHF excitations
+
+After `mf.run(frame)` converges a UHF reference, call
+`response = av.UHFTDA(mf)` and `roots = response.run(n_states=3)`.
+The [triplet oxygen example](../api/electronic.md#spin-conserving-uhf-excitations)
+shows how to read the energies in eV, dimensionless oscillator strengths
+and transition dipoles in atomic units. You can request a different number
+of roots from the same reference. Each result owns its arrays.
+
+The dense solver accepts up to 512 singles across both spins and returns
+only roots above 0.001 Ha. The `channel` field is a placeholder for an
+unrestricted reference. It does not indicate spin purity.
 
 ### Spin-conserving UKS excitations
 
@@ -1598,6 +1671,25 @@ opt.set_evaluator(Harmonic([0.25], [8.0]))
 opt.run(frame, 1)
 np.testing.assert_array_equal(frame["atoms"]["x"], [15.25, 24.75])
 ```
+
+For **FIRE**, use the same dimer and replace the block starting at
+`opt = av.Minimize(...)` with the following lines. The first kick would
+move each atom 0.25 Å. The cap limits the drift to 0.125 Å while retaining
+the full pseudo-velocity for the next move.
+
+```python
+opt = av.Minimize(device="cuda", units="metal")
+opt.set_optimizer(av.FIRE(dt0=0.5, dt_max=1.0, max_step=0.125))
+opt.set_evaluator(Harmonic([0.25], [8.0]))
+result = opt.run(frame, 1)
+np.testing.assert_array_equal(frame["atoms"]["x"], [15.125, 24.875])
+```
+
+Use `device="cpu"` for the same check on CPU. CUDA FIRE accepts local,
+fixed-cell harmonic bonds and `ForceConverged`. Electronic evaluators
+require steepest descent. Each run starts with zero pseudo-velocity and
+leaves the physical velocities unchanged. A zero budget evaluates the
+initial forces without moving the atoms.
 
 `FIRE`'s defaults are ASE's and assume O(1) eV/Å forces. A soft system — an Ar
 Lennard-Jones dimer has a residual of ~10⁻² eV/Å — needs a longer pseudo-time
@@ -2192,13 +2284,20 @@ parents at order 110. Explicitly registering `FixEfield` at any other phase
 raises `ValueError`. To apply the field during the `force` phase, use
 `sim.set_evaluator(FixEfield(Ex, Ey, Ez))` instead.
 
-Passing any other component type to `sim.on(phase).add(...)` raises
-`TypeError` and lists the supported types.
+For local CUDA MD, the explicit phase API accepts only this
+`post_force` field binding. Use `sim.set_observer` for a
+`VirtualSites(device=device)` table and each fixed `FixWallLJ93` or
+`FixWallLJ126` face. Match their `device` to the driver (default `"cpu"`).
+The driver copies one table and keeps the walls alive so you can read
+`wall.last_reaction` after each run. The default order transfers the
+combined load before SHAKE or RATTLE, even at zero steps. See the
+[water example](../tutorial/methods/md-constraints.md#apply-a-field-and-a-wall-to-a-massless-site).
 
-The `set_evaluator` slot is plural, so a force field is several calls. Only
-`PairLJCut` and the electrostatic styles consume a `NeighborList` — every
-other pair style in the table below walks all pairs O(N²) and needs none, so
-size the system accordingly. A bonded style reads the matching topology
+Unsupported components passed to `sim.on(phase).add(...)` raise `TypeError`.
+
+The `set_evaluator` slot is plural, so a force field is several calls. Install a
+`NeighborList` covering the largest cutoff for `PairLJCut`, `PairMieCut`
+and the real-space electrostatic styles. A bonded style reads the matching topology
 block of the frame (`bonds`, `angles`, `dihedrals`, `impropers`) and indexes
 its parameters by that block's `type_id`.
 
@@ -2221,7 +2320,8 @@ own.
 | `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=-1)` | MTK NPT (`fix npt`) — replaces the plain integrator |
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `InitVelocity(T, seed)` | Maxwell-Boltzmann init |
-| `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges, with the edge drop in `frame.meta["potential_drop"]` |
+| `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges on either local device. The last registered window writes its edge drop to `frame.meta["potential_drop"]` |
+| `set_observer` | `md.SpeciesDensityProfile(species_types, n_bins, z_min, z_max)` | [Planar number density](../tutorial/methods/md-electrode-observables.md#species-density-profile) by force-field type, with in-window counts and a mean over steps |
 | `set_thermostat` | `NoseHoover(T, tau_T, dt)` | NVT thermostat |
 | `set_thermostat` | `Langevin(T_start, T_stop, damp, dt, seed)` | On CPU and CUDA, the integrator’s published timestep sets the random force amplitude (full `VelocityVerlet` step or outer rRESPA step). `dt` applies only if no timestep is published. |
 | `set_thermostat` | `CSVR(T, tau, dt, seed, types=[], bias="none")` | Bussi velocity rescale (`fix temp/csvr`), CPU and CUDA; `types` = thermostatted force-field types (empty: all), `bias="com"` = `compute temp/com`; plural (one per group) |
@@ -2233,6 +2333,7 @@ own.
 | `set_evaluator` | `PairCoulCut(cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Truncated Coulomb — complete on its own; needs a per-atom `charge` column [e] |
 | `set_evaluator` | `CoulLong(alpha, cutoff)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
+| `set_evaluator` | `PairMieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
 | `set_evaluator` | `PairMorse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
 | `set_evaluator` | `PairBuck(A, rho, C, cutoff)` | Buckingham `A e^{−r/ρ} − C/r⁶`, shifted at the cutoff. `A` [eV], `rho` [Å], `C` [eV·Å⁶], `cutoff` [Å] |
 | `set_evaluator` | `PairBorn(type_i, type_j, A, rho, sigma, C, D, cutoff)` | Born-Mayer-Huggins / Fumi-Tosi table, one entry per row across the parallel sequences; type keys are **force-field types** (the frame's `type_id`), unlisted pairs do not interact. `A` [eV], `rho` [Å], `sigma` [Å], `C` [eV·Å⁶], `D` [eV·Å⁸], `cutoff` [Å] |
@@ -2433,6 +2534,70 @@ driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
 
+#### Mie pairs
+
+Use `PairMieCut(epsilon, sigma, n, m, cutoff)` for a uniform Mie potential.
+The unshifted well has depth `epsilon` in run energy units and crosses zero
+at `sigma` in run length units. Require finite values, `epsilon >= 0`,
+positive lengths and dimensionless exponents `n > m > 0`. The 12–6 choice
+gives Lennard-Jones. Pairs at or beyond their cutoff contribute zero.
+Distinct sites at the same position raise a singular interaction error
+unless their well depth or special-bond weight is zero.
+The default is unshifted. Set `shift=True` to subtract the cutoff energy
+without changing forces. There is no tail correction.
+For steep interactions such as `PairMieCut(1, 4, 520, 6, 5)`, the evaluator
+can use powers of `sigma / r` even when `sigma**n` overflows. If the ratio power
+itself overflows, the evaluator combines it with the well depth in log
+space. The normalization and any requested cutoff shift must remain finite.
+
+For mixtures, key the coefficients by pairs of `atoms.type_id`. Supply
+every diagonal from zero through the largest type. Each row takes
+`[epsilon, sigma, n, m]` and an optional fifth value for its cutoff.
+A cross row overrides mixing in both directions. List it only once.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.neighbor import NeighborList
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 5.2]))
+atoms.insert("y", np.array([4.0, 4.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+frame["atoms"] = atoms
+
+pair = av.PairMieCut(
+    {(0, 0): [1.2, 0.93, 13.5, 5.25, 2.5], (1, 1): [0.7, 1.1, 10.2, 6.3]},
+    cutoff=3.0, mix="geometric", shift=True,
+)
+driver = av.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The default `geometric` rule uses geometric means throughout.
+`arithmetic` keeps the geometric mean for epsilon and averages sigma,
+both exponents and the cutoff arithmetically. It averages the exponent
+gaps separately so adjacent exponents retain the well depth.
+`sixthpower` takes the
+sixth root of the mean sixth power for those four quantities and multiplies
+the geometric epsilon by 2 σᵢ³ σⱼ³ / (σᵢ⁶ + σⱼ⁶).
+For very different sizes, the rule scales the well depth one factor at a
+time so that underflow of the cubed size ratio cannot erase the interaction.
+Use `special=(s12, s13, s14)` for bonded shell weights, all one by default.
+Local `MD` accepts the same evaluator and requires a neighbor list covering
+`pair.cutoff`, the largest interaction radius. Launcher serialization is
+unsupported.
+
 #### Morse bonds
 
 Use `atomiverse.BondMorse` or `atomiverse.potentials.bond.Morse` with
@@ -2512,6 +2677,11 @@ uses 100 K. The first step uses 97.5 K and the eighth uses 80 K.
 Continuing on the same Frame preserves the clock. These temperatures
 are thermostat targets, so the measured kinetic temperature can differ.
 
+For one CUDA GPU, use `av.MD(device="cuda", units="metal")` below.
+The graph reads the current step on the device at each replay. CUDA uses
+tagged Philox noise, so equal seeds give the same target schedule but
+different random forces on CPU and CUDA.
+
 ```python
 import atomiverse as av
 from examples.python.md_lj_argon import build_argon_frame
@@ -2572,9 +2742,11 @@ constants and zero rest lengths are valid.
 For a zero-rest tether, let `d` be the minimum-image displacement from
 atom j to atom i. The energy is `K * dot(d, d)` and the force on i is
 `-2 * K * d`. Both vanish when the atoms coincide. With positive rest
-length the force direction at coincidence is undefined. The default
+length the force direction at coincidence is undefined. The harmonic bond
 evaluator follows LAMMPS and returns zero force and virial while keeping
-the energy `K * r0**2`.
+the energy `K * r0**2`. This rule applies to each bond independently,
+even when two types share an atom. Use the same coefficients with
+`Evaluate` or a zero-step `MD.run(frame, 0)` to inspect the initial forces.
 
 This example uses reduced LJ units. Bond type 1 reads entry 1 of each
 coefficient list, so entry 0 is unused.
@@ -2598,10 +2770,12 @@ for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 1)]:
     bonds.insert(key, np.array([value], dtype=np.uint64))
 frame["bonds"] = bonds
 
-Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [0, 0])).run(frame)
-assert frame.meta["energy_bond"] == 0
-assert not np.any(frame.meta["stress"])
-assert all(not np.any(frame["atoms"][key]) for key in ("fx", "fy", "fz"))
+for rest in (0, 1.2):
+    driver = Evaluate(device="cpu", units="lj")  # use device="cuda" on a GPU
+    driver.set_evaluator(bond.Harmonic([0, 3], [0, rest])).run(frame)
+    np.testing.assert_allclose(frame.meta["energy_bond"], 3 * rest**2)
+    assert not np.any(frame.meta["stress"])
+    assert all(not np.any(frame["atoms"][key]) for key in ("fx", "fy", "fz"))
 ```
 
 #### Multi-harmonic torsions
@@ -3050,11 +3224,22 @@ search and fractional occupations are what carry an electronic entropy.
 
 ### Forces and cell stress
 
+Keep the same `pw` instance for successive energy, force and stress calls.
+Standalone `forces` and `stress` calls reuse the preceding SCF and its
+`last_result` when the geometry, species, cell and settings match. Changing
+these inputs, calling `pw.run(frame)` explicitly or evaluating inside a parent
+driver starts a fresh solve and updates `last_result`.
+
 ```python
 forces = pw.forces(frame)   # (n_atoms, 3) [eV/Å]; also writes fx/fy/fz
 print(frame.meta["energy"])  # [eV] — the SCF that produced those forces
 stress = pw.stress(frame)   # Voigt xx, yy, zz, xy, xz, yz [eV/Å³]
 ```
+
+With an explicit `pw.fft_grid` and restricted fixed occupations, PW tightens
+the density stopping threshold to `min(tol, max(2e-14, 1e-4 * tol))`.
+Small force components can still change after the total energy stabilizes,
+so these calculations may need more SCF iterations.
 
 `forces` are analytic — local Hellmann-Feynman + Ewald ion-ion +
 Kleinman-Bylander nonlocal, evaluated at the converged density rather than
@@ -3065,10 +3250,8 @@ Nielsen-Martin cell derivative in the mechanical (CP2K) sign,
 constant returns a positive diagonal. Its returned vector is intensive
 [eV/Å³], while `frame.meta["stress"]` stores the extensive virial
 `stress * frame.box.volume()` [eV], excluding the kinetic contribution.
-Each standalone derivative call runs its own reference SCF and updates
-`last_result` with that call's convergence status and energy. Recorded
-closed-form domains consume certified unstrained final bands; other domains
-retain frozen-density NSCF strain differences. The current domain limits and
+Recorded closed-form domains consume certified unstrained final bands. Other
+domains retain frozen-density NSCF strain differences. The current domain limits and
 validation records are listed in the [DFT roadmap](../roadmap/dft.md).
 
 Note the unit split: `PWResult` keeps the solver's Rydberg — 1 Ry = ½

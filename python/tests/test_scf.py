@@ -254,6 +254,47 @@ class TestRHF:
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestMulliken:
+    def test_ground_state_arrays(self):
+        oh = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.96966)])
+        for mf, frame, spin in (
+            (RHF("STO-3G"), _h2o_pyscf_frame(), 0),
+            (UHF("STO-3G", 5, 4), oh, 1),
+        ):
+            mf.run(frame)
+            q, m = mf.mulliken()
+            assert not np.shares_memory(q, m)
+            for values, again, total in zip((q, m), mf.mulliken(), (0, spin), strict=True):
+                assert values.shape == (3 if spin == 0 else 2,)
+                assert values.dtype == np.float64
+                assert abs(values.sum() - total) < 1e-8
+                np.testing.assert_array_equal(values, again)
+                assert not np.shares_memory(values, again)
+            if not spin:
+                assert (m == 0).all()
+
+    def test_latest_solve_required(self):
+        mf = RHF("STO-3G")
+        with pytest.raises(RuntimeError, match="converged"):
+            mf.mulliken()
+        mf.forces(_h2o_pyscf_frame())
+        assert mf.mulliken()[0].shape == (3,)
+        mf.run(_n2_frame())
+        assert mf.mulliken()[0].shape == (2,)
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            mf.run(object())
+        with pytest.raises(RuntimeError, match="converged"):
+            mf.mulliken()
+
+    def test_nonconvergence(self):
+        mf = UHF("STO-3G", 9, 7, max_iter=1)
+        mf.run(_o2_frame())
+        assert not mf.converged()
+        with pytest.raises(RuntimeError, match="converged"):
+            mf.mulliken()
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestLowdin:
     # PySCF 2.15.1 ordinary Löwdin pins in regressions/scf/properties/REFERENCE.md.
     @pytest.mark.parametrize(
@@ -453,6 +494,54 @@ class TestSpinSquare:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUHF:
+    @pytest.mark.parametrize(
+        "z, mass, energy",
+        [(11, 22.990, -161.78346344062143), (17, 35.45, -459.22724404625984)],
+    )
+    def test_run_minao_initial_energy(self, z, mass, energy, capfd):
+        """PySCF 2.15.1 minao-second-row pins, first UHF input density."""
+        frame = _make_frame([z], [mass], [(0.0, 0.0, 0.0)])
+        method = UHF("6-31G", (z + 1) // 2, z // 2, max_iter=1)
+        assert method.init_guess == "hcore"
+        method.init_guess = "minao"
+        method.damping = 0.0
+        method.run(frame)
+        assert "MINAO unavailable" not in capfd.readouterr().out
+        assert method.iterations() == 1
+        assert method.energy() == pytest.approx(energy, abs=1e-9, rel=0)
+
+    @pytest.mark.parametrize("guess", ["minao", "hcore"])
+    def test_initial_density_respects_frame_units(self, guess):
+        method = UHF("STO-3G", 1, 1)
+        method.init_guess = guess
+        seeds = []
+        for style, distance in [("electronic", 0.74), ("nano", 0.074)]:
+            frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (distance, 0, 0)])
+            frame.meta["units_style"] = style
+            frame.box = molpy.Box.cube(40 * distance)
+            seeds.append(method.initial_density(frame, with_overlap=True))
+            assert frame.meta["units_style"] == style
+            np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [0, distance])
+        np.testing.assert_allclose(seeds[0], seeds[1], atol=1e-12, rtol=0)
+
+    def test_initial_density_owned_cold_start(self):
+        frame = _make_frame([11], [22.99], [(0.0, 0.0, 0.0)])
+        method = UHF("6-31G", 6, 5, max_iter=1)
+        alpha, beta = method.initial_density(frame)
+        assert alpha.shape == beta.shape == (13, 13)
+        assert not np.allclose(alpha, beta)
+        method.run(frame)
+        energy = method.energy()
+        method.init_guess = "minao"
+        a, b, overlap = method.initial_density(frame, with_overlap=True)
+        np.testing.assert_array_equal(a, b)
+        assert not np.shares_memory(a, b)
+        assert np.trace((a + b) @ overlap) == pytest.approx(
+            10.99943909491162, abs=1e-9, rel=0
+        )
+        assert method.energy() == energy
+        assert method.iterations() == 1
+
     @pytest.fixture(scope="class")
     @staticmethod
     def uhf_n2_cation() -> "UHF":
@@ -1018,6 +1107,13 @@ class TestUCCSD:
         assert first.e_tot == pytest.approx(-147.7419363230389, abs=1e-6)
         assert first.converged and 1 < first.iterations <= 100
         assert 0 <= method.residual_max <= method.residual_l2 < 1e-10
+        charges, spins = mf.mulliken()
+        assert charges.sum() == pytest.approx(0, abs=1e-8)
+        assert spins.sum() == pytest.approx(2, abs=1e-8)
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            method.run(object())
+        with pytest.raises(RuntimeError, match="converged"):
+            mf.mulliken()
         del mf
         second = method.run(frame)
         assert second.e_tot == pytest.approx(first.e_tot, abs=1e-10)
@@ -1241,6 +1337,53 @@ class TestCPCM:
         assert gas.converged() and vacuum.converged()
         assert vacuum.e_solvent() == 0
         assert vacuum.energy() == pytest.approx(gas.energy(), abs=1e-9)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize("name,count", [("MKCharges", 364), ("ChelpgCharges", 8485)])
+def test_esp_grid_and_fit(name, count):
+    from atomiverse import scf
+
+    model = getattr(scf, name)()
+    water = _h2o_pyscf_frame()
+    assert np.shape(model.grid(water)) == (count, 3)
+    rhf = RHF("6-31G*", tol=1e-12, max_iter=200)
+    rhf.conv_tol_grad = 1e-11
+    with pytest.raises(RuntimeError, match="converged"):
+        model.fit(rhf, water)
+    rhf.run(water)
+    state = rhf.energy(), rhf.iterations(), water.meta["energy"]
+    oxygen, h1, h2 = model.fit(rhf, water)
+    assert oxygen < 0 < min(h1, h2)
+    assert abs(oxygen + h1 + h2) <= 1e-10
+    assert abs(h1 - h2) <= 2e-3
+    assert state == (rhf.energy(), rhf.iterations(), water.meta["energy"])
+    with pytest.raises(RuntimeError):
+        rhf.run(molpy.Frame())
+    with pytest.raises(RuntimeError, match="converged"):
+        model.fit(rhf, water)
+    short = RHF("STO-3G", max_iter=1)
+    short.run(water)
+    assert not short.converged()
+    with pytest.raises(RuntimeError, match="converged"):
+        model.fit(short, water)
+
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize("name", ["MKCharges", "ChelpgCharges"])
+def test_esp_grid_rejects_invalid_sites(name):
+    from atomiverse import scf
+
+    model = getattr(scf, name)()
+    with pytest.raises(ValueError, match="Bondi"):
+        model.grid(_make_frame([3], [6.94], [(0, 0, 0)]))
+    with pytest.raises(RuntimeError):
+        model.grid(molpy.Frame())
+    with pytest.raises(RuntimeError, match=r"atoms\.x.*missing or empty"):
+        model.grid(_make_frame([], [], []))
+    for xyz in [(np.nan, 0, 0), (0, np.inf, 0), (0, 0, -np.inf)]:
+        with pytest.raises(ValueError, match="coordinates must be finite"):
+            model.grid(_make_frame([1], [1.008], [xyz]))
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")

@@ -1,7 +1,205 @@
 # scf/adc
 
-One case; every section below is run by `atv_regressions --case scf/adc` and keeps its own oracle record.
+## Neutral singlets from Python
 
+Reproduce [the short and extended spectra](ee_adc2.jsonl) with PySCF 2.15.1
+and check them through the public API from the repository root.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+for request in adc2:3 adc2x:3 adc2:4 adc2x:6; do
+    python tools/pyscf_oracle/pin_scf.py "${request%:*}" --geom h2co --basis sto-3g \
+        --cart --charge 0 --spin 0 --nstates "${request#*:}" --conv-tol 1e-12
+done
+for method in adc2 adc2x; do
+    python tools/pyscf_oracle/pin_scf.py "$method" --geom h2co-stretched --basis sto-3g \
+        --cart --charge 0 --spin 0 --nstates 4 --conv-tol 1e-12
+done
+python tools/pyscf_oracle/pin_scf.py adc2 --geom h2co-short --basis sto-3g \
+    --cart --nstates 8 --conv-tol 1e-12
+# Retain small independent Davidson directions in the extended searches.
+export PYSCF_CONFIG_FILE=$(mktemp)
+echo 'lib_linalg_helper_davidson_lindep = 1e-28' > "$PYSCF_CONFIG_FILE"
+for request in h2co-short:12 h2co:32; do
+    python tools/pyscf_oracle/pin_scf.py adc2x --geom "${request%:*}" --basis sto-3g --cart \
+        --nstates "${request#*:}" --conv-tol 1e-12
+done
+rm "$PYSCF_CONFIG_FILE"
+unset PYSCF_CONFIG_FILE
+python tools/pyscf_oracle/pin_ee_water.py
+export PYSCF_CONFIG_FILE=$(mktemp)
+printf '%s\n' 'lib_linalg_helper_davidson_lindep = 1e-28' \
+    'adc_radc_RADC_tol_residual = 1e-8' 'adc_radc_RADC_max_cycle = 200' > "$PYSCF_CONFIG_FILE"
+for method in adc2 adc2x; do
+    python tools/pyscf_oracle/pin_scf.py "$method" --geom h10-ring --basis sto-3g \
+        --cart --nstates 10 --conv-tol 1e-12
+done
+rm "$PYSCF_CONFIG_FILE"
+unset PYSCF_CONFIG_FILE
+python regressions/scf/adc/ee_adc2.py
+```
+
+The formaldehyde geometry in Å is C(0,0,0), O(0,0,1.21), H(0,±0.943,−0.587).
+PySCF uses `adc/radc.py:RADC.kernel` with `method_type="ee"` and
+`adc/radc_ee.py:get_imds` and `matvec` for the singlet problem.
+RHF and ADC energy tolerances are 1e-12 Ha. The Davidson residual
+tolerance is 1e-5. The pin requires convergence for every requested root.
+
+| PySCF 2.15.1 | S1 (eV) | S2 (eV) | S3 (eV) | S4 (eV) | S5 (eV) | S6 (eV) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ADC(2) | 4.535317180049 | 10.105182467933 | 13.464899171979 | 13.825987748505 | — | — |
+| ADC(2)-x | 3.318442493959 | 9.264015851156 | 11.390787879381 | 11.417503340875 | 13.043828058016 | 13.256716917996 |
+
+With `--nstates 1`, PySCF 2.15.1 gives 4.535317179759 and
+3.318442442020 eV respectively. Its three-root ADC(2) run skips S3
+and returns S4 instead. The first two JSON records retain the original
+three-root runs as diagnostics. The replay checks every shorter request
+and the full spectrum above in order, with absolute error below 1e-4 eV
+per root. RHF and MP2 correlation must each be within 1e-6 Ha
+of −112.353990369522 and −0.117214030417 Ha respectively.
+
+For `h2co-stretched`, only the oxygen z coordinate changes to 1.30 Å.
+PySCF 2.15.1 gives RHF −112.342107380222 Ha and MP2 correlation
+−0.132132374753 Ha. Records five and six give the four ordered roots
+for each method. Check requests for one through four states against
+these spectra with the same tolerances. In particular, ADC(2)-x must
+return 2.208710689, 8.394659416 and 10.172424599 eV within tolerance
+when asked for three states. Previously that request exhausted the
+iteration budget even though the four-state request converged.
+
+For `h2co-short`, move oxygen to z = 1.15 Å. The third roots from
+PySCF 2.15.1 are 14.458243684 eV and 12.352655992 eV. Check every
+prefix through eight and twelve roots respectively. The eight-root
+PySCF ADC(2)-x search missed S8 and returned 17.178881300 eV.
+Its twelve-root search resolves both S8 (17.146656126 eV) and S9
+(17.178882514 eV).
+
+For the 1.21 Å formaldehyde geometry, select the record with `geom=h2co`,
+`method=adc2x` and `nstates=32`. Compare both 16 and 32 states against this spectrum,
+including S16 (19.968631899 eV) and S32 (26.100886920 eV). The extended
+searches use a smaller linear dependence cutoff because PySCF reported
+unconverged roots at its default. All energy and residual tolerances stand.
+
+### Multi-root Davidson restart
+
+When the basis grows from m to m+b columns, the leading m-by-m block
+of Vᵀ M V is unchanged. Compute both new borders independently because
+M is nonsymmetric. This takes D(2mb+b²) products in dimension D and
+O((m+b)²) storage for the projection. A restart rotates the basis and
+invalidates the entire block. Slicing the vectors for cache reuse keeps
+the summation order for each dot product and Ritz vector component.
+
+Residuals cannot reach a symmetry sector absent from the initial guesses.
+Both variants seed the lowest singles diagonals up to half the Davidson
+space, reserving the rest for corrections. The iterative solver refines
+up to 2hv extra roots through restarts, where h and v count occupied and
+virtual orbitals within 1e-8 Ha of the HOMO and LUMO respectively. Each
+frontier pair can contribute a distinct symmetry component. Scaling the
+two extra search directions by this multiplicity lets levels change order
+as doubles mix in. A small residual alone cannot
+certify the global ordering, so the replay uses larger PySCF searches.
+
+The three-root replay exercises a restart of the nonsymmetric solver.
+Right Ritz vectors need not be mutually orthogonal. For each retained
+pair `(x, Mx)`, subtract `c q` from `x` and `c Mq` from its image for each
+earlier orthonormal vector `q`, using the same `c = qᵀx`. Divide both by
+the remaining vector norm. Linearity preserves the cached matrix products
+and restores the identity overlap assumed by the projection `Vᵀ M V`.
+This costs O(D k²) for k roots in dimension D and avoids extra applications
+of M. Only residuals above the unchanged 1e-8 threshold expand the basis.
+Restart only when these corrections would overflow the space. For searches
+still active after 40 of 80 cycles, triple the space limit to retain more
+correction directions between restarts. Storage for vectors and images
+remains O(D k). Once every requested residual meets the threshold, stop
+without requiring convergence of the unrequested neighbours.
+
+### Degenerate frontier orbitals in H10
+
+Place ten hydrogens at equal angles in the xy plane on a circle of radius
+1.4 / (2 sin(π/10)) Å, starting on the positive x axis. Both frontier
+levels are doubly degenerate. With only two extra search directions,
+a request for two ADC(2)-x roots converged to S1 and S8 (6.83619441 eV).
+Retaining eight extra directions resolves the S2/S3 pair at 4.84024247 eV.
+PySCF 2.15.1 gives S2 at 7.20353530 eV for ADC(2). The replay uses RHF
+energy and gradient thresholds of 1e-9 and compares every prefix of one
+through ten roots to the ten-root PySCF runs above (Davidson residual
+1e-8), with the same 1e-4 eV bound per root.
+
+### ADC(2) and ADC(2)-x singles intermediate
+
+In PySCF's `radc_ee.get_imds`, group the second-order terms that couple
+both occupied and virtual indices by the contracted pair `ia`. Pack
+`T[ID,ia] = 2 t[I,i,D,a] - t[i,I,D,a]` and
+`V[ID,ia] = (ID|ai) - (iD|aI)/2`. Expanding `P = T Vᵀ` gives the four
+direct and exchange coefficients 2, −1, −1 and 1/2. Interchanging the
+external pairs ID and LA gives the remaining terms, so add `P + Pᵀ`
+once to the singles matrix. The occupied-only and virtual-only corrections
+remain separate. For o occupied and v virtual orbitals the product costs
+O(o³v³) with O(o²v²) temporary storage.
+
+### Neutral singles–doubles coupling
+
+For both methods, write the trial singles as X and doubles as Y. For each
+occupied–virtual pair JD, form the matrix
+`P[JD,IC] = Σa X[I,a](JD|aC) − Σi (JD|Ii)X[i,C]`.
+Adding `P[JD,IC] + P[IC,JD]` to IJCD gives the four singles-to-doubles
+terms of PySCF's `radc_ee.matvec`.
+
+For the reverse direction, the contribution to ID is
+
+- `Σiab (2 Y[Ii,ba] − Y[Ii,ab])(ia|bD)`
+- plus `Σiaj (Y[ij,Da] − 2 Y[ji,Da])(ia|jI)`.
+
+The first product uses (ia|Db) = (ia|bD) after swapping dummy virtual
+indices. The second swaps dummy occupied indices. Neither requires
+symmetry of Y. Both products reuse P for their packed coefficients.
+The coupling costs O(o²v³ + o³v²) per vector and uses one o²v² buffer,
+shared with the extended doubles terms below.
+
+### ADC(2)-x doubles contractions
+
+For each trial vector, reshape its doubles part as `Y[IJ,CD]`. Occupied
+indices are I, J, i, j and virtual indices are C, D, a, b. The ladder
+terms of PySCF's `radc_ee.matvec` give `O Y + Y V` with
+`O[IJ,ij]=(Ii|Jj)` and `V[ab,CD]=(aC|bD)`. Pack both once per solve.
+
+For the mixed terms, let `P[IC,ia]=Y[Ii,Ca]`, `Q[IC,ia]=Y[Ii,aC]`,
+`A[JD,ia]=(JD|ai)` and `B[JD,ia]=(iJ|Da)`. Compute
+`T=(2P-Q) Aᵀ - P Bᵀ` and `Z=Q Bᵀ`. The contribution to IJCD is
+`T[IC,JD] + T[JD,IC] - Z[ID,JC] - Z[JC,ID]`. Expanding the products
+recovers the eight mixed terms without imposing pair symmetry on Y.
+With o occupied and v virtual orbitals, the five products cost
+O(o⁴v² + o²v⁴ + o³v³) per vector. The two packed mixed blocks and
+four work arrays add six o²v² arrays of doubles.
+
+Check three ordered roots using the same tolerances as above. Run this
+PySCF input with one thread and the extended-search configuration above
+(`lib_linalg_helper_davidson_lindep = 1e-28`).
+
+```python
+import pyscf
+from pyscf import adc, gto, scf
+
+chain = [("H", (0, 0, 2.54 * (i // 2) + 0.74 * (i % 2))) for i in range(40)]
+h2co = "C 0 0 0; O 0 0 1.21; H 0 .943 -.587; H 0 -.943 -.587"
+for atom, basis in [(h2co, "6-31g"), (chain, "sto-3g")]:
+    mf = scf.RHF(gto.M(atom=atom, cart=True, basis=basis, verbose=0))
+    mf.conv_tol, mf.conv_tol_grad, mf.max_cycle = 1e-12, 1e-8, 200
+    mf.chkfile = None
+    mf.kernel()
+    assert mf.converged
+    solver = adc.ADC(mf)
+    solver.method_type, solver.method = "ee", "adc(2)-x"
+    solver.compute_properties = False
+    solver.conv_tol, solver.tol_residual, solver.max_cycle = 1e-12, 1e-8, 80
+    w = solver.kernel(nroots=3)[0]
+    print(pyscf.__version__, basis, mf.e_tot, solver.e_corr, (w * 27.211386245988).tolist())
+```
+
+| PySCF 2.15.1 | RHF (Ha) | MP2 correlation (Ha) | Ordered roots (eV) |
+| --- | ---: | ---: | --- |
+| H2CO/6-31G | −113.807282799576 | −0.220645608437 | 3.238939372, 8.221740696, 8.650556645 |
+| H40/STO-3G | −22.266622069121 | −0.268698993894 | 21.133159962, 21.294408865, 21.518851444 |
 
 ## H2CO ADC(2)/STO-3G — S1 excitation energy pin
 
@@ -55,7 +253,7 @@ bash tools/setup_pyscf_env.sh   # once
 | \(E_{\mathrm{corr}}^{\mathrm{MP2}}\) | −0.117214030417 Ha | 1e-6 Ha (diagnostic) |
 | ADC(2) S1 \(\omega\) | 0.166669832218 Ha = **4.535317180049 eV** | **1e-4 eV** (product gate) |
 | ADC(2) S2 \(\omega\) | 0.371358612315 Ha ≈ 10.105 eV | (diagnostic) |
-| ADC(2) S3 \(\omega\) | 0.508095678166 Ha ≈ 13.826 eV | (diagnostic) |
+| ADC(2) third returned root (S4) | 0.508095678166 Ha ≈ 13.826 eV | (diagnostic) |
 
 CODATA \(1\,\mathrm{Ha}=27.211386245988\,\mathrm{eV}\)
 (`units::kHartreeInEv`) — both sides of the eV gate use the same factor.
@@ -755,3 +953,20 @@ Root 2 is a satellite. Indices below start at 1.
 | h2co | 2 | 112 | 41.239955326059864 | 1122.196353144705 |
 | h2co | 2 | 113 | 41.35725732852715 | 1125.38830324127 |
 | h2co | 2 | 114 | 41.548468202942395 | 1130.5914161994165 |
+
+## Dense neutral singlets of water
+
+The two water rows of `ee_adc2.jsonl` cover all ten requested roots for
+O(0,0,0), H(0,±0.757,0.587) Å in Cartesian STO-3G. The pin script uses
+PySCF 2.15.1 `RADCEE.gen_matvec` to form the 110-dimensional matrix M.
+For orthonormal columns B spanning singles and pair-symmetric doubles,
+it checks that M preserves the subspace and diagonalizes BᵀMB.
+The unrestricted coordinate search admits a spurious ADC(2) root at
+55.9112196269 eV. Its normalized vector differs from its pair exchange
+by 0.4411 in norm. The physical S10 is 55.9895712789 eV for ADC(2)
+and 32.1708279513 eV for ADC(2)-x. Each root must agree within 1e-4 eV.
+
+For n singles the dense solver uses d = n + n(n+1)/2 coordinates.
+It copies each double amplitude into both exchanged slots and averages
+the two output slots. This is the same restriction in an unnormalized
+basis, with d matrix actions followed by an O(d³) eigensolve.

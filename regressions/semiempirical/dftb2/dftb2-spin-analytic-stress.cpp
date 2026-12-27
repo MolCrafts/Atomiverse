@@ -62,13 +62,10 @@ void apply_strain_voigt(cpu::Frame& frame, int voigt, double h) {
         F(2, 2) += static_cast<AccReal>(h);
     else if (voigt == 3) {
         F(0, 1) += static_cast<AccReal>(h);
-        F(1, 0) += static_cast<AccReal>(h);
     } else if (voigt == 4) {
         F(0, 2) += static_cast<AccReal>(h);
-        F(2, 0) += static_cast<AccReal>(h);
     } else if (voigt == 5) {
         F(1, 2) += static_cast<AccReal>(h);
-        F(2, 1) += static_cast<AccReal>(h);
     }
     Mat3 cell = frame.box.cell();
     Mat3 cell_new;
@@ -119,6 +116,7 @@ int check_case(const char* label, int z1, double r_ang, int multiplicity) {
     auto frame = make_tilted_diatomic(z1, r_ang);
 
     cpu::Evaluate eval;
+    eval.set_units("metal");
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch,
                                    /*charge=*/0, multiplicity};
     // Isolated molecule in an isolation box — the DFTB+ twin is a `C`

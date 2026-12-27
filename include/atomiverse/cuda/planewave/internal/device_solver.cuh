@@ -318,11 +318,13 @@ class DeviceBandSolver {
     /// @brief Graph-capturable fresh solve plus device certification: the
     ///        spectrum, coefficients and status stay on the device.
     /// @param tolerance Certified band residual norm [Ha]; the solve stops at
-    ///        `final_band_solve_target(tolerance)`.
+    ///        `final_band_solve_target(tolerance, restricted_fixed)`.
     /// @param trial Optional device Ritz vectors from the preceding SCF.
+    /// @param restricted_fixed Preserve fixed closed-shell guard digits.
     void enqueue_final_bands(FinalBandDestination out, double* spectrum,
                              FinalBandStatus* status, double tolerance,
-                             const cufftDoubleComplex* trial = nullptr);
+                             const cufftDoubleComplex* trial = nullptr,
+                             bool restricted_fixed = false);
     void accumulate_device_density(const cufftDoubleComplex* panel,
                                    const double* occupations, double volume);
 

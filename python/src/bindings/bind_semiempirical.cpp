@@ -39,6 +39,9 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#ifdef ATV_HAS_POTENTIALS
+#include "atomiverse/cpu/multiscale/qmmm_oniom.h"
+#endif
 #include "atomiverse/cpu/semiempirical/am1_bcc_charges.h"
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
@@ -296,6 +299,8 @@ void bind_semiempirical(nb::module_& m) {
             // (energy [eV] + charges [e]) come back through the Frame;
             // NOTE the borrowed method's last_result() is NOT populated on
             // this path — the solve ran inside the per-rank materializers.
+            if (method.sqm)
+                throw std::runtime_error("AM1 SQM requires a local run");
             cpu::task::AM1Params p{};
             p.charge = method.charge;
             p.multiplicity = method.multiplicity;
@@ -352,7 +357,9 @@ void bind_semiempirical(nb::module_& m) {
         "and use metal units (ps, angstrom, eV). SCC failure raises "
         "RuntimeError. "
         "Set with_forces for analytic forces, compute_vip or compute_vea "
-        "for vertical ionization energy or electron affinity (eV).")
+        "for vertical ionization energy or electron affinity (eV). "
+        "Hessian.set_evaluator(method) enables forces on a private copy "
+        "of the ground-state settings.")
         .def(nb::init<int, int>(), nb::arg("charge") = 0,
              nb::arg("multiplicity") = 1)
         .def_ro("charge", &IPEA::charge)
@@ -557,21 +564,23 @@ void bind_semiempirical(nb::module_& m) {
                 "1 = closed shell (the default); anything else runs the "
                 "collinear spin-polarized path and requires spin_w_ha "
                 "(typically kDftbSpinConstantsPbeHa).")
-        .def_rw("spin_w_ha", &DFTB2::spin_w_ha,
-                "Per-element collinear spin constants W^A_ll' [Hartree], as "
-                "in DFTB+ SpinConstants — NOT eV. Empty = unset. Required "
-                "for multiplicity != 1 or triplet td_casida. Assign "
-                "kDftbSpinConstantsPbeHa (mio / 3ob are PBE-parameterized). "
-                "launch() collapses each element's matrix to the HOAO "
-                "diagonal (H W_ss, C/N/O W_pp) and converts Ha→eV, which is "
-                "DFTB+ ShellResolvedSpin = No.")
+        .def_rw(
+            "spin_w_ha", &DFTB2::spin_w_ha,
+            "Per-element collinear spin constants W^A_ll' [Hartree], as "
+            "in DFTB+ SpinConstants — NOT eV. Empty = unset. Required "
+            "for multiplicity != 1 or triplet td_casida. Assign "
+            "kDftbSpinConstantsPbeHa (mio / 3ob are PBE-parameterized). "
+            "By default launch() collapses each element's matrix to the HOAO "
+            "diagonal (H W_ss, C/N/O W_pp) and converts Ha→eV, which is "
+            "DFTB+ ShellResolvedSpin = No.")
         .def_rw("shell_resolved_spin", &DFTB2::shell_resolved_spin,
-                "When true, request DFTB+ ShellResolvedSpin = Yes "
-                "(unimplemented). The default false path is the HOAO "
-                "collapse. true raises RuntimeError naming "
-                "dftb-shell-resolved-spin when the spin channel is taken.")
+                "Use full symmetric spin_w_ha matrices for open-shell mio "
+                "clusters. False uses the HOAO diagonal. Closed shells ignore "
+                "this flag. Triplet TD and periodic spin require False.")
         .def_rw("scc_tol", &DFTB2::scc_tol,
-                "Convergence threshold on max|dq_out - dq_in| [e]. DFTB+'s "
+                "Tolerance on the largest absolute SCC input-output change [e] "
+                "in atomic charge or active spin (atomic for HOAO, per shell "
+                "for resolved spin). DFTB+'s "
                 "default SCCTolerance is 1e-5; this defaults tighter, at "
                 "1e-8. Exhausting max_scc raises RuntimeError rather than "
                 "returning an unconverged result.")
@@ -641,9 +650,10 @@ void bind_semiempirical(nb::module_& m) {
                 return stress;
             },
             nb::arg("frame"),
-            "Overwrite energy, charges and extensive virial [eV]; return "
-            "intensive Voigt stress (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
-            "Multi-k shear components are tensor entries.")
+            "Write energy, charges and extensive virial in Frame units. "
+            "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
+            "Frame pressure unit (eV/A^3 for electronic units). "
+            "Shear components are tensor entries at Gamma and on k meshes.")
         .def(
             "td_casida",
             [](const DFTB2& self, nb::object frame_obj, int n_states,
@@ -684,7 +694,9 @@ void bind_semiempirical(nb::module_& m) {
         .def("last_scc_iterations", &DFTB2::last_scc_iterations,
              "SCC iterations the last solve took.")
         .def("last_scc_residual", &DFTB2::last_scc_residual,
-             "SCC residual max|dq_out - dq_in| at exit [e].")
+             "Largest absolute SCC input-output change at exit [e] over atomic "
+             "charges and active spins (atomic for HOAO, per shell for "
+             "resolved spin).")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last solve, Voigt "
              "(xx, yy, zz, xy, xz, yz) [eV/A^3]. Zero when stress was not "
@@ -696,4 +708,49 @@ void bind_semiempirical(nb::module_& m) {
              "DFTB+ prints.")
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
+
+#ifdef ATV_HAS_POTENTIALS
+    using cpu::QmmmOniom;
+    nb::class_<QmmmOniom, cpu::Component> oniom(
+        m, "QmmmOniom",
+        "Mechanical ONIOM. Supply LJTypeCoeff pairs or diagonals and a common "
+        "cutoff in run units. The optional truncated Coulomb terms require "
+        "atoms.charge. The fixed atoms.qm mask selects the vacuum model.");
+    oniom
+        .def(nb::init<std::vector<LJTypeCoeff>, double, bool>(),
+             nb::arg("coeffs"), nb::arg("cutoff"),
+             nb::arg("with_coulomb") = false)
+        .def_prop_ro("device", [](const QmmmOniom&) { return "cpu"; })
+        .def_prop_ro("with_coulomb", &QmmmOniom::with_coulomb)
+        .def_prop_rw(
+            "link_scale", [](QmmmOniom& self) { return self.link_scale(); },
+            [](QmmmOniom& self, double g) { self.link_scale() = g; },
+            "Fraction along each cut from QM to MM (0 < g < 1).")
+        .def_prop_rw(
+            "reset_history_each_launch",
+            [](QmmmOniom& self) { return self.reset_history_each_launch(); },
+            [](QmmmOniom& self, bool reset) {
+                self.reset_history_each_launch() = reset;
+            },
+            "Reset electronic history before each normal evaluation.")
+        .def("last_high_energy", &QmmmOniom::last_high_energy,
+             "Vacuum model energy in run units.")
+        .def("last_low_real_energy", &QmmmOniom::last_low_real_energy,
+             "Full classical energy in run units.")
+        .def("last_low_model_energy", &QmmmOniom::last_low_model_energy,
+             "Classical energy subtracted in run units.")
+        .def("last_n_links", &QmmmOniom::last_n_links,
+             "Number of high-level link hydrogens.");
+    auto bind_engine = [&]<typename E>() {
+        oniom.def("set_engine", &QmmmOniom::set_engine_ref<E>,
+                  nb::arg("engine"), nb::rv_policy::reference_internal,
+                  nb::keep_alive<1, 2>(),
+                  "Borrow a vacuum engine for the lifetime of this evaluator.");
+    };
+    bind_engine.operator()<AM1>();
+    bind_engine.operator()<cpu::semiempirical::RM1>();
+    bind_engine.operator()<cpu::semiempirical::MNDO>();
+    bind_engine.operator()<cpu::semiempirical::PM3>();
+    bind_engine.operator()<DFTB2>();
+#endif
 }

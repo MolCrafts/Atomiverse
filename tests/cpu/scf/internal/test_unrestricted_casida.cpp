@@ -26,6 +26,34 @@ TEST(UnrestrictedCasida,
     EXPECT_DOUBLE_EQ(w.A(4, 4), 1.);
 }
 
+TEST(UnrestrictedCasida, ConstructorContractsRotatedNoncontiguousOrbitals) {
+    const RealMatrix ca = {{0.6, -0.8, 0., 0.},
+                           {0.8, 0.6, 0., 0.},
+                           {0., 0., 1., 0.},
+                           {0., 0., 0., 1.}};
+    const RealMatrix cb = {{1., 0., 0., 0.},
+                           {0., 0.8, -0.6, 0.},
+                           {0., 0.6, 0.8, 0.},
+                           {0., 0., 0., 1.}};
+    const RealVector e = {0., 2., 1., 3.};
+    SlaterDeterminant det(ca, e, {1., 0., 1., 0.}, 2, cb, e, {1., 0., 0., 0.},
+                          1);
+    internal::IntegralWorkspace pack;
+    pack.ERI = xt::zeros<double>({4, 4, 4, 4});
+    pack.ERI(2, 3, 0, 1) = 2.;
+    pack.ERI(2, 0, 3, 1) = 5.;
+    // Alpha 2->3 couples to 0->1 with two factors of 0.6 for alpha
+    // and one factor of 0.8 for beta. Only equal spins exchange.
+    const UnrestrictedCasida j(det, pack, 7,
+                               UnrestrictedCasida::Kernel::Coulomb);
+    const UnrestrictedCasida jk(det, pack, 7, hf);
+    EXPECT_NEAR(j.A(3, 0), 2. * 0.36, 1e-14);
+    EXPECT_NEAR(jk.A(3, 0), (2. - 5.) * 0.36, 1e-14);
+    EXPECT_DOUBLE_EQ(j.A(3, 4), 1.6);
+    EXPECT_DOUBLE_EQ(jk.A(3, 4), 1.6);
+    EXPECT_DOUBLE_EQ(jk.A(5, 3), -1.2);
+}
+
 TEST(UnrestrictedCasida, ConstructorRejectsFractionalOccupations) {
     const RealMatrix c = xt::eye<double>(2);
     SlaterDeterminant det(c, {0., 1.}, {0.5, 0.5}, 1, c, {0., 1.}, {0., 0.}, 0);

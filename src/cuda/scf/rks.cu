@@ -1,7 +1,6 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
-#include "atomiverse/cpu/scf/minao_data.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -98,6 +97,7 @@ struct RKS::Cycle {
     SolverContext ctx;
     SCFWorkspace w;
     internal::RHFFockDevice integrals;
+    internal::EriPairOrder order;
     internal::DIISMixer mixer{8, 1};
     internal::EigenSolver solver;
     internal::LsdaGrid grid;
@@ -129,7 +129,8 @@ struct RKS::Cycle {
     }
     void setup(const int* z, const cpu::scf::native::Atom* atoms) {
         auto stream = static_cast<cudaStream_t>(ctx.stream);
-        integrals.build(ctx, w);
+        order.reserve(stream);
+        integrals.build(ctx, w, order);
         mixer.build(ctx, w);
         solver.build(ctx, w);
         require_blas(cublasCreate(&blas));
@@ -230,7 +231,7 @@ void RKS::run(cpu::Frame& frame) {
     std::vector<cpu::scf::native::Atom> atoms(na);
     for (int i = 0; i < na; ++i) {
         z[i] = frame.span(kAtom_atomic_number)[i];
-        if (!cpu::scf::minao::has_minao(z[i]))
+        if (!internal::UhfMinaoData::supports(z[i]))
             throw std::invalid_argument("CUDA RKS needs MINAO data for Z="
                                         + std::to_string(z[i]));
         atoms[i] = {z[i],

@@ -347,6 +347,147 @@ The full anchor suite (H₂ / Ar / H₂O / ZnO / NaCl single points, forces vs t
 FD oracle, geoopt, AIMD, OT-vs-diag) lives in `/* benchmarks removed; re-add later */ gpw/validation/` —
 every case is a minimal textbook system and runs in minutes.
 
+## Frozen bands and Gaussian DOS
+
+With GPW and benchmarks enabled in a build directory named `build`, run
+these Si comparisons from the repository root.
+
+```bash
+python3 -m benchmarks.periodic.gpw_spectra build/bin/atv_periodic_dft si-path si-weighted uks-mesh
+```
+
+Each native and Python record reports the SCF step count in `iterations`.
+The first case converges a density on a 2 × 2 × 2 mesh, then solves the
+frozen Hamiltonian at 16 path points. `Bands::set_diamond_path(4)` counts
+both endpoints of each segment. CP2K counts three intervals. The other
+two cases use the SCF mesh itself. Set `Dos::use_method_k_list` to keep
+explicit weights. Otherwise a successful DOS calculation replaces the
+method mesh with a uniform cubic one. Exceptions restore the input mesh.
+
+Read energies in Hartree and the DOS in states per Hartree. Spin rows
+follow each k point in alpha, beta order. The Gaussian curve has width
+0.025 Ha. Its integral through the valence edge can exclude occupied
+tails. Compare the electron count using weighted occupations and check
+the finite window separately. CP2K prints a normalized histogram.
+See the [spectral checks](../roadmap/dft.md) for coverage and limits.
+
+### Sodium with a compact local pseudopotential
+
+For Na GTH-PBE-q9 the local radius is only 0.18 bohr. At 150 Ry the
+density grid resolves the short-range potential poorly. Pass
+`local_pp_on_grid=False` to `gpw.GpwDft` to integrate this term analytically.
+The default is `True`. With periodic k-points the analytic option uses
+the same screened Gaussian products for the SCF density and frozen bands.
+Keep `ngrids=1` for band paths. DOS uses the weighted SCF mesh.
+
+With `degauss_ry=0.02` the restricted diagonalization starts with fractional
+occupations at one chemical potential across the mesh. This keeps a
+degenerate shell equally occupied even in the first density. The first
+energy includes the electronic entropy. Check convergence before using it.
+
+From the source checkout with the Python extension installed, compare both
+path lengths and the mesh against CP2K at 150 and 600 Ry.
+
+```sh
+python3 -m benchmarks.periodic.gpw_spectra python na-path na-long-path na-mesh na-fine-path na-fine-long-path na-fine-mesh
+```
+
+Check `matched_failures` for each case. At 150 Ry a second run sets
+`local_pp_on_grid=True`. The `historical_freeze` check requires its
+`grid_energy_ha` to match −92.126330608378 Ha within 0.001 Ha on paths
+and 0.0001 Ha on the mesh.
+
+### Spectra from a Python Frame
+
+Build the method once for the species in the cell. Each `compute` call
+runs its own SCF. Save `last_result` immediately afterwards to keep that
+solve's fractional mesh, normalized weights and levels.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import gpw
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+cell = [3.83959, 3.83959, 5.43]  # Å
+frame.box = molpy.Box.ortho(cell)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.full(4, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(4, 28.085))
+scaled = np.array([[0, 0, 0], [.5, .5, .5], [.5, 0, .25], [0, .5, .75]])
+for name, column in zip("xyz", (scaled * cell).T):
+    atoms.insert(name, column.copy())
+frame["atoms"] = atoms
+
+si = gpw.Kind(14, "DZVP-MOLOPT-GTH", "GTH-PBE-q4")
+method = gpw.GpwDft([si], 150, "PBE", k_mesh=(2, 2, 2), eps_default=1e-7)
+method.build(frame)
+bands = gpw.Bands()
+bands.set_diamond_path(4)
+path = bands.compute(method, frame)
+mesh = method.last_result
+dos = gpw.Dos()
+dos.use_method_k_list = True
+dos.n_bins = 400
+curve = dos.compute(method, frame)
+assert path.scf_converged and curve.scf_converged
+mesh = method.last_result
+electrons = sum(2 * w * n for w, n in zip(mesh.k_weights, mesh.fixed_rks_columns, strict=True))
+print(path.gap_ha, electrons, curve.n_elec_to_vbm)
+```
+
+To inspect a full Γ-centered mesh, reuse the silicon cell above.
+
+```python
+centered = gpw.GpwDft(
+    [si], 100, "PBE", k_mesh=(1, 1, 2),
+    k_gamma_centered=True, k_time_reversal=False,
+)
+centered.build(frame)
+result = centered.run(frame)
+assert result.converged
+print(result.k_frac, result.k_weights)  # z = 0 and 0.5, weights [0.5, 0.5]
+```
+
+By default, `k_gamma_centered=False` gives the ordinary Monkhorst–Pack
+mesh and `k_time_reversal=True` combines inversion pairs. On this mesh,
+the ordinary points at z = ±0.25 reduce to z = −0.25 with weight 1.
+Centering shifts even axes by half a mesh spacing. Both centered points
+here are their own inverses modulo a reciprocal lattice vector, so folding
+leaves their weights unchanged. Explicit `k_points` and `k_point_weights`
+override the mesh and keep every point. Leave centering off for explicit lists.
+
+For a custom path, set `bands.kfrac = [(0, 0, 0), (.5, 0, .5)]` before
+calling `compute`. A nonfinite coordinate raises `ValueError` before SCF
+and identifies the point by its zero-based index.
+
+For an explicit mesh, pass `k_points=[(0, 0, 0), (.25, .25, .25)]`
+and `k_point_weights=[1, 3]` to `GpwDft`. The path stays separate from
+that quadrature. With fixed occupations the mesh's `f_k` is empty.
+For a restricted fixed-fill mesh, `fixed_rks_columns` counts doubly occupied
+orbitals at each point. It is empty for Γ-only, unrestricted or smeared
+calculations. The Gaussian integral `n_elec_to_vbm` includes only half of
+each peak centered at the VBM and can differ from the electron count.
+Set `degauss_ry` to a positive width in Ry for Fermi–Dirac occupations.
+For collinear spin use `n_alpha` and `n_beta` (both positive for bands).
+Read alpha or restricted levels from `eps_k` and beta from `eps_k_beta`.
+The corresponding path arrays are `eigenvalues_ha` and
+`eigenvalues_beta_ha`. Use a periodic orthorhombic cell and a single grid.
+DOS needs a multi-point mesh or an explicit point list. Tighten
+`residual_tol` along with the SCF energy tolerance `tol` when comparing
+frozen levels to SCF eigenvalues.
+
+With fixed occupations, requesting only occupied bands still gives the
+highest occupied energy across both spins. If no empty state is available,
+bands and DOS set `e_cbm_ha` equal to `e_vbm_ha` and report zero gap.
+The path marks both missing conduction indices with −1. A zero gap in
+this case says nothing about metallicity.
+
+`gpw.integrate_dos_to` accepts finite samples on any strictly increasing
+energy grid. It integrates each linear segment through the cutoff.
+For example, `gpw.integrate_dos_to([0, 1, 3], [0, 2, 6], 3)` returns 9.
+
 ## Questions for reflection
 
 Why are basis size and density cutoff independent convergence variables? What can a rigid-translation test expose that a single energy comparison cannot?

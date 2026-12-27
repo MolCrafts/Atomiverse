@@ -284,6 +284,27 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf) {
             for (int j = 0; j < i; ++j)
                 EXPECT_NEAR(density(i, j), density(j, i), 1e-14);
     }
+    // PySCF 2.15.1 minao-second-row pins, Cartesian 6-31G.
+    struct AtomicPin {
+        int z;
+        double trace, first, last;
+    };
+    for (const auto& pin : {AtomicPin{11, 10.99943909491162, 2.1136669423210215,
+                                      6.0217960155632415e-06},
+                            AtomicPin{17, 16.994691656270504, 2.165036718040385,
+                                      0.2716060220217136}}) {
+        SCOPED_TRACE(pin.z);
+        cpu::Frame frame(1);
+        frame.span(kAtom_atomic_number)[0] = pin.z;
+        const cpu::scf::internal::IntegralWorkspace pack{
+            frame, cpu::scf::BasisSet::Pople631G, 0, false};
+        ASSERT_TRUE(cpu::scf::minao_supported(pack));
+        const auto density = cpu::scf::build_minao_density(pack);
+        ASSERT_EQ(pack.n_basis, 13);
+        EXPECT_NEAR(density(0, 0) * pack.S(0, 0), pin.first, 1e-9);
+        EXPECT_NEAR(density(12, 12) * pack.S(12, 12), pin.last, 1e-9);
+        EXPECT_NEAR(xt::sum(density * pack.S)(), pin.trace, 1e-9);
+    }
     {
         auto frame = make_water();
         auto integrals = cpu::scf::internal::IntegralWorkspace{
@@ -333,13 +354,13 @@ TEST(Minao, MinaoSupportedAcceptsWater) {
 TEST(Minao, MinaoSupportedRejectsMissingDataAndUnsupportedPacks) {
     using namespace cpu::scf;
     cpu::Frame frame(1);
-    frame.span(kAtom_atomic_number)[0] = 11;
-    const cpu::scf::internal::IntegralWorkspace sodium{frame,
-                                                       BasisSet::Pople631G};
+    frame.span(kAtom_atomic_number)[0] = 18;
+    const cpu::scf::internal::IntegralWorkspace argon{frame,
+                                                      BasisSet::Pople631G};
     int missing_z = 0;
-    EXPECT_FALSE(minao_supported(sodium, &missing_z));
-    EXPECT_EQ(missing_z, 11);
-    EXPECT_THROW(build_minao_density(sodium), std::runtime_error);
+    EXPECT_FALSE(minao_supported(argon, &missing_z));
+    EXPECT_EQ(missing_z, 18);
+    EXPECT_THROW(build_minao_density(argon), std::runtime_error);
     const auto water = make_water();
     const cpu::scf::internal::IntegralWorkspace spherical{water,
                                                           BasisSet::Def2SVP};
@@ -347,7 +368,7 @@ TEST(Minao, MinaoSupportedRejectsMissingDataAndUnsupportedPacks) {
     EXPECT_EQ(missing_z, 0);
     cpu::scf::internal::IntegralWorkspace ecp{water, BasisSet::STO3G};
     ecp.has_ecp = true;
-    missing_z = 11;
+    missing_z = 18;
     EXPECT_FALSE(minao_supported(ecp, &missing_z));
     EXPECT_EQ(missing_z, 0);
 }

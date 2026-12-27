@@ -4,7 +4,7 @@
 /// Mirrors `pyscf.scf.hf.init_guess_by_minao`: projects atomic fragment
 /// densities given in an ANO-derived minimal basis onto the target AO basis
 /// via cross-overlap integrals. The direct solve assumes full target rank.
-/// Real centers H through F have data. Ghosts contribute target AOs only.
+/// Real centers H through Cl have data. Ghosts contribute target AOs only.
 /// Callers select Hcore for unsupported packs.
 #pragma once
 

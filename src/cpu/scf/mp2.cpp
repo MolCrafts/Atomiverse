@@ -41,9 +41,7 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
     const auto stride = static_cast<std::size_t>(no) * nv;
     constexpr bool pack_output = !std::is_same_v<StoreRow, std::nullptr_t>;
     using linalg::internal::gemm;
-#ifdef _OPENMP
 #pragma omp parallel if (rows >= 64)
-#endif
     {
         auto ao =
             xt::xtensor<double, 2>::from_shape({Co.shape(0), Co.shape(0)});
@@ -51,9 +49,7 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
             xt::xtensor<double, 2>::from_shape({Co.shape(0), Cv.shape(1)});
         auto product =
             xt::xtensor<double, 1>::from_shape({pack_output ? stride : 0});
-#ifdef _OPENMP
 #pragma omp for schedule(static)
-#endif
         for (std::size_t row = 0; row < rows; ++row) {
             load_row(row, ao.data());
             double* dest = pack_output ? product.data() : out + row * stride;
@@ -91,9 +87,7 @@ using Tensor = xt::xtensor<double, 4>;
 void transpose_pairs(const double* src, double* dst, std::size_t rows,
                      std::size_t cols) {
     constexpr std::size_t tile = 32;
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (cols >= 64)
-#endif
     for (std::size_t col = 0; col < cols; col += tile)
         for (std::size_t row = 0; row < rows; row += tile)
             for (std::size_t i = col; i < std::min(col + tile, cols); ++i)
@@ -133,9 +127,7 @@ Matrix dense_half(const Tensor& eri, const Matrix& Co, const Matrix& Cv) {
         const auto count = std::min(panel, no - i);
         gemm('N', 'T', width, count, n, 1., eri.data(), width, Co.data() + i,
              no, 0., slab.data(), width);
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (count >= 4)
-#endif
         for (std::size_t k = 0; k < count; ++k)
             gemm('N', 'T', pair, nv, n, 1., slab.data() + k * width, pair,
                  Cv.data(), nv, 0., half.data() + (i + k) * nv * pair, pair);
@@ -192,9 +184,7 @@ Channel contract_channel(const Matrix& half, const SpinBlock& left,
     const bool same = &left == &right;
     const auto block = finish_ovov(half, no, nv, right.occ, right.vir, packed);
     double sum = 0;
-#ifdef _OPENMP
 #pragma omp parallel for reduction(+ : sum) schedule(static) if (no * nv >= 64)
-#endif
     for (std::size_t ia = 0; ia < no * nv; ++ia) {
         const auto i = ia / nv, a = ia % nv;
         for (std::size_t j = 0; j < nj; ++j) {
@@ -240,30 +230,34 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI,
     const int first_mos = static_cast<int>(no);
     const int second_mos = static_cast<int>(nv);
 
-    // Contract the leading AO index and append the MO index. In column-major
-    // BLAS the row-major buffers give C^T X^T, so each product already puts
-    // the next AO index first. Four rotations restore (i,a,j,b) order.
+    // Keep (lambda,sigma) contiguous. For fixed nu, the stride between
+    // successive mu (or i) columns is n^3 in BLAS's column-major view.
     using linalg::internal::gemm;
-    auto work = xt::xtensor<double, 4>::from_shape({n, n, n, no});
-    const int cube = static_cast<int>(n * n * n);
-    gemm('N', 'T', first_mos, cube, nao, 1.0, first.data(), first_mos,
-         ERI.data(), cube, 0.0, work.data(), first_mos);
-
+    const int pair = nao * nao;
+    const int stride = nao * pair;
+    auto half = xt::xtensor<double, 4>::from_shape({no, nv, n, n});
     {
-        auto half = xt::xtensor<double, 4>::from_shape({n, n, no, nv});
-        const int pairs = static_cast<int>(n * n * no);
-        gemm('N', 'T', second_mos, pairs, nao, 1.0, second.data(), second_mos,
-             work.data(), pairs, 0.0, half.data(), second_mos);
-
-        work.resize({n, no, nv, no});
-        const int triples = static_cast<int>(n * no * nv);
-        gemm('N', 'T', first_mos, triples, nao, 1.0, first.data(), first_mos,
-             half.data(), triples, 0.0, work.data(), first_mos);
+        auto quarter = xt::xtensor<double, 4>::from_shape({no, n, n, n});
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int nu = 0; nu < nao; ++nu)
+            gemm('N', 'T', pair, first_mos, nao, 1.0, &ERI(0, nu, 0, 0), stride,
+                 first.data(), first_mos, 0.0, &quarter(0, nu, 0, 0), stride);
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int i = 0; i < first_mos; ++i)
+            gemm('N', 'T', pair, second_mos, nao, 1.0, &quarter(i, 0, 0, 0),
+                 pair, second.data(), second_mos, 0.0, &half(i, 0, 0, 0), pair);
     }
+
+    // Each (i,a) now owns a contiguous AO matrix for the ket transform.
     auto result = xt::xtensor<double, 4>::from_shape({no, nv, no, nv});
-    const int rows = static_cast<int>(no * nv * no);
-    gemm('N', 'T', second_mos, rows, nao, 1.0, second.data(), second_mos,
-         work.data(), rows, 0.0, result.data(), second_mos);
+    transform_pair_rows(no * nv, first, second, result.data(),
+                        [&](std::size_t row, double* ao) {
+                            std::copy_n(half.data() + row * pair, pair, ao);
+                        });
     return result;
 }
 
@@ -780,18 +774,14 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints,
     const auto ov = std::size_t(no) * nv;
     std::vector<double> x(ov * nq);
     double e_os = 0, e_ss = 0;
-#ifdef _OPENMP
 #pragma omp parallel reduction(+ : e_os, e_ss)
-#endif
     {
         // Each symmetric B_P is contiguous. Transform the smaller occupied
         // side first, then multiply all columns in a panel by Cv^T together.
         constexpr int panel = 32;
         std::vector<double> half(std::size_t(n) * no * panel);
         std::vector<double> work(std::max(ov * panel, std::size_t(nv) * nv));
-#ifdef _OPENMP
 #pragma omp for schedule(static)
-#endif
         for (int p = 0; p < nq; p += panel) {
             const int count = std::min(panel, nq - p);
             // As in DensityFitting::k_signed_, view the panel as
@@ -809,9 +799,7 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints,
         }
         // G_ji = G_ij^T. Both spin sums are invariant under a,b exchange.
         const auto stride = std::size_t(nv) * nq;
-#ifdef _OPENMP
 #pragma omp for schedule(dynamic)
-#endif
         for (int i = 0; i < no; ++i) {
             for (int j = 0; j <= i; ++j) {
                 gemm('T', 'N', nv, nv, nq, 1.0, x.data() + i * stride, nq,

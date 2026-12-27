@@ -27,7 +27,6 @@
 /// charge-fluctuation analysis tools.
 #pragma once
 
-#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
@@ -87,8 +86,8 @@ class CapacitanceChargeFluctuation : public Observer {
     /// @brief Clear accumulated moments (keeps parameters).
     void reset() {
         n_samples_ = 0;
-        sum_q_ = 0.0;
-        sum_q2_ = 0.0;
+        mean_q_ = 0.0;
+        m2_q_ = 0.0;
         last_c_diff_ = 0.0;
         last_c_int_ = std::numeric_limits<double>::quiet_NaN();
         last_totals_.assign(electrode_types_.size(), 0.0);
@@ -121,18 +120,12 @@ class CapacitanceChargeFluctuation : public Observer {
 
     /// @brief Running mean \(\langle Q\rangle\) of primary electrode [e].
     /// @return Mean charge; 0 if no samples.
-    double mean_charge() const {
-        return n_samples_ == 0 ? 0.0 : sum_q_ / static_cast<double>(n_samples_);
-    }
+    double mean_charge() const { return mean_q_; }
 
-    /// @brief Population variance \(\langle Q^2\rangle-\langle Q\rangle^2\) [e²].
-    /// @return \(\mathrm{Var}(Q)\); 0 if fewer than 1 sample.
+    /// @brief Population variance of the primary charge [e²].
+    /// @return \(\mathrm{Var}(Q)\), zero before sampling.
     double charge_variance() const {
-        if (n_samples_ == 0)
-            return 0.0;
-        const double n = static_cast<double>(n_samples_);
-        const double mean = sum_q_ / n;
-        return sum_q2_ / n - mean * mean;
+        return n_samples_ == 0 ? 0.0 : m2_q_ / static_cast<double>(n_samples_);
     }
 
     /// @brief Differential capacitance \(C_{\mathrm{diff}}=\mathrm{Var}(Q)/(k_B T)\) [e/V].
@@ -149,8 +142,8 @@ class CapacitanceChargeFluctuation : public Observer {
     double delta_psi_V_ = 0.0;
 
     std::size_t n_samples_ = 0;
-    double sum_q_ = 0.0;
-    double sum_q2_ = 0.0;
+    double mean_q_ = 0.0;
+    double m2_q_ = 0.0;
     double last_c_diff_ = 0.0;
     double last_c_int_ = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> last_totals_;

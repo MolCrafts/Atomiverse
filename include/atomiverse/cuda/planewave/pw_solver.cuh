@@ -92,10 +92,14 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///        the pure PBE family (PBE, PBEsol, RevPBE, RPBE, PW86PBE); `run()` throws
     ///        for every other functional.
     const cpu::xc::XCType xc;
-    /// @brief Geometry-only dispersion correction (`std::monostate`: none),
-    ///        evaluated on the device. It adds to the energy, forces and
-    ///        stress of every SCF, never to the density; `pw::D3` requires
-    ///        `XCType::PBE`, `pw::D2` takes any functional.
+    /// @brief Optional device dispersion (`std::monostate` disables it).
+    /// D2 and D3 depend on geometry alone and contribute to energy, forces
+    /// and stress. D2 accepts any supported functional. D3 requires PBE.
+    /// TS also updates the SCF potential and changes the density. It requires
+    /// a restricted Γ-point PBE ground state, Fermi–Dirac occupations,
+    /// norm-conserving UPF atomic densities (H through Ar) and the built-in
+    /// resident plan with its default criterion (CUDA 12.4 or later).
+    /// TS is standalone only. Parent drivers reject it during setup.
     const ATV::pw::Dispersion dispersion;
 
     // ── Knobs ──────────────────────────────────────────────────────────
@@ -105,10 +109,9 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     std::array<int, 3> fft_grid{};
     /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
     ///
-    /// The device block-Davidson band solve stops at the same band residual
-    /// norm the CPU solver uses, `cpu::pw::internal::band_residual_target`
-    /// (0.1·tol [Ha]); the restricted smeared SCF starts it looser and
-    /// tightens it to that target (`BandTolerance`), as on the CPU.
+    /// The Davidson residual target is 0.1·tol [Ha] as on the CPU.
+    /// Restricted smeared SCF starts looser and tightens to that target.
+    /// Restricted fixed occupations use up to three extra guard digits.
     double tol = 1e-6;
     /// @brief Maximum SCF iterations (dimensionless).
     int max_iter = 50;

@@ -20,9 +20,11 @@ arguments with an explicit SK set such as `DftbSkSet::MioSketch`) with public me
 `u_eff`, …), bound into `cpu::Evaluate` at `evaluate::Phase::evaluate`. No
 `*Config` bag, no `make_*` / `build_*` factory. `run(frame)` overwrites energy
 [eV] and charges [e], preserving forces; `forces(frame)` also overwrites
-forces [eV/Å]. `stress(frame)` returns intensive stress [eV/Å³] and writes
-the extensive virial on `kStress` [eV, Voigt `(xx,yy,zz,xy,xz,yz)`]. When
-mounted in Evaluate, the method accumulates the requested energy, force and
+forces [eV/Å]. In electronic units, `stress(frame)` returns intensive
+stress [eV/Å³] and writes
+the extensive virial on `kStress` [eV, Voigt `(xx,yy,zz,xy,xz,yz)`]. Other
+unit styles use their own pressure and energy units. `last_stress()`
+always reports eV/Å³. When mounted in Evaluate, the method accumulates the requested energy, force and
 supported stress contributions. +U has no cell-stress implementation; direct
 `stress(frame)` rejects it. Mulliken data are also read back
 through `last_mulliken_dq()` / `last_mulliken_spin()`. Linear-response
@@ -559,10 +561,55 @@ Evaluate+DFTB2 is ~0.02 s. Not a fair kernel-vs-kernel wall.
 - **MioSketch only for spin.** ThreeOb open shell throws.
 - **`spin_w_ha` is required.** There is no silent \(W\) default, and \(W\)
   does not live in the SK tables.
-- **HOAO collapse only.** `shell_resolved_spin = true` throws.
+- Periodic spin calculations and triplet TD require the default HOAO collapse.
 - **No noncollinear / SOC.**
 - Multiplet reference: Herzberg, *Molecular Spectra and Molecular Structure*
   I (O₂ \(^3\Sigma_g^-\) ground multiplet).
+
+When a driver reorders atoms, DFTB2 follows the current Frame order for
+both spin models. Match entries of `last_mulliken_spin()` to atom tags in
+that order when tracking an atom across steps.
+
+### Resolve s and p spin separately
+
+For an isolated open-shell mio molecule, set `shell_resolved_spin = True`
+to use the full symmetric spin matrix of each element. This example uses
+neutral doublet NO with six alpha and five beta electrons.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame({"atoms": {
+    "atomic_number": np.array([7, 8], dtype=np.uint32),
+    "x": np.array([0.0, 1.20]),
+    "y": np.zeros(2),
+    "z": np.zeros(2),
+}})
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+
+d = av.DFTB2(av.DftbSkSet.mio, charge=0, multiplicity=2)
+d.boundary = av.DftbBoundary.cluster
+d.spin_w_ha = av.kDftbSpinConstantsPbeHa
+d.shell_resolved_spin = True
+d.scc_tol = 1e-10
+print(d.forces(frame))
+print(d.last_energy(), d.last_mulliken_spin(), d.last_scc_residual())
+```
+
+The coordinates are in Å. The first call returns forces in eV/Å. The next
+line prints energy in eV, one spin per atom in electrons (about 0.68118 on
+N and 0.31882 on O), and the maximum SCC residual in electrons.
+
+Supply `spin_w_ha` in Hartree. Hydrogen needs one s shell. C, N and O
+need an s shell and one p shell shared by all three p orbitals. For shell
+spin \(m_{Al}=\sum_{\mu\in Al}[(P^\alpha-P^\beta)S]_{\mu\mu}\),
+the spin shift is \(u_A=W_A m_A\) and the energy contribution is
+\(\tfrac12\sum_A m_A^T u_A\) after conversion to eV. SCC checks every
+shell spin and every atomic charge against `scc_tol`. The reported atomic
+spin sums the shell spins. Closed shells ignore the flag.
 
 ## dftb2-spin-analytic-forces — Collinear spin-DFTB2 analytic forces — O₂ {#dftb2-spin-analytic-forces}
 
@@ -640,6 +687,21 @@ residual below 1e-11 e. Forces have shape (24, 3) in eV/Å. The returned
 stress contains xx, yy, zz, xy, xz, yz in eV/Å³. Use the shear values
 directly as tensor entries. The virial on the Frame includes the cell
 volume. Set `k_time_reversal = False` to evaluate all three points.
+
+To evaluate the same cell at Γ only, continue with the same frame and method.
+
+```python
+d.k_mesh = (1, 1, 1)
+xx, yy, zz, xy, xz, yz = d.stress(frame)
+sigma = np.array([[xx, xy, xz], [xy, yy, yz], [xz, yz, zz]])
+print(d.last_energy(), sigma)
+```
+
+Expect about −888.059399 eV and xy ≈ 0.000126 eV/Å³. A simple shear
+that adds h times y to x in both the cell and atomic positions gives
+xy = −(dE/dh)/V at h = 0. Changing y by h times x at the same time
+would measure twice that value. This convention also applies to molecular
+virials and the optional D3 correction.
 
 ### Method
 

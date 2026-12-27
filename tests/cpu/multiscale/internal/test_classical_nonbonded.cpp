@@ -53,3 +53,28 @@ TEST(ClassicalNonbonded, LaunchRestrictsPairsToGivenRows) {
     EXPECT_LT(e_full, e_model);
     EXPECT_TRUE(std::isfinite(e_model));
 }
+
+TEST(ClassicalNonbonded, LaunchRejectsUndefinedPair) {
+    cpu::Frame f(2);
+    f.span(kAtom_x)[1] = 2;
+    f.span(kAtom_type)[0] = 1;
+    f.span(kAtom_type)[1] = 2;
+    cpu::multiscale::internal::ClassicalNonbonded low{{{1, 1, 0.1, 1}}, 5};
+    EXPECT_THROW(low.launch(f, {}, false, 1), std::invalid_argument);
+}
+
+TEST(ClassicalNonbonded, LaunchRejectsOnlyInteractingCoincidentSites) {
+    using cpu::multiscale::internal::ClassicalNonbonded;
+    cpu::Frame f(3);
+    f.span(kAtom_type)[0] = f.span(kAtom_type)[2] = 1;
+    f.span(kAtom_charge)[0] = 1;
+    f.span(kAtom_charge)[2] = -1;
+    const ClassicalNonbonded lj{{{1, 1, 0.1, 1}}, 5};
+    const ClassicalNonbonded coul{{{1, 1, 0, 1}}, 5, true};
+    const ClassicalNonbonded inactive{{{1, 1, 0, 1}}, 5};
+    EXPECT_THROW(lj.launch(f, {0, 2}, false, 1), std::invalid_argument);
+    EXPECT_THROW(coul.launch(f, {0, 2}, true, 1), std::invalid_argument);
+    EXPECT_EQ(inactive.launch(f, {0, 2}, true, 1), 0);
+    f.span(kAtom_charge)[2] = 0;
+    EXPECT_EQ(coul.launch(f, {0, 2}, false, 1), 0);
+}

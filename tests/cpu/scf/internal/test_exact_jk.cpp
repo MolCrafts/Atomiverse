@@ -20,13 +20,11 @@
 #include <gtest/gtest.h>
 #include <iterator>
 #include <numbers>
+#include <omp.h>
 #include <span>
 #include <stdexcept>
 #include <vector>
 #include <xtensor/generators/xbuilder.hpp>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -47,19 +45,18 @@ cpu::Frame water() {
     return f;
 }
 
-/// Water with the hydrogens pulled 30 Å apart along x, so that shell pairs
-/// are screened.
-cpu::Frame separated_water() {
+/// Stretch both O-H bonds along x to exercise screening.
+cpu::Frame separated_water(double stretch = 30.) {
     auto f = water();
-    f.span(kAtom_x)[1] = -30.0;
-    f.span(kAtom_x)[2] = 30.0;
+    f.span(kAtom_x)[1] = -stretch;
+    f.span(kAtom_x)[2] = stretch;
     return f;
 }
 
 // Independent literal four-index contractions test every symmetry degeneracy
 // and, unlike symmetric-only comparisons, detect transposed GHF exchange.
-void check(BasisSet basis, bool nonsymmetric, bool separated = false) {
-    const auto f = separated ? separated_water() : water();
+void check(BasisSet basis, bool nonsymmetric, double stretch = 0.) {
+    const auto f = stretch ? separated_water(stretch) : water();
     internal::IntegralWorkspace ints(f, basis, 0, true);
     const int n = ints.n_basis;
     RealMatrix P = xt::zeros<double>({n, n});
@@ -218,6 +215,30 @@ TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs) {
                           * *engine.coulomb_cache_screening_bound());
 }
 
+TEST(ExactJK, PrepareReusesOnlyStationaryQuartets) {
+    for (auto basis : {BasisSet::STO3G, BasisSet::Def2SVP}) {
+        internal::IntegralWorkspace center(water(), basis, 0, false);
+        internal::ExactJK reference;
+        reference.prepare(center.view());
+        for (auto f : {water(), separated_water()}) {
+            f.span(kAtom_y)[1] += 0.002;
+            internal::IntegralWorkspace moved(f, basis, 0, false);
+            internal::ExactJK fresh, reused;
+            auto view = moved.view();
+            fresh.prepare(view);
+            view.central_jk = &reference;
+            reused.prepare(view);
+            const std::size_t n = view.n_basis;
+            std::vector<double> expected(n * n), actual(n * n);
+            for (std::size_t i = 0; i < n * (n + 1) / 2; ++i) {
+                fresh.unpack_coulomb_cache_row(i, expected.data());
+                reused.unpack_coulomb_cache_row(i, actual.data());
+                ASSERT_EQ(actual, expected);
+            }
+        }
+    }
+}
+
 TEST(ExactJK, PrepareUsesRequestedSchwarzCutoff) {
     internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
     internal::ExactJK engine;
@@ -250,6 +271,8 @@ TEST(ExactJK, PrepareRejectsNegativeOrNanMemoryBudget) {
 // ── compute ──────────────────────────────────────────────────────────
 
 TEST(ExactJK, ComputeMatchesLiteralJKForSymmetricDensity) {
+    // Include full SIMD batches, scalar tails and equal-pair exchange terms.
+    check(BasisSet::Def2SVP, false);
     check(BasisSet::STO3G, false);
 }
 TEST(ExactJK, ComputeMatchesLiteralJKForNonsymmetricDensity) {
@@ -259,33 +282,43 @@ TEST(ExactJK, ComputeMatchesLiteralJKForSphericalDShells) {
     check(BasisSet::Def2SVP, true);
 }
 TEST(ExactJK, ComputeMatchesLiteralJKForScreenedCartesianPairs) {
-    check(BasisSet::STO3G, true, true);
+    check(BasisSet::STO3G, true, 30.);
 }
 TEST(ExactJK, ComputeMatchesLiteralJKForScreenedSphericalPairs) {
-    check(BasisSet::Def2SVP, true, true);
+    check(BasisSet::Def2SVP, true, 30.);
 }
 TEST(ExactJK, ComputeMatchesLiteralJKForScreenedSymmetricSphericalPairs) {
-    check(BasisSet::Def2SVP, false, true);
+    check(BasisSet::Def2SVP, false, 30.);
+    // Diffuse pairs survive individually while their products are screened.
+    check(BasisSet::Def2SVP, false, 12.);
 }
 
-TEST(ExactJK, ComputeRepeatsDenseSymmetricContractionExactly) {
-    internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP, 0, true);
-    internal::ExactJK engine;
-    engine.prepare(ints.view(), 4000.);
-    ASSERT_TRUE(engine.cached());
-    const int n = ints.n_basis;
-    RealMatrix p = xt::zeros<double>({n, n});
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j)
-            p(i, j) = std::sin(i + j + 0.2);
-    RealMatrix j, k, repeated_j, repeated_k;
-    const int previous = omp_get_max_threads();
-    omp_set_num_threads(4);
-    engine.compute(p, j, k);
-    engine.compute(p, repeated_j, repeated_k);
-    omp_set_num_threads(previous);
-    EXPECT_TRUE(std::equal(j.begin(), j.end(), repeated_j.begin()));
-    EXPECT_TRUE(std::equal(k.begin(), k.end(), repeated_k.begin()));
+TEST(ExactJK, ComputeRepeatsSymmetricContractionExactly) {
+    for (bool screened : {false, true}) {
+        internal::IntegralWorkspace ints(screened ? separated_water() : water(),
+                                         BasisSet::Def2SVP, 0, !screened);
+        internal::ExactJK engine;
+        engine.prepare(ints.view(), 4000.);
+        ASSERT_TRUE(engine.cached());
+        const int n = ints.n_basis;
+        RealMatrix p = xt::zeros<double>({n, n});
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j)
+                p(i, j) = std::sin(i + j + 0.2);
+        RealMatrix j, k, repeated_j, repeated_k;
+        const int previous = omp_get_max_threads();
+        omp_set_num_threads(4);
+        engine.compute(p, j, k);
+        // Reusing a traversal must still refresh both density buffers.
+        RealMatrix zero = xt::zeros<double>({n, n});
+        engine.compute(zero, repeated_j, repeated_k);
+        expect_close(repeated_j, zero, 0.);
+        expect_close(repeated_k, zero, 0.);
+        engine.compute(p, repeated_j, repeated_k);
+        omp_set_num_threads(previous);
+        EXPECT_TRUE(std::equal(j.begin(), j.end(), repeated_j.begin()));
+        EXPECT_TRUE(std::equal(k.begin(), k.end(), repeated_k.begin()));
+    }
 }
 
 TEST(ExactJK, ComputeMatchesLiteralJKWithFourThreads) {
@@ -526,7 +559,6 @@ namespace {
 // the process OMP default during initialization. Honor the explicit environment
 // for these scoped qualifications and record an actual team witness.
 struct DirectThreads {
-#ifdef _OPENMP
     int previous = omp_get_max_threads(), dynamic = omp_get_dynamic();
     DirectThreads() {
         const char* value = std::getenv("OMP_NUM_THREADS");
@@ -548,7 +580,6 @@ struct DirectThreads {
         omp_set_num_threads(previous);
         omp_set_dynamic(dynamic);
     }
-#endif
 };
 void expect_spin_pin(const RealMatrix& matrix, const std::vector<double>& pin,
                      double scale = 1.0) {
@@ -755,12 +786,56 @@ TEST(GaussianJKSpinPins, BoundedSignedNonsymmetricFullAndErf) {
     spin_pins(0, gaussian_jk_erf_nonsymmetric_pins::cases);
 }
 
+TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator) {
+    // Separated oxygen atoms leave a small shell triangle, while the dense
+    // s8 tensor exceeds the budget. Exercise multiple tiles and shell widths.
+    cpu::Frame f(24);
+    for (int i = 0; i < 24; ++i) {
+        f.span(kAtom_atomic_number)[i] = 8;
+        f.span(kAtom_x)[i] = 30. * i;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0.;
+    }
+    f.box = cpu::Box::cubic(800.);
+    internal::IntegralWorkspace ints(f, BasisSet::Def2SVP);
+    const int n = ints.n_basis;
+    internal::ExactJK engine, streamed;
+    for (double omega : {0., .3}) {
+        engine.prepare(ints.view(), 1024., false, omega);
+        ASSERT_FALSE(engine.cached());
+        EXPECT_GT(engine.cache_bytes(), 0u);
+        EXPECT_LE(engine.cache_bytes(), .95 * 1024e6);
+        streamed.prepare(ints.view(), 0., false, omega);
+        RealMatrix p = xt::zeros<double>({n, n});
+        p(0, 0) = 1.;
+        RealMatrix j, k, jref, kref;
+        internal::JKRequest request{&p, &j, &k};
+        internal::ExactJK::Profile stats;
+        engine.compute({&request, 1}, &stats);
+        EXPECT_EQ(stats.reused, 0u);
+        const auto first = stats.accepted;
+        EXPECT_GT(first, 0u);
+        for (int a = 0; a < n; ++a)
+            for (int b = 0; b < n; ++b)
+                p(a, b) = std::sin(a + 2.1 * b + .2);
+        engine.compute({&request, 1}, &stats);
+        EXPECT_EQ(stats.reused, first);
+        EXPECT_GT(stats.accepted, first);
+        streamed.compute(p, jref, kref);
+        EXPECT_LT(xt::amax(xt::abs(j - jref))(), 2e-10);
+        EXPECT_LT(xt::amax(xt::abs(k - kref))(), 2e-10);
+        engine.prepare(ints.view(), 0., false, omega);
+        EXPECT_EQ(engine.cache_bytes(), 0u);
+    }
+}
+
 TEST(ExactJK, BlockedDirectLiteralAndScreeningControls) {
     DirectThreads threads;
     // Literal rank-four contractions, equal-shell permutations, Cartesian
     // and spherical direct/cached switches, and separated shell screening.
     check(BasisSet::STO3G, true);
-    check(BasisSet::Def2SVP, true, true);
+    // Tight and diffuse primitives in one shell span both sides of the product bound.
+    check(BasisSet::Pople631G, true, 3.);
+    check(BasisSet::Def2SVP, true, 30.);
 }
 
 TEST(ExactJK, BlockedDirectOutputTransitionsAndEmptyRequests) {

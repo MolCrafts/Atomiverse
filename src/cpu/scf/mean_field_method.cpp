@@ -16,9 +16,7 @@
 #include <type_traits>
 #include <utility>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/rhf_reflection.h"
@@ -36,6 +34,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h" // CanonicalOrth, build_orthogonalization_matrix
 #include "atomiverse/cpu/observe/mulliken.h"
 #include "atomiverse/cpu/scf/dftd4.h"
+#include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/external_field.h"
 #include "atomiverse/cpu/scf/internal/gradient.h"
 #include "atomiverse/cpu/scf/internal/hamiltonian_builder.h"
@@ -113,10 +112,8 @@ void MeanFieldMethod<D>::set_threads(int n) {
         return;
     requested_threads_ = n;
     cpu::Driver<ATV::scf::Phase>::set_threads(n);
-#ifdef _OPENMP
     if (n > 0)
         omp_set_num_threads(n);
-#endif
 }
 
 template <typename D>
@@ -853,10 +850,8 @@ template <typename D>
 void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
                                          const SCFInitialGuess* guess,
                                          const DriveOpts& opts) {
-#ifdef _OPENMP
     if (requested_threads_ > 0)
         omp_set_num_threads(requested_threads_);
-#endif
     // ── Prologue: per-run assembly ────────────────────────────────────────────
     PositionGuard guard(frame, opts.unwrap);
 
@@ -878,8 +873,35 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             "Kohn-Sham (RKS/UKS) — ghost / counterpoise support is pure HF "
             "only in this link. Use RHF/UHF, or clear ghost_atoms.");
 
+    // UHF::initial_density owns a fresh method. A supported MINAO
+    // projection consumes only S and the normalized target shells. Keep
+    // the full rebuild for Hcore fallback and environment validation.
+    bool projection_only = false;
+    if constexpr (std::is_same_v<D, UHF>) {
+        if (opts.seed_only && !guess && init_guess == InitGuess::MINAO && !x2c
+            && ecp.empty() && internal::default_orbital_ecp(basis).empty()
+            && point_charges.empty()
+            && external_field == std::array<double, 3>{}
+            && angular_convention(basis)
+                   == basis_data::AngularConvention::Cartesian) {
+            AtomList atoms{frame, charge, ghost_atoms};
+            ShellList shells{atoms, basis, /*normalize_sto3g=*/true};
+            ints_atoms_ = std::move(atoms.atoms);
+            if (minao_supported(integral_view_())) {
+                ints_S_ = internal::IntegralWorkspace::overlap(shells);
+                ints_n_basis_ = shells.n_basis;
+                ints_n_electrons_ = atoms.n_electrons;
+                ints_shell_data_ = std::move(shells.shell_storage);
+                *ints_shells_sp_ = std::move(shells.shells);
+                ints_shell_atom_ = std::move(shells.atom_of);
+                resolve_occupation(ints_n_electrons_);
+                projection_only = true;
+            }
+        }
+    }
     const internal::IntegralView ints =
-        rebuild_integrals_(frame, /*compute_pvp=*/x2c);
+        projection_only ? integral_view_()
+                        : rebuild_integrals_(frame, /*compute_pvp=*/x2c);
     // x2c-1e: replace the non-relativistic core Hamiltonian with the
     // one-step exact-two-component h^X2C. S / ERI / Fock loop are untouched
     // (two-electron integrals stay non-relativistic by definition of
@@ -1083,16 +1105,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if (driver_built_ && (solvent_active || had_pcm))
         reset_built_driver_();
 
-    // Wire stages after pcm_ is ready so FockStage's non-owning pointer is
-    // live for the whole SCF loop.
-    ensure_driver_built_();
-
-    if (requested_threads_ > 0)
-        cpu::Driver<ATV::scf::Phase>::set_threads(requested_threads_);
-
-    fock_stage_->max_memory_mb_ = max_memory_mb;
-    fock_stage_->mpi_ = mpi;
-
     // n-dimensional Hcore (with environment) kept for the GHF n-dim aufbau
     // seed below; the loop members may then be spinor-embedded.
     const RealMatrix& H_ao = ints_Hcore_;
@@ -1121,15 +1133,19 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     internal::EigenSolver eigen;
     internal::DensityBuilder density;
     n_dropped_ = 0;
-    if (lindep_threshold > 0) {
-        linalg::CanonicalOrth ortho(S_, lindep_threshold);
-        n_dropped_ = ortho.n_dropped;
-        X_ = (ortho.n_dropped > 0) ? std::move(ortho.X)
-                                   : std::move(ortho.lowdin);
-    } else {
-        X_ = linalg::build_orthogonalization_matrix(S_);
+    // Projection solves with S directly. A diagonal entry bounds the
+    // largest eigenvalue from below, so retain the all-dropped check
+    // whenever the threshold could remove the entire basis.
+    if (!projection_only || n == 0 || !(S_(0, 0) > lindep_threshold)) {
+        if (lindep_threshold > 0) {
+            linalg::CanonicalOrth ortho(S_, lindep_threshold);
+            n_dropped_ = ortho.n_dropped;
+            X_ = (ortho.n_dropped > 0) ? std::move(ortho.X)
+                                       : std::move(ortho.lowdin);
+        } else {
+            X_ = linalg::build_orthogonalization_matrix(S_);
+        }
     }
-
     auto diagonalize = [&](const RealMatrix& F) {
         return (n_dropped_ > 0) ? eigen.step_orthogonal(F, X_)
                                 : eigen.step(F, S_);
@@ -1200,9 +1216,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         eig_alpha_ = xt::zeros<double>({2 * n});
         eig_beta_ = eig_alpha_;
     } else {
-        // Initial guess, reusing diagonalize + density once.
-        auto [eig0, C0] = diagonalize(Hcore_);
-
         RealMatrix P_alpha, P_beta;
         const bool valid_guess_alpha =
             guess && guess->has_alpha && guess->P_alpha.dimension() == 2
@@ -1223,6 +1236,13 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             P_minao = build_minao_density(ints);
         else if (missing_z)
             ATV_WARN("MINAO unavailable for Z={}, using Hcore", missing_z);
+
+        // A projected density needs no Hcore orbitals for inspection.
+        // The SCF loop still initializes its orbital buffers as before.
+        RealVector eig0;
+        RealMatrix C0;
+        if (!opts.seed_only || !want_minao)
+            std::tie(eig0, C0) = diagonalize(Hcore_);
 
         // Hückel / SAP: diagonalize a guess Fock instead of Hcore, then flow
         // through the same orbital-based density branches below (open shell
@@ -1298,8 +1318,25 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         eig_beta_ = eig0;
     } // end !generalized guess flow
 
-    mix_stage_->reset();
-    converged_stage_->reset();
+    if (opts.seed_only)
+        return;
+
+    // Wire stages after pcm_ is ready so FockStage's non-owning pointer is
+    // live for the whole SCF loop.
+    ensure_driver_built_();
+
+    if (requested_threads_ > 0)
+        cpu::Driver<ATV::scf::Phase>::set_threads(requested_threads_);
+
+    fock_stage_->max_memory_mb_ = max_memory_mb;
+    fock_stage_->mpi_ = mpi;
+
+    mix_stage_->reset(use_diis, diis_start_iter, diis_max_vectors);
+    if constexpr (std::is_same_v<D, RHF>)
+        converged_stage_->reset(&P_alpha_,
+                                static_cast<const D*>(this)->conv_tol_dm);
+    else
+        converged_stage_->reset();
     soscf_active_ = false; // per-run SOSCF latch + stepper state
     if (soscf_stepper_)
         soscf_stepper_->reset();
@@ -1433,12 +1470,12 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         // Same ri/aux as the loop's Fock build: the de-shifted orbital
         // energies must diagonalize the SAME (possibly fitted) Fock the
         // SCF converged, or ε would carry the fit error as an artifact.
-        deshift.prepare(ints, is_hf, grid_level, n_radial, n_angular,
-                        fixed_grid, ri, aux_basis, coulomb, cfmm_order,
-                        cfmm_threshold, max_memory_mb, mpi);
-        internal::FockResult fock = deshift.step(
-            ints, restricted, is_hf, xc_type_, hybrid_alpha_override, P_alpha_,
-            P_beta_, xc_functional_.get());
+        deshift.prepare(ints, is_hf, xc_type_, hybrid_alpha_override,
+                        grid_level, n_radial, n_angular, fixed_grid, ri,
+                        aux_basis, coulomb, cfmm_order, cfmm_threshold,
+                        max_memory_mb, mpi);
+        internal::FockResult fock = deshift.step(ints, restricted, P_alpha_,
+                                                 P_beta_, xc_functional_.get());
         std::tie(eig_alpha_, C_alpha_) = diagonalize(fock.F_alpha);
         if (restricted) {
             eig_beta_ = eig_alpha_;
@@ -1828,12 +1865,11 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
 
     // 4. One Fock/KS build at that fixed density.
     internal::HamiltonianBuilder hb;
-    hb.prepare(ints, is_hf, grid_level, n_radial, n_angular, fixed_grid, ri,
-               aux_basis, coulomb, cfmm_order, cfmm_threshold, max_memory_mb,
-               mpi);
+    hb.prepare(ints, is_hf, xc_type_, hybrid_alpha_override, grid_level,
+               n_radial, n_angular, fixed_grid, ri, aux_basis, coulomb,
+               cfmm_order, cfmm_threshold, max_memory_mb, mpi);
     const internal::FockResult fock =
-        hb.step(ints, restricted, is_hf, xc_type_, hybrid_alpha_override, P_a,
-                P_b, xc_functional_.get());
+        hb.step(ints, restricted, P_a, P_b, xc_functional_.get());
     F_alpha_ = fock.F_alpha;
     F_beta_ = fock.F_beta;
     J_ = fock.J;

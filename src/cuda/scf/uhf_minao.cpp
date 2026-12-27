@@ -17,7 +17,7 @@ UhfMinaoData::UhfMinaoData(const int* atomic_numbers, int natm) {
         throw std::invalid_argument("CUDA UHF MINAO: missing atomic numbers");
     for (int a = 0; a < natm; ++a)
         if (atomic_numbers[a] != 0
-            && !cpu::scf::minao::has_minao(atomic_numbers[a])) {
+            && !UhfMinaoData::supports(atomic_numbers[a])) {
             ATV_WARN("CUDA UHF: MINAO unavailable for Z={}, using Hcore",
                      atomic_numbers[a]);
             return;

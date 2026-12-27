@@ -200,6 +200,46 @@ response blocks. For a numerical check use
 length units. Tighten `rhf.conv_tol_grad` when small displacements amplify
 SCF error.
 
+### Singlet derivative couplings
+
+For distorted water, compute how the second excited singlet changes
+along the first as the nuclei move. Each row gives the x, y and z
+components for one atom in Å⁻¹.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+xyz = np.array([[0., 0., 0.], [0.92, 0.12, 0.25], [-0.34, 0.81, 0.39]])
+for key, column in zip("xyz", xyz.T):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+rhf = av.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf.conv_tol_grad = 1e-10
+cis = av.TDA(rhf)
+d = cis.nac_vectors(frame, state_i=0, state_j=1)
+print(d, cis.nac_strength(frame, 0, 1))
+```
+
+Each call recomputes the central and displaced states. If you already
+have the vector, use `np.linalg.norm(d)` to avoid repeating the solves.
+For increasing indices the first component larger than 1e-8 Å⁻¹ in
+magnitude is positive. Swapping indices negates the entire vector.
+The phase is fixed separately at each geometry.
+
+Use molecular Aufbau RHF with exact integrals and isolated singlets.
+The centered overlap stencil uses ±0.002 Å. Negative, equal or out-of-range
+indices raise `ValueError`. Failed convergence, excitation energies at or
+below 0.001 Ha, gaps at or below 1e-6 Ha in the tracked spectrum and
+ambiguous overlaps (magnitude at most 0.8) raise `RuntimeError`.
+Avoid crossings, where the individual roots lose their identity.
+
 ### Results
 
 CH₂O RHF/6-31G* singlets (eV; \(f\) dimensionless):

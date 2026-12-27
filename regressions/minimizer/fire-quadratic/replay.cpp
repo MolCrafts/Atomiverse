@@ -97,9 +97,11 @@ void replay(double cap, const std::vector<Offsets>& path, BigInt budget,
         ConvergenceMetrics latest{};
         BigInt polls = 0;
 #ifdef FIRE_CUDA
+        mutable BigInt submissions = 0;
         Measurements* device = nullptr;
         bool synchronous = false;
         void build(const backend::BuildContext&) override {
+            submissions = 0;
             if (!synchronous) {
                 ATV_CUDA_CHECK(
                     backend::device_malloc(&device, sizeof(Measurements)));
@@ -111,6 +113,9 @@ void replay(double cap, const std::vector<Offsets>& path, BigInt budget,
                 return {};
             return [this](const ConvergenceMetrics* metrics, BigInt step,
                           const int* enabled, Verdict* vote, void* stream) {
+                if (step != submissions)
+                    throw std::runtime_error("nonconsecutive submission");
+                ++submissions;
                 sample_metrics<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(
                     metrics, step, enabled, vote, device);
             };
@@ -174,6 +179,15 @@ void replay(double cap, const std::vector<Offsets>& path, BigInt budget,
                   << " budget=" << budget << " moves=" << done
                   << " E=" << frame.meta.get(kEnergy)
                   << " reason=" << opt.stop_reason() << std::endl;
+#ifdef FIRE_CUDA
+        if (early && !cg_stop && !host_only) {
+            const auto count = sample.submissions;
+            std::cout << "submissions=" << count << " polls=" << sample.polls
+                      << std::endl;
+            if (budget == 4 ? count != 4 : (count != 32 && count != 64))
+                throw std::runtime_error("unexpected FIRE submission count");
+        }
+#endif
         if (sample.polls != steps)
             throw std::runtime_error("unexpected criterion poll count");
         if (done != steps || opt.converged() != early

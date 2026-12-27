@@ -25,9 +25,6 @@ using std::abs;
 using std::exp;
 using std::sqrt;
 
-constexpr double kA0 = 0.529177210903;
-constexpr double kEv = 27.211386245988;
-
 double one_center_energy_for_local_ao(const ATV::semiempirical::AM1Parameter& p,
                                       int local_ao) {
     if (local_ao == 0) {
@@ -118,14 +115,14 @@ CoreTerms<Scalar> sp_core_terms(const ATV::semiempirical::AM1Parameter& pi,
                                 Scalar r_angstrom) {
     const auto ki = ko_terms(pi);
     const auto kj = ko_terms(pj);
-    const Scalar r = r_angstrom / kA0;
+    const Scalar r = r_angstrom / pi.bohr_angstrom();
     const Scalar r2 = r * r;
 
     CoreTerms<Scalar> core{};
     const Scalar ssi = (ki.po9 + kj.po1) * (ki.po9 + kj.po1);
     const Scalar ssj = (kj.po9 + ki.po1) * (kj.po9 + ki.po1);
-    core[0][0] = -pj.core_charge * kEv / sqrt(r2 + ssj);
-    core[0][1] = -pi.core_charge * kEv / sqrt(r2 + ssi);
+    core[0][0] = -pj.core_charge * pi.hartree_ev() / sqrt(r2 + ssj);
+    core[0][1] = -pi.core_charge * pi.hartree_ev() / sqrt(r2 + ssi);
 
     if (pi.n_orbitals >= 3) {
         const Scalar ppj = (kj.po9 + ki.po7) * (kj.po9 + ki.po7);
@@ -141,9 +138,9 @@ CoreTerms<Scalar> sp_core_terms(const ATV::semiempirical::AM1Parameter& pi,
         const Scalar xj5 = 0.25 / sqrt((r - twoqa) * (r - twoqa) + aqj);
         const Scalar xj6 = 0.25 / sqrt((r + twoqa) * (r + twoqa) + aqj);
         const Scalar xj7 = 0.5 / sqrt(r2 + twoqa * twoqa + aqj);
-        const Scalar aj2 = (xj3 + xj4) * kEv;
-        const Scalar aj3 = (xj1 + xj2 + xj5 + xj6) * kEv;
-        const Scalar aj4 = (xj1 + xj2 + xj7) * kEv;
+        const Scalar aj2 = (xj3 + xj4) * pi.hartree_ev();
+        const Scalar aj3 = (xj1 + xj2 + xj5 + xj6) * pi.hartree_ev();
+        const Scalar aj4 = (xj1 + xj2 + xj7) * pi.hartree_ev();
         core[1][0] = -pj.core_charge * aj2;
         core[2][0] = -pj.core_charge * aj3;
         core[3][0] = -pj.core_charge * aj4;
@@ -163,9 +160,9 @@ CoreTerms<Scalar> sp_core_terms(const ATV::semiempirical::AM1Parameter& pi,
         const Scalar xi5 = 0.25 / sqrt((r - twoqb) * (r - twoqb) + aqi);
         const Scalar xi6 = 0.25 / sqrt((r + twoqb) * (r + twoqb) + aqi);
         const Scalar xi7 = 0.5 / sqrt(r2 + twoqb * twoqb + aqi);
-        const Scalar ai2 = -(xi3 + xi4) * kEv;
-        const Scalar ai3 = (xi1 + xi2 + xi5 + xi6) * kEv;
-        const Scalar ai4 = (xi1 + xi2 + xi7) * kEv;
+        const Scalar ai2 = -(xi3 + xi4) * pi.hartree_ev();
+        const Scalar ai3 = (xi1 + xi2 + xi5 + xi6) * pi.hartree_ev();
+        const Scalar ai4 = (xi1 + xi2 + xi7) * pi.hartree_ev();
         core[1][1] = -pi.core_charge * ai2;
         core[2][1] = -pi.core_charge * ai3;
         core[3][1] = -pi.core_charge * ai4;
@@ -220,9 +217,9 @@ Scalar core_core_repulsion_ev(const ATV::semiempirical::AM1Parameter& pi,
                               Scalar r_angstrom) {
     const auto ki = ko_terms(pi);
     const auto kj = ko_terms(pj);
-    const Scalar r_bohr = r_angstrom / kA0;
+    const Scalar r_bohr = r_angstrom / pi.bohr_angstrom();
     const Scalar aee = (ki.po9 + kj.po9) * (ki.po9 + kj.po9);
-    const Scalar gab = kEv / sqrt(r_bohr * r_bohr + aee);
+    const Scalar gab = pi.hartree_ev() / sqrt(r_bohr * r_bohr + aee);
     const Scalar enuc = pi.core_charge * pj.core_charge * gab;
 
     Scalar eni = exp(-pi.alp * r_angstrom);
