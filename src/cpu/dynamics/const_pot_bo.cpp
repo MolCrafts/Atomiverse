@@ -248,7 +248,7 @@ double ConstPotBO::delta_psi() const {
 }
 
 double ConstPotBO::neutrality_residual() const {
-    double s = 0.0;
+    double s = alpha_ ? -neutrality_target_ : 0.0;
     for (double q : Q_)
         s += q;
     return std::abs(s);

@@ -1267,8 +1267,9 @@ void bind_md(nb::module_& m) {
                 "Include the electrolyte in the neutrality target.")
         .def("total_charge", &BO::total_charge, nb::arg("group"),
              "Charge [e] by zero-based registration order.")
-        .def_prop_ro("neutrality_residual", &BO::neutrality_residual,
-                     "Absolute net electrode charge [e].")
+        .def_prop_ro(
+            "neutrality_residual", &BO::neutrality_residual,
+            "Absolute electrode charge sum (including ions for slabs) [e].")
         .def_prop_ro("matrix_condition", &BO::matrix_condition,
                      "Diagonal ratio, ignoring mutual coupling.")
         .def_prop_ro("capacitance", &BO::capacitance,

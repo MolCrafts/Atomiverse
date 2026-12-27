@@ -184,7 +184,7 @@ class ConstPotBO : public cpu::Component {
     ///        for a two-electrode capacitor (uses first/last electrode groups).
     double capacitance() const;
 
-    /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over all electrode sites.
+    /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over all electrode sites, including ion charge in slab mode.
     double neutrality_residual() const;
 
     /// @brief \(\lVert AQ-(\Psi-b+\mathbf{E}\cdot\mathbf{r})\rVert_\infty\) after last
