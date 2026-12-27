@@ -891,20 +891,20 @@ void AtomIdentityExchangeMove::launch(const LaunchContext& ctx) {
         const auto types = frame.span(kAtom_bond_type);
         // A bond is stored once, on either endpoint. Compare the two
         // optional (center, type) records, including the both-empty case.
-        std::optional<std::pair<TagInt, int>> left, right;
+        std::optional<std::pair<int, int>> left, right;
         for (int i = 0; i < n; ++i) {
             for (int j = 0; j < count[i]; ++j) {
-                const auto partner = partners(i, j);
-                if (row_for(partner) < 0)
+                int terminal = i;
+                int center = row_for(partners(i, j));
+                if (center < 0)
                     throw std::runtime_error(
                         "Polymer moves require all bonded atoms on one rank");
-                const bool owner = i == a || i == b;
-                if (!owner && !selected(partner))
+                if (center == a || center == b)
+                    std::swap(terminal, center);
+                if (terminal != a && terminal != b)
                     continue;
-                const auto center = owner ? partner : owned[i];
-                auto& edge =
-                    (owner ? owned[i] : partner) == tags[0] ? left : right;
-                if (edge || selected(center))
+                auto& edge = terminal == a ? left : right;
+                if (edge || center == a || center == b)
                     throw std::invalid_argument(
                         "AtomIdentityExchangeMove requires distinct terminal "
                         "sites");
