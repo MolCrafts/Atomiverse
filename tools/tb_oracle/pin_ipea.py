@@ -1,4 +1,4 @@
-"""Print isolated IPEA-xTB gradient and optional methane ΔSCC pins as JSON Lines."""
+"""Print isolated IPEA-xTB gradient, methane Hessian or ΔSCC pins as JSON Lines."""
 
 import argparse
 import hashlib
@@ -11,10 +11,14 @@ import tempfile
 from pathlib import Path
 
 
-def pin(case, parameters, acc, vipea=False):
+def pin(case, parameters, acc, vipea=False, hessian=False):
     cmd = ["xtb", "mol.xyz", "--gfn", "1", "--chrg", "0", "--uhf", "0"]
     cmd += ["--vipea"] if vipea else ["--acc", str(acc), "--grad"]
+    if hessian:
+        cmd[-1:] = ["--hess", "--input", "xcontrol"]
     with tempfile.TemporaryDirectory() as tmp:
+        if hessian:
+            shutil.copy(case / "xcontrol", tmp)
         xyz = Path(shutil.copy(case / "mol.xyz", tmp)).read_text().splitlines()
         out = subprocess.run(
             cmd,
@@ -24,7 +28,11 @@ def pin(case, parameters, acc, vipea=False):
             text=True,
             env=dict(os.environ, XTBPATH=parameters),
         ).stdout
-        if not vipea:
+        if hessian:
+            raw = (Path(tmp) / "hessian.out").read_text().split()
+            projected = (Path(tmp) / "hessian").read_text().split()
+            spectrum = (Path(tmp) / "vibspectrum").read_text().splitlines()
+        elif not vipea:
             grad = (Path(tmp) / "gradient").read_text().splitlines()
 
     version = re.search(r"xtb version (\S+)", out)
@@ -42,7 +50,39 @@ def pin(case, parameters, acc, vipea=False):
         xyz_angstrom=xyz[2:],
         iterations=int(converged[1]),
     )
-    if vipea:
+    if hessian:
+        # xtb writes each Cartesian column in consecutive Fortran records.
+        n = 3 * int(xyz[0])
+        if projected[0] != "$hessian" or n != 15 or len(xyz) != 7:
+            raise ValueError("expected methane and a projected Hessian")
+        if projected[-1] == "$end":
+            projected.pop()
+        for key, values in (("raw", raw), ("projected", projected[1:])):
+            if len(values) != n * n:
+                raise ValueError(f"invalid {key} Hessian length {len(values)}")
+            record[key + "_Eh_bohr2"] = [
+                list(map(float, values[i::n])) for i in range(n)
+            ]
+        modes = [line.split() for line in spectrum if line.strip()[:1].isdigit()]
+        if [int(row[0]) for row in modes] != list(range(1, n + 1)):
+            raise ValueError("incomplete vibrational spectrum")
+        record["frequencies_cm1"] = [float(row[2]) for row in modes[6:]]
+        for key, label in (
+            ("step_bohr", "step length"),
+            ("scc_accuracy", "SCC accuracy"),
+            ("scf_Eh", "-> SCF convergence"),
+            ("wf_e", "-> wf. convergence"),
+            ("energy_Eh", "TOTAL ENERGY"),
+        ):
+            record[key] = float(out.split(label)[1].lstrip(" :").split()[0])
+        if (
+            "Numerical Hessian" not in out
+            or record["step_bohr"] != 0.00189  # printed to five places
+            or record["scc_accuracy"] != 0.01
+            or "NOT CONVERGED" in out.upper()
+        ):
+            raise ValueError(f"{case}: check Hessian step and SCC convergence")
+    elif vipea:
         for key in ("IP", "EA"):
             record[key + "_eV"] = float(
                 out.split(f"delta SCC {key} (eV):")[1].split()[0]
@@ -80,6 +120,7 @@ if __name__ == "__main__":
     parser.add_argument("--acc", type=float, default=0.01)
     parser.add_argument("--include-methane", action="store_true")
     parser.add_argument("--include-vipea", action="store_true")
+    parser.add_argument("--hessian-only", action="store_true")
     args = parser.parse_args()
     cases = [
         "h2o_gfn1_offeq_grad",
@@ -97,6 +138,9 @@ if __name__ == "__main__":
             "08a39b7854b915501d8ba87b7d3330f28932f293479a0dc52b502f039c19f122"
         ):
             parser.error("unexpected IPEA parameters")
+        if args.hessian_only:
+            pin(args.inputs / "ch4_ipea_hess", directory, args.acc, hessian=True)
+            raise SystemExit
         for name in cases:
             pin(args.inputs / name, directory, args.acc)
         if args.include_vipea:
