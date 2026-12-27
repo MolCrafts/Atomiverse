@@ -242,7 +242,10 @@ XC-density transformation needed by analytic gradients.
 For CPU RKS and UKS, each SCF energy uses the density that generated the
 Coulomb and exchange-correlation terms. The orbital update supplies the next
 density. Both the energy change and the orbital residual must pass their
-thresholds before the solver reports convergence.
+thresholds before the solver reports convergence. In direct SCF, the
+density-weighted Schwarz cutoff is divided by the Cartesian basis size
+to limit energy drift from screening incremental Coulomb and exchange
+updates.
 
 PBEsol, revPBE and RPBE cover both STO-3G and spherical def2-SVP.
 The def2-SVP cases use `solver.init_guess = "minao"` in both programs.

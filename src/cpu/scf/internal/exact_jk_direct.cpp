@@ -316,6 +316,11 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     const int mj = pj.size(), mk = pk.size();
     if (!mj && !mk)
         return;
+    // A density update contributes along every AO row of the energy
+    // trace. Budget the density-weighted Schwarz cutoff per row so small
+    // omitted updates do not accumulate an extensive drift in direct SCF.
+    // The geometry-only shell pair list retains its original threshold.
+    const double cutoff = pairs_.threshold / n_;
     std::vector<double> scales;
     for (const auto& q : requests)
         if (q.K)
@@ -396,7 +401,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
             const auto& ket = pair_buckets_[b];
             if (!(bra.schwarz * ket.schwarz
                       * bound(bra, ket, block_dj_, block_dk_, nb)
-                  < pairs_.threshold))
+                  < cutoff))
                 direct_tasks_.push_back({a, b});
         }
     if (profile) {
@@ -477,8 +482,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                     ids[0] == ids[1] ? left + 1 : ket_bucket.pairs.size();
                 for (std::size_t right = 0; right < end; ++right) {
                     const auto& ket = pairs_.pairs[ket_bucket.pairs[right]];
-                    if (bra.schwarz * ket.schwarz * block_density
-                        < pairs_.threshold)
+                    if (bra.schwarz * ket.schwarz * block_density < cutoff)
                         break;
                     if (stats)
                         ++stats->candidates;
@@ -487,7 +491,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                     } b{bra.si, bra.sj}, k{ket.si, ket.sj};
                     if (bra.schwarz * ket.schwarz
                             * bound(b, k, shell_dj_, shell_dk_, ns)
-                        < pairs_.threshold)
+                        < cutoff)
                         continue;
                     if (stats)
                         ++stats->accepted;
