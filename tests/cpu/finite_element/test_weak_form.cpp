@@ -51,7 +51,8 @@ TEST(Elasticity, AddMatchesWorkOfUniformStrain) {
 
     std::vector<double> matrix(12 * 12);
     Elasticity(e, nu).add(gradients(), kVolume, matrix);
-    const auto nodes = LinearTetrahedron{}.nodes();
+    const LinearTetrahedron element;
+    const auto nodes = element.nodes();
     const auto displacement = [&](const Tensor& t, int row) {
         double sum = 0;
         for (int d = 0; d < 3; ++d)
@@ -68,6 +69,21 @@ TEST(Elasticity, AddMatchesWorkOfUniformStrain) {
                 1e-12);
 }
 
+TEST(AxialBar, ConstructorRejectsNonPositiveStiffness) {
+    EXPECT_THROW(AxialBar(0), std::invalid_argument);
+    EXPECT_THROW(AxialBar(-1), std::invalid_argument);
+}
+
+TEST(AxialBar, AddMatchesWorkOfUniformStretch) {
+    // u = a x and v = b x: vᵀ K u = L EA a b. Sideways gradients do no work.
+    const std::array<Vec3, 2> gradient{Vec3(-0.5, 3, 0), Vec3(0.5, -3, 0)};
+    std::vector<double> matrix(2 * 2);
+    AxialBar(5).add(gradient, 2.0, matrix);
+    const double a = 3, b = 7, end = 2;
+    EXPECT_NEAR(b * end * matrix[3] * a * end, 2 * 5 * a * b, 1e-12);
+    EXPECT_EQ(matrix[1], -matrix[3]);
+}
+
 TEST(Conduction, ConstructorRejectsNonPositiveConductivity) {
     EXPECT_THROW(Conduction(0), std::invalid_argument);
     EXPECT_THROW(Conduction(-1), std::invalid_argument);
@@ -78,7 +94,8 @@ TEST(Conduction, AddMatchesUniformGradients) {
     const Vec3 g(1, -2, 3), h(4, 1, 5);
     std::vector<double> matrix(4 * 4);
     Conduction(2.5).add(gradients(), kVolume, matrix);
-    const auto nodes = LinearTetrahedron{}.nodes();
+    const LinearTetrahedron element;
+    const auto nodes = element.nodes();
     double sum = 0;
     for (int r = 0; r < 4; ++r)
         for (int c = 0; c < 4; ++c)

@@ -69,6 +69,26 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    using SW = cpu::StillingerWeber;
+    nb::class_<SW>(
+        m, "StillingerWeber",
+        "Stillinger-Weber for Evaluate in metal units. Si treats all atoms as "
+        "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
+        "Set threebody=False for the pair term alone.")
+        .def(
+            "__init__",
+            [](SW* self, const std::string& name, bool threebody) {
+                if (name == "Si")
+                    new (self) SW{cpu::SWPotential{molrs::Element::Si,
+                                                   "stillinger-weber"},
+                                  threebody};
+                else
+                    new (self) SW{name, threebody};
+            },
+            nb::arg("name"), nb::arg("threebody") = true)
+        .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const SW&) { return "cpu"; });
     using Gaussian = cpu::PairGaussianCoul;
     nb::class_<Gaussian>(
         m, "PairGaussianCoul",
@@ -354,6 +374,17 @@ void bind_potentials(nb::module_& m) {
             "LAMMPS `pair_modify tail yes`: add the analytic LJ tail energy "
             "etail/V and pressure beyond each pair's cutoff (default off); "
             "returns self.");
+
+    nb::class_<cpu::PairLJExpand, cpu::Component>(
+        m, "PairLJExpand",
+        "Single-type LJ at r - delta in run units. Positive epsilon (energy), "
+        "sigma and cutoff (length). Signed delta (length) requires cutoff + "
+        "delta > 0. Excludes r >= cutoff + delta. The default shift subtracts "
+        "ordinary LJ at that radius and can leave a jump. Singular at r = 0 "
+        "or r = delta.")
+        .def(nb::init<double, double, double, double, bool>(),
+             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"),
+             nb::arg("cutoff"), nb::arg("energy_shift") = true);
 
     using Tip4p = cpu::PairLJCutTip4pCut;
     nb::class_<Tip4p>(
@@ -1194,6 +1225,8 @@ void bind_potentials(nb::module_& m) {
             "per dihedral type, its k-th entry multiplying cos^k(phi). Row t "
             "is used for dihedrals whose `dihedrals` block `type_id` equals t "
             "(the raw id, no offset): 1-based ids leave row 0 unused but it "
-            "must be present. The CUDA kernel takes at most five entries "
+            "must be present. Supply a row for every referenced raw ID. "
+            "Empty and all-zero rows contribute zero. The CUDA kernel "
+            "takes at most five entries "
             "(cos^0..cos^4, LAMMPS multi/harmonic).");
 }
