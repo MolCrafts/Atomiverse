@@ -236,6 +236,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     backend_info = scf.cuda_backend_info() if participant.backend == "cuda" else scf.backend_info()
     meta = _metadata("atomiverse", module, threadpoolctl, threads, backend=participant.backend,
                      backend_info=backend_info, integral_strategy="auto_s8" if participant.backend == "cpu" else "device_dense")
+    if "ri" in row.model:
+        meta["actual_engine_config"].update(integral_strategy="RI-" + row.model["ri"],
+                                            aux_basis=row.model["aux_basis"])
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["resource_mismatch"] = _thread_mismatch(meta["threadpools"], threads) or (
@@ -285,9 +288,14 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 correlation = post_hf_cls(solver, **row.model.get("ci", {}))
                 result = correlation.run(frame)
             elif post_hf_cls is not None:
+                if "ri" in row.model:
+                    solver.ri = row.model["ri"]
+                    solver.aux_basis = row.model["aux_basis"]
+                    if solver.ri != row.model["ri"] or solver.aux_basis != row.model["aux_basis"]:
+                        raise ScientificFailure("RHF fitting settings disagree with the requested model")
                 correlation = post_hf_cls(solver, frozen=row.model["frozen"])
                 result = correlation.run(frame)
-                if result.frozen != row.model["frozen"] or getattr(result, "ri", False):
+                if result.frozen != row.model["frozen"] or getattr(result, "ri", False) != ("ri" in row.model):
                     raise ScientificFailure(f"Native {correlation_method} returned unexpected frozen-core or RI settings")
             elif row.task == "forces":
                 force_ev_a = np.asarray(solver.forces(frame), dtype=np.float64).copy()
@@ -409,8 +417,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     if cls is None:
         raise BindingMissing(f"{participant.engine} public {row.model['method']} is not implemented")
     correlation_method = row.model.get("correlation")
+    ri = row.model.get("ri")
+    mp2 = importlib.import_module("pyscf.mp.dfmp2" if ri else "pyscf.mp.mp2") if correlation_method == "MP2" else None
     tdscf = importlib.import_module("pyscf.tdscf") if row.task == "cis" else None
-    mp2 = importlib.import_module("pyscf.mp.mp2") if correlation_method == "MP2" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
     fci = importlib.import_module("pyscf.fci") if correlation_method == "FCI" else None
     sci = importlib.import_module("pyscf.fci.selected_ci") if correlation_method == "SelectedCI" else None
@@ -464,6 +473,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mol = gto.M(atom=list(zip(system.atomic_numbers, system.positions_angstrom)), basis=row.model["basis"],
                     charge=system.charge, spin=system.spin, unit="Angstrom", cart=row.model["cartesian"], verbose=0)
         mf = cls(mol)
+        if ri:
+            mf = mf.density_fit(auxbasis=row.model["aux_basis"], only_dfj=ri == "J")
         if gpu and not type(mf).__module__.startswith("gpu4pyscf"):
             raise ScientificFailure("GPU oracle returned a non-GPU solver")
         mf.conv_tol = row.model["conv_tol"]
@@ -579,7 +590,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     row, correlation, total, vector, *vector._strs,
                     converged=correlation.converged, tol=correlation.conv_tol)
             elif mp2 is not None:
-                correlation = mp2.MP2(mf, frozen=row.model["frozen"])
+                method = mp2.DFRMP2 if ri else mp2.MP2
+                correlation = method(mf, frozen=row.model["frozen"])
                 correlation.kernel(with_t2=False)
                 observables = _correlation_observables(
                     energy, correlation.e_tot, correlation.e_corr,
@@ -637,7 +649,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 settings.update(selected, checkpoint=False)
             elif correlation is not None:
                 settings.update(correlation=type(correlation).__module__ + "." + type(correlation).__name__,
-                                frozen=correlation.frozen, ri=False, with_t2=False, checkpoint=False)
+                                frozen=correlation.frozen, ri=bool(ri), with_t2=False, checkpoint=False)
+                if ri:
+                    settings.update(naux=mf.with_df.get_naoaux(), aux_basis=mf.with_df.auxbasis)
             elif mp3 is not None:
                 settings.update(correlation=mp3.__name__ + ".rmp3_corrections",
                                 frozen=0, ri=False, checkpoint=False)

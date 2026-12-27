@@ -15,7 +15,7 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
-CPU HF uses one automatic exact J/K strategy with eightfold integral caching
+By default CPU HF uses automatic exact J/K with eightfold integral caching
 within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
 ``init_guess`` (``"hcore"`` or ``"minao"``),
@@ -62,7 +62,10 @@ Constructors
 ------------
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock. With Cartesian g shells, force calculations
+    Closed-shell Hartree-Fock. For energies set ``rhf.ri`` to ``"J"`` to fit
+    Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
+    for exact integrals. The supported ``rhf.aux_basis`` is
+    ``"def2-universal-jkfit"``. With Cartesian g shells, force calculations
     use the tighter of the configured orbital tolerance and 1e-11.
 
 ``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
@@ -101,6 +104,8 @@ Constructors
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``run(frame)`` performs fresh RHF followed by MP2.
+    On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
+    and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
     The total, correlation, opposite-spin and same-spin energies in
     ``MP2Result`` and the reference energy from ``rhf.energy()`` are in Hartree.
     ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
@@ -128,6 +133,12 @@ Constructors
     Strongly contracted NEVPT2 on closed-shell CASSCF. Supply spatial
     orbitals and an even electron count. Returned energies are in Hartree,
     with e_corr relative to e_casscf. Frame retains the RHF energy.
+
+``G0W0(rhf)``
+    After ``rhf.run(frame)``, call ``G0W0(rhf).run()`` for the complete
+    direct-RPA screened spectrum. Check ``G0W0Result.converged`` before
+    reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
+    The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
 
 ``FCI(rhf)``
     Run fresh closed-shell RHF and full configuration interaction with
@@ -221,19 +232,20 @@ UHF = _cpp.UHF
 RKS = _cpp.RKS
 TDDFT = _cpp.TDDFT
 UKS = _cpp.UKS
+UKSTDA = _cpp.UKSTDA
 ROHF = _cpp.ROHF
 GHF = _cpp.GHF
 backend_info = _cpp.hf_backend_info
 __all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
 __all__ += ["TDA", "ExcitationChannel", "ExcitedStatesResult"]
 __all__ += ["Stability", "StabilityResult"]
-__all__ += ["TDDFT"]
+__all__ += ["TDDFT", "UKSTDA"]
 __all__ += ["RESPCharges"]
 
 if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
     if hasattr(_cpp, "CudaRHF"):
         class MP2(_cpp.MP2):
-            """Canonical MP2 on the backend of the supplied RHF reference."""
+            """MP2 on the supplied RHF reference, including fitted CPU references."""
 
             def __new__(cls, rhf, frozen=0):
                 if isinstance(rhf, CudaRHF):
@@ -264,6 +276,11 @@ if hasattr(_cpp, "NEVPT2"):
     NEVPT2 = _cpp.NEVPT2
     NEVPT2Result = _cpp.NEVPT2Result
     __all__ += ["NEVPT2", "NEVPT2Result"]
+
+if hasattr(_cpp, "G0W0") and hasattr(_cpp, "G0W0Result"):
+    G0W0 = _cpp.G0W0
+    G0W0Result = _cpp.G0W0Result
+    __all__ += ["G0W0", "G0W0Result"]
 
 if hasattr(_cpp, "FCI") and hasattr(_cpp, "FCIResult"):
     FCI = _cpp.FCI
