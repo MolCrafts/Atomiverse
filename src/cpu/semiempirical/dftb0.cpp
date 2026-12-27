@@ -230,7 +230,7 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
         const auto size = density.n * density.occ;
         double *sc = scratch.data(), *low = sc + size, *r = low + size;
         // Each pass has n² * occ inner iterations. Give a worker enough
-        // compensated products to amortize team startup. Static ranges keep
+        // compensated products to amortize team startup. Cyclic columns keep
         // output writes contiguous and leave each dot product in order.
 #ifdef _OPENMP
         constexpr std::ptrdiff_t products_per_worker = 32768;
@@ -241,7 +241,8 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
             // Interleave enough rows to expose independent FMA chains.
             constexpr int tile = 16;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
+#pragma omp parallel for schedule(static, 1)                                   \
+    num_threads(workers) if (workers > 1)
 #endif
             for (int j = 0; j < count; ++j) {
                 const auto offset = j * density.n;
@@ -269,6 +270,10 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
         dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, W.data(), &n_ao,
                &zero, low, &n_ao);
         columns(n_ao, [&]<int width>(std::ptrdiff_t id) {
+            // Forces visit only a < b. Keep whole tiles crossing the
+            // diagonal and cycle columns across workers for load balance.
+            if (id % density.n > id / density.n)
+                return;
             density.contract<width>(id, sc, low, P.data(), W.data());
         });
     }
@@ -276,7 +281,7 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces) {
         double population = 0;
         for (int mu = ao0[a]; mu < ao0[a + 1]; ++mu)
             for (int nu = 0; nu < n_ao; ++nu)
-                population += P(mu, nu) * S(mu, nu);
+                population += P(std::min(mu, nu), std::max(mu, nu)) * S(mu, nu);
         charges[a] = el[a]->n_val - population;
         if (!std::isfinite(charges[a]))
             throw std::runtime_error("DFTB0: non-finite Mulliken charge");
