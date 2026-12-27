@@ -28,7 +28,9 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/linalg/orbital_tangent.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
@@ -545,23 +547,6 @@ Cplx bloch_phase(const double kappa[3], int n0, int n1, int n2) {
     return Cplx(std::cos(ang), std::sin(ang));
 }
 
-/// Row-major complex product C = A B.
-CplxMatrix cplx_mul(const CplxMatrix& A, const CplxMatrix& B) {
-    const int n = static_cast<int>(A.shape(0));
-    const int m = static_cast<int>(A.shape(1));
-    const int p = static_cast<int>(B.shape(1));
-    CplxMatrix C = xt::zeros<Cplx>({n, p});
-    for (int i = 0; i < n; ++i)
-        for (int k = 0; k < m; ++k) {
-            const Cplx a = A(i, k);
-            if (a == Cplx(0, 0))
-                continue;
-            for (int j = 0; j < p; ++j)
-                C(i, j) += a * B(k, j);
-        }
-    return C;
-}
-
 /// Write directed real SK block scaled by complex phase into H0/S.
 void fill_sk_block_phased(const DftbElementRow& ea, const DftbElementRow& eb,
                           const DftbPairSkRow& sk, double dx, double dy,
@@ -673,10 +658,9 @@ void apply_shift_k(int n_at, const std::vector<const DftbElementRow*>& el,
     }
 }
 
-/// Generalized Hermitian eigen: H C = S C ε via Löwdin S^{-1/2} + zheevd.
-std::pair<std::vector<double>, CplxMatrix>
-diagonalize_fock_generalized_k(const CplxMatrix& H, const CplxMatrix& S) {
-    const int n = static_cast<int>(H.shape(0));
+/// The overlap and its canonical orthogonalizer are fixed throughout SCC.
+CplxMatrix orthogonalizer_k(const CplxMatrix& S) {
+    const int n = static_cast<int>(S.shape(0));
     std::vector<double> s_eig;
     CplxMatrix Us;
     linalg::eigh_hermitian(S, s_eig, Us);
@@ -691,21 +675,32 @@ diagonalize_fock_generalized_k(const CplxMatrix& H, const CplxMatrix& S) {
         for (int i = 0; i < n; ++i)
             X(i, j) = Us(i, j) * inv_sqrt;
     }
-    // H' = X† H X
-    CplxMatrix HX = cplx_mul(H, X);
-    CplxMatrix Hp = xt::zeros<Cplx>({n, n});
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            Cplx s(0, 0);
-            for (int k = 0; k < n; ++k)
-                s += std::conj(X(k, i)) * HX(k, j);
-            Hp(i, j) = s;
-        }
+    return X;
+}
+
+std::pair<std::vector<double>, CplxMatrix>
+diagonalize_fock_k(const CplxMatrix& H, const CplxMatrix& X) {
+    auto Hp = linalg::c_dagger_mul(X, linalg::c_mul(H, X));
     hermitize_in_place(Hp);
     std::vector<double> eps;
     CplxMatrix Cp;
     linalg::eigh_hermitian(Hp, eps, Cp);
-    return {std::move(eps), cplx_mul(X, Cp)};
+    return {std::move(eps), linalg::c_mul(X, Cp)};
+}
+
+/// P = 2 L_occ R_occ†. The column-major view of the row-major result
+/// is Pᵀ = 2 conj(R_occ) L_occᵀ. Read the occupied rows of each transpose
+/// with the original leading dimension, including when n_occ is zero.
+void occupied_product_k(const CplxMatrix& L, const CplxMatrix& R, int n_occ,
+                        CplxMatrix& P) {
+    const int n = static_cast<int>(L.shape(0));
+    P.resize({n, n});
+    const Cplx two(2, 0), zero(0, 0);
+    zgemm_("C", "N", &n, &n, &n_occ, reinterpret_cast<const double*>(&two),
+           reinterpret_cast<const double*>(R.data()), &n,
+           reinterpret_cast<const double*>(L.data()), &n,
+           reinterpret_cast<const double*>(&zero),
+           reinterpret_cast<double*>(P.data()), &n);
 }
 
 double re_trace_product_k(const CplxMatrix& P, const CplxMatrix& H0) {
@@ -1320,8 +1315,10 @@ void analytic_forces_restricted_kmesh(
         if (vol <= 0.0)
             throw std::runtime_error(
                 "DFTB2 multi-k: non-positive box volume for stress");
+        // Symmetric strain varies both off-diagonal entries. Its
+        // derivative contains two copies of the mechanical shear stress.
         for (int v = 0; v < 6; ++v)
-            stress_voigt[v] = -dE_de[v] / vol;
+            stress_voigt[v] = -dE_de[v] / (v < 3 ? vol : 2.0 * vol);
     }
 
     constexpr double kImagTol = 1e-9;
@@ -2183,10 +2180,12 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
 
     const std::vector<KPoint> kpts = monkhorst_pack_mesh(mesh, time_reversal);
     const std::size_t nk = kpts.size();
-    std::vector<CplxMatrix> H0k(nk), Sk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik)
+    std::vector<CplxMatrix> H0k(nk), Sk(nk), Xk(nk);
+    for (std::size_t ik = 0; ik < nk; ++ik) {
         build_h0_s_k(n_at, n_ao, el, ao0, type, x, y, z, box, kpts[ik].frac,
                      H0k[ik], Sk[ik]);
+        Xk[ik] = orthogonalizer_k(Sk[ik]);
+    }
 
     const std::size_t n = static_cast<std::size_t>(n_at);
     // A neutral start is only the *default* guess; an MD caller can hand over
@@ -2224,20 +2223,20 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
             for (std::size_t ik = 0; ik < nk; ++ik) {
                 CplxMatrix Hk;
                 apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], dV, Hk);
-                auto sol = diagonalize_fock_generalized_k(Hk, Sk[ik]);
+                auto sol = diagonalize_fock_k(Hk, Xk[ik]);
                 const CplxMatrix& C = sol.second;
 
-                CplxMatrix P = xt::zeros<Cplx>({n_ao, n_ao});
-                for (int o = 0; o < n_occ; ++o)
-                    for (int mu = 0; mu < n_ao; ++mu)
-                        for (int nu = 0; nu < n_ao; ++nu)
-                            P(mu, nu) += 2.0 * C(mu, o) * std::conj(C(nu, o));
-                Pk[ik] = P;
-
-                const CplxMatrix PS = cplx_mul(P, Sk[ik]);
-                const double w = kpts[ik].weight;
-                for (int mu = 0; mu < n_ao; ++mu)
-                    q_ao[static_cast<std::size_t>(mu)] += w * PS(mu, mu).real();
+                occupied_product_k(C, C, n_occ, Pk[ik]);
+                // Only diag(PS) enters Mulliken populations. Hermiticity
+                // lets both rows stream contiguously.
+                for (int mu = 0; mu < n_ao; ++mu) {
+                    double population = 0;
+                    for (int nu = 0; nu < n_ao; ++nu)
+                        population +=
+                            (Pk[ik](mu, nu) * std::conj(Sk[ik](mu, nu))).real();
+                    q_ao[static_cast<std::size_t>(mu)] +=
+                        kpts[ik].weight * population;
+                }
             }
         },
         [&] {
@@ -2277,23 +2276,18 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
         for (std::size_t ik = 0; ik < nk; ++ik) {
             CplxMatrix Hk;
             apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], dV, Hk);
-            auto sol = diagonalize_fock_generalized_k(Hk, Sk[ik]);
+            auto sol = diagonalize_fock_k(Hk, Xk[ik]);
             const std::vector<double>& eps_k = sol.first;
             const CplxMatrix& C = sol.second;
-            CplxMatrix P = xt::zeros<Cplx>({n_ao, n_ao});
-            CplxMatrix W = xt::zeros<Cplx>({n_ao, n_ao});
-            for (int o = 0; o < n_occ; ++o) {
-                const double e_o = eps_k[static_cast<std::size_t>(o)];
-                for (int mu = 0; mu < n_ao; ++mu)
-                    for (int nu = 0; nu < n_ao; ++nu) {
-                        const Cplx cc = C(mu, o) * std::conj(C(nu, o));
-                        P(mu, nu) += 2.0 * cc;
-                        W(mu, nu) += 2.0 * e_o * cc;
-                    }
-                e_band_neps += kpts[ik].weight * 2.0 * e_o;
-            }
-            Pk[ik] = std::move(P);
-            Wk[ik] = std::move(W);
+            occupied_product_k(C, C, n_occ, Pk[ik]);
+            CplxMatrix weighted = C;
+            for (int mu = 0; mu < n_ao; ++mu)
+                for (int o = 0; o < n_occ; ++o)
+                    weighted(mu, o) *= eps_k[static_cast<std::size_t>(o)];
+            occupied_product_k(weighted, C, n_occ, Wk[ik]);
+            for (int o = 0; o < n_occ; ++o)
+                e_band_neps +=
+                    kpts[ik].weight * 2.0 * eps_k[static_cast<std::size_t>(o)];
         }
     }
 
@@ -2505,10 +2499,12 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
 
     const std::vector<KPoint> kpts = monkhorst_pack_mesh(mesh, time_reversal);
     const std::size_t nk = kpts.size();
-    std::vector<CplxMatrix> H0k(nk), Sk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik)
+    std::vector<CplxMatrix> H0k(nk), Sk(nk), Xk(nk);
+    for (std::size_t ik = 0; ik < nk; ++ik) {
         build_h0_s_k(n_at, n_ao, el, ao0, type, x, y, z, box, kpts[ik].frac,
                      H0k[ik], Sk[ik]);
+        Xk[ik] = orthogonalizer_k(Sk[ik]);
+    }
 
     const std::size_t n = static_cast<std::size_t>(n_at);
     std::vector<double> dq(n, 0.0), mspin(n, 0.0);
@@ -2563,8 +2559,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
                 CplxMatrix Ha, Hb;
                 apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, Ha);
                 apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, Hb);
-                auto sol_a = diagonalize_fock_generalized_k(Ha, Sk[ik]);
-                auto sol_b = diagonalize_fock_generalized_k(Hb, Sk[ik]);
+                auto sol_a = diagonalize_fock_k(Ha, Xk[ik]);
+                auto sol_b = diagonalize_fock_k(Hb, Xk[ik]);
                 const CplxMatrix& Ca = sol_a.second;
                 const CplxMatrix& Cb = sol_b.second;
 
@@ -2581,8 +2577,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
                 Pak[ik] = Pa;
                 Pbk[ik] = Pb;
 
-                const CplxMatrix PSa = cplx_mul(Pa, Sk[ik]);
-                const CplxMatrix PSb = cplx_mul(Pb, Sk[ik]);
+                const CplxMatrix PSa = linalg::c_mul(Pa, Sk[ik]);
+                const CplxMatrix PSb = linalg::c_mul(Pb, Sk[ik]);
                 const double w = kpts[ik].weight;
                 for (int mu = 0; mu < n_ao; ++mu) {
                     qa_ao[static_cast<std::size_t>(mu)] +=
@@ -2662,8 +2658,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
             CplxMatrix Ha, Hb;
             apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, Ha);
             apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, Hb);
-            auto sol_a = diagonalize_fock_generalized_k(Ha, Sk[ik]);
-            auto sol_b = diagonalize_fock_generalized_k(Hb, Sk[ik]);
+            auto sol_a = diagonalize_fock_k(Ha, Xk[ik]);
+            auto sol_b = diagonalize_fock_k(Hb, Xk[ik]);
             const auto& ea = sol_a.first;
             const auto& eb = sol_b.first;
             const CplxMatrix& Ca = sol_a.second;
