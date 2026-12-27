@@ -83,6 +83,11 @@ class ExactJK {
     }
     /// Only the full eightfold tensor supports cached contraction.
     bool cached() const { return eri_ != nullptr; }
+    /// @brief Check the erf operator and working AO dimension for response.
+    bool matches_erf(int n, double mu) const {
+        return mu > 0 && omega_ == mu
+               && n == (c2s_.size() ? int(c2s_.shape()[1]) : n_);
+    }
     bool prepared() const { return n_ > 0; }
 
     /// Max absolute omitted Cartesian AO integral, or nullopt when there is
@@ -99,7 +104,7 @@ class ExactJK {
     [[nodiscard]] std::optional<double> coulomb_cache_frobenius_bound() const;
 
     /// Expand one canonical AO pair's row into an n × n working-basis matrix.
-    /// Requires an admitted bare Coulomb cache and space for n² doubles.
+    /// Requires an admitted bare or validated erf cache and space for n² doubles.
     void unpack_coulomb_cache_row(std::size_t pair, double* ao) const;
 
   private:

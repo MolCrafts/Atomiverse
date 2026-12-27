@@ -27,12 +27,12 @@ def test_run_requires_converged_reference():
         response.run(1)
 
 
-def test_run_rejects_range_separation():
-    with pytest.raises(ValueError, match="range-separated"):
+def test_run_requires_cam_reference():
+    with pytest.raises(RuntimeError, match="no SCF result"):
         av.RKSTDA(av.RKS("STO-3G", "CAMB3LYP")).run(1)
 
 
-@pytest.fixture(scope="module", params=["LSDA", "B3LYP"])
+@pytest.fixture(scope="module", params=["LSDA", "B3LYP", "CAMB3LYP"])
 def response(request):
     mf = av.RKS("STO-3G", request.param)
     mf.run(h2_frame())
