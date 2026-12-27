@@ -67,6 +67,9 @@
 
 namespace ATV {
 namespace cpu {
+namespace internal {
+struct Mulliken;
+}
 
 namespace electronic {
 class ASPCPredictor; // Kolafa density extrapolator (aspc_predictor.h)
@@ -207,6 +210,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     template <typename Method>
     friend class ATV::cpu::electronic::XlBomdMethod;
     template <typename Method>
+    friend struct ATV::cpu::internal::Mulliken;
     friend class MP2;
     friend class RKS;
     template <typename Method>

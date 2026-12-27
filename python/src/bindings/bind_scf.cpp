@@ -360,6 +360,19 @@ void bind_single_point(
             });
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>
                   || std::is_same_v<Method, ATV::cpu::scf::UHF>) {
+        cls.def(
+            "mulliken",
+            [](const Handle& self) {
+                if (!self.completed)
+                    throw std::runtime_error(
+                        "Mulliken analysis requires a converged solve");
+                const ATV::cpu::internal::Mulliken result(self.method);
+                return nb::make_tuple(to_vector_array(result.charges),
+                                      to_vector_array(result.spins));
+            },
+            "Return (charges in e, alpha minus beta populations in electrons) "
+            "as independent float64 arrays in Frame atom order. RHF spin is "
+            "zero. Raises RuntimeError unless the latest solve converged.");
         using Analysis = ATV::cpu::internal::LowdinAnalysis;
         const auto bind_lowdin = [&](const char* name, auto observe,
                                      const char* doc) {
