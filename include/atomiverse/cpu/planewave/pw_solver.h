@@ -117,6 +117,8 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     ///        the density; `pw::D3` requires `XCType::PBE`, `pw::D2` takes
     ///        any functional (its scale s6 is the functional's).
     const ATV::pw::Dispersion dispersion;
+    /// @brief Use Quantum ESPRESSO 7.6 PW92 coefficients in PBE correlation.
+    const bool qe_pw92;
 
     // ── Knobs ──────────────────────────────────────────────────────────
     /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
@@ -160,13 +162,14 @@ class PW : public cpu::Driver<ATV::pw::Phase> {
     /// @param k_mesh Monkhorst-Pack mesh per dimension (dimensionless).
     /// @param xc Exchange-correlation functional.
     /// @param dispersion Dispersion term; default none.
-    /// @throws std::invalid_argument for a null potential, for D3 with a
+    /// @param qe_pw92 Select QE 7.6 PW92 rounding for PBE-family functionals.
+    /// @throws std::invalid_argument for an incompatible PW92 selection, a null potential, for D3 with a
     ///         functional other than PBE, or for invalid D2 parameters.
     PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            potentials,
        double ecut_ry, int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
-       ATV::pw::Dispersion dispersion = {});
+       ATV::pw::Dispersion dispersion = {}, bool qe_pw92 = false);
 
     ~PW();
     PW(PW&&);

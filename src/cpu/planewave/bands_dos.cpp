@@ -188,7 +188,7 @@ PWResult run_collinear_scf(const cpu::Frame& frame, const PW& method,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson(n_bands_dav,
@@ -459,7 +459,7 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
             const int n_scf_bands = std::max(
                 n_bands, n_valence_est + std::max(method.extra_bands, 0));
             internal::PoissonSolver poisson;
-            internal::XCBuilder xc;
+            internal::XCBuilder xc(method.qe_pw92);
             internal::VeffBuilder veff;
             internal::DensityBuilder density;
             internal::DavidsonSolver davidson(
@@ -764,7 +764,7 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const {
         const int n_scf_bands =
             std::max(n_bands, n_valence_est + std::max(method.extra_bands, 0));
         internal::PoissonSolver poisson;
-        internal::XCBuilder xc;
+        internal::XCBuilder xc(method.qe_pw92);
         internal::VeffBuilder veff;
         internal::DensityBuilder density;
         internal::DavidsonSolver davidson(

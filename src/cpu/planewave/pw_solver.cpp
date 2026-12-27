@@ -104,9 +104,12 @@ PW::PW(std::vector<
            std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
            pp,
        double ecut, int k, cpu::xc::XCType xc_in,
-       ATV::pw::Dispersion dispersion_in)
+       ATV::pw::Dispersion dispersion_in, bool qe_pw92_in)
     : potentials(std::move(pp)), ecut_ry(ecut), k_mesh(k), xc(xc_in),
-      dispersion(dispersion_in) {
+      dispersion(dispersion_in), qe_pw92(qe_pw92_in) {
+    if (qe_pw92 && !cpu::xc::has_pbe_correlation(xc))
+        throw std::invalid_argument(
+            "PW: qe_pw92 requires PBE-family correlation");
     internal::validate_dispersion(dispersion, xc);
     internal::validate_nc_providers(potentials, "PW");
 }
@@ -257,7 +260,7 @@ void PW::build(const cpu::Frame& reference) {
     internal::assign_nc_species(reference, potentials);
     if (!poisson_) {
         poisson_ = std::make_unique<internal::PoissonSolver>();
-        xc_ = std::make_unique<internal::XCBuilder>();
+        xc_ = std::make_unique<internal::XCBuilder>(qe_pw92);
         veff_ = std::make_unique<internal::VeffBuilder>();
         density_ = std::make_unique<internal::DensityBuilder>();
     }
@@ -1163,7 +1166,7 @@ void PW::electronic_derivatives_(const Frame& frame,
                             frame.span(kAtom_z)[i]};
         const internal::EwaldSummation ionic(
             positions, setup_->ions.ionic_charges, frame.box);
-        internal::XCBuilder xc_scratch;
+        internal::XCBuilder xc_scratch(qe_pw92);
         xc_scratch.configure_spin(*this);
         std::vector<Vec3> local_kb(forces_out ? positions.size() : 0);
         const auto tensor = internal::assemble_frozen_functional_virial(

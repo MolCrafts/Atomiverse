@@ -128,22 +128,24 @@ static void slater_exchange(double rho_a, double rho_b, double& fx,
 // libxc source studied: libxc/maple/lda_c_pw.mpl and libxc/src/work_lda.c.
 
 struct PW92Params {
-    double A, alpha1, beta1, beta2, beta3, beta4;
+    // QE 7.6 XClib pw and pw_spin round A differently from LibXC.
+    double A, qe_A, alpha1, beta1, beta2, beta3, beta4;
 };
 
 // Paramagnetic (Table I, ζ = 0)
-static constexpr PW92Params kPW92_P = {0.0310907, 0.21370, 7.5957,
-                                       3.5876,    1.6382,  0.49294};
+static constexpr PW92Params kPW92_P = {0.0310907, 0.031091, 0.21370, 7.5957,
+                                       3.5876,    1.6382,   0.49294};
 // Ferromagnetic (Table I, ζ = 1)
-static constexpr PW92Params kPW92_F = {0.01554535, 0.20548, 14.1189,
-                                       6.1977,     3.3662,  0.62517};
+static constexpr PW92Params kPW92_F = {0.01554535, 0.015545, 0.20548, 14.1189,
+                                       6.1977,     3.3662,   0.62517};
 // Spin-stiffness -α_c (Table I, "α_c" row, stored as positive G; negated when used)
-static constexpr PW92Params kPW92_A = {0.0168869, 0.11125, 10.357,
-                                       3.6231,    0.88026, 0.49671};
+static constexpr PW92Params kPW92_A = {0.0168869, 0.016887, 0.11125, 10.357,
+                                       3.6231,    0.88026,  0.49671};
 
 // Returns G(r_s) and dG/dr_s for PW92 parameter set p.
 template <typename T>
-static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
+static void pw92_G(T rs, const PW92Params& p, bool qe_pw92, T& G, T& dG_drs) {
+    const double A = qe_pw92 ? p.qe_A : p.A;
     using std::log1p;
     using std::sqrt;
     T sqrt_rs = sqrt(rs);
@@ -152,9 +154,9 @@ static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
 
     // q1 = 2A(β1 √rs + β2 rs + β3 rs^{3/2} + β4 rs^{p+1})
     T q1 =
-        2.0 * p.A
+        2.0 * A
         * (p.beta1 * sqrt_rs + p.beta2 * rs + p.beta3 * rs_3_2 + p.beta4 * rs2);
-    T dq1_drs = 2.0 * p.A
+    T dq1_drs = 2.0 * A
                 * (0.5 * p.beta1 / sqrt_rs + p.beta2 + 1.5 * p.beta3 * sqrt_rs
                    + 2.0 * p.beta4 * rs);
 
@@ -165,17 +167,18 @@ static void pw92_G(T rs, const PW92Params& p, T& G, T& dG_drs) {
 
     // G = -2A(1 + α1 rs) q2
     T prefactor = 1.0 + p.alpha1 * rs;
-    G = -2.0 * p.A * prefactor * q2;
-    dG_drs = -2.0 * p.A * (p.alpha1 * q2 + prefactor * dq2_drs);
+    G = -2.0 * A * prefactor * q2;
+    dG_drs = -2.0 * A * (p.alpha1 * q2 + prefactor * dq2_drs);
 }
 
 // PW92 epsilon_c(rs,zeta) and its parameter derivatives [Hartree].
 // This is an internal formula, not a density-functional output convention.
 static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
-                         double& dec_drs, double& dec_dz) {
+                         double& dec_drs, double& dec_dz,
+                         bool qe_pw92 = false) {
     const double zeta = spin.zeta;
     double ecP, ecF, ac, decP_drs, decF_drs, dac_drs;
-    pw92_G(rs, kPW92_P, ecP, decP_drs);
+    pw92_G(rs, kPW92_P, qe_pw92, ecP, decP_drs);
     double fz, dfz;
     spin.interpolation(fz, dfz);
     // Zero spin-interpolation weights remove both polarized channels and
@@ -186,8 +189,8 @@ static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
         dec_dz = 0;
         return;
     }
-    pw92_G(rs, kPW92_F, ecF, decF_drs);
-    pw92_G(rs, kPW92_A, ac, dac_drs);
+    pw92_G(rs, kPW92_F, qe_pw92, ecF, decF_drs);
+    pw92_G(rs, kPW92_A, qe_pw92, ac, dac_drs);
     // The stiffness row's G function gives -α_c; negate to get α_c.
     ac = -ac;
     dac_drs = -dac_drs;
@@ -306,11 +309,12 @@ using ATV::electronic::internal::gga_exchange_spin;
 
 static constexpr double kPBE_gamma = 0.031090690869654895034; // (1 - ln2)/π²
 
-static void
-pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma_ab,
-                double sigma_bb, double& fc_pbe, double& vc_a, double& vc_b,
-                double& vsigma_aa, double& vsigma_ab, double& vsigma_bb,
-                double beta = ATV::electronic::kPbeParameters.beta) {
+static void pbe_correlation(const DensityPowers& density, double sigma_aa,
+                            double sigma_ab, double sigma_bb, double& fc_pbe,
+                            double& vc_a, double& vc_b, double& vsigma_aa,
+                            double& vsigma_ab, double& vsigma_bb,
+                            double beta = ATV::electronic::kPbeParameters.beta,
+                            bool qe_pw92 = false) {
     // The LDA formula uses the same spin floor as standalone PW92; its
     // epsilon stays local until the final physical-density multiplication.
     const double rho_a = density.alpha, rho_b = density.beta;
@@ -321,7 +325,7 @@ pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma_ab,
     const double lda_zeta = (lda_a - lda_b) / lda_rho;
     const SpinPowers lda_spin(lda_zeta);
     double ec_lda, dec_drs, dec_dz;
-    pw92_epsilon(lda_rs, lda_spin, ec_lda, dec_drs, dec_dz);
+    pw92_epsilon(lda_rs, lda_spin, ec_lda, dec_drs, dec_dz, qe_pw92);
     const double rs3_dec = (lda_rs / 3.0) * dec_drs;
     const double vc_lda_a = ec_lda - rs3_dec - (lda_zeta - 1.0) * dec_dz;
     const double vc_lda_b = ec_lda - rs3_dec - (lda_zeta + 1.0) * dec_dz;
@@ -507,7 +511,8 @@ pbe_correlation(const DensityPowers& density, double sigma_aa, double sigma_ab,
 // sigma=|grad rho|^2, sharing one cube root between rs, kF and exchange.
 int restricted_pbe_batches(int n, const double* rho,
                            const double* const grad[3], double* energy,
-                           double* potential, double* const flux[3]) {
+                           double* potential, double* const flux[3],
+                           bool qe_pw92) {
     using B = xsimd::batch<double>;
     constexpr int width = B::size;
     constexpr auto p = electronic::kPbeParameters;
@@ -537,7 +542,7 @@ int restricted_pbe_batches(int n, const double* rho,
 
         const B rs = rs_scale / root;
         B ec, dec;
-        pw92_G(rs, kPW92_P, ec, dec);
+        pw92_G(rs, kPW92_P, qe_pw92, ec, dec);
         const B scaled_dec = (-1.0 / 3.0) * rs * dec; // rho d(ec)/d(rho)
         const B dt = (units::pi / 16.0) / (kf * r * r);
         const B t2 = sigma * dt;
@@ -901,7 +906,7 @@ void pbe0_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
 template <bool qe_mask>
 static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
                                double sigma_aa, double sigma_ab,
-                               double sigma_bb) {
+                               double sigma_bb, bool qe_pw92 = false) {
     if (type < XCType::LSDA || type >= XCType::Custom)
         throw std::invalid_argument(
             "XC: select a built-in kernel or supply an XcFunctional");
@@ -984,7 +989,7 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
         double fc_pbe, vc_pbe_a, vc_pbe_b;
         double vsig_c_aa, vsig_c_ab, vsig_c_bb;
         pbe_correlation(density, sa, sab, sb, fc_pbe, vc_pbe_a, vc_pbe_b,
-                        vsig_c_aa, vsig_c_ab, vsig_c_bb, params.beta);
+                        vsig_c_aa, vsig_c_ab, vsig_c_bb, params.beta, qe_pw92);
 
         out.energy_density = ex_pbe_a + ex_pbe_b + fc_pbe;
         out.vrho_alpha = static_cast<double>(vrho_x_a + vc_pbe_a);
@@ -1016,9 +1021,9 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
 }
 
 XCOutput evaluate_xc(XCType type, double rho_a, double rho_b, double sigma_aa,
-                     double sigma_ab, double sigma_bb) {
+                     double sigma_ab, double sigma_bb, bool qe_pw92) {
     return evaluate_point<true>(type, rho_a, rho_b, sigma_aa, sigma_ab,
-                                sigma_bb);
+                                sigma_bb, qe_pw92);
 }
 
 BuiltinXc::BuiltinXc(XCType type) : type_(type) {

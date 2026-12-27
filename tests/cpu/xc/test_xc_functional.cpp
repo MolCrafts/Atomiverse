@@ -383,6 +383,17 @@ TEST(XcFunctional, EvaluateXcLsdaStaysFiniteAcrossDensities) {
 // evaluate_xc: PBE family and optB88-vdW
 // ═════════════════════════════════════════════════════════════════════════
 
+TEST(XcFunctional, EvaluateXcUsesQePw92OnlyOnRequest) {
+    // QE 7.6 XClib pw(rs=2, iflag=1), Ha per electron.
+    constexpr double rho = 3.0 / (32.0 * kPi);
+    const auto exchange = SlaterRef::compute(rho / 2, rho / 2);
+    const auto qe = evaluate_xc(XCType::PBE, rho / 2, rho / 2, 0, 0, 0, true);
+    EXPECT_NEAR((qe.energy_density - exchange.energy_density) / rho,
+                -0.044759590030785945, 1e-12);
+    const auto native = evaluate_xc(XCType::PBE, rho / 2, rho / 2);
+    EXPECT_GT(std::abs(qe.energy_density - native.energy_density), 1e-10);
+}
+
 TEST(XcFunctional, EvaluateXcPbeAtZeroGradientStaysNearLsda) {
     // PBE with σ=0 has F_x = 1 and H = 0, but its LSDA base is PW92 while
     // LSDA mode uses VWN5: the two differ by O(1e-4 Ha), never by more than

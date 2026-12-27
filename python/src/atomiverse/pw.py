@@ -17,7 +17,7 @@ Compute forces and stress for a periodic silicon pair at Gamma::
     frame["atoms"] = atoms
 
     potential = GthPseudopotential(14, "GTH-PBE-q4")
-    pw = PW(potentials=[potential], ecut_ry=12.0, k_mesh=1, xc="PBEsol")
+    pw = PW(potentials=[potential], ecut_ry=12.0, k_mesh=1, xc="PBEsol", qe_pw92=True)
     pw.fft_grid = (40, 40, 40)
     pw.smearing = "fermi_dirac"
     pw.degauss = 0.02  # Ry
@@ -30,6 +30,10 @@ Compute forces and stress for a periodic silicon pair at Gamma::
         raise RuntimeError("PW did not converge")
     stress = pw.stress(frame)
     print(pw.last_result.energy_ha, forces, stress)
+
+Set ``qe_pw92=True`` at construction to reproduce Quantum ESPRESSO 7.6
+rounding of PW92 correlation in the PBE family. The default keeps native
+LibXC-compatible coefficients. Other functionals reject this option.
 
 With unchanged geometry and settings these calls share one SCF. Use
 ``pw.run(frame)`` for energy alone. The energy includes the entropy term

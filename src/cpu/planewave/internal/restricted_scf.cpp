@@ -39,7 +39,7 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
     ws.pulay_depth = method.pulay_depth;
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson(n_bands_occ, band_residual_target(method.tol), 40);
@@ -151,7 +151,7 @@ PWResult run_collinear_scf(const cpu::Frame& frame, const PW& method,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     VeffBuilder veff;
     DensityBuilder density;
     DavidsonSolver davidson(n_bands, band_residual_target(method.tol), 40);
@@ -297,7 +297,7 @@ PWResult run_collinear_smear_scf(const cpu::Frame& frame, const PW& method,
     }
 
     PoissonSolver poisson;
-    XCBuilder xc;
+    XCBuilder xc(method.qe_pw92);
     xc.configure_spin(method);
     VeffBuilder veff;
     DensityBuilder density;

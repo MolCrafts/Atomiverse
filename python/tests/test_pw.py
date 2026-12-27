@@ -200,6 +200,16 @@ class TestPwKnobDefaults:
         """``xc`` is a functional *name* on the Python surface; the C++
         default is ``XCType::PBE`` (pw_solver.h:122)."""
         assert _si2_method().xc == "PBE"
+        assert not _si2_method().qe_pw92
+
+    def test_qe_pw92_requires_pbe_correlation(self) -> None:
+        args = dict(potentials=[GthPseudopotential(14, _GTH_SI)], ecut_ry=_ECUT_RY, k_mesh=1)
+        pw = PW(**args, qe_pw92=True)
+        assert pw.qe_pw92
+        with pytest.raises(AttributeError):
+            pw.qe_pw92 = False
+        with pytest.raises(ValueError, match="qe_pw92"):
+            PW(**args, xc="LSDA", qe_pw92=True)
 
     def test_spin_defaults_to_restricted(self) -> None:
         """Default is restricted, multiplicity 1 (pw_solver.h:126,130)."""

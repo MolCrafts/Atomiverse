@@ -356,18 +356,23 @@ void bind_pw(nb::module_& m) {
             [](PW* self,
                std::vector<std::shared_ptr<const NormConservingPotential>>
                    potentials,
-               double ecut_ry, int k_mesh, const std::string& xc) {
+               double ecut_ry, int k_mesh, const std::string& xc,
+               bool qe_pw92) {
                 new (self) PW(std::move(potentials), ecut_ry, k_mesh,
-                              xc_from_name(xc));
+                              xc_from_name(xc), {}, qe_pw92);
             },
             nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
             nb::arg("k_mesh"), nb::arg("xc") = "PBE",
+            nb::arg("qe_pw92") = false,
             "Construct with one immutable NC potential per element, cutoff "
             "[Ry] and k mesh. For Slater exchange, select xc='PZ81' "
             "for Perdew-Zunger correlation or xc='LSDA' for VWN5.")
         .def_prop_ro(
             "potentials", [](const PW& pw) { return pw.potentials; },
             "The immutable NC potentials shared by this method.")
+        .def_ro("qe_pw92", &PW::qe_pw92,
+                "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
+                "False).")
         .def_ro("ecut_ry", &PW::ecut_ry,
                 "Wavefunction cutoff [Ry] fixed at construction (read-only).")
         .def_ro("k_mesh", &PW::k_mesh,
