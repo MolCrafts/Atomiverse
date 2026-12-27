@@ -3,8 +3,8 @@
 import argparse
 import json
 from itertools import groupby
-from pathlib import Path
 from operator import itemgetter
+from pathlib import Path
 
 import atomiverse as av
 import molpy
@@ -158,6 +158,6 @@ if __name__ == "__main__":
         except AssertionError as error:
             if "contract step 1 lengths" not in str(error):
                 raise
-            print(json.dumps(dict(device=device, doubled_modulus_rejected=True)))
+            print(json.dumps({"device": device, "doubled_modulus_rejected": True}))
         else:
             raise AssertionError("Doubled modulus unexpectedly matched")

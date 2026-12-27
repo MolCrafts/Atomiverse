@@ -122,23 +122,23 @@ if __name__ == "__main__":
     counterpart = "cpu" if args.load else "lammps"
     if args.load and args.device == "cpu" and not args.profile:
         parser.error("use --device cuda for paired runs on a saved melt")
-    settings = dict(
-        atoms=len(state[1]),
-        threads=1,
-        device=args.device,
-        counterpart=None if args.profile else counterpart,
-        cutoff=2.5,
-        skin=0.3,
-        shift=True,
-        warmup=WARM,
-        steps=STEPS,
-        dt=DT,
-        target=TARGET,
-        damping=DAMP,
-        modulus=BULK,
-        atomiverse=av.__version__,
-        lammps=20250722,
-    )
+    settings = {
+        "atoms": len(state[1]),
+        "threads": 1,
+        "device": args.device,
+        "counterpart": None if args.profile else counterpart,
+        "cutoff": 2.5,
+        "skin": 0.3,
+        "shift": True,
+        "warmup": WARM,
+        "steps": STEPS,
+        "dt": DT,
+        "target": TARGET,
+        "damping": DAMP,
+        "modulus": BULK,
+        "atomiverse": av.__version__,
+        "lammps": 20250722,
+    }
     print(json.dumps(dict(**settings, load_before=os.getloadavg())), flush=True)
     samples, times = [], []
     for _ in range(1 if args.profile else 5):
