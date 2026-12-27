@@ -37,10 +37,8 @@
 
 #ifdef ATV_HAS_VIB
 
-#include "hessian_handle.h"
-#ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/ewald.h"
-#endif
+#include "hessian_handle.h"
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
@@ -403,9 +401,7 @@ void bind_vib(nb::module_& m) {
 #ifdef ATV_HAS_POTENTIALS
     python::bind_hessian_forces<cpu::BondHarmonic, cpu::AngleHarmonic,
                                 cpu::CoulLong>(hessian);
-#ifdef ATV_HAS_KSPACE
     python::bind_hessian_ewald<cpu::KSpaceEwald>(hessian);
-#endif
     hessian.def("set_evaluator", &VibHandle::set_evaluator_lj, nb::arg("comp"),
                 "Append an energy/force source (plural slot: each call adds "
                 "another term and the forces are summed).\n\n"

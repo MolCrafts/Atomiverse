@@ -143,7 +143,6 @@ void bind_hessian_forces(nb::class_<Handle>& cls) {
         "Append real-space Coulomb forces. Match alpha to KSpaceEwald.");
 }
 
-#ifdef ATV_HAS_KSPACE
 template <class Ewald, class Handle>
 void bind_hessian_ewald(nb::class_<Handle>& cls) {
     cls.def(
@@ -155,5 +154,4 @@ void bind_hessian_ewald(nb::class_<Handle>& cls) {
         },
         nb::arg("comp"), "Append reciprocal Ewald forces at fixed cell.");
 }
-#endif
 } // namespace ATV::python

@@ -7,9 +7,7 @@
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #endif
-#ifdef ATV_HAS_KSPACE
 #include "atomiverse/cuda/longrange/ewald.cuh"
-#endif
 
 void bind_cuda_vib(nb::module_& m) {
     namespace gpu = ATV::cuda;
@@ -28,9 +26,7 @@ void bind_cuda_vib(nb::module_& m) {
     python::bind_cartesian_modes(cls);
     python::bind_hessian_forces<gpu::BondHarmonic, gpu::AngleHarmonic,
                                 gpu::CoulLong>(cls);
-#ifdef ATV_HAS_KSPACE
     python::bind_hessian_ewald<gpu::KSpaceEwald>(cls);
-#endif
 #ifdef ATV_HAS_NEIGHBOR
     cls.def(
         "set_neighbor",
