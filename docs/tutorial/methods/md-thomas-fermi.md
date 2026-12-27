@@ -327,7 +327,9 @@ np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
 ```
 
 Use a nonempty frame with a fully periodic, zero-origin orthorhombic box
-and positive edge lengths. Sites closer than 1e-6 Å including periodic
+and positive edge lengths. All coordinates must be finite. A NaN or
+infinity raises `ValueError` with the zero-based index of the offending row.
+Sites closer than 1e-6 Å including periodic
 images raise `RuntimeError` with both row indices. The calculation leaves
 the frame unchanged and needs no MD driver.
 

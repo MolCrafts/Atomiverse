@@ -75,6 +75,19 @@ def test_volumes_reject_invalid_geometry():
         VoronoiVolume().volumes(frame)
 
 
+@pytest.mark.parametrize(
+    ("points", "row"),
+    [
+        ([[0, 0, 0], [np.nan, 0, 0]], 1),
+        ([[0, np.inf, 0]], 0),
+        ([[0, 0, 0], [1, 0, 0], [0, 0, -np.inf]], 2),
+    ],
+)
+def test_volumes_reject_nonfinite_coordinates(points, row):
+    with pytest.raises(ValueError, match=rf"coordinates must be finite at row {row}$"):
+        VoronoiVolume().volumes(snapshot(points))
+
+
 def test_volumes_require_coordinates():
     with pytest.raises(RuntimeError, match="atoms.z"):
         VoronoiVolume().volumes(snapshot([[1, 2]]))

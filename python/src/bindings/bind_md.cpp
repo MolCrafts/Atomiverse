@@ -947,6 +947,8 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("frame"),
             "Return a list of volumes in Å³ in molpy.Frame row order. "
+            "Nonfinite coordinates raise ValueError with the zero-based row "
+            "index. "
             "The input is unchanged. Supply physical units and a zero-origin, "
             "fully periodic orthorhombic box. Empty frames and missing or "
             "triclinic boxes raise ValueError. Missing coordinates, nonzero "
