@@ -58,3 +58,38 @@ This gives the (i,j) element of CᵀDC because C is independent of nuclear
 position. Both sums omit only exact zeros of C. For bounded shell angular
 momentum each column has bounded support, so each matrix takes quadratic
 work in the AO count and one row of scratch per worker.
+
+## Convergence on 16 waters
+
+[PySCF 2.15.1 and LibXC 7.2.2 output](chain16.jsonl) covers 48 atoms
+and 384 spherical def2-SVP orbitals. Run this deck from the repository
+root with 32 OpenMP and BLAS threads. Use the same energy bound and
+compare all 144 force components with the molecular force bound above.
+
+```python
+import json
+import numpy as np
+import pyscf
+from pyscf.dft import libxc
+from benchmarks.scf.dft import pyscf_adapter, row
+
+case = row("RKS", "OptB88VdW", "forces", ["water_chain16"], basis="def2-SVP")
+system = case.systems[0]
+xyz = np.array(system.positions_angstrom)
+xyz += np.random.default_rng(88).uniform(-0.007, 0.007, xyz.shape)
+system = system.model_copy(update={"positions_angstrom": xyz.tolist()})
+ref = next(p for p in case.participants if p.id == case.reference)
+result = pyscf_adapter(case, system, ref, 32)()
+print(json.dumps(dict(version=f"{pyscf.__version__}/{libxc.libxc_version()}",
+                      settings=result["metadata"]["resolved_settings"],
+                      obs=result["observables"])))
+```
+
+For the public calculation use `atv_adapter` from the same module with
+`case.participants[0]`. Both runs require convergence within 200 cycles
+at 1e-12 Ha and 1e-8 orbital gradient. As in PySCF `dft/rks.py:energy_elec`,
+the SCF energy uses one density P throughout. The core and Coulomb terms
+are Tr(HP) and Tr(J[P]P)/2, with the grid term evaluated on P. Inserting
+the next density into the traces alone introduces a first-order error
+near convergence. Using the input density keeps both traces quadratic
+in the number of orbitals and requires no additional Fock build.

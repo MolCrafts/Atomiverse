@@ -30,6 +30,10 @@ Case: `ctest -R '^scf/rks$'` — sources and oracle record in [`regressions/scf/
 correlation, dispersion corrections and exact exchange. Choose
 `MatchPySCF` explicitly for the level-3 grid.
 
+The SCF energy change compares successive energies evaluated with a
+consistent density for the core, Coulomb and exchange-correlation terms.
+Both the energy and orbital-gradient criteria must pass for convergence.
+
 ```python
 import molpy
 import numpy as np
