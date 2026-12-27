@@ -172,6 +172,8 @@ class DeviceDensity {
     /// @brief V_eff(G) = V_loc + V_H + V_xc, then the UNNORMALIZED c2r to
     ///        V_eff(r) [Hartree]. Mirrors `VeffBuilder::step`.
     void assemble_veff();
+    class TsDispersion* ts = nullptr;
+    void update_ts();
 
     /// @brief Collinear: V_eff_σ from V_loc + V_H + V_xc_σ, then V_eff(r).
     /// @param spin 0 = α, 1 = β.
@@ -214,19 +216,17 @@ class DeviceDensity {
     ///
     /// @param iter Zero-based SCF iteration index (selects the ring slot).
     void mix(int iter, const int* step = nullptr);
-    const double* reduce_device(double vol_bohr);
+    const double* reduce_device(double vol_bohr, bool input_energy = false);
     const double* reduce_spin_device(double vol_bohr);
 
     /// @brief Device reductions producing every per-iteration scalar.
     ///
-    /// Reads the MIXED ρ(G) (call after `mix()`), reproducing the CPU order
-    /// `pulay_mix` → `ConvergenceCheck::step` → `iteration_energy`. `e_xc`
-    /// is the value `exchange_correlation()` computed from this iteration's
-    /// INPUT density, matching `ws.E_xc` on the CPU.
-    ///
     /// @param vol_bohr Cell volume Ω [Bohr³].
+    /// @param input_energy After collect() and before mix(), use the input
+    ///        density for energy and the unmixed output for the residual.
+    ///        Otherwise evaluate energy on the current density.
     /// @return Energy terms [Hartree] and the density-change L2 norm.
-    IterationScalars reduce(double vol_bohr);
+    IterationScalars reduce(double vol_bohr, bool input_energy = false);
 
     /// @brief Collinear energy + residual reductions.
     ///

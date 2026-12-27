@@ -26,6 +26,85 @@ Case: `ctest -R '^response/dfpt$'` — sources and oracle record in [`regression
 Every section requires the PW module (`ATV_BUILD_PW=ON`, `ATV_BUILD_REGRESSIONS=ON`;
 standard CPU configure in module environment `buildenv-gcc/2026.03-mpich`).
 
+## Python at Γ
+
+Run this example from the repository root with the PW extension installed.
+The phonon wavevector is Γ even though the electronic mesh has eight points.
+One call solves the ground state and all six displacement responses.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, DfptPhonon, UpfPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0, 5.43 / 4]))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[0., 2.715, 2.715], [2.715, 0., 2.715], [2.715, 2.715, 0.]]
+))
+
+si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+pw = PW(potentials=[si], ecut_ry=10., k_mesh=2, xc="LSDA")
+pw.smearing = "none"
+pw.fft_grid = [20, 20, 20]
+pw.tol = 1e-10
+pw.max_iter = 200
+phonon = DfptPhonon()
+phonon.mix_beta = 0.7
+result = phonon.compute(pw, frame)
+if not (result.scf_converged and result.response_converged):
+    raise RuntimeError("Unconverged phonons")
+print(result.frequencies)
+print(result.force_constants[0, 3])  # Si 0 x, Si 1 x
+```
+
+Use pure LDA or GGA and norm-conserving potentials without a nonlinear
+core correction. Python
+keeps the wavevector at Γ. Set `response_tol` and `response_max_iter` for
+density convergence, and `cg_tol` and `cg_max_iter` for the inner linear solves.
+The input Frame stays unchanged.
+
+For a metallic filling, continue the example with restricted first-order
+Methfessel–Paxton (MP1) or set `pw.smearing = "gaussian"` for Gaussian broadening.
+The width below deliberately broadens Si occupations to exercise the signed
+tails. For a material calculation converge the electronic mesh, width and
+extra bands together until adding empty bands leaves the spectrum unchanged.
+
+```python
+pw.smearing = "methfessel_paxton"
+pw.mp_order = 1
+pw.degauss = 0.15  # Ry
+pw.extra_bands = 16
+phonon.response_tol = 1e-8
+phonon.cg_tol = 1e-10
+metal = phonon.compute(pw, frame)
+if not (metal.scf_converged and metal.response_converged):
+    raise RuntimeError("Unconverged metallic response")
+print(metal.frequencies[3:])  # optical triplet near 411 cm⁻¹
+```
+
+MP1 keeps negative occupations and shifts the chemical potential across
+the entire k mesh to conserve charge. Spin-polarized MP, higher orders and
+finite-q MP are excluded. Gaussian and MP1 require every
+inner CG solve to succeed for `response_converged` to be true.
+
+For fixed occupations, check the log for `CG not converged` warnings even
+when both flags are true. The flag covers the outer density iteration. If you see one, increase
+`phonon.cg_max_iter` and rerun at the same `cg_tol`. Use the frequencies
+and force constants only once both flags are true and the warnings are gone.
+
+Each result array is an independent NumPy copy. The sorted frequencies
+(cm⁻¹) use tabulated atomic masses and negative signs for imaginary modes.
+No acoustic sum rule is imposed. Both axes of the unweighted force constants
+(eV/Å²) use `3 * atom + axis` with zero-based x, y, z order.
+`force_constants_imag` is zero at Γ. Inspect `max_asymmetry` for the largest
+half-difference between transposed entries before symmetrization.
+
 ## Common setup
 
 ### Theory
@@ -123,10 +202,16 @@ must reproduce its restricted twin.
 **Metallic occupations.** With `smearing` set (Fermi–Dirac / Gaussian /
 Methfessel–Paxton, width `degauss` [Ry]) the ground state minimizes the
 Mermin free energy \(F = E_{\mathrm{KS}} - TS\) (same machinery as
-[pw-smearing-al](pw-smearing.md#pw-smearing-al)). With reduced energy
-\(x = (\varepsilon-\mu)/\sigma\), restricted band occupations
-\(f_b\in[0,2]\) double the spinless fill; spin-orbital occupations are
-\(f_{\sigma nk}\in[0,1]\) with a shared \(\mu\). The response density is
+[pw-smearing-al](pw-smearing.md#pw-smearing-al)). For restricted Γ MP1 and Gaussian
+response, the projector removes all computed bands. Within that space
+the density matrix responds with the divided difference
+\((f_j-f_i)/(\varepsilon_j-\varepsilon_i)\) multiplying the screened
+perturbation, including the chemical-potential shift. Coincident levels
+use the analytic derivative. The signed MP1 occupations may exceed two
+or fall below zero.
+
+For Fermi–Dirac, restricted band occupations \(f_b\in[0,2]\) double the
+spinless fill. The response density is
 occupation-weighted,
 
 \[
@@ -140,16 +225,16 @@ and the Sternheimer projector (at \(\mathbf{k}+\mathbf{q}\)) removes bands with
 Fermi-level shift \(\delta\mu\) restores \(\int\Delta n = 0\) (de Gironcoli,
 *Phys. Rev. B* **51**, 6773 (1995)); there is **no** \(\delta\mu\) at
 \(q\neq 0\). `extra_bands` pads empty states above the valence manifold (open
-metals); every smearing section uses `extra_bands = 0` because gapped Si keeps
+metals); the historical Fermi–Dirac Si examples use `extra_bands = 0` because gapped Si keeps
 near-integer occupations at these settings, so \(F \approx E_{\mathrm{KS}}\)
 and each smeared section tracks its fixed-occupation twin. Cold /
 Marzari–Vanderbilt smearing is not gated by any DFPT section (Fermi–Dirac is
 the e2e path).
 
 **Guards.** `compute` throws `std::invalid_argument` unless `method.xc` is pure
-LSDA or pure GGA (`hybrid_exchange_fraction == 0`) and the method has a scalar NC provider for every element. Restricted
-smearing is allowed at Γ, commensurate \(\mathbf{q}\) and direct finite-\(q\);
-collinear spin, with fixed occupations or smearing, is allowed at Γ,
+LSDA or pure GGA (`hybrid_exchange_fraction == 0`) and the method has a scalar NC provider for every element. MP1 requires restricted Γ. In C++, restricted
+Fermi–Dirac or Gaussian smearing is allowed at Γ, commensurate \(\mathbf{q}\) and direct finite-\(q\);
+collinear spin with fixed, Fermi–Dirac or Gaussian occupations is allowed at Γ,
 commensurate and incommensurate \(\mathbf{q}\).
 
 ### Observables
@@ -163,7 +248,7 @@ separate `PW` run stays eV on `kEnergy`).
 | \(C\), \(\mathrm{Re}\,C(q)\) | `force_constants`, shape \([3N,3N]\), index `3·I + α` | eV/Å² |
 | \(\mathrm{Im}\,C(q)\) | `force_constants_imag` (≈0 at Γ) | eV/Å² |
 | \(\max\lvert C-C^\dagger\rvert/2\) | `max_asymmetry` (before Hermitian projection) | eV/Å² |
-| — | `scf_converged`, `response_converged` (GS + all \(3N\) responses) | bool |
+| — | `scf_converged`, `response_converged` (ground state and outer density convergence for all \(3N\) perturbations) | bool |
 
 ### Common system and code
 

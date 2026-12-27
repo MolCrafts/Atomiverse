@@ -22,26 +22,8 @@ blocks_from_shells(const std::vector<native::Shell>& shells) {
     std::vector<native::ShellBlock> blocks;
     blocks.reserve(shells.size());
 
-    int shell_idx = 0, ao_idx = 0;
-    while (shell_idx < n_shells) {
-        const auto& sh = shells[static_cast<std::size_t>(shell_idx)];
-        const int n_cart = n_cart_of(sh.l);
-
-        native::ShellBlock blk;
-        blk.n_prim = sh.n_prim;
-        blk.alpha = sh.alpha;
-        blk.coeff = sh.coeff;
-        blk.center[0] = sh.center[0];
-        blk.center[1] = sh.center[1];
-        blk.center[2] = sh.center[2];
-        blk.l = sh.l;
-        blk.n_cart = n_cart;
-        blk.ao_start = ao_idx;
-        blocks.push_back(blk);
-
-        shell_idx += n_cart;
-        ao_idx += n_cart;
-    }
+    for (int i = 0; i < n_shells; i += blocks.back().n_cart)
+        blocks.push_back(internal::shell_block(shells[i], i));
     return blocks;
 }
 
@@ -83,9 +65,7 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints,
     sbl.pairs.reserve(static_cast<std::size_t>(n_blocks * (n_blocks + 1) / 2));
     int n_screened = 0;
 
-    // Temporary buffer for the self-ERI block. Max across all shell
-    // types is (ff|ff) = n_cart_of(kMaxL)^4 — 10^4 = 10000 doubles for
-    // f-shells.
+    // Reuse the self-ERI buffer, clearing only the current quartet.
     double blk_buf[kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital
                    * kMaxNCartOrbital];
 

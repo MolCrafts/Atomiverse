@@ -13,11 +13,15 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 
+namespace internal {
+struct EriPairOrder;
+}
 struct SCFWorkspace;
 /// @brief Cartesian position operators from normalized device shells.
 /// @param moments Three consecutive symmetric AO matrices [Bohr].
 /// @param ws Live shell and AO maps.
-/// @param offsets Primitive offsets with a final end sentinel [device].
+/// @param offsets Primitive offsets with an end sentinel [device], or nullptr
+/// for a uniform ws.n_prim primitives per shell.
 /// @param stream Execution stream.
 void launch_position_integrals(double* moments, const SCFWorkspace& ws,
                                const int* offsets, void* stream);
@@ -109,12 +113,14 @@ void launch_overlap_minao_sp(
 /// (hand E-tables, Boys F_m up to m=4 for (pp|pp)).
 ///
 /// @param ERI [n_ao^4, col-major]: ERI[μ + ν*n + λ*n² + σ*n³].
+/// @param order Pair buffers reserved during outer setup.
 /// @param stream CUDA stream.
-void launch_eri_sp(double* ERI, const double* shell_alpha,
-                   const double* shell_coeff, const double* shell_centers,
-                   const int* shell_L, const int* shell_ao_start,
-                   const int* ao_shell, const int* ao_cart, int n_shells,
-                   int n_ao, int n_prim, void* stream);
+void launch_eri_sp(internal::EriPairOrder& order, double* ERI,
+                   const double* shell_alpha, const double* shell_coeff,
+                   const double* shell_centers, const int* shell_L,
+                   const int* shell_ao_start, const int* ao_shell,
+                   const int* ao_cart, int n_shells, int n_ao, int n_prim,
+                   void* stream);
 
 /// @brief Device Boys function F_0(x) host-side validation wrapper.
 void launch_boys_f0_test(const double* d_x, double* d_out, int n, void* stream);

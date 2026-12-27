@@ -24,7 +24,9 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 
@@ -167,7 +169,7 @@ PairLJCut PairLJCut::set_energy_shift(bool on) && {
 }
 
 void PairLJCut::build(const BuildContext& ctx) {
-    filtered_source_ = nullptr;
+    split_source_ = nullptr;
     loop_.reset();
     // No "did you remember to set coefficients?" check is needed: the per-type
     // constructor refuses an empty list, so a PairLJCut cannot exist in that state.
@@ -186,6 +188,18 @@ void PairLJCut::build(const BuildContext& ctx) {
         }
         table_->build(max_type + 1, energy_shift_);
         n_types_ = table_->n_types();
+        // An explicit cross coefficient can activate a type with no diagonal.
+        // Only the LJ-only SIMD walk uses this mask. The r^-4 walk has its
+        // own cutoffs.
+        active_lj_types_.resize(n_types_);
+        auto first = table_->pairs().begin();
+        for (auto& active : active_lj_types_) {
+            active =
+                std::any_of(first, first + n_types_, [](const LJPairCoeff& c) {
+                    return c.cut_ljsq > 0;
+                });
+            first += n_types_;
+        }
     }
     types_source_ = nullptr;
     if (!table_) {
@@ -196,57 +210,13 @@ void PairLJCut::build(const BuildContext& ctx) {
     }
     // The tail's type counts belong to this build's Frame.
     tail_ready_ = false;
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
-    any_special_ = special_.active();
-    has_partial_special_ = (s12_ > 0.0 && s12_ < 1.0)
-                           || (s13_ > 0.0 && s13_ < 1.0)
-                           || (s14_ > 0.0 && s14_ < 1.0);
-    special_.clear();
-    if (!any_special_)
-        return;
-    const int n_owners = ctx.frame.nlocal();
-    special_.rebuild(ctx.frame, n_owners);
-}
-
-void PairLJCut::rebuild_filtered_list(const Frame& f,
-                                      const md::PairList& pairs) {
-    // Drop scale-0 specials; keep partial/full with per-pair scale.
-    // Rebuilds with every NL version advance so multi-rank Migrate stays safe.
-    const int n = pairs.inum;
-    special_.s12 = s12_;
-    special_.s13 = s13_;
-    special_.s14 = s14_;
-    special_.rebuild(f, f.nlocal());
-    filtered_inum_ = n;
-    filtered_numneigh_.assign(f.n_total(), 0);
-    filtered_firstneigh_.assign(f.n_total(), 0);
-    filtered_neighbors_.clear();
-    filtered_scale_.clear();
-    filtered_neighbors_.reserve(pairs.total_pairs);
-    filtered_scale_.reserve(pairs.total_pairs);
-    const int* numneigh = pairs.numneigh.data();
-    const int* firstneigh = pairs.firstneigh.data();
-    const int* neighbors = pairs.neighbors.data();
-    const TagInt* __restrict tag = f.span(kAtom_tag);
-
-    for (int ii = 0; ii < n; ++ii) {
-        const int i = pairs.ilist[ii];
-        const int off = firstneigh[i];
-        const int jn = numneigh[i];
-        filtered_firstneigh_[i] = static_cast<int>(filtered_neighbors_.size());
-        int kept = 0;
-        for (int jj = 0; jj < jn; ++jj) {
-            const int j = neighbors[off + jj];
-            const double sc = special_.scale_owner(i, tag[j]);
-            if (sc == 0.0)
-                continue;
-            filtered_neighbors_.push_back(j);
-            filtered_scale_.push_back(sc);
-            ++kept;
-        }
-        filtered_numneigh_[i] = kept;
+    special_.build(ctx.frame, s12_, s13_, s14_);
+    // A short row has at most W-1 partners. Reserve once, outside launch.
+    if (!table_ && !special_.has_fractional_weights()) {
+        const std::size_t capacity = ctx.frame.capacity();
+        short_pairs_.reserve(capacity * (xsimd::batch<double>::size - 1));
+        offsets_.reserve(capacity + 1);
+        full_rows_.reserve(capacity);
     }
 }
 
@@ -275,8 +245,15 @@ struct LJCutKernel {
                     : 0};
     }
 
-    md::PairTerm term(const Row& ri, int j, int entry, double r2) const {
-        const double sc = (scales != nullptr) ? scales[entry] : double(1);
+    md::PairTerm uniform_term(double r2, double sc) const {
+        const double r2inv = 1.0 / r2;
+        const double r6inv = r2inv * r2inv * r2inv * sig6;
+        const double fpair = sc * eps24 * r2inv * (2.0 * r6inv * r6inv - r6inv);
+        const double epair = sc * (eps4 * (r6inv * r6inv - r6inv) - vshift);
+        return {fpair, epair};
+    }
+
+    md::PairTerm term(const Row& ri, int j, double sc, double r2) const {
         double fpair, epair;
         if (tab) {
             // LAMMPS init_one record of (type_i, type_j): its own LJ cutoff
@@ -303,17 +280,14 @@ struct LJCutKernel {
             fpair *= sc;
             epair *= sc;
         } else {
-            const double r2inv = double(1) / r2;
-            const double r6inv = r2inv * r2inv * r2inv * sig6;
-            fpair = sc * eps24 * r2inv * (double(2) * r6inv * r6inv - r6inv);
-            epair = sc * (eps4 * (r6inv * r6inv - r6inv) - vshift);
+            return uniform_term(r2, sc);
         }
         return {fpair, epair};
     }
 
     md::PairTerm operator()(const Row& ri, const md::PairSite& p,
                             const md::PairChunk&) const {
-        return term(ri, p.j, p.entry, p.r2);
+        return term(ri, p.j, scales ? scales[p.entry] : 1.0, p.r2);
     }
 };
 
@@ -330,32 +304,150 @@ struct LJCutKernel {
 /// Excluded / out-of-cutoff lanes are masked to zero contributions
 /// via xsimd::select — branch-free.
 ///
-/// Bit-identicality: per-lane SIMD ops on NEON / AVX use plain
-/// (non-FMA) multiplies and adds (xsimd 11.2.0 routes operator*/+
-/// to vmulq/vaddq, not vfmaq), and division uses vdivq_f64 (full
-/// IEEE divide). The horizontal accumulation into per-atom force
-/// (`fi_x`), per-thread force buffers (`fxt_ptr[j]`), energy and
-/// virial is performed by extracting lanes one at a time and
-/// adding them in the *same* linear order as the original scalar
-/// loop. This preserves the exact summation tree, so per-pair
-/// contributions are bit-identical iff the per-lane intermediates
-/// (`r2`, `fpair`, `fxp`, etc.) are bit-identical to scalar.
-///
-/// The one residual ULP risk is `-ffp-contract=on` (clang default):
-/// the *scalar* baseline may emit a fused multiply-add for
-/// `dx*dx + dy*dy + dz*dz` written in a single statement, while
-/// xsimd's batch operator+ stays unfused. We measure and report
-/// the actual delta; if it exceeds 1e-12 the spec acceptance gate
-/// (ac-012) will need a tolerance refinement (caller's call).
+/// Force sums are reduced per atom. Energy and virial are reduced per
+/// chunk, with scalar tails accumulated separately. The changed summation
+/// order is checked against LAMMPS at 1e-8 relative tolerance.
+/// The lattice-sum virial test in test_pair_lj_cut.cpp checks the
+/// stress specialization.
 struct LJCutSimdKernel : LJCutKernel {
     const StorageReal* px = nullptr;
     const StorageReal* py = nullptr;
     const StorageReal* pz = nullptr;
+    const std::uint8_t* active_lj_types = nullptr;
     bool gather = false; ///< per-pair coefficients / weights: gathered loop
+
+    const std::array<int, 2>* short_pairs = nullptr;
+    const std::pair<std::size_t, int>* offsets = nullptr;
+    const int* full_rows = nullptr;
+
+    md::PairTerm masked_term(double r2) const {
+        auto t = uniform_term(r2, 1.0);
+        const auto mask = -std::uint64_t(r2 < rc_sq);
+        t.fpair =
+            std::bit_cast<double>(std::bit_cast<std::uint64_t>(t.fpair) & mask);
+        t.energy = std::bit_cast<double>(std::bit_cast<std::uint64_t>(t.energy)
+                                         & mask);
+        return t;
+    }
+
+    using Batch = xsimd::batch<double>;
+    std::pair<Batch, Batch> masked_term(Batch r2) const {
+        const auto mask = r2 < Batch(rc_sq);
+        // The reciprocal can run alongside the cutoff comparison. Masking
+        // it zeros both radial powers, leaving only the energy shift to mask.
+        const Batch inv = xsimd::select(mask, Batch(1.) / r2, Batch(0.));
+        const Batch r6 = inv * inv * inv * Batch(sig6);
+        const Batch force = Batch(eps24) * inv * (Batch(2.) * r6 * r6 - r6);
+        const Batch energy = Batch(eps4) * (r6 * r6 - r6) - Batch(vshift);
+        return {force, xsimd::select(mask, energy, Batch(0.))};
+    }
 
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
               md::ForceRows rows, md::PairAcc& acc, bool do_forces,
               bool do_virial) const {
+        if (do_forces) {
+            if (do_virial)
+                walk_chunk<true, true>(L, ii_begin, ii_end, rows, acc);
+            else
+                walk_chunk<false, true>(L, ii_begin, ii_end, rows, acc);
+        } else if (do_virial) {
+            walk_chunk<true, false>(L, ii_begin, ii_end, rows, acc);
+        } else {
+            walk_chunk<false, false>(L, ii_begin, ii_end, rows, acc);
+        }
+    }
+
+    template <bool Virial, bool Forces>
+    void walk_chunk(const md::PairRows& L, int ii_begin, int ii_end,
+                    md::ForceRows rows, md::PairAcc& acc) const {
+        if (gather) {
+            walk_rows<Virial, Forces, true>(L, ii_begin, ii_end, rows, acc);
+            return;
+        }
+        if (!offsets) {
+            walk_rows<Virial, Forces, false>(L, ii_begin, ii_end, rows, acc);
+            return;
+        }
+        // Keep PairLoop's chunk ownership. Within each chunk, run full
+        // rows together and stream the shorter rows as a single pair list.
+        const auto [begin, first] = offsets[ii_begin];
+        const auto [end, last] = offsets[ii_end];
+        if (first != last) {
+            auto full = L;
+            full.ilist = full_rows;
+            walk_rows<Virial, Forces, false>(full, first, last, rows, acc);
+        }
+        double* __restrict fx_rows = rows.fx;
+        double* __restrict fy_rows = rows.fy;
+        double* __restrict fz_rows = rows.fz;
+        // Batch across short rows. A centre can occur more than once in
+        // a batch, so keep the Newton updates in pair order.
+        constexpr auto W = Batch::size;
+        Batch sum(0.);
+        auto k = begin;
+        for (; end - k >= W; k += W) {
+            alignas(64) double dx[W], dy[W], dz[W], scale[W];
+            for (std::size_t lane = 0; lane < W; ++lane) {
+                const auto [i, j] = short_pairs[k + lane];
+                dx[lane] = double(px[i]) - px[j];
+                dy[lane] = double(py[i]) - py[j];
+                dz[lane] = double(pz[i]) - pz[j];
+            }
+            const Batch x = Batch::load_aligned(dx),
+                        y = Batch::load_aligned(dy),
+                        z = Batch::load_aligned(dz);
+            const auto [force, energy] = masked_term(x * x + y * y + z * z);
+            sum += energy;
+            if constexpr (!Forces && !Virial)
+                continue;
+            force.store_aligned(scale);
+            for (std::size_t lane = 0; lane < W; ++lane) {
+                const auto [i, j] = short_pairs[k + lane];
+                const double fx = scale[lane] * dx[lane],
+                             fy = scale[lane] * dy[lane],
+                             fz = scale[lane] * dz[lane];
+                if constexpr (Forces) {
+                    fx_rows[i] += fx;
+                    fx_rows[j] -= fx;
+                    fy_rows[i] += fy;
+                    fy_rows[j] -= fy;
+                    fz_rows[i] += fz;
+                    fz_rows[j] -= fz;
+                }
+                if constexpr (Virial)
+                    acc.virial.add_pair(dx[lane], dy[lane], dz[lane], fx, fy,
+                                        fz);
+            }
+        }
+        double energy = acc.energy + xsimd::reduce_add(sum);
+        for (; k < end; ++k) {
+            const auto [i, j] = short_pairs[k];
+            const double dx = double(px[i]) - px[j];
+            const double dy = double(py[i]) - py[j];
+            const double dz = double(pz[i]) - pz[j];
+            const auto t = masked_term(dx * dx + dy * dy + dz * dz);
+            const double fx = t.fpair * dx, fy = t.fpair * dy,
+                         fz = t.fpair * dz;
+            if constexpr (Forces) {
+                fx_rows[i] += fx;
+                fx_rows[j] -= fx;
+                fy_rows[i] += fy;
+                fy_rows[j] -= fy;
+                fz_rows[i] += fz;
+                fz_rows[j] -= fz;
+            }
+            if constexpr (Virial)
+                acc.virial.add_pair(dx, dy, dz, fx, fy, fz);
+            energy += t.energy;
+        }
+        acc.energy = energy;
+    }
+
+    // Dispatch once per chunk. A runtime guard inside the SIMD reduction
+    // lost virial terms with GCC 14.3 at -O3 -march=native.
+    template <bool Virial, bool Forces, bool Gather>
+    void walk_rows(const md::PairRows& L, int ii_begin, int ii_end,
+                   md::ForceRows rows, md::PairAcc& acc) const {
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -383,9 +475,17 @@ struct LJCutSimdKernel : LJCutKernel {
         alignas(64) double lj4_buf[16], offset_buf[16], cutsq_buf[16];
         alignas(64) std::int32_t mask_buf[16];
 
+        batch_t acc_vxx(0.0), acc_vyy(0.0), acc_vzz(0.0);
+        batch_t acc_vxy(0.0), acc_vxz(0.0), acc_vyz(0.0);
+        batch_t acc_e(0.0);
+
         for (int ii = ii_begin; ii < ii_end; ++ii) {
             const int i = L.ilist[ii];
-            const Row ri = row(i);
+            if constexpr (Gather) {
+                if (multi && !active_lj_types[type[i]])
+                    continue;
+            }
+            const Row ri = Gather ? row(i) : Row{};
             const int jnum = L.numneigh[i];
             const int entry0 = L.firstneigh[i];
             const int* __restrict nb = L.neighbors + entry0;
@@ -394,25 +494,12 @@ struct LJCutSimdKernel : LJCutKernel {
             const double yi = y[i];
             const double zi = z[i];
             const batch_t v_xi(xi), v_yi(yi), v_zi(zi);
-            double fi_x = 0, fi_y = 0, fi_z = 0;
-            // Batch accumulators for the i-force, virial and energy. Masked
-            // (out-of-cutoff) lanes contribute 0 (v_fpair is select-masked),
-            // so we accumulate whole batches and horizontal-reduce once per
-            // atom i -- far less scalar work at W=8 (AVX-512) than the old
-            // lane-by-lane add. Only the Newton-3rd-law scatter to f[j]
-            // (random index) stays scalar. (FP summation order differs from
-            // the legacy lane-serial form: results match to tolerance, not
-            // bit-for-bit.)
             batch_t acc_fix(0.0), acc_fiy(0.0), acc_fiz(0.0);
-            batch_t acc_vxx(0.0), acc_vyy(0.0), acc_vzz(0.0);
-            batch_t acc_vxy(0.0), acc_vxz(0.0), acc_vyz(0.0);
-            batch_t acc_e(0.0);
 
             int jj = 0;
             // ── SIMD ket loop: W neighbors per iteration ────────────
-            // Skipped wholesale under a per-type table: the coefficients vary per pair,
-            // so nothing hoists and the scalar tail below handles every neighbour.
-            for (; !gather && jj + static_cast<int>(W) <= jnum;
+            // Per-type coefficients and partial weights use the gathered loop below.
+            for (; !Gather && jj + static_cast<int>(W) <= jnum;
                  jj += static_cast<int>(W)) {
                 // Manual gather: pack the next W neighbor coords into the
                 // aligned stack buffers. j-indices are non-contiguous (NL
@@ -433,30 +520,8 @@ struct LJCutSimdKernel : LJCutKernel {
                 batch_t v_dx = v_xi - v_xj;
                 batch_t v_dy = v_yi - v_yj;
                 batch_t v_dz = v_zi - v_zj;
-                // r2 with parenthesized addition tree to keep order
-                // matching scalar `(dx*dx + dy*dy) + dz*dz`.
-                batch_t v_dxsq = v_dx * v_dx;
-                batch_t v_dysq = v_dy * v_dy;
-                batch_t v_dzsq = v_dz * v_dz;
-                batch_t v_r2 = (v_dxsq + v_dysq) + v_dzsq;
-
-                // Cutoff mask. Lanes outside the cutoff get fpair=0 so
-                // they contribute nothing to forces / energy / virial; the
-                // scalar code reaches those lanes via its `continue`.
-                auto mask = v_r2 < v_rc_sq;
-                // Guard against r2 == 0 (would-be NaN from 1/r2). All
-                // lanes inside the cutoff are guaranteed > 0 (no atom
-                // self-pair in the half list); padding lanes outside
-                // cutoff are masked anyway. We replace masked-out r2 with
-                // 1.0 to keep the divide finite.
-                batch_t v_r2_safe = xsimd::select(mask, v_r2, v_one);
-
-                batch_t v_r2inv = v_one / v_r2_safe;
-                batch_t v_r6inv = ((v_r2inv * v_r2inv) * v_r2inv) * v_sig6;
-                batch_t v_fpair =
-                    v_eps24 * v_r2inv * (v_two * v_r6inv * v_r6inv - v_r6inv);
-                v_fpair = xsimd::select(mask, v_fpair, v_zero);
-
+                const auto [v_fpair, v_epair] =
+                    masked_term(v_dx * v_dx + v_dy * v_dy + v_dz * v_dz);
                 batch_t v_fxp = v_fpair * v_dx;
                 batch_t v_fyp = v_fpair * v_dy;
                 batch_t v_fzp = v_fpair * v_dz;
@@ -467,44 +532,15 @@ struct LJCutSimdKernel : LJCutKernel {
                 acc_fix = acc_fix + v_fxp;
                 acc_fiy = acc_fiy + v_fyp;
                 acc_fiz = acc_fiz + v_fzp;
-                // UNCONDITIONAL — do NOT put `if (do_virial)` back here.
-                //
-                // These six batch reduction chains used to sit inside that
-                // loop-invariant branch. Under the project's own Release
-                // flags (GCC 14.3, `-O3 -march=native`, AVX-512 ⇒ W = 8) the
-                // optimizer then dropped most of the accumulation: on a 64-ion
-                // jittered lattice the ket loop contributed −0.294 eV to the
-                // virial trace where the same registers, summed lane-serially,
-                // give −4.168 eV. Energy and forces stayed exact to 1e-17, so
-                // nothing looked wrong — the total pair virial was simply 60 %
-                // short, and every pressure, stress and barostat number taken
-                // from the default single-type LJ path with it. `-O2`,
-                // `-Os`, `-O3` without `-march=native`, and
-                // `-O3 -march=native -fno-tree-vectorize` all produced the
-                // correct value; only the shipped combination did not.
-                //
-                // The branch was a micro-optimisation (skip 6 batch FMAs in a
-                // plain NVE run). Correct stress outranks it, and a
-                // branch-free accumulation is the form the auto-vectorizer
-                // cannot reassociate away. `do_virial` still gates the
-                // horizontal reduce, the scalar tail and the flush below — all
-                // of which are outside this innermost loop.
-                //
-                // Pinned by tests/cpu/potentials/test_potentials_pair_virial.cpp
-                // (`PairLJCut.SimdKetLoopVirialMatchesLatticeSum`), which
-                // compares against an independent brute-force image sum and so
-                // catches the miscompilation whatever produces it.
-                acc_vxx = acc_vxx + v_dx * v_fxp;
-                acc_vyy = acc_vyy + v_dy * v_fyp;
-                acc_vzz = acc_vzz + v_dz * v_fzp;
-                acc_vxy = acc_vxy + v_dx * v_fyp;
-                acc_vxz = acc_vxz + v_dx * v_fzp;
-                acc_vyz = acc_vyz + v_dy * v_fzp;
-                acc_e = acc_e
-                        + xsimd::select(mask,
-                                        v_eps4 * (v_r6inv * v_r6inv - v_r6inv)
-                                            - v_vshift,
-                                        v_zero);
+                if constexpr (Virial) {
+                    acc_vxx = acc_vxx + v_dx * v_fxp;
+                    acc_vyy = acc_vyy + v_dy * v_fyp;
+                    acc_vzz = acc_vzz + v_dz * v_fzp;
+                    acc_vxy = acc_vxy + v_dx * v_fyp;
+                    acc_vxz = acc_vxz + v_dx * v_fzp;
+                    acc_vyz = acc_vyz + v_dy * v_fzp;
+                }
+                acc_e += v_epair;
 
                 // Newton 3rd-law scatter to j (random index) stays scalar;
                 // masked lanes have fxp=0 so the subtract is a harmless no-op.
@@ -513,7 +549,7 @@ struct LJCutSimdKernel : LJCutKernel {
                 v_fzp.store_aligned(fzp_buf);
                 for (std::size_t lane = 0; lane < W; ++lane) {
                     const int j = nb[jj + static_cast<int>(lane)];
-                    if (do_forces) {
+                    if constexpr (Forces) {
                         fx[j] -= fxp_buf[lane];
                         fy[j] -= fyp_buf[lane];
                         fz[j] -= fzp_buf[lane];
@@ -531,7 +567,7 @@ struct LJCutSimdKernel : LJCutKernel {
             // its weight read from the filtered list (contiguous). Lanes
             // outside their pair's cutoff are masked to 0.
             const std::size_t g_row = ri.ti_base;
-            for (; gather && jj + static_cast<int>(W) <= jnum;
+            for (; Gather && jj + static_cast<int>(W) <= jnum;
                  jj += static_cast<int>(W)) {
                 for (std::size_t lane = 0; lane < W; ++lane) {
                     const int j = nb[jj + static_cast<int>(lane)];
@@ -591,18 +627,19 @@ struct LJCutSimdKernel : LJCutKernel {
                 acc_fix = acc_fix + v_fxp;
                 acc_fiy = acc_fiy + v_fyp;
                 acc_fiz = acc_fiz + v_fzp;
-                // Unconditional, as in the hoisted loop above (see there).
-                acc_vxx = acc_vxx + v_dx * v_fxp;
-                acc_vyy = acc_vyy + v_dy * v_fyp;
-                acc_vzz = acc_vzz + v_dz * v_fzp;
-                acc_vxy = acc_vxy + v_dx * v_fyp;
-                acc_vxz = acc_vxz + v_dx * v_fzp;
-                acc_vyz = acc_vyz + v_dy * v_fzp;
+                if constexpr (Virial) {
+                    acc_vxx = acc_vxx + v_dx * v_fxp;
+                    acc_vyy = acc_vyy + v_dy * v_fyp;
+                    acc_vzz = acc_vzz + v_dz * v_fzp;
+                    acc_vxy = acc_vxy + v_dx * v_fyp;
+                    acc_vxz = acc_vxz + v_dx * v_fzp;
+                    acc_vyz = acc_vyz + v_dy * v_fzp;
+                }
                 acc_e = acc_e + xsimd::select(mask, v_epair, v_zero);
                 v_fxp.store_aligned(fxp_buf);
                 v_fyp.store_aligned(fyp_buf);
                 v_fzp.store_aligned(fzp_buf);
-                if (do_forces) {
+                if constexpr (Forces) {
                     for (std::size_t lane = 0; lane < W; ++lane) {
                         const int j = nb[jj + static_cast<int>(lane)];
                         fx[j] -= fxp_buf[lane];
@@ -612,21 +649,13 @@ struct LJCutSimdKernel : LJCutKernel {
                 }
             }
 
-            // Horizontal-reduce the batch accumulators into the per-atom /
-            // per-thread scalars before the scalar tail adds to them.
-            fi_x += xsimd::reduce_add(acc_fix);
-            fi_y += xsimd::reduce_add(acc_fiy);
-            fi_z += xsimd::reduce_add(acc_fiz);
-            double a_xx = 0, a_yy = 0, a_zz = 0, a_xy = 0, a_xz = 0, a_yz = 0;
-            if (do_virial) {
-                a_xx = xsimd::reduce_add(acc_vxx);
-                a_yy = xsimd::reduce_add(acc_vyy);
-                a_zz = xsimd::reduce_add(acc_vzz);
-                a_xy = xsimd::reduce_add(acc_vxy);
-                a_xz = xsimd::reduce_add(acc_vxz);
-                a_yz = xsimd::reduce_add(acc_vyz);
+            double fi_x = 0, fi_y = 0, fi_z = 0;
+            // Rows shorter than one batch have only the scalar tail.
+            if (jj != 0) {
+                fi_x = xsimd::reduce_add(acc_fix);
+                fi_y = xsimd::reduce_add(acc_fiy);
+                fi_z = xsimd::reduce_add(acc_fiz);
             }
-            double e_i = xsimd::reduce_add(acc_e);
 
             // ── Scalar tail (last jnum % W neighbors) ──────────────
             for (; jj < jnum; ++jj) {
@@ -635,42 +664,46 @@ struct LJCutSimdKernel : LJCutKernel {
                 const double dy = yi - y[j];
                 const double dz = zi - z[j];
                 const double r2 = dx * dx + dy * dy + dz * dz;
-                if (r2 >= rc_sq)
-                    continue;
-                const md::PairTerm t = term(ri, j, entry0 + jj, r2);
+                md::PairTerm t;
+                if constexpr (Gather) {
+                    if (r2 >= rc_sq)
+                        continue;
+                    t = term(ri, j, scales ? scales[entry0 + jj] : 1.0, r2);
+                } else {
+                    // Short rows can spend the entire walk in the tail.
+                    // Mask the uniform term as in the vector loop to avoid
+                    // a hard-to-predict cutoff branch for every neighbor.
+                    t = masked_term(r2);
+                }
                 const double fxp = t.fpair * dx;
                 const double fyp = t.fpair * dy;
                 const double fzp = t.fpair * dz;
                 fi_x += fxp;
                 fi_y += fyp;
                 fi_z += fzp;
-                if (do_forces) {
+                if constexpr (Forces) {
                     fx[j] -= fxp;
                     fy[j] -= fyp;
                     fz[j] -= fzp;
                 }
-                if (do_virial) {
-                    a_xx += dx * fxp;
-                    a_yy += dy * fyp;
-                    a_zz += dz * fzp;
-                    a_xy += dx * fyp;
-                    a_xz += dx * fzp;
-                    a_yz += dy * fzp;
-                }
-                e_i += t.energy;
+                if constexpr (Virial)
+                    acc.virial.add_pair(dx, dy, dz, fxp, fyp, fzp);
+                acc.energy += t.energy;
             }
-            if (do_forces) {
+            if constexpr (Forces) {
                 fx[i] += fi_x;
                 fy[i] += fi_y;
                 fz[i] += fi_z;
             }
-            acc.energy += e_i;
-            acc.virial.v[0] += a_xx;
-            acc.virial.v[1] += a_yy;
-            acc.virial.v[2] += a_zz;
-            acc.virial.v[3] += a_xy;
-            acc.virial.v[4] += a_xz;
-            acc.virial.v[5] += a_yz;
+        }
+        acc.energy += xsimd::reduce_add(acc_e);
+        if constexpr (Virial) {
+            acc.virial.v[0] += xsimd::reduce_add(acc_vxx);
+            acc.virial.v[1] += xsimd::reduce_add(acc_vyy);
+            acc.virial.v[2] += xsimd::reduce_add(acc_vzz);
+            acc.virial.v[3] += xsimd::reduce_add(acc_vxy);
+            acc.virial.v[4] += xsimd::reduce_add(acc_vxz);
+            acc.virial.v[5] += xsimd::reduce_add(acc_vyz);
         }
     }
 };
@@ -686,10 +719,6 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     }
     const auto& pairs = *ctx.runtime.md.pair_list;
     const int n_force = cpu::force_count(ctx);
-    // Exclusion-filtered CSR (built once per NL rebuild). See
-    // `rebuild_filtered_list` for the invariant. When no exclusions are
-    // configured we iterate the upstream CSR directly — no copy, no
-    // allocation, no per-pair branch.
     // Rows (and with them types) change only at a neighbor rebuild. A type
     // outside the table, e.g. one an MC insertion introduced after build(),
     // would index past it; refuse it at the rebuild that brings it in.
@@ -707,31 +736,13 @@ void PairLJCut::compute(const LaunchContext& ctx) {
         types_version_ = pairs.version;
     }
 
-    const bool use_filtered = any_special_;
-    if (use_filtered
-        && (filtered_source_ != &pairs || pairs.version != filtered_version_)) {
-        rebuild_filtered_list(f, pairs);
-        filtered_version_ = pairs.version;
-        filtered_source_ = &pairs;
-    }
-
     // LAMMPS-style vflag gating: skip the 6-component pair virial when no
     // stress consumer is active (plain NVE); forces/energy are unaffected.
     const bool do_virial = compute_stress_ && ctx.stress_requested;
     LaunchContext walk = ctx;
     walk.stress_requested = do_virial;
 
-    // The exclusion-filtered CSR (scale-0 pairs dropped, weights per slot),
-    // or the upstream CSR directly — no copy, no per-pair branch.
-    const md::PairRows rows = use_filtered
-                                  ? md::PairRows{filtered_inum_,
-                                                 pairs.ilist.data(),
-                                                 filtered_numneigh_.data(),
-                                                 filtered_firstneigh_.data(),
-                                                 filtered_neighbors_.data(),
-                                                 &filtered_neighbors_,
-                                                 pairs.version}
-                                  : md::PairRows::of(pairs);
+    const auto [rows, scales, direct] = special_.rows(f, pairs);
 
     // Only the per-type table indexes by the force-field type.
     const int* __restrict k_type =
@@ -739,7 +750,7 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     LJCutKernel base;
     base.type = k_type;
     base.tab = table_ ? table_->pairs().data() : nullptr;
-    base.scales = use_filtered ? filtered_scale_.data() : nullptr;
+    base.scales = scales;
     base.ntypes = n_types_;
     base.rc_sq = cutoff_sq_;
     base.sig6 = sigma6_;
@@ -748,18 +759,55 @@ void PairLJCut::compute(const LaunchContext& ctx) {
     base.vshift = v_shift_;
 
     md::PairTotals sums;
-    if (table_ && table_->has_r4()) {
+    if (direct) {
+        sums = loop_.run(
+            walk, rows,
+            internal::SpecialPairRows::Direct{base, special_.topology(f)});
+    } else if (table_ && table_->has_r4()) {
         // The r^-4 term has its own cutoff and formula per pair: the
         // generic survivor walk with the scalar kernel.
         sums = loop_.run(walk, rows, base);
     } else {
         LJCutSimdKernel simd{base};
+        simd.active_lj_types = active_lj_types_.data();
         simd.px = f.span(kAtom_x);
         simd.py = f.span(kAtom_y);
         simd.pz = f.span(kAtom_z);
         // Per-type coefficients, or partial special weights, vary per pair:
         // the gathered loop packs each lane's record next to its coordinates.
-        simd.gather = table_.has_value() || has_partial_special_;
+        simd.gather = table_.has_value() || base.scales != nullptr;
+        // If the frame grew since build, keep walking the original CSR
+        // until the next build rather than allocating during a force pass.
+        constexpr auto width = xsimd::batch<double>::size;
+        const auto nrows = static_cast<std::size_t>(rows.inum);
+        if (!simd.gather && !special_.has_fractional_weights()
+            && nrows <= full_rows_.capacity() && nrows < offsets_.capacity()
+            && nrows * (width - 1) <= short_pairs_.capacity()) {
+            if (split_source_ != &pairs || split_version_ != pairs.version) {
+                short_pairs_.clear();
+                full_rows_.clear();
+                offsets_.clear();
+                offsets_.emplace_back(0, 0);
+                for (std::size_t ii = 0; ii < nrows; ++ii) {
+                    const int i = rows.ilist[ii];
+                    const int count = rows.numneigh[i];
+                    if (count >= static_cast<int>(width)) {
+                        full_rows_.push_back(i);
+                    } else {
+                        for (int j = 0; j < count; ++j)
+                            short_pairs_.push_back(
+                                {i, rows.neighbors[rows.firstneigh[i] + j]});
+                    }
+                    offsets_.emplace_back(short_pairs_.size(),
+                                          static_cast<int>(full_rows_.size()));
+                }
+                split_source_ = &pairs;
+                split_version_ = pairs.version;
+            }
+            simd.short_pairs = short_pairs_.data();
+            simd.offsets = offsets_.data();
+            simd.full_rows = full_rows_.data();
+        }
         sums = loop_.run(walk, rows, simd);
     }
     const double energy_total = sums.energy;
@@ -822,32 +870,21 @@ void PairLJCut::compute(const LaunchContext& ctx) {
 
 void PairLJCut::destroy(const DestroyContext& ctx) {
     (void)ctx;
-    special_.clear();
-    filtered_neighbors_.clear();
-    filtered_scale_.clear();
-    filtered_numneigh_.clear();
-    filtered_firstneigh_.clear();
-    filtered_inum_ = 0;
-    filtered_version_ = 0;
-    filtered_source_ = nullptr;
+    special_ = {};
+    active_lj_types_.clear();
+    short_pairs_.clear();
+    offsets_.clear();
+    full_rows_.clear();
+    split_source_ = nullptr;
     loop_.reset();
     types_source_ = nullptr;
-    any_special_ = false;
-    has_partial_special_ = false;
 }
 
 std::size_t PairLJCut::memory_bytes() const {
-    // `size()` (live elements) ≈ resident pages — see PairList::bytes.
-    std::size_t n = 0;
-    n += (filtered_neighbors_.size() + filtered_numneigh_.size()
-          + filtered_firstneigh_.size())
-         * sizeof(int);
-    n += filtered_scale_.size() * sizeof(double);
-    for (const auto& list : special_.by_owner)
-        n += list.capacity() * sizeof(std::pair<std::int64_t, double>);
-    n += special_.tag_to_owner.size()
-         * (sizeof(std::int64_t) + sizeof(int) + 16);
-    return n;
+    return special_.memory_bytes() + active_lj_types_.size()
+           + short_pairs_.size() * sizeof(short_pairs_[0])
+           + offsets_.size() * sizeof(offsets_[0])
+           + full_rows_.size() * sizeof(int);
 }
 
 } // namespace cpu

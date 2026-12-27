@@ -7,23 +7,26 @@
 
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/scf/internal/cart2sph.h"
+#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/dense_eri.h"
+#include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/polar_response.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
 #include "cublas_dispatch.cuh"
 #include <type_traits>
 
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
 #include <cstdio>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -40,15 +43,6 @@ using cuda::work_t;
 
 namespace scf {
 namespace internal {
-
-// Dense ERI kernels use signed-int linear indices. Check before computing
-// n*n or allocating; widening only the allocation would leave kernel overflow.
-static void require_dense_eri_index_range(int n) {
-    if (n <= 0 || n > std::numeric_limits<int>::max() / n / n / n)
-        throw std::invalid_argument(
-            "CUDA RHF: dense ERI requires nAO^4 within signed-int index range; "
-            "reduce the basis or system size");
-}
 
 // Level-shift diagonal kernel lives in diis_mixer.cu (CDIIS owns shift).
 
@@ -175,36 +169,103 @@ nuclear_repulsion_pairs_kernel(double* __restrict__ v_nuc_out,
         atomicAdd(v_nuc_out, block_sum);
 }
 
+struct FockSum {
+    double high, low;
+    __device__ FockSum operator+(FockSum other) const {
+        double sum = high + other.high, v = sum - high;
+        return {sum,
+                ((high - (sum - v)) + (other.high - v)) + (low + other.low)};
+    }
+};
+
 // ── Kernel: build G(P) from ERI ──────────────────────────────────────
 // G_ij = sum_kl P_kl * [(ij|kl) - 0.5*(ik|jl)]
 // P already includes factor 2 from RHF closed-shell occupancy.
 // Coalesced P[k+l*n] along k for fixed l. Do NOT early-out on a sticky
 // converged flag: callers zero G then add Hcore+G; skipping the write
 // yields F=Hcore and corrupts the public energy if the host loop still runs.
-__global__ void build_G_kernel(prec_t* __restrict__ G,
-                               const prec_t* __restrict__ P,
-                               const prec_t* __restrict__ ERI, int n) {
-    int idx = blockIdx.x * blockDim.x + threadIdx.x;
-    int total = n * n;
-    const int n2 = n * n;
-    const int n3 = n2 * n;
-    for (int ij = idx; ij < total; ij += blockDim.x * gridDim.x) {
-        int j = ij / n; // column-major: ij = i + j*n
-        int i = ij % n;
-        work_t val = work_t(0);
-        for (int l = 0; l < n; ++l) {
-            // ERI[i,j,k,l] col-major: i + j*n + k*n² + l*n³
-            const int base_ij_l = i + j * n + l * n3;
-            for (int k = 0; k < n; ++k) {
-                const int ij_kl = base_ij_l + k * n2;
-                const int ik_jl = i + k * n + j * n2 + l * n3;
-                val += static_cast<work_t>(P[k + l * n])
-                       * (static_cast<work_t>(ERI[ij_kl])
-                          - work_t(0.5) * static_cast<work_t>(ERI[ik_jl]));
+// Split the ragged contraction across l, keeping i contiguous across
+// lanes for both ERI reads. Each tile owns two density columns.
+constexpr int fock_columns = 2;
+template <bool tiled = false>
+__global__ void
+build_G_kernel(prec_t* __restrict__ G, const prec_t* __restrict__ P,
+               const prec_t* __restrict__ ERI, int n, double* low = nullptr) {
+    const int ij = blockIdx.x * blockDim.x + threadIdx.x;
+    const int nn = n * n;
+    if (ij >= nn)
+        return;
+    int i = ij % n, j = ij / n;
+    int first = blockIdx.y * fock_columns;
+    int end = tiled ? min(n, first + fock_columns) : n;
+    work_t val = 0, correction = 0;
+    for (int l = first; l < end; ++l) {
+        for (int k = 0; k < n; ++k) {
+            int kl = k + l * n;
+            const work_t term =
+                ERI[ij + kl * nn] - 0.5 * ERI[i + k * n + (j + l * n) * nn];
+            if constexpr (tiled) {
+                const double product = P[kl] * term;
+                const FockSum next =
+                    FockSum{val, correction}
+                    + FockSum{product, fma(P[kl], term, -product)};
+                val = next.high;
+                correction = next.low;
+            } else {
+                val += P[kl] * term;
             }
         }
-        G[ij] = val;
     }
+    const int index = ij + blockIdx.y * nn;
+    G[index] = val;
+    if constexpr (tiled)
+        low[index] = correction;
+}
+
+// TwoSum carries both the reduction tail and the core addition into X^T F X.
+__global__ void reduce_fock(const double* values, const double* tails,
+                            const double* core, double* f, double* low,
+                            int tiles) {
+    using Reduce = cub::BlockReduce<FockSum, 128>;
+    __shared__ Reduce::TempStorage temp;
+    int ij = blockIdx.x;
+    FockSum part{};
+    if (threadIdx.x < tiles) {
+        int k = ij + threadIdx.x * gridDim.x;
+        part = {values[k], tails[k]};
+    }
+    FockSum total = Reduce(temp).Sum(part);
+    if (threadIdx.x == 0) {
+        total = total + FockSum{core[ij], 0};
+        f[ij] = total.high;
+        low[ij] = total.low;
+    }
+}
+
+// Carry the product and summation tails through both sides of X^T F X.
+// Diffuse Cartesian combinations can amplify a rounded AO entry twice.
+template <bool Left>
+__global__ void transform_fock(const double* x, const double* f,
+                               const double* low, double* out, double* tail,
+                               int n) {
+    const int ij = blockIdx.x * blockDim.x + threadIdx.x;
+    if (ij >= n * n)
+        return;
+    const int i = ij % n, j = ij / n;
+    double sum = 0, error = 0;
+    for (int k = 0; k < n; ++k) {
+        const double a = x[Left ? k + i * n : k + j * n];
+        const int b = Left ? k + j * n : i + k * n;
+        const double product = a * f[b];
+        const double next = sum + product;
+        const double v = next - sum;
+        error += ((sum - (next - v)) + (product - v)) + fma(a, f[b], -product)
+                 + a * low[b];
+        sum = next;
+    }
+    out[ij] = sum + error;
+    if constexpr (!Left)
+        tail[ij] = (sum - out[ij]) + error;
 }
 
 void RHFFock::build(const SolverContext& ctx, SCFWorkspace& ws) {
@@ -418,7 +479,7 @@ RHFFockDevice::RHFFockDevice(int n_shells, int n_ao, const double* alpha,
         if (L < 0 || L > cpu::scf::internal::kCudaCartesianLgt1Max) {
             throw std::invalid_argument(
                 std::string("cuda::scf::RHF: missing kernel ")
-                + cpu::scf::internal::kMissingKernelEriG
+                + cpu::scf::internal::kMissingKernelEriH
                 + " for angular momentum l=" + std::to_string(L));
         }
     }
@@ -468,125 +529,12 @@ RHFFockDevice::RHFFockDevice(int n_shells_per_atom, int n_prim,
     coeff_mol_.assign(coeff_atom, coeff_atom + nflat);
 }
 
-// Cartesian → spherical sandwich. Same algebra as
-// IntegralWorkspace::c2s in integrals.cpp (CartToSph::block, row
-// rescaled by 1/sqrt(S_ii), column normalized in the Cartesian overlap).
-// Four-index order matches the column-major ERI
-// (i + j n + k n^2 + l n^3) contracted one index at a time.
-void apply_c2s_lgt1(cublasHandle_t handle, cudaStream_t stream,
-                    const std::vector<int>& shell_L,
-                    const std::vector<int>& ao_start, prec_t* S_cart,
-                    prec_t* T_cart, prec_t* V_cart, prec_t* ERI_cart, prec_t* S,
-                    prec_t* T, prec_t* V, prec_t* ERI, int n_cart, int n_sph,
-                    prec_t*& dC) {
-    static_assert(std::is_same<prec_t, double>::value,
-                  "spherical sandwich is double precision");
-    const std::size_t n2 =
-        static_cast<std::size_t>(n_cart) * static_cast<std::size_t>(n_cart);
-    std::vector<double> hS(n2);
-    cudaMemcpyAsync(hS.data(), S_cart, n2 * sizeof(double),
-                    cudaMemcpyDeviceToHost, stream);
-    cudaStreamSynchronize(stream);
-    auto Sij = [&](int i, int j) {
-        return hS[static_cast<std::size_t>(i + j * n_cart)];
-    };
-    cpu::scf::internal::CartToSph tables;
-    std::vector<double> hC(static_cast<std::size_t>(n_cart)
-                               * static_cast<std::size_t>(n_sph),
-                           0.0);
-    int col = 0;
-    for (int s = 0; s < static_cast<int>(shell_L.size()); ++s) {
-        const int L = shell_L[static_cast<std::size_t>(s)];
-        const int ao0 = ao_start[static_cast<std::size_t>(s)];
-        const int nc = (L + 1) * (L + 2) / 2;
-        const int ns = 2 * L + 1;
-        const auto& m = tables.block(L);
-        for (int j = 0; j < ns; ++j) {
-            std::vector<double> v(static_cast<std::size_t>(nc));
-            for (int i = 0; i < nc; ++i) {
-                const double diag = Sij(ao0 + i, ao0 + i);
-                if (!(diag > 0.0)) {
-                    throw std::runtime_error(
-                        "cuda::scf::RHF: Cartesian overlap diagonal is not "
-                        "positive; cannot build the spherical transform");
-                }
-                v[static_cast<std::size_t>(i)] = m(i, j) / std::sqrt(diag);
-            }
-            double nrm2 = 0.0;
-            for (int i = 0; i < nc; ++i)
-                for (int k = 0; k < nc; ++k)
-                    nrm2 += v[static_cast<std::size_t>(i)]
-                            * Sij(ao0 + i, ao0 + k)
-                            * v[static_cast<std::size_t>(k)];
-            if (!(nrm2 > 0.0)) {
-                throw std::runtime_error(
-                    "cuda::scf::RHF: spherical column norm is not positive");
-            }
-            const double inv = 1.0 / std::sqrt(nrm2);
-            for (int i = 0; i < nc; ++i)
-                hC[static_cast<std::size_t>((ao0 + i) + (col + j) * n_cart)] =
-                    v[static_cast<std::size_t>(i)] * inv;
-        }
-        col += ns;
-    }
-    if (col != n_sph) {
-        throw std::runtime_error(
-            "cuda::scf::RHF: spherical AO count does not match shell L");
-    }
-    ATV::cuda::device_malloc(&dC, hC.size() * sizeof(prec_t));
-    cudaMemcpyAsync(dC, hC.data(), hC.size() * sizeof(prec_t),
-                    cudaMemcpyHostToDevice, stream);
-    prec_t* temp = nullptr;
-    ATV::cuda::device_malloc(&temp, static_cast<std::size_t>(n_cart)
-                                        * static_cast<std::size_t>(n_sph)
-                                        * sizeof(prec_t));
-    const prec_t one = 1;
-    const prec_t zero = 0;
-    auto sand2 = [&](prec_t* src, prec_t* dst) {
-        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n_cart, n_sph, n_cart,
-                     &one, src, n_cart, dC, n_cart, &zero, temp, n_cart);
-        detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n_sph, n_sph, n_cart,
-                     &one, dC, n_cart, temp, n_cart, &zero, dst, n_sph);
-    };
-    sand2(S_cart, S);
-    sand2(T_cart, T);
-    sand2(V_cart, V);
-
-    const int n_c2 = n_cart * n_cart;
-    const int n_c3 = n_c2 * n_cart;
-    const std::size_t n4c =
-        static_cast<std::size_t>(n_c2) * static_cast<std::size_t>(n_c2);
-    prec_t* scratch = nullptr;
-    ATV::cuda::device_malloc(&scratch, n4c * sizeof(prec_t));
-    // Contract i (fastest): (n_sph × n_cart^3) = C^T * ERI.
-    detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n_sph, n_c3, n_cart, &one,
-                 dC, n_cart, ERI_cart, n_cart, &zero, scratch, n_sph);
-    // Contract j, one (k,l) block at a time.
-    cublasDgemmStridedBatched(
-        handle, CUBLAS_OP_N, CUBLAS_OP_N, n_sph, n_sph, n_cart, &one, scratch,
-        n_sph, static_cast<long long>(n_sph) * n_cart, dC, n_cart, 0, &zero,
-        ERI_cart, n_sph, static_cast<long long>(n_sph) * n_sph, n_c2);
-    // Contract k, one l block at a time.
-    const int ns2 = n_sph * n_sph;
-    cublasDgemmStridedBatched(
-        handle, CUBLAS_OP_N, CUBLAS_OP_N, ns2, n_sph, n_cart, &one, ERI_cart,
-        ns2, static_cast<long long>(ns2) * n_cart, dC, n_cart, 0, &zero,
-        scratch, ns2, static_cast<long long>(ns2) * n_sph, n_cart);
-    // Contract l into the spherical tensor.
-    const int ns3 = ns2 * n_sph;
-    detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, ns3, n_sph, n_cart, &one,
-                 scratch, ns3, dC, n_cart, &zero, ERI, ns3);
-    cudaStreamSynchronize(stream);
-    cudaFree(temp);
-    cudaFree(scratch);
-}
-
-void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
+void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
+                          EriPairOrder& order, const double* positions_bohr,
+                          PolarResponse* response) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
     int natm = ctx.frame.n_atoms();
-    auto& d_nprim = scf.d_nprim;
-    auto& d_prim_off = scf.d_prim_off;
 
     // Pure-s broadcast ctor: expand atom block → molecular shells now.
     if (pure_s_broadcast_) {
@@ -620,13 +568,12 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     const int n_shells = n_shells_;
     int n_cart = 0;
     int n_sph = 0;
-    int max_l = 0;
+    scf.max_l = 0;
     for (int s = 0; s < n_shells; ++s) {
         const int L = L_mol_[static_cast<std::size_t>(s)];
-        n_cart += (L + 1) * (L + 2) / 2;
+        scf.max_l = std::max(scf.max_l, L);
+        n_cart += cpu::scf::n_cart_of(L);
         n_sph += 2 * L + 1;
-        if (L > max_l)
-            max_l = L;
     }
     if (n_cart != n_ao_) {
         throw std::runtime_error(
@@ -637,6 +584,14 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     if (n_occ_ < 0 || n_occ_ > n)
         throw std::invalid_argument(
             "CUDA RHF: occupied orbital count must be between zero and nAO");
+#ifndef ATV_GPU_HIP
+    if (response) {
+        if (scf.max_l > 3)
+            throw std::invalid_argument(
+                "CUDA polarizability supports shells through f");
+        response->build(n, n_occ_, n_cart, stream);
+    }
+#endif
     int nn = n * n;
     int n4 = nn * nn;
 
@@ -645,31 +600,19 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     scf.converged = false;
     scf.n_shells = n_shells;
     scf.n_cart = n_cart;
-    scf.max_l = max_l;
     scf.n_prim = n_prim_;
     scf.natm = natm;
-    scf.pure_s_shells = true;
-    for (int s = 0; s < n_shells; ++s) {
-        if (L_mol_[static_cast<std::size_t>(s)] != 0) {
-            scf.pure_s_shells = false;
-            break;
-        }
-    }
+    scf.pure_s_shells = scf.max_l == 0;
 
     // Host AO maps + phys-normed contraction
-    std::vector<int> h_L(static_cast<std::size_t>(n_shells));
     std::vector<int> h_ao_start(static_cast<std::size_t>(n_shells));
-    std::vector<int> h_atom_of(static_cast<std::size_t>(n_shells));
     std::vector<int> h_ao_shell(static_cast<std::size_t>(n_cart));
     std::vector<int> h_ao_cart(static_cast<std::size_t>(n_cart));
     int ao = 0;
     for (int s = 0; s < n_shells; ++s) {
         const int L = L_mol_[static_cast<std::size_t>(s)];
-        h_L[static_cast<std::size_t>(s)] = L;
-        h_atom_of[static_cast<std::size_t>(s)] =
-            atom_of_mol_[static_cast<std::size_t>(s)];
         h_ao_start[static_cast<std::size_t>(s)] = ao;
-        const int ncart = (L + 1) * (L + 2) / 2;
+        const int ncart = cpu::scf::n_cart_of(L);
         for (int c = 0; c < ncart; ++c) {
             h_ao_shell[static_cast<std::size_t>(ao)] = s;
             h_ao_cart[static_cast<std::size_t>(ao)] = c;
@@ -686,7 +629,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
                                             * static_cast<std::size_t>(n_prim_);
     std::vector<prec_t> h_alpha(nflat), h_coeff(nflat);
     for (int s = 0; s < n_shells; ++s) {
-        const int L = h_L[static_cast<std::size_t>(s)];
+        const int L = L_mol_[static_cast<std::size_t>(s)];
         const int off =
             ragged_ ? prim_off_[static_cast<std::size_t>(s)] : s * n_prim_;
         const int np = ragged_ ? nprim_[static_cast<std::size_t>(s)] : n_prim_;
@@ -719,12 +662,12 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
                     cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(scf.d_shell_coeff, h_coeff.data(), nflat * sizeof(prec_t),
                     cudaMemcpyHostToDevice, stream);
-    cudaMemcpyAsync(scf.d_shell_L, h_L.data(), n_shells * sizeof(int),
+    cudaMemcpyAsync(scf.d_shell_L, L_mol_.data(), n_shells * sizeof(int),
                     cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(d_ao_start, h_ao_start.data(), n_shells * sizeof(int),
                     cudaMemcpyHostToDevice, stream);
-    cudaMemcpyAsync(scf.d_shell_atom, h_atom_of.data(), n_shells * sizeof(int),
-                    cudaMemcpyHostToDevice, stream);
+    cudaMemcpyAsync(scf.d_shell_atom, atom_of_mol_.data(),
+                    n_shells * sizeof(int), cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(scf.d_ao_shell, h_ao_shell.data(), n_cart * sizeof(int),
                     cudaMemcpyHostToDevice, stream);
     cudaMemcpyAsync(scf.d_ao_cart, h_ao_cart.data(), n_cart * sizeof(int),
@@ -734,8 +677,16 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
                     static_cast<std::size_t>(natm) * sizeof(int),
                     cudaMemcpyDeviceToDevice, stream);
 
-    const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
-    {
+#ifndef ATV_GPU_HIP
+    if (response)
+        positions_bohr = response->positions_bohr.data();
+#endif
+    if (positions_bohr) {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(scf.d_atom_pos, positions_bohr,
+                                       3 * natm * sizeof(double),
+                                       cudaMemcpyHostToDevice, stream));
+    } else {
+        const prec_t a2b = static_cast<prec_t>(ATV::units::kAngstromInBohr);
         const int block = cuda::kDefaultBlock;
         const int grid = cuda::grid_size(natm, block);
         pack_atom_pos_bohr_kernel<<<grid, block, 0, stream>>>(
@@ -777,9 +728,20 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     ATV::cuda::device_malloc(&scf.X, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.F_prime, nn * sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.ERI, n4 * sizeof(prec_t));
-    ATV::cuda::device_malloc(&d_temp_, nn * sizeof(prec_t));
+
+    scf.device_sp_shells = !ragged_;
+    // Response needs a stable occupied subspace even for uniform s/p shells.
+    scf.polar_response = response != nullptr;
+    if (ragged_)
+        scf.hermite = std::make_shared<HermiteIntegrals>();
+
+    // Reuse transform buffers for tile partials before the basis change.
+    const int tiles =
+        scf.orthonormal_diis() ? cuda::grid_size(n, fock_columns) : 1;
+    const int workspace = nn * tiles;
+    ATV::cuda::device_malloc(&d_temp_, workspace * sizeof(prec_t));
     ATV::cuda::device_malloc(&d_T_, nn * sizeof(prec_t));
-    ATV::cuda::device_malloc(&d_V_, nn * sizeof(prec_t));
+    ATV::cuda::device_malloc(&d_V_, workspace * sizeof(prec_t));
     // Device control scalars + force W (no mid-SCF scientific D2H).
     ATV::cuda::device_malloc(&scf.d_residual, sizeof(prec_t));
     ATV::cuda::device_malloc(&scf.d_scalar_scratch, sizeof(prec_t));
@@ -794,100 +756,56 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
         cudaHostGetDevicePointer(&d_ptr, scf.h_converged_mapped, 0);
         scf.d_converged = static_cast<int*>(d_ptr);
     }
-    // Device forces (pure-s and mixed s/p) need W after SCF.
-    // Ragged l≤2 energy does not own launch_rhf_forces_lgt1.
-    scf.device_sp_shells = !ragged_;
-    if (!ragged_) {
-        ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t));
-        ATV_CUDA_CHECK(ATV::cuda::device_malloc(
-            &scf.d_gradient,
-            3 * static_cast<std::size_t>(natm) * sizeof(double)));
-    }
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scf.d_W, nn * sizeof(prec_t)));
+    ATV_CUDA_CHECK(ATV::cuda::device_malloc(
+        &scf.d_gradient, 3 * static_cast<std::size_t>(natm) * sizeof(double)));
 
     cudaMemsetAsync(scf.P, 0, nn * sizeof(prec_t), stream);
     cudaMemsetAsync(scf.P_old, 0, nn * sizeof(prec_t), stream);
 
-    // ── 3. Device integral kernels (s+p MD/OS; pure-s is the l=0 subset) ─
-    // Use the unified sp path for all device RHF so pure-s and mixed share
-    // one contraction (avoids dual-kernel norm/layout drift).
+    cublasHandle_t handle;
+    if (cublasCreate(&handle) != CUBLAS_STATUS_SUCCESS)
+        throw std::runtime_error("RHF: failed to create cuBLAS handle");
+    cublas_handle_ = handle;
+    if (cublasSetStream(handle, stream) != CUBLAS_STATUS_SUCCESS)
+        throw std::runtime_error("RHF: failed to set cuBLAS stream");
+
     if (!ragged_) {
         ATV::cuda::scf::launch_1e_integrals_sp(
             scf.S, d_T_, d_V_, scf.d_shell_alpha, scf.d_shell_coeff,
             scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
             scf.d_ao_cart, scf.d_atom_Z, scf.d_atom_pos, n_shells, n, n_prim_,
             natm, stream);
-        ATV::cuda::scf::launch_eri_sp(
-            scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff, scf.d_shell_center,
-            scf.d_shell_L, d_ao_start, scf.d_ao_shell, scf.d_ao_cart, n_shells,
-            n, n_prim_, stream);
+        if (scf.response_reference)
+            internal::launch_response_eri_sp(scf, stream);
+        else
+            ATV::cuda::scf::launch_eri_sp(
+                order, scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
+                scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
+                scf.d_ao_cart, n_shells, n, n_prim_, stream);
     } else {
-        ATV::cuda::device_malloc(&d_nprim, n_shells * sizeof(int));
-        ATV::cuda::device_malloc(&d_prim_off, n_shells * sizeof(int));
-        cudaMemcpyAsync(d_nprim, nprim_.data(), n_shells * sizeof(int),
-                        cudaMemcpyHostToDevice, stream);
-        cudaMemcpyAsync(d_prim_off, prim_off_.data(), n_shells * sizeof(int),
-                        cudaMemcpyHostToDevice, stream);
-        prec_t* S_tgt = scf.S;
-        prec_t* T_tgt = d_T_;
-        prec_t* V_tgt = d_V_;
-        prec_t* ERI_tgt = scf.ERI;
-        prec_t* S_cart_d = nullptr;
-        prec_t* T_cart_d = nullptr;
-        prec_t* V_cart_d = nullptr;
-        prec_t* ERI_cart_d = nullptr;
-        if (spherical_) {
-            const std::size_t n2c = static_cast<std::size_t>(n_cart)
-                                    * static_cast<std::size_t>(n_cart);
-            const std::size_t n4c = n2c * n2c;
-            ATV::cuda::device_malloc(&S_cart_d, n2c * sizeof(prec_t));
-            ATV::cuda::device_malloc(&T_cart_d, n2c * sizeof(prec_t));
-            ATV::cuda::device_malloc(&V_cart_d, n2c * sizeof(prec_t));
-            ATV::cuda::device_malloc(&ERI_cart_d, n4c * sizeof(prec_t));
-            S_tgt = S_cart_d;
-            T_tgt = T_cart_d;
-            V_tgt = V_cart_d;
-            ERI_tgt = ERI_cart_d;
-        }
-        ATV::cuda::scf::launch_1e_integrals_lgt1(
-            S_tgt, T_tgt, V_tgt, scf.d_shell_alpha, scf.d_shell_coeff, d_nprim,
-            d_prim_off, scf.d_shell_center, scf.d_shell_L, scf.d_ao_shell,
-            scf.d_ao_cart, scf.d_atom_Z, scf.d_atom_pos, n_cart, natm, max_l,
-            stream);
-        ATV::cuda::scf::launch_eri_lgt1(
-            ERI_tgt, scf.d_shell_alpha, scf.d_shell_coeff, d_nprim, d_prim_off,
-            scf.d_shell_center, scf.d_shell_L, d_ao_start, n_shells, n_cart,
-            max_l, stream);
-        if (spherical_) {
-            cublasHandle_t handle_sph;
-            cublasCreate(&handle_sph);
-            cublasSetStream(handle_sph, stream);
-            cublas_handle_ = handle_sph;
-            apply_c2s_lgt1(handle_sph, stream, h_L, h_ao_start, S_cart_d,
-                           T_cart_d, V_cart_d, ERI_cart_d, scf.S, d_T_, d_V_,
-                           scf.ERI, n_cart, n, scf.d_c2s);
-            cudaFree(S_cart_d);
-            cudaFree(T_cart_d);
-            cudaFree(V_cart_d);
-            cudaFree(ERI_cart_d);
-        }
+        scf.hermite->build(scf, L_mol_, atom_of_mol_, nprim_, prim_off_,
+                           spherical_, handle, d_T_, d_V_, stream);
     }
 
-    // ── 4. Hcore = T + V ──────────────────────────────────────────────
-    cublasHandle_t handle;
-    if (spherical_) {
-        handle = static_cast<cublasHandle_t>(cublas_handle_);
-    } else {
-        cublasCreate(&handle);
-        cublasSetStream(handle, stream);
-        cublas_handle_ = handle;
+#ifndef ATV_GPU_HIP
+    if (response) {
+        auto& offsets = response->offsets;
+        offsets.resize(n_shells + 1);
+        for (int s = 0; s < n_shells; ++s)
+            offsets[s] = ragged_ ? prim_off_[s] : s * n_prim_;
+        offsets.back() = static_cast<int>(nflat);
+        response->prepare_moments(scf, stream);
     }
+#endif
 
+    // Hcore = T + V
     cudaMemcpyAsync(scf.Hcore, d_T_, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
     work_t one = work_t(1);
     detail::axpy(handle, nn, &one, d_V_, 1, scf.Hcore, 1);
 
-    // ── 5. Löwdin X = S^{-1/2} on device ──────────────────────────────
+    // ── 5. Orthogonalization on device ──────────────────────────────
     cusolverDnHandle_t solver;
     cusolverDnCreate(&solver);
     cusolverDnSetStream(solver, stream);
@@ -922,11 +840,19 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws) {
     scale_columns_by_rsqrt_kernel<<<grid, block, 0, stream>>>(
         d_temp_, d_eigenvalues, n, lindep_thresh);
 
-    work_t zero = work_t(0);
-    detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n, &one, d_temp_, n,
-                 scf.X, n, &zero, d_V_, n);
-    cudaMemcpyAsync(scf.X, d_V_, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice,
-                    stream);
+    // With diffuse shells keep the canonical orthogonalizer U s^-1/2.
+    // Multiplying by U^T spreads the least conditioned direction over
+    // every orbital and magnifies rounding in the AO density update.
+    if (ragged_) {
+        cudaMemcpyAsync(scf.X, d_temp_, nn * sizeof(prec_t),
+                        cudaMemcpyDeviceToDevice, stream);
+    } else {
+        work_t zero = work_t(0);
+        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n, &one, d_temp_,
+                     n, scf.X, n, &zero, d_V_, n);
+        cudaMemcpyAsync(scf.X, d_V_, nn * sizeof(prec_t),
+                        cudaMemcpyDeviceToDevice, stream);
+    }
 
     // Free Löwdin / AO-start scratch after stream work (no scientific D2H).
     // cudaFree is device-wide; one stream fence first keeps free after last use.
@@ -953,6 +879,21 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemsetAsync(scf.work, 0, nn * sizeof(prec_t), stream);
     int threads = cuda::kDefaultBlock;
     int blocks = cuda::grid_size(nn, threads);
+    if (scf.orthonormal_diis()) {
+        // The setup T and V buffers are dead once Hcore is assembled.
+        // n^4 <= INT_MAX implies at most 108 two-column tiles.
+        const int tiles = cuda::grid_size(n, fock_columns);
+        build_G_kernel<true><<<dim3(blocks, tiles), threads, 0, stream>>>(
+            d_temp_, scf.P, scf.ERI, n, d_V_);
+        reduce_fock<<<nn, 128, 0, stream>>>(d_temp_, d_V_, scf.Hcore, scf.work,
+                                            d_T_, tiles);
+        transform_fock<false><<<blocks, threads, 0, stream>>>(
+            scf.X, scf.work, d_T_, d_temp_, d_V_, n);
+        transform_fock<true><<<blocks, threads, 0, stream>>>(
+            scf.X, d_temp_, d_V_, scf.F_prime, nullptr, n);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        return;
+    }
     build_G_kernel<<<blocks, threads, 0, stream>>>(scf.work, scf.P, scf.ERI, n);
 
     cudaMemcpyAsync(scf.H, scf.Hcore, nn * sizeof(prec_t),
@@ -976,9 +917,7 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
 }
 
 void RHFFockDevice::destroy(const SolverContext& /*ctx*/, SCFWorkspace& ws) {
-    cudaFree(ws.d_nprim);
-    cudaFree(ws.d_prim_off);
-    cudaFree(ws.d_c2s);
+    // Hermite storage owns the ragged shell data and spherical transform.
     ws.d_nprim = ws.d_prim_off = nullptr;
     ws.d_c2s = nullptr;
     if (cublas_handle_) {

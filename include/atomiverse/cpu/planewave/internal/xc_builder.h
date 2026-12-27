@@ -28,6 +28,7 @@
 namespace ATV {
 namespace cpu {
 namespace pw {
+class PW;
 namespace internal {
 
 /// @brief Computes V_xc(r), E_xc, and V_xc(G) from ρ(G).
@@ -41,7 +42,12 @@ namespace internal {
 /// allocated in `prepare()`; `step()` performs no heap allocation beyond
 /// workspace array resizes already owned by `PWWorkspace`.
 class XCBuilder {
+    bool qe_pw92_;
+
   public:
+    /// @brief Select the PW92 coefficients for all quadratures and responses.
+    explicit XCBuilder(bool qe_pw92 = false) : qe_pw92_(qe_pw92) {}
+
     /// @brief Reserve fixed LDA/GGA XC quadrature plans and shared scratch (idempotent).
     /// @param ws Plane-wave workspace (grid dims must be final).
     void prepare(const PWWorkspace& ws);
@@ -59,13 +65,21 @@ class XCBuilder {
     void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
               Quadrature quadrature = Quadrature::full);
 
+    /// @brief Select the signed-density prescription for the next spin steps.
+    /// @param method Current PW settings, including smearing order.
+    void configure_spin(const PW& method);
+
     /// @brief Collinear spin XC from `ws.rho_spin_G[0/1]`.
     ///        Writes `V_xc_spin_G`, `E_xc`, and `e_xc_int_spin`.
     ///        GGA functionals use true collinear spin-GGA (spectral ∇ρ_σ);
     ///        `XCType::LSDA` remains local-only.
     /// @param ws Plane-wave workspace [ρ_σ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (default true GGA PBE).
-    void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE);
+    /// @param endpoint PBE point convention before local masking. Explicit
+    ///        Libxc722Analytic overrides the signed MP1 prescription.
+    void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
+                   ATV::electronic::PbeEndpoint endpoint =
+                       ATV::electronic::PbeEndpoint::Native);
 
     /// Physical Fourier inputs and preallocated coarse-grid response output.
     struct ResponseChannel {
@@ -86,6 +100,7 @@ class XCBuilder {
     const std::array<AccReal, 6>& virial_ha() const { return virial_ha_; }
 
   private:
+    bool mp1_ = false;
     std::array<AccReal, 6> virial_ha_{};
     /// Shape-only pruned plans: only density-sphere modes enter or leave a
     /// quadrature grid, so the y/z passes skip empty columns and sticks.

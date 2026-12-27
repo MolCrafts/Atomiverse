@@ -1,6 +1,6 @@
 # response/dfpt
 
-One case; every section below is run by `atv_regressions --case response/dfpt` and keeps its own oracle record.
+Archived C++ sections were run by `atv_regressions --case response/dfpt` and retain their own oracle records.
 
 CPU PW GGA uses private 3/2-padded XC quadrature and a weighted-adjoint
 potential projection. Restricted and joint two-spin densities share one Pulay
@@ -1324,3 +1324,107 @@ These are observed native checks (2026-10-26 XC/response validation run),
 not replacement oracle pins.
 The existing external CP2K reference process wall was 585.9 s.
 It is retained as historical provenance, not a refreshed fair timing ratio.
+
+## Public Python Γ matrix against Quantum ESPRESSO 7.6
+
+From the repository root with QE 7.6 on PATH, regenerate the independent
+record and run the Python case with a PW-enabled installation.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m tools.qe_oracle.pin_dfpt_gamma --work-dir "${TMPDIR:-/tmp}" > qe_gamma_si.jsonl
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python regressions/response/dfpt/gamma_si.py
+```
+
+Compare the freshly printed record with [qe_gamma_si.jsonl](qe_gamma_si.jsonl)
+beside this file. The case reads the archived record. The pin invokes
+`pw.x -in scf.in` followed by `ph.x -in ph.in` in a fresh directory with the
+[SCF](../../../tools/qe_oracle/inputs/pw-dfpt-gamma/scf.in) and
+[phonon](../../../tools/qe_oracle/inputs/pw-dfpt-gamma/ph.in) decks and
+`tests/data/pw/Si_lda_nc.upf`. SHA-256 digests identify all three inputs.
+The nonmagnetic primitive diamond cell has a = 5.43 Å, four occupied bands,
+a 10 Ry orbital cutoff, an unshifted 2³ mesh without symmetry reduction
+and an explicit 20³ FFT grid. PWSCF printed SLA VWN and PHONON printed
+`XC-001I-002I-000I-000I-000I-000I`. The potential file's default XC would
+give a different comparison.
+
+QE 7.6 converged in nine ground-state iterations and six iterations for
+each of six responses. Its `conv_thr=1e-12` (estimated energy error, Ry)
+and `tr2_ph=1e-14` (squared response threshold) have different definitions
+from the native unmixed density L2 tolerance 1e-10, volume-weighted response
+density tolerance 1e-8 and relative CG tolerance 1e-10. Both native
+convergence flags must hold. In QE tag qe-7.6, `PHonon/PH/solve_linter.f90`
+and `LR_Modules/dfpt_kernels.f90` solve the screened Sternheimer response.
+The native Cartesian loop mixes induced density where QE mixes potential.
+At self-consistency both screen the bare ionic perturbation with the
+Hartree and XC response of the induced density.
+
+Read the four Cartesian blocks from `si.dyn` before mass weighting, ordered
+by atom then x, y, z. Multiply Ry/bohr² by 13.605693122994 / 0.529177210903²
+to obtain eV/Å². Apply the historical C00 absolute bound of 0.30 eV/Å² to
+**each** of the 36 entries. QE's `PHonon/PH/dynmatrix.f90` diagonalizes the
+mass-weighted matrix (Si 28.085 u). Compare the ascending optical modes to
+the printed 580.024916, 580.024951 and 580.025365 cm⁻¹ within 1 cm⁻¹ each.
+Keep the signed acoustic values without ASR or nonanalytic correction.
+
+Both this case and the automatic-grid replay require acoustic magnitudes
+≤30 cm⁻¹, optical modes in [500, 650] cm⁻¹ with spread ≤10 cm⁻¹, maximum
+sum over atoms for each Cartesian column direction ≤0.02 eV/Å² and
+preprojection half-asymmetry ≤1e-6 eV/Å². The replay keeps the archived
+SCF, response and CG tolerances (1e-8, 1e-5, 1e-9), mixing 0.7 and
+C00 = 17.2393 ± 0.30 eV/Å² as an internal finite-difference supplement.
+
+## Restricted Γ with signed occupations
+
+Run from the repository root with QE 7.6 and a PW-enabled Python installation.
+The pin command uses the decks under `tools/qe_oracle/inputs/pw-dfpt-mp` and
+the fixed Si phonon deck. For each Gaussian control it changes only the
+smearing name. The JSON lines contain the actual deck and UPF hashes, XML
+occupations per spin, electron count, Fermi and free energies in Ha, iteration
+counts, unweighted matrices in Ry/Bohr² and signed modes in cm⁻¹.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+python -m tools.qe_oracle.pin_dfpt_mp --work-dir "${TMPDIR:-/tmp}" > qe_mp.jsonl
+python regressions/response/dfpt/mp_gamma.py
+python regressions/response/dfpt/gamma_si.py
+```
+
+Both cells use Slater + VWN, 10/40 Ry, a 20³ FFT grid and an unreduced
+unshifted 2³ electronic mesh. Diamond Si₂ uses 20 bands, 0.15 Ry and
+28.085 u. The broad width deliberately populates the conduction manifold.
+Metallic fcc Al₂ uses a tetragonal cell, 14 bands, 0.08 Ry and 26.9815385 u.
+Minimum MP1 occupations are −0.034475 and −0.027240 respectively. The last
+band has absolute occupation below 1e-8 at every k. The replay checks the
+free energy within 1e-5 Ha, every Cartesian entry within 0.30 eV/Å² and
+each sorted optical mode within 1 cm⁻¹. It retains signed acoustic modes
+without sum-rule projection. The fixed Si optical window belongs to the
+separate insulating replay.
+
+QE 7.6 uses `PW/src/efermig.f90`, `Modules/wgauss.f90` and
+`Modules/w0gauss.f90` for occupations and derivatives. Its metallic
+Sternheimer treatment is in `LR_Modules/orthogonalize.f90` and
+`dfpt_kernels.f90` (de Gironcoli, Phys. Rev. B **51**, 6773, 1995).
+`PHonon/PH/dynmatrix.f90` supplies the frequency observable.
+
+For each k, let U contain all B computed eigenvectors on G plane waves.
+With screened displacement derivative V, solve
+\(Q(H-\epsilon_i)Qx_i=-QV\psi_i\) with \(Q=I-UU^\dagger\).
+Differentiating the spectral function of H within U gives
+
+\[
+ D_{ji}=\frac{f_j-f_i}{\epsilon_j-\epsilon_i}
+ [(U^\dagger VU)_{ji}-\delta_{ij}\delta\mu],\qquad
+ \delta\mu=\frac{\sum_{ki} w_k f_{i,\mu}(U^\dagger VU)_{ii}}
+ {\sum_{ki} w_k f_{i,\mu}}.
+\]
+
+Here f includes both spins. At degeneracy use the analytic energy derivative
+\(-f_{i,\mu}\), so the result is invariant under rotations within a multiplet.
+The trace constraint fixes the single shift across all k. An insulating
+tail gives zero shift, while cancellation of appreciable signed weights
+raises an error. Both density and nonlocal force constants contract
+\(y_i=f_ix_i+(UD)_i/2\) with the corresponding unperturbed orbital and
+its Hermitian conjugate. This accounts for intraband and interband response
+without dividing by an occupation. Two complex matrix products cost
+\(O(GB^2)\) per k and response iteration, with \(O(GB+B^2)\) storage
+per worker and k. No full empty spectrum or grid density matrix is required.

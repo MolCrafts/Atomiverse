@@ -81,7 +81,7 @@ Criterion::DevicePolicy StopOnNaN::device_policy() const {
 
 // ── Backend ────────────────────────────────────────────────────────
 
-void Backend::init() {
+void Backend::init_pass_() {
     cuda::register_log_callback();
     cudaStream_t main, defer;
     ATV_CUDA_CHECK(cudaStreamCreate(&main));
@@ -100,12 +100,16 @@ void Backend::init() {
     context_.capture = &capture_;
     capture_.reset_stats();
     release_fault_ring_();
-    ATV_CUDA_CHECK(cudaMallocHost(&fault_ring_, kFaultRing * sizeof(unsigned)));
     if (!device_step_)
         ATV_CUDA_CHECK(
             ATV::cuda::device_malloc(&device_step_, sizeof(long long)));
     context_.device_step = device_step_;
     device_step_next_ = -1;
+}
+
+void Backend::init() {
+    init_pass_();
+    ATV_CUDA_CHECK(cudaMallocHost(&fault_ring_, kFaultRing * sizeof(unsigned)));
     for (int i = 0; i < kFaultRing; ++i)
         ATV_CUDA_CHECK(
             cudaEventCreateWithFlags(&fault_ready_[i], cudaEventDisableTiming));
@@ -694,7 +698,7 @@ void Backend::step(BigInt step_idx) {
         sync();
         throw_if_force_fault(frame_);
     }
-    if (!context_.opt.batch)
+    if (!context_.opt.batch && plan_->kind != PhaseKind::SCF)
         observe_fault_(step_idx);
     ++loop_steps_;
     evaluation.accept();
@@ -1196,6 +1200,9 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
             std::rethrow_exception(failed);
         return;
     }
+    // Resident children stage history on the stream. Accept it only after
+    // all retrieval checks pass, borrowing Evaluate's outer scope if present.
+    EvaluationTransaction::Scope evaluation(evaluation_);
     for (auto* component : plan_->components()) {
         try {
             component->on_retrieve({context_, frame_});
@@ -1206,6 +1213,7 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces) {
     }
     if (failed)
         std::rethrow_exception(failed);
+    evaluation.accept();
 }
 
 InputChange Backend::validate_inputs(const cpu::Frame& frame) const {
@@ -1365,6 +1373,9 @@ template class Driver<path::Phase, cuda::device_tag>;
 template class Driver<vib::Phase, cuda::device_tag>;
 #endif
 template class Driver<scf::Phase, cuda::device_tag>;
+#ifdef ATV_HAS_HF
+template class Driver<cc::Phase, cuda::device_tag>;
+#endif
 #ifdef ATV_HAS_PW
 template class Driver<pw::Phase, cuda::device_tag>;
 #endif
@@ -1373,6 +1384,7 @@ template class Driver<gpw::Phase, cuda::device_tag>;
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 template class Driver<nddo::Phase, cuda::device_tag>;
+template class Driver<scc::Phase, cuda::device_tag>;
 #endif
 
 } // namespace ATV

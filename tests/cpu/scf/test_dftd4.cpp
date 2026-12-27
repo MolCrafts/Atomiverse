@@ -1,11 +1,90 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/dftd4.h"
+#include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include <cmath>
 #include <gtest/gtest.h>
 
 namespace {
 using namespace ATV;
 using cpu::scf::D4;
+
+TEST(Dftd4, FixedChargeDispersionUsesPairedReferencesAndNeutralTriples) {
+    using namespace cpu::scf::internal;
+    const std::vector<int> z{6, 7, 8};
+    const std::vector<std::array<double, 3>> xyz{
+        {0, 0, 0}, {2.6, 0, 0}, {-1, 2, 0}};
+    const std::vector<double> q{0.3, -0.1, -0.2};
+    std::vector<double> eeq, shift, full;
+    const auto original =
+        cpu::scf::dftd4_fixed_charges(z, xyz, q, 1, 2.7, 0.52, 5, 0, eeq);
+    const auto pair = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1,
+                                              2.7, 0.52, 5, 0, shift);
+    const auto atm = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1,
+                                             2.7, 0.52, 5, 5, full);
+    EXPECT_NE(original.energy, pair.energy);
+    EXPECT_NE(eeq, shift);
+    EXPECT_NE(pair.energy, atm.energy);
+    EXPECT_EQ(shift, full);
+}
+
+TEST(Dftd4, FixedChargeDispersionSwitchesGfn2PairsAndChargeShifts) {
+    using namespace cpu::scf::internal;
+    std::vector<double> shift;
+    auto pair = [&](double r, double q, D4Reference model = D4Reference::GFN2) {
+        return fixed_charge_dispersion(model, {6, 8}, {{0, 0, 0}, {r, 0, 0}},
+                                       {q, -0.2}, 1, 2.7, 0.52, 5, 0, shift);
+    };
+    constexpr double h = 1e-5, q = 0.2;
+    for (double r : {49.95, 49.975, 50.0}) {
+        const auto result = pair(r, q);
+        const double dq = shift[0];
+        const double left = pair(r - h, q).energy;
+        const double right = pair(r + h, q).energy;
+        EXPECT_NEAR(result.forces[1][0], (left - right) / (2 * h), 1e-13);
+        const double minus = pair(r, q - h).energy;
+        const double plus = pair(r, q + h).energy;
+        EXPECT_NEAR(dq, (plus - minus) / (2 * h), 1e-17);
+    }
+    EXPECT_LT(pair(49.95, q).energy, 0);
+    EXPECT_EQ(pair(50, q).energy, 0);
+    EXPECT_EQ(shift[0], 0);
+    EXPECT_LT(pair(50, q, D4Reference::EEQ).energy, 0);
+}
+
+TEST(Dftd4, FixedChargeDispersionSwitchesNeutralAtmEdges) {
+    using namespace cpu::scf::internal;
+    std::vector<double> shift;
+    // Turn off pair terms to isolate the triple. Two edges switch together.
+    auto triple = [&](double r, double q,
+                      D4Reference model = D4Reference::GFN2) {
+        return fixed_charge_dispersion(
+            model, {6, 7, 8}, {{0, 0, 0}, {r, 0, 0}, {0.8 * r, 0.6 * r, 0}},
+            {q, -q, 0}, 0, 0, 0.52, 5, 5, shift);
+    };
+    constexpr double h = 5e-7;
+    for (double r : {24.95, 24.975, 25.0}) {
+        const auto result = triple(r, 0.2);
+        EXPECT_EQ(result.energy, triple(r, 0).energy);
+        EXPECT_EQ(shift[0], 0);
+        const double left = triple(r - h, 0).energy;
+        const double right = triple(r + h, 0).energy;
+        EXPECT_NEAR(result.forces[1][0] + 0.8 * result.forces[2][0]
+                        + 0.6 * result.forces[2][1],
+                    (left - right) / (2 * h), 1e-16);
+    }
+    EXPECT_NE(triple(24.95, 0).energy, 0);
+    EXPECT_EQ(triple(25, 0).energy, 0);
+    EXPECT_NE(triple(25, 0, D4Reference::EEQ).energy, 0);
+}
+
+TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References) {
+    using namespace cpu::scf::internal;
+    std::vector<double> shift;
+    EXPECT_THROW(fixed_charge_dispersion(D4Reference::GFN2, {9, 1},
+                                         {{0, 0, 0}, {2, 0, 0}}, {0, 0}, 1, 2.7,
+                                         0.52, 5, 0, shift),
+                 std::runtime_error);
+}
 
 TEST(D4, EnergyVanishesWithoutAnInteractingPair) {
     const D4 method{.s9 = 1};

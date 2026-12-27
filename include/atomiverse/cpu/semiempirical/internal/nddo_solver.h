@@ -27,6 +27,7 @@ struct NDDOConfig {
     int max_iter = 200;
     double density_tol = 1.0e-8;
     double energy_tol = 1.0e-10;
+    bool sqm = false;
 };
 
 struct NDDOScfState {
@@ -41,8 +42,7 @@ struct NDDOScfState {
 /// @brief Inner solver for MNDO-form NDDO methods.
 ///
 /// `build()` validates and sizes method data for the current atom set.
-/// `run()` executes the NDDO reference-shaped AM1 RHF loop for currently ported s/p
-/// systems and throws a typed runtime error for unsupported cases.
+/// AM1 uses unrestricted orbitals for unequal spin occupations.
 ///
 /// Nuclear forces use three-direction forward analytic differentiation of the
 /// same scalar pair integrals used by the energy, contracted with converged
@@ -80,7 +80,7 @@ class NDDOSolver {
     void scf_prepare(const cpu::Frame& frame);
     /// @brief Diagonalize the current packed Fock matrix.
     void scf_diagonalize();
-    /// @brief Build the new closed-shell density and its residual.
+    /// @brief Build the new density and its residual.
     void scf_density();
     /// @brief Rebuild the Fock matrix from the new density.
     void scf_fock();
@@ -145,13 +145,16 @@ class NDDOSolver {
     int force_thread_count_() const noexcept;
     int dense_thread_count_() const noexcept;
     /// F(P) of the current SCF density, from cached two-center blocks.
-    std::vector<double> build_scf_fock_();
+    void build_scf_focks_();
+    double commutator_(const std::vector<double>& fock,
+                       const std::vector<double>& density, double* error);
     /// Pulay DIIS on F(P): fills `scf_fock_diis_` and the commutator norm.
     void extrapolate_fock_();
     /// One (i, j) pair's fixed-density gradient added into `forces`.
     void
     accumulate_pair_force_(int i, int j,
                            const std::array<const StorageReal*, 3>& coordinates,
+                           const std::vector<double>& projector,
                            NDDOSystem& pair, std::vector<double>& forces) const;
 
   private:
@@ -176,20 +179,25 @@ class NDDOSolver {
     std::vector<double> scf_hcore_;
     double scf_nuc_ev_ = 0.0;
     std::vector<double> scf_density_;
-    std::vector<double> scf_spin_;
+    // Accepted and staged history stores total and alpha, hence beta = total - alpha.
+    std::vector<double> scf_spin_; // alpha (half the total for RHF)
+    bool unrestricted_ = false;
+    std::vector<double> beta_density_, beta_coeff_, beta_fock_, beta_trial_;
     std::vector<double> scf_fock_;
     /// DIIS-extrapolated Fock that the next diagonalization uses.
     std::vector<double> scf_fock_diis_;
     std::vector<double> scf_coeff_;
     /// Pulay history: packed F(P), strict-lower commutators and their Gram.
     static constexpr int kDiisVectors = 6;
-    std::array<std::vector<double>, kDiisVectors> diis_fock_, diis_error_;
+    std::array<std::vector<double>, kDiisVectors> diis_fock_, diis_error_,
+        beta_history_;
     std::array<double, kDiisVectors * kDiisVectors> diis_gram_{};
     int diis_count_ = 0, diis_next_ = 0;
     std::vector<double> diis_f_, diis_p_, diis_fp_; ///< Dense n x n scratch.
     double scf_commutator_ = 0.0;
     NDDODiagonalizer diagonalizer_;
     NDDOFockBuilder fock_builder_;
+    std::vector<NDDOOneCenterIntegrals> one_center_;
     NDDODensityBuilder density_builder_;
     double scf_delta_ = 0.0;
     double scf_energy_delta_ = 0.0;

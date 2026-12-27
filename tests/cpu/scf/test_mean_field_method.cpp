@@ -238,11 +238,12 @@ TEST(MeanFieldMethod, QmEngineNameIsNotEmpty) {
         EXPECT_FALSE(e->qm_engine_name().empty());
 }
 
-TEST(MeanFieldMethod, SetEmbeddingSitesStoresPointCharges) {
+TEST(MeanFieldMethod, EmbeddingSitesReservesAndStoresPointCharges) {
     RHF rhf{BasisSet::STO3G};
     cpu::EmbeddingEngine* emb = rhf.as_embedding();
     ASSERT_NE(emb, nullptr);
-    emb->set_embedding_sites({{0.0, 0.0, 3.0, 0.5}});
+    EXPECT_GE(emb->embedding_sites(1).capacity(), 1u);
+    emb->embedding_sites(0) = {{0.0, 0.0, 3.0, 0.5}};
     EXPECT_EQ(rhf.point_charges.size(), 1u);
 }
 
@@ -330,7 +331,9 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
     auto frame = make_h2o();
     constexpr auto basis = BasisSet::STO3G;
     constexpr int charge = 1, n_alpha = 5, n_beta = 4;
-    const internal::IntegralWorkspace ints{frame, basis, charge, false};
+    // The explicit AO density must use the same unit-norm contractions as UHF.
+    const internal::IntegralWorkspace ints{
+        frame, basis, charge, false, {}, {}, false, /*normalize_sto3g=*/true};
     const auto orbitals = internal::EigenSolver{}.step(ints.Hcore, ints.S);
     const internal::DensityBuilder density;
     SCFInitialGuess guess;
@@ -358,11 +361,11 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau) {
     }
 }
 
-TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksSodium) {
+TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon) {
     cpu::Frame frame(1);
-    frame.span(ATV::kAtom_atomic_number)[0] = 11;
-    UHF hcore{BasisSet::Pople631G, 6, 5};
-    UHF fallback{BasisSet::Pople631G, 6, 5};
+    frame.span(ATV::kAtom_atomic_number)[0] = 18;
+    UHF hcore{BasisSet::Pople631G, 9, 9};
+    UHF fallback{BasisSet::Pople631G, 9, 9};
     fallback.init_guess = InitGuess::MINAO;
     ::testing::internal::CaptureStdout();
     for (auto* method : {&hcore, &fallback}) {
@@ -371,7 +374,7 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksSodium) {
         method->run(frame);
     }
     EXPECT_NE(::testing::internal::GetCapturedStdout().find(
-                  "MINAO unavailable for Z=11, using Hcore"),
+                  "MINAO unavailable for Z=18, using Hcore"),
               std::string::npos);
     EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
 }

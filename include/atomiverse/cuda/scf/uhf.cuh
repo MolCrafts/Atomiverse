@@ -34,6 +34,7 @@
 /// @endcode
 #pragma once
 
+#include <array>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -61,6 +62,13 @@ namespace cuda {
 namespace scf {
 
 struct UhfLoopState;
+template <class Method>
+class CCSD;
+namespace internal {
+class UhfScfCycle;
+}
+template <class Method>
+class TDA;
 class MP2;
 
 /// @brief Unrestricted Hartree–Fock on the CUDA backend.
@@ -111,6 +119,8 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
                  double level_shift_in = 0.0, bool compute_force_in = true);
 
     ~UHF() override;
+    /// @brief Release the standalone reference and its stream.
+    void shutdown() override;
     UHF(UHF&&) noexcept;
     UHF& operator=(UHF&&) = delete;
     UHF(const UHF&) = delete;
@@ -180,17 +190,28 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    template <class>
+    friend class NPA;
+    using Populations = std::vector<std::array<double, 2>>;
+    void run_(cpu::Frame& frame, Populations* populations);
+    friend class CCSD<UHF>;
+    void ground_state_(cpu::Frame&, CCSD<UHF>&);
+    friend class TDA<UHF>;
+    const internal::UhfScfCycle& reference_(void*& stream) const;
     friend class MP2;
     void solve_(cpu::Frame& frame, MP2* mp2,
-                const cpu::scf::SCFInitialGuess* guess);
+                const cpu::scf::SCFInitialGuess* guess,
+                Populations* populations = nullptr);
     void cache_host_types(const cpu::Frame& frame);
     void wire_stages_();
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                     bool host_current = false, MP2* mp2 = nullptr,
-                    const cpu::scf::SCFInitialGuess* guess = nullptr);
+                    const cpu::scf::SCFInitialGuess* guess = nullptr,
+                    Populations* populations = nullptr);
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
     void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
     void release_engine_();
+    void release_reference_();
     void assemble_forces_(cuda::Context& ctx, cuda::Frame& frame);
     void pull_energy_(cuda::Context& ctx, cuda::Frame& frame);
 

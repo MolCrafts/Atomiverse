@@ -16,9 +16,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -76,22 +74,16 @@ TEST(Operators, CoulombExchangeFusedIsThreadCountInvariant) {
     const int n = pack.n_basis;
     RealMatrix P = make_density(n);
 
-#ifdef _OPENMP
     const int saved = omp_get_max_threads();
     omp_set_num_threads(1);
-#endif
     RealMatrix G1;
     pack.coulomb_exchange_fused(P, G1);
 
-#ifdef _OPENMP
     omp_set_num_threads(4);
-#endif
     RealMatrix G4;
     pack.coulomb_exchange_fused(P, G4);
 
-#ifdef _OPENMP
     omp_set_num_threads(saved);
-#endif
 
     ASSERT_EQ(G1.size(), G4.size());
     for (std::size_t i = 0; i < G1.size(); ++i)

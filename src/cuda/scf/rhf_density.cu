@@ -5,6 +5,7 @@
 #ifdef ATV_HAS_HF
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_density.cuh"
 #include "cublas_dispatch.cuh"
 
@@ -22,6 +23,29 @@ using cuda::work_t;
 namespace cuda {
 namespace scf {
 namespace internal {
+
+// First-order eigenspace correction in the orthonormal basis. A tiny
+// occupied-virtual residual can be amplified twice by X in the AO density.
+static __global__ void orbital_rotation(double* rotation, const double* eig,
+                                        int occupied, int virtuals) {
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k >= occupied * virtuals)
+        return;
+    const double gap = eig[k / virtuals] - eig[occupied + k % virtuals];
+    // In a degenerate subspace the linearized rotation is undefined.
+    rotation[k] = fabs(rotation[k]) < 1e-7 * fabs(gap) ? rotation[k] / gap : 0.;
+}
+
+// Once the physical commutator is small, average out roundoff from
+// diagonalizing nearly degenerate occupied spaces. Only the AO density
+// feeding the next Fock is damped. The orbital check and response still
+// use the full, orthogonalized eigensolution.
+static __global__ void damp_response_density(double* density, const double* old,
+                                             const double* residual, int nn) {
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < nn && *residual < 1e-12)
+        density[i] = old[i] + (density[i] - old[i]) / 16.;
+}
 
 /// energy_ev = (0.5 * dot + V_nuc) * Ha→eV.
 /// Prefer `d_V_nuc` (device s/p path — no mid-SCF scientific D2H). Host-fill
@@ -65,22 +89,49 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemcpyAsync(scf.C_prime, scf.C, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
 
-    cudaMemcpyAsync(d_HplusF_, scf.C, nn * sizeof(prec_t),
-                    cudaMemcpyDeviceToDevice, stream);
     // gemm needs host-side alpha/beta scalars — cublas device pointer mode
     // only applies to result of reductions; alpha/beta stay host for gemm.
     // Temporarily switch to HOST for gemm constants, then back to DEVICE.
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     prec_t one = prec_t(1);
     prec_t zero = prec_t(0);
+    if (scf.orthonormal_diis() || scf.device_sp_shells) {
+        // A few ulps of lost orthogonality in a deep core orbital can move
+        // the energy by more than the SCF tolerance. One Newton polar step
+        // squares the orthogonality defect without changing the eigenspace.
+        const prec_t half_neg = -0.5, three_halves = 1.5;
+        detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, scf.C, n,
+                     scf.C, n, &zero, d_HplusF_, n);
+        detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &half_neg,
+                     scf.C, n, d_HplusF_, n, &three_halves, scf.C_prime, n);
+        if (n_occ_ > 0 && n_occ_ < n) {
+            // H is the same (possibly DIIS-extrapolated) matrix just
+            // diagonalized. Reuse the outgoing eigenvector storage for H C_o.
+            const int v = n - n_occ_;
+            const double* cv = scf.C_prime + n * n_occ_;
+            detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n_occ_, n, &one,
+                         scf.H, n, scf.C_prime, n, &zero, scf.C, n);
+            detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, v, n_occ_, n, &one,
+                         cv, n, scf.C, n, &zero, d_HplusF_, v);
+            orbital_rotation<<<(v * n_occ_ + 127) / 128, 128, 0, stream>>>(
+                d_HplusF_, scf.eig, n_occ_, v);
+            detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n_occ_, v, &one,
+                         cv, n, d_HplusF_, v, &one, scf.C_prime, n);
+        }
+    }
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, scf.X, n,
-                 d_HplusF_, n, &zero, scf.C, n);
+                 scf.C_prime, n, &zero, scf.C, n);
 
     cudaMemcpyAsync(scf.P_old, scf.P, nn * sizeof(prec_t),
                     cudaMemcpyDeviceToDevice, stream);
     prec_t two = prec_t(2);
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_, &two, scf.C, n,
                  scf.C, n, &zero, scf.P, n);
+
+    if (scf.polar_response && ctx.step > 0)
+        damp_response_density<<<cuda::grid_size(nn, cuda::kDefaultBlock),
+                                cuda::kDefaultBlock, 0, stream>>>(
+            scf.P, scf.P_old, scf.d_residual, nn);
 
     // Hcore + F → d_HplusF_
     cudaMemcpyAsync(d_HplusF_, scf.Hcore, nn * sizeof(prec_t),
@@ -92,7 +143,10 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws) {
     if (ctx.frame.scalars) {
         if (scf.d_scalar_scratch) {
             cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE);
-            detail::dot(handle, nn, d_HplusF_, 1, scf.P, 1,
+            // Orthonormal CDIIS keeps F(P_old) intact. Evaluate the physical
+            // trace at that same density, before the extrapolated update.
+            const auto* density = scf.orthonormal_diis() ? scf.P_old : scf.P;
+            detail::dot(handle, nn, d_HplusF_, 1, density, 1,
                         scf.d_scalar_scratch);
             write_rhf_energy_ev_kernel<<<1, 1, 0, stream>>>(
                 &ctx.frame.scalars->energy, scf.d_scalar_scratch, scf.d_V_nuc,

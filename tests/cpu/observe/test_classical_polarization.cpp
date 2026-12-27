@@ -2,9 +2,12 @@
 /// @brief Unit tests of `cpu::md::ClassicalPolarization`
 ///        (cpu/observe/classical_polarization.h).
 
+#include <stdexcept>
+
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/classical_polarization.h"
@@ -41,4 +44,58 @@ TEST(ClassicalPolarization, LaunchComputesDipoleAndPolarizationOverVolume) {
     EXPECT_NEAR(pol.Px(), 0.0, 1e-14);
     EXPECT_NEAR(pol.Py(), 0.0, 1e-14);
     EXPECT_NEAR(pol.dipole()[2], q * z_p - q * z_m, 1e-14);
+}
+
+TEST(ClassicalPolarization, LaunchUnwrapsEachAxisAndIgnoresNeutralRows) {
+    cpu::Frame f(3);
+    f.box = cpu::Box::orthorhombic(8, 10, 12);
+    for (int i = 0; i < 3; ++i) {
+        f.span(kAtom_charge)[i] = 1 - i;
+        f.span(kAtom_x)[i] = 2;
+        f.span(kAtom_y)[i] = 3;
+        f.span(kAtom_z)[i] = 4;
+        for (int d = 0; d < 3; ++d)
+            f.span(kAtom_image)(i, d) = 0;
+    }
+    f.span(kAtom_image)(0, 0) = -2;
+    f.span(kAtom_image)(0, 1) = 1;
+    f.span(kAtom_image)(1, 1) = 5;
+    f.span(kAtom_image)(2, 2) = -1;
+    cpu::md::ClassicalPolarization pol;
+    cpu::Context ctx;
+    pol.launch({ctx, f, 0, 0});
+    constexpr double moment[] = {-16, 10, 12};
+    for (int d = 0; d < 3; ++d) {
+        EXPECT_EQ(pol.dipole()[d], moment[d]);
+        EXPECT_DOUBLE_EQ(pol.P()[d], moment[d] / 960);
+    }
+}
+
+TEST(ClassicalPolarization, LaunchRejectsInvalidCell) {
+    cpu::Frame f(1);
+    cpu::md::ClassicalPolarization pol;
+    cpu::Context ctx;
+    EXPECT_THROW(pol.launch({ctx, f, 0, 0}), std::runtime_error);
+}
+
+TEST(ClassicalPolarization, LaunchUsesFullCellForSignedImages) {
+    cpu::Frame f(1);
+    auto cell = Mat3::diagonal(8, 10, 12);
+    cell(0, 1) = 2;
+    cell(0, 2) = -1;
+    cell(1, 2) = 2;
+    f.box.set_cell(cell);
+    f.span(kAtom_charge)[0] = -1;
+    f.span(kAtom_x)[0] = 4.5;
+    f.span(kAtom_y)[0] = f.span(kAtom_z)[0] = 6;
+    f.span(kAtom_image)(0, 0) = f.span(kAtom_image)(0, 2) = -1;
+    f.span(kAtom_image)(0, 1) = 1;
+    cpu::md::ClassicalPolarization pol;
+    cpu::Context ctx;
+    pol.launch({ctx, f, 0, 0});
+    constexpr double moment[] = {0.5, -14, 6};
+    for (int d = 0; d < 3; ++d) {
+        EXPECT_EQ(pol.dipole()[d], moment[d]);
+        EXPECT_DOUBLE_EQ(pol.P()[d], moment[d] / 960);
+    }
 }

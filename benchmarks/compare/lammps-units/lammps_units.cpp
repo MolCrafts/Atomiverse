@@ -31,11 +31,13 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_system.h"
+#include "atomiverse/cpu/dynamics/fix_addforce.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
+#include "atomiverse/cpu/dynamics/nve_limit.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/io/lammps_coeffs.h"
@@ -183,9 +185,9 @@ void mount_forces(cpu::md::MD& md, const System& s,
     // neigh_modify every 1 delay 0 check no
     md.set_neighbor(cpu::md::NeighborList<>{cutoff, skin, 1, 0, false});
     const double* sl = ff.special_lj;
-    const double* sc = ff.special_coul;
     if (ff.pair_style == "lj/cut/coul/long") {
 #ifdef ATV_HAS_KSPACE
+        const double* sc = ff.special_coul;
         const auto k = deck_line(deck, "kspace_modify");
         const double alpha = after(k, "gewald");
         const int mesh = static_cast<int>(after(k, "mesh"));
@@ -195,6 +197,9 @@ void mount_forces(cpu::md::MD& md, const System& s,
                 .set_special_bonds(sl[0], sl[1], sl[2], sc[0], sc[1], sc[2])
                 .set_energy_shift(ff.energy_shift));
         md.set_evaluator(cpu::KSpacePPPM{alpha, {mesh, mesh, mesh}, order});
+#else
+        throw std::logic_error(
+            "lj/cut/coul/long requires ATV_BUILD_KSPACE for PPPM");
 #endif
     } else {
         md.set_evaluator(cpu::PairLJCut{ff.lj, cutoff}
@@ -351,10 +356,6 @@ class LammpsUnitsParity : public testing::TestWithParam<std::string> {};
 
 TEST_P(LammpsUnitsParity, SinglePointMatchesLammpsRun0) {
     System s = load(GetParam());
-#ifndef ATV_HAS_KSPACE
-    if (s.ff.pair_style == "lj/cut/coul/long")
-        GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
-#endif
     const cpu::Frame f = run_case(s, "single", 0);
     const auto th = read_thermo(data_dir(s.style) / "ref.single.thermo").at(0);
     const auto dump = read_dump(data_dir(s.style) / "ref.single.dump");
@@ -420,10 +421,6 @@ struct Tol {
 void expect_trajectory(const std::string& style, const std::string& name,
                        const Tol& tol) {
     System s = load(style);
-#ifndef ATV_HAS_KSPACE
-    if (s.ff.pair_style == "lj/cut/coul/long")
-        GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
-#endif
     const cpu::Frame f = run_case(s, name, 100);
     const auto base = data_dir(style) / ("ref." + name);
     const auto thermo = read_thermo(base.string() + ".thermo");
@@ -451,8 +448,10 @@ void expect_trajectory(const std::string& style, const std::string& name,
     EXPECT_LT(rel(press, th.at("Press"), pscale), tol.pressure)
         << style << " " << name;
     if (th.count("Volume")) {
-        EXPECT_LT(rel(f.meta.get(kConserved), th.at("Econserve"), escale),
-                  tol.energy)
+        // Under `iso`, fix npt/nph drives the barostat chain with 1 kT but
+        // counts 3 kT in its energy; f_1[] gives the term with 1 kT.
+        const double conserved = th.at("Econserve") - 2 * th.at("v_chain");
+        EXPECT_LT(rel(f.meta.get(kConserved), conserved, escale), tol.energy)
             << style << " " << name << " extended energy";
         // The barostat's response: the volume change of the run.
         const double v0 = thermo.at(0).at("Volume");
@@ -467,6 +466,17 @@ TEST_P(LammpsUnitsParity, NveTrajectoryMatchesLammps) {
     expect_trajectory(GetParam(), "nve", {5e-6, 1e-6, 1e-5, 0});
 }
 
+const std::string parity_styles[] = {
+#ifdef ATV_HAS_KSPACE
+    "lj", "real", "metal",
+#endif
+    "si", "electron"};
+
+INSTANTIATE_TEST_SUITE_P(Styles, LammpsUnitsParity,
+                         testing::ValuesIn(parity_styles),
+                         [](const auto& info) { return info.param; });
+
+#ifdef ATV_HAS_KSPACE
 /// Force per charge and field of the charged styles at the CODATA values
 /// (real: 1 eV = e N_A / 4184 J kcal/mol; LAMMPS rounds it to 23.060549),
 /// written out here rather than read back from the engine.
@@ -483,9 +493,6 @@ class LammpsUnitsEfield : public testing::TestWithParam<std::string> {};
 TEST_P(LammpsUnitsEfield, FieldForceIsChargeTimesFieldTimesQe2f) {
     // Closed form: the field adds exactly q E qe2f to every atom's force
     // (real: 23.0605478 kcal/mol/Å per e·V/Å; metal: 1 eV/Å per e·V/Å).
-#ifndef ATV_HAS_KSPACE
-    GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
-#endif
     System s = load(GetParam());
     const cpu::Frame plain = run_case(s, "single", 0);
     const cpu::Frame field = run_case(s, "efield_single", 0);
@@ -517,9 +524,6 @@ TEST_P(LammpsUnitsEfield, FieldForceIsChargeTimesFieldTimesQe2f) {
 }
 
 TEST_P(LammpsUnitsEfield, SinglePointMatchesLammpsFixEfield) {
-#ifndef ATV_HAS_KSPACE
-    GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
-#endif
     System s = load(GetParam());
     const cpu::Frame f = run_case(s, "efield_single", 0);
     const auto th =
@@ -552,11 +556,6 @@ TEST_P(LammpsUnitsEfield, NveTrajectoryMatchesLammpsFixEfield) {
 
 INSTANTIATE_TEST_SUITE_P(Styles, LammpsUnitsEfield,
                          testing::Values("lj", "real", "metal"),
-                         [](const auto& info) { return info.param; });
-
-INSTANTIATE_TEST_SUITE_P(Styles, LammpsUnitsParity,
-                         testing::Values("lj", "real", "metal", "si",
-                                         "electron"),
                          [](const auto& info) { return info.param; });
 
 class LammpsUnitsThermostats : public testing::TestWithParam<std::string> {};
@@ -640,21 +639,91 @@ void run_respa_deck(const std::function<void(cpu::md::MD&)>& respa,
 TEST(LammpsUnitsRespaRules, CharmmDihedralMustShareThePairLevel) {
     // LAMMPS DihedralCharmm::init_style; the default puts the dihedral with
     // the bond on level 1 and the pair on level 2.
-#ifndef ATV_HAS_KSPACE
-    GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
-#endif
     EXPECT_THROW(run_respa_deck(
                      [](cpu::md::MD& md) { md.set_respa(ATV::md::Respa({4})); },
                      [](cpu::md::MD&) {}),
                  std::invalid_argument);
 }
 
-TEST(LammpsUnitsRespaRules, AFixWithoutRespaHooksIsRefused) {
-    // fix langevin has no post_force_respa here: refused, never run on the
-    // wrong level.
-#ifndef ATV_HAS_KSPACE
-    GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
 #endif
+
+// Isolate fix placement from the deck's PPPM and CHARMM level rules.
+template <typename Integrator, typename Extra>
+void run_respa_field(Integrator integrator, Extra extra) {
+    auto s = load("real");
+    cpu::md::MD md;
+    md.set_units("real");
+    md.set_threads(1);
+    md.set_respa(ATV::md::Respa({4}));
+    md.set_integrator(std::move(integrator));
+    md.set_evaluator(cpu::md::FixEfield{0.3, -0.1, 0.2});
+    extra(md);
+    md.build();
+    md.run(s.frame, 1);
+}
+
+TEST(LammpsUnitsRespaRules, LangevinRunsWithAnOuterField) {
+    run_respa_field(cpu::md::VelocityVerlet{2.0}, [](cpu::md::MD& md) {
+        md.set_thermostat(cpu::md::FixLangevin{300, 300, 100, 2, 1u});
+    });
+}
+
+#ifdef ATV_HAS_KSPACE
+TEST(LammpsUnitsRespaRules, ThermostatRequiresRespaHooksOnTheRealDeck) {
+    const auto schedule = [](cpu::md::MD& md) {
+        md.set_respa(
+            ATV::md::Respa({4}).set_level(ATV::md::RespaTerm::dihedral, 2));
+    };
+    // Hold the PPPM/CHARMM deck and public registration path fixed. The
+    // standalone NoseHoover lacks the integration hooks of NoseHooverNH.
+    run_respa_deck(schedule, [](cpu::md::MD& md) {
+        md.set_thermostat(cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
+    });
+    try {
+        run_respa_deck(schedule, [](cpu::md::MD& md) {
+            md.set_thermostat(cpu::md::NoseHoover{300.0, 100.0, 2.0});
+        });
+        FAIL() << "nose_hoover ran under run_style respa";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find("nose_hoover"), std::string::npos)
+            << e.what();
+        EXPECT_NE(std::string(e.what()).find("run_style respa"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
+TEST(LammpsUnitsRespaRules, AFixWithoutRespaHooksIsRefused) {
+    // A supported thermostat must not make the whole post_force slot
+    // eligible. Check both sides of its registration on the same deck.
+    for (int order : {499, 501}) {
+        SCOPED_TRACE(order);
+        try {
+            run_respa_deck(
+                [](cpu::md::MD& md) {
+                    md.set_respa(ATV::md::Respa({4}).set_level(
+                        ATV::md::RespaTerm::dihedral, 2));
+                },
+                [order](cpu::md::MD& md) {
+                    md.set_thermostat(
+                        cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
+                    md.on(ATV::md::Phase::post_force)
+                        .add(cpu::md::FixAddForce{1, 0, 0, 1}, order);
+                });
+            FAIL() << "fix without hooks ran under run_style respa";
+        } catch (const std::invalid_argument& e) {
+            EXPECT_NE(std::string(e.what()).find("fix_addforce"),
+                      std::string::npos)
+                << e.what();
+            EXPECT_NE(std::string(e.what()).find("run_style respa"),
+                      std::string::npos)
+                << e.what();
+        }
+    }
+}
+
+TEST(LammpsUnitsRespaRules, LangevinIsRefusedOnEverySubstep) {
+    // An explicit phase override bypasses the thermostat's outer-level binding.
     try {
         run_respa_deck(
             [](cpu::md::MD& md) {
@@ -662,21 +731,44 @@ TEST(LammpsUnitsRespaRules, AFixWithoutRespaHooksIsRefused) {
                     ATV::md::RespaTerm::dihedral, 2));
             },
             [](cpu::md::MD& md) {
-                md.set_thermostat(
-                    cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
+                md.on(ATV::md::Phase::pre_force)
+                    .add(cpu::md::FixLangevin{300.0, 300.0, 100.0, 2.0, 1u});
             });
-        FAIL() << "fix langevin ran under run_style respa";
+        FAIL() << "fix langevin ran on inner rRESPA substeps";
     } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find("fix_langevin"), std::string::npos)
+            << e.what();
+        EXPECT_NE(std::string(e.what()).find("run_style respa"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+#endif
+
+TEST(LammpsUnitsRespaRules, NVELimitIsRefused) {
+    EXPECT_THROW(
+        run_respa_field(cpu::md::NVELimit(2.0, 0.1), [](cpu::md::MD&) {}),
+        std::invalid_argument);
+}
+
+TEST(LammpsUnitsRespaRules, AddForceIsRefusedWithAnOuterField) {
+    try {
+        run_respa_field(cpu::md::VelocityVerlet{2.0}, [](cpu::md::MD& md) {
+            md.on(ATV::md::Phase::post_force)
+                .add(cpu::md::FixAddForce{1, 0, 0, 1});
+        });
+        FAIL() << "fix addforce ran under run_style respa";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string(e.what()).find("fix_addforce"), std::string::npos)
+            << e.what();
         EXPECT_NE(std::string(e.what()).find("run_style respa"),
                   std::string::npos)
             << e.what();
     }
 }
 
+#ifdef ATV_HAS_KSPACE
 TEST(LammpsUnitsRespaRules, TheScheduleIsFixedOnceTheRunStarts) {
-#ifndef ATV_HAS_KSPACE
-    GTEST_SKIP() << "PPPM needs ATV_BUILD_KSPACE";
-#endif
     System s = load("real");
     const auto deck = data_dir("real") / "in.respa_nve.lmp";
     cpu::md::MD md;
@@ -697,5 +789,7 @@ TEST(LammpsUnitsRespaRules, TheScheduleIsFixedOnceTheRunStarts) {
     md.run(f, 1);
     EXPECT_THROW(md.set_respa(ATV::md::Respa({2})), std::logic_error);
 }
+
+#endif
 
 } // namespace

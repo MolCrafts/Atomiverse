@@ -16,6 +16,7 @@
 /// DOI 10.1016/S0009-2614(99)01149-5 (TDA); Szabo & Ostlund §7.
 #pragma once
 
+#include <array>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -32,7 +33,7 @@ namespace scf {
 enum class ExcitationChannel { singlet, triplet };
 
 /// @brief Excitation energies and length-gauge transition properties of a
-///        TDA or TDHF/RPA solve on a converged closed-shell reference.
+///        TDA or TDHF/RPA solve on a converged reference.
 struct ExcitedStatesResult {
     /// @brief Excitation energies ω_0n [eV], ascending.
     std::vector<double> energy_ev;
@@ -41,7 +42,8 @@ struct ExcitedStatesResult {
     ///        shape [n_states, 3]. Singlet channel:
     ///        μ_0n = √2 Σ_ia (X+Y)_ia ⟨φ_i|r|φ_a⟩ (overall sign is the
     ///        arbitrary eigenvector phase); triplet channel: exactly zero
-    ///        (spin-forbidden from the singlet ground state).
+    ///        (spin-forbidden from the singlet ground state). Unrestricted
+    ///        spin-conserving response sums both spins without √2.
     xt::xtensor<double, 2> transition_dipole_au;
 
     /// @brief Length-gauge oscillator strengths (dimensionless):
@@ -49,7 +51,8 @@ struct ExcitedStatesResult {
     ///        channel.
     std::vector<double> oscillator_strength;
 
-    /// @brief Which spin channel was solved.
+    /// @brief Closed-shell spin channel. Unrestricted spin-conserving
+    /// response leaves this at singlet without implying spin purity.
     ExcitationChannel channel = ExcitationChannel::singlet;
 
     /// @brief true = Tamm-Dancoff approximation (B = 0; CIS on an HF
@@ -90,44 +93,66 @@ class TDA {
     run(int n_states,
         ExcitationChannel channel = ExcitationChannel::singlet) const;
 
-    /// @brief Nuclear forces on TDA root `state` [eV/Å].
-    ///
-    /// Closed-shell RHF only (`TDA<RHF>`). Default path is analytic CIS
-    /// (`pyscf.grad.tdrhf` shape: integral derivatives + Z-vector). Set
-    /// `analytic` false for a central difference of the TDA energy with
-    /// step `h` [Å].
-    /// @param frame Geometry [Å]. Mutated and restored on the FD path.
-    /// @param state Excited root index (0-based).
-    /// @param h Finite-difference step [Å]. Ignored when `analytic` is true.
-    /// @param analytic True (default) for the analytic CIS gradient.
-    /// @return Per-atom forces, 3N interleaved (fx, fy, fz) [eV/Å].
+    /// @brief Total forces −∇(E_RHF + ω) for an isolated singlet CIS root.
+    /// Solves a fresh canonical all-electron vacuum RHF at the given geometry.
+    /// @param frame Geometry in Frame units. No Frame results are published.
+    /// @param state Zero-based excited root index.
+    /// @param h Central difference step in Frame length units, ignored for analytic forces.
+    /// @param analytic Use integral derivatives and one adjoint solve when true.
+    /// @return Interleaved (fx,fy,fz) per atom in Frame force units.
     std::vector<double> forces(cpu::Frame& frame, int state = 0,
                                double h = 1e-3, bool analytic = true) const;
 
-    /// @brief First-order NAC vector d_ij = ⟨Ψ_i|∇_R|Ψ_j⟩ [1/Å].
+    /// @brief Singlet coupling d_ij = ⟨Ψ_i|∇_R|Ψ_j⟩ for molecular RHF.
     ///
-    /// Chernyak–Mukamel form from the TDA force difference over the energy
-    /// gap. Phase fixed so the first large component of the ordered pair
-    /// is positive. Closed-shell RHF only.
-    /// @param frame Geometry [Å].
-    /// @param state_i Root i (0-based).
-    /// @param state_j Root j (0-based). Must differ from i.
-    /// @return d_ij [1/Å], length 3N. d_ji = −d_ij.
+    /// Centered 0.002 Å differences of phase-aligned CIS overlaps. For
+    /// i < j the first component exceeding 1e-8 /Å in magnitude is positive.
+    /// @param frame Geometry in run units, left unchanged.
+    /// @param state_i Zero-based singlet root.
+    /// @param state_j Distinct zero-based singlet root.
+    /// @return Interleaved 3N components in inverse run length (native Å⁻¹).
+    ///         Reversing the pair negates the vector.
+    /// @throws std::invalid_argument For invalid indices or reference settings.
+    /// @throws std::runtime_error For failed solves or unresolved roots.
     std::vector<double> nac_vectors(cpu::Frame& frame, int state_i = 0,
                                     int state_j = 1) const;
 
-    /// @brief NAC strength ‖d_ij‖ [1/Å].
-    /// @param frame Geometry [Å].
-    /// @param state_i Lower root index when the caller orders them.
-    /// @param state_j Upper root index.
-    /// @param h Unused. Kept so existing call sites that passed an FD step
-    ///        still compile; the vector uses the fixed 2e-3 Å FD forces.
-    /// @return Euclidean norm of `nac_vectors` [1/Å].
-    double nac_strength(cpu::Frame& frame, int state_i = 0, int state_j = 1,
-                        double h = 2e-3) const;
+    /// @brief Euclidean norm of the singlet derivative coupling.
+    /// @param frame Geometry in run units, left unchanged.
+    /// @param state_i Zero-based singlet root.
+    /// @param state_j Distinct zero-based singlet root.
+    /// @return Norm in inverse run length (native Å⁻¹).
+    double nac_strength(cpu::Frame& frame, int state_i = 0,
+                        int state_j = 1) const;
 
   private:
     const Method* mf_ = nullptr;
+};
+
+class UHF;
+
+/// @brief Spin-conserving CIS on a real unrestricted determinant. Both spins
+/// couple in one manifold with no singlet/triplet selector.
+template <>
+class TDA<UHF> {
+  public:
+    /// @brief Borrow a UHF reference.
+    /// @param mf Reference that must outlive this solver.
+    explicit TDA(const UHF& mf) : mf_(mf) {}
+
+    /// @brief Solve after UHF::run(frame), for at most 512 singles.
+    /// @param n_states Number of lowest roots above 0.001 Ha.
+    /// @return Energies [eV], length-gauge dipoles [a.u.] and strengths.
+    ExcitedStatesResult run(int n_states);
+
+    /// @brief Normalized X from the last successful solve.
+    /// @return Dimensionless [root, occupied, virtual] tensors, alpha then
+    /// beta. The two blocks together have unit norm per root.
+    const auto& amplitudes() const { return x_; }
+
+  private:
+    const UHF& mf_;
+    std::array<xt::xtensor<double, 3>, 2> x_;
 };
 
 /// @brief Full TDHF/RPA excitations of a converged closed-shell RHF.

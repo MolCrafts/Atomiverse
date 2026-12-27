@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
+#include "atomiverse/cpu/planewave/norm_conserving_potential.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/electronic/norm_conserving_potential.h"
 
@@ -25,6 +26,7 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <memory>
@@ -601,8 +603,100 @@ std::array<int, 3> compact_band_grid(const GVectorList& density,
     return grid;
 }
 
+PWWorkspace& prepare_band_workspace(PWWorkspace& full, PWWorkspace& compact,
+                                    std::span<const GVectorList> spheres) {
+    const std::array<int, 3> original{full.fft_nx, full.fft_ny, full.fft_nz};
+    const auto grid = compact_band_grid(*full.gvec, spheres, original);
+    if (grid == original)
+        return full;
+    compact.fft_nx = grid[0];
+    compact.fft_ny = grid[1];
+    compact.fft_nz = grid[2];
+    compact.fft = std::make_unique<FFTPlan3D>(grid[0], grid[1], grid[2]);
+    compact.nr = compact.fft->nr();
+    compact.nc = compact.fft->nc();
+    compact.omega = full.omega;
+    compact.nspin = full.nspin;
+    compact.atom_pos_bohr = full.atom_pos_bohr;
+    compact.bind(full.point());
+    return compact;
+}
+
 bool is_gamma_only(const PWKMesh& mesh) {
     return mesh.gv_k.size() == 1 && mesh.gv_k.front().kvec.norm_squared() == 0;
+}
+
+void seed_strained_spin_density(const PWSetup& reference, PWDensityView density,
+                                const PWSetup& strained, PWWorkspace& ws) {
+    // Kinetic sorting can permute modes under infinitesimal shear. Match
+    // Miller indices and start any newly admitted mode at zero.
+    const auto& from = reference.gv0;
+    const auto& to = strained.gv0;
+    std::map<std::array<int, 3>, int> index;
+    for (int i = 0; i < from.count(); ++i)
+        index.emplace(std::array{from.h[i], from.k[i], from.l[i]}, i);
+    const AccReal scale = reference.ions.vol_bohr / strained.ions.vol_bohr;
+    for (int i = 0; i < to.count(); ++i) {
+        const auto it = index.find({to.h[i], to.k[i], to.l[i]});
+        for (int s = 0; s < 2; ++s)
+            ws.rho_spin_G[s][i] = it == index.end()
+                                      ? std::complex<AccReal>{}
+                                      : density.spin[s][it->second] * scale;
+        ws.rho_G[i] = ws.rho_spin_G[0][i] + ws.rho_spin_G[1][i];
+    }
+}
+
+// QE 7.6 upflib/gth.f90 gth_grid_for_rho, atmlength (ABINIT group,
+// DCA, XG, MT, copyright 2000-2010). Last entry of each row gives
+// the prescribed width for larger valences. Widths are in Bohr.
+void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
+                           PWWorkspace& ws) {
+    const auto width = [](int z, int valence) {
+        const int core = z - valence;
+        const auto select = [valence](std::initializer_list<double> row) {
+            return row
+                .begin()[std::min(static_cast<std::size_t>(valence), row.size())
+                         - 1];
+        };
+        if (core < 1)
+            return select({.6, .4, .3, .25, .2});
+        if (core <= 2)
+            return select({1.8, 1.4, 1., .7, .6, .5, .4, .35, .3});
+        if (core <= 10)
+            return select({2., 1.6, 1.25, 1.1, 1., .9, .8, .7, .7, .7, .6});
+        if (core <= 12)
+            return select({1.9, 1.5, 1.15, 1., .9, .8, .7, .6, .6, .6, .5});
+        if (core <= 18)
+            return select(
+                {2., 1.8, 1.5, 1.2, 1., .9, .85, .8, .75, .7, .65, .65, .6});
+        if (core <= 28)
+            return select({1.5, 1.25, 1.15, 1.05, 1., .95, .95, .9, .9, .85,
+                           .85, .8, .8, .75, .7});
+        if (core <= 36)
+            return select(
+                {2., 2., 1.6, 1.4, 1.25, 1.1, 1., .95, .9, .85, .8, .75, .7});
+        return select(
+            {2., 2., 1.55, 1.25, 1.15, 1.1, 1.05, 1., .95, .9, .85, .85, .8});
+    };
+    const auto& ions = setup.ions;
+    for (std::size_t k = 0; k < potentials.size(); ++k) {
+        const auto* gth =
+            dynamic_cast<const GthPseudopotential*>(potentials[k].get());
+        if (!gth || gth->valence() <= 0)
+            continue;
+        std::vector<Vec3> positions;
+        for (std::size_t i = 0; i < ions.atom_species.size(); ++i)
+            if (ions.atom_species[i] == k)
+                positions.push_back(ions.positions[i]);
+        if (positions.empty())
+            continue;
+        const double length = width(gth->atomic_number(), gth->valence());
+        // G=0 is already normalized. Transform the Gaussian analytically.
+        for (int i = 1; i < ws.n_g; ++i)
+            ws.rho_G[i] += structure_factor(setup.gv0.g[i], positions)
+                           * (gth->valence() / ions.vol_bohr
+                              * std::exp(-length * length * setup.gv0.ekin[i]));
+    }
 }
 
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,

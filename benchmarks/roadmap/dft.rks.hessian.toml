@@ -1,0 +1,9 @@
+chapter = "dft.md"
+label = "RKS Cartesian Hessian"
+scope = "LSDA/STO-3G finite differences of analytic forces on water and ethane."
+rows = ["rks.lsda.sto3g.hessian"]
+cpu_rows = ["rks.lsda.sto3g.hessian"]
+cuda_rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "The molecular KS finite-difference Hessian requires analytic forces at every displacement."

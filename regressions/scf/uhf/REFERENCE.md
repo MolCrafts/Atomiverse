@@ -27,6 +27,44 @@ from cycle 1, 200 cycles maximum, energy tolerance 1e-12 Ha and orbital
 gradient tolerance 1e-8. Compare |ΔE| < 1e-8 Ha, each |Δg| < 1e-6 Ha/Bohr
 and each |Σg| < 1e-8 Ha/Bohr. Convergence alone cannot verify a seed.
 
+### Initial energies for F, Ne and Na through Cl
+
+Generate the twelve records with PySCF 2.15.1 and one BLAS thread. Run
+the replay with the HF-enabled Python package.
+
+```bash
+{
+  python tools/pyscf_oracle/pin_minao.py --input tools/pyscf_oracle/inputs/minao-second-row.json --basis 6-31g --initial-only &&
+  python tools/pyscf_oracle/pin_minao.py --input tools/pyscf_oracle/inputs/minao-ne.json --basis def2-tzvppd --initial-only
+} > regressions/scf/uhf/minao-second-row-pyscf-2.15.1.jsonl
+python regressions/scf/uhf/minao_second_row.py
+```
+
+Lines 1–8 contain F and Na–Cl, lines 9–11 NaCl, HCl and Na⁺, and
+line 12 Ne in Cartesian def2-TZVPPD because 6-31G lacks Ne here.
+The occupied Ne–Cl columns come from the same pinned PySCF ANO-RCC
+file below. The independent Basis Set Exchange check covers H–F only.
+
+For each input density, PySCF `scf/hf.py:energy_tot` and
+`scf/uhf.py:energy_elec` give the nuclear repulsion plus
+½ Σσ Tr[(h + Fσ) Pσ]. Compare `initial_ha` to `UHF.energy()` after one
+undamped iteration within 1e-9 Ha. For example Na and Na⁺ both give
+−161.78346344062143 Ha with Tr(PS) = 10.99943909491162. Check the
+unmixed Hcore value for polarized systems. At equal spin populations
+the native Hcore start mixes frontier orbitals, so use it only to detect
+fallback. The replay reads both spin matrices and the AO metric with
+`UHF.initial_density(frame, with_overlap=True)` and checks the entries
+and traces at the limits below. Passing `--force-hcore` must fail the
+MINAO seed comparison before the energy check.
+The `guess.631g.seed.minao` benchmark measures a cold start with no SCF
+iterations. Each participant returns both spin densities in unit-normalized
+AO coordinates and their projected electron counts.
+The initial-energy benchmark compares one native iteration with PySCF
+`max_cycle=0` on the same initial density. The Hcore row uses only polarized
+atoms to match the unmixed PySCF control. Neither is a converged solve.
+For Cartesian d and f components, PySCF retains nonunit diagonal
+overlaps. Use Dᵢᵢ = √(Sᵢᵢ/Sᵢᵢᴾʸˢᶜᶠ) for the coordinate change below.
+
 ### Projection and comparison
 
 PySCF `scf/hf.py:init_guess_by_minao` uses `ano` (ANO-RCC), distinct
@@ -144,6 +182,26 @@ ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 ```
 
+
+### Direct Coulomb and exchange at the initial density
+
+The direct and cached Coulomb kernels reuse Gaussian products across shell quartets,
+following the pair preparation in libcint's `CINTset_pairdata`. This costs
+one record per primitive pair in the surviving shell pairs. The number of
+product preparations grows quadratically with the shell count at fixed
+contraction length, while the quartet traversal remains at most quartic.
+
+For a primitive pair of exponent $g$, product center $P$, prefactor $c$
+and total angular momentum $L$, every Cartesian component is bounded by
+$M \exp(-g|x-P|^2/2)$ with
+$M=|c|\prod_{X=A,B}(|P-X|+\sqrt{L/g})^{l_X}$.
+This follows by bounding each power $r^k\exp(-gr^2/2)$ for $k\le L$
+at its maximum. The envelope's Coulomb norm is
+$M\sqrt{8\pi^{5/2}/g^{5/2}}$. For a shell pair with Schwarz bound $Q$
+and $N$ primitive pairs, omitting products below $\epsilon Q/N$ in
+this norm bounds their combined norm by $\epsilon Q$ (FP64 machine
+epsilon). Cauchy–Schwarz then bounds the omitted quartet contributions
+before contraction. The shell and density screening thresholds are unchanged.
 
 ## UHF / STO-3G — H₂⁺, H₂, H₂O⁺
 
@@ -550,3 +608,96 @@ small commutators by an absolute LU pivot test. The relative diagonal
 penalty limits amplification of nearly dependent histories. This changes
 only the trial Focks. Acceptance still checks the physical commutators,
 energy change and density change and requires an unshifted canonical step.
+
+### Normalized Löwdin charges and spin after ΔSCF
+
+`delta-scf/lowdin.jsonl` contains six PySCF 2.15.1 records. From the
+repository root, generate the pins in the PySCF environment, then run the
+comparison in the Atomiverse Python environment.
+
+```bash
+set -euo pipefail
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+for spec in 'n2 6 7' 'water 4 5' 'water 3 5'; do
+  read -r geom from to <<< "$spec"
+  for style in imom mom; do
+    python -B -m tools.pyscf_oracle.pin_scf delta-scf --geom "$geom" \
+      --basis sto-3g --conv-tol 1e-12 --from-mo "$from" --to-mo "$to" \
+      --mom-style "$style" --lowdin | jq -ce .
+  done
+done > regressions/scf/uhf/delta-scf/lowdin.jsonl
+python regressions/scf/uhf/delta-scf/compare_lowdin.py
+```
+
+PySCF `scf/addons.py:mom_occ_` selects the occupied columns. For the
+final spin densities from `scf/uhf.py:make_rdm1`, set Dᵢᵢ = Sᵢᵢ⁻¹ᐟ².
+`lo/orth.py:orth_ao` gives X = D (D S D)⁻¹ᐟ². Check Xᵀ S X = I to
+10⁻¹² and use T = Xᵀ S = (D S D)¹ᐟ² D⁻¹. In the identity metric,
+`scf/uhf.py:mulliken_pop` and `mulliken_spin_pop` sum diagonal entries of
+T Pσ Tᵀ by atom. Subtract the combined population from Z for charge
+and subtract beta from alpha for spin. These atomic traces need no
+alignment of the N₂ transverse axes. Both dense transformations and
+symmetric diagonalization cost O(n³) for n AOs.
+
+Keep the original six energy, occupation and density checks above.
+For populations use the same energy threshold and set the UHF orbital
+threshold to 10⁻⁹. Require each atomic value within 10⁻⁷ of PySCF and
+each sum within 10⁻¹⁰ of both the pinned sum and the molecular charge
+or spin count, in elementary charges or electrons respectively.
+The water 3→5 negative control must reject both ground-state arrays.
+
+## Unrestricted determinant spin squared
+
+PySCF 2.15.1, Cartesian STO-3G, distances in Å along z from the origin.
+The first atom of OH is oxygen. These commands use MINAO except for the
+stretched H₂ core guess. UKS uses Slater exchange and VWN5 correlation on
+the default PySCF level-3 grid. Set `grid = "MatchPySCF"` with `xc="LSDA"`
+for the corresponding Atomiverse calculation.
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+pin_spin_square() {
+  python -B tools/pyscf_oracle/pin_scf.py "$1" --basis sto-3g --cart --conv-tol 1e-12 --conv-tol-grad 1e-10 --max-cycle 200 "${@:2}"
+}
+pin_spin_square uhf --geom h2 --spin 0
+pin_spin_square uhf --geom oh --spin 1
+pin_spin_square uhf --geom o2 --spin 2
+pin_spin_square uhf --geom h2-1p5A --spin 0 --breaksym-mix
+pin_spin_square uhf --geom h2 --charge 1 --spin 1
+pin_spin_square uhf --geom h2-0p9A --charge 1 --spin 1
+pin_spin_square uks --geom h2 --spin 0 --xc LDA,VWN
+pin_spin_square uks --geom o2 --spin 2 --xc LDA,VWN
+```
+
+PySCF 2.15.1 printed `converged: true` for every row. The one-electron
+solver diagonalizes directly.
+
+| Method | Molecule | Å | (α, β) | iterations | e_tot_ha | s2 | multiplicity |
+|---|---|---:|---|---:|---:|---:|---:|
+| UHF | H₂ | 0.74 | (1,1) | 2 | -1.1167593073964253 | 0.0 | 1.0 |
+| UHF | OH | 0.96966 | (5,4) | 11 | -74.3626332768421 | 0.7532550319517499 | 2.0032523874457255 |
+| UHF | O₂ | 1.2075 | (9,7) | 7 | -147.6339467854502 | 2.003410857662126 | 3.0022730439865897 |
+| UHF | H₂ | 1.5 | (1,1) | 19 | -0.9577067934055414 | 0.6948935607828768 | 1.9441127135872311 |
+| UHF | H₂⁺ | 0.74 | (1,0) | 0 | -0.5382054475648963 | 0.75 | 2.0 |
+| UHF | H₂⁺ | 0.90 | (1,0) | 0 | -0.5742460086733259 | 0.75 | 2.0 |
+| UKS | H₂ | 0.74 | (1,1) | 2 | -1.1212061157024127 | 0.0 | 1.0 |
+| UKS | O₂ | 1.2075 | (9,7) | 11 | -147.19380592228293 | 2.0002018418085816 | 3.00013455818807 |
+
+Compare `spin_square()` to `s2` with absolute tolerance 1e-9 and energy
+to `e_tot_ha` with absolute tolerance 1e-8 Ha, both with zero relative
+tolerance. Use `tol=1e-12`, `conv_tol_grad=1e-10`, `max_iter=200`, zero
+damping and eight DIIS vectors starting at cycle 1. The live UHF rows
+`uhf.sto3g.minao.spin_square` and `uhf.sto3g.broken.spin_square` also
+check the O₂ MINAO and dissociating H₂ energies against these pins.
+For stretched H₂, Atomiverse mixes the alpha frontier orbitals from
+`init_guess="hcore"`. PySCF uses opposite 45° rotations via
+`_break_dm_spin_symm`. Reject collapse to the symmetric solution with
+zero spin squared even if both programs collapse.
+
+In PySCF `pyscf/scf/uhf.py`, `UHF.spin_square` selects occupied columns
+and calls `spin_square` with the AO overlap S. Write
+O = Cαᵀ S Cβ and m = (Nα − Nβ)/2. Its first return value is
+m² + (Nα + Nβ)/2 − ‖O‖². The determinant already stores Nβ − ‖O‖²
+from `compute_spin_contamination`, so adding signed m(m + 1) gives
+the same result in constant time and space. With either channel empty,
+the cache stores zero by convention and the answer is |m|(|m| + 1).

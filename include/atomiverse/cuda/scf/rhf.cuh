@@ -13,14 +13,8 @@
 /// Not a Component. Outer `cuda::Evaluate` / `cuda::md::MD` nest it with
 /// `set_evaluator` / `on(phase).add`, which mounts a private slot.
 ///
-/// **Energy:** device integrals, no host ERI. STO-3G l ≤ 1 uses
-/// `launch_*_sp`. Cartesian l ≤ 3 uses `launch_*_lgt1`. Spherical bases
-/// with l ≤ 3 (def2-SVP, def2-TZVP) use that Cartesian engine and the
-/// CPU CartToSph sandwich on device. l ≥ 4 throws `launch_eri_g`.
-/// **Forces:** STO-3G s/p (`launch_rhf_forces_sp`). Any other basis
-/// throws `launch_rhf_forces_lgt1` on `run(Frame&)` / `forces(Frame&)`
-/// when `compute_force` is set — `with_gradient(false)` keeps that
-/// energy. `run(const Frame&)` never assembles forces.
+/// Uniform STO-3G s/p and ragged all-electron shells through g use
+/// device integrals and analytic gradients. The const run omits forces.
 ///
 /// Units: `kEnergy` [eV] from `run(Frame&)` only; forces `kAtom_f*`
 /// [eV/Å]; `energy()` [Hartree]. `run(const Frame&)` writes nothing.
@@ -39,6 +33,8 @@
 /// @endcode
 #pragma once
 
+#include <array>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -60,8 +56,13 @@ namespace ATV {
 namespace cuda {
 namespace scf {
 
+namespace internal {
+class PolarResponse;
+}
 struct RhfLoopState;
 class MP2;
+template <class Method>
+class CCSD;
 class SelectedCI;
 class ADC;
 namespace internal {
@@ -71,6 +72,10 @@ struct IpRequest;
 template <class Method>
 class TDA;
 template <class Method>
+class DirectRPA;
+template <class Method>
+class TDHF;
+template <class Method>
 class FCI;
 
 /// @brief Restricted Hartree–Fock on the CUDA backend.
@@ -78,7 +83,7 @@ class FCI;
 /// Closed-shell RHF. Construct with basis (and optional SCF knobs); Frame
 /// in/out only. The self-consistency loop is this Driver. Private device
 /// scratch is released on return. Standalone results retain the device
-/// orbitals, ERIs and shell data for TDA until the next solve or destruction.
+/// orbitals, ERIs and shell data for response methods until the next solve or destruction.
 class RHF : public cuda::Driver<ATV::scf::Phase>,
             public cuda::DriverNode,
             public cuda::HF {
@@ -189,6 +194,13 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param frame System state [Å, Z]. Not written.
     void run(const cpu::Frame& frame);
 
+#ifndef ATV_GPU_HIP
+    /// @brief Run energy-only RHF and solve static singlet CPHF.
+    /// @param frame Geometry in run units. Receives the RHF energy.
+    /// @return Symmetric 3 × 3 dipole polarizability in atomic units.
+    xt::xtensor<double, 2> polarizability(cpu::Frame& frame);
+#endif
+
     /// @brief Analytic nuclear forces after a device SCF.
     /// @param frame Geometry [Å, Z]; forces [eV/Å] and energy [eV] written.
     /// @return Forces [eV/Å] and energy [eV].
@@ -209,12 +221,12 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     int iterations() const { return iterations_; }
 
     /// @brief True when the most recent force assembly used device kernels
-    ///        (s/p STO-3G path). False for energy-only. Out-of-coverage
+    ///        for the gradient. False for energy-only. Out-of-coverage
     ///        `forces()` throws instead of a host fallback.
     bool last_force_on_device() const { return last_force_device_; }
 
     /// @brief True when the most recent SCF built integrals on device
-    ///        (`launch_*_sp` or `launch_*_lgt1`), including a non-zero
+    ///        (uniform or ragged), including a non-zero
     ///        level shift. False only if `run` / `forces` has not completed
     ///        a device SCF (a missing kernel throws instead of host-filling).
     bool last_scf_on_device() const { return last_device_sp_; }
@@ -224,13 +236,25 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    template <class>
+    friend class NPA;
+    using Populations = std::vector<std::array<double, 2>>;
+    friend class TkatchenkoScheffler;
+    cpu::scf::GradientResult ts_reference_(cpu::Frame& frame);
     friend class MP2;
+    friend class RTTDHF;
+    using AfterSCF = std::function<void(const SCFWorkspace&)>;
+    void run_(cpu::Frame& frame, const AfterSCF& after,
+              Populations* populations = nullptr);
+    friend class CCSD<RHF>;
     friend class internal::EspFit;
     friend class SelectedCI;
     friend class ADC;
     void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip,
                        internal::EspFit* esp = nullptr);
     friend class TDA<RHF>;
+    friend class DirectRPA<RHF>;
+    friend class TDHF<RHF>;
     const SCFWorkspace& reference_() const;
     friend class FCI<RHF>;
     /// @brief Seed nuclear Z from a host Frame (path select before upload).
@@ -251,16 +275,16 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
                     Correlation* correlation = nullptr, bool accumulate = false,
                     SelectedCI* selected = nullptr,
                     internal::IpRequest* ip = nullptr,
-                    internal::EspFit* esp = nullptr);
+                    internal::EspFit* esp = nullptr, const AfterSCF& after = {},
+                    internal::PolarResponse* response = nullptr,
+                    Populations* populations = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
 
     /// @brief Build or rebuild the private integral workspace at `frame`.
-    /// @param nuclear_forces Refuse a basis with no device force kernel
-    ///        before the SCF starts. Ignored by `run(const Frame&)`.
-    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool nuclear_forces,
-                   bool host_current);
+    void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current,
+                   bool response_reference, internal::PolarResponse* response);
 
     /// @brief Sync, destroy components, shut the backend down. Does not
     ///        retrieve: `to_cpu` would overwrite host positions, forces,
@@ -270,7 +294,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>,
     /// @brief Free the private integral workspace, if any.
     void release_engine_();
 
-    /// @brief Device s/p analytic forces into `frame` [eV/Å].
+    /// @brief Device analytic forces into `frame` [eV/Å].
     void assemble_forces_(cuda::Context& ctx, cuda::Frame& frame);
 
     /// @brief One D2H of the device energy scalar into `energy_ha_` [Ha].

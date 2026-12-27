@@ -20,6 +20,13 @@ temperature. Asymmetric proposals also need the reverse to forward
 proposal probability ratio. Equilibrium averages include the repeated
 state after a rejected trial.
 
+For a density of states at fixed volume and population, call
+``MC(seed=...).set_wang_landau(lower, upper, bins, min_log_growth=1)``
+before the first run. Every bin in the half-open energy window must be
+reachable. Read ``wang_landau_log_dos`` for relative log densities and
+``wang_landau_histogram`` for stage visits. Once ``wang_landau_complete``
+is true, subsequent trials sample at fixed weights.
+
 An *ensemble* is the set of macroscopic quantities held fixed. Configure
 ``MC(seed=...)`` with ``set_nvt(T)``, ``set_npt(T, P)`` or
 ``set_gcmc(T, mu, m)``. The following constructors configure the same driver:
@@ -50,8 +57,10 @@ importing this module raises ``MissingDomainError`` (an ``ImportError``)
 naming the flag, and ``atomiverse.MC`` raises ``AttributeError`` with the
 same message.
 
-Monte Carlo is CPU-only: there is no ``device=`` argument on these
-constructors.
+The equilibrium ``MC`` constructors run on the CPU and take no ``device``
+argument. For kinetic Monte Carlo on CUDA, use ``KMC(device="cuda")``
+with fixed ``StateTransitions`` and ``LinearKineticSolver``. The ``Widom``
+estimator also accepts ``device="cuda"``.
 
 Units
 -----
@@ -208,8 +217,8 @@ Configure ``KMC(seed=...)`` with ``set_event(StateTransitions(edges))`` and
 ``set_solver(LinearKineticSolver())``.
 Each edge is ``(source, destination, rate)`` with a rate in inverse picoseconds.
 On a ``molpy.Frame``, set the integer initial label in ``meta["kmc_state"]``.
-The driver writes ``kmc_time_ps``, ``kmc_waiting_time_ps`` and
-``kmc_event_id`` to Frame metadata after each event. ``StateTransitions``
+After a run, Frame metadata holds the clock ``kmc_time_ps`` and the last
+event's ``kmc_waiting_time_ps`` and ``kmc_event_id``. ``StateTransitions``
 uses the zero-based table row as its channel ID. A custom C++ Event can
 report an unwrapped ``kmc_displacement`` in Frame length units when
 ``kmc_has_displacement`` is true. Collect output at each event to obtain
@@ -219,8 +228,11 @@ the event, so use that state for residence-time averages.
 ``run(frame, n_events)`` returns the number executed and can stop at an
 absorbing state. Supply isolated state labels via ``states``. KMC uses no
 trial acceptance statistics. The rates are constant between events. Their
-physical interpretation depends on the supplied model. The solver receives
-a full, freshly enumerated rate vector on each step.
+physical interpretation depends on the supplied model. On CPU, the solver
+receives a freshly enumerated rate vector on each step. CUDA requires a
+fixed ``StateTransitions`` table. It builds cumulative rates per state in
+``set_event`` and selects each channel by prefix search. Use ``run_history``
+on CUDA to collect every transition for a single trajectory.
 
 The quantitative ensemble physics is pinned in ``regressions/mc/`` —
 ``npt_lj`` for <V> and its exact NPT width, ``gcmc_lj`` for <N>(z) against
@@ -229,14 +241,52 @@ the Mayer activity expansion.
 
 from __future__ import annotations
 
-from atomiverse._binding import _cpp, require_domain
+from atomiverse._binding import _cpp, backend_type, require_domain
 
 require_domain(__name__, "mc")
 
 MC = _cpp.MC
-KMC = _cpp.KMC
+WidomPotential = _cpp.WidomPotential
 StateTransitions = _cpp.StateTransitions
 LinearKineticSolver = _cpp.LinearKineticSolver
+
+
+class KMC(_cpp.KMC):
+    """Run continuous-time kinetic Monte Carlo with a clock in ps.
+
+    KMC(seed=0, units=None, *, device="cpu") keeps the random stream across
+    run calls. Attach an event model and a solver before the first run.
+    CUDA accepts StateTransitions and LinearKineticSolver only. Use
+    run_history(frame, n_events) for a scalar trace or run_ensemble(frames,
+    n_events) for independent chains in fixed order. Philox streams differ
+    from CPU streams. An unavailable device raises ValueError.
+    """
+
+    def __new__(cls, seed=0, units=None, *, device="cpu"):
+        if device == "cpu":
+            return super().__new__(cls)
+        return backend_type(device, "KMC", "_CudaKMC")(seed, units)
+
+    def __init__(self, seed=0, units=None, *, device="cpu"):
+        super().__init__(seed, units)
+
+
+class Widom(_cpp.Widom):
+    """Sample a periodic orthorhombic snapshot in reduced LJ units.
+
+    Use (temperature, epsilon, sigma, cutoff, n_trials=1000, seed=1)
+    for shifted LJ or (temperature, diameter, n_trials, seed,
+    WidomPotential.hard_sphere) for exclusion. Pass device="cuda" for
+    GPU insertion or omit device for CPU. Use one estimator per thread.
+    """
+
+    def __new__(cls, *args, device="cpu", **kwargs):
+        if device == "cpu":
+            return super().__new__(cls)
+        return backend_type(device, "Widom", "_CudaWidom")(*args, **kwargs)
+
+    def __init__(self, *args, device="cpu", **kwargs):
+        super().__init__(*args, **kwargs)
 
 
 def NptMC(
@@ -288,6 +338,8 @@ ExtendedCBMCMove = _cpp.ExtendedCBMCMove
 __all__ = [
     "MC",
     "KMC",
+    "Widom",
+    "WidomPotential",
     "NptMC",
     "GCMC",
     "TranslateMove",

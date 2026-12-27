@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include <cblas.h>
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
@@ -160,9 +161,12 @@ void CphfPack::solve() {
     U_ = xt::zeros<double>({n3, nov});
     iterations_ = 0;
 
+    // Every nuclear perturbation uses the same singlet operator. Assemble
+    // it once so PCG need not gather and combine three integral blocks
+    // per matrix-vector product. Its storage is at most n_AO^4 / 16 doubles.
+    const RealMatrix Aplus = oh_.dense_plus(Channel::singlet);
     if (nov <= dense_threshold) {
         // Dense direct solve: one factorization for all right-hand sides.
-        const RealMatrix Aplus = oh_.dense_plus(Channel::singlet);
         RealMatrix rhs = xt::zeros<double>({nov, n3});
         for (int x = 0; x < n3; ++x)
             for (int p = 0; p < nov; ++p)
@@ -196,7 +200,10 @@ void CphfPack::solve() {
         const double tol_eff = cg_tol * std::max(1.0, b_norm) / b_norm;
         const RealVector u = linalg::solve_pcg(
             [&](const RealVector& v) {
-                return oh_.sigma_plus(v, Channel::singlet);
+                RealVector Av = RealVector::from_shape({v.size()});
+                cblas_dgemv(CblasColMajor, CblasNoTrans, nov, nov, 1.0,
+                            Aplus.data(), nov, v.data(), 1, 0.0, Av.data(), 1);
+                return Av;
             },
             diag, b, tol_eff, cg_max_iter);
         ++iterations_;
@@ -224,6 +231,38 @@ RealMatrix CphfPack::density_response(int x) const {
     const RealMatrix Poo =
         xt::linalg::dot(xt::linalg::dot(Co_, Soo), xt::transpose(Co_));
     return 2.0 * (Pvo + xt::transpose(Pvo)) - 2.0 * Poo;
+}
+
+RealMatrix
+CphfPack::contract_density_response(const RealMatrix& potential) const {
+    if (potential.shape() != pack_.S.shape())
+        throw std::invalid_argument("CPHF potential must have AO dimensions");
+    // Transpose the two contractions in density_response. Only the
+    // virtual-occupied block depends on U, with A U = -B and A symmetric.
+    const RealMatrix vc = xt::linalg::dot(potential, Co_);
+    const RealMatrix oo = xt::linalg::dot(xt::transpose(Co_), vc);
+    const RealMatrix vo =
+        2.0
+        * xt::linalg::dot(xt::transpose(Cv_),
+                          vc + xt::linalg::dot(xt::transpose(potential), Co_));
+    const RealVector g = xt::reshape_view(vo, {oh_.n_ov()});
+    const RealVector z =
+        oh_.n_ov() <= dense_threshold
+            ? RealVector(xt::linalg::solve(oh_.dense_plus(Channel::singlet), g))
+            : linalg::solve_pcg(
+                  [&](const RealVector& v) { return apply_lhs(v); },
+                  oh_.diagonal_plus(Channel::singlet), g, cg_tol, cg_max_iter);
+    RealMatrix grad = xt::zeros<double>({natm_, 3});
+    for (int x = 0; x < 3 * natm_; ++x) {
+        double value = 0;
+        for (int p = 0; p < oh_.n_ov(); ++p)
+            value -= z(p) * B_(x, p);
+        for (int i = 0; i < no_; ++i)
+            for (int j = 0; j < no_; ++j)
+                value -= 2 * oo(i, j) * S_oo_(x, i, j);
+        grad(x / 3, x % 3) = value;
+    }
+    return grad;
 }
 
 RealMatrix CphfPack::fock_response_(int x, const RealMatrix& Px) const {

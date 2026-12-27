@@ -1,5 +1,6 @@
 /// @file src/cpu/minimize/joint_cell_relax.cpp
 #include "atomiverse/cpu/minimize/joint_cell_relax.h"
+#include "atomiverse/cpu/minimize/internal/cell_state.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 
 #include <algorithm>
@@ -10,6 +11,7 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
+#include "atomiverse/cpu/minimize/vector_loop.h"
 
 namespace ATV {
 namespace cpu {
@@ -57,8 +59,8 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx) {
                      || !std::isfinite(atom_step) || !(alpha0 >= 0.0)
                      || !std::isfinite(alpha0)
                      || !(max_scale >= 0.0 && max_scale < 1.0) || !(bulk > 0.0)
-                     || !std::isfinite(bulk) || !(f.box.volume() > 0.0)
-                     || !std::isfinite(f.box.volume());
+                     || !std::isfinite(bulk)
+                     || internal::invalid_cell_state(ctx);
     for (double stress : f.meta.get(kStress))
         if (!std::isfinite(stress))
             invalid = 1;
@@ -82,17 +84,18 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx) {
             std::max(-max_scale, std::min(max_scale, ds_unclamped));
         scale_step_ = 1.0 + ds;
 
-        // Max |F|
-        max_force_ = 0;
+        // The maximum commutes with sqrt. Only the winning norm needs it.
+        double max_f2 = 0;
         const auto fx = f.span(kAtom_fx);
         const auto fy = f.span(kAtom_fy);
         const auto fz = f.span(kAtom_fz);
+#pragma omp parallel for simd schedule(static)                                 \
+    reduction(max : max_f2) if (parallel : n >= kParallelMinElements)
         for (int i = 0; i < n; ++i) {
-            const double ff =
-                std::sqrt(fx[i] * fx[i] + fy[i] * fy[i] + fz[i] * fz[i]);
-            max_force_ = std::max(max_force_, ff);
+            const double f2 = fx[i] * fx[i] + fy[i] * fy[i] + fz[i] * fz[i];
+            max_f2 = std::max(max_f2, f2);
         }
-        max_force_ = global_max(ctx, max_force_);
+        max_force_ = global_max(ctx, std::sqrt(max_f2));
         ++step_;
         return;
     }
@@ -113,6 +116,10 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx) {
             != 0)
             throw std::runtime_error("JointIsotropicRelax: invalid scale");
         double max_disp = 0, sum_d2 = 0;
+        // Lane-wise sums may reassociate. Allow 1e-9 relative error in
+        // RMS displacement and force, with exact zeros.
+#pragma omp parallel for simd schedule(static) reduction(max : max_disp)       \
+    reduction(+ : sum_d2) if (parallel : n >= kParallelMinElements)
         for (int i = 0; i < n; ++i) {
             const double dx = (scale - 1) * x[i] + scale * inv * fx[i];
             const double dy = (scale - 1) * y[i] + scale * inv * fy[i];
@@ -140,18 +147,11 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx) {
     if (ctx.at(ATV::minimizer::Phase::convergence_check)) {
         pressure_ = pressure;
         p_residual_ = std::fabs(residual);
-        max_force_ = 0;
-        double sum_f2 = 0;
-        const auto fx = f.span(kAtom_fx);
-        const auto fy = f.span(kAtom_fy);
-        const auto fz = f.span(kAtom_fz);
-        for (int i = 0; i < n; ++i) {
-            const double ff =
-                std::sqrt(fx[i] * fx[i] + fy[i] * fy[i] + fz[i] * fz[i]);
-            max_force_ = std::max(max_force_, ff);
-            sum_f2 += ff * ff;
-        }
-        max_force_ = global_max(ctx, max_force_);
+        double sum_f2 = 0, max_f2 = 0;
+        force_norms_local<AccReal>(f.span(kAtom_fx), f.span(kAtom_fy),
+                                   f.span(kAtom_fz), n, sum_f2, max_f2,
+                                   nullptr);
+        max_force_ = global_max(ctx, std::sqrt(max_f2));
         double sums[2] = {sum_f2, static_cast<double>(n)};
         global_sum(ctx, sums, 2);
         const double rms_force =

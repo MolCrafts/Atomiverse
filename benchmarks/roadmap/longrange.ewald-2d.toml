@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Open-z point-charge Ewald"
+scope = "Neutral orthorhombic slabs, periodic in xy. Evaluate and fixed-cell velocity-Verlet MD support C++ and Python on CPU and CUDA (one rank or one GPU). Energy, forces and six extensive virials against Parry."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived analytic replay in regressions/longrange/ewald-2d and native performance cases md.ewald-2d-cpu and md.ewald-2d-cuda. No live scientific catalog row yet."

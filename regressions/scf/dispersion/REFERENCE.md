@@ -1,6 +1,6 @@
 # scf/dispersion
 
-One case; every section below is run by `atv_regressions --case scf/dispersion` and keeps its own oracle record.
+Archived oracle records and standalone cases. See the [molecular BJ replay](molecular-d3-bj/REFERENCE.md) for energy and force comparisons.
 
 
 ## Reference — H₂O molecular DFT-D3 (BJ) dispersion energy (PBE params)
@@ -13,9 +13,9 @@ the **PBE** reference-functional parameters. Basis STO-3G is recorded for
 protocol consistency with the molecular KS path; E_disp does not depend on
 the electronic density or the basis.
 
-Public API: `cpu::scf::D3BJ` (`include/atomiverse/cpu/scf/dftd3.h`). Optional
-fold-in on mean-field methods via `method.d3bj = true` then
-`method.energy_disp()` after `run()`.
+Public API: `cpu::scf::D3BJ` (`include/atomiverse/cpu/scf/dftd3.h`). Mount it with
+`eval.set_evaluator(cpu::scf::D3BJ{})` on a `cpu::Evaluate` driver or compose it
+beside the mean-field method as a separate potential.
 
 Formula (Grimme et al., *J. Comput. Chem.* **32**, 1456 (2011)):
 
@@ -101,7 +101,7 @@ The window is the regression acceptance band.
 
 ### What is checked
 
-`cpu::scf::D3BJ{}.energy(frame)` returns E_disp [Hartree] within 1 × 10⁻⁶ Ha
+`cpu::scf::D3BJ{}.run(frame).energy` returns E_disp [Hartree] within 1 × 10⁻⁶ Ha
 of the pinned −0.000359468656 Ha. Non-finite or out-of-tolerance exits
 non-zero with `got / want / tol`.
 
@@ -247,6 +247,14 @@ Require finite values, |E − E_ref| ≤ 10⁻⁶ Ha and |F + gradient_ref| ≤
 differences. These retain the molecular energy gate above and the
 [analytic force gate](../../gpw/d4/REFERENCE.md) with isolated inputs.
 
+With the HF-enabled Python package and molpy installed, run the same
+checks from the repository root with
+`python regressions/scf/dispersion/d4-molecular.py`. The replay calls
+`atomiverse.scf.D4(charge=charge, s9=s9)` on the XYZ geometry and prints
+the energy and forces for each pin. As a negative control, forcing
+`s9=0` for both cluster evaluations must fail the ATM energy check by
+about 2.70 × 10⁻⁵ Ha.
+
 The reference follows dftd4 `disp.f90:get_dispersion`,
 `model/d4.f90:get_atomic_c6`, `damping/rational.f90:get_dispersion_derivs`
 and `damping/atm.f90:get_atm_dispersion_derivs`. For R distinct element
@@ -256,7 +264,10 @@ storage. Charged BJ and neutral ATM contractions share these coefficients
 because only their weights change. For the multicharge
 `model/eeq.f90:get_amat_0d` system M y = b, the adjoint solve
 Mᵀ λ = (∂E/∂q, 0) gives the response λᵀ(db − dM y) by differentiation.
-This uses one additional dense solve and avoids a 3N × N charge Jacobian.
+The symmetric EEQ matrix admits the same storage in row and column order.
+LAPACK GESV factors it once with partial pivoting for the charges. GETRS
+reuses those factors for the transpose solve in O(N²) work, avoiding a
+second O(N³) factorization and a 3N × N charge Jacobian.
 ATM weights use zero charges and retain the coordination derivative.
 
 ### Molecular device replay

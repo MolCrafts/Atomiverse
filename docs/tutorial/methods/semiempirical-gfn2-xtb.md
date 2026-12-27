@@ -1,7 +1,5 @@
 # GFN2-xTB
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 GFN2-xTB (Bannwarth, Ehlert, Grimme, *J. Chem. Theory Comput.* **15**, 1652
 (2019)) is the third-generation extended tight-binding Hamiltonian. Beyond
 the isotropic shell-resolved SCC of GFN1 it carries anisotropic electrostatics
@@ -13,23 +11,70 @@ converged energy is stationary in \(P\) and the closed-form gradient is its
 exact derivative. GFN-xTB is **not** DFTB3++ — different Hamiltonian, tables,
 and oracle (xtb only).
 
-The concrete method is `cpu::semiempirical::GFN2{charge}` (charge defaults to
-0) with members `scc_tol` (1e-8), `max_scc` (50) and `with_forces`; there is
-no public `*Config` and no `make_*` / `build_*`, and AES-in-Fock is not a
-switch — it is the production SCC. `GFN2` is mounted on `cpu::Evaluate` at
-`evaluate::Phase::evaluate` (energy on `kEnergy` [eV], forces on `kAtom_f*`
-[eV/Å]) and, with `with_forces = true`, on `cpu::vib::Hessian` at
-`vib::Phase::force` for the FD Hessian. Parameters are static in-tree tables —
-no `libxtb` wrap and no runtime parameter file. The sections below cover CPU
-energy with quadrupole AES, analytic forces, the AES/D4 Fock potential, and the
-GFN1/GFN2 FD Hessian on water. Two further sections of the case have no
-section here and are documented only in the case's `REFERENCE.md`:
-`gfn2-xtb-water` (near-eq H₂O energy, tolerance \(2\times10^{-3}\) eV) and
-`gfn2-camm-r` (two-centre CAMM quadrupole on the stretched H₂O). See also
-[Ch. 17 Semiempirical AM1](../ch17-semiempirical-am1.md) (SE product surface)
-and [Ch. 14 Vibrations](../ch14-vibrations.md).
+## Single point with forces
 
-Case: `ctest -R '^semiempirical/gfn2-xtb$'` — sources and oracle record in [`regressions/semiempirical/gfn2-xtb/`](../../../regressions/semiempirical/gfn2-xtb/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/gfn2-xtb --section <name>`.
+Use an isolated, closed-shell molecule containing H, C, N and O in any
+combination. Supply atomic numbers and positions in Å. Use a box large
+enough that no pair wraps across a face. The charge defaults to zero and
+must give an even valence electron count that fits the basis. Occupations
+are integers.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 1.10, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+
+method = atv.GFN2(charge=0)
+method.with_forces = True
+atv.single_point(frame, method)
+print(frame.meta["energy"], frame["atoms"]["charge"])
+print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))
+print(method.last_scc_iterations, method.last_scc_residual)
+```
+
+With these units the energy is in eV, Mulliken charges in e and forces in
+eV/Å, in input order. Forces default to off. The read-only
+`method.last_energy` (eV) and `method.last_mulliken_dq` (e) describe the
+last successful solve. The SCC loop mixes populations and atomic multipoles
+with `mix_beta` (default 0.4, greater than zero and at most one). The maximum
+change in atomic units must fall below `scc_tol` (default 1e-8) within
+`max_scc` iterations (default 50) or the solve raises `RuntimeError`.
+
+The iteration count includes intermediate orbital predictions. Before
+accepting convergence, GFN2 recomputes the D4 charge shift and diagonalizes
+the Fock matrix at the same input. The reported residual, energy and
+forces use this final solve.
+
+In C++, set `eval.set_units("metal")` on `cpu::Evaluate` for Å and eV.
+Register `cpu::semiempirical::GFN2{charge}` on `evaluate::Phase::evaluate`.
+For a finite-difference Hessian, enable forces and register the method
+on `vib::Phase::force` of `cpu::vib::Hessian`.
+
+For an extended molecule, choose a box side greater than twice its
+largest Cartesian span. The Gly53 aldehyde case uses the same call as
+water with `method.max_scc = 250` and `method.scc_tol = 1e-8`.
+The energy includes charge-dependent D4 pairs out to 50 Bohr and neutral
+three-body dispersion with each edge limited to 25 Bohr. Contributions
+decrease smoothly to zero over the last 0.05 Bohr of each range.
+This affects both the total energy and the forces on long chains.
+
+Run `python regressions/semiempirical/gfn2-xtb/public.py` from the source
+root with the matching Python extension. It checks Gly24 and Gly53 aldehyde
+energies with and without forces, Mulliken charges and all signed force
+components against xtb 6.8.0, including the two water components affected
+by the 6.7.1 orientation error. The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
+explains how the reference was checked.
 
 ## Method
 
@@ -170,7 +215,7 @@ are not assembled.
 | ----- | ------------- | ----------- |
 | H/C/N/O element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
 | Global AES damp (\(d_{\mathrm{mp3}}=3\), \(d_{\mathrm{mp5}}=4\)) | same header | tblite 0d molecular kernel |
-| D4 damping | self-consistent `scf::dftd4_fixed_charges` at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
+| D4 damping | self-consistent D4 with GFN2 atom and hydrogen reference charges at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
 | Other elements | **unsupported** (throw) | xtb is all-element |
 
 O `qkernel` is tabulated and non-zero (\(-3.10828\times10^{-3}\) Eh); the
@@ -180,7 +225,7 @@ unit test `test_gfn2_params` asserts that.
 | ---- | ---- |
 | `gfn2.h` | Public `GFN2` (`scc_tol`, `charge`, `with_forces`) |
 | `src/cpu/semiempirical/gfn2.cpp` | SCC with AES + self-consistent D4 in the Fock (`aes_eval`, `build_fock`) + analytic \(\nabla E\) (HF+Pulay, CN', \(\Pi\), IES, rep, D4, AES kernel + multipole-integral derivatives) |
-| `src/cpu/scf/dftd4.cpp` | `dftd4_fixed_charges`: D4 at given charges, \(\partial E/\partial q\), fixed-\(q\) forces |
+| `src/cpu/scf/dftd4.cpp` | `internal::fixed_charge_dispersion`: D4 at given charges, \(\partial E/\partial q\), fixed-\(q\) forces |
 | `tests/cpu/semiempirical/test_gfn2_params.cpp` | Unit: tables, analytic-vs-FD (tol \(10^{-4}\) eV/Å) + net-force invariance |
 
 ## Common setup
@@ -214,15 +259,15 @@ frame.box = cpu::Box::cubic(20.0);
 frame.meta.get(kEnergy) = 0;
 ```
 
-Build with the SE-only module closure (`module load buildenv-gcc/2026.03-mpich`;
-`-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`, plus `-DATV_BUILD_VIB=ON`
-for the Hessian section; MD/MINIMIZER/HF/PW/GPW/CUDA stay OFF).
+Build with `-DATV_BUILD_SEMIEMPIRICAL=ON -DATV_BUILD_EVALUATE=ON`.
+Enable `ATV_BUILD_PYTHON` for the Python example and `ATV_BUILD_VIB` for
+the C++ Hessian section.
 
 ## Oracle {#oracle}
 
-**xtb 6.7.1** (`edcfbbe`) only, `OMP_NUM_THREADS=1`; the GFN family is locked
-to xtb — never OpenMOPAC or DFTB+ as reference. Offline pins are hard-coded
-in the section binaries; xtb is never run from ctest. Formula twins: tblite
+The original sections below use archived **xtb 6.7.1** (`edcfbbe`) output.
+The full-vector comparison uses **xtb 6.8.0** (`103e542`) with one thread.
+Formula twins: tblite
 `get_hamiltonian_gradient`, `get_multipole_gradient_0d`, `get_potential`,
 `add_vmp_to_h1`.
 
@@ -368,7 +413,7 @@ chains:
 | Self-energy CN' chain | \(\sum_A (\partial E_{H^0}/\partial\varepsilon_A)\,(\partial\varepsilon_A/\partial\mathrm{CN}'_A)\,(\partial\mathrm{CN}'_A/\partial R)\) |
 | IES \(\gamma\) (fixed \(q\)) | \(\sum_{ij} q_i q_j\,(\partial\gamma_{ij}/\partial R)\) |
 | Repulsive | \(\partial E_{\mathrm{rep}}/\partial R\) of the GFN2 \(Z_{\mathrm{eff}} e^{-\alpha r^{k_{\exp}}}/r\) pair (\(k_{\exp}=1.5\), light–light \(1.0\)) |
-| D4 | Two-body + ATM D4 forces at the fixed SCC charges (`scf::dftd4_fixed_charges`); the charge response is carried by the Fock |
+| D4 | Two-body + ATM D4 forces at the fixed SCC charges; the charge response is carried by the Fock |
 | AES kernel + multipoles | tblite `get_multipole_gradient_0d`: explicit charge–dipole, dipole–dipole, charge–quadrupole geometry + CN'\(\to R_{\mathrm{mp}}\) damping chain, plus frozen-\(P\) \(\partial\boldsymbol{\mu}/\partial R\), \(\partial\Theta/\partial R\) through the dipole / quadrupole integrals (incl. AXC) |
 
 Because the SCC energy is stationary in \(P\), no response term appears:
@@ -767,9 +812,6 @@ analytical Hessian). Primary ratio is GFN1.
 - **GFN2 tols are loose.** The 150 cm⁻¹ / 1.0 eV/Å² GFN2 tols sit far
   above the measured \(\Delta\omega\le 5.4\) cm⁻¹ / \(0.104\) eV/Å²; the gate
   does not resolve GFN2 \(\omega\) at the GFN1 level.
-- **GFN1 energy kernel hole.** GFN1 \(\lvert\Delta E\rvert=2.767\) meV on
-  this water (CH₄ energy residual 10.2 meV on
-  [`gfn1-xtb-organic`](semiempirical-gfn1-xtb.md#gfn1-xtb-organic)) is
-  kernel/D3/intcut, not a missing Hessian term. It does not move GFN1
-  \(\omega\) past 10 cm⁻¹.
+- For the current GFN1 energy and gradient pins see the
+  [thermal comparison](semiempirical-gfn1-xtb.md#electronic-temperature).
 - No IR intensities.

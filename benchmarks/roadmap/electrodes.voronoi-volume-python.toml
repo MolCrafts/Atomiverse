@@ -1,0 +1,7 @@
+chapter = "electrodes.md"
+label = "Periodic Voronoi site volumes in Python"
+scope = "VoronoiVolume.volumes(frame) for all rows of a periodic orthorhombic cell in Å³."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Closed-form FCC and unequal slab pins in regressions/md/thomas-fermi. No live benchmark row."

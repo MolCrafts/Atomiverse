@@ -30,7 +30,8 @@ class DIISMixer {
   public:
     /// @brief Retain the established generic mixer policy for GPW callers.
     /// @param max_vectors Positive history depth.
-    explicit DIISMixer(int max_vectors = 6);
+    /// @param relative_shift Dimensionless diagonal regularization of the error Gram.
+    explicit DIISMixer(int max_vectors = 6, double relative_shift = 0.);
 
     /// @brief Construct a Gaussian CDIIS history.
     /// @param max_vectors History depth, positive.
@@ -117,6 +118,7 @@ class DIISMixer {
     std::deque<RealMatrix> legacy_fa_, legacy_fb_, legacy_ea_, legacy_eb_;
     int max_vectors_, rollback_;
     double damp_;
+    double relative_shift_ = 0.;
     int head_ = 0, count_ = 0, channels_ = 0;
     std::vector<int> slots_;
     std::vector<RealMatrix> fa_, fb_, ea_, eb_;

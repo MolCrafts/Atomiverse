@@ -1,4 +1,4 @@
-# Molecular DFT dispersion corrections (D3BJ, D4)
+# Molecular dispersion corrections (D3 zero, D3BJ, D4, TS)
 
 > The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
 
@@ -12,10 +12,39 @@ Frame forces in eV/Å. Mounted beside RKS/UKS, it accumulates one correction
 into the parent's energy and requested forces. There is no molecular SCF
 `d3bj` flag.
 
-`cpu::scf::D4` (`cpu/scf/dftd4.h`) retains its legacy mutable parameters,
-`energy(frame)` [Hartree], and mean-field `d4` flag. With that flag,
-the method's `energy()` includes \(E_{\mathrm{disp}}\) and `energy_disp()`
-returns it.
+Use `D4.energy(frame)` and `D4.forces(frame)` for a standalone dispersion
+correction. Both read the same geometry and leave the Frame unchanged.
+When a mean-field calculation already includes D4, adding the standalone
+energy again would count the correction twice.
+
+## Evaluating isolated PBE-D3(0) in Python
+
+With HF and Evaluate enabled, use `D3Zero()` to compute the two-body
+dispersion correction alone. No basis or SCF calculation is needed.
+This example uses a C–O pair with coordinates in Å.
+
+```python
+import atomiverse as av
+import molpy
+from molpy.io import read_xyz
+
+frame = read_xyz(b"2\nC-O pair\nC 0 0 0\nO 3.35 0.1 0.2\n")
+molpy.Element.fill_atomic_numbers(frame)
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(100)
+driver = av.Evaluate(device="cpu", units="metal").set_evaluator(av.D3Zero())
+driver.run(frame)
+print(frame.meta["energy"])  # eV
+for key in ("fx", "fy", "fz"):
+    print(frame["atoms"][key])  # eV/Å
+```
+
+Forces are the negative Cartesian energy gradient. Supply elemental
+`atomic_number` values from 1 through 103 and use physical run units.
+`av.D3Zero` and `atomiverse.scf.D3Zero` name the same evaluator. Its
+Python constructor uses fixed PBE parameters with hard cutoffs of 40 Bohr
+for coordination and 60 Bohr for dispersion. It ignores periodic images
+and excludes three-body ATM terms and stress.
 
 ## Composing molecular D3(BJ)
 
@@ -69,13 +98,42 @@ Case: `ctest -R '^scf/dispersion$'` — sources and oracle record in [`regressio
 
 ## dft-d4-h2o-pbe — DFT-D4 dispersion, H₂O / PBE parameters {#dft-d4-h2o-pbe}
 
-### Summary
+### Isolated molecules in Python
 
-Grimme / Caldeweyher **DFT-D4** uses charge- and coordination-number-dependent
-\(C_6\) coefficients and Becke–Johnson (rational) damping. This section pins
-the **two-body** molecular energy on gas-phase water with the **PBE** D4
-parameter set (roadmap: DFT-D4 ✓ energy). Fair wall ratio
-\(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} = 2.17\) (≤10×).
+D4 uses charge- and coordination-dependent \(C_6\) coefficients and
+Becke–Johnson damping. This water example includes the Axilrod–Teller–Muto
+(ATM) three-body contribution.
+
+```python
+import molpy
+import molpy.io
+from atomiverse.scf import D4
+
+frame = molpy.io.read_xyz(molpy.io.Text("""3
+water
+O 0 0 0.1173
+H 0 0.7572 -0.4692
+H 0 -0.7572 -0.4692
+"""))
+frame.meta["units_style"] = "electronic"  # coordinates in Å
+molpy.Element.fill_atomic_numbers(frame)
+d4 = D4(charge=0, s9=1)
+print(d4.energy(frame))  # Ha
+print(d4.forces(frame))  # Ha/Bohr, one xyz row per atom
+```
+
+`atomiverse.D4` is the same class. Its keyword arguments are read-only
+after construction. The BJ defaults below use PBE. The charge-scaling
+parameters are `ga=3` and `gc=2`, and `wf=6` sets the Gaussian weight
+for coordination numbers. Set the net molecular charge for EEQ in units
+of the elementary charge (default zero, `charge=1` for ammonium).
+The default `s9=0` omits ATM. Setting `s9=1` retains the same pair fit.
+
+Supply a nonempty Frame with declared units, distinct atomic positions and unsigned
+`atomic_number` values with D4 reference states (Z = 1–94). The box is
+ignored. Forces are analytic negative energy gradients, returned as an
+independent float64 array of shape `(N, 3)`. This isolated calculation
+does not compute cell stress.
 
 ### Method
 
@@ -110,15 +168,6 @@ here):
 | \(a_1\) | 0.38574991 | dimensionless |
 | \(a_2\) | 4.80688534 | Bohr |
 
-**Key exclusions.**
-
-- **Three-body ATM is not included.** On this H₂O geometry the ATM term is
-  \(\sim 3\times 10^{-11}\) Ha and is absorbed by the \(10^{-6}\) Ha gate;
-  PySCF’s `DFTD4Dispersion(..., atm=True)` is the offline twin.
-- No D4 analytic forces / stress on the molecular path (roadmap forces ○).
-- No other reference-functional parameter sets are exercised (defaults are
-  PBE; members are public if a caller changes them).
-
 ### Implementation
 
 ```cpp
@@ -144,7 +193,7 @@ The section binary takes an optional repeat count (`2000` for the wall twin).
 | `dftd4.h` | Public `cpu::scf::D4` |
 | `mean_field_method.h` | `d4` flag, `energy_disp()` |
 
-### Validation (vs PySCF)
+### Historical two-body water measurement (vs PySCF)
 
 Oracle call: `DFTD4Dispersion(mol, xc='pbe', version='d4', atm=True)`
 (libdftd4).
@@ -158,7 +207,7 @@ charges, and in-tree polarizability tables track the two-body term of
 simple-dftd4 / PySCF well below a micro-Hartree. The gate is
 \(1\times 10^{-6}\) Ha on the pure dispersion energy.
 
-### Performance
+### Historical water timing
 
 Both sides loop **2000** evaluations (ATV via argv; PySCF in-process) so
 process startup does not dominate the microsecond-scale kernel. Median of 5
@@ -171,18 +220,53 @@ repeats.
 Gate: \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\). Accuracy gate (single
 eval): PASS at \(1\times 10^{-6}\) Ha vs the offline pin.
 
-### Limitations
-
-- Two-body only; three-body ATM is not implemented (negligible on H₂O; may
-  matter for larger systems or dense solids).
-- Molecular / non-periodic path only.
-- Energy only — no D4 nuclear forces or cell stress.
-- Single-system pin (H₂O + PBE parameters); other \(Z\) and reference XC
-  sets rely on tables but are not end-to-end gated here.
-- The ~2× PySCF wall ratio is within the gate and not a speed optimization
-  target.
+The historical timing covers water energy only. The molecular replay
+in `regressions/scf/dispersion/d4-molecular.py` checks energies and every
+force component against dftd4 4.3.1 for water, a mixed-halogen cluster
+and ammonium, including the change when ATM is switched on.
 
 ### References
 
 - E. Caldeweyher, S. Ehlert, A. Hansen, H. Neugebauer, S. Spicher,
   C. Bannwarth, S. Grimme, *J. Chem. Phys.* **150**, 154122 (2019)
+
+## Molecular Tkatchenko–Scheffler dispersion
+
+For an isolated closed-shell H, C or O molecule use a vacuum STO-3G RHF
+reference with occupied and virtual orbitals. The reference must outlive
+the correction. This example evaluates H₂ at 0.74 Å with radius scale
+0.94 and Fermi steepness 20.
+
+```cpp
+#include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"
+#include <iostream>
+
+int main() {
+    ATV::cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(ATV::kAtom_atomic_number)[i] = 1;
+        frame.span(ATV::kAtom_mass)[i] = 1.008;
+        frame.span(ATV::kAtom_x)[i] = 0.;
+        frame.span(ATV::kAtom_y)[i] = 0.;
+        frame.span(ATV::kAtom_z)[i] = i * .74;
+    }
+    ATV::cuda::scf::RHF hf(ATV::cpu::scf::BasisSet::STO3G, 0, 1e-13, 200);
+    ATV::cuda::scf::TkatchenkoScheffler ts(hf, .94, 20.);
+    auto total = ts.run(frame);
+    std::cout << total.energy << " " << ts.correction.energy << "\n";
+}
+```
+
+For the CPU version include `atomiverse/cpu/scf/tkatchenko_scheffler.h`
+and replace both `ATV::cuda::scf` qualifiers with `ATV::cpu::scf`.
+To isolate the dispersion force by subtraction on CUDA, call
+`auto bare = hf.forces(frame);` immediately before `ts.run(frame)`.
+For unchanged species and coordinates the correction uses the same
+RHF density and bare forces. Changing the geometry triggers a new solve.
+
+The returned total and `correction` use eV and eV/Å. The Frame receives
+the total in run units. The relaxed force includes changes in the moving
+quadrature, Hirshfeld weights and RHF orbitals. Inspect `atoms` for scaled
+atomic parameters and `fixed_forces` for the pair forces at frozen volumes
+(Ha/Bohr). The CUDA response requires a stable RHF solution. It stops at a relative residual of 1e-12 and throws if it fails to converge within 400 iterations. The AO integral storage grows as the
+fourth power of the AO count. Point charges and periodic boxes are unsupported.

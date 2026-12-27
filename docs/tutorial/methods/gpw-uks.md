@@ -7,7 +7,7 @@ Gaussian-and-plane-waves (GPW, Quickstep-family) method. Two spin densities
 \(\rho_\alpha\), \(\rho_\beta\) are built from separate density matrices.
 Hartree acts on the total \(\rho=\rho_\alpha+\rho_\beta\) and XC on the spin
 densities, and separate \(H_\alpha\), \(H_\beta\) are diagonalized with
-dual-spin DIIS. The concrete method is `cpu::gpw::GpwDft`. Occupations are
+dual-spin DIIS. The CPU method is `cpu::gpw::GpwDft`. Occupations are
 the integer members `n_alpha` / `n_beta`, not a multiplicity bag. When both
 are zero, the closed-shell `n_occ` path is unchanged.
 
@@ -27,8 +27,27 @@ The sections cover: the Γ-point triplet O₂ energy and ⟨S²⟩ for PADE, PBE
 BLYP, revPBE and RPBE; PADE with CP2K-style multigrid collocation; Γ-point
 UKS analytic forces and cell stress (PBE); multi-k UKS energy, analytic
 forces and analytic stress (PADE and the RevPBE/RPBE/BLYP spin GGAs) on
-high-spin H₂; and multi-k UKS with Fermi–Dirac smearing on BCC Na. All of
-these run on the CPU only. The case also has three sections whose oracle
+high-spin H₂; and multi-k UKS with Fermi–Dirac smearing on BCC Na. For the single-grid Γ calculation, `cuda::gpw::GpwDft`
+uses the same compact basis support for both spins, including when
+`n_beta = 0` and `n_alpha > 0`. Set occupations before `build(frame)`.
+The compact integration uses four-orbital groups and chunks of 512 active
+points. The number of chunks times the number of upper-triangle group
+pairs must fit a signed 32-bit index. This screening check does not cover
+multigrid or multiple k points.
+
+To compare signed levels, energy, forces and diagonal stress against the
+archived CP2K H₃ results, run the following from the repository root with
+the CUDA-enabled GPW benchmark executable and Python benchmark dependencies
+installed. Set `build` to your build directory.
+
+```bash
+build=build
+export ATV_BENCH_PERIODIC="$PWD/$build/bin/atv_periodic_dft"
+export ATV_BENCH_PERIODIC_CUDA="$ATV_BENCH_PERIODIC"
+OMP_NUM_THREADS=8 python -m benchmarks.periodic.gpw_uks_levels --cuda
+```
+
+The case also has three sections whose oracle
 record lives only in
 [`REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/uks/REFERENCE.md):
 `gpw-uks-metallic-stress` (BCC Na UKS + Fermi–Dirac free-energy analytic
@@ -44,6 +63,52 @@ repository `docs/developer/project-contract.md` (`module load buildenv-gcc/2026.
 Related: closed-shell GPW on [gpw-rks](gpw-rks.md#gpw-forces-water);
 narrative [Ch. 9 GPW](../ch09-gpw.md); roadmap
 [`docs/roadmap/dft.md`](../../roadmap/dft.md).
+
+## Python spin populations
+
+For a neutral Γ-point calculation with fixed occupations, count the valence
+electrons contributed by each GTH potential. Here three H atoms each
+contribute one electron. A doublet with positive spin projection has two
+alpha electrons and one beta electron.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import gpw
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.ortho([6.35012653104, 5.82094932012, 5.2917721092])
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
+atoms.insert("mass", np.full(3, 1.008))
+xyz = np.array([[1.2, 1.1, 1.0], [2.1, 1.6, 1.3], [1.6, 2.25, 1.8]])
+for axis, values in zip("xyz", xyz.T):
+    atoms.insert(axis, values.copy())
+frame["atoms"] = atoms
+
+h = gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
+method = gpw.GpwDft([h], 80, "PBE", n_alpha=2, n_beta=1,
+                    tol=1e-10, eps_default=1e-10)
+method.build(frame)
+forces = method.forces(frame)
+result = method.last_result
+assert result.converged
+assert abs(sum(result.mulliken_spin) - 1) < 1e-8
+print(result.e_total, forces)
+```
+
+Lengths are in Å. The result energy is in Ha, the Frame energy in eV and
+forces in eV/Å. For energy alone, use `result = method.run(frame)`.
+Each result retains its own per-atom alpha minus beta Mulliken populations
+in electrons. Swapping the counts reverses the signed spin. One spin
+channel may be empty. Two zeros request restricted occupations, which
+require an even electron total and give an empty spin list.
+
+With the default Γ mesh and no smearing, `build(frame)` rejects explicit
+counts whose sum differs from the neutral valence total. Correct the
+counts or species and build successfully before calling either method.
+The neutrality check does not apply to explicit k lists or larger meshes.
 
 ## Common setup
 

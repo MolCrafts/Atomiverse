@@ -5,6 +5,7 @@
 /// Integrals are `launch_1e_integrals_sp` / `launch_eri_sp` (l ≤ 1).
 /// No host ERI. Owned by `UhfScfCycle` only.
 #pragma once
+#include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
 #include <vector>
 
@@ -36,7 +37,7 @@ class UHFFockDevice {
                   const int* atom_of_mol, int n_alpha, int n_beta);
 
     void build(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta,
-               const double* positions_bohr = nullptr);
+               EriPairOrder& order, const double* positions_bohr = nullptr);
     void step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta);
     void destroy(const SolverContext& ctx, SCFWorkspace& ws);
 

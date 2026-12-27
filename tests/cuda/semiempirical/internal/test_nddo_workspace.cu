@@ -1,13 +1,15 @@
 /// @file tests/cuda/semiempirical/internal/test_nddo_workspace.cu
-/// @brief cuda/semiempirical/internal/nddo_workspace.cuh: the density_residual
-///        reduction (single calls; no SCF loop) and the NddoWorkspace
-///        constructor.
+/// @brief Single-step NDDO density, spin mixing and workspace checks.
+#include "atomiverse/cpu/frame/transfer.h"
+#include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 namespace sei = ATV::cuda::semiempirical::internal;
@@ -16,6 +18,36 @@ namespace sei = ATV::cuda::semiempirical::internal;
 // struct sei::NddoWorkspace); every test of the file uses it.
 class NddoWorkspace : public ::testing::Test {
   protected:
+    sei::NddoWorkspace work{ATV::semiempirical::SemiEmpiricalMethod::AM1};
+    void prepare_trimer() {
+        ATV::cpu::Frame atoms(3);
+        for (int i = 0; i < 3; ++i) {
+            atoms.span(ATV::kAtom_atomic_number)[i] = 1;
+            atoms.span(ATV::kAtom_mass)[i] = 1;
+            atoms.span(ATV::kAtom_x)[i] = i;
+            atoms.span(ATV::kAtom_y)[i] = atoms.span(ATV::kAtom_z)[i] = 0;
+        }
+        auto frame = ATV::cpu::to_cuda(atoms);
+        work.unpaired = 1;
+        work.ensure(frame, stream);
+        ATV::cuda::destroy(frame);
+    }
+    void prepare_hydrogen() {
+        ATV::cpu::Frame atom(1);
+        atom.span(ATV::kAtom_atomic_number)[0] = 1;
+        atom.span(ATV::kAtom_mass)[0] = 1;
+        atom.span(ATV::kAtom_x)[0] = atom.span(ATV::kAtom_y)[0] =
+            atom.span(ATV::kAtom_z)[0] = 0;
+        auto frame = ATV::cpu::to_cuda(atom);
+        work.unpaired = 1;
+        work.ensure(frame, stream);
+        ATV::cuda::destroy(frame);
+        ASSERT_EQ(
+            cudaMemsetAsync(work.metrics, 0, sizeof(sei::NddoMetrics), stream),
+            cudaSuccess);
+        ASSERT_EQ(cudaMemsetAsync(work.p, 0, 3 * sizeof(double), stream),
+                  cudaSuccess);
+    }
     cudaStream_t stream = nullptr;
     double* data = nullptr;
     void* scratch = nullptr;
@@ -74,6 +106,329 @@ TEST_F(NddoWorkspace, DensityResidualReportsNonfiniteAsInfinite) {
     EXPECT_DOUBLE_EQ(reduce(a, a), 0);
 }
 
+TEST_F(NddoWorkspace, StagePreservesCapturedDensityAndIsolatesDiscard) {
+    sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
+    work.n = 2;
+    work.p = data;
+    work.pending_p = data + 4;
+    work.accepted_p = data + 8;
+    const std::array<double, 4> density{1, .25, .25, 1};
+    ASSERT_EQ(cudaMemcpyAsync(data, density.data(), sizeof(density),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    work.stage(stream);
+    work.commit();
+    ASSERT_EQ(work.p, data);
+    ASSERT_EQ(cudaMemsetAsync(data, 0, sizeof(density), stream), cudaSuccess);
+    work.stage(stream);
+    work.result.converged = work.forces_valid = true;
+    work.result.forces_ev_a = {1., 2., 3.};
+    work.discard();
+    EXPECT_FALSE(work.result.converged);
+    EXPECT_FALSE(work.forces_valid);
+    EXPECT_TRUE(work.result.forces_ev_a.empty());
+    EXPECT_TRUE(work.accepted);
+    EXPECT_EQ(work.p, data);
+    std::array<double, 4> accepted{};
+    ASSERT_EQ(cudaMemcpyAsync(accepted.data(), work.accepted_p,
+                              sizeof(accepted), cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(accepted, density);
+}
+
+TEST_F(NddoWorkspace, PublishRejectsForceErrorsBeforeWritingFrame) {
+    sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
+    work.n = work.n_atoms = 1;
+    work.p = data;
+    ASSERT_EQ(cudaMemsetAsync(data, 0, sizeof(double), stream), cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&work.atoms, sizeof(sei::NDDOAtom)), cudaSuccess);
+    const sei::NDDOAtom atom{0, 1, 1.};
+    ASSERT_EQ(cudaMemcpyAsync(work.atoms, &atom, sizeof(atom),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&work.charges, sizeof(double)), cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&work.forces, 3 * sizeof(double)), cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&work.metrics, sizeof(sei::NddoMetrics)), cudaSuccess);
+    ASSERT_EQ(cudaMallocHost(&work.host_metrics, sizeof(sei::NddoMetrics)),
+              cudaSuccess);
+    // No charge, energy or force storage is accessible on the error path.
+    ATV::cuda::Frame frame{};
+    using ATV::cuda::ForceFault;
+    ASSERT_EQ(cudaMalloc(&frame.force_fault, sizeof(ForceFault)), cudaSuccess);
+    for (bool rotation : {false, true}) {
+        sei::NddoMetrics m{};
+        m.verdict = ATV::Verdict::Converged;
+        m.rotation_error = rotation;
+        m.pair_error = !rotation;
+        ASSERT_EQ(cudaMemcpyAsync(work.metrics, &m, sizeof(m),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        work.forces_valid = true;
+        EXPECT_THROW(work.publish(frame, stream, false), std::runtime_error);
+        EXPECT_FALSE(work.forces_valid);
+#ifndef ATV_GPU_HIP
+        // A nested publication must be capturable, even on failure.
+        ForceFault fault{};
+        ASSERT_EQ(cudaMemcpyAsync(frame.force_fault, &fault, sizeof(fault),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        work.forces_valid = true;
+        ASSERT_EQ(
+            cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal),
+            cudaSuccess);
+        EXPECT_NO_THROW(work.publish(frame, stream, true));
+        cudaGraph_t graph = nullptr;
+        ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
+        cudaGraphExec_t exec = nullptr;
+        ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+        EXPECT_EQ(cudaGraphDestroy(graph), cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(&fault, frame.force_fault, sizeof(fault),
+                                  cudaMemcpyDeviceToHost, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        EXPECT_EQ(fault.kinds, ForceFault::kNddoForce);
+        EXPECT_THROW(ATV::cuda::throw_if_force_fault(frame),
+                     std::runtime_error);
+        EXPECT_EQ(cudaGraphExecDestroy(exec), cudaSuccess);
+#endif
+    }
+    EXPECT_EQ(cudaFree(frame.force_fault), cudaSuccess);
+}
+
+#ifndef ATV_GPU_HIP
+TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix) {
+    for (const int n : {513, 768}) {
+        SCOPED_TRACE(n);
+        sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
+        work.n = n;
+        work.occupied = n / 2;
+        ASSERT_EQ(cudaMalloc(&work.matrices, 2 * n * n * sizeof(double)),
+                  cudaSuccess);
+        work.f = work.matrices;
+        work.c = work.f + n * n;
+        ASSERT_EQ(cudaMalloc(&work.eigenvalues, n * sizeof(double)),
+                  cudaSuccess);
+        ASSERT_EQ(cudaMalloc(&work.metrics, sizeof(sei::NddoMetrics)),
+                  cudaSuccess);
+        sei::check_solver(cusolverDnCreate(&work.solver));
+        sei::check_solver(cusolverDnSetStream(work.solver, stream));
+        sei::check_blas(cublasCreate(&work.blas));
+        sei::check_blas(cublasSetStream(work.blas, stream));
+        work.setup_solver();
+        ASSERT_EQ(
+            cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal),
+            cudaSuccess);
+        EXPECT_NO_THROW(work.diagonalize(stream));
+        cudaGraph_t graph = nullptr;
+        ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
+        cudaGraphExec_t exec = nullptr;
+        ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+        EXPECT_EQ(cudaGraphDestroy(graph), cudaSuccess);
+
+        // Dirichlet second difference couples every adjacent pair of blocks.
+        // Eigenvalues are 2 - 2 cos(j pi/(n+1)), spectral norm below four.
+        std::vector<double> a(n * n), vectors(n * n), values(n);
+        const auto bytes = a.size() * sizeof(double);
+        sei::NddoMetrics status{};
+        // Reverse the coupling on replay. The spectrum is unchanged but
+        // the orbitals must follow the new matrix.
+        for (double coupling : {-1., 1., 0.}) {
+            std::fill(a.begin(), a.end(), 0.);
+            for (int i = 0; i < n; ++i) {
+                a[i * n + i] = 2.;
+                if (i + 1 < n)
+                    a[i * n + i + 1] = coupling;
+            }
+            ASSERT_EQ(cudaMemcpyAsync(work.f, a.data(), bytes,
+                                      cudaMemcpyHostToDevice, stream),
+                      cudaSuccess);
+            ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+
+            ASSERT_EQ(cudaMemcpyAsync(&status, work.metrics, sizeof(status),
+                                      cudaMemcpyDeviceToHost, stream),
+                      cudaSuccess);
+            ASSERT_EQ(cudaMemcpyAsync(values.data(), work.eigenvalues,
+                                      n * sizeof(double),
+                                      cudaMemcpyDeviceToHost, stream),
+                      cudaSuccess);
+            ASSERT_EQ(cudaMemcpyAsync(vectors.data(), work.c, bytes,
+                                      cudaMemcpyDeviceToHost, stream),
+                      cudaSuccess);
+            const double one = 1., zero = 0.;
+            sei::check_blas(cublasDgemm(work.blas, CUBLAS_OP_T, CUBLAS_OP_N, n,
+                                        n, n, &one, work.c, n, work.c, n, &zero,
+                                        work.f, n));
+            ASSERT_EQ(cudaMemcpyAsync(a.data(), work.f, bytes,
+                                      cudaMemcpyDeviceToHost, stream),
+                      cudaSuccess);
+            ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+            ASSERT_EQ(status.eigen_info, 0);
+            ASSERT_TRUE(std::is_sorted(values.begin(), values.end()));
+            double orthogonal = 0., residual = 0.;
+            for (int j = 0; j < n; ++j) {
+                ASSERT_NEAR(
+                    values[j],
+                    2.
+                        - 2. * std::abs(coupling)
+                              * std::cos((j + 1) * std::acos(-1.) / (n + 1)),
+                    1.e-11);
+                double norm = 0.;
+                for (int i = 0; i < n; ++i) {
+                    const int k = j * n + i;
+                    const double r =
+                        (2. - values[j]) * vectors[k]
+                        + coupling * (i ? vectors[k - 1] : 0.)
+                        + coupling * (i + 1 < n ? vectors[k + 1] : 0.);
+                    norm += r * r;
+                    ASSERT_TRUE(std::isfinite(a[k]));
+                    orthogonal =
+                        std::max(orthogonal, std::abs(a[k] - (i == j)));
+                }
+                ASSERT_TRUE(std::isfinite(norm));
+                residual = std::max(residual, std::sqrt(norm) / 4.);
+            }
+            EXPECT_LT(orthogonal, 1.e-12);
+            EXPECT_LT(residual, 1.e-11);
+        }
+
+        // A weak occupied-virtual coupling has a known projector even
+        // though rotations within either degenerate space are arbitrary.
+        std::fill(a.begin(), a.end(), 0.);
+        std::fill(vectors.begin(), vectors.end(), 0.);
+        for (int i = 0; i < n; ++i) {
+            vectors[i * n + i] = 1.;
+            a[i * n + i] = i < work.occupied ? -1. : 1.;
+        }
+        constexpr double coupling = 8.e-5;
+        a[n - 1] = coupling;
+        ASSERT_EQ(cudaMemcpyAsync(work.c, vectors.data(), bytes,
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.f, a.data(), bytes,
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(vectors.data(), work.c, bytes,
+                                  cudaMemcpyDeviceToHost, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        double projector = 0.;
+        for (int j = 0; j < work.occupied; ++j)
+            projector += vectors[j * n] * vectors[j * n + n - 1];
+        EXPECT_NEAR(projector, -.5 * coupling / std::hypot(1., coupling),
+                    1.e-15);
+
+        a[0] = std::numeric_limits<double>::quiet_NaN();
+        ASSERT_EQ(cudaMemcpyAsync(work.f, a.data(), bytes,
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(&status, work.metrics, sizeof(status),
+                                  cudaMemcpyDeviceToHost, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        EXPECT_NE(status.eigen_info, 0);
+        EXPECT_EQ(cudaGraphExecDestroy(exec), cudaSuccess);
+    }
+}
+
+TEST(NddoMetrics, MeasureAcceptsBothThresholdsAtTheBudget) {
+    sei::NddoMetrics m;
+    m.energy_delta = HUGE_VAL;
+    m.cap = 2;
+    m.dtol = 1e-10;
+    m.etol = 1e-12;
+    sei::begin_vote(m);
+    ASSERT_TRUE(m.valid);
+    EXPECT_EQ(m.verdict, ATV::Verdict::Continue);
+    m.energy_delta = 1e-12;
+    m.density_delta = 1e-10;
+    m.cap = 2;
+    m.dtol = 1e-10;
+    m.etol = 1e-12;
+    sei::begin_vote(m);
+    EXPECT_EQ(m.verdict, ATV::Verdict::Converged);
+    EXPECT_EQ(m.iterations, 2);
+}
+
+TEST(NddoMetrics, MeasureRejectsInvalidIteratesBeforeConvergence) {
+    sei::NddoMetrics good;
+    good.iterations = 1;
+    for (int fault = 0; fault < 6; ++fault) {
+        auto m = good;
+        switch (fault) {
+        case 0:
+            m.pair_error = 1;
+            break;
+        case 1:
+            m.eigen_info = -1;
+            break;
+        case 2:
+            m.energy = NAN;
+            break;
+        case 3:
+            m.density_delta = HUGE_VAL;
+            break;
+        case 4:
+            m.energy_delta = HUGE_VAL;
+            break;
+        case 5:
+            m.iterations = 0;
+            m.energy_delta = NAN;
+            break;
+        }
+        m.cap = 3;
+        m.dtol = 1e-10;
+        m.etol = 1e-12;
+        sei::begin_vote(m);
+        EXPECT_FALSE(m.valid);
+        EXPECT_EQ(m.verdict, ATV::Verdict::Stop);
+    }
+}
+
+TEST(NddoMetrics, MeasureExhaustsWithEitherResidualAboveTolerance) {
+    for (bool density : {false, true}) {
+        sei::NddoMetrics m;
+        m.iterations = 1;
+        (density ? m.density_delta : m.energy_delta) = 1;
+        m.cap = 2;
+        m.dtol = 1e-10;
+        m.etol = 1e-12;
+        sei::begin_vote(m);
+        EXPECT_TRUE(m.valid);
+        EXPECT_EQ(m.verdict, ATV::Verdict::Stop);
+    }
+}
+
+TEST(NddoStep, LaunchPublishesOnlyTheRequestedCheckFromTheGraph) {
+    sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
+    ATV::Plan<ATV::cuda::Component> plan;
+    const int check = ATV::slot_of(ATV::nddo::Phase::check);
+    plan.slots.resize(work.stages.size());
+    plan.slots[check].ops.push_back({&work.stages[check]});
+    work.setup_observers(plan, 2);
+    EXPECT_EQ(work.checks, nullptr);
+    plan.slots[check].ops.push_back({&work.criterion});
+    work.setup_observers(plan, 2);
+    ASSERT_NE(work.checks, nullptr);
+    work.checks[0] = {};
+    work.checks[1] = {};
+    work.checks[1].energy = -4.5;
+    work.checks[1].energy_delta = .125;
+    work.checks[1].density_delta = .25;
+    ATV::cuda::Context ctx{};
+    ATV::cuda::Frame frame{};
+    ATV::ConvergenceMetrics metrics{};
+    ctx.loop.metrics = &metrics;
+    work.stages[check].launch({ctx, frame, check, 1});
+    EXPECT_DOUBLE_EQ(metrics.energy, -4.5);
+    EXPECT_DOUBLE_EQ(metrics.energy_change, .125);
+    EXPECT_DOUBLE_EQ(metrics.residual, .25);
+}
+#endif
+
 TEST_F(NddoWorkspace, ConstructorRecordsExplicitMethod) {
     using ATV::semiempirical::SemiEmpiricalMethod;
     for (const auto method :
@@ -93,4 +448,304 @@ TEST_F(NddoWorkspace, ConstructorRejectsInvalidMethod) {
     EXPECT_THROW(sei::NddoWorkspace(static_cast<SemiEmpiricalMethod>(-1)),
                  std::invalid_argument);
 }
+
+#if defined(ATV_CUDA_PRECISION_DOUBLE)
+TEST_F(NddoWorkspace, ReleaseClearsOutputViewsBeforeResizing) {
+    prepare_hydrogen();
+    work.release();
+    EXPECT_EQ(work.host_output, nullptr);
+    EXPECT_EQ(work.eigenvalues, nullptr);
+    EXPECT_EQ(work.charges, nullptr);
+    EXPECT_EQ(work.forces, nullptr);
+    prepare_trimer();
+    EXPECT_NE(work.host_output, nullptr);
+    EXPECT_EQ(work.forces, work.charges + work.n_atoms);
+}
+
+TEST_F(NddoWorkspace, DiagonalizeRejectsNonfiniteBetaAndMasksBothPlanes) {
+    prepare_hydrogen();
+    const double focks[] = {-2, std::numeric_limits<double>::quiet_NaN()};
+    ASSERT_EQ(cudaMemcpyAsync(work.f, focks, sizeof(focks),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    work.diagonalize(stream);
+    double values[2];
+    ASSERT_EQ(cudaMemcpyAsync(values, work.eigenvalues, sizeof(values),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics,
+                              sizeof(sei::NddoMetrics), cudaMemcpyDeviceToHost,
+                              stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_TRUE(work.host_metrics->failed);
+    for (int spin = 0; spin < 2; ++spin) {
+        EXPECT_EQ(work.host_metrics->spin_info[spin], 0);
+        EXPECT_DOUBLE_EQ(values[spin], 1);
+    }
+}
+
+#ifndef ATV_GPU_HIP
+TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges) {
+    prepare_trimer();
+    cudaGraph_t graph;
+    ASSERT_EQ(cudaGraphCreate(&graph, 0), cudaSuccess);
+    ASSERT_EQ(cudaStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0,
+                                            cudaStreamCaptureModeThreadLocal),
+              cudaSuccess);
+    work.diagonalize(stream);
+    ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
+    cudaGraphExec_t exec;
+    ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+    // The narrow beta gap cannot be resolved within the SP2 budget.
+    // Reverse the level order to rule out reuse of the first projector.
+    for (double middle : {0., -1. - 1e-9, 1.}) {
+        double f[] = {-1, 0, 0, 0, middle, 0, 0, 0, 1,
+                      -1, 0, 0, 0, middle, 0, 0, 0, 1};
+        if (middle == 1.) {
+            // Rotate the lowest and highest levels by 45 degrees.
+            for (int base : {0, 9}) {
+                f[base] = f[base + 8] = 0;
+                f[base + 2] = f[base + 6] = -1;
+                f[base + 4] = 0;
+            }
+        }
+        // Replaying a graph must clear both bounds and retry votes.
+        sei::NddoMetrics previous{};
+        previous.spectral_bound[0] = previous.spectral_bound[1] = 1e8;
+        previous.spin_info[0] = previous.spin_info[1] = 1;
+        ASSERT_EQ(cudaMemcpyAsync(work.metrics, &previous, sizeof(previous),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.f, f, sizeof(f), cudaMemcpyHostToDevice,
+                                  stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+        double result[18];
+        ASSERT_EQ(cudaMemcpyAsync(result, work.next, sizeof(result),
+                                  cudaMemcpyDeviceToHost, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics,
+                                  sizeof(previous), cudaMemcpyDeviceToHost,
+                                  stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        for (double bound : work.host_metrics->spectral_bound)
+            EXPECT_DOUBLE_EQ(bound, std::max(1.0, std::abs(middle)));
+        for (int i = 0; i < 18; ++i) {
+            double expected =
+                double(i == 0 || i == 4 || i == (middle < -1 ? 13 : 9));
+            if (middle == 1.)
+                expected =
+                    i % 9 == 4 ? double(i == 4) : (i % 9 % 2 == 0 ? 0.5 : 0.);
+            EXPECT_NEAR(result[i], expected, 1e-13);
+        }
+    }
+    cudaGraphExecDestroy(exec);
+    cudaGraphDestroy(graph);
+}
+#endif
+
+TEST_F(NddoWorkspace, DensityClearsReusedEmptyBetaPlane) {
+    prepare_hydrogen();
+    const double orbitals[] = {1, 1};
+    ASSERT_EQ(cudaMemcpyAsync(work.c, orbitals, sizeof(orbitals),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemcpyAsync(work.next, orbitals, sizeof(orbitals),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    work.density(stream);
+    double density[3];
+    ASSERT_EQ(cudaMemcpyAsync(density, work.p, sizeof(density),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_DOUBLE_EQ(density[0], 1);
+    EXPECT_DOUBLE_EQ(density[1], 1);
+    EXPECT_DOUBLE_EQ(density[2], 0);
+}
+
+TEST_F(NddoWorkspace, DensityMasksInvalidOrbitalsAfterConvergence) {
+    prepare_hydrogen();
+    double bad[] = {std::numeric_limits<double>::quiet_NaN(), 1};
+    for (int done : {0, 1}) {
+        sei::NddoMetrics initial{};
+        initial.converged = done;
+        ASSERT_EQ(cudaMemcpyAsync(work.metrics, &initial, sizeof(initial),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.c, bad, sizeof(bad),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        work.density(stream);
+        ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics,
+                                  sizeof(initial), cudaMemcpyDeviceToHost,
+                                  stream),
+                  cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        EXPECT_EQ(work.host_metrics->failed, 1 - done);
+        EXPECT_EQ(work.host_metrics->converged, done);
+    }
+}
+
+TEST_F(NddoWorkspace, DensityRejectsIncorrectProjectorTrace) {
+    prepare_hydrogen();
+    ASSERT_EQ(cudaMemsetAsync(work.c, 0, 2 * sizeof(double), stream),
+              cudaSuccess);
+    work.density(stream);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics,
+                              sizeof(sei::NddoMetrics), cudaMemcpyDeviceToHost,
+                              stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(work.host_metrics->failed, 1);
+}
+
+TEST_F(NddoWorkspace, CheckRejectsStationaryEnergyWithUnresolvedSpinDensity) {
+    prepare_hydrogen();
+    sei::NddoMetrics initial{};
+    initial.trial_delta = 1e-11;
+    work.criterion.density_tol = 1e-10;
+    ASSERT_EQ(cudaMemcpyAsync(work.metrics, &initial, sizeof(initial),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.h, 0, sizeof(double), stream), cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.f, 0, 2 * sizeof(double), stream),
+              cudaSuccess);
+    work.check(stream);
+    work.criterion.judge_spins(stream);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics, sizeof(initial),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(work.host_metrics->failed, 0);
+    EXPECT_DOUBLE_EQ(work.host_metrics->energy_delta, 0);
+    EXPECT_EQ(work.host_metrics->converged, 0);
+}
+
+TEST_F(NddoWorkspace, CheckPublishesResidualsBeforeCriterionVotes) {
+    prepare_hydrogen();
+    ASSERT_EQ(cudaMemsetAsync(work.h, 0, sizeof(double), stream), cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.f, 0, 2 * sizeof(double), stream),
+              cudaSuccess);
+    work.check(stream);
+    sei::NddoMetrics measured{};
+    ASSERT_EQ(cudaMemcpyAsync(&measured, work.metrics, sizeof(measured),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    work.criterion.judge_spins(stream);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics, sizeof(measured),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(measured.iterations, 1);
+    EXPECT_DOUBLE_EQ(measured.energy_delta, 0);
+    EXPECT_DOUBLE_EQ(measured.density_delta, 0);
+    EXPECT_EQ(measured.converged, 0);
+    EXPECT_EQ(work.host_metrics->converged, 1);
+}
+
+TEST_F(NddoWorkspace, CheckSumsBothPhysicalSpinEnergiesBeforeMixing) {
+    prepare_trimer();
+    sei::NddoMetrics initial{};
+    initial.nuclear_energy = 7;
+    double p[27]{}, h[9]{}, f[18]{};
+    p[9] = p[17] = p[22] = 1;
+    h[0] = h[4] = h[8] = -2;
+    f[0] = -3;
+    f[8] = -5;
+    f[13] = -6;
+    ASSERT_EQ(cudaMemcpyAsync(work.metrics, &initial, sizeof(initial),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(
+        cudaMemcpyAsync(work.p, p, sizeof(p), cudaMemcpyHostToDevice, stream),
+        cudaSuccess);
+    ASSERT_EQ(
+        cudaMemcpyAsync(work.h, h, sizeof(h), cudaMemcpyHostToDevice, stream),
+        cudaSuccess);
+    ASSERT_EQ(
+        cudaMemcpyAsync(work.f, f, sizeof(f), cudaMemcpyHostToDevice, stream),
+        cudaSuccess);
+    work.check(stream);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics, sizeof(initial),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    // Alpha contributes -6, beta -4, plus the single nuclear term.
+    EXPECT_DOUBLE_EQ(work.host_metrics->energy, -3);
+}
+
+TEST_F(NddoWorkspace, CheckMixesBothSpinsWithCommonPulayWeights) {
+    prepare_trimer();
+    ASSERT_EQ(
+        cudaMemsetAsync(work.metrics, 0, sizeof(sei::NddoMetrics), stream),
+        cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.h, 0, 9 * sizeof(double), stream),
+              cudaSuccess);
+    double p[27]{};
+    p[0] = 2;
+    p[4] = p[9] = p[13] = p[18] = 1;
+    ASSERT_EQ(
+        cudaMemcpyAsync(work.p, p, sizeof(p), cudaMemcpyHostToDevice, stream),
+        cudaSuccess);
+    // Orthogonal errors in opposite spins with squared norms in ratio 1:4.
+    // Minimize w0² + 4 w1² subject to w0 + w1 = 1.
+    double first[18]{}, second[18]{};
+    first[2] = first[6] = 1;
+    second[11] = second[15] = 2;
+    for (const auto* f : {first, second}) {
+        ASSERT_EQ(cudaMemcpyAsync(work.f, f, sizeof(first),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        work.check(stream);
+    }
+    double mixed[18];
+    ASSERT_EQ(cudaMemcpyAsync(mixed, work.f, sizeof(mixed),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    for (int i = 0; i < 18; ++i)
+        EXPECT_NEAR(mixed[i], 0.8 * first[i] + 0.2 * second[i], 1e-14);
+}
+
+TEST_F(NddoWorkspace, CheckRestartsSingularHistoryWithNewestFocks) {
+    prepare_hydrogen();
+    // Two distinct Focks with identical zero commutators. Keep the density
+    // residual nonzero so both checks reach the Pulay step.
+    sei::NddoMetrics initial{};
+    initial.trial_delta = 1;
+    ASSERT_EQ(cudaMemcpyAsync(work.metrics, &initial, sizeof(initial),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.h, 0, sizeof(double), stream), cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.f, 0, 2 * sizeof(double), stream),
+              cudaSuccess);
+    work.check(stream);
+    const double newest[] = {2, 3};
+    ASSERT_EQ(cudaMemcpyAsync(work.f, newest, sizeof(newest),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    work.check(stream);
+    double f[2];
+    ASSERT_EQ(
+        cudaMemcpyAsync(f, work.f, sizeof(f), cudaMemcpyDeviceToHost, stream),
+        cudaSuccess);
+    ASSERT_EQ(cudaMemcpyAsync(work.host_metrics, work.metrics, sizeof(initial),
+                              cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_EQ(work.host_metrics->iterations, 2);
+    EXPECT_EQ(work.host_metrics->failed, 0);
+    EXPECT_DOUBLE_EQ(f[0], 2);
+    EXPECT_DOUBLE_EQ(f[1], 3);
+}
+#else
+TEST_F(NddoWorkspace, EnsureRejectsReducedPrecisionForOpenShell) {
+    work.unpaired = 1;
+    EXPECT_THROW(work.ensure(ATV::cuda::Frame{}, stream),
+                 std::invalid_argument);
+}
+#endif
 } // namespace

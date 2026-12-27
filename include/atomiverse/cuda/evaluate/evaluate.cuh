@@ -11,7 +11,7 @@
 /// `cuda::scf::SCF` test path.
 ///
 /// Validation rule (build-time): at least one plugin that
-/// `provides_energy()` or `provides_force()`.
+/// `provides_energy()`, `provides_force()` or `updates_owned_charges()`.
 ///
 /// **No handler.** One pass is not a termination policy — there is no loop to terminate.
 ///
@@ -31,11 +31,13 @@
 #pragma once
 
 #include <exception>
+#include <optional>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
+#include "atomiverse/cuda/evaluate/internal/input_geometry.cuh"
 
 namespace ATV {
 namespace cuda {
@@ -70,6 +72,25 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
     void run(cpu::Frame& frame) {
         try {
             setup_pass(frame);
+            using driver::internal::InputGeometry;
+            std::optional<InputGeometry::Snapshot> geometry;
+            if constexpr (kPrecisionMode != PrecisionMode::Double) {
+                for (auto* component : this->plan_.components()) {
+                    auto* consumer = component->as_input_geometry();
+                    if (!consumer)
+                        continue;
+                    if (!geometry)
+                        geometry.emplace(frame);
+                    const auto& source =
+                        this->backend_->context().units.physical();
+                    const auto native =
+                        ATV::units::PhysicalUnits::from_style("electronic");
+                    consumer->upload_geometry(
+                        geometry->positions,
+                        ATV::units::Conversion(source.length(), native.length())
+                            .scale());
+                }
+            }
             this->backend_->context().exec.forces_requested = compute_force;
             this->backend_->context().exec.stress_requested = compute_stress;
             EvaluationTransaction::Scope evaluation(
@@ -102,9 +123,10 @@ class Evaluate : public Driver<ATV::evaluate::Phase> {
             "Add `eval.set_neighbor(cuda::NeighborList{cutoff})`.");
     }
 
-    /// @brief Require at least one energy or force plugin.
+    /// @brief Require an energy, force or charge source.
     void validate_components() const override {
-        this->require_energy_or_force();
+        ATV::evaluate::internal::require_output(this->scan_pending_infra_(),
+                                                this->throw_missing);
     }
 };
 

@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "CHARMM angle with Urey–Bradley coupling"
+scope = "Local Evaluate and MD with per-type bending and endpoint springs."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/angle-charmm and bulk comparison in benchmarks/compare/angle-charmm."

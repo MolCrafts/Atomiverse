@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "Well-tempered metaD (1D)"
+scope = "Single-rank Metadynamics1D in MD with tagged distance, constant or well-tempered heights and continued runs."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Closed-form Gaussian energies, height increments and Cartesian forces in regressions/sampling/metadynamics/pin_1d.jsonl. No live benchmark row."

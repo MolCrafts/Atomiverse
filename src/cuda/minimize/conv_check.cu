@@ -43,7 +43,8 @@ conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
              const pos_t* __restrict__ xc, const pos_t* __restrict__ yc,
              const pos_t* __restrict__ zc, const mixed_t* __restrict__ x_prev,
              cuda::Box box, acc_t* __restrict__ metrics,
-             const int* __restrict__ fixed, int n, const int* enabled) {
+             const int* __restrict__ fixed, int n, const int* enabled,
+             bool image_aligned) {
     if (enabled && !*enabled)
         return;
     box = box.current();
@@ -61,7 +62,8 @@ conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __restrict__ fy,
             mixed_t dx = load_position(x, xc, i) - x_prev[i];
             mixed_t dy = load_position(y, yc, i) - x_prev[n + i];
             mixed_t dz = load_position(z, zc, i) - x_prev[2 * n + i];
-            box.min_image(dx, dy, dz);
+            if (!image_aligned)
+                box.min_image(dx, dy, dz);
             const acc_t ax = acc_t(dx), ay = acc_t(dy), az = acc_t(dz);
             d2 = ax * ax + ay * ay + az * az;
             dmax = fmax(fabs(ax), fmax(fabs(ay), fabs(az)));
@@ -153,6 +155,17 @@ void ConvCheck::destroy() {
 void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
                         BigInt step,
                         std::vector<ATV::minimizer::OptRecord>& trace) {
+    publish(ctx, x_prev, step);
+    if (auto* batch = ctx.runtime.opt.batch) {
+        if (!batch->trace)
+            batch->trace = &trace;
+    } else {
+        trace.push_back(*h_record_);
+    }
+}
+
+void ConvCheck::publish(const LaunchContext& ctx, const mixed_t* x_prev,
+                        BigInt step) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const int n = n_;
@@ -171,7 +184,7 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
     conv_metrics<<<grid, block, shmem, stream>>>(
         a.fx, a.fy, a.fz, a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr,
         has_disp ? x_prev : nullptr, ctx.runtime.host_box, d_metrics_,
-        ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled);
+        ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled, image_aligned_);
     const int mobile = ctx.runtime.opt.fixed ? ctx.runtime.opt.mobile : n;
     auto* batch = ctx.runtime.opt.batch;
     finish_metrics<<<1, 1, 0, stream>>>(
@@ -182,8 +195,6 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
 
     if (batch) {
         batch->check = this;
-        if (!batch->trace)
-            batch->trace = &trace;
         return;
     }
 
@@ -194,7 +205,6 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev,
         ring->count(Metric::bytes_d2h, sizeof(*d_record_));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     const auto& rec = *h_record_;
-    trace.push_back(rec);
     if (ConvergenceMetrics* m = ctx.runtime.loop.metrics)
         publish_metrics(*m, rec, has_disp);
     last_energy_ = rec.energy;

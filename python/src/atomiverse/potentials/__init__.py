@@ -6,15 +6,30 @@ LAMMPS-style split: ``pair`` / ``bond`` / ``angle`` / ``dihedral`` /
 convenience names keep the LAMMPS compound spelling
 (``atomiverse.PairLJCut``) and are the same classes.
 
-Every parameter is in the run's LAMMPS ``units`` style (``[energy]`` is
-kcal/mol under ``real``, eV under ``metal``; ``[length]`` Å); nothing is
-converted.
+Parameters use the run's LAMMPS units (kcal/mol under ``real``, eV under
+``metal``, and Å for length in both). The ACE coefficient ``gamma`` of
+``GbObc1`` and ``GbObc2`` always uses kJ/mol/nm².
 """
 
-from atomiverse._binding import require_domain
+from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "potentials")
 
 from atomiverse.potentials import angle, bond, dihedral, improper, pair
 
-__all__ = ["pair", "bond", "angle", "dihedral", "improper"]
+GbObc1 = _cpp.GbObc1
+GbObc2 = _cpp.GbObc2
+StillingerWeber = _cpp.StillingerWeber
+Tersoff = _cpp.Tersoff
+
+__all__ = [
+    "GbObc1",
+    "GbObc2",
+    "StillingerWeber",
+    "Tersoff",
+    "angle",
+    "bond",
+    "dihedral",
+    "improper",
+    "pair",
+]

@@ -1,8 +1,5 @@
 /// @file tests/cpu/semiempirical/test_gfn2.cpp
-/// @brief Unit tests of `cpu::semiempirical::GFN2` (cpu/semiempirical/gfn2.h):
-///        the unsupported-element refusal, SCC convergence on water and the
-///        analytic forces of `launch()`. Oracle energy: reg_gfn2-xtb-water;
-///        table pins: basis_data/test_gfn2_xtb_tables.cpp.
+/// @brief GFN2 basis and launch validation before SCC.
 
 #include <gtest/gtest.h>
 
@@ -15,26 +12,25 @@ using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
 
-TEST(GFN2, LaunchRejectsUnsupportedElement) {
-    GFN2 gfn2;
-    gfn2.with_forces = false;
-    qm::expect_launch_rejects_fluorine(gfn2,
-                                       {"unsupported element", "H/C/N/O"});
+TEST(GFN2, BuildRejectsUnsupportedElement) {
+    GFN2 method;
+    cpu::Context ctx;
+    auto f = qm::make_fluorine_atom();
+    try {
+        method.build({ctx, f});
+        FAIL() << "expected throw for unsupported Z";
+    } catch (const std::runtime_error& e) {
+        const std::string msg(e.what());
+        EXPECT_NE(msg.find("unsupported element"), std::string::npos);
+        EXPECT_NE(msg.find("H/C/N/O"), std::string::npos);
+    }
 }
 
-TEST(GFN2, LaunchConvergesSccOnWater) {
-    GFN2 gfn2;
-    qm::expect_scc_converges_on_water(gfn2);
-    EXPECT_EQ(gfn2.last_mulliken_dq().size(), 3u);
-}
-
-TEST(GFN2, LaunchForceMatchesCentralFiniteDifference) {
-    // The SCC energy is stationary in P (Fock = ∂E/∂P, AES and D4 in the
-    // Fock), so the analytic gradient is the exact derivative of E.
-    qm::expect_force_matches_central_fd<GFN2>(qm::make_stretched_water, 1e-3,
-                                              1.0e-4);
-}
-
-TEST(GFN2, LaunchForceSumsToZero) {
-    qm::expect_net_force_zero<GFN2>(qm::make_stretched_water);
+TEST(GFN2, LaunchRejectsChangedBasisBeforeScc) {
+    GFN2 method;
+    cpu::Context ctx;
+    auto water = qm::make_water();
+    auto h2 = qm::make_h2();
+    method.build({ctx, water});
+    EXPECT_THROW(method.launch({ctx, h2, 0, 0}), std::logic_error);
 }

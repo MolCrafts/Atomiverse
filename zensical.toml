@@ -57,9 +57,11 @@ nav = [
     ] },
     { "Density-functional theory" = [
       "tutorial/ch05-kohn-sham-dft.md",
+      "tutorial/methods/scf-roks.md",
       "tutorial/ch06-hybrid-dft.md",
       "tutorial/ch08-plane-wave.md",
       "tutorial/ch09-gpw.md",
+      "tutorial/methods/gpw-uks.md",
     ] },
     { "Post-HF and response" = [
       "tutorial/ch07-correlation.md",
@@ -71,6 +73,8 @@ nav = [
       "tutorial/ch11-ensembles.md",
       "tutorial/ch16-many-body-potentials.md",
       "tutorial/electrodes.md",
+      "tutorial/methods/md-constant-charge.md",
+      "tutorial/methods/md-electrode-observables.md",
     ] },
     { "Structure and sampling" = [
       "tutorial/ch12-geometry-optimization.md",
@@ -85,6 +89,10 @@ nav = [
       "tutorial/methods/README.md",
       "tutorial/methods/catalog.md",
       "tutorial/methods/md-manybody-potentials.md",
+      "tutorial/methods/scf-mp2.md",
+      "tutorial/methods/pw-collinear-spin.md",
+      "tutorial/methods/pw-smearing.md",
+      "tutorial/methods/semiempirical-gfn0-xtb.md",
       "tutorial/appendix-pyscf-oracle.md",
       "tutorial/MAINTENANCE.md",
     ] },
@@ -109,6 +117,7 @@ nav = [
     "developer/index.md",
     "developer/cpu-workflow-reference.md",
     "developer/architecture.md",
+    "developer/xc-spin-domain.md",
     "developer/frame-architecture.md",
     "developer/cpu-internals.md",
     "developer/md-execution-model.md",
@@ -160,6 +169,8 @@ arithmatex = { generic = true }
 emoji = { emoji_generator = "zensical.extensions.emoji.to_svg", emoji_index = "zensical.extensions.emoji.twemoji" }
 highlight = { anchor_linenums = true, line_spans = "__span", pygments_lang_class = true }
 tabbed = { alternate_style = true, combine_header_slug = true }
+# `--8<-- "<page>-symbols.txt"`: the symbol lists of docs/api/.
+snippets = { base_path = ["docs/api"], check_paths = true }
 tasklist = { custom_checkbox = true }
 
 [project.markdown_extensions.pymdownx.superfences]

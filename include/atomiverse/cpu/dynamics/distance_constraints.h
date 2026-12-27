@@ -38,11 +38,13 @@ namespace md {
 /// Nosé–Hoover rechecks the transformed bond after the initial kick.
 /// RATTLE corrects positions and half-step velocities in `post_integrate`,
 /// then projects velocities onto the constraint tangent space after the final
-/// half-kick. FixShake and FixRattle select these concrete algorithms.
+/// half-kick. On one rank an initial run(frame, 0) projects the input state
+/// before neighbor setup. Small coupled blocks use direct solves except for position
+/// sweeps on branched stars and ill-conditioned blocks.
 ///
 /// LINCS (FixLincs) runs RATTLE's two stages and shares its bindings, virial
-/// convention and initialization, but replaces the constraint-by-constraint
-/// Gauss–Seidel sweep with the matrix expansion of Hess et al., J. Comput.
+/// convention and initial virial, but replaces the projection sweeps
+/// with the matrix expansion of Hess et al., J. Comput.
 /// Chem. 18, 1463 (1997): with \(S = \mathrm{diag}(1/\sqrt{1/m_i + 1/m_j})\)
 /// and \(B\) the unit reference bond directions,
 /// \((S B M^{-1} B^T S)^{-1} = (I - A)^{-1} \approx \sum_{n \le
@@ -87,7 +89,7 @@ namespace md {
 /// |---|---|---|
 /// | `initial_integrate` | −500 | snapshot each local constraint's reference bond vector |
 /// | `post_integrate` | 0 | position stage |
-/// | `post_force` | +100 | publish constraint virial |
+/// | `post_force` | +120 | apply constraints after site redistribution and publish virial |
 /// | `final_integrate` | +200 | RATTLE velocity stage only |
 ///
 /// The snapshot is not optional. SHAKE/RATTLE corrects along the **reference** bond
@@ -234,10 +236,10 @@ class DistanceConstraints : public cpu::Constraint,
         // and before VelocityVerlet fuses the next half-kick and drift.
         if (!velocity_projection_)
             return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
-                    ATV::make_binding(ATV::md::Phase::post_force, 100)};
+                    ATV::make_binding(ATV::md::Phase::post_force, 120)};
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
-                ATV::make_binding(ATV::md::Phase::post_force, 100),
+                ATV::make_binding(ATV::md::Phase::post_force, 120),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 200)};
     }
     void initialize_forces(const cpu::LaunchContext& ctx) override;
@@ -325,8 +327,13 @@ class DistanceConstraints : public cpu::Constraint,
     /// @brief Snapshot each local constraint's reference bond vector.
     void snapshot_(const cpu::LaunchContext& ctx);
 
-    /// @brief SHAKE position stage, cluster by cluster.
-    void solve_positions_(const cpu::LaunchContext& ctx);
+    /// @brief Iterate a cluster and return the last measured residual.
+    template <class Equation, class Apply>
+    double project_cluster_(int begin, int end, bool position, int& iter,
+                            Equation equation, Apply apply) const;
+
+    /// @brief Project positions, with a half-step impulse only after drift.
+    void solve_positions_(const cpu::LaunchContext& ctx, bool drift);
 
     /// @brief RATTLE velocity stage, cluster by cluster.
     void solve_velocities_(const cpu::LaunchContext& ctx);

@@ -10,8 +10,11 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
 #include <stdexcept>
@@ -21,7 +24,11 @@
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
+#include "damped_coulomb_setters.h"
+#include "obc_bindings.h"
+#include "potential_headers.h"
 #include "radial_setters.h"
+#include "result_array.h"
 #include "torsion_setters.h"
 #include "units_binding.h"
 #ifdef ATV_HAS_CLASS2
@@ -35,6 +42,7 @@
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "frame_guards.h"
+#include "lj_pme_params.h"
 #include "molpy_frame_bridge.h"
 #endif
 
@@ -66,6 +74,103 @@ SoftRun::~SoftRun() {
 } // namespace ATV::python
 
 void bind_potentials(nb::module_& m) {
+    using Mie = cpu::PairMieCut;
+    using Weights = std::array<double, 3>;
+    nb::class_<Mie>(
+        m, "PairMieCut",
+        "Normalized Mie well with n > m > 0. Epsilon in run energy units, "
+        "sigma and cutoff in run length units. Supply scalar parameters or "
+        "{(i,j): [epsilon, sigma, n, m, optional cutoff]} with diagonals "
+        "from type_id 0. Mix geometric, arithmetic or sixthpower. Shift "
+        "changes energy only. Special weights apply to 1-2, 1-3 and 1-4.")
+        .def(nb::init<double, double, double, double, double, bool, Weights>(),
+             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("n"), nb::arg("m"),
+             nb::arg("cutoff"), nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&,
+                      double, const std::string&, bool, Weights>(),
+             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("mix") = "geometric",
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro(
+            "cutoff", [](const Mie& p) { return p.pair_cutoff(); },
+            "Largest interaction radius in run length units.");
+    using SW = cpu::StillingerWeber;
+    nb::class_<SW>(
+        m, "StillingerWeber",
+        "Stillinger-Weber for Evaluate in metal units. Si treats all atoms as "
+        "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
+        "Set threebody=False for the pair term alone.")
+        .def(
+            "__init__",
+            [](SW* self, const std::string& name, bool threebody) {
+                if (name == "Si")
+                    new (self) SW{cpu::SWPotential{molrs::Element::Si,
+                                                   "stillinger-weber"},
+                                  threebody};
+                else
+                    new (self) SW{name, threebody};
+            },
+            nb::arg("name"), nb::arg("threebody") = true)
+        .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const SW&) { return "cpu"; });
+    nb::class_<cpu::Tersoff>(
+        m, "Tersoff",
+        "Original Tersoff in metal units. File units must be metal if "
+        "declared. "
+        "Supply parameter file text, a "
+        "mapping from atomic_number to label and an optional radial shift in "
+        "angstrom.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&,
+                      double>(),
+             nb::arg("text"), nb::arg("mapping"), nb::arg("shift") = 0.0)
+        .def_prop_ro("neighbor_cutoff", &cpu::Tersoff::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::Tersoff&) { return "cpu"; });
+    using Gaussian = cpu::PairGaussianCoul;
+    nb::class_<Gaussian>(
+        m, "PairGaussianCoul",
+        "Fixed-charge real-space Coulomb for Evaluate with a neighbor list. "
+        "In metal units cutoff is in Å and eta_by_type holds inverse widths "
+        "in Å⁻¹ indexed by type_id. Nonpositive entries denote points. "
+        "Cover every type or pass [] for all points. Gaussian self energy "
+        "is included by default. Charges come from the frame. Choose "
+        "device='cpu' or 'cuda' on Evaluate. Registration copies the "
+        "parameters. On CUDA, set_evaluator raises ValueError if a positive "
+        "inverse width becomes zero or nonfinite when converted to the force "
+        "precision (float in mixed and single builds).")
+        .def(nb::init<double, std::vector<double>, bool>(), nb::arg("cutoff"),
+             nb::arg("eta_by_type"), nb::arg("include_self") = true)
+        .def_prop_ro("cutoff",
+                     [](const Gaussian& term) { return term.pair_cutoff(); })
+        .def_prop_ro("eta_by_type", &Gaussian::eta_by_type)
+        .def_prop_ro("include_self", &Gaussian::include_self);
+
+    using Gb = cpu::GbObc2;
+    auto gb = nb::class_<Gb>(
+        m, "GbObc2",
+        "OBC-II solvent with ACE for Evaluate. Index radii (run lengths) and "
+        "screening scales by type_id. Cutoff uses run lengths, solute and "
+        "solvent are relative permittivities, gamma is always kJ/mol/nm². "
+        "Cutoff modes include the boundary. Use a half list with cutoff plus "
+        "skin strictly greater than the OBC-II cutoff. "
+        "Read results after a successful run and before the next evaluation.");
+    nb::enum_<Gb::Mode>(gb, "Mode")
+        .value("NoCutoff", Gb::Mode::NoCutoff)
+        .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
+        .value("CutoffPeriodic", Gb::Mode::CutoffPeriodic);
+    auto first = nb::class_<cpu::GbObc1>(
+        m, "GbObc1",
+        "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "
+        "radii (run lengths) and screening scales by type_id. Cutoff uses run "
+        "lengths and excludes the boundary. The half-list interaction cutoff "
+        "must cover the OBC-I cutoff even with a skin. Zero skin is allowed. "
+        "Solute and solvent are relative "
+        "permittivities. Gamma is in kJ/mol/nm², zero disables ACE.");
+    first.attr("Mode") = gb.attr("Mode");
+    python::bind_obc(gb, python::obc2_gamma);
+    python::bind_obc(first, python::obc1_gamma);
+
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",
         "One Lennard-Jones type-pair row (LAMMPS `pair_coeff i j eps sigma "
@@ -284,6 +389,65 @@ void bind_potentials(nb::module_& m) {
             "etail/V and pressure beyond each pair's cutoff (default off); "
             "returns self.");
 
+    nb::class_<cpu::PairLJExpand, cpu::Component>(
+        m, "PairLJExpand",
+        "Single-type LJ at r - delta in run units. Positive epsilon (energy), "
+        "sigma and cutoff (length). Signed delta (length) requires cutoff + "
+        "delta > 0. Excludes r >= cutoff + delta. The default shift subtracts "
+        "ordinary LJ at that radius and can leave a jump. Singular at r = 0 "
+        "or r = delta.")
+        .def(nb::init<double, double, double, double, bool>(),
+             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"),
+             nb::arg("cutoff"), nb::arg("energy_shift") = true);
+
+    using Table = cpu::PairTable;
+    using Column = std::vector<double>;
+    nb::class_<Table, cpu::Component>(
+        m, "PairTable",
+        "Linear energy and F/r in squared distance. Supply increasing radii, "
+        "energies and radial forces in run units, or map every unordered type "
+        "pair to (radii, energy, force, cutoff, fprime, rsq). Use None for "
+        "the last radius and secant slopes. rsq regenerates radii uniformly "
+        "in squared distance. Special weights apply to 1-2, 1-3 and 1-4.")
+        .def(nb::init<Column, Column, Column, int, std::optional<double>,
+                      std::optional<std::array<double, 2>>, bool, Weights>(),
+             nb::arg("radii"), nb::arg("energy"), nb::arg("force"),
+             nb::arg("length"), nb::arg("cutoff") = nb::none(),
+             nb::arg("fprime") = nb::none(), nb::arg("rsq") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const std::map<std::pair<int, int>, Table::Samples>&, int,
+                      Weights>(),
+             nb::arg("coeffs"), nb::arg("length"),
+             nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro(
+            "cutoff", [](const Table& p) { return p.pair_cutoff(); },
+            "Largest interaction radius in run length units.");
+
+    using Tip4p = cpu::PairLJCutTip4pCut;
+    nb::class_<Tip4p>(
+        m, "PairLJCutTip4pCut",
+        "Implicit TIP4P for local Evaluate. Use run-style lengths, energies "
+        "and charges, and theta_hoh in radians. An oxygen with tag t needs "
+        "hydrogens tagged t+1 and t+2. A nonpositive cut_coul uses cut_lj.")
+        .def(nb::init<int, int, double, double, double, double, double, double,
+                      double>(),
+             nb::arg("type_O"), nb::arg("type_H"), nb::arg("qdist"),
+             nb::arg("r_oh"), nb::arg("theta_hoh"), nb::arg("epsilon_OO"),
+             nb::arg("sigma_OO"), nb::arg("cut_lj"), nb::arg("cut_coul") = -1.0)
+        .def(
+            "set_special_bonds",
+            [](Tip4p& pair, double s12, double s13, double s14) -> Tip4p& {
+                return pair.set_special_bonds(s12, s13, s14);
+            },
+            nb::arg("s12"), nb::arg("s13"), nb::arg("s14"),
+            nb::rv_policy::reference_internal,
+            "Set shared LJ and Coulomb shell weights and return self.")
+        .def("neighbor_cutoff", &Tip4p::neighbor_cutoff,
+             "Required neighbor reach before skin.")
+        .def("alpha", &Tip4p::alpha, "Dimensionless bisector coefficient.")
+        .def("qdist", &Tip4p::qdist,
+             "Equilibrium O to M distance in run length units.");
+
     nb::class_<cpu::task::PairLJCutCoulLongParams>(
         m, "PairLJCutCoulLong",
         "Fused typed Lennard-Jones + Ewald real-space Coulomb (LAMMPS "
@@ -385,6 +549,10 @@ void bind_potentials(nb::module_& m) {
 
     auto soft_properties = [](auto& cls) {
         using Params = typename std::decay_t<decltype(cls)>::Type;
+        cls.def("_unmounted_copy", [](Params p) {
+            p.mounted.reset();
+            return p;
+        });
         cls.def_prop_rw(
                "lambda_", [](const Params& p) { return p.coupling; },
                [](Params& p, double value) { p.set_lambda(value); },
@@ -587,6 +755,41 @@ void bind_potentials(nb::module_& m) {
             "temperature [temperature], cutoff [length] and dt [time]. "
             "The random seed is dimensionless.");
 
+    nb::class_<cpu::BondFeneExpand, cpu::Component>(
+        m, "BondFeneExpand",
+        "FENE spring and repulsive LJ core at signed r - delta. Per-type K "
+        "(energy/length²), R0 (length), epsilon (energy), sigma and delta "
+        "(length). Exclude bonded LJ pairs. Clamps q below 0.1 and rejects "
+        "q <= -3, r = 0 or r = delta. Local Evaluate and MD only.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>,
+                      std::vector<double>>(),
+             nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"),
+             nb::arg("delta"));
+
+    using Samples = std::vector<std::vector<double>>;
+    using Slopes = std::vector<std::optional<std::array<double, 2>>>;
+    nb::class_<cpu::BondTable, cpu::Component>(
+        m, "BondTable",
+        "Linear lookup of spline-resampled energies and outward forces. "
+        "Supply rows per zero-based type in run units and optional endpoint "
+        "force derivatives (None per row uses secants).")
+        .def(nb::init<Samples, Samples, Samples, int, Slopes>(),
+             nb::arg("radii"), nb::arg("energies"), nb::arg("forces"),
+             nb::arg("points"), nb::arg("fp") = Slopes{});
+
+    nb::class_<cpu::BondMorse, cpu::Component>(
+        m, "BondMorse",
+        "Unshifted Morse bonds D0*(1-exp(-alpha*(r-r0)))**2. Supply finite "
+        "positive D0 [energy], alpha [inverse length] and r0 [length] per "
+        "zero-based bond type in run units. At overlap the force is zero. "
+        "On topology rebuild, each owned atom's num_bond must lie in "
+        "[0, bond_per_atom] inclusive. Otherwise RuntimeError reports the "
+        "row, count and allowed range before any bond is read.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>>(),
+             nb::arg("D0"), nb::arg("alpha"), nb::arg("r0"));
+
     nb::class_<cpu::task::BondFeneParams>(
         m, "BondFene",
         "Kremer-Grest FENE bond U = -K R0^2 ln(1 - (r/R0)^2) / 2.\n\n"
@@ -685,6 +888,25 @@ void bind_potentials(nb::module_& m) {
             "Construct with force constants K [energy/rad^2] and equilibrium "
             "angles chi0 [rad] per improper type.");
 
+    auto damped = [&]<class Pair>(const char* name, const char* doc) {
+        nb::class_<ATV::python::DampedParams<Pair>>(m, name, doc)
+            .def(nb::init<double, double, double, double, double,
+                          std::optional<double>>(),
+                 nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.,
+                 nb::arg("s13") = 1., nb::arg("s14") = 1.,
+                 nb::arg("coulomb") = nb::none(),
+                 "Finite alpha >= 0 [inverse length], cutoff > 0 [length], "
+                 "shell weights in [0,1]. Use a finite positive Coulomb "
+                 "constant or None for run units. Evaluate and MD require "
+                 "charges and a neighbor list. Includes isolated self energy.");
+    };
+    damped.template operator()<cpu::PairCoulDSF>(
+        "PairCoulDSF", "Damped shifted force Coulomb (LAMMPS coul/dsf), "
+                       "including self energy.");
+    damped.template operator()<cpu::PairCoulWolf>(
+        "PairCoulWolf", "Wolf Coulomb (LAMMPS coul/wolf), with independent "
+                        "shifts and self energy.");
+
     nb::class_<cpu::task::PairCoulCutParams>(
         m, "PairCoulCut",
         "Truncated Coulomb pair style (LAMMPS `pair_style coul/cut`).\n\n"
@@ -762,6 +984,35 @@ void bind_potentials(nb::module_& m) {
             "one at the cutoff.");
 
 #ifdef ATV_HAS_KSPACE
+    using longrange::LJMix;
+    using longrange::LJPart;
+    nb::enum_<LJMix>(m, "LJMix", "Sigma mixing rule for missing cross rows.")
+        .value("geometric", LJMix::geometric)
+        .value("arithmetic", LJMix::arithmetic);
+    nb::enum_<LJPart>(m, "LJPart",
+                      "LJ-PME contribution to energy, force and virial.")
+        .value("full", LJPart::full)
+        .value("real", LJPart::real)
+        .value("reciprocal", LJPart::reciprocal);
+    nb::class_<python::LJPMEParams>(
+        m, "PairLJPME",
+        "Periodic orthorhombic 12-6 LJ with dispersion PPPM for Evaluate or "
+        "local MD. "
+        "Supply a diagonal LJTypeCoeff per zero-based type and optional cross "
+        "overrides. "
+        "Epsilon mixes geometrically. Use a common cutoff [length], positive "
+        "alpha "
+        "[inverse length], fixed mesh dimensions >= order (3..7) and special "
+        "weights "
+        "for 1-2, 1-3 and 1-4 pairs. Keep atom types and topology fixed. "
+        "Requires a NeighborList, no charges.")
+        .def(nb::init<std::vector<LJTypeCoeff>, double, double,
+                      std::array<int, 3>, int, LJMix, LJPart,
+                      std::array<double, 3>>(),
+             nb::arg("rows"), nb::arg("cutoff"), nb::arg("alpha"),
+             nb::arg("mesh"), nb::arg("order") = 5,
+             nb::arg("mix") = LJMix::geometric, nb::arg("part") = LJPart::full,
+             nb::arg("special") = std::array<double, 3>{1, 1, 1});
     nb::class_<cpu::task::KSpacePmeParams>(
         m, "KSpacePME",
         "Reciprocal-space half of the same Ewald/PME split — smooth "
@@ -906,6 +1157,17 @@ void bind_potentials(nb::module_& m) {
             "Explicit (K0, K1, K2), or None when derived from grid_spacing.");
 #endif
 
+    nb::class_<cpu::Ewald2D>(
+        m, "Ewald2D",
+        "Complete Coulomb interaction for a neutral orthorhombic slab, "
+        "periodic in xy and open in z. Use once with a half neighbor list "
+        "in local Evaluate or fixed-cell MD. No CoulLong or k-space partner.")
+        .def(nb::init<double, double, double>(), nb::arg("alpha"),
+             nb::arg("cutoff"), nb::arg("accuracy") = 1e-16,
+             "Screening alpha [inverse run length], real cutoff [run length] "
+             "and dimensionless reciprocal Gaussian tail threshold.")
+        .def_prop_ro("device", [](const cpu::Ewald2D&) { return "cpu"; });
+
     nb::class_<cpu::task::KSpaceEwaldParams>(
         m, "KSpaceEwald",
         "Reciprocal-space half of an Ewald split evaluated as the direct "
@@ -954,7 +1216,12 @@ void bind_potentials(nb::module_& m) {
             "cgs/micro/nano 0.1).");
 
     nb::class_<cpu::task::BondHarmonicParams>(
-        m, "BondHarmonic", "Harmonic bond potential V = K(r - r0)^2.")
+        m, "BondHarmonic",
+        "Harmonic bond potential V = K(r - r0)^2. For r0 = 0 the force on "
+        "i is -2K times the minimum-image displacement xi - xj. At coincidence "
+        "evaluation gives zero force and virial and retains K*r0^2. "
+        "CPU Evaluate.set_evaluator requires equal lengths for K and r0. "
+        "run requires 0 <= type_id < len(K) for every bond.")
         .def(
             "__init__",
             [](cpu::task::BondHarmonicParams* p, std::vector<double> K,
@@ -982,7 +1249,33 @@ void bind_potentials(nb::module_& m) {
             "Construct with force constants K [energy/rad^2] and equilibrium "
             "angles theta0 [rad]. Entry t is used for angles whose `angles` "
             "block `type_id` equals t (the raw id, no offset): 1-based ids "
-            "leave entry 0 unused but it must be present. CPU and CUDA.");
+            "leave entry 0 unused but it must be present. Supply equal-length "
+            "finite tables. K includes the half factor. Forces use the "
+            "minimum image of each leg and a sine floor of 0.001.");
+
+    nb::class_<cpu::AngleCosineSquared, cpu::Component>(
+        m, "AngleCosineSquared",
+        "LAMMPS cosine/squared, K (cos(theta) - cos(theta0))^2. "
+        "Supply K in run energy units and theta0 in radians per angle type.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"),
+             nb::arg("theta0"));
+    nb::class_<cpu::AngleCharmm, cpu::Component>(
+        m, "AngleCharmm",
+        "Local CHARMM angle for Evaluate or MD. Supply K (energy/rad²), theta0 "
+        "(rad), Kub "
+        "(energy/length²), r0 (length) per type, including half factors.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>>(),
+             nb::arg("K"), nb::arg("theta0"), nb::arg("Kub"), nb::arg("r0"));
+
+    nb::class_<cpu::AngleFourier, cpu::Component>(
+        m, "AngleFourier",
+        "Local Fourier angle K(C0 + C1 cos(theta) + C2 cos(2 theta)). "
+        "Supply equal nonempty finite lists per zero-based angle type. "
+        "K has energy units and C0, C1, C2 are dimensionless.")
+        .def(nb::init<std::vector<double>, std::vector<double>,
+                      std::vector<double>, std::vector<double>>(),
+             nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",
@@ -1016,6 +1309,8 @@ void bind_potentials(nb::module_& m) {
             "per dihedral type, its k-th entry multiplying cos^k(phi). Row t "
             "is used for dihedrals whose `dihedrals` block `type_id` equals t "
             "(the raw id, no offset): 1-based ids leave row 0 unused but it "
-            "must be present. The CUDA kernel takes at most five entries "
+            "must be present. Supply a row for every referenced raw ID. "
+            "Empty and all-zero rows contribute zero. The CUDA kernel "
+            "takes at most five entries "
             "(cos^0..cos^4, LAMMPS multi/harmonic).");
 }

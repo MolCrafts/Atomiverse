@@ -1,0 +1,7 @@
+chapter = "sampling.md"
+label = "Continuous-time kMC"
+scope = "Public Python KMC with competing constant rates, discrete transitions and a physical clock in ps."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic channel probabilities and exponential waiting times in regressions/mc/kmc-clock-proof. No live benchmark row."

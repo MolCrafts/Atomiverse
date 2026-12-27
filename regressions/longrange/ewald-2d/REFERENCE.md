@@ -151,3 +151,31 @@ use the initial Parry forces in Z(t+dt) = Z(t) + v dt + F dt²/(2m).
 Regenerate [the MD records](md-pins.jsonl) with the same command above,
 substituting `parry_2d_md_cases.json` for `parry_2d_cases.json`.
 Apply the same tolerances to energy, forces and all six virials.
+
+## Python replay
+
+With an FP64 extension built with POTENTIALS, NEIGHBOR, EVALUATE and MD,
+run the [public Python client](ewald-2d.py) from the repository root.
+
+```sh
+OMP_NUM_THREADS=2 python regressions/longrange/ewald-2d/ewald-2d.py
+OMP_NUM_THREADS=2 python regressions/longrange/ewald-2d/ewald-2d.py --device both
+```
+
+The default runs CPU alone. Use `--device cuda` for one GPU, or `--device both`
+to run the same deck on fresh frames and check CUDA against CPU as well as
+each against Parry. The paired check uses 1e−9 relative per nonzero component
+and 1e−12 absolute for the reflection zeros identified above.
+
+Each JSON record gives the device, case, maximum relative error on nonzero
+components and values in pin order. Storage order is reversed before
+evaluation. Both vacuum heights are checked against the same pin.
+CUDA MD requests the virial with `set_pressure_series` and discards the series.
+The client reads the extensive configurational virial from
+`frame.meta["stress"]` directly. It also checks the reconstructed height
+before and after passing each crossing frame to a fresh `Evaluate`.
+
+On CPU, all 25 static, four MD and two crossing reevaluations passed the bounds
+above. The largest relative error was 3.12 × 10⁻¹². The final control for
+the short cell clears `iz` and requires the energy to miss the crossing
+pin. It gave −0.48624 instead of 4.35828 in reduced units.

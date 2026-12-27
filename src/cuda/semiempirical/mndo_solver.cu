@@ -75,6 +75,10 @@ void MNDO::start_() {
             "CUDA MNDO requires positive finite SCF controls");
 }
 void MNDO::release_backend_() {
+#ifndef ATV_GPU_HIP
+    if (workspace_)
+        workspace_->invalidate_graph();
+#endif
     std::exception_ptr failure;
     auto cleanup = [&](auto&& operation) {
         try {
@@ -180,6 +184,11 @@ void MNDO::standalone_(const cpu::Frame& frame) {
     workspace_->ensure(this->backend_->frame(),
                        static_cast<cudaStream_t>(ctx.stream));
     this->build_borrowed_(ctx, this->backend_->frame());
+#ifndef ATV_GPU_HIP
+    workspace_->setup(this->backend_->frame(),
+                      static_cast<cudaStream_t>(ctx.stream), this->plan(),
+                      max_iter, this->criteria_);
+#endif
     last_stream_ = ctx.stream;
 }
 void MNDO::build(const cpu::Frame& frame) {
@@ -216,15 +225,16 @@ int MNDO::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     this->mutation_lock_ = &this->launching_;
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
     last_stream_ = ctx.stream;
     workspace_->criterion.density_tol = density_tol;
     workspace_->criterion.energy_tol = energy_tol;
-    // Device-side identity changes trigger a rebuild at the solve boundary.
-    // Standalone inputs were already checked before the borrowed plan build.
+#ifndef ATV_GPU_HIP
+    return workspace_->solve(*this, ctx, frame, cap, accumulate);
+#else
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
-    workspace_->prepare(frame, stream);
+    workspace_->prepare(frame, stream, cap);
     for (int i = 0; i < cap; ++i) {
         this->step_borrowed_(ctx, frame, i);
         const auto verdict = this->poll_criteria_(i, frame, ctx);
@@ -237,11 +247,11 @@ int MNDO::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ctx.exec.forces_requested)
         workspace_->compute_forces(frame, stream);
     workspace_->publish(frame, stream, accumulate);
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    if (ctx.exec.forces_requested)
+    if (!accumulate && ctx.exec.forces_requested)
         cuda::throw_if_force_fault(frame);
     workspace_->result.converged = true;
     return workspace_->result.iterations;
+#endif
 }
 MNDOResult& MNDO::run_host_(const cpu::Frame& frame, bool force_request) {
     if (ATV::units::needs_conversion(frame, "electronic")) {
@@ -262,13 +272,10 @@ MNDOResult& MNDO::run_host_(const cpu::Frame& frame, bool force_request) {
         solve_(ctx, this->backend_->frame(), -1, false);
         workspace_->download(static_cast<cudaStream_t>(ctx.stream));
         ctx.exec.evaluation_transaction->enlist(*this);
-        workspace_->stage();
+        workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         evaluation.accept();
     } catch (...) {
-        workspace_->result.converged = false;
-        workspace_->result.forces_ev_a.clear();
-        workspace_->forces_valid = false;
-        this->status_.converged = false;
+        discard_evaluation();
         // Drain pending work without replacing the original solve failure.
         cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream));
         throw;
@@ -321,6 +328,7 @@ void MNDO::commit_evaluation() noexcept {
         workspace_->commit();
 }
 void MNDO::discard_evaluation() noexcept {
+    this->status_.converged = false;
     if (workspace_)
         workspace_->discard();
 }
@@ -338,6 +346,11 @@ void MNDO::invalidate_inputs(InputChange changes, cuda::Context& ctx,
                              cuda::Frame& frame) {
     workspace_->accepted = false;
     workspace_->discard();
+#ifndef ATV_GPU_HIP
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
+    workspace_->setup(frame, stream, this->plan(), max_iter, this->criteria_);
+#endif
     for (auto* component : this->plan_.components())
         component->invalidate_inputs(changes, {ctx, frame});
 }
@@ -348,11 +361,13 @@ void MNDO::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (active_ || (attached_ && attached_ != &ctx))
         throw std::logic_error("CUDA MNDO is already attached");
     release_backend_();
-    workspace_->ensure(frame, static_cast<cudaStream_t>(ctx.stream),
-                       ctx.exec.trial_evaluation);
-    this->build_borrowed_(ctx, frame);
-    attached_ = &ctx;
+    workspace_->attach(*this, ctx, frame);
 }
+#ifndef ATV_GPU_HIP
+void MNDO::retrieve_nested(cuda::Context& ctx) {
+    workspace_->retrieve(*this, ctx, true);
+}
+#endif
 void MNDO::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (!attached_)
         return;
@@ -365,10 +380,16 @@ void MNDO::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
             method.last_stream_ = nullptr;
         }
     } detach{*this};
+#ifndef ATV_GPU_HIP
+    workspace_->invalidate_graph();
+#endif
     std::exception_ptr failure;
     try {
         ATV_CUDA_CHECK(
             cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+#ifndef ATV_GPU_HIP
+        workspace_->retrieve(*this, ctx, false);
+#endif
     } catch (...) {
         failure = std::current_exception();
     }
@@ -388,19 +409,18 @@ int MNDO::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
         throw std::logic_error("CUDA MNDO was not built on this parent");
     try {
         const int iterations = solve_(ctx, frame, budget, true);
+#ifdef ATV_GPU_HIP
         if (!ctx.exec.initializing_forces && !ctx.exec.trial_evaluation) {
             if (!ctx.exec.evaluation_transaction)
                 throw std::logic_error(
                     "CUDA NDDO requires its parent's evaluation transaction");
             ctx.exec.evaluation_transaction->enlist(*this);
-            workspace_->stage();
+            workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         }
+#endif
         return iterations;
     } catch (...) {
-        workspace_->result.converged = false;
-        workspace_->result.forces_ev_a.clear();
-        workspace_->forces_valid = false;
-        this->status_.converged = false;
+        discard_evaluation();
         // Drain pending work without replacing the original solve failure.
         cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream));
         throw;

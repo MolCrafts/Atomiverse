@@ -432,9 +432,9 @@ bool enqueue_csr(const RebuildArgs& a, const LaunchContext& ctx,
         &a.control->overflow, stream ATV_REBUILD_GATE_ARG);
     launch_compute_csr_masks<force_t>(
         b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(),
-        b.row_ptr.data(), b.col_idx.data(), a.nc, a.capacity, a.cut_skin_sq,
-        ctx.runtime.host_box, b.interaction_mask.data(),
-        stream ATV_REBUILD_GATE_ARG);
+        b.row_ptr.data(), b.col_idx.data(), b.original_index.data(), a.nc,
+        a.capacity, a.cut_skin_sq, ctx.runtime.host_box,
+        b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
     const bool baked = launch_bake_csr_exclusions(
         b.row_ptr.data(), b.col_idx.data(), b.original_index.data(),
         b.atom_slot.data(), a.n, a.live, a.nc, ctx.runtime.md.excl_offsets,
@@ -542,8 +542,8 @@ void NeighborList::launch(const LaunchContext& ctx) {
     // device time on GH200). The forced first rebuild never gets here
     // (graph_capturable() is false until it ran).
     if (graph_capture::active(stream)) {
-        graph_capture::splice_if(
-            stream, s.capture_stream,
+        graph_capture::splice_conditional(
+            stream, s.capture_stream, cudaGraphCondTypeIf,
             [&](cudaGraphConditionalHandle handle) {
                 launch_skin_gate<force_t>(
                     cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled),
@@ -551,7 +551,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
                     ctx.runtime.host_box, s.reference_box.data(),
                     s.control.data(), handle, stream);
             },
-            [&](cudaStream_t body) {
+            [&](cudaStream_t body, cudaGraphConditionalHandle) {
                 enqueue_hierarchy(args, ctx, body);
                 s.exclusions_baked = enqueue_csr(args, ctx, body);
                 run_hooks(hooks_, body);
