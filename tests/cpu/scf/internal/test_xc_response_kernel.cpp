@@ -88,7 +88,7 @@ RealVector trial_vector() {
 TEST(XcResponseKernel, ApplyMatchesDenseColumns) {
     const Water& w = water();
     for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,
-                      cpu::xc::XCType::B3LYP}) {
+                      cpu::xc::XCType::B3LYP, cpu::xc::XCType::OptB88VdW}) {
         for (Channel ch : {Channel::singlet, Channel::triplet}) {
             const XcResponseKernel K{w.det, w.pack.view(), type, w.grid, ch};
             ASSERT_EQ(K.n_ov(), 10);

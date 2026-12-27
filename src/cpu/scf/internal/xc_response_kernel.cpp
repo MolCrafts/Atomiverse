@@ -28,8 +28,8 @@ constexpr double kStep = 1e-4;
 // Derivative of the alpha energy integrand with respect to (rho, grad rho).
 // Perturb the two spins together for singlets and oppositely for triplets.
 using Fields = std::array<double, 4>;
-Fields potential(xc::XCType type, const Fields& ref, int axis, double step,
-                 double spin) {
+Fields potential(const xc::BuiltinXc& functional, const Fields& ref, int axis,
+                 double step, double spin) {
     Fields alpha = ref, beta = ref;
     alpha[axis] += step;
     beta[axis] += spin * step;
@@ -39,7 +39,19 @@ Fields potential(xc::XCType type, const Fields& ref, int axis, double step,
         ab += alpha[d] * beta[d];
         bb += beta[d] * beta[d];
     }
-    const auto v = xc::evaluate_xc(type, alpha[0], beta[0], aa, ab, bb);
+    // Differentiate the molecular functional used by apply(). The scalar
+    // GPW evaluator uses a different PW92 fit for optB88.
+    electronic::XcBatch in;
+    in.rho_alpha = {alpha.data(), 1};
+    in.rho_beta = {beta.data(), 1};
+    in.sigma_aa = {&aa, 1};
+    in.sigma_ab = {&ab, 1};
+    in.sigma_bb = {&bb, 1};
+    xc::XCOutput v{};
+    electronic::XcOutput out{{&v.energy_density, 1}, {&v.vrho_alpha, 1},
+                             {&v.vrho_beta, 1},      {&v.vsigma_aa, 1},
+                             {&v.vsigma_ab, 1},      {&v.vsigma_bb, 1}};
+    functional.evaluate(in, electronic::XcOrder::First, out);
     Fields result{v.vrho_alpha};
     for (int d = 1; d < 4; ++d)
         result[d] = 2 * v.vsigma_aa * alpha[d] + v.vsigma_ab * beta[d];
@@ -136,7 +148,6 @@ RealMatrix XcResponseKernel::dense() const {
         return K;
     if ((static_cast<unsigned>(functional_.ingredients()) & 4u) != 0)
         throw std::invalid_argument("Dense XC response requires LDA or GGA");
-    const auto type = functional_.type();
     const int orbitals = no_ + nv_;
     const int fields = basis_.gga ? 4 : 1;
     const double spin = ch_ == Channel::singlet ? 1.0 : -1.0;
@@ -184,8 +195,8 @@ RealMatrix XcResponseKernel::dense() const {
                 const double scale =
                     grid_.points[block.g0 + g].weight / (2 * h);
                 for (int d = 0; d < fields; ++d) {
-                    const auto plus = potential(type, ref, d, h, spin);
-                    const auto minus = potential(type, ref, d, -h, spin);
+                    const auto plus = potential(functional_, ref, d, h, spin);
+                    const auto minus = potential(functional_, ref, d, -h, spin);
                     for (int c = 0; c < fields; ++c)
                         hessian[(c * fields + d) * ng + g] =
                             scale * (plus[c] - minus[c]);
