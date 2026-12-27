@@ -7,7 +7,7 @@ description: Writes or updates the Atomiverse Zensical manual, roadmap pages and
 
 The manual is Zensical with the shared MolCrafts theme (`zensical.toml`);
 the C++ reference is rendered from the header comments by the theme's `cpp`
-mkdocstrings handler (`:::` blocks in `docs/api/`; needs `doxygen` on PATH). AGENTS.md `## Documentation` owns
+mkdocstrings handler (`:::` lines in `docs/api/`, most of them in `<page>-symbols.txt`; needs `doxygen` on PATH). AGENTS.md `## Documentation` owns
 the rules; mechanism detail lives in `docs/developer/`.
 
 ## Steps

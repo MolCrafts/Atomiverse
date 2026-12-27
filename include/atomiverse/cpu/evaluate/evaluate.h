@@ -77,7 +77,7 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
 #ifdef ATV_HAS_MOLPY
-#include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
 
 namespace ATV {
@@ -90,7 +90,7 @@ namespace internal {
 template <class Pass>
 void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass,
                     bool qm_mask = false) {
-    auto work = from_molpy_for_run(frame, units, qm_mask);
+    auto work = materialize(frame, EmptyHost::reject, {}, units, qm_mask);
     const int n = work.nlocal();
     std::vector<TagInt> tags(n);
     if (n)

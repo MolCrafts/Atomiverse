@@ -110,6 +110,8 @@ std::vector<std::string> slot_names(const ATV::Plan<ATV::cpu::Component>& plan,
 }
 
 struct TrialMover : cpu::Mover {
+    bool clear_index = false;
+    bool requires_tag_index() const override { return clear_index; }
     std::string name() const override { return "trial_mover_probe"; }
     void launch(const cpu::LaunchContext& ctx) override {
         auto& tx = *ctx.runtime.mc.proposal;
@@ -117,6 +119,8 @@ struct TrialMover : cpu::Mover {
         tx.log_proposal_ratio = 0.0;
         tx.record_touch(ctx.frame, 0);
         ctx.frame.span(kAtom_x)[0] = 1.0;
+        if (clear_index)
+            ctx.frame.clear_tag_index();
     }
 };
 struct TrialEnergy : cpu::Potential {
@@ -314,20 +318,28 @@ TEST(MC, PhaseWantsForcesKeepsProposeAndEndOfStep) {
 // Orchestration unit: mocks exercise MC::run's decision/observation boundary,
 // with no force field, neighbor build, physical trajectory or stochastic oracle.
 TEST(MC, RunRestoresRejectedTrialOutputsBeforeObservation) {
-    cpu::Frame frame(1);
-    frame.box = cpu::Box::cubic(10);
-    TrialMover mover;
-    TrialEnergy energy;
-    TrialObserver observer;
-    cpu::mc::MC mc(1.0, 1);
-    mc.on(sampling::Phase::propose).add_ref(mover);
-    mc.set_evaluator_ref(energy);
-    mc.on(sampling::Phase::end_of_step).add_ref(observer);
-    mc.build();
-    mc.run(frame, 1); // uphill 100 eV at 1 K is deterministically rejected
-    EXPECT_EQ(observer.calls, 1); // bootstrap was energy-only
-    EXPECT_EQ(energy.calls, 3);   // bootstrap, proposal, restored configuration
-    EXPECT_EQ(mc.accepts(), 0);
+    for (int indexed : {0, 1, 2}) {
+        cpu::Frame frame(2);
+        frame.span(kAtom_tag)[0] = 19;
+        frame.rebuild_tag_index(0, indexed);
+        const auto expected = frame.meta.get(cpu::kTagIndex);
+        frame.box = cpu::Box::cubic(10);
+        TrialMover mover;
+        mover.clear_index = indexed != 0;
+        TrialEnergy energy;
+        TrialObserver observer;
+        cpu::mc::MC mc(1.0, 1);
+        mc.on(sampling::Phase::propose).add_ref(mover);
+        mc.set_evaluator_ref(energy);
+        mc.on(sampling::Phase::end_of_step).add_ref(observer);
+        mc.build();
+        mc.run(frame, 1); // uphill 100 eV at 1 K is deterministically rejected
+        EXPECT_EQ(observer.calls, 1); // bootstrap was energy-only
+        EXPECT_EQ(energy.calls,
+                  3); // bootstrap, proposal, restored configuration
+        EXPECT_EQ(mc.accepts(), 0);
+        EXPECT_EQ(frame.meta.get(cpu::kTagIndex), expected);
+    }
 }
 
 TEST(MC, RunRetriesFailedBootstrapWithoutObservingIt) {
