@@ -509,7 +509,7 @@ class MD:
         They cannot be serialized into an MPI task. For CUDA, use the C++
         ``ATV::cuda::md::ConstPotBO`` component.
         """
-        local = isinstance(
+        cpu_only = isinstance(
             component,
             (
                 _cpp.FixWallLJ1043,
@@ -518,8 +518,9 @@ class MD:
                 _cpp.VirtualSites,
             ),
         )
-        if local and self.device != "cpu":
+        if cpu_only and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
+        local = cpu_only or isinstance(component, _cpp.PotentialProfile)
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
         if type(component) in (
             _cpp.ChargeChargeAutocorr,
@@ -530,7 +531,6 @@ class MD:
             self._require_same_device(type(component).__name__, "cpu")
         elif not local and not configurational and type(component) not in (
             _cpp.InitVelocity,
-            _cpp.PotentialProfile,
             _cpp.ZeroMomentum,
             _cpp.FixShake,
             _cpp.FixRattle,

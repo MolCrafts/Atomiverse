@@ -21,6 +21,14 @@ def device(request):
     return request.param
 
 
+def test_set_observer_accepts_profile_subclass(device):
+    class Slab(PotentialProfile):
+        pass
+
+    sim = MD(device=device, units="metal")
+    assert sim.set_observer(Slab(20, 0, 20)) is sim
+
+
 @pytest.fixture
 def unboxed_capacitor():
     atoms = molpy.Block()
