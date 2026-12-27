@@ -297,7 +297,7 @@ python -m benchmarks attest-build --build-dir "$B" --out "$D/rohf-receipt.json"
 python - "$D" <<'PY'
 from pathlib import Path
 import sys
-import tomllib
+from benchmarks.__main__ import catalog_check, methods
 from benchmarks.framework.execution import run_campaign
 from benchmarks.framework.reporting import roadmap_status
 from benchmarks.scf.bench_rohf import SPEC
@@ -306,7 +306,7 @@ d = Path(sys.argv[1])
 bundle = run_campaign(
     [SPEC], tier="acceptance", threads=1, repeats=5, warmup=1, timeout=300,
     root=Path.cwd(), out=d / "rohf-acceptance",
-    catalog=tomllib.loads(Path("benchmarks/roadmap.toml").read_text()),
+    catalog=catalog_check(methods()),
     build_receipt=d / "rohf-receipt.json",
 )
 for capability in ("hf.rohf.energy", "hf.rohf.gradient"):

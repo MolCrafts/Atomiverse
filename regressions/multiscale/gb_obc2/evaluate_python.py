@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read compare.py's stream and emit OpenMM units in original particle order."""
 
+import argparse
 import os
 import sys
 from itertools import islice
@@ -11,7 +12,10 @@ import numpy as np
 from atomiverse.units import from_style
 
 tokens = iter(sys.stdin.read().split())
-mode = av.GbObc2.Mode
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
+model = av.GbObc1 if parser.parse_args().model == "obc1" else av.GbObc2
+mode = model.Mode
 for count in tokens:
     n = int(count)
     nt, bonded = map(int, islice(tokens, 2))
@@ -22,7 +26,7 @@ for count in tokens:
     factor = (
         from_style("real").coulomb_constant * 0.4184 * (1 / solvent - 1 / solute) / k
     )
-    gb = av.GbObc2(
+    gb = model(
         10 * types[:, 0],
         types[:, 1],
         mode.CutoffPeriodic

@@ -115,3 +115,47 @@ TEST(IntegralDerivatives, AccumulateTwoElectronGradientRepeatsSphericalSum) {
     omp_set_num_threads(previous);
     EXPECT_TRUE(std::equal(first.begin(), first.end(), second.begin()));
 }
+
+TEST(IntegralDerivatives,
+     AccumulateTwoElectronGradientMatchesOrderedSpinorSum) {
+    using namespace cpu::scf;
+    const internal::IntegralWorkspace ints(water(), BasisSet::Def2SVP);
+    const int n = ints.n_basis;
+    xt::xtensor<double, 2> c = xt::zeros<double>({2 * n, 2});
+    for (int i = 0; i < 2 * n; ++i) {
+        c(i, 0) = std::sin(i + 0.3) / std::sqrt(n);
+        c(i, 1) = std::cos(1.3 * i) / std::sqrt(n);
+    }
+    const SlaterDeterminant det(SlaterDeterminant::Generalized{}, c,
+                                {-1.0, -0.5}, {1.0, 1.0}, 2);
+    const auto p = det.density();
+    const auto d = det.density_total();
+    ASSERT_GT(std::abs(p(0, n + 1) - p(1, n)), 1e-4);
+    xt::xtensor<double, 2> grad = xt::zeros<double>({3, 3});
+    accumulate_two_electron_gradient(grad, ints.view(), d, det,
+                                     MeanFieldType::HF, SpinType::Generalized,
+                                     cpu::xc::XCType::LSDA);
+
+    // Differentiate the dense spherical ERIs at fixed density. No symmetry
+    // factors or derivative recurrence are shared with the tested contraction.
+    constexpr double h = 1e-4;
+    auto displaced = [&](double step) {
+        auto f = water();
+        f.span(kAtom_y)[1] += step * units::kBohrInAngstrom;
+        return internal::IntegralWorkspace(f, BasisSet::Def2SVP, 0, true).ERI;
+    };
+    const auto plus = displaced(h), minus = displaced(-h);
+    double expected = 0;
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            for (int k = 0; k < n; ++k)
+                for (int l = 0; l < n; ++l) {
+                    double w = d(i, j) * d(k, l);
+                    for (int a : {0, n})
+                        for (int b : {0, n})
+                            w -= p(a + j, b + k) * p(b + l, a + i);
+                    expected +=
+                        w * (plus(i, j, k, l) - minus(i, j, k, l)) / (4 * h);
+                }
+    EXPECT_NEAR(grad(1, 1), expected, 1e-8);
+}

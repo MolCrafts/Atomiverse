@@ -8,37 +8,63 @@ Shares one SCF solver with [Kohn–Sham DFT](dft.md): the 2×2 product
 
 ## Current benchmark evidence
 
-The HF benchmark catalog combines two acceptance campaigns. Public
-reachability, numerical acceptance, source/build qualification and CUDA-only
-trace qualification remain distinct requirements. The technical inventory
-below describes APIs and limits without separate status symbols.
+### Molecular RHF and UHF on CPU
+
+The eight-thread x86_64 campaign compared energies and analytic gradients
+with PySCF 2.15.1 across 23 workloads. The four CPU marks below use its
+verified build receipt. See the
+[inputs and tolerances](https://github.com/MolCrafts/Atomiverse/blob/420973073ca8031378cf09f992ca9ef8cb28af84/regressions/scf/hf-clean/REFERENCE.md).
+The CUDA marks remain partial. Their numerical evidence comes from the
+separate GH200 campaign described below.
 
 <!-- benchmark-evidence:start -->
+
+Campaign `a96c63e4461d43e3a94c8e94443f843d`; profile `linux-x86_64-cpu8-performance`; tier `performance`.
+
+Verified clean build from commit `420973073ca8031378cf09f992ca9ef8cb28af84`.
+Source tree SHA-256 `fb4fbbeb19110d5faaca9ea584bdf8126dfe5bb3b800a91f41ca0f6a1db0694d`.
+Binary SHA-256 `a06ae2d12356e89862eda4c767d4c89c65ab9fa34aa82bbc99c281006c6d8e4b`.
+
+Numerical acceptance and roadmap qualification are separate. A local dirty or unverified build cannot promote ✓/⚡. Unmigrated capabilities retain explicit gaps.
+
+| Capability ID | Capability | CPU | CUDA | Evidence |
+| --- | --- | :---: | :---: | --- |
+| `hf.rhf.energy` | RHF molecular energy | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
+| `hf.rhf.gradient` | RHF analytic gradient | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
+| `hf.uhf.energy` | UHF molecular energy | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
+| `hf.uhf.gradient` | UHF analytic gradient | ⚡ | ◐ | CPU numerical pass; CUDA outside this campaign |
+
+<!-- benchmark-evidence:end -->
+
+### Molecular ROHF on CPU
 
 The CPU checkmarks for ROHF molecular energy (`hf.rohf.energy`) and analytic
 gradient (`hf.rohf.gradient`) come from campaign
 `d71a0d1461c146fea6e011d39267cd0e` (profile `linux-x86_64-cpu1-acceptance`).
 It used commit `840d153e9` with `dirty=false` and `build_verified=true`.
 
-The remaining rows retain the GH200 evidence from `2026-10-26-gh200`,
-campaign `2f1b284cb0b74db1b52b9b82e632d6ec` (profile
-`linux-aarch64-cpu8-acceptance`). Its 20-row method/backend matrix records
-accuracy, full-call time and hardware. All 60 required numerical cells passed.
-The dirty source snapshot and `build_verified=false` prevent that campaign
-from awarding official ✓/⚡ marks.
+| Capability ID | Capability | CPU | CUDA | Evidence |
+| --- | --- | :---: | :---: | --- |
+| `hf.rohf.energy` | ROHF molecular energy | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
+| `hf.rohf.gradient` | ROHF analytic gradient | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
 
-Numerical acceptance and roadmap qualification are separate. A local dirty or unverified build cannot promote ✓/⚡. Unmigrated capabilities retain explicit gaps.
+### GH200 acceptance and other HF evidence
+
+Campaign `2f1b284cb0b74db1b52b9b82e632d6ec` used the
+`linux-aarch64-cpu8-acceptance` profile at the acceptance tier
+(`2026-10-26-gh200`). All 60 required numerical cells in its 20-row
+matrix passed, including CUDA energies and analytic gradients for both
+RHF and UHF. The frozen source was dirty and `build_verified=false`.
+CUDA-only trace qualification remains incomplete. This campaign awards
+no official marks.
+
+The remaining catalogue entries retain their acceptance results and
+separately reported checks.
 
 | Capability ID | Capability | CPU | CUDA | Evidence |
 | --- | --- | :---: | :---: | --- |
-| `hf.rhf.energy` | RHF molecular energy | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.rhf.gradient` | RHF analytic gradient | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.uhf.energy` | UHF molecular energy | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.uhf.gradient` | UHF analytic gradient | ◐ | ◐ | CPU numerical pass; CUDA numerical pass; official source/build qualification incomplete; CUDA-only trace qualification incomplete; official source/build qualification incomplete |
-| `hf.rohf.energy` | ROHF molecular energy | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
-| `hf.rohf.gradient` | ROHF analytic gradient | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
 | `hf.ghf.energy` | GHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
-| `hf.ghf.gradient` | GHF analytic gradient | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Native CPU force exists; PySCF GHF.nuc_grad_method raises NotImplementedError. No custom derivative or archived golden is substituted as a live native oracle. |
+| `hf.ghf.gradient` | GHF analytic gradient | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.complex.energy` | Complex spinor HF / X2C | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Public complex-spinor oracle/engine adapters remain to be migrated. |
 | `hf.dhf.energy` | Dirac Coulomb HF | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Relativistic molecular rows not migrated. |
 | `hf.delta_scf` | Delta-SCF / MOM / IMOM | ◐ | ◐ | CPU and CUDA STO-3G energies, spin occupations and densities checked against PySCF 2.15.1 for N₂ and water. Live benchmark migration pending. |
@@ -68,8 +94,6 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 | `hf.x2c` | X2C one-electron | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Relativistic Hamiltonian/gradient rows not migrated. |
 | `hf.diagonalization` | SCF diagonalization | ◐ | ◐ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Molecular SCF rows do not replace eigen residual, orthogonality and shared-capacity boundary tests. |
 | `hf.ghf.direct_spinor` | Direct-SCF spinor GHF | ○ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; not implemented |
-
-<!-- benchmark-evidence:end -->
 
 ## 1. Molecular Hartree–Fock
 
