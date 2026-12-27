@@ -28,7 +28,7 @@ def test_step_scales_by_mass_and_clips_each_vector(device, cap, fractions):
     for key, values in zip("xyz", initial.T, strict=True):
         atoms.insert(key, values.copy())
         atoms.insert("v" + key, np.arange(3, dtype=float))
-    atoms.insert("mass", np.array([12.0, 1.0, 4.0]))
+    atoms.insert("mass", np.array([0.0, 1.0, 4.0]))
     atoms.insert("fixed", np.array([1, 0, 0], dtype=np.int32))
     frame["atoms"] = atoms
     bonds = molpy.Block()
@@ -51,7 +51,7 @@ def test_step_scales_by_mass_and_clips_each_vector(device, cap, fractions):
         np.testing.assert_allclose(out["f" + axis], force[:, i], atol=1e-12, rtol=0)
         np.testing.assert_array_equal(out["v" + axis], np.arange(3))
     np.testing.assert_array_equal(out["fixed"], [1, 0, 0])
-    np.testing.assert_array_equal(out["mass"], [12, 1, 4])
+    np.testing.assert_array_equal(out["mass"], [0, 1, 4])
 
 
 @pytest.mark.parametrize("bad", [0, -1, np.inf, np.nan])

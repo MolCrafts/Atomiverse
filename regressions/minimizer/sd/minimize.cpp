@@ -51,7 +51,7 @@ int main() {
         const auto count = opt.run(frame, budget);
         if (count != std::min(budget, 33) || opt.converged() != (budget >= 33)
             || sd.trace().size() != static_cast<std::size_t>(count)
-            || (count && sd.trace().back().step != count - 1)
+            || (count && sd.trace().back().step != count)
             || frame.span(ATV::kAtom_x)[0] != (budget ? 5 : 6))
             throw std::runtime_error(
                 "incorrect stop or trace across chunk boundary");

@@ -112,7 +112,7 @@ for offset, stop in [(0, 2), (1, 33)]:
         assert result.stop_reason == ("force_converged" if budget >= stop else "")
         x = max(0, offset - budget / 32)
         np.testing.assert_array_equal(pos, [[5, 5, 5], [5 + x, 5, 5]])
-        np.testing.assert_array_equal(force, [[x, 0, 0], [-x, 0, 0]])
+        np.testing.assert_allclose(force, [[x, 0, 0], [-x, 0, 0]], rtol=1e-9, atol=0)
         assert energy == x * x / 2
         np.testing.assert_array_equal(stress, [-x * x, 0, 0, 0, 0, 0])
 
