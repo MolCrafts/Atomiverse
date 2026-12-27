@@ -402,6 +402,9 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/gfn2.cpp
         src/cpu/semiempirical/ipea.cpp
     )
+    if(NOT ATV_BUILD_PW)
+        list(APPEND ATOMIVERSE_SRCS src/cpu/electronic/smearing.cpp)
+    endif()
     # Grimme D3 (DFTB2::d3) and D4 (GFN2) under SE-only cmake.
     # When HF is on, the same sources are listed under ATV_BUILD_HF — do
     # not double-compile.
@@ -654,6 +657,7 @@ if(ATV_BUILD_GPU)
     )
     list(APPEND ATOMIVERSE_SRCS
         src/cuda/scf/hamiltonian.cu
+        src/cuda/linalg/eigen_solver.cu
         src/cuda/scf/eigen_solver.cu
         src/cuda/scf/density_builder.cu
         src/cuda/scf/convergence_check.cu
@@ -735,10 +739,14 @@ if(ATV_BUILD_GPU)
         endif()
         list(APPEND ATOMIVERSE_SRCS
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn1.cu>
             src/cuda/semiempirical/nddo_fock.cu
             src/cuda/semiempirical/nddo_hcore.cu
             src/cuda/semiempirical/nddo_forces.cu
             src/cuda/semiempirical/nddo_two_electron.cu
+            src/cuda/semiempirical/gfn1_filling.cu
+            src/cuda/semiempirical/gfn1_scc.cu
+            src/cuda/semiempirical/gfn1_geometry.cu
             src/cuda/semiempirical/nddo_workspace.cu
             src/cuda/semiempirical/am1_solver.cu
             src/cuda/semiempirical/rm1_solver.cu
