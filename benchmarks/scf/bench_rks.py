@@ -6,6 +6,7 @@ from benchmarks.scf.dft import row
 SPEC = Method(
     id="rks",
     rows=[
+        row("RKS", "LSDA", "hessian", ["water", "ethane"]),
         *[
             row("RKS", "WB97M", task, ["wb97m_water", "peroxide"], basis="def2-TZVPPD")
             for task in ["energy", "forces"]

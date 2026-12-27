@@ -269,6 +269,45 @@ B2PLYP; fair-bench and pin compose the same hybrid string as Atomiverse.
 
 ## rks-hessian-h2o-sto3g — RKS nuclear Hessian, H₂O / LSDA / STO-3G {#rks-hessian-h2o-sto3g}
 
+### Cartesian Hessian in Python
+
+Use a tight SCF tolerance because the gradient difference is divided by
+twice the displacement (0.0001 Bohr). This example computes the full
+9 × 9 energy Hessian in eV/Å².
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+xyz = np.array([[0., 0., 0.1173], [0., 0.7572, -0.4692], [0., -0.7572, -0.4692]])
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+
+ks = scf.RKS("STO-3G", "LSDA", tol=1e-12, max_iter=200)
+ks.grid = "MatchPySCF"
+ks.init_guess = "minao"
+ks.conv_tol_grad = 1e-8
+ks.level_shift = 0.2  # Hartree
+h = scf.Hessian(ks).run(frame)
+print(ks.energy(), h.shape, h[2, 5])
+```
+
+The reference and both signs of every displacement use the same virtual
+orbital shift during SCF. Omit `ks.level_shift` to use the default of zero.
+If you select an effective core potential with `ks.ecp`, every displaced
+solve uses that potential and the same valence electron count.
+
+Here `h[2, 5]` couples the first two atoms along z. The array owns its
+data. The call updates the reference energy and leaves all coordinates
+and force columns unchanged. A failed SCF raises `RuntimeError`.
+
 ### Summary
 
 Computes the Cartesian nuclear Hessian

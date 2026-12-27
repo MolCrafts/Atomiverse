@@ -1171,6 +1171,18 @@ self-consistent with the field it generates. Hitting `max_iter` first ends
 the loop with `converged()` `False` rather than raising, so check the flag
 before trusting the energy.
 
+**Cartesian Hessians.** Call `scf.Hessian(ks).run(frame)` with an
+[RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
+[UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
+independent symmetric float64 array in eV/Å². Index `3*a + i` selects
+atom `a` and Cartesian axis `i`, both zero-based. Each call evaluates
+analytic forces at 6N displaced geometries and restores the reference
+energy. The reference and every displaced solve use `ks.max_memory_mb`.
+Set `ks.max_memory_mb = 0` to disable the ERI cache throughout the calculation.
+The frame's positions and forces stay unchanged. Use an
+exact-integral method with analytic forces. A failed SCF raises
+`RuntimeError`. This calculation does not produce frequencies or modes.
+
 **Open shells.** Pass `n_alpha` and `n_beta` to `UHF`, `UKS` or `ROKS`.
 Their sum must equal the total nuclear charge minus `charge`. For `ROKS`,
 `n_alpha >= n_beta`. For example, neutral triplet O₂ has 16 electrons and
@@ -1323,9 +1335,11 @@ print(oh.spin_contamination())  # about 0.003255
 ```
 
 You can read both values repeatedly after `run(frame)` or `forces(frame)`.
+For UKS, a successful `scf.Hessian(ks).run(frame)` also makes both values
+available for the restored reference geometry.
 Before the first converged calculation and after a failed or unconverged
 attempt, either call raises `RuntimeError`. Each new attempt invalidates the
-previous result.
+previous result, even if the Hessian call fails while reading the frame.
 
 ### Closed-shell excitation spectra
 

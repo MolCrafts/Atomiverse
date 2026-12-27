@@ -34,6 +34,7 @@
 ::: ATV::cpu::scf::G0W0
 ::: ATV::cpu::scf::G0W0Result
 ::: ATV::cpu::scf::GradientResult
+::: ATV::cpu::scf::Hessian
 ::: ATV::cpu::scf::InitGuess
 ::: ATV::cpu::scf::IPADC2Result
 ::: ATV::cpu::scf::KRHF

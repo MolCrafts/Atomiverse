@@ -365,6 +365,24 @@ class TestSpinSquare:
             with pytest.raises(RuntimeError, match="converged"):
                 diagnostic()
 
+    def test_uks_hessian_result_lifetime(self):
+        from atomiverse.scf import Hessian
+
+        frame = _make_frame([1, 1], [1.008, 1.008], [(0, 0, 0), (0, 0, 0.74)])
+        solver = UKS("STO-3G", 1, 1, "LSDA")
+        solver.level_shift = 0.2
+        solver.run(frame)
+        reference = solver.energy()
+        driver = Hessian(solver)
+        driver.run(frame)
+        assert solver.energy() == pytest.approx(reference, abs=1e-10)
+        # The two electrons share the same spatial orbital in singlet H2.
+        assert solver.spin_square() == pytest.approx(0.0, abs=1e-12)
+        assert solver.spin_contamination() == pytest.approx(0.0, abs=1e-12)
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            driver.run(object())
+        self._assert_spin_unavailable(solver)
+
     def test_delta_scf_spin_lifetime(self):
         frame = _h2o_pyscf_frame()
         solver = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
@@ -939,6 +957,31 @@ class TestEcp:
         assert frame.meta["energy"] == pytest.approx(
             method.energy() * _HARTREE_IN_EV, abs=1e-10
         )
+
+    @pytest.mark.parametrize("unrestricted", [False, True])
+    def test_ks_hessian_keeps_valence_count_at_each_displacement(
+        self, unrestricted, capfd
+    ):
+        from atomiverse.scf import Hessian
+
+        frame = _make_frame([37], [85.47], [(0, 0, 0)])
+        method = (
+            UKS("def2-SVP", 4, 4, "LSDA", charge=1, max_iter=200)
+            if unrestricted
+            else RKS("def2-SVP", "LSDA", charge=1, max_iter=200)
+        )
+        method.ecp = "def2-ECP"
+        Hessian(method).run(frame)
+        assert method.electron_count == 8
+        # RKS can silently refill the core and still restore the right count.
+        log = capfd.readouterr()
+        solves = [
+            line
+            for line in (log.out + log.err).splitlines()
+            if "[integrals] start" in line
+        ]
+        assert len(solves) == 8  # Reference, six displacements, restored reference.
+        assert all("electrons=8 charge=1 ecp=def2-ECP " in line for line in solves)
 
     def test_run_rejects_missing_orbital_data(self):
         method = RHF("STO-3G")

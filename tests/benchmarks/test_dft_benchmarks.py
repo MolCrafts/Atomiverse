@@ -51,6 +51,11 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
                 "grid_electrons": 1e-8,
                 "grid_xc_hartree": 1e-8,
             }
+        if item.task == "hessian":
+            assert item.model["step_bohr"] == 1e-4
+            assert item.model["grid_response"]
+            assert item.checks[1].observable == "hessian_ev_a2"
+            assert item.checks[1].atol == 0.02
         if item.task == "forces":
             assert item.model["grid_response"]
             assert any(
