@@ -316,7 +316,8 @@ void CasscfCycle::casci() {
         }
     }
 
-    ci.solve(h_eff, g_act, e_core);
+    ci.assemble(h_eff, g_act, e_core);
+    ci.diagonalize();
     e_cas = ci.ground.energy;
 }
 

@@ -240,10 +240,13 @@ void internal::DenseCiWorkspace::prepare(int n_mo, int n_alpha, int n_beta) {
     iwork.resize(3 + 5 * nd);
 }
 
-void internal::DenseCiWorkspace::solve(const xt::xtensor<double, 2>& h,
-                                       const xt::xtensor<double, 4>& g,
-                                       double shift) {
+void internal::DenseCiWorkspace::assemble(const xt::xtensor<double, 2>& h,
+                                          const xt::xtensor<double, 4>& g,
+                                          double shift) {
     fill_ci_matrix(matrix, ground.alphas, ground.betas, h, g, shift);
+}
+
+void internal::DenseCiWorkspace::diagonalize() {
     const int n = static_cast<int>(ground.c.size());
     if (n == 1) {
         ground.energy = matrix(0, 0);
@@ -270,13 +273,17 @@ CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h,
     const int n_mo = static_cast<int>(h.shape(0));
     internal::DenseCiWorkspace workspace;
     workspace.prepare(n_mo, n_alpha, n_beta);
-    workspace.solve(h, g, v_shift);
+    workspace.assemble(h, g, v_shift);
+    // DSYEVD destroys H. Retain it only for the single-shot FCI residual.
+    xt::xtensor<double, 2> hci;
+    if (diagnostics)
+        hci = workspace.matrix;
+    workspace.diagonalize();
     auto& sol = workspace.ground;
     if (diagnostics) {
         const auto nd = sol.c.size();
         const auto n_b = sol.betas.size();
-        fill_ci_matrix(workspace.matrix, sol.alphas, sol.betas, h, g, v_shift);
-        const auto hc = xt::linalg::dot(workspace.matrix, sol.c);
+        const auto hc = xt::linalg::dot(hci, sol.c);
         double norm2 = 0, residual2 = 0, alpha = 0, beta = 0;
         for (std::size_t i = 0; i < nd; ++i) {
             const int a = __builtin_popcountll(sol.alphas[i / n_b]);
