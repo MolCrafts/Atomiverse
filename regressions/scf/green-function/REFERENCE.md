@@ -121,6 +121,21 @@ for RHF. The complete screening solve costs \(O(K^3)\), the contractions
 \(O(N^2K^2)\) and each residual \(O(NK)\). The transition scratch is
 \(O(NK)\) alongside the dense MO integrals and screening matrix.
 
+With the CUDA extension the same pytest command also checks
+`scf.G0W0(scf_reference)` and `scf.CudaG0W0(scf_reference)` on a retained
+`CudaRHF`. For the FP64 comparison tighten the CPU orbital gradient limit
+to 1e-10 and require agreement within 1e-9 relative for every nonzero
+quasiparticle energy and exact agreement for zero.
+
+The device path transforms only \((ia|pm)\). It contracts the smaller
+of the occupied and virtual subspaces first and extracts \(J\) in that
+same index order. A single product of \(Z^T\) with the packed pair columns
+gives all transition amplitudes. Squaring in place costs \(O(KN^2)\)
+storage alongside the \(O(N^4)\) integral workspace and \(O(K^2)\)
+eigenvectors. A cooperative grid sums tiles of the spectral expression
+above for all active orbitals. Each secant update sees the completed
+sum and each converged orbital retains its own root.
+
 ### Oracle: PySCF 2.14.0 (offline — nothing in CMake/ctest imports PySCF)
 
 Interpreter: `~/work/.x86_64/bin/python` (pyscf **2.14.0**).

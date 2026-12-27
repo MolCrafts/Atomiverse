@@ -899,6 +899,53 @@ def test_cpu_g0w0_water_keeps_all_reference_orbitals_in_order():
     assert result.ea_ev == pytest.approx(16.568202106015, abs=1e-4)
 
 
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+@pytest.mark.parametrize("geometry", [h2_frame, water_frame], ids=["h2", "water"])
+def test_cuda_g0w0_matches_all_cpu_roots_and_retains_reference(geometry):
+    import atomiverse as av
+
+    cpu = scf.RHF("STO-3G", tol=1e-12)
+    cpu.conv_tol_grad = 1e-10
+    cpu.run(geometry())
+    expected = scf.G0W0(cpu).run()
+    assert cpu.converged() and expected.converged
+
+    frame = geometry()
+    rhf = scf.CudaRHF("STO-3G", tol=1e-12)
+    rhf.run(frame)
+    assert rhf.converged()
+    assert rhf.energy() == pytest.approx(cpu.energy(), abs=1e-6, rel=0)
+    energy = frame.meta["energy"]
+    generic = scf.G0W0(rhf)
+    assert isinstance(generic, av.CudaG0W0)
+    explicit = scf.CudaG0W0(rhf)
+    del rhf
+    gc.collect()
+    for method in (generic, explicit, generic):
+        result = method.run()
+        assert isinstance(result, scf.G0W0Result) and result.converged
+        assert result.n_occ == expected.n_occ
+        assert frame.meta["energy"] == energy
+        for name in ("qp_energy_ha", "mf_energy_ha", "gap_ev", "ip_ev", "ea_ev"):
+            assert getattr(result, name) == pytest.approx(getattr(expected, name), abs=0, rel=1e-9)
+            with pytest.raises(AttributeError):
+                setattr(result, name, getattr(result, name))
+
+
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+def test_cuda_g0w0_rejects_wrong_or_failed_reference():
+    with pytest.raises(TypeError):
+        scf.CudaG0W0(scf.RHF("STO-3G"))
+    rhf = scf.CudaRHF("STO-3G", max_iter=1)
+    gw = scf.G0W0(rhf)
+    with pytest.raises(RuntimeError, match="converged standalone"):
+        gw.run()
+    with pytest.raises(RuntimeError, match="converge"):
+        rhf.run(water_frame())
+    with pytest.raises(RuntimeError, match="converged standalone"):
+        gw.run()
+
+
 def test_cpu_g0w0_requires_converged_rhf():
     with pytest.raises(TypeError):
         scf.G0W0(scf.UHF("STO-3G", n_alpha=1, n_beta=1))

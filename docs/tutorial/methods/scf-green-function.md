@@ -136,6 +136,15 @@ if not result.converged:
 print(result.qp_energy_ha, result.gap_ev)  # about [-0.597, 0.690] Ha and 35.008 eV
 ```
 
+For a CUDA calculation, replace the reference line with
+`rhf = scf.CudaRHF("STO-3G", tol=1e-12)`. Keep the same
+`scf.G0W0(rhf).run()` call or use `scf.CudaG0W0(rhf).run()` to require
+that reference type. Run RHF standalone first. The solver borrows the
+latest converged orbitals and needs a cooperative launch and enough
+device memory for the dense integrals, screening matrix and eigensolver.
+An absent reference or unstable screening spectrum raises an exception.
+A failed quasiparticle solve sets `result.converged` to false.
+
 The call leaves the RHF energy in the Frame. The read-only result lists
 `mf_energy_ha` and `qp_energy_ha` in the same orbital order. The HOMO
 index is `result.n_occ - 1` and the LUMO index is `result.n_occ`.
