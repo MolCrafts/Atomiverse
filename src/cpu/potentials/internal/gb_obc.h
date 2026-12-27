@@ -10,33 +10,6 @@
 
 namespace ATV::cpu::internal {
 struct ObcWalk {
-    // OpenMM customgbforces.py GBSAOBC1Force (b399af4). Unlike OBC-II,
-    // the integral omits 1/a-l under containment, so -dI/dr loses l².
-    template <bool obc1, bool derivative>
-    static double screen(double a, double b, double r) {
-        if constexpr (!obc1)
-            return potentials::internal::obc_screen<derivative>(a, b, r);
-        if (a >= r + b)
-            return 0;
-        const double l = 1 / std::max(a, std::abs(r - b)), u = 1 / (r + b);
-        const double diff = l * l - u * u, log_ratio = std::log(u / l);
-        if constexpr (derivative)
-            return (1 + b * b / (r * r)) * diff / 8 + log_ratio / (4 * r * r)
-                   - (a < b - r ? l * l : 0);
-        return (l - u) / 2 + ((b * b - r * r) * diff + 2 * log_ratio) / (8 * r);
-    }
-
-    template <bool obc1>
-    static potentials::internal::ObcRadius radius(double R, double a,
-                                                  double sum) {
-        if constexpr (!obc1)
-            return potentials::internal::obc_radius(R, a, sum);
-        const double psi = a * sum, square = psi * psi;
-        const double t = std::tanh(psi * (0.8 + 2.909125 * square));
-        const double born = 1 / (1 / a - t / R);
-        return {born,
-                born * born * a * (1 - t * t) * (0.8 + 8.727375 * square) / R};
-    }
     static void build(auto& self, const char* name, const BuildContext& ctx) {
         if (!ctx.frame.has("atoms", kAtom_type.key)
             || !ctx.frame.has("atoms", kAtom_charge.key))
@@ -80,7 +53,7 @@ struct ObcWalk {
         if (list) {
             const double outer = list->cutoff + ctx.runtime.md.neighbor_skin;
             if constexpr (obc1) {
-                if (!(outer >= self.model_.cutoff))
+                if (!(list->cutoff >= self.model_.cutoff))
                     throw std::invalid_argument(
                         "GbObc1: neighbor list must cover the cutoff");
             } else if (!(outer > self.model_.cutoff))
@@ -205,13 +178,14 @@ struct ObcWalk {
                 const auto& a = self.types_[type[i]];
                 const auto& b = self.types_[type[j]];
                 const double r = std::sqrt(r2);
-                sums[i] += screen<obc1, false>(a.offset, b.scaled, r);
-                sums[j] += screen<obc1, false>(b.offset, a.scaled, r);
+                sums[i] += obc_screen<false, obc1>(a.offset, b.scaled, r);
+                sums[j] += obc_screen<false, obc1>(b.offset, a.scaled, r);
             });
 #pragma omp for schedule(static)
             for (int i = 0; i < n; ++i) {
                 const auto& a = self.types_[type[i]];
-                const auto result = radius<obc1>(a.radius, a.offset, reduce(i));
+                const auto result =
+                    obc_radius<obc1>(a.radius, a.offset, reduce(i));
                 self.born_[i] = result.radius;
                 self.chain_[i] = result.chain;
             }
@@ -246,9 +220,9 @@ struct ObcWalk {
                     const double r = std::sqrt(r2);
                     add(i, j, dx, dy, dz,
                         (self.chain_[i]
-                             * screen<obc1, true>(a.offset, b.scaled, r)
+                             * obc_screen<true, obc1>(a.offset, b.scaled, r)
                          + self.chain_[j]
-                               * screen<obc1, true>(b.offset, a.scaled, r))
+                               * obc_screen<true, obc1>(b.offset, a.scaled, r))
                             / r);
                 });
             pass.store(tid, polar, virial, ace);

@@ -50,3 +50,10 @@ def test_run_excludes_boundary_and_copies_tagged_radii():
     driver.run(_frame(distance=3, charge=0.0))
     np.testing.assert_allclose(radii, 1.41, rtol=1e-14)
     assert np.all(gb.born_radii > radii)
+
+
+def test_run_rejects_cutoff_covered_only_by_skin():
+    gb = GbObc1([1.5], [0.8], GbObc1.Mode.CutoffNonPeriodic, 5)
+    driver = av.Evaluate(units="real").set_neighbor(av.NeighborList(4.5, 0.5))
+    with pytest.raises(RuntimeError, match="Verlet skin is not interaction coverage"):
+        driver.set_evaluator(gb).run(_frame(distance=3))

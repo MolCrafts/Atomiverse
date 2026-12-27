@@ -1,0 +1,7 @@
+chapter = "optimization.md"
+label = "Fixed-cell distance-constrained minimization"
+scope = "Single-rank public C++ ProjectedGradient with optional fixed atoms. Coupled graphs above 24 active bonds require trees with at most one anchor."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Analytic KKT and OpenMM Reference cases in regressions/minimizer/distance-constraints-opt. Native timing uses minimize.distance-cpu and minimize.distance-cuda with lj and tree variants."

@@ -75,17 +75,21 @@ struct ObcModel {
 };
 
 // OpenMM ReferenceObc::computeBornRadii / computeBornEnergyForces, b399af4.
-// All lengths are in the same units. The derivative pass needs only
-// -d(T/2)/dr: moving-limit terms cancel, including under full containment.
-template <bool derivative>
+// In OBC-II the moving limits cancel in -d(T/2)/dr. OpenMM's
+// customgbforces.py GBSAOBC1Force omits the containment term 1/a-l,
+// so the OBC-I derivative loses l² when b fully encloses a.
+template <bool derivative, bool obc1 = false>
 ATV_OBC_HD inline double obc_screen(double a, double b, double r) {
     if (a >= r + b)
         return 0;
     const double l = 1 / fmax(a, fabs(r - b)), u = 1 / (r + b);
     const double diff = l * l - u * u, log_ratio = log(u / l);
-    if constexpr (derivative)
-        return (1 + b * b / (r * r)) * diff / 8 + log_ratio / (4 * r * r);
-    const double containment = a < b - r ? 1 / a - l : 0;
+    if constexpr (derivative) {
+        const double slope =
+            (1 + b * b / (r * r)) * diff / 8 + log_ratio / (4 * r * r);
+        return obc1 && a < b - r ? slope - l * l : slope;
+    }
+    const double containment = !obc1 && a < b - r ? 1 / a - l : 0;
     return containment + (l - u) / 2
            + ((b * b - r * r) * diff + 2 * log_ratio) / (8 * r);
 }
@@ -94,12 +98,16 @@ struct ObcRadius {
     double radius, chain;
 };
 
+template <bool obc1 = false>
 ATV_OBC_HD inline ObcRadius obc_radius(double radius, double a, double sum) {
     const double psi = a * sum;
-    const double t = tanh(psi * (1 + psi * (-0.8 + 4.85 * psi)));
+    const double square = psi * psi;
+    const double t = tanh(
+        psi * (obc1 ? 0.8 + 2.909125 * square : 1 + psi * (-0.8 + 4.85 * psi)));
+    const double slope =
+        obc1 ? 0.8 + 8.727375 * square : 1 + psi * (-1.6 + 14.55 * psi);
     const double born = 1 / (1 / a - t / radius);
-    return {born, born * born * a * (1 - t * t)
-                      * (1 + psi * (-1.6 + 14.55 * psi)) / radius};
+    return {born, born * born * a * (1 - t * t) * slope / radius};
 }
 
 struct ObcPair {

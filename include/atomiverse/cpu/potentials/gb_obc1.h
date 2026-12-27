@@ -16,8 +16,9 @@ struct ObcWalk;
 
 /// @brief Single-rank zero-salt OBC-I generalized Born solvent with ACE surface energy.
 /// Every pair participates regardless of special bonds. Use distinct positions.
-/// Finite cutoffs exclude the boundary. Use a half list with cutoff plus
-/// skin at least the OBC-I cutoff. Keep nonperiodic coordinates
+/// Finite cutoffs exclude the boundary. Use a half list with an interaction
+/// cutoff at least as large as the OBC-I cutoff. Equal cutoffs permit zero
+/// skin. Keep nonperiodic coordinates
 /// inside the simulation box. Results persist until the next evaluation.
 class GbObc1 final : public Potential, public NeighborConsumer {
   public:
