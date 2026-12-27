@@ -336,6 +336,45 @@ class TestUHF:
         )
 
 
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+@pytest.mark.parametrize(
+    "cls, frame_factory, spin, energy, forces",
+    [
+        (
+            RKS,
+            _h2o_pyscf_frame,
+            {},
+            -75.24570061440456,
+            [
+                [0, 0, 0.09995115547451805],
+                [0, 0.042330916810204844, -0.04997557773726102],
+                [0, -0.04233091681020529, -0.049975577737260135],
+            ],
+        ),
+        (
+            UKS,
+            _o2_frame,
+            {"n_alpha": 9, "n_beta": 7},
+            -148.15250376379566,
+            [[0, 0, -0.13352876190430507], [0, 0, 0.1335287619043033]],
+        ),
+    ],
+)
+def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
+    """PySCF 2.15.1 STO-3G pins from regressions/scf/pbe0, with symmetry zeros."""
+    method = cls(basis="STO-3G", xc="PBE0", tol=1e-12, max_iter=200, **spin)
+    method.grid = "MatchPySCF"
+    method.conv_tol_grad = 1e-8
+    assert method.xc == "PBE0"
+    actual = (
+        np.asarray(method.forces(frame_factory()))
+        / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM
+    )
+    assert method.converged()
+    assert method.energy() == pytest.approx(energy, abs=1e-8, rel=0)
+    np.testing.assert_allclose(actual, forces, atol=1e-6, rtol=0)
+
+
 # ── RKS: hybrid functional on a polarized basis ─────────────────────
 
 
