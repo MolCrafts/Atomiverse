@@ -202,7 +202,11 @@ Use electron excess rather than positive charge internally, so both the
 cubic energy and its potential use the negated atomic Γ. Use the complete
 molecular D3(BJ) reference set for C and N as well as H and O.
 
-Factor the overlap once per geometry with symmetric orthogonalization.
+Factor the overlap once per geometry. On CPU use S = LLᵀ and solve
+(L⁻¹HL⁻ᵀ)U = Uε. Recover C = L⁻ᵀU only through the last orbital of
+nonzero occupation, including the fractional tail. This gives HC = SCε
+and CᵀSC = I while avoiding full dense products with S⁻¹ᐟ².
+CUDA uses symmetric orthogonalization.
 At each SCC iteration solve for the chemical potential with unit orbital
 weights and spin degeneracy two, refining the count by safeguarded Newton
 steps. For T > 0.1 K use f = 1/(1 + exp((ε − μ)/kT)), n = 2f.

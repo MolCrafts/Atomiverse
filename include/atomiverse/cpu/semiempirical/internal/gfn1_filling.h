@@ -88,13 +88,18 @@ class Gfn1Filling {
         throw std::runtime_error("GFN1: Fermi electron count did not converge");
     }
 
+    int active_columns() const {
+        int active = static_cast<int>(occ.size());
+        while (active && occ[active - 1] == 0)
+            --active;
+        return active;
+    }
+
     // Signed column scaling works for both P and the Pulay matrix W.
     void density(const linalg::RealMatrix& C, linalg::RealMatrix& result,
                  bool energy_weighted) {
         const int n = static_cast<int>(occ.size());
-        int active = n;
-        while (active && occ[active - 1] == 0)
-            --active;
+        const int active = active_columns();
         for (int j = 0; j < active; ++j) {
             const double w = energy_weighted ? occ[j] * eps_[j] : occ[j];
             for (int i = 0; i < n; ++i)

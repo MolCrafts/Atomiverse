@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -19,10 +18,10 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
+#include "atomiverse/cpu/semiempirical/internal/ipea_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
@@ -320,38 +319,19 @@ struct ThermalScc {
     Gfn1System sys;
     SccOut out;
     internal::ChargeMixer mixer{0.4, 6};
-    std::vector<double> work, q_out, q_at;
-    std::vector<xt::blas_index_t> iwork;
-    linalg::RealMatrix H, transformed, coefficients, X;
-    linalg::RealVector spectrum;
+    std::vector<double> q_out, q_at;
+    linalg::RealMatrix H;
+    std::optional<internal::IpeaOrbitals> orbitals;
     std::optional<internal::Gfn1Filling> filling;
     double tolerance = 0;
     internal::SccResidual criterion{out.residual, tolerance};
     SccDriver scc;
 
-    void diagonalize() {
-        const int n = sys.n_ao;
-        const int info = cxxlapack::syevd<xt::blas_index_t>(
-            'V', 'L', n, transformed.data(), n, spectrum.data(), work.data(),
-            static_cast<xt::blas_index_t>(work.size()), iwork.data(),
-            static_cast<xt::blas_index_t>(iwork.size()));
-        if (info)
-            throw std::runtime_error("GFN1: syevd failed, info="
-                                     + std::to_string(info));
-    }
-
     void prepare(double kelvin) {
         const int n = sys.n_ao;
-        if (1.0 + 6.0 * n + 2.0 * n * n
-            > std::numeric_limits<xt::blas_index_t>::max())
-            throw std::length_error(
-                "GFN1: eigensolver workspace exceeds LAPACK range");
-        for (auto* matrix :
-             {&H, &transformed, &coefficients, &X, &out.P, &out.W})
+        orbitals.emplace(n);
+        for (auto* matrix : {&H, &out.P, &out.W})
             matrix->resize(sys.S.shape());
-        spectrum.resize({static_cast<std::size_t>(n)});
-        work.resize(1 + 6 * n + 2 * n * n);
-        iwork.resize(3 + 5 * n);
         filling.emplace(n, sys.n_occ, kelvin);
         q_out.resize(sys.n_sh);
         q_at.resize(sys.n_at);
@@ -400,19 +380,12 @@ struct ThermalScc {
                     }
                 }});
         scc.on(Phase::diagonalize)
-            .add(SccStep{Phase::diagonalize, "scc_diagonalize", [this, n] {
-                             using linalg::internal::gemm;
-                             gemm('N', 'N', n, n, n, 1., H.data(), n, X.data(),
-                                  n, 0., coefficients.data(), n);
-                             gemm('T', 'N', n, n, n, 1., X.data(), n,
-                                  coefficients.data(), n, 0.,
-                                  transformed.data(), n);
-                             diagonalize();
-                             filling->fill(spectrum);
-                             gemm('N', 'N', n, n, n, 1., X.data(), n,
-                                  transformed.data(), n, 0.,
-                                  coefficients.data(), n);
-                             filling->density(coefficients, out.P, false);
+            .add(SccStep{Phase::diagonalize, "scc_diagonalize", [this] {
+                             orbitals->diagonalize(H);
+                             filling->fill(orbitals->eigenvalues());
+                             orbitals->backtransform(filling->active_columns());
+                             filling->density(orbitals->coefficients(), out.P,
+                                              false);
                          }});
         scc.on(Phase::charges)
             .add(SccStep{
@@ -459,20 +432,8 @@ struct ThermalScc {
         auto& q = out.q;
         std::fill(q.begin(), q.end(), 0.);
         mixer.reset(sys.n_sh, mix_beta);
-        const int n = sys.n_ao;
-        // Löwdin S^(-1/2) uses the same lower-triangle solve and scratch as H.
-        std::copy_n(sys.S.data(), sys.S.size(), transformed.data());
-        diagonalize();
-        for (int j = 0; j < n; ++j) {
-            const double scale = std::pow(spectrum[j], -0.5);
-            if (!std::isfinite(scale))
-                throw std::runtime_error(
-                    "GFN1: overlap is not positive definite");
-            for (int i = 0; i < n; ++i)
-                coefficients(i, j) = transformed(i, j) * scale;
-        }
-        linalg::internal::gemm('N', 'T', n, n, n, 1., coefficients.data(), n,
-                               transformed.data(), n, 0., X.data(), n);
+        // S = L L^T is independent of the SCC charge shifts.
+        orbitals->factor(sys.S);
         out.residual = 0;
         out.iterations = scc.run_nested(host.context(), host.frame(), max_scc);
         if (!scc.converged())
@@ -484,7 +445,7 @@ struct ThermalScc {
 
         // At fixed N the occupation derivative cancels against -T dS.
         if (want_grad)
-            filling->density(coefficients, out.W, true);
+            filling->density(orbitals->coefficients(), out.W, true);
         out.entropy = filling->entropy;
 
         double e_h0 = 0;
