@@ -58,10 +58,19 @@ def solve(waters, settings):
         )
 
     mf.check_convergence = check
-    mf.kernel()
-    if not mf.converged or len(history) != mf.cycles + 1:
+    # PySCF returns immediately if its extra diagonalization fails. Continue
+    # from that determinant, counting rejected checks against the same budget.
+    seed = None
+    while len(history) < settings.max_cycle:
+        mf.max_cycle = settings.max_cycle - len(history)
+        start = len(history)
+        mf.kernel(dm0=seed)
+        if mf.converged and len(history) == start + mf.cycles + 1:
+            break
+        seed = mf.make_rdm1()
+    else:
         raise RuntimeError(
-            f"{waters} waters failed after {mf.cycles} cycles: {history[-2:]}"
+            f"{waters} waters failed after {len(history)} cycles: {history[-2:]}"
         )
     return {
         "pyscf": pyscf.__version__,
@@ -75,10 +84,10 @@ def solve(waters, settings):
         "tol": mf.conv_tol,
         "density_tol": settings.density_tol,
         "commutator_tol": settings.commutator_tol,
-        "max_cycle": mf.max_cycle,
+        "max_cycle": settings.max_cycle,
         "level_shift": mf.level_shift,
         "damp": mf.damp,
-        "cycles": mf.cycles,
+        "cycles": len(history) - 1,
         "first": history[0],
         "last": history[-2],
         "canonical": history[-1],
