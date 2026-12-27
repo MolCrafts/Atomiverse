@@ -57,6 +57,24 @@ void column(molrs::FrameRef& fr, const char* block, const char* key,
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
 }
 
+TEST(MolpyExchange, RefreshGeometryStagesCoordinatesWithoutReplacingPositions) {
+    auto fr = tagged_chain();
+    auto frame = from_molpy(*fr);
+    const double x[]{1, 2, 3, 4}, y[]{5, 6, 7, 8}, z[]{9, 10, 11, 12};
+    molrs::frame_set_column_f64(*fr, "atoms", "x", {x, 4});
+    molrs::frame_set_column_f64(*fr, "atoms", "y", {y, 4});
+    molrs::frame_set_column_f64(*fr, "atoms", "z", {z, 4});
+    std::array<ATV::StorageReal, 12> staging{};
+    ATV::cpu::internal::refresh_geometry(*fr, frame, staging);
+    for (int i = 0; i < 4; ++i) {
+        EXPECT_EQ(staging[i], x[i]);
+        EXPECT_EQ(staging[4 + i], y[i]);
+        EXPECT_EQ(staging[8 + i], z[i]);
+        for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+            EXPECT_EQ(frame.span(key)[i], 0);
+    }
+}
+
 TEST(MolpyExchange, MaterializePreservesOptInQmMaskAcrossUnitConversion) {
     using namespace ATV::cpu;
     auto fr = tagged_chain();
