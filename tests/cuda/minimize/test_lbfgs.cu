@@ -397,9 +397,9 @@ TEST(LBFGS, LaunchLimitsRoundoffHoldToTwoUnmovedMeasurements) {
         ATV_CUDA_CHECK(cudaMemcpy(&state, batch.device, sizeof(state),
                                   cudaMemcpyDeviceToHost));
         // Reduced precision can encode a sub-tick input as exactly zero.
-        const bool held =
-            c.hold
-            || (std::isfinite(c.energy) && cuda::decode_force(force) == 0);
+        const bool held = c.hold
+                          || (std::isfinite(c.energy)
+                              && cuda::decode_force<double>(force) == 0);
         EXPECT_EQ(state.failure == 0, held);
         EXPECT_EQ(state.enabled, int(held));
         ImageInt image{};
