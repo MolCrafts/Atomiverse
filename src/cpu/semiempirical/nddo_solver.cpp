@@ -108,7 +108,7 @@ void NDDOSolver::build(const cpu::Frame& reference) {
     validate_supported_atoms_(reference);
     fock_builder_.release_two_center();
     system_ = NDDOSystem{reference, config_.charge, config_.multiplicity,
-                         config_.method};
+                         config_.method, config_.sqm};
     state_.initial_diagonal_density = initial_diagonal_density_guess(system_);
     state_.initial_packed_density =
         packed_density_from_diagonal(state_.initial_diagonal_density);

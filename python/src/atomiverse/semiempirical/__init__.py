@@ -54,8 +54,13 @@ require_domain(__name__, "am1")
 #: Concrete AM1 method — parameters assigned in the constructor
 #: (``charge``, ``multiplicity``, ``max_iter``, ``density_tol``, ``energy_tol``).
 def AM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
-        density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu"):
-    """Construct native AM1; CUDA currently accepts neutral closed-shell CHNO."""
+        density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu",
+        sqm: bool = False):
+    """Select SQM STO-6G overlaps and legacy constants with sqm=True (local CPU CHNO)."""
+    if sqm:
+        if device != "cpu":
+            raise ValueError("AM1 SQM requires a local CPU calculation")
+        return _cpp.AM1(charge, multiplicity, max_iter, density_tol, energy_tol, sqm)
     return backend_type(device, "AM1", "_CudaAM1")(
         charge, multiplicity, max_iter, density_tol, energy_tol)
 

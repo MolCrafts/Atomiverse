@@ -51,7 +51,8 @@ struct NDDOSystem {
     /// @param method        NDDO parameter table.
     NDDOSystem(const cpu::Frame& frame, int charge, int multiplicity,
                ATV::semiempirical::SemiEmpiricalMethod method =
-                   ATV::semiempirical::SemiEmpiricalMethod::AM1);
+                   ATV::semiempirical::SemiEmpiricalMethod::AM1,
+               bool sqm = false);
 };
 
 /// @brief Number of AM1 valence orbitals for atomic number `z`.

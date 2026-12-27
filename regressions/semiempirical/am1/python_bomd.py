@@ -77,7 +77,7 @@ def trajectory(pin, device, dt_fs):
     return rows, drift
 
 
-def compare(rows, path):
+def compare(rows, path, pin, device):
     refs = [json.loads(line) for line in path.read_text().splitlines()]
     if not refs:
         raise ValueError("empty oracle archive")
@@ -101,6 +101,26 @@ def compare(rows, path):
         version = "AMBER SQM VERSION 19"
         if any(ref["version"] != version for ref in refs):
             raise ValueError("unexpected SQM version")
+        # Keep the native trajectory and the archived coordinates fixed.
+        # Evaluate the SQM Hamiltonian on each sampled Frame via MD.run(0).
+        frame = frame_for(pin)
+        frame.meta["units_style"] = "metal"
+        frame["atoms"]["mass"][:] = [16.0, 1.0, 1.0]
+        method = av.AM1(device=device, sqm=True, max_iter=400,
+                        density_tol=1e-10, energy_tol=1e-12)
+        md = av.MD(device=device, units="metal")
+        md.set_integrator(av.VelocityVerlet(0.0001))
+        md.set_evaluator(method)
+        matched = []
+        for sample in rows:
+            for key, values in zip("xyz", np.asarray(sample["xyz"]).T):
+                frame["atoms"][key][:] = values
+            md.run(frame, 0)
+            if not method.last_result().converged:
+                raise ValueError("SQM convention did not converge")
+            matched.append(dict(sample, energy=float(frame.meta["energy"]),
+                                forces=columns(frame, ("fx", "fy", "fz")).copy()))
+        rows = matched
     du, df = [], []
     for row, ref in zip(rows, refs, strict=True):
         if (row["dt_fs"], row["time_fs"]) != (ref["dt_fs"], ref["time_fs"]):
@@ -177,7 +197,7 @@ def main():
             "".join(json.dumps(row, allow_nan=False) + "\n" for row in rows)
         )
     if args.reference:
-        compare(rows, args.reference)
+        compare(rows, args.reference, pin, args.device)
 
 
 if __name__ == "__main__":
