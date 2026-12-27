@@ -650,6 +650,7 @@ struct IPEA::Workspace {
     gpw::D3MolecularWorkspace d3;
     std::vector<std::array<double, 3>> forces, gradient;
     std::vector<double> q_at, q_out, occ;
+    std::vector<double> equilibrium_q;
     internal::ChargeMixer mixer;
     linalg::RealMatrix H;
     SccOut out;
@@ -679,7 +680,10 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha,
     const int max_scc = method.max_scc;
     mixer.reset(sys.n_sh, method.mix_beta);
     auto& q = out.q;
-    std::fill(q.begin(), q.end(), 0.);
+    if (electrons == sys.n_elec && !equilibrium_q.empty())
+        q = equilibrium_q;
+    else
+        std::fill(q.begin(), q.end(), 0.);
     auto& V = out.V;
     // x = population - reference = -q_xtb. Return the electrostatic
     // energy and retain its derivative for both H and the overlap force.
@@ -984,6 +988,27 @@ void IPEA::build(const BuildContext& ctx) {
     prepare_basis(basis, type.data(), n, charge);
     workspace_ =
         std::make_unique<Workspace>(std::move(basis), type.data(), mix_beta);
+
+    // The vibration driver builds at R0 before displacing any coordinate.
+    // Give both signs the same SCC seed, independent of traversal order.
+    auto* host = ctx.runtime.exec.runtime;
+    auto& w = *workspace_;
+    if (host && host->active_kind() == PhaseKind::Vib && multiplicity == 1
+        && w.sys.n_elec % 2 == 0 && mix_beta > 0 && mix_beta <= 1) {
+        auto seed = [&](Frame& frame) {
+            update_geometry(w.sys, frame.span(kAtom_x), frame.span(kAtom_y),
+                            frame.span(kAtom_z), type.data());
+            w.solver.factor(w.sys.S);
+            w.solve(*this, w.sys.n_elec, 0., false, nullptr);
+            w.equilibrium_q = w.out.q;
+        };
+        if (units::needs_conversion(ctx.frame, "electronic")) {
+            auto native = units::convert(ctx.frame, "electronic");
+            seed(native);
+        } else {
+            seed(ctx.frame);
+        }
+    }
 }
 
 void IPEA::launch(const LaunchContext& ctx) {

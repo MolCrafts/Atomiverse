@@ -1,4 +1,4 @@
-"""Print isolated IPEA-xTB gradient, methane Hessian or ΔSCC pins as JSON Lines."""
+"""Print isolated IPEA-xTB gradient, Hessian or ΔSCC pins as JSON Lines."""
 
 import argparse
 import hashlib
@@ -10,9 +10,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+HESSIAN_ATOMS = {"ch4_ipea_hess": 5, "gly10_ipea_hess": 73}
+
 
 def pin(case, parameters, acc, vipea=False, hessian=False):
     cmd = ["xtb", "mol.xyz", "--gfn", "1", "--chrg", "0", "--uhf", "0"]
+    if hessian and case.name == "gly10_ipea_hess":
+        cmd += ["--etemp", "0", "--iterations", "250"]
     if vipea:
         cmd.append("--vipea")
     else:
@@ -20,7 +24,7 @@ def pin(case, parameters, acc, vipea=False, hessian=False):
         cmd += ["--hess", "--input", "xcontrol"] if hessian else ["--grad"]
     with tempfile.TemporaryDirectory() as tmp:
         if hessian:
-            shutil.copy(case / "xcontrol", tmp)
+            shutil.copy(case.parent / "ch4_ipea_hess" / "xcontrol", tmp)
         xyz = Path(shutil.copy(case / "mol.xyz", tmp)).read_text().splitlines()
         out = subprocess.run(
             cmd,
@@ -55,8 +59,9 @@ def pin(case, parameters, acc, vipea=False, hessian=False):
     if hessian:
         # xtb writes each Cartesian column in consecutive Fortran records.
         n = 3 * int(xyz[0])
-        if projected[0] != "$hessian" or n != 15 or len(xyz) != 7:
-            raise ValueError("expected methane and a projected Hessian")
+        atoms = HESSIAN_ATOMS[case.name]
+        if projected[0] != "$hessian" or n != 3 * atoms or len(xyz) != atoms + 2:
+            raise ValueError(f"{case}: unexpected geometry or projected Hessian")
         if projected[-1] == "$end":
             projected.pop()
         for key, values in (("raw", raw), ("projected", projected[1:])):
@@ -124,7 +129,12 @@ if __name__ == "__main__":
     parser.add_argument("--acc", type=float, default=0.01)
     parser.add_argument("--include-methane", action="store_true")
     parser.add_argument("--include-vipea", action="store_true")
-    parser.add_argument("--hessian-only", action="store_true")
+    parser.add_argument(
+        "--hessian-only",
+        nargs="?",
+        const="ch4_ipea_hess",
+        choices=HESSIAN_ATOMS,
+    )
     args = parser.parse_args()
     cases = [
         "h2o_gfn1_offeq_grad",
@@ -143,7 +153,7 @@ if __name__ == "__main__":
         ):
             parser.error("unexpected IPEA parameters")
         if args.hessian_only:
-            pin(args.inputs / "ch4_ipea_hess", directory, args.acc, hessian=True)
+            pin(args.inputs / args.hessian_only, directory, args.acc, hessian=True)
         else:
             for name in cases:
                 pin(args.inputs / name, directory, args.acc)

@@ -880,6 +880,16 @@ class TestIPEA:
         np.testing.assert_allclose(driver.run(ch4_frame).hessian, matrix)
         for key, values in zip("xyz", xyz):
             np.testing.assert_allclose(ch4_frame["atoms"][key], values, atol=1e-12, rtol=0)
+        # A new geometry must get its own equilibrium populations.
+        ch4_frame["atoms"]["x"] = xyz[0] * 1.05
+        fresh = av.Hessian()
+        fresh.set_evaluator(av.IPEA())
+        np.testing.assert_allclose(
+            driver.run(ch4_frame).hessian,
+            fresh.run(ch4_frame).hessian,
+            atol=1e-10,
+            rtol=0,
+        )
         assert not method.with_forces and method.compute_vip and method.compute_vea
         assert previous == (method.last_energy(), method.last_scc_iterations())
         with pytest.raises(RuntimeError, match="already run"):

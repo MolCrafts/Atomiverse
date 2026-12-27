@@ -415,6 +415,15 @@ In xtb v6.8.0, `src/hessian.F90::numhess` uses
 `src/type/calculator.f90::gradient_derivs_point` for the two gradients
 per coordinate. The central difference at ±0.001 Å uses 30 displaced
 gradients for methane. Atomiverse differences the negative forces.
+
+Like xtb's equilibrium restart, IPEA saves the converged shell population
+differences at the input geometry. For each coordinate \(i\), both
+\(R_0 + h e_i\) and \(R_0 - h e_i\) start from \(q(R_0)\) with empty mixer
+history. The seed costs one extra SCC solve and one vector of shell values
+per run. It reduces repeated orbital diagonalizations without changing the
+displaced Hamiltonians, convergence tests or central difference formula.
+Vertical ion calculations keep their independent initial populations.
+
 Compare all 225 finite, symmetrized Cartesian entries in atom-major xyz
 order to `raw_Eh_bohr2` from `hessian.out` before mass weighting, using the
 conversion below and the carbon bound of 0.2 eV/Å² per entry (absolute).
@@ -422,6 +431,25 @@ The ordinary `hessian` gives `projected_Eh_bohr2` for provenance.
 Require maximum asymmetry ≤ 1e-8 eV/Å². Check the equilibrium single point
 and nine sorted physical modes against both versions with the bounds below.
 The replay also rejects a 1 eV/Å² error in a symmetric carbon–hydrogen pair.
+
+### Neutral decaglycine
+
+Use `tools/tb_oracle/inputs/xtb/gly10_ipea_hess/mol.xyz` with the same
+`ch4_ipea_hess/xcontrol` and IPEA parameter selection below. Run
+`xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 0 --acc 0.01 --iterations 250 --hess --input xcontrol`
+with one thread. For the 73 atoms (269 orbitals, 438 displaced gradients),
+xtb 6.8.0 (103e542) printed `TOTAL ENERGY -156.620985233505 Eh` after
+15 equilibrium iterations. The first and last diagonal entries of
+`hessian.out` were 0.7654392572 and 0.0159139073 Eh/bohr².
+Use `scc_tol = 2e-7`, `max_scc = 250` and the same 0.2 eV/Å² bound
+for every raw Cartesian entry. Regenerate the full reference separately
+from the methane record with the same parameter directory.
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python tools/tb_oracle/pin_ipea.py \
+  --parameters "$XTB_SHARE/param_ipea-xtb.txt" --inputs tools/tb_oracle/inputs/xtb \
+  --hessian-only gly10_ipea_hess
+```
 
 ### Offline oracle run
 

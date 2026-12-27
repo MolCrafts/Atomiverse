@@ -591,7 +591,10 @@ print(result.frequencies)  # nine modes in cm⁻¹
 
 Registration copies charge, multiplicity, `scc_tol`, `max_scc` and `mix_beta`.
 The driver enables analytic forces and disables vertical IP and EA for
-each displacement. It leaves the supplied method's results unchanged.
+each displacement. Each run solves the ground state at the input geometry
+once to initialize the shell populations for both signs of every displacement.
+Each displaced calculation starts with fresh mixer history and must meet the
+same SCC thresholds. The supplied method's results stay unchanged.
 Configure the evaluator before the first run. You can reuse the driver
 with another frame. Use `av.single_point` for the equilibrium energy.
 
