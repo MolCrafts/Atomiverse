@@ -266,6 +266,26 @@ def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
     assert opt.run(_dimer_frame(1.2 * _R_STAR), 1).iterations == 1
 
 
+if hasattr(_cpp, "_CudaMinimize"):
+
+    def test_cuda_optimizer_registration() -> None:
+        from atomiverse.minimizer import SteepestDescent
+
+        opt = Minimize(device="cuda")
+        with pytest.raises(TypeError, match="fixed_fletcher_reeves=True"):
+            opt.set_optimizer(av.CG())
+        with pytest.raises(TypeError, match="SteepestDescent"):
+            opt.set_optimizer(LBFGS())
+        with pytest.raises(ValueError, match="same device"):
+            opt.set_evaluator(LJCut(1, 1, 3))
+        opt.set_optimizer(SteepestDescent())
+        with pytest.raises(ValueError, match="set_optimizer already configured"):
+            opt.set_optimizer(av.CG(fixed_fletcher_reeves=True))
+
+
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
+)
 @pytest.mark.parametrize(
     "alpha, initial, expected",
     [
@@ -275,12 +295,12 @@ def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
         (3.0, 1.0, [1.0, -2.0, 4.0]),
     ],
 )
-def test_cg_fixed_steps_and_fresh_history(alpha, initial, expected) -> None:
+def test_cg_fixed_steps_and_fresh_history(device, alpha, initial, expected) -> None:
     """Each endpoint feels -u at separation 8 + 2u. Repeat the first step."""
     from atomiverse.minimizer import CG
 
     assert av.CG is CG
-    opt = Minimize(device="cpu", units="metal")
+    opt = Minimize(device=device, units="metal")
     opt.set_optimizer(CG(alpha, fixed_fletcher_reeves=True))
     opt.set_evaluator(BondHarmonic([0.25], [8.0]))
     frame = _dimer_frame(8 + 2 * initial, 40)
@@ -294,7 +314,12 @@ def test_cg_fixed_steps_and_fresh_history(alpha, initial, expected) -> None:
         assert opt.run(sample, budget).iterations == budget
         assert _separation(sample) / 2 - 4 == expected[budget]
 
-    if alpha == 0.25:
+    with pytest.raises(RuntimeError, match="already run"):
+        opt.set_optimizer(CG(alpha, fixed_fletcher_reeves=True))
+    with pytest.raises(RuntimeError, match="already run"):
+        opt.set_evaluator(BondHarmonic([0.25], [8.0]))
+
+    if device == "cpu" and alpha == 0.25:
         control = Minimize(device="cpu", units="metal")
         control.set_optimizer(CG(alpha))
         control.set_evaluator(BondHarmonic([0.25], [8.0]))

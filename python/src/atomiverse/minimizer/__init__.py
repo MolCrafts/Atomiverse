@@ -27,7 +27,7 @@ stack. Three work at fixed cell:
     direction. The usual first choice; fastest near a minimum.
 ``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
     Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
-    CPU run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
+    CPU or CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
     advance by ``alpha0`` times the search direction without a line search
     or displacement cap. Each run starts along the force.
 ``FIRE(dt0, dt_max, …)``
@@ -185,7 +185,8 @@ class Minimize:
         default :func:`atomiverse.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        AM1/RM1/MNDO/PM3, native SteepestDescent and ForceConverged. CPU optimizers
+        AM1/RM1/MNDO/PM3, harmonic bonds, native SteepestDescent, fixed-step
+        Fletcher–Reeves CG and ForceConverged. CPU optimizers
         are never silently converted to a different CUDA line-search policy.
     """
 
@@ -225,13 +226,11 @@ class Minimize:
         with the initial geometry.
         """
         if self.device == "cuda":
-            supported = getattr(_cpp, "_CudaSteepestDescent", None)
-            if supported is None or not isinstance(component, supported):
-                raise TypeError("CUDA Minimize currently accepts native SteepestDescent only; CPU optimizer/line-search policies are not converted")
-            self._cpp.set_optimizer(component)
-            self._built = False
-            return self
-        if type(component) not in _OPTIMIZER_TYPES:
+            if type(component) not in (_cpp.CG, _cpp._CudaSteepestDescent):
+                raise TypeError(
+                    "CUDA Minimize accepts SteepestDescent or fixed-step CG"
+                )
+        elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
             raise TypeError(
                 f"set_optimizer does not support {type(component).__name__}. "
@@ -245,7 +244,7 @@ class Minimize:
         """Register an energy/force source (``Driver::set_evaluator``, plural).
 
         The slot is plural: each call appends another term and the driver sums
-        them. The accepted types are exactly those ``MD.set_evaluator``
+        them. On CPU the accepted types are exactly those ``MD.set_evaluator``
         accepts — one shared dispatch table — so a bonded force field, an
         Ewald split, a semiempirical method or plane-wave DFT all drive a
         geometry optimization.
@@ -262,7 +261,10 @@ class Minimize:
         * every Coulomb style reads the per-atom ``charge`` column [e] of the
           frame.
         """
-        if getattr(component, "device", "cpu") != self.device:
+        if (
+            type(component) is not _cpp.BondHarmonic
+            and getattr(component, "device", "cpu") != self.device
+        ):
             raise ValueError("Evaluator and driver must use the same device")
         if self.device == "cuda":
             self._cpp.set_evaluator(component)

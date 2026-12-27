@@ -97,8 +97,11 @@
 #endif
 #endif
 #ifdef ATV_HAS_MINIMIZER
+#include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/minimize/sd.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+#include "python_cg.h"
 #endif
 
 using namespace ATV;
@@ -987,6 +990,27 @@ void bind_cuda(nb::module_& m) {
                 self.driver.set_optimizer_ref(optimizer);
             },
             nb::arg("optimizer"), nb::keep_alive<1, 2>())
+        .def(
+            "set_optimizer",
+            [](CudaMinimizeHandle& self, const ATV::python::PythonCG& p) {
+                self.require_configurable();
+                if (!p.fixed_fletcher_reeves)
+                    throw nb::type_error(
+                        "CUDA CG requires fixed_fletcher_reeves=True. "
+                        "The CPU line search is unavailable.");
+                self.driver.set_optimizer(cuda::minimizer::CG{
+                    p.params.alpha0,
+                    ATV::minimizer::CGFormula::FletcherReeves});
+            },
+            nb::arg("optimizer"))
+        .def(
+            "set_evaluator",
+            [](CudaMinimizeHandle& self,
+               const cpu::task::BondHarmonicParams& p) {
+                self.require_configurable();
+                self.driver.set_evaluator(cuda::BondHarmonic{p.K, p.r0});
+            },
+            nb::arg("evaluator"))
         .def(
             "add_criterion",
             [](CudaMinimizeHandle& self,

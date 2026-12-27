@@ -20,6 +20,7 @@
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include "python_cg.h"
 #include "units_binding.h"
 
 #include <nanobind/stl/optional.h>
@@ -90,11 +91,7 @@ template <typename P>
 inline constexpr bool wire_carries_v =
     is_variant_alternative<P, MinimizeComponentParams>::value;
 
-// The launcher represents only the default formula and line search.
-struct PythonCG {
-    cpu::task::CGParams params;
-    bool fixed_fletcher_reeves;
-};
+using ATV::python::PythonCG;
 
 /// Bound Minimize driver + TaskSpec mirror of its registrations.
 struct MinimizeHandle {
@@ -467,7 +464,7 @@ void bind_minimizer(nb::module_& m) {
         m, "CG",
         "Conjugate gradient with Polak-Ribiere+ and strong Wolfe by default. "
         "ForceConverged controls stopping.\n\n"
-        "Set fixed_fletcher_reeves=True for local CPU runs with "
+        "Set fixed_fletcher_reeves=True for local CPU or CUDA runs with "
         "Fletcher-Reeves "
         "directions and a fixed step. There is no line search or displacement "
         "cap, so a large step can raise the energy. Each run starts fresh.")
