@@ -36,7 +36,7 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
 
 if _HAS_PW:
-    from atomiverse.pw import PW, PWResult, GthPseudopotential
+    from atomiverse.pw import PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
 
 
 # ── Fixture geometry / settings (regressions/pw/rks) ──────
@@ -117,7 +117,7 @@ _SMEARING_NAMES: tuple[str, ...] = (
 # ── Frame / method builders ──────────────────────────────────────────
 
 
-def _si2_frame(stretch: float, with_box: bool = True) -> "molpy.Frame":
+def _si2_frame(stretch: float, with_box: bool = True, *, a3: float = 0.) -> "molpy.Frame":
     """Two-atom Si fcc primitive cell as a ``molpy.Frame``.
 
     Same cell and basis as reg_cuda-pw-forces.cu:60-83: rows
@@ -127,6 +127,7 @@ def _si2_frame(stretch: float, with_box: bool = True) -> "molpy.Frame":
 
     @param stretch: Displacement of atom 1 along x [Å]; 0 is the ideal
         diamond geometry.
+    @param a3: Additional fractional displacement along the third cell vector.
     @param with_box: When false the cell is left unset — the reachable
         degenerate case for the fail-loud gate (molpy itself refuses a
         singular cell matrix, raising ValueError("SingularCell")).
@@ -135,8 +136,8 @@ def _si2_frame(stretch: float, with_box: bool = True) -> "molpy.Frame":
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
-    atoms.insert("x", np.array([0.0, _A / 4.0 + stretch], dtype=np.float64))
-    atoms.insert("y", np.array([0.0, _A / 4.0], dtype=np.float64))
+    atoms.insert("x", np.array([0.0, _A / 4.0 + stretch + a3 * _A / 2], dtype=np.float64))
+    atoms.insert("y", np.array([0.0, _A / 4.0 + a3 * _A / 2], dtype=np.float64))
     atoms.insert("z", np.array([0.0, _A / 4.0], dtype=np.float64))
     atoms.insert("mass", np.full(2, 28.0855, dtype=np.float64))
     atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
@@ -223,7 +224,7 @@ class TestPwKnobRoundTrip:
     """Assignment → read-back for each new member (pass-through only; the
     physics of these switches is pinned by regressions/pw/)."""
 
-    @pytest.mark.parametrize("name", ("LSDA", "PBE"))
+    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PBE"))
     def test_xc_name_roundtrip(self, name: str) -> None:
         """A supported functional name survives the enum mapping."""
         assert _si2_method(xc=name).xc == name
@@ -727,3 +728,69 @@ class TestPwBomd:
         fx = np.asarray(bomd_si2[0]["atoms"]["fx"], dtype=np.float64)
         assert np.all(np.isfinite(fx))
         assert np.any(fx != 0.0)
+
+
+@pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
+class TestBerryPolarization:
+    def test_compute_rejects_odd_electron_restricted_cell(self):
+        method = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=_H_ECUT_RY, k_mesh=_K_MESH)
+        with pytest.raises(ValueError, match="not closed-shell"):
+            BerryPolarization().compute(method, _h_atom_frame())
+
+    def test_compute_owns_selected_results_and_preserves_frame(self):
+        frame = _si2_frame(0., a3=.02)
+        frame.meta["energy"] = 42.
+        before = np.array(frame["atoms"]["x"]).copy()
+        berry = BerryPolarization()
+        berry.directions = [False, False, True]
+        berry.k_perp = 1
+        berry.k_string = 4
+        result = berry.compute(_si2_method("LSDA"), frame)
+        del berry
+        assert isinstance(result, BerryPolarizationResult)
+        assert result.scf_converged and np.isfinite(result.energy_ry)
+        assert list(result.computed) == [False, False, True]
+        assert result.p_ion_frac == pytest.approx([1., 1., 1.08])
+        for values in (result.phase_el, result.p_el_frac, result.p_frac):
+            assert list(values[:2]) == [0., 0.]
+        assert result.dipole_e_ang == pytest.approx(np.array([_A/2, _A/2, 0]) * result.p_frac[2])
+        assert frame.meta["energy"] == 42.
+        np.testing.assert_array_equal(frame["atoms"]["x"], before)
+        with pytest.raises(AttributeError):
+            result.energy_ry = 0.
+
+    @pytest.mark.parametrize("spin", [False, True])
+    def test_compute_rejects_undersized_scf_basis(self, spin):
+        method = PW(potentials=[GthPseudopotential(14, _GTH_SI)], ecut_ry=0.2, k_mesh=2, xc="LSDA")
+        method.spin_polarized = spin
+        with pytest.raises(ValueError, match="too few plane waves.*increase ecut_ry"):
+            BerryPolarization().compute(method, _si2_frame(0.))
+
+    @pytest.mark.parametrize("spin", [False, True])
+    def test_compute_rejects_fixed_occupation_band_overlap(self, spin):
+        from atomiverse.pw import UpfPseudopotential
+
+        # QE 7.6, fixed occupations, six bands: VBM 14.8209 eV, CBM 8.7278 eV.
+        frame = _si2_frame(0.)
+        cell = 2.85 * np.diag([1., 1.04, 1.09])
+        frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+        for axis, value in zip("xyz", cell @ [.46, .48, .49]):
+            frame["atoms"][axis][1] = value
+        path = Path(__file__).resolve().parents[2] / "tests/data/pw/Si_lda_nc.upf"
+        method = PW(potentials=[UpfPseudopotential(str(path))], ecut_ry=15, k_mesh=2, xc="LSDA")
+        method.fft_grid = [24] * 3
+        method.mix_beta = 0.3
+        method.max_iter = 100
+        method.tol = 1e-6
+        method.spin_polarized = spin
+        with pytest.raises(ValueError, match="band gap"):
+            BerryPolarization().compute(method, frame)
+
+    def test_compute_refuses_missing_cell_and_smearing(self):
+        method = _si2_method()
+        berry = BerryPolarization()
+        with pytest.raises(RuntimeError, match="periodic cell"):
+            berry.compute(method, _si2_frame(0., with_box=False))
+        method.smearing = "gaussian"
+        with pytest.raises(ValueError, match="smearing"):
+            berry.compute(method, _si2_frame(0.))

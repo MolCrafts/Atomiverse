@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Damped shifted force Coulomb"
+scope = "C++ Evaluate and local CPU Python Evaluate, MD and Minimize with independent 1–2, 1–3 and 1–4 weights, self energy and optional Coulomb constant."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived LAMMPS coul/dsf comparison via C++ and Python in regressions/forcefield/damped-coulomb. No live accuracy row."

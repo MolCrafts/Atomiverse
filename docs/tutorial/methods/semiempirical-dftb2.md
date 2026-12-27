@@ -1,8 +1,10 @@
 # SCC-DFTB2
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
-Case: `ctest -R '^semiempirical/dftb2$'` — sources and oracle record in [`regressions/semiempirical/dftb2/`](../../../regressions/semiempirical/dftb2/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/dftb2 --section <name>`.
+The archived cases and external records are in
+[`regressions/semiempirical/dftb2/`](../../../regressions/semiempirical/dftb2/).
+Run the water trajectory comparison from the repository root with
+`python -m regressions.semiempirical.dftb2.bomd` after installing the
+MD and semiempirical modules. It reads the stored DFTB+ output.
 
 Self-consistent-charge **DFTB2** (Elstner et al., *Phys. Rev. B* **58**, 7260
 (1998)): minimal valence LCAO with two-centre Slater–Koster hoppings and
@@ -12,7 +14,7 @@ pair repulsive; optionally collinear spin polarization (Köhler / DFTB+ spin
 channel), D3(BJ) dispersion, DFTB+U, Γ-point or Monkhorst–Pack periodic
 sums, analytic nuclear forces and analytic cell stress. The concrete method
 is `cpu::semiempirical::DFTB2{sk_set, charge, multiplicity}` (constructor
-arguments; `DftbSkSet::MioSketch` by default) with public members
+arguments with an explicit SK set such as `DftbSkSet::MioSketch`) with public members
 (`boundary`, `scc_tol`, `max_scc`, `mix_beta`,
 `spin_w_ha`, `d3`, `d3_periodic`, `d3_cutoff`, `k_mesh`, `k_time_reversal`,
 `u_eff`, …), bound into `cpu::Evaluate` at `evaluate::Phase::evaluate`. No
@@ -27,15 +29,15 @@ through `last_mulliken_dq()` / `last_mulliken_spin()`. Linear-response
 excitations on the same object are on [TD-DFTB](semiempirical-td-dftb.md#td-dftb-h2);
 the third-order extension is [DFTB3](semiempirical-dftb3.md#dftb3-water-mio).
 
-The case is CPU-only. Sections documented below:
+Archived sections include
 [`dftb2-dftbplus-energy-pin`](#dftb2-dftbplus-energy-pin) (H₂ energy vs
 DFTB+), [`dftb2-3ob-organic`](#dftb2-3ob-organic) (CH₄ on 3ob-3-1),
 [`dftb2-analytic-forces`](#dftb2-analytic-forces) (H₂O closed-form forces),
 [`spin-dftb2-o2`](#spin-dftb2-o2) (O₂ triplet energy and spin) and
 [`dftb2-spin-analytic-forces`](#dftb2-spin-analytic-forces) (O₂ open-shell
-forces). The case also runs these sections, whose oracle records are in the
+forces). Other sections have oracle records in the
 case `REFERENCE.md`: `h2o_dftb2_mio` (H₂O mio-1-1 energy vs DFTB+ 24.1,
-−110.9590 eV, tol 0.05 eV), `dftb2-analytic-stress` (H₂O pair-virial stress
+−110.9589675208 eV, tol 1e-4 eV), `dftb2-analytic-stress` (H₂O pair-virial stress
 vs strain-FD, 1×10⁻⁸ eV/Å³), `dftb2-ewald-gamma` (8-water 7.0 Å cell, Ewald γ
 energy, SCC energy and forces vs DFTB+), `dftb2-scc-guess` (ASPC charge
 extrapolation: energy unchanged, ≥ 1.25× fewer SCC iterations),
@@ -45,6 +47,51 @@ NO doublet stress vs strain-FD, `scc_tol = 1e-12`) and `dftb-plus-u` (Dudarev \(
 The variants under [`dftb2-kpoints`](#dftb2-kpoints),
 [`dftb2-periodic-forces`](#dftb2-periodic-forces) and
 [`dftb2-periodic-gamma`](#dftb2-periodic-gamma) have no section in the case.
+
+## Isolated water dynamics
+
+Use a finite box for MD and select `cluster` explicitly to exclude periodic
+images from DFTB2. In metal units the positions are in Å, velocities in
+Å/ps, masses in u and the 0.1 fs time step is 0.0001 ps. The neutral
+singlet uses mio-1-1 and no thermostat.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.9994, 1.00794, 1.00794]))
+atoms.insert("x", np.array([0., 0.96, -0.24]))
+atoms.insert("y", np.array([0., 0., 0.93]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("vx", np.array([0.2, 1.1, -0.6]))
+atoms.insert("vy", np.array([-0.1, 0.4, 0.8]))
+atoms.insert("vz", np.array([0.3, -0.7, 0.5]))
+frame["atoms"] = atoms
+
+method = av.DFTB2(av.DftbSkSet.mio).predictor(1)
+method.boundary = av.DftbBoundary.cluster
+method.scc_tol = 1e-10
+method.max_scc = 200
+method.mix_beta = 0.8
+md = av.MD(units="metal")
+md.set_integrator(av.VelocityVerlet(0.0001))
+md.set_evaluator(method)
+md.run(frame, 3)
+md.run(frame, 5)
+print(frame.meta["energy"], frame.meta["kinetic"], method.last_scc_residual())
+```
+
+Continue on the same unedited Frame. Each return exposes potential and
+kinetic energies in eV, forces in eV/Å and full-step velocities.
+The short charge history and stronger mixing work for this water example.
+For difficult systems start with the default mixing of 0.3. An SCC solve
+that exceeds the iteration cap raises an exception.
 
 ## Common setup
 

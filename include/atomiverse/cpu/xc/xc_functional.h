@@ -1,7 +1,7 @@
 /// @file cpu/xc/xc_functional.h
 /// @brief Exchange-correlation functional evaluator for KS / UKS.
 ///
-/// Supports LSDA (Slater exchange + VWN5 correlation), pure GGAs (PBE,
+/// Supports PZ81 (Slater + Perdew–Zunger), LSDA (Slater exchange + VWN5 correlation), pure GGAs (PBE,
 /// PBEsol, revPBE, RPBE, PW86PBE, BLYP), the B3LYP / PBE0 global hybrids, the
 /// CAM-B3LYP range-separated hybrid, and the B2PLYP double hybrid.
 /// A global hybrid mixes a functional-specific fraction of exact
@@ -50,7 +50,7 @@ namespace xc {
 
 /// @brief XC functional type selector.
 ///
-/// `LSDA`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP` and `OptB88VdW` are pure
+/// `LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP` and `OptB88VdW` are pure
 /// (semi-local) functionals. `B3LYP` and `PBE0` are global hybrids: their semi-local part
 /// is evaluated by `evaluate_xc` while a fixed fraction of exact HF exchange
 /// (`hybrid_exchange_fraction`) is added by the Fock builder. `CAMB3LYP` is
@@ -76,8 +76,18 @@ enum class XCType {
     PADE,     ///< GTH Padé LDA. Not an alias of `LSDA`.
     PW86PBE,  ///< Original PW86 exchange and PBE correlation (QE exchange 21).
     WB97M,    ///< ωB97M-V semilocal and exact exchange, with VV10 disabled.
+    PZ81,     ///< Slater exchange + original Perdew–Zunger (1981) correlation.
     Custom ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
+
+namespace internal {
+/// @brief Identify the Slater exchange models with local spin correlation.
+/// @param type Functional identity.
+/// @return True for VWN5 or Perdew–Zunger correlation.
+constexpr bool is_slater_lsda(XCType type) noexcept {
+    return type == XCType::LSDA || type == XCType::PZ81;
+}
+} // namespace internal
 
 /// @brief Whether a functional is one of the four pure PBE variants.
 /// @param type Functional identity. @return True for PBE/PBEsol/revPBE/RPBE.
@@ -139,7 +149,7 @@ RshExchangeParams rsh_exchange_params(XCType type);
 ///
 /// Returns the global-hybrid exact-exchange admixture: `0.20` for B3LYP,
 /// `0.25` for PBE0, `0.53` for B2PLYP, and `0.0` for every pure functional
-/// (`LSDA`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`). A `0.0` return is the
+/// (`LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`). A `0.0` return is the
 /// signal "pure functional, no exchange-matrix build".
 ///
 /// @param type XC functional type.
@@ -162,7 +172,7 @@ double hybrid_pt2_fraction(XCType type);
 ///
 /// True for `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`, `B3LYP`,
 /// `PBE0`, `CAMB3LYP`, `B2PLYP` and `WB97M` (all carry a semi-local GGA term); false for the pure-LDA
-/// `LSDA` and the GTH Padé `PADE`. Used to decide whether the XC grid engine must build
+/// `LSDA`, `PZ81` and the GTH Padé `PADE`. Used to decide whether the XC grid engine must build
 /// basis-function gradients.
 ///
 /// @param type XC functional type.
@@ -185,13 +195,15 @@ struct XCOutput {
 /// Returns f_xc per volume, E_xc = integral f_xc dr, and derivatives
 /// of that same energy density for V_xc construction.
 ///
+/// PW86PBE uses the QE gradient mask here. Molecular BuiltinXc batches
+/// retain the analytic PW86 derivative even at zero gradient.
 /// Applies density cutoff: if rho_total < 1e-12, returns zero for all outputs.
 ///
-/// @param type  Functional type (LSDA, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
+/// @param type  Functional type (LSDA, PZ81, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
 ///              OptB88VdW, B3LYP, PBE0, CAMB3LYP, B2PLYP or PADE).
 /// @param rho_a Alpha density at grid point [electrons/Bohr^3].
 /// @param rho_b Beta density at grid point [electrons/Bohr^3].
-/// @param sigma_aa |grad rho_alpha|^2 (GGA only, ignored for LSDA).
+/// @param sigma_aa |grad rho_alpha|^2 (GGA only, ignored for local functionals).
 /// @param sigma_ab grad rho_alpha . grad rho_beta (GGA only).
 /// @param sigma_bb |grad rho_beta|^2 (GGA only).
 /// @return XCOutput with energy density and potential derivatives.
@@ -203,7 +215,7 @@ XCOutput evaluate_xc(XCType type, double rho_a, double rho_b,
 class BuiltinXc final : public ATV::electronic::XcFunctional {
   public:
     /// @brief Select a built-in functional's semi-local part.
-    /// @param type Molecular functional identity. Custom and PW86PBE reject.
+    /// @param type Molecular functional identity. Custom is invalid.
     explicit BuiltinXc(XCType type);
     /// @brief Built-in identity, including its separately applied exact exchange.
     /// @return Selected built-in functional.

@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/xc/xc_internal.h"
+#include "atomiverse/electronic/pz81.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
 
 #include <algorithm>
@@ -124,9 +125,13 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga,
     if (density.vacuum())
         return result;
     const auto [ra, rb] = density;
-    if (xc == cpu::xc::XCType::LSDA && (ra == 0 || rb == 0)) {
+    if (xc == cpu::xc::XCType::PZ81
+        || (xc == cpu::xc::XCType::LSDA && (ra == 0 || rb == 0))) {
         const auto point =
-            electronic::internal::signed_lsda_point(input.rho[0], input.rho[1]);
+            xc == cpu::xc::XCType::PZ81
+                ? electronic::internal::pz81_point(input.rho[0], input.rho[1])
+                : electronic::internal::signed_lsda_point(input.rho[0],
+                                                          input.rho[1]);
         result.energy = point.energy_density;
         result.potential[0] = point.vrho_alpha;
         result.potential[1] = point.vrho_beta;

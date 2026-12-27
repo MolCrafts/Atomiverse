@@ -36,6 +36,7 @@ PYSCF_XC = {
     "PBEsol": "GGA_X_PBE_SOL,GGA_C_PBE_SOL",
     "RevPBE": "GGA_X_PBE_R,GGA_C_PBE",
     "RPBE": "GGA_X_RPBE,GGA_C_PBE",
+    "PW86PBE": "GGA_X_PW86,GGA_C_PBE",
     "PBE0": "0.25*HF + 0.75*GGA_X_PBE,GGA_C_PBE",
     "BLYP": "GGA_X_B88,GGA_C_LYP",
     "B3LYP": "0.20*HF + 0.08*LDA_X + 0.72*GGA_X_B88,0.19*LDA_C_VWN_RPA + 0.81*GGA_C_LYP",
@@ -267,6 +268,12 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             if not np.isfinite(frame_energy) or abs(frame_energy - energy) > 1e-10:
                 raise ScientificFailure("Frame energy and KS Hartree total disagree")
             observables = {"energy_hartree": energy}
+            if row.task == "tddft":
+                roots = row.model["n_states"]
+                result = scf.UKSTDDFT(solver).run(roots)
+                if result.tda or result.energy_ev.shape != (roots,):
+                    raise ScientificFailure("Incomplete UKS full-response spectrum")
+                observables["excitation_ev"] = result.energy_ev.tolist()
             if row.id == "rks.lsda.sto3g.energy":
                 observables.update(
                     grid_electrons=float(solver.grid_electrons()),
@@ -403,6 +410,14 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
             observables = {"energy_hartree": energy}
+            if row.task == "tddft":
+                td = importlib.import_module("pyscf.tdscf").TDDFT(solver)
+                td.nstates = row.model["n_states"]
+                td.conv_tol = row.model["td_conv_tol"]
+                td.kernel()
+                if len(td.e) != row.model["n_states"] or not np.all(td.converged):
+                    raise NotConverged("PySCF UKS response roots did not converge")
+                observables["excitation_ev"] = (td.e * HARTREE_IN_EV).tolist()
             if row.id == "rks.lsda.sto3g.energy":
                 count, exc, _ = solver._numint.nr_rks(
                     mol, solver.grids, solver.xc, solver.make_rdm1()

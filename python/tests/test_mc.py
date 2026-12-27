@@ -276,6 +276,42 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     assert full_frame.meta["kmc_time_ps"] == final_time
 
 
+def test_kmc_continues_competing_clocks_across_run_boundaries():
+    edges = [(x, (x + i) % 4, k) for x in range(4) for i, k in enumerate((1, 0, 3), 1)]
+    keys = ("kmc_state", "kmc_event_id", "kmc_waiting_time_ps", "kmc_time_ps")
+
+    def history(budgets):
+        frame = _cubic_lattice_frame(1, 20.0)
+        frame.meta["kmc_state"] = 0
+        driver = KMC(seed=17011)
+        driver.set_event(StateTransitions(edges))
+        driver.set_solver(LinearKineticSolver())
+        assert sum(driver.run(frame, n_events=n) for n in budgets) == 257
+        last = tuple(frame.meta[key] for key in keys)
+        assert driver.run(frame, n_events=1) == 1
+        return last, tuple(frame.meta[key] for key in keys)
+
+    whole = history([257])
+    assert history([13, 71, 173]) == whole
+    assert history([1] * 257) == whole
+
+
+@pytest.mark.parametrize("initial", [0, 1])
+def test_kmc_stops_at_explicit_zero_rates(initial):
+    frame = _cubic_lattice_frame(1, 20.0)
+    frame.meta["kmc_state"] = initial
+    driver = KMC(seed=17)
+    driver.set_event(StateTransitions([(0, 1, 2.0), (1, 0, 0.0), (1, 2, 0.0)]))
+    driver.set_solver(LinearKineticSolver())
+    assert driver.run(frame, n_events=10) == 1 - initial
+    assert frame.meta["kmc_state"] == 1
+    clock = frame.meta["kmc_time_ps"]
+    assert clock == 0.0 if initial == 1 else clock > 0.0
+    assert driver.run(frame, n_events=10) == 0
+    assert frame.meta["kmc_state"] == 1
+    assert frame.meta["kmc_time_ps"] == clock
+
+
 def test_kmc_distinguishes_unknown_labels_from_isolated_states():
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 99
@@ -583,6 +619,29 @@ class TestNptMc:
         )
         assert volume_after == pytest.approx(sim.current_volume(), rel=1.0e-10)
 
+    def test_run_continues_accepted_box_and_counts(
+        self, npt_frame: "molpy.Frame"
+    ) -> None:
+        split = _npt_handle()
+        whole = _npt_handle()
+        reference = _cubic_lattice_frame(_NPT_N_ATOMS, _npt_box_length())
+        assert whole.run(reference, 100) == 100
+        assert split.run(npt_frame, 40) == 40
+        assert split.attempts() == 40
+        assert split.accepts("box") > 0
+        assert npt_frame.box.volume() == pytest.approx(
+            split.current_volume(), rel=1e-10
+        )
+        assert split.run(npt_frame, 60) == 60
+        assert split.attempts() == 100
+        for verb in ("displace", "box"):
+            assert split.attempts(verb) == whole.attempts(verb)
+            assert split.accepts(verb) == whole.accepts(verb)
+        assert split.current_energy() == whole.current_energy()
+        assert npt_frame.box.volume() == pytest.approx(
+            reference.box.volume(), rel=1e-10
+        )
+
     def test_no_grand_canonical_verbs(self, npt_frame: "molpy.Frame") -> None:
         """Insert/delete belong to μVT — NPT never proposes them."""
         sim = _npt_handle()
@@ -821,6 +880,51 @@ def _linear_polymer_frame(chains, extra_bonds=()):
     return frame
 
 
+# draws.cpp in regressions/mc/metropolis/local_closure replays the path,
+# driver and Metropolis draws. Seeds 2 and 72 exceed 55/71 and 7/9.
+@pytest.mark.parametrize(
+    "parallel, s, seed, limit, accepted",
+    [
+        (False, -0.125, 2, 0.3550604306493742, False),
+        (False, 0.125, 1, 0.34201705474148597, True),
+        (True, 0.125, 72, 1.2761517621132585, False),
+        (True, -0.125, 7, 0.27677423017377223, True),
+        (False, None, 1, 0.2, False),
+        (True, None, 1, 0.2, False),
+    ],
+)
+def test_local_closure_transaction(parallel, s, seed, limit, accepted):
+    from atomiverse import BondHarmonic, ConRotMove, ParallelRotationMove
+
+    x, y, z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    if s is None:
+        bonds = ([x, y] * 4)[: 6 if parallel else 7]
+    elif parallel:
+        bonds = [x, (0, 1, s), x, (0, 1, 1), z, x]
+    else:
+        bonds = [x, (0, 1, s), (1, 0, -s), y, z, x, y]
+    points = np.cumsum([(4.0, 4.0, 4.0), *bonds], axis=0)
+    frame = _linear_polymer_frame([points])
+    mc = MC(1.0, seed, units="lj")
+    mc.set_evaluator(BondHarmonic([0.75], [1.0]))
+    mover = ParallelRotationMove if parallel else ConRotMove
+    # Avoid a library-dependent draw for a one-element distribution.
+    path = list(range(6 if parallel else 8))
+    mc.set_mover(mover([path, path], limit))
+    assert mc.run(frame, 1) == mc.attempts() == 1
+    assert mc.attempts("displace") == int(s is not None)
+    assert mc.accepts() == mc.accepts("displace") == accepted
+    if accepted:
+        points[2 : None if parallel else 3, 2] -= 2 * s
+    actual = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+    np.testing.assert_allclose(actual, points, rtol=0, atol=1e-8 if accepted else 0)
+    for key, start in (("atomi", 0), ("atomj", 1)):
+        np.testing.assert_array_equal(frame["bonds"][key], np.arange(len(bonds)) + start)
+    energy = 0.75 * np.sum((np.linalg.norm(bonds, axis=1) - 1) ** 2)
+    assert mc.current_energy() == pytest.approx(energy, abs=1e-10)
+    assert frame.meta["energy"] == pytest.approx(energy, abs=1e-10)
+
+
 def test_python_polymer_movers_compose_with_bonded_evaluator():
     from atomiverse import BondHarmonic, CBMCMove, TorsionMove
 
@@ -944,3 +1048,54 @@ def test_mc_constructors_use_explicit_or_current_unit_style():
         assert KMC(seed=1, units="real").units_style == "real"
     finally:
         av.set_units(previous_style)
+
+
+def test_identity_exchange_swaps_terminal_sites_and_restores_rejected_trial():
+    from atomiverse import AtomIdentityExchangeMove, BondHarmonic, FixEfield
+
+    for uphill in (False, True):
+        frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
+        frame.meta["units_style"] = "metal"
+        atoms = frame["atoms"]
+        atoms.insert("tag", np.array([17, 41, 83], dtype=np.int32))
+        atoms.insert("charge", np.array([1.0, 0.0, -1.0]))
+        atoms.insert("type_id", np.array([0, 1, 2], dtype=np.uint32))
+        for key in ("ix", "iy", "iz"):
+            atoms.insert(key, np.array([-1, 0, 1], dtype=np.int32))
+        frame["atoms"] = atoms
+        mc = MC(300.0, 42, units="metal")
+        mc.set_mover(AtomIdentityExchangeMove(pairs=[(17, 83)]))
+        mc.set_evaluator(BondHarmonic([2.0], [1.0]))
+        if uphill:
+            mc.set_evaluator(FixEfield(-1.0, 0.0, 0.0))
+        mc.run(frame, 0)
+        initial = mc.current_energy()
+        for trial in (1, 2):
+            assert mc.run(frame, 1) == 1
+            assert mc.accepts() == (0 if uphill else trial)
+            assert mc.current_energy() == frame.meta["energy"] == initial
+            swapped = not uphill and trial == 1
+            atoms = frame["atoms"]
+            assert list(atoms["x"]) == ([5, 4, 2] if swapped else [2, 4, 5])
+            for key in ("ix", "iy", "iz"):
+                assert list(atoms[key]) == ([1, 0, -1] if swapped else [-1, 0, 1])
+            assert list(atoms["tag"]) == [17, 41, 83]
+            assert list(atoms["type_id"]) == [0, 1, 2]
+            assert list(atoms["charge"]) == [1, 0, -1]
+            assert list(frame["bonds"]["atomi"]) == [0, 1]
+            assert list(frame["bonds"]["atomj"]) == [1, 2]
+
+
+def test_identity_exchange_rejects_invalid_tag_pairs():
+    from atomiverse import AtomIdentityExchangeMove, BondHarmonic
+
+    with pytest.raises(ValueError, match="distinct tags"):
+        AtomIdentityExchangeMove(pairs=[(0, 0)])
+    for pair, message in [((0, 3), "unknown atom tag"), ((0, 1), "terminal")]:
+        frame = _linear_polymer_frame([[(2, 4, 4), (4, 4, 4), (5, 4, 4)]])
+        mc = MC(1.0, 42, units="lj")
+        mc.set_evaluator(BondHarmonic([2.0], [1.0]))
+        mc.set_mover(AtomIdentityExchangeMove(pairs=[pair]))
+        with pytest.raises(ValueError, match=message):
+            mc.run(frame, 1)
+        assert list(frame["atoms"]["x"]) == [2, 4, 5]

@@ -15,6 +15,11 @@ Hessian (`cpu/scf/post_hf.h`, `cpu/scf/response.h`). Functional metadata are
 free lookups: `hybrid_exchange_fraction`, `hybrid_pt2_fraction`, `is_gga`,
 `rsh_exchange_params`.
 
+In each molecular RKS or UKS iteration, the energy change used for convergence
+compares two complete energy evaluations. Each uses the same density for the
+core Hamiltonian trace, Coulomb energy, exchange and correlation. The density
+from diagonalization enters the next iteration.
+
 All sections run on CPU. Besides the three documented below, the case carries
 `b3lyp-fused-jk-h2o` (B3LYP / def2-SVP H₂O through the restricted-hybrid
 Fock build) and `cam-b3lyp-h2-sto3g` (H₂ CAM-B3LYP range-separated hybrid),
@@ -369,3 +374,41 @@ comparison is informative only. Twin command:
   **220**, 377 (1994) — analytic DFT second derivatives (target closed form;
   this path ships FD of analytic forces).
 - PySCF `hessian.rks` / `grad.rks` — external oracle engines.
+
+## Molecular PW86PBE
+
+Choose `PW86PBE` for original Perdew–Wang 1986 exchange (LibXC 108)
+and PBE correlation (130). This pure GGA uses no exact exchange.
+Refitted PW86 (144) describes a different functional. On the molecular
+grid, the derivative with respect to the squared gradient retains its
+analytic limit at zero gradient. The plane-wave mask does not apply.
+
+This example evaluates water with the matched level-3 quadrature.
+The analytic forces include the response of the moving grid and its weights.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+ks = RKS("STO-3G", xc="PW86PBE", tol=1e-12, max_iter=200)
+ks.grid = "MatchPySCF"
+ks.conv_tol_grad = 1e-8
+forces = ks.forces(frame)
+print(ks.xc, ks.energy())  # Hartree
+print(forces)             # eV/Å
+```
+
+For an open shell, pass the same functional name to `UKS` and specify
+the two spin populations. The [DFT roadmap](../../roadmap/dft.md)
+links the water, triplet oxygen and one-electron hydrogen ion references.

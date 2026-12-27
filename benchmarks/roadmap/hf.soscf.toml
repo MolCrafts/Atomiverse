@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "SOSCF"
+scope = "Second-order convergence rows not migrated."
+rows = []
+cpu = "pending_migration"
+cuda = "not_implemented"
+reason = "Second-order convergence rows not migrated."

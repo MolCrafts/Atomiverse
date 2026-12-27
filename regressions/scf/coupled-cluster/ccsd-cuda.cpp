@@ -92,7 +92,7 @@ int main() {
     auto helium = examples::molecule<1>({{{2, 4.003, 0, 0, 0}}});
 #ifdef ATV_HAS_CUDA
     using GPU = ATV::cuda::scf::RHF;
-    using DeviceCC = ATV::cuda::scf::CCSD;
+    using DeviceCC = ATV::cuda::scf::CCSD<ATV::cuda::scf::RHF>;
     for (auto* input : {&hydrogen, &h2o, &helium}) {
         for (bool diis : {false, true}) {
             Rhf cpu_ref{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};

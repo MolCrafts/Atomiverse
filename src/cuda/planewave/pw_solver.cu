@@ -65,16 +65,16 @@ bool frozen_functional_admitted(bool spin, electronic::Smearing filling,
                                 const cpu::pw::internal::PWSetup& p,
                                 int multiplicity) noexcept {
     const long long mag = static_cast<long long>(multiplicity) - 1;
-    const bool nonempty_fixed_spin =
-        spin && filling == electronic::Smearing::none && mag >= 0
-        && mag < p.ions.n_elec && (p.ions.n_elec + mag) % 2 == 0;
+    const bool valid_fixed_spin = spin && filling == electronic::Smearing::none
+                                  && mag >= 0 && mag <= p.ions.n_elec
+                                  && (p.ions.n_elec + mag) % 2 == 0;
     const bool fermi_dirac = filling == electronic::Smearing::fermi_dirac;
     // Restricted fixed/FD and collinear FD share one chemical potential;
-    // collinear fixed filling needs both channels populated. Collinear spin
+    // fixed filling permits an empty minority channel. Collinear spin
     // is admitted at Gamma only; restricted FD also on general meshes.
     return ((!spin && filling == electronic::Smearing::none) || fermi_dirac
-            || nonempty_fixed_spin)
-           && (type == cpu::xc::XCType::LSDA
+            || valid_fixed_spin)
+           && (cpu::xc::internal::is_slater_lsda(type)
                || cpu::xc::has_pbe_correlation(type))
            && p.mesh.kg.kpoints.size() == p.mesh.gv_k.size()
            && ((p.mesh.gv_k.size() == 1
@@ -265,9 +265,10 @@ void PW::validate_members() const {
         throw std::logic_error("cuda::pw::PW: moved-from method has no loop");
     // One admission rule for restricted and collinear paths; each PBE-family
     // functional selects the shared physical parameters used by its kernel.
-    if (xc != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc))
+    if (!cpu::xc::internal::is_slater_lsda(xc)
+        && !cpu::xc::has_pbe_correlation(xc))
         throw std::invalid_argument(
-            "cuda::pw::PW::run: device XC supports LSDA, PBE, PBEsol, "
+            "cuda::pw::PW::run: device XC supports LSDA, PZ81, PBE, PBEsol, "
             "revPBE, RPBE and PW86PBE");
     if (spin_polarized && multiplicity < 1)
         throw std::invalid_argument(
@@ -525,7 +526,7 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         && (forces_out || force_target))
         throw std::invalid_argument(
             "cuda::pw::PW: NLCC forces need Gamma RKS fixed/FD, collinear "
-            "Gamma fixed (both spins populated) or FD, or restricted FD on a "
+            "Gamma fixed or FD, or restricted FD on a "
             "k mesh");
     std::unique_ptr<internal::FrozenFunctionalWorkspace> frozen;
     if (frozen_slice && (forces_out || stress_out || force_target))
@@ -543,7 +544,7 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
                 : std::nullopt,
             den.stream(), forces_out || force_target, stress_out != nullptr,
             cpu::pw::internal::band_residual_target(tol));
-    if (use_smear)
+    if (use_smear || spin_polarized)
         solver.ensure_ritz_cache(spin_polarized ? 2 : 1);
 
     // Same convergence policy object the CPU backend uses (warmup = 2); the
@@ -557,16 +558,20 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     AccReal e_band = 0;
     cpu::pw::internal::RestrictedBands bands(
         use_smear && !spin_polarized ? n_kpts : 0);
-    // Gamma Fermi-Dirac on the plain PW plan runs as one resident device
+    // Gamma FD or fixed spin on the plain PW plan runs as one resident device
     // graph: Davidson, filling, density, mixing and the convergence test all
     // stay on the stream; the host reads one FermiState at the end.
     const int limit = budget < 0 ? max_iter : budget;
     const bool resident =
-        smearing == electronic::Smearing::fermi_dirac && n_kpts == 1
-        && prob.mesh.gv_k[0].kvec.norm_squared() == 0 && limit > 0
-        && this->criteria_.size() == 1
+        (smearing == electronic::Smearing::fermi_dirac
+         || (spin_polarized && !use_smear))
+        && n_kpts == 1 && prob.mesh.gv_k[0].kvec.norm_squared() == 0
+        && limit > 0 && this->criteria_.size() == 1
         && this->criteria_[0] == &loop_->criterion
         && this->plan_.components().size() == 5 && CUDART_VERSION >= 12040;
+    if (xc == cpu::xc::XCType::PZ81 && !resident)
+        throw std::invalid_argument("cuda::pw::PW: PZ81 requires the resident "
+                                    "Gamma FD or fixed spin SCF plan");
     auto publish_scf = [&](const internal::FermiState& final) {
         constexpr double ry = cpu::pw::qe_units::rydberg_to_hartree;
         result_.iterations = final.iterations;
@@ -589,9 +594,10 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     if (resident) {
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
-        solver.enqueue_fermi(den, spin_polarized ? 2 : 1, n_elec, degauss_ha,
-                             vol_bohr, prob.ions.ew_total, tol, limit,
-                             frozen ? frozen->scf_destination() : nullptr);
+        solver.enqueue_scf(den, spin_polarized ? 2 : 1, n_elec, degauss_ha,
+                           vol_bohr, prob.ions.ew_total, tol, limit,
+                           frozen ? frozen->scf_destination() : nullptr,
+                           use_smear ? -1 : n_alpha);
         if (!frozen)
             publish_scf(solver.retrieve_fermi());
     } else if (spin_polarized && use_smear) {
