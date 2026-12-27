@@ -20,9 +20,9 @@ struct ActivePair {
 } // namespace
 
 bool try_contract_screened_symmetric_cache(
-    int n, int rank, int ranks, const std::vector<double>& eri,
-    const double* pj, const double* pk, const double* sk,
-    std::vector<std::vector<double>>& js, std::vector<std::vector<double>>& ks,
+    int n, int rank, int ranks, std::span<const double> eri, const double* pj,
+    const double* pk, const double* sk, std::vector<std::vector<double>>& js,
+    std::vector<std::vector<double>>& ks,
     std::span<const std::uint8_t> active_rows) {
     for (int a = 0; a < n; ++a)
         for (int b = 0; b < a; ++b)

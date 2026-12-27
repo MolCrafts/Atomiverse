@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
@@ -210,7 +211,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     block_dk_.clear();
     direct_tasks_.clear();
     // Release the previous geometry before deciding/allocating the next cache.
-    std::vector<double>().swap(eri_);
+    eri_.reset();
     pairs_ = {};
     c2s_ = {};
     // Explicit dense inputs are used by periodic/post-HF callers and synthetic
@@ -245,7 +246,14 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
                       MPI_COMM_WORLD);
 #endif
     if (cache) {
-        eri_.assign(count, 0.0);
+        // Screened quartets must read as zero. Let calloc supply zero
+        // pages lazily instead of touching the entire S8 cache serially.
+        static_assert(std::numeric_limits<double>::is_iec559);
+        std::unique_ptr<double[], decltype(&std::free)> values(
+            static_cast<double*>(std::calloc(count, sizeof(double))),
+            &std::free);
+        if (!values)
+            throw std::bad_alloc{};
         if (from_dense) {
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
@@ -257,7 +265,8 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
                         for (int d = 0; d <= c; ++d) {
                             const auto cd = pair_index(c, d);
                             if (cd <= ab)
-                                eri_[pair_index(ab, cd)] = ints.ERI(a, b, c, d);
+                                values[pair_index(ab, cd)] =
+                                    ints.ERI(a, b, c, d);
                         }
                 }
         } else {
@@ -287,12 +296,14 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
                 visit_quartets(
                     pairs_, left,
                     [&](int a, int b, int c, int d, double v) {
-                        eri_[pair_index(pair_index(a, b), pair_index(c, d))] =
+                        values[pair_index(pair_index(a, b), pair_index(c, d))] =
                             v;
                     },
                     unit, omega_, transforms.empty() ? nullptr : &transforms,
                     transforms.empty() ? nullptr : &starts);
         }
+        eri_ = std::move(values);
+        eri_count_ = count;
     } else {
         n_ = ints.n_ao_cart();
         if (ints.spherical())
@@ -428,8 +439,8 @@ void ExactJK::compute(std::span<const JKRequest> requests,
     }
     std::vector<std::vector<double>> js(nt), ks(nt);
     if (!exact_jk_detail::try_contract_cached(
-            pairs_, n_, rank_, ranks_, eri_, mj, mk, dj_in.data(), dk_in.data(),
-            scale.data(), js, ks)) {
+            pairs_, n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk,
+            dj_in.data(), dk_in.data(), scale.data(), js, ks)) {
 #ifdef _OPENMP
 #pragma omp parallel
 #endif
@@ -466,7 +477,7 @@ void ExactJK::compute(std::span<const JKRequest> requests,
                 const int a =
                     static_cast<int>((std::sqrt(8.0 * ab + 1) - 1) / 2);
                 const int b = ab - static_cast<std::int64_t>(a) * (a + 1) / 2;
-                const double* row = eri_.data() + ab * (ab + 1) / 2;
+                const double* row = eri_.get() + ab * (ab + 1) / 2;
                 std::size_t cd = 0;
                 for (int c = 0; c <= a; ++c)
                     for (int d = 0; d <= (c == a ? b : c); ++d, ++cd)

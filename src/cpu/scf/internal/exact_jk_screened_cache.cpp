@@ -41,7 +41,7 @@ void contract_screened_rows(int n, int rank, int ranks, const double* eri,
 
 bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
                                  int rank, int ranks,
-                                 const std::vector<double>& eri, int mj, int mk,
+                                 std::span<const double> eri, int mj, int mk,
                                  const double* pj, const double* pk,
                                  const double* sk,
                                  std::vector<std::vector<double>>& js,
@@ -114,9 +114,9 @@ bool try_contract_screened_cache(const ShellBlockPairList& pairs, int n,
 } // namespace
 
 bool try_contract_cached(const ShellBlockPairList& pairs, int n, int rank,
-                         int ranks, const std::vector<double>& eri, int mj,
-                         int mk, const double* pj, const double* pk,
-                         const double* sk, std::vector<std::vector<double>>& js,
+                         int ranks, std::span<const double> eri, int mj, int mk,
+                         const double* pj, const double* pk, const double* sk,
+                         std::vector<std::vector<double>>& js,
                          std::vector<std::vector<double>>& ks) {
     return try_contract_screened_cache(pairs, n, rank, ranks, eri, mj, mk, pj,
                                        pk, sk, js, ks)

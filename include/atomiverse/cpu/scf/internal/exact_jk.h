@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -67,8 +68,10 @@ class ExactJK {
     void step(const RealMatrix& P, RealMatrix& J, RealMatrix& K,
               int channel = 0) const;
 
-    std::size_t cache_bytes() const { return eri_.size() * sizeof(double); }
-    bool cached() const { return !eri_.empty(); }
+    std::size_t cache_bytes() const {
+        return cached() ? eri_count_ * sizeof(double) : 0;
+    }
+    bool cached() const { return eri_ != nullptr; }
     bool prepared() const { return n_ > 0; }
 
     /// Max absolute omitted Cartesian AO integral, or nullopt when there is
@@ -128,7 +131,8 @@ class ExactJK {
     double omega_ = 0.0;
     ShellBlockPairList pairs_;
     RealMatrix c2s_;
-    std::vector<double> eri_;
+    std::shared_ptr<const double[]> eri_;
+    std::size_t eri_count_ = 0;
     int rank_ = 0, ranks_ = 1;
     mutable std::vector<History> history_;
 };
