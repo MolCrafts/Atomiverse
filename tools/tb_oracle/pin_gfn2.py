@@ -44,10 +44,13 @@ def pin(case, accuracy=0.01):
     atoms = [line.split() for line in lines[2:]]
     coords = [line.split() for line in grad[2 : 2 + n]]
     gradient = [list(map(float, line.split())) for line in grad[2 + n : -1]]
+    charges = data["partial charges"]
     occ = data["fractional occupation"]
     if (
         n <= 0
         or len(atoms) != n
+        or len(charges) != n
+        or not abs(sum(charges)) <= n * 1e-8
         or len(gradient) != n
         or grad[0] != "$grad"
         or grad[-1] != "$end"
@@ -57,7 +60,7 @@ def pin(case, accuracy=0.01):
         or sum(occ) != data["number of electrons"]
         or any(x not in (0, 2) for x in occ)
     ):
-        raise ValueError(f"{case}: incomplete gradient or non-closed-shell occupations")
+        raise ValueError(f"{case}: invalid charges, gradient or non-closed-shell occupations")
     for atom, coord in zip(atoms, coords, strict=True):
         if (
             len(coord) != 4
@@ -78,6 +81,7 @@ def pin(case, accuracy=0.01):
         energy_Eh=float(energy[1]),
         atoms=[a[0] for a in atoms],
         xyz_bohr=[list(map(float, c[:3])) for c in coords],
+        charges_e=charges,
         gradient_Eh_bohr=gradient,
     )
 
