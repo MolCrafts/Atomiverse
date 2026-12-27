@@ -243,42 +243,47 @@ RealVector OrbitalHessian::sigma_minus(const RealVector& v, Channel ch,
     return y;
 }
 
-RealMatrix OrbitalHessian::dense_plus(Channel ch, double alpha_hf) const {
+RealMatrix OrbitalHessian::dense_plus(Channel ch, double alpha_hf,
+                                      std::span<const Transition> pairs) const {
     const double cw = coulomb_weight(ch);
-    const std::size_t nov = static_cast<std::size_t>(n_ov());
+    const std::size_t nov =
+        pairs.empty() ? static_cast<std::size_t>(n_ov()) : pairs.size();
     RealMatrix M = xt::zeros<double>({nov, nov});
-    for (int a = 0; a < nv_; ++a)
-        for (int i = 0; i < no_; ++i)
-            for (int b = 0; b < nv_; ++b)
-                for (int j = 0; j < no_; ++j) {
-                    const int p = a * no_ + i;
-                    const int q = b * no_ + j;
-                    double val =
-                        cw * ovov_(a, i, b, j)
-                        - alpha_hf * (oovv_(i, j, a, b) + ovov_(a, j, b, i));
-                    if (a == b && i == j)
-                        val += eps_virt_(a) - eps_occ_(i);
-                    M(p, q) = val;
-                }
+    for (std::size_t q = 0; q < nov; ++q) {
+        const int b = pairs.empty() ? q / no_ : pairs[q].a;
+        const int j = pairs.empty() ? q % no_ : pairs[q].i;
+        for (std::size_t p = 0; p < nov; ++p) {
+            const int a = pairs.empty() ? p / no_ : pairs[p].a;
+            const int i = pairs.empty() ? p % no_ : pairs[p].i;
+            double val = cw * ovov_(a, i, b, j)
+                         - alpha_hf * (oovv_(i, j, a, b) + ovov_(a, j, b, i));
+            if (a == b && i == j)
+                val += eps_virt_(a) - eps_occ_(i);
+            M(p, q) = val;
+        }
+    }
     return M;
 }
 
-RealMatrix OrbitalHessian::dense_minus(Channel ch, double alpha_hf) const {
+RealMatrix
+OrbitalHessian::dense_minus(Channel ch, double alpha_hf,
+                            std::span<const Transition> pairs) const {
     (void)ch; // (A − B) is channel-independent for real closed-shell orbitals
-    const std::size_t nov = static_cast<std::size_t>(n_ov());
+    const std::size_t nov =
+        pairs.empty() ? static_cast<std::size_t>(n_ov()) : pairs.size();
     RealMatrix M = xt::zeros<double>({nov, nov});
-    for (int a = 0; a < nv_; ++a)
-        for (int i = 0; i < no_; ++i)
-            for (int b = 0; b < nv_; ++b)
-                for (int j = 0; j < no_; ++j) {
-                    const int p = a * no_ + i;
-                    const int q = b * no_ + j;
-                    double val =
-                        alpha_hf * (ovov_(a, j, b, i) - oovv_(i, j, a, b));
-                    if (a == b && i == j)
-                        val += eps_virt_(a) - eps_occ_(i);
-                    M(p, q) = val;
-                }
+    for (std::size_t q = 0; q < nov; ++q) {
+        const int b = pairs.empty() ? q / no_ : pairs[q].a;
+        const int j = pairs.empty() ? q % no_ : pairs[q].i;
+        for (std::size_t p = 0; p < nov; ++p) {
+            const int a = pairs.empty() ? p / no_ : pairs[p].a;
+            const int i = pairs.empty() ? p % no_ : pairs[p].i;
+            double val = alpha_hf * (ovov_(a, j, b, i) - oovv_(i, j, a, b));
+            if (a == b && i == j)
+                val += eps_virt_(a) - eps_occ_(i);
+            M(p, q) = val;
+        }
+    }
     return M;
 }
 
