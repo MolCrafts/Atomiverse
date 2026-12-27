@@ -1132,14 +1132,14 @@ previous result.
 
 ### Closed-shell excitation spectra
 
-Run RKS first, then use full linear-response TDDFT to compute vertical
+Run RKS first, then use Tamm–Dancoff or full linear response to compute vertical
 excitations at that geometry. This example uses H₂ at 0.74 Å and requests
 the only occupied-to-virtual transition in STO-3G.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import ExcitationChannel, RKS, TDDFT
+from atomiverse import ExcitationChannel, RKS, TDA, TDDFT
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -1154,19 +1154,24 @@ frame["atoms"] = atoms
 mf = RKS("STO-3G", "PBE", tol=1e-12)
 mf.grid = "MatchPySCF"
 mf.run(frame)
+tda = TDA(mf)
+print(tda.run(1).energy_ev, tda.run(1, ExcitationChannel.triplet).energy_ev)
 td = TDDFT(mf)
 result = td.run(1)
 print(result.energy_ev, result.oscillator_strength, result.transition_dipole_au)
 print(td.run(1, ExcitationChannel.triplet).energy_ev)
 ```
 
-`TDDFT` retains the reference. Its latest RKS run must have converged.
+On RKS, `TDA(mf)` selects `RKSTDA` and solves the excitation block alone (`tda=True`). Full `TDDFT` also
+includes de-excitations. Both retain the reference and raise `RuntimeError`
+if its latest RKS run has yet to converge. For RHF references use `TDA(rhf)`.
 Use a stable closed shell and a supported local, GGA or global hybrid
 functional such as LSDA, PBE or B3LYP. Range-separated hybrids and custom
 providers without a response kernel raise `ValueError`.
 
 Request from one through the number of occupied orbitals times the number
-of virtual orbitals. The default channel is `ExcitationChannel.singlet`.
+of virtual orbitals. Counts outside this interval raise `ValueError`.
+The default channel is `ExcitationChannel.singlet`.
 The returned `ExcitedStatesResult` contains independent arrays of ascending
 energies in eV, dimensionless oscillator strengths and length-gauge dipoles
 in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state
@@ -1973,6 +1978,7 @@ own.
 | `set_evaluator` | `BondFene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `AngleHarmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `AngleCharmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
+| `set_evaluator` | `AngleFourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
 | `set_evaluator` | `AngleCosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
 | `set_evaluator` | `AngleCosineSquared(K, theta0)` | LAMMPS `angle_style cosine/squared` uses `K(cos θ − cos θ₀)²`. Supply K in run energy units and θ₀ in radians per angle type. |
 | `set_evaluator` | `FixEfield(Ex, Ey, Ez)` | Uniform electric field (LAMMPS `fix efield`): `F = q E qe2f`, `E` in the run's field unit (V/Å for `real` and `metal`), so 1 e in 1 V/Å is 23.06055 kcal/mol/Å in `real` and 1 eV/Å in `metal`. Energy `−Σ q qe2f E·r^u` on unwrapped coordinates (image flags); no virial. Needs a `charge` column; also on `MD(device="cuda")` |
@@ -2066,6 +2072,53 @@ angles.insert("type_id", np.array([0], dtype=np.uint64))
 frame["angles"] = angles
 driver = Evaluate(device="cpu", units="metal")
 driver.set_evaluator(Charmm([2], [np.pi / 2], [2.5], [4]))
+driver.run(frame)
+print(frame.meta["energy_angle"])
+```
+
+#### Fourier angles
+
+Use `atomiverse.potentials.angle.Fourier` (also `atomiverse.AngleFourier`)
+with local `Evaluate` or `MD` on a complete Frame. Register the evaluator
+directly. It has no MPI task serialization or force-field compiler entry.
+
+Each angle contributes `K (C0 + C1 cos θ + C2 cos 2θ)` with no implicit
+half factor. K uses the run's energy units. C0, C1 and C2 are dimensionless.
+Changing C0 shifts energy without changing forces. Supply four nonempty,
+equally long lists of finite numbers. Signed and zero values are allowed.
+Each zero-based angle `type_id` selects the same index in all four lists.
+
+The `atomi`, `atomj` and `atomk` columns index atom rows from zero.
+If either endpoint coincides with the center `atomj` after minimum-image
+wrapping, the driver raises `RuntimeError`.
+Straight and folded angles are valid. The force uses the derivative
+with respect to cos θ, so it needs no division by sin θ.
+
+At this right angle cos θ vanishes and cos 2θ is −1, giving 4 eV.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+from atomiverse.potentials.angle import Fourier
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([3.0, 0.0, 0.0]))
+atoms.insert("y", np.array([0.0, 0.0, 4.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+atoms.insert("mass", np.ones(3))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+driver = Evaluate(device="cpu", units="metal")
+driver.set_evaluator(Fourier(K=[2], C0=[3], C1=[6], C2=[1]))
 driver.run(frame)
 print(frame.meta["energy_angle"])
 ```

@@ -80,6 +80,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.driver": (),
     "atomiverse.perturbation": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.semiempirical": ("ATV_BUILD_SEMIEMPIRICAL",),
+    "atomiverse.gpw": ("ATV_BUILD_GPW",),
     "atomiverse.pw": ("ATV_BUILD_PW",),
     "atomiverse.scf": ("ATV_BUILD_HF",),
     "atomiverse.vibration": ("ATV_BUILD_VIB",),
@@ -239,6 +240,7 @@ _DOMAIN_NAMES: dict[str, str] = {
     "StaticProblem": "ATV_BUILD_FEM",
     "AM1": "ATV_BUILD_SEMIEMPIRICAL",
     "RHF": "ATV_BUILD_HF",
+    "GpwDft": "ATV_BUILD_GPW",
     "PW": "ATV_BUILD_PW",
     "KSpacePME": "ATV_BUILD_KSPACE",
     # Names that need a flag of their own beside their deep module's.

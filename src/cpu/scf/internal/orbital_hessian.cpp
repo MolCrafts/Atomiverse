@@ -8,13 +8,14 @@
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
-#include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rpa.h"
@@ -94,7 +95,7 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
               "spherical count for spherical-convention bases)");
 
     // Occupied / virtual coefficient blocks (row-major working copies for
-    // the reshape-based quarter transform) + the matching energies.
+    // the quarter transform) + the matching energies.
     xt::xtensor<double, 2> Co = xt::zeros<double>({n, no_});
     xt::xtensor<double, 2> Cv = xt::zeros<double>({n, nv_});
     eps_occ_ = xt::zeros<double>({static_cast<std::size_t>(no_)});
@@ -124,19 +125,22 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(
     const xt::xtensor<double, 4>& eri_ao, const xt::xtensor<double, 2>& C0,
     const xt::xtensor<double, 2>& C1, const xt::xtensor<double, 2>& C2,
     const xt::xtensor<double, 2>& C3) {
-    // Four rounds, each transforming the (current) last axis and rotating it
-    // to the front: after transforming with C3, C2, C1, C0 the axis order is
-    // back to chemist [p, q, r, s]. Same reshape/dot pattern as the
-    // Cartesian→spherical ERI sandwich in integrals.cpp.
-    xt::xtensor<double, 4> cur = eri_ao;
-    const xt::xtensor<double, 2>* Cs[4] = {&C3, &C2, &C1, &C0};
-    for (int round = 0; round < 4; ++round) {
-        const auto sh = cur.shape();
-        auto flat = xt::reshape_view(cur, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-        xt::xtensor<double, 4> next =
-            xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
-        cur = xt::transpose(next, {3, 0, 1, 2});
+    // Read the row-major tensors as column-major (last axis, other axes).
+    // GEMM writes (other axes, transformed axis), placing the new axis
+    // first in row-major storage. Four rotations restore chemist order.
+    xt::xtensor<double, 4> cur;
+    for (const auto* coeff : {&C3, &C2, &C1, &C0}) {
+        const auto& src = cur.size() == 0 ? eri_ao : cur;
+        const auto& sh = src.shape();
+        const auto cols = coeff->shape()[1];
+        const int rows = static_cast<int>(sh[0] * sh[1] * sh[2]);
+        const int k = static_cast<int>(sh[3]);
+        auto next =
+            xt::xtensor<double, 4>::from_shape({cols, sh[0], sh[1], sh[2]});
+        linalg::internal::gemm('T', 'T', rows, static_cast<int>(cols), k, 1,
+                               src.data(), k, coeff->data(),
+                               static_cast<int>(cols), 0, next.data(), rows);
+        cur = std::move(next);
     }
     return cur;
 }

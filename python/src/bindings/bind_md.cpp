@@ -703,7 +703,8 @@ void bind_md(nb::module_& m) {
     nb::class_<cpu::task::FixRattleParams>(
         m, "FixRattle",
         "RATTLE distance constraints: positions, tangent velocities and "
-        "constraint virial.")
+        "constraint virial. On one CPU rank, start with run(frame, 0) to "
+        "project positions and velocities before the first force evaluation.")
         .def(nb::init<double, double, int>(), nb::arg("dt"),
              nb::arg("tolerance") = constraint_tolerance,
              nb::arg("max_iter") = 500)

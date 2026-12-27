@@ -1,4 +1,6 @@
 ::: ATV::cpu::gpw::GpwDft
+::: ATV::cpu::gpw::GpwResult
+::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector
@@ -41,6 +43,7 @@
 ::: ATV::cpu::scf::TkatchenkoScheffler
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UKS
+::: ATV::cpu::scf::WithSolvent
 ::: ATV::cpu::scf::XDM
 ::: ATV::cpu::semiempirical::AM1
 ::: ATV::cpu::semiempirical::AM1BCCCharges

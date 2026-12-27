@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "nuclear_recurrence.h"
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -378,6 +379,58 @@ deriv_to_spherical(const xt::xtensor<double, 4>& d_cart,
 
 // ── Main entry point ─────────────────────────────────────────────────
 
+namespace {
+// Nuclear derivatives of V or pVp, without -Z. Each spatial derivative
+// changes sign for a displacement of its Gaussian centre.
+template <bool Pvp>
+void attraction_deriv(const int i[3], const int j[3], double a, const double* A,
+                      double b, const double* B, const double* C, double da[3],
+                      double db[3], double dc[3]) {
+    using namespace internal::nuclear;
+    const double z = a + b;
+    double p[3], rr = 0;
+    int la = 0, lb = 0;
+    for (int t = 0; t < 3; ++t) {
+        p[t] = (a * A[t] + b * B[t]) / z;
+        rr += (A[t] - B[t]) * (A[t] - B[t]);
+        la += i[t];
+        lb += j[t];
+        da[t] = db[t] = 0;
+    }
+    const double factor = 2 * units::pi / z * std::exp(-a * b / z * rr);
+    integrate(lb + (Pvp ? 2 : 1), la + lb + (Pvp ? 3 : 1), z, p, A, B, C,
+              factor, [&](const Recurrence& root) {
+                  const auto v = root.moments(i, j);
+                  double mixed[3];
+                  if constexpr (Pvp)
+                      for (int t = 0; t < 3; ++t)
+                          mixed[t] = didj(root.g[t], i[t], j[t], a, b);
+                  for (int t = 0; t < 3; ++t) {
+                      const int y = (t + 1) % 3, w = (t + 2) % 3;
+                      const auto& h = root.g[t];
+                      const double va = di(h, i[t], j[t], a),
+                                   vb = dj(h, i[t], j[t], b);
+                      const double other = v[y] * v[w];
+                      if constexpr (Pvp) {
+                          // Differentiate the matching dot-product leg twice on one
+                          // centre, and the two transverse legs once on that centre.
+                          const double transverse =
+                              mixed[y] * v[w] + v[y] * mixed[w];
+                          da[t] -= dj_lapi(h, i[t], j[t], a, b) * other
+                                   + va * transverse;
+                          db[t] -= di_lapj(h, i[t], j[t], a, b) * other
+                                   + vb * transverse;
+                      } else {
+                          da[t] -= va * other;
+                          db[t] -= vb * other;
+                      }
+                  }
+              });
+    for (int t = 0; t < 3; ++t)
+        dc[t] = -(da[t] + db[t]);
+}
+} // namespace
+
 IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
     const int natm = static_cast<int>(ipack.atoms.size());
     // Build the Cartesian derivative blocks in the engine's Cartesian AO count
@@ -463,29 +516,22 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
 
             // Nuclear attraction derivatives: contributions from each nucleus
             for (int c = 0; c < natm; ++c) {
-                double dV_center_i[3] = {0, 0, 0};
-                double dV_center_j[3] = {0, 0, 0};
-                double dV_nuc_c[3] = {0, 0, 0};
+                double dV_center_i[3] = {}, dV_center_j[3] = {},
+                       dV_nuc_c[3] = {};
                 for (int p = 0; p < shells[i].n_prim; ++p) {
                     for (int q = 0; q < shells[j].n_prim; ++q) {
-                        const double weight = shells[i].coeff[p]
-                                              * shells[j].coeff[q]
-                                              * (-atoms[c].Z);
-                        double da[3], db[3];
-                        nuclear_deriv_prim_center_general(
+                        double da[3], db[3], dc[3];
+                        attraction_deriv<false>(
                             a_ang, b_ang, shells[i].alpha[p], shells[i].center,
                             shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            da);
-                        nuclear_deriv_prim_center_general(
-                            b_ang, a_ang, shells[j].alpha[q], shells[j].center,
-                            shells[i].alpha[p], shells[i].center, atoms[c].pos,
-                            db);
-                        // Translating both Gaussians and the charge together
-                        // leaves the integral invariant. Reuse both derivatives.
+                            da, db, dc);
+                        const double scale = shells[i].coeff[p]
+                                             * shells[j].coeff[q]
+                                             * (-atoms[c].Z);
                         for (int d = 0; d < 3; ++d) {
-                            dV_center_i[d] += weight * da[d];
-                            dV_center_j[d] += weight * db[d];
-                            dV_nuc_c[d] -= weight * (da[d] + db[d]);
+                            dV_center_i[d] += scale * da[d];
+                            dV_center_j[d] += scale * db[d];
+                            dV_nuc_c[d] += scale * dc[d];
                         }
                     }
                 }
@@ -541,69 +587,6 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
     }
 }
 
-namespace {
-
-/// @brief Add `coeff` times the nuclear derivatives of one ⟨a|1/r_C|b⟩ term.
-void acc_pvp_term(const int a_ang[3], const int b_ang[3], double coeff,
-                  double aa, const double* A, double ab, const double* B,
-                  const double* C, double dA[3], double dB[3], double dC[3]) {
-    if (coeff == 0.0)
-        return;
-    double da[3], db[3], dc[3];
-    nuclear_deriv_prim_center_general(a_ang, b_ang, aa, A, ab, B, C, da);
-    nuclear_deriv_prim_center_general(b_ang, a_ang, ab, B, aa, A, C, db);
-    nuclear_deriv_prim_nuc_general(a_ang, b_ang, aa, A, ab, B, C, dc);
-    for (int k = 0; k < 3; ++k) {
-        dA[k] += coeff * da[k];
-        dB[k] += coeff * db[k];
-        dC[k] += coeff * dc[k];
-    }
-}
-
-/// @brief Nuclear derivatives of Σ_d ⟨∂_d g_a | 1/r_C | ∂_d g_b⟩ (no −Z).
-///
-/// Same four-term Gaussian-derivative expansion as `pvp_prim_dir` in
-/// one_electron.cpp. Each term is a bare nuclear attraction of raised or
-/// lowered angular momentum, differentiated with the same center / nucleus
-/// kernels the non-relativistic dV path uses.
-void pvp_prim_deriv(const int a_ang[3], const int b_ang[3], double aa,
-                    const double* A, double ab, const double* B,
-                    const double* C, double dA[3], double dB[3], double dC[3]) {
-    for (int k = 0; k < 3; ++k)
-        dA[k] = dB[k] = dC[k] = 0.0;
-    for (int d = 0; d < 3; ++d) {
-        int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-        int b_plus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-        a_plus[d] += 1;
-        b_plus[d] += 1;
-        acc_pvp_term(a_plus, b_plus, 4.0 * aa * ab, aa, A, ab, B, C, dA, dB,
-                     dC);
-        if (b_ang[d] > 0) {
-            int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-            b_minus[d] -= 1;
-            acc_pvp_term(a_plus, b_minus,
-                         -2.0 * aa * static_cast<double>(b_ang[d]), aa, A, ab,
-                         B, C, dA, dB, dC);
-        }
-        if (a_ang[d] > 0) {
-            int a_minus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-            a_minus[d] -= 1;
-            acc_pvp_term(a_minus, b_plus,
-                         -static_cast<double>(a_ang[d]) * 2.0 * ab, aa, A, ab,
-                         B, C, dA, dB, dC);
-            if (b_ang[d] > 0) {
-                int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-                b_minus[d] -= 1;
-                acc_pvp_term(a_minus, b_minus,
-                             static_cast<double>(a_ang[d] * b_ang[d]), aa, A,
-                             ab, B, C, dA, dB, dC);
-            }
-        }
-    }
-}
-
-} // namespace
-
 xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
     const int natm = static_cast<int>(ipack.atoms.size());
     const int n_cart = ipack.n_ao_cart();
@@ -619,6 +602,10 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
     const std::vector<int> shell_to_atom =
         shell_owner(shells, atoms, n_cart, "pvp_nuclear_deriv");
 
+    // Each triangular row owns both (i,j) and (j,i) for all three centers.
+#ifdef _OPENMP
+#pragma omp parallel for schedule(dynamic)
+#endif
     for (int i = 0; i < n_cart; ++i) {
         const int atom_i = shell_to_atom[static_cast<std::size_t>(i)];
         int a_ang[3];
@@ -638,10 +625,10 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
                         if (atoms[static_cast<std::size_t>(c)].Z == 0)
                             continue;
                         double dA[3], dB[3], dC[3];
-                        pvp_prim_deriv(a_ang, b_ang, shi.alpha[p], shi.center,
-                                       shj.alpha[q], shj.center,
-                                       atoms[static_cast<std::size_t>(c)].pos,
-                                       dA, dB, dC);
+                        attraction_deriv<true>(
+                            a_ang, b_ang, shi.alpha[p], shi.center,
+                            shj.alpha[q], shj.center,
+                            atoms[static_cast<std::size_t>(c)].pos, dA, dB, dC);
                         const double mz = -static_cast<double>(
                             atoms[static_cast<std::size_t>(c)].Z);
                         for (int k = 0; k < 3; ++k) {

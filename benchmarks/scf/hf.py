@@ -246,7 +246,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     scf = importlib.import_module("atomiverse.scf")
     threadpoolctl = importlib.import_module("threadpoolctl")
     prefix = "Cuda" if participant.backend == "cuda" else ""
-    name = prefix + row.model["method"]
+    name = prefix + ("CPCM" if row.task == "cpcm" else row.model["method"])
     cls = getattr(scf, name, None)
     if cls is None:
         raise BindingMissing(f"Public atomiverse.scf.{name} is absent from the loaded binary")
@@ -282,7 +282,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             atoms.insert(key, xyz[:, index].copy())
         atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
         # Mass is input completeness only; it does not enter molecular HF.
-        masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 30: 65.38}
+        masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 17: 35.45, 18: 39.948, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
@@ -297,10 +297,14 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             kwargs["charge"] = system.charge
             if method in {"UHF", "ROHF"}:
                 kwargs.update(n_alpha=(ne + system.spin) // 2, n_beta=(ne - system.spin) // 2)
+        if row.model.get("x2c"):
+            kwargs["x2c"] = True
+        if row.task == "cpcm":
+            kwargs.update(eps=row.model["eps"], radii_scale=row.model["radii_scale"])
         solver = cls(**kwargs)
         correlation = None
         try:
-            if participant.backend == "cpu":
+            if participant.backend == "cpu" and row.task != "cpcm":
                 solver.max_memory_mb = participant.options["max_memory_mb"]
                 solver.init_guess = row.model["init_guess"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
@@ -392,11 +396,22 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 if not np.isfinite(norm) or norm <= 0.1:
                     raise ScientificFailure("H3 GHF remained in the collinear saddle")
                 observables["spin_mixing_norm"] = norm
+            if row.task == "cpcm":
+                dg = float(solver.e_solvent())
+                if not np.isfinite(dg) or dg >= 0:
+                    raise ScientificFailure("Expected stabilizing water solvation")
+                observables.update(solvent_hartree=dg, solvent_hartree_per_water=dg / system.atomic_numbers.count(8))
+                observed = dict(iterations=int(solver.iterations()), converged=True,
+                                solver_type=type(solver).__name__, cavity="hard burial",
+                                conv_tol_grad=math.sqrt(kwargs["tol"]), **kwargs)
+                return {"observables": observables, "metadata": {**meta, "resolved_settings": observed}}
             observed = dict(iterations=int(solver.iterations()), converged=True,
                             initial_guess=row.model["init_guess"], spin_rotation=row.model["spin_rotation"],
                             solver_type=type(solver).__name__, energy_only=row.task == "energy",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
+            if row.model.get("x2c"):
+                observed.update(x2c=solver.x2c, xuncontract=False)
             if correlation_method == "CCSD":
                 observed.update(correlation="CCSD", frozen=0, amplitude_iterations=result.iterations,
                                 diis=correlation.diis, amplitude_max_iter=correlation.max_iter,
@@ -454,6 +469,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         ao2mo = importlib.import_module("pyscf.ao2mo")
     if mp3 is not None and (gpu or row.model["frozen"] != 0):
         raise CapabilityUnavailable("The PySCF and NumPy MP3 oracle requires all-electron CPU RHF")
+    if row.task == "cpcm":
+        importlib.import_module("pyscf.solvent")
     cp = importlib.import_module("cupy") if gpu else None
     if cp is not None:
         cp.cuda.runtime.getDeviceCount()
@@ -497,6 +514,17 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mol = gto.M(atom=list(zip(system.atomic_numbers, system.positions_angstrom)), basis=row.model["basis"],
                     charge=system.charge, spin=system.spin, unit="Angstrom", cart=row.model["cartesian"], verbose=0)
         mf = cls(mol)
+        if row.model.get("x2c"):
+            mf = mf.x2c1e()
+            mf.with_x2c.xuncontract = False
+            mf.chkfile = None
+        if row.task == "cpcm":
+            mf = mf.PCM()
+            mf.with_solvent.method = "C-PCM"
+            mf.with_solvent.eps = row.model["eps"]
+            mf.with_solvent.vdw_scale = row.model["radii_scale"]
+            mf.with_solvent.lebedev_order = row.model["lebedev_order"]
+            mf.chkfile = None
         if ri:
             mf = mf.density_fit(auxbasis=row.model["aux_basis"], only_dfj=ri == "J")
         if gpu and not type(mf).__module__.startswith("gpu4pyscf"):
@@ -640,6 +668,14 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
+            if row.model.get("x2c"):
+                settings.update(x2c=mf.with_x2c is not None, xuncontract=mf.with_x2c.xuncontract)
+            if row.task == "cpcm":
+                dg = float(mf.with_solvent.e)
+                if not np.isfinite(dg) or dg >= 0:
+                    raise ScientificFailure("Expected stabilizing PySCF water solvation")
+                observables.update(solvent_hartree=dg, solvent_hartree_per_water=dg / system.atomic_numbers.count(8))
+                settings.update(cavity="SWIG", tesserae=len(mf.with_solvent.surface["grid_coords"]))
             if cc is not None:
                 settings.update(correlation="pyscf.cc.CCSD", frozen=0, checkpoint=False)
                 if correlation is None:

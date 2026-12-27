@@ -72,8 +72,10 @@ TEST(TDA, RunRejectsReferenceThatHasNotRun) {
     EXPECT_THROW((cpu::scf::TDA<cpu::scf::UHF>{uhf}.run(1)),
                  std::runtime_error);
     cpu::scf::RKS pbe(cpu::scf::BasisSet::STO3G, cpu::xc::XCType::PBE);
-    EXPECT_THROW((cpu::scf::TDA<cpu::scf::RKS>{pbe}.run(1)),
-                 std::runtime_error);
+    using cpu::scf::ExcitationChannel;
+    for (auto ch : {ExcitationChannel::singlet, ExcitationChannel::triplet})
+        EXPECT_THROW((cpu::scf::TDA<cpu::scf::RKS>{pbe}.run(1, ch)),
+                     std::runtime_error);
 }
 
 TEST(TDDFT, RunRejectsRangeSeparatedHybridBeforeReference) {
