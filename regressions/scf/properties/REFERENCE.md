@@ -306,6 +306,11 @@ OH uses O at the origin and H (0, 0, 0.96966).
 | H₂O RHF/6-31+G* | (5, 5) | −76.01744136076428 | −0.8407657822038175, 0.4203828911019002, 0.42038289110189997 | 0, 0, 0 |
 | OH UHF/STO-3G | (5, 4) | −74.3626332768421 | −0.10959714722699765, 0.1095971472270092 | 1.055914870209958, −0.05591487020995972 |
 
+With the HF-enabled Python package installed, replay these five cases with
+`python -m pytest python/tests/test_scf.py -k TestLowdin`. The Python
+methods `lowdin_charge(frame)` and `lowdin_spin(frame)` read the converged
+RHF or UHF result with `tol=1e-12`, `conv_tol_grad=1e-12` and `max_iter=200`.
+
 Compile `lowdin.cpp` as a standalone C++20 client linked to `atomiverse`
 with HF enabled. The absolute limits are 1e-6 e per charge, 1e-6 electrons
 per spin population and 1e-10 for each sum in the same units. Charge sums

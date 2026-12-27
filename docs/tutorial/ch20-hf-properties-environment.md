@@ -124,6 +124,47 @@ fitting is ill-conditioned for buried atoms; the CPU solver uses an SVD for rank
 fits. The CUDA solver obtains the same minimum-norm solution from the
 eigenvectors of the symmetric constrained system.
 
+### Ordinary Löwdin populations in Python
+
+After a converged `RHF` or `UHF` calculation, use the same Frame with
+unchanged species and positions. Both methods read the retained density
+without running SCF again or changing the Frame. A failed or unconverged
+`run` or `forces` call makes the populations unavailable until the next
+successful solve.
+
+For the OH doublet, the charges sum to zero and the spin populations
+sum to one electron.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.96966]))
+frame["atoms"] = atoms
+
+hf = UHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
+hf.conv_tol_grad = 1e-12
+hf.run(frame)
+print(hf.lowdin_charge(frame))  # [-0.10959715, 0.10959715] e
+print(hf.lowdin_spin(frame))    # [1.05591487, -0.05591487] electrons
+```
+
+Each call returns an independent one-dimensional NumPy float64 array in
+Frame atom order. Charges use the Frame charge unit. Spin counts α minus β
+electrons and vanishes exactly for RHF. Ordinary Löwdin analysis applies
+one symmetric orthogonalisation to all unit-normalised orbitals together.
+PySCF's meta-Löwdin partition treats core, valence and other orbitals in
+separate groups and can give different populations.
+
 ### Practice
 
 ```cpp
