@@ -11,7 +11,7 @@ X, Y, Z = (1, 0, 0), (0, 1, 0), (0, 0, 1)
 
 
 def bonds(parallel, s):
-    tail = [X, (0, 1, 1), Z, X] if parallel else [(1, 0, -s), Y, Z, X, Z]
+    tail = [X, (0, 1, 1), Z, X] if parallel else [(1, 0, -s), Y, Z, X, Y]
     return [X, (0, 1, s), *tail]
 
 
@@ -22,7 +22,7 @@ def volume(parallel, s):
     else:
         # Moment about bead 3, including the free terminal spin.
         zero = (0, 0, 0)
-        moments = [(-s, s, -1), zero, zero, X, (0, 1, -1), (1, -1, 0)]
+        moments = [(-s, s, -1), zero, zero, X, (0, 1, -1), (-1, 0, 1)]
         columns = [a + m for a, m in zip(axes, moments, strict=True)]
     det = 0
     for p in itertools.permutations(range(len(columns))):
