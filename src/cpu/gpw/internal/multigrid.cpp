@@ -1445,11 +1445,9 @@ std::vector<double> collocate_products_cells(
             }
         }
     }
-    // One accumulator per *chunk* of the task list, folded in ascending chunk
-    // order: both the grouping and the order of summands at a grid point are
-    // then a function of `nt` alone, so the result is bitwise identical at any
-    // thread count. `schedule(dynamic, 1)` stays legal because which thread
-    // runs a chunk no longer enters the arithmetic.
+    // Tasks are sorted by exponent. Stripe them across the fixed accumulators
+    // so the diffuse products with large grid spheres do not all land in the
+    // first chunks. Assignment and fold order remain independent of team size.
     const device::ChunkedRange range(nt, scatter_chunks(npts * sizeof(double)));
     const long nc = range.chunks();
     // Concurrent solvers own separate pools. Capture the calling thread's
@@ -1462,8 +1460,7 @@ std::vector<double> collocate_products_cells(
         double* loc = g_rho_scatter.chunk(c);
         std::vector<int> keep_i;
         std::vector<double> keep_w;
-        const long glo = range.begin(c), ghi = range.end(c);
-        for (long g = glo; g < ghi; ++g)
+        for (long g = c; g < nt; g += nc)
             if (!tasks[g].transposed)
                 collocate_task_live(grid, prods, wts,
                                     tasks[static_cast<std::size_t>(g)],
@@ -1492,8 +1489,8 @@ std::vector<std::vector<double>> integrate_products_cells(
     std::vector<std::vector<double>> V(ncells, std::vector<double>(nn, 0.0));
     const double w = grid.weight();
     const long nt = static_cast<long>(tasks.size());
-    // One nb²·ncells accumulator per chunk of the task list, folded in
-    // ascending chunk order — see collocate_products for the rationale.
+    // Stripe diffuse products as in collocate_products_cells and fold the
+    // nb²·ncells accumulators in ascending chunk order.
     const device::ChunkedRange range(nt,
                                      scatter_chunks(nnall * sizeof(double)));
     const long nc = range.chunks();
@@ -1507,8 +1504,7 @@ std::vector<std::vector<double>> integrate_products_cells(
         double* Vloc = g_ks_cell_scatter.chunk(c);
         std::vector<double> gacc;
         gacc.reserve(64);
-        const long glo = range.begin(c), ghi = range.end(c);
-        for (long g = glo; g < ghi; ++g) {
+        for (long g = c; g < nt; g += nc) {
             const CollintTask& task = tasks[static_cast<std::size_t>(g)];
             const int n = task.end - task.beg;
             if (n <= 0 || task.transposed)
