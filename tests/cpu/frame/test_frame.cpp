@@ -615,10 +615,12 @@ TEST(Frame, AddBondRejectsUnknownEndpoint) {
 
 TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
     {
-        cpu::Frame frame(8);
+        cpu::Frame frame(10);
+        frame.span(kAtom_tag)[9] = 19;
         frame.span(kAtom_tag)[1] = 11;
         frame.clear_tag_index();
-        frame.rebuild_tag_index(0, 8);
+        frame.rebuild_tag_index(0, 10);
+        frame.add_bond(8, 19, 0);
         // Diamond with a tail. Row 3 is reachable twice and row 6 is too far.
         frame.add_bond(0, 2, 0);
         frame.add_bond(0, 11, 0);
@@ -633,6 +635,10 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
         EXPECT_EQ(counts(0, 0), 2);
         EXPECT_EQ(counts(0, 1), 3);
         EXPECT_EQ(counts(0, 2), 4);
+        for (int shell = 0; shell < 3; ++shell)
+            EXPECT_EQ(counts(8, shell), 1);
+        EXPECT_EQ(values(8, 0), 19);
+        EXPECT_EQ(values(9, 0), 8);
         EXPECT_EQ(values(0, 0), 11);
         EXPECT_EQ(values(0, 1), 2);
         EXPECT_EQ(values(0, 2), 3);

@@ -1017,16 +1017,32 @@ void Frame::build_special_list() {
     // Stamp visits by root so a three-bond search touches only its local
     // neighborhood. Each shell keeps the original row order, even when
     // tags are permuted or several shortest paths reach the same atom.
-    std::vector<int> visited(static_cast<std::size_t>(n), -1);
+    std::vector<int> visited;
     std::vector<int> pending;
-    // Pack only output rows. A leaf can contribute to a shell but its
-    // only edge leads back to an already visited row.
-    pending.reserve(adjacency.size() + overflow.size());
+    // An isolated atom or a pair of leaves already has its full shell in
+    // the adjacency head. Only a row with multiple edges or a neighbor
+    // of such a row needs search storage.
+    if (!overflow.empty()) {
+        visited.assign(n, -1);
+        pending.reserve(adjacency.size() + overflow.size());
+    }
+    auto terminal = [&](const Edge& head) {
+        return !head.link
+               && (head.partner < 0 || !adjacency[head.partner].link);
+    };
     int widest = 0;
     for (int root = 0; root < n; ++root) {
+        int* shells = &counts(root, 0);
+        const auto& head = adjacency[root];
+        if (terminal(head)) {
+            // Self bonds have two incidences and always go through the search.
+            const int count = head.partner >= 0;
+            std::fill_n(shells, 3, count);
+            widest = std::max(widest, count);
+            continue;
+        }
         const auto start = pending.size();
         visited[root] = root;
-        int* shells = &counts(root, 0);
         bool expandable = false;
         auto visit = [&](int row) {
             for (auto edge = &adjacency[row]; edge && edge->partner >= 0;
@@ -1066,6 +1082,12 @@ void Frame::build_special_list() {
     auto values = span(kAtom_special);
     std::size_t pos = 0;
     for (int row = 0; row < n; ++row) {
+        const auto& head = adjacency[row];
+        if (terminal(head)) {
+            if (head.partner >= 0)
+                values(row, 0) = tags[head.partner];
+            continue;
+        }
         for (int i = 0; i < counts(row, 2); ++i)
             values(row, i) = tags[pending[pos++]];
     }
