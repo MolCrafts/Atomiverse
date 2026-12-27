@@ -84,26 +84,12 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     md::ForcePass forces(ctx);
     const bool do_virial = ctx.stress_requested; // LAMMPS vflag
 
-    // For any nonzero lattice index n, choose i with maximal |n_i|.
-    // Then |(H n)_i| >= |H_ii| - sum_{j != i} |H_ij| when positive.
-    // If each off-diagonal sum is below half its diagonal, a bond
-    // shorter than a quarter of the smallest diagonal is strictly
-    // closer than any translated image. Leave extra room for roundoff.
-    double interior = 0;
-    if (!f.box.is_orthorhombic()) {
-        const auto& h = f.box.cell();
-        interior = 0.2
-                   * std::min({std::abs(h(0, 0)), std::abs(h(1, 1)),
-                               std::abs(h(2, 2))});
-        for (int i = 0; i < 3; ++i) {
-            const double off =
-                std::abs(h(i, (i + 1) % 3)) + std::abs(h(i, (i + 2) % 3));
-            if (off >= 0.5 * std::abs(h(i, i))) {
-                interior = 0;
-                break;
-            }
-        }
-    }
+    // Every nonzero lattice translation spans at least one face height.
+    // Stay below half the shortest height to leave room for roundoff.
+    const double interior =
+        0.49
+        * std::min(
+            {f.box.face_height(0), f.box.face_height(1), f.box.face_height(2)});
 
     // Stiff bonds contribute significantly to the stress tensor. Each chunk
     // keeps its own energy and virial and stores them once; ForcePass sums
@@ -137,11 +123,11 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
                 double dx = x_ptr[i] - x_ptr[j];
                 double dy = y_ptr[i] - y_ptr[j];
                 double dz = z_ptr[i] - z_ptr[j];
-                if (interior == 0
-                    || !(dx * dx + dy * dy + dz * dz < interior * interior))
+                double rsq = dx * dx + dy * dy + dz * dz;
+                if (!(rsq < interior * interior)) {
                     f.box.min_image(dx, dy, dz);
-
-                const double rsq = dx * dx + dy * dy + dz * dz;
+                    rsq = dx * dx + dy * dy + dz * dz;
+                }
                 const double k = K_[type];
                 double fpair;
                 if (r0_[type] == 0) {
