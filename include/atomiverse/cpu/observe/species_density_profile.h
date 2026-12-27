@@ -2,15 +2,16 @@
 /// @brief SpeciesDensityProfile — per-species number-density profile ρ_s(z).
 ///
 /// EDL production observable (map §8/§9): bins owned atoms of each requested
-/// `kAtom_type` along \(z\) into instantaneous and run-mean number densities
-/// [Å⁻³]. Companion to `PotentialProfile` (charge-only): the pair resolves an
+/// `kAtom_type` along \(z\) into instantaneous and run-mean number densities.
+/// Companion to `PotentialProfile` (charge-only): the pair resolves an
 /// electric double layer into its Ψ(z) response and its per-species layering
 /// (cation crowding at the negative electrode, anion at the positive one).
 ///
 /// Frame-immutable Observer; does **not** move atoms or touch charges. Bin
 /// volume is `Lx · Ly · dz` from the Frame box at each launch.
 ///
-/// Units: number density [Å⁻³]; window and bin width [Å].
+/// Window coordinates, widths and centers use the run length unit. Number
+/// densities use its inverse cube. In metal units these are Å and Å⁻³.
 ///
 /// Refs: MetalWalls EDL diagnostics (JOSS 10.21105/joss.02373); Merlet et
 /// al., JPCC 115, 16613 (2011) (graphite + CG IL interfacial profiles).
@@ -42,8 +43,8 @@ class SpeciesDensityProfile : public Observer {
     /// @param species_types Atom type ids, distinct, one entry per species; must be
     ///        non-empty (e.g. `{cation_type, anion_type}`).
     /// @param n_bins Number of bins along \(z\) (must be \(> 0\)).
-    /// @param z_min Left edge of the binning window [Å].
-    /// @param z_max Right edge of the binning window [Å] (\(> z_{\min}\)).
+    /// @param z_min Left edge of the binning window in run length units.
+    /// @param z_max Right edge of the binning window in run length units (\(> z_{\min}\)).
     /// @throws std::invalid_argument on empty or duplicate type list, non-positive bin
     ///         count, or a nonfinite or nonpositive bin width.
     SpeciesDensityProfile(std::vector<int> species_types, int n_bins,
@@ -97,11 +98,11 @@ class SpeciesDensityProfile : public Observer {
     /// @return \(n_{\mathrm{bins}}\).
     int n_bins() const { return n_bins_; }
 
-    /// @brief Bin width \(\Delta z = (z_{\max}-z_{\min})/n_{\mathrm{bins}}\) [Å].
-    /// @return \(\Delta z\).
+    /// @brief Bin width \(\Delta z = (z_{\max}-z_{\min})/n_{\mathrm{bins}}\).
+    /// @return \(\Delta z\) in run length units.
     double dz() const { return dz_; }
 
-    /// @brief Bin-center coordinate [Å].
+    /// @brief Bin-center coordinate in run length units.
     /// @param i Bin index in \([0, n_{\mathrm{bins}})\).
     /// @return \(z_i = z_{\min} + (i+\tfrac12)\Delta z\).
     double z_center(int i) const {
@@ -111,7 +112,7 @@ class SpeciesDensityProfile : public Observer {
     }
 
     /// @brief Instantaneous density profile of species `s` from the last
-    ///        launch [Å⁻³], one value per bin.
+    ///        launch, one value per bin in inverse cubic run length units.
     /// @param s Species index.
     /// @return Pointer to `n_bins()` contiguous values.
     const double* density(std::size_t s) const {
@@ -119,7 +120,8 @@ class SpeciesDensityProfile : public Observer {
     }
 
     /// @brief Run-mean density profile of species `s` over all launches
-    ///        since construction (or the last `reset()`) [Å⁻³].
+    ///        since construction or the last `reset()`, in inverse cubic run
+    ///        length units.
     /// @param s Species index.
     /// @param i Bin index.
     /// @return \(\langle\rho_s(z_i)\rangle\); 0 before the first launch.

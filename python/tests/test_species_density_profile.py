@@ -84,6 +84,18 @@ def test_run_requires_type_id(sim):
         sim.run(frame, 1)
 
 
+def test_set_observer_rejects_only_the_same_profile_instance(sim):
+    first = SpeciesDensityProfile([7], 4, 2, 10)
+    second = SpeciesDensityProfile([7], 4, 2, 10)
+    sim.set_observer(first)
+    with pytest.raises(ValueError, match="already registered"):
+        sim.set_observer(first)
+    sim.set_observer(second)
+    sim.run(slab(10, 3), 1)
+    assert first.n_samples == second.n_samples == 1
+    assert first.binned_counts == second.binned_counts == [3]
+
+
 def test_set_observer_rejects_cuda(sim):
     sim.device = "cuda"
     with pytest.raises(ValueError, match="local CPU"):

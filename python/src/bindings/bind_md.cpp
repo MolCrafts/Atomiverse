@@ -293,6 +293,9 @@ struct MdHandle {
         require_configurable_("set_observer");
         constexpr bool charge_observer =
             std::is_same_v<Observer, cpu::ElectrodeChargeObserver>;
+        constexpr bool solver_observer =
+            std::is_same_v<Observer, cpu::ChargeChargeAutocorr>
+            || std::is_same_v<Observer, cpu::ElastanceObserver>;
         if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO>) {
             if (electrode_solver_)
                 throw std::invalid_argument("MD already has a ConstPotBO");
@@ -301,16 +304,16 @@ struct MdHandle {
                     "ConstPotBO already attached to another MD driver");
             electrode_solver_ = &observer;
             unmirrored_coulomb_ = true;
-        } else if constexpr (charge_observer
+        } else if constexpr (charge_observer || solver_observer
                              || std::is_same_v<Observer,
-                                               cpu::ChargeChargeAutocorr>
-                             || std::is_same_v<Observer,
-                                               cpu::ElastanceObserver>) {
-            if constexpr (charge_observer) {
+                                               cpu::SpeciesDensityProfile>) {
+            if constexpr (charge_observer)
                 observe_charge_ = true;
-            } else if (observer.solver() != electrode_solver_)
-                throw std::invalid_argument(
-                    "register the same ConstPotBO with MD.set_observer first");
+            if constexpr (solver_observer) {
+                if (observer.solver() != electrode_solver_)
+                    throw std::invalid_argument("register the same ConstPotBO "
+                                                "with MD.set_observer first");
+            }
             if (!electrode_observers_.insert(&observer).second)
                 throw std::invalid_argument("electrode observer already "
                                             "registered with this MD driver");

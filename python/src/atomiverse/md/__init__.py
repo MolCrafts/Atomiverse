@@ -489,6 +489,7 @@ class MD:
         ``SpeciesDensityProfile(species_types, n_bins, z_min, z_max)`` bins
         ``atoms.type_id`` in the half-open window at step end. Read
         ``binned_counts``, ``density`` and ``mean_density`` in type order.
+        Register each density profile instance only once per driver.
         These components require a local CPU driver.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
