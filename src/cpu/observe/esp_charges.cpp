@@ -79,9 +79,11 @@ constrained_fit(const std::vector<double>& V,
     ATV::internal::esp_samples = V;
 #endif
     // Design matrix column A: 1/|r_k − R_A| [1/Bohr].
-    RealMatrix rinv = xt::zeros<double>({static_cast<int>(npts), natm});
-    for (std::size_t k = 0; k < npts; ++k)
-        for (int A = 0; A < natm; ++A)
+    RealMatrix rinv =
+        RealMatrix::from_shape({npts, static_cast<std::size_t>(natm)});
+#pragma omp parallel for
+    for (int A = 0; A < natm; ++A)
+        for (std::size_t k = 0; k < npts; ++k)
             rinv(k, A) =
                 1.0
                 / (dist(grid_ang[k], sites.pos_ang[static_cast<std::size_t>(A)])
@@ -91,18 +93,31 @@ constrained_fit(const std::vector<double>& V,
     const int n = natm + 1;
     RealMatrix K = xt::zeros<double>({n, n});
     RealVector rhs = xt::zeros<double>({n});
-    // Small residuals are sensitive to rounding in long probe sums.
+    // RealMatrix is column-major. Pair adjacent columns to reuse the
+    // read of x, keeping each extended-precision sum in probe order.
+#pragma omp parallel for schedule(dynamic, 1)
     for (int a = 0; a < natm; ++a) {
-        for (int b = 0; b <= a; ++b) {
-            long double sum = 0;
-            for (std::size_t k = 0; k < npts; ++k)
-                sum += rinv(k, a) * rinv(k, b);
-            K(a, b) = K(b, a) = static_cast<double>(sum);
+        const double* x = rinv.data() + a * npts;
+        for (int b = 0; b < a; b += 2) {
+            const double* y = rinv.data() + b * npts;
+            long double first = 0, second = 0;
+            for (std::size_t k = 0; k < npts; ++k) {
+                first += x[k] * y[k];
+                second += x[k] * y[npts + k];
+            }
+            K(a, b) = K(b, a) = static_cast<double>(first);
+            K(a, b + 1) = K(b + 1, a) = static_cast<double>(second);
         }
         long double sum = 0;
         for (std::size_t k = 0; k < npts; ++k)
-            sum += rinv(k, a) * V[k];
+            sum += x[k] * V[k];
         rhs(a) = static_cast<double>(sum);
+        if (a % 2 == 0) {
+            long double diagonal = 0;
+            for (std::size_t k = 0; k < npts; ++k)
+                diagonal += x[k] * x[k];
+            K(a, a) = static_cast<double>(diagonal);
+        }
         K(a, natm) = 1.0;
         K(natm, a) = 1.0;
     }
