@@ -1178,12 +1178,16 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
                     diagonalize(reference ? n_ao : n_occ);
                 }
                 const double* c = predicting ? H.data() : Cmat.data();
-                // Only shell partners enter the moments, energy and gradient.
-                tiles([&](int i, int rows, int lo, int width) {
-                    linalg::internal::gemm('N', 'T', rows, width, n_occ, 2.,
-                                           c + i, n_ao, c + lo, n_ao, 0.,
-                                           &P(i, lo), n_ao);
-                });
+                if (predicting) {
+                    tiles([&](int i, int rows, int lo, int width) {
+                        linalg::internal::gemm('N', 'T', rows, width, n_occ, 2.,
+                                               c + i, n_ao, c + lo, n_ao, 0.,
+                                               &P(i, lo), n_ao);
+                    });
+                } else {
+                    linalg::internal::gemm('N', 'T', n_ao, n_ao, n_occ, 2., c,
+                                           n_ao, c, n_ao, 0., P.data(), n_ao);
+                }
                 moments_of(P, dn, mom);
                 pack(dn, mom);
                 double residual = 0;
@@ -1227,11 +1231,9 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx) {
         vq[U(a)] += dEdq_d4[U(a)];
     shell_potential(dn, vq, vsh);
     double e_h0 = 0;
-    for (int mu = 0; mu < n_ao; ++mu) {
-        const auto& shell = shells[U(ao_shell[U(mu)])];
-        for (int nu = shell.partner_begin; nu < shell.partner_end; ++nu)
+    for (int mu = 0; mu < n_ao; ++mu)
+        for (int nu = 0; nu < n_ao; ++nu)
             e_h0 += P(mu, nu) * H0(mu, nu);
-    }
     double e_ies = 0;
     double e3 = 0;
     for (int ish = 0; ish < n_sh; ++ish) {
