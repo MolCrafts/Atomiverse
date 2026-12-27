@@ -2,6 +2,7 @@
 
 import molpy
 import numpy as np
+import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
@@ -9,7 +10,8 @@ skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 import atomiverse as av
 
 
-def test_forces_overwrites_and_publishes_one_result():
+@pytest.fixture
+def frame():
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
@@ -19,7 +21,24 @@ def test_forces_overwrites_and_publishes_one_result():
     atoms.insert("z", np.zeros(2))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(30.0)
-    method = av.DFTB0()
+    return frame
+
+
+def test_device_selection(monkeypatch):
+    from atomiverse._binding import require_cpp
+
+    native = require_cpp()
+    assert type(av.DFTB0()) is type(av.DFTB0(device="cpu")) is native.DFTB0
+    assert av.DFTB0().device == "cpu"
+    with pytest.raises(ValueError, match="Unknown device"):
+        av.DFTB0(device="unknown")
+    monkeypatch.delattr(native, "_CudaDFTB0", raising=False)
+    with pytest.raises(ValueError, match="CUDA binding .* unavailable"):
+        av.DFTB0(device="cuda")
+
+
+def test_forces_overwrites_and_publishes_one_result(frame):
+    method = av.DFTB0(device="cpu")
     forces = method.forces(frame)
     assert forces.shape == (2, 3)
     energy, charges = method.last_energy(), method.last_charges()
@@ -34,3 +53,41 @@ def test_forces_overwrites_and_publishes_one_result():
     np.testing.assert_allclose(method.forces(frame), forces, atol=1e-12, rtol=0)
     assert abs(frame.meta["energy"] - energy) < 1e-12
     np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-12, rtol=0)
+
+
+def test_run_preserves_forces_and_owned_results(frame):
+    method = av.DFTB0()
+    forces = method.forces(frame)
+    charges = method.last_charges()
+    previous = forces.copy(), charges.copy()
+    frame["atoms"]["x"] = np.array([0.0, 1.35])
+    method.run(frame)
+    assert method.last_charges() != charges
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    for key, column in zip(("fx", "fy", "fz"), previous[0].T):
+        np.testing.assert_array_equal(frame["atoms"][key], column)
+    method.forces(frame)
+    np.testing.assert_array_equal(forces, previous[0])
+    assert charges == previous[1]
+
+
+def test_forces_rejects_coincident_atoms_without_publication(frame):
+    method = av.DFTB0()
+    method.forces(frame)
+    frame["atoms"]["x"] = np.zeros(2)
+    frame["atoms"]["y"] = np.zeros(2)
+    frame.meta["energy"] = 42.0
+    for key in ("fx", "fy", "fz", "charge"):
+        frame["atoms"][key] = np.full(2, 42.0)
+    with pytest.raises(ValueError, match="coincident"):
+        method.forces(frame)
+    assert frame.meta["energy"] == 42.0
+    for key in ("fx", "fy", "fz", "charge"):
+        np.testing.assert_array_equal(frame["atoms"][key], np.full(2, 42.0))
+
+
+def test_evaluate_accepts_selected_method(frame):
+    method = av.DFTB0(device="cpu")
+    av.Evaluate(units="electronic").set_evaluator(method).run(frame)
+    assert frame.meta["energy"] == method.last_energy() < 0
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())

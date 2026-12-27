@@ -24,12 +24,17 @@ atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(30.0)
 
-method = av.DFTB0()
+method = av.DFTB0(device="cpu")
 forces = method.forces(frame)
 print(method.last_energy(), method.last_charges(), forces)
 ```
 
-Standalone `forces(frame)` replaces the energy in eV, charges in e and
+The default `av.DFTB0()` selects the CPU. The keyword-only `device` selects
+a native binding. An unknown device or a binding absent from the build
+raises `ValueError`. The returned forces and `last_charges()` are independent
+copies that you can keep across calls.
+
+With the electronic units above, `forces(frame)` replaces the energy in eV, charges in e and
 force columns in eV/Å. The returned array has shape `(N, 3)` in input order.
 Positive charge means electron deficiency. Read both accessors immediately
 after the call to avoid a second solve. For energy and charges alone,

@@ -134,9 +134,17 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
     return backend_type(device, "AM1BCCCharges", "_CudaAM1BCCCharges")(method, correction)
 
 
-#: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
+def DFTB0(*, device: str = "cpu"):
+    """Non-SCC mio-1-1 for isolated neutral closed-shell H/C/N/O molecules.
+
+    Select a native implementation by device. An unavailable binding raises
+    ValueError. Call forces(frame) once for forces, energy and Mulliken charges,
+    or run(frame) to leave the force columns untouched.
+    """
+    return backend_type(device, "DFTB0", "_CudaDFTB0")()
+
+
 IPEA = _cpp.IPEA
-DFTB0 = _cpp.DFTB0
 GFN0 = _cpp.GFN0
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).

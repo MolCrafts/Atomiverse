@@ -411,9 +411,10 @@ from benchmarks.framework.comparison import compare_values
 from benchmarks.semiempirical.bench_dftb0 import SPEC, atv_adapter, oracle_adapter
 
 row = SPEC.rows[0]
+participants = {p.id: p for p in row.participants}
 for system in row.systems:
-    actual = atv_adapter(row, system, row.participants[0], 1)()["observables"]
-    reference = oracle_adapter(row, system, row.participants[1], 1)()["observables"]
+    actual = atv_adapter(row, system, participants["atv.cpu"], 1)()["observables"]
+    reference = oracle_adapter(row, system, participants["dftbplus"], 1)()["observables"]
     for target in SPEC.rows:
         check = target.checks[0]
         key = check.observable

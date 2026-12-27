@@ -101,9 +101,9 @@ def atv_adapter(row, system, participant, threads):
     atoms.insert("atomic_number", np.asarray(system.atomic_numbers, dtype=np.uint32))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(80.0 if system.id == "chno128" else 30.0)
-    method = av.DFTB0()
+    method = av.DFTB0(device=participant.backend)
     meta = dict(
-        binary_sha256=file_hash(import_module(av.DFTB0.__module__).__file__),
+        binary_sha256=file_hash(import_module(type(method).__module__).__file__),
         version=av.__version__,
         threads=threads,
     )

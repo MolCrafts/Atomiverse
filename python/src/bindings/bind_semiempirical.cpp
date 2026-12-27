@@ -21,6 +21,7 @@
 /// pinned to_molpy round-trip contract: energy onto typed meta, charges onto
 /// the atoms charge column, forces onto fx/fy/fz.
 
+#include "dftb_bindings.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "nddo_bindings.h"
@@ -70,54 +71,6 @@
 using namespace ATV;
 
 namespace {
-
-/// @brief Evaluate energy and charges over a borrowed molpy.Frame.
-///
-/// Calls the method's Frame entry and publishes through the existing molpy
-/// bridge. Existing force columns are preserved by run().
-///
-/// @param dftb  Borrowed method; its `last_*()` accessors are populated.
-/// @param frame_obj A `molpy.Frame`.
-/// @throws std::runtime_error (Python `RuntimeError`) when the SCC does not
-///         converge within `max_scc`, when the frame carries an element
-///         outside H/C/N/O, or on any of the boundary/k-mesh conflicts the
-///         method rejects.
-template <class Method>
-void dftb_run(Method& dftb, nb::object frame_obj) {
-    if (cpu::task::LauncherGate{}.active())
-        throw std::runtime_error("DFTB has no MPI single-point task payload; "
-                                 "run without the launcher");
-    auto fref = borrow_molpy_frame(frame_obj);
-    cpu::Frame work = cpu::from_molpy(*fref);
-    {
-        nb::gil_scoped_release release;
-        dftb.run(work);
-    }
-    cpu::to_molpy(work, *fref);
-}
-
-/// @brief Solve and also return the forces as an (n_atoms, 3) array in Frame units.
-template <class Method>
-ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
-    if (cpu::task::LauncherGate{}.active())
-        throw std::runtime_error("DFTB has no MPI single-point task payload; "
-                                 "run without the launcher");
-    auto fref = borrow_molpy_frame(frame_obj);
-    cpu::Frame work = cpu::from_molpy(*fref);
-    {
-        nb::gil_scoped_release release;
-        dftb.forces(work);
-    }
-    const int n = work.nlocal();
-    std::vector<double> flat(static_cast<std::size_t>(3 * n));
-    for (int i = 0; i < n; ++i) {
-        flat[static_cast<std::size_t>(3 * i + 0)] = work.span(kAtom_fx)[i];
-        flat[static_cast<std::size_t>(3 * i + 1)] = work.span(kAtom_fy)[i];
-        flat[static_cast<std::size_t>(3 * i + 2)] = work.span(kAtom_fz)[i];
-    }
-    cpu::to_molpy(work, *fref);
-    return to_force_array(flat);
-}
 
 template <class AM1BCCCharges>
 void bind_bcc(nb::module_& m, const char* name) {
@@ -376,19 +329,7 @@ void bind_semiempirical(nb::module_& m) {
         .def("last_scc_residual", &IPEA::last_scc_residual)
         .def("last_scc_iterations", &IPEA::last_scc_iterations);
 
-    nb::class_<DFTB0, cpu::Component>(m, "DFTB0",
-                                      "Non-SCC mio-1-1 tight binding for "
-                                      "neutral closed-shell CHNO molecules.")
-        .def(nb::init<>())
-        .def("run", &dftb_run<DFTB0>, nb::arg("frame"),
-             "Overwrite energy [eV] and charges [e]; preserve existing forces.")
-        .def("forces", &dftb_forces<DFTB0>, nb::arg("frame"),
-             "Overwrite energy, charges and forces; return forces [eV/A].")
-        .def("last_energy", &DFTB0::last_energy)
-        .def("last_charges", [](const DFTB0& self) {
-            const auto q = self.last_charges();
-            return std::vector<double>(q.begin(), q.end());
-        });
+    ATV::python::bind_dftb0<DFTB0, cpu::Component>(m, "DFTB0", "cpu");
 
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component>(
@@ -513,9 +454,9 @@ void bind_semiempirical(nb::module_& m) {
         .def_rw("scc_tol", &DFTB3::scc_tol, "Maximum charge residual [e].")
         .def_rw("max_scc", &DFTB3::max_scc, "Iteration budget.")
         .def_rw("mix_beta", &DFTB3::mix_beta, "Anderson relaxation in (0,1].")
-        .def("run", &dftb_run<DFTB3>, nb::arg("frame"),
+        .def("run", &ATV::python::dftb_run<DFTB3>, nb::arg("frame"),
              "Replace energy and gross charges, preserving forces.")
-        .def("forces", &dftb_forces<DFTB3>, nb::arg("frame"),
+        .def("forces", &ATV::python::dftb_forces<DFTB3>, nb::arg("frame"),
              "Replace energy, charges and forces. Return (N,3) forces in Frame "
              "units.")
         .def("last_scc_iterations", &DFTB3::last_scc_iterations,
@@ -627,9 +568,9 @@ void bind_semiempirical(nb::module_& m) {
              "Drop the extrapolation history — after a geometry "
              "discontinuity or a restart. History also resets on its own "
              "when the atom count changes.")
-        .def("run", &dftb_run<DFTB2>, nb::arg("frame"),
+        .def("run", &ATV::python::dftb_run<DFTB2>, nb::arg("frame"),
              "Overwrite energy [eV] and charges [e]; preserve existing forces.")
-        .def("forces", &dftb_forces<DFTB2>, nb::arg("frame"),
+        .def("forces", &ATV::python::dftb_forces<DFTB2>, nb::arg("frame"),
              "Overwrite energy, charges and forces; return an (n_atoms, 3) "
              "force array [eV/A].")
         .def(
