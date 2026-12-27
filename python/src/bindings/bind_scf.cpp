@@ -108,9 +108,11 @@ class MethodHandle : public ATV::cpu::DriverNode {
     bool completed = false;
     const std::vector<ATV::cpu::scf::basis_data::AtomEcp>* solved_ecp = nullptr;
 
+    std::optional<ATV::cpu::internal::Mulliken> mulliken;
     std::shared_ptr<const ATV::cpu::internal::LowdinAnalysis> lowdin;
 
     void mark_completed() {
+        mulliken.reset();
         lowdin.reset();
         // Retain the static table for this determinant even if the caller
         // changes the ECP family before requesting populations.
@@ -362,11 +364,13 @@ void bind_single_point(
                   || std::is_same_v<Method, ATV::cpu::scf::UHF>) {
         cls.def(
             "mulliken",
-            [](const Handle& self) {
+            [](Handle& self) {
                 if (!self.completed)
                     throw std::runtime_error(
                         "Mulliken analysis requires a converged solve");
-                const ATV::cpu::internal::Mulliken result(self.method);
+                if (!self.mulliken)
+                    self.mulliken.emplace(self.method);
+                const auto& result = *self.mulliken;
                 return nb::make_tuple(to_vector_array(result.charges),
                                       to_vector_array(result.spins));
             },

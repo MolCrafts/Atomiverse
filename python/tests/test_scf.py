@@ -279,6 +279,8 @@ class TestMulliken:
             mf.mulliken()
         mf.forces(_h2o_pyscf_frame())
         assert mf.mulliken()[0].shape == (3,)
+        mf.run(_n2_frame())
+        assert mf.mulliken()[0].shape == (2,)
         with pytest.raises(RuntimeError, match="molpy.Frame"):
             mf.run(object())
         with pytest.raises(RuntimeError, match="converged"):
