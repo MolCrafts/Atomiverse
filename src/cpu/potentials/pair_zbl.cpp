@@ -1,5 +1,6 @@
 // LAMMPS stable_22Jul2025 pair_zbl.cpp (set_coeff, compute) and pair_zbl_const.h.
 #include "atomiverse/cpu/potentials/pair_zbl.h"
+#include <atomic>
 #include <cmath>
 #include <stdexcept>
 
@@ -123,7 +124,10 @@ void PairZBL::launch(const LaunchContext& ctx) {
         if (z[i] <= 0 || z[i] >= stride)
             throw std::invalid_argument(
                 "zbl requires atoms.atomic_number in 1..118");
+    std::atomic<bool> singular{false};
     struct Kernel {
+        const StorageReal *x, *y, *height;
+        std::atomic<bool>& singular;
         const Entry* table;
         const int* z;
         double inner, rc2, direct_from, conversion;
@@ -143,12 +147,61 @@ void PairZBL::launch(const LaunchContext& ctx) {
                 e.scale * s0 * q + e.c + t * t * t * (e.a / 3 + (e.b / 4) * t);
             return {-q * derivative * conversion, energy * conversion};
         }
+        // LAMMPS PairZBL::compute tests the cutoff and scatters in one
+        // pass. Keep PairLoop's row partition and thread-local force rows.
+        void walk(const md::PairRows& list, int begin, int end,
+                  md::ForceRows out, md::PairAcc& acc, bool forces,
+                  bool virial) const {
+            for (int ii = begin; ii < end; ++ii) {
+                const int i = list.ilist[ii];
+                const auto* ri = row(i);
+                const double xi = x[i], yi = y[i], zi = height[i];
+                double fx = 0, fy = 0, fz = 0;
+                const int off = list.firstneigh[i];
+                for (int k = 0; k < list.numneigh[i]; ++k) {
+                    const int j = list.neighbors[off + k];
+                    const double dx = xi - x[j], dy = yi - y[j],
+                                 dz = zi - height[j];
+                    const double r2 = dx * dx + dy * dy + dz * dz;
+                    if (r2 >= rc2)
+                        continue;
+                    if (r2 == 0) {
+                        singular.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
+                    const auto term =
+                        (*this)(ri, {j, off + k, k, r2, dx, dy, dz}, {});
+                    acc.energy += term.energy;
+                    const double a = dx * term.fpair, b = dy * term.fpair,
+                                 c = dz * term.fpair;
+                    if (forces) {
+                        fx += a;
+                        fy += b;
+                        fz += c;
+                        out.fx[j] -= a;
+                        out.fy[j] -= b;
+                        out.fz[j] -= c;
+                    }
+                    if (virial)
+                        acc.virial.add_pair(dx, dy, dz, a, b, c);
+                }
+                if (forces) {
+                    out.fx[i] += fx;
+                    out.fy[i] += fy;
+                    out.fz[i] += fz;
+                }
+            }
+        }
     };
     const auto& units = ctx.runtime.units;
     const double angstrom = units.length_from_angstrom(1.);
     // Energy vanishes cubically. In the last 1/64 of the switch,
     // interpolation roundoff is amplified by roughly 64^3 or more.
-    const Kernel kernel{table_.data(),
+    const Kernel kernel{f.span(kAtom_x),
+                        f.span(kAtom_y),
+                        f.span(kAtom_z),
+                        singular,
+                        table_.data(),
                         z.data(),
                         inner_,
                         cutoff_ * cutoff_,
@@ -158,6 +211,9 @@ void PairZBL::launch(const LaunchContext& ctx) {
     const auto* list = md::PairLoop::covering_list(ctx, kernel.rc2);
     if (!list)
         throw std::runtime_error("zbl requires a NeighborList covering outer");
-    loop_.run(ctx, md::PairRows::of(*list), kernel).flush_to(ctx);
+    const auto totals = loop_.run(ctx, md::PairRows::of(*list), kernel);
+    if (singular.load(std::memory_order_relaxed))
+        throw std::runtime_error("zbl requires noncoincident nuclei");
+    totals.flush_to(ctx);
 }
 } // namespace ATV::cpu
