@@ -128,13 +128,7 @@ class AmpStage : public cpu::Component {
                 std::string(who_) + ": check stage has no ConvergenceMetrics");
         const double ha = cycle.e_scf + cycle.e_corr;
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
-        if (cycle.bfgs) {
-            ctx.runtime.loop.metrics->residual = cycle.bfgs->gradient_norm;
-            ctx.runtime.loop.metrics->energy_change =
-                cycle.bfgs->energy_change * units::kHartreeInEv;
-        } else {
-            ctx.runtime.loop.metrics->residual = cycle.residual();
-        }
+        ctx.runtime.loop.metrics->residual = cycle.residual();
     }
 
   private:
