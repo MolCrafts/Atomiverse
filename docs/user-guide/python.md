@@ -2151,9 +2151,23 @@ Construct `KMC`, which inherits the `MC` run interface, and attach an event comp
 solver. `StateTransitions` takes
 `(source, destination, rate)` tuples with rates in ps⁻¹.
 
+The default is `device="cpu"`. An unavailable device raises `ValueError`.
+This example uses one spectator atom and stores the discrete state in Frame metadata.
+
 ```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.zeros(1))
+frame["atoms"] = atoms
+frame.meta["units_style"] = "lj"
 frame.meta["kmc_state"] = 0
-kmc = av.KMC(seed=17)
+kmc = av.KMC(seed=17, device="cpu")
 kmc.set_event(av.StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
 kmc.set_solver(av.LinearKineticSolver())
 events = kmc.run(frame, n_events=100)  # 2 events, then state 2 is absorbing
@@ -2168,6 +2182,11 @@ waiting time belongs to the pre-event state. A custom `Event` can report
 `kmc_displacement`, an unwrapped vector in Frame length units, with
 `kmc_has_displacement` set to true. Observe every event to retain the full
 history. Rates stay in ps⁻¹ across Frame unit styles.
+
+Keep the same driver and Frame to resume the random stream and clock.
+Event IDs are zero-based row numbers in the original edge list, including
+disabled rows with zero rate. An absorbing state consumes no random draws.
+Use `states=[...]` on `StateTransitions` to declare labels absent from the edges.
 
 The driver enumerates all rates again after each event. The solver operates
 on this full vector. Kinetic runs have no trial acceptance ratio.

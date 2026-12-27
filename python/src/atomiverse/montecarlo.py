@@ -234,10 +234,26 @@ from atomiverse._binding import _cpp, backend_type, require_domain
 require_domain(__name__, "mc")
 
 MC = _cpp.MC
-KMC = _cpp.KMC
 WidomPotential = _cpp.WidomPotential
 StateTransitions = _cpp.StateTransitions
 LinearKineticSolver = _cpp.LinearKineticSolver
+
+
+class KMC(_cpp.KMC):
+    """Run continuous-time kinetic Monte Carlo with a clock in ps.
+
+    KMC(seed=0, units=None, *, device="cpu") keeps the random stream across
+    run calls. Attach an event model and a solver before the first run.
+    An unavailable device raises ValueError.
+    """
+
+    def __new__(cls, seed=0, units=None, *, device="cpu"):
+        if device == "cpu":
+            return super().__new__(cls)
+        return backend_type(device, "KMC", "_CudaKMC")(seed, units)
+
+    def __init__(self, seed=0, units=None, *, device="cpu"):
+        super().__init__(seed, units)
 
 
 class Widom(_cpp.Widom):

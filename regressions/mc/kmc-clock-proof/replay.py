@@ -1,4 +1,4 @@
-"""Check public KMC event histories against pin.jsonl, including two controls."""
+"""Check public KMC event histories against pin.jsonl, including negative controls."""
 
 import json
 import math
@@ -8,6 +8,17 @@ from pathlib import Path
 import atomiverse as av
 import molpy
 import numpy as np
+
+
+def check_event(event_id, destination, state, rates):
+    source, channel = divmod(event_id, len(rates))
+    if source != state:
+        raise ValueError("wrong source state")
+    if rates[channel] == 0:
+        raise ValueError("disabled channel selected")
+    if destination != (state + channel + 1) % 4:
+        raise ValueError("wrong destination state")
+    return channel
 
 
 def replay(pin, rates):
@@ -26,7 +37,7 @@ def replay(pin, rates):
             atoms.insert(axis, np.zeros(1))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(20.0)
-        driver = av.KMC(seed=seed)
+        driver = av.KMC(seed=seed, device="cpu")
         driver.set_event(av.StateTransitions(edges))
         driver.set_solver(av.LinearKineticSolver())
 
@@ -36,13 +47,22 @@ def replay(pin, rates):
             if driver.run(frame, n_events=1) != 1:
                 raise RuntimeError(f"seed {seed}, event {step}: unexpected stop")
             meta = frame.meta
-            source, channel = divmod(meta["kmc_event_id"], 3)
+            channel = check_event(meta["kmc_event_id"], meta["kmc_state"], state, rates)
+            if step == 0:
+                # Corrupt the captured ID and match its destination so that
+                # only the original zero rate can reject this transition.
+                disabled = meta["kmc_event_id"] - channel + 1
+                try:
+                    check_event(disabled, (state + 2) % 4, state, rates)
+                except ValueError as error:
+                    if str(error) != "disabled channel selected":
+                        raise
+                else:
+                    raise ValueError("accepted a disabled event")
             wait = meta["kmc_waiting_time_ps"]
             time = meta["kmc_time_ps"]
             if (
-                source != state
-                or rates[channel] == 0
-                or meta["kmc_state"] != (state + channel + 1) % 4
+                meta["kmc_has_displacement"]
                 or not math.isfinite(wait)
                 or wait <= 0
                 or not math.isfinite(time)
@@ -56,6 +76,17 @@ def replay(pin, rates):
             local[channel] += 1
             wait_sums[channel] += wait
             samples[step] = wait
+        whole = av.KMC(seed=seed)
+        whole.set_event(av.StateTransitions(edges))
+        whole.set_solver(av.LinearKineticSolver())
+        last = ("kmc_state", "kmc_event_id", "kmc_time_ps", "kmc_waiting_time_ps")
+        split_result = tuple(frame.meta[key] for key in last)
+        frame.meta["kmc_state"] = 0
+        frame.meta["kmc_time_ps"] = 0.0
+        if whole.run(frame, n_events=events) != events or split_result != tuple(
+            frame.meta[key] for key in last
+        ):
+            raise ValueError(f"seed {seed}: split and whole runs disagree")
         counts += local
         streams.append(dict(seed=seed, counts=local, time_ps=clock, state=state))
 

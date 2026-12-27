@@ -236,6 +236,24 @@ def _lj(cutoff: float) -> "LJCut":
     return LJCut(_EPS_EV, _SIGMA_A, cutoff)
 
 
+def test_kmc_device_selection(monkeypatch):
+    from atomiverse._binding import _cpp
+
+    assert issubclass(KMC, MC)
+    assert isinstance(KMC(17, "real", device="cpu"), KMC)
+    with pytest.raises(ValueError, match="Unknown device"):
+        KMC(device="invalid")
+    monkeypatch.delattr(_cpp, "_CudaKMC", raising=False)
+    with pytest.raises(ValueError, match="CUDA binding _CudaKMC is unavailable"):
+        KMC(device="cuda")
+
+
+@pytest.mark.parametrize("rate", [-1.0, math.inf, math.nan])
+def test_kmc_rejects_invalid_rates(rate):
+    with pytest.raises(ValueError, match="finite, nonnegative rates"):
+        StateTransitions([(0, 1, rate)])
+
+
 def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     frame = _cubic_lattice_frame(1, 20.0)
     frame.meta["kmc_state"] = 0
@@ -268,7 +286,7 @@ def test_kmc_inherits_mc_run_and_stops_at_an_absorbing_state():
     full_frame = _cubic_lattice_frame(1, 20.0)
     full_frame.meta["kmc_state"] = 0
     full_frame.meta["units_style"] = "real"
-    full = KMC(seed=17)
+    full = KMC(seed=17, device="cpu")
     full.set_units("real")
     full.set_event(StateTransitions([(0, 1, 2.0), (1, 2, 3.0)]))
     full.set_solver(LinearKineticSolver())
