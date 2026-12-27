@@ -4,9 +4,10 @@ from ._binding import backend_type, has_domain, require_cpp, require_domain
 
 require_domain(__name__, "path")
 
+MECP = require_cpp().MECP
 NEB = require_cpp().NEB
 StringMethod = require_cpp().StringMethod
-__all__ = ["NEB", "StringMethod"]
+__all__ = ["MECP", "NEB", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd

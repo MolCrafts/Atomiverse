@@ -1,4 +1,5 @@
 #include "frame_guards.h"
+#include "mecp_handle.h"
 #include "molpy_frame_bridge.h"
 
 #include <nanobind/stl/string.h>
@@ -317,6 +318,7 @@ struct NEB {
 } // namespace
 
 void bind_path(nb::module_& m) {
+    bind_mecp(m);
     nb::class_<PythonString>(m, "StringMethod",
                              "Fixed-image Cartesian string. Step is "
                              "length/force and f_tol is force.")

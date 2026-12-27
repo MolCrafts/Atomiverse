@@ -155,6 +155,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "LinearSegment": ("atomiverse.finite_element", "LinearSegment"),
     "MC": ("atomiverse.montecarlo", "MC"),
     "MD": ("atomiverse.md", "MD"),
+    "MECP": ("atomiverse.path", "MECP"),
     "Metadynamics1D": ("atomiverse.bias", "Metadynamics1D"),
     "Minimize": ("atomiverse.minimizer", "Minimize"),
     "MinimizeResult": ("atomiverse.minimizer", "MinimizeResult"),
