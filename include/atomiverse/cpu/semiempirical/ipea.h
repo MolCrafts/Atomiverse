@@ -16,6 +16,9 @@ namespace semiempirical {
 /// @brief IPEA-xTB total energy, analytic nuclear forces, FD Hessian, and
 ///        vertical IP/EA for H/C/N/O.
 ///
+/// Each launch replaces kAtom_charge with ground-state Mulliken charges
+/// in elementary charges, including when vertical IP or EA is requested.
+///
 /// Special-purpose GFN1 reparametrization for ionization potentials and
 /// electron affinities (Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879
 /// (2017), DOI 10.1039/c7sc00601b): EHT + Klopman–Ohno SCC with

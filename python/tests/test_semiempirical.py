@@ -1006,11 +1006,17 @@ class TestIPEA:
     def test_single_point_publishes_requested_results(self, ch4_frame):
         method = av.IPEA()
         av.single_point(ch4_frame, method)
+        neutral = np.array(ch4_frame["atoms"]["charge"])
+        assert abs(neutral.sum()) < 1e-9
+        assert np.linalg.norm(neutral) > 0
         assert method.last_vip() == method.last_vea() == 0
         method.with_forces = method.compute_vip = method.compute_vea = True
         av.single_point(ch4_frame, method)
         assert ch4_frame.meta["energy"] == pytest.approx(method.last_energy())
         assert method.last_energy() < 0
+        np.testing.assert_allclose(
+            ch4_frame["atoms"]["charge"], neutral, rtol=0, atol=1e-9
+        )
         assert method.last_vip() > 0 > method.last_vea()
         assert 0 < method.last_scc_iterations() <= method.max_scc
         assert method.last_scc_residual() < method.scc_tol

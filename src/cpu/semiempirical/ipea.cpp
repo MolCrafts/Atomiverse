@@ -1048,7 +1048,10 @@ void IPEA::launch(const LaunchContext& ctx) {
     f.meta.get(kEnergy) += energy_;
     f.meta.get(kEnergyElectronic) += energy_;
 
-    // Consume the neutral density before reusing the SCC buffers for ions.
+    // q_at holds excess electron populations until the next ion solve.
+    auto charges = f.span(kAtom_charge);
+    for (int a = 0; a < n_at; ++a)
+        charges[a] = -w.q_at[a];
     if (do_f)
         nuclear_gradient(sys, w.out, type, d3.dedcn, w.gradient);
     // Geometry-only repulsion and D3 cancel in both vertical differences.

@@ -108,7 +108,11 @@ TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves) {
     fresh.launch({ctx, reference, 0, 0});
     EXPECT_NE(initial, method.last_energy());
     EXPECT_DOUBLE_EQ(fresh.last_energy(), method.last_energy());
+    double total_charge = 0;
     for (int i = 0; i < displaced.nlocal(); ++i) {
+        total_charge += displaced.span(kAtom_charge)[i];
+        EXPECT_DOUBLE_EQ(displaced.span(kAtom_charge)[i],
+                         reference.span(kAtom_charge)[i]);
         EXPECT_DOUBLE_EQ(displaced.span(kAtom_fx)[i],
                          reference.span(kAtom_fx)[i]);
         EXPECT_DOUBLE_EQ(displaced.span(kAtom_fy)[i],
@@ -116,4 +120,5 @@ TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves) {
         EXPECT_DOUBLE_EQ(displaced.span(kAtom_fz)[i],
                          reference.span(kAtom_fz)[i]);
     }
+    EXPECT_NEAR(total_charge, 0., 1e-9);
 }

@@ -352,6 +352,8 @@ void bind_semiempirical(nb::module_& m) {
     nb::class_<IPEA, cpu::Component>(
         m, "IPEA",
         "Closed-shell H/C/N/O IPEA-xTB. Use single_point(frame, method). "
+        "Frame atomic charges (e) describe the ground state even when "
+        "computing vertical IP or EA. "
         "For isolated NVE dynamics, set with_forces=True before "
         "MD.set_evaluator "
         "and use metal units (ps, angstrom, eV). SCC failure raises "
