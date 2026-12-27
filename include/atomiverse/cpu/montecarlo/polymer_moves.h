@@ -148,9 +148,15 @@ class AtomIdentityExchangeMove : public Mover {
     std::vector<std::array<TagInt, 2>> pairs_;
 };
 
-/// Grow a terminal segment, one bead at a time, with configurational bias.
+/// @brief Grow a bonded path from its first tag, leaving side branches fixed.
+/// Only consecutive path tags may share a bond. Each bond must be unique.
 class CBMCMove : public Mover {
   public:
+    /// @brief Configure one randomly selected path per attempt.
+    /// @param paths Alternative ordered paths of distinct bonded atom tags.
+    /// @param trials Candidate count per moving bead.
+    /// @param bond_sigma Cartesian Gaussian width in run length units.
+    /// @param bias_beta Selection bias in inverse run energy units.
     CBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
              double bond_sigma, double bias_beta);
     std::string name() const override;
@@ -170,10 +176,15 @@ class CBMCMove : public Mover {
     bool fixed_endpoint_;
 };
 
-/// Regrow the interior of a flexible path between two fixed endpoint beads.
+/// @brief Regrow a bonded path interior with fixed endpoints and side branches.
 /// Conditional Gaussian trials account for the fixed endpoint at every step.
 class ExtendedCBMCMove : public CBMCMove {
   public:
+    /// @brief Configure one randomly selected path per attempt.
+    /// @param paths Alternative ordered paths of distinct bonded atom tags.
+    /// @param trials Candidate count per moving bead.
+    /// @param bond_sigma Cartesian Gaussian width in run length units.
+    /// @param bias_beta Selection bias in inverse run energy units.
     ExtendedCBMCMove(std::vector<std::vector<TagInt>> paths, int trials,
                      double bond_sigma, double bias_beta);
 };
