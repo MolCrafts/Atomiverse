@@ -120,6 +120,7 @@
 #endif
 #endif
 #ifdef ATV_HAS_MINIMIZER
+#include "atomiverse/cuda/minimize/cell_relax.cuh"
 #include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/fire.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
@@ -678,7 +679,7 @@ struct CudaMinimizeHandle {
     static void require_compatible(bool conflict) {
         if (conflict)
             throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
-                                  "only. Use "
+                                  "only, as does AnisotropicCellRelax. Use "
                                   "SteepestDescent for electronic evaluators.");
     }
     bool ran = false;
@@ -690,7 +691,7 @@ struct CudaMinimizeHandle {
     cpu::task::TaskResult run(nb::object obj, BigInt steps) {
         require_local_cuda();
         auto frame = borrow_molpy_frame(obj);
-        // CUDA CG and FIRE accept only harmonic bonds, which never read 1-2,
+        // Harmonic-only plans use bonds, which never read 1-2,
         // 1-3 or 1-4 exclusion shells.
         using cpu::internal::SpecialList;
         auto work = cpu::internal::materialize(
@@ -1265,6 +1266,23 @@ void bind_cuda(nb::module_& m) {
             nb::arg("optimizer"), nb::keep_alive<1, 2>())
         .def(
             "set_optimizer",
+            [](CudaMinimizeHandle& self,
+               const cpu::task::AnisotropicCellRelaxParams& p) {
+                self.require_configurable();
+                self.require_compatible(self.has_electronic);
+                cuda::minimizer::AnisotropicCellRelax cell{p.P_target,
+                                                           p.alpha0};
+                cell.max_scale = p.max_scale;
+                cell.bulk_mod = p.bulk_mod;
+                cell.relax_x = p.relax_x;
+                cell.relax_y = p.relax_y;
+                cell.relax_z = p.relax_z;
+                self.driver.set_optimizer(std::move(cell));
+                self.harmonic_only = true;
+            },
+            nb::arg("optimizer"))
+        .def(
+            "set_optimizer",
             [](CudaMinimizeHandle& self, const cpu::task::FIREParams& p) {
                 self.require_configurable();
                 self.require_compatible(self.has_electronic);
@@ -1311,6 +1329,15 @@ void bind_cuda(nb::module_& m) {
                 self.require_configurable();
                 self.driver.add_criterion(cuda::ForceConverged{
                     p.ftol, p.rms_ftol, p.max_dtol, p.rms_dtol, p.etol});
+            },
+            nb::arg("criterion"))
+        .def(
+            "add_criterion",
+            [](CudaMinimizeHandle& self,
+               const cpu::task::StressConvergedParams& p) {
+                self.require_configurable();
+                self.driver.add_criterion(cuda::StressConverged{
+                    p.sigma_target, p.stol, p.check_x, p.check_y, p.check_z});
             },
             nb::arg("criterion"))
         .def("run", &CudaMinimizeHandle::run, nb::arg("frame"),

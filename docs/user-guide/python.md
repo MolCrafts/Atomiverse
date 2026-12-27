@@ -1737,6 +1737,43 @@ Both must pass on the same step. The force test uses atomic forces,
 displacements and energy change. The pressure test uses the virial and
 current volume.
 
+For an orthorhombic cell with periodic harmonic bonds, select
+`Minimize(device="cuda")` or `Minimize(device="cpu")`. This example
+expands x while keeping z fixed. Each active edge and its coordinates
+scale together, preserving fractional coordinates. The criterion requires
+every checked pressure to differ from its target by strictly less than
+`stol`. Select at least one axis in each mask. The CUDA optimizer accepts
+harmonic bonds only and rejects electronic evaluators in either order.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.potentials.bond import Harmonic
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(16)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1., 15.]))
+atoms.insert("y", np.ones(2))
+atoms.insert("z", np.ones(2))
+atoms.insert("mass", np.full(2, 12.))
+atoms.insert("atomic_number", np.full(2, 6, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 0)]:
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+opt = av.Minimize(device="cuda", units="metal")
+opt.set_optimizer(av.AnisotropicCellRelax(alpha0=512, max_scale=0.125, relax_z=False))
+opt.add_criterion(av.StressConverged(stol=1e-12, check_z=False))
+opt.set_evaluator(Harmonic([2.0], [2.25]))
+result = opt.run(frame, 8)
+print(result.iterations, frame.box.lengths)  # One step to 18, 16, 16 Å
+```
+
 For a shear step, choose an evaluator that supports triclinic cells.
 `TriclinicCellRelax` drives all six stress components toward zero.
 It halves the off-diagonal strain entries before applying the component
