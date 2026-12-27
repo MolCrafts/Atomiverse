@@ -148,6 +148,15 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first,
     const Mask filled = (Mask{1} << core) - 1;
     const auto embed = [&](Mask string) { return filled | (string << core); };
     const int occupied = std::popcount(ci.alphas.front());
+    struct Ket {
+        Mask alpha, beta;
+        double coefficient;
+    };
+    std::vector<Ket> reference;
+    reference.reserve(ci.c.size());
+    for (std::size_t j = 0; j < ci.c.size(); ++j)
+        reference.push_back({embed(ci.alphas[j / ci.betas.size()]),
+                             embed(ci.betas[j % ci.betas.size()]), ci.c(j)});
     // Each pair of hole and particle counts selects one of the seven
     // remaining classes. Enumerate spatial multisets once, then sum over
     // their distinct external spin occupations BEFORE taking the quotient.
@@ -193,6 +202,21 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first,
                 // frozen-core potential and constant in H_act - E_CAS.
                 const auto dyall = ci_matrix(a, b, h, g, nuclear - ci.energy);
                 const auto dim = a.size() * b.size();
+                // Excitation rank counts occupied bra bits absent in the ket.
+                // Core holes remove only shared bits. Each external particle
+                // adds one, independent of its spin or spatial index.
+                std::vector<std::vector<std::size_t>> connected(dim);
+                for (std::size_t d = 0; d < dim; ++d) {
+                    const Mask alpha = a[d / b.size()], beta = b[d % b.size()];
+                    for (std::size_t j = 0; j < reference.size(); ++j) {
+                        const int rank =
+                            particles
+                            + std::popcount(alpha & ~reference[j].alpha)
+                            + std::popcount(beta & ~reference[j].beta);
+                        if (rank <= 2)
+                            connected[d].push_back(j);
+                    }
+                }
                 constexpr std::size_t batch = 32;
                 for (unsigned spins = 0; spins < (1u << count); ++spins) {
                     if (std::popcount(spins & ((1u << holes) - 1))
@@ -227,16 +251,13 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first,
                                 const Mask bra_a = a[d / b.size()] ^ flip[1],
                                            bra_b = b[d % b.size()] ^ flip[0];
                                 double value = 0;
-                                for (std::size_t j = 0; j < ci.c.size(); ++j)
+                                for (const auto j : connected[d]) {
+                                    const auto& ket = reference[j];
                                     value +=
-                                        ci.c(j)
-                                        * ci_element(
-                                            bra_a, bra_b,
-                                            embed(
-                                                ci.alphas[j / ci.betas.size()]),
-                                            embed(
-                                                ci.betas[j % ci.betas.size()]),
-                                            h, g, 0);
+                                        ket.coefficient
+                                        * ci_element(bra_a, bra_b, ket.alpha,
+                                                     ket.beta, h, g, 0);
+                                }
                                 vectors(t, d) = value;
                             }
                         }

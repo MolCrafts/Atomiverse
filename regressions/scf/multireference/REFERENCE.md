@@ -661,8 +661,13 @@ and Srsi. Sijrs preserves the active state, so its ordered pair sum uses
 \((ir|js)[2(ir|js)-(is|jr)]\) over the negative external gap.
 
 For D reference determinants and d determinants in a target sector,
-the couplings and Dyall products take O(Dd + d²) matrix elements per
-spin assignment. Batches share the d² Hamiltonian. The last CASCI step leaves \((i b|c d)\) with
+screen the Dd pairs once per sector. The excitation rank is the number of
+active spin orbitals occupied only in the bra plus the external particle
+count. Core holes remove occupations shared with every ket. The two-body
+Hamiltonian connects only ranks up to two, so the same list of L surviving
+pairs applies to all spatial patterns and spin assignments in this sector.
+Each assignment costs O(L + d²) per pattern. Batches share the O(L + d)
+list storage and the d² Hamiltonian. The last CASCI step leaves \((i b|c d)\) with
 \(i\) in the core or active space and \(b,c,d\) in the AO basis. With
 \(W=C D\) for the spin-summed MO density, accumulate
 \(J_{cd}=\sum_{ib}W_{bi}(i b|c d)\) and
