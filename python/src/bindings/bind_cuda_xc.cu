@@ -1,12 +1,12 @@
+#include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #include "result_array.h"
 #include "xc_names.h"
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <nanobind/stl/string.h>
-#include <thrust/device_vector.h>
-#include <thrust/universal_vector.h>
 
 using namespace nb::literals;
 
@@ -28,11 +28,16 @@ void bind_cuda_xc(nb::module_& m) {
                 throw std::invalid_argument("grid requires 1..INT_MAX points");
             // The default stream consumes the input before reusing the
             // same pinned staging area for the nine output channels.
-            thrust::universal_host_pinned_vector<double> staging(9 * n);
-            double* host = thrust::raw_pointer_cast(staging.data());
+            double* host = nullptr;
+            ATV_CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&host),
+                                          9 * n * sizeof(double)));
+            std::unique_ptr<double, decltype(&cudaFreeHost)> staging(
+                host, cudaFreeHost);
             std::copy_n(input.data(), 8 * n, host);
-            thrust::device_vector<double> device(11 * n);
-            double* r = device.data().get();
+            double* r = nullptr;
+            ATV_CUDA_CHECK(
+                ATV::cuda::device_malloc(&r, 11 * n * sizeof(double)));
+            std::unique_ptr<double, decltype(&cudaFree)> device(r, cudaFree);
             ATV_CUDA_CHECK(cudaMemcpyAsync(r, host, 8 * n * sizeof(double),
                                            cudaMemcpyHostToDevice, nullptr));
             xc_pbe_spin_grid(type, r, r + n, r + 2 * n, r + 3 * n, r + 4 * n,
