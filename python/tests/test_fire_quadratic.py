@@ -60,6 +60,7 @@ def test_run_fire_quadratic(device, cap, budget, steps, offsets):
     np.testing.assert_allclose(14 - x[::2], offsets, rtol=1e-9, atol=0)
 
     right = -4 * np.array([1, 4][: len(offsets)]) * offsets
+    np.testing.assert_allclose(frame.meta["energy"], -right @ offsets, rtol=1e-9, atol=0)
     np.testing.assert_allclose(
         frame["atoms"]["fx"],
         np.column_stack((-right, right)).ravel(),

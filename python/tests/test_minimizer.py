@@ -295,12 +295,12 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
         electronic = getattr(av, method)(device="cuda")
         if optimizer_first:
             opt.set_optimizer(optimizer)
-            with pytest.raises(ValueError, match="CUDA CG requires harmonic"):
+            with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):
                 opt.set_evaluator(electronic)
             opt.set_evaluator(BondHarmonic([0.25], [8.0]))
         else:
             opt.set_evaluator(electronic)
-            with pytest.raises(ValueError, match="CUDA CG requires harmonic"):
+            with pytest.raises(ValueError, match="CUDA CG and FIRE require harmonic"):
                 opt.set_optimizer(optimizer)
             opt.set_optimizer(SteepestDescent())
         opt.build()

@@ -603,8 +603,8 @@ struct CudaMinimizeHandle {
     // Nested electronic forces cannot predicate work after device convergence.
     static void require_compatible(bool conflict) {
         if (conflict)
-            throw nb::value_error("CUDA CG requires harmonic bonds only. FIRE "
-                                  "also requires harmonic bonds. Use "
+            throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
+                                  "only. Use "
                                   "SteepestDescent for electronic evaluators.");
     }
     bool ran = false;
