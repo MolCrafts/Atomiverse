@@ -509,3 +509,27 @@ The pin printed these records.
 {"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [-0.8, 0.19999999999999998, 0.0, 0.4, -0.5, 0.7], "prefix": [-0.8, 0.19999999999999998, 0.0]}
 {"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [-0.4, 0.2, -1.0, 0.1, -0.9, 0.6, 0.3, -0.7], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [0.6, -0.30000000000000004, 0.0, -0.7, 0.5, -0.9], "prefix": [0.6, -0.30000000000000004, 0.0]}
 ```
+
+## Species density in a changing slab
+
+The planar number density used for interfacial profiles (Merlet et al.,
+J. Phys. Chem. C **115**, 16613, 2011) has a closed form for prescribed
+layer populations. Each row below is a population divided by the current
+slab volume in Å³. Average the normalized rows with equal weight, including
+zeros. The pin evaluates rational numbers directly without binning positions.
+
+Run `python3 -B regressions/md/electrode-observables/pin_species_density.py`.
+Replay with `python -m pytest python/tests/test_species_density_profile.py`.
+In metal units use stationary unit masses with types (7, 7, 7, 2, 7, 3),
+x = (1, 2, 3, 4, 5, 6), y = 1 and z = (2, 3, 6, 5, 10, 8) Å.
+On step two change the second z to 4 Å and double the x length. Bins
+include the lower edge and exclude the upper edge. Type 3 is unselected.
+Require exact counts and sample numbers, and relative error at most
+1e-12 or absolute error at most 1e-14 Å⁻³ per density and mean entry.
+Reusing the first volume on step two incorrectly gives 0.005 instead of
+0.0025 Å⁻³ in the first bin of type 7.
+
+```jsonl
+{"python": "3.12.16", "sample": 1, "types": [7, 2], "edges": [2, 4, 6, 8, 10], "box": [10, 10, 12], "layers": [[2, 0, 1, 0], [0, 1, 0, 0]], "counts": [3, 1], "density": [[0.01, 0.0, 0.005, 0.0], [0.0, 0.005, 0.0, 0.0]], "mean": [[0.01, 0.0, 0.005, 0.0], [0.0, 0.005, 0.0, 0.0]]}
+{"python": "3.12.16", "sample": 2, "types": [7, 2], "edges": [2, 4, 6, 8, 10], "box": [20, 10, 12], "layers": [[1, 1, 1, 0], [0, 1, 0, 0]], "counts": [3, 1], "density": [[0.0025, 0.0025, 0.0025, 0.0], [0.0, 0.0025, 0.0, 0.0]], "mean": [[0.00625, 0.00125, 0.00375, 0.0], [0.0, 0.00375, 0.0, 0.0]]}
+```

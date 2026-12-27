@@ -791,3 +791,56 @@ charges (e). With the same Frame and an `si` driver, the getters return
 coulombs and the metadata stays in e.
 
 Use a local driver because this observer cannot be serialized into an MPI task.
+
+## Number density by atom type {#species-density-profile}
+
+Use `SpeciesDensityProfile` to see how ions layer near a flat electrode.
+Pass distinct force-field IDs from `atoms.type_id` in the order you want
+the rows. No charges or electrode solver are required. Register the observer
+on a local driver. It cannot be serialized into an MPI task.
+
+This stationary slab puts two type-7 atoms in the first bin and one
+type-2 atom in the second. The type-7 atom at the upper edge is excluded.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixGravity, SpeciesDensityProfile
+from atomiverse.md.integrator import VelocityVerlet
+
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
+atoms.insert("type_id", np.array([7, 7, 2, 7], dtype=np.uint32))
+atoms.insert("mass", np.ones(4))
+atoms.insert("x", np.arange(1.0, 5.0))
+atoms.insert("y", np.ones(4))
+atoms.insert("z", np.array([2.0, 3.0, 5.0, 10.0]))
+for axis in "xyz":
+    atoms.insert("v" + axis, np.zeros(4))
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.ortho([10.0, 10.0, 12.0])
+frame["atoms"] = atoms
+
+profile = SpeciesDensityProfile([7, 2], n_bins=4, z_min=2, z_max=10)
+sim = MD(device="cpu", units="metal")
+sim.set_integrator(VelocityVerlet(0.001))
+sim.set_evaluator(FixGravity(0, 0, 0, 1))
+sim.set_observer(profile)
+sim.run(frame, 1)
+assert profile.binned_counts == [2, 1]
+assert profile.z_center(0) == 3.0
+assert profile.density[0][0] == 0.01
+assert profile.mean_density == profile.density
+profile.reset()
+```
+
+The window is `[z_min, z_max)`. Each step divides each bin count by the
+current slab volume \(L_x L_y\,\Delta z\), with \(\Delta z\) given by
+`profile.dz`. In metal units lengths are in Å and densities in Å⁻³.
+`binned_counts` gives one total per type inside the window.
+`density` and `mean_density` are independent lists of rows in
+`species_types` order, with bins in increasing z. Empty bins contribute
+zero. The mean includes each step since construction or `reset()`, even
+across calls to `run`. Reset clears the mean and `n_samples` while keeping
+the last density and counts.

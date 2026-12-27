@@ -489,6 +489,10 @@ class MD:
         ``PotentialProfile(n_bins, z_min, z_max)`` reads ``atoms.charge`` at
         each step and publishes ``frame.meta["potential_drop"]``. Read
         ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
+        ``SpeciesDensityProfile(species_types, n_bins, z_min, z_max)`` bins
+        ``atoms.type_id`` in the half-open window at step end. Read
+        ``binned_counts``, ``density`` and ``mean_density`` in type order.
+        Register each density profile instance only once per driver.
         These components require a local CPU driver.
 
         Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
@@ -522,6 +526,7 @@ class MD:
                 _cpp.FixWallLJ93,
                 _cpp.ClassicalPolarization,
                 _cpp.PotentialProfile,
+                _cpp.SpeciesDensityProfile,
                 _cpp.FixSettle,
                 _cpp.VirtualSites,
             ),
@@ -547,7 +552,8 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                "VirtualSites, ClassicalPolarization, PotentialProfile, a fixed LJ wall, "
+                "VirtualSites, ClassicalPolarization, PotentialProfile, "
+                "SpeciesDensityProfile, a fixed LJ wall, "
                 "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
                 "ElastanceObserver, ElectrodeChargeObserver, "
