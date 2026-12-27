@@ -808,16 +808,15 @@ void bind_potentials(nb::module_& m) {
 
     auto damped = [&]<class Pair>(const char* name, const char* doc) {
         nb::class_<ATV::python::DampedParams<Pair>>(m, name, doc)
-            .def(
-                nb::init<double, double, double, double, double,
-                         std::optional<double>>(),
-                nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.,
-                nb::arg("s13") = 1., nb::arg("s14") = 1.,
-                nb::arg("coulomb") = nb::none(),
-                "Finite alpha >= 0 [inverse length], cutoff > 0 [length], "
-                "shell weights in [0,1]. Use a finite positive Coulomb "
-                "constant "
-                "or None for run units. Requires charges and a neighbor list.");
+            .def(nb::init<double, double, double, double, double,
+                          std::optional<double>>(),
+                 nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.,
+                 nb::arg("s13") = 1., nb::arg("s14") = 1.,
+                 nb::arg("coulomb") = nb::none(),
+                 "Finite alpha >= 0 [inverse length], cutoff > 0 [length], "
+                 "shell weights in [0,1]. Use a finite positive Coulomb "
+                 "constant or None for run units. Evaluate and MD require "
+                 "charges and a neighbor list. Includes isolated self energy.");
     };
     damped.template operator()<cpu::PairCoulDSF>(
         "PairCoulDSF", "Damped shifted force Coulomb (LAMMPS coul/dsf), "
