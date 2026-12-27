@@ -7,6 +7,10 @@ Rendered from the header comments by the C++ handler of
 
 --8<-- "electronic-symbols.txt"
 
+The [GPW Python example](../tutorial/methods/gpw-uks.md#python-spin-populations)
+sets `GpwDft(..., n_alpha=2, n_beta=1)` and reads the signed per-atom
+`mulliken_spin` in electrons from `last_result` after `forces(frame)`.
+
 For the correlation energy and full singlet spectrum, see the
 [Direct RPA Python example](../tutorial/methods/scf-green-function.md#direct-rpa-in-python).
 
@@ -68,7 +72,9 @@ UHF starts from Hcore by default. Select `method.init_guess = "minao"`
 in Python or `method.init_guess = ATV::cpu::scf::InitGuess::MINAO` in C++
 before calling `run(frame)`. The [initial guess example](../tutorial/ch18-scf-techniques.md#initial-guesses)
 shows how to inspect both spin densities with `method.initial_density(frame)`,
-read the first energy and interpret the projected charge.
+read the first energy and interpret the projected charge. For spherical
+def2-SVP, see [selecting an open-shell state](../tutorial/ch18-scf-techniques.md#selecting-an-open-shell-state)
+for the effect of damping and DIIS on a chain of OH radicals.
 
 ::: ATV::cpu::scf::MomStyle
 
@@ -99,6 +105,19 @@ unconverged solve raises `RuntimeError`. See the
 ::: ATV::cpu::lowdin_charge
 
 ::: ATV::cpu::lowdin_spin
+
+## Vertical UKS excitations
+
+`UKS.delta_scf(frame, from_mo, to_mo)` promotes one alpha electron
+between zero-based ground-state MO indices using frozen IMOM.
+`DeltaScfResult` reports `e_ground` and `e_excited` in Hartree,
+`delta_e_ev` in eV, `ground_iterations`, excited `iterations` and
+dimensionless particle and hole projections. Successful calls publish
+the excited energy in eV on the Frame. Read the final masks from
+`occupations_alpha` and `occupations_beta` as independent snapshots.
+See the [water example](../tutorial/methods/scf-uks.md#vertical-excitation-with-frozen-imom).
+
+::: ATV::cpu::scf::UKS::delta_scf
 
 ## Spin-conserving UHF excitations
 
@@ -237,3 +256,4 @@ single dimensionless ⟨S²⟩. On both classes, `spin_contamination()` returns
 ⟨S²⟩ − S(S + 1) for S = |Nα − Nβ|/2. Both calls raise `RuntimeError`
 when the result is unavailable.
 See the [OH doublet example](../user-guide/python.md#checking-spin-in-an-unrestricted-calculation).
+[GFN1 temperature, occupations and energy units](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature)

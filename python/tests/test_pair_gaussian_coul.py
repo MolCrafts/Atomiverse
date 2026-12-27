@@ -10,6 +10,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as av
+from atomiverse._binding import _cpp
 
 
 def _frame(types=(0,), missing=None):
@@ -27,9 +28,11 @@ def _frame(types=(0,), missing=None):
     return frame
 
 
-@pytest.fixture
-def driver():
-    return av.Evaluate(units="metal").set_neighbor(av.NeighborList(3.0, 0.3))
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
+def driver(request):
+    return av.Evaluate(device=request.param, units="metal").set_neighbor(
+        av.NeighborList(3.0, 0.3)
+    )
 
 
 @pytest.mark.parametrize("cutoff, widths", [(0, []), (3, [np.nan]), (3, [np.inf])])
@@ -69,5 +72,24 @@ def test_run_empty_table_accepts_all_types_as_points(driver):
 @pytest.mark.parametrize("types", [(0, 1), (1,)])
 def test_run_rejects_uncovered_type_even_without_self(driver, types):
     driver.set_evaluator(av.PairGaussianCoul(3, [0.8], include_self=False))
-    with pytest.raises(IndexError, match="atom type 1 has no Gaussian width"):
+    message = (
+        "provide a width for atom type 1"
+        if driver.device == "cuda"
+        else "atom type 1 has no Gaussian width"
+    )
+    with pytest.raises(IndexError, match=message):
         driver.run(_frame(types))
+
+
+def test_run_nonpositive_widths_have_no_self_energy(driver):
+    frame = _frame((0, 1))
+    driver.set_evaluator(av.PairGaussianCoul(3, [-1, 0])).run(frame)
+    assert frame.meta["energy_pair"] == pytest.approx(14.39964547848788)
+
+
+if hasattr(_cpp, "_CudaEvaluate") and _cpp._cuda_precision != "double":
+
+    @pytest.mark.parametrize("width", [1e-60, 1e60])
+    def test_set_evaluator_rejects_unrepresentable_width(width):
+        with pytest.raises(ValueError, match="representable"):
+            av.Evaluate(device="cuda").set_evaluator(av.PairGaussianCoul(3, [width]))

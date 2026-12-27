@@ -105,14 +105,11 @@ void diagonalize_complex_C(const std::vector<std::complex<AccReal>>& C, int n,
 DfptPhononResult DfptPhonon::compute(const PW& method,
                                      const cpu::Frame& frame) const {
     internal::require_secondary_scf(method);
-    // The response occupied-space projectors and occupation thresholds
-    // currently assume probability weights. Ground-state MP supports signed
-    // quasi-occupations; carrying those through Sternheimer response needs
-    // a separate implementation and validation before admitting this model.
-    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
+    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton
+        && (method.spin_polarized || method.mp_order != 1 || !is_gamma(q_frac)))
         throw std::invalid_argument(
             "DfptPhonon::compute: signed Methfessel-Paxton response is not "
-            "implemented; use Fermi-Dirac, Gaussian or fixed occupations");
+            "implemented outside restricted Gamma with mp_order=1");
     // The response kernel and dynamical matrix carry no core-charge terms.
     for (const auto& potential : method.potentials)
         if (potential && !potential->projectors().core_density.empty())

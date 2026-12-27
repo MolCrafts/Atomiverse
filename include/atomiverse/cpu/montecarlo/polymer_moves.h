@@ -83,10 +83,13 @@ class ReptationMove : public Mover {
     double bond_sigma_;
 };
 
-/// Transfer a terminal bead between two linear homopolymers with identical
-/// bead and bond parameters. The ensemble allows chain lengths to fluctuate.
+/// @brief Transfer a terminal bead between equivalent linear homopolymers.
+/// Each chain retains at least two beads. Optional uniform bending angles
+/// must cover every interior bead. Dihedrals and impropers are unsupported.
 class GeneralizedReptationMove : public Mover {
   public:
+    /// @brief Construct an isotropic Cartesian transfer proposal.
+    /// @param bond_sigma Positive standard deviation per axis [run length].
     explicit GeneralizedReptationMove(double bond_sigma);
     std::string name() const override { return "generalized_reptation"; }
     std::vector<DefaultBinding> default_bindings() const override;
@@ -97,6 +100,7 @@ class GeneralizedReptationMove : public Mover {
     void launch(const LaunchContext& ctx) override;
 
   private:
+    std::vector<int> endpoints_;
     double bond_sigma_;
 };
 

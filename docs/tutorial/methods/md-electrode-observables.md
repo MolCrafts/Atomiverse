@@ -425,7 +425,14 @@ For local Python `Evaluate` or `MD` runs, use `units="metal"` and supply both `t
 (UInt) and `charge` (in e). Each distinct electrode type takes one potential
 in volts. The evaluator ignores other types and leaves forces unchanged.
 Register it after any charge update. The MPI launcher cannot transport this
-evaluator.
+evaluator. Use the same `device` for the work and the driver. Choose `"cpu"`
+(the default) or `"cuda"` for a single GPU in a CUDA build.
+
+A common shift of \(c\) volts changes the work by \(-c\sum_g Q_g\) eV.
+Only the selected electrode charges enter this sum. The neutral plate pair
+below is invariant. If the electrodes carry +0.25 and −0.5 e, adding 2 V to
+both potentials raises the work by 0.5 eV even if spectator ions neutralize
+the cell.
 
 This example evaluates two plates without advancing the atoms. Each plate
 holds 0.4 e in magnitude, so the two contributions of −0.2 eV give −0.4 eV.
@@ -448,8 +455,9 @@ frame.meta["units_style"] = "metal"
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-work = ChargingWork(electrode_types=[1, 2], potential_V=[0.5, -0.5])
-md = MD(device="cpu", units="metal")
+device = "cpu"
+work = ChargingWork(electrode_types=[1, 2], potential_V=[0.5, -0.5], device=device)
+md = MD(device=device, units="metal")
 md.set_integrator(VelocityVerlet(0.001))
 md.set_evaluator(work)
 md.run(frame, 0)
@@ -461,8 +469,8 @@ For one evaluation without an integrator, use the same frame and potentials.
 ```python
 from atomiverse import Evaluate
 
-work = ChargingWork([1, 2], [0.5, -0.5])
-evaluation = Evaluate(device="cpu", units="metal")
+work = ChargingWork([1, 2], [0.5, -0.5], device=device)
+evaluation = Evaluate(device=device, units="metal")
 evaluation.set_evaluator(work)
 evaluation.run(frame)
 print(frame.meta["energy"], frame.meta["energy_charging_work"], work.last_work)

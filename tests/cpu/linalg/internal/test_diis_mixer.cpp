@@ -5,21 +5,38 @@
 using ATV::cpu::linalg::RealMatrix;
 using ATV::cpu::linalg::internal::DIISMixer;
 
-TEST(DIISMixer, CoupledSpinsUseOneCoefficientVector) {
+TEST(DIISMixer, StepUsesOneCoefficientVectorForCoupledSpins) {
     const cdiis_test::Threads threads;
-    DIISMixer mixer(2, 0, 0);
+    DIISMixer gpw(2);
+    DIISMixer gaussian(2, 0, 0);
     const RealMatrix first_a = {{1, 0}, {0, 1}};
     const RealMatrix first_b = {{10, 0}, {0, 10}};
     const RealMatrix second_a = {{3, 0}, {0, 3}};
     const RealMatrix second_b = {{30, 0}, {0, 30}};
     const RealMatrix e1 = {{1, 0}, {0, 0}};
     const RealMatrix e2 = {{0, 0}, {0, 2}};
-    mixer.step(first_a, e1, first_b, e2);
-    const auto [a, b] = mixer.step(second_a, e2, second_b, e1);
-    // The combined Gram matrix is diag(5,5): both weights are 1/2.
-    // Separate alpha/beta minimizations would instead use 4/5 and 1/5.
-    EXPECT_NEAR(a(0, 0), 2, 1e-14);
-    EXPECT_NEAR(b(0, 0), 20, 1e-14);
+    for (auto* mixer : {&gpw, &gaussian}) {
+        SCOPED_TRACE(mixer == &gpw ? "GPW" : "Gaussian");
+        mixer->step(first_a, e1, first_b, e2);
+        const auto [a, b] = mixer->step(second_a, e2, second_b, e1);
+        // The combined Gram matrix is diag(5,5): both weights are 1/2.
+        // Separate alpha/beta minimizations would instead use 4/5 and 1/5.
+        EXPECT_NEAR(a(0, 0), 2, 1e-14);
+        EXPECT_NEAR(b(0, 0), 20, 1e-14);
+    }
+}
+
+TEST(DIISMixer, StepRegularizesDependentResidualsByTheirOwnNorm) {
+    DIISMixer mixer(2, 0.25);
+    RealMatrix a = {{0.125}}, b = {{0.25}};
+    for (bool reset : {false, true}) {
+        SCOPED_TRACE(reset);
+        if (reset)
+            mixer.reset();
+        mixer.step(a, a);
+        // With the shift, the dependent residuals give weights (4/3,-1/3).
+        EXPECT_NEAR(mixer.step(b, b)(0, 0), 1. / 12., 1e-14);
+    }
 }
 
 TEST(DIISMixer, RejectsNonpositiveHistoryDepth) {

@@ -37,10 +37,8 @@
 
 #ifdef ATV_HAS_VIB
 
-#include "hessian_handle.h"
-#ifdef ATV_HAS_KSPACE
 #include "atomiverse/cpu/longrange/ewald.h"
-#endif
+#include "hessian_handle.h"
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
@@ -146,38 +144,6 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian> {
             cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
     }
 #endif
-
-    /// @brief Project and diagonalize supplied curvature without building the force plan.
-    /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
-    /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
-    /// @return Modes and signed frequencies with zero thermochemistry fields.
-    cpu::vib::HessianResult run_from_cartesian(
-        nb::object frame_obj,
-        nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu>
-            input) {
-        auto fref = borrow_molpy_frame(frame_obj);
-        auto frame = cpu::from_molpy_for_run(*fref, driver.units().name());
-        const std::size_t dim = 3 * frame.nlocal();
-        if (input.shape(0) != dim || input.shape(1) != dim)
-            throw std::invalid_argument("Expected a [3N,3N] Cartesian Hessian");
-        auto h = xt::xtensor<double, 2>::from_shape({dim, dim});
-        for (std::size_t i = 0; i < dim; ++i) {
-            for (std::size_t j = 0; j < dim; ++j) {
-                const double value = input(i, j);
-                if (!std::isfinite(value) || (j < i && value != h(j, i)))
-                    throw std::invalid_argument(
-                        "Cartesian Hessian must be finite and symmetric");
-                h(i, j) = value;
-            }
-        }
-        cpu::vib::HessianResult result;
-        {
-            nb::gil_scoped_release release;
-            result = driver.run_from_cartesian(frame, std::move(h));
-        }
-        ran_ = true;
-        return result;
-    }
 };
 
 } // namespace
@@ -389,6 +355,7 @@ void bind_vib(nb::module_& m) {
         "This is molecular vibrational analysis — free-molecule translations "
         "and rotations are projected out. Use Phonon for "
         "periodic crystals.");
+    python::bind_cartesian_modes(hessian);
     hessian.def("set_units", [](VibHandle& self, const std::string& style) {
         self.require_configurable_("set_units");
         self.driver.set_units(style);
@@ -434,9 +401,7 @@ void bind_vib(nb::module_& m) {
 #ifdef ATV_HAS_POTENTIALS
     python::bind_hessian_forces<cpu::BondHarmonic, cpu::AngleHarmonic,
                                 cpu::CoulLong>(hessian);
-#ifdef ATV_HAS_KSPACE
     python::bind_hessian_ewald<cpu::KSpaceEwald>(hessian);
-#endif
     hessian.def("set_evaluator", &VibHandle::set_evaluator_lj, nb::arg("comp"),
                 "Append an energy/force source (plural slot: each call adds "
                 "another term and the forces are summed).\n\n"
@@ -500,12 +465,6 @@ void bind_vib(nb::module_& m) {
             "Raises RuntimeError when no force source was registered, and "
             "ValueError naming the atomic number when an atom's Z is outside "
             "the mass table's 1..18 range.")
-        .def("run_from_cartesian", &VibHandle::run_from_cartesian,
-             nb::arg("frame"), nb::arg("hessian_ev_ang2").noconvert(),
-             "Return a HessianResult from a finite symmetric float64 [3N,3N] "
-             "Cartesian matrix in eV/Å² (xyz per atom). Masses come from "
-             "atomic_number. No evaluator or force plan is needed. "
-             "Thermochemistry is skipped and its fields are zero placeholders.")
         .def(
             "last_result",
             [](const VibHandle& self) { return self.last_result(); },

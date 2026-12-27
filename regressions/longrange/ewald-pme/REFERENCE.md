@@ -1,7 +1,80 @@
 # longrange/ewald-pme
 
-One case; every section below is run by `atv_regressions --case longrange/ewald-pme` and keeps its own oracle record.
+## Periodic Python replay
 
+Oracle: external, single-rank LAMMPS 22 Jul 2025 (20250722), LJ units.
+Run from the repository root. Regenerating the pins requires the LAMMPS
+Python module with KSPACE and LEPTON. The standalone replay needs molpy
+and the FP64 Atomiverse Python extension with KSPACE, MD, EVALUATE,
+NEIGHBOR and POTENTIALS enabled.
+
+```sh
+python tools/lammps_oracle/pin_pme.py > regressions/longrange/ewald-pme/lammps-20250722.jsonl
+python regressions/longrange/ewald-pme/replay.py
+```
+
+With an FP64 CUDA build and a GPU, run both backends together.
+
+```sh
+python regressions/longrange/ewald-pme/replay.py --cuda
+```
+
+In this mode the `comparison` field labels errors against LAMMPS as
+`cpu` and `cuda`. Both must fail the coarse control and pass the finer
+meshes. The `cuda_vs_cpu` rows check every component at 1e-9 relative
+on all meshes, including the coarse control. The same zero rules apply.
+
+The pin script builds the cells and runs
+`tools/lammps_oracle/inputs/pme/in.pme`. In [the output](lammps-20250722.jsonl)
+lines 1–3 are orthorhombic, 4–6 restricted triclinic (xy, xz, yz tilts)
+and 7–9 the reciprocal-only dimer from the Evaluate mirrors. Each group
+uses explicit Ewald limits 8, 12 and 16 per axis. The final two agree
+within 1e-12 relative component by component. The script records the
+earlier change too. For example, the converged orthorhombic potential
+energy is −1.042140157769233. The energy array contains evdwl, ecoul,
+elong and pe. Forces are flat xyz triples by ascending atom ID.
+Multiplying the virial-only pressure by volume gives extensive xx, yy,
+zz, xy, xz, yz in these units.
+
+All charges sum to zero. The first two ions in each six-ion cell
+interact across the x boundary. The real term is
+`qi qj erfc(αr)/r` for r < 3 with α = 0.35 and unit special weights.
+Lepton supplies this term and its derivative in evdwl and forces.
+The auxiliary coul/long cutoff of 0.5 lies below every separation,
+avoiding the erfc approximation in LAMMPS KSPACE/pair_coul_long.cpp.
+The dimer has no real-space pair inside the cutoff.
+
+For the bulk comparison, CPU CoulLong evaluates the tail at x = αr ≥ 1.25
+using t = 2.5/x − 1. This maps the entire tail to [−1, 1]. Interpolate
+x exp(x²) erfc(x) at the 32 roots of the Chebyshev polynomial T₃₂ in t
+with the limiting value 1/√π at t = −1. Multiplying the result by
+exp(−x²)/x recovers erfc(x) using the same Gaussian as the force.
+Four Horner chains in t⁴ evaluate the degree-31 polynomial in constant
+work per pair. The unit test compares against long-double erfc through
+x = 25, including batches that straddle the switch.
+
+LAMMPS KSPACE/ewald.cpp (`setup`, `coeffs`, `eik_dot_r`, `compute` and
+the triclinic variants) sums independent modes. In full-spectrum
+notation, for nonzero k = 2π H⁻ᵀm the energy contribution is
+`Uk = (2π/V) exp(−k²/(4α²)) |Σ qj exp(i k·rj)|²/k²`.
+The mode virial is `Uk [I − 2(1/k² + 1/(4α²)) k⊗k]`. Subtract
+`α Σ qj²/√π` for self energy. The background vanishes here.
+SPME instead spreads charges with cardinal B-splines, applies the
+deconvolved Gaussian in Fourier space and differentiates the interpolation
+weights after one inverse FFT.
+
+For each fresh Frame the replay installs `NeighborList(3, 0.5)`,
+`CoulLong(0.35, 3, 1, 1, 1)` and `KSpacePME(0.35, spacing, order)`.
+It calls `Evaluate.run(frame)` and `MD.run(frame, 0)` independently.
+Velocity Verlet and a Berendsen barostat request the MD virial without
+advancing the cell. The replay checks tags and coordinates, then compares
+Frame energy, every force component and all six stress entries against
+the final pin. The target is 1e-8 relative, with 1e-12 absolute only
+at exact zero and no absolute allowance for the dimer. Spacing 0.75
+and order 6 must miss the target. The replay reports spacing 0.25 and
+order 10 before checking spacing 0.18 and order 12.
+
+The remaining sections record historical cases from the retired runner.
 
 ## CUDA EWALD rock-salt NaCl
 

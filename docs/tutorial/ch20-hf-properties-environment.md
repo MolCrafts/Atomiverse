@@ -403,8 +403,22 @@ model = av.QEq(cutoff=2.0, qtot=0.25)
 model.set_type(1, chi=50.0, eta=120.0).set_type(2, chi=70.0, eta=140.0)
 model.run(frame, units="metal")
 print(model.charges, model.net_charge, model.qeq_energy)
+print(model.pcg_iterations)
 print(np.asarray(frame["atoms"]["charge"]))
 ```
+
+To run this example on one CUDA device, change the constructor to
+`av.QEq(cutoff=2.0, qtot=0.25, device="cuda")`. The default is
+`device="cpu"`. Both accept a fixed geometry without an MD driver.
+For a separate charge-only Evaluate pass, replace `model.run(frame, units="metal")`
+with `av.Evaluate(device="cuda", units="metal").set_evaluator(model).run(frame)`
+for the CUDA model. Use `device="cpu"` for the CPU model. This replaces
+existing charges or adds the charge column. Read the objective from
+`model.qeq_energy` and run force evaluators in a separate pass.
+
+The CUDA population solve uses double precision in all three MD precision
+modes. Its sparse path requires a fully periodic orthorhombic box.
+For open or skew cells, allow space on the device for a dense matrix.
 
 The target defaults to zero. Supply `chi` in energy per charge and
 positive `eta` in energy per charge squared. The off-diagonal interaction
@@ -412,16 +426,21 @@ is the Coulomb constant divided by minimum-image distance through the
 inclusive cutoff and zero beyond it. When Frame and run units differ,
 QEq finds the minimum-image displacement in Frame units and converts it
 to run units before checking the cutoff. The complete hardness matrix must
-be positive definite. Avoid coincident sites. For periodic cells where spatial
+be positive definite. Avoid coincident sites. For eligible periodic cells where spatial
 bins can exclude distant pairs and each sum of off-diagonal couplings
 is at most 90% of the site's hardness, QEq uses a sparse iterative solve.
 Other geometries use dense Cholesky (quadratic storage, cubic time).
+Read `model.pcg_iterations` for the number of conjugate-gradient updates
+for the electronegativity and charge-constraint equations, in that order.
+A direct solve reports two zeros. The counts reset on each solve.
 
 Each call replaces only `atoms.charge` in the Frame's units and row
 order. The model reports charges and the full minimized energy in the
 run units, including electronegativity and hardness contributions.
 Omitting `units` selects `av.units_style()`. Repeat the call after editing
-the geometry. It evaluates neither forces nor an MD step.
+the geometry. A zero-row Frame clears the population and energy when
+the target is zero. A nonzero target requires at least one site.
+The call evaluates neither forces nor an MD step.
 
 ### Hirshfeld charges from a density grid
 
