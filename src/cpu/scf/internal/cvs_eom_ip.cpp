@@ -17,8 +17,7 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e,
       v(s.shape()[1]), c(core), loo({s.shape()[0], s.shape()[0]}),
       lvv({s.shape()[1], s.shape()[1]}), f(s.shape()),
       h({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[1]}),
-      w({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[0]}), a(t.shape()),
-      b(t.shape()),
+      w({s.shape()[0], s.shape()[0], s.shape()[0], s.shape()[0]}),
       q({static_cast<size_t>(c), s.shape()[1], s.shape()[0], s.shape()[0]}),
       g({static_cast<size_t>(space.dimension() - c), s.shape()[1]}),
       diagonal(space.dimension()) {
@@ -80,21 +79,32 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e,
                     }
                     w(k, l, i, j) = z;
                 }
+    xt::xtensor<double, 4> a(t.shape()), b(t.shape());
     // W1ovvo and W1ovov, stored as (k,i,particle,contracted virtual).
+    using linalg::internal::gemm;
     for (int k = 0; k < o; ++k)
-        for (int i = 0; i < o; ++i)
+        for (int i = 0; i < o; ++i) {
             for (int m = 0; m < v; ++m)
                 for (int d = 0; d < v; ++d) {
-                    double x = e(k, o + d, o + m, i), y = e(k, i, o + m, o + d);
-                    for (int l = 0; l < o; ++l)
-                        for (int r = 0; r < v; ++r) {
-                            x += ov(k, d, l, r) * t(i, l, m, r)
-                                 - e(k, o + d, l, o + r) * t(l, i, m, r);
-                            y -= e(k, o + r, l, o + d) * t(i, l, r, m);
-                        }
-                    a(k, i, m, d) = x;
-                    b(k, i, m, d) = y;
+                    a(k, i, m, d) = e(k, o + d, o + m, i);
+                    b(k, i, m, d) = e(k, i, o + m, o + d);
                 }
+            // Row-major G[d,r]=(kd|lr). In column-major BLAS the same
+            // strided submatrix is G^T. Pair symmetry gives T_li = T_il^T.
+            for (int l = 0; l < o; ++l) {
+                const double* integral = &e(k, o, l, o);
+                const double* amp = &t(i, l, 0, 0);
+                const int stride = (o + v) * (o + v);
+                gemm('T', 'N', v, v, v, 2, integral, stride, amp, v, 1,
+                     &a(k, i, 0, 0), v);
+                gemm('N', 'N', v, v, v, -1, integral, stride, amp, v, 1,
+                     &a(k, i, 0, 0), v);
+                gemm('T', 'T', v, v, v, -1, integral, stride, amp, v, 1,
+                     &a(k, i, 0, 0), v);
+                gemm('N', 'T', v, v, v, -1, integral, stride, amp, v, 1,
+                     &b(k, i, 0, 0), v);
+            }
+        }
     for (int k = 0; k < c; ++k)
         for (int m = 0; m < v; ++m)
             for (int i = 0; i < o; ++i)
@@ -142,6 +152,15 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e,
         for (int r = 0; r < v; ++r)
             diagonal[p] -= g(p - c, r) * t(i, j, r, d);
     }
+    direct.resize({s.size(), s.size()});
+    exchange.resize({s.size(), s.size()});
+    for (int k = 0; k < o; ++k)
+        for (int i = 0; i < o; ++i)
+            for (int m = 0; m < v; ++m)
+                for (int d = 0; d < v; ++d) {
+                    direct(i * v + m, k * v + d) = a(k, i, m, d);
+                    exchange(i * v + m, k * v + d) = b(k, i, m, d);
+                }
 }
 
 CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const {
@@ -151,6 +170,38 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const {
     Vector y(n), u(v);
     linalg::internal::gemm('N', 'N', v, 1, n - c, 1, g.data(), v, x.data() + c,
                            n - c, 0, u.data(), v);
+    const int pairs = (n - c) / v;
+    linalg::internal::gemm('N', 'T', pairs, v, v, 1, x.data() + c, pairs,
+                           lvv.data(), v, 0, y.data() + c, pairs);
+    // Pack all spectator holes of the same partner width together. Each
+    // column contains both orientations, followed by the exchange combination.
+    const int width = o * v;
+    Vector panel(3 * (n - c)), out(2 * (n - c));
+    for (int first : {0, c}) {
+        const int count = first == 0 ? c : o - c;
+        if (!count)
+            continue;
+        const int size = first == 0 ? width : c * v;
+        const int block = size * count;
+        for (int p = 0; p < block; ++p) {
+            int i = first + p / size, k = (p % size) / v, d = p % v;
+            double r = x[space.index(d, i, k)], rev = x[space.index(d, k, i)];
+            panel[p] = r;
+            panel[block + p] = rev;
+            panel[2 * block + p] = 2 * r - rev;
+        }
+        linalg::internal::gemm('T', 'N', size, 2 * count, size, -1,
+                               exchange.data(), width, panel.data(), size, 0,
+                               out.data(), size);
+        linalg::internal::gemm('T', 'N', size, count, size, 1, direct.data(),
+                               width, panel.data() + 2 * block, size, 1,
+                               out.data(), size);
+        for (int p = 0; p < block; ++p) {
+            int i = first + p / size, k = (p % size) / v, d = p % v;
+            y[space.index(d, i, k)] += out[p];
+            y[space.index(d, k, i)] += out[block + p];
+        }
+    }
     for (int i = 0; i < c; ++i)
         for (int k = 0; k < c; ++k)
             y[i] -= loo(k, i) * x[k];
@@ -166,25 +217,16 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const {
             z -= q(k, m, i, j) * x[k];
         }
         for (int d = 0; d < v; ++d)
-            z += lvv(m, d) * x[space.index(d, i, j)] - u[d] * t(i, j, d, m);
+            z -= u[d] * t(i, j, d, m);
         for (int k = 0; k < o; ++k) {
             for (int l = 0; l < (k < c ? o : c); ++l)
                 z += w(k, l, i, j) * x[space.index(m, k, l)];
-            if (k < c || j < c) {
+            if (k < c || j < c)
                 z -= loo(k, i) * x[space.index(m, k, j)];
-                for (int d = 0; d < v; ++d)
-                    z -= b(k, i, m, d) * x[space.index(d, k, j)];
-            }
-            if (k < c || i < c) {
+            if (k < c || i < c)
                 z -= loo(k, j) * x[space.index(m, i, k)];
-                for (int d = 0; d < v; ++d) {
-                    double r = x[space.index(d, i, k)];
-                    z += a(k, j, m, d) * (2 * r - x[space.index(d, k, i)])
-                         - b(k, j, m, d) * r;
-                }
-            }
         }
-        y[p] = z;
+        y[p] += z;
     }
     return y;
 }
@@ -224,12 +266,18 @@ EOMIPCCSDResult CvsEomIp::solve(int roots) const {
         x[order[k]] = 1;
         append(std::move(x));
     }
+    linalg::RealMatrix projected = xt::zeros<double>({limit, limit});
+    int cached = 0;
     for (int step = 0; step < 150; ++step) {
         int m = basis.size();
         linalg::RealMatrix matrix = xt::zeros<double>({m, m}), right;
         for (int i = 0; i < m; ++i)
-            for (int j = 0; j < m; ++j)
-                matrix(i, j) = dot(basis[i], images[j]);
+            for (int j = 0; j < m; ++j) {
+                if (i >= cached || j >= cached)
+                    projected(i, j) = dot(basis[i], images[j]);
+                matrix(i, j) = projected(i, j);
+            }
+        cached = m;
         linalg::RealVector wr, wi;
         linalg::eig_nonsymmetric(matrix, wr, wi, &right, "CVS-IP");
         std::vector<int> real;
@@ -283,6 +331,7 @@ EOMIPCCSDResult CvsEomIp::solve(int roots) const {
         if (m == n)
             break;
         if (m + corrections.size() > static_cast<size_t>(limit)) {
+            cached = 0;
             basis.clear();
             images.clear();
             for (auto& x : keep)

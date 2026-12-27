@@ -19,8 +19,8 @@ class CvsEomIp {
     const xt::xtensor<double, 4>& t;
     int o, v, c;
     xt::xtensor<double, 2> loo, lvv, f;
-    xt::xtensor<double, 4> h, w, a, b, q;
-    xt::xtensor<double, 2> g;
+    xt::xtensor<double, 4> h, w, q;
+    xt::xtensor<double, 2> g, direct, exchange;
     Vector diagonal;
 };
 } // namespace ATV::cpu::scf::internal
