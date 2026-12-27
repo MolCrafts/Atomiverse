@@ -66,6 +66,16 @@ print(method.energy(), forces)  # Hartree and eV/Å
 
 For energy alone, call `method.run(frame)` and read `method.energy()`.
 
+## PBE forces on a moving grid
+
+To reproduce the asymmetric water calculation, use the example above with
+`xc="PBE"` in the constructor. Keep `MatchPySCF` and the same convergence
+settings. The analytic derivative includes the motion of the atom-centered
+grid and changes in the Becke weights. The returned forces and the
+`fx`, `fy`, `fz` atom columns are in eV/Å. The
+[PySCF reference](../../../regressions/scf/rks-pbe-grid/REFERENCE.md)
+gives −75.21751060146677 Ha and lists all nine force components in Ha/Bohr.
+
 ## Common setup and oracle
 
 - System: gas-phase H₂O, charge 0, closed shell; O (0, 0, 0.1173),

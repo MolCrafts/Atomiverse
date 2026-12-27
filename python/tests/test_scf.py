@@ -618,6 +618,32 @@ def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestRKS:
+    def test_pbe_moving_grid_forces(self) -> None:
+        # PySCF 2.15.1, regressions/scf/rks-pbe-grid, water_asymmetric
+        frame = _make_frame(
+            [8, 1, 1],
+            [15.999, 1.008, 1.008],
+            [(0.2, -0.1, 0.3), (0.97, 0.36, -0.14), (-0.31, 0.64, -0.37)],
+        )
+        method = RKS("STO-3G", "PBE", tol=1e-12, max_iter=200)
+        method.grid = "MatchPySCF"
+        method.conv_tol_grad = 1e-8
+        forces = np.asarray(method.forces(frame))
+        assert method.converged()
+        assert method.energy() == pytest.approx(-75.21751060146677, abs=1e-8, rel=0)
+        np.testing.assert_allclose(
+            forces / _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM,
+            [
+                [-0.0530468047207775, 0.0479579911320216, -0.0429858396729097],
+                [0.0736899263403472, -0.0045610652674160, 0.0026008871050688],
+                [-0.0206431216195715, -0.0433969258646096, 0.0403849525678410],
+            ],
+            atol=1e-6,
+            rtol=0,
+        )
+        columns = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+        np.testing.assert_allclose(columns, forces, atol=1e-8, rtol=0)
+
     def test_b2plyp_water(self) -> None:
         frame = _h2o_pyscf_frame()
         method = RKS("STO-3G", "B2PLYP", tol=1e-12)
