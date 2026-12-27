@@ -719,8 +719,10 @@ if(ATV_BUILD_GPU)
         )
     endif()
     # Both MD and Minimize can record through cpu::MrecWriter.
-    if(ATV_BUILD_IO AND (ATV_BUILD_MD OR ATV_BUILD_MINIMIZER))
-        list(APPEND ATOMIVERSE_SRCS src/cuda/record/mrec_recorder.cu)
+    if(ATV_BUILD_MD OR ATV_BUILD_MINIMIZER)
+        if(ATV_BUILD_IO)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/record/mrec_recorder.cu)
+        endif()
     endif()
     if(ATV_BUILD_NEIGHBOR)
         list(APPEND ATOMIVERSE_SRCS
