@@ -63,6 +63,8 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "DihedralFourier": ("atomiverse.potentials.dihedral", "Fourier"),
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic"),
     "DimerFlipMove": ("atomiverse.montecarlo", "DimerFlipMove"),
+    "DirectRPA": ("atomiverse.scf", "DirectRPA"),
+    "DirectRPAResult": ("atomiverse.scf", "DirectRPAResult"),
     "ElastanceObserver": ("atomiverse.md", "ElastanceObserver"),
     "ElectrodeChargeObserver": ("atomiverse.md", "ElectrodeChargeObserver"),
     "Elasticity": ("atomiverse.finite_element", "Elasticity"),

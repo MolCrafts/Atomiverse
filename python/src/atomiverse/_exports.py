@@ -61,6 +61,8 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "DihedralFourier": ("atomiverse.potentials.dihedral", "Fourier", "cpu::DihedralFourier"),
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic", "cpu::DihedralMultiHarmonic"),
     "DimerFlipMove": ("atomiverse.montecarlo", "DimerFlipMove", "cpu::mc::DimerFlipMove"),
+    "DirectRPA": ("atomiverse.scf", "DirectRPA", "cpu::scf::DirectRPA<RHF>"),
+    "DirectRPAResult": ("atomiverse.scf", "DirectRPAResult", "cpu::scf::DirectRPAResult"),
     "ElastanceObserver": ("atomiverse.md", "ElastanceObserver", "cpu::ElastanceObserver"),
     "ElectrodeChargeObserver": ("atomiverse.md", "ElectrodeChargeObserver", "cpu::ElectrodeChargeObserver"),
     "Elasticity": ("atomiverse.finite_element", "Elasticity", "cpu::fem::Elasticity"),

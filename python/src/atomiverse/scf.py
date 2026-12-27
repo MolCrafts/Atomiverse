@@ -143,6 +143,13 @@ Constructors
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
 
+``DirectRPA(rhf)``
+    Retains a closed-shell RHF reference. After a converged ``rhf.run(frame)``,
+    ``DirectRPA(rhf).run()`` returns a ``DirectRPAResult`` without changing
+    the Frame. Correlation energy ``e_corr``, total energy ``e_tot``, trace
+    ``tr_A`` and all ascending singlet poles ``omega_ha`` are in Hartree.
+    A failed solve invalidates the reference until the next successful run.
+
 ``G0W0(rhf)``
     After ``rhf.run(frame)``, call ``G0W0(rhf).run()`` for the complete
     direct-RPA screened spectrum. Check ``G0W0Result.converged`` before
