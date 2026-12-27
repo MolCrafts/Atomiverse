@@ -106,8 +106,12 @@ __global__ void energy_metrics(NddoMetrics* m) {
 }
 __global__ void publish_result(int count, const double* charges,
                                const NddoMetrics* metrics, const double* forces,
-                               cuda::Frame frame, bool accumulate) {
+                               cuda::Frame frame, bool accumulate,
+                               unsigned long long* iterations) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i == 0 && iterations)
+        atomicAdd(iterations,
+                  static_cast<unsigned long long>(metrics->iterations));
     if (metrics->pair_error || metrics->rotation_error
 #ifndef ATV_GPU_HIP
         || metrics->verdict != Verdict::Converged
@@ -421,7 +425,7 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream,
     }
     bool external = false;
 #ifndef ATV_GPU_HIP
-    external = checks || !policies.empty();
+    external = !policies.empty();
 #endif
     prepare_metrics<<<1, 1, 0, stream>>>(metrics, cap, criterion.density_tol,
                                          criterion.energy_tol, external);
@@ -625,11 +629,11 @@ void NddoWorkspace::compute_forces(const cuda::Frame& frame,
     forces_valid = true;
 }
 void NddoWorkspace::publish(cuda::Frame& frame, cudaStream_t stream,
-                            bool accumulate) {
+                            bool accumulate, unsigned long long* iterations) {
     atomic_charges(n_atoms, n, atoms, p, charges, stream);
     publish_result<<<grid_size(n_atoms), kDefaultBlock, 0, stream>>>(
         n_atoms, charges, metrics, forces_valid ? forces : nullptr, frame,
-        accumulate);
+        accumulate, iterations);
     ATV_CUDA_CHECK(cudaGetLastError());
     results_on_host = false;
     // Nested evaluations share the parent's sticky fault and retrieval.
@@ -728,19 +732,10 @@ Verdict NddoConverged::verdict(const cuda::LoopState& state) {
 #endif
     if (state.runtime.loop.metrics)
         m.publish(*state.runtime.loop.metrics);
-#ifndef ATV_GPU_HIP
-    // Budget exhaustion also returns Stop, with a valid final iterate.
-    if (m.valid)
-        work_.record_energy(m.energy);
-    return m.verdict;
-#else
     if (m.pair_error || m.eigen_info || !std::isfinite(m.energy)
         || !std::isfinite(m.density_delta) || std::isnan(m.energy_delta))
         return Verdict::Stop;
     work_.record_energy(m.energy);
-    return m.density_delta <= density_tol && m.energy_delta <= energy_tol
-               ? Verdict::Converged
-               : Verdict::Continue;
-#endif
+    return judge(m.density_delta, m.energy_delta, density_tol, energy_tol);
 }
 } // namespace ATV::cuda::semiempirical::internal

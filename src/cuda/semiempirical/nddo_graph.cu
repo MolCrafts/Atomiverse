@@ -14,9 +14,7 @@ namespace ATV::cuda::semiempirical::internal {
 namespace {
 __global__ void decide(NddoMetrics* m, NddoMetrics* checks,
                        cudaGraphConditionalHandle loop) {
-    m->decide(m->cap, m->dtol, m->etol);
-    m->decision = {};
-    m->decision.add(0, m->verdict, true);
+    begin_vote(*m);
     if (m->external) {
         m->values = {};
         m->publish(m->values);
@@ -39,19 +37,11 @@ __global__ void enter_iteration(NddoMetrics* m, cudaGraphConditionalHandle loop,
                                            : m->enabled);
 }
 
-__global__ void component_stop(NddoMetrics* m) {
-    m->decision.stopped = true;
-    m->decision.reason = driver::internal::DeviceVerdict::none;
-    m->verdict = Verdict::Stop;
-    m->enabled = 0;
-}
-
 __global__ void add_vote(NddoMetrics* m, std::size_t index, bool required,
                          bool last) {
     if (!m->enabled)
         return;
-    if (index)
-        m->decision.add(index, m->vote, required);
+    m->decision.add(index, m->vote, required);
     m->verdict = m->decision.result();
     if (last) {
         if (m->iterations == m->cap && m->verdict == Verdict::Continue) {
@@ -550,6 +540,10 @@ void NddoWorkspace::setup(const cuda::Frame& frame, cudaStream_t stream,
                           const Plan<cuda::Component>& plan, int cap,
                           const std::vector<cuda::Criterion*>& criteria) {
     setup_observers(plan, cap);
+    if (checks) {
+        observed_frame = frame;
+        observers = plan.slots[slot_of(ATV::nddo::Phase::check)].ops;
+    }
     policies.clear();
     if (criteria.empty() || criteria.front() != &criterion)
         throw std::logic_error("CUDA NDDO requires its SCF criterion");
@@ -689,10 +683,7 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream) {
 // one physical iteration per submission and publish only completed votes.
 // Device votes can run one submission ahead: the entry gate predicates
 // the entire next iteration off on a terminal vote.
-void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap,
-                           void* owner,
-                           void (*observe)(void*, cuda::Context&, cuda::Frame&,
-                                           int)) {
+void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap) {
     if (!graph || n_atoms != frame.n_atoms() || x != frame.atoms.x
         || y != frame.atoms.y || z != frame.atoms.z
         || (checks && cap > check_capacity))
@@ -700,14 +691,12 @@ void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap,
             "Rebuild CUDA NDDO after changing storage or observer capacity");
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     prepare(frame, stream, cap);
-    if (!checks && policies.empty()) {
+    if (policies.empty()) {
         ATV_CUDA_CHECK(cudaGraphLaunch(graph, stream));
     } else {
         // Sequence numbers keep callbacks from a previous nested solve
         // outside this solve's window, even when it exhausted its budget.
         const auto begin = submitted;
-        if (checks)
-            checks[0].iterations = 0;
         for (int step = 0; step < cap; ++step) {
             {
                 std::unique_lock lock(mutex);
@@ -724,10 +713,8 @@ void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap,
                                               i + 1 == policies.size());
                 ATV_CUDA_CHECK(cudaGetLastError());
             }
-            if (policies.empty()) {
-                add_vote<<<1, 1, 0, stream>>>(metrics, 0, true, true);
-                ATV_CUDA_CHECK(cudaGetLastError());
-            }
+            if (ctx.profile)
+                ctx.profile->count(Metric::bytes_d2h, sizeof(int));
             ATV_CUDA_CHECK(cudaMemcpyAsync(&host_metrics->enabled,
                                            &metrics->enabled, sizeof(int),
                                            cudaMemcpyDeviceToHost, stream));
@@ -743,24 +730,50 @@ void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap,
                 },
                 this));
             ++submitted;
-            if (checks) {
-                // A component can request Stop. Retire exactly one check
-                // before dispatch, so no later physical iteration can slip by.
-                {
-                    std::unique_lock lock(mutex);
-                    completed.wait(lock, [&] { return retired == submitted; });
-                }
-                // Invalid core data can prevent even the first check.
-                if (!step && !checks[0].iterations)
-                    break;
-                observe(owner, ctx, frame, step);
-                if (ctx.loop.status->stop_requested) {
-                    component_stop<<<1, 1, 0, stream>>>(metrics);
-                    ATV_CUDA_CHECK(cudaGetLastError());
-                    break;
-                }
-            }
         }
     }
+    if (!checks)
+        return;
+    // One stream-ordered delivery per solve. Subsequent solves cannot reuse
+    // the mapped records until this callback returns. Never borrow the
+    // parent's mutable loop state or make CUDA calls from the callback.
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&host_metrics->iterations,
+                                   &metrics->iterations, sizeof(int),
+                                   cudaMemcpyDeviceToHost, stream));
+    if (ctx.profile)
+        ctx.profile->count(Metric::bytes_d2h, sizeof(int));
+    ATV_CUDA_CHECK(cudaLaunchHostFunc(
+        stream,
+        [](void* data) {
+            auto& w = *static_cast<NddoWorkspace*>(data);
+            if (w.observer_error)
+                return;
+            try {
+                cuda::Context context{};
+                IterationStatus status;
+                ConvergenceMetrics values;
+                context.loop.status = &status;
+                context.loop.metrics = &values;
+                for (int step = 0; step < w.host_metrics->iterations; ++step) {
+                    values = {};
+                    for (const auto& op : w.observers) {
+                        if (op.frequency
+                            && step % op.frequency != op.frequency_phase)
+                            continue;
+                        op.component->launch({context, w.observed_frame,
+                                              slot_of(ATV::nddo::Phase::check),
+                                              step});
+                        if (status.stop_requested)
+                            throw std::logic_error(
+                                "CUDA NDDO Check observations are passive. "
+                                "Register a Criterion with device_policy() to "
+                                "stop SCF");
+                    }
+                }
+            } catch (...) {
+                w.observer_error = std::current_exception();
+            }
+        },
+        this));
 }
 } // namespace ATV::cuda::semiempirical::internal

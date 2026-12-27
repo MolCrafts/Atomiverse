@@ -2,13 +2,16 @@
 /// @brief Method-owned NDDO storage and physical steps. Shared graph execution for the concrete NDDO drivers.
 #pragma once
 
+#include "atomiverse/cuda/device/event_ring.cuh"
 #include <array>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
 #include <condition_variable>
 #include <cstddef>
+#include <exception>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/plan.h"
@@ -39,18 +42,12 @@ struct NddoMetrics {
     int enabled = 1;
     bool external = false, core_error = false;
 
-    __host__ __device__ void decide(int cap, double dtol, double etol) {
+    __host__ __device__ void measure() {
         ++iterations;
         valid = !pair_error && !eigen_info && std::isfinite(energy)
                 && std::isfinite(density_delta)
                 && (iterations == 1 ? energy_delta == HUGE_VAL
                                     : std::isfinite(energy_delta));
-        if (!valid)
-            verdict = Verdict::Stop;
-        else if (density_delta <= dtol && energy_delta <= etol)
-            verdict = Verdict::Converged;
-        else
-            verdict = iterations < cap ? Verdict::Continue : Verdict::Stop;
     }
 
     __host__ __device__ void publish(ConvergenceMetrics& values) const {
@@ -90,11 +87,30 @@ class NddoConverged final : public cuda::Criterion {
     std::string name() const override { return "nddo_converged"; }
     bool contributes_to_convergence() const override { return true; }
     Verdict verdict(const cuda::LoopState& state) override;
+    // Fused into the graph decision so a device WHILE needs no host index.
+    __host__ __device__ static Verdict
+    judge(double density_delta, double energy_delta, double dtol, double etol) {
+        return density_delta <= dtol && energy_delta <= etol
+                   ? Verdict::Converged
+                   : Verdict::Continue;
+    }
     double density_tol = 1e-8, energy_tol = 1e-10;
 
   private:
     NddoWorkspace& work_;
 };
+
+// The graph owns fault precedence and the iteration budget.
+__host__ __device__ inline void begin_vote(NddoMetrics& m) {
+    m.measure();
+    m.decision = {};
+    m.verdict = m.valid ? NddoConverged::judge(m.density_delta, m.energy_delta,
+                                               m.dtol, m.etol)
+                        : Verdict::Stop;
+    if (m.verdict == Verdict::Continue && m.iterations >= m.cap)
+        m.verdict = Verdict::Stop;
+    m.decision.add(0, m.verdict, true);
+}
 
 /// Only persistent data, parameter preparation and physical single-step bodies.
 /// AM1 / RM1 own their Driver plans, loops, budgets and publication decisions.
@@ -128,12 +144,16 @@ struct NddoWorkspace {
                const std::vector<cuda::Criterion*>& criteria);
     void capture(const cuda::Frame& frame, cudaStream_t stream);
     bool awaiting_retrieval = false;
-    void launch(cuda::Context& ctx, cuda::Frame& frame, int cap, void* owner,
-                void (*observe)(void*, cuda::Context&, cuda::Frame&, int));
+    void launch(cuda::Context& ctx, cuda::Frame& frame, int cap);
+    std::vector<Operation<cuda::Component>> observers;
+    cuda::Frame observed_frame{};
+    std::exception_ptr observer_error;
     template <class Method>
     void finish(Method& method, cuda::Context& ctx, bool publish_energy) {
         retrieve_metrics(ctx);
         awaiting_retrieval = false;
+        if (observer_error)
+            std::rethrow_exception(std::exchange(observer_error, {}));
         result.iterations = host_metrics->iterations;
         host_metrics->publish(method.metrics_);
         if (publish_energy && host_metrics->valid)
@@ -159,12 +179,7 @@ struct NddoWorkspace {
     int solve(Method& method, cuda::Context& ctx, cuda::Frame& frame, int cap,
               bool nested) {
         auto stream = static_cast<cudaStream_t>(ctx.stream);
-        launch(ctx, frame, cap, &method,
-               [](void* owner, cuda::Context& context, cuda::Frame& device,
-                  int step) {
-                   static_cast<Method*>(owner)->step_borrowed_(context, device,
-                                                               step);
-               });
+        launch(ctx, frame, cap);
         if (!nested) {
             finish(method, ctx, true);
             if (!method.converged())
@@ -173,7 +188,9 @@ struct NddoWorkspace {
         }
         if (ctx.exec.forces_requested)
             compute_forces(frame, stream);
-        publish(frame, stream, nested);
+        publish(frame, stream, nested,
+                nested && ctx.profile ? ctx.profile->counter(Metric::iterations)
+                                      : nullptr);
         if (nested) {
             awaiting_retrieval = true;
             if (!ctx.exec.initializing_forces && !ctx.exec.trial_evaluation)
@@ -227,7 +244,8 @@ struct NddoWorkspace {
         awaiting_retrieval = false;
 #endif
     }
-    void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate);
+    void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate,
+                 unsigned long long* iterations = nullptr);
     void download(cudaStream_t stream);
     void release(bool keep_observers = false) noexcept;
 

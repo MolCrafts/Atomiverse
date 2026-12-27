@@ -90,17 +90,6 @@ class RejectForce final : public backend::Component {
     }
 };
 
-class StopCheck final : public backend::Component {
-  public:
-    int count = 0;
-    std::string name() const override { return "check_stop"; }
-    void launch(const backend::LaunchContext& ctx) override {
-        ++count;
-        ctx.runtime.loop.status->stop_requested = true;
-        ctx.runtime.loop.status->reason = name();
-    }
-};
-
 template <class Method>
 void check_policies(const char* name) {
     {
@@ -127,9 +116,11 @@ void check_policies(const char* name) {
     for (bool nested : {false, true}) {
         auto frame =
             atv_reg_nddo_mopac::make_frame(atv_reg_nddo_mopac::kMndoPins[2]);
-        StopCheck stop;
+        Trace trace;
+        IterationPolicy stop(false, true);
         Method method{0, 1, 8, 1.e4, 1.e4};
-        method.on(ATV::nddo::Phase::check).add_ref(stop, 100);
+        method.on(ATV::nddo::Phase::check).add_ref(trace, 100);
+        method.add_criterion_ref(stop);
         method.build();
         backend::Evaluate parent;
         parent.set_units("metal");
@@ -145,7 +136,7 @@ void check_policies(const char* name) {
             throw std::logic_error("Check stop was discarded");
         } catch (const std::runtime_error&) {
             const auto& result = method.last_result();
-            if (stop.count != 1 || method.converged() || result.converged
+            if (trace.count != 1 || method.converged() || result.converged
                 || result.iterations != 1 || method.has_density()
                 || !result.forces_ev_a.empty()
                 || method.stop_reason() != stop.name())
@@ -164,6 +155,7 @@ void check_policies(const char* name) {
             parent.set_units("metal");
             parent.on(ATV::evaluate::Phase::evaluate).add_ref(method);
             parent.build();
+            parent.enable_profiling(ATV::ProfileLevel::components);
             try {
                 parent.run(frame);
                 if (!device)
@@ -171,6 +163,14 @@ void check_policies(const char* name) {
                 if (!required || !method.converged()
                     || method.last_result().iterations != 5)
                     throw std::runtime_error("incorrect combined convergence");
+                const auto& profile = parent.profile();
+                std::uint64_t cycles = 0;
+                for (ATV::SiteId i = 0; i < profile.size(); ++i)
+                    if (profile.key(i).component == "nested_driver")
+                        cycles += profile.metrics(i)[static_cast<std::size_t>(
+                            ATV::Metric::iterations)];
+                if (cycles != 5)
+                    throw std::logic_error("missing nested iterations");
             } catch (const std::invalid_argument& error) {
                 if (device
                     || std::string(error.what()).find("device_policy()")

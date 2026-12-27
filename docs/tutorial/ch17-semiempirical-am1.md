@@ -191,9 +191,11 @@ during setup. Nested force failures suppress publication and are reported
 through the parent’s force fault record. The parent prepares both SCF
 and force graphs at setup and refreshes them on input replacement.
 Register extra phase components after the physical Check stage (positive
-order). A Check component can request a stop before the next SCF iteration,
-including on the iteration that meets both thresholds. Other intervention
-points are rejected at setup. Rebuild the parent if a Check observer needs
+order). Check observers receive host metrics in iteration order from a
+stream callback after the solve. They must be passive and cannot call CUDA.
+To stop at the first matching iteration, register a guard with
+`method.add_criterion_ref(guard)` and implement its `device_policy()`.
+A host stop request from an observer raises an error at retrieval. Rebuild the parent if a Check observer needs
 a larger iteration buffer. Read the nested verdict and iteration count
 after parent retrieval. A failed evaluation leaves no downloadable forces
 and preserves the last accepted density.

@@ -305,20 +305,26 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix) {
     }
 }
 
-TEST(NddoMetrics, DecideAcceptsBothThresholdsAtTheBudget) {
+TEST(NddoMetrics, MeasureAcceptsBothThresholdsAtTheBudget) {
     sei::NddoMetrics m;
     m.energy_delta = HUGE_VAL;
-    m.decide(2, 1e-10, 1e-12);
+    m.cap = 2;
+    m.dtol = 1e-10;
+    m.etol = 1e-12;
+    sei::begin_vote(m);
     ASSERT_TRUE(m.valid);
     EXPECT_EQ(m.verdict, ATV::Verdict::Continue);
     m.energy_delta = 1e-12;
     m.density_delta = 1e-10;
-    m.decide(2, 1e-10, 1e-12);
+    m.cap = 2;
+    m.dtol = 1e-10;
+    m.etol = 1e-12;
+    sei::begin_vote(m);
     EXPECT_EQ(m.verdict, ATV::Verdict::Converged);
     EXPECT_EQ(m.iterations, 2);
 }
 
-TEST(NddoMetrics, DecideRejectsInvalidIteratesBeforeConvergence) {
+TEST(NddoMetrics, MeasureRejectsInvalidIteratesBeforeConvergence) {
     sei::NddoMetrics good;
     good.iterations = 1;
     for (int fault = 0; fault < 6; ++fault) {
@@ -344,18 +350,24 @@ TEST(NddoMetrics, DecideRejectsInvalidIteratesBeforeConvergence) {
             m.energy_delta = NAN;
             break;
         }
-        m.decide(3, 1e-10, 1e-12);
+        m.cap = 3;
+        m.dtol = 1e-10;
+        m.etol = 1e-12;
+        sei::begin_vote(m);
         EXPECT_FALSE(m.valid);
         EXPECT_EQ(m.verdict, ATV::Verdict::Stop);
     }
 }
 
-TEST(NddoMetrics, DecideExhaustsWithEitherResidualAboveTolerance) {
+TEST(NddoMetrics, MeasureExhaustsWithEitherResidualAboveTolerance) {
     for (bool density : {false, true}) {
         sei::NddoMetrics m;
         m.iterations = 1;
         (density ? m.density_delta : m.energy_delta) = 1;
-        m.decide(2, 1e-10, 1e-12);
+        m.cap = 2;
+        m.dtol = 1e-10;
+        m.etol = 1e-12;
+        sei::begin_vote(m);
         EXPECT_TRUE(m.valid);
         EXPECT_EQ(m.verdict, ATV::Verdict::Stop);
     }

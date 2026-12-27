@@ -119,8 +119,8 @@ something consumes are filled:
 | --- | --- |
 | `launches` | CUDA: host enqueues of a component; a graph replay adds none, so `launches < calls` shows the graph at work |
 | `neighbor_rebuilds` | CUDA: device-decided rebuilds of `cuda::NeighborList`, counted on the device |
-| `iterations` | both backends: the iterations a nested loop ran (SCF cycles of an electronic node), on the parent's `nested_driver` site |
-| `bytes_d2h`, `bytes_h2d` | CUDA: host-known asynchronous copies inside the run (`EventRing::count`): the fault-word poll on `<node>/runtime/fault_poll`, the CUDA minimizer's and NDDO criterion's per-iteration metric copies on the running site |
+| `iterations` | both backends: the iterations a nested loop ran (SCF cycles of an electronic node), on the parent's `nested_driver` site. CUDA NDDO adds each solve’s count on the device before retrieval |
+| `bytes_d2h`, `bytes_h2d` | CUDA: host-known asynchronous copies inside the run (`EventRing::count`): the fault-word poll on `<node>/runtime/fault_poll`, the minimizer’s metric copies and CUDA NDDO’s optional device-policy flags and Check record count. NDDO transfers final metrics at retrieval |
 | `allocations`, `allocation_bytes` | CUDA: device allocations of a component's `build()` (`cuda::device_malloc`, counted by an `AllocationScope` the Backend opens around it); a `nested_driver` site includes its plan's |
 
 Device counters live in one block of `kMaxSites × Metric::kCount` words

@@ -367,8 +367,8 @@ CUDA build). Run the executable without arguments. Its Check observer
 records the density residual and recomputes the absolute energy change
 from consecutive energies, including infinity on the first step. It checks
 that the first qualifying record, trace length and reported count agree.
-With Check components CUDA retires one submission at a time. A first-check
-stop must suppress further physical iterations and publication in standalone
+CUDA delivers passive Check records asynchronously after the solve. A first-check
+device guard must suppress further physical iterations and publication in standalone
 and nested calls. The device admits the response and pair forces only for
 a converged verdict. Nested results become visible at parent retrieval.
 
@@ -380,7 +380,7 @@ must be rejected at setup before committing a density.
 The device policy receives its index by value,
 so this case submits one graph iteration at a time, with at most two
 submissions outstanding. Ordered votes disable the graph entry and any
-further votes after the first terminal decision. Without extra criteria or Check components
+further votes after the first terminal decision. Without extra criteria
 the graph loops internally until the SCF criterion or budget stops it.
 
 The CUDA graph solves the lower triangle of F in FP64 with
@@ -496,9 +496,9 @@ adding the on-site terms. This avoids cancellation between large sums
 without changing the SCF Fock matrix or the asymptotic cost.
 
 The force kernel queues its result without waiting. Publication checks the
-device error before writing any charge, energy or force. The terminal
-publication wait also retrieves the force status. Mounted solvers still
-return an iteration count to the parent at the solve boundary.
+device error before writing any charge, energy or force. Mounted solvers add their iteration counts to the active profiling
+site on the device. The parent retrieves the final status and last solve’s
+iteration count at its retrieval boundary.
 
 These isolated molecular methods do not provide system stress.
 
