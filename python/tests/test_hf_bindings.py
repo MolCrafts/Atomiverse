@@ -222,6 +222,49 @@ def test_mp2_publishes_correlated_total_and_retains_rhf_energy(prefix):
     assert real.meta["energy"] == pytest.approx(first * 27.211386245988 * 23.060547830619, abs=1e-8)
 
 
+@pytest.mark.parametrize(
+    "reference, constructor",
+    [(scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2), (scf.UHF, scf.MP2), (scf.ROHF, scf.MP2)],
+)
+def test_mp2_open_shell_retains_reference_and_recomputes_energy(reference, constructor):
+    mf = reference("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    mf.init_guess = "minao"
+    mf.conv_tol_grad = 1e-11
+    mf.diis_space = 12
+    method = constructor(mf)
+    frame = diatomic_frame(1.2075, element=8, mass=15.999)
+    result = method.run(frame)
+    assert isinstance(result, scf.MP2Result)
+    assert method.frozen == result.frozen == 0 and not result.ri
+    assert mf.converged() and result.e_corr_ss < 0 and result.e_corr_os < 0
+    assert result.e_corr == pytest.approx(result.e_corr_os + result.e_corr_ss, abs=1e-12)
+    assert result.e_tot == pytest.approx(mf.energy() + result.e_corr, abs=1e-12)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(result.e_tot, abs=1e-12)
+    del mf
+    gc.collect()
+    stretched = diatomic_frame(1.25, element=8, mass=15.999)
+    assert method.run(stretched).e_tot != pytest.approx(result.e_tot)
+    assert method.run(frame).e_tot == pytest.approx(result.e_tot, abs=1e-10)
+
+
+@pytest.mark.parametrize("reference", [scf.UHF, scf.ROHF])
+def test_mp2_open_shell_rejects_frozen_core_and_scaling(reference):
+    mf = reference("STO-3G", 1, 1)
+    with pytest.raises(ValueError, match="nonnegative"):
+        scf.MP2(mf, frozen=-1)
+    with pytest.raises(ValueError, match="frozen-core"):
+        scf.MP2(mf, frozen=1).run(h2_frame())
+    with pytest.raises(ValueError, match="CPU RHF"):
+        scf.MP2(mf, ss_scale=0.0)
+
+
+def test_mp2_reference_dispatch():
+    assert isinstance(scf.MP2(rhf=scf.RHF("STO-3G")), scf.MP2)
+    with pytest.raises(TypeError, match="requires"):
+        scf.MP2(scf.GHF("STO-3G", 2))
+
+
+
 def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
     frame = h2_frame()
     rhf = scf.RHF("STO-3G", tol=1e-12)

@@ -12,6 +12,7 @@ import pytest
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
 from benchmarks.scf.bench_guess import SPEC as GUESS
+from benchmarks.scf.bench_open_shell_mp2 import SPEC as OPEN_SHELL_MP2
 from benchmarks.scf.bench_polarizability import SPEC as POLARIZABILITY
 from benchmarks.scf.bench_rhf import SPEC as RHF
 from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
@@ -31,6 +32,17 @@ def participant(row, name):
 
 def checks(row):
     return {c.observable: c for c in row.checks}
+
+
+def test_open_shell_mp2_tight_relative_gate_only_on_uhf_oxygen():
+    for row in OPEN_SHELL_MP2.rows:
+        absolute = {c.observable: c.atol for c in row.checks if c.rtol == 0}
+        assert absolute == {
+            "hf_energy_hartree": 1e-8, "energy_hartree": 1e-6, "correlation_energy_hartree": 1e-6,
+            "opposite_spin_energy_hartree": 1e-6, "same_spin_energy_hartree": 1e-6,
+        }
+        relative = {c.observable for c in row.checks if c.atol == 0 and c.rtol == 1e-9}
+        assert relative == (set(absolute) if row.id == "ump2.sto3g.energy" else set())
 
 
 def test_correlation_totals_require_finite_consistent_energies():
