@@ -39,6 +39,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/solve_key.h"
@@ -274,6 +275,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
         return run(native);
     }
 
+    return run_native_(frame, nullptr);
+}
+
+PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
     // Any SCF replaces the state a cached derivative final state belongs to.
     final_state_.reset();
     dispersion_term_.reset();
@@ -356,20 +361,28 @@ PWResult& PW::run(const cpu::Frame& frame) {
             ws.rho_spin_G_old[s].resize({ng});
             ws.V_xc_spin_G[s].resize({ng});
         }
-        // A uniform empty-spin guess can converge to a different magnetic
-        // state across infinitesimal strains. Use QE's GTH atomic seed.
-        if (n_beta == 0 && cpu::xc::is_pbe_family(xc)
-            && smearing == electronic::Smearing::methfessel_paxton
-            && mp_order == 1)
-            internal::seed_gth_spin_density(prob, potentials, ws);
-        // Seed spin densities by splitting the atomic total density.
-        const AccReal fa =
-            (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec) : AccReal(0.5);
-        const AccReal fb =
-            (n_elec > 0) ? AccReal(n_beta) / AccReal(n_elec) : AccReal(0.5);
+        if (spin_reference) {
+            internal::seed_strained_spin_density(
+                *spin_reference->setup_, spin_reference->workspace_->density(),
+                prob, ws);
+        } else {
+            // A uniform empty-spin guess can converge to a different magnetic
+            // state across infinitesimal strains. Use QE's GTH atomic seed.
+            if (n_beta == 0 && cpu::xc::is_pbe_family(xc)
+                && smearing == electronic::Smearing::methfessel_paxton
+                && mp_order == 1)
+                internal::seed_gth_spin_density(prob, potentials, ws);
+            // Seed spin densities by splitting the atomic total density.
+            const AccReal fa = (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec)
+                                            : AccReal(0.5);
+            const AccReal fb =
+                (n_elec > 0) ? AccReal(n_beta) / AccReal(n_elec) : AccReal(0.5);
+            for (int ig = 0; ig < ws.n_g; ++ig) {
+                ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
+                ws.rho_spin_G[1][ig] = fb * ws.rho_G[ig];
+            }
+        }
         for (int ig = 0; ig < ws.n_g; ++ig) {
-            ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
-            ws.rho_spin_G[1][ig] = fb * ws.rho_G[ig];
             ws.rho_spin_G_old[0][ig] = ws.rho_spin_G[0][ig];
             ws.rho_spin_G_old[1][ig] = ws.rho_spin_G[1][ig];
         }
@@ -517,8 +530,8 @@ PWResult& PW::run(const cpu::Frame& frame) {
         // Collinear UKS + metallic smearing: shared μ over spin-orbitals,
         // signed MP weights per (spin,k,band); M = N↑−N↓ is self-consistent.
         const int n_bs = n_bands_eff;
-        std::vector<xt::xarray<std::complex<AccReal>>> wfc_sk(
-            static_cast<std::size_t>(2 * n_kpts));
+        auto& wfc_sk = ws.wfc_k;
+        wfc_sk.resize(static_cast<std::size_t>(2 * n_kpts));
         std::vector<std::vector<AccReal>> evals_sk(
             static_cast<std::size_t>(2 * n_kpts));
         xt::xarray<std::complex<AccReal>> rho_out[2];
@@ -529,15 +542,19 @@ PWResult& PW::run(const cpu::Frame& frame) {
         AccReal n_dn = AccReal(0);
         AccReal entropy_sum = AccReal(0);
         int iter_log = 0;
-        // Keep the last local trial for the independent frozen sweep.
-        xt::xarray<std::complex<AccReal>>* last_trial = nullptr;
 
+        internal::BandTolerance band_tol{tol};
         bool trial_only = false;
         ensure_driver_built_(
             /*veff=*/
             update_spin_potential,
             /*diag=*/
             [&]() {
+                if (can_predict && iter_log + 1 < max_iter)
+                    davidson_->set_tolerance(band_tol.current());
+                else
+                    davidson_->set_tolerance(
+                        internal::band_residual_target(tol));
                 const auto saved_point = band_ws.point();
                 for (int s = 0; s < 2; ++s) {
                     // V_xc_σ / V_eff_σ live on the density G-sphere.
@@ -622,35 +639,20 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     all_evals, all_weights, AccReal(prob.ions.n_elec),
                     degauss_ha, smear_kind, mp_order, AccReal(1));
 
-                n_occ = AccReal(0);
-                n_up = AccReal(0);
-                n_dn = AccReal(0);
-                entropy_sum = AccReal(0);
-                std::vector<std::vector<AccReal>> occ_sk(
-                    static_cast<std::size_t>(2 * n_kpts));
-
-                for (int s = 0; s < 2; ++s) {
-                    for (int ik = 0; ik < n_kpts; ++ik) {
-                        const AccReal w =
-                            prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        const auto& ev =
-                            evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
-                        std::vector<AccReal> w_one(ev.size(), w);
-                        auto fill = ATV::electronic::fill_occupations(
-                            ev, w_one, mu_ha, degauss_ha, smear_kind, mp_order,
-                            AccReal(1));
-                        occ_sk[static_cast<std::size_t>(s * n_kpts + ik)] =
-                            fill.occ;
-                        n_occ += fill.n_occ;
-                        entropy_sum += fill.entropy;
-                        AccReal n_s = AccReal(0);
-                        for (std::size_t b = 0; b < fill.occ.size(); ++b)
-                            n_s += w * fill.occ[b];
-                        if (s == 0)
-                            n_up += n_s;
-                        else
-                            n_dn += n_s;
-                    }
+                if (all_evals.size()
+                    != static_cast<std::size_t>(2 * n_kpts * n_bs))
+                    throw std::runtime_error(
+                        "PW spin filling: incomplete spectrum");
+                const auto fill = internal::fill_pw_spectrum(
+                    all_evals, all_weights, mu_ha, degauss_ha, smear_kind,
+                    mp_order, AccReal(1), n_elec);
+                n_occ = fill.n_occ;
+                entropy_sum = fill.entropy;
+                n_up = n_dn = 0;
+                const auto split = fill.occ.size() / 2;
+                for (std::size_t i = 0; i < split; ++i) {
+                    n_up += all_weights[i] * fill.occ[i];
+                    n_dn += all_weights[i + split] * fill.occ[i + split];
                 }
 
                 e_band = 0;
@@ -668,16 +670,15 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
                         const AccReal weight =
                             prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        const auto& occ = occ_sk[sk];
-                        const int nb = static_cast<int>(occ.size());
+                        const auto* occ = fill.occ.data() + sk * n_bs;
+                        const int nb = n_bs;
                         for (int b = 0; b < nb; ++b)
                             e_band += weight * band_ws.eigenvalues[b]
                                       * occ[static_cast<std::size_t>(b)];
 
                         spin_density.accumulate_kpoint(band_ws, weight, nb,
-                                                       occ.data());
+                                                       occ);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
-                        last_trial = &wfc_sk[sk];
                     }
                     band_ws.bind(saved_point);
 
@@ -703,7 +704,10 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 // residual. Confirm convergence with independent seeds and
                 // always include them on the last allowed sweep.
                 const bool converged = convergence.step(residual);
-                loop_converged_ = converged && !trial_only;
+                loop_converged_ = converged && !trial_only
+                                  && (!can_predict || band_tol.at_target()
+                                      || iter_log + 1 == max_iter);
+                band_tol.tighten(residual);
                 trial_only =
                     can_predict && !converged && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
@@ -723,8 +727,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
             });
 
         const bool conv = drive_stage_loop_(max_iter, result_, frame);
-        if (last_trial)
-            ws.wfc = std::move(*last_trial);
         if (conv) {
             if (log_rank0)
                 ATV_INFO("[pw] converged iter={} energy_ry={:.8f} "
@@ -1213,6 +1215,8 @@ void PW::electronic_derivatives_(const Frame& frame,
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc)
+        || (xc == cpu::xc::XCType::BLYP
+            && smearing == electronic::Smearing::fermi_dirac)
         || (xc == cpu::xc::XCType::PZ81
             && (smearing == electronic::Smearing::none
                 || smearing == electronic::Smearing::fermi_dirac));
@@ -1289,6 +1293,8 @@ void PW::electronic_derivatives_(const Frame& frame,
     *forces_out = internal::pw_forces_from_bands(frame, setup.ions, setup.gv0,
                                                  setup.mesh.gv_k,
                                                  setup.mesh.kb_proj_k, bands);
+    if (!stress_out && analytic_state)
+        *analytic_state = bands;
 }
 
 PWResult& PW::forces(Frame& frame) {

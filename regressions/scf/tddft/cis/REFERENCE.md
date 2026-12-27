@@ -1,4 +1,4 @@
-# Closed-shell CIS on formaldehyde and methane
+# Closed-shell CIS on formaldehyde, methane and water chains
 
 ## External oracle
 
@@ -23,6 +23,37 @@ singlet roots 9–11 and triplet roots 10–12. The first five formaldehyde root
 end before a resolved gap in each channel. The separate [PySCF 2.14.0
 record](../REFERENCE.md) retains its original convergence flags.
 
+## Eight low roots on water chains
+
+[chains.jsonl](chains.jsonl) records the geometry in Å, model and observables
+from PySCF 2.15.1 for each neutral, closed-shell chain. Water number w starts
+at zero, with O at (4w, 0, 0.1173) and H at (4w, ±0.7572, −0.4692).
+Use Cartesian STO-3G and MINAO, at most 200 RHF cycles, energy change
+1e-12 Ha, orbital gradient 1e-8 and no additional density test. Each channel
+requires all eight PySCF convergence flags within 300 cycles at 1e-9 Ha.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python -m tools.pyscf_oracle.pin_rhf_cis_chains > regressions/scf/tddft/cis/chains.jsonl
+python -m benchmarks run --method rhf-cis --tier acceptance --threads 1 --repeats 1 --warmup 0 --timeout 1200 --out build/cis
+```
+
+The benchmark compares fresh RHF and both TDA channels against live PySCF.
+Absolute limits are 1e-6 Ha for RHF, 1e-4 eV per excitation, 1e-3 for summed
+strengths and 1e-5 au² per entry of MᵀM. Rows of M are transition moments
+grouped by adjacent gaps up to 1e-6 eV. Triplets must be exactly dark.
+
+PySCF uses `tdscf/_lr_eig.py:eigh`. Atomiverse keeps the lowest gap seeds
+within 1e-3 Ha of the kth gap and the k lowest preconditioner entries.
+For N pairs, b new directions and m basis vectors, contracting strips of
+A with the new columns costs O(N²b) work. Updating VᵀW for W = AV costs
+O(Nmb). The basis cap is M = min(N, max(60, seed count + 11k)).
+When M < N and the next block could overflow, retain the lowest
+min(M−k, max(2k, ⌊M/4⌋)) Ritz vectors. For their orthonormal coefficient
+matrix S, A(VS) = WS and Sᵀ(VᵀW)S is diagonal. Rotating both panels costs
+O(Nm) per retained root and needs no new integrals. Subspace storage
+is O(NM + M²) beyond the transformed tensors. The solve accepts only
+when every requested ‖Ax−ωx‖₂ is below 1e-9 Ha.
+
 ## Observable and algorithm
 
 PySCF's `tdscf/rhf.py` (`gen_tda_operation`, `TDA.kernel`) applies the
@@ -33,7 +64,7 @@ products gives the real symmetric matrix
 
     A(ia,jb) = δij δab (εa − εi) + c (ai|bj) − (ij|ab)
 
-with c = 2 or 0 respectively. For these small spaces the CPU solver builds
+with c = 2 or 0 respectively. For methane and formaldehyde the CPU solver builds
 A directly from transformed integrals in O(N²) time and storage for N
 orbital pairs. It avoids forming A+B and A−B. Dense diagonalization costs
 O(N³) and provides complete eigenspaces. Larger spaces retain Davidson.

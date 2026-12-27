@@ -2,6 +2,7 @@
 /// Port of LAMMPS src/MOLECULE/angle_charmm.cpp and src/angle.cpp
 /// (e8c4c278a8). Copyright (2003) Sandia Corporation. GNU GPL.
 #include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/core/internal/angle_charmm.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
@@ -17,15 +18,7 @@ AngleCharmm::AngleCharmm(std::vector<double> K, std::vector<double> theta0,
                          std::vector<double> Kub, std::vector<double> r0)
     : K_(std::move(K)), theta0_(std::move(theta0)), Kub_(std::move(Kub)),
       r0_(std::move(r0)) {
-    for (const auto* table : {&K_, &theta0_, &Kub_, &r0_}) {
-        if (table->empty() || table->size() != K_.size())
-            throw std::invalid_argument(
-                "AngleCharmm: supply four nonempty tables of equal length");
-        for (double x : *table)
-            if (!std::isfinite(x))
-                throw std::invalid_argument(
-                    "AngleCharmm: coefficients must be finite");
-    }
+    ATV::internal::validate_angle_charmm(K_, theta0_, Kub_, r0_);
     for (double k : K_)
         bend_ |= k != 0;
     for (double k : Kub_)
