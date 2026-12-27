@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2.h"
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -302,22 +303,33 @@ TEST(DFTB2, TdCasidaNormalizesLengthDipoleAndStrength) {
                 1e-12);
 }
 
-TEST(DFTB2, TdCasidaLowestRootsMatchFullSpectrum) {
-    auto f = qm::make_water();
-    DFTB2 d{DftbSkSet::MioSketch};
-    d.boundary = DftbBoundary::cluster;
-    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+TEST(CasidaRoots, ConstructorSelectsLowestEigenpairsByChannel) {
+    using cpu::semiempirical::internal::CasidaRoots;
+    TdDftbResult response;
+    response.n_pair = 3;
+    // The coupled block has eigenvalues 1 and 9. The isolated mode lies between them.
+    const std::vector<double> matrix{5, 0, 4, 0, 4, 0, 4, 0, 5};
+    response.casida_ev2 = matrix;
     for (auto channel : {TdDftbChannel::singlet, TdDftbChannel::triplet}) {
-        const auto low = d.td_casida(f, 2, channel);
-        const auto full = d.td_casida(f, low.n_pair, channel);
-        ASSERT_EQ(low.energy_ev.size(), 2u);
-        ASSERT_EQ(low.oscillator_strength.size(), 2u);
-        EXPECT_EQ(low.casida_ev2, full.casida_ev2);
-        for (int i = 0; i < 2; ++i) {
-            EXPECT_NEAR(low.energy_ev[i], full.energy_ev.at(i), 1e-11);
-            EXPECT_NEAR(low.oscillator_strength[i],
-                        full.oscillator_strength.at(i), 1e-11);
+        response.channel = channel;
+        const CasidaRoots low(response, 2);
+        EXPECT_EQ(response.casida_ev2, matrix);
+        ASSERT_EQ(low.lambda.size(), 2u);
+        EXPECT_NEAR(low.lambda[0], 1, 1e-11);
+        EXPECT_NEAR(low.lambda[1], 4, 1e-11);
+        if (channel == TdDftbChannel::triplet) {
+            EXPECT_TRUE(low.vectors.empty());
+            continue;
         }
+        ASSERT_EQ(low.vectors.size(), 6u);
+        // Eigenvector signs are arbitrary.
+        const auto& v = low.vectors;
+        EXPECT_NEAR(std::abs(v[0]), std::sqrt(0.5), 1e-11);
+        EXPECT_NEAR(v[1], 0, 1e-11);
+        EXPECT_NEAR(v[2], -v[0], 1e-11);
+        EXPECT_NEAR(v[3], 0, 1e-11);
+        EXPECT_NEAR(std::abs(v[4]), 1, 1e-11);
+        EXPECT_NEAR(v[5], 0, 1e-11);
     }
 }
 

@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
@@ -3730,6 +3731,42 @@ extern "C" void dsyevr_(const char*, const char*, const char*, const int*,
                         double*, const int*, int*, double*, const int*, int*,
                         const int*, int*);
 
+internal::CasidaRoots::CasidaRoots(const TdDftbResult& response, int n_states) {
+    const int n_pair = response.n_pair;
+    const bool singlet = response.channel == TdDftbChannel::singlet;
+    constexpr double zero = 0.0;
+    // DSYEVR overwrites its input. Keep the public matrix intact and read
+    // its row-major lower triangle as column-major upper. Only singlet
+    // dipoles need eigenvectors, and only for the requested lowest roots.
+    auto omega = response.casida_ev2;
+    const char job = singlet ? 'V' : 'N';
+    constexpr int first = 1, query = -1;
+    lambda.resize(n_pair);
+    if (singlet)
+        vectors.resize(n_pair * n_states);
+    double unused = 0;
+    double* F = singlet ? vectors.data() : &unused;
+    std::vector<int> support(2 * n_states);
+    int found = 0, info = 0, liwork = 0;
+    double worksize = 0;
+    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
+            &first, &n_states, &zero, &found, lambda.data(), F, &n_pair,
+            support.data(), &worksize, &query, &liwork, &query, &info);
+    if (info)
+        throw std::runtime_error(
+            "DFTB2::td_casida: DSYEVR workspace query failed");
+    const int lwork = static_cast<int>(worksize);
+    std::vector<double> work(lwork);
+    std::vector<int> iwork(liwork);
+    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
+            &first, &n_states, &zero, &found, lambda.data(), F, &n_pair,
+            support.data(), work.data(), &lwork, iwork.data(), &liwork, &info);
+    if (info || found != n_states)
+        throw std::runtime_error(
+            "DFTB2::td_casida: DSYEVR failed to return requested roots");
+    lambda.resize(n_states);
+}
+
 TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
                               TdDftbChannel channel, int n_occ_window,
                               int n_virt_window, double coupling_scale) const {
@@ -3919,32 +3956,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
     for (int p = 0; p < n_pair; ++p)
         out.casida_ev2[p * n_pair + p] += de[p] * de[p];
 
-    // DSYEVR overwrites its input. Keep the public matrix intact and read
-    // its row-major lower triangle as column-major upper. Only singlet
-    // dipoles need eigenvectors, and only for the requested lowest roots.
-    auto omega = out.casida_ev2;
-    const char job = singlet ? 'V' : 'N';
-    constexpr int first = 1, query = -1;
-    std::vector<double> lambda(n_pair);
-    std::vector<double> F(singlet ? n_pair * n_states : 1);
-    std::vector<int> support(2 * n_states);
-    int found = 0, info = 0, liwork = 0;
-    double worksize = 0;
-    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
-            &first, &n_states, &zero, &found, lambda.data(), F.data(), &n_pair,
-            support.data(), &worksize, &query, &liwork, &query, &info);
-    if (info)
-        throw std::runtime_error(
-            "DFTB2::td_casida: DSYEVR workspace query failed");
-    const int lwork = static_cast<int>(worksize);
-    std::vector<double> work(lwork);
-    std::vector<int> iwork(liwork);
-    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
-            &first, &n_states, &zero, &found, lambda.data(), F.data(), &n_pair,
-            support.data(), work.data(), &lwork, iwork.data(), &liwork, &info);
-    if (info || found != n_states)
-        throw std::runtime_error(
-            "DFTB2::td_casida: DSYEVR failed to return requested roots");
+    const internal::CasidaRoots roots(out, n_states);
 
     // Pair transition dipoles μ_ia = Σ_A q^{ia}_A R_A [e·Å].
     std::vector<double> mu_pair;
@@ -3964,7 +3976,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
     out.oscillator_strength.assign(static_cast<std::size_t>(n_states), 0.0);
     out.transition_dipole.assign(static_cast<std::size_t>(n_states) * 3, 0.0);
     for (int s = 0; s < n_states; ++s) {
-        const double lam = lambda[s];
+        const double lam = roots.lambda[s];
         if (lam < 0.0)
             throw std::runtime_error(
                 "DFTB2::td_casida: negative Casida root omega^2 = "
@@ -3981,7 +3993,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
         // (Casida ΩF=ω²F normalisation, length form).
         double t[3] = {0, 0, 0};
         for (int p = 0; p < n_pair; ++p) {
-            const double amp = std::sqrt(2.0) * F[s * n_pair + p]
+            const double amp = std::sqrt(2.0) * roots.vectors[s * n_pair + p]
                                * std::sqrt(de[static_cast<std::size_t>(p)]);
             for (int axis = 0; axis < 3; ++axis)
                 t[axis] += amp * mu_pair[3 * p + axis];

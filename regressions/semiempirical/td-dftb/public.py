@@ -92,6 +92,18 @@ if __name__ == "__main__":
                 == len(result.oscillator_strength)
                 == 2
             )
+            if deck == "td_dftb_h2o" and length == 20.0:
+                full = method.td_casida(frame, result.n_pair, channel)
+                np.testing.assert_array_equal(result.casida_ev2, full.casida_ev2)
+                np.testing.assert_allclose(
+                    result.energy_ev, full.energy_ev[:2], atol=1e-11, rtol=0
+                )
+                np.testing.assert_allclose(
+                    result.oscillator_strength,
+                    full.oscillator_strength[:2],
+                    atol=1e-11,
+                    rtol=0,
+                )
             eps = np.array(pin["eigenvalues_ha"])
             gaps = eps[result.pair_virt] - eps[result.pair_occ]
             expected_gaps = np.sort(gaps * HA_EV)[:2]
