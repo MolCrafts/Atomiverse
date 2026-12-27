@@ -179,7 +179,7 @@ void DIISMixer::measure_error_(const SolverContext& ctx, SCFWorkspace& ws) {
 
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
-    check_blas(cublasSetStream(handle, stream));
+    detail::bind_stream(handle, ctx);
     check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
 
     const int n = scf.n;

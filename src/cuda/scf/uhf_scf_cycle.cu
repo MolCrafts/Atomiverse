@@ -135,8 +135,7 @@ UhfScfCycle::UhfScfCycle(int n_shells, int n_ao, int n_prim,
                          const int* L_mol, const int* atom_of_mol, int n_alpha,
                          int n_beta, double tol, int max_iter,
                          double level_shift, const int* atomic_numbers,
-                         int natm)
-    : tol_(tol), level_shift_(level_shift) {
+                         int natm) {
     (void)max_iter;
     if (n_alpha < 0 || n_beta < 0) {
         throw std::invalid_argument(
@@ -148,8 +147,8 @@ UhfScfCycle::UhfScfCycle(int n_shells, int n_ao, int n_prim,
             "cuda::scf::UHF: n_shells, n_ao, n_prim must be >= 1");
     }
     eigen_ = std::make_unique<EigenSolver>();
-    diis_alpha_ = std::make_unique<DIISMixer>(8, 1, level_shift_);
-    diis_beta_ = std::make_unique<DIISMixer>(8, 1, level_shift_);
+    diis_alpha_ = std::make_unique<DIISMixer>(8, 1, level_shift);
+    diis_beta_ = std::make_unique<DIISMixer>(8, 1, level_shift);
     fock_ = std::make_unique<UHFFockDevice>(n_shells, n_ao, n_prim, alpha_mol,
                                             coeff_mol, L_mol, atom_of_mol,
                                             n_alpha, n_beta);
@@ -210,12 +209,12 @@ void UhfScfCycle::promote(void* stream, int from, int to) {
 }
 
 void UhfScfCycle::step_fock(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, blas_workspace_};
     fock_->step(ctx, workspace_, beta_);
 }
 
 void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, blas_workspace_};
     auto other = workspace_;
     auto beta_view = beta_;
     swap_beta(other, beta_view);
@@ -232,7 +231,7 @@ void UhfScfCycle::step_mix(void* stream, cuda::Frame& frame, int step) {
 }
 
 void UhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, blas_workspace_};
     auto solve = [&](int offset) {
         if (delta)
             delta->diagonalize(*eigen_, ctx, workspace_);
@@ -245,12 +244,12 @@ void UhfScfCycle::step_diagonalize(void* stream, cuda::Frame& frame, int step) {
 }
 
 void UhfScfCycle::step_density(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, blas_workspace_};
     density_->step(ctx, workspace_, beta_, delta);
 }
 
 void UhfScfCycle::step_check(void* stream, cuda::Frame& frame, int step) {
-    SolverContext ctx{stream, frame, step};
+    SolverContext ctx{stream, frame, step, blas_workspace_};
     convergence_->step_hf(ctx, workspace_, diis_alpha_->error(),
                           diis_beta_->error(), beta_.P, beta_.P_old);
     if (delta)
@@ -263,6 +262,8 @@ UhfProgress UhfScfCycle::replay(void* stream, cuda::Frame& frame, int cap,
     if (cap <= 0)
         throw std::invalid_argument("CUDA UHF requires positive max_iter");
     auto cu = static_cast<cudaStream_t>(stream);
+    ATV_CUDA_CHECK(
+        cuda::device_malloc(&blas_workspace_, SolverContext::blas_bytes));
     Replay capture;
     ATV_CUDA_CHECK(
         cudaStreamCreateWithFlags(&capture.body, cudaStreamNonBlocking));
@@ -366,6 +367,8 @@ void UhfScfCycle::destroy(void* stream, cuda::Frame& frame) {
         fock_->destroy(ctx, workspace_);
     if (convergence_)
         convergence_->destroy(ctx, workspace_);
+    cudaFree(blas_workspace_);
+    blas_workspace_ = nullptr;
     cudaFree(progress_);
     progress_ = nullptr;
     free_beta(beta_);

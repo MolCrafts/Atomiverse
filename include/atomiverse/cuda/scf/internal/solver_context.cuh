@@ -24,6 +24,10 @@ struct SolverContext {
                         ///< header CUDA-free; cast in .cu files).
     cuda::Frame& frame; ///< Device-resident system state.
     int step;           ///< SCF iteration index (0 for build/destroy).
+    // Sequential stages may borrow one explicitly allocated BLAS workspace
+    // during conditional graph capture.
+    static constexpr unsigned blas_bytes = 4 << 20;
+    void* blas_workspace = nullptr;
 };
 
 } // namespace internal

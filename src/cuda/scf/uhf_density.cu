@@ -82,7 +82,7 @@ void UHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta,
         return;
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
-    cublasSetStream(handle, stream);
+    detail::bind_stream(handle, ctx);
     rebuild_spin(handle, stream, ws.n, ws.n_occ, ws.X, ws.C, ws.C_prime, ws.P,
                  ws.P_old, ws.Hcore, ws.work, d_HplusF_, ws.d_scalar_scratch,
                  delta, 0, ws.S);

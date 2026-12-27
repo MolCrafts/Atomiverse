@@ -415,7 +415,7 @@ void UHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws,
         return;
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
-    cublasSetStream(handle, stream);
+    detail::bind_stream(handle, ctx);
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     const int n = ws.n;
     const int nn = n * n;

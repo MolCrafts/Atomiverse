@@ -110,8 +110,7 @@ class UhfScfCycle {
     bool device_integrals() const { return true; }
 
   private:
-    double tol_;
-    double level_shift_ = 0.0;
+    void* blas_workspace_ = nullptr;
     bool built_ = false;
     bool polishing_ = false;
     UhfProgress* progress_ = nullptr;

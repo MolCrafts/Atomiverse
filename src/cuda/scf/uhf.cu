@@ -230,7 +230,8 @@ UHF::~UHF() { release_engine_(); }
 UHF::UHF(UHF&& other) noexcept
     : cuda::Driver<ATV::scf::Phase>(std::move(other)), basis(other.basis),
       n_alpha(other.n_alpha), n_beta(other.n_beta), charge(other.charge),
-      tol(other.tol), max_iter(other.max_iter), level_shift(other.level_shift),
+      tol(other.tol), conv_tol_grad(other.conv_tol_grad),
+      max_iter(other.max_iter), level_shift(other.level_shift),
       compute_force(other.compute_force), loop_(std::move(other.loop_)),
       energy_ha_(other.energy_ha_), energy_available_(other.energy_available_),
       iterations_(other.iterations_),
@@ -517,6 +518,9 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         energy_available_ = last_device_sp_ = guard.complete = true;
         return iterations_;
     }
+    if (!std::isfinite(conv_tol_grad) || conv_tol_grad < 0)
+        throw std::invalid_argument(
+            "CUDA UHF requires finite nonnegative conv_tol_grad");
     if (criteria_.size() != 1
         || !dynamic_cast<UhfConverged*>(criteria_.front()))
         throw std::invalid_argument(
