@@ -169,9 +169,13 @@ Full TDHF includes de-excitations and returns `tda=False` and `alda=False`.
 If the selected channel has an unstable A+B block, `TDHF.run` raises
 `RuntimeError`. Check the reference with `av.Stability(rhf).run()`.
 
-Request between
-one and the number of occupied times virtual orbitals. Larger spaces use
-Davidson, which can raise `RuntimeError` if its subspace fills before convergence.
+Request between one and the number of occupied times virtual orbitals.
+For example, on a larger molecule with at least eight pairs, use
+`cis.run(8, av.ExcitationChannel.triplet)` for the eight lowest triplets.
+In large spaces, CIS keeps the lowest states and nearby roots when it
+restarts Davidson. Each requested residual must fall below 1e-9 Ha.
+A stalled expansion or failure to converge in 300 iterations raises
+`RuntimeError`.
 Each `ExcitedStatesResult` returns independent NumPy arrays of ascending energies
 (eV), dimensionless oscillator strengths and Cartesian dipoles (e·Bohr, one
 row per root). Triplet strengths and dipoles vanish exactly. A dipole can
