@@ -115,3 +115,44 @@ Retain positive, unsaturated-domain qualification separately from raw negative
 compatibility behavior. Qualify occupied-density variations and published
 virtual/response operators separately at an exactly inactive spin channel.
 No global replacement is approved by the present study.
+
+## Evaluating a spin point in Python
+
+Use densities in electrons per Bohr³ and gradient dot products in Bohr⁻⁸.
+The point result contains energy density in Ha/Bohr³, two local potentials
+in Ha and three Gram derivatives in Ha·Bohr⁵, ordered aa, ab, bb.
+
+```python
+from atomiverse import xc
+
+policy = xc.PbeEndpoint.Libxc722Analytic
+f, va, vb, saa, sab, sbb = xc.evaluate_xc("PBE", 0.2, 0.0, endpoint=policy)
+print(vb)  # about -0.247975889 Ha
+```
+
+Omitting `endpoint` selects `Native`. The analytic option requires PBE.
+Its endpoint potentials omit derivatives of the internal floors, so a
+finite difference across a floor can give a different answer.
+
+With the CUDA plane-wave extension, supply a C-contiguous float64 array.
+The first two rows are spin densities. The next six are the alpha and
+beta xyz gradients in Bohr⁻⁴.
+
+```python
+import numpy as np
+from atomiverse import xc
+
+grid = np.zeros((8, 64))
+grid[0] = 0.2
+grid[5] = 0.004
+result = xc.xc_pbe_spin_grid("PBE", grid, endpoint=xc.PbeEndpoint.Libxc722Analytic)
+qa, qb = result[:3], result[3:6]
+va, vb, epsilon = result[6:]
+```
+
+The call returns a new host array after retrieval. Fluxes are in Ha·Bohr,
+potentials in Ha and energy per electron in Ha. The default
+`SpinDensityPolicy.PositivePart` masks local potentials at nonpositive
+densities and retains both raw gradients. Pass
+`policy=xc.SpinDensityPolicy.RawFunctional` for unprojected inputs and
+unmasked potentials. GPW still prepares its own densities and uses Native.

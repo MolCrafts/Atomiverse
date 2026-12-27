@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #include "atomiverse/electronic/internal/pbe_libxc722.h"
+#include "grid.h"
 #include <array>
 #include <chrono>
 #include <iomanip>
@@ -43,12 +44,7 @@ __global__ void seed_grid(double* data, int side, int n) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    const double x = (i % side + .5) / side;
-    data[i] = x < .12 ? 1e-13 : .2 * x;
-    data[i + n] = x < .4 ? 0 : .07 * x;
-    for (int k = 2; k < 8; ++k)
-        data[i + k * n] =
-            ((i * k) % 37 - 18) * .01 * data[i + (k >= 5 ? n : 0)];
+    spin_grid::seed(data, side, n, i);
 }
 
 void grid(double* r, int n, electronic::PbeEndpoint endpoint) {
@@ -90,6 +86,7 @@ void fields() {
 
 void benchmark(int side) {
     using clock = std::chrono::steady_clock;
+    const auto setup = clock::now();
     const int n = side * side * side;
     std::vector<double> data(11ULL * n);
     thrust::device_vector<double> device(data.size());
@@ -104,35 +101,14 @@ void benchmark(int side) {
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaMemcpy(data.data(), r, 8ULL * n * sizeof(double),
                               cudaMemcpyDeviceToHost));
+    std::cout << "{\"setup_s\":" << elapsed(setup) << "}" << std::endl;
     cudaEvent_t begin, end;
     ATV_CUDA_CHECK(cudaEventCreate(&begin));
     ATV_CUDA_CHECK(cudaEventCreate(&end));
     for (auto endpoint : {electronic::PbeEndpoint::Native, analytic}) {
-        for (int trial = 0; trial < 3; ++trial) {
+        for (int trial = 0; trial < 5; ++trial) {
             auto start = clock::now();
-#pragma omp parallel for
-            for (int i = 0; i < n; ++i) {
-                double aa = 0, ab = 0, bb = 0;
-                for (int k = 2; k < 5; ++k) {
-                    double a = data[i + k * n], b = data[i + (k + 3) * n];
-                    aa += a * a;
-                    ab += a * b;
-                    bb += b * b;
-                }
-                double a = data[i], b = data[i + n];
-                auto v = cpu::xc::evaluate_xc(XCType::PBE, a, b, aa, ab, bb,
-                                              endpoint);
-                result[i] = v.energy_density / (a + b);
-                result[i + n] = v.vrho_alpha;
-                result[i + 2 * n] = b > 0 ? v.vrho_beta : 0;
-                for (int k = 2; k < 5; ++k) {
-                    double ga = data[i + k * n], gb = data[i + (k + 3) * n];
-                    result[i + (k + 1) * n] =
-                        2 * v.vsigma_aa * ga + v.vsigma_ab * gb;
-                    result[i + (k + 4) * n] =
-                        2 * v.vsigma_bb * gb + v.vsigma_ab * ga;
-                }
-            }
+            spin_grid::cpu(data.data(), result.data(), n, endpoint);
             double cpu = elapsed(start);
             start = clock::now();
             ATV_CUDA_CHECK(cudaMemcpy(r, data.data(), 8ULL * n * sizeof(double),
@@ -155,8 +131,14 @@ void benchmark(int side) {
                       << ",\"trial\":" << trial << ",\"cpu_s\":" << cpu
                       << ",\"resident_s\":" << gpu << ",\"total_s\":" << total
                       << "}" << std::endl;
-            if (std::abs(data[10 * n + n / 2] - result[n / 2]) > 1e-12)
-                throw std::runtime_error("grid mismatch");
+            for (int i = 0; i < n; ++i) {
+                spin_grid::check(data[10 * n + i], result[i]);
+                for (int k = 0; k < 2; ++k)
+                    spin_grid::check(data[(8 + k) * n + i],
+                                     result[(1 + k) * n + i]);
+                for (int k = 0; k < 6; ++k)
+                    spin_grid::check(flux[k * n + i], result[(3 + k) * n + i]);
+            }
         }
     }
     ATV_CUDA_CHECK(cudaEventDestroy(begin));

@@ -251,3 +251,19 @@ the correlation sigma ratio 1:2:1. No outer floor derivative enters.
 Even when the denominator rounds to unity, the analytic grid retains
 both spin terms in the product rule and uses separate multiply and add
 operations. The native grid retains its usual compiler settings.
+
+## Matched grid timing
+
+Add `-DSPIN_LIBXC_ROOT="$prefix"` to the CPU configure command, with
+LibXC 7.2.2 under that prefix. Build target `spin_time` and run
+`OMP_NUM_THREADS=8 "$B/spin_time" 256`. Use the same thread count and
+side for `spin_cuda`. Both clients alternate five trials with setup
+reported separately. The shared grid has a positive alpha density
+(including a dilute region), empty or positive beta and three gradient
+components per spin. The CPU loop fuses Gram products, point evaluation
+and flux assembly. The reference forms identical products in batches of
+512 points per worker, calls polarized `xc_gga_exc_vxc` for exchange and
+correlation, then combines potentials and fluxes. Both take linear work.
+All nine channels are checked outside the timed intervals. The CUDA
+comparison uses 1e-9 relative error and the LibXC comparison uses 1e-12
+absolute or relative error.

@@ -81,8 +81,14 @@ void bind_vib(nb::module_& m);
 #ifdef ATV_HAS_FEM
 void bind_fem(nb::module_& m);
 #endif
+#if defined(ATV_HAS_HF) || defined(ATV_HAS_PW)
+void bind_xc(nb::module_& m);
+#endif
 #ifdef ATV_HAS_PW
 void bind_pw(nb::module_& m);
+#ifdef ATV_HAS_CUDA
+void bind_cuda_xc(nb::module_& m);
+#endif
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 void bind_semiempirical(nb::module_& m);
@@ -433,8 +439,14 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_FEM
     bind_fem(m);
 #endif
+#if defined(ATV_HAS_HF) || defined(ATV_HAS_PW)
+    bind_xc(m);
+#endif
 #ifdef ATV_HAS_PW
     bind_pw(m);
+#ifdef ATV_HAS_CUDA
+    bind_cuda_xc(m);
+#endif
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
     bind_semiempirical(m);
