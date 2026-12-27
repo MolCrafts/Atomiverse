@@ -367,8 +367,10 @@ CUDA build). Run the executable without arguments. Its Check observer
 records the density residual and recomputes the absolute energy change
 from consecutive energies, including infinity on the first step. It checks
 that the first qualifying record, trace length and reported count agree.
-CUDA delivers the records after the graph completes. They describe SCF
-iterations and cannot be used to intervene in the running graph.
+With Check components CUDA retires one submission at a time. A first-check
+stop must suppress further physical iterations and publication in standalone
+and nested calls. The device admits the response and pair forces only for
+a converged verdict. Nested results become visible at parent retrieval.
 
 The CUDA client also mounts each method in Evaluate. With loose physical
 thresholds the second iteration qualifies. A stop guard must reject the
@@ -378,7 +380,7 @@ must be rejected at setup before committing a density.
 The device policy receives its index by value,
 so this case submits one graph iteration at a time, with at most two
 submissions outstanding. Ordered votes disable the graph entry and any
-further votes after the first terminal decision. Without extra criteria
+further votes after the first terminal decision. Without extra criteria or Check components
 the graph loops internally until the SCF criterion or budget stops it.
 
 The CUDA graph solves the lower triangle of F in FP64 with

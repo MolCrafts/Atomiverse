@@ -190,7 +190,13 @@ so the GPU can combine all votes. CUDA NDDO rejects host-only criteria
 during setup. Nested force failures suppress publication and are reported
 through the parent’s force fault record. The parent prepares both SCF
 and force graphs at setup and refreshes them on input replacement.
-Rebuild the parent if a Check observer needs a larger iteration buffer.
+Register extra phase components after the physical Check stage (positive
+order). A Check component can request a stop before the next SCF iteration,
+including on the iteration that meets both thresholds. Other intervention
+points are rejected at setup. Rebuild the parent if a Check observer needs
+a larger iteration buffer. Read the nested verdict and iteration count
+after parent retrieval. A failed evaluation leaves no downloadable forces
+and preserves the last accepted density.
 
 ## Python method ownership
 

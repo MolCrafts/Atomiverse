@@ -75,8 +75,47 @@ class IterationPolicy final : public backend::Criterion {
     }
 };
 
+class StopCheck final : public backend::Component {
+  public:
+    int count = 0;
+    std::string name() const override { return "check_stop"; }
+    void launch(const backend::LaunchContext& ctx) override {
+        ++count;
+        ctx.runtime.loop.status->stop_requested = true;
+        ctx.runtime.loop.status->reason = name();
+    }
+};
+
 template <class Method>
 void check_policies(const char* name) {
+    for (bool nested : {false, true}) {
+        auto frame =
+            atv_reg_nddo_mopac::make_frame(atv_reg_nddo_mopac::kMndoPins[2]);
+        StopCheck stop;
+        Method method{0, 1, 8, 1.e4, 1.e4};
+        method.on(ATV::nddo::Phase::check).add_ref(stop, 100);
+        method.build();
+        backend::Evaluate parent;
+        parent.set_units("metal");
+        if (nested) {
+            parent.on(ATV::evaluate::Phase::evaluate).add_ref(method);
+            parent.build();
+        }
+        try {
+            if (nested)
+                parent.run(frame);
+            else
+                method.forces(frame);
+            throw std::logic_error("Check stop was discarded");
+        } catch (const std::runtime_error&) {
+            const auto& result = method.last_result();
+            if (stop.count != 1 || method.converged() || result.converged
+                || result.iterations != 1 || method.has_density()
+                || !result.forces_ev_a.empty()
+                || method.stop_reason() != stop.name())
+                throw;
+        }
+    }
     for (bool device : {true, false}) {
         for (bool required : {false, true}) {
             auto frame = atv_reg_nddo_mopac::make_frame(

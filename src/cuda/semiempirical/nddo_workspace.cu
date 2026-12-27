@@ -82,7 +82,12 @@ __global__ void prepare_metrics(NddoMetrics* m, int cap, double dtol,
     m->dtol = dtol;
     m->etol = etol;
     m->external = external;
+    // The two-center Fock primitive reuses pair_error.
+    m->core_error = m->pair_error || !isfinite(m->nuclear_energy);
     m->enabled = 1;
+    m->valid = false;
+    m->decision = {};
+    m->verdict = Verdict::Continue;
     m->iterations = 0;
     m->rotations = 0;
     m->rotation_error = false;
@@ -103,7 +108,11 @@ __global__ void publish_result(int count, const double* charges,
                                const NddoMetrics* metrics, const double* forces,
                                cuda::Frame frame, bool accumulate) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (metrics->pair_error || metrics->rotation_error) {
+    if (metrics->pair_error || metrics->rotation_error
+#ifndef ATV_GPU_HIP
+        || metrics->verdict != Verdict::Converged
+#endif
+    ) {
         if (accumulate && i == 0)
             raise_force_fault(frame.force_fault, ForceFault::kNddoForce, -1);
         return;
@@ -389,6 +398,7 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream,
           reinterpret_cast<const double*>(frame.atoms.y),
           reinterpret_cast<const double*>(frame.atoms.z), h,
           &metrics->nuclear_energy, &metrics->pair_error, stream);
+#ifdef ATV_GPU_HIP
     // Hcore validation precedes Fock, whose primitive resets its own status.
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics, sizeof(NddoMetrics),
                                    cudaMemcpyDeviceToHost, stream));
@@ -397,10 +407,12 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream,
         || !std::isfinite(host_metrics->nuclear_energy))
         throw std::invalid_argument(
             "CUDA NDDO invalid geometry or core Hamiltonian");
+#endif
     const std::size_t bytes = static_cast<std::size_t>(n) * n * sizeof(double);
-    if (accepted)
-        ATV_CUDA_CHECK(cudaMemcpyAsync(p, accepted_p, bytes,
-                                       cudaMemcpyDeviceToDevice, stream));
+    if (pending || accepted)
+        ATV_CUDA_CHECK(cudaMemcpyAsync(p, pending ? pending_p : accepted_p,
+                                       bytes, cudaMemcpyDeviceToDevice,
+                                       stream));
     else {
         ATV_CUDA_CHECK(cudaMemsetAsync(p, 0, bytes, stream));
         initial_density<<<grid_size(n_atoms), kDefaultBlock, 0, stream>>>(
@@ -409,18 +421,20 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream,
     }
     bool external = false;
 #ifndef ATV_GPU_HIP
-    external = !policies.empty();
+    external = checks || !policies.empty();
 #endif
     prepare_metrics<<<1, 1, 0, stream>>>(metrics, cap, criterion.density_tol,
                                          criterion.energy_tol, external);
     ATV_CUDA_CHECK(cudaGetLastError());
     fock(frame, stream);
+#ifdef ATV_GPU_HIP
     // Do not enter a library eigen solve with failed pair data.
     ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics, sizeof(NddoMetrics),
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (host_metrics->pair_error)
         throw std::runtime_error("CUDA NDDO initial Fock assembly failed");
+#endif
 }
 #ifdef ATV_GPU_HIP
 void NddoWorkspace::diagonalize(cudaStream_t stream) {
@@ -594,20 +608,20 @@ void NddoWorkspace::compute_forces(const cuda::Frame& frame,
         || !frame.force_fault)
         throw std::invalid_argument(
             "CUDA NDDO forces require Frame force storage");
-    const double* projector = p;
 #ifndef ATV_GPU_HIP
-    if (response_graph) {
+    if (occupied < n) {
         ATV_CUDA_CHECK(cudaMemcpyAsync(force_p, p, sizeof(double) * n * n,
                                        cudaMemcpyDeviceToDevice, stream));
-        ATV_CUDA_CHECK(cudaGraphLaunch(response_graph, stream));
-        projector = force_p;
     }
-#endif
+    ATV_CUDA_CHECK(cudaGraphLaunch(response_graph, stream));
+#else
+    const double* projector = p;
     pair_forces(n_atoms, n, atoms,
                 reinterpret_cast<const double*>(frame.atoms.x),
                 reinterpret_cast<const double*>(frame.atoms.y),
                 reinterpret_cast<const double*>(frame.atoms.z), projector,
                 forces, &metrics->pair_error, stream);
+#endif
     forces_valid = true;
 }
 void NddoWorkspace::publish(cuda::Frame& frame, cudaStream_t stream,

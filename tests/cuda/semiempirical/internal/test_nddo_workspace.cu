@@ -92,7 +92,13 @@ TEST_F(NddoWorkspace, StagePreservesCapturedDensityAndIsolatesDiscard) {
     ASSERT_EQ(work.p, data);
     ASSERT_EQ(cudaMemsetAsync(data, 0, sizeof(density), stream), cudaSuccess);
     work.stage(stream);
+    work.result.converged = work.forces_valid = true;
+    work.result.forces_ev_a = {1., 2., 3.};
     work.discard();
+    EXPECT_FALSE(work.result.converged);
+    EXPECT_FALSE(work.forces_valid);
+    EXPECT_TRUE(work.result.forces_ev_a.empty());
+    EXPECT_TRUE(work.accepted);
     EXPECT_EQ(work.p, data);
     std::array<double, 4> accepted{};
     ASSERT_EQ(cudaMemcpyAsync(accepted.data(), work.accepted_p,
@@ -123,6 +129,7 @@ TEST_F(NddoWorkspace, PublishRejectsForceErrorsBeforeWritingFrame) {
     ASSERT_EQ(cudaMalloc(&frame.force_fault, sizeof(ForceFault)), cudaSuccess);
     for (bool rotation : {false, true}) {
         sei::NddoMetrics m{};
+        m.verdict = ATV::Verdict::Converged;
         m.rotation_error = rotation;
         m.pair_error = !rotation;
         ASSERT_EQ(cudaMemcpyAsync(work.metrics, &m, sizeof(m),

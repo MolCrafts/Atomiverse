@@ -1,5 +1,5 @@
 /// @file cuda/semiempirical/internal/nddo_workspace.cuh
-/// @brief Method-owned NDDO storage and physical steps. No iteration runner.
+/// @brief Method-owned NDDO storage and physical steps. Shared graph execution for the concrete NDDO drivers.
 #pragma once
 
 #include <array>
@@ -14,6 +14,7 @@
 #include "atomiverse/core/plan.h"
 #include "atomiverse/cuda/component/criterion.cuh"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
+#include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 #include "atomiverse/semiempirical/nddo_result.h"
 
@@ -36,7 +37,7 @@ struct NddoMetrics {
     ConvergenceMetrics values;
     Verdict vote = Verdict::Continue;
     int enabled = 1;
-    bool external = false;
+    bool external = false, core_error = false;
 
     __host__ __device__ void decide(int cap, double dtol, double etol) {
         ++iterations;
@@ -119,15 +120,56 @@ struct NddoWorkspace {
 #ifndef ATV_GPU_HIP
     void setup_solver();
     void setup_observers(const Plan<cuda::Component>& plan, int cap);
-    // Mapped check records outlive molecular identity changes. Only the
-    // terminal retrieval makes them visible to the phase observers.
+    // A completed submission exposes its mapped record to Check components.
     NddoMetrics *checks = nullptr, *device_checks = nullptr;
     int check_capacity = 0;
     void setup(const cuda::Frame& frame, cudaStream_t stream,
                const Plan<cuda::Component>& plan, int cap,
                const std::vector<cuda::Criterion*>& criteria);
     void capture(const cuda::Frame& frame, cudaStream_t stream);
-    void launch(const cuda::Context& ctx, const cuda::Frame& frame, int cap);
+    bool awaiting_retrieval = false;
+    void launch(cuda::Context& ctx, cuda::Frame& frame, int cap, void* owner,
+                void (*observe)(void*, cuda::Context&, cuda::Frame&, int));
+    template <class Method>
+    void finish(Method& method) {
+        awaiting_retrieval = false;
+        result.iterations = host_metrics->iterations;
+        host_metrics->publish(method.metrics_);
+        if (host_metrics->valid)
+            record_energy(host_metrics->energy);
+        method.publish_verdict_(host_metrics->decision);
+    }
+    template <class Method>
+    int solve(Method& method, cuda::Context& ctx, cuda::Frame& frame, int cap,
+              bool nested) {
+        auto stream = static_cast<cudaStream_t>(ctx.stream);
+        launch(ctx, frame, cap, &method,
+               [](void* owner, cuda::Context& context, cuda::Frame& device,
+                  int step) {
+                   static_cast<Method*>(owner)->step_borrowed_(context, device,
+                                                               step);
+               });
+        if (!nested) {
+            retrieve_metrics(ctx);
+            finish(method);
+            if (!method.converged())
+                throw std::runtime_error(
+                    "CUDA NDDO SCF failed or exhausted its iteration budget");
+        }
+        if (ctx.exec.forces_requested)
+            compute_forces(frame, stream);
+        publish(frame, stream, nested);
+        if (nested) {
+            awaiting_retrieval = true;
+            if (!ctx.exec.initializing_forces && !ctx.exec.trial_evaluation)
+                stage(stream);
+            return 0; // The exact count is device-owned until parent retrieval.
+        }
+        if (ctx.exec.forces_requested)
+            cuda::throw_if_force_fault(frame);
+        result.converged = true;
+        return result.iterations;
+    }
     struct Policy {
         Criterion::DevicePolicy enqueue;
         bool required;
@@ -135,8 +177,7 @@ struct NddoWorkspace {
     std::vector<Policy> policies;
     std::mutex mutex;
     std::condition_variable completed;
-    int outstanding = 0;
-    bool terminal = false;
+    std::size_t submitted = 0, retired = 0, terminal = 0;
     void invalidate_graph() noexcept;
     cudaGraphExec_t graph = nullptr, response_graph = nullptr;
     void rotate(const cuda::Frame& frame, cudaStream_t stream,
@@ -148,7 +189,13 @@ struct NddoWorkspace {
 
 #endif
     void commit() noexcept;
-    void discard() noexcept { pending = false; }
+    void discard() noexcept {
+        pending = forces_valid = result.converged = false;
+        result.forces_ev_a.clear();
+#ifndef ATV_GPU_HIP
+        awaiting_retrieval = false;
+#endif
+    }
     void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate);
     void download(cudaStream_t stream);
     void release(bool keep_observers = false) noexcept;

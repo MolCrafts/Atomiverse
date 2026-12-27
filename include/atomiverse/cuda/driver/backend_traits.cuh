@@ -136,6 +136,10 @@ struct backend_traits<cuda::device_tag> {
                     ring->count(Metric::iterations,
                                 static_cast<std::uint64_t>(iterations));
             }
+            void on_retrieve(const cuda::BuildContext& ctx) override {
+                if constexpr (requires { node->retrieve_nested(ctx.runtime); })
+                    node->retrieve_nested(ctx.runtime);
+            }
             void destroy(const cuda::DestroyContext& ctx) override {
                 cuda::unit_boundary::ElectronicFrame::Scope units(
                     unit_adapter, ctx.runtime, ctx.frame, false);

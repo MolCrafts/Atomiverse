@@ -225,18 +225,13 @@ int RM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     this->mutation_lock_ = &this->launching_;
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
     last_stream_ = ctx.stream;
     workspace_->criterion.density_tol = density_tol;
     workspace_->criterion.energy_tol = energy_tol;
 #ifndef ATV_GPU_HIP
-    workspace_->launch(ctx, frame, cap);
-    const int completed = workspace_->host_metrics->iterations;
-    if (workspace_->checks)
-        for (int i = 0; i < completed; ++i)
-            this->step_borrowed_(ctx, frame, i);
-    this->publish_verdict_(workspace_->host_metrics->decision);
+    return workspace_->solve(*this, ctx, frame, cap, accumulate);
 #else
+    const auto stream = static_cast<cudaStream_t>(ctx.stream);
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream, cap);
@@ -246,7 +241,6 @@ int RM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         if (verdict != Verdict::Continue)
             break;
     }
-#endif
     if (!this->converged())
         throw std::runtime_error(
             "CUDA RM1 SCF failed or exhausted its iteration budget");
@@ -257,6 +251,7 @@ int RM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         cuda::throw_if_force_fault(frame);
     workspace_->result.converged = true;
     return workspace_->result.iterations;
+#endif
 }
 RM1Result& RM1::run_host_(const cpu::Frame& frame, bool force_request) {
     if (ATV::units::needs_conversion(frame, "electronic")) {
@@ -280,10 +275,7 @@ RM1Result& RM1::run_host_(const cpu::Frame& frame, bool force_request) {
         workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         evaluation.accept();
     } catch (...) {
-        workspace_->result.converged = false;
-        workspace_->result.forces_ev_a.clear();
-        workspace_->forces_valid = false;
-        this->status_.converged = false;
+        discard_evaluation();
         // Drain pending work without replacing the original solve failure.
         cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream));
         throw;
@@ -334,6 +326,7 @@ void RM1::commit_evaluation() noexcept {
         workspace_->commit();
 }
 void RM1::discard_evaluation() noexcept {
+    this->status_.converged = false;
     if (workspace_)
         workspace_->discard();
 }
@@ -380,6 +373,16 @@ void RM1::build_on(cuda::Context& ctx, cuda::Frame& frame) {
 #endif
     attached_ = &ctx;
 }
+#ifndef ATV_GPU_HIP
+void RM1::retrieve_nested(cuda::Context& ctx) {
+    if (!workspace_->awaiting_retrieval)
+        return;
+    ctx.exec.evaluation_transaction->enlist(*this);
+    workspace_->retrieve_metrics(ctx);
+    workspace_->finish(*this);
+    workspace_->result.converged = this->converged();
+}
+#endif
 void RM1::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     if (!attached_)
         return;
@@ -399,6 +402,15 @@ void RM1::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {
     try {
         ATV_CUDA_CHECK(
             cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
+#ifndef ATV_GPU_HIP
+        // A sticky fault bypasses on_retrieve. Preserve only diagnostics.
+        if (workspace_->awaiting_retrieval) {
+            workspace_->retrieve_metrics(ctx);
+            workspace_->discard();
+            if (workspace_->host_metrics->verdict == Verdict::Stop)
+                workspace_->finish(*this);
+        }
+#endif
     } catch (...) {
         failure = std::current_exception();
     }
@@ -417,6 +429,7 @@ int RM1::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {
         throw std::logic_error("CUDA RM1 was not built on this parent");
     try {
         const int iterations = solve_(ctx, frame, budget, true);
+#ifdef ATV_GPU_HIP
         if (!ctx.exec.initializing_forces && !ctx.exec.trial_evaluation) {
             if (!ctx.exec.evaluation_transaction)
                 throw std::logic_error(
@@ -424,12 +437,10 @@ int RM1::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {
             ctx.exec.evaluation_transaction->enlist(*this);
             workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         }
+#endif
         return iterations;
     } catch (...) {
-        workspace_->result.converged = false;
-        workspace_->result.forces_ev_a.clear();
-        workspace_->forces_valid = false;
-        this->status_.converged = false;
+        discard_evaluation();
         // Drain pending work without replacing the original solve failure.
         cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream));
         throw;

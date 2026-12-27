@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <algorithm>
 #include <cmath>
@@ -26,16 +27,31 @@ __global__ void decide(NddoMetrics* m, NddoMetrics* checks,
                             !m->external && m->verdict == Verdict::Continue);
 }
 
-__global__ void enter_iteration(const NddoMetrics* m,
-                                cudaGraphConditionalHandle loop) {
-    cudaGraphSetConditional(loop, m->enabled);
+__global__ void enter_iteration(NddoMetrics* m, cudaGraphConditionalHandle loop,
+                                bool response) {
+    if (!response && (m->core_error || m->pair_error)) {
+        m->enabled = 0;
+        m->verdict = Verdict::Stop;
+        m->decision.add(0, Verdict::Stop, true);
+    }
+    cudaGraphSetConditional(loop, response ? m->verdict == Verdict::Converged
+                                                 && !m->rotation_error
+                                           : m->enabled);
+}
+
+__global__ void component_stop(NddoMetrics* m) {
+    m->decision.stopped = true;
+    m->decision.reason = driver::internal::DeviceVerdict::none;
+    m->verdict = Verdict::Stop;
+    m->enabled = 0;
 }
 
 __global__ void add_vote(NddoMetrics* m, std::size_t index, bool required,
                          bool last) {
     if (!m->enabled)
         return;
-    m->decision.add(index, m->vote, required);
+    if (index)
+        m->decision.add(index, m->vote, required);
     m->verdict = m->decision.result();
     if (last)
         m->enabled = m->verdict == Verdict::Continue;
@@ -330,7 +346,13 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
 
 void NddoWorkspace::setup_observers(const Plan<cuda::Component>& plan,
                                     int cap) {
-    // Each slot already has one physical stage, run by the graph.
+    // Graph execution has one intervention point, after the physical check.
+    const int check = slot_of(ATV::nddo::Phase::check);
+    for (const auto& slot : plan.slots)
+        if (slot.ops.size() > 1
+            && (slot.ops.front().component != &stages[check]))
+            throw std::invalid_argument(
+                "CUDA NDDO components must follow the Check stage");
     const bool observed =
         std::any_of(plan.slots.begin(), plan.slots.end(),
                     [](const auto& slot) { return slot.ops.size() > 1; });
@@ -385,49 +407,62 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream) {
         cudaGraph_t definition = nullptr;
         ATV_CUDA_CHECK(cudaGraphCreate(&definition, 0));
         try {
-            cudaGraphConditionalHandle loop;
-            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
-                &loop, definition, 1, cudaGraphCondAssignDefault));
-            cudaGraphNodeParams params{};
-            params.type = cudaGraphNodeTypeConditional;
-            params.conditional.handle = loop;
-            params.conditional.type = cudaGraphCondTypeWhile;
-            params.conditional.size = 1;
-            cudaGraphNode_t node;
-            cudaGraphNode_t entry = nullptr;
-            if (!response) {
+            cudaGraphNode_t tail = nullptr;
+            auto append = [&](auto kind, auto body) {
+                cudaGraphConditionalHandle loop;
+                ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
+                    &loop, definition, 0, cudaGraphCondAssignDefault));
                 cudaKernelNodeParams gate{};
                 gate.func = reinterpret_cast<void*>(enter_iteration);
                 gate.gridDim = gate.blockDim = dim3(1);
-                void* args[] = {&metrics, &loop};
+                void* args[] = {&metrics, &loop, &response};
                 gate.kernelParams = args;
+                cudaGraphNode_t entry;
                 ATV_CUDA_CHECK(cudaGraphAddKernelNode(&entry, definition,
-                                                      nullptr, 0, &gate));
-            }
-            ATV_CUDA_CHECK(cudaGraphAddNode(&node, definition,
-                                            entry ? &entry : nullptr, nullptr,
-                                            entry ? 1 : 0, &params));
-            ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
-                stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
-                cudaStreamCaptureModeThreadLocal));
-            cudaGraph_t captured = nullptr;
-            try {
-                if (response) {
-                    rotate(frame, stream, loop);
-                } else {
+                                                      tail ? &tail : nullptr,
+                                                      tail ? 1 : 0, &gate));
+                cudaGraphNodeParams params{};
+                params.type = cudaGraphNodeTypeConditional;
+                params.conditional.handle = loop;
+                params.conditional.type = kind;
+                params.conditional.size = 1;
+                ATV_CUDA_CHECK(cudaGraphAddNode(&tail, definition, &entry,
+                                                nullptr, 1, &params));
+                ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
+                    stream, params.conditional.phGraph_out[0], nullptr, nullptr,
+                    0, cudaStreamCaptureModeThreadLocal));
+                cudaGraph_t captured = nullptr;
+                try {
+                    body(loop);
+                } catch (...) {
+                    cudaStreamEndCapture(stream, &captured);
+                    throw;
+                }
+                ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+            };
+            if (!response) {
+                append(cudaGraphCondTypeWhile, [&](auto loop) {
                     diagonalize(stream);
                     density(stream);
                     fock(frame, stream);
                     check(stream);
                     decide<<<1, 1, 0, stream>>>(metrics, device_checks, loop);
                     ATV_CUDA_CHECK(cudaGetLastError());
-                }
-            } catch (...) {
-                cudaStreamEndCapture(stream, &captured);
-                throw;
+                });
+            } else {
+                if (occupied < n)
+                    append(cudaGraphCondTypeWhile,
+                           [&](auto loop) { rotate(frame, stream, loop); });
+                // Admit analytic forces only after a successful SCF and response.
+                append(cudaGraphCondTypeIf, [&](auto) {
+                    pair_forces(n_atoms, n, atoms,
+                                reinterpret_cast<const double*>(frame.atoms.x),
+                                reinterpret_cast<const double*>(frame.atoms.y),
+                                reinterpret_cast<const double*>(frame.atoms.z),
+                                occupied < n ? force_p : p, forces,
+                                &metrics->pair_error, stream);
+                });
             }
-            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
-
             ATV_CUDA_CHECK(cudaGraphInstantiate(&executable, definition, 0));
         } catch (...) {
             cudaGraphDestroy(definition);
@@ -437,8 +472,7 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream) {
     };
     try {
         capture_loop(graph, false);
-        if (occupied < n)
-            capture_loop(response_graph, true);
+        capture_loop(response_graph, true);
     } catch (...) {
         invalidate_graph();
         throw;
@@ -452,8 +486,10 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream) {
 // one physical iteration per submission and publish only completed votes.
 // Device votes can run one submission ahead: the entry gate predicates
 // the entire next iteration off on a terminal vote.
-void NddoWorkspace::launch(const cuda::Context& ctx, const cuda::Frame& frame,
-                           int cap) {
+void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap,
+                           void* owner,
+                           void (*observe)(void*, cuda::Context&, cuda::Frame&,
+                                           int)) {
     if (!graph || n_atoms != frame.n_atoms() || x != frame.atoms.x
         || y != frame.atoms.y || z != frame.atoms.z
         || (checks && cap > check_capacity))
@@ -461,18 +497,19 @@ void NddoWorkspace::launch(const cuda::Context& ctx, const cuda::Frame& frame,
             "Rebuild CUDA NDDO after changing storage or observer capacity");
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     prepare(frame, stream, cap);
-    if (policies.empty()) {
+    if (!checks && policies.empty()) {
         ATV_CUDA_CHECK(cudaGraphLaunch(graph, stream));
     } else {
-        outstanding = 0;
-        terminal = false;
+        // Sequence numbers keep callbacks from a previous nested solve
+        // outside this solve's window, even when it exhausted its budget.
+        const auto begin = submitted;
         for (int step = 0; step < cap; ++step) {
             {
                 std::unique_lock lock(mutex);
-                completed.wait(lock, [&] { return outstanding < 2; });
-                if (terminal)
+                completed.wait(lock, [&] { return submitted - retired < 2; });
+                if (terminal > begin)
                     break;
-                ++outstanding;
+                ++submitted;
             }
             ATV_CUDA_CHECK(cudaGraphLaunch(graph, stream));
             for (std::size_t i = 0; i < policies.size(); ++i) {
@@ -483,6 +520,10 @@ void NddoWorkspace::launch(const cuda::Context& ctx, const cuda::Frame& frame,
                                               i + 1 == policies.size());
                 ATV_CUDA_CHECK(cudaGetLastError());
             }
+            if (policies.empty()) {
+                add_vote<<<1, 1, 0, stream>>>(metrics, 0, true, true);
+                ATV_CUDA_CHECK(cudaGetLastError());
+            }
             ATV_CUDA_CHECK(cudaMemcpyAsync(&host_metrics->enabled,
                                            &metrics->enabled, sizeof(int),
                                            cudaMemcpyDeviceToHost, stream));
@@ -491,17 +532,27 @@ void NddoWorkspace::launch(const cuda::Context& ctx, const cuda::Frame& frame,
                 [](void* data) {
                     auto& w = *static_cast<NddoWorkspace*>(data);
                     std::lock_guard lock(w.mutex);
-                    --w.outstanding;
-                    w.terminal = !w.host_metrics->enabled;
+                    ++w.retired;
+                    if (!w.host_metrics->enabled)
+                        w.terminal = w.retired;
                     w.completed.notify_one();
                 },
                 this));
+            if (checks) {
+                // A component can request Stop. Retire exactly one check
+                // before dispatch, so no later physical iteration can slip by.
+                {
+                    std::unique_lock lock(mutex);
+                    completed.wait(lock, [&] { return retired == submitted; });
+                }
+                observe(owner, ctx, frame, step);
+                if (ctx.loop.status->stop_requested) {
+                    component_stop<<<1, 1, 0, stream>>>(metrics);
+                    ATV_CUDA_CHECK(cudaGetLastError());
+                    break;
+                }
+            }
         }
     }
-    retrieve_metrics(ctx);
-    result.iterations = host_metrics->iterations;
-    host_metrics->publish(*ctx.loop.metrics);
-    if (host_metrics->valid)
-        record_energy(host_metrics->energy);
 }
 } // namespace ATV::cuda::semiempirical::internal

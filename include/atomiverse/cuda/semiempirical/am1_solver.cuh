@@ -54,6 +54,11 @@ class AM1 : public cuda::Driver<ATV::nddo::Phase>,
 
     int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
                           int budget) override;
+#ifndef ATV_GPU_HIP
+    /// @brief Publish the nested verdict after the parent has checked device faults.
+    /// @param ctx Parent execution context at retrieval.
+    void retrieve_nested(cuda::Context& ctx);
+#endif
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
     void shutdown() override;
     void commit_evaluation() noexcept override;
@@ -63,6 +68,7 @@ class AM1 : public cuda::Driver<ATV::nddo::Phase>,
     void validate_components() const override {}
 
   private:
+    friend struct internal::NddoWorkspace;
     void start_();
     void standalone_(const cpu::Frame& frame);
     AM1Result& run_host_(const cpu::Frame& frame, bool force_request);
