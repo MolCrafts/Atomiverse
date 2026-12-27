@@ -363,6 +363,12 @@ print(alpha, beta, atoms["npa_charge"])
 assert abs(m.sum() - 1) < 1e-10
 ```
 
+For CUDA, replace the import above with `from atomiverse.scf import CudaUHF as UHF`.
+For closed shells use `CudaRHF` with the molecular charge instead of the two
+spin counts. Both CUDA methods require a molecular all-electron basis
+through f without ghost centers. The [NPA roadmap entry](../roadmap/multiscale.md#1-atomic-charges)
+lists the basis sets and molecules checked against PySCF.
+
 Population and spin count electrons. Charge uses the Frame charge unit
 (elementary charges here). Repeating `npa` replaces these three columns
 and preserves the force columns. For a different calculation keep a copy

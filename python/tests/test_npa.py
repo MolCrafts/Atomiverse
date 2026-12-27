@@ -49,6 +49,26 @@ def test_npa_replaces_scalar_outputs_and_preserves_forces(oh, prefix):
         np.testing.assert_array_equal(oh["atoms"]["fx"], [1.0, -1.0])
 
 
+@pytest.mark.skipif(
+    not extension_available() or not hasattr(_cpp, "CudaUHF"), reason="requires CUDA HF"
+)
+def test_npa_cuda_matches_cpu_per_atom(oh):
+    from atomiverse.scf import UHF, CudaUHF
+
+    cpu = UHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
+    cpu.init_guess = "minao"
+    cpu.conv_tol_grad = 1e-11
+    gpu = CudaUHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
+    device_frame = oh.copy()
+    cpu.npa(oh)
+    gpu.npa(device_frame)
+    assert cpu.converged() and gpu.converged()
+    for column in ("npa_population", "npa_charge", "npa_spin"):
+        np.testing.assert_allclose(
+            device_frame["atoms"][column], oh["atoms"][column], rtol=1e-9, atol=0
+        )
+
+
 def test_npa_failure_preserves_previous_results(oh):
     from atomiverse.scf import UHF
 
