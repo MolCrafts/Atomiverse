@@ -157,6 +157,14 @@ struct BlockJacobi {
                + ((size / width + 3 + size) / 2) * sizeof(double);
     }
 
+    static constexpr std::size_t blas_bytes = 4 * 1024 * 1024;
+    static std::size_t blas_offset(int n, std::size_t eigen_bytes) {
+        const auto size = ((n + width - 1) / width) * width;
+        const auto end =
+            eigen_bytes + bytes(size) + 2 * history * sizeof(double) * n * n;
+        return (end + 255) / 256 * 256;
+    }
+
     // Round robin with block zero fixed. Keep the smaller eigenvalues
     // in the lower numbered block regardless of the current pairing.
     __device__ int index(int k) const {
@@ -286,7 +294,7 @@ __global__ void gather_vectors(BlockJacobi b, int n, double* c,
 } // namespace
 
 void NddoWorkspace::setup_solver() {
-    std::size_t extra = 0;
+    std::size_t total = 0;
     if (n <= capture_limit) {
         check_solver(cusolverDnCreateParams(&solver_params));
         std::size_t host_bytes = 0;
@@ -294,6 +302,7 @@ void NddoWorkspace::setup_solver() {
             solver, solver_params, CUSOLVER_EIG_MODE_VECTOR,
             CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n, CUDA_R_64F,
             eigenvalues, CUDA_R_64F, &eigen_bytes, &host_bytes, 1));
+        total = eigen_bytes;
         if (host_bytes)
             throw std::runtime_error(
                 "CUDA NDDO requires a device-only eigensolver");
@@ -309,23 +318,16 @@ void NddoWorkspace::setup_solver() {
             solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, width, c,
             width, eigenvalues, &work_size, pivot_params, batches));
         eigen_bytes = sizeof(double) * work_size;
-        extra = BlockJacobi::bytes(width * batches)
-                + 2 * history * sizeof(double) * n * n;
+        total =
+            BlockJacobi::blas_offset(n, eigen_bytes) + BlockJacobi::blas_bytes;
         cudaStream_t stream;
         check_blas(cublasGetStream(blas, &stream));
         initialize_basis<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(
             n, c);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    if (extra) {
-        // cuBLAS may otherwise allocate split-K scratch during Gram capture.
-        constexpr std::size_t blas_bytes = 4 * 1024 * 1024;
-        const auto offset = (eigen_bytes + extra + 255) / 256 * 256;
-        ATV_CUDA_CHECK(device_malloc(&eigen_work, offset + blas_bytes));
-        check_blas(cublasSetWorkspace(
-            blas, eigen_work + offset / sizeof(double), blas_bytes));
-    } else if (eigen_bytes)
-        ATV_CUDA_CHECK(device_malloc(&eigen_work, eigen_bytes));
+    if (total)
+        ATV_CUDA_CHECK(device_malloc(&eigen_work, total));
 }
 
 void NddoWorkspace::diagonalize(cudaStream_t stream) {
@@ -481,6 +483,14 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream) {
     if (graph && x == frame.atoms.x && y == frame.atoms.y && z == frame.atoms.z)
         return;
     invalidate_graph();
+    // cublasSetStream resets the workspace on every build. Supply the
+    // Gram product scratch after that reset and before entering capture.
+    if (n > capture_limit)
+        check_blas(cublasSetWorkspace(
+            blas,
+            eigen_work
+                + BlockJacobi::blas_offset(n, eigen_bytes) / sizeof(double),
+            BlockJacobi::blas_bytes));
     auto capture_loop = [&](cudaGraphExec_t& executable, bool response) {
         cudaGraph_t definition = nullptr;
         ATV_CUDA_CHECK(cudaGraphCreate(&definition, 0));
