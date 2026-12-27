@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <stdexcept>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -16,9 +17,19 @@ namespace ATV {
 namespace cpu {
 
 AngleHarmonic::AngleHarmonic(std::vector<double> K, std::vector<double> theta0)
-    : K_(std::move(K)), theta0_(std::move(theta0)) {}
+    : K_(std::move(K)), theta0_(std::move(theta0)) {
+    if (K_.empty() || K_.size() != theta0_.size())
+        throw std::invalid_argument("AngleHarmonic: supply nonempty K and "
+                                    "theta0 tables of equal length");
+    for (std::size_t i = 0; i < K_.size(); ++i)
+        if (!std::isfinite(K_[i]) || !std::isfinite(theta0_[i]))
+            throw std::invalid_argument(
+                "AngleHarmonic: coefficients must be finite");
+}
 
 void AngleHarmonic::build(const BuildContext& ctx) {
+    cache_.flat.reserve(4ULL * ctx.frame.capacity()
+                        * ctx.frame.meta.get(kAnglePerAtom));
     int n_threads = 1;
 #ifdef _OPENMP
     n_threads = omp_get_max_threads();
@@ -42,9 +53,18 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
     if (cache_.stale(ctx)) {
         cache_.flat.clear();
         cache_.dropped_at_build = 0;
+        const auto slots = f.meta.get(kAnglePerAtom);
         for (int j = 0; j < nlocal; ++j) {
             const int na = num_angle[j];
+            if (na < 0 || na > slots)
+                throw std::runtime_error(
+                    "AngleHarmonic: invalid angle count on Frame");
             for (int m = 0; m < na; ++m) {
+                const int type = angle_type(j, m);
+                if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
+                    throw std::runtime_error("AngleHarmonic: angle type "
+                                             + std::to_string(type)
+                                             + " outside coefficient tables");
                 const int i = rv.resolve(angle_atom(j, 2 * m + 0));
                 const int k = rv.resolve(angle_atom(j, 2 * m + 1));
                 if (i < 0 || k < 0) {
@@ -54,7 +74,7 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
                 cache_.flat.push_back(i);
                 cache_.flat.push_back(j);
                 cache_.flat.push_back(k);
-                cache_.flat.push_back(angle_type(j, m));
+                cache_.flat.push_back(type);
             }
         }
         cache_.mark_built(ctx);
@@ -110,44 +130,31 @@ void AngleHarmonic::compute(const LaunchContext& ctx) {
                 double dz_jk = rk[2] - rj[2];
                 f.box.min_image(dx_jk, dy_jk, dz_jk);
 
-                const double r_ji =
-                    std::sqrt(dx_ji * dx_ji + dy_ji * dy_ji + dz_ji * dz_ji);
-                const double r_jk =
-                    std::sqrt(dx_jk * dx_jk + dy_jk * dy_jk + dz_jk * dz_jk);
-
-                double cos_theta =
-                    (dx_ji * dx_jk + dy_ji * dy_jk + dz_ji * dz_jk)
-                    / (r_ji * r_jk);
-                cos_theta =
-                    std::max(double(-1), std::min(double(1), cos_theta));
-                const double theta = std::acos(cos_theta);
-
-                const double dtheta = theta - theta0_[type];
-                energy_total += K_[type] * dtheta * dtheta;
-
-                const double dV = double(2) * K_[type] * dtheta;
-
-                const double sin_theta =
-                    std::sqrt(double(1) - cos_theta * cos_theta);
-                if (sin_theta < double(1e-10))
+                const double p = dx_ji * dx_ji + dy_ji * dy_ji + dz_ji * dz_ji;
+                const double q = dx_jk * dx_jk + dy_jk * dy_jk + dz_jk * dz_jk;
+                const double rt = std::sqrt(p) * std::sqrt(q);
+                const double cosine = std::clamp(
+                    (dx_ji * dx_jk + dy_ji * dy_jk + dz_ji * dz_jk) / rt, -1.,
+                    1.);
+                const double delta = std::acos(cosine) - theta0_[type];
+                const double kd = K_[type] * delta;
+                energy_total += kd * delta;
+                if (!ctx.forces_requested && !do_virial)
                     continue;
 
-                const double a_coeff = dV / (r_ji * sin_theta);
-                const double c_coeff = dV / (r_jk * sin_theta);
-
-                const double fi_x =
-                    a_coeff * (dx_jk / r_jk - cos_theta * dx_ji / r_ji);
-                const double fi_y =
-                    a_coeff * (dy_jk / r_jk - cos_theta * dy_ji / r_ji);
-                const double fi_z =
-                    a_coeff * (dz_jk / r_jk - cos_theta * dz_ji / r_ji);
-
-                const double fk_x =
-                    c_coeff * (dx_ji / r_ji - cos_theta * dx_jk / r_jk);
-                const double fk_y =
-                    c_coeff * (dy_ji / r_ji - cos_theta * dy_jk / r_jk);
-                const double fk_z =
-                    c_coeff * (dz_ji / r_ji - cos_theta * dz_jk / r_jk);
+                // LAMMPS AngleHarmonic::compute floors only the force denominator.
+                const double sine =
+                    std::max(0.001, std::sqrt(1 - cosine * cosine));
+                const double a = -2 * kd / sine;
+                const double a11 = a * cosine / p;
+                const double a12 = -a / rt;
+                const double a22 = a * cosine / q;
+                const double fi_x = a11 * dx_ji + a12 * dx_jk;
+                const double fi_y = a11 * dy_ji + a12 * dy_jk;
+                const double fi_z = a11 * dz_ji + a12 * dz_jk;
+                const double fk_x = a22 * dx_jk + a12 * dx_ji;
+                const double fk_y = a22 * dy_jk + a12 * dy_ji;
+                const double fk_z = a22 * dz_jk + a12 * dz_ji;
 
                 // Force on j: -(fi + fk) (Newton's 3rd law).
                 if (ctx.forces_requested) {
