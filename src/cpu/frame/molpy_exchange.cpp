@@ -274,9 +274,7 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                                               0, kColNone, kDynamicFieldId});
         auto mask = frame.span(ATV::minimizer::kAtomFixed);
         for (int i = 0; i < n; ++i) {
-            if (values[i] != 0 && values[i] != 1)
-                throw std::invalid_argument(
-                    "Set atoms.fixed to 0 (mobile) or 1 (fixed) on each atom.");
+            ATV::minimizer::internal::require_fixed_value(values[i]);
             mask[i] = values[i];
         }
     }

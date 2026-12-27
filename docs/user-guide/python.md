@@ -1306,8 +1306,8 @@ For **steepest descent**, set `device="cpu"` on both objects for a local run.
 The optimizer constructor defaults to `device="cuda"`, which rejects a cap.
 Each mobile atom moves by its acceleration times `alpha` (positive, in
 squared time units). Supply finite positive masses. A positive `max_step`
-limits each displacement vector’s length in run units. Without a line
-search an oversized step can increase the energy.
+limits the displacement length in run units while preserving the force
+direction. Without a line search an oversized step can increase the energy.
 
 On a single rank, the optional scalar int32 column `atoms.fixed` marks
 anchors with 1 and mobile atoms with 0. Anchors retain their positions,
