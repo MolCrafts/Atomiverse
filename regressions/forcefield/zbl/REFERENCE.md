@@ -6,6 +6,8 @@ module and the built Atomiverse Python package available.
 ```bash
 python tools/lammps_oracle/pin_zbl.py > regressions/forcefield/zbl/pin.jsonl
 python benchmarks/compare/zbl/replay.py
+python benchmarks/compare/zbl/bulk.py --engine cpu
+python benchmarks/compare/zbl/bulk.py --engine lammps
 OMP_NUM_THREADS=1 python benchmarks/compare/zbl/compare.py --steps 100
 ```
 
@@ -59,7 +61,7 @@ weights preserve that bound for the sum. Larger arguments use direct
 exponentials. Work is linear in visited neighbor entries with fixed
 screening storage.
 
-The timing client uses 46,656 atoms at 0.08 Å⁻³ with identical seeded
+Each bulk command runs one engine on the same input. The comparison uses 46,656 atoms at 0.08 Å⁻³ with identical seeded
 displacements, velocities, masses, a 0.3 Å skin and a 1e-6 ps step.
 It alternates five single-thread NVE runs and records the load and
 final energies. The fixed-geometry replay is the component accuracy gate.
