@@ -1599,7 +1599,8 @@ if(ATV_BUILD_PYTHON)
     # CUDA Evaluate / MD / Minimize handles. Semiempirical is one client,
     # not the gate (bind.cpp mirrors this condition).
     if(ATV_BUILD_GPU AND (ATV_BUILD_SEMIEMPIRICAL OR ATV_BUILD_MD
-                           OR ATV_BUILD_MINIMIZER))
+                           OR ATV_BUILD_MINIMIZER
+                           OR (ATV_BUILD_POTENTIALS AND ATV_BUILD_EVALUATE)))
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda.cu)
     endif()
     if(ATV_BUILD_HF)

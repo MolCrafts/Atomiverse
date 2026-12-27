@@ -6,11 +6,20 @@
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
+#ifdef ATV_HAS_NEIGHBOR
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
+#endif
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+#include "atomiverse/cuda/potentials/gb_obc1.cuh"
+#include "atomiverse/cuda/potentials/gb_obc2.cuh"
+#include "obc_bindings.h"
+#endif
 #include "capture_stats.h"
 #include "deform_setter.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "respa_schedule.h"
+#include "units_binding.h"
 // The NDDO solvers are one client of the CUDA drivers, not their gate: a
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
@@ -53,7 +62,6 @@
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
-#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
@@ -90,7 +98,6 @@
 #include "damped_coulomb_setters.h"
 #include "radial_setters.h"
 #include "torsion_setters.h"
-#include "units_binding.h"
 #ifdef ATV_HAS_IO
 #include "atomiverse/cuda/record/mrec_recorder.cuh"
 #endif
@@ -117,6 +124,7 @@ struct CudaEvaluateHandle {
 #endif
     cuda::Evaluate driver;
     bool requires_charge = false;
+    bool requires_type = false;
     bool ran = false;
     void require_configurable() const {
         if (ran)
@@ -132,6 +140,8 @@ struct CudaEvaluateHandle {
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
             throw std::runtime_error("Coulomb evaluation requires a charge "
                                      "column in frame['atoms']");
+        if (requires_type && !has_molpy_column(*frame, "atoms", "type_id"))
+            throw std::runtime_error("GB requires type_id in frame['atoms']");
         auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
         {
             nb::gil_scoped_release release;
@@ -146,13 +156,15 @@ struct CudaEvaluateHandle {
 };
 // Keep concrete types at the mount boundary: CUDA output capabilities must
 // survive registration (the erased CUDA DriverNode does not expose them).
-template <class Handle, class Method>
+template <class Handle, class Method, bool obc = false>
 void bind_cuda_evaluator(nb::class_<Handle>& cls) {
     cls.def(
         "set_evaluator",
         [](Handle& self, Method& method) {
             self.require_configurable();
             self.driver.set_evaluator_ref(method);
+            if constexpr (obc)
+                self.requires_charge = self.requires_type = true;
         },
         nb::arg("method"), nb::keep_alive<1, 2>());
 }
@@ -343,6 +355,11 @@ void bind_cuda_classical(nb::class_<Handle>& cls) {
             self.driver.set_evaluator(cuda::md::FixEfield{p.Ex, p.Ey, p.Ez});
         },
         nb::arg("evaluator"));
+}
+#endif
+#ifdef ATV_HAS_NEIGHBOR
+template <class Handle>
+void bind_cuda_neighbor(nb::class_<Handle>& cls) {
     cls.def(
         "set_neighbor",
         [](Handle& self, const cpu::task::NeighborListParams& p) {
@@ -612,6 +629,27 @@ void bind_cuda(nb::module_& m) {
         .def("build", [](CudaEvaluateHandle& self) { self.driver.build(); })
         .def("run", &CudaEvaluateHandle::run, nb::arg("frame"));
     bind_cuda_evaluators(eval);
+#ifdef ATV_HAS_NEIGHBOR
+    bind_cuda_neighbor(eval);
+#endif
+#if defined(ATV_HAS_POTENTIALS) && defined(ATV_HAS_EVALUATE)
+    auto first =
+        nb::class_<cuda::GbObc1>(m, "_CudaGbObc1",
+                                 "Zero-salt OBC-I with ACE for CUDA Evaluate. "
+                                 "Excludes the cutoff boundary.");
+    auto second =
+        nb::class_<cuda::GbObc2>(m, "_CudaGbObc2",
+                                 "OBC-II with ACE for CUDA Evaluate. Include "
+                                 "the cutoff boundary with a positive skin.");
+    first.attr("Mode") = m.attr("GbObc2").attr("Mode");
+    second.attr("Mode") = first.attr("Mode");
+    first.attr("device") = "cuda";
+    second.attr("device") = "cuda";
+    python::bind_obc(first, python::obc1_gamma);
+    python::bind_obc(second, python::obc2_gamma);
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc1, true>(eval);
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc2, true>(eval);
+#endif
 #if defined(ATV_HAS_SEMIEMPIRICAL) && !defined(ATV_GPU_HIP)
     eval.def("set_gasteiger", [](CudaEvaluateHandle& self) {
         self.require_configurable();
@@ -811,6 +849,7 @@ void bind_cuda(nb::module_& m) {
             "completed steps; the step column is the completed-step count. "
             "One continuous run.");
     bind_cuda_classical(md);
+    bind_cuda_neighbor(md);
     md.def(
           "set_evaluator",
           [](CudaMdHandle& self, const cpu::task::BondFeneParams& p) {

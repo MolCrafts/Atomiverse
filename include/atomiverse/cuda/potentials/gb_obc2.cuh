@@ -8,6 +8,9 @@
 #include <vector>
 
 namespace ATV::cuda {
+namespace internal {
+struct ObcState;
+}
 /// @brief Single-device OBC-II generalized Born solvent with ACE surface energy.
 /// Every pair participates regardless of special bonds. Use distinct positions.
 /// Finite cutoffs require a cluster list. Nonperiodic coordinates must remain
@@ -52,8 +55,8 @@ class GbObc2 final : public Potential, public NeighborConsumer {
     GbObc2(GbObc2&&) noexcept;
 
   private:
-    struct State;
-    std::unique_ptr<State> state_;
+    friend struct internal::ObcState;
+    std::unique_ptr<internal::ObcState> state_;
     potentials::internal::ObcModel model_;
     std::vector<double> born_;
     std::vector<TagInt> tags_;

@@ -814,9 +814,22 @@ print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
 print(dict(zip(gb.radius_tags, gb.born_radii)))
 ```
 
+For a single CUDA device, reuse the frame above with a solvent from
+`atomiverse.potentials.cuda`. Mount it on an `Evaluate` driver with the
+same device. Both models share the CPU mode enum and constructor units.
+
+```python
+from atomiverse.potentials import cuda
+
+gb = cuda.GbObc1([1.5, 1.7], [0.8, 0.9], cuda.GbObc1.Mode.CutoffPeriodic, 10.0)
+driver = av.Evaluate(device="cuda", units="real")
+driver.set_neighbor(av.NeighborList(10.0, 0.5)).set_evaluator(gb).run(frame)
+print(frame.meta["energy"], dict(zip(gb.radius_tags, gb.born_radii)))
+```
+
 The default `Mode.NoCutoff` uses all pairs without images and needs no
 neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
-need a positive cutoff and a half list whose interaction cutoff is at least
+need a positive cutoff and a neighbor list whose interaction cutoff is at least
 the solvent cutoff. The Verlet skin does not count toward this minimum.
 OBC-I excludes pairs exactly at the cutoff, so equal cutoffs work with
 zero skin. For OBC-II, replace both occurrences of `GbObc1`
