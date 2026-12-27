@@ -48,9 +48,11 @@
 #include "atomiverse/cpu/minimize/joint_cell_relax.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/projected_gradient.h"
 #include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
+#include "distance_lj.h"
 
 #include "cell_lj.h"
 
@@ -290,13 +292,20 @@ std::unique_ptr<Run> make_run(bool lj, int size, std::string_view style,
     return run;
 }
 
-double lj_energy(cpu::Frame f) {
-    cpu::Evaluate eval;
-    eval.set_evaluator(cpu::PairLJCut{1.0, 1.0, kLjCutoff});
-    eval.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
-    eval.build();
-    eval.run(f);
-    return f.meta.get(kEnergy);
+ATV_PERF_CASE(s, {"minimize.distance-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Projected descent on periodic LJ dimers or chains",
+                  {"lj", "tree"},
+                  0.03,
+                  1e-5}) {
+    cpu::minimizer::Minimize opt;
+    if (s.threads() > 0)
+        opt.set_threads(s.threads());
+    opt.set_evaluator(cpu::PairLJCut{1, 1, kLjCutoff});
+    opt.set_neighbor(cpu::md::NeighborList<>{kLjCutoff, kLjSkin, 1, 0, true});
+    measure_distance<cpu::minimizer::ProjectedGradient,
+                     cpu::minimizer::DistanceConverged>(s, opt);
 }
 
 // Same displaced lattice and long-minus-short interval as minimize.lbfgs.

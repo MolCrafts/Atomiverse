@@ -76,6 +76,7 @@ void bind_potentials(nb::module_& m);
 #ifdef ATV_HAS_MD
 void bind_md(nb::module_& m);
 #ifdef ATV_HAS_PATH
+void bind_remd(nb::module_& m);
 void bind_pimd(nb::module_& m);
 #endif
 #endif
@@ -84,6 +85,9 @@ void bind_mc(nb::module_& m);
 #endif
 #ifdef ATV_HAS_MINIMIZER
 void bind_minimizer(nb::module_& m);
+#endif
+#ifdef ATV_HAS_PATH
+void bind_path(nb::module_& m);
 #endif
 #ifdef ATV_HAS_VIB
 void bind_vib(nb::module_& m);
@@ -474,6 +478,7 @@ NB_MODULE(_atomiverse, m) {
     bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
 #ifdef ATV_HAS_PATH
+    bind_remd(m);
     bind_pimd(m);
 #endif
     evaluate.def(
@@ -497,6 +502,9 @@ NB_MODULE(_atomiverse, m) {
 #endif
 #ifdef ATV_HAS_MINIMIZER
     bind_minimizer(m);
+#endif
+#ifdef ATV_HAS_PATH
+    bind_path(m);
 #endif
 #ifdef ATV_HAS_VIB
     bind_vib(m);
