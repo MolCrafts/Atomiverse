@@ -645,8 +645,11 @@ The live `rhf.multipoles` benchmark uses fresh core guesses for Cartesian
 energy change below 1e-12 Ha, orbital residual below 1e-6 and Frobenius
 density change below 1e-12 within 200 cycles. CUDA uses `tol` for both
 energy and density and its square root for the orbital residual. CPU RHF
-uses `conv_tol_dm` and PySCF uses a `check_convergence` callback. Each timed
-call includes the solve and both moments, without analytic forces.
+uses `conv_tol_dm` and PySCF uses a `check_convergence` callback.
+With zero level shift, PySCF returns the first determinant that meets all
+three tests (`conv_check=False`). Its optional extra diagonalization to
+remove a level shift can move the density outside the threshold. Each
+timed call includes the solve and both moments, without analytic forces.
 
 Run `python regressions/scf/properties/rhf_multipoles.py --cuda` to replay
 the same PySCF pins and origin and packing controls on CUDA. The density

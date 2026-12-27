@@ -689,6 +689,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         mf.conv_tol_grad = row.model["conv_tol_grad"]
         if row.task == "multipoles":
             mf.chkfile = None
+            # No level shift to remove. Return the determinant passing all three
+            # tests, before PySCF's extra unaccelerated diagonalization.
+            mf.conv_check = False
 
             def converged(env):
                 return (abs(env["e_tot"] - env["last_hf_e"]) < row.model["conv_tol"]
@@ -927,7 +930,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
             if row.task == "multipoles":
-                settings["conv_tol_dm"] = row.model["conv_tol_dm"]
+                settings.update(conv_tol_dm=row.model["conv_tol_dm"], conv_check=mf.conv_check)
                 density = mf.make_rdm1()
                 z = mol.atom_charges()
                 args = dict(dm=density, origin=z @ mol.atom_coords() / z.sum(), unit="AU", verbose=0)
