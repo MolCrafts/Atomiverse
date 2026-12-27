@@ -1,5 +1,8 @@
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
+#include <limits>
+#include <stdexcept>
+
 #include <gtest/gtest.h>
 #include <xtensor/generators/xbuilder.hpp>
 
@@ -44,5 +47,16 @@ TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles) {
     cycle.t1(0, 0) = 1.;
     cycle.update();
     EXPECT_DOUBLE_EQ(cycle.t1new(0, 0), 4. / cycle.eia(0, 0));
+}
+
+TEST(CcsdSpatialCycle, EnergyRejectsNonfiniteCorrelationBeforeCaching) {
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::ones<double>({2, 2, 2, 2});
+    SlaterDeterminant det(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
+    CcsdSpatialCycle cycle(ints.view(), det, 0., false, true);
+    const double previous = cycle.energy();
+    cycle.t2(0, 0, 0, 0) = std::numeric_limits<double>::infinity();
+    EXPECT_THROW(cycle.energy(), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(cycle.e_corr, previous);
 }
 } // namespace

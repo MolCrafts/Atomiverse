@@ -17,7 +17,6 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -36,6 +35,9 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints,
                                    const SlaterDeterminant& det,
                                    double e_scf_ha, bool diis_on, bool cc2_on) {
     using Spin = SlaterDeterminant::Spin;
+    if (!std::isfinite(e_scf_ha))
+        throw std::invalid_argument(
+            "ccsd_energy_spatial: nonfinite reference energy.");
     e_scf = e_scf_ha;
     use_diis = diis_on;
     cc2 = cc2_on;
@@ -211,27 +213,23 @@ void CcsdSpatialCycle::update() {
         update_ccsd_doubles(Fvv, Foo);
 
     // Jacobi increment Δt = t_new − t. The mix stage consumes amp/err.
-    dt1 = 0.0;
-    dt2 = 0.0;
     std::size_t p = 0;
-    for (int i = 0; i < no; ++i)
-        for (int a = 0; a < nv; ++a) {
-            const double d = t1new(i, a) - t1(i, a);
-            dt1 = std::max(dt1, std::abs(d));
-            amp[p] = t1new(i, a);
+    const auto pack = [&](const auto& current, const auto& next) {
+        double largest = 0.0;
+        for (std::size_t i = 0; i < current.size(); ++i, ++p) {
+            const double d = next.data()[i] - current.data()[i];
+            // std::max would silently discard a NaN increment.
+            if (!std::isfinite(d))
+                throw std::invalid_argument(
+                    "ccsd_energy_spatial: nonfinite amplitude update.");
+            largest = std::max(largest, std::abs(d));
+            amp[p] = next.data()[i];
             err[p] = d;
-            ++p;
         }
-    for (int i = 0; i < no; ++i)
-        for (int j = 0; j < no; ++j)
-            for (int a = 0; a < nv; ++a)
-                for (int b = 0; b < nv; ++b) {
-                    const double d = t2new(i, j, a, b) - t2(i, j, a, b);
-                    dt2 = std::max(dt2, std::abs(d));
-                    amp[p] = t2new(i, j, a, b);
-                    err[p] = d;
-                    ++p;
-                }
+        return largest;
+    };
+    dt1 = pack(t1, t1new);
+    dt2 = pack(t2, t2new);
 }
 
 // For canonical RHF the CC2 doubles numerator is the single integral
@@ -493,15 +491,8 @@ void CcsdSpatialCycle::mix() {
     // amplitudes when DIIS is off (same fixed point).
     if (use_diis) {
         const std::vector<double> ext = diis.step(amp, err);
-        std::size_t p = 0;
-        for (int i = 0; i < no; ++i)
-            for (int a = 0; a < nv; ++a)
-                t1(i, a) = ext[p++];
-        for (int i = 0; i < no; ++i)
-            for (int j = 0; j < no; ++j)
-                for (int a = 0; a < nv; ++a)
-                    for (int b = 0; b < nv; ++b)
-                        t2(i, j, a, b) = ext[p++];
+        std::copy_n(ext.data(), t1.size(), t1.data());
+        std::copy_n(ext.data() + t1.size(), t2.size(), t2.data());
     } else {
         t1 = t1new;
         t2 = t2new;
@@ -523,6 +514,8 @@ double CcsdSpatialCycle::energy() {
                     const double L = 2.0 * OVOV(i, a, j, b) - OVOV(i, b, j, a);
                     e += tau * L;
                 }
+    if (!std::isfinite(e) || !std::isfinite(e_scf + e))
+        throw std::invalid_argument("ccsd_energy_spatial: nonfinite energy.");
     e_corr = e;
     return e;
 }

@@ -277,6 +277,21 @@ def test_cpu_cc2_failed_run_preserves_frame(controls, reason):
     assert frame.meta["energy"] == -314.15
 
 
+def test_cpu_cc2_divergent_jacobi_preserves_frame():
+    frame = water_frame()
+    frame.meta["energy"] = -314.15
+    for axis in ("y", "z"):
+        np.asarray(frame["atoms"][axis])[:] *= 3
+    positions = {axis: np.asarray(frame["atoms"][axis]).copy() for axis in "xyz"}
+    method = scf.CC2(scf.RHF("STO-3G", max_iter=200), diis=False)
+    with pytest.raises(ValueError, match="nonfinite"):
+        method.run(frame)
+    assert not method.converged()
+    assert frame.meta["energy"] == -314.15
+    for axis, values in positions.items():
+        np.testing.assert_array_equal(np.asarray(frame["atoms"][axis]), values)
+
+
 def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
     method = scf.FCI(scf.RHF("STO-3G", tol=1e-12))
     gc.collect()
