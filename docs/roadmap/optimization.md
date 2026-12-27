@@ -11,7 +11,7 @@ flag. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way |
+| L-BFGS | ✓ | ✓ | CPU: a failed line search resets the history and retries steepest descent, then stops unconverged (`lbfgs_line_search_failed`) instead of raising; CG restarts the same way · CPU L-BFGS can measure a stationary origin twice without moving it. [evidence](../../regressions/minimizer/lbfgs-stationary-roundoff) |
 | Polak–Ribière⁺ CG | ✓ | ✓ | Nonlinear CG default |
 | Fletcher–Reeves CG | ✓ | ✓ | Fixed-step C++ `CGFormula::FletcherReeves`, analytic steps and OpenMM energies and forces in `regressions/minimizer/fr-cg/` including the local CPU Python replay with `CG(fixed_fletcher_reeves=True)`. |
 | FIRE | ✓ | ✓ | FIRE 1.0 trajectory and global mixing checked against closed-form harmonic bonds (`regressions/minimizer/fire-quadratic`) |
@@ -45,4 +45,4 @@ triclinic cell updates require an evaluator with triclinic support.
 | IRC | ✓ | ○ | |
 | Eigenvector-following TS | ○ | ○ | |
 | MECP / conical intersection | ○ | ○ | |
-| Basin / minima hopping | ○ | ○ | |
+| Basin / minima hopping | ◐ | ○ | Single-rank fixed-cell Metropolis basin hopping in C++ and Python. MD escape trajectories for minima hopping remain open. Analytic double well in regressions/minimizer/basin-hopping. [evidence](../../regressions/minimizer/basin-hopping) |

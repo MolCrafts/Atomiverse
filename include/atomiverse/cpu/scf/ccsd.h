@@ -1,8 +1,8 @@
 /// @file cpu/scf/ccsd.h
-/// @brief Canonical closed-shell CCSD / CCSD(T) correlation energy (public API).
+/// @brief Canonical CCSD / restricted CCSD(T) correlation energy (public API).
 ///
-/// User path: `RHF::ccsd(frame)` and `RHF::ccsd_t(frame)` after (or driving)
-/// a closed-shell RHF reference. Spin-orbital Gauss–Stanton intermediates
+/// User path: `CCSD{mf}.run(frame)` with RHF or UHF and
+/// `CCSD{rhf}.ccsd_t(frame)` with RHF. Spin-orbital Gauss–Stanton intermediates
 /// (J. Chem. Phys. **103**, 3561 (1995); Stanton et al., J. Chem. Phys.
 /// **94**, 4334 (1991)); (T) from Raghavachari et al., Chem. Phys. Lett.
 /// **157**, 479 (1989) / Watts, Gauss, Bartlett, J. Chem. Phys. **98**, 8718
@@ -13,7 +13,7 @@ namespace ATV {
 namespace cpu {
 namespace scf {
 
-/// @brief Closed-shell CCSD energy on a converged RHF reference.
+/// @brief CCSD energy on a converged RHF or UHF reference.
 struct CCSDResult {
     /// @brief CCSD correlation energy E_CCSD − E_HF [Hartree] (≤ 0).
     double e_corr = 0.0;
@@ -21,7 +21,7 @@ struct CCSDResult {
     double e_tot = 0.0;
     /// @brief Jacobi micro-iterations used to converge the amplitudes.
     int iterations = 0;
-    /// @brief True when max|Δt₁| and max|Δt₂| fell below the internal tol.
+    /// @brief True when the amplitude criterion passed.
     bool converged = false;
 };
 
@@ -44,8 +44,9 @@ struct CCSDTResult {
     bool converged = false;
 };
 
-// Pack-based entries are private — see internal/ccsd_pack.h.
-// Public: MeanFieldMethod::ccsd(frame), MeanFieldMethod::ccsd_t(frame).
+namespace internal {
+void validate_uccsd(int frozen, double tol, int max_iter);
+} // namespace internal
 
 } // namespace scf
 } // namespace cpu

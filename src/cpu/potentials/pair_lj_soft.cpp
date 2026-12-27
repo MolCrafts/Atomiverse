@@ -29,6 +29,7 @@ struct LJSoftKernel {
     double rc_sq, sig6, eps4, vshift;
     potentials::internal::BeutlerKernel law;
 
+    bool singular_at_zero(int) const { return law.offset == 0.0; }
     double cutoff_sq() const { return rc_sq; }
     int row(int) const { return 0; }
 
