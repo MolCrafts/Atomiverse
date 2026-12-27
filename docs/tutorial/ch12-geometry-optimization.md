@@ -563,6 +563,73 @@ minimizer alive and can supply the native `atoms.fixed` column. Python
 proposals move all atoms. This search uses Cartesian displacements.
 Minima hopping with molecular dynamics escapes is a separate algorithm.
 
+## Minima hopping
+
+For an isolated cluster, leave the Frame without a box. When you attach
+a neighbor list to the local minimizer, the search sizes a temporary grid
+for both the quench and the escape. It adds no periodic images or walls
+and leaves the returned Frame without a box.
+
+Use `MinimaHopping` to escape a well by microcanonical dynamics. In this
+example the first launch reaches a well 1 eV higher. The threshold starts
+at 0.99 eV, so the search rejects that move and accepts it on the retry.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+def dimer(speed):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    atoms.insert("x", np.array([-0.5, 0.5]))
+    atoms.insert("vx", np.array([-speed, speed], dtype=float))
+    for field in ("y", "z", "vy", "vz"):
+        atoms.insert(field, np.zeros(2))
+    atoms.insert("mass", np.ones(2))
+    atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+    frame["atoms"] = atoms
+    bonds = molpy.Block()
+    for field, value in (("atomi", 0), ("atomj", 1), ("type_id", 1)):
+        bonds.insert(field, np.array([value], dtype=np.uint32))
+    frame["bonds"] = bonds
+    return frame
+
+local = av.Minimize(units="metal")
+local.set_optimizer(av.LBFGS(memory=5, alpha0=1.0, max_ls=40))
+local.add_criterion(av.ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+local.set_evaluator(av.BondClass2([av.BondClass2Coeff(1, 1., 18., -32., 15.)]))
+search = av.MinimaHopping(local, timestep=0.00002, escape_energy=1.8, threshold=0.99)
+frame = dimer(0)
+assert search.run(frame, 2, [dimer(1), dimer(1)]) == 1
+print(search.current_energy, search.best_energy)  # about 1 and 0 eV
+```
+
+Use one rank, a fixed cell, no periodic axes or fixed atoms and classical
+potentials that are invariant under trial evaluations. Supply positive
+masses and keep atom tags in the same order. The method removes center
+of mass motion and scales relative velocities to the total escape energy
+$K$. Omit the directions for mass-weighted Gaussian draws. Each call resets
+the seed, history and counters.
+
+After a peak, a rise confirms a valley. The search quenches the saved
+geometry at valley `mdmin` (default 1). The initial quench must converge.
+A failed trial quench or exhaustion of `max_md_steps` spends one attempt
+and leaves both controls and the current minimum unchanged. Inspect
+`outcome`, `last_md_steps`, `last_trial_energy`, `attempts` and `accepted`.
+The output Frame always holds the lowest accepted minimum.
+
+The search compares energies within `energy_tol` and aligned atoms within
+`distance_tol`. Alignment removes translations and proper rotations using
+the first atom, a farthest atom and a third atom farthest from that axis.
+Atom permutations and reflections remain distinct. Returning to the
+current or an earlier minimum multiplies $K$ by `beta1` or `beta2`
+(both 1.1). A new minimum multiplies it by `beta3` (1/1.1). Accept only
+when $E_{trial}-E_{current}<D$. Multiply the threshold $D$ by `alpha1`
+(0.98) on acceptance or `alpha2` (1/0.98) on rejection. Only accepted
+minima enter history.
+
 ## Finding a saddle with a dimer
 
 Start near a candidate transition state. The dimer samples forces on either

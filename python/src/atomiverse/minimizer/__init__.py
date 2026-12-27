@@ -444,3 +444,31 @@ __all__ = [
     "MinimizeResult",
     "PhaseBuilder",
 ]
+
+if hasattr(_cpp, "MinimaHopping"):
+    class MinimaHopping(_cpp.MinimaHopping):
+        """Search isolated systems by NVE escapes and fixed-cell quenches.
+
+        Use run(frame, attempts, directions=None) to write the best accepted
+        minimum and return the accepted count. Supply one velocity Frame per
+        attempt in unchanged tag order or omit directions for seeded draws.
+        Omit the box for isolated clusters, including those using NeighborList.
+        Time, energy and distance parameters use the local minimizer's units.
+        """
+
+        def __init__(
+            self, local: Minimize, timestep: float, escape_energy: float,
+            threshold: float, mdmin: int = 1, max_md_steps: int = 10000,
+            max_iter: int = 500, seed: int = 0, beta1: float = 1.1,
+            beta2: float = 1.1, beta3: float = 1 / 1.1, alpha1: float = 0.98,
+            alpha2: float = 1 / 0.98, energy_tol: float = 1e-8,
+            distance_tol: float = 1e-5,
+        ) -> None:
+            if not isinstance(local, Minimize) or local.device != "cpu":
+                raise TypeError("MinimaHopping requires a CPU Minimize")
+            super().__init__(
+                local._cpp, timestep, escape_energy, threshold, mdmin, max_md_steps,
+                max_iter, seed, beta1, beta2, beta3, alpha1, alpha2, energy_tol, distance_tol,
+            )
+
+    __all__.append("MinimaHopping")

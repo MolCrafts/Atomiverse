@@ -52,6 +52,7 @@
 ::: ATV::cpu::md::VirtualSites::Redistribute
 ::: ATV::cpu::minimizer::BasinHopping
 ::: ATV::cpu::minimizer::LBFGS
+::: ATV::cpu::minimizer::MinimaHopping
 ::: ATV::cpu::minimizer::Minimize
 ::: ATV::cpu::minimizer::SteepestDescent
 ::: ATV::cpu::PairCoulSoft
