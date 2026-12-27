@@ -418,6 +418,16 @@ void bind_scf(nb::module_& m) {
     using ATV::cpu::scf::UHF;
     using ATV::cpu::scf::UKS;
 
+    nb::class_<ATV::cpu::scf::D3Zero, ATV::cpu::Component>(
+        m, "D3Zero",
+        "Isolated two-body PBE-D3(0) energy and analytic forces in physical "
+        "run units. Requires atomic_number (Z=1..103). Hard cutoffs of 40 "
+        "Bohr for coordination and 60 Bohr for dispersion. No ATM, periodic "
+        "images or stress.")
+        .def(nb::init<>())
+        .def_prop_ro("device",
+                     [](const ATV::cpu::scf::D3Zero&) { return "cpu"; });
+
     nb::class_<ATV::cpu::RESPCharges>(
         m, "RESPCharges",
         "Single-stage RESP on one molecule. qwt is the Amber restraint "

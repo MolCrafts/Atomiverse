@@ -10,6 +10,7 @@ backend_info = _cpp.hf_backend_info
 CCSD = _cpp.CCSD
 CCSDResult = _cpp.CCSDResult
 CPCM = _cpp.CPCM
+D3Zero = _cpp.D3Zero
 ExcitationChannel = _cpp.ExcitationChannel
 ExcitedStatesResult = _cpp.ExcitedStatesResult
 FCI = _cpp.FCI
