@@ -113,7 +113,9 @@ TEST_F(FixDfield, LaunchRejectsFeedbackWithoutVolume) {
 TEST_F(FixDfield, LaunchReportsZeroPolarizationForVacuumWithoutVolume) {
     ATV::cuda::Box* resident = nullptr;
     ASSERT_EQ(cudaMalloc(&resident, sizeof(*resident)), cudaSuccess);
-    ASSERT_EQ(cudaMemset(resident, 0, sizeof(*resident)), cudaSuccess);
+    const ATV::cuda::Box zero{};
+    ASSERT_EQ(cudaMemcpy(resident, &zero, sizeof(zero), cudaMemcpyHostToDevice),
+              cudaSuccess);
     runtime.host_box.resident = resident;
     field.polarization_feedback = false;
     field.launch({runtime, device, 0, 0});
@@ -127,7 +129,9 @@ TEST_F(FixDfield, OnRetrieveReportsTransientVolumeFailureOnce) {
     // A valid later sample must not mask a failed device-side deformation.
     ATV::cuda::Box* resident = nullptr;
     ASSERT_EQ(cudaMalloc(&resident, sizeof(*resident)), cudaSuccess);
-    ASSERT_EQ(cudaMemset(resident, 0, sizeof(*resident)), cudaSuccess);
+    const ATV::cuda::Box zero{};
+    ASSERT_EQ(cudaMemcpy(resident, &zero, sizeof(zero), cudaMemcpyHostToDevice),
+              cudaSuccess);
     runtime.host_box.resident = resident;
     field.polarization_feedback = true;
     field.launch({runtime, device, 0, 0});
@@ -137,6 +141,41 @@ TEST_F(FixDfield, OnRetrieveReportsTransientVolumeFailureOnce) {
     EXPECT_EQ(cudaFree(resident), cudaSuccess);
     field.launch({runtime, device, 0, 2});
     EXPECT_NO_THROW(field.on_retrieve({runtime, device}));
+}
+
+TEST_F(FixDfield, OnRetrieveRejectsTransientTiltBeforeVacuumForce) {
+    auto tilted = runtime.host_box;
+    tilted.cell[1] = 1;
+    tilted.ortho = false;
+    ATV::cuda::Box* resident = nullptr;
+    ASSERT_EQ(cudaMalloc(&resident, sizeof(*resident)), cudaSuccess);
+    ASSERT_EQ(
+        cudaMemcpy(resident, &tilted, sizeof(tilted), cudaMemcpyHostToDevice),
+        cudaSuccess);
+    runtime.host_box.resident = resident;
+    field.polarization_feedback = false;
+    field.launch({runtime, device, 0, 0});
+    runtime.host_box.resident = nullptr;
+    field.launch({runtime, device, 0, 1});
+    EXPECT_THROW(field.on_retrieve({runtime, device}), std::runtime_error);
+    EXPECT_EQ(cudaFree(resident), cudaSuccess);
+    ATV::cuda::to_cpu(device, host);
+    EXPECT_EQ(host.meta.get(kEnergy), 7);
+    EXPECT_EQ(host.span(kAtom_fx)[0], 0);
+}
+
+TEST_F(FixDfield, LaunchPublishesEmptyCellEnthalpy) {
+    ATV::cuda::Frame empty{};
+    ATV::cuda::LaunchContext ctx{runtime, empty, 0, 0};
+    ctx.energy_requested = false;
+    field.launch(ctx);
+    field.on_retrieve({runtime, empty});
+    EXPECT_EQ(field.last_Pz(), 0);
+    EXPECT_EQ(field.last_Ez(), field.Dz);
+    const double expected =
+        32768 * field.Dz * field.Dz
+        / (8 * units::pi * runtime.units.coulomb_constant());
+    EXPECT_NEAR(field.last_energy(), expected, 1e-9 * expected);
 }
 
 TEST_F(FixDfield, GraphEpochTracksAssignmentToBorrowedField) {

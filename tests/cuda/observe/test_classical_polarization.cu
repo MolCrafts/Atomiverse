@@ -105,7 +105,9 @@ TEST_F(ClassicalPolarization, OnRetrieveReportsTransientVolumeFailureOnce) {
     // A valid later sample must not mask a failed device-side deformation.
     ATV::cuda::Box* resident = nullptr;
     ASSERT_EQ(cudaMalloc(&resident, sizeof(*resident)), cudaSuccess);
-    ASSERT_EQ(cudaMemset(resident, 0, sizeof(*resident)), cudaSuccess);
+    const ATV::cuda::Box zero{};
+    ASSERT_EQ(cudaMemcpy(resident, &zero, sizeof(zero), cudaMemcpyHostToDevice),
+              cudaSuccess);
     runtime.host_box.resident = resident;
     observer.launch({runtime, empty, 0, 0});
     runtime.host_box.resident = nullptr;

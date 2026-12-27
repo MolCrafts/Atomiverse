@@ -581,11 +581,13 @@ half kick must use the replacement field.
 
 The device evaluates μ with one FP64 vector reduction per block of
 owned atoms. Each block atomically adds its three components to a private
-FP64 accumulator. A scalar kernel consumes and clears it on the same stream
-without clearing the sticky volume error. Factoring the
+FP64 accumulator. Before each reduction a scalar kernel clears the accumulator and checks
+the current cell. A tilt or missing required volume suppresses work until
+retrieval reports the error. Factoring the
 uniform field out of the sum gives the same energy above with a single
-scalar addition per fix. A separate pass adds q(d_x, d_y, e_z) to each
-owned force when requested. The observer repeats only the reductions
+scalar addition per fix. Vacuum adds qD in the reduction pass when forces
+are requested. Feedback uses a separate pass for q(d_x, d_y, e_z) once the
+scalar kernel has evaluated the screened field. The observer repeats only the reductions
 at its own phase so it samples the current positions and charges.
 Each sample takes O(N) work and O(1) global scratch space.
 

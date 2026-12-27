@@ -18,16 +18,24 @@ struct Displacement : ATV::internal::DisplacementField {
     }
 };
 
+struct FieldForce {
+    ForceFault* fault;
+    double dx, dy, ez;
+
+    __device__ void operator()(Frame::Atoms a, int i, double q) const {
+        add_force_owned(a.fx, i, q * dx, fault);
+        add_force_owned(a.fy, i, q * dy, fault);
+        add_force_owned(a.fz, i, q * ez, fault);
+    }
+};
+
 __global__ void
 apply_field(Frame::Atoms atoms, int n, ForceFault* fault, double dx, double dy,
             const internal::Record<ATV::internal::DfieldSample>* result) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n || result->invalid_volume)
+    if (i >= n || result->invalid_volume || result->triclinic)
         return;
-    const double q = atoms.charge[i];
-    add_force_owned(atoms.fx, i, q * dx, fault);
-    add_force_owned(atoms.fy, i, q * dy, fault);
-    add_force_owned(atoms.fz, i, q * result->sample.ez, fault);
+    FieldForce{fault, dx, dy, result->sample.ez}(atoms, i, atoms.charge[i]);
 }
 } // namespace
 
@@ -37,6 +45,14 @@ void FixDfield::launch(const LaunchContext& ctx) {
     const Displacement field{
         {ctx.runtime.units, Dx, Dy, Dz, polarization_feedback},
         ctx.energy_requested ? &ctx.frame.scalars->energy : nullptr};
+    // Only feedback depends on the completed moment. Vacuum can apply
+    // the force while the charge is already in a register.
+    if (!polarization_feedback && ctx.forces_requested) {
+        moments_.reduce(
+            ctx, field,
+            FieldForce{ctx.frame.force_fault, field.x, field.y, field.z});
+        return;
+    }
     const auto* result = moments_.reduce(ctx, field);
     if (ctx.forces_requested) {
         const int n = ctx.frame.n_local();

@@ -695,7 +695,10 @@ forces).
 
 Start with the two-charge `frame` above, immediately after filling its columns.
 The CUDA reduction covers the owned atoms on one device. Use a single rank
-for whole-cell polarization and feedback.
+for whole-cell polarization and feedback. In the Python example above, set
+`device = "cuda"` to run both the driver and the field on that device.
+If the cell becomes triclinic during a run, retrieval reports the error even
+if a later step restores the orthorhombic shape.
 Use an orthorhombic cell for both components. Feedback and the observer require
 positive volume. Keep the image flags current because the dipole uses unwrapped
 coordinates.

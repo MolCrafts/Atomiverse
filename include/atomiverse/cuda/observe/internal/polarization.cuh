@@ -1,6 +1,7 @@
 #pragma once
 
 #include "atomiverse/cuda/component/component.cuh"
+#include <cstddef>
 #include <memory>
 
 namespace ATV::cuda::md::internal {
@@ -27,8 +28,9 @@ class Polarization {
     }
 
     void prepare(const BuildContext& ctx, bool require_volume);
-    template <class Finish>
-    const Record<Result>* reduce(const LaunchContext& ctx, Finish finish);
+    template <class Finish, class Apply = std::nullptr_t>
+    const Record<Result>* reduce(const LaunchContext& ctx, Finish finish,
+                                 Apply apply = nullptr);
     void retrieve();
     void release();
 
