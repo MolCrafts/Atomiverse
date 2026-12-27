@@ -84,6 +84,30 @@ for row in SPEC.rows:
 ```
 
 
+### Nuclear integrals for the contracted gradient
+
+The CPU implementation uses the Rys recurrence from libcint v6.2.0
+`src/g1e.c` (`CINTg1e_nuc`, `CINTnabla1i_1e`, `CINTnabla1j_1e`).
+For a primitive pair and nucleus, let $g_t$ be the one-dimensional
+moment on axis $t$ at a quadrature root, including the root weight and
+prefactor on the z axis only. With spatial derivatives $D_i,D_j$ on
+the two Gaussians, that root contributes
+
+$$
+V = \prod_t g_t,\qquad
+W = \sum_t (D_i D_j g_t) \prod_{s\ne t} g_s .
+$$
+
+A displacement of centre A applies $-D_i$ on the displaced axis.
+On a matching term in $W$ this gives $-D_i^2 D_j g_t$, and on each
+transverse term it differentiates the plain moment. Centre B uses
+$-D_j$. Translation invariance gives $d_C=-(d_A+d_B)$ before contraction.
+This evaluates the same shifted Gaussians as the derivative expansion
+with one table per root for all directions. For total polynomial degree
+$L$ (the sum of shell momenta plus 1 for $dV$, 2 for $W$, or 3 for $dW$),
+$\lfloor L/2\rfloor+1$ roots integrate every required moment. Table
+construction costs $O(L^2)$ per root with $O(L^2)$ scratch.
+
 ## Ar / def2-TZVP RHF x2c-1e
 
 ### System
