@@ -330,10 +330,8 @@ np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
 
 The keyword-only `device` defaults to `"cpu"`. For the second call, install
 an MD extension built with CUDA. Both calls return Å³. The CUDA tessellator
-uses double precision in every precision mode and raises `RuntimeError`
-if a site needs more than 512 candidate planes (including the six box
-faces) or a projected face exceeds 64 vertices during clipping. In that
-case, run the snapshot with `device="cpu"`. The device choice applies
+uses double precision in every precision mode. Dense cells are retried
+in a larger GPU workspace. The device choice applies
 only to volume calculation and does not configure the electrode solver.
 
 Use a nonempty frame with a fully periodic, zero-origin orthorhombic box

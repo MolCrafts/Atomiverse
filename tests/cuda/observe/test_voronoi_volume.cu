@@ -43,7 +43,7 @@ TEST(VoronoiVolume, VolumesPreserveThinPeriodicCells) {
         EXPECT_NEAR(value, 500, 1e-9);
 }
 
-TEST(VoronoiVolume, VolumesRejectCandidateOverflow) {
+TEST(VoronoiVolume, VolumesRetryDenseSlabs) {
     ATV::cpu::Frame f(514);
     f.box = ATV::cpu::Box::orthorhombic(100, 100, 100);
     for (int i = 0; i < 514; ++i) {
@@ -51,5 +51,7 @@ TEST(VoronoiVolume, VolumesRejectCandidateOverflow) {
         f.span(ATV::kAtom_y)[i] = 0;
         f.span(ATV::kAtom_z)[i] = 0;
     }
-    EXPECT_THROW(ATV::cuda::VoronoiVolume{}.volumes(f), std::runtime_error);
+    auto volumes = ATV::cuda::VoronoiVolume{}.volumes(f);
+    for (int i = 0; i < 514; ++i)
+        EXPECT_NEAR(volumes[i], i == 0 || i == 513 ? 497440. : 10., 1e-6);
 }

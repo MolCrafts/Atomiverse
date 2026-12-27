@@ -354,8 +354,11 @@ For projected polygon area \(A\), the pyramid volume is
 height is \(|d|/2\). Sum these volumes across the block. For \(K\) planes
 and at most \(M\) vertices per polygon, one pass costs \(O(K^2 M)\)
 per cell plus bin traversal. The grid uses linear storage. Fixed scratch
-holds 512 planes per cell and 64 vertices per face, with explicit failure
-on overflow.
+holds 512 planes per cell and 64 vertices per face. Overflowing cells
+enter a device queue. Each retry block reuses storage for six box planes
+plus at most eight images per other site (two choices per axis). A plane
+adds at most one vertex to a convex polygon starting from four corners.
+No cap point list is needed because each face is clipped independently.
 
 ### Geometry (matched twin of `thomas-fermi-electrode`)
 
