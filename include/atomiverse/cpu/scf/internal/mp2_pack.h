@@ -85,11 +85,13 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
 /// @param e_scf_ha Converged ROHF total energy [Hartree].
 /// @param os_scale Opposite-spin scale (dimensionless).
 /// @param ss_scale Same-spin scale (dimensionless).
+/// @param cached_jk Optional converged Coulomb cache for the shared UMP2 transform.
 /// @return ROMP2 correlation and total energies [Hartree].
 MP2Result romp2_energy(const internal::IntegralView& ints,
                        const SlaterDeterminant& det, const RealMatrix& F_alpha,
                        const RealMatrix& F_beta, double e_scf_ha,
-                       double os_scale = 1.0, double ss_scale = 1.0);
+                       double os_scale = 1.0, double ss_scale = 1.0,
+                       const internal::ExactJK* cached_jk = nullptr);
 
 /// @brief Closed-shell RI-MP2 correlation energy via Coulomb-metric density
 ///        fitting (same `DensityFitting` workspace as SCF RI-J/JK). Does not

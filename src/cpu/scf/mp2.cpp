@@ -624,7 +624,9 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
             // the absolute zero tolerance. The MO energy test still decides.
             std::optional<internal::ExactJK> refined;
             if (n * n * *schwarz > 1e-12) {
-                refined.emplace(ints, *cached_jk, 1e-13 / (n * n));
+                // Leave headroom for amplification by diffuse virtual
+                // coefficients before certifying each spin channel.
+                refined.emplace(ints, *cached_jk, 1e-16 / (n * n));
                 schwarz = refined->coulomb_cache_screening_bound();
             }
             const auto [result, safe] = evaluate(
@@ -646,9 +648,10 @@ MP2Result ump2_energy(const internal::IntegralView& ints,
 MP2Result romp2_energy(const internal::IntegralView& ints,
                        const SlaterDeterminant& det, const RealMatrix& F_alpha,
                        const RealMatrix& F_beta, double e_scf_ha,
-                       double os_scale, double ss_scale) {
+                       double os_scale, double ss_scale,
+                       const internal::ExactJK* cached_jk) {
     using Spin = SlaterDeterminant::Spin;
-    if (ints.ERI.size() == 0) {
+    if (ints.ERI.size() == 0 && !cached_jk) {
         throw std::invalid_argument("romp2_energy: ERI is not materialized; "
                                     "call internal::IntegralWorkspace{..., "
                                     "compute_eri=true}.");
@@ -704,7 +707,7 @@ MP2Result romp2_energy(const internal::IntegralView& ints,
     // the ROHF solution) for the shared ump2_energy kernel.
     SlaterDeterminant udet(Cref, std::move(eps_a), std::move(occ_a), n_occ_a,
                            Cref, std::move(eps_b), std::move(occ_b), n_occ_b);
-    return ump2_energy(ints, udet, e_scf_ha, os_scale, ss_scale);
+    return ump2_energy(ints, udet, e_scf_ha, os_scale, ss_scale, cached_jk);
 }
 
 MP2Result ri_mp2_energy(const internal::IntegralView& ints,
