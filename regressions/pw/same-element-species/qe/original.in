@@ -1,0 +1,25 @@
+&CONTROL
+ calculation='scf', prefix='si', pseudo_dir='../../nc-f-projectors/',
+ tprnfor=.true., tstress=.true., verbosity='high', disk_io='none'
+/
+&SYSTEM
+ ibrav=0, nat=4, ntyp=2, ecutwfc=26, ecutrho=104, nbnd=8,
+ nr1=24, nr2=24, nr3=36, input_dft='PBE', occupations='fixed',
+ nosym=.true., noinv=.true.
+/
+&ELECTRONS
+ conv_thr=1.0d-12, mixing_beta=0.5, electron_maxstep=200
+/
+ATOMIC_SPECIES
+Si1 28.085 Si-f.upf
+Si2 28.085 Si-no-f.upf
+CELL_PARAMETERS bohr
+7.26 0 0
+0 7.26 0
+0 0 10.26
+ATOMIC_POSITIONS bohr
+Si1 0 0 0
+Si2 3.84 0.05 2.48
+Si1 3.6 3.53 5.18
+Si2 0.04 3.61 7.65
+K_POINTS gamma

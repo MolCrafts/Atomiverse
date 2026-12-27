@@ -2,6 +2,7 @@
 /// @brief Unit tests of `cpu::pw::internal::NcPotentialData` (the owning
 ///        snapshot of an NC provider and its radial quadrature) and of
 ///        `assign_nc_species` (cpu/planewave/internal/nc_potential.h).
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 
 #include "atomiverse/core/frame_schema.h"
@@ -184,4 +185,45 @@ TEST(NcPotential, AssignNcSpeciesAssignsChargesByAtomicNumberInFrameOrder) {
     EXPECT_THROW(assign_nc_species(empty, providers), std::invalid_argument);
     EXPECT_EQ(helium->local_calls, 0);
     EXPECT_EQ(hydrogen->local_calls, 0);
+}
+
+TEST(NcPotential, AssignNcSpeciesUsesSelectedValenceForLiveAndCachedProviders) {
+    auto a = std::make_shared<SampledNc>(), b = std::make_shared<SampledNc>();
+    b->val = 1;
+    const std::vector<
+        std::shared_ptr<const electronic::NormConservingPotential>>
+        live{a, b};
+    const std::vector<std::shared_ptr<const NcPotentialData>> cached{
+        std::make_shared<NcPotentialData>(*a),
+        std::make_shared<NcPotentialData>(*b)};
+    cpu::Frame frame(3);
+    frame.block("atoms").insert(kAtomPwSpecies.key,
+                                ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0,
+                                           kColNone, kDynamicFieldId});
+    auto check = [&](const auto& providers) {
+        auto slots = frame.span(kAtomPwSpecies);
+        for (int i = 0; i < 3; ++i) {
+            frame.span(kAtom_atomic_number)[i] = 2;
+            frame.span(kAtom_type)[i] = 9;
+            slots[i] = i % 2;
+        }
+        auto c = assign_nc_species(frame, providers);
+        EXPECT_EQ(c.atom_species, (std::vector<std::size_t>{0, 1, 0}));
+        EXPECT_EQ(c.ionic_charges, (std::vector<AccReal>{2, 1, 2}));
+        EXPECT_EQ(c.n_elec, 5);
+        std::swap(slots[0], slots[1]);
+        EXPECT_EQ(assign_nc_species(frame, providers).ionic_charges,
+                  (std::vector<AccReal>{1, 2, 2}));
+        for (int invalid : {-1, 2}) {
+            slots[0] = invalid;
+            EXPECT_THROW(assign_nc_species(frame, providers),
+                         std::invalid_argument);
+        }
+        slots[0] = 0;
+        frame.span(kAtom_atomic_number)[0] = 1;
+        EXPECT_THROW(assign_nc_species(frame, providers),
+                     std::invalid_argument);
+    };
+    check(live);
+    check(cached);
 }
