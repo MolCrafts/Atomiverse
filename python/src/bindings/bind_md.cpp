@@ -228,7 +228,8 @@ struct MdHandle {
                     "FixSpringSelf already attached to MD");
             springs_.push_back(&wall);
         }
-        driver.on(ATV::md::Phase::post_force).add_ref(wall, 100);
+        driver.on(ATV::md::Phase::post_force)
+            .add_ref(wall, wall.default_bindings().front().order);
         unmirrored_.push_back(wall.name());
     }
 
