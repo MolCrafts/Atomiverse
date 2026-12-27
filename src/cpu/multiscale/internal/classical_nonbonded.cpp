@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 #include <stdexcept>
+#include <string>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -76,12 +77,11 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
         fz = frame.span(kAtom_fz);
     }
 
-    const double ke = qqrd2e;
     double e = 0.0;
     for (int a = 0; a < m; ++a) {
         const int i = rows.empty() ? a : rows[a];
         const int ti = type[i];
-        const double qi = static_cast<double>(charge[i]);
+        const double qi = with_coulomb_ ? charge[i] : 0.0;
         for (int b = a + 1; b < m; ++b) {
             const int j = rows.empty() ? b : rows[b];
             const int tj = type[j];
@@ -90,14 +90,21 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
             double dz = z[j] - z[i];
             frame.box.min_image(dx, dy, dz);
             const double r2 = dx * dx + dy * dy + dz * dz;
-            if (r2 >= cutoff2_ || r2 == 0.0)
+            if (r2 >= cutoff2_)
                 continue;
-            const double r = std::sqrt(r2);
-            const double r2inv = 1.0 / r2;
 
             const PairParam p = lookup_(ti, tj);
+            const bool coulomb = qi != 0.0 && charge[j] != 0.0;
+            if (p.eps == 0.0 && !coulomb)
+                continue;
+            if (r2 == 0.0)
+                throw std::invalid_argument(
+                    "ClassicalNonbonded: coincident interacting sites at rows "
+                    + std::to_string(i) + " and " + std::to_string(j));
+
             double fpair = 0.0;
-            if (p.eps > 0.0 && p.sigma > 0.0) {
+            if (p.eps > 0.0) {
+                const double r2inv = 1.0 / r2;
                 const double sig2 = p.sigma * p.sigma;
                 const double s2 = sig2 * r2inv;
                 const double s6 = s2 * s2 * s2;
@@ -107,12 +114,11 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows,
                 e += 4.0 * p.eps * (s6 * s6 - s6) - vshift;
                 fpair += 24.0 * p.eps * r2inv * (2.0 * s6 * s6 - s6);
             }
-            if (with_coulomb_ && qi != 0.0) {
-                const double qj = static_cast<double>(charge[j]);
-                if (qj != 0.0) {
-                    e += ke * qi * qj / r;
-                    fpair += ke * qi * qj / (r2 * r);
-                }
+            if (coulomb) {
+                const double r = std::sqrt(r2);
+                const double qq = qqrd2e * qi * charge[j];
+                e += qq / r;
+                fpair += qq / (r2 * r);
             }
             if (fx && fpair != 0.0) {
                 const double s = force_sign * fpair;

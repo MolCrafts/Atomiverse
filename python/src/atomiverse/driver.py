@@ -129,6 +129,10 @@ class Evaluate:
         One all-electron RHF may publish dipole (x, y, z), traceless quadrupole
         (xx, xy, xz, yy, yz, zz) and multipole_origin in Frame metadata.
         The origin is the nuclear charge centre. All values use run units.
+
+        Register QmmmOniom at most once. Combining it with PairLJCut or
+        PairLJCutCoulLong raises ValueError in either order. A separate
+        PairCoulCut is allowed only when QmmmOniom has Coulomb disabled.
         """
         # A classical parameter mirror has no device. A borrowed electronic
         # method does, and it has to match this driver.

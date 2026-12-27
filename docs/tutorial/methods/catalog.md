@@ -168,7 +168,14 @@ the model atoms. Supply a diagonal per force-field type for
 Lorentz–Berthelot mixing or explicit pair coefficients. The common cutoff
 applies to both terms. Set the third constructor argument to `true` to
 include truncated Coulomb in both terms and supply the parent charges.
-Adding the same classical interaction separately counts it twice.
+Coincident sites with a nonzero LJ well depth or two nonzero charges
+when Coulomb is enabled raise an error that identifies both rows.
+
+Python `Evaluate.set_evaluator` raises `ValueError` for a second
+`QmmmOniom` or for combining it with `PairLJCut` or `PairLJCutCoulLong`.
+You can add a separate `PairCoulCut` only when ONIOM Coulomb is disabled.
+These checks apply in either registration order. In C++, avoid registering
+the same classical interaction separately because it would count twice.
 
 In Python, use a molpy unsigned integer column for the mask. One selects
 a model atom and zero selects an environment atom. The mask stays on the
