@@ -2,6 +2,7 @@
 /// @brief molpy.Frame <-> canonical CPU block Frame.
 
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
@@ -289,12 +290,13 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     bool matches = index.size() == x.size();
     if (matches) {
         const auto tags = frame.span(kAtom_tag);
+        const auto& previous = index;
+        const int team = device::team_for(n, 4096);
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1)      \
+    reduction(&& : matches)
         for (int i = 0; i < n; ++i) {
-            const auto it = index.find(tags[i]);
-            if (it == index.end() || it->second != i) {
-                matches = false;
-                break;
-            }
+            const auto it = previous.find(tags[i]);
+            matches = matches && it != previous.end() && it->second == i;
         }
     }
     if (matches) {

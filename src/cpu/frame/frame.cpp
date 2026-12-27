@@ -19,8 +19,6 @@
 #include <utility>
 #include <vector>
 
-#include <xtensor/generators/xbuilder.hpp>
-
 namespace ATV {
 namespace cpu {
 
@@ -175,23 +173,23 @@ Column::Column(ColumnSpec spec, int rows) : spec_(spec) {
     switch (spec.dtype) {
     case ColDType::Storage:
         storage_.emplace<0>(ColumnBuffer<StorageReal, ColDType::Storage>{
-            xt::zeros<StorageReal>({n, c})});
+            xt::xtensor<StorageReal, 2>({n, c}, StorageReal{})});
         break;
     case ColDType::Acc:
-        storage_.emplace<1>(
-            ColumnBuffer<AccReal, ColDType::Acc>{xt::zeros<AccReal>({n, c})});
+        storage_.emplace<1>(ColumnBuffer<AccReal, ColDType::Acc>{
+            xt::xtensor<AccReal, 2>({n, c}, AccReal{})});
         break;
     case ColDType::Tag:
-        storage_.emplace<2>(
-            ColumnBuffer<TagInt, ColDType::Tag>{xt::zeros<TagInt>({n, c})});
+        storage_.emplace<2>(ColumnBuffer<TagInt, ColDType::Tag>{
+            xt::xtensor<TagInt, 2>({n, c}, TagInt{})});
         break;
     case ColDType::Int:
-        storage_.emplace<3>(
-            ColumnBuffer<int, ColDType::Int>{xt::zeros<int>({n, c})});
+        storage_.emplace<3>(ColumnBuffer<int, ColDType::Int>{
+            xt::xtensor<int, 2>({n, c}, int{})});
         break;
     case ColDType::Image:
         storage_.emplace<4>(ColumnBuffer<ImageInt, ColDType::Image>{
-            xt::zeros<ImageInt>({n, c})});
+            xt::xtensor<ImageInt, 2>({n, c}, ImageInt{})});
         break;
     }
     if ((spec_.flags & kColIdentityTail) && spec_.cols == 1) {
@@ -227,8 +225,9 @@ void Column::resize_rows(int old_rows, int new_rows) {
             using T = typename std::decay_t<decltype(buffer)>::value_type;
             auto& values = buffer.values;
             using Tensor = std::decay_t<decltype(values)>;
-            Tensor fresh = xt::zeros<T>({static_cast<std::size_t>(new_rows),
-                                         static_cast<std::size_t>(spec_.cols)});
+            Tensor fresh({static_cast<std::size_t>(new_rows),
+                          static_cast<std::size_t>(spec_.cols)},
+                         T{});
             const int keep = std::min(old_rows, new_rows);
             const std::size_t bytes = static_cast<std::size_t>(keep)
                                       * static_cast<std::size_t>(spec_.cols)
@@ -255,8 +254,9 @@ void Column::restride(int rows, int new_cols) {
             using T = typename std::decay_t<decltype(buffer)>::value_type;
             auto& values = buffer.values;
             using Tensor = std::decay_t<decltype(values)>;
-            Tensor fresh = xt::zeros<T>({static_cast<std::size_t>(rows),
-                                         static_cast<std::size_t>(new_cols)});
+            Tensor fresh({static_cast<std::size_t>(rows),
+                          static_cast<std::size_t>(new_cols)},
+                         T{});
             const int keep_cols = std::min(old_cols, new_cols);
             for (int row = 0; row < rows; ++row) {
                 if (keep_cols != 0)
