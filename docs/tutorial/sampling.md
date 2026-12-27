@@ -348,6 +348,8 @@ Use `SoftCorePerturbation` to measure the instantaneous change in energy
 when a soft-core pair interaction changes from coupling A to B. The local
 driver builds one neighbor list for both couplings at the same coordinates.
 It clears the energy, forces and stress from A before evaluating B.
+Pass `device="cuda"` to `SoftCorePerturbation` to keep both evaluations on
+the GPU until retrieval. Omitting the keyword selects `"cpu"`.
 This example uses metal units, so distances are in Å and all five returned
 values are in eV. The coupling is dimensionless.
 
@@ -378,7 +380,7 @@ print(result.derivative_a, result.derivative_b)
 
 Here `delta_energy` is U(B) − U(A), about 0.00554636 eV. The derivatives
 are dU/dλ at A and B. The immutable result survives later calls. The pair
-coupling, Frame energy and forces remain at B. Reuse the window for later
+coupling, Frame energy, forces and stress remain at B. Reuse the window for later
 snapshots or reversed endpoints. Its pair cannot be mounted on another
 driver while the window owns it. Choose a neighbor cutoff covering the pair
 cutoff. A small skin suffices because the coordinates stay fixed.

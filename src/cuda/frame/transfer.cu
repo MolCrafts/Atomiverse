@@ -549,6 +549,9 @@ void throw_if_force_fault(const Frame& d) {
     if (fault.kinds & ForceFault::kAccumulation)
         what += std::string(what.empty() ? "" : "; ")
                 + "a fixed-point force sum exceeded its range";
+    if (fault.kinds & ForceFault::kSoftOverlap)
+        what += std::string(what.empty() ? "" : "; ")
+                + "coincident interacting sites require positive softening";
     if (fault.kinds & ForceFault::kMolecule)
         what += std::string(what.empty() ? "" : "; ")
                 + "D3Zero requires Z=1..103, distinct finite positions and "

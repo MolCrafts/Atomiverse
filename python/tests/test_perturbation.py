@@ -7,7 +7,13 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_POTENTIALS")
 
 from atomiverse import NeighborList, SoftCorePerturbation
+from atomiverse._binding import _cpp
 from atomiverse.potentials.pair import CoulSoft, LJSoft
+
+
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
+def device(request):
+    return request.param
 
 
 @pytest.fixture
@@ -15,14 +21,14 @@ def n_atoms():
     return 27
 
 
-def test_run_preserves_geometry_and_orders_snapshots(argon_frame, n_atoms):
+def test_run_preserves_geometry_and_orders_snapshots(device, argon_frame, n_atoms):
     frame = argon_frame
     atoms = frame["atoms"]
     atoms.insert("tag", np.arange(n_atoms, dtype=np.int32)[::-1].copy())
     atoms["x"][0] += 0.1  # Break lattice symmetry for the force check.
     before = np.column_stack([atoms[key] for key in "xyz"])[np.argsort(atoms["tag"])]
     pair = LJSoft(1, 3, 4)
-    window = SoftCorePerturbation(pair, NeighborList(4, 0.3), units="lj")
+    window = SoftCorePerturbation(pair, NeighborList(4, 0.3), units="lj", device=device)
     ab = window.run(frame, 0, 0.6)
     assert ab.energy_a == 0
     assert ab.delta_energy == ab.energy_b == float(frame.meta["energy"]) < 0
@@ -48,9 +54,9 @@ def test_run_preserves_geometry_and_orders_snapshots(argon_frame, n_atoms):
     assert bb.derivative_a == bb.derivative_b == ab.derivative_b
 
 
-def test_run_rejects_invalid_windows_before_evaluation(argon_frame):
+def test_run_rejects_invalid_windows_before_evaluation(device, argon_frame):
     pair = LJSoft(1, 3, 4, p=0.5, lambda_=0.3)
-    window = SoftCorePerturbation(pair, NeighborList(4, 0.3), units="lj")
+    window = SoftCorePerturbation(pair, NeighborList(4, 0.3), units="lj", device=device)
     for a, b in [(0, 1), (-0.1, 0.4), (0.2, np.nan), (np.inf, 0.5)]:
         with pytest.raises(ValueError, match="lambda_"):
             window.run(argon_frame, a, b)
@@ -59,8 +65,10 @@ def test_run_rejects_invalid_windows_before_evaluation(argon_frame):
     assert window.run(argon_frame, 0, 0.5).delta_energy < 0
 
 
-def test_run_recovers_after_missing_charges(argon_frame, n_atoms):
-    window = SoftCorePerturbation(CoulSoft(4, 3), NeighborList(4, 0.3), units="lj")
+def test_run_recovers_after_missing_charges(device, argon_frame, n_atoms):
+    window = SoftCorePerturbation(
+        CoulSoft(4, 3), NeighborList(4, 0.3), units="lj", device=device
+    )
     with pytest.raises(RuntimeError, match="charge"):
         window.run(argon_frame, 0, 1)
     argon_frame["atoms"].insert("charge", np.ones(n_atoms))
@@ -80,7 +88,7 @@ def test_constructor_requires_exclusive_soft_term():
 
 
 @pytest.mark.parametrize("charged", [False, True])
-def test_run_coincident_sites_require_softening(argon_frame, n_atoms, charged):
+def test_run_coincident_sites_require_softening(device, argon_frame, n_atoms, charged):
     atoms = argon_frame["atoms"]
     for axis in "xyz":
         atoms[axis][1] = atoms[axis][0]
@@ -89,7 +97,7 @@ def test_run_coincident_sites_require_softening(argon_frame, n_atoms, charged):
         term = CoulSoft(2, 1)
     else:
         term = LJSoft(1, 1, 2)
-    window = SoftCorePerturbation(term, NeighborList(2, 0.3), units="lj")
+    window = SoftCorePerturbation(term, NeighborList(2, 0.3), units="lj", device=device)
     result = window.run(argon_frame, 0, 0.5)
     assert result.energy_b > 0
     assert result.derivative_b > result.derivative_a > 0
@@ -97,3 +105,14 @@ def test_run_coincident_sites_require_softening(argon_frame, n_atoms, charged):
         np.testing.assert_array_equal(argon_frame["atoms"]["f" + axis], 0)
     with pytest.raises(RuntimeError, match="coincident"):
         window.run(argon_frame, 0.5, 1)
+    with pytest.raises(RuntimeError, match="successful run"):
+        term.dU_dlambda()
+    with pytest.raises(RuntimeError, match="coincident"):
+        window.run(argon_frame, 1, 0.5)
+    assert window.run(argon_frame, 0, 0.5) == result
+    if charged:
+        argon_frame["atoms"]["charge"][:] = 0
+        assert window.run(argon_frame, 1, 1) == (0,) * 5
+    else:
+        argon_frame["atoms"]["x"][1] += 1
+        assert window.run(argon_frame, 0, 1).energy_b != result.energy_b

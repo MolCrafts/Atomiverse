@@ -174,7 +174,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "SelectedCIResult": ("atomiverse.scf", "SelectedCIResult", "cpu::scf::SelectedCIResult"),
     "set_units": ("atomiverse.md", "set_units", "Driver::set_units default"),
     "single_point": ("atomiverse.driver", "single_point", "cpu::single_point"),
-    "SoftCorePerturbation": ("atomiverse.perturbation", "SoftCorePerturbation", "two cpu::Evaluate endpoints"),
+    "SoftCorePerturbation": ("atomiverse.perturbation", "SoftCorePerturbation", "paired soft-core Evaluate endpoints"),
     "Stability": ("atomiverse.scf", "Stability", "cpu::scf::Stability<RHF>"),
     "StabilityResult": ("atomiverse.scf", "StabilityResult", "cpu::scf::StabilityResult"),
     "StateTransitions": ("atomiverse.montecarlo", "StateTransitions", "cpu::mc::StateTransitions"),

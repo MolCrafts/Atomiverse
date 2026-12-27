@@ -55,6 +55,7 @@
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#include "cuda_perturbation.cuh"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
@@ -111,6 +112,7 @@ void require_local_cuda() {
 }
 struct CudaEvaluateHandle {
 #ifdef ATV_HAS_MD
+    double energy_a = 0;
     python::SoftTerms soft_terms;
 #endif
     cuda::Evaluate driver;
@@ -616,6 +618,17 @@ void bind_cuda(nb::module_& m) {
 #endif
 #ifdef ATV_HAS_MD
     bind_cuda_classical(eval);
+    eval.def("_separate_endpoints",
+             [](CudaEvaluateHandle& self) {
+                 self.require_configurable();
+                 // Equal-order operations execute in registration order between A and B.
+                 auto slot = self.driver.on(ATV::evaluate::Phase::evaluate);
+                 slot.add(python::CudaEndpointEnergy{self.energy_a}, 0);
+                 slot.add(cuda::ZeroForces{}, 0);
+                 slot.add(cuda::ZeroEnergy{}, 0);
+                 slot.add(cuda::ZeroStress{}, 0);
+             })
+        .def_ro("_energy_a", &CudaEvaluateHandle::energy_a);
     // Evaluate has no bond/angle slot. The force phase is set_evaluator.
     eval.def(
         "set_evaluator",
