@@ -1,37 +1,69 @@
 # Plane-wave Berry-phase polarization
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
+Use `BerryPolarization.compute(method, frame)` to find the formal polarization
+of a periodic insulator. The method runs SCF, freezes the potential and
+solves for occupied states on strings of k-points. It returns an owned
+`BerryPolarizationResult` and leaves the input Frame unchanged.
 
-King–Smith–Vanderbilt (KSV) formal polarization on the periodic plane-wave
-KS-DFT path: a `cpu::pw::PW` SCF, then `cpu::pw::BerryPolarization::compute`
-(members `k_perp`, `k_string`, `directions`) freezes \(V_\mathrm{eff}\),
-diagonalizes the occupied bands non-self-consistently on strings of k-points
-along each reciprocal lattice vector, and returns an owned
-`BerryPolarizationResult` (phases, electronic / ionic / total fractional
-polarization, dipole, SCF energy in Ry) — not Frame meta. Collinear spin is an
-explicit member path (`PW::spin_polarized`, `PW::multiplicity`), not a silent
-fallback. CPU backend only; the case requires `ATV_BUILD_PW=ON` (CPU build
-environment `buildenv-gcc/2026.03-mpich`).
+## Displace one Si atom along the third lattice vector
 
-The case also carries the closed-shell section `berry-polarization` (restricted
-LDA Si, same symmetry pins), which has no tutorial page; its oracle record lives
-in the case `REFERENCE.md`. The page below documents the collinear-spin section.
+Run this from the repository root with the PW Python extension installed.
+The displacement adds 0.04 e to the third ionic component. The electronic
+component should change by about −0.04 e.
 
-Case: `ctest -R '^pw/berry-phase$'` — sources and oracle record in [`regressions/pw/berry-phase/`](../../../regressions/pw/berry-phase/). One section of the case per `##` heading below: `atv_regressions --case pw/berry-phase --section <name>`.
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import BerryPolarization, PW, UpfPseudopotential
 
-Roadmap: [dft.md](../../roadmap/dft.md) §11 Berry-phase polarization.
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+cell = 2.715 * (np.ones((3, 3)) - np.eye(3))
+frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+atoms = molpy.Block()
+for axis, value in zip("xyz", cell @ [0.25, 0.25, 0.26]):
+    atoms.insert(axis, np.array([0., value]))
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.0855))
+frame["atoms"] = atoms
 
-## Oracle
+si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
+method = PW(potentials=[si], ecut_ry=15., k_mesh=2, xc="LSDA")
+method.fft_grid = [24, 24, 24]
+method.mix_beta = 0.3
+berry = BerryPolarization()
+berry.k_perp = 2
+berry.k_string = 4
+berry.directions = [False, False, True]
+result = berry.compute(method, frame)
+if not result.scf_converged:
+    raise RuntimeError("SCF did not converge")
+print(result.p_ion_frac[2], result.p_el_frac[2], result.p_frac[2])
+```
 
-The gates are **parameter-free literature symmetry pins** — a centrosymmetric
-formal \(p_i\) on the half-quantum lattice (Spaldin) and the Born effective
-charge \(Z^*=0\) of an elemental crystal (Pick–Cohen–Martin) — hard-coded in the
-section sources; nothing runs CP2K or QE at ctest time. CP2K
-`&MOMENTS PERIODIC T` documents the same modern-theory observable on
-**GTH-PADE + DZVP-MOLOPT-SR-GTH**, not ONCV plane waves, so absolute Berry
-phases and formal \(p_i\) branch choices are **not** comparable across PP/basis.
-Absolute phases are re-pinned only against a fair NC-UPF PW twin (e.g. QE) when
-one is available offline.
+`directions` selects lattice axes. With the default three true flags,
+`dipole_e_ang` gives the full Cartesian cell dipole. Otherwise it includes
+only the axes marked in `computed`. Omitted phases, electronic components and
+totals are zero. The ionic sum always includes all axes.
+
+Use fixed occupations. Restricted calculations raise `ValueError` before
+SCF if the cell has an odd number of valence electrons. For an insulating
+doublet, set `method.spin_polarized = True` and `method.multiplicity = 2`.
+
+On the selected strings, `compute` compares the
+lowest empty level with the highest occupied level across all k-points
+and spin channels. It raises `ValueError` if the gap is at most twice the
+band residual target (0.1 × `method.tol` Ha per level). A coarse mesh can
+miss a crossing, so check the gap with denser sampling.
+
+For a collinear singlet set `method.spin_polarized = True` and
+`method.multiplicity = 1` before calling `compute`. Compare differences
+modulo the polarization quantum. For example, −1 and +1 e represent
+the same restricted Si total. The quantum is 2 e for restricted calculations
+with all-even ionic valences and 1 e otherwise.
+
+See the [roadmap](../../roadmap/dft.md) and the
+[QE 7.6 reference records](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/berry-phase/REFERENCE.md).
 
 ## References
 
@@ -51,7 +83,7 @@ spin channel owns its occupied manifold; string-averaged Berry phases
 **spin factor 1 per channel** and the total polarization is wrapped with quantum
 \(1\) (nspin=2 convention). The system is diamond silicon (multiplicity 1,
 \(N_\uparrow=N_\downarrow=4\)) with the same basis-independent pins as the
-closed-shell `berry-polarization` section. Performance: **`perf_exempt`**.
+closed-shell `berry-polarization` section.
 
 ### Method
 
@@ -87,7 +119,7 @@ p^\mathrm{el}_i
 \(p^\mathrm{el}=2\varphi/2\pi\) holds with that mean. Total formal
 polarization wraps into \((-0.5,0.5]\) (quantum \(1\)). The restricted path
 (`spin_polarized == false`, section `berry-polarization`) uses spin factor
-\(f=2\), \(p^\mathrm{el}=2\varphi/2\pi\), wrap quantum \(2\). With multiplicity
+\(f=2\), \(p^\mathrm{el}=2\varphi/2\pi\), wrap quantum \(2\) for silicon. With multiplicity
 1 and even \(N_e\), collinear KSV recovers the same physics modulo the smaller
 nspin=2 quantum.
 
@@ -130,46 +162,6 @@ insulator.
 | \(\mathbf d\) | `dipole_e_ang` \(=\sum_i p_i\mathbf a_i\) | e Å |
 | \(E_\mathrm{SCF}\) | `energy_ry` | Ry |
 
-### Implementation
-
-```cpp
-constexpr double kA = 5.43;       // Å
-constexpr double kDelta = 0.02;   // fractional displacement of atom 1 along a_3
-
-// diamond Si, 2-atom fcc primitive (type 14, mass 28.0855); atom 1 at
-// a/4.0 (1,1,1) + delta_frac * a_3
-cpu::Frame make_si_diamond(double a_ang, double delta_frac_a3);
-
-PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
-          /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 50;
-method.spin_polarized = true;
-method.multiplicity = 1;          // N↑ = N↓ = 4 (8 valence e⁻)
-
-BerryPolarization berry;
-berry.k_perp = 2;
-berry.k_string = 4;
-const BerryPolarizationResult r0 = berry.compute(method, make_si_diamond(kA, 0.0));
-// r0.p_frac[d], r0.p_ion_frac[d], r0.phase_el[d], r0.scf_converged
-
-BerryPolarization berry_z;
-berry_z.k_perp = 2;
-berry_z.k_string = 4;
-berry_z.directions = {false, false, true};  // only a_3 for Z*
-const BerryPolarizationResult r1 = berry_z.compute(method, make_si_diamond(kA, kDelta));
-const double dp = wrap_centered(r1.p_frac[2] - r0.p_frac[2], /*quantum=*/1.0);
-const double z_born = dp / kDelta;
-```
-
-`compute` throws `std::invalid_argument` for metallic smearing or an invalid
-string mesh (`k_perp < 1`, `k_string < 2`). Headers:
-`cpu/planewave/berry_polarization.h`, `cpu/planewave/pw_solver.h`;
-implementation `src/cpu/planewave/berry_polarization.cpp` (collinear SCF →
-freeze \(V_\mathrm{eff}^\sigma\) → NSCF string phases per spin → wrap quantum 1).
-No unit test in the tree covers string layout, direction axes, link-det phase
-math, `wrap_centered` or the invalid-argument guards.
-
 ### Validation
 
 #### Pseudopotential
@@ -178,7 +170,13 @@ math, `wrap_centered` or the invalid-argument guards.
 \(Z_\mathrm{val}=4\) — same family as [pw-lda-si](pw-rks.md#pw-lda-si),
 `berry-polarization` and [bands-dos-si](pw-bands-dos.md#bands-dos-si).
 
-#### Geometry and settings
+#### Archived geometry and settings
+
+The archived 0.02 displacement closes the indirect gap at these settings.
+With six bands, QE 7.6 reports occupied and empty edges of 6.7149 and
+6.6625 eV. The displacement results below describe the historical
+fixed-occupation calculation. `compute` now rejects this geometry in both
+spin modes. The runnable example above uses a displacement of 0.01.
 
 | Setting | Value |
 | ------- | ----- |
@@ -208,27 +206,15 @@ math, `wrap_centered` or the invalid-argument guards.
 The CP2K input echo (same diamond geometry, PADE / LSD, multiplicity 1,
 `&MOMENTS PERIODIC T`) is kept offline and never executed at ctest time.
 
-### Performance
-
-**`perf_exempt`**: no loadable CP2K/QE PW binary on the build host for a fair
-wall twin (same host constraint as `berry-polarization`), and GTH phases are not
-a fair twin; \(T_\mathrm{CP2K}\), the ratio and the ≤10× check are n/a. ATV wall
-(informative): **32.05 s** (Release; 2 collinear SCF + string sweeps, ecut 15 /
-k=2), inside the ≤ 60 s single-rank CPU budget. When a fair NC-UPF PW oracle is
-available offline, time the same geometry and string density, record
-\(r=T_\mathrm{ATV}/T_\mathrm{oracle}\) in REFERENCE.md and require \(r\le 10\).
-
 ### Limitations
 
-- **Tutorial ecut / k / string mesh only** — not production-converged
-  polarization magnitudes or dense-string branch resolution; production
-  \(E_\mathrm{cut}\) / dense strings break the ≤ 60 s budget.
-- **Insulators only** — metallic smearing is a hard throw; no
-  Fermi-surface Berry corrections.
-- **Collinear nspin=2 only** — noncollinear / SOC out of scope; closed-shell is
-  the `berry-polarization` section.
-- **Multiplicity 1 Si** — open-shell magnets (unequal \(N_\uparrow,N_\downarrow\))
-  exercise the same code path but are not gated here.
-- **No GPW / Gaussian Berry strings**, no hybrid / meta-GGA XC, no CUDA PW Berry.
-- **Energy / phase are not Frame-meta I/O** — the result is an owned struct;
-  public energy on Frame remains the Evaluate / method path in eV.
+- The cutoff and mesh illustrate the method. Check convergence with respect
+  to cutoff, transverse sampling and string length for a production system.
+  Use `k_perp >= 1` and `k_string >= 2`.
+- Each SCF k-point needs at least as many plane waves as requested bands.
+  Each Berry string point also needs room for one empty band above the
+  occupied bands in each spin channel. If either check raises `ValueError`,
+  increase `ecut_ry`.
+- Smearing and vanishing overlap determinants raise `ValueError`.
+- The spin example tests equal spin populations. The QE comparisons cover
+  scalar norm-conserving pseudopotentials and fixed occupations.

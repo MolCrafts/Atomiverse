@@ -2,15 +2,17 @@
 /// @file cpu/observe/lowdin.cpp
 /// @brief Löwdin population analysis implementation. @see lowdin.h
 
-#include "atomiverse/cpu/observe/lowdin.h"
+#include "atomiverse/cpu/observe/internal/lowdin.h"
 
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 
 namespace ATV {
@@ -18,6 +20,7 @@ namespace cpu {
 
 namespace {
 
+using linalg::internal::gemm;
 using scf::MeanFieldOutputs;
 using scf::RealMatrix;
 using scf::native::ShellBlock;
@@ -26,21 +29,17 @@ using scf::native::ShellBlock;
 /// come from the same Frame → Bohr conversion, so agreement is bit-near.
 constexpr double kCenterTol = 1e-8;
 
-/// @brief Per-atom trace Σ_{μ∈A} (S^{1/2} P S^{1/2})_{μμ} for one density P.
-///
-/// Rebuilds S from the handle's Cartesian shells, sandwiches to the
-/// determinant dimension for spherical packs, forms S^{1/2} by symmetric
-/// eigendecomposition, and scatters the diagonal per atom using a
-/// block-wise AO → atom map (each Cartesian block maps to one atom; in the
-/// spherical dimension its 2l+1 columns map to the same atom — block order
-/// is preserved by the block-diagonal c2s).
-std::vector<double> lowdin_populations(const MeanFieldOutputs& outputs,
-                                       const Frame& frame,
-                                       const RealMatrix& P_in) {
-    if (units::needs_conversion(frame, "electronic")) {
-        const auto native = units::convert(frame, "electronic");
-        return lowdin_populations(outputs, native, P_in);
-    }
+} // namespace
+
+internal::LowdinAnalysis::LowdinAnalysis(const MeanFieldOutputs& handle)
+    : outputs(handle) {
+    if (!outputs.result || !outputs.shells || !outputs.ready)
+        throw std::invalid_argument(
+            "lowdin: null MeanFieldOutputs (did you forget "
+            "method.result_handle()?)");
+    if (!*outputs.ready)
+        throw std::invalid_argument(
+            "lowdin: MeanFieldOutputs not ready — run the method first");
     const auto& shells = *outputs.shells;
     const auto blocks = scf::blocks_from_shells(shells);
     const int n_blocks = static_cast<int>(blocks.size());
@@ -66,42 +65,35 @@ std::vector<double> lowdin_populations(const MeanFieldOutputs& outputs,
 
     // ── Sandwich to the determinant's AO dimension (spherical packs) ──
     const bool sph = outputs.c2s && outputs.c2s->size() > 0;
-    RealMatrix S = S_cart;
+    RealMatrix S;
     if (sph) {
         const auto& C = *outputs.c2s;
         S = xt::linalg::dot(xt::transpose(C),
                             RealMatrix(xt::linalg::dot(S_cart, C)));
+    } else {
+        S = std::move(S_cart);
     }
     const int n_ao = static_cast<int>(S.shape()[0]);
-    if (static_cast<int>(P_in.shape()[0]) != n_ao)
-        throw std::runtime_error("lowdin: density dimension "
-                                 + std::to_string(P_in.shape()[0])
-                                 + " != AO dimension " + std::to_string(n_ao));
-
     // ── Unit-normalize each AO (S_ii = 1) before orthogonalization ────
     // Löwdin populations are NOT invariant under per-AO rescaling (unlike
     // Mulliken/ESP), and Cartesian d/f engine conventions differ across
     // codes in exactly such diagonal factors. Analyzing in the normalized
     // AO basis (S̄ = D S D, P̄ = D⁻¹ P D⁻¹, D = diag(1/√S_ii)) makes the
     // result convention-independent; Tr(P̄S̄) = Tr(PS) is untouched.
-    RealMatrix P_bar = P_in;
+    std::vector<double> norm(n_ao);
     for (int i = 0; i < n_ao; ++i) {
         if (S(i, i) <= 0.0)
             throw std::runtime_error("lowdin: AO self-overlap S("
                                      + std::to_string(i) + ","
                                      + std::to_string(i) + ") = "
                                      + std::to_string(S(i, i)) + " <= 0");
-        const double di = std::sqrt(S(i, i));
-        for (int j = 0; j < n_ao; ++j) {
-            const double dj = std::sqrt(S(j, j));
-            P_bar(i, j) = P_in(i, j) * di * dj;
-            if (j != i)
-                S(i, j) /= di * dj;
-        }
+        norm[i] = std::sqrt(S(i, i));
     }
-    for (int i = 0; i < n_ao; ++i)
-        S(i, i) = 1.0;
-    const RealMatrix& P = P_bar;
+    for (int j = 0; j < n_ao; ++j) {
+        for (int i = 0; i < n_ao; ++i)
+            S(i, j) /= norm[i] * norm[j];
+        S(j, j) = 1.0;
+    }
 
     // ── S^{1/2} via symmetric eigendecomposition ──────────────────────
     auto [s_eig, U] = xt::linalg::eigh(S);
@@ -115,8 +107,35 @@ std::vector<double> lowdin_populations(const MeanFieldOutputs& outputs,
         for (int i = 0; i < n_ao; ++i)
             Us(i, j) = U(i, j) * sq;
     }
-    const RealMatrix S_half = xt::linalg::dot(Us, xt::transpose(U));
+    // eigh returns column-major eigenvectors. Reuse S for H = U sqrt(s) Uᵀ.
+    static_assert(decltype(U)::static_layout == xt::layout_type::column_major);
+    gemm('N', 'T', n_ao, n_ao, n_ao, 1.0, Us.data(), n_ao, U.data(), n_ao, 0.0,
+         S.data(), n_ao);
 
+    // Fold density counter-scaling into T = D⁻¹ H, H = (D S D)^{1/2}.
+    // Both charge and spin then use diag(Tᵀ P T) with the original density.
+    for (int j = 0; j < n_ao; ++j)
+        for (int i = 0; i < n_ao; ++i)
+            S(i, j) *= norm[i];
+    transform_ = std::move(S);
+}
+
+std::vector<double>
+internal::LowdinAnalysis::populations(const Frame& frame,
+                                      const RealMatrix& P) const {
+    if (units::needs_conversion(frame, "electronic")) {
+        const auto native = units::convert(frame, "electronic");
+        return populations(native, P);
+    }
+    const int n_ao = static_cast<int>(transform_.shape()[0]);
+    if (P.shape() != transform_.shape())
+        throw std::runtime_error("lowdin: density dimension "
+                                 + std::to_string(P.shape()[0])
+                                 + " != AO dimension " + std::to_string(n_ao));
+
+    const auto blocks = scf::blocks_from_shells(*outputs.shells);
+    const int n_blocks = static_cast<int>(blocks.size());
+    const bool sph = outputs.c2s && outputs.c2s->size() > 0;
     // ── Block-wise AO → atom map, built in the target dimension ───────
     const int natm = frame.nlocal();
     const auto x = frame.span(kAtom_x);
@@ -152,34 +171,23 @@ std::vector<double> lowdin_populations(const MeanFieldOutputs& outputs,
                                  + " of " + std::to_string(n_ao)
                                  + " functions");
 
-    // ── diag(S^{1/2} P S^{1/2}) scattered per atom ────────────────────
-    const RealMatrix M =
-        xt::linalg::dot(S_half, RealMatrix(xt::linalg::dot(P, S_half)));
+    // Contract matching columns instead of materializing the full sandwich.
+    RealMatrix product = RealMatrix::from_shape(P.shape());
+    gemm('N', 'N', n_ao, n_ao, n_ao, 1.0, P.data(), n_ao, transform_.data(),
+         n_ao, 0.0, product.data(), n_ao);
     std::vector<double> pop(static_cast<std::size_t>(natm), 0.0);
-    for (int mu = 0; mu < n_ao; ++mu)
+    for (int mu = 0; mu < n_ao; ++mu) {
+        double diagonal = 0.0;
+        for (int j = 0; j < n_ao; ++j)
+            diagonal += transform_(j, mu) * product(j, mu);
         pop[static_cast<std::size_t>(
-            ao_to_atom[static_cast<std::size_t>(mu)])] += M(mu, mu);
+            ao_to_atom[static_cast<std::size_t>(mu)])] += diagonal;
+    }
     return pop;
 }
 
-/// @brief Common handle guard for the compute entries.
-void check_handle(const MeanFieldOutputs& outputs) {
-    if (!outputs.result || !outputs.shells || !outputs.ready)
-        throw std::invalid_argument(
-            "lowdin: null MeanFieldOutputs (did you forget "
-            "method.result_handle()?)");
-    if (!*outputs.ready)
-        throw std::invalid_argument(
-            "lowdin: MeanFieldOutputs not ready — run the method first");
-}
-
-} // namespace
-
-std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs,
-                                  const Frame& frame) {
-    check_handle(outputs);
-    const auto pop =
-        lowdin_populations(outputs, frame, outputs.result->density_total());
+std::vector<double> internal::LowdinAnalysis::charge(const Frame& frame) const {
+    const auto pop = populations(frame, outputs.result->density_total());
     const auto type = frame.span(kAtom_atomic_number);
     std::vector<double> q(pop.size());
     for (std::size_t A = 0; A < pop.size(); ++A)
@@ -195,14 +203,22 @@ std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs,
     return q;
 }
 
-std::vector<double> lowdin_spin(const scf::MeanFieldOutputs& outputs,
-                                const Frame& frame) {
-    check_handle(outputs);
+std::vector<double> internal::LowdinAnalysis::spin(const Frame& frame) const {
     using Spin = scf::SlaterDeterminant::Spin;
     const auto& det = *outputs.result;
     const RealMatrix P_diff =
         det.density(Spin::alpha) - det.density(Spin::beta);
-    return lowdin_populations(outputs, frame, P_diff);
+    return populations(frame, P_diff);
+}
+
+std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs,
+                                  const Frame& frame) {
+    return internal::LowdinAnalysis(outputs).charge(frame);
+}
+
+std::vector<double> lowdin_spin(const scf::MeanFieldOutputs& outputs,
+                                const Frame& frame) {
+    return internal::LowdinAnalysis(outputs).spin(frame);
 }
 
 } // namespace cpu

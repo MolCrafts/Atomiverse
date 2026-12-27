@@ -36,6 +36,64 @@ TEST(LBFGS, LaunchReportsNoEnergyDifferenceOnFirstMeasurement) {
     opt_test::expect_first_measurement_has_no_energy_difference(lbfgs);
 }
 
+TEST(LBFGS, LaunchMeasuresRoundoffOriginTwiceThenSearches) {
+    cpu::Frame frame(1);
+    frame.span(kAtom_x)[0] = 0x1p-49;
+    cpu::Context context;
+    ConvergenceMetrics metrics;
+    IterationStatus status;
+    context.loop.metrics = &metrics;
+    context.loop.status = &status;
+    // Constant unit offset, so the tiny harmonic energy rounds away.
+    opt_test::HarmonicWell well{frame, true, 0};
+    int trials = 0;
+    context.opt.reeval_forces = [&](bool) {
+        ++trials;
+        well.evaluate();
+    };
+    cpu::minimizer::LBFGS lbfgs;
+    lbfgs.build({context, frame});
+    well.evaluate();
+    for (int measurement = 1; measurement <= 2; ++measurement) {
+        opt_test::optimizer_step(lbfgs, context, frame, well);
+        EXPECT_EQ(trials, 0);
+        EXPECT_EQ(frame.span(kAtom_x)[0], 0x1p-49);
+        EXPECT_EQ(metrics.max_force, 0x1p-49);
+        EXPECT_TRUE(metrics.has_displacement);
+        EXPECT_EQ(metrics.max_displacement, 0);
+        EXPECT_EQ(metrics.rms_displacement, 0);
+        EXPECT_EQ(metrics.energy_change, measurement == 1 ? 1e30 : 0);
+        EXPECT_FALSE(status.stop_requested);
+        EXPECT_FALSE(status.converged);
+    }
+    opt_test::optimizer_step(lbfgs, context, frame, well);
+    EXPECT_GT(trials, 0);
+}
+
+TEST(LBFGS, LaunchSearchesForResolvableDecreaseOrLargerForce) {
+    // Tiny but resolvable harmonic energy, nearby displacement with
+    // unresolved energy, and ordinary force with a large energy offset.
+    for (auto [x, offset] : {std::pair{0x1p-49, 0.0}, std::pair{1e-10, 1.0},
+                             std::pair{0.1, 1e20}}) {
+        SCOPED_TRACE(x);
+        cpu::Frame frame(1);
+        frame.span(kAtom_x)[0] = x;
+        cpu::Context context;
+        opt_test::HarmonicWell well{frame};
+        int evaluations = 0;
+        context.opt.reeval_forces = [&](bool) {
+            ++evaluations;
+            well.evaluate();
+            frame.meta.get(kEnergy) += offset;
+        };
+        cpu::minimizer::LBFGS lbfgs;
+        lbfgs.build({context, frame});
+        context.opt.reeval_forces(true); // Initial energy and forces.
+        opt_test::optimizer_step(lbfgs, context, frame, well);
+        EXPECT_GT(evaluations, 1);
+    }
+}
+
 // Every trial uphill: the search fails along the quasi-Newton direction,
 // retries steepest descent once, fails again, and stops.
 TEST(LBFGS, LaunchRecoversThenStopsAtOriginWhenLineSearchFails) {

@@ -14,6 +14,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
+#include "../../../src/cuda/scf/internal/esp_fit.cuh"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_data/accessors.h"
@@ -373,6 +374,59 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesSixthMomentForFPair) {
             EXPECT_NEAR(moments[16 * d + 5 * i], norm * q.center[3 * i + d],
                         1e-12);
     }
+}
+
+TEST(DeviceIntegrals, ElectronicPotentialIntegratesCartesianGPair) {
+    PrimitiveQuartet q(0);
+    cuda::scf::SCFWorkspace ws;
+    ws.n_cart = ws.n_prim = 1;
+    ws.max_l = 4;
+    const std::array<double, 1> alpha{0.5}, unit{1};
+    const std::array<double, 3> origin{};
+    const std::array<int, 1> zero{0}, angular{4};
+    ws.d_shell_alpha = q.copy(alpha);
+    ws.d_shell_coeff = q.copy(unit);
+    ws.d_shell_center = q.copy(origin);
+    ws.d_ao_shell = q.copy(zero);
+    ws.d_shell_L = q.copy(angular);
+    ws.d_ao_cart = q.copy(zero);
+    double* out;
+    q.allocate(out, 1);
+    cuda::scf::internal::electronic_potential(
+        ws, q.copy(unit), ws.d_shell_center, 1, out, q.stream);
+    double value;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&value, out, sizeof(value),
+                                   cudaMemcpyDeviceToHost, q.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+    // Integral of x^8 exp(-r^2)/r: angular factor 4π/9, radial Γ(5)/2.
+    EXPECT_NEAR(value, 16 * units::pi / 3, 1e-12);
+}
+
+TEST(DeviceIntegrals, LaunchPositionIntegralsRaisesGAgainstPAndG) {
+    PrimitiveQuartet q(0);
+    cuda::scf::SCFWorkspace ws;
+    ws.n = 3;
+    ws.n_prim = 1;
+    const std::array<double, 3> alpha{.5, .5, .5}, coeff{1, 1, 1};
+    const std::array<double, 9> centers{0, 0, 0, 0, 0, 0, 0, 0, 1};
+    const std::array<int, 3> shells{0, 1, 2}, angular{1, 4, 4}, cart{0, 0, 14};
+    ws.d_shell_alpha = q.copy(alpha);
+    ws.d_shell_coeff = q.copy(coeff);
+    ws.d_shell_center = q.copy(centers);
+    ws.d_ao_shell = q.copy(shells);
+    ws.d_shell_L = q.copy(angular);
+    ws.d_ao_cart = q.copy(cart);
+    double* out;
+    q.allocate(out, 27);
+    cuda::scf::launch_position_integrals(out, ws, nullptr, q.stream);
+    std::array<double, 27> moments;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(moments.data(), out, sizeof(moments),
+                                   cudaMemcpyDeviceToHost, q.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
+    // <xxxx|x|x> at the origin and <zzzz|z|zzzz> at z = 1.
+    const double volume = std::pow(units::pi, 1.5);
+    EXPECT_NEAR(moments[1], 15 * volume / 8, 1e-12);
+    EXPECT_NEAR(moments[26], 105 * volume / 16, 1e-12);
 }
 
 TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour) {

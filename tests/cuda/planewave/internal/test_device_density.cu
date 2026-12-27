@@ -243,8 +243,9 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false,
             << "V_eff(r) mismatch at ir=" << i;
 }
 
-constexpr XCType kDeviceXc[] = {XCType::LSDA,   XCType::PBE,  XCType::PBEsol,
-                                XCType::RevPBE, XCType::RPBE, XCType::PW86PBE};
+constexpr XCType kDeviceXc[] = {XCType::LSDA,   XCType::PZ81,   XCType::PBE,
+                                XCType::PBEsol, XCType::RevPBE, XCType::RPBE,
+                                XCType::PW86PBE};
 
 } // namespace
 
@@ -399,13 +400,26 @@ TEST(DeviceDensity, ReduceMatchesCpuIterationEnergy) {
     db.begin(ws);
     std::memcpy(db.accumulation(), synth.data(),
                 static_cast<size_t>(nr) * sizeof(AccReal));
-    db.finish(ws);
+    const auto input = cpupw::iteration_energy(
+        ws, AccReal(0), prob.ions.ew_total, prob.ions.vol_bohr);
+    const double unmixed = db.finish(ws);
 
     ASSERT_EQ(cudaMemcpy(den.density_accumulator(), synth.data(),
                          static_cast<size_t>(nr) * sizeof(double),
                          cudaMemcpyHostToDevice),
               cudaSuccess);
     den.collect();
+    // The resident graph consumes this packet before Pulay mixing.
+    double packet[5];
+    ASSERT_EQ(
+        cudaMemcpyAsync(packet, den.reduce_device(prob.ions.vol_bohr, true),
+                        sizeof(packet), cudaMemcpyDeviceToHost, den.stream()),
+        cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(den.stream()), cudaSuccess);
+    EXPECT_NEAR(packet[1], input.e_h, 1e-10);
+    EXPECT_NEAR(packet[2], input.e_xc_int, 1e-10);
+    EXPECT_NEAR(packet[3], input.e_loc, 1e-10);
+    EXPECT_NEAR(packet[4], unmixed, 1e-10 * unmixed);
     den.mix(0);
 
     const double vol = static_cast<double>(prob.ions.vol_bohr);
@@ -516,8 +530,7 @@ TEST(DeviceDensity, DestructorLeavesBorrowedStreamUsable) {
 // Each spin channel must use the same padded quadrature and adjoint
 // projection as the restricted path. One XC stage, no SCF solve.
 TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder) {
-    for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                          XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
+    for (const auto xc : kDeviceXc) {
         cpupw::PWSetup prob;
         cpupw::PWWorkspace ws;
         build_problem(prob, ws);
@@ -650,8 +663,7 @@ TEST(DeviceDensity, CoreExchangeCorrelationMatchesCpuXcBuilder) {
 // observable. For LSDA a flat positive beta channel keeps alpha's negative
 // samples off the vacuum test, so the signed endpoint continuation runs.
 TEST(DeviceDensity, ExchangeCorrelationSpinProjectsSignedDensityLikeCpu) {
-    for (const auto xc : {XCType::LSDA, XCType::PBE, XCType::PBEsol,
-                          XCType::RevPBE, XCType::RPBE, XCType::PW86PBE}) {
+    for (const auto xc : kDeviceXc) {
         cpupw::PWSetup prob;
         cpupw::PWWorkspace ws;
         build_problem(prob, ws);
@@ -685,7 +697,7 @@ TEST(DeviceDensity, ExchangeCorrelationSpinProjectsSignedDensityLikeCpu) {
         ASSERT_LT(lo, 0.0) << "xc=" << static_cast<int>(xc);
         ASSERT_GT(hi, 0.0) << "xc=" << static_cast<int>(xc);
 
-        if (xc == XCType::LSDA) {
+        if (xc == XCType::LSDA || xc == XCType::PZ81) {
             std::vector<double> beta(channel.size(), 0.012);
             den.load_rho_spin_r_scaled(channel.data(), beta.data(), ws.nr, 1.);
         }
@@ -699,7 +711,7 @@ TEST(DeviceDensity, ExchangeCorrelationSpinProjectsSignedDensityLikeCpu) {
                 ws.rho_G * (spin == 0 ? 5.0 / 8.0 : 3.0 / 8.0);
             ws.V_xc_spin_G[spin].resize({static_cast<std::size_t>(ng)});
         }
-        if (xc == XCType::LSDA) {
+        if (xc == XCType::LSDA || xc == XCType::PZ81) {
             ws.rho_spin_G[1].fill(std::complex<AccReal>(0, 0));
             ws.rho_spin_G[1][0] = 0.012;
             ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];

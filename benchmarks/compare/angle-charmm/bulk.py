@@ -10,6 +10,7 @@ import numpy as np
 SIDE = 36 / 0.8 ** (1 / 3)
 N = 36**3
 STEPS = 100
+FOURIER = (10, 0.625, 0.5, 0.5)
 TRIPLES = np.arange(N, dtype=np.uint64).reshape(-1, 3)
 BONDS = np.vstack((TRIPLES[:, :2], TRIPLES[:, 1:]))
 
@@ -39,14 +40,15 @@ def prepare():
                 print(i + 1, 1, *row, file=f)
 
 
-def reference(mode):
+def reference(mode, style="charmm"):
     from lammps import lammps
 
     with lammps(cmdargs=["-screen", "none", "-log", "none"]) as sim:
         assert sim.version() == 20250722 and sim.extract_setting("world_size") == 1
         if mode == "prepare":
             prepare()
-        sim.commands_string("""units lj
+        coeffs = FOURIER if style == "fourier" else (25, 105, 10, 1.6)
+        sim.commands_string(f"""units lj
 atom_style molecular
 read_data trimers.data
 mass * 1
@@ -55,8 +57,8 @@ pair_coeff * * 1 1
 special_bonds lj 0 0 1
 bond_style harmonic
 bond_coeff 1 200 1
-angle_style charmm
-angle_coeff 1 25 105 10 1.6
+angle_style {style}
+angle_coeff 1 {" ".join(map(str, coeffs))}
 neighbor 0.3 bin
 neigh_modify every 1 delay 0 check yes
 timestep 0.002
@@ -83,12 +85,12 @@ run 500 post no""")
         return perf_counter() - start, sim.get_thermo("pe"), sim.get_thermo("eangle")
 
 
-def cpu(profile):
+def cpu(profile, style="charmm"):
     import molpy
     from atomiverse.md import MD
     from atomiverse.md.integrator import VelocityVerlet
     from atomiverse.neighbor import NeighborList
-    from atomiverse.potentials.angle import Charmm
+    from atomiverse.potentials.angle import Charmm, Fourier
     from atomiverse.potentials.bond import Harmonic
     from atomiverse.potentials.pair import LJCut
 
@@ -116,7 +118,10 @@ def cpu(profile):
         LJCut(1.0, 1.0, 2.5, s12=0.0, s13=0.0, s14=1.0, energy_shift=False)
     )
     md.set_evaluator(Harmonic([200], [1]))
-    md.set_evaluator(Charmm([25], [np.deg2rad(105)], [10], [1.6]))
+    if style == "fourier":
+        md.set_evaluator(Fourier(*([value] for value in FOURIER)))
+    else:
+        md.set_evaluator(Charmm([25], [np.deg2rad(105)], [10], [1.6]))
     md.enable_profiling("components" if profile else "off")
     start = perf_counter()
     md.run(frame, STEPS)
@@ -129,14 +134,21 @@ def cpu(profile):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["prepare", "cpu", "lammps", "profile"])
-    mode = parser.parse_args().mode
-    result = cpu(mode == "profile") if mode in ("cpu", "profile") else reference(mode)
+    parser.add_argument("--style", choices=["charmm", "fourier"], default="charmm")
+    args = parser.parse_args()
+    mode = args.mode
+    result = (
+        cpu(mode == "profile", args.style)
+        if mode in ("cpu", "profile")
+        else reference(mode, args.style)
+    )
     if result:
         elapsed, energy, angle = result
         print(
             json.dumps(
                 dict(
                     mode=mode,
+                    style=args.style,
                     lammps=20250722,
                     atoms=N,
                     steps=STEPS,
