@@ -119,3 +119,29 @@ energy, forces and stress, through the same path as PW D3.
 Host: one pass over pairs and translations. CUDA: one block row per pair,
 translations strided over blocks, enqueued on the solver stream before the
 SCF with the D3 two-body reduction and publication.
+
+## Displaced SiC supercell benchmark
+
+With the Python package installed and QE 7.6 `pw.x` on PATH, run from the
+repository root with OpenMP affinity unset.
+
+```bash
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 python -m benchmarks.periodic.pw_d2 --system sic16 --repeat 5
+```
+
+The benchmark repeats `sic-on.in` twice along each lattice vector (16 atoms,
+32 bands, 32³ FFT grid). It sets QE `conv_thr` and `diago_thr_init` to
+1e-9 Ry and uses the replay's 1e-9 density tolerance. These convergence
+measures differ. Each alternating pair, including warmup, must pass the
+same total energy, force and stress limits as the archived decks.
+
+When atomic guesses are insufficient, the CPU Davidson solver seeds the
+lowest kinetic modes. For a reflection-invariant operator it completes any
+split pair and uses the orthonormal columns
+`(e_q + e_-q)/sqrt(2)` and `i(e_q - e_-q)/sqrt(2)`, keeping self-partners
+as unit columns. This unitary rotation preserves the pair's span and makes
+each column conjugate symmetric, so the existing real projected solver
+can be used. Without reflection symmetry the unit columns remain complex
+basis vectors. For B kinetic seeds over G modes, direct initialization
+costs O(GB) including zero fill, avoiding O(GB²) Gram-Schmidt work.
+Incoming trial orbitals still undergo both projection passes.
