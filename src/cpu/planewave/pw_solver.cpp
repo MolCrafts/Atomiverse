@@ -669,6 +669,7 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
                     extract_spin_density(rho_out[s]);
                 }
+                result_.scf_occupations = std::move(fill.occ);
 
 #ifdef ATV_HAS_MPI
                 if (layout.active) {
@@ -693,7 +694,6 @@ PWResult& PW::run(const cpu::Frame& frame) {
                 trial_only =
                     can_predict && !converged && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
-                result_.scf_occupations = std::move(fill.occ);
                 result_.n_dn = n_dn;
                 result_.magnetization = static_cast<double>(n_up - n_dn);
                 result_.n_elec_occ = static_cast<double>(n_occ);
