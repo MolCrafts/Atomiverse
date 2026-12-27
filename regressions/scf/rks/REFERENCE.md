@@ -675,3 +675,48 @@ prints got / want / tol and exits non-zero. ≤ 60 s, single node.
   force component for the independently known grid pruning/response difference.
 - **consumer:** external `ScaledSlater` subclass; public headers only, same
   molecular grid/Fock/analytic-force implementation as built-in XC. One CPU thread.
+
+## Water chain PBE0 total energy
+
+The [PySCF 2.15.1 record](water_chain16_pbe0.json) contains the input,
+resolved settings and returned energy for `rks.pbe0.def2svp.energy`.
+Reproduce it from the repository root with the benchmark dependencies
+and PySCF 2.15.1 installed.
+
+```sh
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 python -B - <<'PY'
+import json
+import pyscf
+from benchmarks.scf.dft import row, pyscf_adapter
+
+assert pyscf.__version__ == "2.15.1"
+r = row("RKS", "PBE0", "energy", ["water_chain16"], basis="def2-SVP")
+s = r.systems[0]
+p = next(p for p in r.participants if p.id == r.reference)
+result = pyscf_adapter(r, s, p, 8)()
+print(json.dumps(dict(program="PySCF", version=pyscf.__version__,
+                      system=s.model_dump(), model=r.model,
+                      energy_hartree=result["observables"]["energy_hartree"],
+                      resolved=result["metadata"]["resolved_settings"]), allow_nan=False))
+PY
+```
+
+PySCF printed `"energy_hartree": -1220.3961811397876` and
+`"iterations": 13`. The neutral singlet has 160 electrons and 384 spherical
+def2-SVP AOs. The level-3 grid uses Treutler–Ahlrichs radial points, NWChem
+pruning, Treutler radii adjustment, original Becke partitioning and zero
+small-density cutoff. From MINAO, use eight DIIS vectors starting at cycle
+1, no damping, at most 200 cycles, 1e-12 Ha energy and 1e-8 gradient
+thresholds. Compare the returned energy after PySCF's extra diagonalization
+to 1e-8 Ha absolute. Atomiverse retains the strict full commutator check.
+
+For spin-summed density P, PySCF `dft/rks.py` (`get_veff`, `energy_elec`)
+uses H + J − K/8 + Vxc and total energy
+Tr(PH) + Tr(PJ)/2 − Tr(PK)/16 + Exc + Enuc. The grid supplies 75% PBE
+exchange and full PBE correlation. The 4000 MB budget selects direct J/K
+for this chain. The restricted KS build screens density increments at
+1e-15 to limit drift in the Coulomb trace. Core, Coulomb and weighted grid
+reductions sum eight products pairwise and carry Neumaier compensation
+between groups. This takes linear work in the number of products and
+constant extra space per thread. It preserves small terms when larger
+contributions cancel between successive physical energies.

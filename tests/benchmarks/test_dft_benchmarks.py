@@ -26,6 +26,11 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         "CAMB3LYP",
         "WB97M",
     }
+    assert {
+        item.id: [system.id for system in item.systems]
+        for item in rows
+        if any(system.id == "water_chain16" for system in item.systems)
+    } == {"rks.pbe0.def2svp.energy": ["water", "water_chain16"]}
     for item in rows:
         reference = next(p for p in item.participants if p.id == item.reference)
         assert reference.required and reference.role == "oracle"
