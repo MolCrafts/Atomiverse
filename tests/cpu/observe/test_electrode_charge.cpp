@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -105,6 +106,36 @@ TEST(ElectrodeChargeObserver, LaunchSumsChargePerElectrodeType) {
 }
 
 TEST(ElectrodeChargeObserver, ConstructorRejectsEmptyTypes) {
+    EXPECT_THROW(ElectrodeChargeObserver({1, 1}), std::invalid_argument);
+    EXPECT_THROW(ElectrodeChargeObserver({1}, -1), std::invalid_argument);
     EXPECT_THROW(ElectrodeChargeObserver(std::vector<int>{}),
                  std::invalid_argument);
+}
+
+TEST(ElectrodeChargeObserver, LaunchRetainsOnlyOrderedCadenceRows) {
+    auto frame = parallel_plate_toy();
+    cpu::Context ctx;
+    ElectrodeChargeObserver obs({3, 2, 7, 1}, 2);
+    obs.prepare(3, false);
+    obs.launch({ctx, frame, 0, 0});
+    frame.span(kAtom_charge)[0] = 0.625;
+    obs.launch({ctx, frame, 0, 1});
+    EXPECT_EQ(obs.total_charge(3), 1.);
+    obs.launch({ctx, frame, 0, 2});
+    EXPECT_EQ(obs.sample_steps(), (std::vector<BigInt>{0, 2}));
+    EXPECT_EQ(obs.sample_charges(),
+              (std::vector<double>{2, -.5, 0, .5, 2, -.5, 0, 1}));
+}
+
+TEST(ElectrodeChargeObserver, PrepareRejectsOversizedHistory) {
+    ElectrodeChargeObserver obs({1, 2}, 1);
+    EXPECT_THROW(obs.prepare(std::numeric_limits<BigInt>::max(), false),
+                 std::length_error);
+}
+
+TEST(ElectrodeChargeObserver, LaunchRejectsUnreservedSample) {
+    auto frame = parallel_plate_toy();
+    cpu::Context ctx;
+    ElectrodeChargeObserver obs({1}, 1);
+    EXPECT_THROW(obs.launch({ctx, frame, 0, 0}), std::length_error);
 }

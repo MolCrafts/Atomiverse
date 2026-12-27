@@ -129,3 +129,28 @@ def test_run_keeps_independent_totals_and_writes_last_prefix_in_source_units(dev
     assert frame.meta["electrode_charge"] == pytest.approx(
         [-0.75, 0, 0], rel=1e-12, abs=0
     )
+
+
+def test_run_keeps_history_on_same_frame_only():
+    first = ElectrodeChargeObserver([2, 7, 1, 3], capture_every=2)
+    second = ElectrodeChargeObserver([1, 2], capture_every=7)
+    sim = MD(units="metal").set_observer(first).set_observer(second)
+    sim.set_integrator(VelocityVerlet(0.1))
+    sim.set_evaluator(FixEfield(0, 0, 0))
+    frame = cell([1, 2], [0.5, -0.25])
+    sim.run(frame, 0)
+    assert first.sample_steps == []
+    sim.run(frame, 1)
+    snapshot = first.sample_charges
+    frame["atoms"].insert("charge", np.array([1.0, -0.5]))
+    sim.run(frame, 0)
+    sim.run(frame, 3)
+    sim.run(frame, 5)
+    assert first.sample_steps == [0, 2, 4, 6, 8]
+    assert snapshot == [[-0.25, 0, 0.5, 0]]
+    assert first.sample_charges == snapshot + [[-0.5, 0, 1, 0]] * 4
+    assert second.sample_steps == [0, 7]
+    assert second.sample_charges == [[0.5, -0.25], [1, -0.5]]
+    sim.run(cell([1], [1.0]), 1)
+    assert first.sample_steps == [0]
+    assert first.sample_charges == [[0, 0, 1, 0]]
