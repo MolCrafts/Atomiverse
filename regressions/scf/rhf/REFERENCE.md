@@ -1150,13 +1150,18 @@ derivative workspace per worker holds at most 9B doubles, reused across
 quartets, or 3B for the lone shell. The density and exchange weights
 are unchanged.
 
-Native CPU two-electron gradients use a tighter Schwarz screening
-threshold of 1e-15, down from 1e-13. The Schwarz bound on an integral
-does not bound its nuclear derivative. For H₂ at 16 Bohr in STO-3G,
-the old threshold discarded the weak AB shell pair in `(AA|AB)` even
-though PySCF 2.15.1 gives a derivative of −2.804598407587943e-11 Ha/Bohr
-with respect to the z coordinate of B. The tighter threshold retains
-this contribution.
+For native CPU two-electron gradients, the Schwarz cutoff for shell
+pairs dropped from 1e-10 to 1e-15 and the quartet cutoff dropped from
+1e-13 to 1e-15. The Schwarz bound on an integral does not bound its
+nuclear derivative.
+
+For H₂ at 16 Bohr in STO-3G, the old pair cutoff rejected AB because
+its Schwarz factor is about 5.52706e-11. With a maximum absolute density
+matrix element of 1, the quartet `(AA|AB)` would have passed the old
+quartet cutoff because the product of the AA and AB factors is about
+4.86446e-11. Both screens now retain the contribution. PySCF 2.15.1
+gives a derivative of −2.804598407587943e-11 Ha/Bohr with respect to
+the z coordinate of B.
 
 The standalone [client](rhf_high_l.cpp) links atomiverse with HF enabled.
 It requires convergence at 1e-12, checks both RHF run overloads and forces,
