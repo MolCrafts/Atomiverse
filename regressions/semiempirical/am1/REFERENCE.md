@@ -393,11 +393,21 @@ polar step V ← V (3I − Vᵀ V) / 2 removes first-order orthogonality error.
 This yields the same occupied-space projector with O(n³) work per sweep
 and O(n²) workspace.
 
+For incomplete pivots the padding diagonal is 2 ‖F‖∞ + 1 eV, above
+every eigenvalue by the row sum bound. A fixed 1e10 eV padding lost
+7.37e-7 eV in the lowest eigenvalue of the 513-row second-difference
+matrix. Replay the graph on that matrix and on order 768 with diagonal
+2 and adjacent entries −1. For j = 1,…,n compare the sorted spectrum to
+2 − 2 cos(jπ/(n+1)) within 1e-11, each unit vector residual divided by
+4 below 1e-11 and max|VᵀV − I| below 1e-12. A nonfinite diagonal must
+set the device error on replay.
+
 To reproduce the large capture case, use `make_frame(128)[0]` and
 `CONTROLS` from `benchmarks/perf/semiempirical/nddo_forces/run.py`.
 Call each method's `run(frame)` and `forces(frame)` on fresh instances.
-The 384 atoms give 768 orbitals. Check convergence and finite outputs
-for all eight calls.
+The 384 atoms give 768 orbitals. Check convergence and the reported iteration count
+for all eight calls. Compare each energy and all 1152 force components per
+method against the CPU call at 1e-9 relative with no absolute allowance.
 
 On the twelve fixtures, the CUDA cold counts for NH₃, CO and water were
 37/28/28 (AM1), 38/27/31 (RM1), 36/26/27 (MNDO) and 41/25/29 (PM3).
@@ -423,6 +433,15 @@ work and O(n²) storage. Neither path changes the SCF verdict or history.
 Use the correction only for gaps ≥ 0.5 eV and a nonincreasing maximum
 density update, initially ≤ 1e-5, reaching ≤ 1e-14 within 24 rotations.
 Otherwise retain the SCF projector. The pair derivatives are unchanged.
+
+The response Fock build combines nuclear attraction with two-center
+Coulomb repulsion before accumulating distant pairs. For the s/p model
+the attraction from atom B is −Z_B (ij|ss_B), so contract J[P − Z] with
+Z on each atomic s diagonal. Keep exchange at P/2 and the on-site
+Coulomb term at P. CPU restores the on-site J[Z] once in its core matrix.
+CUDA contracts the two-center terms into zeroed atomic blocks before
+adding the on-site terms. This avoids cancellation between large sums
+without changing the SCF Fock matrix or the asymptotic cost.
 
 These isolated molecular methods do not provide system stress.
 

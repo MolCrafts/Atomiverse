@@ -62,6 +62,20 @@ struct BlockJacobi {
     }
 };
 
+// A fixed large padding value degrades the absolute accuracy of the
+// physical eigenvalues in a mixed pivot. Bound the spectrum by ||F||_inf.
+__global__ void padding_bound(int n, const double* f, double* bound) {
+    using Reduce = cub::BlockReduce<double, kDefaultBlock>;
+    __shared__ typename Reduce::TempStorage temp;
+    const int j = blockIdx.x;
+    double sum = 0.;
+    for (int i = threadIdx.x; i < n; i += blockDim.x)
+        sum += fabs(f[max(i, j) + n * min(i, j)]);
+    sum = Reduce(temp).Sum(sum);
+    if (!threadIdx.x)
+        atomic_max_nonneg(bound, sum);
+}
+
 __global__ void start_jacobi(BlockJacobi b, int n, const double* f,
                              NddoMetrics* metrics,
                              cudaGraphConditionalHandle loop) {
@@ -71,12 +85,14 @@ __global__ void start_jacobi(BlockJacobi b, int n, const double* f,
     if (!i && !j) {
         *b.round = 0;
         *b.more = 0;
-        metrics->eigen_info = 0;
         cudaGraphSetConditional(loop, 1);
     }
     const auto k = i + std::size_t(j) * b.size;
-    b.a[k] =
-        i < n && j < n ? f[max(i, j) + n * min(i, j)] : (i == j ? 1.e10 : 0.);
+    const double value = i < n && j < n ? f[max(i, j) + n * min(i, j)]
+                                        : (i == j ? 2. * b.levels[0] + 1. : 0.);
+    if (!isfinite(value))
+        atomicExch(&metrics->eigen_info, 1);
+    b.a[k] = isfinite(value) ? value : 0.;
     b.vectors[k] = i == j;
 }
 
@@ -196,6 +212,13 @@ void NddoWorkspace::diagonalize(cudaStream_t stream) {
     cudaGraphConditionalHandle inner;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(
         &inner, body, 0, cudaGraphCondAssignDefault));
+    ATV_CUDA_CHECK(
+        cudaMemsetAsync(&metrics->eigen_info, 0, sizeof(int), stream));
+    if (b.size != n) {
+        ATV_CUDA_CHECK(cudaMemsetAsync(b.levels, 0, sizeof(double), stream));
+        padding_bound<<<n, kDefaultBlock, 0, stream>>>(n, f, b.levels);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    }
     start_jacobi<<<grid, kDefaultBlock, 0, stream>>>(b, n, f, metrics, inner);
     const cudaGraphNode_t* tails = nullptr;
     std::size_t count = 0;
