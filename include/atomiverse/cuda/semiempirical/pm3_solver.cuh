@@ -63,6 +63,10 @@ class PM3 : public cuda::Driver<ATV::nddo::Phase>,
     void validate_components() const override {}
 
   private:
+    friend struct internal::NddoWorkspace;
+#ifndef ATV_GPU_HIP
+    void retrieve_nested(cuda::Context& ctx) override;
+#endif
     void start_();
     void standalone_(const cpu::Frame& frame);
     PM3Result& run_host_(const cpu::Frame& frame, bool force_request);

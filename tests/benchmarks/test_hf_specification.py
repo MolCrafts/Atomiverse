@@ -104,7 +104,7 @@ def test_guess_rows_compare_seeds_and_initial_energies_without_converged_state()
 
 
 def test_hf_matrix_has_distinct_scientific_rows():
-    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 13, "uhf": 8, "rohf": 4, "ghf": 5}
+    assert {m.id: len(m.rows) for m in METHODS} == {"rhf": 13, "uhf": 9, "rohf": 4, "ghf": 5}
     assert len({r.id for r in ROWS}) == len(ROWS)
     for method in METHODS:
         assert all(r.id.startswith(method.id + ".") for r in method.rows)
@@ -152,10 +152,16 @@ def test_cpu_hf_has_one_automatic_exact_strategy():
 
 def test_spin_square_checks_broken_branch_and_absolute_error():
     rows = [r for r in UHF.rows if r.task == "spin_square"]
-    assert {s.id for r in rows for s in r.systems} == {"h2", "h2_plus", "oh", "o2_triplet", "h2_broken"}
+    assert {s.id for r in rows for s in r.systems} == {"h2", "h2_plus", "oh", "o2_triplet", "h2_broken", "oh16"}
+    expected = {
+        "uhf.sto3g.minao.spin_square": {"cpu", "cuda"},
+        "uhf.sto3g.broken.spin_square": {"cpu"},
+        "uhf.def2svp.minao.spin_square": {"cpu"},
+    }
+    assert {row.id for row in rows} == expected.keys()
     for row in rows:
         assert row.capability == "hf.spin_square"
-        assert {p.backend for p in row.participants} == {"cpu"}
+        assert {p.backend for p in row.participants} == expected[row.id]
         gate = checks(row)["spin_square"]
         assert gate.atol == 1e-9 and gate.rtol == 0
     broken = next(s for r in rows for s in r.systems if s.id == "h2_broken")
@@ -186,7 +192,21 @@ def test_triplet_o2_minao_and_hcore_remain_distinct_rows():
         assert oxygen.atomic_numbers == [8, 8] and (oxygen.charge, oxygen.spin) == (0, 2)
         assert oxygen.positions_angstrom == [[0, 0, 0], [0, 0, 1.2075]]
         assert participant(row, "atv.cuda").available == (row.model["init_guess"] == "minao")
-    assert all(not participant(r, "atv.cuda").available for r in UHF.rows if r.model["basis"] == "def2-SVP")
+    assert all(not participant(r, "atv.cuda").available for r in UHF.rows
+               if r.model["basis"] == "def2-SVP" and r.task != "spin_square")
+
+
+def test_oh16_matches_archived_high_spin_determinant_controls():
+    row = next(r for r in UHF.rows if r.id == "uhf.def2svp.minao.spin_square")
+    (system,) = row.systems
+    assert system.id == "oh16" and system.tiers == ["performance"]
+    assert system.atomic_numbers == [8, 1] * 16 and (system.charge, system.spin) == (0, 16)
+    assert system.positions_angstrom == [[3.5 * i, 0, z] for i in range(16) for z in (0, 0.96966)]
+    assert (row.model["basis"], row.model["cartesian"]) == ("def2-SVP", False)
+    assert row.model.items() >= dict(init_guess="minao", init_guess_breaksym=0, max_cycle=400,
+                                     conv_tol=1e-12, conv_tol_grad=1e-10, direct_scf_tol=1e-16,
+                                     diis_start_cycle=1, diis_space=8, damping=0.0, max_memory=4000).items()
+    assert participant(row, "atv.cpu").options["max_memory_mb"] == row.model["max_memory"]
 
 
 def test_device_rhf_includes_cartesian_and_spherical_g_energy_and_forces():

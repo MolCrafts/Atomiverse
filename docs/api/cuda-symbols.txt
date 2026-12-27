@@ -7,11 +7,13 @@
 ::: ATV::cuda::lowdin_charge
 ::: ATV::cuda::lowdin_spin
 ::: ATV::cuda::LowdinOutputs
+::: ATV::cuda::mc::KMC
 ::: ATV::cuda::mc::MC
 ::: ATV::cuda::mc::TranslateMove
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit
 ::: ATV::cuda::path::Pimd
+::: ATV::cuda::PairMieCut
 ::: ATV::cuda::PathDriver
 ::: ATV::cuda::scf::CCSD< RHF >
 ::: ATV::cuda::scf::D3BJ
@@ -36,8 +38,10 @@
 ::: ATV::cuda::scf::UHF
 ::: ATV::cuda::scf::UHF::delta_scf
 ::: ATV::cuda::scf::UHF::determinant
+::: ATV::cuda::scf::UHF::spin_square
 ::: ATV::cuda::semiempirical::GasteigerCharges
 ::: ATV::cuda::single_point
+::: ATV::cuda::vib::Hessian::run_from_cartesian
 ::: ATV::cuda::Widom
 ::: ATV::cuda::xc::xc_cam_grid
 ::: ATV::cuda::xc::xc_pbe_spin_grid

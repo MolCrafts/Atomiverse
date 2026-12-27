@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/gpw/internal/diis_gate.h"
 #include "atomiverse/core/real_harmonics.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
@@ -1304,7 +1305,6 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                          [layout](double* values, int count) {
                              layout.sum_history(values, count);
                          });
-    const double kDiisErrTolK = cfg.residual_tol;
     double e_prev = 0.0;
     const bool periodic_cell = !cfg.nonperiodic;
 
@@ -2189,13 +2189,10 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                             err_norm, nk);
                 }
                 const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                const bool has_prev = !std::isnan(prev_energy);
-                const double dE = has_prev
-                                      ? (e_total - prev_energy)
-                                      : std::numeric_limits<double>::infinity();
-                const double err_gate = kDiisErrTolK;
-                skip = !no_stop && has_prev && std::abs(dE) < cfg.tol
-                       && err_norm < err_gate;
+                skip = !no_stop
+                       && ATV::gpw::internal::diis_gate(prev_energy, e_total,
+                                                        err_norm, cfg.tol,
+                                                        cfg.residual_tol);
                 prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, err_k]() {
@@ -2534,7 +2531,6 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                            [layout](double* values, int count) {
                                layout.sum_history(values, count);
                            });
-    const double kDiisErrTolK = cfg.residual_tol;
     double e_prev = 0.0;
 
     // Dudarev multi-k setup (empty plus_u → no-op).
@@ -3722,13 +3718,10 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                                  err_norm, nk, n_a, n_b);
                 }
                 const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                const bool has_prev = !std::isnan(prev_energy);
-                const double dE = has_prev
-                                      ? (e_total - prev_energy)
-                                      : std::numeric_limits<double>::infinity();
-                const double err_gate = kDiisErrTolK;
-                skip = !no_stop && has_prev && std::abs(dE) < cfg.tol
-                       && err_norm < err_gate;
+                skip = !no_stop
+                       && ATV::gpw::internal::diis_gate(prev_energy, e_total,
+                                                        err_norm, cfg.tol,
+                                                        cfg.residual_tol);
                 prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, err_a_k, err_b_k]() {
@@ -6491,7 +6484,8 @@ bool GpwDft::drive_gamma_rks_diis_(
 
     // DIIS history lives in the mix Op (reset via MixStage::set_reset).
     auto diis = std::make_shared<linalg::internal::DIISMixer>(
-        use_diis ? diis_depth : 1);
+        use_diis ? diis_depth : 1,
+        ngrids > 1 ? ATV::gpw::internal::multigrid_diis_shift : 0.);
 
     const bool conv = drive_path_diis_(
         [&, build_H = std::move(build_H), diis, level_shift, use_diis, mix,
@@ -6507,12 +6501,9 @@ bool GpwDft::drive_gamma_rks_diis_(
                 for (const double v : loop_err_)
                     err_norm = std::max(err_norm, std::abs(v));
                 const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                const bool has_prev = !std::isnan(prev_energy);
-                const double dE = has_prev
-                                      ? (e_total - prev_energy)
-                                      : std::numeric_limits<double>::infinity();
-                skip = !no_stop && has_prev && std::abs(dE) < tol
-                       && err_norm < diis_err_tol;
+                skip = !no_stop
+                       && ATV::gpw::internal::diis_gate(
+                           prev_energy, e_total, err_norm, tol, diis_err_tol);
                 prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, diis, use_diis]() {
@@ -6602,13 +6593,9 @@ bool GpwDft::drive_gamma_uks_diis_(
                                      : std::abs(e_total - prev_energy),
                                  err_norm);
                 const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                const bool has_prev = !std::isnan(prev_energy);
-                const double dE = has_prev
-                                      ? (e_total - prev_energy)
-                                      : std::numeric_limits<double>::infinity();
-                const double err_gate = diis_err_tol;
-                skip = !no_stop && has_prev && std::abs(dE) < tol
-                       && err_norm < err_gate;
+                skip = !no_stop
+                       && ATV::gpw::internal::diis_gate(
+                           prev_energy, e_total, err_norm, tol, diis_err_tol);
                 prev_energy = e_total;
                 // Stash dual H for mix Op (reuse loop_H_ / loop_err_ not enough).
                 loop_H_ = std::move(Ha);

@@ -254,6 +254,12 @@ energy only, ``forces`` explicitly computes analytic forces, and both complete
 ``cudaDeviceSynchronize`` before returning. CUDA nonconvergence raises and
 does not publish the failed candidate to the supplied Frame.
 
+For STO-3G s/p systems through oxygen (at most 215 orbitals), ``CudaUHF``
+uses balanced MINAO and a CUDA 12.4+ conditional graph. Set
+``conv_tol_grad`` in Hartree to tighten the occupied-virtual gradient limit.
+A successful ``run`` or ``forces`` includes an unshifted confirmation step
+in ``iterations()`` and enables ``spin_square()`` in units of ℏ².
+
 ``backend_info()`` reports the actual CPU compiler, OpenMP maximum team size
 and the team size observed by a parallel region in the calling process.
 ``cuda_backend_info()`` reports GPU identities, CUDA driver/runtime versions,

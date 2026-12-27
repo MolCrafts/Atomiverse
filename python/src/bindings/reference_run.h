@@ -19,6 +19,12 @@ struct ReferenceRun {
 
     template <class... Args>
     auto run(nb::object frame, Args... args) {
+        return invoke(frame,
+                      [&](auto& work) { return solver.run(work, args...); });
+    }
+
+    template <class Action>
+    auto invoke(nb::object frame, Action action) {
         if constexpr (Check != nullptr)
             Check();
         // CUDA reference handles do not track Python observer readiness.
@@ -28,7 +34,7 @@ struct ReferenceRun {
         auto work = ATV::cpu::from_molpy(*fref);
         auto result = [&] {
             nb::gil_scoped_release release;
-            return solver.run(work, args...);
+            return action(work);
         }();
         ATV::cpu::to_molpy(work, *fref);
         if constexpr (requires { reference.mark_completed(); })

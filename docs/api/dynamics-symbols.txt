@@ -7,6 +7,7 @@
 ::: ATV::cpu::bias::Metadynamics1D
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondMorse
+::: ATV::cpu::BondTable
 ::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ElastanceObserver
@@ -15,6 +16,9 @@
 ::: ATV::cpu::Ewald2D
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
+::: ATV::cpu::mc::MC
+::: ATV::cpu::mc::WangLandau
+::: ATV::cpu::mc::GeneralizedReptationMove
 ::: ATV::cpu::md::Brownian
 ::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO
@@ -29,12 +33,15 @@
 ::: ATV::cpu::md::FixSettle
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
+::: ATV::cpu::kAtomGroupMask
+::: ATV::cpu::md::FixSmdCvel
 ::: ATV::cpu::md::FixSpringSelf
 ::: ATV::cpu::md::FixViscous
 ::: ATV::cpu::md::FixWallLJ
 ::: ATV::cpu::md::FixWallLJ1043
 ::: ATV::cpu::md::FixWallLJ126
 ::: ATV::cpu::md::FixWallLJ93
+::: ATV::cpu::md::FixWallMorse
 ::: ATV::cpu::md::FixWallReflect
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::md::NeighborList

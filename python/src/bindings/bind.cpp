@@ -31,6 +31,7 @@
 #ifdef ATV_HAS_MD
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+#include "atomiverse/cpu/dynamics/fix_wall_morse.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #endif
 #ifdef ATV_HAS_KSPACE
@@ -477,6 +478,7 @@ NB_MODULE(_atomiverse, m) {
                             using namespace ATV::cpu;
                             return dynamic_cast<const Bond*>(c)
                                    || dynamic_cast<const BondMorse*>(c)
+                                   || dynamic_cast<const BondTable*>(c)
                                    || dynamic_cast<const Angle*>(c)
                                    || dynamic_cast<const ZeroForces*>(c)
                                    || dynamic_cast<const ZeroEnergy*>(c)
@@ -689,6 +691,7 @@ NB_MODULE(_atomiverse, m) {
     };
     bind_wall.operator()<ATV::cpu::md::FixWallLJ93>();
     bind_wall.operator()<ATV::cpu::md::FixWallLJ126>();
+    bind_wall.operator()<ATV::cpu::md::FixWallMorse>();
 #ifdef ATV_HAS_PATH
     bind_hremd(m);
     bind_remd(m);

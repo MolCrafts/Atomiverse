@@ -225,6 +225,7 @@ void QEq::collect_params_(const cpu::Frame& frame) {
 
 void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor,
                        units::Conversion length) {
+    iterations_ = {};
     const int n = frame.nlocal();
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
@@ -384,6 +385,7 @@ void QEq::resize_pcg_(std::size_t n) {
 
 void QEq::pcg_solve_(const auto& for_each_edge) {
     const int n = static_cast<int>(s_.size());
+    iterations_ = {};
     Pair rho{};
     for (int i = 0; i < n; ++i) {
         s_[i] = t_[i] = 0;
@@ -436,6 +438,7 @@ void QEq::pcg_solve_(const auto& for_each_edge) {
                 direction_[i][d] =
                     residual_[i][d] / eta_i_[i] + beta * direction_[i][d];
             rho[d] = next;
+            ++iterations_[d];
         }
     }
     for (int i = 0; i < n; ++i)

@@ -139,7 +139,7 @@ void DIISMixer::build(const SolverContext& ctx, SCFWorkspace& ws) {
         check_solver(cusolverDnCreate(&solver));
         cusolver_handle_ = solver;
         check_solver(cusolverDnSetStream(solver, stream));
-        int lwork = 0;
+        int lwork = 2 * sizeof(prec_t*) / sizeof(prec_t);
         // Query each actual dimension: library workspace size need not be
         // monotone in matrix order. This runs only during setup.
         for (int order = 3; order <= dim; ++order) {
@@ -179,7 +179,7 @@ void DIISMixer::measure_error_(const SolverContext& ctx, SCFWorkspace& ws) {
 
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     auto handle = static_cast<cublasHandle_t>(cublas_handle_);
-    check_blas(cublasSetStream(handle, stream));
+    detail::bind_stream(handle, ctx);
     check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
 
     const int n = scf.n;
@@ -320,9 +320,9 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws,
                 normalize_gram<<<1, 64, 0, stream>>>(d_B_, m);
                 ATV_CUDA_CHECK(cudaGetLastError());
             }
-            cuda::linalg::solve_pulay(solver, stream, d_B_, d_pulay_, d_c_,
-                                      d_solver_work_, d_pivots_, d_info_, m,
-                                      slot);
+            cuda::linalg::solve_pulay(
+                solver, stream, d_B_, d_pulay_, d_c_, d_solver_work_, d_pivots_,
+                d_info_, m, slot, ctx.blas_workspace ? handle : nullptr);
             check_blas(cublasDgemv(
                 handle, CUBLAS_OP_N, nn, m, &one, d_F_hist_, nn, d_c_, 1, &zero,
                 scf.orthonormal_diis() ? scf.F_prime : scf.work, 1));

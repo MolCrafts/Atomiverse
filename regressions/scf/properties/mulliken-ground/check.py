@@ -8,7 +8,7 @@ import numpy as np
 from atomiverse import scf
 
 
-def solve(pin):
+def prepare(pin):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(40.0)
@@ -25,6 +25,14 @@ def solve(pin):
         mf = scf.UHF(pin["basis"], na, nb, **options)
     mf.init_guess = pin["guess"]
     mf.conv_tol_grad = pin["grad"]
+    for key in ("damping", "diis_start_cycle", "diis_space"):
+        if key in pin:
+            setattr(mf, key, pin[key])
+    return mf, frame
+
+
+def solve(pin):
+    mf, frame = prepare(pin)
     mf.run(frame)
     if not mf.converged():
         raise RuntimeError(

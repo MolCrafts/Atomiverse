@@ -174,6 +174,8 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     if (enabled && !*enabled)
         return;
     using Param = typename Term::Param;
+    constexpr bool checks_overlap =
+        requires(Term t, Param p) { t.singular_at_zero(p, p); };
     const ForceBox box = box_arg.current().as<force_t>();
     // Device-decided owned count (multi-GPU), else the host count.
     const int n_owned = row_counts != nullptr ? row_counts[0] : owned_rows;
@@ -252,7 +254,7 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 force_t contribution[3] = {};
                 if (ai >= 0 && aj >= 0 && ai != aj
                     && (mask & (warp::lane_bit(jlane)))
-                    && (r2 > 0 || soft_term<Term>) && r2 < cut2) {
+                    && (r2 > 0 || checks_overlap) && r2 < cut2) {
                     // Virtual sites keep the physical neighbor guard but
                     // use their own separation for both force and virial.
                     if constexpr (requires {
@@ -262,7 +264,7 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                         r2 = dx * dx + dy * dy + dz * dz;
                     }
                     const auto c = [&] {
-                        if constexpr (soft_term<Term>) {
+                        if constexpr (checks_overlap) {
                             if (r2 == 0 && term.singular_at_zero(a, pj)) {
                                 raise_force_fault(fault,
                                                   ForceFault::kSoftOverlap, ai);

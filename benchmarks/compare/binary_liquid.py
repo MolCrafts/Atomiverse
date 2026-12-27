@@ -24,7 +24,7 @@ SKIN = 0.3
 DT = 0.002
 
 
-def cpu_run(side, kind, xyz, velocity, steps, pair):
+def md_run(pair, side, kind, xyz, velocity, steps, device="cpu"):
     count = len(kind)
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
@@ -37,7 +37,7 @@ def cpu_run(side, kind, xyz, velocity, steps, pair):
         atoms.insert(key, xyz[:, i].copy())
         atoms.insert("v" + key, velocity[:, i].copy())
     frame["atoms"] = atoms
-    md = MD(device="cpu", units="lj")
+    md = MD(device=device, units="lj")
     md.enable_profiling("off")
     md.set_integrator(VelocityVerlet(DT))
     md.set_neighbor(NeighborList(CUTOFF, SKIN))
@@ -126,7 +126,7 @@ def compare(pair, interaction, description, *, warmup=True):
         }
         times = []
         for trial in range(-int(warmup), args.repeats):
-            cpu = cpu_run(side, kind, xyz, velocity, steps, pair)
+            cpu = md_run(pair, side, kind, xyz, velocity, steps)
             ref = oracle_run(sim, path, steps, interaction)
             np.testing.assert_allclose(cpu[1:], ref[1:], rtol=1e-8, atol=0)
             if trial < 0:

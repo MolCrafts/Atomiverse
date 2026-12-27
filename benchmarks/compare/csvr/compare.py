@@ -38,20 +38,23 @@ def moments(samples):
     return estimates, errors
 
 
-def comparisons(samples, oracle, exact):
+def comparisons(samples, oracle, exact, device="cpu"):
     estimates, se = moments(samples)
     reference, ref_se = moments(oracle)
     for i, statistic in enumerate(("mean", "variance")):
         for check, difference, error in (
-            ("cpu-canonical", estimates[i] - exact, se[i]),
+            (f"{device}-canonical", estimates[i] - exact, se[i]),
             ("lammps-canonical", reference[i] - exact, ref_se[i]),
-            ("cpu-lammps", estimates[i] - reference[i], np.hypot(se[i], ref_se[i])),
+            (
+                f"{device}-lammps",
+                estimates[i] - reference[i],
+                np.hypot(se[i], ref_se[i]),
+            ),
         ):
             yield dict(
                 statistic=statistic,
                 check=check,
-                cpu=estimates[i],
-                cpu_se=se[i],
+                **{device: estimates[i], f"{device}_se": se[i]},
                 lammps=reference[i],
                 lammps_se=ref_se[i],
                 canonical=exact,
@@ -86,16 +89,16 @@ def trajectory(case, seed, lengths, x, v, types, masses, epsilon, device="cpu"):
     return sim, frame
 
 
-def sample(case, seed):
+def sample(case, seed, device="cpu"):
     x, v, types = initial(case)
     sim, frame = trajectory(
-        case, seed, [16.0] * 3, x, v, types, types.astype(float), 0.0
+        case, seed, [16.0] * 3, x, v, types, types.astype(float), 0.0, device
     )
     sim.run(frame, 200)
     energy = []
     for step in STEPS:
         sim.run(frame, 100)
-        if sim.profile()["steps"] != step:
+        if device == "cpu" and sim.profile()["steps"] != step:
             raise RuntimeError(f"missing CSVR sample at {step}")
         atoms = frame["atoms"]
         m = np.asarray(atoms["mass"])
@@ -114,7 +117,20 @@ def quiet_worker():
         os.dup2(sink.fileno(), 1)
 
 
-def compare(path):
+def paired_error(samples, cpu):
+    """Compare every graph sample to a CPU run with checked step counts."""
+    moments(cpu)
+    moments(samples)
+    error = np.abs(np.asarray(samples) - cpu)
+    bound = 1e-9 * np.abs(cpu)
+    if np.any(error > bound):
+        raise ValueError("CSVR CPU/CUDA sample mismatch")
+    return float(
+        np.max(np.divide(error, np.abs(cpu), out=np.zeros_like(error), where=bound > 0))
+    )
+
+
+def compare(path, device="cpu", cpu_samples=None):
     import atomiverse as av
 
     with path.open() as stream:
@@ -122,7 +138,10 @@ def compare(path):
     if len(records) != 2 * BLOCKS:
         raise ValueError("expected both complete CSVR cases")
     passed = True
-    with ProcessPoolExecutor(max_workers=16, initializer=quiet_worker) as pool:
+    saved = {}
+    with ProcessPoolExecutor(
+        max_workers=16 if device == "cpu" else 1, initializer=quiet_worker
+    ) as pool:
         for i, case in enumerate(("A", "B")):
             oracle = []
             for b, row in enumerate(records[i * BLOCKS : (i + 1) * BLOCKS]):
@@ -135,14 +154,29 @@ def compare(path):
                     raise ValueError("incorrect LAMMPS version or sampling schedule")
                 oracle.append(row["K"])
             jobs = [
-                pool.submit(sample, case, 30001 + 10000 * i + b) for b in range(BLOCKS)
+                pool.submit(sample, case, 30001 + 10000 * i + b, device)
+                for b in range(BLOCKS)
             ]
             samples = [job.result() for job in jobs]
-            for result in comparisons(samples, oracle, (22.5, 10.5)[i]):
+            if device == "cuda":
+                with np.load(cpu_samples) as cpu:
+                    print(
+                        json.dumps(
+                            dict(
+                                case=case,
+                                max_relative_error=paired_error(samples, cpu[case]),
+                            )
+                        ),
+                        flush=True,
+                    )
+            else:
+                saved[case] = samples
+            for result in comparisons(samples, oracle, (22.5, 10.5)[i], device):
                 print(
                     json.dumps(
                         dict(
                             case=case,
+                            device=device,
                             atomiverse_version=av.__version__,
                             lammps_version=20250722,
                             **result,
@@ -152,6 +186,8 @@ def compare(path):
                     flush=True,
                 )
                 passed &= result["passed"]
+    if device == "cpu" and cpu_samples and passed:
+        np.savez(cpu_samples, **saved)
     return passed
 
 
@@ -237,10 +273,20 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("pin", nargs="?", type=Path)
     mode.add_argument("--timing", action="store_true")
+    parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    parser.add_argument(
+        "--cpu-samples",
+        type=Path,
+        help="NPZ written by CPU and required for CUDA parity",
+    )
     args = parser.parse_args()
     if os.environ.get("OMP_NUM_THREADS") != "1":
         parser.error("set OMP_NUM_THREADS=1")
     if args.timing:
+        if args.device != "cpu" or args.cpu_samples:
+            parser.error("--timing compares CPU and LAMMPS only")
         timing()
-    elif not compare(args.pin):
+    elif args.device == "cuda" and not args.cpu_samples:
+        parser.error("CUDA requires --cpu-samples from the CPU comparison")
+    elif not compare(args.pin, args.device, args.cpu_samples):
         raise SystemExit("CSVR moment gate failed")

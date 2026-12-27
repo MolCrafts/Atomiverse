@@ -1215,6 +1215,8 @@ void PW::electronic_derivatives_(const Frame& frame,
     // Independent external evidence covers Gamma and full2x2x2 meshes.
     const bool qualified_model =
         xc == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc)
+        || (xc == cpu::xc::XCType::BLYP
+            && smearing == electronic::Smearing::fermi_dirac)
         || (xc == cpu::xc::XCType::PZ81
             && (smearing == electronic::Smearing::none
                 || smearing == electronic::Smearing::fermi_dirac));
