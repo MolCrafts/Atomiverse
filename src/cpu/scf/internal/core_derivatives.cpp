@@ -70,10 +70,16 @@ inline double dj_lapi(const double v[levels][levels], int i, int j, double a,
                       double b) {
     return (j ? j * lapi(v, i, j - 1, a) : 0.) - 2 * b * lapi(v, i, j + 1, a);
 }
-void cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
-                    const std::vector<native::Atom>& nuclei, double* out) {
+} // namespace
+
+void CoreDerivatives::cartesian_pair(const native::ShellBlock& A,
+                                     const native::ShellBlock& B,
+                                     const std::vector<native::Atom>& nuclei,
+                                     double* out, double* overlap) {
     const int n = A.n_cart * B.n_cart, components = 14 + 3 * nuclei.size();
     std::fill_n(out, n * components, 0.);
+    if (overlap)
+        std::fill_n(overlap, 3 * n, 0.);
     int ac[kMaxNCartOrbital][3], bc[kMaxNCartOrbital][3];
     fill_cart_comps(A.l, ac);
     fill_cart_comps(B.l, bc);
@@ -108,6 +114,8 @@ void cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
                     }
                     for (int x = 0; x < 3; ++x) {
                         const int y = (x + 1) % 3, w = (x + 2) % 3;
+                        if (overlap)
+                            overlap[x * n + k] -= da[x] * v[y] * v[w];
                         out[k] += -.5 * lb[x] * v[y]
                                   * v[w]; // kinetic 1/2 exactly once
                         out[(2 + x) * n + k] +=
@@ -165,6 +173,8 @@ void cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
             }
         }
 }
+
+namespace {
 std::size_t checked_product(std::size_t a, std::size_t b) {
     if (a && b > std::numeric_limits<std::size_t>::max() / a)
         throw std::length_error("CoreDerivatives: size overflow");

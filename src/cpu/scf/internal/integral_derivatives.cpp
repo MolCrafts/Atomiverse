@@ -23,6 +23,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/core_derivatives.h"
 #include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
@@ -57,78 +58,6 @@ static inline void cart_exponents(const native::Shell& sh, int a_out[3]) {
 }
 
 // ── Primitive-level derivative helpers ───────────────────────────────
-
-/// @brief Derivative of primitive overlap w.r.t. center A in all 3 directions.
-///
-/// d/dA_d S(a,b) = 2*alpha_a * S(a+1_d, b) - a_d * S(a-1_d, b)
-///
-/// @param a_ang Cartesian angular momenta on A [3].
-/// @param b_ang Cartesian angular momenta on B [3].
-/// @param alpha_a Exponent on center A.
-/// @param A Center A position [3].
-/// @param alpha_b Exponent on center B.
-/// @param B Center B position [3].
-/// @param dS_dA Output: dS/dA in each direction [3].
-static void overlap_deriv_prim_general(const int a_ang[3], const int b_ang[3],
-                                       double alpha_a, const double A[3],
-                                       double alpha_b, const double B[3],
-                                       double dS_dA[3]) {
-    for (int d = 0; d < 3; ++d) {
-        // Raising term: 2*alpha_a * S(a+1_d, b)
-        int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-        a_plus[d] += 1;
-        double S_plus =
-            native::overlap_prim_3d(a_plus, b_ang, alpha_a, A, alpha_b, B);
-
-        double result = 2.0 * alpha_a * S_plus;
-
-        // Lowering term: -a_d * S(a-1_d, b) -- only if a_d > 0
-        if (a_ang[d] > 0) {
-            int a_minus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-            a_minus[d] -= 1;
-            double S_minus =
-                native::overlap_prim_3d(a_minus, b_ang, alpha_a, A, alpha_b, B);
-            result -= a_ang[d] * S_minus;
-        }
-
-        dS_dA[d] = result;
-    }
-}
-
-/// @brief Derivative of primitive kinetic integral w.r.t. center A in all 3 directions.
-///
-/// d/dA_d T(a,b) = 2*alpha_a * T(a+1_d, b) - a_d * T(a-1_d, b)
-///
-/// @param a_ang Cartesian angular momenta on A [3].
-/// @param b_ang Cartesian angular momenta on B [3].
-/// @param alpha_a Exponent on center A.
-/// @param A Center A position [3].
-/// @param alpha_b Exponent on center B.
-/// @param B Center B position [3].
-/// @param dT_dA Output: dT/dA in each direction [3].
-static void kinetic_deriv_prim_general(const int a_ang[3], const int b_ang[3],
-                                       double alpha_a, const double A[3],
-                                       double alpha_b, const double B[3],
-                                       double dT_dA[3]) {
-    for (int d = 0; d < 3; ++d) {
-        int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-        a_plus[d] += 1;
-        double T_plus =
-            native::kinetic_prim_3d(a_plus, b_ang, alpha_a, A, alpha_b, B);
-
-        double result = 2.0 * alpha_a * T_plus;
-
-        if (a_ang[d] > 0) {
-            int a_minus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-            a_minus[d] -= 1;
-            double T_minus =
-                native::kinetic_prim_3d(a_minus, b_ang, alpha_a, A, alpha_b, B);
-            result -= a_ang[d] * T_minus;
-        }
-
-        dT_dA[d] = result;
-    }
-}
 
 /// @brief Derivative of primitive nuclear attraction w.r.t. center A (Gaussian center).
 ///
@@ -405,132 +334,52 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
 
     // ── 1e integral derivatives ──────────────────────────────────────
 
-    // Each row owns (i,j) and its mirror (j,i) for every atom and axis.
-    // Balance the triangular rows and differing primitive counts dynamically.
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-    for (int i = 0; i < n_basis; ++i) {
-        int atom_i = shell_to_atom[i];
-        int a_ang[3];
-        cart_exponents(shells[i], a_ang);
-
-        for (int j = 0; j <= i; ++j) {
-            int atom_j = shell_to_atom[j];
-            int b_ang[3];
-            cart_exponents(shells[j], b_ang);
-
-            // Overlap and kinetic derivatives
-            double dS_total[3] = {0, 0, 0};
-            double dT_total[3] = {0, 0, 0};
-
-            for (int p = 0; p < shells[i].n_prim; ++p) {
-                for (int q = 0; q < shells[j].n_prim; ++q) {
-                    double ci = shells[i].coeff[p];
-                    double cj = shells[j].coeff[q];
-
-                    double dS_dA[3], dT_dA[3];
-                    overlap_deriv_prim_general(
-                        a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                        shells[j].alpha[q], shells[j].center, dS_dA);
-                    kinetic_deriv_prim_general(
-                        a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                        shells[j].alpha[q], shells[j].center, dT_dA);
-
-                    for (int d = 0; d < 3; ++d) {
-                        dS_total[d] += ci * cj * dS_dA[d];
-                        dT_total[d] += ci * cj * dT_dA[d];
-                    }
-                }
-            }
-
-            // Assign to atom_i (derivative w.r.t. center of shell i)
-            for (int d = 0; d < 3; ++d) {
-                dS(atom_i, d, i, j) += static_cast<double>(dS_total[d]);
-                dT(atom_i, d, i, j) += static_cast<double>(dT_total[d]);
-                // Translational invariance: d/dB = -d/dA for S and T
-                dS(atom_j, d, i, j) += static_cast<double>(-dS_total[d]);
-                dT(atom_j, d, i, j) += static_cast<double>(-dT_total[d]);
-                // Symmetry: S(i,j) = S(j,i)
-                if (i != j) {
-                    dS(atom_i, d, j, i) += static_cast<double>(dS_total[d]);
-                    dT(atom_i, d, j, i) += static_cast<double>(dT_total[d]);
-                    dS(atom_j, d, j, i) += static_cast<double>(-dS_total[d]);
-                    dT(atom_j, d, j, i) += static_cast<double>(-dT_total[d]);
-                }
-            }
-
-            // Nuclear attraction derivatives: contributions from each nucleus
-            for (int c = 0; c < natm; ++c) {
-                double dV_center_i[3] = {0, 0, 0};
-                double dV_nuc_c[3] = {0, 0, 0};
-
-                for (int p = 0; p < shells[i].n_prim; ++p) {
-                    for (int q = 0; q < shells[j].n_prim; ++q) {
-                        double ci = shells[i].coeff[p];
-                        double cj = shells[j].coeff[q];
-
-                        // d/dA (center of shell i) -- angular momentum raising on A
-                        double dV_dA[3];
-                        nuclear_deriv_prim_center_general(
-                            a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                            shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            dV_dA);
-
-                        // d/dC (nuclear position) -- via translational invariance
-                        double dV_dC[3];
-                        nuclear_deriv_prim_nuc_general(
-                            a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                            shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            dV_dC);
-
+    // Compute all Cartesian components together. Each worker owns both
+    // triangles of its shell pairs, including the operator term on every
+    // nucleus. Gaussian and operator centers can refer to the same atom.
+    const auto blocks = blocks_from_shells(shells);
+    const int count = static_cast<int>(blocks.size());
+#pragma omp parallel
+    {
+        std::vector<double> core, overlap;
+#pragma omp for schedule(dynamic)
+        for (int a = 0; a < count; ++a) {
+            const auto& A = blocks[a];
+            for (int b = 0; b <= a; ++b) {
+                const auto& B = blocks[b];
+                const int n = A.n_cart * B.n_cart;
+                core.resize((14 + 3 * natm) * n);
+                overlap.resize(3 * n);
+                internal::CoreDerivatives::cartesian_pair(
+                    A, B, atoms, core.data(), overlap.data());
+                for (int u = 0; u < A.n_cart; ++u) {
+                    const int i = A.ao_start + u;
+                    const int ai = shell_to_atom[i];
+                    for (int v = 0; v < B.n_cart; ++v) {
+                        const int j = B.ao_start + v;
+                        if (j > i)
+                            break;
+                        const int aj = shell_to_atom[j];
+                        const int k = u * B.n_cart + v;
                         for (int d = 0; d < 3; ++d) {
-                            dV_center_i[d] +=
-                                ci * cj * (-atoms[c].Z) * dV_dA[d];
-                            dV_nuc_c[d] += ci * cj * (-atoms[c].Z) * dV_dC[d];
+                            const auto add = [&](auto& matrix, int atom,
+                                                 double value) {
+                                matrix(atom, d, i, j) += value;
+                                if (i != j)
+                                    matrix(atom, d, j, i) += value;
+                            };
+                            // S and T are invariant under joint translation.
+                            if (ai != aj) {
+                                add(dS, ai, overlap[d * n + k]);
+                                add(dS, aj, -overlap[d * n + k]);
+                                add(dT, ai, core[(2 + d) * n + k]);
+                                add(dT, aj, -core[(2 + d) * n + k]);
+                            }
+                            add(dV, ai, core[(8 + d) * n + k]);
+                            add(dV, aj, core[(11 + d) * n + k]);
+                            for (int c = 0; c < natm; ++c)
+                                add(dV, c, core[(14 + 3 * c + d) * n + k]);
                         }
-                    }
-                }
-
-                // For V, the Gaussian center derivative d/dA_d applies to atom_i.
-                // The derivative d/dB_d (center of shell j) is obtained via
-                // translational invariance: dV/dA + dV/dB + dV/dC = 0
-                // so dV/dB = -(dV/dA + dV/dC).
-                // But we already computed dV/dC via translational invariance too.
-                // Actually: dV_dC above already uses d/dC = -(d/dA + d/dB).
-                // So we need dV/dB separately.
-                //
-                // Compute d/dB (center of shell j) by angular momentum raising on B.
-                double dV_center_j[3] = {0, 0, 0};
-                for (int p = 0; p < shells[i].n_prim; ++p) {
-                    for (int q = 0; q < shells[j].n_prim; ++q) {
-                        double ci = shells[i].coeff[p];
-                        double cj = shells[j].coeff[q];
-
-                        // d/dB uses raising on center B -- swap roles of A and B
-                        double dV_dB[3];
-                        nuclear_deriv_prim_center_general(
-                            b_ang, a_ang, shells[j].alpha[q], shells[j].center,
-                            shells[i].alpha[p], shells[i].center, atoms[c].pos,
-                            dV_dB);
-
-                        for (int d = 0; d < 3; ++d) {
-                            dV_center_j[d] +=
-                                ci * cj * (-atoms[c].Z) * dV_dB[d];
-                        }
-                    }
-                }
-
-                for (int d = 0; d < 3; ++d) {
-                    dV(atom_i, d, i, j) += static_cast<double>(dV_center_i[d]);
-                    dV(atom_j, d, i, j) += static_cast<double>(dV_center_j[d]);
-                    dV(c, d, i, j) += static_cast<double>(dV_nuc_c[d]);
-                    if (i != j) {
-                        dV(atom_i, d, j, i) +=
-                            static_cast<double>(dV_center_i[d]);
-                        dV(atom_j, d, j, i) +=
-                            static_cast<double>(dV_center_j[d]);
-                        dV(c, d, j, i) += static_cast<double>(dV_nuc_c[d]);
                     }
                 }
             }
