@@ -95,6 +95,23 @@ void bind_potentials(nb::module_& m) {
         .def_prop_ro(
             "cutoff", [](const Mie& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
+    nb::class_<cpu::PairSDK>(
+        m, "PairSDK",
+        "SDK 9-6 in run units. Supply epsilon, sigma, cutoff or a complete "
+        "zero-based {(i,j): [epsilon, sigma, optional cutoff]} table and "
+        "cutoff. "
+        "Shift subtracts the cutoff energy. Special weights scale 1-2, 1-3 and "
+        "1-4 pairs.")
+        .def(nb::init<double, double, double, bool, Weights>(),
+             nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"),
+             nb::arg("shift") = false, nb::arg("special") = Weights{1, 1, 1})
+        .def(nb::init<const std::map<std::pair<int, int>, std::vector<double>>&,
+                      double, bool, Weights>(),
+             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("shift") = false,
+             nb::arg("special") = Weights{1, 1, 1})
+        .def_prop_ro(
+            "cutoff", [](const cpu::PairSDK& p) { return p.pair_cutoff(); },
+            "Largest interaction radius in run length units.");
     using SW = cpu::StillingerWeber;
     nb::class_<SW>(
         m, "StillingerWeber",

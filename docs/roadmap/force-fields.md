@@ -145,4 +145,5 @@ stack, which reduces the total only.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | MARTINI / SDK / IBI / … | ○ | ○ | |
+| SDK 9-6 (lj/spica lj9_6) | ✓ | ○ | Explicit 9–6 pair tables, energy shifts and special weights in local MD and Evaluate. Other powers and coupled angles remain open. [evidence](../../regressions/forcefield/sdk-pair) |
 | ML potentials (ANI, MACE, DeepMD, …) | ○ | ○ | Entire catalogue ○ |

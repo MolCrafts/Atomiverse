@@ -194,6 +194,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "PairLJExpand": ("atomiverse.potentials.pair", "LJExpand", "cpu::PairLJExpand"),
     "PairLJPME": ("atomiverse.longrange", "PairLJPME", "cpu::PairLJPME", "kspace"),
     "PairMorse": ("atomiverse.potentials.pair", "Morse", "cpu::PairMorse"),
+    "PairSDK": ("atomiverse.potentials.pair", "SDK", "cpu::PairSDK"),
     "PairTable": ("atomiverse.potentials.pair", "Table", "cpu::PairTable"),
     "PairWCA": ("atomiverse.potentials.pair", "WCA", "cpu::PairWCA"),
     "PairYukawa": ("atomiverse.potentials.pair", "Yukawa", "cpu::PairYukawa"),

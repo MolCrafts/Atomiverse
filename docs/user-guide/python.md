@@ -2819,6 +2819,53 @@ Local `MD` accepts the same evaluator and requires a neighbor list covering
 `pair.cutoff`, the largest interaction radius. Launcher serialization is
 unsupported.
 
+#### SDK pairs
+
+Use `atomiverse.PairSDK(epsilon, sigma, cutoff)` or
+`atomiverse.potentials.pair.SDK` for the SPICA `lj9_6` interaction.
+The unshifted energy is 6.75 ε [(σ/r)⁹ − (σ/r)⁶]. The well depth ε is
+nonnegative in run energy units. The zero crossing σ and cutoff are
+positive lengths in run units. At or beyond the cutoff the pair contributes
+zero. Set `shift=True` to subtract the cutoff energy without changing forces.
+The default is unshifted. There is no tail correction or coupled angle term.
+
+For local MD or Evaluate, give every unordered pair of zero-based
+`atoms.type_id` values once, including the diagonals. There is no mixing.
+Each entry holds `[epsilon, sigma]` and an optional third value overriding
+the cutoff. Cover the largest radius with the neighbor list. For bonded
+systems, `special=(0, 0.25, 0.75)` excludes 1–2 neighbors and scales
+1–3 and 1–4 interactions. Each weight ranges from zero to one and defaults
+to one. Supply the frame's `bonds` block for these relationships.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.neighbor import NeighborList
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 5.2]))
+atoms.insert("y", np.array([4.0, 4.0]))
+atoms.insert("z", np.array([4.0, 4.0]))
+frame["atoms"] = atoms
+
+pair = av.PairSDK(
+    {(0, 0): [1, 1], (0, 1): [1.2, 0.95, 2.5], (1, 1): [0.8, 1.1]},
+    cutoff=3.0, shift=True,
+)
+driver = av.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(NeighborList(pair.cutoff, 0.3))
+driver.set_evaluator(pair)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
 #### Tabulated bonds
 
 Use `atomiverse.BondTable` (also `atomiverse.potentials.bond.Table`) with
