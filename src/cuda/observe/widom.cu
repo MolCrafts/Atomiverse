@@ -16,7 +16,9 @@
 
 namespace ATV::cuda {
 namespace {
+using observe::internal::MergeWidomWeights;
 using observe::internal::WidomGrid;
+using observe::internal::WidomWeights;
 
 struct Coordinates {
     StorageReal *x, *y, *z;
@@ -47,33 +49,12 @@ __global__ void gather(Coordinates src, Coordinates dst, int n, const int* keys,
         ranges[key].y = i + 1;
 }
 
-struct Weights {
-    double minimum, sum;
-};
-
-struct Merge {
-    double temperature;
-    __host__ __device__ Weights operator()(Weights a, Weights b) const {
-        if (!a.sum)
-            return b;
-        if (!b.sum)
-            return a;
-        if (a.minimum == b.minimum)
-            return {a.minimum, a.sum + b.sum};
-        if (a.minimum < b.minimum)
-            return {a.minimum,
-                    a.sum + b.sum * exp((a.minimum - b.minimum) / temperature)};
-        return {b.minimum,
-                b.sum + a.sum * exp((b.minimum - a.minimum) / temperature)};
-    }
-};
-
 // Split the distinct periodic bins across a warp in dense cells. In
 // dilute snapshots one thread can visit the entire neighborhood cheaply.
 template <bool hard, int lanes>
 __global__ void insert(WidomGrid grid, Coordinates r, const int2* ranges,
                        const double3* trials, int size, double rc2, double sig6,
-                       double epsilon, double shift, Weights* weights,
+                       double epsilon, double shift, WidomWeights* weights,
                        int* successes) {
     const auto group = warp::subgroup();
     const int site = (blockIdx.x * blockDim.x + threadIdx.x) / lanes;
@@ -123,11 +104,13 @@ __global__ void insert(WidomGrid grid, Coordinates r, const int2* ranges,
         if (threadIdx.x == 0)
             atomicAdd(successes, accepted);
     } else if (site < size && !lane) {
-        weights[site] = !excluded && isfinite(du) ? Weights{du, 1} : Weights{};
+        weights[site] =
+            !excluded && isfinite(du) ? WidomWeights{du, 1} : WidomWeights{};
     }
 }
 
-__global__ void accumulate(Weights* total, const Weights* batch, Merge merge) {
+__global__ void accumulate(WidomWeights* total, const WidomWeights* batch,
+                           MergeWidomWeights merge) {
     *total = merge(*total, *batch);
 }
 
@@ -139,7 +122,7 @@ struct Widom::Workspace {
     thrust::device_vector<int2> ranges;
     thrust::device_vector<StorageReal> data;
     thrust::device_vector<double3> trials;
-    thrust::device_vector<Weights> weights;
+    thrust::device_vector<WidomWeights> weights;
     thrust::device_vector<unsigned char> scratch;
     cudaStream_t compute{}, upload{};
     cudaEvent_t ready[2]{}, consumed[2]{};
@@ -221,7 +204,7 @@ void Widom::sample(const cpu::Frame& frame) try {
     const auto stream = a.compute;
     const int cells = grid.x.cells * grid.y.cells * grid.z.cells;
     const bool hard = w.potential == cpu::WidomPotential::hard_sphere;
-    const Merge merge{w.temperature};
+    const MergeWidomWeights merge{w.temperature};
     a.indices.resize(4ULL * n);
     a.data.resize(6ULL * n);
     a.ranges.resize(cells);
@@ -240,7 +223,7 @@ void Widom::sample(const cpu::Frame& frame) try {
     };
     auto reduce = [&](void* temp, size_t& bytes, int count) {
         ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(
-            temp, bytes, weights, batch, count, merge, Weights{}, stream));
+            temp, bytes, weights, batch, count, merge, WidomWeights{}, stream));
     };
     size_t sort_bytes = 0, reduce_bytes = 0;
     if (n)
@@ -251,7 +234,7 @@ void Widom::sample(const cpu::Frame& frame) try {
     auto* scratch = a.scratch.data().get();
     ATV_CUDA_CHECK(cudaMemsetAsync(ranges, 0, cells * sizeof(int2), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(successes, 0, sizeof(int), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(total, 0, sizeof(Weights), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(total, 0, sizeof(WidomWeights), stream));
     Coordinates sorted{};
     if (n) {
         auto* p = a.data.data().get();
@@ -319,20 +302,18 @@ void Widom::sample(const cpu::Frame& frame) try {
         }
         slot ^= 1;
     }
-    Weights result{};
+    WidomWeights result{};
     int accepted = 0;
     if (hard)
         ATV_CUDA_CHECK(cudaMemcpyAsync(&accepted, successes, sizeof(int),
                                        cudaMemcpyDeviceToHost, stream));
     else
-        ATV_CUDA_CHECK(cudaMemcpyAsync(&result, total, sizeof(Weights),
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&result, total, sizeof(WidomWeights),
                                        cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (hard)
         result.sum = accepted;
-    result = merge({w.min_du_, w.scaled_sum_}, result);
-    w.min_du_ = result.minimum;
-    w.scaled_sum_ = result.sum;
+    w.weights_ = merge(w.weights_, result);
     w.n_insertions_ += w.n_trials;
     w.rng_ = a.rng;
 } catch (...) {

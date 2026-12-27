@@ -22,6 +22,7 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/observe/internal/widom_grid.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
@@ -121,8 +122,7 @@ class Widom : public Observer {
     double v_shift_ = 0; ///< Hard LJ at cutoff [energy].
     std::mt19937_64 rng_{1};
     long long n_insertions_ = 0;
-    double min_du_ = 0;     ///< Lowest finite insertion energy.
-    double scaled_sum_ = 0; ///< Σ exp(−β (ΔU − min_du_))
+    observe::internal::WidomWeights weights_{};
 };
 
 } // namespace cpu

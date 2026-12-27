@@ -71,8 +71,7 @@ void Widom::validate_params_() const {
 void Widom::reset() {
     rng_.seed(seed);
     n_insertions_ = 0;
-    min_du_ = 0.0;
-    scaled_sum_ = 0.0;
+    weights_ = {};
     if (potential == WidomPotential::lj_cut) {
         const double sig6 = sigma * sigma * sigma * sigma * sigma * sigma;
         const double rc_sq = cutoff * cutoff;
@@ -130,7 +129,7 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot) {
     if (!(Lx > 0.0 && Ly > 0.0 && Lz > 0.0))
         throw std::invalid_argument("Widom: box edges must be > 0");
 
-    const double kT = boltz_ * temperature;
+    const observe::internal::MergeWidomWeights merge{boltz_ * temperature};
     std::uniform_real_distribution<double> U01(0.0, 1.0);
 
     const int n = frame.nlocal();
@@ -200,38 +199,25 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot) {
         const double tz = U01(rng_) * Lz;
         const double du = delta_u(tx, ty, tz);
         ++n_insertions_;
-        if (!std::isfinite(du))
-            continue;
-
-        // Scale by the largest weight across all frames. Every exponent
-        // stays nonpositive, and the lowest-energy trial contributes one.
-        if (scaled_sum_ == 0.0)
-            min_du_ = du;
-        if (du < min_du_) {
-            scaled_sum_ = scaled_sum_ * std::exp((du - min_du_) / kT) + 1.0;
-            min_du_ = du;
-        } else if (du == min_du_) {
-            scaled_sum_ += 1.0;
-        } else {
-            scaled_sum_ += std::exp((min_du_ - du) / kT);
-        }
+        if (std::isfinite(du))
+            weights_ = merge(weights_, {du, 1.0});
     }
 }
 
 double Widom::boltzmann_avg() const {
-    if (scaled_sum_ == 0.0)
+    if (weights_.sum == 0.0)
         return 0.0;
-    const double mean = scaled_sum_ / static_cast<double>(n_insertions_);
-    if (min_du_ == 0.0)
+    const double mean = weights_.sum / static_cast<double>(n_insertions_);
+    if (weights_.minimum == 0.0)
         return mean;
-    return std::exp(std::log(mean) - min_du_ / (boltz_ * temperature));
+    return std::exp(std::log(mean) - weights_.minimum / (boltz_ * temperature));
 }
 
 double Widom::mu_ex() const {
-    if (scaled_sum_ == 0.0)
+    if (weights_.sum == 0.0)
         return std::numeric_limits<double>::quiet_NaN();
-    const double mean = scaled_sum_ / static_cast<double>(n_insertions_);
-    return min_du_ - boltz_ * temperature * std::log(mean);
+    const double mean = weights_.sum / static_cast<double>(n_insertions_);
+    return weights_.minimum - boltz_ * temperature * std::log(mean);
 }
 
 } // namespace cpu
