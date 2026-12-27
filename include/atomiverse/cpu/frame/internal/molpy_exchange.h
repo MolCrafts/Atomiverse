@@ -10,11 +10,15 @@ namespace ATV::cpu::internal {
 /// Empty snapshots are meaningful for test-particle insertion.
 enum class EmptyHost { reject, allow };
 
+/// Only a minimization run can consume a Cartesian fixed mask.
+enum class FixedAtoms { reject, import_mask };
+
 /// Import through the same schema checks even for a zero-row snapshot.
 /// A previous run may donate its index. Check every tag against this input
 /// before using it. A run profile requests conversion after validation.
 Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   TagIndex index = {},
-                  std::optional<std::string_view> run_profile = std::nullopt);
+                  std::optional<std::string_view> run_profile = std::nullopt,
+                  FixedAtoms fixed = FixedAtoms::reject);
 
 } // namespace ATV::cpu::internal

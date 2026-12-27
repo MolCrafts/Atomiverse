@@ -44,6 +44,7 @@
 #include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
+#include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/task/internal/minimize_builders.h"
@@ -146,6 +147,12 @@ struct MinimizeHandle {
             unmirrored_coulomb_ = true;
         unmirrored_.push_back(name);
         driver.set_evaluator(std::move(comp));
+    }
+
+    void set_optimizer(cpu::minimizer::SteepestDescent sd) {
+        require_configurable_("set_optimizer");
+        driver.set_optimizer(std::move(sd));
+        unmirrored_.push_back("SteepestDescent");
     }
 
     template <typename Params, typename Component>
@@ -428,6 +435,13 @@ void bind_minimizer(nb::module_& m) {
         .value("end_of_step", minimizer::Phase::end_of_step);
 
     // ── Optimizers (the singular set_optimizer slot) ──
+
+    nb::class_<cpu::minimizer::SteepestDescent>(
+        m, "_CpuSteepestDescent",
+        "Mass-weighted fixed step in squared time units with an optional "
+        "per-atom displacement limit in length units.")
+        .def(nb::init<double, std::optional<double>>(), nb::arg("alpha"),
+             nb::arg("max_step") = nb::none());
 
     nb::class_<cpu::task::LBFGSParams>(
         m, "LBFGS",
@@ -790,6 +804,7 @@ void bind_minimizer(nb::module_& m) {
         .def(nb::init<>(),
              "Default construct; ForceConverged is auto-installed at build "
              "unless add_criterion is called.")
+        .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(
             "set_optimizer",
             [](MinimizeHandle& self, const cpu::task::LBFGSParams& p) {

@@ -20,6 +20,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -52,6 +53,32 @@ auto tagged_chain() {
 void column(molrs::FrameRef& fr, const char* block, const char* key,
             std::initializer_list<std::uint64_t> rows) {
     molrs::frame_set_column_u64(fr, block, key, {rows.begin(), rows.size()});
+}
+
+TEST(MolpyExchange, MaterializeImportsFixedOnlyForMinimization) {
+    using namespace ATV::cpu;
+    auto fr = tagged_chain();
+    auto read = [&] {
+        return internal::materialize(*fr, internal::EmptyHost::reject, {},
+                                     "metal",
+                                     internal::FixedAtoms::import_mask);
+    };
+    EXPECT_FALSE(read().has("atoms", "fixed"));
+    std::int32_t mask[]{1, 0, 0, 1};
+    molrs::frame_set_column_i32(*fr, "atoms", "fixed", {mask, 4});
+    EXPECT_THROW(from_molpy(*fr), std::runtime_error);
+    auto work = read();
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(work.span(ATV::minimizer::kAtomFixed)[i], mask[i]);
+    mask[2] = 2;
+    molrs::frame_set_column_i32(*fr, "atoms", "fixed", {mask, 4});
+    EXPECT_THROW(read(), std::invalid_argument);
+    auto malformed = tagged_chain();
+    column(*malformed, "atoms", "fixed", {1, 0, 0, 1});
+    EXPECT_THROW(internal::materialize(*malformed, internal::EmptyHost::reject,
+                                       {}, "real",
+                                       internal::FixedAtoms::import_mask),
+                 std::runtime_error);
 }
 
 TEST(MolpyExchange, MaterializeChecksDonatedIndexAgainstCurrentRows) {

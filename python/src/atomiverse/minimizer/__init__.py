@@ -19,7 +19,11 @@ steps chosen to lower the energy.
 Choosing an optimizer
 ---------------------
 The slot is singular — the seven components below are alternatives, never a
-stack. Three work at fixed cell:
+stack. These work at fixed cell:
+
+``SteepestDescent(alpha, device="cpu", max_step=None)``
+    Take a mass-weighted step without a line search. ForceConverged uses
+    mobile forces and energy change. Displacement checks are unavailable.
 
 ``LBFGS(memory, alpha0, max_ls)``
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
@@ -99,7 +103,7 @@ dispatch table (``atomiverse._dispatch``), exposed on each as
 hosted by the multi-rank MPI launcher: the configuration is re-sent to the
 worker ranks as a task payload each run, and that payload carries
 ``PairLJCut``, the ``NeighborList`` and the seven optimizers with CG limited
-to its default policy. Fixed Fletcher–Reeves and unsupported evaluators
+to its default policy. Steepest descent, fixed Fletcher–Reeves and unsupported evaluators
 raise ``RuntimeError`` naming the components.
 
 Configuration is one-shot: the execution plan is compiled exactly once, so
@@ -131,6 +135,7 @@ _PHASE_MAP: dict[str, object] = {
 # `cpu/minimize/`, which `ATV_BUILD_MINIMIZER` (ON by default) compiles as a
 # unit — there is no per-optimizer build flag to probe for.
 _OPTIMIZER_TYPES: tuple[type, ...] = (
+    _cpp._CpuSteepestDescent,
     _cpp.LBFGS,
     _cpp.CG,
     _cpp.FIRE,
@@ -217,7 +222,7 @@ class Minimize:
     def set_optimizer(self, component: object) -> Minimize:
         """Install the optimizer (``Minimize::set_optimizer``).
 
-        The slot is singular — ``LBFGS``, ``CG``, ``FIRE`` and the four
+        The slot is singular — ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
         variable-cell relaxers are alternatives. Pair a cell relaxer with
         ``PressureConverged`` or ``StressConverged``. For joint relaxation,
         add ``ForceConverged`` to check atomic motion as well.
@@ -353,9 +358,20 @@ class Minimize:
 # (`cpu/driver/criteria.h`) share this module: `cpu/minimize/` is the one
 # backend-root directory the whole geometry-optimization surface belongs to,
 # and ForceConverged has been re-exported from here since the first binding.
-def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda"):
-    """Construct native CUDA steepest descent; no CPU binding is provided."""
-    return backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")(alpha)
+def SteepestDescent(
+    alpha: float = 0.01, *, device: str = "cuda", max_step: float | None = None
+):
+    """Move each mobile atom by alpha times its acceleration, even uphill.
+
+    Alpha is positive in squared run time units. For in-process CPU runs,
+    max_step optionally bounds each displacement norm in run length units.
+    Supply positive mobile masses and optionally scalar int32 atoms.fixed
+    (1 for an anchor, 0 for a mobile atom) on a single rank.
+    """
+    if device == "cuda" and max_step is not None:
+        raise ValueError("max_step requires device='cpu'")
+    native = backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")
+    return native(alpha, max_step) if device == "cpu" else native(alpha)
 
 
 LBFGS = _cpp.LBFGS
