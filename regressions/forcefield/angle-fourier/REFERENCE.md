@@ -19,9 +19,11 @@ metal units, zero-based angle rows (i, j, k, type), tag-ordered forces
 by volume and divided by LAMMPS nktv2p. With pair style zero, both total
 and angle energy must equal the pinned energy. Compare each component
 through Evaluate and zero-step velocity Verlet MD in FP64 with relative
-tolerance 1e-8 and zero absolute tolerance. On the acute triple, dropping
+tolerance 1e-8 and zero absolute tolerance. For each driver on the acute triple,
+dropping
 C2 must fail the energy, force and virial comparisons. Adding one to C0
-must raise both energies by K and leave forces and virial unchanged.
+must raise both energies by K and leave forces and virial exactly unchanged
+from that driver’s unmodified result.
 
 The algorithm follows LAMMPS stable_22Jul2025 at
 `c7ae612a9497437412cb787b78769570f48653dd`,
@@ -49,6 +51,8 @@ total potential energy agree to 1e-8 relative before comparing best times.
 ```sh
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 "$LMP" "$B" prepare --style fourier
+"$LMP" "$B" check-lammps --style fourier
+"$ATV" "$B" check-cpu --style fourier
 "$ATV" "$B" profile --style fourier
 "$LMP" "$B" lammps --style fourier
 for i in 1 2 3 4 5; do

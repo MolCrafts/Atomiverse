@@ -83,26 +83,29 @@ if __name__ == "__main__":
                     allow_nan=False,
                 )
             )
-        if case["id"] == "fourier-acute":
-            k, c0, c1, c2 = case["params"]
-            control = evaluate(dict(case, params=[k, c0, c1, 0]), Evaluate)
-            for label, part in (
-                ("energy", slice(0, 2)),
-                ("force", slice(2, -6)),
-                ("virial", slice(-6, None)),
-            ):
-                if np.allclose(control[part], expected[part], rtol=1e-8, atol=0):
-                    raise AssertionError(f"Missing C2 escaped the {label} check")
-            shifted = evaluate(dict(case, params=[k, c0 + 1, c1, c2]), Evaluate)
-            np.testing.assert_allclose(shifted[:2], expected[:2] + k, rtol=1e-8, atol=0)
-            np.testing.assert_array_equal(shifted[2:], actual[2:])
-            print(
-                json.dumps(
-                    dict(
-                        id=case["id"],
-                        without_c2=control.tolist(),
-                        shifted_energy=shifted[0],
-                    ),
-                    allow_nan=False,
+            if case["id"] == "fourier-acute":
+                k, c0, c1, c2 = case["params"]
+                control = evaluate(dict(case, params=[k, c0, c1, 0]), driver)
+                for label, part in (
+                    ("energy", slice(0, 2)),
+                    ("force", slice(2, -6)),
+                    ("virial", slice(-6, None)),
+                ):
+                    if np.allclose(control[part], expected[part], rtol=1e-8, atol=0):
+                        raise AssertionError(f"Missing C2 escaped the {label} check")
+                shifted = evaluate(dict(case, params=[k, c0 + 1, c1, c2]), driver)
+                np.testing.assert_allclose(
+                    shifted[:2], expected[:2] + k, rtol=1e-8, atol=0
                 )
-            )
+                np.testing.assert_array_equal(shifted[2:], actual[2:])
+                print(
+                    json.dumps(
+                        dict(
+                            id=case["id"],
+                            driver=driver.__name__,
+                            without_c2=control.tolist(),
+                            shifted_energy=shifted[0],
+                        ),
+                        allow_nan=False,
+                    )
+                )

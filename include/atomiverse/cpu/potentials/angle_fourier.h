@@ -25,6 +25,10 @@ class AngleFourier : public Potential {
     /// @throws std::invalid_argument for empty, unequal or nonfinite tables.
     AngleFourier(const std::vector<double>& K, const std::vector<double>& C0,
                  const std::vector<double>& C1, const std::vector<double>& C2);
+    /// @brief Inspect the validated coefficients in zero-based angle type order.
+    /// @return Borrowed rows with scale in run energy units and dimensionless c0, c1, c2.
+    const auto& rows() const noexcept { return coeffs_; }
+
     /// @brief Identify the component.
     /// @return Style name.
     std::string name() const override { return "fourier_angle"; }
