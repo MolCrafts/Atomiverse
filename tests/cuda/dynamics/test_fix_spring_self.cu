@@ -31,6 +31,7 @@ TEST(FixSpringSelf, LaunchMatchesCpuAfterPermutationAndCrossing) {
     spring.build({runtime, device});
     ATV::cuda::destroy(device);
     std::swap(host.span(kAtom_tag)[0], host.span(kAtom_tag)[1]);
+    host.clear_tag_index();
     host.rebuild_tag_index(0, n);
     host.span(kAtom_image)(1, 0) = 1;
     host.span(kAtom_y)[1] = 3;
@@ -48,6 +49,25 @@ TEST(FixSpringSelf, LaunchMatchesCpuAfterPermutationAndCrossing) {
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         for (int i = 0; i < n; ++i)
             EXPECT_EQ(result.span(key)[i], host.span(key)[i]);
+    spring.destroy({runtime, device});
+    ATV::cuda::destroy(device);
+}
+
+TEST(FixSpringSelf, InvalidateInputsRejectsMissingSelectedTag) {
+    cpu::Frame host(2);
+    host.box = cpu::Box::cubic(16);
+    host.span(kAtom_type)[0] = 1;
+    host.span(kAtom_type)[1] = 2;
+    ATV::cuda::Context runtime;
+    auto device = cpu::to_cuda(host);
+    ATV::cuda::md::FixSpringSelf spring(2, "xyz", 1);
+    spring.build({runtime, device});
+    ATV::cuda::destroy(device);
+    host.span(kAtom_tag)[0] += 10;
+    device = cpu::to_cuda(host);
+    EXPECT_THROW(
+        spring.invalidate_inputs(InputChange::Identity, {runtime, device}),
+        std::runtime_error);
     spring.destroy({runtime, device});
     ATV::cuda::destroy(device);
 }
