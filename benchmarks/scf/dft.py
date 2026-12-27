@@ -36,6 +36,7 @@ PYSCF_XC = {
     "PBEsol": "GGA_X_PBE_SOL,GGA_C_PBE_SOL",
     "RevPBE": "GGA_X_PBE_R,GGA_C_PBE",
     "RPBE": "GGA_X_RPBE,GGA_C_PBE",
+    "OptB88VdW": "GGA_X_OPTB88_VDW,LDA_C_PW",
     "PW86PBE": "GGA_X_PW86,GGA_C_PBE",
     "PBE0": "0.25*HF + 0.75*GGA_X_PBE,GGA_C_PBE",
     "BLYP": "GGA_X_B88,GGA_C_LYP",
@@ -64,7 +65,8 @@ def systems(*names: str) -> list[System]:
 def row(
     method: str, xc: str, task: str, names: list[str], *, basis: str = "STO-3G"
 ) -> Row:
-    if (
+    double_hybrid = (method, xc, task) == ("RKS", "B2PLYP", "double_hybrid")
+    if not double_hybrid and (
         method not in {"RKS", "UKS", "ROKS"}
         or xc not in PYSCF_XC
         or task not in {"energy", "forces"}
@@ -73,7 +75,9 @@ def row(
     model = {
         "method": method,
         "xc": xc,
-        "pyscf_xc": PYSCF_XC[xc],
+        "pyscf_xc": "0.53*HF + 0.47*GGA_X_B88 + 0.73*GGA_C_LYP"
+        if double_hybrid
+        else PYSCF_XC[xc],
         "basis": basis,
         "cartesian": basis in {"STO-3G", "6-31G", "6-31G*"},
         "comparison_class": "matched_accuracy",
@@ -99,6 +103,16 @@ def row(
             justification="Live PySCF KS with explicit XC ingredients and matched level-3 quadrature.",
         )
     ]
+    if double_hybrid:
+        checks = [
+            Check(
+                observable=name,
+                unit="Ha",
+                atol=1e-6,
+                justification="Composed PySCF RKS and canonical MP2, scf/rks B2PLYP pin.",
+            )
+            for name in ("energy_hartree", "ks_hartree", "mp2_hartree", "pt2_hartree")
+        ]
     if task == "forces":
         checks.append(
             Check(
@@ -129,7 +143,9 @@ def row(
     return Row(
         id=f"{method.lower()}.{xc.lower()}.{basis.lower().replace('-', '').replace('*', 's')}.{task}",
         label=f"{method} {xc}/{basis} {task}",
-        capability=f"dft.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}",
+        capability="dft.b2plyp.energy"
+        if double_hybrid
+        else f"dft.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}",
         task=task,
         model=model,
         systems=selected,
@@ -183,6 +199,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
         raise BindingMissing(
             "Public KS method with an explicit integration-grid control is required"
         )
+    if row.task == "double_hybrid" and not hasattr(cls, "b2plyp"):
+        raise BindingMissing("The B2PLYP benchmark requires RKS.b2plyp(frame)")
     limits = threadpoolctl.threadpool_limits(limits=threads)
     backend = scf.cuda_backend_info() if cuda else scf.backend_info()
     meta = _metadata(
@@ -248,6 +266,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     "Native KS grid or XC differs from the requested model"
                 )
             forces = None
+            observables = {}
             if row.task == "forces":
                 forces = np.asarray(solver.forces(frame), dtype=np.float64).copy()
                 columns = np.column_stack(
@@ -259,15 +278,26 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure(
                         "Frame forces disagree with the public KS force result"
                     )
+            elif row.task == "double_hybrid":
+                result = solver.b2plyp(frame)
+                full = result.e_corr_os + result.e_corr_ss
+                if not (
+                    abs(result.e_corr - 0.27 * full) < 1e-12
+                    and abs(result.e_tot - solver.energy() - result.e_corr) < 1e-12
+                ):
+                    raise ScientificFailure("Inconsistent B2PLYP energy decomposition")
+                observables.update(
+                    ks_hartree=solver.energy(), mp2_hartree=full, pt2_hartree=result.e_corr
+                )
             else:
                 solver.run(frame)
-            energy = float(solver.energy())
+            energy = result.e_tot if row.task == "double_hybrid" else float(solver.energy())
             if not solver.converged() or not np.isfinite(energy):
                 raise NotConverged("Native KS did not return a finite converged energy")
             frame_energy = float(frame.meta["energy"]) / HARTREE_IN_EV
             if not np.isfinite(frame_energy) or abs(frame_energy - energy) > 1e-10:
                 raise ScientificFailure("Frame energy and KS Hartree total disagree")
-            observables = {"energy_hartree": energy}
+            observables["energy_hartree"] = energy
             if row.task == "tddft":
                 roots = row.model["n_states"]
                 result = scf.UKSTDDFT(solver).run(roots)
@@ -358,6 +388,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     gto = importlib.import_module("pyscf.gto")
     dft = importlib.import_module("pyscf.dft")
     tdscf = importlib.import_module("pyscf.tdscf") if row.task == "tda" else None
+    mp = importlib.import_module("pyscf.mp") if row.task == "double_hybrid" else None
     gen_grid = importlib.import_module("pyscf.dft.gen_grid")
     radi = importlib.import_module("pyscf.dft.radi")
     threadpoolctl = importlib.import_module("threadpoolctl")
@@ -426,6 +457,16 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
             observables = {"energy_hartree": energy}
+            if row.task == "double_hybrid":
+                full = float(mp.MP2(solver).kernel(with_t2=False)[0])
+                if not np.isfinite(full):
+                    raise ScientificFailure("Nonfinite PySCF MP2 correlation energy")
+                observables.update(
+                    ks_hartree=energy,
+                    mp2_hartree=full,
+                    pt2_hartree=0.27 * full,
+                    energy_hartree=energy + 0.27 * full,
+                )
             if row.task == "tddft":
                 td = importlib.import_module("pyscf.tdscf").TDDFT(solver)
                 td.nstates = row.model["n_states"]

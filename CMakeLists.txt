@@ -666,6 +666,10 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
     endif()
     if(ATV_BUILD_MD)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/dynamics/const_pot_bo.cu
+                src/cuda/electrodes/charging_work.cu)
+        endif()
         # multi_gpu.cu owns multi-rank NVE and links launch_nve_limit_*;
         # must stay under MD (MD=OFF was a silent link hole vs nve_limit).
         list(APPEND ATOMIVERSE_SRCS
@@ -844,6 +848,8 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp
+        src/cpu/scf/rt_td.cpp
+        src/cpu/scf/internal/rt_propagator.cpp
         src/cpu/scf/cisd.cpp
         src/cpu/scf/adc.cpp
         src/cpu/scf/g0w0.cpp
@@ -867,6 +873,9 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/minao.cpp
         src/cpu/scf/grid.cpp
         src/cpu/scf/internal/integral_derivatives.cpp
+        src/cpu/scf/internal/two_electron_gradient.cpp
+        src/cpu/scf/internal/two_electron_fock_derivative.cpp
+        src/cpu/scf/internal/two_electron_hessian.cpp
         src/cpu/scf/internal/cphf_pack.cpp
         src/cpu/scf/internal/ucphf_pack.cpp
         src/cpu/scf/internal/gradient.cpp
@@ -920,6 +929,8 @@ if(ATV_BUILD_HF)
         target_sources(atomiverse PRIVATE
             src/cuda/observe/hirshfeld.cu
             src/cuda/scf/rhf.cu
+            src/cuda/scf/rt_td.cu
+            src/cuda/scf/rt_moments.cu
             src/cuda/observe/esp_charges.cu
             src/cuda/scf/rks.cu
             src/cuda/scf/lsda_grid.cu

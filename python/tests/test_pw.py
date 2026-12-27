@@ -570,8 +570,44 @@ class TestPwResultFields:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwSpinPolarized:
-    """One unpaired electron: the open-shell guard must be reachable from
-    Python, not just from C++."""
+    """Fixed-spin hydrogen calculations through the public
+    Python interface."""
+
+    def test_forces_fixed_pbe_triplet_mesh_polarized_start(self) -> None:
+        """Match QE's fully polarized start. The cold-start discrepancy is archived separately."""
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        atoms = molpy.Block()
+        atoms.insert("x", np.array([1.2, 2.8]))
+        atoms.insert("y", np.array([1.1, 1.9]))
+        atoms.insert("z", np.array([1.0, 1.6]))
+        atoms.insert("mass", np.full(2, 1.008))
+        atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
+        frame["atoms"] = atoms
+        frame.box = molpy.Box(molpy.core.Cell.matrix(
+            [[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
+        ))
+        pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
+        pw.spin_polarized = True
+        pw.multiplicity = 3
+        pw.fft_grid = (72, 72, 72)
+        pw.tol = 1e-9
+        pw.mix_beta = 0.35
+        pw.max_iter = 250
+        forces = np.asarray(pw.forces(frame)) * 0.529177210903 / _HARTREE_EV
+        result = pw.last_result
+        assert result.converged and result.n_kpts == 8
+        assert result.magnetization == 2
+        assert np.isfinite(forces).all()
+        pin = json.loads(
+            (Path(__file__).resolve().parents[2]
+             / "regressions/pw/empty-spin/pins/pbe-mesh-polarized/pin.json").read_text()
+        )
+        assert pin["converged"] and pin["populations"] == [2, 0]
+        assert len(pin["states"]) == result.n_kpts
+        assert all(state["occupations"] == [1, 1, 0, 0] for state in pin["states"])
+        assert result.energy_ha == pytest.approx(pin["energy_ha"], abs=1e-5)
+        np.testing.assert_allclose(forces, pin["forces_ha_bohr"], atol=1e-4, rtol=0)
 
     @pytest.mark.parametrize("model", ["LSDA", "PBE"])
     def test_mp1_signed_minority_free_energy(self, model: str) -> None:

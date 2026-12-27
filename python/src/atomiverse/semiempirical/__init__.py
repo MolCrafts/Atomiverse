@@ -148,6 +148,12 @@ GFN0 = _cpp.GFN0
 #:     d.spin_w_ha = atv.kDftbSpinConstantsPbeHa
 DFTB2 = _cpp.DFTB2
 
+
+#: Closed-shell GFN2-xTB for isolated H/C/N/O molecules. Set
+#: ``method.with_forces = True`` before ``single_point(frame, method)``
+#: to publish analytic forces alongside energy and Mulliken charges.
+GFN2 = _cpp.GFN2
+
 #: Cluster vs lattice Hamiltonian — DFTB+'s `C` vs `S` geometry. These are
 #: different Hamiltonians, not an approximation of one another: a large empty
 #: box is NOT a way to get an isolated molecule once γ is Ewald-summed.
@@ -184,6 +190,7 @@ __all__ = [
     "DFTB0",
     "GFN0",
     "DFTB2",
+    "GFN2",
     "DftbBoundary",
     "DftbSkSet",
     "DftbSpinConstant",
