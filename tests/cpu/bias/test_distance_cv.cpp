@@ -60,6 +60,14 @@ TEST(DistanceCV, BuildRejectsAmbiguousOrMissingLocalTags) {
     f.rebuild_tag_index(0, 3);
     cpu::bias::DistanceCV cv(7, 9);
     EXPECT_THROW(cv.build(f), std::runtime_error);
+    // Repeated builds must reject duplicates and missing tags, even
+    // when sharing the index. A raw edit before rebuild invalidates it.
+    EXPECT_THROW(cv.build(f), std::runtime_error);
+    cpu::bias::DistanceCV other(8, 9);
+    EXPECT_THROW(other.build(f), std::runtime_error);
+    f.span(kAtom_tag)[1] = 8;
+    EXPECT_NO_THROW(other.build(f));
+    EXPECT_NO_THROW(cv.build(f));
     f.set_nlocal(1);
     EXPECT_THROW(cv.build(f), std::runtime_error);
 }
