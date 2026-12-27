@@ -1,6 +1,7 @@
 #pragma once
 
 #include "atomiverse/core/dihedral_geom.h"
+#include <type_traits>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_CV_HD __host__ __device__
@@ -48,9 +49,13 @@ ATV_CV_HD inline double dot(const double* a, const double* b) {
 
 // Distance and angle share the vertex-to-first leg. A collinear angle
 // retains its value and zero gradients, as in the dense CV protocol.
-template <int N, class MinImage>
-ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
-                        bool derivatives, Geometry& out) {
+template <int N, class MinImage, class Filter = decltype(nullptr)>
+#if !defined(__CUDACC__) && !defined(__HIPCC__)
+[[gnu::always_inline]]
+#endif
+ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image,
+                               bool derivatives, Geometry& out,
+                               Filter filter = nullptr) {
     static_assert(N >= 2 && N <= 4);
     auto& a = out.offset[0];
     auto& b = out.offset[2];
@@ -61,8 +66,13 @@ ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
                                  r[1][2], r[2][0], r[2][1], r[2][2], r[3][0],
                                  r[3][1], r[3][2], image, t))
             return false;
-        // Choose +pi for either signed zero on the negative real axis.
-        out.value = atan2(t.sin_phi == 0 ? 0.0 : t.sin_phi, t.cos_phi);
+        // The raw cross product can produce either signed zero at trans.
+        // The filtered evaluator already returns +0 for exact planarity.
+        // Its -0 means a negative orientation underflowed on normalization.
+        double sine = t.sin_phi == 0 ? 0.0 : t.sin_phi;
+        if constexpr (!std::is_same_v<Filter, decltype(nullptr)>)
+            sine = filter.torsion_sine(t, r);
+        out.value = atan2(sine, t.cos_phi);
         if (!derivatives)
             return true;
         const double first[] = {t.b1x, t.b1y, t.b1z};
@@ -104,6 +114,29 @@ ATV_CV_HD bool evaluate(const double (&r)[N][3], MinImage image,
             const double rb = sqrt(dot(b, b));
             if (!(rb > 0))
                 return false;
+            if constexpr (!std::is_same_v<Filter, decltype(nullptr)>) {
+                // The cosine can round to ±1 while the plane is still defined.
+                double n[3];
+                const double area = filter.angle_normal(r, a, b, n);
+                out.value = atan2(area, dot(a, b));
+                if (!derivatives || area == 0)
+                    return true;
+                for (double& component : n)
+                    component /= area;
+                // With unit normal n, the endpoint derivatives are
+                // (a × n)/|a|² and (n × b)/|b|².
+                dihedral_geom::cross(a[0], a[1], a[2], n[0], n[1], n[2],
+                                     g[0][0], g[0][1], g[0][2]);
+                dihedral_geom::cross(n[0], n[1], n[2], b[0], b[1], b[2],
+                                     g[2][0], g[2][1], g[2][2]);
+                const double aa = dot(a, a), bb = dot(b, b);
+                for (int d = 0; d < 3; ++d) {
+                    g[0][d] /= aa;
+                    g[2][d] /= bb;
+                    g[1][d] = -g[0][d] - g[2][d];
+                }
+                return true;
+            }
             const double c = fmax(-1.0, fmin(1.0, dot(a, b) / (ra * rb)));
             out.value = acos(c);
             if (!derivatives)

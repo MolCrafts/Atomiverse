@@ -1,4 +1,4 @@
-/// Standalone public UHF-TDA replay. Pass o2 or water. See REFERENCE.md.
+/// Standalone public UHF-TDA replay. Pass o2, water or (CPU) h32. See REFERENCE.md.
 #ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/tdhf.cuh"
@@ -17,12 +17,19 @@
 int main(int argc, char** argv) {
     using namespace ATV;
     using namespace cpu::scf;
-    if (argc != 2
-        || (std::string_view(argv[1]) != "o2"
-            && std::string_view(argv[1]) != "water"))
+    const bool chain = argc == 2 && std::string_view(argv[1]) == "h32";
+    if (argc != 2)
         return 2;
+#ifdef ATV_HAS_CUDA
+    // The device comparison below uses the archived small-molecule groups.
+    if (chain)
+        return 2;
+#endif
     const bool oxygen = std::string_view(argv[1]) == "o2";
-    cpu::Frame f(oxygen ? 2 : 3);
+    if (!chain && !oxygen && std::string_view(argv[1]) != "water")
+        return 2;
+    const int atoms = chain ? 32 : oxygen ? 2 : 3;
+    cpu::Frame f(atoms);
     constexpr double y[] = {0., 0.7572, -0.7572};
     constexpr double z[] = {0.1173, -0.4692, -0.4692};
     // Match upload_position's coordinate precision on the CPU twin.
@@ -32,7 +39,15 @@ int main(int argc, char** argv) {
 #else
     using Coordinate = double;
 #endif
-    for (int i = 0; i < (oxygen ? 2 : 3); ++i) {
+    for (int i = 0; i < atoms; ++i) {
+        if (chain) {
+            f.span(kAtom_atomic_number)[i] = 1;
+            f.span(kAtom_mass)[i] = 1.008;
+            f.span(kAtom_x)[i] = 3. * (i / 2);
+            f.span(kAtom_y)[i] = 0.;
+            f.span(kAtom_z)[i] = i % 2 * (i < 2 ? 1.10 : 0.74);
+            continue;
+        }
         f.span(kAtom_atomic_number)[i] = oxygen || i == 0 ? 8 : 1;
         f.span(kAtom_mass)[i] = oxygen || i == 0 ? 15.999 : 1.008;
         f.span(kAtom_x)[i] = 0.;
@@ -40,19 +55,26 @@ int main(int argc, char** argv) {
         f.span(kAtom_z)[i] =
             static_cast<Coordinate>(oxygen ? 1.2075 * i : z[i]);
     }
-    f.box = cpu::Box::cubic(20.);
+    f.box = cpu::Box::cubic(chain ? 70. : 20.);
 #ifdef ATV_HAS_CUDA
     auto device_frame = f;
 #endif
-    UHF mf(BasisSet::STO3G, oxygen ? 9 : 5, oxygen ? 7 : 4, oxygen ? 0 : 1,
-           1e-12, 200);
+    const double tol = chain ? 1e-13 : 1e-12;
+    UHF mf(BasisSet::STO3G,
+           chain    ? 16
+           : oxygen ? 9
+                    : 5,
+           chain    ? 15
+           : oxygen ? 7
+                    : 4,
+           oxygen ? 0 : 1, tol, 200);
     mf.init_guess = InitGuess::MINAO;
     // Transition strengths are first order in orbital error. Resolve the
     // reference to the tolerance documented in REFERENCE.md.
-    mf.conv_tol_grad = 1e-12;
+    mf.conv_tol_grad = tol;
     mf.run(f);
     TDA<UHF> td(mf);
-    const auto result = td.run(oxygen ? 30 : 22);
+    const auto result = td.run(chain ? 511 : oxygen ? 30 : 22);
     if (!result.tda || result.alda)
         return 1;
 #ifdef ATV_HAS_CUDA
@@ -62,10 +84,17 @@ int main(int argc, char** argv) {
     gpu.run(device_frame);
     ATV::cuda::scf::TDA<Device> response(gpu);
     const int roots = oxygen ? 30 : 22;
+    const auto lowest = response.run(1);
     const auto device = response.run(roots);
     if (!gpu.last_scf_on_device() || !device.tda || device.alda
         || !(std::abs(mf.energy() - gpu.energy())
              < 1e-9 * std::abs(mf.energy())))
+        return 1;
+    // A partial request must preserve the lowest root and both spin
+    // workspaces for a subsequent full-spectrum solve.
+    if (lowest.energy_ev.size() != 1
+        || !(std::abs(lowest.energy_ev.front() - result.energy_ev.front())
+             < 1e-9 * result.energy_ev.front()))
         return 1;
     // Group traces alone cannot detect duplicated roots in a degenerate
     // subspace. Check X X^T in each backend's own orbital basis.

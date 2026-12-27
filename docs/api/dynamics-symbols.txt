@@ -1,7 +1,12 @@
 ::: ATV::cpu::AngleCharmm
 ::: ATV::cpu::AngleFourier
+::: ATV::cpu::bias::AngleCV
+::: ATV::cpu::bias::DihedralCV
+::: ATV::cpu::bias::DistanceCV
+::: ATV::cpu::bias::HarmonicBias
 ::: ATV::cpu::BondFeneExpand
 ::: ATV::cpu::BondMorse
+::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargingWork
@@ -18,6 +23,7 @@
 ::: ATV::cpu::md::FixFreeze
 ::: ATV::cpu::md::FixGravity
 ::: ATV::cpu::md::FixLincs
+::: ATV::cpu::md::FixSettle
 ::: ATV::cpu::md::FixMove
 ::: ATV::cpu::md::FixOscillatingEfield
 ::: ATV::cpu::md::FixSpringSelf
@@ -26,6 +32,7 @@
 ::: ATV::cpu::md::FixWallLJ1043
 ::: ATV::cpu::md::FixWallLJ126
 ::: ATV::cpu::md::FixWallLJ93
+::: ATV::cpu::md::FixWallReflect
 ::: ATV::cpu::md::MD
 ::: ATV::cpu::md::NeighborList
 ::: ATV::cpu::md::NVELimit
@@ -44,6 +51,7 @@
 ::: ATV::cpu::PairLJCutTip4pCut
 ::: ATV::cpu::PairLJExpand
 ::: ATV::cpu::PairLJSoft
+::: ATV::cpu::PairMieCut
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::HRemd
 ::: ATV::cpu::path::Pimd

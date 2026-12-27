@@ -36,6 +36,9 @@
 #include "atomiverse/cpu/component/observer.h"
 
 namespace ATV {
+namespace cuda::md::internal {
+class PotentialProfile;
+}
 namespace cpu {
 
 /// @brief Planar electrostatic potential profile observer \(\Psi(z)\).
@@ -123,6 +126,10 @@ class PotentialProfile : public Observer {
     double potential_drop() const { return potential_drop_; }
 
   private:
+    friend class ATV::cuda::md::internal::PotentialProfile;
+    static double area(const Frame& frame);
+    void publish_drop(Frame& frame, double drop);
+
     int n_bins_ = 0;
     double z_min_ = 0.0;
     double z_max_ = 0.0;

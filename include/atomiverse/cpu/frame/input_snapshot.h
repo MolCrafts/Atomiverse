@@ -63,6 +63,7 @@ class FrameInputSnapshot {
             }
         }
         columns_.resize(index);
+        periodic_ = frame.box.periodic();
         for (int i = 0; i < 3; ++i)
             for (int j = 0; j < 3; ++j)
                 cell_[3 * i + j] = frame.box.cell()(i, j);
@@ -74,6 +75,8 @@ class FrameInputSnapshot {
         if (!valid_)
             return InputChange::None;
         InputChange result = InputChange::None;
+        if (periodic_ != frame.box.periodic())
+            result |= InputChange::Cell;
         if (frame.nlocal() != nlocal_ || frame.has_bonded() != bonded_)
             result |= InputChange::Identity;
         for (std::size_t i = 0; i < topology_keys_.size(); ++i) {
@@ -146,6 +149,7 @@ class FrameInputSnapshot {
     std::array<std::int64_t, topology_keys_.size()> topology_{};
     std::array<bool, topology_keys_.size()> topology_present_{};
     std::vector<ColumnInput> columns_;
+    std::array<bool, 3> periodic_{};
     std::array<AccReal, 9> cell_{};
     int nlocal_ = 0;
     bool bonded_ = false, valid_ = false;

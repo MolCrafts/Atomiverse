@@ -47,20 +47,17 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
         // Box — no per-topology division.
         box.min_image(dx, dy, dz);
 
-        const force_t rsq = dx * dx + dy * dy + dz * dz;
-        const force_t k = K[t], rest = r0[t];
-        force_t f_over_r;
-        if (rest == 0) {
+        const force_t rr = dx * dx + dy * dy + dz * dz;
+        force_t f_over_r = force_t(-2) * K[t];
+        if (r0[t] == 0) {
             // The Cartesian quadratic has no radial singularity.
-            v = acc_t(k * rsq);
-            f_over_r = force_t(-2) * k;
+            v = acc_t(K[t] * rr);
         } else {
-            const force_t r = sqrt(rsq);
-            const force_t dr = r - rest;
-            const force_t q = k * dr;
-            v = acc_t(q * dr);
+            const force_t r = sqrt(rr);
+            const force_t dr = r - r0[t];
+            v = acc_t(K[t] * dr * dr);
             // At coincidence LAMMPS keeps the energy but applies no force.
-            f_over_r = r > 0 ? force_t(-2) * q / r : force_t(0);
+            f_over_r = r > 0 ? f_over_r * dr / r : 0;
         }
         force_t f_x = f_over_r * dx;
         force_t f_y = f_over_r * dy;
@@ -116,7 +113,6 @@ namespace cuda {
 struct BondHarmonic::State {
     force_t* d_K = nullptr;
     force_t* d_r0 = nullptr;
-    int n_types = 0;
 };
 
 BondHarmonic::BondHarmonic(std::vector<double> K, std::vector<double> r0)
@@ -127,10 +123,12 @@ BondHarmonic::BondHarmonic(BondHarmonic&&) noexcept = default;
 BondHarmonic& BondHarmonic::operator=(BondHarmonic&&) noexcept = default;
 
 void BondHarmonic::build(const BuildContext& ctx) {
+    if (K_.size() != r0_.size())
+        throw std::invalid_argument(
+            "BondHarmonic needs matching K and r0 tables");
     int nt = static_cast<int>(K_.size());
     internal::require_topology_types(name().c_str(), ctx.frame.bonds.type,
                                      ctx.frame.n_bonds(), nt);
-    state_->n_types = nt;
     const std::vector<force_t> device_K(K_.begin(), K_.end());
     const std::vector<force_t> device_r0(r0_.begin(), r0_.end());
     ATV::cuda::device_malloc(&state_->d_K, nt * sizeof(force_t));

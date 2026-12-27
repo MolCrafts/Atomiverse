@@ -82,7 +82,7 @@ def test_harmonic_bond_rejects_missing_type_at_run():
 
 
 def _bond_geometry(device):
-    if device == "cuda" and _cpp._cuda_force_fp32:
+    if device == "cuda" and _cpp._cuda_precision != "double":
         # r = 3/4 and (r - rest) / r = -1/2 are exact even in float32.
         return 1.125, (0.5, 0.5, 0.25)
     return 1.2, (0.75, 0.5, 0.25)
@@ -148,7 +148,7 @@ def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
 def _assert_bond_result(f, device, energy, force, offset, start):
     rtol = 1e-12 if device == "cpu" else 1e-9
     virial = -np.outer(offset, force)
-    if device == "cuda" and _cpp._cuda_force_fp32:
+    if device == "cuda" and _cpp._cuda_precision != "double":
         # force_codec.h stores 2**32 ticks per kJ/mol/nm. Force columns
         # scale in float32 before truncation, while virials use raw forces.
         scale = 2**32 * 964.8533212331002

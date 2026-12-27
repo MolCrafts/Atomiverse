@@ -1,6 +1,7 @@
 /// @file src/cpu/longrange/ewald.cpp
 /// @brief Reciprocal-space Ewald summation — Frame/MPI wrapper over EwaldSum.
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "internal/periodicity.h"
 
 #include <algorithm>
 #include <cmath>
@@ -80,6 +81,7 @@ void KSpaceEwald::ensure_kvectors(const cpu::Frame& frame, bool initial_build) {
 }
 
 void KSpaceEwald::build(const BuildContext& ctx) {
+    longrange::internal::require_periodicity(ctx.frame.box, slab_active());
     note_build();
     ensure_kvectors(ctx.frame, true);
 }

@@ -7,9 +7,7 @@
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include <algorithm>
 #include <cmath>
@@ -432,10 +430,8 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const {
     const int in = static_cast<int>(n), ic = static_cast<int>(ncol);
     const int n_neg = ic - n_pos;
     int workers = 1;
-#ifdef _OPENMP
     workers = std::min(omp_get_max_threads(),
                        static_cast<int>((naux + nb_block - 1) / nb_block));
-#endif
     std::vector<RealMatrix> partial(workers);
     for (auto& block : partial)
         block = xt::zeros<double>({n, n});

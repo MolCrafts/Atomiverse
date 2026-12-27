@@ -235,18 +235,24 @@ TEST(CiEngine, CiMatrixUsesBetaMinorOrderAndSymmetricShiftedEntries) {
 }
 
 TEST(CiEngine, MakeRdm12IncludesBothOrdersOfSameSpinSpectator) {
-    // Orbital 0 is a spectator in the coherent 1 -> 2 transition.
+    // Single excitation 1 -> 2 with orbital 0 occupied in both determinants.
     for (bool alpha : {true, false}) {
         scf::CiSolution sol;
+        sol.alphas = sol.betas = {0};
+        (alpha ? sol.alphas : sol.betas) = {3, 5};
         sol.c = {0.6, 0.8};
-        (alpha ? sol.alphas : sol.betas) = {0b011, 0b101};
-        (alpha ? sol.betas : sol.alphas) = {0};
-        xt::xtensor<double, 2> dm;
-        xt::xtensor<double, 4> pair;
-        scf::make_rdm12(sol, 3, dm, pair);
-        EXPECT_DOUBLE_EQ(pair(2, 1, 0, 0), 0.48);
-        EXPECT_DOUBLE_EQ(pair(0, 0, 2, 1), 0.48);
-        EXPECT_DOUBLE_EQ(pair(2, 0, 0, 1), -0.48);
-        EXPECT_DOUBLE_EQ(pair(0, 1, 2, 0), -0.48);
+        xt::xtensor<double, 2> one;
+        xt::xtensor<double, 4> two;
+        scf::make_rdm12(sol, 3, one, two);
+        const auto* one_data = one.data();
+        const auto* two_data = two.data();
+        scf::make_rdm12(sol, 3, one, two);
+        EXPECT_EQ(one_data, one.data());
+        EXPECT_EQ(two_data, two.data());
+        EXPECT_NEAR(one(2, 1), 0.48, 1e-14);
+        EXPECT_DOUBLE_EQ(two(2, 1, 0, 0), 0.48);
+        EXPECT_DOUBLE_EQ(two(0, 0, 2, 1), 0.48);
+        EXPECT_DOUBLE_EQ(two(2, 0, 0, 1), -0.48);
+        EXPECT_DOUBLE_EQ(two(0, 1, 2, 0), -0.48);
     }
 }

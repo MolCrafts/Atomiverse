@@ -160,3 +160,22 @@ TEST(BondHarmonic, ProfileCategoryIsBond) {
     EXPECT_EQ(cuda::BondHarmonic({1.75}, {0.9}).profile_category(),
               ProfileCategory::bond);
 }
+
+TEST(BondHarmonic, LaunchCoincidentBondsRetainEnergyWithoutForce) {
+    cpu::Frame host(3);
+    initialize(host);
+    host.add_bond(0, 1, 0);
+    host.add_bond(1, 2, 1);
+    DeviceInput input(host);
+    ATV::cuda::BondHarmonic bond({2, 3}, {0, 1});
+    bond.build({input.context, input.frame});
+    bond.launch({input.context, input.frame, 0, 0});
+    ATV::cuda::to_cpu(input.frame, host);
+    bond.destroy({input.context, input.frame});
+    EXPECT_DOUBLE_EQ(host.meta.get(kEnergy), 3);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(host.span(kAtom_fx)[i], 0);
+        EXPECT_EQ(host.span(kAtom_fy)[i], 0);
+        EXPECT_EQ(host.span(kAtom_fz)[i], 0);
+    }
+}
