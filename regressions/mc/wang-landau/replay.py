@@ -81,8 +81,8 @@ def deterministic():
     print(json.dumps(dict(deterministic="passed")), flush=True)
 
 
-def estimate(seed):
-    mc, frame = chain(seed)
+def estimate(seed, growth):
+    mc, frame = chain(seed, min_log_growth=growth)
     while not mc.wang_landau_complete and mc.attempts() < 200000:
         mc.run(frame, 100)
     assert mc.wang_landau_complete and mc.wang_landau_refinements == 16, seed
@@ -139,11 +139,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--deterministic", action="store_true")
+    parser.add_argument(
+        "--flatness-only",
+        action="store_true",
+        help="Reproduce premature refinement with no minimum stage length",
+    )
     args = parser.parse_args()
+    growth = 0 if args.flatness_only else 1
     deterministic()
     if args.deterministic:
         raise SystemExit
-    mc, frame = chain(42)
+    mc, frame = chain(42, min_log_growth=growth)
     mc.run(frame, 0)
     start = perf_counter()
     mc.run(frame, 200000)
@@ -152,9 +158,14 @@ if __name__ == "__main__":
         flush=True,
     )
     with ProcessPoolExecutor(args.workers) as pool:
-        records = list(pool.map(estimate, range(1, 65)))
+        records = list(pool.map(estimate, range(1, 65), [growth] * 64))
         successes = sum(abs(r["gap"] - PIN["gap"]) <= PIN["gap_error"] for r in records)
-        print(json.dumps(dict(records=records, successes=successes)), flush=True)
+        print(
+            json.dumps(
+                dict(records=records, successes=successes, min_log_growth=growth)
+            ),
+            flush=True,
+        )
         assert successes >= PIN["successes"]
         conditional(pool, 1000, [0], float(Fraction(PIN["proposal"][0][1])))
         conditional(pool, 1000000, [1, 1, 0], float(Fraction(PIN["transition"][0][1])))

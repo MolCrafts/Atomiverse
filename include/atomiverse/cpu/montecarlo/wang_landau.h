@@ -18,9 +18,10 @@ class WangLandau final : public OutcomePolicy {
     /// @param terminal Freeze when the log factor reaches or falls below this value.
     /// @param flatness Minimum visit count as a fraction of the mean.
     /// @param interval Trials between histogram checks.
+    /// @param min_log_growth Minimum mean increase in log DOS per stage (dimensionless).
     WangLandau(double lower, double upper, int bins, double initial = 1,
                double terminal = 0x1p-16, double flatness = 0.8,
-               BigInt interval = 100);
+               BigInt interval = 100, double min_log_growth = 0);
 
     /// @brief Identify the policy.
     /// @return Diagnostic name.
@@ -55,7 +56,7 @@ class WangLandau final : public OutcomePolicy {
   private:
     int bin_(double energy) const;
     double lower_, upper_, width_, inverse_width_;
-    double initial_, terminal_, flatness_, gamma_;
+    double initial_, terminal_, flatness_, gamma_, min_log_growth_;
     BigInt interval_, visits_ = 0;
     int current_ = -1, refinements_ = 0;
     std::vector<double> log_dos_;

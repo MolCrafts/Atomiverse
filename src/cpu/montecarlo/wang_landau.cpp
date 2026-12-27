@@ -17,9 +17,11 @@ const WangLandau& MC::wang_landau() const {
 }
 
 WangLandau::WangLandau(double lower, double upper, int bins, double initial,
-                       double terminal, double flatness, BigInt interval)
+                       double terminal, double flatness, BigInt interval,
+                       double min_log_growth)
     : lower_(lower), upper_(upper), initial_(initial), terminal_(terminal),
-      flatness_(flatness), gamma_(initial), interval_(interval) {
+      flatness_(flatness), gamma_(initial), min_log_growth_(min_log_growth),
+      interval_(interval) {
     if (bins <= 0 || !(lower < upper) || !std::isfinite(upper - lower))
         throw std::invalid_argument(
             "WangLandau requires increasing finite bounds and positive bins");
@@ -33,6 +35,9 @@ WangLandau::WangLandau(double lower, double upper, int bins, double initial,
         throw std::invalid_argument(
             "WangLandau requires 0 < terminal < initial, 0 < flatness <= 1 and "
             "a positive interval");
+    if (!std::isfinite(min_log_growth) || min_log_growth < 0)
+        throw std::invalid_argument(
+            "WangLandau min_log_growth must be finite and nonnegative");
     log_dos_.resize(bins);
     histogram_.resize(bins);
 }
@@ -98,7 +103,8 @@ Outcome WangLandau::after_stages(const LoopState& s) {
     if (!complete()) {
         log_dos_[current_] += gamma_;
         ++histogram_[current_];
-        if (++visits_ % interval_ == 0) {
+        if (++visits_ % interval_ == 0
+            && gamma_ * visits_ >= min_log_growth_ * histogram_.size()) {
             const auto minimum = *std::ranges::min_element(histogram_);
             if (minimum > 0
                 && minimum >= flatness_ * visits_ / histogram_.size()) {

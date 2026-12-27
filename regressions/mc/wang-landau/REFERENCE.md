@@ -40,3 +40,21 @@ must fail the histogram check.
   and 1000000 respectively, in ascending order. In each case require
   absolute frequency error ≤ sqrt(log(2000)/20000) by the two-sided
   Hoeffding bound (failure probability 0.001 per check).
+
+## Stage length and statistical accuracy
+
+The original flatness-only replay (`python replay.py --flatness-only`)
+finished all 64 chains within 5800 trials but only 19 met the gap bound.
+A flat short histogram can end a late stage before small increments have
+had time to correct the estimate. This mode remains available to reproduce
+the failed check.
+
+The accuracy replay additionally sets `min_log_growth=1`. This schedule
+requires at least one natural log unit of mean weight adjustment per stage,
+$\gamma\sum H/B\ge1$, before the same flatness check can refine.
+Near the true density, a small log-density error relative to the mean
+changes a bin's probability by approximately minus that error divided by B.
+The linearized relaxation time is therefore B/γ trials. This choice gives
+each stage at least one relaxation time, independent of the target DOS.
+All seeds, check intervals, flatness, log factors, trial budgets and error
+bounds above apply unchanged.

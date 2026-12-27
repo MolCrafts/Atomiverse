@@ -689,17 +689,20 @@ void bind_mc(nb::module_& m) {
             "set_wang_landau",
             [](McHandle& self, double lower, double upper, int bins,
                double initial, double terminal, double flatness,
-               BigInt interval) {
+               BigInt interval, double min_log_growth) {
                 self.require_configurable_("set_wang_landau");
-                self.driver->set_outcome(cpu::mc::WangLandau{
-                    lower, upper, bins, initial, terminal, flatness, interval});
+                self.driver->set_outcome(
+                    cpu::mc::WangLandau{lower, upper, bins, initial, terminal,
+                                        flatness, interval, min_log_growth});
             },
             nb::arg("lower"), nb::arg("upper"), nb::arg("bins"),
             nb::arg("initial") = 1., nb::arg("terminal") = 0x1p-16,
             nb::arg("flatness") = 0.8, nb::arg("interval") = 100,
+            nb::arg("min_log_growth") = 0.,
             "Estimate log DOS on [lower, upper) in run energy units with "
             "fixed-volume displacement moves. Halve the log factor from "
-            "initial at flat checks every interval trials. At or below "
+            "initial at flat checks every interval trials once mean log DOS "
+            "growth in this stage reaches min_log_growth. At or below "
             "terminal, continue sampling with fixed weights.")
         .def_prop_ro(
             "wang_landau_log_dos",

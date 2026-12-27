@@ -12,6 +12,7 @@ using Verb = cpu::mc::Transaction::Verb;
 using atv_test::montecarlo::PolicyHarness;
 
 TEST(WangLandau, ConstructorRejectsInvalidWindowOrSchedule) {
+    EXPECT_THROW((WangLandau{0, 1, 2, 1, .5, 1, 1, -1}), std::invalid_argument);
     constexpr double inf = std::numeric_limits<double>::infinity();
     EXPECT_THROW((WangLandau{0, inf, 1}), std::invalid_argument);
     EXPECT_THROW((WangLandau{1, 1, 2}), std::invalid_argument);
@@ -112,4 +113,19 @@ TEST(WangLandau, AfterStagesRefinesAtIntervalAndFreezesWeightsOnly) {
     EXPECT_EQ(p.current_bin(), 1);
     EXPECT_EQ(p.histogram(), (std::vector<BigInt>{0, 0}));
     EXPECT_EQ(p.log_dos(), (std::vector<double>{2, 2}));
+}
+
+TEST(WangLandau, AfterStagesScalesStageLengthWithLogFactor) {
+    PolicyHarness h;
+    WangLandau p{0, 1, 1, 1, .25, 1, 1, 1};
+    h.frame.meta.get(kEnergy) = 0;
+    p.on_start(h.state());
+    h.stamp(Verb::Displace);
+    p.after_stages(h.state());
+    EXPECT_EQ(p.refinements(), 1);
+    p.after_stages(h.state());
+    EXPECT_FALSE(p.complete());
+    p.after_stages(h.state());
+    EXPECT_TRUE(p.complete());
+    EXPECT_EQ(p.log_dos()[0], 2);
 }
