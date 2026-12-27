@@ -89,8 +89,32 @@ void Widom::build(const BuildContext& ctx) {
 
 void Widom::launch(const LaunchContext& ctx) { accumulate_frame_(ctx.frame); }
 
-void Widom::sample(const Frame& frame) {
+void Widom::validate_snapshot_(const Frame& frame) const {
     validate_params_();
+    if (!frame.box.is_orthorhombic())
+        throw std::invalid_argument("Widom requires an orthorhombic box");
+
+    // Check the fractional coordinates used for binning before drawing sites.
+    int axis = 0;
+    for (const auto& key : {kAtom_x, kAtom_y, kAtom_z}) {
+        const double length = frame.box.length(axis++);
+        if (!(length > 0) || !std::isfinite(length)
+            || !std::isfinite(1 / length))
+            throw std::invalid_argument(
+                "Widom: box edges must be finite and > 0");
+        if (!frame.nlocal())
+            continue;
+        const double inverse = 1 / length;
+        const auto column = frame.span(key);
+        for (int i = 0; i < frame.nlocal(); ++i)
+            if (!std::isfinite(column[i] * inverse))
+                throw std::invalid_argument(
+                    "Widom: coordinates must be finite");
+    }
+}
+
+void Widom::sample(const Frame& frame) {
+    validate_snapshot_(frame);
     accumulate_frame_(frame);
 }
 

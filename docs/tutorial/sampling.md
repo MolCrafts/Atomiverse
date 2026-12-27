@@ -244,8 +244,10 @@ assert list(frame["atoms"]["x"]) == [5., 4., 2.]
 ## Estimate an excess chemical potential from snapshots
 
 `Widom.sample(frame)` tries uniform ghost insertions without changing the host.
-Use a complete single-species snapshot with float64 coordinates and a fully
-periodic, zero-origin orthorhombic box. Declare `lj` units explicitly. All
+Nonfinite coordinates raise `ValueError` without changing the totals or advancing
+the random sequence. Use a complete single-species snapshot with finite float64
+coordinates and a fully periodic, zero-origin orthorhombic box.
+Declare `lj` units explicitly. All
 lengths, energies and temperatures are reduced, with $k_B = 1$.
 
 ```python

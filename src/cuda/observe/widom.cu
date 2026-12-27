@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <stdexcept>
 
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_reduce.cuh>
@@ -226,16 +225,13 @@ Widom::Widom(double temperature, double diameter, int n_trials,
 Widom::~Widom() = default;
 
 void Widom::sample(const cpu::Frame& frame) try {
-    if (!frame.box.is_orthorhombic())
-        throw std::invalid_argument("Widom requires an orthorhombic box");
     auto& w = state_;
+    w.validate_snapshot_(frame);
     const int n = frame.nlocal();
     // Limit the range table to O(N) even for a dilute snapshot.
     const int limit = std::clamp(int(std::ceil(std::cbrt(double(n)))), 1, 1290);
     auto axis = [&](int d) {
         const double length = frame.box.length(d);
-        if (!(length > 0))
-            throw std::invalid_argument("Widom: box edges must be > 0");
         return Axis{
             length, 1 / length,
             std::max(1, int(std::min(double(limit), length / w.cutoff)))};

@@ -115,6 +115,7 @@ class Widom : public Observer {
         Widom;           // Shares the snapshot RNG and running statistics.
     double boltz_ = 1.0; ///< The run's boltz, cached at build().
     void validate_params_() const;
+    void validate_snapshot_(const Frame& frame) const;
     double delta_u_(const Frame& frame, double x, double y, double z) const;
     void accumulate_frame_(const Frame& frame);
 

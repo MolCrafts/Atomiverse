@@ -457,14 +457,12 @@ void bind_widom(nb::module_& m, const char* name) {
                 const auto host = cpu::internal::materialize(
                     *ref, cpu::internal::EmptyHost::allow);
                 units::require_frame_units(host, units::Style::lj);
-                if (!host.box.is_orthorhombic())
-                    throw std::invalid_argument(
-                        "Widom requires an orthorhombic box");
                 nb::gil_scoped_release release;
                 self.sample(host);
             },
             nb::arg("frame"),
-            "Accumulate n_trials on a periodic lj Frame without modifying it.")
+            "Accumulate n_trials on a periodic lj Frame without modifying it. "
+            "Nonfinite coordinates raise ValueError before any trials.")
         .def("reset", &Estimator::reset,
              "Clear the totals and restart the seeded sequence.")
         .def_prop_ro("boltzmann_avg", &Estimator::boltzmann_avg,

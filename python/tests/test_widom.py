@@ -22,13 +22,13 @@ def test_device_selection():
         av.Widom(1, 1, 1, 2.5, device="unknown")
 
 
-def _host(count=1, units="lj"):
+def _host(count=1, units="lj", **coordinates):
     frame = molpy.Frame()
     if units is not None:
         frame.meta["units_style"] = units
     atoms = molpy.Block()
     for axis in "xyz":
-        atoms.insert(axis, np.zeros(count, dtype=np.float64))
+        atoms.insert(axis, np.full(count, coordinates.get(axis, 0.0), dtype=np.float64))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(12.0)
     return frame
@@ -118,6 +118,26 @@ def test_units_required(widom, units):
     with pytest.raises(ValueError, match="units"):
         w.sample(_host(units=units))
     assert w.n_insertions == 0
+
+
+@pytest.mark.parametrize("axis,value", [("x", np.nan), ("y", np.inf), ("z", -np.inf)])
+def test_nonfinite_coordinate_preserves_seed_and_totals(widom, axis, value):
+    valid = _host()
+    bad = _host(**{axis: value})
+
+    w = widom(1.0, 1.0, 1.0, 2.5)
+    w.sample(valid)
+    before = (w.n_insertions, w.boltzmann_avg, w.mu_ex)
+    with pytest.raises(ValueError, match="finite"):
+        w.sample(bad)
+    assert (w.n_insertions, w.boltzmann_avg, w.mu_ex) == before
+
+    w.sample(valid)
+    control = widom(1.0, 1.0, 1.0, 2.5)
+    control.sample(valid)
+    control.sample(valid)
+    assert w.n_insertions == control.n_insertions
+    assert w.mu_ex == pytest.approx(control.mu_ex, rel=1e-12)
 
 
 def test_tilted_cell_rejected(widom):
