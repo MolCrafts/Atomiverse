@@ -1,6 +1,7 @@
 """Alternate full four-energy attempts against a persistent OpenMM CPU Context."""
 
 import argparse
+import math
 import os
 from pathlib import Path
 import sys
@@ -42,12 +43,17 @@ def main():
         for xyz in positions:
             ctx.setPositions(xyz)
             states.extend(measure(ctx, l) for l in d["lambdas"])
-        return [states[k][0] for k in (0, 3, 2, 1)]
+        energies = [states[k][0] for k in (0, 3, 2, 1)]
+        delta = (sum(energies[2:]) - sum(energies[:2])) / (
+            d["temperature"] * 1.380649e-23 / 1.602176634e-19
+        )
+        if 0.0 < math.exp(min(0.0, -delta)):
+            positions.reverse()
+        return energies
 
     def cpu():
         r = h.attempt(a, b, 1.0, 0.25, 0.0)
-        if r.accepted:
-            positions.reverse()
+        assert r.accepted
         return [r.ui_x, r.uj_y, r.ui_y, r.uj_x]
 
     print(openmm.version.full_version, n, threads, d["cutoff"], os.getloadavg())

@@ -82,6 +82,7 @@ def replay():
             for f, s, key in zip((x, y), (i, j), "yx" if accepted else "xy"):
                 state = r["states"][key][s]
                 check(f.meta["energy"], state["energy"])
+                check([f.meta["energy_pair"], f.meta["energy_bond"]], state["groups"])
                 a = f["atoms"]
                 order = [list(a["tag"]).index(t) for t in r["tags"]]
                 force = np.array([a["f" + k] for k in "xyz"]).T[order]

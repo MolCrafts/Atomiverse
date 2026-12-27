@@ -217,6 +217,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "R4TypeCoeff": ("atomiverse.potentials.pair", "R4TypeCoeff", "ATV::R4TypeCoeff"),
     "Remd": ("atomiverse.md", "Remd", "cpu::path::Remd", "path"),
     "ReptationMove": ("atomiverse.montecarlo", "ReptationMove", "cpu::mc::ReptationMove"),
+    "Rest2": ("atomiverse.path", "Rest2", "cpu::path::Rest2", "md"),
     "RHF": ("atomiverse.scf", "RHF", "cpu::scf::RHF"),
     "RHFHessian": ("atomiverse.scf", "RHFHessian", "cpu::scf::Hessian<RHF>"),
     "RKS": ("atomiverse.scf", "RKS", "cpu::scf::RKS"),

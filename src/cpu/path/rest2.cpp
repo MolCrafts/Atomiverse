@@ -130,7 +130,7 @@ struct Rest2::State {
     std::set<std::pair<TagInt, TagInt>> bonds;
     Channels energy{};
     std::vector<Trial> trial;
-    double other_pair = 0;
+    double other_pair = 0, other_bond = 0;
     State(const Frame& source, const Rest2& h) : f(source) {
         if (!f.has("atoms", "solute") || f.span(kAtomSolute).cols() != 1)
             throw std::invalid_argument("Rest2 requires binary atoms.solute");
@@ -176,7 +176,7 @@ struct Rest2::State {
         }
         auto counts = f.span(kAtom_num_bond);
         auto partners = f.span(kAtom_bond_atom);
-        for (int i = 0; i < f.nlocal(); ++i) {
+        for (int i = 0; i < nlocal; ++i) {
             int n = counts[i];
             if (n < 0 || n > partners.cols())
                 throw std::invalid_argument("Rest2 invalid bond count");
@@ -189,6 +189,8 @@ struct Rest2::State {
                                                 "bonds between distinct tags");
             }
         }
+        if (!bonds.empty())
+            f.ensure_bonded_storage();
         f.meta.get(kTagIndex) = rows;
         f.build_special_list();
     }
@@ -238,44 +240,49 @@ struct Rest2::State {
         f.meta.get(kEnergyPair) = value(w);
         other_pair = value(other);
         md::Voigt6 vir;
+        double bond_energy = 0;
+        auto mask = f.span(kAtomSolute);
+        const auto pos =
+            std::array{f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
+        auto force =
+            std::array{f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
         for (auto [a, b] : bonds) {
             const int i = rows.at(a), j = rows.at(b);
-            const int channel = f.span(kAtomSolute)[i] + f.span(kAtomSolute)[j];
-            auto delta = [&](auto key) {
-                return double(f.span(key)[i]) - f.span(key)[j];
-            };
-            double x = delta(kAtom_x), y = delta(kAtom_y), z = delta(kAtom_z);
+            const int channel = mask[i] + mask[j];
+            auto delta = [&](int k) { return double(pos[k][i]) - pos[k][j]; };
+            double x = delta(0), y = delta(1), z = delta(2);
             f.box.min_image(x, y, z);
             double r = std::sqrt(x * x + y * y + z * z), dr = r - h.length_;
             if (r == 0)
                 throw std::invalid_argument("Rest2 coincident bond endpoints");
-            energy[channel] += 0.5 * h.spring_ * dr * dr;
+            double u = 0.5 * h.spring_ * dr * dr;
+            energy[channel] += u;
+            bond_energy += w[channel] * u;
+            other_bond += other[channel] * u;
             double raw = -h.spring_ * dr / r;
             if (!trial.empty())
                 trial[0].add(i, j, x, y, z, other[channel] * raw);
             double factor = w[channel] * raw;
             vir.add_pair(x, y, z, x * factor, y * factor, z * factor);
-            auto scatter = [&](auto key, double d) {
-                auto force = f.span(key);
-                force[i] += factor * d;
-                force[j] -= factor * d;
-            };
-            scatter(kAtom_fx, x);
-            scatter(kAtom_fy, y);
-            scatter(kAtom_fz, z);
+            const double displacement[] = {x, y, z};
+            for (int k = 0; k < 3; ++k) {
+                force[k][i] += factor * displacement[k];
+                force[k][j] -= factor * displacement[k];
+            }
         }
         vir.flush_to(f.meta.get(kStress));
         auto u = value(w);
         if (!std::isfinite(u))
             throw std::invalid_argument("Rest2 nonfinite energy");
         f.meta.get(kEnergy) = u;
-        f.meta.get(kEnergyBond) = u - f.meta.get(kEnergyPair);
+        f.meta.get(kEnergyBond) = bond_energy;
     }
     void receive(Frame& out, double u) const {
         auto tags = out.span(kAtom_tag);
         auto fx = out.span(kAtom_fx), fy = out.span(kAtom_fy),
              fz = out.span(kAtom_fz);
-        for (int i = 0; i < out.nlocal(); ++i) {
+        const int n = out.nlocal();
+        for (int i = 0; i < n; ++i) {
             int j = rows.at(tags[i]);
             std::array<double, 3> v{};
             for (const auto& t : trial)
@@ -291,7 +298,7 @@ struct Rest2::State {
             t.virial.flush_to(stress);
         out.meta.get(kEnergy) = u;
         out.meta.get(kEnergyPair) = other_pair;
-        out.meta.get(kEnergyBond) = u - other_pair;
+        out.meta.get(kEnergyBond) = other_bond;
     }
     void publish(Frame& out) const {
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})

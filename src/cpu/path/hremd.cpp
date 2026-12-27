@@ -124,6 +124,12 @@ void internal::swap_configurations(Frame& fi, Frame& fj) {
     row_of_j.reserve(static_cast<std::size_t>(nloc));
     for (int b = 0; b < nloc; ++b)
         row_of_j.emplace(tag_j[b], b);
+    // Resolve columns once, independent of replica size.
+    const auto columns = [](Frame& f) {
+        return std::array{f.span(kAtom_x),  f.span(kAtom_y),  f.span(kAtom_z),
+                          f.span(kAtom_vx), f.span(kAtom_vy), f.span(kAtom_vz)};
+    };
+    auto left = columns(fi), right = columns(fj);
     for (int a = 0; a < nloc; ++a) {
         const auto it = row_of_j.find(tag_i[a]);
         if (it == row_of_j.end())
@@ -131,12 +137,8 @@ void internal::swap_configurations(Frame& fi, Frame& fj) {
                 "HRemd: replicas do not carry the same tags — an "
                 "exchange is a swap between two copies of ONE system");
         const int b = it->second;
-        std::swap(fi.span(kAtom_x)[a], fj.span(kAtom_x)[b]);
-        std::swap(fi.span(kAtom_y)[a], fj.span(kAtom_y)[b]);
-        std::swap(fi.span(kAtom_z)[a], fj.span(kAtom_z)[b]);
-        std::swap(fi.span(kAtom_vx)[a], fj.span(kAtom_vx)[b]);
-        std::swap(fi.span(kAtom_vy)[a], fj.span(kAtom_vy)[b]);
-        std::swap(fi.span(kAtom_vz)[a], fj.span(kAtom_vz)[b]);
+        for (std::size_t c = 0; c < left.size(); ++c)
+            std::swap(left[c][a], right[c][b]);
     }
 }
 

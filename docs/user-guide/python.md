@@ -3153,6 +3153,65 @@ argument optional and already at its C++ default:
 | Temperature | K |
 | Force | eV/Å |
 
+## REST2 solute tempering
+
+Use `atomiverse.path.Rest2` (also `atomiverse.Rest2`) to evaluate a configuration
+or replay one exchange between two fixed-temperature slots. Supply the
+configurations, slot lambdas and uniform draw yourself. The operation does
+not propagate dynamics or change the bath parameters.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import Rest2
+
+
+def replica(distance):
+    f = molpy.Frame()
+    f.meta["units_style"] = "metal"
+    f.box = molpy.Box.cube(30.0)
+    a = molpy.Block()
+    a.insert("tag", np.array([7, 12], dtype=np.int32))
+    a.insert("solute", np.array([1, 0], dtype=np.uint64))
+    a.insert("mass", np.array([20.0, 20.0]))
+    a.insert("charge", np.array([0.1, -0.1]))
+    a.insert("x", np.array([0.0, distance]))
+    for axis in "yz":
+        a.insert(axis, np.zeros(2))
+    f["atoms"] = a
+    return f
+
+
+x, y = replica(3.5), replica(4.1)
+h = Rest2(temperature=300, epsilon=0.006, sigma=3.1, cutoff=9.0,
+          coulomb=14.3996454784255, spring=0.22, length=3.3)
+print(h.evaluate(x, lambda_=1.0))
+result = h.attempt(x, y, li=1.0, lj=0.25, draw=0.4)
+print(result.ui_x, result.uj_y, result.ui_y, result.uj_x)
+print(result.probability, result.accepted, x.meta["energy"], x["atoms"]["fx"])
+```
+
+Use metal units (Å, eV, elementary charges, amu and K). Each periodic
+orthorhombic edge must exceed twice the cutoff. Both Frames must match by
+unique tag, mass, charge, binary solute membership, box and bonds. The
+`atoms.solute` column is independent of atom type. Use 1 for solute and
+0 for solvent. A pair or bond gets weight λ for two solute atoms, √λ for
+one and 1 for neither. Lambdas must be finite and positive.
+
+All particles share one unshifted 12–6 LJ well depth and diameter. Direct
+Coulomb uses the supplied coefficient in eV Å/e² and the same strict cutoff.
+There is no switching, long-range correction or PME. Optional `bonds` rows
+use zero-based `atomi` and `atomj` and `type_id=1` (all uint64). List each
+bond once. It replaces the nonbonded pair with a minimum-image spring of
+energy `spring * (r - length)**2 / 2` before scaling. Other bonded terms
+are unsupported.
+
+The four read-only energies refer to the original configurations. A draw
+in [0, 1) strictly below the probability exchanges positions, image counters
+and unscaled velocities by tag. Otherwise they stay in place. Both outcomes
+write the final potential energy, forces and configurational virial
+(`meta["stress"]`, xx, yy, zz, xy, xz, yz in eV) of each receiving slot.
+
 ## Hamiltonian replica exchange
 
 `atomiverse.HRemd` runs a ladder of harmonic springs at one temperature.
