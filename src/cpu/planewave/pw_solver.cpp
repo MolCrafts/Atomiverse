@@ -530,12 +530,18 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
         AccReal entropy_sum = AccReal(0);
         int iter_log = 0;
 
+        internal::BandTolerance band_tol{tol};
         bool trial_only = false;
         ensure_driver_built_(
             /*veff=*/
             update_spin_potential,
             /*diag=*/
             [&]() {
+                if (can_predict && iter_log + 1 < max_iter)
+                    davidson_->set_tolerance(band_tol.current());
+                else
+                    davidson_->set_tolerance(
+                        internal::band_residual_target(tol));
                 const auto saved_point = band_ws.point();
                 for (int s = 0; s < 2; ++s) {
                     // V_xc_σ / V_eff_σ live on the density G-sphere.
@@ -684,7 +690,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                 // residual. Confirm convergence with independent seeds and
                 // always include them on the last allowed sweep.
                 const bool converged = convergence.step(residual);
-                loop_converged_ = converged && !trial_only;
+                loop_converged_ = converged && !trial_only
+                                  && (!can_predict || band_tol.at_target()
+                                      || iter_log + 1 == max_iter);
+                band_tol.tighten(residual);
                 trial_only =
                     can_predict && !converged && iter_log + 2 < max_iter;
                 publish_metrics(terms.total, residual, iter_log);
