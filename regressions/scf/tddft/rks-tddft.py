@@ -16,7 +16,7 @@ def replay(pin):
     assert mf.converged() and abs(mf.energy() - pin["e_tot_ha"]) < 1e-4
     channel = ExcitationChannel[pin["channel"]]
     result = TDDFT(mf).run(n, channel)
-    max_error_ev = check_response(pin, result)
+    max_error_ev = check_response(pin, result, n)
     e, f, mu = result.energy_ev, result.oscillator_strength, result.transition_dipole_au
     print(json.dumps(dict(geom=pin["geom"], xc=pin["xc"], channel=pin["channel"],
                           pyscf=pin["pyscf"], max_error_ev=max_error_ev,

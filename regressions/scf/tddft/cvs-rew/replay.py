@@ -26,7 +26,7 @@ def replay(pin):
     result = getattr(td, pin["mode"])(n, *pin["args"], channel=channel)
     elapsed = perf_counter() - start
     assert mf.converged() and abs(mf.energy() - pin["e_tot_ha"]) < 1e-4
-    error = check_response(pin, result)
+    error = check_response(pin, result, n)
     if n == np.size(pin["gaps_ev"]):
         full = td.run(n, channel)
         np.testing.assert_allclose(result.energy_ev, full.energy_ev, atol=1e-10, rtol=0)
