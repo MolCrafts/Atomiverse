@@ -553,6 +553,11 @@ endif()
 if(ATV_BUILD_PATH)
     if(ATV_BUILD_CUDA)
         list(APPEND ATOMIVERSE_SRCS src/cuda/path/path_driver.cu)
+        if(ATV_BUILD_MD)
+            list(APPEND ATOMIVERSE_SRCS
+                src/cuda/path/pimd.cu
+                src/cuda/path/internal/pimd_modes.cu)
+        endif()
     endif()
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/replica/replica_expansion.cpp

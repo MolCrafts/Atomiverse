@@ -7,6 +7,7 @@ the formula revision, interpreter version, inputs and independent predictions.
 ```sh
 python3 -B regressions/path/pimd/pin_harmonic.py regressions/path/pimd/harmonic.json > regressions/path/pimd/analytic.jsonl
 python3 -B regressions/path/pimd/check_harmonic.py
+python3 -B regressions/path/pimd/check_harmonic.py --device cuda
 ```
 
 The two archived C++ clients illustrate the old API checks. Their short
@@ -48,6 +49,24 @@ the bead average, so the centroid is \(Q_0/\sqrt P\). The rotation and
 internal norm cost O(NP) per observation for N atoms, with O(NP)
 storage. The impulse test evaluates the Fourier basis on demand to reconstruct
 one atom’s x and vx in O(P²) time.
+
+## Device calculation
+
+One Philox subsequence per internal Cartesian coordinate produces a pair of
+independent standard normals for position and velocity. The GPU scales them
+by the canonical standard deviations below. CPU and GPU draws therefore
+share a law, not individual samples. The impulse tests load identical real
+modes on both devices and check the internal norm at 1e-9 relative and
+reconstructed bead x and vx at 1e-12 absolute.
+
+Rotations compose by angle addition. Each observation uses one rotation
+by the full elapsed time, caching coefficients per row until the interval
+changes. One thread advances each Cartesian mode and contributes its
+internal squared displacement to a block sum. Only the centroid positions
+and summed norm return to the host. The cost remains O(NP) even for many
+blocks between observations. Both replays compare a split trajectory with
+one uninterrupted interval and check the zero z centroid and input vz
+exactly. The Frame retains its input velocities.
 
 ## Public checks
 

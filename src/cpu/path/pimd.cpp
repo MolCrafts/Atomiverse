@@ -1,6 +1,7 @@
 /// @file src/cpu/path/pimd.cpp
 #include "atomiverse/cpu/path/pimd.h"
 
+#include "atomiverse/core/path/internal/pimd.h"
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -95,35 +96,12 @@ static void seed_bead_velocity_(cpu::Frame& f, double temperature_K,
     }
 }
 
-double Pimd::compute_k_spring_(double temperature_K, int n_beads,
-                               double mass_amu, const units::UnitSystem& u) {
-    // ℏ = hplanck / 2π. m_eff = mvv2e * m. β = 1/(boltz T), run's units.
-    const double hbar = u.planck_constant() / (2.0 * units::pi);
-    const double kT = u.boltzmann_constant() * temperature_K;
-    const double beta = 1.0 / kT;
-    const double m_eff = u.kinetic_energy.scale() * mass_amu;
-    const double beta_hbar = beta * hbar;
-    return m_eff * static_cast<double>(n_beads) / (beta_hbar * beta_hbar);
-}
-
 Pimd::Pimd(int n_beads_, double temperature_, double dt_, int steps_per_block_,
            std::uint64_t seed_, double k_external_)
     : n_beads(n_beads_), temperature(temperature_), dt(dt_),
       steps_per_block(steps_per_block_), seed(seed_), k_external(k_external_) {
-    validate_();
-}
-
-void Pimd::validate_() const {
-    if (n_beads < 2)
-        throw std::invalid_argument("Pimd: n_beads must be ≥ 2");
-    if (!(temperature > 0.0) || !std::isfinite(temperature))
-        throw std::invalid_argument("Pimd: temperature must be > 0");
-    if (!(dt > 0.0) || !std::isfinite(dt))
-        throw std::invalid_argument("Pimd: dt must be > 0");
-    if (steps_per_block < 1)
-        throw std::invalid_argument("Pimd: steps_per_block must be ≥ 1");
-    if (!(k_external >= 0.0) || !std::isfinite(k_external))
-        throw std::invalid_argument("Pimd: k_external must be ≥ 0");
+    ATV::path::internal::validate_pimd(n_beads, temperature, dt,
+                                       steps_per_block, k_external);
 }
 
 void Pimd::set_program_builder(ProgramBuilder builder, void* user) {
@@ -147,7 +125,8 @@ void Pimd::set_local_pile(double tau_centroid) {
 }
 
 void Pimd::ensure_built_(cpu::Frame& frame) {
-    validate_();
+    ATV::path::internal::validate_pimd(n_beads, temperature, dt,
+                                       steps_per_block, k_external);
     const auto n = frame.nlocal();
     if (n <= 0)
         throw std::invalid_argument("Pimd: supply at least one atom");
@@ -157,7 +136,8 @@ void Pimd::ensure_built_(cpu::Frame& frame) {
         if (!(mass > 0) || !std::isfinite(mass) || masses[i] != mass)
             throw std::invalid_argument(
                 "Pimd: supply equal finite positive atom masses");
-    const double spring = compute_k_spring_(temperature, n_beads, mass, units);
+    const double spring =
+        ATV::path::internal::pimd_spring(temperature, n_beads, mass, units);
     if (!(spring > 0) || !std::isfinite(spring))
         throw std::invalid_argument("Pimd: spring must be finite and positive");
     const double modal_mass = units.kinetic_energy.scale() * mass;
@@ -317,15 +297,8 @@ void Pimd::collapse_centroid_(cpu::Frame& out) {
 }
 
 double Pimd::free_particle_rg2_analytic() const {
-    // 3D free ring polymer (single particle):
-    // ⟨R_g²⟩ = (ℏ² β / (4 m_eff)) (1 − 1/P²), run's units.
-    // Ref: Tuckerman, Statistical Mechanics; Chandler & Wolynes (1981).
-    const double hbar = units.planck_constant() / (2.0 * units::pi);
-    const double kT = units.boltzmann_constant() * temperature;
-    const double beta = 1.0 / kT;
-    const double m_eff = units.kinetic_energy.scale() * mass_amu_;
-    const double P = static_cast<double>(n_beads);
-    return (hbar * hbar * beta / (4.0 * m_eff)) * (1.0 - 1.0 / (P * P));
+    return ATV::path::internal::free_rg2(n_beads, temperature, mass_amu_,
+                                         units);
 }
 
 void Pimd::run(cpu::Frame& frame, int n_blocks) {

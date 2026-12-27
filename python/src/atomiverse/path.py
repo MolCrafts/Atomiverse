@@ -1,6 +1,6 @@
 """Cartesian strings and elastic bands, plus replica exchange and path integrals with md."""
 
-from ._binding import has_domain, require_cpp, require_domain
+from ._binding import backend_type, has_domain, require_cpp, require_domain
 
 require_domain(__name__, "path")
 
@@ -10,5 +10,20 @@ __all__ = ["NEB", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd
-    Pimd = require_cpp().Pimd
+
+    class Pimd(require_cpp().Pimd):
+        """Propagate equal-mass free or trapped ring polymers in run units.
+
+        Pass device="cuda" for GPU propagation. Local PILE requires device="cpu".
+        Continue on the same unchanged Frame. Seeds are backend-specific.
+        """
+
+        def __new__(cls, *args, device="cpu", **kwargs):
+            if device == "cpu":
+                return super().__new__(cls)
+            return backend_type(device, "Pimd", "_CudaPimd")(*args, **kwargs)
+
+        def __init__(self, *args, device="cpu", **kwargs):
+            super().__init__(*args, **kwargs)
+
     __all__.extend(["HRemd", "Pimd"])
