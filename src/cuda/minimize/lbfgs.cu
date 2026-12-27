@@ -783,13 +783,18 @@ void LBFGS::launch(const LaunchContext& ctx) {
             ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled);
         if (ls_enabled_) {
             auto* state = static_cast<LineState*>(d_line_state_);
-            line_begin<<<1, 1, 0, stream>>>(
-                d_ls_, state, ctx.runtime.opt.batch ? nullptr : d_verdict_,
-                ctx.runtime.opt.enabled, ring, d_dot_ + kDirMax,
-                ctx.runtime.opt.batch ? ctx.runtime.opt.batch->device : nullptr,
-                (step_ == 0 && trace_.empty())
+            auto* batch = ctx.runtime.opt.batch;
+            // A batch delivers trace records asynchronously. Never read
+            // that vector here while its callback may be appending to it.
+            const bool host_start =
+                !batch
+                && ((step_ == 0 && trace_.empty())
                     || (step_ == 1 && trace_.size() == 1
                         && trace_.front().max_displacement == 0));
+            line_begin<<<1, 1, 0, stream>>>(
+                d_ls_, state, batch ? nullptr : d_verdict_,
+                ctx.runtime.opt.enabled, ring, d_dot_ + kDirMax,
+                batch ? batch->device : nullptr, host_start);
             line_move<<<grid, block, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image,
                 d_image_prev_, d_xprev_, d_dir_, state, ctx.runtime.host_box,
