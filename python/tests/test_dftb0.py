@@ -101,8 +101,17 @@ def test_evaluate_accepts_selected_method(frame):
 )
 def test_cuda_forces_match_cpu_and_attach_to_evaluate(frame):
     cpu = av.DFTB0()
-    expected = cpu.forces(frame)
     method = av.DFTB0(device="cuda")
+    # Reflection in the molecular plane makes Fz zero. Use the archived
+    # numerical-zero criterion only there, then exercise every axis off plane.
+    planar = cpu.forces(frame)
+    actual = method.forces(frame)
+    np.testing.assert_allclose(actual[:, :2], planar[:, :2], rtol=1e-9, atol=0)
+    assert np.all(np.abs(planar[:, 2]) < 1e-10)
+    np.testing.assert_allclose(actual[:, 2], planar[:, 2], rtol=0, atol=1e-9)
+    frame["atoms"]["z"] = np.array([0.0, 0.12])
+    expected = cpu.forces(frame)
+    assert np.all(np.abs(expected) > 1e-10)
     assert method.device == "cuda"
     np.testing.assert_allclose(method.forces(frame), expected, rtol=1e-9, atol=0)
     method.run(frame)
