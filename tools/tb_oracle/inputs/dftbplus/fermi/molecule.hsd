@@ -1,5 +1,8 @@
-Geometry = GenFormat {
-<<< "geo.gen"
+Geometry = {
+ TypeNames = { TYPES }
+ TypesAndCoordinates = {
+ COORDS
+ }
 }
 Hamiltonian = DFTB {
   SCC = Yes
