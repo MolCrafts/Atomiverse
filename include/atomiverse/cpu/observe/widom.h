@@ -111,8 +111,8 @@ class Widom : public Observer {
     long long n_insertions() const { return n_insertions_; }
 
   private:
-    friend class ATV::cuda::
-        Widom;           // Shares the snapshot RNG and running statistics.
+    // Share the snapshot RNG and running statistics.
+    friend class cuda::Widom;
     double boltz_ = 1.0; ///< The run's boltz, cached at build().
     void validate_params_() const;
     void validate_snapshot_(const Frame& frame) const;
