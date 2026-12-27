@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/pb_sphere.h"
 #include <gtest/gtest.h>
 #include <limits>
@@ -65,4 +66,30 @@ TEST(PbSphere, LaunchRejectsInvalidRowsBeforePublication) {
     EXPECT_THROW(pb.launch({ctx, f, 0, 0}), std::invalid_argument);
     EXPECT_EQ(f.meta.get(kEnergy), 0);
     EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+}
+
+TEST(PbSphere, LaunchReducesScreenedMomentsAndHonorsOutputRequests) {
+    cpu::Context ctx;
+    ctx.units = units::from_style("metal");
+    cpu::md::ChunkForces arena;
+    ctx.md.chunk_forces = &arena;
+    cpu::Frame f(64);
+    for (int i = 0; i < 64; ++i) {
+        f.span(kAtom_charge)[i] = 1. / 64;
+        f.span(kAtom_x)[i] = 1;
+    }
+    // Coincident rows are one unit charge. At x=kappa*a=1, b0=-1/2,
+    // t1=1/2, b1=-1/7 even though both dielectrics are one.
+    PbSphere pb({}, 2, 1, 1, 0.5, 1);
+    pb.build({ctx, f});
+    const double k = ctx.units.coulomb_constant();
+    for (bool derivatives : {false, true}) {
+        f.meta.get(kEnergy) = 0;
+        pb.launch({ctx, f, 0, 0, derivatives, derivatives});
+        arena.flush();
+        EXPECT_NEAR(f.meta.get(kEnergy), -k * (0.5 + 0.25 / 7) / 4, 1e-12);
+        EXPECT_NEAR(f.meta.get(kStress)[0], derivatives ? k / 56 : 0, 1e-12);
+        for (double fx : f.span(kAtom_fx))
+            EXPECT_NEAR(fx, derivatives ? k / (56 * 64) : 0, 1e-12);
+    }
 }

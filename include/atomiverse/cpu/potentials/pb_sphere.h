@@ -36,7 +36,7 @@ class PbSphere final : public Potential {
 
   private:
     struct Mode {
-        double z, radial, weight;
+        double linear, radial, weight;
     };
     std::array<double, 3> center_;
     double radius_, inside_, outside_, kappa_, scale_ = 0;

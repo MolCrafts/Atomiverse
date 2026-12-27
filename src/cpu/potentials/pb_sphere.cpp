@@ -53,10 +53,12 @@ void PbSphere::build(const BuildContext& ctx) {
     size_t k = 0;
     for (int m = 0; m <= order_; ++m) {
         const double mm = double(m) * m;
+        // On the diagonal the first factor multiplies x+iy instead of z.
+        const double diagonal = m ? std::sqrt((2. * m - 1) / (2. * m)) : 1;
         for (int l = m; l <= order_; ++l) {
             const double inv = l == m ? 0 : 1 / std::sqrt(double(l) * l - mm);
             modes_[k++] = {
-                (2. * l - 1) * inv,
+                l == m ? diagonal : (2. * l - 1) * inv,
                 l == m ? 0 : std::sqrt(double(l - 1) * (l - 1) - mm) * inv,
                 (m ? 2 : 1) * b[l]};
         }
@@ -75,7 +77,7 @@ void PbSphere::launch(const LaunchContext& ctx) {
     };
     for (int i = 0; i < n; ++i) {
         auto [a, b, c] = position(i);
-        if (!std::isfinite(q[i]) || !(a * a + b * b + c * c < 1))
+        if (!std::isfinite(q[i]) || !(std::hypot(a, b, c) < 1))
             throw std::invalid_argument("PbSphere: supply finite charges and "
                                         "positions strictly inside the sphere");
     }
@@ -87,9 +89,9 @@ void PbSphere::launch(const LaunchContext& ctx) {
         throw std::runtime_error(
             "PbSphere: rebuild after increasing thread count");
     pass.open(team, team, n);
-    double energy = 0;
-#pragma omp parallel num_threads(team) if (team > 1) reduction(+ : energy)
+#pragma omp parallel num_threads(team) if (team > 1)
     {
+        double partial = 0;
         int tid = 0, workers = 1;
 #ifdef _OPENMP
         tid = omp_get_thread_num();
@@ -111,7 +113,7 @@ void PbSphere::launch(const LaunchContext& ctx) {
             size_t k = 0;
             for (int m = 0; m <= order_; ++m) {
                 if (m) {
-                    const double s = std::sqrt((2. * m - 1) / (2. * m));
+                    const double s = modes_[k].linear;
                     const Complex prev = diagonal[0];
                     for (auto& h : diagonal)
                         h *= s * xy;
@@ -126,13 +128,13 @@ void PbSphere::launch(const LaunchContext& ctx) {
                         const auto& mode = modes_[k];
                         Harmonic next;
                         for (size_t d = 0; d < next.size(); ++d)
-                            next[d] = mode.z * u[2] * last[d]
+                            next[d] = mode.linear * u[2] * last[d]
                                       - mode.radial * r2 * older[d];
                         if constexpr (gradient) {
                             for (int d = 0; d < 3; ++d)
                                 next[d + 1] -=
                                     2 * mode.radial * u[d] * older[0];
-                            next[3] += mode.z * last[0];
+                            next[3] += mode.linear * last[0];
                         }
                         older = last;
                         last = next;
@@ -156,11 +158,11 @@ void PbSphere::launch(const LaunchContext& ctx) {
             Complex sum = moments_[k];
             for (int t = 1; t < workers; ++t)
                 sum += moments_[t * count + k];
-            energy += modes_[k].weight * std::norm(sum);
+            partial += modes_[k].weight * std::norm(sum);
             moments_[k] = modes_[k].weight * std::conj(sum);
         }
+        md::Voigt6 virial;
         if (ctx.forces_requested || ctx.stress_requested) {
-            md::Voigt6 virial;
             const auto rows = pass.rows(tid);
 #pragma omp for schedule(static)
             for (int i = 0; i < n; ++i) {
@@ -174,9 +176,10 @@ void PbSphere::launch(const LaunchContext& ctx) {
                     virial.add_pair(x[i] - center_[0], y[i] - center_[1],
                                     z[i] - center_[2], fx, fy, fz);
             }
-            pass.store(tid, 0, virial);
         }
+        pass.store(tid, partial, virial);
     }
+    const double energy = pass.energy();
     f.meta.get(kEnergy) += 0.5 * scale_ * energy;
     f.meta.get(kEnergyPair) += 0.5 * scale_ * energy;
     if (ctx.stress_requested)
