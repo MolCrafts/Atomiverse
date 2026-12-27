@@ -19,6 +19,7 @@ under `md`.
 | Const-pot CG | ✓ | ○ | Large electrodes |
 | MaZe (symplectic / adiabatic) | ✓ | ○ | |
 | Per-electrode Ψ + η | ✓ | ✓ | Unequal widths and an off-axis ion |
+| Full 2D-PBC Ewald electrochemical cell | ✓ | ○ | Dense neutral ConstPotBO with open z. [evidence](../../regressions/md/electrode-ewald-2d) |
 | Constant charge (conq) | ✓ | ✓ | Prescribed totals, mixed control and solved potentials. [Python evidence](../../regressions/md/constant-charge) |
 | Electroneutrality (electrode / global) | ✓ | ✓ | Zero and nonzero targets, superseded by conq |
 | Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` and CPU Python Evaluate replay in `regressions/md/constant-potential/gaussian-coul-python.py`. Pass `cuda` to that replay for one GPU or `both` to compare directly with CPU, including the five-site plate. |
@@ -64,6 +65,6 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Item | Status |
 | ---- | ------ |
-| Full 2D-PBC Ewald electrochemical cell | ○ Gaussian constant-potential electrodes remain open. The separate [point-charge evaluator](force-fields.md#2-nonbonded) covers fixed charges only. |
+| Full 2D-PBC Ewald electrochemical cell | ◐ CUDA remains open. See Charge solvers above. [evidence](../../regressions/md/electrode-ewald-2d) |
 | ML heterogeneous electrodes | Blocked |
 | PLUMED bridge | In-tree `cpu/bias/` instead |
