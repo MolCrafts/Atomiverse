@@ -6,7 +6,7 @@
 // JKOperator_write_back; lib/vhf/optimizer.c: shell/block prescreening.
 // Copyright 2014-2022 The PySCF Developers. All Rights Reserved.
 // Adaptation: ATV column-major outputs; conservative maximum bounds at both
-// block and shell levels; interleaved channels and 16 bounded 64-AO tiles.
+// block and shell levels; interleaved channels and 16 bounded 32-AO tiles.
 // Value integrals, Rys roots and attenuation remain in the existing evaluator.
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -23,7 +23,7 @@
 
 namespace ATV::cpu::scf::internal {
 namespace {
-constexpr int ao_block_size = 64, tile_limit = 16;
+constexpr int ao_block_size = 32, tile_limit = 16;
 template <class T>
 struct MatrixView {
     T* data;
@@ -263,7 +263,7 @@ void ExactJK::Tiles::locate(std::span<const int> needed,
 
 void ExactJK::prepare_direct() {
     const int ns = pairs_.blocks.size();
-    // CVHFshls_block_partition: do not cut a shell, roughly 64 AOs/block.
+    // CVHFshls_block_partition: do not cut a shell, smaller tiles spread heavy buckets across workers.
     std::vector<int> block_shells{0};
     block_ao_.push_back(0);
     for (int s = 1; s < ns; ++s) {

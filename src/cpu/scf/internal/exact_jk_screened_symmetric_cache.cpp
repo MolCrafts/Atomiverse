@@ -110,6 +110,10 @@ bool try_contract_screened_symmetric_cache(
                         for (; d + width <= end_d; d += width) {
                             const auto cd = base + d;
                             const auto v = Vec::load_unaligned(row + cd);
+                            // A surviving pair can still have entire quartets
+                            // removed by the product Schwarz bound.
+                            if (xsimd::all(v == Vec(0.)))
+                                continue;
                             vj += v * Vec::load_unaligned(p.data() + cd);
                             (Vec::load_unaligned(j + cd) + v * p_ab)
                                 .store_unaligned(j + cd);
@@ -130,6 +134,8 @@ bool try_contract_screened_symmetric_cache(
                     for (; d < end_d; ++d) {
                         const auto cd = base + d;
                         const double v = row[cd];
+                        if (v == 0.)
+                            continue;
                         j_ab += v * p[cd];
                         j[cd] += v * p_ab;
                         const double w = v * sk[0];
