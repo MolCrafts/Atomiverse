@@ -237,6 +237,7 @@ def main() -> int:
         "method",
         choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "uhf-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "fci", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
     )
+    p.add_argument("--lowdin", action="store_true", help="Include delta-SCF Löwdin populations")
     p.add_argument("--mom-style", choices=("imom", "mom"), default="imom")
     p.add_argument("--davidson", action="store_true", help="Force iterative full CI")
     p.add_argument("--breaksym-mix", action="store_true", help="Mix UHF frontier orbitals from the core guess")
@@ -294,6 +295,8 @@ def main() -> int:
         default=None,
         help="Number of lowest occupied MOs to freeze (mp2-fc default: 1 = O 1s on water)",
     )
+    p.add_argument("--cc2-diis", action=argparse.BooleanOptionalAction, default=None,
+                   help="Use matched CC2 controls with or without amplitude DIIS")
     p.add_argument("--cart", action=argparse.BooleanOptionalAction, default=None)
     p.add_argument("--grad", action="store_true")
     p.add_argument(
@@ -334,14 +337,22 @@ def main() -> int:
     )
     p.add_argument("--td-conv-tol", type=float)
     p.add_argument("--td-max-cycle", type=int)
+    p.add_argument("--td-grad-states", type=int, nargs="+", help="One-based singlet TDA roots")
+    p.add_argument("--cphf-conv-tol", type=float)
+    p.add_argument("--cphf-max-cycle", type=int)
     args = p.parse_args()
+    if args.method == "tda" and args.grad:
+        if not args.td_grad_states or args.channel == "triplet" or args.spin:
+            p.error("TDA gradients require --td-grad-states and a singlet RHF reference")
+    elif any(x is not None for x in (args.td_grad_states, args.cphf_conv_tol, args.cphf_max_cycle)):
+        p.error("Gradient controls require tda --grad")
     controls = {
         key: getattr(args, key)
         for key in ("conv_tol_grad", "max_cycle", "diis_space")
         if getattr(args, key) is not None
     }
-    if controls and args.method not in ("ump2", "uhf", "uks"):
-        p.error("Unrestricted reference controls require ump2, uhf or uks")
+    if controls and args.method not in ("ump2", "uhf", "uks", "tda"):
+        p.error("Reference controls require ump2, uhf, uks or tda")
     if args.breaksym_mix and args.method != "uhf":
         p.error("--breaksym-mix requires uhf")
     if args.rks_grid_diagnostics and args.method != "rks":
@@ -355,7 +366,9 @@ def main() -> int:
         x is not None for x in (args.channel, args.td_conv_tol, args.td_max_cycle)
     ):
         p.error("--channel and --td-* require tda, tdhf, rks-tda or rks-tddft")
-    if restricted_response and (args.spin or args.nstates < 1):
+    if (restricted_response or args.method == "ea-adc2") and (
+        args.spin or args.nstates < 1
+    ):
         p.error("Restricted response requires spin zero and a positive root count")
 
     try:
@@ -670,6 +683,14 @@ def main() -> int:
         out.update(mom_style=args.mom_style, ground_converged=ground.converged,
                    ao_labels=mol.ao_labels(), mo_occ=mfu.mo_occ.tolist(),
                    mo_energy=mfu.mo_energy.tolist(), density=mfu.make_rdm1().tolist())
+        if args.lowdin:
+            from tools.pin_charges_oracle import lowdin_populations
+
+            q, spin, *_ = lowdin_populations(mfu)
+            ground_q, ground_spin, *_ = lowdin_populations(ground)
+            out.update(lowdin_charge=q.tolist(), lowdin_spin=spin.tolist(),
+                       charge_sum=float(q.sum()), spin_sum=float(spin.sum()),
+                       ground_charge=ground_q.tolist(), ground_spin=ground_spin.tolist())
         de_ha = e1 - e0
         out["e_ground_ha"] = e0
         out["e_excited_ha"] = e1
@@ -1007,6 +1028,13 @@ def main() -> int:
         out["x2c"] = "sfx2c1e"
         out["xuncontract"] = False
 
+    if args.cc2_diis is not None:
+        if m != "cc2":
+            p.error("--[no-]cc2-diis requires cc2")
+        mf.init_guess = "1e"
+        mf.conv_tol_grad = 1e-8
+        mf.max_cycle = 200
+        mf.diis_space = 8
     if m == "uhf-tda":
         mf.init_guess = "minao"
         mf.conv_tol_grad = 1e-10
@@ -1026,7 +1054,7 @@ def main() -> int:
     if args.breaksym_mix:
         mf.init_guess = "1e"
         mf.init_guess_breaksym = "mix"
-    if m in ("ump2", "uhf", "uks"):
+    if m in ("ump2", "uhf", "uks", "tda"):
         mf.set(**controls)
         out.update(controls)
     e = mf.kernel()
@@ -1348,6 +1376,46 @@ def main() -> int:
             ):
                 if np.shape(out[key]) != shape or not np.isfinite(out[key]).all():
                     raise RuntimeError(f"Invalid restricted response {key}")
+        if m == "tda" and args.grad:
+            grad = td.nuc_grad_method()
+            if args.cphf_conv_tol is not None:
+                grad.cphf_conv_tol = args.cphf_conv_tol
+            if args.cphf_max_cycle is not None:
+                grad.cphf_max_cycle = args.cphf_max_cycle
+            from pyscf import lib
+
+            # PySCF 2.15.1 cphf.solve_nos1 floors the squared Krylov
+            # cutoff at machine epsilon, above tight residual targets.
+            krylov = lib.krylov
+            residuals = {}
+
+            def checked_krylov(aop, b, **kwargs):
+                tol = kwargs["tol"]
+                kwargs["lindep"] = min(kwargs["lindep"], tol**2 * 1e-4)
+                x = krylov(aop, b, **kwargs)
+                residual = float(np.linalg.norm(aop(x) + x - b))
+                if not residual <= tol:
+                    raise RuntimeError(f"CPHF residual {residual} exceeds {tol}")
+                residuals[state] = residual
+                return x
+
+            gradients = {}
+            for state in args.td_grad_states:
+                if not 1 <= state <= len(td.e) or (
+                    state == len(td.e) < mf.mol.nelectron // 2 * (mf.mo_coeff.shape[1] - mf.mol.nelectron // 2)
+                ):
+                    raise ValueError("Request the selected root and its neighbors")
+                if np.count_nonzero(abs(td.e - td.e[state - 1]) < 1e-6) != 1:
+                    raise ValueError(f"Unresolved TDA state {state}")
+                with lib.temporary_env(lib, krylov=checked_krylov):
+                    g = grad.kernel(state=state)
+                if g.shape != (mol.natm, 3) or not np.isfinite(g).all():
+                    raise RuntimeError("Invalid TDA gradient")
+                gradients[state] = g.tolist()
+            out.update(total_gradients_ha_bohr=gradients, cphf_residuals=residuals, scf_cycles=mf.cycles,
+                       cphf_conv_tol=grad.cphf_conv_tol, cphf_max_cycle=grad.cphf_max_cycle,
+                       symbols=[mol.atom_symbol(i) for i in range(mol.natm)],
+                       positions_angstrom=mol.atom_coords(unit="Angstrom").tolist())
     elif m in ("uhf", "ump2", "sf-tda", "sf-tddft"):
         mf = scf.UHF(mol)
     elif m in ("sf-tda", "sf-tddft"):
@@ -1625,12 +1693,20 @@ def main() -> int:
         mycc = _rccsd.RCCSD(mf)
         mycc.conv_tol = min(args.conv_tol, 1e-10)
         mycc.conv_tol_normt = min(args.conv_tol, 1e-10)
+        if args.cc2_diis is not None:
+            mycc.diis = args.cc2_diis
+            mycc.diis_space = 8
+            mycc.max_cycle = 100
         mycc.cc2 = True
         e_corr, t1, t2 = mycc.kernel()
         out["e_hf_ha"] = float(e)
         out["e_corr_ha"] = float(e_corr)
         out["e_tot_cc2_ha"] = float(mycc.e_tot)
         out["e_tot_ha"] = float(mycc.e_tot)
+        out.update(rhf_cycles=mf.cycles, rhf_tol=mf.conv_tol, rhf_tol_grad=mf.conv_tol_grad,
+                   rhf_max_cycle=mf.max_cycle, rhf_diis_space=mf.diis_space, rhf_guess=mf.init_guess,
+                   cc2_cycles=mycc.cycles, cc2_diis=mycc.diis, cc2_diis_space=mycc.diis_space,
+                   cc2_max_cycle=mycc.max_cycle, cc2_tol=mycc.conv_tol, cc2_norm_tol=mycc.conv_tol_normt)
         out["cc2_converged"] = bool(mycc.converged)
         t1a = _np.asarray(t1).ravel()
         t2a = _np.asarray(t2).ravel()
@@ -1728,8 +1804,8 @@ def main() -> int:
         out["excitation_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
         out["s1_ha"] = float(e_adc[0])
         out["s1_ev"] = float(e_adc[0]) * _HA_TO_EV
-    elif m == "ip-adc2":
-        # Strict ADC(2) ionization potentials (1h / 2h1p ISR).
+    elif m in ("ip-adc2", "ea-adc2"):
+        # Strict ADC(2) charged excitations. PySCF reports convergence only in the log.
         import io
         import re
 
@@ -1738,7 +1814,9 @@ def main() -> int:
 
         myadc = pyscf_adc.ADC(mf)
         myadc.method = "adc(2)"
-        myadc.method_type = "ip"
+        myadc.method_type = "ip" if m == "ip-adc2" else "ea"
+        myadc.compute_properties = True
+        myadc.approx_trans_moments = False
         if not mf.converged or not np.isfinite(e):
             raise RuntimeError("Invalid RHF reference")
         if args.ncvs is not None:
@@ -1746,13 +1824,12 @@ def main() -> int:
                 p.error("--ncvs must be between 1 and the occupied orbital count")
             myadc.ncvs = args.ncvs
         myadc.conv_tol = myadc.tol_residual = 1e-12
-        # radc.kernel prints per-root convergence but does not return it.
         myadc.stdout = log = io.StringIO()
         myadc.verbose = pyscf.lib.logger.INFO
         roots = args.ip_space if args.ip_space is not None else args.nstates
         if not 1 <= args.nstates <= roots:
             p.error("require 1 <= nstates <= IP solve size")
-        e_adc, vectors, _, _ = myadc.kernel(nroots=roots)
+        e_adc, vectors, strengths, _ = myadc.kernel(nroots=roots)
         flags = re.findall(r"conv = (True|False)", log.getvalue())
         if (
             len(e_adc) != roots
@@ -1764,32 +1841,30 @@ def main() -> int:
             raise RuntimeError(log.getvalue())
         order = np.argsort(e_adc)[: args.nstates]
         e_adc = e_adc[order]
-        out.update(
-            ip_space=roots, ncvs=args.ncvs, nstates=args.nstates, adc_converged=True
-        )
-        if args.ncvs:
-            # PySCF normalizes the IP vectors in get_properties.
-            out["core_weights"] = (abs(vectors[: args.ncvs, order]) ** 2).tolist()
+        out.update(nstates=args.nstates, adc_converged=True)
         out["e_corr_mp2_ha"] = float(myadc.e_corr)
-        out["ip_ha"] = [float(x) for x in e_adc]
-        out["ip_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
-        out["ip1_ha"] = float(e_adc[0])
-        out["ip1_ev"] = float(e_adc[0]) * _HA_TO_EV
-    elif m == "ea-adc2":
-        # Strict EA-ADC(2) electron-attachment energies (1p / 2p–1h).
-        from pyscf import adc as pyscf_adc
-
-        myadc = pyscf_adc.ADC(mf)
-        myadc.method = "adc(2)"
-        myadc.method_type = "ea"
-        myadc.conv_tol = min(args.conv_tol, 1e-10)
-        e_adc, _v, p_spec, _x = myadc.kernel(nroots=args.nstates)
-        out["e_corr_mp2_ha"] = float(myadc.e_corr)
-        out["ea_ha"] = [float(x) for x in e_adc]
-        out["ea_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
-        out["ea0_ha"] = float(e_adc[0])
-        out["ea0_ev"] = float(e_adc[0]) * _HA_TO_EV
-        out["spec_factor"] = [float(x) for x in p_spec]
+        if m == "ip-adc2":
+            out.update(ip_space=roots, ncvs=args.ncvs)
+            if args.ncvs:
+                # PySCF normalizes the IP vectors in get_properties.
+                out["core_weights"] = (abs(vectors[: args.ncvs, order]) ** 2).tolist()
+            out["ip_ha"] = [float(x) for x in e_adc]
+            out["ip_ev"] = [float(x) * _HA_TO_EV for x in e_adc]
+            out["ip1_ha"] = float(e_adc[0])
+            out["ip1_ev"] = float(e_adc[0]) * _HA_TO_EV
+        else:
+            if np.shape(strengths) != (roots,) or not np.isfinite(strengths).all():
+                raise RuntimeError("Invalid EA-ADC(2) pole strengths")
+            out.update(
+                adc_conv_tol=myadc.conv_tol,
+                adc_tol_residual=myadc.tol_residual,
+                approx_trans_moments=myadc.approx_trans_moments,
+                ea_ha=e_adc.tolist(),
+                ea_ev=(e_adc * _HA_TO_EV).tolist(),
+                ea0_ha=float(e_adc[0]),
+                ea0_ev=float(e_adc[0]) * _HA_TO_EV,
+                spec_factor=strengths[order].tolist(),
+            )
     elif m == "fci":
         from math import comb
 

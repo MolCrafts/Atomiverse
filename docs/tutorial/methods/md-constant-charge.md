@@ -9,6 +9,12 @@ ELECTRODE `fix electrode/conq`, whose outputs `f_conq[e]` / `v_dv` map to
 charge + freeze": the prescribed total redistributes over the electrode sites
 self-consistently in the field of the electrolyte every step.
 
+Use `bo.add_electrode_charge(type, Q)` to prescribe a total in elementary
+charges. Register the component with
+`sim.on(md::Phase::pre_force).add_ref(bo, -50)`. Read the solved potential
+with `bo.electrode_potential(e)` using the zero-based registration index.
+See [mixed control](md-constant-potential.md#mixed-control) for a complete program.
+
 ## Set group charges in Python
 
 Use a local MD driver with a charge column in e. Register each electrode
@@ -158,6 +164,15 @@ half-range 250 (real-space elastance — not full `ewald/electrode`).
 
 ### Archived C++ example (historical API)
 
+Select `metal` units so the box lengths are in Å, charges in e and potentials
+in volts. The default Lennard-Jones units are reduced. In metal units,
+0.1 fs is 0.0001 ps.
+
+First solve at 1 V without advancing the atoms. Use the resulting top
+charge \(Q^*\) for the one-step inverse check. The LAMMPS charge
+\(Q_{\mathrm{pin}}\) comes from full Ewald electrostatics and has a
+separate fixed-charge check below.
+
 ```cpp
 // Madelung geometry: two plates + two electrolyte ions.
 cpu::Frame frame(4);
@@ -173,17 +188,33 @@ for (int i = 0; i < 4; ++i) {
 }
 frame.box = cpu::Box::orthorhombic(1.0, 1.0, 20.0);
 
+cpu::md::ConstPotBO conp(2.0);
+conp.add_electrode(1, 0.0).add_electrode(2, 1.0);
+conp.electroneutrality = true;
+conp.xy_image_range = 250;
+
+cpu::md::MD initial;
+initial.set_units("metal");
+initial.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
+initial.set_evaluator(cpu::PairCoulCut{12.0});
+initial.set_integrator(cpu::md::VelocityVerlet{0.0001});
+initial.on(md::Phase::pre_force).add_ref(conp, -50);
+initial.build();
+initial.run(frame, 0);
+const double q_star = conp.total_charge(1);
+
 cpu::md::ConstPotBO conq(/*eta [1/Å]=*/2.0);
-conq.add_electrode_charge(/*type=*/1, /*Q [e]=*/-0.279214485147238);
-conq.add_electrode_charge(/*type=*/2, /*Q [e]=*/+0.279214485147238);
+conq.add_electrode_charge(/*type=*/1, /*Q [e]=*/-q_star);
+conq.add_electrode_charge(/*type=*/2, /*Q [e]=*/+q_star);
 conq.xy_image_range = 250;
 conq.rebuild_matrix_every_step = true;   // electrodes move / small twin
 
 cpu::md::MD sim;
+sim.set_units("metal");
 sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
 sim.set_evaluator(cpu::PairCoulCut{/*cutoff=*/12.0});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.1});
-sim.set_observer_ref(conq);   // default binding: pre_force @ -50
+sim.set_integrator(cpu::md::VelocityVerlet{/*dt [ps]=*/0.0001});
+sim.on(md::Phase::pre_force).add_ref(conq, -50);   // default binding: pre_force @ -50
 sim.build();
 sim.run(frame, /*nsteps=*/1);
 

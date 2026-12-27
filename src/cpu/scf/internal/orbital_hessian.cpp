@@ -16,6 +16,8 @@
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/scf/internal/ao2mo.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rpa.h"
 
 namespace ATV {
@@ -32,7 +34,8 @@ double coulomb_weight(Channel ch) {
 } // namespace
 
 OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
-                               const xt::xtensor<double, 4>& eri_ao) {
+                               const xt::xtensor<double, 4>& eri_ao,
+                               const ExactJK* cache) {
     if (!det.restricted())
         throw std::invalid_argument(
             "OrbitalHessian: requires a restricted (closed-shell RHF) "
@@ -74,10 +77,16 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
             + ", n_virt=0) — there are no occ→virt rotations, the orbital "
               "Hessian is undefined (e.g. He/STO-3G: one basis function, "
               "one doubly occupied orbital)");
-    if (static_cast<int>(eri_ao.shape()[0]) != n
-        || static_cast<int>(eri_ao.shape()[1]) != n
-        || static_cast<int>(eri_ao.shape()[2]) != n
-        || static_cast<int>(eri_ao.shape()[3]) != n)
+    if (cache) {
+        const std::size_t pairs = std::size_t(n) * (n + 1) / 2;
+        if (!cache->coulomb_cache_screening_bound()
+            || cache->cache_bytes() != pairs * (pairs + 1) / 2 * sizeof(double))
+            throw std::invalid_argument(
+                "OrbitalHessian: expected bare AO cache matching determinant");
+    } else if (static_cast<int>(eri_ao.shape()[0]) != n
+               || static_cast<int>(eri_ao.shape()[1]) != n
+               || static_cast<int>(eri_ao.shape()[2]) != n
+               || static_cast<int>(eri_ao.shape()[3]) != n)
         throw std::invalid_argument(
             "OrbitalHessian: AO ERI dimension "
             + std::to_string(eri_ao.shape()[0]) + " != determinant AO "
@@ -103,6 +112,11 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det,
     }
 
     // The one-time O(N⁵) quarter transforms: (ai|bj) and (ij|ab).
+    if (cache) {
+        ovov_ = ao2mo_cached_ov(*cache, Cv, Co, Cv, Co);
+        oovv_ = ao2mo_cached_ov(*cache, Co, Co, Cv, Cv);
+        return;
+    }
     ovov_ = transform_block_(eri_ao, Cv, Co, Cv, Co);
     oovv_ = transform_block_(eri_ao, Co, Co, Cv, Cv);
 }
@@ -129,6 +143,30 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(
         cur = std::move(next);
     }
     return cur;
+}
+
+RealVector OrbitalHessian::sigma_A(const RealVector& v, Channel ch,
+                                   double alpha_hf) const {
+    if (static_cast<int>(v.size()) != n_ov())
+        throw std::invalid_argument(
+            "OrbitalHessian::sigma_A: expected n_ov amplitudes");
+    // In [(A+B) + (A-B)]/2 the (aj|bi) exchange terms cancel.
+    const double coul = 0.5 * coulomb_weight(ch);
+    RealVector y = xt::empty<double>({v.size()});
+#pragma omp parallel for collapse(2) schedule(static)
+    for (int a = 0; a < nv_; ++a) {
+        for (int i = 0; i < no_; ++i) {
+            const int p = a * no_ + i;
+            double acc = (eps_virt_(a) - eps_occ_(i)) * v(p);
+            for (int b = 0; b < nv_; ++b)
+                for (int j = 0; j < no_; ++j)
+                    acc += (coul * ovov_(a, i, b, j)
+                            - alpha_hf * oovv_(i, j, a, b))
+                           * v(b * no_ + j);
+            y(p) = acc;
+        }
+    }
+    return y;
 }
 
 RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch,

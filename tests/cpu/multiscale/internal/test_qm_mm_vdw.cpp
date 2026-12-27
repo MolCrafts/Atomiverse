@@ -4,6 +4,8 @@
 ///        selection (esmm-qmmm-03).
 
 #include <cmath>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -71,4 +73,81 @@ TEST(QmMmVdw, LaunchShiftsEnergyToZeroAtCutoff) {
     const double e_out = vdw.launch(f, {0}, false);
     EXPECT_NEAR(e_in, 0.0, 1e-6);
     EXPECT_DOUBLE_EQ(e_out, 0.0);
+}
+
+TEST(QmMmVdw, CrossCombinesOverrideWithUnshiftedCoulombAndOppositeForces) {
+    QmMmVdw pairs({{1, 1, 1, 1}, {2, 2, 1, 1}, {2, 1, 0.5, 2}}, 4);
+    cpu::Frame f(4);
+    for (int i = 0; i < 4; ++i) {
+        f.span(kAtom_type)[i] = i == 1 ? 1 : 2;
+        f.span(kAtom_x)[i] = 2. * i;
+        f.span(kAtom_charge)[i] = i == 1 ? -1 : 1;
+    }
+    // Rows 0 and 1 are QM. Only 1–2 lies strictly inside the cutoff.
+    auto [lj, coul] = pairs.cross(f, {0, 1}, true, 2);
+    EXPECT_DOUBLE_EQ(lj, 2. * (1. / 64 - 1. / 4096));
+    EXPECT_DOUBLE_EQ(coul, -1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -5.5);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 5.5);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[3], 0);
+    f.span(kAtom_charge)[2] = 0;
+    auto neutral = pairs.cross(f, {0, 1}, false, 2);
+    EXPECT_DOUBLE_EQ(neutral.second, 0);
+    EXPECT_DOUBLE_EQ(neutral.first, lj);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 5.5);
+}
+
+TEST(QmMmVdw, CrossPreservesCancellationAcrossSeparatedMirrorPairs) {
+    QmMmVdw pairs({}, 4);
+    cpu::Frame f(5);
+    // Coulomb forces of magnitude 1 and 1/9 cancel in mirror pairs.
+    // The weaker pair is interleaved with the stronger one.
+    const double x[] = {0, 1, 3, -1, -3};
+    for (int i = 0; i < 5; ++i) {
+        f.span(kAtom_type)[i] = 1;
+        f.span(kAtom_charge)[i] = 1;
+        f.span(kAtom_x)[i] = x[i];
+    }
+    pairs.cross(f, {0}, true, 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 1. / 9);
+    EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+}
+
+TEST(QmMmVdw, CrossAppliesAxialCutoffOnlyAfterPeriodicWrapping) {
+    QmMmVdw pairs({}, 4);
+    cpu::Frame frame(2);
+    frame.span(kAtom_x)[1] = 9;
+    frame.span(kAtom_charge)[0] = frame.span(kAtom_charge)[1] = 1;
+    EXPECT_EQ(pairs.cross(frame, {0}, true, 1).second, 0);
+    frame.box = cpu::Box::cubic(10);
+    EXPECT_DOUBLE_EQ(pairs.cross(frame, {0}, true, 1).second, 1);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], -1);
+}
+
+TEST(QmMmVdw, CrossRejectsOnlyInteractingCoincidentSites) {
+    cpu::Frame frame(2);
+    frame.span(kAtom_type)[0] = frame.span(kAtom_type)[1] = 1;
+    QmMmVdw lj({{1, 1, 1, 2}}, 4);
+    try {
+        lj.cross(frame, {1}, false, 0);
+        FAIL() << "Expected coincident LJ sites to be rejected";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("QM row 1 and MM row 0"),
+                  std::string::npos);
+    }
+
+    frame.box = cpu::Box::cubic(10);
+    frame.span(kAtom_x)[1] = 10;
+    frame.span(kAtom_charge)[0] = 1;
+    frame.span(kAtom_charge)[1] = -1;
+    QmMmVdw zero_lj({{1, 1, 0, 2}}, 4);
+    EXPECT_THROW(zero_lj.cross(frame, {0}, true, 1), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(zero_lj.launch(frame, {0}, true), 0);
+    frame.span(kAtom_charge)[1] = 0;
+    const auto [vdw, coul] = zero_lj.cross(frame, {0}, true, 1);
+    EXPECT_DOUBLE_EQ(vdw, 0);
+    EXPECT_DOUBLE_EQ(coul, 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], 0);
 }
