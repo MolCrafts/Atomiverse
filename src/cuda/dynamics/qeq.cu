@@ -402,8 +402,15 @@ __global__ void compact(Geometry g, PairList list, Work w, Edges edges,
     Offset cursor = fill ? edges.row[i] : 0;
     double sum = 0;
     for (int e = list.cl_row_ptr[ci]; e < list.cl_row_ptr[ci + 1]; ++e) {
+        // The inflated search mask excludes padding and self. Recheck
+        // candidates in Frame precision at the physical cutoff.
+        unsigned candidates = openmm_mask_jbits(list.cl_mask, e, slot % 32);
+        if (!candidates)
+            continue;
         int j = list.cl_orig_index[list.cl_col_idx[e] * 32 + lane];
-        double h = (j < 0 || j == i) ? 0 : g.weight<true>(i, j, &w.c->failed);
+        double h = (candidates & warp::lane_bit(lane))
+                       ? g.weight<true>(i, j, &w.c->failed)
+                       : 0;
         unsigned mask = group.ballot(h != 0);
         if constexpr (fill) {
             if (h != 0) {
