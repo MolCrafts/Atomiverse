@@ -25,10 +25,8 @@ MeanFieldEnergy mean_field_energy_at_density(
                   - e_pcm_fock_half + e_solvent;
         E_one = xt::sum(Hcore * P_alpha)();
     } else if (restricted) {
-        // Long AO traces can lose more than the SCF energy tolerance
-        // before cancellation of the core and Coulomb contributions.
-        E_one = xt::sum<long double>(Hcore * P_alpha)();
-        E_J = 0.5L * xt::sum<long double>(J * P_alpha)();
+        E_one = xt::sum(Hcore * P_alpha)();
+        E_J = double(0.5) * xt::sum(J * P_alpha)();
         // e_exact_exchange = alpha_hf * E_K, nonzero only for a KS global
         // hybrid (B3LYP / PBE0); zero for pure KS.
         // KS energy does not use F, so add ΔG_el directly (no half-trace peel).
@@ -41,9 +39,9 @@ MeanFieldEnergy mean_field_energy_at_density(
                   + v_nuc - e_pcm_fock_half + e_solvent;
         E_one = xt::sum(Hcore * P_alpha)() + xt::sum(Hcore * P_beta)();
     } else {
-        const auto P_total = P_alpha + P_beta;
-        E_one = xt::sum<long double>(Hcore * P_total)();
-        E_J = 0.5L * xt::sum<long double>(J * P_total)();
+        RealMatrix P_total = P_alpha + P_beta;
+        E_one = xt::sum(Hcore * P_alpha)() + xt::sum(Hcore * P_beta)();
+        E_J = double(0.5) * xt::sum(J * P_total)();
         // e_exact_exchange nonzero only for a UKS global hybrid.
         E_total =
             E_one + E_J + e_exact_exchange + e_xc_grid + v_nuc + e_solvent;

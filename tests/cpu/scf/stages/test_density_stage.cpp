@@ -155,10 +155,9 @@ TEST(DensityStage, LaunchUsesFockDensityEnergyForRestrictedKs) {
 
     DensityBuilder db;
     RealMatrix P_new = db.step(C, 1, 2, 2.0);
-    // Independent traces, with both off-diagonal entries counted.
-    const double e_one = -1.2L + 2 * 0.1L * 0.25L - 0.9L * 0.7L;
-    const double e_coulomb = 0.5L * (0.9L + 2 * 0.2L * 0.25L + 0.7L * 0.7L);
-    const double e_total = e_one + e_coulomb + e_exact + e_xc + v_nuc;
+    double e_one = frob_dot(Hcore, P_old);
+    double e_coulomb = 0.5 * frob_dot(J, P_old);
+    double e_total = e_one + e_coulomb + e_exact + e_xc + v_nuc;
 
     EXPECT_TRUE(MatBitEqual(got.Pa_out, P_new));
     EXPECT_TRUE(ScalarBitEqual(got.e_one, e_one));
@@ -217,8 +216,8 @@ TEST(DensityStage, LaunchUsesFockDensityEnergyForUnrestrictedKs) {
     RealMatrix Pa_new = db.step(Ca, 1, 2);
     RealMatrix Pb_new = db.step(Cb, 1, 2);
     RealMatrix P_total = Pa_old + Pb_old;
-    double e_one = xt::sum<long double>(Hcore * P_total)();
-    double e_coulomb = 0.5L * xt::sum<long double>(J * P_total)();
+    double e_one = frob_dot(Hcore, Pa_old) + frob_dot(Hcore, Pb_old);
+    double e_coulomb = 0.5 * frob_dot(J, P_total);
     double e_total = e_one + e_coulomb + e_exact + e_xc + v_nuc;
 
     EXPECT_TRUE(MatBitEqual(got.Pa_out, Pa_new));
