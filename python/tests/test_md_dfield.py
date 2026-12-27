@@ -1,0 +1,54 @@
+"""Local displacement field registration and continued force initialization."""
+
+import gc
+
+import numpy as np
+import pytest
+
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_MD")
+
+from atomiverse import NeighborList
+from atomiverse._binding import _cpp
+from atomiverse.md import FixDfield, MD
+
+
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
+def device(request):
+    return request.param
+
+
+def test_set_evaluator_keeps_field_and_requires_charge(device, argon_frame, n_atoms):
+    sim = MD(dt=0.001, units="lj", device=device)
+    sim.set_neighbor(NeighborList(2.0, 0.5))
+    sim.set_evaluator(FixDfield(0.25, 0, 0, device=device))
+    gc.collect()
+    with pytest.raises(RuntimeError, match="charge"):
+        sim.run(argon_frame, 0)
+    argon_frame["atoms"].insert("charge", np.zeros(n_atoms))
+    sim.run(argon_frame, 0)
+    np.testing.assert_array_equal(argon_frame["atoms"]["fx"], 0)
+
+
+def test_run_refreshes_first_kick_after_edits(device, argon_frame, n_atoms):
+    argon_frame["atoms"].insert("charge", np.ones(n_atoms))
+    field = FixDfield(0, 0, 0, device=device)
+    sim = MD(dt=0.001, device=device, units="lj")
+    sim.set_neighbor(NeighborList(2.0, 0.5))
+    sim.set_evaluator(field)
+    sim.run(argon_frame, 1)
+    field.Dx, field.Dy, field.Dz = 0.25, -0.125, 0.5
+    field.polarization_feedback = True
+    control = argon_frame.copy()
+    fresh = MD(dt=0.001, device=device, units="lj")
+    fresh.set_neighbor(NeighborList(2.0, 0.5))
+    fresh.set_evaluator(FixDfield(0.25, -0.125, 0.5, True, device=device))
+    sim.run(argon_frame, 1)
+    fresh.run(control, 1)
+    for name in ("vx", "vy", "vz", "fx", "fy", "fz"):
+        np.testing.assert_allclose(
+            argon_frame["atoms"][name], control["atoms"][name], rtol=1e-9, atol=1e-12
+        )
+    assert field.last_energy == pytest.approx(argon_frame.meta["energy"], abs=1e-12)
+    assert field.last_Ez == pytest.approx(0.5 - 4 * np.pi * field.last_Pz, abs=1e-12)
