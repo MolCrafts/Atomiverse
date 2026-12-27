@@ -32,6 +32,11 @@ def reference(numbers, xyz, basis, cuda=False):
 
 def replay(geom, basis, numbers, xyz, n, k, prefix=False, cuda=False):
     rhf = reference(numbers, xyz, basis, cuda)
+    # The CPU runtime initializes diagnostic logging. Prepare the independent
+    # CIS reference before the first CUDA response so every root is logged.
+    if geom == "ch2o-tda" and not prefix:
+        cis_ref = reference(numbers, xyz, basis) if cuda else rhf
+        tda = av.TDA(cis_ref).run(3).energy_ev
     solver = av.TDHF(rhf)
     dense = n <= 512
     short, long = (3, k) if prefix else (1, n)
@@ -64,9 +69,6 @@ def replay(geom, basis, numbers, xyz, n, k, prefix=False, cuda=False):
                 result.energy_ev, spectrum[:k], atol=1e-9, rtol=0
             )
         if geom == "ch2o-tda" and channel == av.ExcitationChannel.singlet:
-            # Python CIS uses a CPU reference at exactly the same geometry.
-            cis_ref = reference(numbers, xyz, basis) if cuda else rhf
-            tda = av.TDA(cis_ref).run(3).energy_ev
             np.testing.assert_array_less(result.energy_ev[:3], tda)
             print("TDA first", tda[0])
         for energy, strength, moment in zip(
