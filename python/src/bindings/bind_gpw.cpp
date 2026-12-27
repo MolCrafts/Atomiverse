@@ -62,8 +62,8 @@ struct PeriodicGpw {
         if (!(work.box.volume() > 0) || !std::isfinite(work.box.volume()))
             throw std::invalid_argument(
                 "GPW requires a periodic box with positive finite volume");
-        const int* z = work.span(ATV::kAtom_atomic_number);
         if (!building) {
+            const int* z = work.span(ATV::kAtom_atomic_number);
             if (species.empty())
                 throw std::logic_error(
                     "Call build(frame) before run or forces");

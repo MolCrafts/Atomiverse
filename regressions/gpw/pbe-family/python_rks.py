@@ -12,6 +12,9 @@ from benchmarks.periodic.adapters import oracle_adapter
 from benchmarks.periodic.cases import PBE_VARIANTS, method_spec
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
+ENERGY_ATOL_HA = 5e-6
+FORCE_ATOL_HA_BOHR = 5e-5
+
 
 def frame_at(system, cell, shift):
     xyz = np.array(system.positions_angstrom)
@@ -48,7 +51,7 @@ def replay(row, pin):
     np.testing.assert_allclose(
         [energy.e_total, frame.meta["energy"] / HARTREE_IN_EV],
         pin["energy"],
-        atol=5e-6,
+        atol=ENERGY_ATOL_HA,
         rtol=0,
     )
     for label, shift in [
@@ -79,12 +82,12 @@ def replay(row, pin):
             )
         )
         if label == "displaced":
-            if de <= 5e-6 or df <= 5e-5:
+            if de <= ENERGY_ATOL_HA or df <= FORCE_ATOL_HA_BOHR:
                 raise AssertionError("Displaced geometry matched the original pin")
         else:
-            np.testing.assert_allclose(energies, pin["energy"], atol=5e-6, rtol=0)
+            np.testing.assert_allclose(energies, pin["energy"], atol=ENERGY_ATOL_HA, rtol=0)
             for array in gradients:
-                np.testing.assert_allclose(array, pin["forces"], atol=5e-5, rtol=0)
+                np.testing.assert_allclose(array, pin["forces"], atol=FORCE_ATOL_HA_BOHR, rtol=0)
 
 
 if __name__ == "__main__":

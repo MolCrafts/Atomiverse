@@ -185,7 +185,7 @@ build_compact_basis_grid(const UniformGrid& grid,
         // give the multi-image χ_u.
         const long n[3] = {n0, n1, n2};
         const double dx[3] = {dx0, dx1, dx2};
-        long lo[3], hi[3];
+        long lo[3], hi[3], width[3];
         for (int d = 0; d < 3; ++d) {
             const long ih = static_cast<long>(std::ceil(rc / dx[d]));
             const long ic = static_cast<long>(std::floor(c[d] / dx[d]));
@@ -195,8 +195,10 @@ build_compact_basis_grid(const UniformGrid& grid,
                 lo[d] = std::max(0L, lo[d]);
                 hi[d] = std::min(n[d] - 1, hi[d]);
             }
+            width[d] = hi[d] - lo[d] + 1;
         }
-        if (lo[0] > hi[0] || lo[1] > hi[1] || lo[2] > hi[2])
+        const auto [nx, ny, nz] = width;
+        if (nx <= 0 || ny <= 0 || nz <= 0)
             continue;
 
         // Like multigrid's collocate_one, factor each Cartesian Gaussian
@@ -205,8 +207,7 @@ build_compact_basis_grid(const UniformGrid& grid,
         const auto& bf = basis[u];
         std::array<std::vector<double>, 3> axis;
         for (int d = 0; d < 3; ++d) {
-            const long width = hi[d] - lo[d] + 1;
-            axis[d].reserve(bf.size() * width);
+            axis[d].reserve(bf.size() * width[d]);
             for (const auto& p : bf) {
                 for (long t = lo[d]; t <= hi[d]; ++t) {
                     const double x = grid.origin[d]
@@ -219,9 +220,6 @@ build_compact_basis_grid(const UniformGrid& grid,
                 }
             }
         }
-        const long nx = hi[0] - lo[0] + 1;
-        const long ny = hi[1] - lo[1] + 1;
-        const long nz = hi[2] - lo[2] + 1;
         std::vector<double> row(nz);
         for (long i = 0; i < nx; ++i) {
             const long ii = ((lo[0] + i) % n0 + n0) % n0;
