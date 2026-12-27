@@ -53,8 +53,8 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
             exact_.prepare(integrals, memory_mb_, mpi_, 0.0, 1e-15);
         else
             exact_.prepare(integrals, memory_mb_, mpi_);
-    }
-    if (ri_ != RI::None) {
+        df_.reset();
+    } else {
         if (integrals.shells.empty())
             throw std::runtime_error(
                 "HamiltonianBuilder: RI requested but the integral pack "
@@ -65,8 +65,6 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals,
         ATV_INFO("[scf] density-fitting workspace built n_ao={} n_aux={} "
                  "ms={:.1f}",
                  df_->n_ao(), df_->n_aux(), elapsed_ms(t_df));
-    } else {
-        df_.reset();
     }
 
     if (coulomb_ == Coulomb::CFMM) {
