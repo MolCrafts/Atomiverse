@@ -150,7 +150,11 @@ qa, qb = result[:3], result[3:6]
 va, vb, epsilon = result[6:]
 ```
 
-The call returns a new host array after retrieval. Fluxes are in Ha·Bohr,
+The Python call stages one nonempty grid in pinned memory and returns a
+new host array after retrieval. For repeated evaluations on a resident
+grid, use C++ `ATV::cuda::xc::xc_pbe_spin_grid` with your stream and
+device buffers. Restore all six gradient arrays before each evaluation,
+since the kernel overwrites them with fluxes. Fluxes are in Ha·Bohr,
 potentials in Ha and energy per electron in Ha. The default
 `SpinDensityPolicy.PositivePart` masks local potentials at nonpositive
 densities and retains both raw gradients. Pass

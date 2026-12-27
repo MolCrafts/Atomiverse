@@ -2,9 +2,11 @@
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #include "result_array.h"
 #include "xc_names.h"
+#include <algorithm>
 #include <limits>
 #include <nanobind/stl/string.h>
 #include <thrust/device_vector.h>
+#include <thrust/universal_vector.h>
 
 using namespace nb::literals;
 
@@ -24,22 +26,24 @@ void bind_cuda_xc(nb::module_& m) {
             const auto n = input.shape(1);
             if (!n || n > std::numeric_limits<int>::max())
                 throw std::invalid_argument("grid requires 1..INT_MAX points");
-            auto out = nb::module_::import_("numpy").attr("empty")(
-                nb::make_tuple(9, n), "float64");
-            auto dst = nb::cast<MatrixArray>(out);
+            // The default stream consumes the input before reusing the
+            // same pinned staging area for the nine output channels.
+            thrust::universal_host_pinned_vector<double> staging(9 * n);
+            double* host = thrust::raw_pointer_cast(staging.data());
+            std::copy_n(input.data(), 8 * n, host);
             thrust::device_vector<double> device(11 * n);
             double* r = device.data().get();
-            ATV_CUDA_CHECK(cudaMemcpy(r, input.data(), 8 * n * sizeof(double),
-                                      cudaMemcpyHostToDevice));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(r, host, 8 * n * sizeof(double),
+                                           cudaMemcpyHostToDevice, nullptr));
             xc_pbe_spin_grid(type, r, r + n, r + 2 * n, r + 3 * n, r + 4 * n,
                              r + 5 * n, r + 6 * n, r + 7 * n, r + 8 * n,
                              r + 9 * n, r + 10 * n, static_cast<int>(n),
                              nullptr, policy, endpoint);
-            // Retrieve on the same default stream before releasing device storage.
-            ATV_CUDA_CHECK(cudaMemcpy(dst.data(), r + 2 * n,
-                                      9 * n * sizeof(double),
-                                      cudaMemcpyDeviceToHost));
-            return out;
+            ATV_CUDA_CHECK(cudaMemcpyAsync(host, r + 2 * n,
+                                           9 * n * sizeof(double),
+                                           cudaMemcpyDeviceToHost, nullptr));
+            ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
+            return to_matrix_array({host, 9 * n}, 9, n);
         },
         "xc"_a, "grid"_a.noconvert(),
         "policy"_a = SpinDensityPolicy::PositivePart,

@@ -12,6 +12,7 @@
 #include <numbers>
 #include <string>
 #include <thrust/device_vector.h>
+#include <thrust/universal_vector.h>
 #include <vector>
 
 namespace {
@@ -88,19 +89,22 @@ void benchmark(int side) {
     using clock = std::chrono::steady_clock;
     const auto setup = clock::now();
     const int n = side * side * side;
-    std::vector<double> data(11ULL * n);
-    thrust::device_vector<double> device(data.size());
+    thrust::universal_host_pinned_vector<double> input(8ULL * n),
+        output(9ULL * n);
+    auto* data = thrust::raw_pointer_cast(input.data());
+    auto* fields = thrust::raw_pointer_cast(output.data());
+    thrust::device_vector<double> device(11ULL * n);
     auto* r = device.data().get();
     std::vector<double> result(9ULL * n);
-    std::vector<double> flux(6ULL * n);
     const auto elapsed = [](auto start) {
         return std::chrono::duration<double>(clock::now() - start).count();
     };
     seed_grid<<<ATV::cuda::grid_size(n), ATV::cuda::kDefaultBlock>>>(r, side,
                                                                      n);
     ATV_CUDA_CHECK(cudaGetLastError());
-    ATV_CUDA_CHECK(cudaMemcpy(data.data(), r, 8ULL * n * sizeof(double),
-                              cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(data, r, 8ULL * n * sizeof(double),
+                                   cudaMemcpyDeviceToHost, nullptr));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
     std::cout << "{\"setup_s\":" << elapsed(setup) << "}" << std::endl;
     cudaEvent_t begin, end;
     ATV_CUDA_CHECK(cudaEventCreate(&begin));
@@ -108,20 +112,18 @@ void benchmark(int side) {
     for (auto endpoint : {electronic::PbeEndpoint::Native, analytic}) {
         for (int trial = 0; trial < 5; ++trial) {
             auto start = clock::now();
-            spin_grid::cpu(data.data(), result.data(), n, endpoint);
+            spin_grid::cpu(data, result.data(), n, endpoint);
             double cpu = elapsed(start);
             start = clock::now();
-            ATV_CUDA_CHECK(cudaMemcpy(r, data.data(), 8ULL * n * sizeof(double),
-                                      cudaMemcpyHostToDevice));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(r, data, 8ULL * n * sizeof(double),
+                                           cudaMemcpyHostToDevice, nullptr));
             ATV_CUDA_CHECK(cudaEventRecord(begin));
             grid(r, n, endpoint);
             ATV_CUDA_CHECK(cudaEventRecord(end));
-            ATV_CUDA_CHECK(cudaMemcpy(data.data() + 8 * n, r + 8 * n,
-                                      3ULL * n * sizeof(double),
-                                      cudaMemcpyDeviceToHost));
-            ATV_CUDA_CHECK(cudaMemcpy(flux.data(), r + 2 * n,
-                                      flux.size() * sizeof(double),
-                                      cudaMemcpyDeviceToHost));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(fields, r + 2 * n,
+                                           output.size() * sizeof(double),
+                                           cudaMemcpyDeviceToHost, nullptr));
+            ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
             double total = elapsed(start);
             float milliseconds;
             ATV_CUDA_CHECK(cudaEventElapsedTime(&milliseconds, begin, end));
@@ -132,12 +134,13 @@ void benchmark(int side) {
                       << ",\"resident_s\":" << gpu << ",\"total_s\":" << total
                       << "}" << std::endl;
             for (int i = 0; i < n; ++i) {
-                spin_grid::check(data[10 * n + i], result[i]);
+                spin_grid::check(fields[8 * n + i], result[i]);
                 for (int k = 0; k < 2; ++k)
-                    spin_grid::check(data[(8 + k) * n + i],
+                    spin_grid::check(fields[(6 + k) * n + i],
                                      result[(1 + k) * n + i]);
                 for (int k = 0; k < 6; ++k)
-                    spin_grid::check(flux[k * n + i], result[(3 + k) * n + i]);
+                    spin_grid::check(fields[k * n + i],
+                                     result[(3 + k) * n + i]);
             }
         }
     }
