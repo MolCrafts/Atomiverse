@@ -1,12 +1,8 @@
 #include "atomiverse/cpu/planewave/qe_units.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/compat/cub/cub.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
-#include <cub/block/block_reduce.cuh>
-#include <cub/device/device_radix_sort.cuh>
-#include <cub/device/device_reduce.cuh>
-#include <cub/device/device_scan.cuh>
-#include <cub/warp/warp_reduce.cuh>
 
 namespace ATV::cuda::pw::internal {
 namespace {
@@ -31,8 +27,8 @@ using Radial = cpu::pw::internal::TsRadial;
 namespace ts = ATV::pw::internal::ts;
 struct Site {
     ts::Element element;
-    double pos[3], cutoff, spacing;
-    int lo[3], width[3];
+    Radial::CutoffBox box;
+    double cutoff, spacing;
     Offset first;
     const Radial::Sample* table;
 };
@@ -61,12 +57,12 @@ __global__ void screen(Mesh m, const Site* sites, Offset count, Offset* scan,
     double frac[3], d[3], r2 = 0;
     for (int k = 0; k < 3; ++k) {
         int n = m.dims[k];
-        int x = (site.lo[k] + int(j % site.width[k]) + n) % n;
-        j /= site.width[k];
+        int x = (site.box.lo[k] + int(j % site.box.width[k]) + n) % n;
+        j /= site.box.width[k];
         g += x * stride;
         stride *= n;
         parity |= x;
-        frac[k] = double(x) / n - site.pos[k];
+        frac[k] = double(x) / n - site.box.pos[k];
         frac[k] -= round(frac[k]);
     }
     for (int k = 0; k < 3; ++k) {
@@ -116,7 +112,7 @@ __global__ void geometry(Mesh m, const Site* sites) {
     for (int k = 0; k < 3; ++k) {
         double d = 0;
         for (int l = 0; l < 3; ++l) {
-            double x = sites[a].pos[l] - sites[b].pos[l];
+            double x = sites[a].box.pos[l] - sites[b].box.pos[l];
             d += m.cell[k * 3 + l] * (x - round(x));
         }
         m.offset[k][p] = d;
@@ -133,7 +129,7 @@ __device__ double sum(double x) {
 // it needs, including when one atom covers the entire mesh.
 __device__ void accumulate(const int* keys, Offset i, Offset size, double value,
                            double* out) {
-    using Warp = cub::WarpReduce<double>;
+    using Warp = cub::WarpReduce<double, 32>;
     __shared__ typename Warp::TempStorage temp[block / 32];
     bool head = !(threadIdx.x % 32) || i >= size || keys[i] != keys[i - 1];
     double v = Warp(temp[threadIdx.x / 32]).HeadSegmentedSum(value, head);
@@ -157,7 +153,7 @@ __global__ void scale(Mesh m) {
     m.ratio[i] = v / m.free_volume[i];
     m.radius[i] = m.radius0[i] * cbrt(m.ratio[i]);
 }
-#if CUDART_VERSION >= 12040
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
 __global__ void start(Mesh m, cudaGraphConditionalHandle handle) {
     *m.shell = 0;
     *m.energy = 0;
@@ -441,19 +437,9 @@ TsDispersion::TsDispersion(const cpu::Frame& frame,
         site.cutoff = profile.cutoff;
         free.push_back(profile.free_volume);
         radius.push_back(site.element.radius);
-        auto pos = frame.box.to_fractional(ions.positions[a] / bohr);
-        Offset size = 1;
-        for (int k = 0; k < 3; ++k) {
-            double x = site.pos[k] = pos[k] - std::floor(pos[k]);
-            double range =
-                std::min(.5, site.cutoff / (frame.box.face_height(k) * bohr));
-            site.lo[k] = int(std::ceil((x - range) * m.dims[k]));
-            site.width[k] =
-                std::min(m.dims[k], int(std::floor((x + range) * m.dims[k]))
-                                        - site.lo[k] + 1);
-            size *= site.width[k];
-        }
-        count += size;
+        site.box = profile.cutoff_box(frame.box, ions.positions[a], m.dims);
+        const auto& width = site.box.width;
+        count += Offset(width[0]) * width[1] * width[2];
     }
     if (!count || count >= INT_MAX)
         throw std::length_error("PW TS invalid cutoff box capacity");
@@ -549,7 +535,7 @@ TsDispersion::TsDispersion(const cpu::Frame& frame,
     ATV_CUDA_CHECK(cudaMallocHost(&d.host, (1 + 2 * m.n) * sizeof(double)));
 }
 double* TsDispersion::evaluate(double* valence) {
-#if CUDART_VERSION >= 12040
+#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
     auto& d = *data_;
     auto m = d.m;
     auto stream = d.stream;

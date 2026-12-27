@@ -128,6 +128,25 @@ void visit_shell(int shell, Image image) {
 }
 } // namespace
 
+TsRadial::CutoffBox TsRadial::cutoff_box(const Box& cell,
+                                         const Vec3& position_bohr,
+                                         const int (&dims)[3]) const {
+    const auto pos =
+        cell.to_fractional(position_bohr / qe_units::angstrom_to_bohr);
+    CutoffBox box;
+    for (int k = 0; k < 3; ++k) {
+        const double x = pos[k] - std::floor(pos[k]);
+        box.pos[k] = x;
+        const double range = std::min(
+            0.5, cutoff / (cell.face_height(k) * qe_units::angstrom_to_bohr));
+        // Include both cutoff faces, but visit each periodic point only once.
+        box.lo[k] = int(std::ceil((x - range) * dims[k]));
+        const int hi = int(std::floor((x + range) * dims[k]));
+        box.width[k] = std::min(dims[k], hi - box.lo[k] + 1);
+    }
+    return box;
+}
+
 TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup,
                        double tolerance)
     : cell_(frame.box.cell() * qe_units::angstrom_to_bohr),
@@ -160,27 +179,17 @@ TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup,
         free_.push_back(profile.free_volume);
         radius0_.push_back(elements[kind].radius);
         auto& site = sites[a];
-        site = frame.box.to_fractional(ions.positions[a]
-                                       / qe_units::angstrom_to_bohr);
         const int dims[] = {nx, ny, nz};
-        int lo[3], hi[3];
-        for (int k = 0; k < 3; ++k) {
-            site[k] -= std::floor(site[k]);
-            const double range =
-                std::min(0.5, profile.cutoff
-                                  / (frame.box.face_height(k)
-                                     * qe_units::angstrom_to_bohr));
-            lo[k] = int(std::ceil((site[k] - range) * dims[k]));
-            hi[k] = std::min(lo[k] + dims[k] - 1,
-                             int(std::floor((site[k] + range) * dims[k])));
-        }
+        const auto box = profile.cutoff_box(frame.box, ions.positions[a], dims);
+        site = Vec3{box.pos[0], box.pos[1], box.pos[2]};
+        const auto& lo = box.lo;
         for (int b = 0; b <= a; ++b)
             pairs_.push_back(
                 {a, b, cell_ * minimum_image(site - sites[b]),
                  ts::mixed_c6(elements[kind], elements[ions.atom_species[b]])});
-        for (int iz = lo[2]; iz <= hi[2]; ++iz)
-            for (int iy = lo[1]; iy <= hi[1]; ++iy)
-                for (int ix = lo[0]; ix <= hi[0]; ++ix) {
+        for (int iz = lo[2]; iz < lo[2] + box.width[2]; ++iz)
+            for (int iy = lo[1]; iy < lo[1] + box.width[1]; ++iy)
+                for (int ix = lo[0]; ix < lo[0] + box.width[0]; ++ix) {
                     const int x = fft_index(ix, nx), y = fft_index(iy, ny),
                               z = fft_index(iz, nz);
                     const Vec3 d =

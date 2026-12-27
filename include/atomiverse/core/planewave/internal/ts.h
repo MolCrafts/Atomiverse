@@ -24,7 +24,7 @@ inline Element element(int z) {
     return data[z - 1];
 }
 
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline double mixed_c6(Element a, Element b) {
@@ -34,7 +34,7 @@ __host__ __device__
 
 // Since f depends only on r/R, R dE/dR = -(r dE/dr + 6E).
 // Each radius scales as V^(1/3), each end of C6 linearly in V.
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline double volume_derivative(d2::PairTerm term, double squared,

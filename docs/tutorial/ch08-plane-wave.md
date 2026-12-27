@@ -323,7 +323,14 @@ TS supports only ground-state PW solves. `Bands`, `Dos` and `DfptPhonon`
 reject a PW method configured with TS. On CUDA, use CUDA 12.4 or later
 and keep the built-in resident plan with a positive iteration budget.
 Adding components or supplying a custom convergence criterion disables
-that plan and causes the TS solve to fail.
+that plan and causes the TS solve to fail. CUDA TS runs only as a
+standalone method. A parent driver rejects it during setup because
+rebuilding the periodic grid for moving ions requires a host wait.
+
+Python `CudaPW` uses resident SCF even when dispersion is off. Use
+`k_mesh=1`, positive `max_iter` and set `smearing="fermi_dirac"` before
+calling `run`, `forces` or `stress`. The default `"none"` is supported
+only for fixed spin occupations (`spin_polarized=True`) without TS.
 
 The dispersion potential changes the density during SCF. The explicit
 correction in

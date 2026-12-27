@@ -13,6 +13,12 @@ struct TsRadial {
         double rho, slope;
     };
     Sample sample(double r) const;
+    struct CutoffBox {
+        double pos[3]; // wrapped fractional coordinates
+        int lo[3], width[3];
+    };
+    CutoffBox cutoff_box(const Box& cell, const Vec3& position_bohr,
+                         const int (&dims)[3]) const;
     double cutoff, free_volume, spacing;
     std::vector<Sample> table;
 };

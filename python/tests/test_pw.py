@@ -196,6 +196,17 @@ def _h_atom_frame() -> "molpy.Frame":
 class TestPwKnobDefaults:
     """The new members carry the C++ defaults of pw_solver.h:117-139."""
 
+    def test_cuda_rejects_host_stepped_scf(self) -> None:
+        if hasattr(_cpp, "CudaPW"):
+            frame = _si2_frame(0)
+            for mesh, filling in [(1, "none"), (1, "gaussian"), (2, "fermi_dirac")]:
+                method = _cpp.CudaPW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
+                                     k_mesh=mesh)
+                method.smearing = filling
+                for solve in (method.run, method.forces, method.stress):
+                    with pytest.raises(ValueError, match="CudaPW requires"):
+                        solve(frame)
+
     def test_ts_constructor(self) -> None:
         args = dict(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, k_mesh=1)
         assert TS().shell_tolerance_ha == 1e-8

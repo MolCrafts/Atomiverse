@@ -8,6 +8,10 @@ Construct a physical provider once and share it between independent methods::
     result = pw.run(frame)
     forces = pw.forces(frame)
 
+CudaPW requires CUDA 12.4+, ``k_mesh=1`` and positive ``max_iter``. Set
+``smearing="fermi_dirac"`` before solving. Fixed occupations require
+``spin_polarized=True`` and exclude TS. CUDA TS is standalone only.
+
 Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
 Fermi–Dirac smearing and UPF atomic densities (H through Ar). PWResult
 includes the explicit correction in ``ts_energy_ha``, site volumes in Bohr³

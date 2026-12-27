@@ -471,13 +471,17 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     // graph: Davidson, filling, density, mixing and the convergence test all
     // stay on the stream; the host reads one FermiState at the end.
     const int limit = budget < 0 ? max_iter : budget;
-    const bool resident =
-        (smearing == electronic::Smearing::fermi_dirac
-         || (spin_polarized && !use_smear))
-        && n_kpts == 1 && prob.mesh.gv_k[0].kvec.norm_squared() == 0
-        && limit > 0 && this->criteria_.size() == 1
-        && this->criteria_[0] == &loop_->criterion
-        && this->plan_.components().size() == 5 && CUDART_VERSION >= 12040;
+#if defined(ATV_GPU_HIP) || CUDART_VERSION < 12040
+    constexpr bool resident = false;
+#else
+    const bool resident = (smearing == electronic::Smearing::fermi_dirac
+                           || (spin_polarized && !use_smear))
+                          && n_kpts == 1
+                          && prob.mesh.gv_k[0].kvec.norm_squared() == 0
+                          && limit > 0 && this->criteria_.size() == 1
+                          && this->criteria_[0] == &loop_->criterion
+                          && this->plan_.components().size() == 5;
+#endif
     if (xc == cpu::xc::XCType::PZ81 && !resident)
         throw std::invalid_argument("cuda::pw::PW: PZ81 requires the resident "
                                     "Gamma FD or fixed spin SCF plan");
@@ -1047,6 +1051,10 @@ std::array<double, 6> PW::stress(cpu::Frame& frame) {
 
 void PW::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     validate_members();
+    if (std::holds_alternative<ATV::pw::TS>(dispersion))
+        throw std::invalid_argument(
+            "CUDA PW TS requires standalone execution. Nested evaluations "
+            "cannot rebuild the TS grid during a parent step.");
     this->build_borrowed_(ctx, frame);
 }
 void PW::destroy_on(cuda::Context& ctx, cuda::Frame& frame) {

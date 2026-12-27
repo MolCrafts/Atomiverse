@@ -70,6 +70,7 @@
 #include "atomiverse/cpu/planewave/pw_solver.h"
 #include "atomiverse/cpu/planewave/qe_units.h"
 #ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/device/compat/cuda_runtime.h"
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 #endif
 
@@ -153,6 +154,28 @@ ATV::cpu::Frame periodic_frame(const molrs::FrameRef& src) {
     return work;
 }
 
+// Python always uses the built-in plan. Check the mutable filling at
+// each solve so a later knob change cannot select host-stepped SCF.
+template <class Method>
+void validate_execution(const Method& solver) {
+#ifdef ATV_HAS_CUDA
+    if constexpr (std::is_same_v<Method, ATV::cuda::pw::PW>) {
+#if defined(ATV_GPU_HIP) || CUDART_VERSION < 12040
+        throw std::invalid_argument("CudaPW requires CUDA 12.4 or later");
+#else
+        if (solver.k_mesh != 1 || solver.max_iter <= 0
+            || (solver.smearing != Smearing::fermi_dirac
+                && !(solver.spin_polarized
+                     && solver.smearing == Smearing::none)))
+            throw std::invalid_argument(
+                "CudaPW requires resident SCF: use k_mesh=1, max_iter > 0 "
+                "and smearing='fermi_dirac' or fixed spin occupations "
+                "(spin_polarized=True, smearing='none').");
+#endif
+    }
+#endif
+}
+
 /// @brief Run one plane-wave SCF, take the analytic ionic forces, and write
 ///        both back to the borrowed molpy.Frame.
 ///
@@ -174,6 +197,7 @@ ATV::cpu::Frame periodic_frame(const molrs::FrameRef& src) {
 ///         parity, empty frame.
 template <class Method>
 ForceArray pw_forces(Method& solver, nb::object frame_obj) {
+    validate_execution(solver);
     auto fref = borrow_molpy_frame(frame_obj);
     ATV::cpu::Frame work = periodic_frame(*fref);
     std::vector<double> flat;
@@ -211,6 +235,7 @@ ForceArray pw_forces(Method& solver, nb::object frame_obj) {
 ///         path, incompatible multiplicity parity, empty frame.
 template <class Method>
 VectorArray pw_cell_stress(Method& solver, nb::object frame_obj) {
+    validate_execution(solver);
     auto fref = borrow_molpy_frame(frame_obj);
     ATV::cpu::Frame work = periodic_frame(*fref);
     std::array<double, 6> stress{};
@@ -236,6 +261,9 @@ void bind_method(nb::module_& m, const char* name) {
         "the SCF knobs are plain writable members (there is no PWConfig bag "
         "and no factory). Construct, then build(frame) / run(frame) / "
         "forces(frame) / stress(frame).\n\n"
+        "CudaPW requires CUDA 12.4+, k_mesh=1 and max_iter > 0. Set "
+        "smearing='fermi_dirac' before solving. Fixed occupations require "
+        "spin_polarized=True and exclude TS.\n\n"
         "Every entry point reads the frame's per-atom 'atomic_number' column "
         "[Z], the positions [A] and the box, and refuses a frame with no box.")
         .def(
@@ -373,6 +401,7 @@ void bind_method(nb::module_& m, const char* name) {
         .def(
             "run",
             [](PW& solver, nb::object frame_obj) {
+                validate_execution(solver);
                 auto fref = borrow_molpy_frame(frame_obj);
                 ATV::cpu::Frame work = periodic_frame(*fref);
                 PWResult result;

@@ -20,6 +20,20 @@ NcPotentialData constant_density() {
 }
 } // namespace
 
+TEST(TsRadial, CutoffBoxWrapsSitesAndCountsPeriodicFacesOnce) {
+    const TsRadial profile(constant_density());
+    const auto cell = cpu::Box::cubic(1);
+    const int dims[] = {8, 7, 6};
+    const auto box = profile.cutoff_box(
+        cell, Vec3{-0.25, 1, 0.5} * cpu::pw::qe_units::angstrom_to_bohr, dims);
+    EXPECT_DOUBLE_EQ(box.pos[0], 0.75);
+    EXPECT_DOUBLE_EQ(box.pos[1], 0);
+    EXPECT_EQ(box.lo[0], 2);
+    EXPECT_EQ(box.lo[1], -3);
+    for (int k = 0; k < 3; ++k)
+        EXPECT_EQ(box.width[k], dims[k]);
+}
+
 TEST(TsRadial, ConstructorRejectsMissingDensity) {
     auto nc = constant_density();
     nc.rho_atom.clear();

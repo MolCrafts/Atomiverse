@@ -99,6 +99,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// a restricted Γ-point PBE ground state, Fermi–Dirac occupations,
     /// norm-conserving UPF atomic densities (H through Ar) and the built-in
     /// resident plan with its default criterion (CUDA 12.4 or later).
+    /// TS is standalone only. Parent drivers reject it during setup.
     const ATV::pw::Dispersion dispersion;
 
     // ── Knobs ──────────────────────────────────────────────────────────
