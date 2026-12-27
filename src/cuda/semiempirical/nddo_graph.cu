@@ -160,8 +160,12 @@ struct BlockJacobi {
     __device__ int index(int k) const {
         const int ring = 2 * size / width - 1;
         const int pair = k / width;
-        const int left = pair ? 1 + (*round + pair) % ring : 0;
-        const int right = 1 + (*round + ring - pair) % ring;
+        // Visit consecutive anti-diagonals. The ring has odd length, so
+        // adding it to an odd round allows exact division by two. The ring
+        // indices sum to the round modulo ring, with no repeated pairs.
+        const int center = (*round + (*round & 1) * ring) / 2;
+        const int left = pair ? 1 + (center + pair) % ring : 0;
+        const int right = 1 + (center + ring - pair) % ring;
         return (k % width < half_width ? min(left, right) : max(left, right))
                    * half_width
                + k % half_width;

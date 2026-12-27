@@ -396,7 +396,13 @@ pending densities remain outside the captured buffers.
 CUDA 13.0 synchronizes inside the batched solve above order 512, which
 invalidates stream capture. For larger Fock matrices, a nested device loop
 uses block Jacobi diagonalization. Each round pairs disjoint block columns
-in a round-robin schedule. cuSOLVER DsyevjBatched diagonalizes
+in a round-robin schedule. Hold one block fixed and number the other
+blocks modulo their odd count m. Round r visits the anti-diagonal
+i + j = r (mod m), pairing the fixed block with the unique center
+2i = r (mod m). Each pair therefore appears exactly once per sweep.
+Advancing the sum by one visits consecutive anti-diagonals, changing
+how rotations propagate between blocks without changing the stopping
+test or cost per sweep. cuSOLVER DsyevjBatched diagonalizes
 the 32 × 32 principal submatrices directly by Jacobi rotations, avoiding
 tridiagonal reduction and secular equation solves for each small pivot.
 Sorting sends the lower 16 levels to the lower numbered block. For the resulting block rotation Q, update A ← Qᵀ A Q and
