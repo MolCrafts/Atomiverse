@@ -74,6 +74,8 @@
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::RM1
+::: ATV::cpu::semiempirical::TdDftbChannel
+::: ATV::cpu::semiempirical::TdDftbResult
 ::: ATV::cpu::xc::has_pbe_correlation
 ::: ATV::cpu::xc::XCType
 ::: ATV::cuda::scf::ADC

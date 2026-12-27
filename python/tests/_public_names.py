@@ -214,6 +214,8 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "TDA": ("atomiverse.scf", "TDA"),
     "TDDFT": ("atomiverse.scf", "TDDFT"),
     "TDHF": ("atomiverse.scf", "TDHF"),
+    "TdDftbChannel": ("atomiverse.semiempirical", "TdDftbChannel"),
+    "TdDftbResult": ("atomiverse.semiempirical", "TdDftbResult"),
     "Thermo": ("atomiverse.recorder", "Thermo"),
     "TorsionMove": ("atomiverse.montecarlo", "TorsionMove"),
     "TorsionTerm": ("atomiverse.potentials.dihedral", "TorsionTerm"),

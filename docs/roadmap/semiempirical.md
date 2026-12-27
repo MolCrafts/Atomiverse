@@ -61,7 +61,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only |
 | Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB2 analytic gradient / stress | ✓ | ○ | Supported molecular/periodic variants; +U derivatives remain unavailable; external multi-k and periodic-stress evidence is limited as above |
-| TD-DFTB | ✓ | ○ | Closed-shell Γ MioSketch excitation energies; analytic zero-coupling/transition-charge gates, no absolute external excitation pin. Oscillator strengths, excited-state gradients, 3ob and collinear-reference Casida remain open. See [Excited States](excited-states.md) |
+| TD-DFTB | ✓ | ○ | Closed-shell Γ mio excitation energies via DFTB2.td_casida. DFTB+ 26.1 H₄ and H₂O singlets and triplets within 1e-4 eV. Gradients, 3ob and open shells remain open. [evidence](../../regressions/semiempirical/td-dftb) |
 | LC-DFTB / Fermi filling / GBSA | ○ | ○ | |
 
 ## 3. Extended tight binding (xTB)
@@ -109,7 +109,7 @@ reference program is implemented.
 | GFN1 | `semiempirical/gfn1-xtb` passed | CUDA and further element/variant coverage |
 | GFN2 | `semiempirical/gfn2-xtb` passed | Resolve earlier failure records against reproducible inputs; close external full-vector force accuracy before refactoring or CUDA promotion |
 | IPEA | `semiempirical/ipea-xtb` passed | CUDA and further element/variant coverage |
-| TD-DFTB | `semiempirical/td-dftb` passed | Absolute external excitation evidence and response properties beyond excitation energies |
+| TD-DFTB | `semiempirical/td-dftb` H₄ and H₂O against DFTB+ 26.1 | Excited-state gradients and nonadiabatic couplings |
 
 GFN2's existing `gfn2-xtb-forces` section compares energy at `1e-2 eV`, one
 external force component at `0.35 eV/Å`, and two energy-FD components at

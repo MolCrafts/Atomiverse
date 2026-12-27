@@ -32,6 +32,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
@@ -182,7 +183,10 @@ double max_sk_cutoff(const std::vector<const DftbElementRow*>& el) {
 
 std::vector<LatVec>
 lattice_images_for(const cpu::Box& box,
-                   const std::vector<const DftbElementRow*>& el) {
+                   const std::vector<const DftbElementRow*>& el,
+                   bool periodic) {
+    if (!periodic)
+        return {LatVec{}};
     return enumerate_lattice(box.cell(), max_sk_cutoff(el));
 }
 
@@ -291,18 +295,18 @@ struct SccResult {
     std::vector<CplxMatrix> Wbk;
 };
 
-/// Build lattice-summed H0/S at the Γ-point (molecular limit when L ≫ r_cut).
+/// Build H0/S at Γ with the same boundary as the SCC kernel.
 void build_h0_s(int n_at, int n_ao,
                 const std::vector<const DftbElementRow*>& el,
                 const std::vector<int>& ao0, const int* type,
                 const StorageReal* x, const StorageReal* y,
-                const StorageReal* z, const cpu::Box& box,
+                const StorageReal* z, const cpu::Box& box, bool periodic,
                 linalg::RealMatrix& H0, linalg::RealMatrix& S) {
     H0.resize({static_cast<std::size_t>(n_ao), static_cast<std::size_t>(n_ao)});
     S.resize(H0.shape());
     H0.fill(0.0);
     S.fill(0.0);
-    const auto images = lattice_images_for(box, el);
+    const auto images = lattice_images_for(box, el, periodic);
 
     // Onsite (T = 0, a = b): diagonal e_s / e_p and S = 1.
     for (int a = 0; a < n_at; ++a) {
@@ -356,8 +360,9 @@ void build_h0_s(int n_at, int n_ao,
 double repulsive_energy(int n_at, const int* type, const StorageReal* x,
                         const StorageReal* y, const StorageReal* z,
                         const cpu::Box& box,
-                        const std::vector<const DftbElementRow*>& el) {
-    const auto images = lattice_images_for(box, el);
+                        const std::vector<const DftbElementRow*>& el,
+                        bool periodic) {
+    const auto images = lattice_images_for(box, el, periodic);
     double e_rep = 0;
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *el[static_cast<std::size_t>(a)];
@@ -520,7 +525,7 @@ void build_h0_s_k(int n_at, int n_ao,
                   const double kappa[3], CplxMatrix& H0, CplxMatrix& S) {
     H0 = xt::zeros<Cplx>({n_ao, n_ao});
     S = xt::zeros<Cplx>({n_ao, n_ao});
-    const auto images = lattice_images_for(box, el);
+    const auto images = lattice_images_for(box, el, /*periodic=*/true);
 
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *el[static_cast<std::size_t>(a)];
@@ -778,7 +783,7 @@ void analytic_forces_stress(
     // Accumulate ∂E/∂ε (before −1/Ω) in Voigt order.
     double dE_de[6] = {0, 0, 0, 0, 0, 0};
 
-    const auto images = lattice_images_for(box, el);
+    const auto images = lattice_images_for(box, el, gam.periodic());
 
     for (int a = 0; a < n_at; ++a) {
         const auto& ea = *el[static_cast<std::size_t>(a)];
@@ -1049,7 +1054,7 @@ void analytic_forces_restricted_kmesh(
                                 xt::zeros<double>({kSkBlock, kSkBlock}),
                                 xt::zeros<double>({kSkBlock, kSkBlock})};
 
-    const auto images = lattice_images_for(box, el);
+    const auto images = lattice_images_for(box, el, gam.periodic());
     std::vector<Cplx> conj_phase(nk);
     double max_imag = 0;
     // ∂E/∂ε before the −1/Ω, in Voigt order.
@@ -1521,7 +1526,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2: n_occ exceeds basis size");
     prepare_gamma(n_at, n_ao, type, false);
-    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, H0, S);
+    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
 
     const std::size_t n = static_cast<std::size_t>(n_at);
     // A neutral start is only the *default* guess; an MD caller can hand over
@@ -1582,7 +1587,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted(
             e_scc += 0.5 * gam.pair(a, b) * dq[static_cast<std::size_t>(a)]
                      * dq[static_cast<std::size_t>(b)];
 
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el);
+    const double e_rep =
+        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
     double e_band = 0;
     for (int o = 0; o < n_occ; ++o)
         e_band += 2.0 * eps(o);
@@ -1724,7 +1730,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
             e_scc += 0.5 * gam.pair(a, b) * dq[static_cast<std::size_t>(a)]
                      * dq[static_cast<std::size_t>(b)];
 
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el);
+    const double e_rep =
+        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
 
     SccResult out;
     out.energy = e_band + e_scc + e_rep;
@@ -1756,7 +1763,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
         throw std::runtime_error("DFTB2: n_alpha/n_beta exceeds basis size");
 
     prepare_gamma(n_at, n_ao, type, true);
-    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, H0, S);
+    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S);
 
     const std::size_t n = static_cast<std::size_t>(n_at);
     std::vector<double> dq(n, 0.0);
@@ -1878,7 +1885,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
                   * mspin[static_cast<std::size_t>(a)]
                   * mspin[static_cast<std::size_t>(a)];
 
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el);
+    const double e_rep =
+        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
     double e_band = 0;
     for (int o = 0; o < n_alpha; ++o)
         e_band += epsA(o);
@@ -2147,7 +2155,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
             }
     }
 
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el);
+    const double e_rep =
+        repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
 
     SccResult out;
     out.energy = e_band + e_scc + e_spin + e_rep;
@@ -3144,9 +3153,60 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
 // names stay visible for the rest of the TU) rather than extracted into
 // one-shot helpers or duplicated in a second method.
 
+extern "C" void dsyevr_(const char*, const char*, const char*, const int*,
+                        double*, const int*, const double*, const double*,
+                        const int*, const int*, const double*, int*, double*,
+                        double*, const int*, int*, double*, const int*, int*,
+                        const int*, int*);
+
+internal::CasidaRoots::CasidaRoots(const TdDftbResult& response, int n_states) {
+    const int n_pair = response.n_pair;
+    const bool singlet = response.channel == TdDftbChannel::singlet;
+    constexpr double zero = 0.0;
+    // DSYEVR overwrites its input. Keep the public matrix intact and read
+    // its row-major lower triangle as column-major upper.
+    // For a majority of roots, let DSYEVR use its full-spectrum solver
+    // instead of bisecting each selected eigenvalue. This computes fewer
+    // than twice the requested roots and keeps small windows selective.
+    const int last = n_states > n_pair / 2 ? n_pair : n_states;
+    auto omega = response.casida_ev2;
+    const char job = singlet ? 'V' : 'N';
+    constexpr int first = 1, query = -1;
+    lambda.resize(n_pair);
+    if (singlet)
+        vectors.resize(n_pair * last);
+    double unused = 0;
+    double* F = singlet ? vectors.data() : &unused;
+    std::vector<int> support(2 * last);
+    int found = 0, info = 0, liwork = 0;
+    double worksize = 0;
+    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
+            &first, &last, &zero, &found, lambda.data(), F, &n_pair,
+            support.data(), &worksize, &query, &liwork, &query, &info);
+    if (info)
+        throw std::runtime_error(
+            "DFTB2::td_casida: DSYEVR workspace query failed");
+    const int lwork = static_cast<int>(worksize);
+    std::vector<double> work(lwork);
+    std::vector<int> iwork(liwork);
+    dsyevr_(&job, "I", "U", &n_pair, omega.data(), &n_pair, &zero, &zero,
+            &first, &last, &zero, &found, lambda.data(), F, &n_pair,
+            support.data(), work.data(), &lwork, iwork.data(), &liwork, &info);
+    if (info || found != last)
+        throw std::runtime_error(
+            "DFTB2::td_casida: DSYEVR failed to return requested roots");
+    lambda.resize(n_states);
+    if (singlet)
+        vectors.resize(n_pair * n_states);
+}
+
 TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
                               TdDftbChannel channel, int n_occ_window,
                               int n_virt_window, double coupling_scale) const {
+    if (units::needs_conversion(frame, "electronic"))
+        return td_casida(units::convert(frame, "electronic"), n_states, channel,
+                         n_occ_window, n_virt_window, coupling_scale);
+
     // Dense Casida path only; matches the RKS::tddft n_ov cap.
     constexpr int kMaxPairs = 512;
 
@@ -3239,14 +3299,6 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
         max_scc, mix_beta,
         /*dq_guess=*/nullptr);
 
-    // Overlap and gamma from the same builders the energy path uses.
-    linalg::RealMatrix H0, S;
-    build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, frame.box, H0, S);
-    std::vector<double> gamma(static_cast<std::size_t>(n_at) * n_at, 0.0);
-    for (int a = 0; a < n_at; ++a)
-        for (int b = 0; b < n_at; ++b)
-            gamma[static_cast<std::size_t>(a) * n_at + b] = gam.pair(a, b);
-
     // Active window: the n_o highest occupied and n_v lowest virtual orbitals.
     const int n_o = (n_occ_window == 0) ? n_occ : std::min(n_occ_window, n_occ);
     const int n_v =
@@ -3291,74 +3343,65 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
 
     // Mulliken transition charges q^{ia}_A = 1/2 sum_{mu in A}
     //   (c_{mu i} (S c_a)_mu + c_{mu a} (S c_i)_mu).
-    const linalg::RealMatrix SC = xt::linalg::dot(S, *gs.C);
-    std::vector<int> ao_atom(static_cast<std::size_t>(n_ao), 0);
-    for (int a = 0; a < n_at; ++a)
-        for (int m = ao0[static_cast<std::size_t>(a)];
-             m < ao0[static_cast<std::size_t>(a) + 1]; ++m)
-            ao_atom[static_cast<std::size_t>(m)] = a;
+    const linalg::RealMatrix SC =
+        xt::linalg::dot(reference.workspace_->S, *gs.C);
     out.transition_charge.assign(static_cast<std::size_t>(n_pair) * n_at, 0.0);
     for (int p = 0; p < n_pair; ++p) {
         const int i = out.pair_occ[static_cast<std::size_t>(p)];
         const int a = out.pair_virt[static_cast<std::size_t>(p)];
         double* qp =
             out.transition_charge.data() + static_cast<std::size_t>(p) * n_at;
-        for (int mu = 0; mu < n_ao; ++mu)
-            qp[ao_atom[static_cast<std::size_t>(mu)]] +=
-                0.5 * ((*gs.C)(mu, i) * SC(mu, a) + (*gs.C)(mu, a) * SC(mu, i));
+        for (int atom = 0; atom < n_at; ++atom)
+            for (int mu = ao0[atom]; mu < ao0[atom + 1]; ++mu)
+                qp[atom] +=
+                    0.5
+                    * ((*gs.C)(mu, i) * SC(mu, a) + (*gs.C)(mu, a) * SC(mu, i));
     }
 
-    // Coupling kernel K and the Casida matrix Omega [eV^2]. Assembled exactly
-    // as written — never re-symmetrized, so its symmetry stays a real check.
-    out.casida_ev2.assign(static_cast<std::size_t>(n_pair) * n_pair, 0.0);
+    // Pair-major buffers are column-major X^T, Y^T to BLAS.
+    // X = sqrt(D) Q, Y = X G. Restricted full response has A+B = D+4K
+    // (DFTB+ linrespcommon.F90, actionAplusB). Compute both triangles.
+    auto weighted = out.transition_charge;
     for (int p = 0; p < n_pair; ++p) {
-        const double* qp =
-            out.transition_charge.data() + static_cast<std::size_t>(p) * n_at;
-        for (int r = 0; r < n_pair; ++r) {
-            const double* qr = out.transition_charge.data()
-                               + static_cast<std::size_t>(r) * n_at;
-            double k = 0.0;
-            if (channel == TdDftbChannel::singlet) {
-                for (int a = 0; a < n_at; ++a)
-                    for (int b = 0; b < n_at; ++b)
-                        k += qp[a]
-                             * gamma[static_cast<std::size_t>(a) * n_at + b]
-                             * qr[b];
-            } else {
-                // Magnetization kernel is on-site: gamma^m_AB = delta_AB W_A.
-                for (int a = 0; a < n_at; ++a)
-                    k += qp[a] * spin_w_ev[static_cast<std::size_t>(a)] * qr[a];
-            }
-            k *= coupling_scale;
-            double om = 2.0 * std::sqrt(de[static_cast<std::size_t>(p)]) * k
-                        * std::sqrt(de[static_cast<std::size_t>(r)]);
-            if (p == r)
-                om += de[static_cast<std::size_t>(p)]
-                      * de[static_cast<std::size_t>(p)];
-            out.casida_ev2[static_cast<std::size_t>(p) * n_pair + r] = om;
-        }
+        const double scale = std::sqrt(de[p]);
+        for (int a = 0; a < n_at; ++a)
+            weighted[p * n_at + a] *= scale;
     }
-
-    linalg::RealMatrix omega = xt::zeros<double>({n_pair, n_pair});
+    std::vector<double> coupled(weighted.size());
+    constexpr double one = 1.0, zero = 0.0;
+    const bool singlet = channel == TdDftbChannel::singlet;
+    if (singlet) {
+        std::vector<double> gamma(static_cast<std::size_t>(n_at) * n_at);
+        for (int a = 0; a < n_at; ++a)
+            for (int b = 0; b < n_at; ++b)
+                gamma[a * n_at + b] = gam.pair(a, b);
+        dgemm_("N", "N", &n_at, &n_pair, &n_at, &one, gamma.data(), &n_at,
+               weighted.data(), &n_at, &zero, coupled.data(), &n_at);
+    } else {
+        for (int p = 0; p < n_pair; ++p)
+            for (int a = 0; a < n_at; ++a)
+                coupled[p * n_at + a] = weighted[p * n_at + a] * spin_w_ev[a];
+    }
+    const double factor = 4.0 * coupling_scale;
+    out.casida_ev2.resize(static_cast<std::size_t>(n_pair) * n_pair);
+    dgemm_("T", "N", &n_pair, &n_pair, &n_at, &factor, weighted.data(), &n_at,
+           coupled.data(), &n_at, &zero, out.casida_ev2.data(), &n_pair);
     for (int p = 0; p < n_pair; ++p)
-        for (int r = 0; r < n_pair; ++r)
-            omega(p, r) =
-                out.casida_ev2[static_cast<std::size_t>(p) * n_pair + r];
-    // Full eigh: eigenvalues (ascending) + orthonormal eigenvectors F.
-    auto [lambda, F] = xt::linalg::eigh(omega);
+        out.casida_ev2[p * n_pair + p] += de[p] * de[p];
+
+    const internal::CasidaRoots roots(out, n_states);
 
     // Pair transition dipoles μ_ia = Σ_A q^{ia}_A R_A [e·Å].
-    std::vector<double> mu_pair(static_cast<std::size_t>(n_pair) * 3, 0.0);
-    for (int p = 0; p < n_pair; ++p) {
-        const double* qp =
-            out.transition_charge.data() + static_cast<std::size_t>(p) * n_at;
-        for (int a = 0; a < n_at; ++a) {
-            mu_pair[static_cast<std::size_t>(p) * 3 + 0] +=
-                qp[a] * static_cast<double>(x[a]);
-            mu_pair[static_cast<std::size_t>(p) * 3 + 1] +=
-                qp[a] * static_cast<double>(y[a]);
-            mu_pair[static_cast<std::size_t>(p) * 3 + 2] +=
-                qp[a] * static_cast<double>(z[a]);
+    std::vector<double> mu_pair;
+    if (singlet) {
+        mu_pair.resize(3 * n_pair);
+        for (int p = 0; p < n_pair; ++p) {
+            for (int a = 0; a < n_at; ++a) {
+                const double q = out.transition_charge[p * n_at + a];
+                mu_pair[3 * p] += q * x[a];
+                mu_pair[3 * p + 1] += q * y[a];
+                mu_pair[3 * p + 2] += q * z[a];
+            }
         }
     }
 
@@ -3366,7 +3409,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
     out.oscillator_strength.assign(static_cast<std::size_t>(n_states), 0.0);
     out.transition_dipole.assign(static_cast<std::size_t>(n_states) * 3, 0.0);
     for (int s = 0; s < n_states; ++s) {
-        const double lam = lambda(s);
+        const double lam = roots.lambda[s];
         if (lam < 0.0)
             throw std::runtime_error(
                 "DFTB2::td_casida: negative Casida root omega^2 = "
@@ -3377,29 +3420,31 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states,
         out.energy_ev[static_cast<std::size_t>(s)] = w;
 
         // Triplet is spin-forbidden for electric dipole → f = 0.
-        if (channel != TdDftbChannel::singlet || !(w > 0.0))
+        if (!singlet || !(w > 0.0))
             continue;
-        // t_α = Σ_p √2 F_{p s} √Δε_p μ_{p,α};  f = (2/3) |t|² / ω
+        // t_α = Σ_p √2 F_{p s} √Δε_p μ_{p,α};  μ_s = t / √ω
         // (Casida ΩF=ω²F normalisation, length form).
         double t[3] = {0, 0, 0};
         for (int p = 0; p < n_pair; ++p) {
-            const double amp = std::sqrt(2.0) * F(p, s)
+            const double amp = std::sqrt(2.0) * roots.vectors[s * n_pair + p]
                                * std::sqrt(de[static_cast<std::size_t>(p)]);
-            t[0] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 0];
-            t[1] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 1];
-            t[2] += amp * mu_pair[static_cast<std::size_t>(p) * 3 + 2];
+            for (int axis = 0; axis < 3; ++axis)
+                t[axis] += amp * mu_pair[3 * p + axis];
         }
-        out.transition_dipole[static_cast<std::size_t>(s) * 3 + 0] = t[0] / w;
-        out.transition_dipole[static_cast<std::size_t>(s) * 3 + 1] = t[1] / w;
-        out.transition_dipole[static_cast<std::size_t>(s) * 3 + 2] = t[2] / w;
+        const double inv_sqrt_w = 1.0 / std::sqrt(w);
+        for (int axis = 0; axis < 3; ++axis)
+            out.transition_dipole[static_cast<std::size_t>(s) * 3 + axis] =
+                t[axis] * inv_sqrt_w;
+        // f = (2/3) ω |μ_s|² in atomic units. |t|² is in eV Å².
         const double t2 = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
         out.oscillator_strength[static_cast<std::size_t>(s)] =
-            (2.0 / 3.0) * t2 / w;
+            (2.0 / 3.0) * t2 * units::kEvInHartree * units::kAngstromInBohr
+            * units::kAngstromInBohr;
     }
 
-    std::vector<double> de_sorted = de;
-    std::sort(de_sorted.begin(), de_sorted.end());
-    out.ks_gap_ev.assign(de_sorted.begin(), de_sorted.begin() + n_states);
+    std::sort(de.begin(), de.end());
+    de.resize(n_states);
+    out.ks_gap_ev = std::move(de);
     return out;
 }
 

@@ -406,7 +406,9 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   molecular 3ob-3-1. Its implemented variants carry
   analytic forces and analytic cell stress for closed and open shell, at Gamma
   and on a k-mesh. Additional capabilities include two-body D3 dispersion,
-  energy-only DFTB+U (no +U forces/stress), and TD-DFTB excitation energies.
+  energy-only DFTB+U (no +U forces/stress), and
+  [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
+  through `DFTB2.td_casida(frame, n_states)`.
   DFTB0/2 have external DFTB+ pins within the documented variants; multi-k
   external evidence remains open. For [molecular DFTB3](../tutorial/methods/semiempirical-dftb3.md),
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral

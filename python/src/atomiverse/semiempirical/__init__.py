@@ -147,6 +147,8 @@ GFN0 = _cpp.GFN0
 #:     d.boundary = atv.DftbBoundary.cluster
 #:     d.spin_w_ha = atv.kDftbSpinConstantsPbeHa
 DFTB2 = _cpp.DFTB2
+TdDftbChannel = _cpp.TdDftbChannel
+TdDftbResult = _cpp.TdDftbResult
 
 #: Neutral closed-shell DFTB3. For molecular 3ob set hubbard_du_ha explicitly.
 DFTB3 = _cpp.DFTB3
@@ -194,6 +196,8 @@ __all__ = [
     "DFTB0",
     "GFN0",
     "DFTB2",
+    "TdDftbChannel",
+    "TdDftbResult",
     "DFTB3",
     "k3obHubbardDerivsHa",
     "GFN2",
