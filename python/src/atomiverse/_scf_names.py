@@ -7,6 +7,7 @@ from atomiverse._binding import _cpp
 
 ADC = _cpp.ADC
 backend_info = _cpp.hf_backend_info
+CCSD = _cpp.CCSD
 CCSDResult = _cpp.CCSDResult
 CPCM = _cpp.CPCM
 ExcitationChannel = _cpp.ExcitationChannel
@@ -35,3 +36,4 @@ UCCSD = _cpp.UCCSD
 UHF = _cpp.UHF
 UKS = _cpp.UKS
 UKSTDA = _cpp.UKSTDA
+UKSTDDFT = _cpp.UKSTDDFT

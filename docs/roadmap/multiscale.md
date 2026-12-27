@@ -27,6 +27,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | C-PCM / COSMO / IEF-PCM | ✓ | ○ | `WithSolvent`; energy in the Fock build and Python `scf.CPCM` for molecular RHF energies. [evidence](../../regressions/scf/solvation/cpcm.py) |
 | C-PCM free-energy forces | ✓ | ○ | |
 | OBC-II generalized Born with ACE | ✓ | ✓ | Single-rank, single-device `GbObc2` via C++ `Evaluate`, checked against OpenMM Reference with and without a cutoff (including periodic images). CPU Python `Evaluate` also preserves shuffled molpy rows across repeated calls. [evidence](../../regressions/multiscale/gb_obc2) |
+| OBC-I generalized Born with ACE | ✓ | ○ | Single-rank zero-salt `GbObc1` through Python `Evaluate`, checked against OpenMM Reference with and without cutoffs, including periodic images. [evidence](../../regressions/multiscale/gb_obc1) |
 | SMD / other GB models / PB / nonequilibrium PCM | ○ | ○ | |
 
 ## 3. QM/MM

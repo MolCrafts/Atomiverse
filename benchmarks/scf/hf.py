@@ -259,6 +259,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
     backend_info = scf.cuda_backend_info() if participant.backend == "cuda" else scf.backend_info()
     meta = _metadata("atomiverse", module, threadpoolctl, threads, backend=participant.backend,
                      backend_info=backend_info, integral_strategy="auto_s8" if participant.backend == "cpu" else "device_dense")
+    if participant.backend == "cpu":
+        meta.update(git_commit=getattr(module, "__git_commit__", None),
+                    git_dirty=getattr(module, "__git_dirty__", None))
     if "ri" in row.model:
         meta["actual_engine_config"].update(integral_strategy="RI-" + row.model["ri"],
                                             aux_basis=row.model["aux_basis"])
@@ -304,7 +307,12 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 solver.init_guess = row.model["init_guess"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
-            if correlation_method in ("FCI", "SelectedCI"):
+            if correlation_method == "CCSD":
+                correlation = post_hf_cls(solver, **row.model["ccsd"])
+                result = correlation.run(frame)
+                if not result.converged or not correlation.converged():
+                    raise NotConverged("CCSD amplitudes did not converge")
+            elif correlation_method in ("FCI", "SelectedCI"):
                 correlation = post_hf_cls(solver, **row.model.get("ci", {}))
                 result = correlation.run(frame)
             elif post_hf_cls is not None:
@@ -341,7 +349,9 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             observables = {"energy_hartree": energy}
             if row.task == "spin_square":
                 observables["spin_square"] = _checked_spin_square(system, energy, solver.spin_square())
-            if correlation_method == "UCCSD":
+            if correlation_method == "CCSD":
+                observables = _correlation_totals(hf_energy, energy, result.e_corr)
+            elif correlation_method == "UCCSD":
                 if not result.converged or not 0 <= correlation.residual_max <= correlation.residual_l2 < 1e-10:
                     raise NotConverged("Native UCCSD failed the returned-amplitude check")
                 observables = _correlation_totals(hf_energy, result.e_tot, result.e_corr)
@@ -398,7 +408,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                             solver_type=type(solver).__name__, energy_only=row.task == "energy",
                             tol=float(solver.tol), max_iter=int(solver.max_iter),
                             basis=solver.basis, charge=solver.charge, final_residuals="not_exposed")
-            if correlation_method == "FCI":
+            if correlation_method == "CCSD":
+                observed.update(correlation="CCSD", frozen=0, amplitude_iterations=result.iterations,
+                                diis=correlation.diis, amplitude_max_iter=correlation.max_iter,
+                                amplitude_max_abs_tol=correlation.tol)
+            elif correlation_method == "FCI":
                 observed.update(correlation="FCI", frozen=0)
             elif correlation_method == "SelectedCI":
                 observed.update(selected)
@@ -444,6 +458,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     uccsd = importlib.import_module("pyscf.cc.uccsd") if correlation_method == "UCCSD" else None
     tdscf = importlib.import_module("pyscf.tdscf") if row.task == "cis" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
+    cc = importlib.import_module("pyscf.cc") if correlation_method == "CCSD" else None
     fci = importlib.import_module("pyscf.fci") if correlation_method == "FCI" else None
     sci = importlib.import_module("pyscf.fci.selected_ci") if correlation_method == "SelectedCI" else None
     if sci is not None:
@@ -464,7 +479,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     meta["requested_model"] = row.model
     meta["comparison_class"] = "matched_accuracy"
     meta["entrypoint_path"] = getattr(engine_scf, "__file__", None)
-    post_hf = mp2 or mp3 or fci or uccsd or sci
+    post_hf = mp2 or mp3 or cc or fci or uccsd or sci
     if post_hf is not None:
         path = Path(post_hf.__file__).resolve()
         meta["binaries_sha256"][str(path)] = file_hash(path)
@@ -540,7 +555,21 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             observables = {"energy_hartree": energy}
             if row.task == "spin_square":
                 observables["spin_square"] = _checked_spin_square(system, energy, float(mf.spin_square()[0]))
-            if uccsd is not None:
+            if cc is not None:
+                controls = row.model["ccsd"]
+                if mol.nao == mol.nelec[0]:
+                    # No virtual orbitals means no excitation amplitudes.
+                    observables = _correlation_totals(energy, energy, 0.0)
+                else:
+                    correlation = cc.CCSD(mf)
+                    correlation.diis = controls["diis"]
+                    correlation.max_cycle = controls["max_iter"]
+                    correlation.conv_tol = correlation.conv_tol_normt = controls["tol"]
+                    correlation.kernel()
+                    if not correlation.converged:
+                        raise NotConverged("PySCF CCSD amplitudes did not converge")
+                    observables = _correlation_totals(energy, correlation.e_tot, correlation.e_corr)
+            elif uccsd is not None:
                 correlation = uccsd.UCCSD(mf, frozen=row.model["frozen"])
                 correlation.conv_tol = 1e-12
                 correlation.conv_tol_normt = 1e-10
@@ -637,7 +666,16 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     raise ScientificFailure("Expected stabilizing PySCF water solvation")
                 observables.update(solvent_hartree=dg, solvent_hartree_per_water=dg / system.atomic_numbers.count(8))
                 settings.update(cavity="SWIG", tesserae=len(mf.with_solvent.surface["grid_coords"]))
-            if fci is not None:
+            if cc is not None:
+                settings.update(correlation="pyscf.cc.CCSD", frozen=0, checkpoint=False)
+                if correlation is None:
+                    settings.update(amplitude_iterations=0, analytic_empty_virtual_space=True)
+                else:
+                    settings.update(amplitude_iterations=correlation.cycles, diis=correlation.diis,
+                                    amplitude_max_iter=correlation.max_cycle,
+                                    amplitude_norm_tol=correlation.conv_tol_normt,
+                                    correlation_energy_tol=correlation.conv_tol)
+            elif fci is not None:
                 settings.update(correlation="pyscf.fci.direct_spin1", frozen=0, checkpoint=False,
                                 pspace_size=correlation.pspace_size, sector=mol.nelec)
             elif row.task == "stability":

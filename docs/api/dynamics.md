@@ -396,3 +396,32 @@ for the outcome. See the [quartic bond example](../user-guide/methods.md#finding
 ::: ATV::cpu::path::NebCoupling
 
 ::: ATV::cpu::path::BandLBFGS
+
+## Fixed-image strings
+
+`atomiverse.path.StringMethod(n_images=12, step=0.01, max_iter=200, f_tol=0.05)`
+requires at least three images including the two endpoints, positive finite
+`step` (length/force), a positive iteration budget and finite nonnegative
+`f_tol` (force). Zero tolerance disables early stopping.
+
+Call `use_muller_brown()` for the dimensionless one-particle model or
+`set_force_fn(fn)` to retain a Python evaluator. At each evaluation, write
+finite `frame.meta["energy"]` and float64 columns `fx`, `fy`, `fz` in
+`frame["atoms"]` on the supplied snapshot. Use the same energy and length
+units throughout. The return value and other edits are ignored. Exceptions
+propagate to the caller.
+
+`run(start_frame, end_frame)` returns the completed update count.
+Supply nonempty Frames of the same system with matching units, row order
+and tags. The cell matrices must agree. Each of `type_id` and `atomic_number`
+must match row by row or be absent from both Frames. Each callback gets a
+fresh copy of the start Frame with the current coordinates and with energy
+and forces reset to NaN. The start Frame also supplies the template for
+exported images.
+Read `converged` for the force criterion and `n_images` for the fixed count.
+After a successful run, `image(i)` copies a final Frame with physical forces,
+`energy(i)` reads its energy and `max_energy()` returns the largest energy
+including both endpoints. Indices start at zero. See the
+[string example](../user-guide/methods.md#following-a-fixed-image-string).
+
+::: ATV::cpu::path::StringMethod

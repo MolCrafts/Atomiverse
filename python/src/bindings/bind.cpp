@@ -264,6 +264,13 @@ NB_MODULE(_atomiverse, m) {
 #ifdef ATV_HAS_POTENTIALS
         .def(
             "set_evaluator",
+            [](EvaluateHandle& self, ATV::cpu::GbObc1& method) {
+                self.driver.set_evaluator_ref(method);
+                self.requires_charge = true;
+            },
+            nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
             [](EvaluateHandle& self, ATV::cpu::GbObc2& method) {
                 self.driver.set_evaluator_ref(method);
                 self.requires_charge = true;

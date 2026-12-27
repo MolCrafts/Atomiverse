@@ -52,6 +52,7 @@ an extension without it ``atomiverse.scf`` does not import.
 
 from __future__ import annotations
 
+import gc
 import math
 
 import numpy as np
@@ -63,10 +64,10 @@ from atomiverse._binding import _cpp, extension_available
 _HAS_HF: bool = extension_available() and hasattr(_cpp, "RHF")
 
 if _HAS_HF:
-    from atomiverse import TDDFT, ExcitationChannel, ExcitedStatesResult
+    from atomiverse import TDDFT, UKSTDDFT, ExcitationChannel, ExcitedStatesResult
     from atomiverse.scf import RHF, RKS, UHF, UKS, UKSTDA
 else:  # capability-gated wheel: names resolve to nothing, classes skip
-    RHF = RKS = UHF = UKS = UKSTDA = None  # type: ignore[misc, assignment]
+    RHF = RKS = UHF = UKS = UKSTDA = TDDFT = UKSTDDFT = None  # type: ignore[misc, assignment]
 
 
 # ── Unit factors (core/units.h) ─────────────────────────────────────
@@ -385,8 +386,7 @@ class TestUKS:
     @pytest.fixture(scope="class")
     @staticmethod
     def uks_o2_triplet() -> tuple["molpy.Frame", "UKS"]:
-        """Triplet O₂ / LSDA / STO-3G. Smoke only — no pinned oracle for
-        this combination exists in-tree, so nothing numeric is asserted."""
+        """Triplet O₂ / LSDA / STO-3G. See regressions/scf/tddft for the spectrum."""
         frame = _o2_frame()
         # N_e = 16, M = 3 ⇒ α/β = 9/7.
         method = UKS(basis="STO-3G", n_alpha=9, n_beta=7, xc="LSDA", charge=0)
@@ -635,6 +635,12 @@ class TestEcp:
 
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
+class TestUKSTDDFT:
+    def test_constructor_rejects_restricted_reference(self):
+        with pytest.raises(TypeError):
+            UKSTDDFT(RKS("STO-3G", "LSDA"))
+
+@pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestUCCSD:
     def test_run_publishes_triplet_total_and_keeps_reference(self):
         from atomiverse.scf import UCCSD
@@ -710,9 +716,69 @@ class TestCudaUCCSD:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestTDDFT:
-    def test_constructor_requires_rks(self):
+    def test_constructor_requires_ks(self):
         with pytest.raises(TypeError):
             TDDFT(RHF("STO-3G"))
+        with pytest.raises(TypeError):
+            TDDFT(UHF("STO-3G", 9, 7))
+
+    def test_run_requires_converged_uks(self):
+        mf = UKS("STO-3G", 9, 7, max_iter=1)
+        td = TDDFT(mf)
+        with pytest.raises(RuntimeError, match="converged UKS"):
+            td.run(1)
+        mf.run(_o2_frame())
+        assert not mf.converged()
+        with pytest.raises(RuntimeError, match="converged UKS"):
+            td.run(1)
+
+    def test_run_rejects_stale_uks_after_frame_error(self):
+        mf = UKS("STO-3G", 9, 7)
+        mf.run(_o2_frame())
+        assert mf.converged()
+        td = TDDFT(mf)
+        with pytest.raises(RuntimeError, match="molpy.Frame"):
+            mf.run(object())
+        with pytest.raises(RuntimeError, match="converged UKS"):
+            td.run(1)
+
+    def test_run_rejects_uks_gga(self):
+        mf = UKS("STO-3G", 9, 7, "PBE")
+        mf.init_guess = "minao"
+        mf.run(_o2_frame())
+        assert mf.converged()
+        with pytest.raises(RuntimeError, match="only LSDA"):
+            TDDFT(mf).run(1)
+
+    @pytest.mark.parametrize("response_type", [TDDFT, UKSTDDFT])
+    def test_run_uks_retains_reference_and_combines_spin_blocks(self, response_type):
+        mf = UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
+        td = response_type(mf=mf)
+        mf.init_guess = "minao"
+        mf.grid = "MatchPySCF"
+        mf.run(_o2_frame())
+        assert mf.converged()
+        del mf
+        gc.collect()
+        for count in (0, 31):
+            with pytest.raises(ValueError, match="n_states"):
+                td.run(count)
+        result = td.run(30, channel=ExcitationChannel.triplet)
+        assert isinstance(result, ExcitedStatesResult)
+        assert result.channel == ExcitationChannel.singlet
+        assert not result.tda and result.alda
+        e, f, mu = result.energy_ev, result.oscillator_strength, result.transition_dipole_au
+        del result
+        assert e.shape == f.shape == (30,) and mu.shape == (30, 3)
+        again = td.run(30)
+        np.testing.assert_allclose(e, again.energy_ev, atol=1e-12, rtol=0)
+        # Degenerate roots can rotate between solves.
+        for old, new in (
+            (e, again.energy_ev),
+            (f, again.oscillator_strength),
+            (mu, again.transition_dipole_au),
+        ):
+            assert np.isfinite(old).all() and not np.shares_memory(old, new)
 
     def test_run_requires_convergence(self):
         mf = RKS("STO-3G", "PBE", max_iter=1)

@@ -98,6 +98,13 @@ STO-3G water and an eight-water chain. The smoke tier covers one water. Each
 engine computes its own RHF reference and MP2 correlation, and the benchmark
 compares the reference, total, correlation and two spin-channel energies.
 
+`--method rccsd` compares fresh RHF plus all-electron CCSD in Cartesian
+STO-3G with PySCF for He, H₂, water and the 16-water chain. Jacobi and
+DIIS each check reference, correlation and total energies to 1e-6 Ha.
+The empty virtual space gives zero correlation analytically. Both solvers
+use an amplitude tolerance of 1e-10. Atomiverse checks the largest unmixed
+change, while PySCF checks the packed norm and a 1e-10 Ha energy change.
+
 `--method ri_mp2` compares fresh RI-JK RHF and RI-MP2 calls for water and
 eight waters in spherical def2-SVP. Both programs use def2-universal-jkfit
 throughout. Each of the five energies above must agree with PySCF DFRMP2
@@ -258,3 +265,53 @@ threshold. For each group with adjacent gaps at most 1e-6 eV, compare the
 sum of strengths and the dipole product MᵀM. These quantities are unchanged
 by signs or orthogonal mixing within the group. The archived replay also
 checks the individual aligned vectors.
+
+## UKS full-response TDDFT
+
+Run `python -m benchmarks.scf.bench_uks_tddft` to compare five triplet
+oxygen roots with PySCF. The command prints the temporary report path.
+The report takes backend availability, chapter and scope from the
+[UKS TDDFT catalog entry](../roadmap/excited-states.uks-tddft.toml).
+For the 11-atom system with three waters, run
+`python -m benchmarks.scf.bench_uks_tddft --tier performance --out build/uks-tddft`.
+Both participants start with a fresh LSDA/STO-3G solve and compute all
+366 roots in this case. The benchmark compares the ground energy within
+1e-8 Ha and each ordered excitation within 1e-4 eV.
+
+## Clean molecular HF campaign
+
+Use a clean Git checkout and a configured Release build with
+`ATV_BUILD_HF=ON`, `ATV_BUILD_PYTHON=ON` and `ATV_BUILD_CUDA=OFF`.
+Use the dependencies above and PySCF 2.15.1. From the checkout root, set
+`B` to the absolute CMake build directory. Keep the receipt and results
+outside the checkout. For example, in Bash:
+
+```bash
+E=$(mktemp -d)
+python -m benchmarks attest-build --build-dir "$B" --jobs 8 --out "$E/receipt.json"
+cp -R python "$E/python"
+cp "$B"/_atomiverse*.so "$E/python/src/atomiverse/"
+PYTHONPATH="$E/python/src:${PYTHONPATH:-}" python -m benchmarks.scf.hf_clean \
+  --build-receipt "$E/receipt.json" --out "$E/results"
+```
+
+The campaign validates the four molecular HF catalogue entries, their
+roadmap chapters and the full set of CPU rows. Catalogue gaps in other
+domains do not affect this scoped run. It checks the native commit, clean flag and binary digest, then
+requires live PySCF comparisons for all 23 energy and force workloads across
+17 RHF and UHF rows. Acceptance-only zinc cases join the performance run
+without changing the catalogue. Spin-square and other guess extensions
+are separate. Each participant runs one cold sample and five warm samples
+on eight threads, with one untimed call per warm worker. Each call constructs
+fresh state. The report in `$E/results` uses median warm times.
+See the [reference](../../regressions/scf/hf-clean/REFERENCE.md) for inputs,
+convergence limits and tolerances.
+
+To publish the four CPU qualifications, regenerate the molecular HF block
+and check it against the same bundle. The GH200 evidence and other HF
+entries sit outside the generated block.
+
+```bash
+python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --write
+python -m benchmarks roadmap --input "$E/results/results.json" --chapter hartree-fock.md --check
+```
