@@ -36,6 +36,18 @@ Numerical acceptance and roadmap qualification are separate. A local dirty or un
 
 <!-- benchmark-evidence:end -->
 
+### Molecular ROHF on CPU
+
+The CPU checkmarks for ROHF molecular energy (`hf.rohf.energy`) and analytic
+gradient (`hf.rohf.gradient`) come from campaign
+`d71a0d1461c146fea6e011d39267cd0e` (profile `linux-x86_64-cpu1-acceptance`).
+It used commit `840d153e9` with `dirty=false` and `build_verified=true`.
+
+| Capability ID | Capability | CPU | CUDA | Evidence |
+| --- | --- | :---: | :---: | --- |
+| `hf.rohf.energy` | ROHF molecular energy | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
+| `hf.rohf.gradient` | ROHF analytic gradient | ✓ | ○ | CPU numerical pass; CUDA numerical coverage pending |
+
 ### GH200 acceptance and other HF evidence
 
 Campaign `2f1b284cb0b74db1b52b9b82e632d6ec` used the
@@ -51,8 +63,6 @@ separately reported checks.
 
 | Capability ID | Capability | CPU | CUDA | Evidence |
 | --- | --- | :---: | :---: | --- |
-| `hf.rohf.energy` | ROHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
-| `hf.rohf.gradient` | ROHF analytic gradient | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.ghf.energy` | GHF molecular energy | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.ghf.gradient` | GHF analytic gradient | ◐ | ○ | CPU numerical pass; CUDA numerical coverage pending; official source/build qualification incomplete |
 | `hf.complex.energy` | Complex spinor HF / X2C | ◐ | ○ | CPU numerical coverage pending; CUDA numerical coverage pending; required coverage incomplete; numerical evidence missing or failed; official source/build qualification incomplete; Public complex-spinor oracle/engine adapters remain to be migrated. |

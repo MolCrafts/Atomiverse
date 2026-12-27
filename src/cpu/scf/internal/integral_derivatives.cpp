@@ -23,6 +23,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/core_derivatives.h"
 #include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/internal/tda_gradient.h"
@@ -59,78 +60,6 @@ static inline void cart_exponents(const native::Shell& sh, int a_out[3]) {
 }
 
 // ── Primitive-level derivative helpers ───────────────────────────────
-
-/// @brief Derivative of primitive overlap w.r.t. center A in all 3 directions.
-///
-/// d/dA_d S(a,b) = 2*alpha_a * S(a+1_d, b) - a_d * S(a-1_d, b)
-///
-/// @param a_ang Cartesian angular momenta on A [3].
-/// @param b_ang Cartesian angular momenta on B [3].
-/// @param alpha_a Exponent on center A.
-/// @param A Center A position [3].
-/// @param alpha_b Exponent on center B.
-/// @param B Center B position [3].
-/// @param dS_dA Output: dS/dA in each direction [3].
-static void overlap_deriv_prim_general(const int a_ang[3], const int b_ang[3],
-                                       double alpha_a, const double A[3],
-                                       double alpha_b, const double B[3],
-                                       double dS_dA[3]) {
-    for (int d = 0; d < 3; ++d) {
-        // Raising term: 2*alpha_a * S(a+1_d, b)
-        int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-        a_plus[d] += 1;
-        double S_plus =
-            native::overlap_prim_3d(a_plus, b_ang, alpha_a, A, alpha_b, B);
-
-        double result = 2.0 * alpha_a * S_plus;
-
-        // Lowering term: -a_d * S(a-1_d, b) -- only if a_d > 0
-        if (a_ang[d] > 0) {
-            int a_minus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-            a_minus[d] -= 1;
-            double S_minus =
-                native::overlap_prim_3d(a_minus, b_ang, alpha_a, A, alpha_b, B);
-            result -= a_ang[d] * S_minus;
-        }
-
-        dS_dA[d] = result;
-    }
-}
-
-/// @brief Derivative of primitive kinetic integral w.r.t. center A in all 3 directions.
-///
-/// d/dA_d T(a,b) = 2*alpha_a * T(a+1_d, b) - a_d * T(a-1_d, b)
-///
-/// @param a_ang Cartesian angular momenta on A [3].
-/// @param b_ang Cartesian angular momenta on B [3].
-/// @param alpha_a Exponent on center A.
-/// @param A Center A position [3].
-/// @param alpha_b Exponent on center B.
-/// @param B Center B position [3].
-/// @param dT_dA Output: dT/dA in each direction [3].
-static void kinetic_deriv_prim_general(const int a_ang[3], const int b_ang[3],
-                                       double alpha_a, const double A[3],
-                                       double alpha_b, const double B[3],
-                                       double dT_dA[3]) {
-    for (int d = 0; d < 3; ++d) {
-        int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-        a_plus[d] += 1;
-        double T_plus =
-            native::kinetic_prim_3d(a_plus, b_ang, alpha_a, A, alpha_b, B);
-
-        double result = 2.0 * alpha_a * T_plus;
-
-        if (a_ang[d] > 0) {
-            int a_minus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-            a_minus[d] -= 1;
-            double T_minus =
-                native::kinetic_prim_3d(a_minus, b_ang, alpha_a, A, alpha_b, B);
-            result -= a_ang[d] * T_minus;
-        }
-
-        dT_dA[d] = result;
-    }
-}
 
 /// @brief Derivative of primitive nuclear attraction w.r.t. center A (Gaussian center).
 ///
@@ -380,12 +309,11 @@ deriv_to_spherical(const xt::xtensor<double, 4>& d_cart,
 // ── Main entry point ─────────────────────────────────────────────────
 
 namespace {
-// Nuclear derivatives of V or pVp, without -Z. Each spatial derivative
+// Nuclear derivatives of pVp, without -Z. Each spatial derivative
 // changes sign for a displacement of its Gaussian centre.
-template <bool Pvp>
-void attraction_deriv(const int i[3], const int j[3], double a, const double* A,
-                      double b, const double* B, const double* C, double da[3],
-                      double db[3], double dc[3]) {
+void pvp_prim_deriv(const int i[3], const int j[3], double a, const double* A,
+                    double b, const double* B, const double* C, double da[3],
+                    double db[3], double dc[3]) {
     using namespace internal::nuclear;
     const double z = a + b;
     double p[3], rr = 0;
@@ -398,34 +326,26 @@ void attraction_deriv(const int i[3], const int j[3], double a, const double* A,
         da[t] = db[t] = 0;
     }
     const double factor = 2 * units::pi / z * std::exp(-a * b / z * rr);
-    integrate(lb + (Pvp ? 2 : 1), la + lb + (Pvp ? 3 : 1), z, p, A, B, C,
-              factor, [&](const Recurrence& root) {
-                  const auto v = root.moments(i, j);
-                  double mixed[3];
-                  if constexpr (Pvp)
-                      for (int t = 0; t < 3; ++t)
-                          mixed[t] = didj(root.g[t], i[t], j[t], a, b);
-                  for (int t = 0; t < 3; ++t) {
-                      const int y = (t + 1) % 3, w = (t + 2) % 3;
-                      const auto& h = root.g[t];
-                      const double va = di(h, i[t], j[t], a),
-                                   vb = dj(h, i[t], j[t], b);
-                      const double other = v[y] * v[w];
-                      if constexpr (Pvp) {
-                          // Differentiate the matching dot-product leg twice on one
-                          // centre, and the two transverse legs once on that centre.
-                          const double transverse =
-                              mixed[y] * v[w] + v[y] * mixed[w];
-                          da[t] -= dj_lapi(h, i[t], j[t], a, b) * other
-                                   + va * transverse;
-                          db[t] -= di_lapj(h, i[t], j[t], a, b) * other
-                                   + vb * transverse;
-                      } else {
-                          da[t] -= va * other;
-                          db[t] -= vb * other;
-                      }
-                  }
-              });
+    integrate(
+        lb + 2, la + lb + 3, z, p, A, B, C, factor,
+        [&](const Recurrence& root) {
+            const auto v = root.moments(i, j);
+            double mixed[3];
+            for (int t = 0; t < 3; ++t)
+                mixed[t] = didj(root.g[t], i[t], j[t], a, b);
+            for (int t = 0; t < 3; ++t) {
+                const int y = (t + 1) % 3, w = (t + 2) % 3;
+                const auto& h = root.g[t];
+                const double va = di(h, i[t], j[t], a),
+                             vb = dj(h, i[t], j[t], b);
+                const double other = v[y] * v[w];
+                // Differentiate the matching dot-product leg twice on one
+                // centre, and the two transverse legs once on that centre.
+                const double transverse = mixed[y] * v[w] + v[y] * mixed[w];
+                da[t] -= dj_lapi(h, i[t], j[t], a, b) * other + va * transverse;
+                db[t] -= di_lapj(h, i[t], j[t], a, b) * other + vb * transverse;
+            }
+        });
     for (int t = 0; t < 3; ++t)
         dc[t] = -(da[t] + db[t]);
 }
@@ -459,93 +379,52 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack) {
 
     // ── 1e integral derivatives ──────────────────────────────────────
 
-    // Each row owns (i,j) and its mirror (j,i) for every atom and axis.
-    // Balance the triangular rows and differing primitive counts dynamically.
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-    for (int i = 0; i < n_basis; ++i) {
-        int atom_i = shell_to_atom[i];
-        int a_ang[3];
-        cart_exponents(shells[i], a_ang);
-
-        for (int j = 0; j <= i; ++j) {
-            int atom_j = shell_to_atom[j];
-            int b_ang[3];
-            cart_exponents(shells[j], b_ang);
-
-            // Overlap and kinetic derivatives
-            double dS_total[3] = {0, 0, 0};
-            double dT_total[3] = {0, 0, 0};
-
-            for (int p = 0; p < shells[i].n_prim; ++p) {
-                for (int q = 0; q < shells[j].n_prim; ++q) {
-                    double ci = shells[i].coeff[p];
-                    double cj = shells[j].coeff[q];
-
-                    double dS_dA[3], dT_dA[3];
-                    overlap_deriv_prim_general(
-                        a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                        shells[j].alpha[q], shells[j].center, dS_dA);
-                    kinetic_deriv_prim_general(
-                        a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                        shells[j].alpha[q], shells[j].center, dT_dA);
-
-                    for (int d = 0; d < 3; ++d) {
-                        dS_total[d] += ci * cj * dS_dA[d];
-                        dT_total[d] += ci * cj * dT_dA[d];
-                    }
-                }
-            }
-
-            // Assign to atom_i (derivative w.r.t. center of shell i)
-            for (int d = 0; d < 3; ++d) {
-                dS(atom_i, d, i, j) += static_cast<double>(dS_total[d]);
-                dT(atom_i, d, i, j) += static_cast<double>(dT_total[d]);
-                // Translational invariance: d/dB = -d/dA for S and T
-                dS(atom_j, d, i, j) += static_cast<double>(-dS_total[d]);
-                dT(atom_j, d, i, j) += static_cast<double>(-dT_total[d]);
-                // Symmetry: S(i,j) = S(j,i)
-                if (i != j) {
-                    dS(atom_i, d, j, i) += static_cast<double>(dS_total[d]);
-                    dT(atom_i, d, j, i) += static_cast<double>(dT_total[d]);
-                    dS(atom_j, d, j, i) += static_cast<double>(-dS_total[d]);
-                    dT(atom_j, d, j, i) += static_cast<double>(-dT_total[d]);
-                }
-            }
-
-            // Nuclear attraction derivatives: contributions from each nucleus
-            for (int c = 0; c < natm; ++c) {
-                double dV_center_i[3] = {}, dV_center_j[3] = {},
-                       dV_nuc_c[3] = {};
-                for (int p = 0; p < shells[i].n_prim; ++p) {
-                    for (int q = 0; q < shells[j].n_prim; ++q) {
-                        double da[3], db[3], dc[3];
-                        attraction_deriv<false>(
-                            a_ang, b_ang, shells[i].alpha[p], shells[i].center,
-                            shells[j].alpha[q], shells[j].center, atoms[c].pos,
-                            da, db, dc);
-                        const double scale = shells[i].coeff[p]
-                                             * shells[j].coeff[q]
-                                             * (-atoms[c].Z);
+    // Compute all Cartesian components together. Each worker owns both
+    // triangles of its shell pairs, including the operator term on every
+    // nucleus. Gaussian and operator centers can refer to the same atom.
+    const auto blocks = blocks_from_shells(shells);
+    const int count = static_cast<int>(blocks.size());
+#pragma omp parallel
+    {
+        std::vector<double> core, overlap;
+#pragma omp for schedule(dynamic)
+        for (int a = 0; a < count; ++a) {
+            const auto& A = blocks[a];
+            for (int b = 0; b <= a; ++b) {
+                const auto& B = blocks[b];
+                const int n = A.n_cart * B.n_cart;
+                core.resize((14 + 3 * natm) * n);
+                overlap.resize(3 * n);
+                internal::CoreDerivatives::cartesian_pair(
+                    A, B, atoms, core.data(), overlap.data());
+                for (int u = 0; u < A.n_cart; ++u) {
+                    const int i = A.ao_start + u;
+                    const int ai = shell_to_atom[i];
+                    for (int v = 0; v < B.n_cart; ++v) {
+                        const int j = B.ao_start + v;
+                        if (j > i)
+                            break;
+                        const int aj = shell_to_atom[j];
+                        const int k = u * B.n_cart + v;
                         for (int d = 0; d < 3; ++d) {
-                            dV_center_i[d] += scale * da[d];
-                            dV_center_j[d] += scale * db[d];
-                            dV_nuc_c[d] += scale * dc[d];
+                            const auto add = [&](auto& matrix, int atom,
+                                                 double value) {
+                                matrix(atom, d, i, j) += value;
+                                if (i != j)
+                                    matrix(atom, d, j, i) += value;
+                            };
+                            // S and T are invariant under joint translation.
+                            if (ai != aj) {
+                                add(dS, ai, overlap[d * n + k]);
+                                add(dS, aj, -overlap[d * n + k]);
+                                add(dT, ai, core[(2 + d) * n + k]);
+                                add(dT, aj, -core[(2 + d) * n + k]);
+                            }
+                            add(dV, ai, core[(8 + d) * n + k]);
+                            add(dV, aj, core[(11 + d) * n + k]);
+                            for (int c = 0; c < natm; ++c)
+                                add(dV, c, core[(14 + 3 * c + d) * n + k]);
                         }
-                    }
-                }
-
-                for (int d = 0; d < 3; ++d) {
-                    dV(atom_i, d, i, j) += static_cast<double>(dV_center_i[d]);
-                    dV(atom_j, d, i, j) += static_cast<double>(dV_center_j[d]);
-                    dV(c, d, i, j) += static_cast<double>(dV_nuc_c[d]);
-                    if (i != j) {
-                        dV(atom_i, d, j, i) +=
-                            static_cast<double>(dV_center_i[d]);
-                        dV(atom_j, d, j, i) +=
-                            static_cast<double>(dV_center_j[d]);
-                        dV(c, d, j, i) += static_cast<double>(dV_nuc_c[d]);
                     }
                 }
             }
@@ -625,10 +504,10 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack) {
                         if (atoms[static_cast<std::size_t>(c)].Z == 0)
                             continue;
                         double dA[3], dB[3], dC[3];
-                        attraction_deriv<true>(
-                            a_ang, b_ang, shi.alpha[p], shi.center,
-                            shj.alpha[q], shj.center,
-                            atoms[static_cast<std::size_t>(c)].pos, dA, dB, dC);
+                        pvp_prim_deriv(a_ang, b_ang, shi.alpha[p], shi.center,
+                                       shj.alpha[q], shj.center,
+                                       atoms[static_cast<std::size_t>(c)].pos,
+                                       dA, dB, dC);
                         const double mz = -static_cast<double>(
                             atoms[static_cast<std::size_t>(c)].Z);
                         for (int k = 0; k < 3; ++k) {
