@@ -11,9 +11,9 @@
 /// \(F_i\) the force of the interaction potential \(U\) alone: every
 /// `ExternalDrive` (e.g. `FixEfield`) is subtracted from the frame forces
 /// first. `GearPC`'s configurational thermostat feeds \(N\) and \(D\)
-/// back separately (Braga & Travis 2005, `ConfigurationalThermostat`), so
-/// \(N\), \(D\) and the per-atom \(F_i\) and \(\nabla_i^2 U\) are all
-/// either consumer reads.
+/// back separately (Braga & Travis 2005, `ConfigurationalThermostat`); the
+/// per-atom \(H F\) (\(H = \nabla\nabla U\)) and \(\nabla_i D\) are
+/// published with the sample.
 ///
 /// **Electrostatics.** The paper drops the Coulomb terms because
 /// \(\nabla^2 (1/r) = 0\). Under Ewald summation that is not true term by
@@ -23,10 +23,11 @@
 /// (tinfoil) Coulomb energy of a neutral cell it is the constant
 /// \(\sum_i \nabla_i^2 U_\mathrm{C} = -4\pi k_e \sum_i q_i^2 / V\) (the
 /// neutralising background of the periodic Green's function,
-/// \(\nabla^2\psi = -4\pi\delta + 4\pi/V\)), which stays in \(D\) (about
-/// 0.1 % of \(D\) for molten NaCl). Every term is taken from its own
-/// `CurvatureSource`, so \(T_{C1}\) is exact for the Hamiltonian the forces
-/// integrate.
+/// \(\nabla^2\psi = -4\pi\delta + 4\pi/V\)), so its gradient vanishes but
+/// the constant stays in \(D\) (about 0.1 % of \(D\) for molten NaCl). The
+/// Hessian of the Coulomb energy enters \((HF)_i\) in full. Every term is
+/// taken from its own `CurvatureSource`, so \(T_{C1}\) is exact for the
+/// Hamiltonian the forces integrate.
 #pragma once
 
 #include <string>
@@ -48,13 +49,14 @@ struct ConfigurationalSample {
     double temperature = 0.0; ///< \(T_{C1} = N/(k_B D)\) [K]
 };
 
-/// @brief Gathers the interaction forces and every source's Laplacian for
+/// @brief Gathers the interaction forces and every source's curvature for
 ///        the owned atoms (not a component: owned by its consumers).
 ///
-/// The sources' ghost-row Laplacian accumulations return to their owners by
-/// reverse communication, as forces do. Single process (serial or full
-/// replica) only.
-class CurvatureAssembly : public ReversePacker {
+/// Ghost rows receive the interaction force by forward communication before
+/// the sources run, and the sources' ghost-row accumulations return to their
+/// owners by reverse communication, as forces do. Single process (serial or
+/// full replica) only.
+class CurvatureAssembly : public ForwardPacker, public ReversePacker {
   public:
     /// @brief The run's force terms (from `CurvatureConsumer`).
     void set_terms(std::vector<CurvatureSource*> sources,
@@ -68,12 +70,20 @@ class CurvatureAssembly : public ReversePacker {
     ///         sources.
     ConfigurationalSample evaluate(const LaunchContext& ctx);
 
-    /// @brief Owned-row results of the last `evaluate`: the interaction
-    ///        force (layout `d·n + i`) and \(\nabla_i^2 U\).
+    /// @brief Owned-row results of the last `evaluate` (layout `d·n + i`
+    ///        for the vectors): the interaction force, \(HF\),
+    ///        \(\nabla_i^2 U\) and \(\nabla_i D\).
+    int n_owned() const { return n_owned_; }
     const std::vector<double>& force() const { return u_; }
+    const std::vector<double>& hessian_force() const { return h_; }
     const std::vector<double>& laplacian() const { return lap_; }
+    const std::vector<double>& laplacian_gradient() const { return g_; }
 
-    int comm_reverse() const override { return 1; }
+    int comm_forward() const override { return 3; }
+    int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag,
+                          const int* pbc) override;
+    void unpack_forward_comm(int n, int first, const double* buf) override;
+    int comm_reverse() const override { return 7; }
     int pack_reverse_comm(int n, int first, double* buf) override;
     void unpack_reverse_comm(int n, const int* list,
                              const double* buf) override;
@@ -81,10 +91,12 @@ class CurvatureAssembly : public ReversePacker {
   private:
     std::vector<CurvatureSource*> sources_;
     std::vector<const ExternalDrive*> drives_;
-    /// Laplacian work rows [0, n_total).
-    std::vector<double> wlap_;
-    /// Owned results (d·n_owned + i for the force).
-    std::vector<double> u_, lap_;
+    int n_owned_ = 0;
+    int n_total_ = 0;
+    /// Work rows [0, n_total): wu_/wh_/wg_ by axis (d·n_total + i), wlap_.
+    std::vector<double> wu_, wh_, wlap_, wg_;
+    /// Owned results (d·n_owned + i for the vectors).
+    std::vector<double> u_, h_, lap_, g_;
     ConfigurationalSample last_{};
 };
 

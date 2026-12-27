@@ -10,7 +10,10 @@ v2.1.277 and later can load it directly according to its
 Atomiverse is an engine for multiscale, multiphysics atomistic simulation:
 classical MD, Monte Carlo, geometry optimization, vibrational analysis and
 electronic structure (Gaussian SCF, plane-wave DFT, GPW, NDDO, DFTB/xTB) as
-one staged loop over one system object. C++20, namespace `ATV::`, with a
+one staged loop over one system object. Static finite elements
+(`cpu/finite_element/`) solve `K u = f` on a mesh and have no loop; `ElasticSolid`
+and `ContinuumTie` (`cpu/multiscale/`) move an elastic mesh with the atoms of an
+MD run. C++20, namespace `ATV::`, with a
 nanobind Python package on top and a Rust toolchain for the molpy CXX bridge.
 Two backends, CPU and CUDA, sit behind one Driver/Component/Frame API; the
 CPU side is far ahead, and the CUDA electronic-structure surface is narrow.
@@ -34,7 +37,7 @@ carries its stable core; the contract holds the full mechanism detail.
 *measures*; molpy *analyzes and stores*. Interactive builds use the local
 checkout in `ATV_MOLPY_PATH` (default `../molpy`): the `molcxx/` bridge and
 the `molpy/` wheel must come from that same checkout. CI checks molpy out
-at `MOLPY_REF` from `.github/partners.env`; check the sibling out there to
+at `MOLPY_COMMIT` from `.github/ci.toml`; `tools/check.py` uses that commit to
 reproduce CI. molpy never imports Atomiverse. Capsule names come from the linked
 bridge (`molrs::frameref_capsule_name()`), are engine-private, and are never
 inferred from package names; capsule validation remains required.
@@ -185,7 +188,7 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
   No two tests check the same function in the same direction.
 - A check shared by sibling classes is written once as a template in a
   `<topic>_helpers.h` beside the tests, with one short test per class.
-- Each file is one line in the table of `tests/CMakeLists.txt`
+- Each file is one line of `tests/unit_tests.cmake`
   (`atv_unit_test(<file> [REQUIRES <domain>...] [RANKS <n>...] [SERIAL]
   [OWN_EXE ...])`).
 - **Hardware is a configure-time fact, never a runtime skip.** A CUDA test
@@ -223,12 +226,12 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 
 ## Build and gates
 
-CI checks CPU units and Python distributions. Nightly runs cover all CPU modules. Before handing work
-off, build and test with the CMake presets below; CUDA, MPI and the
-all-module build run on the GH200 node through `tools/gpu_job.sh`. Format C++
-with `clang-format -i` (`.clang-format` pins the style). Install the
-molcrafts-ci hooks once per clone with `molci doctor --install-hooks`
-(`molci-commit` / `molci-push`); never bypass them with `--no-verify`.
+`uvx pre-commit install` once per clone. A commit, a merge included, checks its own files; a push
+runs the checks of `.github/ci.toml` that it affects (`tools/check.py cpp python`,
+incremental, in `build/check`). Nothing else runs before `dev`. `master` runs every
+check on every platform. Do not run the same tests by hand before a push. CUDA and
+MPI run on the GPU node through `tools/gpu_job.sh`. Format C++
+with `clang-format -i` (`.clang-format` pins the style). Never bypass the hooks with `--no-verify`.
 A change to CUDA numerics also runs the GPU job with
 `-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
 
@@ -257,8 +260,15 @@ job, never duplicate an uncertain submission. `tools/gpu_job.sh` /
 `tools/cpu_job.sh` are parameterised templates (`ATV_CMAKE_FLAGS`,
 `ATV_TARGETS`, `ATV_CTEST_RE`), not one script per task.
 
-The HF scientific campaign runs through `molci run benchmark-hf`
+The HF scientific campaign runs through `tools/check.py benchmark-hf`
 (see `benchmarks/README.md`).
+
+### Lists that many branches extend
+
+Two branches must never edit the same line. Add one line at its sorted place to the
+list file (`.gitattributes` names them all; a top-level Python name goes into
+`_exports.py` and `python/tests/_public_names.py`), or one new file
+`benchmarks/roadmap/<id>.toml`. Never repeat a list, and never write its count.
 
 ## Architecture
 
@@ -318,7 +328,8 @@ The manual is built with Zensical and the shared MolCrafts theme from
 `::: ATV::<qualified name>` blocks, which the `cpp` mkdocstrings handler of
 `molcrafts-zensical-theme` renders from the header comments (it runs the
 `doxygen` executable internally; there is no Doxyfile).
-A new public entry point gets a `:::` line on the matching `docs/api/` page.
+A new public entry point gets a `:::` line in `docs/api/<page>-symbols.txt`, or on
+the page itself when prose there introduces it.
 
 ```bash
 uv run --with zensical --with molcrafts-zensical-theme zensical serve   # live preview
@@ -328,11 +339,23 @@ uv run --with zensical --with molcrafts-zensical-theme zensical serve   # live p
   entry in `zensical.toml`; a page absent from `nav` is not published.
 - **No custom CSS or HTML** in product docs: no stylesheets,
   `extra_css`/`extra_javascript`, `custom_dir`, raw HTML or `molcrafts-*`
-  class names. Missing visual treatment is fixed in the theme. The one
-  exception is `[project.extra.molcrafts].accent` in `zensical.toml`.
+  class names. Missing visual treatment is fixed in the theme. The
+  exceptions are `[project.extra.molcrafts].accent` in `zensical.toml` and the
+  map of `docs/roadmap/index.md`.
 - **`docs/roadmap/`** is the only place that states what runs on which
   backend; a capability is claimed only with evidence. Read it before
-  planning work around a method.
+  planning work around a method. Change it with `molci roadmap`, never by hand
+  and never by drawing:
+  - Found a gap (census, research, review)?
+    `molci roadmap add "<name>" --chapter <file> --section <words>` writes an empty
+    dot. It stops when a similar row exists: use that row.
+  - Code, tests and docs of a capability are finished? In the same commit,
+    `molci roadmap mark <id> cpu=done cuda=partial --evidence <regression folder>`.
+  - `molci roadmap find <words>` prints ids and states.
+    `molci roadmap verify` runs in the commit hook.
+  - The map (`docs/assets/roadmap/` and the README part) is rendered on `dev` with
+    `molci roadmap render --out docs/assets/roadmap --readme README.md`, not on a
+    feature branch.
 - **API comments**: every public symbol has `@brief`, `@param` (with units) and
   `@return`.
 

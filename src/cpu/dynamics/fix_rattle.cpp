@@ -2,6 +2,7 @@
 /// @brief cpu::md::DistanceConstraints — shared table, clusters, halo packer
 ///        and the SHAKE/RATTLE Gauss–Seidel stages (LINCS: fix_lincs.cpp).
 
+#include "atomiverse/core/dynamics_math.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/profile_scope.h"
 #include "atomiverse/cpu/dynamics/distance_constraints.h"
@@ -361,6 +362,43 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx) {
         cluster_of_tag_.emplace(t, cluster_id.at(find(v)));
     cluster_seen_.assign(static_cast<std::size_t>(n_clusters), 0);
     rows_cache_.clear();
+    // Independent projections cannot preserve a shared atom's other bonds.
+    if (algorithm_ == Algorithm::Rattle) {
+        for (auto* other = rt.md.rattle; other; other = other->next_shake_) {
+            if (other == this)
+                continue;
+            for (const auto& [t, cluster] : cluster_of_tag_)
+                if (other->cluster_of_tag_.contains(t))
+                    throw std::invalid_argument(
+                        "FixRattle observers share atom tag "
+                        + std::to_string(t)
+                        + ". Register all connected rules on one FixRattle.");
+        }
+    }
+    // Explicit run(0) prepares the input before neighbor construction.
+    // A direct start must keep the incoming velocities for the first kick
+    // and drift. Distributed clusters still need ghosts after exchange.
+    if (algorithm_ == Algorithm::Rattle && rt.md.setup_only
+        && !cpu::multi_rank_dd(rt)) {
+        const cpu::LaunchContext setup{
+            ctx.runtime, ctx.frame, slot_of(ATV::md::Phase::initial_integrate),
+            0};
+        refresh_local_(setup);
+        snapshot_(setup);
+        solve_positions_(setup, /*drift=*/false);
+        solve_velocities_(setup);
+    }
+    if (algorithm_ != Algorithm::Lincs) {
+        auto& head =
+            velocity_projection_ ? ctx.runtime.md.rattle : ctx.runtime.md.shake;
+        *ShakeChain::find(head, this) = this;
+    }
+}
+
+void DistanceConstraints::destroy(const cpu::DestroyContext& ctx) {
+    auto& head =
+        velocity_projection_ ? ctx.runtime.md.rattle : ctx.runtime.md.shake;
+    ShakeChain::unlink(head, this);
 }
 
 void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx) {
@@ -539,7 +577,105 @@ void DistanceConstraints::snapshot_(const cpu::LaunchContext& ctx) {
     }
 }
 
-void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx) {
+namespace {
+struct ProjectionRow {
+    std::array<double, 3> r, direction;
+    double rhs, error, min_diagonal;
+
+    double coefficient(const ProjectionRow& other) const {
+        return r[0] * other.direction[0] + r[1] * other.direction[1]
+               + r[2] * other.direction[2];
+    }
+};
+} // namespace
+
+// Each row measures along r and updates along direction. Solve small coupled
+// blocks together, as in LAMMPS FixRattle::vrattle3 and vrattle3angle.
+// The position Jacobian need not be symmetric after drift.
+template <class Equation, class Apply>
+double DistanceConstraints::project_sweep_(int begin, int end, bool coupled,
+                                           Equation equation,
+                                           Apply apply) const {
+    const auto diagonal = [&](int k, const ProjectionRow& row) {
+        return (local_imi_[k] + local_imj_[k]) * row.coefficient(row);
+    };
+    const auto shared_mass = [&](int p, int q) {
+        // Signed inverse mass of the shared endpoint, zero for disjoint rows.
+        return local_imi_[p]
+                   * ((local_i_[p] == local_i_[q])
+                      - (local_i_[p] == local_j_[q]))
+               + local_imj_[p]
+                     * ((local_j_[p] == local_j_[q])
+                        - (local_j_[p] == local_i_[q]));
+    };
+    if (coupled && end - begin == 2) {
+        const int p = begin, q = p + 1;
+        const auto a = equation(p), b = equation(q);
+        const double worst = std::max(a.error, b.error);
+        if (worst <= tol_)
+            return worst;
+        const double shared = shared_mass(p, q);
+        const double aa = diagonal(p, a), bb = diagonal(q, b);
+        const double ab = shared * a.coefficient(b),
+                     ba = shared * b.coefficient(a);
+        const double det = aa * bb - ab * ba;
+        if (std::abs(det) > 1e-12 * (std::abs(aa * bb) + std::abs(ab * ba))) {
+            apply(p, a.direction, (bb * a.rhs - ab * b.rhs) / det);
+            apply(q, b.direction, (aa * b.rhs - ba * a.rhs) / det);
+            return worst;
+        }
+    }
+    if (coupled && end - begin == 3) {
+        const int p = begin, q = p + 1, t = p + 2;
+        const auto a = equation(p), b = equation(q), c = equation(t);
+        const double worst = std::max({a.error, b.error, c.error});
+        if (worst <= tol_)
+            return worst;
+
+        const double pq = shared_mass(p, q), pt = shared_mass(p, t),
+                     qt = shared_mass(q, t);
+        const double aa = diagonal(p, a), bb = diagonal(q, b),
+                     cc = diagonal(t, c);
+        const double ab = pq * a.coefficient(b), ba = pq * b.coefficient(a);
+        const double ac = pt * a.coefficient(c), ca = pt * c.coefficient(a);
+        const double bc = qt * b.coefficient(c), cb = qt * c.coefficient(b);
+
+        // Expand along the first row. Scale the singularity check by
+        // all six determinant terms so cancellation inside a minor counts.
+        const double d0 = bb * cc - bc * cb;
+        const double d1 = bc * ca - ba * cc;
+        const double d2 = ba * cb - bb * ca;
+        const double det = aa * d0 + ab * d1 + ac * d2;
+        const double scale =
+            std::abs(aa) * (std::abs(bb * cc) + std::abs(bc * cb))
+            + std::abs(ab) * (std::abs(bc * ca) + std::abs(ba * cc))
+            + std::abs(ac) * (std::abs(ba * cb) + std::abs(bb * ca));
+        if (std::abs(det) > 1e-12 * scale) {
+            const double u = b.rhs * cc - bc * c.rhs;
+            const double v = bb * c.rhs - b.rhs * cb;
+            const double w = ba * c.rhs - b.rhs * ca;
+            apply(p, a.direction, (a.rhs * d0 - ab * u - ac * v) / det);
+            apply(q, b.direction, (aa * u + a.rhs * d1 + ac * w) / det);
+            apply(t, c.direction, (aa * v - ab * w + a.rhs * d2) / det);
+            return worst;
+        }
+    }
+    // General Gauss-Seidel sweep, also used for a nearly singular block.
+    double worst = 0;
+    for (int k = begin; k < end; ++k) {
+        const auto row = equation(k);
+        worst = std::max(worst, row.error);
+        if (row.error <= tol_)
+            continue;
+        const double denom = diagonal(k, row);
+        if (std::abs(denom) > row.min_diagonal)
+            apply(k, row.direction, row.rhs / denom);
+    }
+    return worst;
+}
+
+void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx,
+                                           bool drift) {
     cpu::Frame& f = ctx.frame;
     auto x = f.span(kAtom_x);
     auto y = f.span(kAtom_y);
@@ -553,66 +689,76 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx) {
     const int max_iter = max_iter_;
     const int n_clusters = static_cast<int>(local_offset_.size()) - 1;
     const double virial_factor =
-        (velocity_projection_ ? 2.0 : 1.0)
-        / ctx.runtime.units.velocity_impulse(dt_ * dt_);
+        drift ? 2.0 / ctx.runtime.units.velocity_impulse(dt_ * dt_) : 0.0;
     const int n_owned = f.nlocal();
     double w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0;
     int most_iters = 0;
     double failed_residual = 0.0;
 
-#pragma omp parallel for schedule(dynamic, 64)                                 \
+#pragma omp parallel for schedule(static)                                      \
     reduction(max : most_iters, failed_residual)                               \
     reduction(+ : w0, w1, w2, w3, w4, w5)
     for (int c = 0; c < n_clusters; ++c) {
         const int k0 = local_offset_[static_cast<std::size_t>(c)];
         const int k1 = local_offset_[static_cast<std::size_t>(c) + 1];
+        // In a branched star a center displacement changes every arm.
+        // Preserve the sequential drift impulses used by the device:
+        // even sub-tolerance differences in x feed forces and NPT virials.
+        const auto center = [&](int i) {
+            return (local_i_[k0 + 1] == i || local_j_[k0 + 1] == i)
+                   && (local_i_[k0 + 2] == i || local_j_[k0 + 2] == i);
+        };
+        const bool star =
+            k1 - k0 == 3 && (center(local_i_[k0]) || center(local_j_[k0]));
         int iter = 0;
         double worst = 0.0;
         for (; iter < max_iter; ++iter) {
-            worst = 0.0;
-            for (int k = k0; k < k1; ++k) {
-                const std::size_t q = static_cast<std::size_t>(k);
-                const int i = local_i_[q], j = local_j_[q];
-                double rx = x[i] - x[j], ry = y[i] - y[j], rz = z[i] - z[j];
-                box.min_image(rx, ry, rz);
-                const double sigma = rx * rx + ry * ry + rz * rz - local_d2_[q];
-                const double err = std::fabs(sigma) / local_d2_[q];
-                worst = std::max(worst, err);
-                if (err <= tol)
-                    continue;
-                const double rs =
-                    rx * ref_sx_[q] + ry * ref_sy_[q] + rz * ref_sz_[q];
-                const double denom = 2.0 * (local_imi_[q] + local_imj_[q]) * rs;
-                if (std::fabs(denom) < 1e-12)
-                    continue;
-                const double g = -sigma / denom;
-                const double owner_weight =
-                    0.5 * (int(i < n_owned) + int(j < n_owned));
-                const double lambda = owner_weight * virial_factor * g;
-                const double sx = ref_sx_[q], sy = ref_sy_[q], sz = ref_sz_[q];
-                w0 += lambda * sx * sx;
-                w1 += lambda * sy * sy;
-                w2 += lambda * sz * sz;
-                w3 += lambda * sx * sy;
-                w4 += lambda * sx * sz;
-                w5 += lambda * sy * sz;
-                const double gi = g * local_imi_[q], gj = g * local_imj_[q];
-                x[i] += gi * ref_sx_[q];
-                y[i] += gi * ref_sy_[q];
-                z[i] += gi * ref_sz_[q];
-                x[j] -= gj * ref_sx_[q];
-                y[j] -= gj * ref_sy_[q];
-                z[j] -= gj * ref_sz_[q];
-                if (velocity_projection_) {
-                    // The constraint force also changed the momentum.
-                    vx[i] += gi * ref_sx_[q] * inv_dt;
-                    vy[i] += gi * ref_sy_[q] * inv_dt;
-                    vz[i] += gi * ref_sz_[q] * inv_dt;
-                    vx[j] -= gj * ref_sx_[q] * inv_dt;
-                    vy[j] -= gj * ref_sy_[q] * inv_dt;
-                    vz[j] -= gj * ref_sz_[q] * inv_dt;
-                }
-            }
+            worst = project_sweep_(
+                k0, k1, !star,
+                [&](int q) {
+                    const int i = local_i_[q], j = local_j_[q];
+                    std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
+                                            z[i] - z[j]};
+                    box.min_image(r[0], r[1], r[2]);
+                    const double sigma =
+                        r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - local_d2_[q];
+                    return ProjectionRow{r,
+                                         {ref_sx_[q], ref_sy_[q], ref_sz_[q]},
+                                         -0.5 * sigma,
+                                         std::abs(sigma) / local_d2_[q],
+                                         5e-13};
+                },
+                [&](int q, const std::array<double, 3>& direction, double g) {
+                    const int i = local_i_[q], j = local_j_[q];
+                    const double sx = direction[0], sy = direction[1],
+                                 sz = direction[2];
+                    const double owner_weight =
+                        0.5 * (int(i < n_owned) + int(j < n_owned));
+                    const double lambda = owner_weight * virial_factor * g;
+
+                    w0 += lambda * sx * sx;
+                    w1 += lambda * sy * sy;
+                    w2 += lambda * sz * sz;
+                    w3 += lambda * sx * sy;
+                    w4 += lambda * sx * sz;
+                    w5 += lambda * sy * sz;
+                    const double gi = g * local_imi_[q], gj = g * local_imj_[q];
+                    x[i] += gi * sx;
+                    y[i] += gi * sy;
+                    z[i] += gi * sz;
+                    x[j] -= gj * sx;
+                    y[j] -= gj * sy;
+                    z[j] -= gj * sz;
+                    if (drift) {
+                        // The constraint force also changed the momentum.
+                        vx[i] += gi * sx * inv_dt;
+                        vy[i] += gi * sy * inv_dt;
+                        vz[i] += gi * sz * inv_dt;
+                        vx[j] -= gj * sx * inv_dt;
+                        vy[j] -= gj * sy * inv_dt;
+                        vz[j] -= gj * sz * inv_dt;
+                    }
+                });
             if (worst <= tol)
                 break;
         }
@@ -646,7 +792,7 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
     int most_iters = 0;
     double failed_residual = 0.0;
 
-#pragma omp parallel for schedule(dynamic, 64)                                 \
+#pragma omp parallel for schedule(static)                                      \
     reduction(max : most_iters, failed_residual)
     for (int c = 0; c < n_clusters; ++c) {
         const int k0 = local_offset_[static_cast<std::size_t>(c)];
@@ -654,29 +800,32 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx) {
         int iter = 0;
         double worst = 0.0;
         for (; iter < max_iter; ++iter) {
-            worst = 0.0;
-            for (int k = k0; k < k1; ++k) {
-                const std::size_t q = static_cast<std::size_t>(k);
-                const int i = local_i_[q], j = local_j_[q];
-                double rx = x[i] - x[j], ry = y[i] - y[j], rz = z[i] - z[j];
-                box.min_image(rx, ry, rz);
-                const double rv = rx * (vx[i] - vx[j]) + ry * (vy[i] - vy[j])
-                                  + rz * (vz[i] - vz[j]);
-                const double err = std::fabs(rv) / local_d2_[q];
-                worst = std::max(worst, err);
-                if (err <= tol)
-                    continue;
-                const double k_lag =
-                    -rv / ((local_imi_[q] + local_imj_[q]) * local_d2_[q]);
-                const double ki = k_lag * local_imi_[q];
-                const double kj = k_lag * local_imj_[q];
-                vx[i] += ki * rx;
-                vy[i] += ki * ry;
-                vz[i] += ki * rz;
-                vx[j] -= kj * rx;
-                vy[j] -= kj * ry;
-                vz[j] -= kj * rz;
-            }
+            worst = project_sweep_(
+                k0, k1, /*coupled=*/true,
+                [&](int q) {
+                    const int i = local_i_[q], j = local_j_[q];
+                    std::array<double, 3> r{x[i] - x[j], y[i] - y[j],
+                                            z[i] - z[j]};
+                    box.min_image(r[0], r[1], r[2]);
+                    const double rv = r[0] * (vx[i] - vx[j])
+                                      + r[1] * (vy[i] - vy[j])
+                                      + r[2] * (vz[i] - vz[j]);
+                    return ProjectionRow{r, r, -rv, std::abs(rv) / local_d2_[q],
+                                         0.0};
+                },
+                [&](int q, const std::array<double, 3>& direction, double g) {
+                    const int i = local_i_[q], j = local_j_[q];
+                    const double rx = direction[0], ry = direction[1],
+                                 rz = direction[2];
+                    const double ki = g * local_imi_[q];
+                    const double kj = g * local_imj_[q];
+                    vx[i] += ki * rx;
+                    vy[i] += ki * ry;
+                    vz[i] += ki * rz;
+                    vx[j] -= kj * rx;
+                    vy[j] -= kj * ry;
+                    vz[j] -= kj * rz;
+                });
             if (worst <= tol)
                 break;
         }
@@ -758,8 +907,9 @@ void DistanceConstraints::initial_virial_(const cpu::LaunchContext& ctx) {
     }
 }
 
-void DistanceConstraints::solve_shake_forces_(const cpu::LaunchContext& ctx,
-                                              bool initial) {
+void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx,
+                                       const Prediction& prediction) {
+    const auto* velocity = std::get_if<Velocity>(&prediction);
     auto& f = ctx.frame;
     const ColKey<StorageReal> keys[6] = {kAtom_x,  kAtom_y,  kAtom_z,
                                          kAtom_vx, kAtom_vy, kAtom_vz};
@@ -772,30 +922,41 @@ void DistanceConstraints::solve_shake_forces_(const cpu::LaunchContext& ctx,
     // Reference bond vectors from the current positions: ghosts hold the
     // x the force pass was just evaluated with.
     snapshot_(ctx);
-    // At startup v is a full-step velocity; during post_force it is the
-    // half-step velocity. Predict the next drift, as LAMMPS fix shake does.
-    const double dtfsq =
-        (initial ? 0.5 : 1.0) * ctx.runtime.units.velocity_impulse(dt_ * dt_);
+    // Only post_force uses a half-step velocity. Startup and the pre-drift
+    // repair predict from a full-step velocity.
+    const double dtfsq = (velocity && *velocity == Velocity::Half ? 1.0 : 0.5)
+                         * ctx.runtime.units.velocity_impulse(dt_ * dt_);
     // Members, so a step reuses the capacity instead of allocating. Only
     // the rows of constrained atoms are written and read.
     auto& predicted = shake_predicted_;
     auto& lambda = shake_lambda_;
     predicted.resize(static_cast<std::size_t>(f.n_total()));
     lambda.assign(local_i_.size(), 0.0);
-    // LAMMPS FixShake::unconstrained_update + forward_comm: each owner
-    // predicts its own atoms and one pass carries the result to the ghosts.
-    // A ghost's v and f are never read, so they are not communicated.
+    // At P6 the kick is complete. Work in bond coordinates so two
+    // translations at box scale cannot swamp the constraint residual.
+    // The per-atom scratch then holds just the iterative corrections.
+    cpu::Box predicted_box = f.box;
+    const auto* diagonal = std::get_if<DiagonalDrift>(&prediction);
+    const auto* triclinic = std::get_if<TriclinicDrift>(&prediction);
+    if (triclinic)
+        predicted_box.set_cell(triclinic->cell);
+    else if (diagonal && diagonal->cell)
+        predicted_box.set_cell(*diagonal->cell);
     const int n_own = f.nlocal();
     for (std::size_t k = 0; k < local_i_.size(); ++k)
         for (auto [i, im] : {std::pair{local_i_[k], local_imi_[k]},
-                             std::pair{local_j_[k], local_imj_[k]}})
-            if (i < n_own)
+                             std::pair{local_j_[k], local_imj_[k]}}) {
+            if (!velocity)
+                predicted[i] = {};
+            else if (i < n_own)
                 for (int d = 0; d < 3; ++d)
-                    predicted[i][d] = col_[d][i] + dt_ * col_[3 + d][i]
-                                      + dtfsq * im * force_col_[d][i];
+                    predicted[i][d] = ATV::md::internal::shake_predict(
+                        double(col_[d][i]), double(col_[3 + d][i]),
+                        double(force_col_[d][i]), dt_, dtfsq * im);
+        }
     if (cpu::Comm* comm = halo_comm_(ctx)) {
         ATV_PROFILE_SCOPE(ctx, "constraint/halo");
-        comm_mode_ = CommMode::PREDICTED;
+        comm_mode_ = velocity ? CommMode::PREDICTED : CommMode::V;
         comm->forward_comm(*this);
     }
     ATV_PROFILE_SCOPE(ctx, "constraint/solve");
@@ -809,25 +970,46 @@ void DistanceConstraints::solve_shake_forces_(const cpu::LaunchContext& ctx,
                 double r[3] = {predicted[i][0] - predicted[j][0],
                                predicted[i][1] - predicted[j][1],
                                predicted[i][2] - predicted[j][2]};
-                f.box.min_image(r[0], r[1], r[2]);
-                const double sigma =
-                    r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - local_d2_[k];
-                const double error = std::abs(sigma) / local_d2_[k];
-                worst = std::max(worst, error);
-                if (error <= tol_)
-                    continue;
                 const double ref[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
-                const double dot =
-                    r[0] * ref[0] + r[1] * ref[1] + r[2] * ref[2];
-                const double denom = 2 * (local_imi_[k] + local_imj_[k]) * dot;
-                if (std::abs(denom) < 1e-12)
-                    continue;
-                const double g = -sigma / denom;
-                lambda[k] += g;
-                for (int d = 0; d < 3; ++d) {
-                    predicted[i][d] += g * local_imi_[k] * ref[d];
-                    predicted[j][d] -= g * local_imj_[k] * ref[d];
+                const bool trial = iteration == 0 && end == begin + 1
+                                   && !triclinic && i < n_own && j < n_own;
+                double increment[3]{};
+                if (!velocity) {
+                    Vec3 dv;
+                    for (int d = 0; d < 3; ++d)
+                        dv[d] = double(col_[3 + d][i]) - double(col_[3 + d][j]);
+                    if (triclinic) {
+                        const Vec3 x{ref[0], ref[1], ref[2]};
+                        const auto& remap = triclinic->remap;
+                        const Vec3 y = remap * (remap * x + dv * triclinic->dt);
+                        for (int d = 0; d < 3; ++d)
+                            r[d] += y[d];
+                    } else {
+                        for (int d = 0; d < 3; ++d) {
+                            r[d] += ATV::md::internal::nh_drift(
+                                ref[d], dv[d], diagonal->strain[d],
+                                diagonal->step[d], &increment[d]);
+                        }
+                    }
+                } else if (trial) {
+                    for (int d = 0; d < 3; ++d)
+                        increment[d] = ATV::md::internal::shake_predict(
+                                           0., double(col_[3 + d][i]),
+                                           double(force_col_[d][i]), dt_,
+                                           dtfsq * local_imi_[k])
+                                       - ATV::md::internal::shake_predict(
+                                           0., double(col_[3 + d][j]),
+                                           double(force_col_[d][j]), dt_,
+                                           dtfsq * local_imj_[k]);
                 }
+                predicted_box.min_image(r[0], r[1], r[2]);
+                const double error = ATV::md::internal::shake_update(
+                    predicted[i].data(), predicted[j].data(), r, ref,
+                    local_d2_[k], local_imi_[k], local_imj_[k], tol_,
+                    end == begin + 1, lambda[k], trial ? increment : nullptr,
+                    predicted_box.length(0) + predicted_box.length(1)
+                        + predicted_box.length(2));
+                worst = std::max(worst, error);
             }
             if (worst <= tol_)
                 break;
@@ -836,19 +1018,42 @@ void DistanceConstraints::solve_shake_forces_(const cpu::LaunchContext& ctx,
             throw std::runtime_error(
                 "SHAKE: next-position force solve did not converge");
     }
+    if (ctx.at(ATV::md::Phase::initial_integrate)) {
+        const Mat3 inverse = triclinic ? triclinic->remap.inverse() : Mat3{};
+        // The force already includes the reaction. Apply only the remaining
+        // displacement as an impulse, without tallying that reaction again.
+        for (std::size_t k = 0; k < local_i_.size(); ++k) {
+            if (lambda[k] == 0)
+                continue;
+            Vec3 r{ref_sx_[k], ref_sy_[k], ref_sz_[k]};
+            if (triclinic)
+                r = inverse * r;
+            const int i = local_i_[k], j = local_j_[k];
+            for (int d = 0; d < 3; ++d) {
+                const double impulse = lambda[k] * r[d]
+                                       / (diagonal    ? diagonal->step[d]
+                                          : triclinic ? triclinic->dt
+                                                      : dt_);
+                if (i < n_own)
+                    col_[3 + d][i] += impulse * local_imi_[k];
+                if (j < n_own)
+                    col_[3 + d][j] -= impulse * local_imj_[k];
+            }
+        }
+        return;
+    }
     constraint_virial_.fill(0);
-    const int own = f.nlocal();
     for (std::size_t k = 0; k < local_i_.size(); ++k) {
         const int i = local_i_[k], j = local_j_[k];
         const double l = lambda[k] / dtfsq;
         const double r[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
         for (int d = 0; d < 3; ++d) {
-            if (i < own)
+            if (i < n_own)
                 force_col_[d][i] += l * r[d];
-            if (j < own)
+            if (j < n_own)
                 force_col_[d][j] -= l * r[d];
         }
-        const double weight = 0.5 * (int(i < own) + int(j < own));
+        const double weight = 0.5 * (int(i < n_own) + int(j < n_own));
         const double w[6] = {r[0] * r[0], r[1] * r[1], r[2] * r[2],
                              r[0] * r[1], r[0] * r[2], r[1] * r[2]};
         for (int d = 0; d < 6; ++d)
@@ -861,7 +1066,7 @@ void DistanceConstraints::initialize_forces(const cpu::LaunchContext& ctx) {
         return;
     if (!velocity_projection_) {
         frame_ = &ctx.frame;
-        solve_shake_forces_(ctx, true);
+        solve_shake_(ctx, Velocity::Full);
         if (ctx.stress_requested) {
             auto& stress = ctx.frame.meta.get(kStress);
             for (int d = 0; d < 6; ++d)
@@ -894,6 +1099,21 @@ void DistanceConstraints::initialize_forces(const cpu::LaunchContext& ctx) {
 
 void DistanceConstraints::launch(const cpu::LaunchContext& ctx) {
     frame_ = &ctx.frame;
+    if (!velocity_projection_ && ctx.at(ATV::md::Phase::initial_integrate)) {
+        solve_shake_(ctx, Velocity::Full);
+        return;
+    }
+    if (ctx.at(ATV::md::Phase::post_force)) {
+        if (!velocity_projection_)
+            solve_shake_(ctx, Velocity::Half);
+        if (ctx.stress_requested) {
+            auto& stress = ctx.frame.meta.get(kStress);
+            for (int a = 0; a < 6; ++a)
+                stress[a] += constraint_virial_[a];
+        }
+        return;
+    }
+
     {
         const ColKey<StorageReal> keys[6] = {kAtom_x,  kAtom_y,  kAtom_z,
                                              kAtom_vx, kAtom_vy, kAtom_vz};
@@ -928,18 +1148,7 @@ void DistanceConstraints::launch(const cpu::LaunchContext& ctx) {
         if (algorithm_ == Algorithm::Lincs)
             solve_lincs_positions_(ctx);
         else
-            solve_positions_(ctx);
-        return;
-    }
-
-    if (ctx.at(ATV::md::Phase::post_force)) {
-        if (!velocity_projection_)
-            solve_shake_forces_(ctx, false);
-        if (ctx.stress_requested) {
-            auto& stress = ctx.frame.meta.get(kStress);
-            for (int a = 0; a < 6; ++a)
-                stress[a] += constraint_virial_[a];
-        }
+            solve_positions_(ctx, /*drift=*/true);
         return;
     }
 

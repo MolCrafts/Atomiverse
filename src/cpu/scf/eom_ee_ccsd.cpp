@@ -567,22 +567,10 @@ EOMCC2Result eom_cc2_energies(const internal::IntegralView& ints,
     return out;
 }
 
-EOMSFCCSDResult eom_sf_ccsd_energies(const internal::IntegralView& ints,
-                                     const SlaterDeterminant& det,
-                                     double e_scf_ha, int n_states, double tol,
-                                     int max_iter) {
+EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states) {
     if (n_states < 1)
         throw std::invalid_argument(
             "eom_sf_ccsd: n_states must be ≥ 1 (dimensionless).");
-    if (det.restricted())
-        throw std::invalid_argument(
-            "eom_sf_ccsd: unrestricted UHF reference required (use "
-            "eom_ee_ccsd for closed-shell EE).");
-    if (det.generalized())
-        throw std::invalid_argument(
-            "eom_sf_ccsd: GHF reference is not supported.");
-
-    CCSDSolution sol = uccsd_solve(ints, det, e_scf_ha, tol, max_iter);
     EOMSFCCSDResult out;
     out.e_corr_ha = sol.result.e_corr;
     out.e_ccsd_ha = sol.result.e_tot;
@@ -591,7 +579,7 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const internal::IntegralView& ints,
 
     if (sol.nv <= 0 || sol.no <= 0)
         throw std::invalid_argument(
-            "eom_sf_ccsd: no virtual spin-orbitals — empty SF space.");
+            "eom_sf_ccsd: empty occupied or virtual spin-orbital space.");
 
     const int dim = vector_size(sol.no, sol.nv);
     if (n_states > dim)

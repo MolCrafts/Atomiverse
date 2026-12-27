@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 #include "atomiverse/cpu/vibration/hessian_accumulator.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
@@ -55,11 +57,14 @@ class AccumulatingHarmonic : public ATV::cpu::Potential {
     /// @brief Construct with a spring constant.
     /// @param k Spring constant [eV/Angstrom^2].
     explicit AccumulatingHarmonic(double k) : k_(k) {}
+    bool fail = false;
+    double final_x = 0;
 
     std::string name() const override { return "accumulating_harmonic"; }
 
     void launch(const ATV::cpu::LaunchContext& ctx) override {
         auto& f = ctx.frame;
+        final_x = f.span(ATV::kAtom_x)[0];
         const int n = f.nlocal();
         double e = 0.0;
         for (int i = 0; i < n; ++i) {
@@ -72,6 +77,8 @@ class AccumulatingHarmonic : public ATV::cpu::Potential {
             f.span(ATV::kAtom_fz)[i] += -k_ * dz;
         }
         f.meta.get(ATV::kEnergy) += e;
+        if (fail)
+            throw std::runtime_error("force evaluation failed");
     }
 
   private:
@@ -226,4 +233,77 @@ TEST(Hessian, RunYieldsAnalyticCurvatureForAccumulatingSource) {
             if (i != j)
                 EXPECT_NEAR(res.hessian(i, j), 0.0, tol)
                     << "off-diagonal H(" << i << "," << j << ")";
+}
+
+TEST(Hessian, RunPreservesInputAcrossFailureAndRetry) {
+    using namespace ATV;
+    auto frame = atom_at_origin();
+    frame.span(kAtom_fx)[0] = 7;
+    frame.span(kAtom_vy)[0] = 3;
+    frame.meta.get(kEnergy) = 42;
+    AccumulatingHarmonic force(kSpring);
+    cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    driver.on(vib::Phase::force).add_ref(force);
+    driver.build();
+
+    force.fail = true;
+    EXPECT_THROW(driver.run(frame), std::runtime_error);
+    EXPECT_EQ(frame.span(kAtom_x)[0], 0);
+    EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
+    EXPECT_EQ(frame.meta.get(kEnergy), 42);
+    EXPECT_FALSE(units::has_frame_units(frame));
+
+    force.fail = false;
+    frame.span(kAtom_atomic_number)[0] = 0;
+    EXPECT_THROW(driver.run(frame), std::invalid_argument);
+    EXPECT_EQ(frame.meta.get(kEnergy), 42);
+    frame.span(kAtom_atomic_number)[0] = 6;
+
+    for (const auto profile : {"metal", "real"}) {
+        units::annotate(frame, profile);
+        frame.span(kAtom_x)[0] += 1;
+        const auto x = frame.span(kAtom_x)[0];
+        const auto result = driver.run(frame);
+        EXPECT_EQ(result.frequencies.size(), 0u);
+        EXPECT_EQ(result.normal_modes.shape(1), 0u);
+        EXPECT_NEAR(result.hessian(0, 0), kSpring, 1e-10);
+        EXPECT_EQ(frame.span(kAtom_x)[0], x);
+        EXPECT_EQ(force.final_x, x);
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
+        EXPECT_EQ(frame.span(kAtom_vy)[0], 3);
+        EXPECT_EQ(frame.meta.get(kEnergy), 42);
+        EXPECT_EQ(units::frame_profile(frame), profile);
+    }
+}
+
+TEST(Hessian, RunRejectsEmptyFrame) {
+    ATV::cpu::Frame frame(0);
+    ATV::cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");
+    driver.on(ATV::vib::Phase::force).add(AccumulatingHarmonic{kSpring});
+    driver.build();
+    EXPECT_THROW(driver.run(frame), std::invalid_argument);
+}
+
+TEST(Hessian, RunFromCartesianRetainsObliqueDimerStretch) {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.span(kAtom_atomic_number)[0] = 8;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    frame.span(kAtom_x)[0] = 1;
+    frame.span(kAtom_y)[0] = 2;
+    frame.span(kAtom_z)[0] = 2;
+    frame.span(kAtom_x)[1] = 0;
+    frame.span(kAtom_y)[1] = 0;
+    frame.span(kAtom_z)[1] = 0;
+    frame.box = cpu::Box::cubic(50);
+    xt::xtensor<double, 2> spring = xt::zeros<double>({6, 6});
+    for (int i = 0; i < 3; ++i) {
+        spring(i, i) = spring(i + 3, i + 3) = kSpring;
+        spring(i, i + 3) = spring(i + 3, i) = -kSpring;
+    }
+    cpu::vib::Hessian driver;
+    const auto result = driver.run_from_cartesian(frame, std::move(spring));
+    EXPECT_TRUE(result.is_linear);
+    ASSERT_EQ(result.frequencies.size(), 1u);
+    EXPECT_GT(result.frequencies(0), 0);
 }

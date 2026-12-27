@@ -3,6 +3,7 @@
 #pragma once
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cuda/component/component.cuh"
+#include <functional>
 namespace ATV::cuda {
 /// @brief Everything a handler is allowed to look at.
 struct LoopState {
@@ -19,6 +20,17 @@ struct LoopState {
 class Criterion : public Component {
   public:
     virtual ~Criterion() = default;
+
+    /// @brief Enqueue one vote from device metrics, zero-based iteration,
+    /// device enable flag, device vote destination and compute stream.
+    /// The callback must only enqueue work. Its kernel must leave an inactive
+    /// vote untouched. Metrics use the same units as LoopState::metrics.
+    using DevicePolicy = std::function<void(const ConvergenceMetrics*, BigInt,
+                                            const int*, Verdict*, void*)>;
+
+    /// @brief Bind a policy once at setup for bounded device submission.
+    /// @return An empty callback selects synchronous host polling for the run.
+    virtual DevicePolicy device_policy() const { return {}; }
 
     /// @brief Whether this policy is required for successful convergence.
     /// @return False for stop-only guards; convergence criteria override this.

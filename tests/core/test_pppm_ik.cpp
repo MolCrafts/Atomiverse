@@ -38,6 +38,11 @@ TEST(PppmIk, PppmParticleMapCentresOddOrderOnNearestPointEvenOnLowerLeft) {
     EXPECT_NEAR(frac, 0.8, 1e-15); // 0.5 − dx, dx = 3 − 3.3
     EXPECT_EQ(longrange::pppm_particle_map(3.3, 6, frac), 3);
     EXPECT_NEAR(frac, 0.3, 1e-15);
+    // The half-grid tie goes to the upper point only at odd order.
+    EXPECT_EQ(longrange::pppm_particle_map(7.5, 5, frac), 8);
+    EXPECT_EQ(frac, 0.0);
+    EXPECT_EQ(longrange::pppm_particle_map(7.5, 6, frac), 7);
+    EXPECT_EQ(frac, 0.5);
     // u = 3.7: nearest point 4, lower-left point 3.
     EXPECT_EQ(longrange::pppm_particle_map(3.7, 5, frac), 4);
     EXPECT_NEAR(frac, 0.2, 1e-15);

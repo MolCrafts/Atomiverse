@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
@@ -22,6 +23,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/cc_diis.h"
 
@@ -110,13 +112,17 @@ CcsdSpatialCycle::CcsdSpatialCycle(const internal::IntegralView& ints,
 void CcsdSpatialCycle::update() {
     if (trivial)
         return;
-    // ── τ = t2 + t1⊗t1 ──────────────────────────────────────────────
+    // Flatten adjacent index pairs. Row-major C = AB is Cᵀ = BᵀAᵀ in BLAS.
+    using linalg::internal::gemm;
+    const int oo = no * no, vv = nv * nv, ov = no * nv;
+    // CC2 ladders contain only the disconnected part of τ.
     xt::xtensor<double, 4> tau = xt::zeros<double>({No, No, Nv, Nv});
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < no; ++j)
             for (int a = 0; a < nv; ++a)
                 for (int b = 0; b < nv; ++b)
-                    tau(i, j, a, b) = t2(i, j, a, b) + t1(i, a) * t1(j, b);
+                    tau(i, j, a, b) =
+                        (cc2 ? 0.0 : t2(i, j, a, b)) + t1(i, a) * t1(j, b);
 
     // ── Fock-like intermediates (fov = 0; energy on the denominators) ─
     // Fvv_bar(a,c), Foo_bar(k,i): the correlation part only (the diagonal
@@ -124,6 +130,7 @@ void CcsdSpatialCycle::update() {
     xt::xtensor<double, 2> Fvv = xt::zeros<double>({Nv, Nv}); // Fvv_bar
     xt::xtensor<double, 2> Foo = xt::zeros<double>({No, No}); // Foo_bar
     xt::xtensor<double, 2> Fov = xt::zeros<double>({No, Nv});
+#pragma omp parallel for
     for (int a = 0; a < nv; ++a)
         for (int c = 0; c < nv; ++c) {
             double s = 0.0;
@@ -139,6 +146,7 @@ void CcsdSpatialCycle::update() {
                     }
             Fvv(a, c) = s;
         }
+#pragma omp parallel for
     for (int k = 0; k < no; ++k)
         for (int i = 0; i < no; ++i) {
             double s = 0.0;
@@ -168,8 +176,6 @@ void CcsdSpatialCycle::update() {
     // T2 dressings). CC2 does not build them.
     xt::xtensor<double, 2> Lvv;
     xt::xtensor<double, 2> Loo;
-    xt::xtensor<double, 4> Wvoov;
-    xt::xtensor<double, 4> Wvovo;
     if (!cc2) {
         // Lvv_bar(a,c) = Fvv_bar + 2·(kd|ac)t1 − (kc|ad)t1;
         // Loo_bar(k,i) = Foo_bar + 2·(lc|ki)t1 − (kc|li)t1.
@@ -198,6 +204,7 @@ void CcsdSpatialCycle::update() {
     // ── W intermediates ─────────────────────────────────────────────
     // Woooo(k,l,i,j)
     xt::xtensor<double, 4> Woooo = xt::zeros<double>({No, No, No, No});
+#pragma omp parallel for
     for (int k = 0; k < no; ++k)
         for (int l = 0; l < no; ++l)
             for (int i = 0; i < no; ++i)
@@ -207,60 +214,82 @@ void CcsdSpatialCycle::update() {
                         s += OVOO(l, c, k, i) * t1(j, c);
                         s += OVOO(k, c, l, j) * t1(i, c);
                     }
-                    for (int c = 0; c < nv; ++c)
-                        for (int d = 0; d < nv; ++d) {
-                            // `if cc.cc2`: t1⊗t1 only. Full CCSD adds t2.
-                            const double tt = t1(i, c) * t1(j, d);
-                            const double tau_oo =
-                                cc2 ? tt : (t2(i, j, c, d) + tt);
-                            s += OVOV(k, c, l, d) * tau_oo;
-                        }
                     Woooo(k, l, i, j) = s;
                 }
-
-    // Wvoov / Wvovo: full-CCSD ring intermediates. Not the CC2 residual.
-    if (!cc2) {
-        Wvoov = xt::zeros<double>({Nv, No, No, Nv});
-        for (int a = 0; a < nv; ++a)
-            for (int k = 0; k < no; ++k)
-                for (int i = 0; i < no; ++i)
-                    for (int c = 0; c < nv; ++c) {
-                        double s = OVVO(k, c, a, i);
-                        for (int d = 0; d < nv; ++d)
-                            s += OVVV(k, c, a, d) * t1(i, d);
-                        for (int l = 0; l < no; ++l)
-                            s -= OVOO(k, c, l, i) * t1(l, a);
-                        for (int l = 0; l < no; ++l)
-                            for (int d = 0; d < nv; ++d) {
-                                s -= 0.5 * OVOV(l, d, k, c) * t2(i, l, d, a);
-                                s -= 0.5 * OVOV(l, c, k, d) * t2(i, l, a, d);
-                                s -= OVOV(l, d, k, c) * t1(i, d) * t1(l, a);
-                                s += OVOV(l, d, k, c) * t2(i, l, a, d);
-                            }
-                        Wvoov(a, k, i, c) = s;
-                    }
-
-        Wvovo = xt::zeros<double>({Nv, No, Nv, No});
-        for (int a = 0; a < nv; ++a)
-            for (int k = 0; k < no; ++k)
+    {
+        // W(kl,ij) += (kc|ld) τ(ij,cd).
+        auto pairs = xt::empty<double>({No, No, Nv, Nv});
+#pragma omp parallel for
+        for (int k = 0; k < no; ++k)
+            for (int l = 0; l < no; ++l)
                 for (int c = 0; c < nv; ++c)
-                    for (int i = 0; i < no; ++i) {
-                        double s = OOVV(k, i, a, c);
-                        for (int d = 0; d < nv; ++d)
-                            s += OVVV(k, d, a, c) * t1(i, d);
-                        for (int l = 0; l < no; ++l)
-                            s -= OVOO(l, c, k, i) * t1(l, a);
-                        for (int l = 0; l < no; ++l)
-                            for (int d = 0; d < nv; ++d) {
-                                s -= 0.5 * OVOV(l, c, k, d) * t2(i, l, d, a);
-                                s -= OVOV(l, c, k, d) * t1(i, d) * t1(l, a);
-                            }
-                        Wvovo(a, k, c, i) = s;
+                    for (int d = 0; d < nv; ++d)
+                        pairs(k, l, c, d) = OVOV(k, c, l, d);
+        gemm('T', 'N', oo, oo, vv, 1.0, tau.data(), vv, pairs.data(), vv, 1.0,
+             Woooo.data(), oo);
+    }
+
+    // Ring intermediates in particle-hole pair order (ia,kc).
+    xt::xtensor<double, 4> ring, exchange;
+    if (!cc2) {
+        const std::array<std::size_t, 4> shape{No, Nv, No, Nv};
+        auto W = xt::empty<double>(shape);
+        auto V = xt::empty<double>(shape);
+        auto direct = xt::empty<double>(shape);
+        auto crossed = xt::empty<double>(shape);
+        auto T = xt::empty<double>(shape);
+        auto X = xt::empty<double>(shape);
+        auto dressed = xt::empty<double>(shape);
+#pragma omp parallel for
+        for (int i = 0; i < no; ++i)
+            for (int a = 0; a < nv; ++a)
+                for (int k = 0; k < no; ++k)
+                    for (int c = 0; c < nv; ++c) {
+                        double w = OVVO(k, c, a, i);
+                        double v = OOVV(k, i, a, c);
+                        for (int d = 0; d < nv; ++d) {
+                            w += OVVV(k, c, a, d) * t1(i, d);
+                            v += OVVV(k, d, a, c) * t1(i, d);
+                        }
+                        for (int l = 0; l < no; ++l) {
+                            w -= OVOO(k, c, l, i) * t1(l, a);
+                            v -= OVOO(l, c, k, i) * t1(l, a);
+                        }
+                        W(i, a, k, c) = w;
+                        V(i, a, k, c) = v;
+                        direct(i, a, k, c) = OVOV(i, a, k, c);
+                        crossed(i, a, k, c) = OVOV(i, c, k, a);
+                        T(i, a, k, c) = t2(i, k, a, c);
+                        X(i, a, k, c) = t2(i, k, c, a);
+                        dressed(i, a, k, c) =
+                            0.5 * t2(i, k, c, a) + t1(i, c) * t1(k, a);
                     }
+        // W += T (direct - crossed/2) - dressed direct
+        // V -= dressed crossed
+        gemm('N', 'N', ov, ov, ov, -1.0, direct.data(), ov, dressed.data(), ov,
+             1.0, W.data(), ov);
+        gemm('N', 'N', ov, ov, ov, -1.0, crossed.data(), ov, dressed.data(), ov,
+             1.0, V.data(), ov);
+        for (std::size_t p = 0; p < T.size(); ++p) {
+            direct.data()[p] -= 0.5 * crossed.data()[p];
+            dressed.data()[p] = 2.0 * T.data()[p] - X.data()[p];
+        }
+        gemm('N', 'N', ov, ov, ov, 1.0, direct.data(), ov, T.data(), ov, 1.0,
+             W.data(), ov);
+        // The last term V X enters with a and b exchanged.
+        ring = std::move(direct);
+        exchange = std::move(crossed);
+        gemm('N', 'N', ov, ov, ov, 1.0, dressed.data(), ov, W.data(), ov, 0.0,
+             ring.data(), ov);
+        gemm('N', 'N', ov, ov, ov, -1.0, T.data(), ov, V.data(), ov, 1.0,
+             ring.data(), ov);
+        gemm('N', 'N', ov, ov, ov, 1.0, X.data(), ov, V.data(), ov, 0.0,
+             exchange.data(), ov);
     }
 
     // Wvvvv(a,b,c,d)
     xt::xtensor<double, 4> Wvvvv = xt::zeros<double>({Nv, Nv, Nv, Nv});
+#pragma omp parallel for
     for (int a = 0; a < nv; ++a)
         for (int b = 0; b < nv; ++b)
             for (int c = 0; c < nv; ++c)
@@ -274,6 +303,7 @@ void CcsdSpatialCycle::update() {
 
     // ── T1 residual (before division) ───────────────────────────────
     t1new = xt::zeros<double>({No, Nv});
+#pragma omp parallel for
     for (int i = 0; i < no; ++i)
         for (int a = 0; a < nv; ++a) {
             double s = 0.0;
@@ -313,65 +343,55 @@ void CcsdSpatialCycle::update() {
 
     // ── T2 residual (before division) ───────────────────────────────
     t2new = xt::zeros<double>({No, No, Nv, Nv});
-    // Part A/B singles-driven terms need a per-(i,j,a,b) build with the
-    // P(ia,jb) permutation folded in via the (j,i,b,a) transpose.
-    // tmpA(i,j,a,b) = Σ_c [−(ki|bc)t1(k,a) + (ia|cb)] t1(j,c)
-    // tmpB(i,j,a,b) = Σ_k [Σ_c (kc|ai)t1(j,c) + (ia|jk)] t1(k,b)
-    xt::xtensor<double, 4> tmpA = xt::zeros<double>({No, No, Nv, Nv});
-    xt::xtensor<double, 4> tmpB = xt::zeros<double>({No, No, Nv, Nv});
+    // Both ladders write directly into the doubles residual.
+    gemm('N', 'T', vv, oo, oo, 1.0, tau.data(), vv, Woooo.data(), oo, 0.0,
+         t2new.data(), vv);
+    gemm('T', 'N', vv, oo, vv, 1.0, Wvvvv.data(), vv, tau.data(), vv, 1.0,
+         t2new.data(), vv);
+
+    // Contract the inner singles once, independently of j (A) or b (B).
+    auto A = xt::empty<double>({No, Nv, Nv, Nv});
+    auto B = xt::empty<double>({No, No, Nv, No});
+#pragma omp parallel for
+    for (int i = 0; i < no; ++i)
+        for (int a = 0; a < nv; ++a) {
+            for (int b = 0; b < nv; ++b)
+                for (int c = 0; c < nv; ++c) {
+                    double v = OVVV(i, a, c, b);
+                    for (int k = 0; k < no; ++k)
+                        v -= OOVV(k, i, b, c) * t1(k, a);
+                    A(i, a, b, c) = v;
+                }
+            for (int j = 0; j < no; ++j)
+                for (int k = 0; k < no; ++k) {
+                    double v = OVOO(i, a, j, k);
+                    for (int c = 0; c < nv; ++c)
+                        v += OVVO(k, c, a, i) * t1(j, c);
+                    B(i, j, a, k) = v;
+                }
+        }
+    auto singles = xt::empty<double>({No, No, Nv, Nv});
+#pragma omp parallel for
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < no; ++j)
             for (int a = 0; a < nv; ++a)
                 for (int b = 0; b < nv; ++b) {
-                    double sa = 0.0;
-                    for (int c = 0; c < nv; ++c) {
-                        double tmp2 = OVVV(i, a, c, b);
-                        for (int k = 0; k < no; ++k)
-                            tmp2 -= OOVV(k, i, b, c) * t1(k, a);
-                        sa += tmp2 * t1(j, c);
-                    }
-                    tmpA(i, j, a, b) = sa;
-                    double sb = 0.0;
-                    for (int k = 0; k < no; ++k) {
-                        double tmp2 = OVOO(i, a, j, k);
-                        for (int c = 0; c < nv; ++c)
-                            tmp2 += OVVO(k, c, a, i) * t1(j, c);
-                        sb += tmp2 * t1(k, b);
-                    }
-                    tmpB(i, j, a, b) = sb;
+                    double s = 0.0;
+                    for (int c = 0; c < nv; ++c)
+                        s += A(i, a, b, c) * t1(j, c);
+                    for (int k = 0; k < no; ++k)
+                        s -= B(i, j, a, k) * t1(k, b);
+                    singles(i, j, a, b) = s;
                 }
 
+#pragma omp parallel for
     for (int i = 0; i < no; ++i)
         for (int j = 0; j < no; ++j)
             for (int a = 0; a < nv; ++a)
                 for (int b = 0; b < nv; ++b) {
-                    // driver (ia|jb) + singles-driven A/B (P-symmetrized)
-                    double s = OVOV(i, a, j, b);
-                    s += tmpA(i, j, a, b) + tmpA(j, i, b, a);
-                    s -= tmpB(i, j, a, b) + tmpB(j, i, b, a);
-
-                    if (cc2) {
-                        // pyscf/cc/rccsd.py update_amps, `if cc.cc2`:
-                        // Woooo2[klij] * t1[ka] * t1[lb] and
-                        // Wvvvv[abcd] * t1[ic] * t1[jd]. No T2 inside W
-                        // and no ring. Canonical HF: Lvv2 and Loo2 are
-                        // zero (fov = 0; diagonal ε lives in eijab), so
-                        // those dressings are not added.
-                        for (int k = 0; k < no; ++k)
-                            for (int l = 0; l < no; ++l)
-                                s += Woooo(k, l, i, j) * t1(k, a) * t1(l, b);
-                        for (int c = 0; c < nv; ++c)
-                            for (int d = 0; d < nv; ++d)
-                                s += Wvvvv(a, b, c, d) * t1(i, c) * t1(j, d);
-                    } else {
-                        // Woooo·τ  and  Wvvvv·τ
-                        for (int k = 0; k < no; ++k)
-                            for (int l = 0; l < no; ++l)
-                                s += Woooo(k, l, i, j) * tau(k, l, a, b);
-                        for (int c = 0; c < nv; ++c)
-                            for (int d = 0; d < nv; ++d)
-                                s += Wvvvv(a, b, c, d) * tau(i, j, c, d);
-
+                    double s = t2new(i, j, a, b) + OVOV(i, a, j, b);
+                    s += singles(i, j, a, b) + singles(j, i, b, a);
+                    if (!cc2) {
                         // Lvv / Loo dressings (P-symmetrized)
                         double fvvp = 0.0, fvvq = 0.0;
                         for (int c = 0; c < nv; ++c) {
@@ -386,24 +406,8 @@ void CcsdSpatialCycle::update() {
                         }
                         s -= foop + fooq;
 
-                        // ring terms (P-symmetrized)
-                        double h_ij = 0.0, h_ji = 0.0;
-                        double i_ij = 0.0, i_ji = 0.0;
-                        double j_ij = 0.0, j_ji = 0.0;
-                        for (int k = 0; k < no; ++k)
-                            for (int c = 0; c < nv; ++c) {
-                                h_ij += 2.0 * Wvoov(a, k, i, c) * t2(k, j, c, b)
-                                        - Wvovo(a, k, c, i) * t2(k, j, c, b);
-                                h_ji += 2.0 * Wvoov(b, k, j, c) * t2(k, i, c, a)
-                                        - Wvovo(b, k, c, j) * t2(k, i, c, a);
-                                i_ij += Wvoov(a, k, i, c) * t2(k, j, b, c);
-                                i_ji += Wvoov(b, k, j, c) * t2(k, i, a, c);
-                                j_ij += Wvovo(b, k, c, i) * t2(k, j, a, c);
-                                j_ji += Wvovo(a, k, c, j) * t2(k, i, b, c);
-                            }
-                        s += h_ij + h_ji;
-                        s -= i_ij + i_ji;
-                        s -= j_ij + j_ji;
+                        s += ring(i, a, j, b) + ring(j, b, i, a);
+                        s -= exchange(i, b, j, a) + exchange(j, a, i, b);
                     }
 
                     t2new(i, j, a, b) = s / eijab(i, j, a, b);

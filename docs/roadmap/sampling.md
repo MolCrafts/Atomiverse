@@ -11,29 +11,31 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| NVT Metropolis | ✓ | ○ | Single rank; O(N) trial energy |
-| NPT-MC | ✓ | ○ | |
-| GCMC (μVT) | ✓ | ○ | Single insertable species |
-| Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model |
+| NVT Metropolis with shifted PairLJCut | ✓ | ✓ | Single-atom translations on one rank or device. Metropolis replay with LAMMPS 20250722 energies. |
+| Translation rollback with shifted PairLJCut | ✓ | ✓ | Periodic images, energy, forces and virial after rejected neighbor rebuilds. See `regressions/mc/metropolis/nvt_transaction/`. |
+| NPT-MC | ✓ | ○ | [evidence](../../regressions/mc/metropolis) |
+| GCMC (μVT) | ✓ | ○ | Single insertable species [evidence](../../regressions/mc/metropolis/gcmc_population.py) |
+| Continuous-time kMC | ✓ | ○ | Direct scheduler, user-supplied rates, discrete-state model [evidence](../../regressions/mc/kmc-clock-proof) |
 | Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
-| Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers |
-| CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores |
-| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction |
+| Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers (pivot geometry and acceptance) [evidence](../../regressions/mc/polymer-pivot-proof) |
+| CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores also support stationary side branches. Moving trees remain outside scope. [evidence](../../regressions/mc/cbmc) |
+| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. Global root enumeration remains open. [evidence](../../regressions/mc/metropolis/local_closure) |
 | Intra-chain / inter-chain concerted rotation for semicrystalline interphases | ○ | ○ | Requires a defined topology and interphase ensemble |
 | Generalized reptation | ◐ | ○ | Bond-only linear homopolymers with variable chain lengths |
-| Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles |
+| Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles and between terminals with equal bond types on one center. Neither site may enter higher-order terms. [evidence](../../regressions/mc/metropolis/identity_exchange) |
 | Gibbs / Wang–Landau | ○ | ○ | |
 
 ## 2. Enhanced sampling
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Umbrella (Distance / Angle) | ✓ | ○ | `HarmonicBias` |
-| Umbrella (Dihedral) | ◐ | ○ | `HarmonicBias`; no external pin, self-pinned case removed |
+| Umbrella (Distance / Angle) | ✓ | ✓ | `HarmonicBias` with periodic OpenMM energy, force and virial pins |
+| Umbrella (Dihedral) | ✓ | ✓ | `HarmonicBias` with signed OpenMM torsion pins including planar and branch-cut cases |
+| Umbrella (aligned RMSD) | ✓ | ✓ | Single rank, fixed reference tags and whole Cartesian coordinates. C++ `Evaluate` and sorted MD continuation report energy, forces and all six virial components. OpenMM pins in `regressions/sampling/rmsd/`. |
 | Well-tempered metaD (1D) | ◐ | ○ | `Metadynamics1D`; no external pin, self-pinned case removed |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
-| T-REMD | ✓ | ○ | |
-| H-REMD (λ ladder) | ✓ | ○ | |
+| T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins in regressions/path/replica-exchange/. [evidence](../../regressions/path/replica-exchange) |
+| H-REMD (λ ladder) | ✓ | ○ | [evidence](../../regressions/path/replica-exchange) |
 | Multi-walker / OPES / ABF / REST2 | ○ | ○ | |
 
 ## 3. Free energy
@@ -41,7 +43,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Soft-core λ TI (`dU/dλ`) | ✓ | ○ | Primitive, not multi-window campaign |
-| FEP (same soft-core path) | ✓ | ○ | |
+| FEP (same soft-core path) | ✓ | ○ | [evidence](../../regressions/sampling/free-energy) |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
-| Widom insertion | ✓ | ○ | Observer / snapshot estimator |
+| Widom insertion | ✓ | ○ | Observer / snapshot estimator (Python snapshots use reduced LJ units) [evidence](../../regressions/mc/metropolis/widom_snapshot.py) |
 | MBAR / absolute solvation / BAR campaigns | ○ | ○ | |

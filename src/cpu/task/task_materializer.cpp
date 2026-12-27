@@ -398,7 +398,10 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 else if constexpr (std::is_same_v<P, BondFeneParams>)
                     bind(cpu::BondFene{p.K, p.R0});
                 else if constexpr (std::is_same_v<P, DihedralCharmmParams>)
-                    bind(cpu::DihedralCharmm{p.K, p.n, p.delta});
+                    bind(p.weights.empty() && p.lj14.empty()
+                             ? cpu::DihedralCharmm{p.K, p.n, p.delta}
+                             : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights,
+                                                   p.lj14});
                 else if constexpr (std::is_same_v<P, ImproperHarmonicParams>)
                     bind(cpu::ImproperHarmonic{p.K, p.chi0});
                 else if constexpr (std::is_same_v<P, AngleCosineParams>)
@@ -408,7 +411,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
                 else if constexpr (std::is_same_v<P, PairCoulCutParams>)
                     bind(internal::make_pair_coul_cut(p));
                 else if constexpr (std::is_same_v<P, CoulLongParams>)
-                    bind(cpu::CoulLong{p.alpha, p.cutoff});
+                    bind(internal::make_coul_long(p));
                 else if constexpr (std::is_same_v<P, PairLJCutCoulLongParams>)
                     bind(internal::make_pair_lj_cut_coul_long(p));
                 else if constexpr (std::is_same_v<P, KSpacePmeParams>) {
@@ -511,7 +514,11 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
             else if constexpr (std::is_same_v<P, BondFeneParams>)
                 driver.set_evaluator(cpu::BondFene{p.K, p.R0});
             else if constexpr (std::is_same_v<P, DihedralCharmmParams>)
-                driver.set_evaluator(cpu::DihedralCharmm{p.K, p.n, p.delta});
+                driver.set_evaluator(
+                    p.weights.empty() && p.lj14.empty()
+                        ? cpu::DihedralCharmm{p.K, p.n, p.delta}
+                        : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights,
+                                              p.lj14});
             else if constexpr (std::is_same_v<P, ImproperHarmonicParams>)
                 driver.set_evaluator(cpu::ImproperHarmonic{p.K, p.chi0});
             else if constexpr (std::is_same_v<P, AngleCosineParams>)
@@ -523,7 +530,7 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry,
             else if constexpr (std::is_same_v<P, PairCoulCutParams>)
                 driver.set_evaluator(internal::make_pair_coul_cut(p));
             else if constexpr (std::is_same_v<P, CoulLongParams>)
-                driver.set_evaluator(cpu::CoulLong{p.alpha, p.cutoff});
+                driver.set_evaluator(internal::make_coul_long(p));
             else if constexpr (std::is_same_v<P, PairLJCutCoulLongParams>)
                 driver.set_evaluator(internal::make_pair_lj_cut_coul_long(p));
             else if constexpr (std::is_same_v<P, KSpacePmeParams>) {

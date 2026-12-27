@@ -8,10 +8,9 @@
 /// (Petravic & Delhommelle, J. Chem. Phys. 118, 7477 (2003), eq. 7), with
 /// \(F\) the interaction force (the frame force minus every `ExternalDrive`)
 /// and \(U\) the interaction energy of every `CurvatureSource`.
-/// `CurvatureAssembly` enqueues one evaluation and keeps the interaction
-/// force, the per-atom Laplacian and the two sums on the device; the
-/// observer accumulates run averages there and reads them back when the run
-/// returns.
+/// `CurvatureAssembly` enqueues one evaluation and keeps its per-atom rows
+/// and the two sums on the device; the observer accumulates run averages
+/// there and reads them back when the run returns.
 #pragma once
 
 #include <cstdint>
@@ -34,18 +33,11 @@ struct ConfigurationalSample {
     double temperature = 0.0; ///< \(T_{C1} = N/(k_B D)\) [K]
 };
 
-/// @brief Device interaction-force columns (frame-row indexed, owned rows).
-struct InteractionForce {
-    double* x = nullptr;
-    double* y = nullptr;
-    double* z = nullptr;
-};
-
 /// @brief Device rows and sums of one curvature evaluation, shared by the
 ///        observer and the configurational thermostat of `cuda::md::GearPC`.
 ///
-/// `evaluate()` only enqueues kernels: the interaction force into
-/// `force()`, every source's Laplacian into `rows()`, and the reduction of
+/// `evaluate()` only enqueues kernels: the interaction force into `u`, every
+/// source's \(H u\), Laplacian and Laplacian gradient, and the reduction of
 /// \(N\) and \(D\) into `sums()`.
 class CurvatureAssembly {
   public:
@@ -73,10 +65,7 @@ class CurvatureAssembly {
 
     /// @brief Device pair {N, D} of the last enqueued evaluation.
     const double* sums() const { return sums_; }
-    /// @brief Device interaction-force columns of the last enqueued
-    ///        evaluation (frame force minus the drives) [eV/Å].
-    const InteractionForce& force() const { return force_; }
-    /// @brief Device Laplacian rows of the last enqueued evaluation.
+    /// @brief Device rows of the last enqueued evaluation.
     const CurvatureRows& rows() const { return rows_; }
     /// @brief Combined `drive_epoch()` of the run's drives.
     std::uint64_t epoch() const;
@@ -84,9 +73,8 @@ class CurvatureAssembly {
   private:
     std::vector<CurvatureSource*> sources_;
     std::vector<const ExternalDrive*> drives_;
-    double* store_ = nullptr; ///< 4 rows of the frame capacity + {N, D}.
+    double* store_ = nullptr; ///< 10 rows of the frame capacity + {N, D}.
     double* sums_ = nullptr;
-    InteractionForce force_{};
     CurvatureRows rows_{};
 };
 

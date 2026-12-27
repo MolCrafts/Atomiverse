@@ -152,47 +152,76 @@ void CoulLong::launch(const LaunchContext& ctx) {
 
 namespace {
 
-/// Laplacian of the real-space Ewald pair (class comment of `CoulLong`):
-/// a special-bond remainder −(1−s)/r is harmonic, so special scales do not
-/// enter.
+/// Radial derivatives of the real-space Ewald pair (class comment of
+/// `CoulLong`), special scales as in `CoulLongKernel`.
 struct CoulLongCurvature {
     const StorageReal* q = nullptr;
+    const TagInt* tag = nullptr; ///< non-null with special bonds
+    const md::SpecialScaleTable* special = nullptr;
     double rc_sq = 0, alpha = 0, qqr2e = 1;
 
     struct Row {
+        int i;
         double qi;
     };
 
     double cutoff_sq() const { return rc_sq; }
-    Row row(int i) const { return {static_cast<double>(q[i])}; }
+    Row row(int i) const { return {i, static_cast<double>(q[i])}; }
     bool skip(const Row& ri) const { return ri.qi == 0.0; }
 
-    /// e^{−α²r²} into chunk.e for every survivor, one xsimd batch at a time.
+    /// erfc(αr) into chunk.a and e^{−α²r²} into chunk.b for every survivor,
+    /// one xsimd batch at a time (`ewald_erfc.h`).
     void prepare(const Row&, const int*, int n, md::CurvatureChunk& c) const {
         using B = xsimd::batch<double>;
         constexpr int W = static_cast<int>(B::size);
-        const B a(alpha);
+        const B a(alpha), inv_a(1.0 / alpha);
         for (int k = 0; k < n; k += W) {
-            const B ar = a * B::load_aligned(c.r + k);
-            xsimd::exp(-(ar * ar)).store_aligned(c.e + k);
+            B erfc_x, exp_m;
+            md::ewald_erfc_exp(a * B::load_aligned(c.r + k),
+                               B::load_aligned(c.inv_r + k) * inv_a, erfc_x,
+                               exp_m);
+            erfc_x.store_aligned(c.a + k);
+            exp_m.store_aligned(c.b + k);
         }
     }
 
-    double operator()(const Row& ri, const md::PairSite& p,
-                      const md::CurvatureChunk& ch) const {
+    md::RadialCurvature operator()(const Row& ri, const md::PairSite& p,
+                                   const md::CurvatureChunk& ch) const {
         const double qq = qqr2e * ri.qi * q[p.j];
+        if (qq == 0.0)
+            return {};
+        const double sc = special ? special->scale_owner(ri.i, tag[p.j]) : 1.0;
         const double c = kEwaldF * alpha; // 2α/√π
-        return qq * 2.0 * alpha * alpha * c * ch.e[p.k];
+        const double r = ch.r[p.k];
+        const double inv_r = ch.inv_r[p.k];
+        const double inv_r2 = inv_r * inv_r;
+        const double erfcv = ch.a[p.k];
+        const double expm2 = ch.b[p.k];
+        // erfc(αr)/r and the plain-Coulomb remainder −(1−s)/r.
+        const double g1 = -erfcv * inv_r2 - c * expm2 * inv_r;
+        const double g2 = 2.0 * erfcv * inv_r2 * inv_r
+                          + 2.0 * c * expm2 * inv_r2
+                          + 2.0 * alpha * alpha * c * expm2;
+        const double rem = 1.0 - sc;
+        md::RadialCurvature k;
+        k.d1 = qq * (g1 + rem * inv_r2);
+        k.d2 = qq * (g2 - 2.0 * rem * inv_r2 * inv_r);
+        k.lap = qq * 2.0 * alpha * alpha * c * expm2;
+        k.dlap = -qq * 4.0 * alpha * alpha * alpha * alpha * c * r * expm2;
+        return k;
     }
 };
 
 } // namespace
 
-// The pairs of launch(): the published half list.
+// The pairs of launch(): the published half list, special scales included.
 void CoulLong::add_curvature(const LaunchContext& ctx,
                              const CurvatureRows& rows) {
+    const Frame& f = ctx.frame;
     CoulLongCurvature kernel;
-    kernel.q = ctx.frame.span(kAtom_charge).data();
+    kernel.q = f.span(kAtom_charge).data();
+    kernel.tag = any_special_ ? f.span(kAtom_tag).data() : nullptr;
+    kernel.special = any_special_ ? &special_ : nullptr;
     kernel.rc_sq = cutoff_sq_;
     kernel.alpha = alpha_;
     kernel.qqr2e = ctx.runtime.units.coulomb_constant();

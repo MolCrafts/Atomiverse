@@ -1,7 +1,7 @@
 /// @file tests/cpu/dynamics/test_configurational_temperature.cpp
 /// @brief Unit tests of cpu/dynamics/configurational_temperature.h:
-///        `CurvatureAssembly::evaluate()` — the assembled Laplacian of
-///        every mounted `CurvatureSource` against central differences of
+///        `CurvatureAssembly::evaluate()` — the assembled second derivatives
+///        of every mounted `CurvatureSource` against central differences of
 ///        the forces, the Ewald Laplacian sum rule, thread independence and
 ///        the removal of external drives — and the run average of the
 ///        `ConfigurationalTemperature` observer (T_C1: Petravic &
@@ -54,7 +54,7 @@ struct Result {
     int n = 0;
     std::vector<double> force;  ///< total frame force, d·n + i
     std::vector<double> charge; ///< per row [e]
-    std::vector<double> u, lap;
+    std::vector<double> u, h, lap, g;
     cpu::ConfigurationalSample sample;
 };
 
@@ -119,7 +119,9 @@ Result evaluate_terms(const std::vector<double>& pos, Terms terms,
     }
     const cpu::CurvatureAssembly& a = observer.assembly();
     r.u = a.force();
+    r.h = a.hessian_force();
     r.lap = a.laplacian();
+    r.g = a.laplacian_gradient();
     r.sample = observer.last();
     return r;
 }
@@ -146,13 +148,32 @@ double max_abs(const std::vector<double>& v) {
 constexpr double kFdStep = 1e-4;           // [Å]
 constexpr int kProbe[] = {0, 1, 2, 3, 37}; // rows checked by differences
 
-/// The per-atom Laplacian ∇ᵢ²U of `terms` against central differences of
-/// the force divergence.
+/// Every per-atom curvature quantity of `terms` against central
+/// differences: H·F of the forces along F, ∇ᵢ²U of the force divergence,
+/// ∇ᵢD of the source's own total Laplacian.
 void check_against_differences(Terms terms) {
     const std::vector<double> pos = positions();
     const Result base = evaluate_terms(pos, terms);
     const int n = base.n;
+
+    // (H F) = −dF(r + εF)/dε.
+    const double eps = kFdStep / max_abs(base.u);
+    std::vector<double> plus = pos, minus = pos;
+    for (int k = 0; k < 3 * n; ++k) {
+        plus[k] += eps * base.u[k];
+        minus[k] -= eps * base.u[k];
+    }
+    const Result fp = evaluate_terms(plus, terms),
+                 fm = evaluate_terms(minus, terms);
+    std::vector<double> hf(3 * n);
+    for (int k = 0; k < 3 * n; ++k)
+        hf[k] = -(fp.force[k] - fm.force[k]) / (2 * eps);
+    const double h_scale = max_abs(hf);
+    for (int k = 0; k < 3 * n; ++k)
+        EXPECT_NEAR(base.h[k], hf[k], 1e-6 * h_scale) << "HF row " << k;
+
     const double lap_scale = max_abs(base.lap);
+    const double g_scale = std::max(max_abs(base.g), 1e-3 * lap_scale);
     for (const int i : kProbe) {
         double divergence = 0;
         for (int d = 0; d < 3; ++d) {
@@ -163,6 +184,10 @@ void check_against_differences(Terms terms) {
                          rm = evaluate_terms(m, terms);
             divergence +=
                 (rp.force[d * n + i] - rm.force[d * n + i]) / (2 * kFdStep);
+            const double dD =
+                (rp.sample.laplacian - rm.sample.laplacian) / (2 * kFdStep);
+            EXPECT_NEAR(base.g[d * n + i], dD, 1e-5 * g_scale)
+                << "grad D, atom " << i << " axis " << d;
         }
         EXPECT_NEAR(base.lap[i], -divergence, 1e-6 * lap_scale)
             << "laplacian, atom " << i;
@@ -208,7 +233,7 @@ TEST(CurvatureAssembly, EvaluateMatchesDifferencesOfForcesForEwaldCoulomb) {
 
 TEST(CurvatureAssembly,
      EvaluateMatchesDifferencesOfForcesForSpecialBondCoulomb) {
-    // Scaled and excluded pairs carry −(1−s)/r, which adds no Laplacian.
+    // Scaled and excluded pairs carry −(1−s)/r: Hessian, no Laplacian.
     check_against_differences(Terms::CoulombSpecial);
 }
 
@@ -227,11 +252,19 @@ TEST(CurvatureAssembly, EvaluateIsIndependentOfThreadCount) {
          {Terms::BornTable, Terms::BornListed, Terms::Melt}) {
         omp_set_num_threads(1);
         const Result one = evaluate_terms(pos, terms, side);
+        const double h_tol = 1e-11 * max_abs(one.h);
         const double lap_tol = 1e-11 * max_abs(one.lap);
+        const double g_tol = 1e-11 * max_abs(one.g);
         for (const int threads : {2, 4, 7}) {
             omp_set_num_threads(threads);
             const Result many = evaluate_terms(pos, terms, side);
             ASSERT_EQ(many.n, one.n);
+            for (int k = 0; k < 3 * one.n; ++k) {
+                ASSERT_NEAR(many.h[k], one.h[k], h_tol)
+                    << "HF row " << k << ", " << threads << " threads";
+                ASSERT_NEAR(many.g[k], one.g[k], g_tol)
+                    << "grad D row " << k << ", " << threads << " threads";
+            }
             for (int i = 0; i < one.n; ++i)
                 ASSERT_NEAR(many.lap[i], one.lap[i], lap_tol)
                     << "laplacian, atom " << i << ", " << threads << " threads";

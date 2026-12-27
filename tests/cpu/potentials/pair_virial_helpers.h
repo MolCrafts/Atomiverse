@@ -44,6 +44,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -105,6 +106,7 @@ inline ATV::cpu::Frame charged_cluster(double lambda) {
 /// @brief Dense half list: every ordered pair i < j, exactly once.
 inline ATV::cpu::md::PairList all_pairs_half(int n) {
     ATV::cpu::md::PairList p;
+    p.cutoff = std::numeric_limits<double>::infinity(); // complete graph
     p.inum = n;
     p.n_rows = n;
     p.ilist.resize(n);

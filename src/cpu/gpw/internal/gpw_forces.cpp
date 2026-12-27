@@ -102,6 +102,8 @@ bool pack_plus_u_tables(const std::vector<GpwAtom>& atoms, const GpwDft& cfg,
     slots.clear();
     z_keys.clear();
     for (const auto& pu : cfg.plus_u) {
+        if (pu.projector == PlusUProjector::NetMulliken)
+            continue; // Both centers move together. Keep the ordinary Pulay term.
         if (!(pu.u_minus_j_ev > 0.0) || pu.l < 0)
             continue;
         z_keys.push_back(static_cast<int>(pu.element));
@@ -150,6 +152,8 @@ Prim to_prim(const GridPrimitive& p) {
     return q;
 }
 
+} // namespace
+
 // d φ / d(center_k) = 2α φ_{l_k+1} − l_k φ_{l_k−1}  (Gaussian center derivative).
 GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k) {
     GridBasisFunction d;
@@ -176,12 +180,13 @@ GridBasisFunction deriv_bf(const GridBasisFunction& bf, int k) {
 /// @param with_local Include the analytic per-pair V_loc^SR. Must be false when
 ///        the SCF put V_loc^SR on the grid (cfg.local_pp_on_grid): the grid
 ///        V_eff term then already carries its basis-derivative part, and
-///        `add_local_pp_hf_forces` carries the operator-center part. Including it
+///        `add_ionic_grid_forces` carries the operator-center part. Including it
 ///        here as well double-counts and differentiates the wrong functional.
 double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                   const std::vector<const GpwAtom*>& centers, const double L[3],
-                  const int m[3], double reach, bool with_local) {
-    if (a.empty() || b.empty())
+                  const int m[3], double reach, bool with_local,
+                  bool with_nonlocal) {
+    if (centers.empty() || a.empty() || b.empty())
         return 0.0;
     const double* ac = a[0].center;
     const double* bc = b[0].center;
@@ -226,6 +231,8 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
                                 v += cc
                                      * gth_local_sr(pp, qq, apos, C.rloc,
                                                     C.cloc);
+                            if (!with_nonlocal)
+                                continue;
                             for (const auto& ch : C.nonlocal)
                                 v += cc * gth_nonlocal(pp, qq, apos, ch);
                         }
@@ -234,8 +241,6 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b,
     }
     return v;
 }
-
-} // namespace
 
 namespace {
 
@@ -404,35 +409,15 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
     GpwWorkspace rebuilt;
     if (!reuse) {
         // Ionic core density n_c(r) (min-image; narrow cores, matches SCF).
-        std::vector<double> n_ion(static_cast<std::size_t>(ng), 0.0);
-        for (long g = 0; g < ng; ++g) {
-            double r[3];
-            grid.point(g, r);
-            double s = 0.0;
-            for (const auto& a : atoms) {
-                const double s2 = a.rloc * a.rloc;
-                const double norm = a.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-                double dx = r[0] - a.pos[0], dy = r[1] - a.pos[1],
-                       dz = r[2] - a.pos[2];
-                if (periodic) {
-                    dx -= grid.L[0] * std::nearbyint(dx / grid.L[0]);
-                    dy -= grid.L[1] * std::nearbyint(dy / grid.L[1]);
-                    dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
-                }
-                s += norm
-                     * std::exp(-(dx * dx + dy * dy + dz * dz) / (2.0 * s2));
-            }
-            n_ion[static_cast<std::size_t>(g)] = s;
-        }
+        std::vector<double> v_locsr;
+        const auto n_ion = ionic_density(grid, atoms, periodic,
+                                         analytic_loc ? nullptr : &v_locsr);
         std::vector<double> n_tot(rho.size());
         for (std::size_t g = 0; g < rho.size(); ++g)
             n_tot[g] = rho[g] - n_ion[g];
 
         const PoissonResult es = cfg.nonperiodic ? solve_poisson_mt(grid, n_tot)
                                                  : solve_poisson(grid, n_tot);
-        const std::vector<double> v_locsr =
-            analytic_loc ? std::vector<double>()
-                         : local_pp_grid(grid, atoms, periodic);
 
         if (uks) {
             if (cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE
@@ -524,16 +509,22 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
         profile ? ForceClock::now() : ForceClock::time_point{};
     // ── AO-basis Pulay terms (periodic image sums) ──────────────────────────
     // Use P_tot for kinetic / V_pp (spin-independent operators).
-    std::vector<const GpwAtom*> all(static_cast<std::size_t>(na));
-    for (int atom = 0; atom < na; ++atom)
-        all[static_cast<std::size_t>(atom)] = &atoms[atom];
+    // Differentiate O† h O with the same projector images as assemble_gamma.
+    // Each dO is contracted once per AO and projector, independent of the ket.
+    add_nonlocal_kb_k_forces(geometry, dphi, owner,
+                             std::span<const RealMatrix>(&Ptot, 1),
+                             /*screen=*/1e-12, forces);
+    std::vector<const GpwAtom*> all;
+    if (analytic_loc)
+        for (const auto& atom : atoms)
+            if (!atom.cloc.empty())
+                all.push_back(&atom);
     // Each task owns one force component. Keep its integral accumulation
     // order fixed; integral scratch is local or thread-local.
 #pragma omp parallel for collapse(2) schedule(static, 1)
     for (int A = 0; A < na; ++A) {
         for (int k = 0; k < 3; ++k) {
             double f = 0.0;
-            const std::vector<const GpwAtom*> onlyA = {&atoms[A]};
 
             for (int mu = atom_off[A]; mu < atom_off[A + 1]; ++mu) {
                 const GridBasisFunction& dmu = dphi[mu][k];
@@ -546,26 +537,27 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                                            mimg, reach, s, t);
                     f += 2.0 * (*W_use)(mu, nu) * s; // + W dS (+U fold inside)
                     f -= 2.0 * Ptot(mu, nu) * t;     // - P dT
-                    f -= 2.0 * Ptot(mu, nu)
-                         * vpp_images(dmu, basis[nu], all, geometry.cell.data(),
-                                      mimg, reach,
-                                      analytic_loc); // - P dV_pp(basis)
+                    if (analytic_loc)
+                        f -= 2.0 * Ptot(mu, nu)
+                             * vpp_images(dmu, basis[nu], all,
+                                          geometry.cell.data(), mimg, reach,
+                                          true, false);
                 }
             }
-            // GTH operator-center derivative (∂_C, trans. inv.): +2 Σ_{μ,ν} P dμ·v_A·ν.
-            for (int mu = 0; mu < nb; ++mu) {
-                const GridBasisFunction& dmu = dphi[mu][k];
-                const double rdmu = drad[mu][k];
-                for (int nu = 0; nu < nb; ++nu) {
-                    const double reach =
-                        rdmu + radii[static_cast<std::size_t>(nu)];
-                    f += 2.0 * Ptot(mu, nu)
-                         * vpp_images(dmu, basis[nu], onlyA,
-                                      geometry.cell.data(), mimg, reach,
-                                      analytic_loc);
+            // Translating a local potential reverses the two AO derivatives.
+            if (analytic_loc && !atoms[A].cloc.empty()) {
+                const std::vector<const GpwAtom*> onlyA = {&atoms[A]};
+                for (int mu = 0; mu < nb; ++mu) {
+                    for (int nu = 0; nu < nb; ++nu) {
+                        const double reach = drad[mu][k] + radii[nu];
+                        f += 2.0 * Ptot(mu, nu)
+                             * vpp_images(dphi[mu][k], basis[nu], onlyA,
+                                          geometry.cell.data(), mimg, reach,
+                                          true, false);
+                    }
                 }
             }
-            forces[A][k] = f;
+            forces[A][k] += f;
         }
     }
 
@@ -584,6 +576,12 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
             for (int axis = 0; axis < 3; ++axis)
                 forces[atom][axis] -=
                     ga[atom][axis] + (uks ? gb[atom][axis] : 0);
+    } else if (!cbg.tiles.empty()) {
+        const auto ao_forces =
+            panel_forces(grid, cbg, dphi, Ptot_vec, veff, eps);
+        for (int u = 0; u < nb; ++u)
+            for (int d = 0; d < 3; ++d)
+                forces[owner[u]][d] += ao_forces[u][d];
     } else {
         // g -> active index into cbg (for the grid term's Pχ lookup).
         std::vector<long> g2a(static_cast<std::size_t>(ng), -1);
@@ -661,39 +659,9 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
 
     const auto force_grid =
         profile ? ForceClock::now() : ForceClock::time_point{};
-    // ── Ionic Hellmann–Feynman: + ∫ V_es ∂n_c^A/∂R_A,k (min-image, matches SCF) ─
-#pragma omp parallel for schedule(static)
-    for (int A = 0; A < na; ++A) {
-        const GpwAtom& Aatom = atoms[A];
-        const double s2 = Aatom.rloc * Aatom.rloc;
-        const double norm = Aatom.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-        std::array<double, 3> acc = {0.0, 0.0, 0.0};
-        for (long g = 0; g < ng; ++g) {
-            double r[3];
-            grid.point(g, r);
-            double d[3] = {r[0] - Aatom.pos[0], r[1] - Aatom.pos[1],
-                           r[2] - Aatom.pos[2]};
-            if (periodic)
-                for (int k = 0; k < 3; ++k)
-                    d[k] -= grid.L[k] * std::nearbyint(d[k] / grid.L[k]);
-            const double gauss =
-                norm
-                * std::exp(-(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
-                           / (2.0 * s2));
-            const double vg = v_es[static_cast<std::size_t>(g)] * gauss / s2;
-            for (int k = 0; k < 3; ++k)
-                acc[k] += vg * d[k];
-        }
-        for (int k = 0; k < 3; ++k)
-            forces[A][k] += wgt * acc[k];
-    }
-
-    // ── Local-PP Hellmann–Feynman: the grid V_loc^SR moves with its atom ───────
-    // The counterpart of dropping gth_local_sr from the Pulay terms. Only for the
-    // grid route: in the analytic route this contribution is already inside the
-    // per-pair operator-center derivative above.
-    if (!analytic_loc)
-        add_local_pp_hf_forces(grid, atoms, periodic, rho, forces);
+    // The analytic local operator already contributes through the Pulay terms.
+    add_ionic_grid_forces(grid, atoms, periodic, v_es,
+                          analytic_loc ? nullptr : &rho, forces);
 
     // Restore the point-ion interaction removed by Gaussian core smearing.
     // This density-independent term also applies to fixed-density forces.
@@ -790,22 +758,6 @@ assemble_gpw_forces(const GpwGeometry& geometry, const GpwDft& cfg,
                      ms(force_grid, end));
     }
     return forces;
-}
-
-/// Energy-weighted density W = Σ_i n_i ε_i c_i c_iᵀ for one spin channel.
-RealMatrix energy_weighted(const RealMatrix& C, const std::vector<double>& eps,
-                           int n_occ, double occ) {
-    const int nb = static_cast<int>(C.shape(0));
-    RealMatrix W = xt::zeros<double>({nb, nb});
-    for (int i = 0; i < n_occ; ++i) {
-        const double w = occ * eps[static_cast<std::size_t>(i)];
-        for (int mu = 0; mu < nb; ++mu) {
-            const double cmu = w * C(mu, i);
-            for (int nu = 0; nu < nb; ++nu)
-                W(mu, nu) += cmu * C(nu, i);
-        }
-    }
-    return W;
 }
 
 // ── k-point RKS / UKS force assembly ───────────────────────────────────────
@@ -1185,29 +1137,12 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
             "GPW k-point forces require the accepted potentials");
     GpwWorkspace rebuilt;
     if (!reuse_potentials) {
-        std::vector<double> n_ion(static_cast<std::size_t>(ng), 0.0);
-        for (long g = 0; g < ng; ++g) {
-            double r[3];
-            grid.point(g, r);
-            double s = 0.0;
-            for (const auto& a : atoms) {
-                const double s2 = a.rloc * a.rloc;
-                const double norm = a.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-                double dx = r[0] - a.pos[0], dy = r[1] - a.pos[1],
-                       dz = r[2] - a.pos[2];
-                dx -= grid.L[0] * std::nearbyint(dx / grid.L[0]);
-                dy -= grid.L[1] * std::nearbyint(dy / grid.L[1]);
-                dz -= grid.L[2] * std::nearbyint(dz / grid.L[2]);
-                s += norm
-                     * std::exp(-(dx * dx + dy * dy + dz * dz) / (2.0 * s2));
-            }
-            n_ion[static_cast<std::size_t>(g)] = s;
-        }
+        std::vector<double> v_locsr;
+        const auto n_ion = ionic_density(grid, atoms, true, &v_locsr);
         std::vector<double> n_tot(rho.size());
         for (std::size_t g = 0; g < rho.size(); ++g)
             n_tot[g] = rho[g] - n_ion[g];
         const PoissonResult es = solve_poisson(grid, n_tot);
-        const std::vector<double> v_locsr = local_pp_grid(grid, atoms, true);
         if (uks) {
             const XcOnGridSpin xc =
                 cfg.xc == xc::XCType::PBE
@@ -1284,7 +1219,7 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
 
     // Overlap and kinetic Pulay terms. Nonlocal force uses the same
     // separable Bloch projector overlaps as the SCF operator.
-    internal::add_nonlocal_kb_k_forces(geometry, dphi, owner, P_k,
+    internal::add_nonlocal_kb_k_forces(geometry, dphi, owner, std::span(P_k),
                                        /*screen=*/1e-12, forces);
     for (int k = 0; k < 3; ++k) {
 #pragma omp parallel
@@ -1446,35 +1381,7 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
         }
     }
 
-    // ── Ionic Hellmann–Feynman ────────────────────────────────────────────
-    // Parallel over atoms (each A writes only forces[A][*]).
-#pragma omp parallel for schedule(static) if (na > 1)
-    for (int A = 0; A < na; ++A) {
-        const GpwAtom& Aatom = atoms[A];
-        const double s2 = Aatom.rloc * Aatom.rloc;
-        const double norm = Aatom.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-        std::array<double, 3> acc = {0.0, 0.0, 0.0};
-        for (long g = 0; g < ng; ++g) {
-            double r[3];
-            grid.point(g, r);
-            double d[3] = {r[0] - Aatom.pos[0], r[1] - Aatom.pos[1],
-                           r[2] - Aatom.pos[2]};
-            for (int kk = 0; kk < 3; ++kk)
-                d[kk] -= grid.L[kk] * std::nearbyint(d[kk] / grid.L[kk]);
-            const double gauss =
-                norm
-                * std::exp(-(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
-                           / (2.0 * s2));
-            const double vg = v_es[static_cast<std::size_t>(g)] * gauss / s2;
-            for (int kk = 0; kk < 3; ++kk)
-                acc[kk] += vg * d[kk];
-        }
-        for (int kk = 0; kk < 3; ++kk)
-            forces[A][kk] += wgt * acc[kk];
-    }
-
-    // Local-PP HF (grid route).
-    add_local_pp_hf_forces(grid, atoms, /*periodic=*/true, rho, forces);
+    add_ionic_grid_forces(grid, atoms, true, v_es, &rho, forces);
 
     const auto core_overlap =
         make_core_overlap_model(atoms, geometry.cell.data(), true);
@@ -1575,6 +1482,37 @@ assemble_gpw_forces_kpoints(const GpwGeometry& geometry, const GpwDft& cfg,
 
 } // namespace
 
+bool has_vpp_operator(const GpwAtom& atom, bool analytic_loc) {
+    return !atom.nonlocal.empty() || (analytic_loc && !atom.cloc.empty());
+}
+
+std::vector<const GpwAtom*> vpp_centers(const std::vector<GpwAtom>& atoms,
+                                        bool analytic_loc) {
+    std::vector<const GpwAtom*> centers;
+    centers.reserve(atoms.size());
+    for (const auto& atom : atoms)
+        if (has_vpp_operator(atom, analytic_loc))
+            centers.push_back(&atom);
+    return centers;
+}
+
+/// Energy-weighted density W = Σ_i n_i ε_i c_i c_iᵀ for one spin channel.
+RealMatrix energy_weighted_gamma(const RealMatrix& C,
+                                 const std::vector<double>& eps, int n_occ,
+                                 double occ) {
+    const int nb = static_cast<int>(C.shape(0));
+    RealMatrix W = xt::zeros<double>({nb, nb});
+    for (int i = 0; i < n_occ; ++i) {
+        const double w = occ * eps[static_cast<std::size_t>(i)];
+        for (int mu = 0; mu < nb; ++mu) {
+            const double cmu = w * C(mu, i);
+            for (int nu = 0; nu < nb; ++nu)
+                W(mu, nu) += cmu * C(nu, i);
+        }
+    }
+    return W;
+}
+
 std::vector<std::array<double, 3>>
 gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
                     const GpwResult& scf, const GpwWorkspace& workspace) {
@@ -1593,13 +1531,14 @@ gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
 
     if (cfg.is_uks()) {
         // W = Wα + Wβ with occupancy 1 per spin orbital.
-        RealMatrix W = energy_weighted(scf.C, scf.eps, cfg.n_alpha, 1.0);
+        RealMatrix W = energy_weighted_gamma(scf.C, scf.eps, cfg.n_alpha, 1.0);
         if (cfg.n_beta > 0) {
             if (scf.C_beta.size() == 0 || scf.eps_beta.empty()
                 || scf.P_beta.size() == 0)
                 throw std::runtime_error("gpw_forces_from_scf: UKS result "
                                          "missing β orbitals/density");
-            W += energy_weighted(scf.C_beta, scf.eps_beta, cfg.n_beta, 1.0);
+            W += energy_weighted_gamma(scf.C_beta, scf.eps_beta, cfg.n_beta,
+                                       1.0);
         }
         return assemble_gpw_forces(geometry, cfg, scf.P, W, &scf.P_beta,
                                    &scf.volume_ratios, &workspace);
@@ -1608,7 +1547,7 @@ gpw_forces_from_scf(const GpwGeometry& geometry, const GpwDft& cfg,
     // Closed-shell RKS: W_μν = Σ_i 2 ε_i C_μi C_νi (occupied).
     const int n_occ =
         cfg.n_occ > 0 ? cfg.n_occ : static_cast<int>(scf.eps.size());
-    RealMatrix W = energy_weighted(scf.C, scf.eps, n_occ, 2.0);
+    RealMatrix W = energy_weighted_gamma(scf.C, scf.eps, n_occ, 2.0);
     return assemble_gpw_forces(geometry, cfg, scf.P, W, nullptr,
                                &scf.volume_ratios, &workspace);
 }

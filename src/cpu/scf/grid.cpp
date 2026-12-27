@@ -735,15 +735,21 @@ void internal::BeckeGrid::partition(GridPoint* points,
     }
 }
 
-std::vector<GridPoint> internal::BeckeGrid::raw_points(int n_radial,
-                                                       int n_angular) const {
+internal::BeckeGrid::AtomicTemplates
+internal::BeckeGrid::atomic_templates(int n_radial, int n_angular) const {
     // gen_atomic_grids caches one template per element within each call.
-    std::array<std::vector<GridPoint>, 87> atomic;
+    AtomicTemplates atomic;
     for (const auto& atom : atoms_) {
         auto& pts = atomic[atom.Z];
         if (pts.empty())
             pts = atomic_points(level_, atom.Z, n_radial, n_angular);
     }
+    return atomic;
+}
+
+std::vector<GridPoint> internal::BeckeGrid::raw_points(int n_radial,
+                                                       int n_angular) const {
+    const auto atomic = atomic_templates(n_radial, n_angular);
     std::vector<std::size_t> offsets(atoms_.size() + 1);
     for (std::size_t a = 0; a < atoms_.size(); ++a)
         offsets[a + 1] = offsets[a] + atomic[atoms_[a].Z].size();

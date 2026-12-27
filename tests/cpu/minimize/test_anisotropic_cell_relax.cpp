@@ -18,6 +18,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/anisotropic_cell_relax.h"
 
+#include "cpu/minimize/optimizer_test_helpers.h"
+
 using namespace ATV;
 
 namespace {
@@ -177,4 +179,24 @@ TEST(AnisotropicCellRelax, LaunchRejectsTriclinicCellBeforeAffineUpdate) {
                  std::runtime_error);
     EXPECT_EQ(frame.span(kAtom_x)[0], 2.5);
     EXPECT_EQ(frame.box.volume(), 1000);
+}
+
+TEST(AnisotropicCellRelax, BuildRejectsFixedCartesianAtoms) {
+    atv_test::minimize::expect_cell_rejects_fixed<
+        cpu::minimizer::AnisotropicCellRelax>();
+}
+
+TEST(AnisotropicCellRelax, LaunchRejectsNonfiniteForcesBeforeUpdate) {
+    cpu::minimizer::AnisotropicCellRelax cell;
+    atv_test::minimize::expect_nonfinite_force_rejected(cell);
+}
+
+TEST(AnisotropicCellRelax, LaunchRejectsNonfiniteCellStateBeforeRemapping) {
+    atv_test::minimize::expect_invalid_cell_state_rejected<
+        cpu::minimizer::AnisotropicCellRelax>();
+}
+
+TEST(AnisotropicCellRelax, LaunchMeasuresEnergyChangeFromSecondSample) {
+    atv_test::minimize::expect_cell_energy_change<
+        cpu::minimizer::AnisotropicCellRelax>();
 }

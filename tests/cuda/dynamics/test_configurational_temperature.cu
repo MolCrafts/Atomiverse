@@ -2,9 +2,9 @@
 /// @brief Unit tests of `cuda::ConfigurationalTemperature`
 ///        (cuda/dynamics/configurational_temperature.cuh) on the molten-NaCl
 ///        model, sampled after one 1e-9 ps velocity-Verlet step as in
-///        production: the per-atom Laplacian every term set supplies and the
-///        sums N, D and T_C match the CPU observer, and an applied field is
-///        excluded.
+///        production: the curvature every term set supplies (per-atom H·F,
+///        Laplacian and Laplacian gradient) and the sums N, D and T_C match
+///        the CPU observer, and an applied field is excluded.
 #include <gtest/gtest.h>
 
 #include "atomiverse/cuda/dynamics/configurational_temperature.cuh"

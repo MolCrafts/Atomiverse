@@ -8,14 +8,14 @@ until the total energy and the residual stop changing. The orbitals are
 expanded in a fixed set of Gaussian functions, the *basis set*.
 
 The surface is the **concrete method** — ``RHF``, ``UHF``, ``ROHF``, ``GHF``,
-``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF`` and ``CudaUHF``.
+``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 There is no ``SCF`` facade, no ``SCFConfig`` bag and no factory: every
 identity parameter is a constructor argument — the identity
 (``basis``, ``charge``, ``n_alpha`` / ``n_beta``,
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
-CPU HF uses one automatic exact J/K strategy with eightfold integral caching
+By default CPU HF uses automatic exact J/K with eightfold integral caching
 within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
 ``init_guess`` (``"hcore"`` or ``"minao"``),
@@ -23,6 +23,28 @@ count by default; ``set_threads(n)`` overrides it. Other controls include
 ``diis_start_cycle``. They forward native controls; unsupported method/control
 combinations raise in the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
+
+For RKS and UKS, ``method.init_guess = "minao"`` projects neutral atomic
+densities into the target basis. Spherical bases such as def2-SVP use the
+projection for all-electron systems with real centers H through F when
+orthogonalization retains every direction. Other spherical cases start
+from the core Hamiltonian. Set ``method.init_guess = "hcore"`` explicitly
+to reproduce that starting point when comparing different SCF solutions.
+
+For RHF, UHF, ROHF, GHF, RKS and UKS, set ``method.ecp = "def2-ECP"``
+before ``run(frame)`` to replace the tabulated cores. Atoms without an
+entry keep all electrons. The default empty string uses the orbital
+basis default (automatic def2-ECP for both def2-TZVPPD variants).
+``method.electron_count`` is zero before the first solve and reports
+the last determinant's electron count, including the effect of charge.
+
+After a converged ``run(frame)`` or ``forces(frame)``, ``UHF.spin_square()`` and
+``UKS.spin_square()`` return the determinant expectation ⟨S²⟩ in units of ℏ²
+as a single float. Both classes provide ``spin_contamination()`` for
+⟨S²⟩ − S(S + 1), where S = |Nα − Nβ|/2.
+After a successful ``UHF.delta_scf()``, both diagnostics describe the excited
+determinant. A failed or unconverged solve invalidates the previous
+result. Calling before a valid result is available raises ``RuntimeError``.
 
 Two letters name each method. ``R`` (restricted) means the spin-up (alpha)
 and spin-down (beta) electrons share one set of spatial orbitals, i.e. a
@@ -47,14 +69,34 @@ Example::
 Constructors
 ------------
 
-``RHF(basis, charge=0, tol=1e-9, max_iter=100)``
-    Closed-shell Hartree-Fock.
+``CPCM(basis, eps=78.4, radii_scale=1.2, charge=0, tol=1e-9, max_iter=100)``
+    Closed-shell molecular RHF with a self-consistent reaction field.
+    The dielectric and modified Bondi radius scale must be finite and positive.
+    The cavity supports only H, He, C, N, O, F, Ne, P, S, Cl and Br.
+    For any other element, ``run(frame)`` raises ``ValueError`` even if the
+    basis set covers it. The basis must also cover every atom.
+    Each sphere starts with 302 Lebedev points. After ``run(frame)``,
+    ``e_solvent()`` gives the electrostatic contribution and ``energy()``
+    gives the total, both in Hartree. The Frame stores the total in run units.
+    Check ``converged()`` before reading either energy. Both raise
+    ``RuntimeError`` unless the latest run completed and converged.
+
+``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
+    Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free
+    X2C-1e core in energies and analytic forces. The read-only ``x2c``
+    property reports the choice. ECP centers and Hessians are incompatible
+    with X2C. Property operators remain untransformed.
+    For energies set ``rhf.ri`` to ``"J"`` to fit
+    Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
+    for exact integrals. The supported ``rhf.aux_basis`` is
+    ``"def2-universal-jkfit"``. With Cartesian g shells, force calculations
+    use the tighter of the configured orbital tolerance and 1e-11.
 
 ``UHF(basis, n_alpha, n_beta, charge=0, tol=1e-8, max_iter=100)``
     Open-shell Hartree-Fock with ``n_alpha`` spin-up and ``n_beta``
     spin-down electrons. For spin multiplicity M = 2S + 1 (S the total spin —
     1 singlet, 2 doublet, 3 triplet) and electron count
-    N_e = sum(Z) - charge: n_alpha = (N_e + M - 1)/2 and
+    N_e = sum(Z - N_core) - charge: n_alpha = (N_e + M - 1)/2 and
     n_beta = (N_e - M + 1)/2. ``n_alpha + n_beta`` must equal the frame's
     N_e; a mismatch raises ``ValueError`` at ``run`` / ``forces``, once the
     frame fixes N_e.
@@ -70,16 +112,61 @@ Constructors
 
 ``GHF(basis, n_electrons, tol=1e-10, max_iter=200, spin_rotation=0.2)``
     Real two-component spinor HF. ``spin_rotation`` forwards the native per-AO
-    initial moment rotation [radians]. After convergence,
+    initial moment rotation [radians]. For a spin-free Hamiltonian,
+    ``forces(frame)`` returns analytic forces (eV/Å in electronic units)
+    and ``energy()`` gives the same solve's total in Hartree. After convergence,
     ``spin_density_block("alpha", "beta")`` returns an owned AO density block.
 
-``MP2(rhf, frozen=0)``
-    Canonical CPU MP2 on an ``RHF`` reference. Each ``run(frame)`` performs
-    fresh RHF followed by MP2. It returns an ``MP2Result`` with total,
-    correlation, opposite-spin and same-spin energies in Hartree and writes
-    the correlated total in eV to ``frame.meta["energy"]``. ``rhf.energy()``
-    gives the RHF reference energy in Hartree. ``frozen`` excludes that many
+``TDA(mf).run(n_states, channel=ExcitationChannel.singlet)``
+    Tamm-Dancoff excitation energies (eV) on a converged RKS reference.
+    Triplets have zero transition dipoles and oscillator strengths.
+
+``TDA(rhf).run(n_states, channel=ExcitationChannel.singlet)``
+    After ``rhf.run(frame)``, request the lowest CIS roots. The returned
+    ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
+    and dimensionless strengths. Triplet moments and strengths vanish.
+
+``TDA(rhf).forces(frame, state=0, h=1e-3, analytic=True)``
+    Solve fresh molecular RHF and return total forces on an isolated singlet.
+    State zero is the first excitation. The owned (N, 3) array uses Frame
+    force units. No Frame fields change. With analytic=False the central
+    difference step h uses Frame length units.
+
+``TDHF(rhf).run(n_states, channel=ExcitationChannel.singlet)``
+    Full response including de-excitations on the retained RHF reference.
+    Request 1 through the number of occupied–virtual pairs. The result uses
+    the same units as CIS. An unstable channel raises ``RuntimeError``.
+
+``Stability(rhf).run()``
+    Read the latest converged RHF determinant. The returned ``StabilityResult``
+    gives the lowest singlet and triplet roots in Hartree, stability flags
+    and an owned alpha orbital seed in ``rotated_C``.
+
+``MP2(rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0)`` / ``CudaMP2(rhf, frozen=0)``
+    ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
+    ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
+    ``run(frame)`` performs fresh RHF followed by MP2.
+    For RHF, finite coefficients weight the raw channels as
+    ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss``.
+    Use (1.2, 1/3) for SCS or (1.3, 0) for SOS. CudaRHF requires both
+    coefficients to be 1 in this Python interface.
+    On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
+    and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
+    The total, correlation, opposite-spin and same-spin energies in
+    ``MP2Result`` and the reference energy from ``rhf.energy()`` are in Hartree.
+    ``frame.meta["energy"]`` holds the correlated total in the Frame's declared
+    units (eV for ``electronic``, kcal/mol for ``real``). ``frozen`` excludes that many
     of the lowest occupied orbitals from the correlation sum.
+
+``SelectedCI(rhf, select_cutoff=1e-3, ci_coeff_cutoff=1e-4)``
+    Run fresh molecular RHF and one adaptive variational ground state.
+    The result holds Hartree energies, sorted spin masks and amplitudes.
+
+``ADC(rhf)``
+    After ``rhf.run(frame)``, call ``ip_adc2(n_states=1)`` or
+    ``cvs_ip_adc2(n_core, n_states=1)``. Both return ``IPADC2Result`` with
+    ascending ``energy_ev`` and all-electron ``e_corr_mp2_ha``. Neither reruns
+    RHF or changes the Frame energy.
 
 ``MP3(rhf, frozen=0)``
     Canonical CPU MP3 on an ``RHF`` reference. Each ``run(frame)`` performs
@@ -87,6 +174,27 @@ Constructors
     total correlation energy and its second- and third-order contributions
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
+
+``DirectRPA(rhf)``
+    Retains a closed-shell RHF reference. After a converged ``rhf.run(frame)``,
+    ``DirectRPA(rhf).run()`` returns a ``DirectRPAResult`` without changing
+    the Frame. Correlation energy ``e_corr``, total energy ``e_tot``, trace
+    ``tr_A`` and all ascending singlet poles ``omega_ha`` are in Hartree.
+    A failed solve invalidates the reference until the next successful run.
+
+``G0W0(rhf)``
+    After ``rhf.run(frame)``, call ``G0W0(rhf).run()`` for the complete
+    direct-RPA screened spectrum. Check ``G0W0Result.converged`` before
+    reading ``mf_energy_ha`` and ``qp_energy_ha`` in reference orbital order.
+    The gap, IP (minus HOMO) and EA (plus LUMO) are in eV.
+
+``FCI(rhf)``
+    Run fresh closed-shell RHF and full configuration interaction with
+    all electrons and orbitals (up to 14 spatial orbitals and 2,000
+    determinants). The returned ``FCIResult`` has read-only attributes
+    ``e_fci`` and ``e_corr`` in Hartree. The latter is the difference
+    from ``rhf.energy()`` in Hartree. The Frame retains the RHF energy
+    in its own units.
 
 ``CudaRHF`` / ``CudaUHF`` take the same constructor arguments as ``RHF`` /
 ``UHF``. They forward the existing public CUDA methods; unsupported basis,
@@ -104,12 +212,18 @@ explicit cleanup boundaries. The CUDA functions exist only on CUDA HF builds;
 memory snapshots are not peak-memory measurements.
 
 ``basis`` is one of ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD``, ``aug-cc-pVDZ``, ``cc-pVDZ``;
+``def2-SVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``aug-cc-pVDZ``, ``cc-pVDZ``;
 ``xc`` is one of
 ``LSDA``, ``PBE``, ``PBEsol``, ``RevPBE``, ``RPBE``, ``BLYP``,
-``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. An unsupported name raises
+``OptB88VdW``, ``B3LYP``, ``PBE0``, ``B2PLYP``, ``CAMB3LYP``, ``PADE``. Molecular RKS and UKS
+also accept ``PW86PBE`` and ``WB97M`` (without VV10 or dispersion corrections). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+For molecular RKS and UKS, ``xc="PW86PBE"`` pairs original PW86 exchange
+with PBE correlation. Use ``forces(frame)`` for analytic forces including
+the response of the atom-centred grid.
 
 Convergence
 -----------
@@ -159,28 +273,50 @@ from atomiverse._binding import _cpp, require_domain
 
 require_domain(__name__, "hf")
 
-RHF = _cpp.RHF
-UHF = _cpp.UHF
-RKS = _cpp.RKS
-UKS = _cpp.UKS
-ROHF = _cpp.ROHF
-GHF = _cpp.GHF
-backend_info = _cpp.hf_backend_info
-__all__ = ["RHF", "UHF", "ROHF", "GHF", "RKS", "UKS", "backend_info"]
+from atomiverse import _scf_names
+from atomiverse._scf_names import *  # noqa: F403
 
-if hasattr(_cpp, "MP2") and hasattr(_cpp, "MP2Result"):
-    MP2 = _cpp.MP2
-    MP2Result = _cpp.MP2Result
-    __all__ += ["MP2", "MP2Result"]
+__all__ = [name for name in vars(_scf_names) if not name.startswith("_")]
 
-if hasattr(_cpp, "MP3") and hasattr(_cpp, "MP3Result"):
-    MP3 = _cpp.MP3
-    MP3Result = _cpp.MP3Result
-    __all__ += ["MP3", "MP3Result"]
+
+class TDA(_cpp.TDA):
+    """Tamm-Dancoff response on a retained RHF (CIS) or RKS reference.
+
+    Call the reference's run(frame) before requesting roots. RKS uses
+    RKSTDA for local, GGA and global hybrid functionals.
+    """
+
+    def __new__(cls, rhf):
+        if isinstance(rhf, _cpp.RKS):
+            return _cpp.RKSTDA(rhf)
+        return super().__new__(cls)
+
 
 if hasattr(_cpp, "CudaRHF"):
+
+    class MP2(_cpp.MP2):
+        """MP2 on the supplied RHF reference, including fitted CPU references."""
+
+        def __new__(cls, rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0):
+            if isinstance(rhf, CudaRHF):
+                if os_scale != 1.0 or ss_scale != 1.0:
+                    raise ValueError("Python MP2 spin scaling requires a CPU RHF reference")
+                return CudaMP2(rhf, frozen=frozen)
+            return super().__new__(cls)
+
+    CudaMP2 = _cpp.CudaMP2
     CudaRHF = _cpp.CudaRHF
+    CudaRKS = _cpp.CudaRKS
     CudaUHF = _cpp.CudaUHF
+    CudaUCCSD = _cpp.CudaUCCSD
     cuda_backend_info = _cpp.cuda_hf_backend_info
     cuda_synchronize = _cpp.cuda_hf_synchronize
-    __all__ += ["CudaRHF", "CudaUHF", "cuda_backend_info", "cuda_synchronize"]
+    __all__ += [
+        "CudaMP2",
+        "CudaRHF",
+        "CudaRKS",
+        "CudaUHF",
+        "CudaUCCSD",
+        "cuda_backend_info",
+        "cuda_synchronize",
+    ]

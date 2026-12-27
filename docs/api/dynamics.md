@@ -1,25 +1,259 @@
 # Molecular dynamics and minimization
 
-The CPU MD and minimization drivers and the components the tutorials mount on them. Each has a CUDA counterpart under `cuda/` with the same name.
+The MD and minimization drivers and the components the tutorials mount on them.
 
 Rendered from the header comments by the C++ handler of
 `molcrafts-zensical-theme`; the [API map](index.md) says which entry point to start from.
 
-::: ATV::cpu::md::MD
+--8<-- "dynamics-symbols.txt"
 
-::: ATV::cpu::md::VelocityVerlet
+::: ATV::cpu::electrodes::ChargingWork
 
-::: ATV::cpu::md::NeighborList
+For [fixed-geometry charges](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry),
+call `QEq::run(frame, "metal")` after registering the atom types. In MD,
+attach the component at `pre_force` to refresh charges as atoms move.
 
-::: ATV::cpu::PairLJCut
+::: ATV::cpu::md::QEq
 
-::: ATV::cpu::minimizer::Minimize
+::: ATV::cuda::md::QEq
 
-::: ATV::cpu::minimizer::LBFGS
+::: ATV::cpu::PairLJPME
+
+::: ATV::cuda::PairLJPME
+
+::: ATV::longrange::LJMix
+
+::: ATV::longrange::LJPart
+
+For dispersion PPPM, attach one `PairLJPME` to `Evaluate` or `MD` and
+supply a neighbor list covering the cutoff. For example, with types 0 and 1
+and lengths in the run's units, use
+
+```cpp
+driver.set_neighbor(ATV::cpu::md::NeighborList<>{5., .3});
+driver.set_evaluator(ATV::cpu::PairLJPME{
+    {{0, 0, .7, 1.1}, {1, 1, 1.3, .95}}, 5., .67, {24, 20, 30}, 6,
+    ATV::longrange::LJMix::arithmetic, ATV::longrange::LJPart::full,
+    {0., 0., .5}});
+```
+
+Here α is 0.67 in inverse length units. The last argument scales the bare LJ
+interaction for the three special-bond shells in the Frame. Build the special
+list from the bonds first. Each occupied type needs a diagonal row. Cross
+rows override mixing. The default `full` sums `real` (unshifted repulsion
+and screened attraction with special corrections) and `reciprocal` (mesh,
+zero mode and self energy). Each selection contributes to the energy, pair
+energy, forces and virial. Keep the mesh, topology and atom set fixed and
+all three periodic orthorhombic lengths above twice the cutoff.
+
+For standalone real-space electrostatics, use `PairCoulDSF` (damped shifted
+force) or `PairCoulWolf` (separate energy and force shifts). Both take
+nonnegative damping in inverse length units and a positive cutoff. Supply
+Frame charges and a neighbor list covering the cutoff. Pairs at the cutoff
+are excluded. Each charge contributes self energy even when isolated.
+Special weights subtract a fraction of the bare Coulomb interaction, so
+a zero weight can leave a screened contribution. Build the Frame special
+list before using nonunit weights.
+
+The [complete C++ example](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/replay.cpp)
+uses this setup with a charged Frame named `f`:
+
+```cpp
+ATV::cuda::Evaluate eval;
+eval.set_units("lj");
+eval.set_neighbor(ATV::cuda::NeighborList{7, 0.5});
+eval.set_evaluator(ATV::cuda::PairCoulDSF{0.32, 7});
+eval.build();
+eval.run(f);
+```
+
+::: ATV::cpu::PairCoulDSF
+
+::: ATV::cpu::PairCoulWolf
+
+::: ATV::cuda::PairCoulDSF
+
+::: ATV::cuda::PairCoulWolf
+
+### Variable-cell minimization
+
+Use the C++ cell optimizers with a periodic Frame, a positive volume and
+an evaluator that supplies the extensive virial. Omit `atoms.fixed`.
+`IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
+requires an orthorhombic box and at least one active axis. Use the same
+axes in `StressConverged`. `JointIsotropicRelax` takes a force step
+normalized by the largest atomic force before scaling the displaced atoms.
+
+All three optimizers require finite coordinates, energy and virial components
+and a finite, positive volume. On CPU, a cell step throws if any of these
+checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
+virial make the step fail and `run()` throws on retrieval. If only the energy
+is nonfinite, CUDA also throws unless you add `cuda::StopOnNaN{}` with
+`add_criterion`. With that guard, the run stops with reason `stop_on_nan`
+and `converged() == false`, even if the pressure criterion passes.
+
+This example relaxes a periodic bond in reduced units. The first step
+increases the edge from 16 to 18 and reaches the spring minimum.
+
+```cpp
+#include "atomiverse/cuda/minimize/minimize.cuh"
+#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
+
+int main() {
+    using namespace ATV;
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(16);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_type)[i] = 0;
+        frame.span(kAtom_mass)[i] = 12;
+        frame.span(kAtom_x)[i] = 1 + 2 * i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 1;
+    }
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 2);
+    frame.add_bond(1, 2, 0);
+    frame.build_special_list();
+    cuda::minimizer::IsotropicCellRelax cell(0, 1024);
+    cell.max_scale = 0.125;
+    cuda::minimizer::Minimize opt;
+    opt.set_units("lj");
+    opt.set_optimizer_ref(cell);
+    opt.set_evaluator(cuda::BondHarmonic{{2}, {2.25}});
+    opt.add_criterion(cuda::PressureConverged{0, 1e-12});
+    opt.build();
+    return opt.run(frame, 100) == 1 && opt.converged() ? 0 : 1;
+}
+```
+
+Mount both `ForceConverged` and `PressureConverged` for joint relaxation.
+The driver requires device criteria and returns the first terminal step.
+Read `cell.pressure()` and `cell.pressure_residual()` after the run in
+the chosen pressure units. The [Python interface](../user-guide/python.md#variable-cell-relaxation)
+has its own optimizer bindings.
+
+::: ATV::cuda::minimizer::CellRelax
+
+::: ATV::cuda::minimizer::IsotropicCellRelax
+
+::: ATV::cuda::minimizer::AnisotropicCellRelax
+
+::: ATV::cuda::minimizer::JointIsotropicRelax
+
+::: ATV::cuda::PressureConverged
+
+::: ATV::cuda::StressConverged
+
+::: ATV::minimizer::kAtomFixed
+
+::: ATV::cpu::minimizer::ProjectedGradient
+
+::: ATV::cpu::minimizer::DistanceConverged
+
+::: ATV::cuda::minimizer::ProjectedGradient
+
+::: ATV::cuda::minimizer::DistanceConverged
+
+::: ATV::minimizer::kDistanceReaction
+
+::: ATV::minimizer::kProjectedGradient
+
+For fixed-cell minimization on one rank, select distances by Frame bond
+type and keep the topology unchanged. For example, constrain type 1 to
+two length units with an initial scale of 0.1 length units per force unit.
+
+```cpp
+ATV::cpu::minimizer::ProjectedGradient step({{1, 2.0}}, 0.1);
+ATV::cpu::minimizer::Minimize opt;
+opt.set_optimizer_ref(step);
+opt.set_evaluator(ATV::cpu::BondHarmonic{{0.5, 0.0}, {0.0, 0.0}});
+opt.add_criterion(ATV::cpu::minimizer::DistanceConverged{1e-10});
+opt.build();
+opt.run(frame, 500);
+```
+
+Each selected pair must occur once. Use unambiguous minimum images.
+Components with up to 24 active bonds need independent constraint rows.
+Larger components must be trees with at most one fixed atom. A bond
+between two fixed atoms must already have its target length within the
+specified relative tolerance. Three fixed atoms may be collinear when
+all three distances satisfy that check.
+Even a zero-step run projects the starting geometry and evaluates forces.
+The criterion checks maximum relative length error and maximum projected
+atomic force together. If you also register `ATV::cpu::ForceConverged`,
+it checks the absolute energy change and the maximum absolute and RMS
+Cartesian displacement components of mobile atoms between consecutive
+accepted geometries. The initial projected geometry supplies the baseline.
+Periodic wrapping does not count as motion.
+
+For CUDA use the same constructors in `ATV::cuda::minimizer` with
+`DistanceConverged` as the sole criterion. Choose a distance tolerance
+attainable at the coordinate precision. The device freezes the first
+terminal state. The driver stops submitting bounded batches as soon as a
+completed batch reports termination. The returned
+count includes only iterations through that state.
+
+Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and
+`kProjectedGradient` as three-component columns in force units. The
+gradient is zero on fixed rows. The reaction includes only distance
+constraints. `kStress` includes their virial in energy units.
+
+Use `Minimize::set_optimizer_ref` with `InternalCoordinates` to minimize in
+Frame bond lengths, angles and signed proper torsions. Use `atoms.fixed`
+for Cartesian anchors. Supply noncollinear angle legs and torsion planes.
+
+::: ATV::cpu::minimizer::InternalCoordinates
+
+::: ATV::cpu::minimizer::InternalCoordinates::inner_iterations
+
+::: ATV::cuda::minimizer::InternalCoordinates
+
+::: ATV::cuda::minimizer::InternalCoordinates::inner_iterations
+
+`ATV::cpu::minimizer::CG{alpha0}` uses Polak–Ribière⁺ and a strong Wolfe
+line search. Pass `ATV::minimizer::CGFormula::FletcherReeves` as the second
+constructor argument to use the ratio of successive squared gradient norms.
+Both formulas restart along the force if the direction fails to descend.
+
+In Python, `atomiverse.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
+this formula together with `LineSearchMode::Fixed`. Use it locally without
+the MPI launcher. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
+shows the fixed displacement per unit force in metal units.
+
+::: ATV::minimizer::CGFormula
 
 ::: ATV::cpu::minimizer::CG
 
+`ATV::cuda::minimizer::CG{alpha0, ATV::minimizer::CGFormula::FletcherReeves}`
+uses a fixed step and restarts along the force on a non-descent direction.
+Omitting the formula selects Polak–Ribière⁺. For matching CPU steps, select
+`ATV::cpu::minimizer::LineSearchMode::Fixed` with `cg.line_search(...)`.
+
+## Harmonic RMSD restraint
+
+Pass a tagged reference Frame to `RmsdCV` and give the CV to `HarmonicBias`.
+The reference tags select the atoms to fit. Supply whole molecules in Cartesian
+coordinates. In metal units the center is in Å and the spring constant is in eV/Å².
+
+Both evaluators take ownership of a `std::unique_ptr<ATV::cpu::bias::RmsdCV>`.
+Use `ATV::cuda::bias::HarmonicBias` with the CUDA driver. Read `last_cv()` and
+`last_bias_energy()` after `Evaluate::run` returns.
+
+::: ATV::cpu::bias::RmsdCV
+
+::: ATV::cuda::bias::HarmonicBias
+
 ## Multiple timesteps
+
+Install `FixLangevin` with `set_thermostat`. On CPU and CUDA, the integrator's
+published timestep sets the random force amplitude. Langevin uses the full
+`VelocityVerlet` step or the outer rRESPA step. The constructor's `dt` applies
+only if no component publishes a timestep.
+
+With rRESPA, Langevin requires `post_force` on the outermost level.
+Use `set_run_span` to continue a temperature ramp across runs on the same
+Frame. The first run rejects standalone `NoseHoover`.
+See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-rrespa).
 
 ::: ATV::md::Respa
 
@@ -43,6 +277,16 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::NoseHooverNH
 
+## Squared cosine angles
+
+::: ATV::cpu::AngleCosineSquared
+
+## Harmonic impropers
+
+::: ATV::cpu::ImproperHarmonic
+
+::: ATV::cuda::ImproperHarmonic
+
 ## Class2 coefficients
 
 ::: ATV::BondClass2Coeff
@@ -61,6 +305,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::AngleClass2
 
+::: ATV::cpu::DihedralCharmm
+
+::: ATV::cuda::DihedralCharmm
+
 ::: ATV::cpu::DihedralClass2
 
 ::: ATV::cpu::ImproperClass2
@@ -76,3 +324,104 @@ Rendered from the header comments by the C++ handler of
 ::: ATV::cuda::ImproperClass2
 
 ::: ATV::cuda::PairLJClass2CoulLong
+
+## Stillinger–Weber
+
+::: ATV::cpu::SWPotential
+
+::: ATV::cpu::StillingerWeber
+
+::: ATV::cuda::StillingerWeber
+
+## Single-type radial pairs
+
+::: ATV::cuda::PairWCA
+
+::: ATV::cuda::PairDpd
+
+::: ATV::cuda::PairDpd::packed_tiles
+
+::: ATV::cuda::PairYukawa
+
+::: ATV::cuda::PairBuck
+
+::: ATV::cuda::PairMorse
+
+::: ATV::cuda::PairLJSoft
+
+::: ATV::cuda::PairCoulCut
+
+::: ATV::cuda::PairLJCutTip4pCut
+
+::: ATV::cuda::CoulLong
+
+::: ATV::cuda::PairCoulSoft
+
+## Crystal phonons
+
+::: ATV::cpu::vib::Phonon
+
+::: ATV::cpu::vib::PhononResult
+
+::: ATV::cpu::vib::PhononDispersion
+
+::: ATV::cpu::vib::PhononDispersionResult
+
+## Nudged elastic bands
+
+`atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
+climb_after=5, ftol=0.05, max_step=0.05, memory=8)` snapshots the final
+Frame. Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
+`run(initial_frame, max_iter)`. Both Frames need the same declared units,
+box, unique atom tags, atom types and species where supplied, and matching
+bonds. Supply bond topology only. Interpolation follows Cartesian positions
+in initial tag order. Choose periodic images before calling the method.
+At an energy extremum, the tangent uses the ratio of the two energy
+differences. Short image spacing alone does not invalidate the direction.
+An undefined tangent raises `ValueError`, for example when three consecutive
+images have equal energies or the weighted displacements cancel.
+
+The image count includes both endpoints and must be at least three.
+The spring constant has units of energy per squared length. Band L-BFGS
+retains `memory` curvature pairs and limits each Cartesian displacement to
+`max_step` in length units. After `climb_after` ordinary iterations the
+highest interior image climbs. Its zero-based `climbing_image` index is
+−1 while inactive. Convergence requires every interior atomic projected
+force norm below `ftol` (energy per length) and an active climber when
+requested. The return value is `iterations`. Read `converged` and `images`
+for the outcome. See the [quartic bond example](../user-guide/methods.md#finding-a-barrier-with-climbing-image-neb).
+
+::: ATV::cpu::PathDriver
+
+::: ATV::cpu::path::NebCoupling
+
+::: ATV::cpu::path::BandLBFGS
+
+## Fixed-image strings
+
+`atomiverse.path.StringMethod(n_images=12, step=0.01, max_iter=200, f_tol=0.05)`
+requires at least three images including the two endpoints, positive finite
+`step` (length/force), a positive iteration budget and finite nonnegative
+`f_tol` (force). Zero tolerance disables early stopping.
+
+Call `use_muller_brown()` for the dimensionless one-particle model or
+`set_force_fn(fn)` to retain a Python evaluator. At each evaluation, write
+finite `frame.meta["energy"]` and float64 columns `fx`, `fy`, `fz` in
+`frame["atoms"]` on the supplied snapshot. Use the same energy and length
+units throughout. The return value and other edits are ignored. Exceptions
+propagate to the caller.
+
+`run(start_frame, end_frame)` returns the completed update count.
+Supply nonempty Frames of the same system with matching units, row order
+and tags. The cell matrices must agree. Each of `type_id` and `atomic_number`
+must match row by row or be absent from both Frames. Each callback gets a
+fresh copy of the start Frame with the current coordinates and with energy
+and forces reset to NaN. The start Frame also supplies the template for
+exported images.
+Read `converged` for the force criterion and `n_images` for the fixed count.
+After a successful run, `image(i)` copies a final Frame with physical forces,
+`energy(i)` reads its energy and `max_energy()` returns the largest energy
+including both endpoints. Indices start at zero. See the
+[string example](../user-guide/methods.md#following-a-fixed-image-string).
+
+::: ATV::cpu::path::StringMethod

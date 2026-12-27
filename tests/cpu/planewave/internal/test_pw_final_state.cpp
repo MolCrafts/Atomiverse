@@ -14,9 +14,10 @@ namespace {
 using Complex = std::complex<AccReal>;
 struct Case {
     int mesh;
-    int style; // 0 restricted, 1 populated spin, 2 fixed empty beta
+    int style; // 0 restricted, 1 populated spin, 2 empty beta seed
     electronic::Smearing smearing;
     std::string name;
+    bool padded = false;
 };
 cpu::Frame silicon() {
     cpu::Frame frame(2);
@@ -83,7 +84,12 @@ TEST_P(PwFinalState,
     method.extra_bands = 2;
     PWSetup problem;
     PWWorkspace ws;
-    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws);
+    const std::array<int, 3> padded{32, 36, 40};
+    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws,
+                     c.padded ? padded : std::array<int, 3>{});
+    if (c.padded)
+        ASSERT_NE(compact_band_grid(problem.gv0, problem.mesh.gv_k, padded),
+                  padded);
     ASSERT_EQ(problem.ions.n_elec, 8);
     ASSERT_EQ(problem.ions.species.front()->n_proj(), 3);
     if (c.style) {
@@ -155,6 +161,7 @@ TEST_P(PwFinalState,
               c.style && c.smearing == electronic::Smearing::none);
     if (c.style)
         EXPECT_EQ(state.minority.empty(), empty_fixed);
+    std::array<double, 2> electrons{};
     double number = 0, magnetization = 0, min_f = 0;
     for (const auto& block : state.local_blocks) {
         ASSERT_GE(block.ik, 0);
@@ -199,6 +206,7 @@ TEST_P(PwFinalState,
             }
         }
         for (auto f : block.occupations) {
+            electrons.at(block.spin) += block.k_weight * f;
             number += block.k_weight * f;
             magnetization += (block.spin ? -1 : 1) * block.k_weight * f;
             min_f = std::min(min_f, double(f));
@@ -217,6 +225,9 @@ TEST_P(PwFinalState,
     EXPECT_NEAR(state.orbital_density_G[0].real() * ws.omega, 8, 1e-7);
     if (c.style) {
         ASSERT_EQ(state.orbital_spin_density_G.size(), 2);
+        for (int spin = 0; spin < 2; ++spin)
+            EXPECT_NEAR(state.orbital_spin_density_G[spin][0].real() * ws.omega,
+                        electrons[spin], 1e-9);
         const double density_magnetization =
             (state.orbital_spin_density_G[0][0]
              - state.orbital_spin_density_G[1][0])
@@ -237,7 +248,11 @@ TEST_P(PwFinalState,
     }
     if (c.smearing == electronic::Smearing::methfessel_paxton) {
         EXPECT_LT(min_f, -1e-8); // Detect forbidden positive-only filling.
-        EXPECT_LT(state.auxiliary_entropy, 0); // Signed generalized entropy.
+        if (c.style == 2)
+            EXPECT_GT(state.auxiliary_entropy, 0);
+        else
+            EXPECT_LT(state.auxiliary_entropy,
+                      0); // Signed generalized entropy.
     } else if (c.smearing == electronic::Smearing::none) {
         EXPECT_DOUBLE_EQ(state.auxiliary_mu_ha, 0);
         EXPECT_DOUBLE_EQ(state.auxiliary_entropy, 0);
@@ -254,8 +269,7 @@ std::vector<Case> cases() {
                  {electronic::Smearing::none, electronic::Smearing::fermi_dirac,
                   electronic::Smearing::gaussian,
                   electronic::Smearing::methfessel_paxton}) {
-                if (style == 2 && smearing != electronic::Smearing::none
-                    && smearing != electronic::Smearing::gaussian)
+                if (style == 2 && smearing == electronic::Smearing::fermi_dirac)
                     continue;
                 result.push_back({mesh, style, smearing,
                                   std::string(style == 0   ? "RKS"
@@ -263,6 +277,12 @@ std::vector<Case> cases() {
                                                            : "EmptyBeta")
                                       + "_" + names[int(smearing)] + "_K"
                                       + std::to_string(mesh)});
+                if (style) {
+                    auto padded = result.back();
+                    padded.name += "_Padded";
+                    padded.padded = true;
+                    result.push_back(std::move(padded));
+                }
             }
     return result;
 }

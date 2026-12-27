@@ -16,6 +16,7 @@
 /// stage unit is never promoted to user API.
 #pragma once
 
+#include "atomiverse/cpu/gpw/internal/collocate.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/cuda/gpw/internal/multigrid_transfer.cuh"
 #include "atomiverse/cuda/gpw/internal/poisson_fft.cuh"
@@ -48,6 +49,8 @@ struct KsChainEnergies {
 /// stays on device after products (and optional n_ion / V_loc) are already on
 /// device.
 class KsChainDevice {
+    struct CompactSpin;
+    std::unique_ptr<CompactSpin> compact_;
     CollocateGridDesc coll_grid_{};
     GpwGridDesc poisson_grid_{};
     long ntot_ = 0;
@@ -70,7 +73,7 @@ class KsChainDevice {
     double* d_gy_ = nullptr;
     double* d_gz_ = nullptr;
     double* d_div_ = nullptr;
-    // Collinear UKS workspace (allocated on first spin build).
+    // Collinear UKS workspace (allocated by prepare_uks).
     double* d_rho_a_ = nullptr;
     double* d_rho_b_ = nullptr;
     double* d_vxc_b_ = nullptr;
@@ -141,6 +144,10 @@ class KsChainDevice {
                                  int nprod = 0, double* d_acc = nullptr,
                                  cpu::xc::XCType xc = cpu::xc::XCType::PADE);
 
+    /// @brief Reserve spin fields before run_uks or run_uks_from_rho.
+    /// @param xc Functional determining whether beta gradient fields are needed.
+    void prepare_uks(cpu::xc::XCType xc);
+
     /// @brief Collinear UKS product chain (Padé LSD or pure PBE-family GGA).
     ///
     /// Steps (all device):
@@ -171,6 +178,25 @@ class KsChainDevice {
                             double* d_acc_b = nullptr,
                             cpu::xc::XCType xc = cpu::xc::XCType::PADE);
 
+    /// @brief Upload the Γ compact grid and prepare spin fields before SCF.
+    /// @param grid Screened basis values and quadrature weights in atomic units.
+    /// @param nb Number of atomic orbitals.
+    /// @param xc Spin functional.
+    void prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid, int nb,
+                             cpu::xc::XCType xc);
+
+    /// @brief Evaluate both spin channels on the prepared compact support.
+    /// @param pa Alpha density matrix on device.
+    /// @param pb Beta density matrix on device.
+    /// @param ions Ionic density on device [Bohr⁻³], or null.
+    /// @param local Local pseudopotential on device [Ha], or null.
+    /// @param va Output alpha AO potential on device [Ha].
+    /// @param vb Output beta AO potential on device [Ha].
+    /// @return Grid energy terms [Ha].
+    KsChainEnergies run_compact_uks(const double* pa, const double* pb,
+                                    const double* ions, const double* local,
+                                    double* va, double* vb);
+
     /// @brief Build spin potentials and energies from two device density grids.
     /// Both densities have length ntot() and are left intact. Ionic density
     /// and local PP are optional, as in run_uks().
@@ -181,19 +207,19 @@ class KsChainDevice {
 
     /// @brief Device pointer to last V_eff (RKS) / V_eff^α (UKS) [Hartree].
     const double* d_veff() const { return d_veff_; }
-    /// @brief Device pointer to last V_eff^β (null before a spin build).
+    /// @brief Device pointer to last V_eff^β (null before prepare_uks).
     const double* d_veff_b() const { return d_veff_b_; }
     /// @brief Device pointer to last ρ (total; length npts).
     const double* d_rho() const { return d_rho_; }
-    /// @brief Device pointer to last ρ_α (null before a spin build).
+    /// @brief Device pointer to last ρ_α (null before prepare_uks).
     const double* d_rho_a() const { return d_rho_a_; }
-    /// @brief Device pointer to last ρ_β (null before a spin build).
+    /// @brief Device pointer to last ρ_β (null before prepare_uks).
     const double* d_rho_b() const { return d_rho_b_; }
     /// @brief Device pointer to last V_es (length npts).
     const double* d_v_es() const { return d_v_es_; }
     /// @brief Device pointer to last V_xc (RKS) / V_xc^α (UKS).
     const double* d_vxc() const { return d_vxc_; }
-    /// @brief Device pointer to last V_xc^β (null before a spin build).
+    /// @brief Device pointer to last V_xc^β (null before prepare_uks).
     const double* d_vxc_b() const { return d_vxc_b_; }
 
     long ntot() const { return ntot_; }
@@ -202,8 +228,7 @@ class KsChainDevice {
     cudaStream_t stream() const { return stream_; }
 
   private:
-    void ensure_uks_buffers_();
-    void ensure_uks_gga_buffers_();
+    void require_uks_fields_(cpu::xc::XCType xc) const;
     void build_uks_fields_(const double* d_n_ion, const double* d_v_loc,
                            cpu::xc::XCType xc);
     KsChainEnergies read_uks_energies_(bool has_local_pp);

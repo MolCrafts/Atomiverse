@@ -10,9 +10,13 @@ Gamma fixed LSDA additionally admits Na>0/Nb=0 with a producer declaration,
 canonical zero-row beta blocks and exactly zero beta densities. One matched
 stretched-triplet QE reference passes all original gates, rotation and MPI2;
 all nine strain lanes pass at two steps on the constant-beta-zero tangent.
-Other nominally empty fixed/Gaussian channels retain earlier paths. A narrow
-MP1/PBE/actual-Gamma/populated-UKS selector has been added; its
-CPU integrated archive
+
+The closed-form tensor also handles empty minority seeds for fixed, FD and
+Gaussian LSDA/PBE-family UKS at Gamma and supported general k. MP1 uses
+the same tensor for LSDA and PBE-family RKS and initially populated UKS.
+Only LSDA admits an empty minority seed for analytic MP1 stress.
+
+The original MP1 PBE Gamma populated-UKS archive
 passes independent tensor, full-SCF and matched-QE checks. Its 1487-source
 wave passes all scoped mathematical gates and a repository-independent
 relocated replay. Three original strict-parser helper failures and seven
@@ -24,8 +28,9 @@ fresh main-source wave completes 88 groups/132 rank records, 281 units and
 18 artifact identities. Independent full-SCF strains and a freshly linked
 same-C/f oracle pass; relocated parser replay hides the original repository,
 external molpy and SDK. Its full physical and bookkeeping scope is limited
-to the archived 12-Ry/.02-Ry/six-band model. Other MP settings keep their
-earlier path.
+to the archived 12-Ry/.02-Ry/six-band model. Higher MP orders retain
+numerical stress.
+
 CUDA covers Gamma RKS fixed/FD and fixed nonempty UKS LSDA/PBE-family total
 force/stress with certified final-band ensembles and request-aware device
 scratch. The integrated UKS archive
@@ -465,11 +470,24 @@ It is a derivation checked against reference source, not numerical acceptance
 of the extension. The existing executed QE 7.6 pins remain the external oracle;
 CPU FD multiple-k dispatch now has its separate matched eight-k qualification.
 CPU Gaussian and CUDA Gamma RKS FD now have their own current qualification.
-CPU fixed/FD/Gaussian empty-spin requests now use the closed-form tensor
-(exact-zero minority weights skip the beta orbital density, finite tails keep
-it) and still need a pinned QE capture of `regressions/pw/empty-spin/`.
-MP, further CUDA filling/spin/k tensors and finite spin-GGA tails at the
-empty-channel boundary retain separate qualification work.
+
+An initially empty minority channel can acquire finite occupations. The tensor
+omits the beta orbital density only when every beta occupation is zero.
+Otherwise it retains the signed weights in both the density and the kinetic
+tensor.
+
+All ten QE 7.6 LSDA pins in `regressions/pw/empty-spin/` pass the energy,
+force and stress limits and both strain checks. At Gamma and on the full
+2×2×2 mesh, fixed triplet H₂ and Gaussian H have zero beta occupations,
+while FD H has a positive beta population. All four MP1 H cases have
+negative beta populations at both 0.025 and 0.04 Ry on each grid.
+On the 0.04 Ry mesh, the absolute energy error is 6.54e-8 Ha, below the
+1e-5 Ha limit. The earlier 1.36e-4 Ha error predates the switch to QE's
+clipped spin polarization. Both strain checks pass on this mesh.
+
+LSDA tails beyond these widths remain unqualified. Empty-seed PBE-family MP1 still
+uses numerical stress. Finite spin-GGA tails at the empty-channel boundary
+and further CUDA filling, spin and k-point cases need separate checks.
 
 ### Gaussian stationarity contract
 

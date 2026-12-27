@@ -94,6 +94,8 @@ struct RebuildHooks {
 
 /// The cluster coordinate copies keep the stored coordinate type `pos_t`.
 struct PairList {
+    double cutoff = 0; ///< Physical interaction radius in run length units.
+    double skin = 0; ///< Resolved additional search radius in run length units.
     // ── OpenMM cluster neighbor CSR (CUDA MD force source of truth) ──────
     // FULL neighbor: every neighboring cluster in both directions. Force
     // kernels (tile / cluster) consume these only — not vl_*. Addresses are

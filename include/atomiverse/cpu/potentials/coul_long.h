@@ -8,7 +8,7 @@
 /// over the neighbor list, where α is the Ewald splitting parameter shared
 /// with the reciprocal-space `KSpaceEwald` / `KSpacePME` component.
 ///
-/// Optional special-bonds scales apply to this real-space loop only
+/// For a special pair inside the cutoff, replace erfc(αr) by erfc(αr) − (1 − s)
 /// (Amber/GAFF: `set_special_bonds(0.0, 0.0, 0.5)`). Reciprocal + self terms
 /// are unchanged (LAMMPS convention).
 #pragma once
@@ -34,11 +34,14 @@ namespace cpu {
 /// @brief Real-space screened Coulomb force/energy (Ewald/PME real part).
 ///
 /// **Curvature** (`CurvatureSource`): with \(g = \operatorname{erfc}(\alpha
-/// r)/r\), \(c = 2\alpha/\sqrt\pi\), \(E = e^{-\alpha^2 r^2}\), the
-/// Laplacian is \(L = g'' + 2g'/r = 2\alpha^2 c E\) (not zero: only the
-/// bare \(1/r\) is harmonic). A special-bond remainder \(-(1-s)/r\) adds
-/// no Laplacian. Threaded and batched as the force walk
-/// (`md::CurvatureLoop`).
+/// r)/r\), \(c = 2\alpha/\sqrt\pi\), \(E = e^{-\alpha^2 r^2}\):
+/// \(g' = -\operatorname{erfc}/r^2 - cE/r\),
+/// \(g'' = 2\operatorname{erfc}/r^3 + 2cE/r^2 + 2\alpha^2 cE\), Laplacian
+/// \(L = g'' + 2g'/r = 2\alpha^2 c E\) (not zero: only the bare
+/// \(1/r\) is harmonic) and \(L' = -4\alpha^4 c\,r E\). A special-bond
+/// remainder \(-(1-s)/r\) adds its Hessian and no Laplacian. Threaded and
+/// batched as the force walk (`md::CurvatureLoop`; erfc and \(E\) from
+/// `ewald_erfc.h`).
 class CoulLong : public cpu::Potential,
                  public cpu::NeighborConsumer,
                  public cpu::LongRangeParticipant,
@@ -78,7 +81,7 @@ class CoulLong : public cpu::Potential,
     AccReal pair_cutoff() const { return cutoff_; }
 
     /// @brief Real-space special-bonds weights (LAMMPS special_bonds).
-    /// @param s12 1-2 scale (0 = skip pair).
+    /// @param s12 1-2 scale (zero still subtracts the bare interaction).
     /// @param s13 1-3 scale.
     /// @param s14 1-4 scale (Amber/GAFF: 0.5).
     CoulLong& set_special_bonds(double s12, double s13, double s14) &;

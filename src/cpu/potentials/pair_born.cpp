@@ -184,13 +184,6 @@ const PairBorn::Entry& PairBorn::entry_for_(int ti, int tj) const {
                   + static_cast<std::size_t>(tj)];
 }
 
-const md::PairList* PairBorn::covering_list_(const LaunchContext& ctx) const {
-    const md::PairList* list = ctx.runtime.md.pair_list;
-    return list != nullptr && list->cutoff * list->cutoff >= cutoff_sq_
-               ? list
-               : nullptr;
-}
-
 void PairBorn::compute(const LaunchContext& ctx) {
     auto& f = ctx.frame;
 
@@ -283,14 +276,7 @@ void PairBorn::compute(const LaunchContext& ctx) {
                         {A_, inv_rho_, sigma_, C_, D_, v_shift_, true},
                         cutoff_sq_,
                         energy_shift_ ? 1.0 : 0.0};
-    const md::PairList* list = covering_list_(ctx);
-    const md::PairTotals sums =
-        list ? loop_.run(ctx, md::PairRows::of(*list), kernel)
-             : loop_.all_pairs(ctx, kernel, "PairBorn");
-    f.meta.get(kEnergy) += sums.energy;
-    f.meta.get(kEnergyPair) += sums.energy;
-    if (ctx.stress_requested)
-        sums.virial.flush_to(f.meta.get(kStress));
+    loop_.run(ctx, kernel, "PairBorn").flush_to(ctx);
 
     // Tail (LAMMPS pair_modify tail yes): constant prefactors over the fixed
     // type counts, scaled by the current volume because barostats move it.
@@ -310,7 +296,7 @@ void PairBorn::compute(const LaunchContext& ctx) {
 // minimum image.
 void PairBorn::add_curvature(const LaunchContext& ctx,
                              const CurvatureRows& rows) {
-    // L = φ'' + 2φ'/r of the class comment; the exponential of a chunk's
+    // φ', φ'', L and L' of the class comment; the exponential of a chunk's
     // survivors is one xsimd batch at a time.
     struct Kernel {
         const PairBorn* born;
@@ -331,45 +317,53 @@ void PairBorn::add_curvature(const LaunchContext& ctx,
             return type ? born->entry_for_(ri.type, type[j]) : single;
         }
 
-        /// e^{(σ−r)/ρ} of every survivor into chunk.e.
+        /// e^{(σ−r)/ρ} of every survivor into chunk.b.
         void prepare(const Row& ri, const int* j, int n,
                      md::CurvatureChunk& c) const {
             using B = xsimd::batch<double>;
             constexpr int W = static_cast<int>(B::size);
             for (int k = 0; k < n; ++k) {
                 const Entry& e = coeff(ri, j[k]);
-                c.e[k] = e.set ? (e.sigma - c.r[k]) * e.inv_rho : 0.0;
+                c.b[k] = e.set ? (e.sigma - c.r[k]) * e.inv_rho : 0.0;
             }
             for (int k = n; k % W != 0; ++k)
-                c.e[k] = 0.0;
+                c.b[k] = 0.0;
             for (int k = 0; k < n; k += W)
-                xsimd::exp(B::load_aligned(c.e + k)).store_aligned(c.e + k);
+                xsimd::exp(B::load_aligned(c.b + k)).store_aligned(c.b + k);
         }
 
-        double operator()(const Row& ri, const md::PairSite& p,
-                          const md::CurvatureChunk& c) const {
+        md::RadialCurvature operator()(const Row& ri, const md::PairSite& p,
+                                       const md::CurvatureChunk& c) const {
             const Entry& e = coeff(ri, p.j);
             if (!e.set)
-                return 0.0;
+                return {};
             const double inv_r = c.inv_r[p.k];
             const double inv_r2 = inv_r * inv_r;
             const double inv_r6 = inv_r2 * inv_r2 * inv_r2;
             const double inv_r8 = inv_r6 * inv_r2;
-            const double ae = e.A * c.e[p.k];
+            const double ae = e.A * c.b[p.k];
             const double k = e.inv_rho;
             const double d1 = -ae * k + 6.0 * e.C * inv_r6 * inv_r
                               - 8.0 * e.D * inv_r8 * inv_r;
             const double d2 =
                 ae * k * k - 42.0 * e.C * inv_r8 + 72.0 * e.D * inv_r8 * inv_r2;
-            return d2 + 2.0 * d1 * inv_r;
+            const double d3 = -ae * k * k * k + 336.0 * e.C * inv_r8 * inv_r
+                              - 720.0 * e.D * inv_r8 * inv_r2 * inv_r;
+            md::RadialCurvature out;
+            out.d1 = d1;
+            out.d2 = d2;
+            out.lap = d2 + 2.0 * d1 * inv_r;
+            out.dlap = d3 + 2.0 * d2 * inv_r - 2.0 * d1 * inv_r2;
+            return out;
         }
     };
     const Kernel kernel{this,
                         multi_ ? ctx.frame.span(kAtom_type).data() : nullptr,
                         {A_, inv_rho_, sigma_, C_, D_, v_shift_, true},
                         cutoff_sq_};
-    curvature_.run(ctx, rows, covering_list_(ctx) != nullptr, "PairBorn",
-                   kernel);
+    curvature_.run(ctx, rows,
+                   md::PairLoop::covering_list(ctx, cutoff_sq_) != nullptr,
+                   "PairBorn", kernel);
 }
 
 } // namespace cpu

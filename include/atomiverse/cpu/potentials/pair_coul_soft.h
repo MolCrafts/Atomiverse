@@ -14,12 +14,13 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <span>
 #include <string>
-#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/ghost_contract.h"
+#include "atomiverse/core/pair_kernel.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
@@ -35,6 +36,12 @@ class PairCoulSoft : public Pair {
   public:
     /// @brief Alchemical coupling (dimensionless). Default 1 = hard cut Coulomb.
     double lambda = 1.0;
+
+    /// @brief Invalidate the initial force when the coupling changes.
+    /// @return The bit representation of the dimensionless coupling.
+    std::uint64_t force_revision() const override {
+        return std::bit_cast<std::uint64_t>(lambda);
+    }
 
     /// @param cutoff  Interaction cutoff on raw r [Å].
     /// @param sigma_c Soft-core length parameter [Å] (> 0).
@@ -62,7 +69,6 @@ class PairCoulSoft : public Pair {
     std::string name() const override { return "coul/soft"; }
 
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext& ctx) override;
 
     /// @brief Analytic ∂U/∂λ [eV] for the last compute() (single config).
     /// @return Sum of per-pair ∂V/∂λ at the last launch geometry.
@@ -72,12 +78,7 @@ class PairCoulSoft : public Pair {
     void compute(const LaunchContext& ctx) override;
 
   private:
-    double sigma_c_ = 1.0;
-    double alpha_ = 0.5;
-    double p_ = 1.0;
-    double sigma6_ = 0;
-    double cutoff_sq_ = 0;
-    double inv_rc_ = 0;
+    potentials::internal::CoulSoftCoefficients coeffs_;
     double dU_dlambda_ = 0;
 
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)

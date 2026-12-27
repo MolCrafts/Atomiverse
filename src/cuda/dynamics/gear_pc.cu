@@ -277,13 +277,13 @@ __global__ void configurational_rate(const double* __restrict__ sums,
     }
 }
 
-/// The interaction force F_U of one atom (drives removed), the direction of
-/// the configurational feedback.
-__device__ __forceinline__ void interaction_force(const InteractionForce& u,
+/// The interaction force F_U of one atom (`rows.u`, drives removed), the
+/// direction of the configurational feedback.
+__device__ __forceinline__ void interaction_force(const CurvatureRows& rows,
                                                   int i, double* out) {
-    out[0] = u.x[i];
-    out[1] = u.y[i];
-    out[2] = u.z[i];
+    out[0] = rows.ux[i];
+    out[1] = rows.uy[i];
+    out[2] = rows.uz[i];
 }
 
 /// The right-hand side of one atom at the frame's state: ṙ = v + gain·F_U,
@@ -335,7 +335,7 @@ store_state(const GearColumns& c, const Box& box, int i, const double* y) {
 /// Nordsieck start: z1 = h ẏ; z2 = h²/2 r̈ for the positions, with
 /// r̈ = v̇ + ξ̇ F_U at ξ = 0; the higher ones zero.
 __global__ void gear_start(GearColumns c, GaussSetup g, const GearScalars* s,
-                           InteractionForce force, double* hist, int stride,
+                           CurvatureRows rows, double* hist, int stride,
                            double dt, double ftm2v, bool configurational,
                            int n) {
     if (state_frozen(c.fault) || s->status != 0)
@@ -346,7 +346,7 @@ __global__ void gear_start(GearColumns c, GaussSetup g, const GearScalars* s,
     double y[kVars], rate[kVars], push[3] = {};
     load_state(c, i, y);
     if (configurational)
-        interaction_force(force, i, push);
+        interaction_force(rows, i, push);
     rates_of(c, g, s, ftm2v, push, i, y + 3, rate);
     for (int var = 0; var < kVars; ++var) {
         hist_of(hist, stride, var, 1)[i] = dt * rate[var];
@@ -389,7 +389,7 @@ __global__ void gear_predict_step(GearColumns c, Box box_arg, GearScalars* s,
 /// forces, correct every variable (and ξ), and tally the Gaussian sums of
 /// the corrected velocities for the projection.
 __global__ void gear_correct_step(GearColumns c, Box box_arg, GaussSetup g,
-                                  GearScalars* s, InteractionForce force,
+                                  GearScalars* s, CurvatureRows rows,
                                   double* hist, int stride, double dt,
                                   double ftm2v, bool configurational, int n) {
     const bool live =
@@ -403,7 +403,7 @@ __global__ void gear_correct_step(GearColumns c, Box box_arg, GaussSetup g,
         double y[kVars], rate[kVars], push[3] = {};
         load_state(c, i, y);
         if (configurational)
-            interaction_force(force, i, push);
+            interaction_force(rows, i, push);
         rates_of(c, g, s, ftm2v, push, i, y + 3, rate);
         for (int var = 0; var < kVars; ++var) {
             double z[ATV::md::kGearValues] = {y[var]};
@@ -679,7 +679,7 @@ void GearPC::start_(const LaunchContext& ctx) {
             /*start=*/true);
     }
     gear_start<<<grid_size(n), kDefaultBlock, 0, stream>>>(
-        columns_of(ctx), st.gauss, st.scalars, assembly_.force(), st.hist,
+        columns_of(ctx), st.gauss, st.scalars, assembly_.rows(), st.hist,
         st.stride, dt_, ctx.runtime.units.velocity_impulse.scale(),
         configurational_.has_value(), n);
     ATV_CUDA_CHECK(cudaGetLastError());
@@ -726,7 +726,7 @@ void GearPC::launch(const LaunchContext& ctx) {
     }
     gear_correct_step<<<grid_size(n, kGearBlock), kGearBlock, 0, stream>>>(
         columns_of(ctx), ctx.runtime.host_box, st.gauss, st.scalars,
-        assembly_.force(), st.hist, st.stride, dt_,
+        assembly_.rows(), st.hist, st.stride, dt_,
         ctx.runtime.units.velocity_impulse.scale(), configurational, n);
     if (gauss_)
         project_(ctx);

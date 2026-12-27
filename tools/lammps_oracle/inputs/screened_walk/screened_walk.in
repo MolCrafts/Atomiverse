@@ -1,0 +1,17 @@
+# pin_screened_walk.py supplies the pair style, data path and special weights.
+units lj
+atom_style full
+boundary p p p
+pair_style ${pair} 7
+bond_style zero
+read_data ${data}
+bond_coeff *
+pair_coeff * * 1 1
+special_bonds lj ${lj} coul ${coul}
+pair_modify shift no tail no table 0
+kspace_style ewald 1e-6
+kspace_modify gewald 0.32 kmax/ewald 8 8 8
+compute p all pressure NULL virial
+thermo_style custom step vol evdwl ecoul elong pe c_p[1] c_p[2] c_p[3] c_p[4] c_p[5] c_p[6]
+thermo_modify norm no format float %.17g
+run 0

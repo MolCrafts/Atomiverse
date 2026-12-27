@@ -5,10 +5,11 @@
 ///        (configurational temperature and its thermostat).
 ///
 /// Every force term of a run with a `CurvatureConsumer` either supplies the
-/// per-atom Laplacian of its energy (`CurvatureSource`), or declares itself
-/// outside the interaction energy (`ExternalDrive`). `cuda::Driver::build()`
-/// hands both lists to the consumers and refuses a run in which a force term
-/// is neither, so the temperature can never silently miss a term.
+/// Hessian applied to a per-atom field, its Laplacian and the gradient of
+/// the total Laplacian (`CurvatureSource`), or declares itself outside the
+/// interaction energy (`ExternalDrive`). `cuda::Driver::build()` hands both
+/// lists to the consumers and refuses a run in which a force term is
+/// neither, so the temperature can never silently miss a term.
 ///
 /// All rows are device columns indexed by frame row; every call only
 /// enqueues kernels on the launch stream (no host read), so a consumer
@@ -23,12 +24,25 @@ namespace cuda {
 
 struct LaunchContext;
 
-/// @brief Device rows a `CurvatureSource` accumulates into (frame-row
-///        indexed, owned rows [0, `n`)).
+/// @brief Device rows a `CurvatureSource` reads and accumulates into
+///        (frame-row indexed, owned rows [0, `n`)).
 struct CurvatureRows {
     int n = 0; ///< Owned rows.
+    /// The vector field \(u\) the Hessian is applied to [eV/Å].
+    const double* ux = nullptr;
+    const double* uy = nullptr;
+    const double* uz = nullptr;
+    /// \(\mathrel{+}= (H u)_i = \sum_j \partial^2 U/\partial r_i \partial r_j
+    /// \cdot u_j\) [eV/Å² × u].
+    double* hx = nullptr;
+    double* hy = nullptr;
+    double* hz = nullptr;
     /// \(\mathrel{+}= \nabla_i^2 U\) [eV/Å²].
     double* lap = nullptr;
+    /// \(\mathrel{+}= \nabla_i \sum_j \nabla_j^2 U\) [eV/Å³].
+    double* gx = nullptr;
+    double* gy = nullptr;
+    double* gz = nullptr;
 };
 
 /// @brief A force term that supplies the second derivatives of its energy.
@@ -36,8 +50,8 @@ class CurvatureSource {
   public:
     virtual ~CurvatureSource() = default;
 
-    /// @brief Enqueue this term's per-atom Laplacian \(\nabla_i^2 U\) at
-    ///        the frame's current positions.
+    /// @brief Enqueue this term's \(H u\), Laplacian and Laplacian gradient
+    ///        at the frame's current positions.
     ///
     /// Called after the force phase of the same configuration (the
     /// published neighbor list and the term's own caches are current). Must

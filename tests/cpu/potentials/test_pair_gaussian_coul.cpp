@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -22,6 +23,14 @@
 #include "cpu/potentials/pair_virial_helpers.h"
 
 using namespace ATV;
+
+TEST(PairGaussianCoul, ConstructorRejectsNonfiniteWidths) {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    for (double eta : {inf, -inf, std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(cpu::PairGaussianCoul(3.0, {1.0, eta}),
+                     std::invalid_argument);
+    EXPECT_NO_THROW(cpu::PairGaussianCoul(3.0, {-1.0, 0.0, 1.0}));
+}
 
 namespace pot_test = atv_test::potentials;
 
@@ -51,6 +60,7 @@ cpu::Frame dimer(double r, double q0, double q1, int t0, int t1) {
 TEST(PairGaussianCoul, LaunchAcceptsHalfRowPointingToLowerLocalIndex) {
     auto frame = dimer(2.5, 1.0, -1.0, 0, 0);
     cpu::md::PairList pairs;
+    pairs.cutoff = 8.0;
     pairs.inum = 1;
     pairs.ilist = {1};
     pairs.numneigh = {0, 1};

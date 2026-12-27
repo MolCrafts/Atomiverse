@@ -4,8 +4,8 @@ Tutorial: [Electrodes](../tutorial/electrodes.md).
 
 Constant-potential electrodes are **Components on `cpu::md::MD`**, not a
 driver category. Membership is atom type on the Frame
-(`add_electrode(type, psi)`); solved charges write `kAtom_charge`. Domain is
-CPU-only. Legend: [Roadmap index](index.md).
+(`add_electrode(type, psi)`); solved charges write `kAtom_charge`. See the tables for
+backend coverage. Legend: [Roadmap index](index.md).
 
 Anchors: MetalWalls (`c8ad175d`), LAMMPS ELECTRODE, or literature closed forms
 under `md`.
@@ -18,14 +18,14 @@ under `md`.
 | Const-pot CG | ✓ | ○ | Large electrodes |
 | MaZe (symplectic / adiabatic) | ✓ | ○ | |
 | Per-electrode Ψ + η | ✓ | ○ | |
-| Constant charge (conq) | ✓ | ○ | |
+| Constant charge (conq) | ✓ | ○ | [evidence](../../regressions/md/constant-charge) |
 | Electroneutrality (electrode / global) | ✓ | ○ | |
-| Gaussian electrode charge | ✓ | ○ | |
+| Gaussian electrode charge | ✓ | ✓ | Fixed charges via `PairGaussianCoul`, with optional self energy (E2). Single-GPU C++ Evaluate client in `regressions/md/constant-potential/gaussian-coul-tiles.cpp` and CPU Python Evaluate replay in `regressions/md/constant-potential/gaussian-coul-python.py`. |
 | Thomas–Fermi metallicity | ✓ | ○ | + Voronoi volumes |
 | Charge ASPC predictor | ✓ | ○ | |
-| Electrode atom forces / charging work | ✓ | ○ | |
+| Electrode atom forces / charging work | ✓ | ○ | [evidence](../../regressions/md/electrode-observables) |
 | Frozen electrode atoms | ✓ | ○ | |
-| QEq (bulk, ≠ electrode) | ✓ | ○ | See also [Force Fields](force-fields.md) |
+| QEq (bulk, ≠ electrode) | ✓ | ✓ | LAMMPS 22 Jul 2025 point charges, see [Force Fields](force-fields.md) |
 | MPI charge halo | ✓ | ○ | `const-pot-charge-halo-mpi` |
 
 ## 2. Fields and mechanics
@@ -43,7 +43,8 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| PIM + XL dipoles | ✓ | ○ | |
+| PIM self-consistent dipoles | ✓ | ✓ | `PimInducedDipole` via C++ Evaluate and MD (single GPU), including Thole and Tang–Toennies damping. See `regressions/md/polarizable/REFERENCE.md`. |
+| XL dipoles | ✓ | ○ | |
 | Dipole ⊕ electrode joint SCF | ✓ | ○ | No Ewald yet |
 | AIM / DAIM | ○ | ○ | Blocked |
 
@@ -51,16 +52,16 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Electrode Q(t) | ✓ | ○ | |
+| Electrode Q(t) | ✓ | ○ | [evidence](../../regressions/md/electrode-observables) |
 | Capacitance from ⟨δQ²⟩ | ✓ | ○ | Limmer closed form |
-| Potential profile Ψ(z) | ✓ | ○ | |
-| Voronoi volume / classical P | ✓ | ○ | |
-| C_QQ(τ) / elastance | ◐ | ○ | No standing regression; self-consistency cases removed |
+| Potential profile Ψ(z) | ✓ | ○ | Python `md.PotentialProfile` via local `MD.set_observer`, planar Poisson E10 [evidence](../../regressions/md/electrode-observables) |
+| Voronoi volume / classical P | ✓ | ○ | [evidence](../../regressions/md/thomas-fermi) |
+| C_QQ(τ) / elastance | ✓ | ○ | Local Python MD with ConstPotBO, retained group-zero charge covariance, spectral condition and integral capacitance [evidence](../../regressions/md/electrode-observables) |
 
 ## Gaps / out of scope
 
 | Item | Status |
 | ---- | ------ |
-| Full 2D-PBC Ewald electrochemical cell | ○ (Yeh–Berkowitz slab only) |
+| Full 2D-PBC Ewald electrochemical cell | ○ Gaussian constant-potential electrodes remain open. The separate [point-charge evaluator](force-fields.md#2-nonbonded) covers fixed charges only. |
 | ML heterogeneous electrodes | Blocked |
 | PLUMED bridge | In-tree `cpu/bias/` instead |

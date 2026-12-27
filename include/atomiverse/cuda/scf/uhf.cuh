@@ -21,7 +21,7 @@
 /// `scf/dhf.py`, `pbc/scf/khf.py`, `x2c/sfx2c1e_grad.py`, `df/df_jk.py`, and
 /// `hessian/rhf.py` are different products and are not members.
 ///
-/// ΔSCF / MOM stays on `cpu::scf::UHF::delta_scf`. `Hessian<UHF>`,
+/// ΔSCF uses a promoted alpha determinant and independent spin selectors. `Hessian<UHF>`,
 /// `SfTDA<UHF>`, and `CCSD<UHF>` are not members.
 ///
 /// Units: `kEnergy` [eV]; forces `kAtom_f*` [eV/Å]; `energy()` [Hartree].
@@ -43,17 +43,32 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/delta_scf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
+#include "atomiverse/cpu/scf/scf_enums.h"
+#include "atomiverse/cpu/scf/slater_determinant.h"
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
+namespace ATV::cpu::scf {
+struct SCFInitialGuess;
+}
 namespace ATV {
 namespace cuda {
 namespace scf {
 
 struct UhfLoopState;
+template <class Method>
+class CCSD;
+namespace internal {
+class UhfScfCycle;
+}
+template <class Method>
+class TDA;
+class MP2;
 
 /// @brief Unrestricted Hartree–Fock on the CUDA backend.
 class UHF : public cuda::Driver<ATV::scf::Phase>,
@@ -80,6 +95,15 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     ///        for `with_gradient`. Standalone `forces()` always computes them.
     bool compute_force = true;
 
+    /// @brief Request normalized Löwdin populations on standalone runs.
+    /// @param enabled Enable analysis after convergence.
+    /// @return This method.
+    UHF& with_lowdin(bool enabled = true) &;
+
+    /// @brief Retain the latest successful standalone Löwdin analysis.
+    /// @return Immutable snapshot, valid across reruns and method destruction.
+    std::shared_ptr<const LowdinOutputs> result_handle() const;
+
     /// @brief Construct UHF parameters.
     /// @param basis_in Basis set. Device path accepts STO-3G only.
     /// @param n_alpha_in Alpha electrons.
@@ -94,6 +118,8 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
                  double level_shift_in = 0.0, bool compute_force_in = true);
 
     ~UHF() override;
+    /// @brief Release the standalone reference and its stream.
+    void shutdown() override;
     UHF(UHF&&) noexcept;
     UHF& operator=(UHF&&) = delete;
     UHF(const UHF&) = delete;
@@ -123,6 +149,20 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     /// @param frame Geometry [Å, Z].
     void run(cpu::Frame& frame);
 
+    /// @brief Promote an alpha electron and solve both UHF states.
+    /// @param frame Geometry [Å, Z]. Receives the excited energy in run units.
+    /// @param from Occupied alpha MO index (zero based).
+    /// @param to Virtual alpha MO index (zero based).
+    /// @param style Frozen (IMOM) or updated (MOM) reference.
+    /// @return Ground and excited totals [Ha], vertical gap [eV] and convergence.
+    cpu::scf::DeltaScfResult
+    delta_scf(cpu::Frame& frame, int from, int to,
+              cpu::scf::MomStyle style = cpu::scf::MomStyle::IMOM);
+
+    /// @brief Read the last successful ΔSCF solution.
+    /// @return Excited determinant with occupations in original MO order.
+    const cpu::scf::SlaterDeterminant& determinant() const;
+
     /// @brief SCF plus analytic nuclear forces.
     /// @param frame Geometry [Å, Z]. Forces [eV/Å] and energy [eV] written.
     /// @return Forces [eV/Å] and energy [eV].
@@ -149,13 +189,22 @@ class UHF : public cuda::Driver<ATV::scf::Phase>,
     void validate_components() const override {}
 
   private:
+    friend class CCSD<UHF>;
+    void ground_state_(cpu::Frame&, CCSD<UHF>&);
+    friend class TDA<UHF>;
+    const internal::UhfScfCycle& reference_(void*& stream) const;
+    friend class MP2;
+    void solve_(cpu::Frame& frame, MP2* mp2,
+                const cpu::scf::SCFInitialGuess* guess);
     void cache_host_types(const cpu::Frame& frame);
     void wire_stages_();
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
-                    bool host_current = false);
+                    bool host_current = false, MP2* mp2 = nullptr,
+                    const cpu::scf::SCFInitialGuess* guess = nullptr);
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
     void assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current);
     void release_engine_();
+    void release_reference_();
     void assemble_forces_(cuda::Context& ctx, cuda::Frame& frame);
     void pull_energy_(cuda::Context& ctx, cuda::Frame& frame);
 

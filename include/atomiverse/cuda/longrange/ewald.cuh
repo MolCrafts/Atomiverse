@@ -50,8 +50,8 @@ class KSpaceEwald : public KSpace, public CurvatureSource {
                && !has_input_change(changes, InputChange::Charge);
     }
     CurvatureSource* as_curvature_source() override { return this; }
-    /// @brief Reciprocal-space per-atom Laplacian from the structure factor
-    ///        of the step's force launch.
+    /// @brief Reciprocal-space \(H u\), Laplacian and Laplacian gradient
+    ///        from the structure factor of the step's force launch.
     void add_curvature(const LaunchContext& ctx,
                        const CurvatureRows& rows) override;
 
@@ -78,6 +78,8 @@ class KSpaceEwald : public KSpace, public CurvatureSource {
     double* d_kw_ = nullptr; ///< exp(-k²/4α²)/k².
     double* d_sr_ = nullptr; ///< Re S(k).
     double* d_si_ = nullptr; ///< Im S(k).
+    double* d_tr_ = nullptr; ///< Re T(k) = Σ q_j (k·u_j) cos(k·r_j).
+    double* d_ti_ = nullptr; ///< Im T(k).
 };
 
 } // namespace cuda

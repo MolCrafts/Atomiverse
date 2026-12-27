@@ -208,3 +208,27 @@ TEST(LineSearch, ArmijoBacktrackExhaustionDoesNotMarkUphillAlphaAcceptable) {
     EXPECT_FALSE(armijo.ok);
     EXPECT_FALSE(armijo.sufficient_decrease);
 }
+
+TEST(LineSearch, StrongWolfeBracketsBySlopeBelowEnergyResolution) {
+    // The exact quadratic 2 + 1e-18 (alpha - 0.75)^2 rounds to 2.
+    auto phi = [](double a, bool) { return LsSample{2, 2e-18 * (a - 0.75)}; };
+    auto step =
+        detail::optimizer_wolfe(phi, true, 2, -1.5e-18, 1, 1e-4, 0.1, 20, 2);
+    ASSERT_TRUE(step.ok);
+    EXPECT_DOUBLE_EQ(step.alpha, 0.75);
+}
+
+TEST(LineSearch, StrongWolfeRejectsOneUlpRiseInBracketAndZoom) {
+    for (double minimum : {1.0, 0.5}) {
+        auto phi = [minimum](double a, bool) {
+            return LsSample{std::nextafter(2.0, 3.0), 1e-18 * (a - minimum)};
+        };
+        for (bool projected : {false, true}) {
+            auto step = detail::optimizer_wolfe(
+                phi, projected, 2, -minimum * 1e-18, 1, 1e-4, 0.1, 20, 2);
+            EXPECT_FALSE(step.ok);
+            EXPECT_FALSE(step.sufficient_decrease);
+            EXPECT_DOUBLE_EQ(step.alpha, 0);
+        }
+    }
+}

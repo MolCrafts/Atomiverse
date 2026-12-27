@@ -46,7 +46,7 @@ class Tether : public cpu::Potential {
 };
 
 /// Harmonic tether of signed stiffness k that supplies its curvature:
-/// U = k/2 Σ|r − c|², so ∇_i²U = 3k. k < 0 makes every
+/// U = k/2 Σ|r − c|², so H = k·1, ∇_i²U = 3k and ∇D = 0. k < 0 makes every
 /// configuration's Laplacian sum negative.
 class CurvatureTether : public cpu::Potential, public cpu::CurvatureSource {
   public:
@@ -63,8 +63,12 @@ class CurvatureTether : public cpu::Potential, public cpu::CurvatureSource {
     }
     void add_curvature(const cpu::LaunchContext& ctx,
                        const cpu::CurvatureRows& rows) override {
-        for (int i = 0; i < ctx.frame.nlocal(); ++i)
+        for (int i = 0; i < ctx.frame.nlocal(); ++i) {
+            rows.hx[i] += k_ * rows.ux[i];
+            rows.hy[i] += k_ * rows.uy[i];
+            rows.hz[i] += k_ * rows.uz[i];
             rows.lap[i] += 3.0 * k_;
+        }
     }
 
   private:

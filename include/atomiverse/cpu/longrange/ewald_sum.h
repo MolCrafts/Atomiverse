@@ -163,20 +163,38 @@ class EwaldSum {
                     double volume, const double* sr, const double* si,
                     AccReal* fx, AccReal* fy, AccReal* fz) const;
 
-    /// @brief Per-atom Laplacian of the reciprocal energy
+    /// @brief Directional structure factor
+    ///        \(T(k) = \sum_j q_j (k\cdot u_j)\, e^{i k\cdot r_j}\) of a
+    ///        per-atom vector field \(u\) (the Hessian product needs it).
+    /// @param ph       Phase tables of the atoms (#phases).
+    /// @param q        Charges [e], length @p n.
+    /// @param ux,uy,uz Vector field, length @p n.
+    /// @param n        Atom count.
+    /// @param[out] tr,ti Real / imaginary part of T(k), length #size().
+    void directional_factor(const EwaldPhases& ph, const StorageReal* q,
+                            const double* ux, const double* uy,
+                            const double* uz, int n, double* tr,
+                            double* ti) const;
+
+    /// @brief Second derivatives of the reciprocal energy
     ///        \(E = K\sum_{k\in\frac12} A_k |S_k|^2\),
-    ///        \(K = 4\pi k_e/V\), added to @p n atoms. With
-    ///        \(c_i = \cos k\cdot r_i\), \(s_i = \sin k\cdot r_i\):
-    ///        \(\nabla_i^2 E = 2K\sum A\,k^2 q_i\,[q_i - (c_iS_r + s_iS_i)]\).
-    /// @param ph     Phase tables of the atoms (#phases).
-    /// @param q      Charges [e], length @p n.
-    /// @param n      Atom count.
-    /// @param volume Cell volume [Å³].
-    /// @param sr,si  Global S(k), length #size().
-    /// @param[in,out] lap Laplacian accumulators [eV/Å²], length @p n.
-    void add_laplacian(const EwaldPhases& ph, const StorageReal* q, int n,
-                       double volume, const double* sr, const double* si,
-                       double* lap) const;
+    ///        \(K = 4\pi k_e/V\), added to @p n atoms.
+    ///
+    /// With \(c_i = \cos k\cdot r_i\), \(s_i = \sin k\cdot r_i\):
+    ///  - \((Hu)_i = 2K\sum A\,q_i\,k\,[c_iT_r + s_iT_i
+    ///    - (k\cdot u_i)(c_iS_r + s_iS_i)]\);
+    ///  - \(\nabla_i^2 E = 2K\sum A\,k^2 q_i\,[q_i - (c_iS_r + s_iS_i)]\);
+    ///  - \(\nabla_i\sum_j\nabla_j^2 E
+    ///    = 4K\sum A\,k^2 q_i\,k\,(s_iS_r - c_iS_i)\)
+    ///    (from \(\sum_j\nabla_j^2 E = 2K\sum A k^2(\sum q^2 - |S|^2)\)).
+    /// @param ph    Phase tables of the atoms (#phases).
+    /// @param sr,si Global S(k); @p tr,ti global T(k) of the same @p u.
+    void add_curvature(const EwaldPhases& ph, const StorageReal* q,
+                       const double* ux, const double* uy, const double* uz,
+                       int n, double volume, const double* sr, const double* si,
+                       const double* tr, const double* ti, double* hx,
+                       double* hy, double* hz, double* lap, double* gx,
+                       double* gy, double* gz) const;
 
     /// @brief Self-energy correction [eV] for Σ q_i² over owned atoms.
     /// @param qsq_sum Σ_i q_i² [e²].
@@ -225,7 +243,7 @@ class EwaldSum {
         int begin, end;
     };
 
-    /// Team of the atom-split kernels (phases, forces, Laplacian) over `n`
+    /// Team of the atom-split kernels (phases, forces, curvature) over `n`
     /// atoms; one block split, so each thread reuses its own atoms' tables.
     int atom_team_(int n) const;
     /// Team of the column-split kernels (S(k), T(k)) over `n` atoms: every

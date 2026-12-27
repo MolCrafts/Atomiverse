@@ -3,10 +3,13 @@
 
 #include "atomiverse/cpu/scf/internal/hamiltonian_builder.h"
 
+#include "ao_transform.h"
+
 #include <optional>
 #include <stdexcept>
 
-#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/generators/xbuilder.hpp>
+#include <xtensor/misc/xmanipulation.hpp>
 #include <xtensor/reducers/xreducer.hpp>
 
 #include "atomiverse/core/log.h"
@@ -126,16 +129,12 @@ FockResult HamiltonianBuilder::step(
     const bool sph = integrals.spherical();
     const auto& Csp = integrals.c2s;
     const auto to_eng = [&](const RealMatrix& M) {
-        return sph ? RealMatrix(xt::linalg::dot(
-                         Csp,
-                         RealMatrix(xt::linalg::dot(M, xt::transpose(Csp)))))
-                   : M;
+        return sph ? transform_ao_matrix(M, Csp) : M;
     };
     const auto to_ao = [&](RealMatrix M) {
-        return sph ? RealMatrix(
-                         xt::linalg::dot(xt::transpose(Csp),
-                                         RealMatrix(xt::linalg::dot(M, Csp))))
-                   : M;
+        if (sph)
+            return transform_ao_matrix(M, xt::transpose(Csp));
+        return M;
     };
 
     // Restricted convention: P_alpha is the FULL doubly occupied density

@@ -1,0 +1,19 @@
+clear
+units lj
+atom_style charge
+atom_modify map array
+boundary p p p
+region box {region} units box
+create_box 1 box
+mass 1 1
+{atoms}
+pair_style coul/long {cutoff}
+pair_coeff * *
+pair_modify table 0
+kspace_style pppm {accuracy}
+kspace_modify diff ik order {order} {options}
+compute pv all pressure NULL kspace
+thermo_style custom step vol elong ecoul pe c_pv[1] c_pv[2] c_pv[3] c_pv[4] c_pv[5] c_pv[6]
+thermo_modify norm no format float %.17g
+run 0
+write_dump all custom {dump} id fx fy fz modify sort id format float %.17g

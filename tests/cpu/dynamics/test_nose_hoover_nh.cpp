@@ -5,7 +5,10 @@
 ///        doi:10.1063/1.467468), and the live degree-of-freedom count.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/dof.h"
+#include "atomiverse/cpu/dynamics/fix_shake.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -205,4 +208,78 @@ TEST(NoseHooverNH,
     ATV::cpu::md::NoseHooverNH npt(1, 1, 0, 1, 0.2);
     EXPECT_TRUE(npt.barostat());
     EXPECT_TRUE(npt.requires_system_stress());
+}
+
+TEST(NoseHooverNH, LaunchConstrainsScaledDriftAcrossPeriodicFace) {
+    using namespace ATV;
+    constexpr double dt = 0.1;
+    for (double tau_p : {0.0, 1.0}) {
+        SCOPED_TRACE(tau_p);
+        cpu::Frame frame(2);
+        frame.box = cpu::Box::cubic(10);
+        frame.span(kAtom_mass)[0] = frame.span(kAtom_mass)[1] = 1;
+        frame.span(kAtom_y)[0] = 9.5;
+        frame.span(kAtom_y)[1] = 0.5;
+        // Tangential motion requires a radial impulse even in NVT.
+        frame.span(kAtom_vx)[0] = 0.5;
+        frame.span(kAtom_vx)[1] = -0.5;
+        frame.clear_tag_index();
+        frame.rebuild_tag_index(0, 2);
+        frame.add_bond(0, 1, 0);
+        cpu::Context ctx;
+        ctx.units = units::from_style("lj");
+        cpu::publish_global_dof(ctx, frame, 1);
+        cpu::md::FixShake shake(dt);
+        shake.constrain_bond(0, 1);
+        cpu::md::NoseHooverNH nh{1, 1, 0, tau_p, dt};
+        shake.build({ctx, frame});
+        nh.build({ctx, frame});
+        const auto phase = slot_of(md::Phase::initial_integrate);
+        shake.launch({ctx, frame, phase, 1});
+        nh.launch({ctx, frame, phase, 1});
+        const double dx = frame.span(kAtom_x)[1] - frame.span(kAtom_x)[0];
+        const double dy = frame.span(kAtom_y)[1] - frame.span(kAtom_y)[0]
+                          + frame.box.length(1);
+        EXPECT_NEAR(dx * dx + dy * dy, 1, shake.default_tolerance());
+        shake.destroy({ctx, frame});
+        EXPECT_EQ(ctx.md.shake, nullptr);
+    }
+}
+
+namespace {
+
+/// Largest change of `kConserved` over two time units of an ideal gas (no
+/// forces, so the virial stays zero) under fix npt with a barostat chain.
+double conserved_drift(double dt, std::array<bool, 3> axes) {
+    ATV::cpu::Context context;
+    ATV::cpu::Frame frame = moving_pair(context, 2);
+    ATV::cpu::md::NoseHooverNH npt(1, 1, 0.01, 1, dt, 0, 3, 3, axes);
+    npt.build({context, frame});
+    double first = 0, drift = 0;
+    const int steps = static_cast<int>(std::lround(2 / dt));
+    for (int step = 0; step < steps; ++step) {
+        for (auto phase :
+             {ATV::md::Phase::initial_integrate,
+              ATV::md::Phase::final_integrate, ATV::md::Phase::end_of_step})
+            npt.launch({context, frame, ATV::slot_of(phase), step});
+        const double now = frame.meta.get(ATV::kConserved);
+        if (step == 0)
+            first = now;
+        drift = std::max(drift, std::abs(now - first));
+    }
+    npt.destroy({context, frame});
+    return drift;
+}
+
+} // namespace
+
+TEST(NoseHooverNH, LaunchConservesTheExtendedEnergyToSecondOrder) {
+    for (const std::array<bool, 3> axes :
+         {std::array{true, true, true}, std::array{true, true, false},
+          std::array{false, true, false}}) {
+        SCOPED_TRACE(axes[0] + axes[1] + axes[2]);
+        const double coarse = conserved_drift(0.02, axes);
+        EXPECT_LT(coarse, 1e-2);
+        EXPECT_NEAR(coarse / conserved_drift(0.01, axes), 4, 0.2);
+    }
 }

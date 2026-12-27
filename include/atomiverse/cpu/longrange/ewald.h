@@ -42,12 +42,12 @@ namespace cpu {
 
 /// @brief Reciprocal-space Ewald summation for periodic electrostatics.
 ///
-/// **Curvature** (`CurvatureSource`, configurational temperature): the
-/// per-atom Laplacian of the reciprocal energy (`EwaldSum::add_laplacian`),
-/// from a structure factor recomputed at the current positions. Together
-/// with `CoulLong`'s real-space part the total Laplacian is
-/// \(-4\pi k_e\sum q^2/V\) for a neutral cell. Single process, 3D only
-/// (slab refused).
+/// **Curvature** (`CurvatureSource`, configurational temperature): Hessian
+/// product, Laplacian and Laplacian gradient of the reciprocal energy
+/// (`EwaldSum::add_curvature`), from a structure factor recomputed at the
+/// current positions. Together with `CoulLong`'s real-space part the total
+/// Laplacian is \(-4\pi k_e\sum q^2/V\) for a neutral cell. Single
+/// process, 3D only (slab refused).
 class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource {
   public:
     /// @param alpha    Ewald splitting parameter α [1/Å]. Must match the
@@ -107,6 +107,8 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource {
     longrange::EwaldPhases phases_;
     // Scratch structure-factor accumulators (sized to #k vectors).
     std::vector<double> sr_, si_;
+    // Directional structure factor of the curvature field (#k vectors).
+    std::vector<double> tr_, ti_;
 };
 
 } // namespace cpu

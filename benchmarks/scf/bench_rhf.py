@@ -4,6 +4,16 @@ from benchmarks.scf.hf import row
 
 _chain = row("RHF", "sto3g.water_chain16.energy", "energy", "STO-3G", ["water_chain16"], energy_atol=1e-6)
 _chain.model["conv_tol"] = 1e-10
+_damping = []
+for _name, _factor in (("zero", 0.0), ("nonzero", 0.4)):
+    _case = row("RHF", f"sto3g.damping.{_name}", "energy", "STO-3G", ["water", "water_chain16"])
+    _case.capability = "hf.damping"
+    _case.cuda_only = False
+    _case.participants = [p for p in _case.participants if p.backend == "cpu"]
+    # PySCF needs a previous Fock and cycle < diis_start_cycle - 1.
+    _case.model.update(damping=_factor, diis_start_cycle=5)
+    _damping.append(_case)
+
 SPEC = Method(id="rhf", rows=[
     row("RHF", "sto3g.energy", "energy", "STO-3G", ["h2", "water"]),
     row("RHF", "sto3g.forces", "forces", "STO-3G", ["h2_stretched", "water"]),
@@ -11,7 +21,12 @@ SPEC = Method(id="rhf", rows=[
     row("RHF", "631gs.forces", "forces", "6-31G*", ["water"]),
     row("RHF", "def2svp.energy", "energy", "def2-SVP", ["water"]),
     row("RHF", "def2svp.forces", "forces", "def2-SVP", ["water"]),
+    row("RHF", "def2tzvppd.energy", "energy", "def2-TZVPPD", ["znh_plus", "znh2"]),
+    row("RHF", "def2tzvppd.forces", "forces", "def2-TZVPPD", ["znh_plus", "znh2"]),
+    row("RHF", "def2tzvppd.cartesian.energy", "energy", "def2-TZVPPD-Cartesian", ["znh2"]),
+    row("RHF", "def2tzvppd.cartesian.forces", "forces", "def2-TZVPPD-Cartesian", ["znh2"]),
     _chain,
+    *_damping,
 ])
 
 if __name__ == "__main__":

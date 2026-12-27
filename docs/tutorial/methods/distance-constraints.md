@@ -49,6 +49,68 @@ unconstrained trajectory. Lengths, times and pressures follow the driver
 unit style. Tolerances below the storage/integration precision floor are
 rejected.
 
+## Starting and continuing RATTLE
+
+Register all rules that share an atom on one `FixRattle` so they are solved
+together. Separate RATTLE observers must constrain disjoint sets of atoms.
+
+This example starts an unequal-mass dimer with a slightly stretched bond
+and a radial velocity. With a complete frame on one CPU rank, the first
+`run(frame, 0)` repairs the positions before the neighbor list and physical
+forces are computed. It removes relative radial velocity while preserving
+linear momentum. There is no drift impulse for this initial repair.
+Starting directly with a positive step count uses the supplied velocities
+for the first kick and drift and projects velocities after the final kick.
+For a direct start or distributed input, supply positions and velocities
+that already satisfy the constraints.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import FixRattle, MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.pair import LJCut
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+for key, values in {
+    "x": [4.0, 5.002], "y": [4.0, 4.0], "z": [5.0, 5.0],
+    "vx": [0.25, 0.38], "vy": [0.14, 0.10], "vz": [0.16, 0.14],
+    "mass": [2.0, 1.0],
+}.items():
+    atoms.insert(key, np.array(values))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in {"atomi": 0, "atomj": 1, "type_id": 1}.items():
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+sim = MD(device="cpu", units="lj")
+sim.set_integrator(VelocityVerlet(0.001))
+sim.set_neighbor(NeighborList(2.5, 0.3))
+sim.set_evaluator(LJCut(1.0, 1.0, 2.5, s12=0.0))
+fix = FixRattle(0.001, tolerance=1e-12, max_iter=500)
+fix.constrain_bond(1, 1.0)
+sim.set_observer(fix)
+for steps in (0, 17, 23, 60):
+    sim.run(frame, steps)
+    atoms = frame["atoms"]
+    r, dv = (np.array([np.diff(atoms[p + d])[0] for d in "xyz"])
+             for p in ("", "v"))
+    r -= 12.0 * np.rint(r / 12.0)
+    assert abs(r @ r - 1.0) <= 1e-12
+    assert abs(r @ dv) <= 1e-12
+```
+
+Reuse the driver and the unedited frame to continue through step 100.
+For a target length d, the two residuals are |r · r − d²| / d² and
+|r · Δv| / d², using the minimum-image separation r. The velocity
+residual has inverse time units. This example assumes double precision.
+
 ## LINCS
 
 `cpu::md::FixLincs{dt, tolerance, max_iter, order}` (Python
@@ -79,10 +141,34 @@ sim.set_observer(constraint)  # device="cpu"
 ```
 
 The expansion converges only while the spectral radius of \(A\) is below
-one. Bond constraints satisfy that; coupled angle constraints converge slowly
+one. Strongly coupled bonds or angles can converge slowly
 (a rigid water triangle) or not at all, and `FixRattle` or `FixSettle` is the
 solver for those. A higher `order` costs more per sweep and needs fewer sweeps.
-LINCS runs on the CPU only.
+
+For single-GPU C++, add the observer to a CUDA MD driver before calling
+`build()`. This example constrains bond type 1 and the endpoint distance
+of angle type 2. Use the integrator timestep in the same run units.
+
+```cpp
+#include "atomiverse/cuda/dynamics/fix_lincs.cuh"
+#include "atomiverse/cuda/dynamics/md.cuh"
+#include <utility>
+
+void constrain(ATV::cuda::md::MD& sim, double dt) {
+    ATV::cuda::md::FixLincs fix{dt};
+    fix.constrain_bond(1, 1.0969);
+    fix.constrain_angle(2, 1.78);
+    sim.set_observer(std::move(fix));
+}
+```
+
+The timestep-only constructor uses `FixLincs::default_tolerance()`, 500 sweeps
+and order 4. Use a positive order. The GPU tolerance has a floor of 64 times the
+integration precision’s machine epsilon. A failed projection raises a
+constraint error when the driver retrieves the result. For a complete
+force-free example with input, see
+[`client.cpp`](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/dynamics/lincs)
+and the replay instructions in its `REFERENCE.md`.
 
 ## Scope
 

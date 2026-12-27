@@ -1,4 +1,9 @@
-"""Long-range electrostatics — the two halves of one Ewald/PME split.
+"""Long-range electrostatics — slabs and periodic cells.
+
+``Ewald2D(alpha, cutoff, accuracy=1e-16)`` is the complete Coulomb term
+for a neutral orthorhombic slab periodic in xy and open in z. Use it alone
+with a half neighbor list in local Evaluate or fixed-cell MD. Preserve
+the ``iz`` image counts across runs to track physical heights.
 
 In a periodic cell the Coulomb sum ``sum q_i q_j / r_ij`` converges only
 conditionally: ``1/r`` falls off too slowly to truncate at a cutoff. An
@@ -8,7 +13,11 @@ truncate, plus a smooth long-range part that converges in a handful of
 Fourier components. The splitting parameter ``alpha`` [1/Å] sets where the
 boundary between them falls:
 
-``CoulLong``
+``CoulLong(alpha, cutoff, s12=1, s13=1, s14=1)``
+    For pairs one, two or three bonds apart inside the cutoff, the real
+    term subtracts ``(1 - s) * k * qi * qj / r`` using the corresponding
+    weight. The reciprocal term is unchanged.
+
     Real space — ``erfc(alpha·r) q_i q_j / r`` over the neighbor list
     (``cpu::CoulLong``, LAMMPS ``pair_style coul/long``). ``erfc`` is the
     complementary error function: 1 at ``r = 0``, decaying to 0 as
@@ -67,7 +76,7 @@ neutral system is still expressible — insert an explicit zero column.
 this module raises ``MissingDomainError`` naming ``ATV_BUILD_POTENTIALS``.
 The mesh solvers need FFTW3 and are their own module, ``kspace``: on an
 extension built without ``ATV_BUILD_KSPACE=ON`` this module still exports
-``CoulLong`` and ``KSpaceEwald``, and asking for ``KSpacePME`` or
+``Ewald2D``, ``CoulLong`` and ``KSpaceEwald``, and asking for ``KSpacePME`` or
 ``KSpacePPPM`` raises ``AttributeError`` naming the flag.
 For the cutoff (non-Ewald) Coulomb style see
 :data:`atomiverse.potentials.pair.CoulCut`.
@@ -93,6 +102,7 @@ CoulLong = _cpp.CoulLong
 #: ``cpu::KSpaceEwald(alpha [1/Å], accuracy = 1e-5)``. Not carried by the MPI
 #: task wire.
 KSpaceEwald = _cpp.KSpaceEwald
+Ewald2D = _cpp.Ewald2D
 
 if has_domain("kspace"):
     #: Reciprocal-space Ewald/PME half —
@@ -106,9 +116,9 @@ if has_domain("kspace"):
     #: ``units`` is the run's LAMMPS style, default
     #: :func:`atomiverse.units_style`).
     KSpacePPPM = _cpp.KSpacePPPM
-    __all__ = ["CoulLong", "KSpaceEwald", "KSpacePME", "KSpacePPPM"]
+    __all__ = ["CoulLong", "Ewald2D", "KSpaceEwald", "KSpacePME", "KSpacePPPM"]
 else:
-    __all__ = ["CoulLong", "KSpaceEwald"]
+    __all__ = ["CoulLong", "Ewald2D", "KSpaceEwald"]
 
 
 def __getattr__(name: str) -> Any:
