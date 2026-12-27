@@ -165,7 +165,7 @@ class EigenvectorFollowing::Step final : public Optimizer {
     std::array<std::vector<int>, 2> species;
     Vector base;
     std::vector<StorageReal> coordinates;
-    Vector g, work, previous, scratch, mode, values;
+    Vector g, work, scratch, mode;
     Vector H, lapack, b, p, delta;
     double radius;
 
@@ -213,8 +213,8 @@ class EigenvectorFollowing::Step final : public Optimizer {
                     1, 0, b.data(), 1);
 
         for (int retry = 0; retry < 24; ++retry) {
-            internal::modal_step(values, b, mode, search.curvature_tol_, radius,
-                                 scratch, p);
+            internal::modal_step(search.spectrum_, b, mode,
+                                 search.curvature_tol_, radius, scratch, p);
             cblas_dgemv(CblasColMajor, CblasNoTrans, n, n, 1, H.data(), n,
                         p.data(), 1, 0, delta.data(), 1);
             bool moved = false;
@@ -232,7 +232,7 @@ class EigenvectorFollowing::Step final : public Optimizer {
                 break;
             evaluate(trial, work);
             for (size_t i = 0; i < n; ++i)
-                scratch[i] = values[i] * p[i];
+                scratch[i] = search.spectrum_[i] * p[i];
             cblas_dgemv(CblasColMajor, CblasNoTrans, n, n, 1, H.data(), n,
                         scratch.data(), 1, 0, delta.data(), 1);
             for (size_t i = 0; i < n; ++i)
@@ -259,8 +259,8 @@ class EigenvectorFollowing::Step final : public Optimizer {
     Step(EigenvectorFollowing& owner, Frame& input, std::vector<size_t> free)
         : search(owner), frame(input), trial(input), axes(std::move(free)),
           n(axes.size()), coordinates(3 * frame.nlocal()), g(n), work(n),
-          previous(n), scratch(n), mode(n), values(n), H(n * n), lapack(34 * n),
-          b(n), p(n), delta(n), radius(search.radius_) {}
+          scratch(n), mode(n), H(n * n), lapack(34 * n), b(n), p(n), delta(n),
+          radius(search.radius_) {}
     std::string name() const override { return "eigenvector_following"; }
     void build(const BuildContext&) override {
         auto ids = frame.span(kAtom_tag);
@@ -271,8 +271,8 @@ class EigenvectorFollowing::Step final : public Optimizer {
                 auto col = frame.span(identity[d]);
                 species[d].assign(col.data(), col.data() + frame.nlocal());
             }
-        search.mode_.reserve(n);
-        search.spectrum_.reserve(n);
+        search.mode_.resize(n);
+        search.spectrum_.resize(n);
         for (auto key : positions) {
             auto col = frame.span(key);
             for (int i = 0; i < frame.nlocal(); ++i)
@@ -333,6 +333,7 @@ class EigenvectorFollowing::Step final : public Optimizer {
                 H[j * n + i] = H[i * n + j] = v;
             }
         // LAPACK replaces the symmetric Hessian by its column eigenvectors.
+        auto& values = search.spectrum_;
         const int dim = n, lwork = lapack.size();
         int info;
         dsyev_("V", "U", &dim, H.data(), &dim, values.data(), lapack.data(),
@@ -345,13 +346,11 @@ class EigenvectorFollowing::Step final : public Optimizer {
             mode[search.initial_mode_] = 1;
         else {
             cblas_dgemv(CblasColMajor, CblasTrans, n, n, 1, H.data(), n,
-                        previous.data(), 1, 0, mode.data(), 1);
+                        search.mode_.data(), 1, 0, mode.data(), 1);
             internal::track_mode(values, mode);
         }
         cblas_dgemv(CblasColMajor, CblasNoTrans, n, n, 1, H.data(), n,
-                    mode.data(), 1, 0, previous.data(), 1);
-        search.mode_.assign(previous.begin(), previous.end());
-        search.spectrum_.assign(values.begin(), values.end());
+                    mode.data(), 1, 0, search.mode_.data(), 1);
         search.curvature_ = 0;
         for (size_t i = 0; i < n; ++i)
             search.curvature_ += values[i] * mode[i] * mode[i];
@@ -389,15 +388,12 @@ class SearchLoop final : public Driver<ATV::minimizer::Phase> {
         BigInt moves = 0;
         try {
             backend_->prepare_run();
-            for (;;) {
-                step_once(moves);
-                if (mutable_outer_status().stop_requested) {
-                    --moves;
-                    break;
-                }
-                if (poll_criteria_(moves, frame, backend_->context())
-                        != Verdict::Continue
-                    || moves == budget)
+            step_once(0);
+            while (poll_criteria_(moves, frame, backend_->context())
+                       == Verdict::Continue
+                   && moves < budget) {
+                step_once(moves + 1);
+                if (mutable_outer_status().stop_requested)
                     break;
                 ++moves;
             }
