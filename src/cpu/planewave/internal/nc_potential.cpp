@@ -66,6 +66,15 @@ NcComposition assign_species(const cpu::Frame& frame,
 }
 } // namespace
 
+void validate_nc_providers(NcProviders potentials, const char* solver) {
+    if (potentials.empty()
+        || std::find(potentials.begin(), potentials.end(), nullptr)
+               != potentials.end())
+        throw std::invalid_argument(
+            std::string(solver)
+            + ": non-null norm-conserving potentials are required");
+}
+
 NcComposition assign_nc_species(const cpu::Frame& frame,
                                 NcProviders potentials) {
     return assign_species(frame, potentials, [](const auto& p) {

@@ -237,6 +237,7 @@ def main() -> int:
         "method",
         choices=["dhf", "rhf", "krhf", "kuhf", "uhf", "rohf", "rks", "uks", "roks", "mp2", "mp2-fc", "mp3", "scs-mp2", "sos-mp2", "ump2", "romp2", "tda", "tdhf", "cisd", "adc2", "rks-tda", "rks-tddft", "uks-tda", "uhf-tda", "sf-tda", "d3bj", "g0w0", "ccsd", "ccsd-t", "fci", "casci", "b2plyp", "delta-scf", "eom-ee-ccsd", "eom-cc2", "eom-ea-ccsd", "adc2x", "ip-adc2", "ea-adc2", "sf-tddft", "mp4", "cc2", "direct-rpa", "bse", "d4", "eom-sf-ccsd", "gf2", "eom-ip-ccsd", "uks-tddft", "casscf", "nevpt2"],
     )
+    p.add_argument("--lowdin", action="store_true", help="Include delta-SCF Löwdin populations")
     p.add_argument("--mom-style", choices=("imom", "mom"), default="imom")
     p.add_argument("--davidson", action="store_true", help="Force iterative full CI")
     p.add_argument("--breaksym-mix", action="store_true", help="Mix UHF frontier orbitals from the core guess")
@@ -334,14 +335,22 @@ def main() -> int:
     )
     p.add_argument("--td-conv-tol", type=float)
     p.add_argument("--td-max-cycle", type=int)
+    p.add_argument("--td-grad-states", type=int, nargs="+", help="One-based singlet TDA roots")
+    p.add_argument("--cphf-conv-tol", type=float)
+    p.add_argument("--cphf-max-cycle", type=int)
     args = p.parse_args()
+    if args.method == "tda" and args.grad:
+        if not args.td_grad_states or args.channel == "triplet" or args.spin:
+            p.error("TDA gradients require --td-grad-states and a singlet RHF reference")
+    elif any(x is not None for x in (args.td_grad_states, args.cphf_conv_tol, args.cphf_max_cycle)):
+        p.error("Gradient controls require tda --grad")
     controls = {
         key: getattr(args, key)
         for key in ("conv_tol_grad", "max_cycle", "diis_space")
         if getattr(args, key) is not None
     }
-    if controls and args.method not in ("ump2", "uhf", "uks"):
-        p.error("Unrestricted reference controls require ump2, uhf or uks")
+    if controls and args.method not in ("ump2", "uhf", "uks", "tda"):
+        p.error("Reference controls require ump2, uhf, uks or tda")
     if args.breaksym_mix and args.method != "uhf":
         p.error("--breaksym-mix requires uhf")
     if args.rks_grid_diagnostics and args.method != "rks":
@@ -670,6 +679,14 @@ def main() -> int:
         out.update(mom_style=args.mom_style, ground_converged=ground.converged,
                    ao_labels=mol.ao_labels(), mo_occ=mfu.mo_occ.tolist(),
                    mo_energy=mfu.mo_energy.tolist(), density=mfu.make_rdm1().tolist())
+        if args.lowdin:
+            from tools.pin_charges_oracle import lowdin_populations
+
+            q, spin, *_ = lowdin_populations(mfu)
+            ground_q, ground_spin, *_ = lowdin_populations(ground)
+            out.update(lowdin_charge=q.tolist(), lowdin_spin=spin.tolist(),
+                       charge_sum=float(q.sum()), spin_sum=float(spin.sum()),
+                       ground_charge=ground_q.tolist(), ground_spin=ground_spin.tolist())
         de_ha = e1 - e0
         out["e_ground_ha"] = e0
         out["e_excited_ha"] = e1
@@ -1026,7 +1043,7 @@ def main() -> int:
     if args.breaksym_mix:
         mf.init_guess = "1e"
         mf.init_guess_breaksym = "mix"
-    if m in ("ump2", "uhf", "uks"):
+    if m in ("ump2", "uhf", "uks", "tda"):
         mf.set(**controls)
         out.update(controls)
     e = mf.kernel()
@@ -1348,6 +1365,46 @@ def main() -> int:
             ):
                 if np.shape(out[key]) != shape or not np.isfinite(out[key]).all():
                     raise RuntimeError(f"Invalid restricted response {key}")
+        if m == "tda" and args.grad:
+            grad = td.nuc_grad_method()
+            if args.cphf_conv_tol is not None:
+                grad.cphf_conv_tol = args.cphf_conv_tol
+            if args.cphf_max_cycle is not None:
+                grad.cphf_max_cycle = args.cphf_max_cycle
+            from pyscf import lib
+
+            # PySCF 2.15.1 cphf.solve_nos1 floors the squared Krylov
+            # cutoff at machine epsilon, above tight residual targets.
+            krylov = lib.krylov
+            residuals = {}
+
+            def checked_krylov(aop, b, **kwargs):
+                tol = kwargs["tol"]
+                kwargs["lindep"] = min(kwargs["lindep"], tol**2 * 1e-4)
+                x = krylov(aop, b, **kwargs)
+                residual = float(np.linalg.norm(aop(x) + x - b))
+                if not residual <= tol:
+                    raise RuntimeError(f"CPHF residual {residual} exceeds {tol}")
+                residuals[state] = residual
+                return x
+
+            gradients = {}
+            for state in args.td_grad_states:
+                if not 1 <= state <= len(td.e) or (
+                    state == len(td.e) < mf.mol.nelectron // 2 * (mf.mo_coeff.shape[1] - mf.mol.nelectron // 2)
+                ):
+                    raise ValueError("Request the selected root and its neighbors")
+                if np.count_nonzero(abs(td.e - td.e[state - 1]) < 1e-6) != 1:
+                    raise ValueError(f"Unresolved TDA state {state}")
+                with lib.temporary_env(lib, krylov=checked_krylov):
+                    g = grad.kernel(state=state)
+                if g.shape != (mol.natm, 3) or not np.isfinite(g).all():
+                    raise RuntimeError("Invalid TDA gradient")
+                gradients[state] = g.tolist()
+            out.update(total_gradients_ha_bohr=gradients, cphf_residuals=residuals, scf_cycles=mf.cycles,
+                       cphf_conv_tol=grad.cphf_conv_tol, cphf_max_cycle=grad.cphf_max_cycle,
+                       symbols=[mol.atom_symbol(i) for i in range(mol.natm)],
+                       positions_angstrom=mol.atom_coords(unit="Angstrom").tolist())
     elif m in ("uhf", "ump2", "sf-tda", "sf-tddft"):
         mf = scf.UHF(mol)
     elif m in ("sf-tda", "sf-tddft"):

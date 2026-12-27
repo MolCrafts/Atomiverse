@@ -341,6 +341,44 @@ def water_frame():
     return frame
 
 
+def test_rhf_damping_rejects_invalid_fractions_without_changing_state():
+    method = scf.RHF("STO-3G")
+    assert method.damping == 0.0
+    method.damping = 0.4
+    assert method.damping == 0.4
+    for invalid in (-0.1, 1.0, 1.1, np.nan, np.inf, -np.inf):
+        with pytest.raises(ValueError, match="damping"):
+            method.damping = invalid
+        assert method.damping == 0.4
+
+
+def test_rhf_damping_changes_early_density_but_preserves_water_energy():
+    # PySCF 2.15.1, regressions/scf/rhf/damping/REFERENCE.md
+    histories = []
+    for damping, reference in ((0.0, -74.9630231384629), (0.4, -74.96302313846287)):
+        energies = []
+        for limit in (1, 2, 3, 200):
+            method = scf.RHF("STO-3G", tol=1e-12, max_iter=limit)
+            method.init_guess = "hcore"
+            method.damping = damping
+            method.conv_tol_grad = 1e-8
+            method.diis_space = 8
+            method.diis_start_cycle = 5
+            method.run(water_frame())
+            energies.append(method.energy())
+            if limit < 200:
+                assert method.iterations() == limit
+        assert method.converged()
+        assert abs(energies[-1] - reference) < 1e-8
+        histories.append(energies)
+
+    plain, damped = histories
+    assert abs(plain[0] - damped[0]) < 1e-12
+    assert abs(plain[1] - damped[1]) > 1e-6
+    assert abs(plain[2] - damped[2]) > 1e-6
+    assert abs(plain[3] - damped[3]) < 1e-8
+
+
 def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
     method = scf.FCI(scf.RHF("STO-3G", tol=1e-12))
     gc.collect()
@@ -720,3 +758,31 @@ def test_cpu_ccsd_reports_amplitude_failure():
     with pytest.raises(ValueError, match="amplitudes did not converge"):
         method.run(h2_frame())
     assert not method.converged()
+
+
+def test_casci_keeps_reference_alive_and_preserves_rhf_frame_energy():
+    import atomiverse as av
+
+    assert av.CASCI is scf.CASCI and av.CASCIResult is scf.CASCIResult
+    method = av.CASCI(av.RHF(basis="STO-3G", tol=1e-12))
+    gc.collect()
+    frame = h2_frame()
+    result = method.run(frame, ncas=2, nelecas=2)
+    assert isinstance(result, scf.CASCIResult)
+    assert (result.ncore, result.ncas, result.nelecas) == (0, 2, 2)
+    assert result.e_cas < result.e_casci
+    assert result.e_corr < 0
+    assert frame.meta["energy"] == pytest.approx(
+        (result.e_casci - result.e_corr) * 27.211386245988, abs=1e-8
+    )
+    with pytest.raises(AttributeError):
+        result.e_casci = 0.0
+    with pytest.raises(AttributeError):
+        result.e_cas = 0.0
+
+
+def test_casci_rejects_odd_active_electron_count_without_frame_write():
+    frame = h2_frame()
+    with pytest.raises(ValueError, match="even nelecas"):
+        scf.CASCI(scf.RHF(basis="STO-3G")).run(frame, 2, 1)
+    assert frame.meta["energy"] == -314.15
