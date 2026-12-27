@@ -4,9 +4,10 @@
 
 #include "atomiverse/cpu/planewave/internal/periodic_d2.h"
 #include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
+#include "atomiverse/cuda/device/compat/cub/device/device_reduce.cuh"
 #include "atomiverse/cuda/device/compat/cub/device/device_scan.cuh"
 #include "atomiverse/cuda/device/error.cuh"
-#include "energy_sum.cuh"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -50,13 +51,27 @@ __global__ void scatter(Grid grid, const Site* sites, int n, const int* offsets,
         order[offsets[grid.bin(sites[i].position)] + ranks[i]] = i;
 }
 
+struct Totals {
+    double energy, virial[6];
+    bool invalid;
+};
+
+struct Combine {
+    __host__ __device__ Totals operator()(Totals a, const Totals& b) const {
+        a.energy += b.energy;
+        for (int k = 0; k < 6; ++k)
+            a.virial[k] += b.virial[k];
+        a.invalid |= b.invalid;
+        return a;
+    }
+};
+
 struct Sum {
-    double energy, virial[6], force[3];
+    Totals totals;
+    double force[3];
     __device__ Sum operator+(const Sum& other) const {
         Sum s = *this;
-        s.energy += other.energy;
-        for (int a = 0; a < 6; ++a)
-            s.virial[a] += other.virial[a];
+        s.totals = Combine{}(totals, other.totals);
         for (int a = 0; a < 3; ++a)
             s.force[a] += other.force[a];
         return s;
@@ -69,7 +84,7 @@ using Reduce = cub::BlockReduce<Sum, threads>;
 __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
                         const double3* shifts, const int* order, int tiles,
                         int species, const london::D2Pair* pairs,
-                        double cutoff2, double* partial, double* result) {
+                        double cutoff2, Totals* partial, double* forces) {
     const int tile = blockIdx.x % tiles;
     const int row = blockIdx.x / tiles;
     const int i = row % n;
@@ -83,7 +98,7 @@ __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
     if (x < -1 || x > grid.nx || y < -1 || y > grid.ny || z < -1
         || z > grid.nz) {
         if (!threadIdx.x)
-            partial[blockIdx.x] = 0;
+            partial[blockIdx.x] = {};
         return;
     }
     Sum sum{};
@@ -105,29 +120,31 @@ __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
                     continue;
                 const auto p = london::pair(
                     pairs[left.species * species + right.species], r2);
-                sum.energy += p.energy;
+                if (!isfinite(p.energy) || !isfinite(p.derivative)) {
+                    sum.totals.invalid = true;
+                    continue;
+                }
+                sum.totals.energy += p.energy;
                 const double g = 2 * p.derivative;
                 for (int a = 0; a < 3; ++a) {
                     const double f = g * d[a];
                     if (j != i) {
                         sum.force[a] += f;
-                        atomicAdd(result + 7 + 3 * j + a, -f);
+                        atomicAdd(forces + 3ULL * j + a, -f);
                     }
-                    sum.virial[a] -= f * d[a];
+                    sum.totals.virial[a] -= f * d[a];
                 }
-                sum.virial[3] -= g * d[0] * d[1];
-                sum.virial[4] -= g * d[0] * d[2];
-                sum.virial[5] -= g * d[1] * d[2];
+                sum.totals.virial[3] -= g * d[0] * d[1];
+                sum.totals.virial[4] -= g * d[0] * d[2];
+                sum.totals.virial[5] -= g * d[1] * d[2];
             }
         }
     __shared__ Reduce::TempStorage temp;
     const Sum total = Reduce(temp).Sum(sum);
     if (!threadIdx.x) {
-        partial[blockIdx.x] = total.energy;
-        for (int a = 0; a < 6; ++a)
-            atomicAdd(result + 1 + a, total.virial[a]);
+        partial[blockIdx.x] = total.totals;
         for (int a = 0; a < 3; ++a)
-            atomicAdd(result + 7 + 3 * i + a, total.force[a]);
+            atomicAdd(forces + 3ULL * i + a, total.force[a]);
     }
 }
 
@@ -164,8 +181,8 @@ struct PeriodicD2::Storage {
     Buffer<double3> shifts;
 
     Buffer<london::D2Pair> pairs;
-    Buffer<double> energy;
-    Buffer<double> result;
+    Buffer<Totals> partial, result;
+    Buffer<double> forces;
 };
 
 PeriodicD2::~PeriodicD2() = default;
@@ -211,12 +228,19 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model,
     size_t bytes = 0;
     ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(
         nullptr, bytes, counts, offsets, int(bins + 1), stream));
-    s.scratch.allocate(bytes, false);
+
     s.pairs.allocate(table.pairs.size());
-    const size_t size = 7 + 3ULL * n;
+    const size_t size = 3ULL * n;
     const int work = n * shifts * tiles;
-    s.energy.allocate(energy_storage(work), false);
-    s.result.allocate(size);
+    s.partial.allocate(work, false);
+    s.result.allocate(1);
+    s.forces.allocate(size);
+    // Scan and reduction use the same stream and can share scratch.
+    size_t reduce_bytes = 0;
+    ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(
+        nullptr, reduce_bytes, s.partial.device, s.result.device, work,
+        Combine{}, Totals{}, stream));
+    s.scratch.allocate(std::max(bytes, reduce_bytes), false);
     for (int i = 0; i < n; ++i) {
         const auto& r = geometry.positions[i];
         s.sites.host[i] = {{r[0], r[1], r[2]}, table.species[i]};
@@ -240,14 +264,15 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model,
                                             ranks, order);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(
-        cudaMemsetAsync(s.result.device, 0, size * sizeof(double), stream));
+        cudaMemsetAsync(s.forces.device, 0, size * sizeof(double), stream));
     centers<<<work, threads, 0, stream>>>(
         s.sites.device, n, grid, offsets, s.shifts.device, order, tiles,
         table.count, s.pairs.device, model.cutoff_bohr * model.cutoff_bohr,
-        s.energy.device, s.result.device);
+        s.partial.device, s.forces.device);
     ATV_CUDA_CHECK(cudaGetLastError());
-    finish_energy(s.energy.device, work, 1.0, s.result.device, stream);
-    ATV_CUDA_CHECK(cudaGetLastError());
+    ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(
+        s.scratch.device, reduce_bytes, s.partial.device, s.result.device, work,
+        Combine{}, Totals{}, stream));
 }
 
 cpu::pw::internal::DispersionTerm PeriodicD2::retrieve() const {
@@ -257,17 +282,24 @@ cpu::pw::internal::DispersionTerm PeriodicD2::retrieve() const {
     if (!s.result.device)
         return term;
     ATV_CUDA_CHECK(cudaMemcpyAsync(s.result.host, s.result.device,
-                                   (7 + 3ULL * s.n) * sizeof(double),
+                                   sizeof(Totals), cudaMemcpyDeviceToHost,
+                                   s.stream));
+    const auto count = 3ULL * s.n;
+    ATV_CUDA_CHECK(cudaMemcpyAsync(s.forces.host, s.forces.device,
+                                   count * sizeof(double),
                                    cudaMemcpyDeviceToHost, s.stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(s.stream));
-    const auto* out = s.result.host;
-    if (!std::all_of(out, out + 7 + 3ULL * s.n,
-                     [](double x) { return std::isfinite(x); }))
+    const auto& out = *s.result.host;
+    const auto finite = [](double x) { return std::isfinite(x); };
+    if (out.invalid || !finite(out.energy)
+        || !std::all_of(out.virial, out.virial + 6, finite)
+        || !std::all_of(s.forces.host, s.forces.host + count, finite))
         throw std::runtime_error("GPW D2: nonfinite energy, force or virial");
-    term.energy_ha = out[0];
-    std::copy_n(out + 1, 6, term.virial_ha.begin());
+    term.energy_ha = out.energy;
+    std::copy_n(out.virial, 6, term.virial_ha.begin());
     for (int i = 0; i < s.n; ++i)
-        std::copy_n(out + 7 + 3 * i, 3, term.forces_ha_bohr[i].begin());
+        std::copy_n(s.forces.host + 3ULL * i, 3,
+                    term.forces_ha_bohr[i].begin());
     return term;
 }
 } // namespace ATV::cuda::gpw::internal

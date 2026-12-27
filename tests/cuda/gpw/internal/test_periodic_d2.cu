@@ -44,3 +44,15 @@ TEST(PeriodicD2, RetrieveOmitsSelfForceAtInclusiveBoundary) {
     EXPECT_NEAR(term.energy_ha, -1 / std::pow(r, 6), 1e-18);
     EXPECT_EQ(term.forces_ha_bohr[0], (std::array<double, 3>{}));
 }
+
+TEST(PeriodicD2, RetrieveRejectsNonfinitePairAmongFiniteTiles) {
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::orthorhombic(5, 6, 7);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    frame.span(kAtom_atomic_number)[1] = 8;
+    frame.span(kAtom_x)[1] = 1;
+    // Finite inputs overflow the O-O coefficient on a self image.
+    const pw::D2 model{1, 14, {{1, {5, 1.9}}, {8, {1e200, 2.5}}}};
+    PeriodicD2 term(frame, model, nullptr);
+    EXPECT_THROW(term.retrieve(), std::runtime_error);
+}

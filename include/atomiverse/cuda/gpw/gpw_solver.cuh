@@ -85,6 +85,9 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode {
     /// @brief RKS/UKS: PADE or PBE/PBEsol/RevPBE/RPBE.
     const cpu::xc::XCType xc;
     /// @brief Geometry-only periodic D2 for standalone solves.
+    /// Use a periodic orthorhombic cell. Each solve evaluates the image sum
+    /// once on the solver stream. Stress includes diagonal entries only.
+    /// Bin and image tile counts must each fit a signed 32-bit index.
     std::optional<ATV::pw::D2> d2;
 
     // ── Knobs ──────────────────────────────────────────────────────────
