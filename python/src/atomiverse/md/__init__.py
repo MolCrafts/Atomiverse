@@ -817,6 +817,7 @@ FixOscillatingEfield = _cpp.FixOscillatingEfield
 
 #: Electrode work in eV from fixed potentials [V] and current charges [e].
 ChargingWork = _cpp.ChargingWork
+FixSpringSelf = _cpp.FixSpringSelf
 FixWallLJ1043 = _cpp.FixWallLJ1043
 FixWallLJ126 = _cpp.FixWallLJ126
 FixWallLJ93 = _cpp.FixWallLJ93
@@ -824,6 +825,7 @@ VirtualSites = _cpp.VirtualSites
 QEq = _cpp.QEq
 
 _MD_EVALUATORS = (
+    FixSpringSelf,
     _cpp.PairLJSoft, _cpp.PairCoulSoft, FixWallLJ93, FixWallLJ126,
     ChargingWork, FixOscillatingEfield, _cpp.Ewald2D,
 )
@@ -849,6 +851,7 @@ __all__ = [
     "FixEfield",
     "ChargingWork",
     "FixOscillatingEfield",
+    "FixSpringSelf",
     "FixWallLJ1043",
     "FixWallLJ126",
     "FixWallLJ93",
