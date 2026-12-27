@@ -437,33 +437,29 @@ void accumulate_bloch_density_stack(
     }
 }
 
+OrbitalSupport::OrbitalSupport(const std::vector<GridBasisFunction>& basis,
+                               double eps_default) {
+    if (eps_default == 0)
+        return;
+    // CP2K qs_interactions.F init_interaction_radii_orb_basis takes
+    // the outermost shell radius per primitive, EPS_PGF_ORB = sqrt(EPS_DEFAULT).
+    for (const auto& bf : basis)
+        for (const auto& p : bf) {
+            auto& r = radii[{p.center[0], p.center[1], p.center[2], p.alpha}];
+            r = std::max(r, basis_function_radius({p}, std::sqrt(eps_default)));
+        }
+}
+double OrbitalSupport::radius(const GridPrimitive& p) const {
+    return radii.at({p.center[0], p.center[1], p.center[2], p.alpha});
+}
+
 void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
                              const std::vector<double>& radii,
                              const double L[3], const int m[3], double screen,
                              const std::vector<KPoint>& kpts,
                              std::vector<CplxMatrix>& S_k,
                              std::vector<CplxMatrix>& T_k, double eps_default) {
-    std::vector<std::vector<double>> support;
-    if (eps_default > 0) {
-        // CP2K qs_interactions.F init_interaction_radii_orb_basis takes
-        // the outermost shell radius per primitive, EPS_PGF_ORB = sqrt(EPS_DEFAULT).
-        using Key = std::array<double, 4>;
-        std::map<Key, double> radii_by_center;
-        for (const auto& bf : basis) {
-            for (const auto& p : bf) {
-                auto& r = radii_by_center[{p.center[0], p.center[1],
-                                           p.center[2], p.alpha}];
-                r = std::max(
-                    r, basis_function_radius({p}, std::sqrt(eps_default)));
-            }
-        }
-        for (const auto& bf : basis) {
-            auto& radii_ao = support.emplace_back();
-            for (const auto& p : bf)
-                radii_ao.push_back(radii_by_center.at(
-                    {p.center[0], p.center[1], p.center[2], p.alpha}));
-        }
-    }
+    const OrbitalSupport support(basis, eps_default);
     const int nb = static_cast<int>(basis.size());
     const int nk = static_cast<int>(kpts.size());
     S_k.assign(static_cast<std::size_t>(nk),
@@ -551,7 +547,7 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
         for (int im : live) {
             const Img& img = imgs[static_cast<std::size_t>(im)];
             double s_im = 0.0, t_im = 0.0;
-            if (support.empty())
+            if (support.radii.empty())
                 contracted_ST_shift(a, b, img.T, s_im, t_im);
             else {
                 double r2 = 0;
@@ -561,7 +557,8 @@ void build_overlap_kinetic_k(const std::vector<GridBasisFunction>& basis,
                 }
                 for (size_t u = 0; u < a.size(); ++u)
                     for (size_t v = 0; v < b.size(); ++v) {
-                        double cutoff = support[i][u] + support[j][v];
+                        double cutoff =
+                            support.radius(a[u]) + support.radius(b[v]);
                         if (r2 > cutoff * cutoff)
                             continue;
                         auto q = b[v];
@@ -609,6 +606,7 @@ BlochProjectors bloch_projectors(
     const std::vector<GridBasisFunction>& basis,
     const std::vector<double>& radii, const GpwAtom& at, const double L[3],
     const int mimg[3], double proj_eps, int nk, const PhaseTables& ph,
+    const OrbitalSupport& support,
     const std::vector<std::array<GridBasisFunction, 3>>* derivatives = nullptr,
     int axis = 0) {
     const int nb = static_cast<int>(basis.size());
@@ -656,6 +654,11 @@ BlochProjectors bloch_projectors(
                     for (const auto& p : primitives) {
                         if (p.coeff == 0.0)
                             continue;
+                        if (!support.radii.empty()) {
+                            double reach_p = support.radius(p) + proj_reach;
+                            if (dx * dx + dy * dy + dz * dz > reach_p * reach_p)
+                                continue;
+                        }
                         Prim g;
                         g.alpha = p.alpha;
                         g.center[0] = p.center[0] + T[0];
@@ -755,6 +758,7 @@ void add_local_k(std::vector<CplxMatrix>& matrices,
                  const std::vector<GridBasisFunction>& basis,
                  const std::vector<GpwAtom>& atoms, const double L[3],
                  const std::vector<KPoint>& kpts, double eps) {
+    const OrbitalSupport support(basis, eps);
     // Fix the operator in the home cell. Both AOs may have several
     // images overlapping it, including in a small primitive cell.
     struct Image {
@@ -770,7 +774,7 @@ void add_local_k(std::vector<CplxMatrix>& matrices,
 #pragma omp parallel for schedule(dynamic)
         for (size_t i = 0; i < basis.size(); ++i) {
             for (const auto& p : basis[i]) {
-                const double radius = basis_function_radius({p}, eps) + tail;
+                const double radius = support.radius(p) + tail;
                 int lo[3], hi[3];
                 for (int d = 0; d < 3; ++d) {
                     const double offset = atom.pos[d] - p.center[d];
@@ -826,7 +830,8 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
                        const std::vector<GpwAtom>& atoms,
                        const std::vector<double>& radii, const double L[3],
                        const int mimg[3], double screen,
-                       const std::vector<KPoint>& kpts) {
+                       const std::vector<KPoint>& kpts, double eps_default) {
+    const OrbitalSupport support(basis, eps_default);
     const int nb = static_cast<int>(basis.size());
     const int nk = static_cast<int>(kpts.size());
     const PhaseTables ph(kpts, mimg);
@@ -835,8 +840,8 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
     for (const auto& at : atoms) {
         if (at.nonlocal.empty())
             continue;
-        const auto projectors =
-            bloch_projectors(basis, radii, at, L, mimg, proj_eps, nk, ph);
+        const auto projectors = bloch_projectors(basis, radii, at, L, mimg,
+                                                 proj_eps, nk, ph, support);
         const int nslot = projectors.slots;
         const auto& any = projectors.active;
         for (int ik = 0; ik < nk; ++ik) {
@@ -869,7 +874,8 @@ void add_nonlocal_kb_k_forces(
     const GpwGeometry& geometry,
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
     std::span<const int> owner, std::span<const Matrix> density, double screen,
-    std::vector<std::array<double, 3>>& force) {
+    std::vector<std::array<double, 3>>& force, double eps_default) {
+    const OrbitalSupport support(geometry.ao.basis, eps_default);
     const auto& ao = geometry.ao;
     // Real Γ geometries have no Bloch grid. Their single phase is unity.
     static const std::vector<KPoint> gamma{KPoint{}};
@@ -885,8 +891,8 @@ void add_nonlocal_kb_k_forces(
         const auto& at = geometry.atoms[A];
         if (at.nonlocal.empty())
             continue;
-        const auto projectors = bloch_projectors(ao.basis, ao.radii, at, cell,
-                                                 ao.mimg, proj_eps, nk, ph);
+        const auto projectors = bloch_projectors(
+            ao.basis, ao.radii, at, cell, ao.mimg, proj_eps, nk, ph, support);
         const auto nslot = static_cast<std::size_t>(projectors.slots);
         std::vector<std::vector<Cplx>> coupled(static_cast<std::size_t>(nk));
         for (int ik = 0; ik < nk; ++ik)
@@ -896,7 +902,7 @@ void add_nonlocal_kb_k_forces(
             // Differentiate exactly the AO images used for the SCF projector.
             const auto deriv =
                 bloch_projectors(ao.basis, ao.radii, at, cell, ao.mimg,
-                                 proj_eps, nk, ph, &derivatives, axis);
+                                 proj_eps, nk, ph, support, &derivatives, axis);
             for (int mu = 0; mu < ao.nb(); ++mu) {
                 const auto u = static_cast<std::size_t>(mu);
                 const auto atom = static_cast<std::size_t>(owner[u]);
@@ -930,12 +936,12 @@ template void add_nonlocal_kb_k_forces(
     const GpwGeometry& geometry,
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
     std::span<const int> owner, std::span<const linalg::RealMatrix> density,
-    double screen, std::vector<std::array<double, 3>>& force);
+    double screen, std::vector<std::array<double, 3>>& force, double);
 template void add_nonlocal_kb_k_forces(
     const GpwGeometry& geometry,
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
     std::span<const int> owner, std::span<const CplxMatrix> density,
-    double screen, std::vector<std::array<double, 3>>& force);
+    double screen, std::vector<std::array<double, 3>>& force, double);
 
 KpointBasisGrid
 build_kpoint_basis_grid(const UniformGrid& grid,

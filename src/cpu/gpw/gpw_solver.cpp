@@ -1062,9 +1062,9 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
     k_setup_mark_early("ST_k");
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk),
                                   CplxMatrix(xt::zeros<Cplx>({nb, nb})));
-    internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii,
-                                cfg.cell_bohr().data(), mimg, kBuildScreen,
-                                kpts);
+    internal::add_nonlocal_kb_k(
+        Vnl_k, basis, atoms, radii, cfg.cell_bohr().data(), mimg, kBuildScreen,
+        kpts, cfg.local_pp_on_grid ? 0 : cfg.eps_default);
     if (!cfg.local_pp_on_grid)
         internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts,
                               cfg.eps_default);
@@ -2329,9 +2329,9 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         T_k, cfg.local_pp_on_grid ? 0 : cfg.eps_default);
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk),
                                   CplxMatrix(xt::zeros<Cplx>({nb, nb})));
-    internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii,
-                                cfg.cell_bohr().data(), mimg, kBuildScreen,
-                                kpts);
+    internal::add_nonlocal_kb_k(
+        Vnl_k, basis, atoms, radii, cfg.cell_bohr().data(), mimg, kBuildScreen,
+        kpts, cfg.local_pp_on_grid ? 0 : cfg.eps_default);
     if (!cfg.local_pp_on_grid)
         internal::add_local_k(Vnl_k, basis, atoms, cfg.cell_bohr().data(), kpts,
                               cfg.eps_default);

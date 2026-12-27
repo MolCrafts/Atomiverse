@@ -1099,9 +1099,6 @@ struct FlatChunkPool {
         return data.data() + static_cast<std::size_t>(c) * stride;
     }
 };
-FlatChunkPool g_rho_scatter;
-FlatChunkPool g_ks_scatter;
-FlatChunkPool g_ks_cell_scatter;
 
 } // namespace
 
@@ -1190,7 +1187,7 @@ std::vector<double> collocate_products(const UniformGrid& grid,
     const long np = static_cast<long>(prods.size());
     const long nt = static_cast<long>(tasks.size());
     if (std::getenv("ATV_GPW_PROF")) {
-        static long printed = 0;
+        static thread_local long printed = 0;
         if (printed < 20) {
             long maxg = 0, sumg = 0;
             for (const auto& t : tasks) {
@@ -1226,6 +1223,10 @@ std::vector<double> collocate_products(const UniformGrid& grid,
     // runs a chunk no longer enters the arithmetic.
     const device::ChunkedRange range(nt, scatter_chunks(npts * sizeof(double)));
     const long nc = range.chunks();
+    // Concurrent solvers own separate pools. Capture the calling thread's
+    // pool by reference so the entire OpenMP team shares that allocation.
+    static thread_local FlatChunkPool pool;
+    auto& g_rho_scatter = pool;
     g_rho_scatter.prepare_zeroed(nc, npts);
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c) {
@@ -1303,6 +1304,10 @@ std::vector<double> integrate_products(
     // enter the partition.
     const device::ChunkedRange range(nt, scatter_chunks(nn * sizeof(double)));
     const long nc = range.chunks();
+    // Concurrent solvers own separate pools. Capture the calling thread's
+    // pool by reference so the entire OpenMP team shares that allocation.
+    static thread_local FlatChunkPool pool;
+    auto& g_ks_scatter = pool;
     g_ks_scatter.prepare_zeroed(nc, nn);
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c) {
@@ -1374,7 +1379,7 @@ std::vector<double> collocate_products_cells(
     const long nt = static_cast<long>(tasks.size());
     if (std::getenv("ATV_GPW_PROF")) {
         // Always print large grids (MAIN class); cap small-grid spam.
-        static long printed_c = 0;
+        static thread_local long printed_c = 0;
         const bool big = grid.npts() >= 10000;
         if (big || printed_c < 8) {
             long maxg = 0, sumg = 0;
@@ -1409,6 +1414,10 @@ std::vector<double> collocate_products_cells(
     // runs a chunk no longer enters the arithmetic.
     const device::ChunkedRange range(nt, scatter_chunks(npts * sizeof(double)));
     const long nc = range.chunks();
+    // Concurrent solvers own separate pools. Capture the calling thread's
+    // pool by reference so the entire OpenMP team shares that allocation.
+    static thread_local FlatChunkPool pool;
+    auto& g_rho_scatter = pool;
     g_rho_scatter.prepare_zeroed(nc, npts);
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c) {
@@ -1449,6 +1458,10 @@ std::vector<std::vector<double>> integrate_products_cells(
     const device::ChunkedRange range(nt,
                                      scatter_chunks(nnall * sizeof(double)));
     const long nc = range.chunks();
+    // Concurrent solvers own separate pools. Capture the calling thread's
+    // pool by reference so the entire OpenMP team shares that allocation.
+    static thread_local FlatChunkPool pool;
+    auto& g_ks_cell_scatter = pool;
     g_ks_cell_scatter.prepare_zeroed(nc, nnall);
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c) {

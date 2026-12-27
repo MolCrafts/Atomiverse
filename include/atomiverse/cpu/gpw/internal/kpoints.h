@@ -31,6 +31,7 @@
 #include <array>
 #include <complex>
 #include <functional>
+#include <map>
 #include <span>
 #include <stdexcept>
 #include <vector>
@@ -144,6 +145,14 @@ CplxMatrix
 phase_bloch_potential(int nb, const std::vector<std::vector<double>>& potential,
                       std::span<const std::complex<double>> phases);
 
+/// Primitive radii shared by analytic Bloch integrals and their derivatives.
+struct OrbitalSupport {
+    std::map<std::array<double, 4>, double> radii;
+    OrbitalSupport(const std::vector<GridBasisFunction>& basis,
+                   double eps_default);
+    double radius(const GridPrimitive& p) const;
+};
+
 /// @brief Build S_k and T_k for every k in ONE lattice-image sweep.
 ///
 /// Pair loop is screened exactly like the Γ build (Gaussian product magnitude
@@ -194,7 +203,7 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
                        const std::vector<GpwAtom>& atoms,
                        const std::vector<double>& radii, const double L[3],
                        const int mimg[3], double screen,
-                       const std::vector<KPoint>& kpts);
+                       const std::vector<KPoint>& kpts, double eps_default = 0);
 
 /// Contract the derivative of the same separable Bloch operator with P_k.
 template <class Matrix>
@@ -202,7 +211,7 @@ void add_nonlocal_kb_k_forces(
     const GpwGeometry& geometry,
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
     std::span<const int> owner, std::span<const Matrix> density, double screen,
-    std::vector<std::array<double, 3>>& force);
+    std::vector<std::array<double, 3>>& force, double eps_default = 0);
 
 /// @brief Per-k pre-summed complex basis-on-grid values.
 ///

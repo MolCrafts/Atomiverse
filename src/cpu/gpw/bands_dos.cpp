@@ -277,9 +277,10 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
         S_k, T_k, method.local_pp_on_grid ? 0 : method.eps_default);
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk),
                                   CplxMatrix(xt::zeros<Cplx>({nb, nb})));
-    internal::add_nonlocal_kb_k(Vnl_k, basis, atoms, radii,
-                                method.cell_bohr().data(), mimg, kBuildScreen,
-                                path_kpts);
+    internal::add_nonlocal_kb_k(
+        Vnl_k, basis, atoms, radii, method.cell_bohr().data(), mimg,
+        kBuildScreen, path_kpts,
+        method.local_pp_on_grid ? 0 : method.eps_default);
 
     if (!method.local_pp_on_grid)
         internal::add_local_k(Vnl_k, basis, atoms, method.cell_bohr().data(),
