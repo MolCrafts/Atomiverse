@@ -79,6 +79,8 @@ gives −75.21751060146677 Ha and lists all nine force components in Ha/Bohr.
 For CUDA, reuse the electronic Frame above. The restricted implementation
 uses Cartesian STO-3G s/p shells for H, C, N, O and F, a fixed MatchPySCF
 grid and dense electron repulsion integrals. Analytic forces require PBE.
+At the settings below, both backends meet the PySCF pin bounds. Individual
+water force components differ by more than 1e-9 relative between backends.
 
 ```python
 from atomiverse.scf import CudaRKS

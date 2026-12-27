@@ -38,4 +38,4 @@ cpu_rows = [
 cuda_rows = ["rks.pbe.sto3g.forces"]
 cpu = "implemented"
 cuda = "implemented"
-reason = "CUDA covers PBE with Cartesian STO-3G and full moving-grid response."
+reason = "CUDA PBE with Cartesian STO-3G includes moving-grid response. CPU force parity remains open."

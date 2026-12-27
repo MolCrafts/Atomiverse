@@ -500,3 +500,17 @@ TEST(XcGridEngine, EvaluateXcBatchedRetainsSmallRestrictedWeight) {
     grid.points.back().weight = -0x1p54;
     EXPECT_DOUBLE_EQ(integrate(), single);
 }
+
+TEST(XCGridBasis, BuildKeepsDerivativeOnlyPOrbitalAtCenter) {
+    MolecularGrid grid;
+    grid.points.push_back({0., 0., 0., 1., 0});
+    double alpha = 0.8, coeff = 0.7;
+    const std::vector<native::Shell> shells{{1, &alpha, &coeff, {}, 1, 2}};
+    XCGridBasis basis;
+    basis.build(grid, shells, 1, true);
+    ASSERT_EQ(basis.blocks.size(), 1u);
+    const auto& block = basis.blocks.front();
+    ASSERT_EQ(block.ao, std::vector<int>{0});
+    EXPECT_EQ(block.phi(0, 0), 0.);
+    EXPECT_DOUBLE_EQ(block.dz(0, 0), coeff);
+}
