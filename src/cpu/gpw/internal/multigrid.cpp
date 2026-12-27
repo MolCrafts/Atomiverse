@@ -781,6 +781,7 @@ ProductSet build_products(const MultiGrid& mg,
                 const PrimRef& A = ps.prims[static_cast<std::size_t>(ua)];
                 const PrimRef& B = ps.prims[static_cast<std::size_t>(ub)];
                 GridProduct& prod = dst[w++];
+                prod.periodic = periodic;
                 prod.p = b.p;
                 prod.k = b.k;
                 prod.ua = ua;
@@ -1287,15 +1288,14 @@ namespace {
 inline double v_at_product_center(const UniformGrid& grid,
                                   const std::vector<double>& V_level,
                                   const GridProduct& prod) {
-    const long n0 = grid.n[0], n1 = grid.n[1], n2 = grid.n[2];
-    auto wrap = [](long i, long n) { return ((i % n) + n) % n; };
-    long ix =
-        wrap(static_cast<long>(std::floor(prod.pc[0] / (grid.L[0] / n0))), n0);
-    long iy =
-        wrap(static_cast<long>(std::floor(prod.pc[1] / (grid.L[1] / n1))), n1);
-    long iz =
-        wrap(static_cast<long>(std::floor(prod.pc[2] / (grid.L[2] / n2))), n2);
-    const std::size_t g = static_cast<std::size_t>((ix * n1 + iy) * n2 + iz);
+    std::size_t g = 0;
+    for (int d = 0; d < 3; ++d) {
+        const long n = grid.n[d];
+        const long i = static_cast<long>(
+            std::floor((prod.pc[d] - grid.origin[d]) / (grid.L[d] / n)));
+        g = g * n
+            + (prod.periodic ? (i % n + n) % n : std::clamp(i, 0L, n - 1));
+    }
     return std::abs(V_level[g]);
 }
 

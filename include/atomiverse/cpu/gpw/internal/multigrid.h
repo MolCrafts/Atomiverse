@@ -153,6 +153,7 @@ struct GridProduct {
         ub = 0; ///< indices into ProductSet::prims (bra, ket cartesian prim).
     int level = 0; ///< assigned grid level (index into MultiGrid::levels).
     int t[3] = {0, 0, 0}; ///< ket image shift (lattice cells; bra stays home).
+    bool periodic = true; ///< Sum translated support across grid faces.
     int tcell = 0; ///< index of `t` in ProductSet::cells (Bloch phase lookup).
 };
 

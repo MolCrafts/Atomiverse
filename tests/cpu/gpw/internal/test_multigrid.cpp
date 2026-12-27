@@ -230,6 +230,10 @@ TEST(Multigrid, MultigridDensityCenterGradientRejectsInvalidShapesAndOwners) {
     const auto mg = make_multigrid(cell, 50, 1);
     const auto products =
         build_products(mg, {s_gauss(0.6, 4, 4, 4)}, cell, 50, 1e-12, false);
+    ASSERT_EQ(products.cells.size(), 1u);
+    for (const auto& level : products.by_level)
+        for (const auto& product : level)
+            EXPECT_FALSE(product.periodic);
     const std::vector<double> potential(mg.levels[0].npts(), 1);
     EXPECT_THROW(internal::multigrid_density_center_gradient(
                      mg, products, 1, {}, potential, {0}, 1, 1e-12),

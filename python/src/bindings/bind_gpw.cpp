@@ -54,7 +54,8 @@ struct PeriodicGpw {
                 std::vector<std::array<double, 3>> points,
                 std::vector<double> weights, int alpha, int beta, double width,
                 int extra, double mix, double residual, bool grid_local,
-                bool gamma_centered, bool time_reversal)
+                bool gamma_centered, bool time_reversal, bool nonperiodic,
+                int ngrids, double rel_cutoff)
         : solver(std::move(kinds), cutoff, xc_from_name(xc)) {
         require_gpw_xc(solver.xc);
         if (solver.kinds.empty())
@@ -98,6 +99,12 @@ struct PeriodicGpw {
         solver.max_iter = max_iter;
         solver.diis_depth = depth;
         solver.eps_default = eps;
+        if (ngrids < 1 || !std::isfinite(rel_cutoff) || rel_cutoff <= 0)
+            throw std::invalid_argument(
+                "Require ngrids >= 1 and positive finite rel_cutoff");
+        solver.nonperiodic = nonperiodic;
+        solver.ngrids = ngrids;
+        solver.rel_cutoff = rel_cutoff;
     }
 
     ATV::cpu::Frame import_frame(const molrs::FrameRef& ref,
@@ -164,8 +171,10 @@ void bind_gpw(nb::module_& m) {
         .def_ro("iters", &Summary::iters, "SCF iteration count.");
     nb::class_<PeriodicGpw>(
         m, "GpwDft",
-        "Periodic GPW with one "
-        "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is the "
+        "GPW with ngrids density grids and rel_cutoff in Ry. For isolated "
+        "Gamma-only MT set nonperiodic=True and pad every face by at least 15% "
+        "of the cell edge. cutoff_ry is in Ry, tol in Ha and eps_default is "
+        "the "
         "Gaussian screening threshold. Set k_gamma_centered=True to include "
         "Gamma on even mesh axes and k_time_reversal=False to retain the full "
         "mesh instead of combining inversion pairs. Explicit k_points and "
@@ -175,23 +184,24 @@ void bind_gpw(nb::module_& m) {
         "commutator residual. Set local_pp_on_grid=False for analytic "
         "short-range GTH integration. With k-points this selects screened "
         "Gaussian products for density and potential integration.")
-        .def(
-            nb::init<std::vector<Kind>, double, const std::string&, double, int,
-                     int, double, std::array<int, 3>,
-                     std::vector<std::array<double, 3>>, std::vector<double>,
-                     int, int, double, int, double, double, bool, bool, bool>(),
-            nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
-            nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
-            nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
-            nb::arg("k_mesh") = std::array<int, 3>{1, 1, 1},
-            nb::arg("k_points") = std::vector<std::array<double, 3>>{},
-            nb::arg("k_point_weights") = std::vector<double>{},
-            nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
-            nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
-            nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5,
-            nb::arg("local_pp_on_grid") = true,
-            nb::arg("k_gamma_centered") = false,
-            nb::arg("k_time_reversal") = true)
+        .def(nb::init<std::vector<Kind>, double, const std::string&, double,
+                      int, int, double, std::array<int, 3>,
+                      std::vector<std::array<double, 3>>, std::vector<double>,
+                      int, int, double, int, double, double, bool, bool, bool,
+                      bool, int, double>(),
+             nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
+             nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
+             nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
+             nb::arg("k_mesh") = std::array<int, 3>{1, 1, 1},
+             nb::arg("k_points") = std::vector<std::array<double, 3>>{},
+             nb::arg("k_point_weights") = std::vector<double>{},
+             nb::arg("n_alpha") = 0, nb::arg("n_beta") = 0,
+             nb::arg("degauss_ry") = 0., nb::arg("extra_bands") = 0,
+             nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5,
+             nb::arg("local_pp_on_grid") = true,
+             nb::arg("k_gamma_centered") = false,
+             nb::arg("k_time_reversal") = true, nb::arg("nonperiodic") = false,
+             nb::arg("ngrids") = 1, nb::arg("rel_cutoff") = 40.)
         .def_prop_ro(
             "xc",
             [](const PeriodicGpw& self) { return xc_name(self.solver.xc); })
@@ -214,7 +224,7 @@ void bind_gpw(nb::module_& m) {
                 self.species.assign(z, z + work.nlocal());
             },
             nb::arg("frame"),
-            "Validate the periodic orthorhombic cell and infer unset "
+            "Validate the orthorhombic cell and infer unset "
             "restricted "
             "occupations. Rebuild if atomic numbers change.")
         .def(
