@@ -1300,3 +1300,40 @@ analysis on the converged reference. The 16-water chain has 112 AOs and
 2,560 rotations. The performance tier extends it to 32 waters, 224 AOs and
 10,240 rotations at the same 4 Å spacing. The PySCF participant uses the native one-root Davidson
 solver with an expanded subspace and checks normalized residuals at 1e-7 Ha.
+
+## RHF virtual level shift
+
+Reproduce the external records with PySCF 2.15.1 from the repository root.
+
+```sh
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 python -B tools/pyscf_oracle/pin_rhf_level_shift.py > regressions/scf/rhf/rhf_level_shift_pyscf.jsonl
+python -m pytest python/tests/test_hf_bindings.py -k level_shift
+```
+
+Each JSON line gives source hashes, geometry in Å, charge, spin, Cartesian
+basis, controls, AO matrices, energy in Ha and cycle count. Lines 1–3 are
+HeH⁺/STO-3G, 4–6 water/STO-3G and 7–9 water/6-31G, each in order of
+0, 0.5 and 2 Ha shift. All start with a fresh one-electron density, zero
+damping, CDIIS space 8 starting at cycle 1, no SOSCF, 200 cycles maximum,
+energy threshold 1e-12 Ha and gradient setting 1e-8.
+
+PySCF `scf/hf.py` (`get_fock`, `level_shift`, `kernel`) supplies both the
+physical $F=H+J[P]-K[P]/2$ and the shifted operator. After mixing, RHF
+adds $\lambda(S-(S(P/2))S)$ for $|\lambda|>10^{-4}$ Ha. Two dense
+products cost $O(n^3)$ with $O(n^2)$ reusable storage. For an occupied
+projector the correction annihilates occupied vectors. Exact displacement
+of virtual eigenvalues requires an invariant occupied space. The HeH⁺
+core guess is nonstationary. `MixStage.LaunchMatchesRestrictedPyScfCoreGuessUpdate`
+checks every entry of both Fock channels and the physical AO error from
+`scf.diis.get_err_vec` to 1e-10 Ha. The independent spectral and threshold
+checks live in `tests/cpu/scf/internal/test_level_shift.cpp`.
+
+The PySCF cycle-zero callback records the updated density and its physical
+energy. Atomiverse evaluates the input density first, so the corresponding
+public result uses two iterations. On water/6-31G the printed first energies
+are −70.82779716915411, −73.53958112325125 and −74.98557329804144 Ha.
+All three converge to −75.983974472722 Ha. The Python checks require
+absolute agreement within 1e-8 Ha for both water bases at both stages,
+converged energy spread below 1e-9 Ha, and rejection of the zero-shift
+update against the 2 Ha pin. The live `rhf_level_shift` benchmark uses
+the same energy tolerance and includes chains of 16 and 32 waters.
