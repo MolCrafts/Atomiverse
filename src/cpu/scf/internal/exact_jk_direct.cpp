@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "exact_jk_contraction.h"
+#include "rys_pair.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -463,6 +464,15 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     }
     direct_j_.assign(std::size_t(n_) * n_ * mj, 0.);
     direct_k_.assign(std::size_t(n_) * n_ * mk, 0.);
+    // Each shell pair participates in many quartets. Form the Gaussian
+    // products once per contraction, shared read-only across workers.
+    std::vector<RysPair> products;
+    if (omega_ == 0.) {
+        products.reserve(pairs_.pairs.size());
+        for (const auto& pair : pairs_.pairs)
+            products.emplace_back(pairs_.blocks[pair.si],
+                                  pairs_.blocks[pair.sj], pair.schwarz);
+    }
     std::vector<Profile> statistics(profile ? nt : 0);
     if (profile)
         profile->workspace_s = elapsed_ms(start) * .001;
@@ -566,7 +576,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                             native::rys_eri_erf_block(A, B, C, D, omega_,
                                                       integral);
                         else
-                            native::eri_block(A, B, C, D, integral);
+                            products[bra_bucket.pairs[left]].accumulate(
+                                products[ket_bucket.pairs[right]], integral);
                     } else if (stats) {
                         ++stats->reused;
                     }

@@ -183,6 +183,26 @@ POSSIBILITY OF SUCH DAMAGE.
 ```
 
 
+### Direct Coulomb and exchange at the initial density
+
+The direct Coulomb kernel reuses Gaussian products across shell quartets,
+following the pair preparation in libcint's `CINTset_pairdata`. This costs
+one record per primitive pair in the surviving shell pairs. The number of
+product preparations grows quadratically with the shell count at fixed
+contraction length, while the quartet traversal remains at most quartic.
+
+For a primitive pair of exponent $g$, product center $P$, prefactor $c$
+and total angular momentum $L$, every Cartesian component is bounded by
+$M \exp(-g|x-P|^2/2)$ with
+$M=|c|\prod_{X=A,B}(|P-X|+\sqrt{L/g})^{l_X}$.
+This follows by bounding each power $r^k\exp(-gr^2/2)$ for $k\le L$
+at its maximum. The envelope's Coulomb norm is
+$M\sqrt{8\pi^{5/2}/g^{5/2}}$. For a shell pair with Schwarz bound $Q$
+and $N$ primitive pairs, omitting products below $\epsilon Q/N$ in
+this norm bounds their combined norm by $\epsilon Q$ (FP64 machine
+epsilon). Cauchy–Schwarz then bounds the omitted quartet contributions
+before contraction. The shell and density screening thresholds are unchanged.
+
 ## UHF / STO-3G — H₂⁺, H₂, H₂O⁺
 
 Out-of-library consumer of `cpu::scf::UHF` and, when CUDA is on,

@@ -826,6 +826,8 @@ TEST(ExactJK, BlockedDirectLiteralAndScreeningControls) {
     // Literal rank-four contractions, equal-shell permutations, Cartesian
     // and spherical direct/cached switches, and separated shell screening.
     check(BasisSet::STO3G, true);
+    // Tight and diffuse primitives in one shell span both sides of the product bound.
+    check(BasisSet::Pople631G, true, 3.);
     check(BasisSet::Def2SVP, true, 30.);
 }
 
