@@ -25,12 +25,12 @@ including zeros using F = −gradient × 27.211386245988 × 1.8897261245650618.
 The absolute limit is 0.001 eV/Å per component. The energy limit is
 0.0005 eV except for the original stretched deck (0.01 eV).
 
-| Deck | xtb 6.8.0 TOTAL ENERGY (Eh) | Absolute energy error (eV) | Largest force error (eV/Å) |
-| --- | ---: | ---: | ---: |
-| h2o_gfn2 | −5.070383097897 | 1.151e-5 | 2.752e-7 |
-| h2o_gfn2_offeq_grad | −5.058625060526 | 1.097e-5 | 1.0120e-5 |
-| h2o_gfn2_rotated_grad | −5.058625060526 | 1.097e-5 | 7.631e-6 |
-| formamide_gfn2_grad | −10.639349255772 | 1.895e-4 | 1.551e-4 |
+| Deck | xtb 6.8.0 TOTAL ENERGY (Eh) | Absolute energy error (eV) | Largest force error (eV/Å) | Largest charge error (e) |
+| --- | ---: | ---: | ---: | ---: |
+| h2o_gfn2 | −5.070383097897 | 1.029e-11 | 7.151e-8 | 5.910e-9 |
+| h2o_gfn2_offeq_grad | −5.058625060526 | 1.461e-11 | 2.210e-6 | 2.757e-7 |
+| h2o_gfn2_rotated_grad | −5.058625060526 | 1.464e-11 | 2.001e-6 | 2.773e-7 |
+| formamide_gfn2_grad | −10.639349255772 | 6.850e-11 | 2.136e-7 | 2.168e-8 |
 
 Compare each Frame charge and each `last_mulliken_dq` value separately
 in XYZ order, with an absolute tolerance of 1e-5 e. At this accuracy xtb
@@ -72,6 +72,18 @@ The table gives maximum absolute component differences in eV/Å.
 | Stretched | 5.16e-5 | 1.19e-5 | 2.28e-6 |
 | Rotated | 2.60e-5 | 5.75e-6 | 2.13e-6 |
 | Formamide | 8.54e-5 | 2.13e-5 | 1.18e-7 |
+
+### D4 reference charges
+
+The older component records below used EEQ reference systems. Using those
+with SCC populations missed the formamide nitrogen charge by 3.583e-5 e.
+Following xtb 6.8.0 `src/disp/dftd4.F90` (`newD4Model`), both the iterative
+and final evaluations now select the GFN2 `refq` and `refh` values from
+dftd4 4.3.1 `src/dftd4/reference.inc`. The atom charge enters the numerator
+of the charge scaling through Zeff + refq. The hydrogen charge scales the
+secondary polarizability subtracted before integrating the reference C6.
+The neutral ATM weights use the same references with zero molecular
+partial charges. Standalone D4 retains the EEQ pair `clsq` and `clsh`.
 
 ### Stationary gradient
 
