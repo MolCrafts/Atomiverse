@@ -26,11 +26,7 @@ source tools/tb_oracle/setup_dftbplus_env.sh
 tools/tb_oracle/run_dftbplus_pin.sh tools/tb_oracle/inputs/dftbplus/h2o_mio_scc mio
 ```
 
-## ATV status (2026-07-29)
-
-Full H/C/N/O mio-1-1 tables ship in `basis_data/dftb_mio_sk_tables.h`.
-ATV SCC-DFTB2 water at this geometry is **~−110.996 eV** (|Δ|≈0.037 eV vs
-this pin). `reg_h2o_dftb2_mio` gates |E − DFTB+| < 0.05 eV. Residual is
-open (Hubbard-U / mixer detail), not a missing SK table.
-
-See [dftb-vs-dftbplus-cleanup.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/dftb-vs-dftbplus-cleanup.md) §1.
+The archived static gate uses −110.9589675208 eV with an absolute
+tolerance of 1e-4 eV. The molecular dynamics deck in
+`../h2o_mio_bomd/` reuses this geometry. See
+`regressions/semiempirical/dftb2/REFERENCE.md` for the replay.

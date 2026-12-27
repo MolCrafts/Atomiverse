@@ -505,3 +505,50 @@ reduction above combines the tiles across spins and k points directly
 into the two energy fields. This takes \(O(N_s N_k N_{\rm AO}^2)\) work
 and two setup-allocated doubles per tile. Only the DIIS metric uses
 absolute weights.
+
+## Public Python RKS replay
+
+`python_rks.jsonl` records CP2K 2026.2 on the three archived H₂ decks
+(binary SHA256 `5b32a5171f6ca273d6fa7d8c47784edd9fa891104cde779b8440948ca01ee935`).
+The periodic adapter selects the final unstrained FORCE_EVAL QS energy
+(Ha) and ordered atomic forces (Ha/Bohr) after NUMERICAL STRESS END.
+From the repository root with the GPW extension installed, set
+`ATV_BENCH_CP2K` to cp2k.psmp and `CP2K_DATA_DIR` to its data directory
+for the first command.
+
+```bash
+PYTHONPATH=. python regressions/gpw/pbe-family/python_rks.py --pin
+PYTHONPATH=. python regressions/gpw/pbe-family/python_rks.py
+```
+
+The replay uses the periodic benchmark controls (DIIS depth 6, energy
+tolerance 1e−10 Ha, 100 iterations, EPS_DEFAULT 1e−10). CP2K uses Broyden
+mixing with six vectors, α = 0.5, EPS_SCF 1e−10 and 200 iterations.
+The gates above apply separately to the return values and Frame fields.
+Moving atom one by a full cell along each axis preserves the reference.
+A −0.4 Bohr x displacement must fail both gates before the original geometry
+is restored on the same solver. The native benchmark retains its stress gate.
+
+### Restricted periodic grid contractions
+
+CP2K 2026.2 uses the task lists in
+`src/grid/cpu/grid_cpu_task_list.c` for collocation and integration.
+Atomiverse groups the same quadrature points into spatial tiles. Each
+column of the tile matrix X contains the sum of a contracted orbital over
+periodic images, with the original per-image screening threshold. Columns
+that vanish throughout the tile are omitted. With density matrix P and
+quadrature weight w, the tile contributes
+
+- density `ρ_g = Σ_u X_gu (XP)_gu`,
+- Hamiltonian `Xᵀ diag(w V) X`,
+- force on the center of orbital u along axis d equal to
+  `−2 Σ_g w V_g (∂X_gu/∂R_d) (XP)_gu` for the grid term.
+
+Derivative columns use their own support. The projection uses the
+corresponding rows of P even where the orbital itself is screened.
+The remaining Pulay, projector and ionic terms are unchanged.
+For m points and k active orbitals, storage scales as O(mk) and the
+two SCF contractions cost O(mk²) per tile. The force projection costs
+O(mkq) for q active derivative columns along one axis. The tile sums
+partition the original quadrature, with rounding differences from the
+order of matrix multiplication and reduction.

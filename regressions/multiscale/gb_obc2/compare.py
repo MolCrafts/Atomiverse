@@ -1,16 +1,24 @@
 """Feed the archived public client and compare with the OpenMM pins."""
 
-import json
+import argparse
 import math
 import subprocess
-import sys
-from pathlib import Path
+from obc_cases import cases
 
-root = Path(__file__).resolve().parent
-deck = json.loads(
-    (root.parents[2] / "tools/openmm_oracle/inputs/gb_obc2.json").read_text()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("client")
+parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
+parser.add_argument(
+    "--evaluator",
+    choices=("obc1", "obc2"),
+    help="override the Python model for a negative control",
 )
-pins = [json.loads(line) for line in (root / "openmm.jsonl").read_text().splitlines()]
+parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+args = parser.parse_args()
+deck, pins = cases(args.model)
+command = [args.client]
+if args.evaluator or args.model == "obc1":
+    command.extend(["--model", args.evaluator or args.model])
 inputs = []
 expected = []
 for case, pin in zip(deck["cases"], pins, strict=True):
@@ -46,18 +54,26 @@ for case, pin in zip(deck["cases"], pins, strict=True):
             values.extend(force)
         expected.append((case["name"], channel, values + ref["virial"]))
 
-result = subprocess.run(
-    [sys.argv[1]],
-    input=" ".join(map(str, inputs)),
-    text=True,
-    stdout=subprocess.PIPE,
-    check=True,
-)
-for (name, channel, values), line in zip(
-    expected, result.stdout.splitlines(), strict=True
-):
-    actual = list(map(float, line.split()))
-    for i, (a, b) in enumerate(zip(actual, values, strict=True)):
-        if not math.isclose(a, b, rel_tol=1e-8, abs_tol=0 if b else 1e-10):
+
+def observe(device):
+    result = subprocess.run(
+        command + (["--device", device] if device == "cuda" else []),
+        input=" ".join(map(str, inputs)),
+        text=True,
+        stdout=subprocess.PIPE,
+        check=True,
+    )
+    return [list(map(float, line.split())) for line in result.stdout.splitlines()]
+
+
+actual = observe(args.device)
+cpu = observe("cpu") if args.device == "cuda" else actual
+for (name, channel, values), output, host in zip(expected, actual, cpu, strict=True):
+    for i, (a, b, c) in enumerate(zip(output, values, host, strict=True)):
+        if not math.isfinite(a) or not math.isclose(
+            a, b, rel_tol=1e-8, abs_tol=0 if b else 1e-10
+        ):
             raise ValueError(f"{name} {channel} component {i}: got {a}, expected {b}")
-    print(name, channel, actual)
+        if not math.isclose(a, c, rel_tol=1e-9, abs_tol=0 if b else 1e-10):
+            raise ValueError(f"{name} {channel} component {i}: CUDA {a}, CPU {c}")
+    print(name, channel, output)

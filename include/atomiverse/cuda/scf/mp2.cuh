@@ -28,7 +28,7 @@ class MP2Device;
 /// @brief Canonical MP2 with occupied tiling and device-only HF handoff.
 ///
 /// Construct with a CUDA RHF or UHF that outlives this object, then `run(frame)`.
-/// Setup allocates a bounded O(n_AO^3) correlation workspace. The HF orbitals,
+/// Setup budgets O(B n_AO^3) scratch for B occupied columns. The HF orbitals,
 /// energies and AO integrals remain on device through correlation. Only the
 /// final scalar result and requested Frame output are retrieved. Nuclear
 /// forces are unavailable; mounting in a force-requesting phase throws.

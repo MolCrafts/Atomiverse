@@ -494,7 +494,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// [Ha] (atomic units, as in DFTB+ HubbardDerivs / SpinConstants — NOT eV).
     /// The Hermitian eigenproblem \(\Omega F=\omega^2 F\) with
     /// \(\Omega_{ia,jb}=\delta_{ij}\delta_{ab}(\varepsilon_a-\varepsilon_i)^2
-    /// +2\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
+    /// +4\lambda\sqrt{\varepsilon_a-\varepsilon_i}\,K_{ia,jb}\,
     /// \sqrt{\varepsilon_b-\varepsilon_j}\) is solved densely.
     ///
     /// **Stateless / Frame-in.** This runs its own converged restricted SCC at
@@ -505,11 +505,11 @@ class DFTB2 : public cpu::Semiempirical,
     /// **Energies + oscillator strengths** (length form, singlet). No
     /// excited-state gradients. The triplet kernel needs `spin_w_ha` (HOAO
     /// collapse of the published PBE table); empty `spin_w_ha` throws.
-    /// Absolute excitation energies are not DFTB+/mio-1-1 numbers for
-    /// anything but the structural limits gated in
+    /// For DFTB+/mio-1-1 excitation energy checks see
     /// `regressions/semiempirical/td-dftb/`.
     ///
-    /// @param frame          Geometry [Å] + atomic number Z in the atomic_number column.
+    /// @param frame          Geometry in Frame units (Å if unspecified) and
+    ///                       atomic number Z in the atomic_number column.
     ///                       Read-only; nothing is written to it.
     /// @param n_states       Number of lowest excitations to return
     ///                       (dimensionless), 1 ≤ n_states ≤ n_pair.

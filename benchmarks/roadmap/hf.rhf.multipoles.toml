@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "RHF dipole and traceless quadrupole via Python Evaluate"
+scope = "All-electron RHF moments about the centre of nuclear charge."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "The Python replay in regressions/scf/properties checks PySCF 2.15.1 water and hydronium moments outside the live campaign."

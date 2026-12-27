@@ -36,6 +36,8 @@ PYSCF_XC = {
     "PBEsol": "GGA_X_PBE_SOL,GGA_C_PBE_SOL",
     "RevPBE": "GGA_X_PBE_R,GGA_C_PBE",
     "RPBE": "GGA_X_RPBE,GGA_C_PBE",
+    "OptB88VdW": "GGA_X_OPTB88_VDW,LDA_C_PW",
+    "PW86PBE": "GGA_X_PW86,GGA_C_PBE",
     "PBE0": "0.25*HF + 0.75*GGA_X_PBE,GGA_C_PBE",
     "BLYP": "GGA_X_B88,GGA_C_LYP",
     "B3LYP": "0.20*HF + 0.08*LDA_X + 0.72*GGA_X_B88,0.19*LDA_C_VWN_RPA + 0.81*GGA_C_LYP",
@@ -63,16 +65,19 @@ def systems(*names: str) -> list[System]:
 def row(
     method: str, xc: str, task: str, names: list[str], *, basis: str = "STO-3G"
 ) -> Row:
-    if (
-        method not in {"RKS", "UKS"}
+    double_hybrid = (method, xc, task) == ("RKS", "B2PLYP", "double_hybrid")
+    if not double_hybrid and (
+        method not in {"RKS", "UKS", "ROKS"}
         or xc not in PYSCF_XC
-        or task not in {"energy", "forces"}
+        or task not in {"energy", "forces", "hessian"}
     ):
         raise ValueError("unsupported molecular KS benchmark declaration")
     model = {
         "method": method,
         "xc": xc,
-        "pyscf_xc": PYSCF_XC[xc],
+        "pyscf_xc": "0.53*HF + 0.47*GGA_X_B88 + 0.73*GGA_C_LYP"
+        if double_hybrid
+        else PYSCF_XC[xc],
         "basis": basis,
         "cartesian": basis in {"STO-3G", "6-31G", "6-31G*"},
         "comparison_class": "matched_accuracy",
@@ -98,6 +103,26 @@ def row(
             justification="Live PySCF KS with explicit XC ingredients and matched level-3 quadrature.",
         )
     ]
+    if task == "hessian":
+        model["step_bohr"] = 1e-4
+        checks.append(
+            Check(
+                observable="hessian_ev_a2",
+                unit="eV/Å²",
+                atol=0.02,
+                justification="All Cartesian components against moving-grid PySCF gradient differences at the archived step.",
+            )
+        )
+    if double_hybrid:
+        checks = [
+            Check(
+                observable=name,
+                unit="Ha",
+                atol=1e-6,
+                justification="Composed PySCF RKS and canonical MP2, scf/rks B2PLYP pin.",
+            )
+            for name in ("energy_hartree", "ks_hartree", "mp2_hartree", "pt2_hartree")
+        ]
     if task == "forces":
         checks.append(
             Check(
@@ -128,7 +153,9 @@ def row(
     return Row(
         id=f"{method.lower()}.{xc.lower()}.{basis.lower().replace('-', '').replace('*', 's')}.{task}",
         label=f"{method} {xc}/{basis} {task}",
-        capability=f"dft.{method.lower()}.{'gradient' if task == 'forces' else 'energy'}",
+        capability="dft.b2plyp.energy"
+        if double_hybrid
+        else f"dft.{method.lower()}.{'gradient' if task == 'forces' else task}",
         task=task,
         model=model,
         systems=selected,
@@ -182,6 +209,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
         raise BindingMissing(
             "Public KS method with an explicit integration-grid control is required"
         )
+    if row.task == "double_hybrid" and not hasattr(cls, "b2plyp"):
+        raise BindingMissing("The B2PLYP benchmark requires RKS.b2plyp(frame)")
     limits = threadpoolctl.threadpool_limits(limits=threads)
     backend = scf.cuda_backend_info() if cuda else scf.backend_info()
     meta = _metadata(
@@ -219,7 +248,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
             "tol": row.model["conv_tol"],
             "max_iter": row.model["max_cycle"],
         }
-        if row.model["method"] == "UKS":
+        if row.model["method"] in {"UKS", "ROKS"}:
             electrons = sum(system.atomic_numbers) - system.charge
             kwargs.update(
                 n_alpha=(electrons + system.spin) // 2,
@@ -247,6 +276,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     "Native KS grid or XC differs from the requested model"
                 )
             forces = None
+            observables = {}
             if row.task == "forces":
                 forces = np.asarray(solver.forces(frame), dtype=np.float64).copy()
                 columns = np.column_stack(
@@ -258,20 +288,53 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure(
                         "Frame forces disagree with the public KS force result"
                     )
+            elif row.task == "hessian":
+                hessian = scf.Hessian(solver).run(frame)
+                size = xyz.size
+                if (
+                    hessian.shape != (size, size)
+                    or not np.isfinite(hessian).all()
+                    or np.max(np.abs(hessian - hessian.T)) > 1e-8
+                ):
+                    raise ScientificFailure("Invalid Cartesian KS Hessian")
+            elif row.task == "double_hybrid":
+                result = solver.b2plyp(frame)
+                full = result.e_corr_os + result.e_corr_ss
+                if not (
+                    abs(result.e_corr - 0.27 * full) < 1e-12
+                    and abs(result.e_tot - solver.energy() - result.e_corr) < 1e-12
+                ):
+                    raise ScientificFailure("Inconsistent B2PLYP energy decomposition")
+                observables.update(
+                    ks_hartree=solver.energy(), mp2_hartree=full, pt2_hartree=result.e_corr
+                )
             else:
                 solver.run(frame)
-            energy = float(solver.energy())
+            energy = result.e_tot if row.task == "double_hybrid" else float(solver.energy())
             if not solver.converged() or not np.isfinite(energy):
                 raise NotConverged("Native KS did not return a finite converged energy")
             frame_energy = float(frame.meta["energy"]) / HARTREE_IN_EV
             if not np.isfinite(frame_energy) or abs(frame_energy - energy) > 1e-10:
                 raise ScientificFailure("Frame energy and KS Hartree total disagree")
-            observables = {"energy_hartree": energy}
+            observables["energy_hartree"] = energy
+            if row.task == "tddft":
+                roots = row.model["n_states"]
+                result = scf.UKSTDDFT(solver).run(roots)
+                if result.tda or result.energy_ev.shape != (roots,):
+                    raise ScientificFailure("Incomplete UKS full-response spectrum")
+                observables["excitation_ev"] = result.energy_ev.tolist()
             if row.id == "rks.lsda.sto3g.energy":
                 observables.update(
                     grid_electrons=float(solver.grid_electrons()),
                     grid_xc_hartree=float(solver.grid_xc_energy()),
                 )
+            if row.task == "hessian":
+                observables["hessian_ev_a2"] = hessian.tolist()
+            if row.task == "tda":
+                td = scf.TDA(solver)
+                for channel in ("singlet", "triplet"):
+                    roots = td.run(row.model["n_states"], scf.ExcitationChannel[channel])
+                    observables[f"{channel}_energy_ev"] = roots.energy_ev.tolist()
             if forces is not None:
                 forces *= BOHR_IN_ANGSTROM / HARTREE_IN_EV
                 if (
@@ -310,6 +373,16 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     "diis_start_cycle",
                 ]
             }
+            if row.model["method"] == "ROKS":
+                spin_error = float(solver.spin_contamination())
+                if not abs(spin_error) <= 1e-10:
+                    raise ScientificFailure("ROKS determinant is not spin pure")
+                resolved["spin_contamination"] = spin_error
+                if forces is not None:
+                    net = forces.sum(axis=0)
+                    if np.abs(net).max() >= 1e-8:
+                        raise ScientificFailure("ROKS net force exceeds 1e-8 Ha/Bohr")
+                    resolved["net_force_hartree_per_bohr"] = net.tolist()
             resolved.update(
                 converged=True,
                 iterations=int(solver.iterations()),
@@ -335,6 +408,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     pyscf = importlib.import_module("pyscf")
     gto = importlib.import_module("pyscf.gto")
     dft = importlib.import_module("pyscf.dft")
+    tdscf = importlib.import_module("pyscf.tdscf") if row.task == "tda" else None
+    mp = importlib.import_module("pyscf.mp") if row.task == "double_hybrid" else None
     gen_grid = importlib.import_module("pyscf.dft.gen_grid")
     radi = importlib.import_module("pyscf.dft.radi")
     threadpoolctl = importlib.import_module("threadpoolctl")
@@ -403,6 +478,41 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             if not solver.converged or not np.isfinite(energy):
                 raise NotConverged("Independent PySCF KS did not converge")
             observables = {"energy_hartree": energy}
+            if row.task in {"forces", "hessian"}:
+                gradient = solver.nuc_grad_method()
+                gradient.grid_response = row.model["grid_response"]
+            if row.task == "hessian":
+                finite_diff = importlib.import_module("pyscf.tools.finite_diff")
+                tensor = finite_diff.kernel(
+                    gradient, displacement=row.model["step_bohr"]
+                )
+                size = 3 * mol.natm
+                matrix = tensor.transpose(0, 2, 1, 3).reshape(size, size)
+                observables["hessian_ev_a2"] = (
+                    matrix * (HARTREE_IN_EV / 0.529177210903**2)
+                ).tolist()
+                # The scanner resets shared grids. Restore the reference as on ATV.
+                solver.kernel()
+                if not solver.converged or abs(solver.e_tot - energy) > 1e-8:
+                    raise NotConverged("PySCF failed to restore the KS reference")
+            if row.task == "double_hybrid":
+                full = float(mp.MP2(solver).kernel(with_t2=False)[0])
+                if not np.isfinite(full):
+                    raise ScientificFailure("Nonfinite PySCF MP2 correlation energy")
+                observables.update(
+                    ks_hartree=energy,
+                    mp2_hartree=full,
+                    pt2_hartree=0.27 * full,
+                    energy_hartree=energy + 0.27 * full,
+                )
+            if row.task == "tddft":
+                td = importlib.import_module("pyscf.tdscf").TDDFT(solver)
+                td.nstates = row.model["n_states"]
+                td.conv_tol = row.model["td_conv_tol"]
+                td.kernel()
+                if len(td.e) != row.model["n_states"] or not np.all(td.converged):
+                    raise NotConverged("PySCF UKS response roots did not converge")
+                observables["excitation_ev"] = (td.e * HARTREE_IN_EV).tolist()
             if row.id == "rks.lsda.sto3g.energy":
                 count, exc, _ = solver._numint.nr_rks(
                     mol, solver.grids, solver.xc, solver.make_rdm1()
@@ -410,9 +520,20 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 observables.update(
                     grid_electrons=float(count), grid_xc_hartree=float(exc)
                 )
+            if tdscf is not None:
+                count = row.model["n_states"]
+                for channel in ("singlet", "triplet"):
+                    td = tdscf.TDA(solver)
+                    td.singlet = channel == "singlet"
+                    td.nstates = count
+                    td.conv_tol = row.model["td_conv_tol"]
+                    td.max_cycle = row.model["td_max_cycle"]
+                    td.lindep = row.model["td_lindep"]
+                    td.kernel()
+                    if len(td.converged) != count or not all(td.converged):
+                        raise NotConverged(f"PySCF {channel} TDA roots did not converge")
+                    observables[f"{channel}_energy_ev"] = (td.e * HARTREE_IN_EV).tolist()
             if row.task == "forces":
-                gradient = solver.nuc_grad_method()
-                gradient.grid_response = row.model["grid_response"]
                 forces = -np.asarray(gradient.kernel(), dtype=np.float64)
                 del gradient
                 if (
@@ -442,7 +563,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 "partition": "original_becke",
                 "small_rho_cutoff": float(solver.small_rho_cutoff),
                 "grid_response": row.model["grid_response"]
-                if row.task == "forces"
+                if row.task in {"forces", "hessian"}
                 else "not_requested",
                 "cartesian": bool(mol.cart),
                 "nao": int(mol.nao_nr()),

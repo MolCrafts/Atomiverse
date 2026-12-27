@@ -1,0 +1,7 @@
+chapter = "force-fields.md"
+label = "Expanded FENE bond"
+scope = "Signed offset spring and repulsive core in local Evaluate and MD with physical virials."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "LAMMPS 20250722 pins in regressions/forcefield/bond-fene-expand and bulk chains in benchmarks/compare/bond-fene-expand."

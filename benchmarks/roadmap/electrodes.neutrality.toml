@@ -1,0 +1,7 @@
+chapter = "electrodes.md"
+label = "Electroneutrality (electrode / global)"
+scope = "Zero and nonzero targets, superseded by conq in the constrained Gaussian BO minimum."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."

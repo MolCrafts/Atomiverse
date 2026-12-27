@@ -114,6 +114,12 @@ form is more elaborate, but the logic is identical: the current density
 determines the next Fock matrix, which determines the next occupied orbitals,
 which determine the next density.
 
+The `[exact_jk]` preparation log reports integral storage in `cache_bytes`.
+When the full eightfold tensor exceeds the memory budget, the direct solver
+can retain selected shell quartets. The reported size then includes their
+values, row descriptors and readiness flags. Zero means all quartets are
+evaluated on demand without retention.
+
 ## Overlap and conditioning
 
 **Concept.** The generalized eigenproblem $FC = SC\varepsilon$ exists because
@@ -187,17 +193,62 @@ most of practice: damping, DIIS, and the level shift.
 
 **Damping** mixes the new density with the old one,
 $P \leftarrow (1-\alpha) P_\mathrm{new} + \alpha P_\mathrm{old}$, trading
-speed for stability. One engine-specific convention to note: Atomiverse damps
-the **density after diagonalization** (`RHF::damping_factor` = fraction
-of *old* density retained), whereas PySCF damps the **Fock matrix before
-DIIS**. Both act only while DIIS is inactive; the difference is deliberate
-and documented on the method.
+speed for stability. Atomiverse applies this mix after diagonalization
+until DIIS has two vectors. In Python, `rhf.damping = 0.4` sets the old
+density fraction (`RHF::damping_factor` in C++). The energy uses the
+incoming density, so this change first affects the second reported energy.
+
+PySCF 2.15.1 mixes the current and previous Fock matrices before
+diagonalization. With `diis_start_cycle = 5` and damping 0.4 it mixes on
+zero-based cycles 1 through 3. Cycle 0 has no previous Fock. With a start
+cycle of 1 the mixing window is empty. Compare converged energies for the
+same state across programs. Intermediate energies and iteration counts
+can differ.
 
 **DIIS** (Pulay's Direct Inversion in the Iterative Subspace) extrapolates
 the Fock matrix from its recent history, choosing the combination that
 minimizes the commutator error $e = X^\mathrm{T}(FPS - SPF)X$ — zero exactly
 at self-consistency. It is the default accelerator (`RHF::use_diis`)
 and usually converges equilibrium molecules in 10–20 iterations.
+
+In Python, `diis_start_cycle` counts from zero. With a start of 4 the
+mixer ignores cycles 0 through 3, stores the first Fock and residual at
+cycle 4 and can first extrapolate at cycle 5. `diis_space` sets the
+maximum number of pairs independently. A full history replaces its oldest
+pair. A depth of 1 leaves no second pair for extrapolation.
+
+Each call to `run` starts with an empty history and reads the current
+controls. A compatible converged density can still seed the next run.
+To compare iteration counts from the same initial guess, construct a fresh
+method for each schedule. This example shows how to change the schedule
+on an existing method.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+
+rhf = scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+rhf.init_guess = "hcore"
+rhf.damping = 0.0
+rhf.conv_tol_grad = 1e-8
+for depth, start in [(2, 1), (8, 4)]:
+    rhf.diis_space = depth
+    rhf.diis_start_cycle = start
+    rhf.run(frame)
+    print(depth, start, rhf.converged(), rhf.iterations(), rhf.energy())  # Ha
+```
 
 **Level shift** (Saunders & Hillier, *Int. J. Quantum Chem.* **7**, 699
 (1973), DOI [10.1002/qua.560070407](https://doi.org/10.1002/qua.560070407))
@@ -208,9 +259,8 @@ $$ F' = F + \lambda\,(S - S\,D_\mathrm{occ}\,S), \qquad
 
 raises every **virtual** orbital eigenvalue by exactly $\lambda$ (Hartree)
 while leaving the occupied ones untouched — the widened gap suppresses
-occupied/virtual swapping. Atomiverse applies it with PySCF `get_fock`
-ordering parity: damping → DIIS extrapolation of the *unshifted* Fock →
-level shift → diagonalize. Two consequences follow. The converged **energy**
+occupied/virtual swapping. Atomiverse extrapolates the *unshifted* Fock with DIIS,
+then applies the level shift before diagonalization. Two consequences follow. The converged **energy**
 is $\lambda$-invariant (measured $|E_{\lambda=0.5} - E_{\lambda=0}| <
 10^{-9}$ Hartree on H₂O/6-31G; PySCF itself shows $2.8\times10^{-14}$), and
 after convergence one extra $\lambda = 0$ diagonalization removes the $+

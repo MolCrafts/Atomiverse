@@ -24,11 +24,15 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
+
+#include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/dftd4_tables.h"
+#include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 
 namespace ATV {
 namespace cpu {
@@ -192,56 +196,19 @@ void apply_cn_forces(const std::vector<double>& dEdCN,
     }
 }
 
-/// @brief Dense linear solve A x = b (partial pivoting); A is ndim×ndim row-major.
-void solve_linear(const std::vector<double>& Aflat,
-                  const std::vector<double>& b, int ndim,
-                  std::vector<double>& sol) {
-    std::vector<double> aug(static_cast<std::size_t>(ndim * (ndim + 1)));
-    for (int i = 0; i < ndim; ++i) {
-        for (int j = 0; j < ndim; ++j)
-            aug[static_cast<std::size_t>(i * (ndim + 1) + j)] =
-                Aflat[static_cast<std::size_t>(i * ndim + j)];
-        aug[static_cast<std::size_t>(i * (ndim + 1) + ndim)] =
-            b[static_cast<std::size_t>(i)];
-    }
-    for (int col = 0; col < ndim; ++col) {
-        int piv = col;
-        double best =
-            std::abs(aug[static_cast<std::size_t>(col * (ndim + 1) + col)]);
-        for (int r = col + 1; r < ndim; ++r) {
-            const double v =
-                std::abs(aug[static_cast<std::size_t>(r * (ndim + 1) + col)]);
-            if (v > best) {
-                best = v;
-                piv = r;
-            }
-        }
-        if (best < 1.0e-18)
+// The EEQ matrix is symmetric, so its row-major buffer is also the
+// column-major LAPACK input. Keep the pivoted LU for the charge adjoint.
+void solve_eeq(std::vector<double>& matrix, std::vector<double>& rhs,
+               std::vector<int>& pivots) {
+    const int n = static_cast<int>(rhs.size());
+    pivots.resize(rhs.size());
+    if (cxxlapack::gesv(n, 1, matrix.data(), n, pivots.data(), rhs.data(), n)
+        != 0)
+        throw std::runtime_error("D4: singular EEQ matrix");
+    for (std::size_t i = 0; i < rhs.size(); ++i)
+        if (std::abs(matrix[i * (rhs.size() + 1)]) < 1.0e-18)
             throw std::runtime_error("D4: singular EEQ matrix");
-        if (piv != col) {
-            for (int c = col; c <= ndim; ++c)
-                std::swap(aug[static_cast<std::size_t>(col * (ndim + 1) + c)],
-                          aug[static_cast<std::size_t>(piv * (ndim + 1) + c)]);
-        }
-        const double diag =
-            aug[static_cast<std::size_t>(col * (ndim + 1) + col)];
-        for (int r = col + 1; r < ndim; ++r) {
-            const double f =
-                aug[static_cast<std::size_t>(r * (ndim + 1) + col)] / diag;
-            for (int c = col; c <= ndim; ++c)
-                aug[static_cast<std::size_t>(r * (ndim + 1) + c)] -=
-                    f * aug[static_cast<std::size_t>(col * (ndim + 1) + c)];
-        }
-    }
-    sol.resize(static_cast<std::size_t>(ndim));
-    for (int i = ndim - 1; i >= 0; --i) {
-        double s = aug[static_cast<std::size_t>(i * (ndim + 1) + ndim)];
-        for (int j = i + 1; j < ndim; ++j)
-            s -= aug[static_cast<std::size_t>(i * (ndim + 1) + j)]
-                 * sol[static_cast<std::size_t>(j)];
-        sol[static_cast<std::size_t>(i)] =
-            s / aug[static_cast<std::size_t>(i * (ndim + 1) + i)];
-    }
+    rhs.pop_back(); // Keep the charges and discard the Lagrange multiplier.
 }
 
 /// @brief ∂/∂r [erf(b r)/r] = (2/√π) b exp(−(b r)²)/r − erf(b r)/r².
@@ -282,8 +249,68 @@ void get_ngw(int z, Multiplicity& ngw) {
     }
 }
 
-void set_refalpha_eeq(int z, double ga, double gc,
-                      std::span<std::array<double, kD4NFreq>> alpha) {
+using internal::D4Reference;
+
+// dftd4 v4.3.1 src/dftd4/reference.inc (LGPL-3.0-or-later), refq and refh
+// in reference-system order. xtb v6.8.0 newD4Model selects both together.
+struct ReferenceCharge {
+    double atom, hydrogen;
+};
+
+ReferenceCharge reference_charge(D4Reference model, int z, int ir) {
+    const auto key = d4_idx2(ir, z);
+    if (model == D4Reference::EEQ)
+        return {kD4Clsq[key], kD4Clsh[key]};
+    switch (z) {
+    case 1: {
+        static constexpr ReferenceCharge states[] = {
+            {0.0, 0.0},
+            {0.0, 0.0},
+        };
+        static_assert(std::size(states) == kD4NRef[1]);
+        return states[ir - 1];
+    }
+    case 6: {
+        static constexpr ReferenceCharge states[] = {
+            {-1e-14, 0.0},
+            {-0.12994792301999, 0.12994792301999},
+            {-0.0788520089433, 0.0788520089433},
+            {-0.07676292658733, 0.03838146329367},
+            {-0.09463126916388, 0.03154375638796},
+            {-0.02858894127595, 0.02858894127595},
+            {0.05061953301341, -0.05061953301341},
+        };
+        static_assert(std::size(states) == kD4NRef[6]);
+        return states[ir - 1];
+    }
+    case 7: {
+        static constexpr ReferenceCharge states[] = {
+            {-0.0, 0.0},
+            {-0.17975369721743, 0.17975369722031},
+            {-0.15258555866677, 0.15258555866677},
+            {-0.42898107659879, 0.1429936921996},
+            {-0.0, 0.0},
+        };
+        static_assert(std::size(states) == kD4NRef[7]);
+        return states[ir - 1];
+    }
+    case 8: {
+        static constexpr ReferenceCharge states[] = {
+            {1e-14, 0.0},
+            {-0.33069420009468, 0.33069420009468},
+            {-0.5637671674311, 0.28188358371555},
+            {-2e-14, 0.0},
+        };
+        static_assert(std::size(states) == kD4NRef[8]);
+        return states[ir - 1];
+    }
+    default:
+        throw std::runtime_error("GFN2 D4 requires H/C/N/O reference systems");
+    }
+}
+
+void set_refalpha(D4Reference model, int z, double ga, double gc,
+                  std::span<std::array<double, kD4NFreq>> alpha) {
     const int nref = nref_of(z);
     for (int ir = 1; ir <= nref; ++ir) {
         const int isys = kD4RefSys[static_cast<std::size_t>(d4_idx2(ir, z))];
@@ -291,7 +318,7 @@ void set_refalpha_eeq(int z, double ga, double gc,
             continue;
         const double iz = kD4Zeff[static_cast<std::size_t>(isys)];
         const double hard = kD4Hardness[static_cast<std::size_t>(isys)];
-        const double clh = kD4Clsh[static_cast<std::size_t>(d4_idx2(ir, z))];
+        const double clh = reference_charge(model, z, ir).hydrogen;
         const double scale_h =
             kD4Hcount[static_cast<std::size_t>(d4_idx2(ir, z))];
         const double asc = kD4Ascale[static_cast<std::size_t>(d4_idx2(ir, z))];
@@ -486,6 +513,8 @@ void cn_eeq(const std::vector<int>& Z,
                     pos[static_cast<std::size_t>(i)][2]
                     - (pos[static_cast<std::size_t>(j)][2] + t[2]);
                 const double r2 = dx * dx + dy * dy + dz * dz;
+                if (!periodic && i != j && r2 == 0.0)
+                    throw std::runtime_error("D4: coincident atomic positions");
                 if (r2 > cut2 || r2 < 1.0e-12)
                     continue;
                 const double r = std::sqrt(r2);
@@ -670,14 +699,10 @@ void eeq_charges(const std::vector<int>& Z,
                  const std::vector<std::array<double, 3>>& pos,
                  const double cell[3], bool periodic, double charge,
                  std::vector<double>& q) {
-    const int n = static_cast<int>(Z.size());
-    std::vector<double> A, rhs, cn;
-    build_eeq_system(Z, pos, cell, periodic, charge, A, rhs, cn);
-    std::vector<double> sol;
-    solve_linear(A, rhs, n + 1, sol);
-    q.resize(static_cast<std::size_t>(n));
-    for (int i = 0; i < n; ++i)
-        q[static_cast<std::size_t>(i)] = sol[static_cast<std::size_t>(i)];
+    std::vector<double> A, cn;
+    std::vector<int> pivots;
+    build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn);
+    solve_eeq(A, q, pivots);
 }
 
 // One evaluation fixes ga and gc. Pack the one-based reference states of
@@ -689,7 +714,8 @@ struct ReferenceStates {
     std::vector<double> coefficients;
     int stride = 0;
 
-    ReferenceStates(const std::vector<int>& Z, double ga, double gc) {
+    ReferenceStates(const std::vector<int>& Z, double ga, double gc,
+                    D4Reference model = D4Reference::EEQ) {
         offset.fill(-1);
         for (int z : Z) {
             if (offset[z] >= 0)
@@ -699,7 +725,7 @@ struct ReferenceStates {
             const double zeff = kD4Zeff[z], gamma = kD4Hardness[z] * gc;
             for (int r = 1; r <= nref_of(z); ++r) {
                 const auto key = d4_idx2(r, z);
-                const double q = kD4Clsq[key] + zeff;
+                const double q = reference_charge(model, z, r).atom + zeff;
                 references.push_back(
                     {kD4RefCovCn[key], q, zeta(ga, gamma, q, zeff), ngw[r]});
             }
@@ -709,9 +735,8 @@ struct ReferenceStates {
         std::vector<std::array<double, kD4NFreq>> states(stride);
         for (int z = 1; z <= kD4MaxElem; ++z)
             if (offset[z] >= 0)
-                set_refalpha_eeq(
-                    z, ga, gc,
-                    std::span(states).subspan(offset[z], nref_of(z)));
+                set_refalpha(model, z, ga, gc,
+                             std::span(states).subspan(offset[z], nref_of(z)));
         coefficients.resize(stride * stride);
         for (int i = 0; i < stride; ++i) {
             for (int j = 0; j <= i; ++j) {
@@ -1151,7 +1176,8 @@ void dftd4_grad(const std::vector<int>& Z,
                 double disp3_cut, double& energy,
                 std::vector<std::array<double, 3>>& forces,
                 const std::vector<double>* q_fixed = nullptr,
-                std::vector<double>* dEdq_out = nullptr) {
+                std::vector<double>* dEdq_out = nullptr,
+                D4Reference model = D4Reference::EEQ) {
     const int n = static_cast<int>(Z.size());
     forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
     energy = 0.0;
@@ -1164,23 +1190,21 @@ void dftd4_grad(const std::vector<int>& Z,
     cn_d4(Z, pos, cell, periodic, cn_cut, cn_d, &dcn_d4);
 
     // ---- EEQ charges + matrix for adjoint (or the caller's charges) ----
-    std::vector<double> A, rhs, cn_eeq_v;
+    std::vector<double> A, cn_eeq_v;
     std::vector<std::vector<DCN>> dcn_eeq;
-    std::vector<double> sol;
-    std::vector<double> q(static_cast<std::size_t>(n));
+    std::vector<int> pivots;
+    std::vector<double> q;
     if (q_fixed) {
         if (static_cast<int>(q_fixed->size()) != n)
             throw std::runtime_error("D4: fixed charges size mismatch");
         q = *q_fixed;
     } else {
-        build_eeq_system(Z, pos, cell, periodic, charge, A, rhs, cn_eeq_v,
+        build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn_eeq_v,
                          &dcn_eeq);
-        solve_linear(A, rhs, n + 1, sol);
-        for (int i = 0; i < n; ++i)
-            q[static_cast<std::size_t>(i)] = sol[static_cast<std::size_t>(i)];
+        solve_eeq(A, q, pivots);
     }
 
-    const ReferenceStates refs(Z, ga, gc);
+    const ReferenceStates refs(Z, ga, gc, model);
 
     // ---- CN / charge weights and intermediates for ∂gw/∂CN, ∂gw/∂q ----
     int mref = 0;
@@ -1477,11 +1501,12 @@ void dftd4_grad(const std::vector<int>& Z,
 
     // ---- EEQ adjoint: M λ = (∂E/∂q, 0); force from λᵀ (∂rhs − ∂M sol) ----
     const int ndim = n + 1;
-    std::vector<double> g(static_cast<std::size_t>(ndim), 0.0);
-    for (int i = 0; i < n; ++i)
-        g[static_cast<std::size_t>(i)] = dEdq[static_cast<std::size_t>(i)];
-    std::vector<double> lambda;
-    solve_linear(A, g, ndim, lambda);
+    auto lambda = std::move(dEdq);
+    lambda.push_back(0.0);
+    if (cxxlapack::getrs('T', ndim, 1, A.data(), ndim, pivots.data(),
+                         lambda.data(), ndim)
+        != 0)
+        throw std::runtime_error("D4: EEQ adjoint solve failed");
 
     // (a) rhs depends on CN_eeq: x_i = −χ + kcn · cn / √(cn+ε)
     // dx/dcn = kcn · (½ cn + ε) / (cn+ε)^{3/2}
@@ -1658,6 +1683,15 @@ D4Result dftd4_fixed_charges(const std::vector<int>& Z,
                              const std::vector<double>& q, double s6, double s8,
                              double a1, double a2, double s9,
                              std::vector<double>& dEdq) {
+    return internal::fixed_charge_dispersion(
+        internal::D4Reference::EEQ, Z, pos_bohr, q, s6, s8, a1, a2, s9, dEdq);
+}
+
+D4Result internal::fixed_charge_dispersion(
+    D4Reference model, const std::vector<int>& Z,
+    const std::vector<std::array<double, 3>>& pos_bohr,
+    const std::vector<double>& q, double s6, double s8, double a1, double a2,
+    double s9, std::vector<double>& dEdq) {
     constexpr double kGa = 3.0, kGc = 2.0, kWf = 6.0;
     constexpr double kCnCut = 30.0, kDisp2Cut = 60.0, kDisp3Cut = 40.0;
     const int n = static_cast<int>(Z.size());
@@ -1673,7 +1707,7 @@ D4Result dftd4_fixed_charges(const std::vector<int>& Z,
     const double cell[3] = {0.0, 0.0, 0.0};
     dftd4_grad(Z, pos_bohr, cell, /*periodic=*/false, s6, s8, a1, a2, kGa, kGc,
                kWf, 0.0, kCnCut, kDisp2Cut, s9, kDisp3Cut, res.energy,
-               res.forces, &q, &dEdq);
+               res.forces, &q, &dEdq, model);
     return res;
 }
 

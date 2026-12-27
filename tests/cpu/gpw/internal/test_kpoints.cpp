@@ -24,6 +24,7 @@
 #include <omp.h>
 #endif
 
+#include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 
@@ -153,6 +154,34 @@ KpointBasisGrid tiny_support_grid() {
 }
 
 } // namespace
+
+TEST(Kpoints, AddNonlocalKbKForcesMatchesNormalizedGaussianGradientAtGamma) {
+    namespace gpw = ATV::cpu::gpw::internal;
+    // Unit coupling between normalized s Gaussians of exponent 1 gives
+    // E = |<s_A|s_B>|² = exp(-R²), hence F_B = 2R exp(-R²).
+    gpw::GpwAtom a, b;
+    a.nonlocal.push_back({0, 1 / std::sqrt(2.0), 1, {1.0}});
+    b.pos[0] = 1;
+    GridPrimitive s{1, {1, 0, 0}, {0, 0, 0}, std::pow(2 / M_PI, 0.75)};
+    b.basis = {{s}};
+    const gpw::GpwGeometry geometry({a, b}, {20, 20, 20}, 5, 1e-10, true,
+                                    gpw::GpwGridTables::none);
+    std::vector<std::array<GridBasisFunction, 3>> derivatives(1);
+    for (int axis = 0; axis < 3; ++axis) {
+        auto d = s;
+        d.l[axis] = 1;
+        d.coeff *= 2;
+        derivatives[0][axis].push_back(d);
+    }
+    const ATV::cpu::linalg::RealMatrix density = xt::ones<double>({1, 1});
+    std::vector<std::array<double, 3>> force(2);
+    gpw::add_nonlocal_kb_k_forces(geometry, derivatives, std::array{1},
+                                  std::span(&density, 1), 1e-12, force);
+    EXPECT_NEAR(force[1][0], 2 * std::exp(-1.0), 1e-13);
+    EXPECT_DOUBLE_EQ(force[1][1], 0);
+    EXPECT_DOUBLE_EQ(force[1][2], 0);
+    EXPECT_DOUBLE_EQ(force[0][0], -force[1][0]);
+}
 
 // ── sample_kpoints ────────────────────────────────────────────────────────
 
