@@ -103,6 +103,8 @@ atv_perf_cases(SOURCES md/residency.cu
 atv_perf_cases(SOURCES path/replica_cpu.cpp REQUIRES PATH POTENTIALS)
 atv_perf_cases(SOURCES path/replica_cuda.cu REQUIRES CUDA PATH POTENTIALS)
 # minimize
+atv_perf_cases(SOURCES minimize/distance_cuda.cu
+               REQUIRES CUDA MINIMIZER POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES minimize/internal_coordinates_cpu.cpp
                REQUIRES MINIMIZER POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES minimize/internal_coordinates_cuda.cu
@@ -119,6 +121,8 @@ endif()
 atv_perf_cases(SOURCES vibration/rrho.cpp REQUIRES VIB POTENTIALS FP64)
 # scf
 atv_perf_cases(SOURCES scf/hf_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/ts_cpu.cpp REQUIRES HF)
+atv_perf_cases(SOURCES scf/ts_cuda.cu REQUIRES CUDA HF)
 atv_perf_cases(SOURCES observe/hirshfeld_cpu.cpp REQUIRES HF)
 atv_perf_cases(SOURCES scf/xdm_cpu.cpp REQUIRES HF FP64)
 atv_perf_cases(SOURCES scf/d4_cpu.cpp REQUIRES HF)
@@ -142,6 +146,7 @@ atv_perf_cases(SOURCES pw/pw.cu REQUIRES CUDA PW)
 atv_perf_cases(SOURCES semiempirical/dftb0_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/dftb0.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/gfn0_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
+atv_perf_cases(SOURCES semiempirical/ipea_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/gfn0_cuda.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/gasteiger.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp

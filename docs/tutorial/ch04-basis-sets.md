@@ -295,9 +295,6 @@ cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};
 rhf.run(frame); // H2O: 24 spherical AOs (25 Cartesian)
 ```
 
-Analytic gradients for spherical bases are not yet available; `forces()`
-refuses rather than return an incomplete derivative.
-
 Water RHF/def2-SVP energies agree with PySCF to \(\sim10^{-13}\,\mathrm{Ha}\)
 in the spherical convention. The Cartesian 6d energy for the same primitive
 set differs by about \(1.2\,\mathrm{mHa}\): that is a **different basis**, not
@@ -328,9 +325,42 @@ rhf.ecp = "def2-ECP";
 rhf.run(i2_frame); // I2, r = 2.666 Å → E ≈ −593.316 Ha
 ```
 
-All-electron I₂ RHF energies are of order \(-10^4\,\mathrm{Ha}\); the ECP
-calculation retains the chemically relevant valence space. Analytic ECP
-gradients are not yet implemented.
+For def2-SVP, select the family explicitly before the solve. Use the
+original atomic numbers in the Frame. The solver subtracts the core
+electrons once and uses the resulting charges for nuclear repulsion.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([53, 53], dtype=np.uint32))
+atoms.insert("mass", np.array([126.90, 126.90]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 2.666]))  # Å
+frame["atoms"] = atoms
+
+rhf = RHF("def2-SVP", tol=1e-12, max_iter=200)
+rhf.ecp = "def2-ECP"
+rhf.run(frame)
+assert rhf.converged() and rhf.electron_count == 50
+print(rhf.energy(), frame.meta["energy"])  # Hartree, eV
+```
+
+Setting `rhf.ecp = ""` restores the basis default. Both def2-TZVPPD
+variants select def2-ECP automatically. Atoms without a family entry,
+such as hydrogen in AuH, retain all electrons. The orbital basis still
+needs data for every element. For open shells, specify spin counts
+after core removal and molecular charge. The read-only `electron_count`
+is zero before the first solve.
+
+The gradient includes the analytic derivative of the ECP matrix. The
+comparisons below test total energies only.
 
 | Quantity | Engine | PySCF |
 |---|---:|---:|
