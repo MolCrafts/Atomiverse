@@ -488,3 +488,15 @@ reduces disjoint groups of partial sums in parallel and stores each
 result in its group's first slot. The last pass applies the quadrature
 weight once. Work is linear in the grid size and scratch
 holds one double per contributing block per term, allocated at setup.
+
+### Bloch kinetic and nonlocal energy
+
+For either Hermitian operator \(M=T,V_{\rm nl}\), the real trace is
+\(\sum_{s,k} w_k \sum_{ij} \mathrm{Re}(P_{sk,ij}^* M_{k,ij})\).
+Hermiticity supplies the conjugate, so both real and imaginary products
+enter with a plus sign. Each CUDA block reads a tile of one spin density
+once, contracts both operators and applies the signed k weight. The grid
+reduction above combines the tiles across spins and k points directly
+into the two energy fields. This takes \(O(N_s N_k N_{\rm AO}^2)\) work
+and two setup-allocated doubles per tile. Only the DIIS metric uses
+absolute weights.

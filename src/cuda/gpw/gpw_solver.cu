@@ -45,6 +45,7 @@
 /// Standalone calls own a Backend; nested calls use their parent Backend.
 
 #include "atomiverse/cuda/gpw/gpw_solver.cuh"
+#include "internal/bloch_energy.cuh"
 #include "internal/scf_window.cuh"
 #include <optional>
 
@@ -181,34 +182,6 @@ void launch_add_mats(const double* a, const double* b, double* c, int n,
     const int grid = (n + kB - 1) / kB;
     add_mats_kernel<<<grid, kB, 0, stream>>>(a, b, c, n);
     check_cuda(cudaGetLastError(), "add_mats_kernel");
-}
-
-/// @brief Device Re ⟨P,M⟩ for complex CM: sum_i (Pr Mr + Pi Mi); signed physical weight.
-__global__ void re_dot_cm_kernel(const double* __restrict__ P,
-                                 const double* __restrict__ M, int n2,
-                                 double weight, double* __restrict__ out) {
-    // P,M as interleaved re/im pairs: length 2*n_complex = 2*(nb*nb).
-    // n2 = nb*nb complex elements; storage is 2*n2 doubles.
-    __shared__ double s[256];
-    double local = 0.0;
-    for (int i = static_cast<int>(threadIdx.x); i < n2;
-         i += static_cast<int>(blockDim.x)) {
-        const double pr = P[2 * i];
-        const double pi = P[2 * i + 1];
-        const double mr = M[2 * i];
-        const double mi = M[2 * i + 1];
-        local += pr * mr + pi * mi;
-    }
-    s[threadIdx.x] = local;
-    __syncthreads();
-    for (int stride = static_cast<int>(blockDim.x) / 2; stride > 0;
-         stride >>= 1) {
-        if (static_cast<int>(threadIdx.x) < stride)
-            s[threadIdx.x] += s[threadIdx.x + stride];
-        __syncthreads();
-    }
-    if (threadIdx.x == 0)
-        *out += weight * s[0];
 }
 
 struct Energy {
@@ -1404,8 +1377,7 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
     // Geometry-fixed T_k / Vnl_k on device (CM) for mid-SCF Re⟨P,M⟩ (no P D2H).
     std::vector<DeviceBuf> t_k_bufs(static_cast<std::size_t>(nk));
     std::vector<DeviceBuf> vnl_k_bufs(static_cast<std::size_t>(nk));
-    std::vector<double*> d_T_k(static_cast<std::size_t>(nk), nullptr);
-    std::vector<double*> d_Vnl_k(static_cast<std::size_t>(nk), nullptr);
+    std::vector<internal::BlochTerm> terms;
     EnergyWorkspace energies(stream);
     auto upload_rm_to_cm = [&](const CplxMatrix& M, double* d_cm) {
         std::vector<Cplx> cm(static_cast<std::size_t>(nb)
@@ -1428,16 +1400,24 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
                        &vnl_k_bufs[static_cast<std::size_t>(ik)].p,
                        static_cast<size_t>(nb) * nb * sizeof(Cplx)),
                    "malloc d_Vnl_k");
-        d_T_k[static_cast<std::size_t>(ik)] =
-            t_k_bufs[static_cast<std::size_t>(ik)].as<double>();
-        d_Vnl_k[static_cast<std::size_t>(ik)] =
-            vnl_k_bufs[static_cast<std::size_t>(ik)].as<double>();
-        upload_rm_to_cm(T_k[static_cast<std::size_t>(ik)],
-                        d_T_k[static_cast<std::size_t>(ik)]);
-        upload_rm_to_cm(Vnl_k[static_cast<std::size_t>(ik)],
-                        d_Vnl_k[static_cast<std::size_t>(ik)]);
+        auto* t = t_k_bufs[ik].as<double>();
+        auto* v = vnl_k_bufs[ik].as<double>();
+        upload_rm_to_cm(T_k[ik], t);
+        upload_rm_to_cm(Vnl_k[ik], v);
+        for (const auto* spin : {&kdiis, &kdiis_beta}) {
+            if (spin == &kdiis_beta && !uks)
+                continue;
+            terms.push_back({static_cast<const double2*>(spin->d_P(ik)),
+                             t_k_bufs[ik].as<double2>(),
+                             vnl_k_bufs[ik].as<double2>(), weights[ik]});
+        }
     }
-    check_cuda(cudaStreamSynchronize(stream), "sync T/Vnl k setup H2D");
+    DeviceBuf d_terms, partial;
+    d_terms.upload(terms, stream, "upload Bloch contractions");
+    check_cuda(ATV::cuda::device_malloc(&partial.p, 2 * terms.size()
+                                                        * grid_size(nb * nb)
+                                                        * sizeof(double)),
+               "allocate Bloch energy partials");
 
     auto collocate_spin = [&](const KpointDiisEigenDevice& spin, double* rho) {
         kcoll.zero_rho(rho);
@@ -1484,18 +1464,15 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry,
                                 const double* veff) {
             for (int ik = 0; ik < nk; ++ik) {
                 spin.ingest_H_k_device_rm(ik, assemble_Hk(ik, veff));
-                const auto* density = static_cast<const double*>(spin.d_P(ik));
-                re_dot_cm_kernel<<<1, 256, 0, stream>>>(
-                    density, d_T_k[ik], nb * nb, weights[ik], &energy->kinetic);
-                re_dot_cm_kernel<<<1, 256, 0, stream>>>(density, d_Vnl_k[ik],
-                                                        nb * nb, weights[ik],
-                                                        &energy->potential);
-                check_cuda(cudaGetLastError(), "weighted Bloch contractions");
             }
         };
         build_spin_h(kdiis, fine.d_veff());
         if (uks)
             build_spin_h(kdiis_beta, fine.d_veff_b());
+        internal::bloch_energy(d_terms.as<internal::BlochTerm>(),
+                               static_cast<int>(terms.size()), nb * nb,
+                               partial.as<double>(), &energy->kinetic,
+                               &energy->potential, stream);
         energies.finish(e, e_self, e_overlap);
     };
 
