@@ -666,7 +666,19 @@ active spin orbitals occupied only in the bra plus the external particle
 count. Core holes remove occupations shared with every ket. The two-body
 Hamiltonian connects only ranks up to two, so the same list of L surviving
 pairs applies to all spatial patterns and spin assignments in this sector.
-Each assignment costs O(L + d²) per pattern. Batches share the O(L + d)
+For Sijr and Srsi exactly one active electron is created or removed.
+For each spin sector let column u of B be the resulting active vector
+from orbital u, including its fermionic sign. Project both the identity
+and the shifted sector Hamiltonian A once to obtain \(B^T B\) and
+\(B^T A B\). For either matrix Q the spin sum per spatial pattern is
+\(D^T Q D + X^T Q X + (D-X)^T Q (D-X)\), where D and X are the direct
+and exchanged integral vectors over active orbitals. The first two terms
+are opposite-spin assignments and the last accounts for equal spins.
+A repeated pair allows only one opposite-spin assignment, giving just
+\(D^T Q D\). With k active orbitals, projection costs O(d²k + dk²) per
+sector and evaluation costs O(k²) per pattern.
+
+For the remaining classes each assignment costs O(L + d²) per pattern. Batches share the O(L + d)
 list storage and the d² Hamiltonian. The last CASCI step leaves \((i b|c d)\) with
 \(i\) in the core or active space and \(b,c,d\) in the AO basis. With
 \(W=C D\) for the spin-summed MO density, accumulate

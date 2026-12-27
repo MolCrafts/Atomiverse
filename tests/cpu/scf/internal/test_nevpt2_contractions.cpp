@@ -69,6 +69,26 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionIncludesCoreExchange) {
                                             xt::eye<double>(5)),
                 -2 * (0.3 * 0.5 - 0.1 * 0.1) / 8, 1e-13);
 }
+TEST(Nevpt2Contractions, Nevpt2CorrectionCombinesThreeIndexSpinChannels) {
+    // Move a core and an active electron to distinct or repeated virtuals.
+    xt::xtensor<double, 2> h = xt::zeros<double>({4, 4});
+    h(0, 0) = -3;
+    h(1, 1) = -1;
+    h(2, 2) = 2;
+    h(3, 3) = 4;
+    xt::xtensor<double, 4> g = xt::zeros<double>({4, 4, 4, 4});
+    for (int a : {2, 3})
+        for (int b : {2, 3})
+            for (int i : {0, a})
+                for (int j : {1, b})
+                    g(i, a - i, j, 1 + b - j) = g(j, 1 + b - j, i, a - i) =
+                        a == b ? 0.2 : (a == 2 ? 0.3 : 0.1);
+    CiSolution ci{-8, {1.0}, {1}, {1}};
+    EXPECT_NEAR(internal::nevpt2_correction(h, g.storage(), ci, 1, 1, 0,
+                                            xt::eye<double>(4)),
+                -2 * ((0.09 + 0.01 + 0.04) / 10 + 0.04 / 8 + 0.04 / 12), 1e-13);
+}
+
 TEST(Nevpt2Contractions, Nevpt2CorrectionIgnoresNullProjectors) {
     xt::xtensor<double, 2> h = xt::zeros<double>({2, 2});
     xt::xtensor<double, 4> g = xt::zeros<double>({2, 2, 2, 2});

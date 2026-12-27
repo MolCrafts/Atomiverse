@@ -191,6 +191,10 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first,
                           nb = occupied + holes - particles - alpha_change;
                 if (na < 0 || nb < 0 || na > active || nb > active)
                     continue;
+                // Sijr and Srsi create or remove just one active electron.
+                if (count == 3 && alpha_change != 0
+                    && alpha_change != holes - particles)
+                    continue;
                 ci_dimension(active, na, nb);
                 auto a = enumerate_strings(active, na),
                      b = enumerate_strings(active, nb);
@@ -218,6 +222,57 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first,
                     }
                 }
                 constexpr std::size_t batch = 32;
+                if (count == 3) {
+                    // Columns are a_u (Srsi) or a†_u (Sijr) acting on the CAS.
+                    // The external string contributes only a common phase.
+                    Matrix links = xt::zeros<double>(
+                        {dim, static_cast<std::size_t>(active)});
+                    for (std::size_t d = 0; d < dim; ++d) {
+                        for (const auto j : connected[d]) {
+                            const auto& ket = reference[j];
+                            const Mask string =
+                                alpha_change ? ket.alpha : ket.beta;
+                            const Mask bra = alpha_change ? a[d / b.size()]
+                                                          : b[d % b.size()];
+                            const Mask bit = bra ^ string;
+                            links(d, std::countr_zero(bit) - core) =
+                                std::popcount(string & (bit - 1)) % 2
+                                    ? -ket.coefficient
+                                    : ket.coefficient;
+                        }
+                    }
+                    const auto overlap =
+                        xt::linalg::dot(xt::transpose(links), links);
+                    const auto moment = xt::linalg::dot(
+                        xt::transpose(links), xt::linalg::dot(dyall, links));
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) if (patterns.size() > batch)
+#endif
+                    for (auto& pattern : patterns) {
+                        const auto [i, j, r] = pattern.orbitals;
+                        std::array<double, 64> direct, exchange;
+                        for (int u = 0; u < active; ++u) {
+                            direct[u] = holes == 2 ? g(r, i, core + u, j)
+                                                   : g(j, i, r, core + u);
+                            exchange[u] = holes == 2 ? g(r, j, core + u, i)
+                                                     : g(r, i, j, core + u);
+                        }
+                        // Opposite spins give D and X separately. Equal spins
+                        // give D-X. A repeated pair admits only one assignment.
+                        const bool repeated = holes == 2 ? i == j : j == r;
+                        for (int u = 0; u < active; ++u)
+                            for (int v = 0; v < active; ++v) {
+                                double weight = direct[u] * direct[v];
+                                if (!repeated)
+                                    weight += exchange[u] * exchange[v]
+                                              + (direct[u] - exchange[u])
+                                                    * (direct[v] - exchange[v]);
+                                pattern.norm += weight * overlap(u, v);
+                                pattern.moment += weight * moment(u, v);
+                            }
+                    }
+                    continue;
+                }
                 for (unsigned spins = 0; spins < (1u << count); ++spins) {
                     if (std::popcount(spins & ((1u << holes) - 1))
                             - std::popcount(spins >> holes)
