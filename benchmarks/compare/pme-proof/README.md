@@ -67,3 +67,28 @@ independent meshes and neighbor lists, `--jobs 3` runs the five rounds
 with up to three in flight after warm-up. Each worker runs one method at a time on
 one thread and one rank. Match records by `rep` because output from
 different rounds can interleave. Use the same concurrency for comparisons.
+
+## Check the CUDA helper
+
+The timing commands above use CPU SPME. When calling the helper with
+`device="cuda"`, it requests pressure every step and discards the series.
+This makes all six virial components available in the returned array,
+including at step zero. Thermo output alone leaves those components zero.
+
+With a CUDA build, check both meshes before timing the helper. Run from
+the repository root with the same single-thread settings as above.
+
+```sh
+PYTHONPATH="benchmarks/compare/pme-proof:$PYTHONPATH" python - <<'PY'
+import run
+
+with run.lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
+    ref = run.reference(sim, "ewald", 16, 0, run.REF_RC)
+    assert run.compare("ewald", 12, run.reference(sim, "ewald", 12, 0, run.REF_RC), ref) <= 1e-12
+for mesh in (144, 180):
+    _, cpu = run.cpu(mesh, 0)
+    _, cuda = run.cpu(mesh, 0, device="cuda")
+    assert run.compare("cuda vs Ewald", mesh, cuda, ref) <= 1e-8
+    assert run.compare("cuda vs CPU", mesh, cuda, cpu) <= 1e-9
+PY
+```

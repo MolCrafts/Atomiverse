@@ -118,6 +118,9 @@ def cpu(mesh, steps, device="cpu"):
     md.set_evaluator(KSpacePME(ALPHA, SIDE / mesh, 12))
     md.set_integrator(VelocityVerlet(DT))
     md.set_thermo(1)
+    if device == "cuda":
+        # A pressure consumer requests the full virial tensor, including step zero.
+        md.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
     md.run(frame, steps)
     profile = md.profile()
     if profile["steps"] != steps:
