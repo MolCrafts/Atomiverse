@@ -380,6 +380,8 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 `atomiverse.path.NEB(final_frame, n_images, spring_k, climbing=True,
 climb_after=5, ftol=0.05, max_step=0.05, memory=8, device="cpu")` snapshots the final
 Frame. An unavailable device raises `ValueError` at construction.
+Use `device="cuda"` for a GPU band of up to 65,535 images. The full band and
+its curvature history must fit device memory.
 Call `set_evaluator` with one `BondHarmonic` or `BondClass2`, then
 `run(initial_frame, max_iter)`. Both Frames need the same declared units,
 box, unique atom tags, atom types and species where supplied, and matching

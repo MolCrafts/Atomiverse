@@ -9,6 +9,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_PATH")
 
 from atomiverse import BondHarmonic
+from atomiverse._binding import _cpp
 from atomiverse.path import NEB
 
 
@@ -68,7 +69,9 @@ def test_constructor_rejects_invalid_options(kwargs):
         NEB(endpoint(), 3, 1.0, **kwargs)
 
 
-@pytest.mark.parametrize("device", ["cuda", "unknown"])
+@pytest.mark.parametrize(
+    "device", ["unknown"] if hasattr(_cpp, "_CudaMD") else ["cuda", "unknown"]
+)
 def test_constructor_rejects_unavailable_device(device):
     with pytest.raises(ValueError, match="device unavailable"):
         NEB(endpoint(), 3, 1.0, device=device)
@@ -186,3 +189,27 @@ def test_string_run_rejects_inconsistent_endpoints():
         end["atoms"][key] = np.array([1, 2], dtype=np.uint32)
         with pytest.raises(ValueError, match="identities"):
             string.run(start, end)
+
+
+@pytest.mark.skipif(not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA")
+@pytest.mark.parametrize("budget", [1, 4, 7])
+def test_run_cuda_matches_evaluated_cpu_band(budget):
+    bands = []
+    for device in ("cpu", "cuda"):
+        band = NEB(endpoint(), 5, 2.0, memory=2, climb_after=2, device=device)
+        band.set_evaluator(BondHarmonic([1.0], [1.0]))
+        band.run(endpoint(1.0), budget)
+        bands.append(band)
+    cpu, cuda = bands
+    assert cuda.iterations == cpu.iterations
+    assert cuda.converged == cpu.converged
+    assert cuda.climbing_image == cpu.climbing_image
+    for actual, expected in zip(cuda.images, cpu.images, strict=True):
+        for name in ("energy", "stress"):
+            np.testing.assert_allclose(
+                actual.meta[name], expected.meta[name], rtol=1e-9, atol=0
+            )
+        for name in ("x", "y", "z", "fx", "fy", "fz"):
+            np.testing.assert_allclose(
+                actual["atoms"][name], expected["atoms"][name], rtol=1e-9, atol=0
+            )

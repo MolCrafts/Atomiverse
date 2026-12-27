@@ -580,6 +580,9 @@ saddle = band.images[band.climbing_image]
 print(saddle.meta["energy"] - band.images[0].meta["energy"])  # 1 eV
 ```
 
+To run this example on CUDA, change the constructor argument to `device="cuda"`.
+The device holds all images and up to `memory` displacement and gradient pairs.
+
 The endpoints stay fixed. Each image contains the physical energy and
 **projected** forces at the last evaluated positions. Inspect `converged`
 even when `run` returns the full budget. With `climbing=False` the band
