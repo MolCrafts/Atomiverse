@@ -299,8 +299,9 @@ if hasattr(_cpp, "_CudaMinimize"):
             opt.run(_periodic_bond(), 1)
 
 
-def _periodic_bond() -> molpy.Frame:
-    frame = _dimer_frame(14, 16)
+def _periodic_bond(axis="x") -> molpy.Frame:
+    frame = _dimer_frame(0, 16)
+    np.asarray(frame["atoms"][axis])[1] = 14
     bonds = molpy.Block()
     for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
         bonds.insert(key, np.array([value], dtype=np.uint32))
@@ -311,21 +312,29 @@ def _periodic_bond() -> molpy.Frame:
 @pytest.mark.parametrize(
     "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
 )
-@pytest.mark.parametrize("relax_x", [False, True])
-@pytest.mark.parametrize("check_x", [False, True])
-def test_anisotropic_periodic_bond(device, relax_x, check_x):
-    """The 2 Å minimum image gives Wxx=2 and uncapped strain 1/16."""
-    frame = _periodic_bond()
+@pytest.mark.parametrize("axis", "xyz")
+@pytest.mark.parametrize("relax", [False, True])
+@pytest.mark.parametrize("check", [False, True])
+def test_anisotropic_periodic_bond(device, axis, relax, check):
+    """The 2 Å minimum image gives axial virial 2 and uncapped strain 1/16."""
+    frame = _periodic_bond(axis)
     opt = Minimize(device=device, units="lj")
     opt.set_optimizer(
-        av.AnisotropicCellRelax(alpha0=256, max_scale=0.125, bulk_mod=2, relax_x=relax_x)
+        av.AnisotropicCellRelax(
+            alpha0=256, max_scale=0.125, bulk_mod=2, **{f"relax_{axis}": relax}
+        )
     )
     opt.set_evaluator(BondHarmonic([2.0], [2.25]))
-    opt.add_criterion(av.StressConverged(check_x=check_x, stol=1e-12))
+    opt.add_criterion(av.StressConverged(stol=1e-12, **{f"check_{axis}": check}))
     result = opt.run(frame, 1)
-    np.testing.assert_array_equal(frame.box.lengths, [17 if relax_x else 16, 16, 16])
-    assert frame.meta["stress"][0] == (1.0625 if relax_x else 2)
-    assert result.converged is (not check_x)
+    edges = [16] * 3
+    virial = [0.0] * 6
+    index = "xyz".index(axis)
+    edges[index] = 17 if relax else 16
+    virial[index] = 1.0625 if relax else 2
+    np.testing.assert_array_equal(frame.box.lengths, edges)
+    np.testing.assert_array_equal(frame.meta["stress"], virial)
+    assert result.converged is (not check)
     assert result.iterations == 1
 
 
@@ -337,7 +346,9 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
         "optimizer",
         [av.CG(fixed_fletcher_reeves=True), av.FIRE(), av.AnisotropicCellRelax()],
     )
-    def test_cuda_rejects_electronic_evaluators(method, optimizer_first, optimizer) -> None:
+    def test_cuda_rejects_electronic_evaluators(
+        method, optimizer_first, optimizer
+    ) -> None:
         from atomiverse.minimizer import SteepestDescent
 
         opt = Minimize(device="cuda")
@@ -1034,8 +1045,15 @@ def test_pppm_minimization_reproduces_across_processes() -> None:
 
     env = dict(os.environ, OMP_NUM_THREADS="2")
     runs = [
-        subprocess.run([sys.executable, "-c", _REPRO_SCRIPT], env=env, check=True,
-                       capture_output=True, text=True).stdout.strip().splitlines()[-1]
+        subprocess.run(
+            [sys.executable, "-c", _REPRO_SCRIPT],
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        .stdout.strip()
+        .splitlines()[-1]
         for _ in range(2)
     ]
     assert runs[0] == runs[1], runs
