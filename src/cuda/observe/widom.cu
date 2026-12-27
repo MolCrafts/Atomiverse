@@ -5,9 +5,10 @@
 #include <stdexcept>
 #include <vector>
 
+#include <math_constants.h>
 #include <thrust/device_vector.h>
+#include <thrust/reduce.h>
 #include <thrust/sort.h>
-#include <thrust/transform_reduce.h>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -41,7 +42,7 @@ struct Grid {
 };
 
 struct Coordinates {
-    double *x, *y, *z;
+    StorageReal *x, *y, *z;
 };
 
 __global__ void assign_cells(Grid grid, Coordinates r, int n, int* keys,
@@ -90,41 +91,44 @@ struct Merge {
     }
 };
 
+// A block owns a site. Divide it between the distinct wrapped bins,
+// then stride over each contiguous range with the lanes assigned to it.
 template <bool hard>
-struct Insert {
-    Grid grid;
-    Coordinates r;
-    const int2* ranges;
-    double rc2, sig6, epsilon, shift;
-
-    __device__ Weights operator()(double3 t) const {
-        const auto [x, y, z] = grid;
-        const int a = x.bin(t.x), b = y.bin(t.y), c = z.bin(t.z);
-        double du = 0;
-        // At most three distinct bins on each periodic axis.
-        for (int k = 0; k < min(3, z.cells); ++k)
-            for (int j = 0; j < min(3, y.cells); ++j)
-                for (int i = 0; i < min(3, x.cells); ++i) {
-                    const int2 range = ranges[grid.index(
-                        x.neighbor(a, i), y.neighbor(b, j), z.neighbor(c, k))];
-                    for (int q = range.x; q < range.y; ++q) {
-                        const double dx = x.image(t.x - r.x[q]),
-                                     dy = y.image(t.y - r.y[q]),
-                                     dz = z.image(t.z - r.z[q]);
-                        const double d2 = dx * dx + dy * dy + dz * dz;
-                        if (d2 >= rc2)
-                            continue;
-                        if constexpr (hard)
-                            return {};
-                        if (d2 == 0)
-                            return {};
-                        const double inv = 1.0 / d2, u = inv * inv * inv * sig6;
-                        du += 4 * epsilon * (u * u - u) - shift;
-                    }
-                }
-        return isfinite(du) ? Weights{du, 1} : Weights{};
+__global__ void insert(Grid grid, Coordinates r, const int2* ranges,
+                       const double3* trials, double rc2, double sig6,
+                       double epsilon, double shift, Weights* weights) {
+    const auto [x, y, z] = grid;
+    const double3 t = trials[blockIdx.x];
+    const int nx = min(3, x.cells), ny = min(3, y.cells);
+    const int count = nx * ny * min(3, z.cells);
+    const int width = kDefaultBlock / count;
+    const int bin = threadIdx.x / width;
+    double du = 0;
+    if (bin < count) {
+        const int i = x.neighbor(x.bin(t.x), bin % nx);
+        const int j = y.neighbor(y.bin(t.y), bin / nx % ny);
+        const int k = z.neighbor(z.bin(t.z), bin / (nx * ny));
+        const int2 range = ranges[grid.index(i, j, k)];
+        for (int q = range.x + threadIdx.x % width; q < range.y; q += width) {
+            const double dx = x.image(t.x - r.x[q]), dy = y.image(t.y - r.y[q]),
+                         dz = z.image(t.z - r.z[q]);
+            const double d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 >= rc2)
+                continue;
+            if (hard || d2 == 0) {
+                du = CUDART_INF;
+                break;
+            }
+            const double inv = 1.0 / d2, u = inv * inv * inv * sig6;
+            du += 4 * epsilon * (u * u - u) - shift;
+        }
     }
-};
+    using Reduce = cub::BlockReduce<double, kDefaultBlock>;
+    __shared__ typename Reduce::TempStorage scratch;
+    const double sum = Reduce(scratch).Sum(du);
+    if (threadIdx.x == 0)
+        weights[blockIdx.x] = isfinite(sum) ? Weights{sum, 1} : Weights{};
+}
 } // namespace
 
 void Widom::sample(const cpu::Frame& frame) {
@@ -155,15 +159,15 @@ void Widom::sample(const cpu::Frame& frame) {
     thrust::device_vector<int2> ranges(
         grid.x.cells * grid.y.cells * grid.z.cells, int2{});
     thrust::device_vector<int> keys(n), rows(n);
-    thrust::device_vector<double> data(6ULL * n);
-    double* p = data.data().get();
+    thrust::device_vector<StorageReal> data(6ULL * n);
+    StorageReal* p = data.data().get();
     Coordinates sorted{};
     if (n) {
         const Coordinates src{p, p + n, p + 2ULL * n};
         sorted = {p + 3ULL * n, p + 4ULL * n, p + 5ULL * n};
-        auto upload = [n](double* out, auto column) {
+        auto upload = [n](StorageReal* out, auto column) {
             ATV_CUDA_CHECK(cudaMemcpyAsync(out, column.data(),
-                                           n * sizeof(double),
+                                           n * sizeof(StorageReal),
                                            cudaMemcpyHostToDevice));
         };
         upload(src.x, frame.span(kAtom_x));
@@ -180,20 +184,20 @@ void Widom::sample(const cpu::Frame& frame) {
     }
     const double s = w.sigma;
     const Merge merge{w.temperature};
-    auto reduce = [&]<bool hard>() {
-        Insert<hard> insert{grid,
-                            sorted,
-                            ranges.data().get(),
-                            w.cutoff * w.cutoff,
-                            s * s * s * s * s * s,
-                            w.epsilon,
-                            w.v_shift_};
-        return thrust::transform_reduce(trials.begin(), trials.end(), insert,
-                                        Weights{}, merge);
+    thrust::device_vector<Weights> weights(w.n_trials);
+    auto launch = [&]<bool hard>() {
+        insert<hard><<<w.n_trials, kDefaultBlock>>>(
+            grid, sorted, ranges.data().get(), trials.data().get(),
+            w.cutoff * w.cutoff, s * s * s * s * s * s, w.epsilon, w.v_shift_,
+            weights.data().get());
+        ATV_CUDA_CHECK(cudaGetLastError());
     };
-    const auto batch = w.potential == cpu::WidomPotential::hard_sphere
-                           ? reduce.operator()<true>()
-                           : reduce.operator()<false>();
+    if (w.potential == cpu::WidomPotential::hard_sphere)
+        launch.operator()<true>();
+    else
+        launch.operator()<false>();
+    const auto batch =
+        thrust::reduce(weights.begin(), weights.end(), Weights{}, merge);
     const auto total = merge({w.min_du_, w.scaled_sum_}, batch);
     w.min_du_ = total.minimum;
     w.scaled_sum_ = total.sum;

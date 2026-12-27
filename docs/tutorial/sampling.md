@@ -262,10 +262,17 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(12.0)
 
 w = av.Widom(temperature=298.15, diameter=2.0, n_trials=500_000,
-             seed=20260723, potential=av.WidomPotential.hard_sphere)
+             seed=20260723, potential=av.WidomPotential.hard_sphere,
+             device="cpu")
 w.sample(frame)
 print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
 ```
+
+Omit `device` for the CPU default. To run the same snapshot on a GPU with
+a CUDA build, replace `device="cpu"` with `device="cuda"`. The selector
+applies only to standalone sampling. A call includes the coordinate transfer
+and returns the updated statistics. Both devices draw the same uniform
+sites from MT19937-64 in x, y, z order for a given seed and box.
 
 Here `diameter` is the minimum allowed center separation. For a cut-and-shifted
 Lennard-Jones interaction, use `av.Widom(temperature=1.0, epsilon=1.0,

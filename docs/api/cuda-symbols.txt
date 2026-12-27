@@ -34,4 +34,5 @@
 ::: ATV::cuda::scf::UHF::determinant
 ::: ATV::cuda::semiempirical::GasteigerCharges
 ::: ATV::cuda::single_point
+::: ATV::cuda::Widom
 ::: ATV::cuda::xc::xc_cam_grid
