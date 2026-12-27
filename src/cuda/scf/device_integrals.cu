@@ -2,7 +2,7 @@
 /// @brief GPU molecular integral kernels — pure-s (W0–3) and s+p MD/OS (W4).
 ///
 /// Pure-s: 1 thread / shell pair|quartet, F0 Boys, fused 1e.
-/// s+p (l≤1): 1 thread / AO pair|quartet; OS overlap/kinetic; MD nuclear + Gaussian moment ERI.
+/// s+p (l≤1): 1 thread / AO pair|quartet; OS overlap/kinetic; MD nuclear + ERI.
 ///
 /// References:
 ///   Szabo & Ostlund, Modern Quantum Chemistry, Appendix A
@@ -313,6 +313,16 @@ __device__ void md_e_coeffs_device(int ai, int bj, work_t PA, work_t PB,
         E[t] = W[cur][t];
 }
 
+/// Unroll the two possible Hermite raises for an unraised s/p pair.
+__device__ __forceinline__ void md_e_l1(int ai, int bj, work_t PA, work_t PB,
+                                        work_t inv2g, work_t E[3]) {
+    const work_t a0 = ai ? PA : 1;
+    const work_t a1 = ai ? inv2g : 0;
+    E[0] = bj ? PB * a0 + a1 : a0;
+    E[1] = bj ? inv2g * a0 + PB * a1 : a1;
+    E[2] = bj ? inv2g * a1 : 0;
+}
+
 __device__ work_t nuclear_prim_device(const int a_ang[3], const int b_ang[3],
                                       work_t gamma, const work_t PA[3],
                                       const work_t PB[3], const work_t PC[3],
@@ -453,71 +463,19 @@ __device__ work_t eri_prim_md_device(const int a_ang[3], const int b_ang[3],
     const int Lz2 = c_ang[2] + d_ang[2];
     const int Ltot = Lx1 + Ly1 + Lz1 + Lx2 + Ly2 + Lz2; // ≤5 with force raise
 
-    work_t Fm[kDeviceREri] = {};
+    work_t Fm[kDeviceREri];
     ATV::boys_sequence(Ltot, Tval, Fm);
 
-    if constexpr (!raised) {
-        // At fixed Boys variable u=t² the four Cartesian factors are
-        // jointly Gaussian. Integrate their degree <= 4 moment directly.
-        struct Linear {
-            work_t constant, slope;
-            int axis;
-        };
-        const auto mean = [&](const int ang[3], const work_t offset[3],
-                              work_t scale) {
-            for (int i = 0; i < 3; ++i)
-                if (ang[i])
-                    return Linear{offset[i], scale * PQ[i], i};
-            return Linear{1, 0, -1}; // s has no covariance
-        };
-        const work_t f = gamma2 / delta, g = gamma1 / delta;
-        const auto a = mean(a_ang, PA, -f), b = mean(b_ang, PB, -f);
-        const auto c = mean(c_ang, QC, g), d = mean(d_ang, QD, g);
-        const auto matches = [](Linear x, Linear y) {
-            return x.axis >= 0 && x.axis == y.axis;
-        };
-        struct Quadratic {
-            work_t c0, c1, c2;
-        };
-        const auto pair = [&](Linear x, Linear y, work_t variance,
-                              work_t ratio) {
-            const work_t v = matches(x, y) ? variance : 0;
-            return Quadratic{x.constant * y.constant + v,
-                             x.constant * y.slope + x.slope * y.constant
-                                 - v * ratio,
-                             x.slope * y.slope};
-        };
-        const auto left = pair(a, b, inv2g1, f);
-        const auto right = pair(c, d, inv2g2, g);
-        work_t value =
-            left.c0 * (right.c0 * Fm[0] + right.c1 * Fm[1] + right.c2 * Fm[2])
-            + left.c1 * (right.c0 * Fm[1] + right.c1 * Fm[2] + right.c2 * Fm[3])
-            + left.c2
-                  * (right.c0 * Fm[2] + right.c1 * Fm[3] + right.c2 * Fm[4]);
-
-        // Wick contractions between electrons contribute u/(2 delta)
-        // per matching pair, with either two means or a second contraction.
-        const auto remaining = [&](Linear x, Linear y) {
-            return x.constant * y.constant * Fm[1]
-                   + (x.constant * y.slope + x.slope * y.constant) * Fm[2]
-                   + x.slope * y.slope * Fm[3];
-        };
-        const work_t cross = work_t(0.5) / delta;
-        const int twice =
-            (matches(a, c) && matches(b, d)) + (matches(a, d) && matches(b, c));
-        value +=
-            cross
-            * ((matches(a, c) ? remaining(b, d) : 0)
-               + (matches(a, d) ? remaining(b, c) : 0)
-               + (matches(b, c) ? remaining(a, d) : 0)
-               + (matches(b, d) ? remaining(a, c) : 0) + twice * cross * Fm[2]);
-        return prefactor * value;
-    }
-
-    work_t E1[3][kDeviceMDEDim], E2[3][kDeviceMDEDim];
+    constexpr int terms = raised ? kDeviceMDEDim : 3;
+    work_t E1[3][terms], E2[3][terms];
     for (int d = 0; d < 3; ++d) {
-        md_e_coeffs_device(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
-        md_e_coeffs_device(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
+        if constexpr (raised) {
+            md_e_coeffs_device(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
+            md_e_coeffs_device(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
+        } else {
+            md_e_l1(a_ang[d], b_ang[d], PA[d], PB[d], inv2g1, E1[d]);
+            md_e_l1(c_ang[d], d_ang[d], QC[d], QD[d], inv2g2, E2[d]);
+        }
     }
 
     const int Rx_max = Lx1 + Lx2;
@@ -1034,7 +992,7 @@ __global__ void __launch_bounds__(256, 2)
                           int n_prim) {
     // Each block owns one ket and a tile of triangular bra indices <= ket.
     // Group the bra by Cartesian components so warp lanes follow the same
-    // Boys order. The key never changes the order within a quartet.
+    // Hermite recurrence. The key never changes the order within a quartet.
     constexpr int width = cuda::kDefaultBlock;
     const int ket = blockIdx.y;
     const int first = blockIdx.x * width;
