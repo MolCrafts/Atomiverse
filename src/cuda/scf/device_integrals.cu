@@ -1095,21 +1095,20 @@ __global__ void __launch_bounds__(256, 2)
 }
 
 void internal::EriPairOrder::reserve(void* stream) {
-    // Dense ERIs use signed int offsets. Cover every legal geometry,
-    // including species changes, without reading the parent Frame here.
-    constexpr int n = 215; // floor(INT_MAX^(1/4))
-    constexpr int count = n * (n + 1) / 2;
-    if (!scratch.empty())
+    if (scratch)
         return;
-    keys.resize(2 * count);
-    indices.resize(2 * count);
-    auto* key = thrust::raw_pointer_cast(keys.data());
-    auto* pair = thrust::raw_pointer_cast(indices.data());
-    std::size_t bytes = 0;
+    double* key;
+    int* pair;
+    void* temp;
+    ATV_CUDA_CHECK(device_malloc(&key, 2 * capacity * sizeof(double)));
+    keys.reset(key);
+    ATV_CUDA_CHECK(device_malloc(&pair, 2 * capacity * sizeof(int)));
+    indices.reset(pair);
     ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
-        nullptr, bytes, key, key + count, pair, pair + count, count, 0, 64,
-        static_cast<cudaStream_t>(stream)));
-    scratch.resize(bytes);
+        nullptr, bytes, key, key + capacity, pair, pair + capacity, capacity, 0,
+        64, static_cast<cudaStream_t>(stream)));
+    ATV_CUDA_CHECK(device_malloc(&temp, bytes));
+    scratch.reset(temp);
 }
 
 void launch_eri_sp(internal::EriPairOrder& order, double* ERI,
@@ -1121,18 +1120,18 @@ void launch_eri_sp(internal::EriPairOrder& order, double* ERI,
     auto s = static_cast<cudaStream_t>(stream);
     const int count = n_ao * (n_ao + 1) / 2;
     constexpr int threads = cuda::kDefaultBlock;
-    if (order.indices.size() / 2 < static_cast<std::size_t>(count))
+    if (!order.scratch || n_ao > order.max_ao)
         throw std::logic_error("ERI pair storage missing or too small");
-    auto* keys = thrust::raw_pointer_cast(order.keys.data());
-    auto* pairs = thrust::raw_pointer_cast(order.indices.data());
+    auto* keys = order.keys.get();
+    auto* pairs = order.indices.get();
     eri_pair_keys<<<cuda::grid_size(n_ao * n_ao, threads), threads, 0, s>>>(
         keys, pairs, shell_alpha, shell_centers, shell_L, ao_shell, ao_cart,
         n_ao, n_prim);
     ATV_CUDA_CHECK(cudaGetLastError());
-    std::size_t bytes = order.scratch.size();
+    std::size_t bytes = order.bytes;
     ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
-        thrust::raw_pointer_cast(order.scratch.data()), bytes, keys,
-        keys + count, pairs, pairs + count, count, 0, 64, s));
+        order.scratch.get(), bytes, keys, keys + count, pairs, pairs + count,
+        count, 0, 64, s));
     // Occupancy-capped grid + grid-stride (skill: choose-launch-configuration).
     int blocks_per_sm = 0;
     cudaOccupancyMaxActiveBlocksPerMultiprocessor(
