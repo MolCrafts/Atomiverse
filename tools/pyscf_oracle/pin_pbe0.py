@@ -15,8 +15,9 @@ def main():
         if row.model["xc"] != "PBE0":
             continue
         reference = next(p for p in row.participants if p.id == row.reference)
-        control = row.model_copy(deep=True)
-        control.model["pyscf_xc"] = "0.75*GGA_X_PBE,GGA_C_PBE"
+        control = row.model_copy(
+            update={"model": {**row.model, "pyscf_xc": "0.75*GGA_X_PBE,GGA_C_PBE"}}
+        )
         for case, label, expected in [
             (row, "PBE0", 0.25),
             (control, "exchange_disabled", 0.0),

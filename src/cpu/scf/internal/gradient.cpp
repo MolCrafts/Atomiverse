@@ -523,11 +523,9 @@ static void accumulate_xc_gradient(
             for (int g = 0; g < G;) {
                 int count = 0;
                 for (; g < G && count < tile; ++g) {
-                    const auto& point = grid.points[start + g];
-                    if (point.parent_atom < 0 || point.parent_atom >= natm
-                        || rho_a_arr(g) + rho_b_arr(g) < 1e-20)
+                    if (rho_a_arr(g) + rho_b_arr(g) < 1e-20)
                         continue;
-                    points[count] = point;
+                    points[count] = grid.points[start + g];
                     energy[count++] = energy_density(g);
                 }
                 // response includes the signed volume and parent motion.
