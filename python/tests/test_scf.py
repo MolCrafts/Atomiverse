@@ -308,15 +308,28 @@ class TestLowdin:
         ],
         ids=["water-minimal", "water-split", "water-polarized", "water-diffuse", "OH"],
     )
-    def test_populations(self, basis, charge, spin):
+    @pytest.mark.parametrize("cuda", [False, True] if _HAS_HF and hasattr(_cpp, "CudaRHF") else [False])
+    def test_populations(self, basis, charge, spin, cuda):
+        args = (basis, 5, 4) if sum(spin) else (basis,)
         if sum(spin):
             frame = _make_frame([8, 1], [15.999, 1.008], [(0, 0, 0), (0, 0, 0.96966)])
-            solver = UHF(basis, 5, 4, tol=1e-12, max_iter=200)
         else:
             frame = _h2o_pyscf_frame()
-            solver = RHF(basis, tol=1e-12, max_iter=200)
-        solver.conv_tol_grad = 1e-12
-        solver.run(frame)
+        if cuda and _cpp._cuda_precision == "single":
+            for key in "xyz":
+                frame["atoms"][key][:] = np.asarray(frame["atoms"][key], dtype=np.float32)
+        cpu = (UHF if sum(spin) else RHF)(*args, tol=1e-12, max_iter=200)
+        cpu.conv_tol_grad = 1e-12
+        cpu.run(frame)
+        assert cpu.converged()
+        solver = cpu
+        if cuda:
+            from atomiverse.scf import CudaRHF, CudaUHF
+
+            solver = (CudaUHF if sum(spin) else CudaRHF)(*args, tol=1e-12, max_iter=200)
+            solver.run(frame)
+            np.testing.assert_allclose(solver.lowdin_spin(frame), cpu.lowdin_spin(frame), atol=0, rtol=1e-9)
+            np.testing.assert_allclose(solver.lowdin_charge(frame), cpu.lowdin_charge(frame), atol=0, rtol=1e-9)
         assert solver.converged()
         energy = frame.meta["energy"]
         atoms = frame["atoms"]
@@ -368,9 +381,15 @@ class TestLowdin:
         assert (solver.lowdin_spin(frame) == 0).all()
         np.testing.assert_array_equal(frame["atoms"]["atomic_number"], [79, 1])
 
-    def test_result_lifetime(self):
+    @pytest.mark.parametrize("cuda", [False, True] if _HAS_HF and hasattr(_cpp, "CudaRHF") else [False])
+    def test_result_lifetime(self, cuda):
         frame = _h2o_pyscf_frame()
-        solver = RHF("STO-3G")
+        if cuda:
+            from atomiverse.scf import CudaRHF
+
+            solver = CudaRHF("STO-3G")
+        else:
+            solver = RHF("STO-3G")
 
         def check_unavailable():
             for observe in (solver.lowdin_charge, solver.lowdin_spin):
@@ -387,6 +406,52 @@ class TestLowdin:
             with pytest.raises(RuntimeError, match="molpy.Frame"):
                 solve(object())
             check_unavailable()
+
+    @pytest.mark.skipif(not (_HAS_HF and hasattr(_cpp, "CudaRHF")), reason="requires CUDA HF")
+    def test_cuda_reference_replacement(self):
+        from atomiverse.scf import CudaMP2, CudaRHF
+
+        hf = CudaRHF("STO-3G", tol=1e-12, max_iter=200)
+        frame = _h2o_pyscf_frame()
+        hf.run(frame)
+        original = hf.lowdin_charge(frame.copy())
+        other = frame.copy()
+        other["atoms"]["atomic_number"][0] = 6
+        with pytest.raises(RuntimeError, match="species"):
+            hf.lowdin_spin(other)
+        np.testing.assert_array_equal(hf.lowdin_charge(frame), original)
+        next_frame = _h2o_libretexts_frame()
+        hf.forces(next_frame)
+        with pytest.raises(RuntimeError, match="center"):
+            hf.lowdin_charge(frame)
+        assert np.isfinite(hf.lowdin_charge(next_frame)).all()
+        assert np.isfinite(hf.polarizability(frame)).all()
+        with pytest.raises(RuntimeError, match="converged"):
+            hf.lowdin_charge(frame)
+        hf.run(frame)
+        assert np.isfinite(CudaMP2(hf).run(frame).e_corr)
+        with pytest.raises(RuntimeError, match="converged"):
+            hf.lowdin_spin(frame)
+
+    @pytest.mark.skipif(not (_HAS_HF and hasattr(_cpp, "CudaUHF")), reason="requires CUDA HF")
+    def test_cuda_basis_and_convergence(self):
+        from atomiverse.scf import CudaRHF, CudaUHF
+
+        water = _h2o_pyscf_frame()
+        spherical = CudaRHF("def2-SVP")
+        spherical.run(water)
+        assert spherical.converged()
+        with pytest.raises(RuntimeError, match="Cartesian"):
+            spherical.lowdin_charge(water)
+        with pytest.raises(ValueError, match="STO-3G"):
+            CudaUHF("6-31G", 9, 7).run(_o2_frame())
+        hf = CudaUHF("STO-3G", 9, 7, max_iter=1)
+        frame = _o2_frame()
+        with pytest.raises(RuntimeError, match="did not converge"):
+            hf.run(frame)
+        for observe in (hf.lowdin_charge, hf.lowdin_spin):
+            with pytest.raises(RuntimeError, match="converged"):
+                observe(frame)
 
     def test_nonconvergence(self):
         solver = UHF("STO-3G", 9, 7, max_iter=1)
