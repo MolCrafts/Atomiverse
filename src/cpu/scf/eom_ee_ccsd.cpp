@@ -595,7 +595,6 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states) {
     const int na = sol.n_alpha;
     const int nb = sol.n_beta;
     const int nva = sol.n_vir_a;
-    const int nvb = sol.n_vir_b;
     auto occ_spin = [&](int i) -> int { return (i < na) ? 0 : 1; };
     auto vir_spin = [&](int a) -> int { return (a < nva) ? 0 : 1; };
     // 2Ms: α=+1, β=−1. Target Δ(2Ms)=−2 for majority flip when na≥nb.

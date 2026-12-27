@@ -17,6 +17,7 @@
 #include <optional>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
@@ -40,9 +41,7 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
     const auto stride = static_cast<std::size_t>(no) * nv;
     constexpr bool pack_output = !std::is_same_v<StoreRow, std::nullptr_t>;
     using linalg::internal::gemm;
-#ifdef _OPENMP
 #pragma omp parallel if (rows >= 64)
-#endif
     {
         auto ao =
             xt::xtensor<double, 2>::from_shape({Co.shape(0), Co.shape(0)});
@@ -50,9 +49,7 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co,
             xt::xtensor<double, 2>::from_shape({Co.shape(0), Cv.shape(1)});
         auto product =
             xt::xtensor<double, 1>::from_shape({pack_output ? stride : 0});
-#ifdef _OPENMP
 #pragma omp for schedule(static)
-#endif
         for (std::size_t row = 0; row < rows; ++row) {
             load_row(row, ao.data());
             double* dest = pack_output ? product.data() : out + row * stride;
@@ -98,9 +95,7 @@ Matrix cached_half(const internal::ExactJK& cache, const Matrix& Co,
     const auto nov = pair_ov.shape(1);
     auto half = Matrix::from_shape({nov, np});
     constexpr std::size_t tile = 32;
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (nov >= 64)
-#endif
     for (std::size_t ov = 0; ov < nov; ov += tile)
         for (std::size_t pair = 0; pair < np; pair += tile)
             for (std::size_t i = ov; i < std::min(ov + tile, nov); ++i)
@@ -127,9 +122,7 @@ Matrix dense_half(const Tensor& eri, const Matrix& Co, const Matrix& Cv) {
         const auto count = std::min(panel, no - i);
         gemm('N', 'T', width, count, n, 1., eri.data(), width, Co.data() + i,
              no, 0., slab.data(), width);
-#ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (count >= 4)
-#endif
         for (std::size_t k = 0; k < count; ++k)
             gemm('N', 'T', pair, nv, n, 1., slab.data() + k * width, pair,
                  Cv.data(), nv, 0., half.data() + (i + k) * nv * pair, pair);
@@ -186,9 +179,7 @@ Channel contract_channel(const Matrix& half, const SpinBlock& left,
     const bool same = &left == &right;
     const auto block = finish_ovov(half, no, nv, right.occ, right.vir, packed);
     double sum = 0;
-#ifdef _OPENMP
 #pragma omp parallel for reduction(+ : sum) schedule(static) if (no * nv >= 64)
-#endif
     for (std::size_t ia = 0; ia < no * nv; ++ia) {
         const auto i = ia / nv, a = ia % nv;
         for (std::size_t j = 0; j < nj; ++j) {
@@ -234,40 +225,34 @@ xt::xtensor<double, 4> ao2mo_pairs(const xt::xtensor<double, 4>& ERI,
     const int first_mos = static_cast<int>(no);
     const int second_mos = static_cast<int>(nv);
 
-    // BLAS sees a row-major buffer as its column-major transpose. Thus
-    // (C^T X)^T = X^T C contracts a leading index without repacking X.
+    // Keep (lambda,sigma) contiguous. For fixed nu, the stride between
+    // successive mu (or i) columns is n^3 in BLAS's column-major view.
     using linalg::internal::gemm;
-    xt::xtensor<double, 4> work;
+    const int pair = nao * nao;
+    const int stride = nao * pair;
+    auto half = xt::xtensor<double, 4>::from_shape({no, nv, n, n});
     {
-        // mu -> i, then bring nu to the front for the next contraction.
-        const int width = static_cast<int>(n * n * n);
         auto quarter = xt::xtensor<double, 4>::from_shape({no, n, n, n});
-        gemm('N', 'T', width, first_mos, nao, 1.0, ERI.data(), width,
-             first.data(), first_mos, 0.0, quarter.data(), width);
-        work = xt::transpose(quarter, {1, 0, 2, 3}); // (nu,i,lam,sig)
-    }
-    {
-        // nu -> a, then bring lambda to the front in (lam,i,a,sig) order.
-        const int width = static_cast<int>(no * n * n);
-        auto quarter = xt::xtensor<double, 4>::from_shape({nv, no, n, n});
-        gemm('N', 'T', width, second_mos, nao, 1.0, work.data(), width,
-             second.data(), second_mos, 0.0, quarter.data(), width);
-        work = xt::transpose(quarter, {2, 1, 0, 3}); // (lam,i,a,sig)
-    }
-    {
-        // lambda -> j, then leave sigma as the trailing index.
-        const int width = static_cast<int>(no * nv * n);
-        auto quarter = xt::xtensor<double, 4>::from_shape({no, no, nv, n});
-        gemm('N', 'T', width, first_mos, nao, 1.0, work.data(), width,
-             first.data(), first_mos, 0.0, quarter.data(), width);
-        work = xt::transpose(quarter, {1, 2, 0, 3}); // (i,a,j,sig)
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int nu = 0; nu < nao; ++nu)
+            gemm('N', 'T', pair, first_mos, nao, 1.0, &ERI(0, nu, 0, 0), stride,
+                 first.data(), first_mos, 0.0, &quarter(0, nu, 0, 0), stride);
+#ifdef _OPENMP
+#pragma omp parallel for
+#endif
+        for (int i = 0; i < first_mos; ++i)
+            gemm('N', 'T', pair, second_mos, nao, 1.0, &quarter(i, 0, 0, 0),
+                 pair, second.data(), second_mos, 0.0, &half(i, 0, 0, 0), pair);
     }
 
-    // sigma -> b. The transposed product is Cv^T X^T.
-    const int rows = static_cast<int>(no * nv * no);
+    // Each (i,a) now owns a contiguous AO matrix for the ket transform.
     auto result = xt::xtensor<double, 4>::from_shape({no, nv, no, nv});
-    gemm('N', 'N', second_mos, rows, nao, 1.0, second.data(), second_mos,
-         work.data(), nao, 0.0, result.data(), second_mos);
+    transform_pair_rows(no * nv, first, second, result.data(),
+                        [&](std::size_t row, double* ao) {
+                            std::copy_n(half.data() + row * pair, pair, ao);
+                        });
     return result;
 }
 
@@ -282,18 +267,31 @@ xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao,
                                    const xt::xtensor<double, 2>& C2,
                                    const xt::xtensor<double, 2>& C3) {
     const xt::xtensor<double, 2>* Cs[4] = {&C3, &C2, &C1, &C0};
-    // Round 0 reads eri_ao directly and writes a fresh work tensor; later
-    // rounds iterate on `cur`. Dropping the old `cur = eri_ao` entry copy
-    // saves one full N⁴ materialization per call (contraction order unchanged).
     xt::xtensor<double, 4> cur;
     for (int round = 0; round < 4; ++round) {
-        const xt::xtensor<double, 4>& src = (round == 0) ? eri_ao : cur;
+        const auto* coeff = Cs[round];
+        const auto& src = round == 0 ? eri_ao : cur;
         const auto sh = src.shape();
-        auto flat = xt::reshape_view(src, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-        xt::xtensor<double, 4> next =
-            xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
-        cur = xt::transpose(next, {3, 0, 1, 2});
+        const auto rows = sh[0] * sh[1] * sh[2];
+        const auto nao = sh[3], nmo = coeff->shape(1);
+        if (coeff->shape(0) != nao)
+            throw std::invalid_argument(
+                "AO to MO transform: inconsistent AO dimensions");
+        if (std::max({rows, nao, nmo}) > std::numeric_limits<int>::max())
+            throw std::overflow_error(
+                "AO to MO transform: dimensions exceed the BLAS integer range");
+
+        // BLAS sees both row-major inputs transposed. Writing X C in
+        // column-major order moves the new MO index to the front for free.
+        auto next =
+            xt::xtensor<double, 4>::from_shape({nmo, sh[0], sh[1], sh[2]});
+        if (nao == 0)
+            next.fill(0.0);
+        else
+            linalg::internal::gemm('T', 'T', rows, nmo, nao, 1.0, src.data(),
+                                   nao, coeff->data(), nmo, 0.0, next.data(),
+                                   rows);
+        cur = std::move(next);
     }
     return cur; // (C0, C1, C2, C3) → (i, a, j, b) when C0=CoL, C1=CvL, …
 }
@@ -460,7 +458,7 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
     };
 
     if (cached_jk && ints.ERI.size() == 0) {
-        if (const auto schwarz = cached_jk->coulomb_cache_screening_bound()) {
+        if (const auto ao_error = cached_jk->coulomb_cache_frobenius_bound()) {
             const xt::xtensor<double, 2> Co =
                 xt::view(C, xt::all(), xt::range(0, n_active));
             const xt::xtensor<double, 2> Cv =
@@ -469,40 +467,52 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
             const auto result =
                 evaluate(ao2mo_cached_ov(*cached_jk, Co, Cv, Co, Cv));
 
-            // Bound the Frobenius norm of the omitted Cartesian AO tensor by
-            // n_cart² * schwarz, and propagate through each coefficient block.
-            // For spherical bases the effective coefficients are c2s * C.
-            const double occ_norm =
-                ints.spherical()
-                    ? coefficient_norm_squared(xt::linalg::dot(ints.c2s, Co))
-                    : coefficient_norm_squared(Co);
-            const double vir_norm =
-                ints.spherical()
-                    ? coefficient_norm_squared(xt::linalg::dot(ints.c2s, Cv))
-                    : coefficient_norm_squared(Cv);
-            const double n_cart = ints.n_ao_cart();
-            const double e_occ =
+            // For h = max occupied energy and d_a = eps_a - h,
+            // |D_iajb| >= d_a + d_b >= 2 sqrt(d_a d_b). Absorb the
+            // resulting fourth-root weights into the virtual coefficients.
+            const double h =
                 *std::max_element(eps.data() + n_frozen, eps.data() + n_occ);
-            const double e_vir =
-                *std::min_element(eps.data() + n_occ, eps.data() + n_mo);
-            const double min_denom =
-                -mp_denominator(e_occ, e_occ, e_vir, e_vir);
-            const double delta = n_cart * n_cart * *schwarz * occ_norm
-                                 * vir_norm / std::sqrt(min_denom);
+            auto occ = Co;
+            auto vir = Cv;
+            if (ints.spherical()) {
+                occ = xt::linalg::dot(ints.c2s, Co);
+                vir = xt::linalg::dot(ints.c2s, Cv);
+            }
+            for (int a = 0; a < n_vir; ++a) {
+                const double e = eps(n_occ + a);
+                xt::view(vir, xt::all(), a) /=
+                    std::sqrt(std::sqrt(-mp_denominator(h, h, e, e)));
+            }
+            // Each AO pair is symmetric. The squared operator norm of
+            // X -> sym(occ X vir^T) is bounded by half the sum of
+            // ||occ||² ||vir||² and ||occ^T vir||². Apply it to both pairs.
+            const auto norm2 = [](const xt::xtensor<double, 2>& x) {
+                return xt::amax(xt::linalg::eigvalsh(
+                    xt::linalg::dot(xt::transpose(x), x)))();
+            };
+            const double delta =
+                *ao_error * 0.5
+                * (norm2(occ) * norm2(vir)
+                   + norm2(xt::linalg::dot(xt::transpose(vir), occ)));
             // In the denominator-weighted norm, OS = -||ovov||² and
             // SS = -2||antisymmetrize(ovov)||². Antisymmetrization is an
             // orthogonal projection, so its perturbation is no larger.
             const double os_error =
                 delta * (2.0 * std::sqrt(-result.e_corr_os) + delta);
+            const double ss_error =
+                2.0 * delta
+                * (std::sqrt(2.0 * std::abs(result.e_corr_ss)) + delta);
             const double error =
-                os_error
-                * std::max(2.0, std::abs(os_scale) + 2.0 * std::abs(ss_scale));
+                std::max({os_error, ss_error,
+                          std::abs(os_scale) * os_error
+                              + std::abs(ss_scale) * ss_error});
             // Reserve most of the 1e-6 Ha oracle tolerance for other errors.
             constexpr double screening_budget_ha = 1e-7;
-            const bool reuse = error <= screening_budget_ha
+            const bool reuse = result.e_corr_ss <= 0.0
+                               && error <= screening_budget_ha
                                && std::isfinite(result.e_corr)
                                && std::isfinite(result.e_corr_ss);
-            ATV_DEBUG("[rmp2] rhf_cache={} screening_bound_ha={:.3e} ms={:.3f}",
+            ATV_DEBUG("[rmp2] jk_cache={} screening_bound_ha={:.3e} ms={:.3f}",
                       reuse, error, elapsed_ms(start));
             if (reuse)
                 return result;
@@ -746,18 +756,14 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints,
     const auto ov = std::size_t(no) * nv;
     std::vector<double> x(ov * nq);
     double e_os = 0, e_ss = 0;
-#ifdef _OPENMP
 #pragma omp parallel reduction(+ : e_os, e_ss)
-#endif
     {
         // Each symmetric B_P is contiguous. Transform the smaller occupied
         // side first, then multiply all columns in a panel by Cv^T together.
         constexpr int panel = 32;
         std::vector<double> half(std::size_t(n) * no * panel);
         std::vector<double> work(std::max(ov * panel, std::size_t(nv) * nv));
-#ifdef _OPENMP
 #pragma omp for schedule(static)
-#endif
         for (int p = 0; p < nq; p += panel) {
             const int count = std::min(panel, nq - p);
             // As in DensityFitting::k_signed_, view the panel as
@@ -775,9 +781,7 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints,
         }
         // G_ji = G_ij^T. Both spin sums are invariant under a,b exchange.
         const auto stride = std::size_t(nv) * nq;
-#ifdef _OPENMP
 #pragma omp for schedule(dynamic)
-#endif
         for (int i = 0; i < no; ++i) {
             for (int j = 0; j <= i; ++j) {
                 gemm('T', 'N', nv, nv, nq, 1.0, x.data() + i * stride, nq,

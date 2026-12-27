@@ -11,6 +11,7 @@ import pytest
 
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
+from benchmarks.scf.bench_polarizability import SPEC as POLARIZABILITY
 from benchmarks.scf.bench_rhf import SPEC as RHF
 from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
@@ -43,6 +44,7 @@ def test_correlation_totals_require_finite_consistent_energies():
 @pytest.mark.parametrize("components", [
     {"opposite_spin_energy_hartree": -0.2, "same_spin_energy_hartree": -0.05},
     {"second_order_energy_hartree": -0.3, "third_order_energy_hartree": 0.05},
+    {"casscf_correlation_hartree": -0.15, "pt2_hartree": -0.10},
 ])
 def test_correlation_observables_require_complete_consistent_components(components):
     values = hf._correlation_observables(-1, -1.25, -0.25, **components)
@@ -430,3 +432,19 @@ def test_selected_ci_adapter_constructs_fresh_reference_and_spin_product(lightwe
         assert resolved["ci"] == row.model["ci"]
         assert resolved["dimensions"] == [1, 1]
         assert "frozen" not in resolved
+
+
+def test_rhf_hessian_chain_matches_cartesian_response_contract():
+    from benchmarks.scf.bench_rhf_hessian import SPEC
+
+    row, = [r for r in SPEC.rows if hf.eight_water_chain() in r.systems]
+    assert row.model["basis"] == "6-31G*" and row.model["cartesian"]
+    assert row.model["conv_tol_grad"] == 1e-10
+    assert checks(row)["hessian"].atol == 1e-6
+    assert [p.id for p in row.participants] == ["atv.cpu", "pyscf.cpu"]
+
+
+def test_polarizability_rows_preserve_scf_thresholds():
+    for row in POLARIZABILITY.rows:
+        assert row.model["conv_tol"] == 1e-14
+        assert row.model["conv_tol_grad"] == 1e-11

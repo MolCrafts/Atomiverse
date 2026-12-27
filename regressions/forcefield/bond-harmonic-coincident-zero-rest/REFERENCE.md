@@ -46,3 +46,23 @@ In LAMMPS stable_22Jul2025_update4, `BondHarmonic::allocate` and
 zero and checks coverage of referenced types when resolving the bond
 list. This costs one range check per bond on rebuild and none per bond
 on cache hits. Distributed ranks agree on invalid types before tallying.
+
+## Shared endpoint
+
+Run `python -B tools/lammps_oracle/pin_bond_harmonic_mixed.py` with the
+same LAMMPS package. The `in.harmonic-chain` deck puts atoms 1 and 2 at
+(4, 4, 4) and atom 3 at (4.75, 4.5, 4.25). The two entries in `types`
+assign bonds 1–2 and 2–3 respectively. Type 1 uses (K, r₀) = (3, 0)
+and type 2 uses (4, 1.2). The nine force components are in atom order.
+
+```jsonl
+{"lammps": 20250722, "package": "2025.7.22.4.0", "types": [1, 2], "values": [0.28002227174254063, 0.0, 0.0, 0.0, -1.697123767077822, -1.131415844718548, -0.565707922359274, 1.697123767077822, 1.131415844718548, 0.565707922359274, 1.2728428253083666, 0.565707922359274, 0.1414269805898185, 0.8485618835389109, 0.42428094176945547, 0.282853961179637]}
+{"lammps": 20250722, "package": "2025.7.22.4.0", "types": [2, 1], "values": [8.385, 0.0, 0.0, 0.0, 4.5, 3.0, 1.5, -4.5, -3.0, -1.5, -3.375, -1.5, -0.375, -2.25, -1.125, -0.75]}
+```
+
+Use `bond.Harmonic([0, 3, 4], [0, 0, 1.2])` for the chains. Compare
+both `Evaluate.run(frame)` and `MD.run(frame, 0)` with all records above
+in LJ units. Require finite components, exact zeros, 1e-8 relative to
+LAMMPS and 1e-9 relative between FP64 backends. Each bond evaluates its
+own type in a single pass, so a coincident pair contributes its energy
+without changing the force from the other bond on atom 2.

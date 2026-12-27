@@ -15,10 +15,13 @@ namespace internal {
 using Points = std::vector<std::array<double, 3>>;
 
 // One request lives across RHF setup, iteration and final retrieval.
+struct EspPrimitive;
+struct EspGrid;
 class EspFit {
   public:
     EspFit(const cpu::Frame& frame, Points grid,
            std::optional<units::Unit> grid_unit);
+    EspFit(const cpu::Frame& frame, EspGrid& grid);
     ~EspFit();
     EspFit(const EspFit&) = delete;
     EspFit& operator=(const EspFit&) = delete;
@@ -26,6 +29,8 @@ class EspFit {
     std::vector<double> supplied(std::vector<double> values, double total,
                                  std::optional<units::Unit> potential_unit);
     void prepare(cudaStream_t stream, const SCFWorkspace* ws);
+    // Device samples owned by this prepared fit, valid until solve or destruction.
+    const double* electronic_potential(const SCFWorkspace& ws, double* density);
     double solve(const SCFWorkspace* ws, const double* energy);
 
   private:
@@ -45,10 +50,16 @@ class EspFit {
            *cart_ = nullptr, *temp_ = nullptr, *host_ = nullptr;
     int* info_ = nullptr;
     int lwork_ = 0;
+    void prepare_pairs(const SCFWorkspace& ws);
+    EspPrimitive* pairs_ = nullptr;
+    double* descriptors_ = nullptr;
+    int counts_[9] = {};
+    void* charge_scratch_ = nullptr;
+    size_t charge_bytes_ = 0;
+    void* reduction_ = nullptr;
+    size_t bytes_ = 0;
+    double* partial_ = nullptr;
+    int *offsets_ = nullptr, stride_ = 0, batch_ = 0;
 };
-
-void electronic_potential(const SCFWorkspace& ws, const double* density,
-                          const double* grid, int points, double* values,
-                          cudaStream_t stream);
 } // namespace internal
 } // namespace ATV::cuda::scf

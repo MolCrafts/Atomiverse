@@ -241,16 +241,19 @@ atoms.insert("y", np.array([10.0, 10 + dy, 10 - dy, 0.0]))
 atoms.insert("z", np.full(4, 10.0))
 frame["atoms"] = atoms
 
-sites = VirtualSites()
+device = "cpu"  # Use "cuda" for a local GPU driver.
+sites = VirtualSites(device=device)
 sites.add_weighted3(4, 1, 2, 3, sites.tip4p_alpha(0.15, 0.9572, theta))
-sim = MD(device="cpu", units="metal")
+sim = MD(device=device, units="metal")
 sim.set_integrator(VelocityVerlet(0.0001))
 sim.set_observer(sites)
 sim.on("post_force").add(FixEfield(0.2, -0.1, 0.05))
-wall = FixWallLJ93(0, -1, 6.0, 0.010338, 3.6, 12.0)
+wall = FixWallLJ93(0, -1, 6.0, 0.010338, 3.6, 12.0, device=device)
 sim.set_observer(wall)
 sim.run(frame, 0)
 print(frame["atoms"]["fx"], wall.last_reaction)
+sim.run(frame, 1)
+assert frame["atoms"]["fx"][3] == 0
 ```
 
 The example evaluates external loads only. For an out-of-plane site use
@@ -260,7 +263,7 @@ axis (0, 1, 2), side (−1 low or +1 high), coordinate, epsilon, sigma and
 cutoff. `FixWallLJ126` also reports the signed axial reaction.
 `FixWallLJ1043` reports `last_energy`. Use a local driver without a launcher.
 
-With the default CPU bindings, `Place` runs at `post_integrate` (+100)
+With the default bindings, `Place` runs at `post_integrate` (+100)
 and `pre_force` (+50). At initialization and each step, `post_force`
 applies fields and walls (+100), redistributes each site's accumulated
 force and clears it (+110), then applies distance constraints (+120)
@@ -372,3 +375,63 @@ Headers: `pair_lj_cut_tip4p_cut.h`, `evaluate.h`, `neighbor_list.h`.
   \(t{+}2\) (LAMMPS tip4p convention).
 - **No long-range TIP4P;** charged-slab / PME water needs a different pair
   style.
+
+## Reflecting particles at a fixed plane
+
+Add one `FixWallReflect(axis, side, wall_pos)` per face with
+`MD.set_observer`. Choose 0, 1 or 2 for x, y or z. A low face (−1) keeps
+particles above the plane and a high face (+1) keeps them below it.
+Give the plane coordinate in the run's length units. Omit the box for free
+flight, or use a zero-origin orthorhombic box for a slab. In local MD,
+register at least one face on each nonperiodic axis and none on periodic
+axes. For example, `frame.box = molpy.Box.cube(8, pbc=[False, True, True])`
+before the first run below keeps y and z periodic. The x wall stays at 1.
+The Frame retains these boundary flags across runs.
+
+Ordinary 3D `KSpaceEwald`, `KSpacePME`, `KSpacePPPM` and the reciprocal
+part of `PairLJPME` require periodic images on all three axes. Combining
+them with a reflecting wall would omit real-space images that the
+reciprocal calculation assumes are present. For a slab, use `Ewald2D`
+or the C++ `KSpaceEwald` slab correction (`slab_factor > 1`).
+
+With either slab method, keep x and y periodic so the neighbor list includes the
+lateral images required by the reciprocal sum. Use
+`frame.box = molpy.Box.cube(8, pbc=[True, True, False])` and put reflecting
+walls only on z, for example `md.set_observer(FixWallReflect(2, -1, 0))`.
+
+This particle lands exactly on the upper x face at the first step. Its
+velocity reverses only on the second step, when it crosses. MD needs a
+force source, so the example uses a zero field for free flight.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixEfield, FixWallReflect
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(1, dtype=np.uint32))
+for key, value in zip(
+    ("x", "y", "z", "vx", "vy", "vz", "mass", "charge"),
+    (0.75, 0, 0, 1, 0.5, 0, 1, 0),
+    strict=True,
+):
+    atoms.insert(key, np.array([value], dtype=float))
+frame["atoms"] = atoms
+
+md = MD(dt=0.25, units="lj")
+md.set_evaluator(FixEfield(0, 0, 0))
+md.set_observer(FixWallReflect(axis=0, side=1, wall_pos=1))
+md.run(frame, 1)
+assert frame["atoms"]["x"][0] == 1 and frame["atoms"]["vx"][0] == 1
+md.run(frame, 1)
+assert frame["atoms"]["x"][0] == 0.75 and frame["atoms"]["vx"][0] == -1
+```
+
+Use ordinary Velocity Verlet with independent particles. After each drift,
+each face mirrors the overshoot of every owned particle and reverses only
+its normal velocity. The wall adds no force or potential. Faces act once
+each in registration order. Choose a timestep small enough to avoid
+multiple rebounds between opposite walls in one step. Moving planes,
+box-edge coordinates, rigid bodies and rRESPA are outside this example's scope.

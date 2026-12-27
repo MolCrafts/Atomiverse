@@ -34,11 +34,14 @@ Mulliken charges are printed to three decimal places.
 
 Energies and gradients here are reference evidence for the port, **not yet
 an accepted parity test**.
-Current ATV AM1 uses a different overlap approximation and numerical
+Default ATV AM1 uses a different overlap approximation and numerical
 convention. Its agreement with MOPAC does not imply exact SQM agreement.
 The target is method/capability coverage with modern numerical algorithms,
 not reproduction of historical SQM arithmetic. Explain these differences with
 controlled comparisons; do not use a broad tolerance to conceal them.
+
+For the separate 42-snapshot water comparison with `AM1(sqm=True)`, see
+[the AM1 trajectory replay](../../regressions/semiempirical/am1/REFERENCE.md#sqm-compatibility-check).
 
 Source reference:
 [`Amber-MD/AmberClassic`](https://github.com/Amber-MD/AmberClassic/tree/76b00b2e9d7dc41ab1ce7c7aa2fe52b3608ec002/src/sqm).

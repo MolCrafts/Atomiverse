@@ -176,6 +176,8 @@ static void accumulate_xc_gradient(
     const bool is_gga = (mask & 2u) != 0;
     const bool needs_tau = (mask & 4u) != 0;
     const bool needs_hessian = is_gga || needs_tau;
+    // Equal spin densities share the stacked value and derivative products.
+    const bool shared_density = Pa == Pb;
     std::vector<double> min_alpha(n);
     for (int mu = 0; mu < n; ++mu) {
         const auto& sh = integrals.shells[mu];
@@ -272,7 +274,10 @@ static void accumulate_xc_gradient(
             return xt::linalg::dot(basis, panel);
         };
         const auto product_a = contract(Pa);
-        const auto product_b = contract(Pb);
+        xt::xtensor<double, 2> beta_product;
+        if (!shared_density)
+            beta_product = contract(Pb);
+        const auto& product_b = shared_density ? product_a : beta_product;
         const auto Phi = xt::view(basis, xt::range(0, G), xt::all());
         const auto T_a = xt::view(product_a, xt::range(0, G), xt::all());
         const auto T_b = xt::view(product_b, xt::range(0, G), xt::all());

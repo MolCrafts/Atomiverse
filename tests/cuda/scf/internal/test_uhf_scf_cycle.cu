@@ -18,7 +18,9 @@ TEST(UhfScfCycle, StepMixKeepsCommonCoulombShiftAcrossSpins) {
     ATV::cuda::scf::internal::UhfScfCycle cycle(2, 2, 1, exponents,
                                                 coefficients, angular, atoms, 1,
                                                 1, 1e-12, 200, 0, &z, 1);
-    cycle.build(nullptr, frame, center);
+    ATV::cuda::scf::internal::EriPairOrder order;
+    order.reserve(nullptr);
+    cycle.build(nullptr, frame, order, center);
     const auto& alpha = cycle.workspace();
     const auto& beta = cycle.beta();
     const double identity[]{1, 0, 0, 1}, occupied[]{1, 0, 0, 0};

@@ -177,7 +177,8 @@ UHFFockDevice::UHFFockDevice(int n_shells, int n_ao, int n_prim,
 }
 
 void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
-                          UhfBeta& beta, const double* positions_bohr) {
+                          UhfBeta& beta, EriPairOrder& order,
+                          const double* positions_bohr) {
     auto stream = static_cast<cudaStream_t>(ctx.stream);
     const int natm = ctx.frame.n_atoms();
     const int n_shells = n_shells_;
@@ -362,9 +363,9 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
                            ws.d_shell_center, ws.d_shell_L, d_ao_start,
                            ws.d_ao_shell, ws.d_ao_cart, ws.d_atom_Z,
                            ws.d_atom_pos, n_shells, n, n_prim_, natm, stream);
-    launch_eri_sp(ws.ERI, ws.d_shell_alpha, ws.d_shell_coeff, ws.d_shell_center,
-                  ws.d_shell_L, d_ao_start, ws.d_ao_shell, ws.d_ao_cart,
-                  n_shells, n, n_prim_, stream);
+    launch_eri_sp(order, ws.ERI, ws.d_shell_alpha, ws.d_shell_coeff,
+                  ws.d_shell_center, ws.d_shell_L, d_ao_start, ws.d_ao_shell,
+                  ws.d_ao_cart, n_shells, n, n_prim_, stream);
 
     cublasHandle_t handle;
     cublasCreate(&handle);

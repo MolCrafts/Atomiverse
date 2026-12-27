@@ -16,10 +16,21 @@
 /// functional is spin-polarized and closed-shell-correct as the
 /// `rho_alpha = rho_beta` limit of its spin-polarized expression.
 #pragma once
+#include "atomiverse/cpu/xc/xc_functional.h"
 
 namespace ATV {
 namespace cpu {
 namespace xc {
+
+namespace internal {
+constexpr bool supports_endpoint(XCType type,
+                                 electronic::PbeEndpoint endpoint) {
+    using electronic::PbeEndpoint;
+    return endpoint == PbeEndpoint::Native
+           || (endpoint == PbeEndpoint::Libxc722Analytic
+               && type == XCType::PBE);
+}
+} // namespace internal
 
 /// @brief Evaluate whole SIMD batches of restricted PBE in atomic units.
 /// @param n Number of points in each array.
@@ -28,10 +39,12 @@ namespace xc {
 /// @param energy Energy density [Ha/Bohr^3].
 /// @param potential Density derivative [Ha].
 /// @param flux Cartesian gradient derivatives [Ha Bohr].
+/// @param qe_pw92 Use QE 7.6 PW92 coefficients.
 /// @return Points written, leaving the scalar tail to the caller.
 int restricted_pbe_batches(int n, const double* rho,
                            const double* const grad[3], double* energy,
-                           double* potential, double* const flux[3]);
+                           double* potential, double* const flux[3],
+                           bool qe_pw92 = false);
 
 /// @brief RPA-parametrized Vosko-Wilk-Nusair LDA correlation
 ///        (libxc XC_LDA_C_VWN_RPA, id 8), spin-polarized.

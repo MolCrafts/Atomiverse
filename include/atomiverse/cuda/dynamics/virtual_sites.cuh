@@ -86,7 +86,7 @@ class VirtualSites {
         }
         bool graph_capturable() const override { return true; }
         std::vector<DefaultBinding> default_bindings() const override {
-            return {ATV::make_binding(ATV::md::Phase::post_force, 50)};
+            return {ATV::make_binding(ATV::md::Phase::post_force, 110)};
         }
         bool supports_input_changes(InputChange) const override { return true; }
         void build(const BuildContext& ctx) override {

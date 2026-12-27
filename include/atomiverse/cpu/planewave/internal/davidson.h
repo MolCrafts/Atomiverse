@@ -7,8 +7,7 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/wave_fft.h"
-#include <algorithm>
-#include <array>
+#include <vector>
 
 namespace ATV {
 namespace cpu {
@@ -26,6 +25,17 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
 void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g,
                 std::complex<AccReal>* hpsi_g);
 
+struct PWKMesh;
+
+/// Packed nonlocal operator and scratch for one fixed k-sphere.
+struct ProjectorPanel {
+    std::vector<std::complex<AccReal>> beta;
+    std::vector<double> coupling;
+    std::vector<double> overlaps;
+
+    void prepare(PWKPointView point, int bands);
+};
+
 /// @brief Block Davidson with FFT-based H·ψ and KB non-local potential.
 ///
 /// Diagonalizes the current-k-point Hamiltonian (T_G diagonal +
@@ -41,8 +51,16 @@ class DavidsonSolver {
     DavidsonSolver(int n_bands, AccReal tol, int max_iter = 50)
         : n_bands_(n_bands), tol_(tol), max_iter_(max_iter) {}
 
-    /// @brief Size the FFT work buffer to the workspace grid (idempotent).
-    void prepare(const PWWorkspace& ws);
+    /// @brief Size FFT and block scratch for the solve.
+    /// @param ws Workspace with the FFT grid.
+    /// @param mesh All k-spheres visited by the staged solver.
+    void prepare(const PWWorkspace& ws, const PWKMesh* mesh = nullptr);
+
+    /// @brief Prepare the independent starting pool before SCF launch.
+    /// @param ws Workspace bound to one local k point.
+    /// @param seeds Geometry-specific cache for this point.
+    void prepare_seeds(const PWWorkspace& ws,
+                       std::vector<std::complex<AccReal>>& seeds);
 
     /// @brief Refresh convergence control while retaining FFT scratch.
     /// @param tol Residual tolerance in the workspace's energy units.
@@ -54,9 +72,13 @@ class DavidsonSolver {
     /// geometry, k-sphere and band count for the duration of an SCF solve.
     /// @param predict Permit a trial-only start for an intermediate SCF
     /// density. An accepting sweep must always include independent seeds.
+    /// @param panel Prepacked operator for the current SCF k-point.
+    /// @param converge_trial Require the scheduled residual even on a warm
+    /// fixed-occupation trial, where all bands contribute to the density.
     void step(PWWorkspace& ws,
               std::vector<std::complex<AccReal>>* seeds = nullptr,
-              bool predict = false);
+              bool predict = false, ProjectorPanel* panel = nullptr,
+              bool converge_trial = false);
 
   private:
     int n_bands_;
@@ -64,6 +86,10 @@ class DavidsonSolver {
     int max_iter_ = 50;
     FFTWBuffer<fftw_complex> work_buf_;
     WaveFFT wave_fft_;
+    ProjectorPanel panel_;
+    std::vector<int> bands_, dropped_;
+    std::vector<std::complex<AccReal>> basis_, applied_, residuals_;
+    std::vector<AccReal> residual_norm2_;
 };
 
 } // namespace internal

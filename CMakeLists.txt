@@ -378,6 +378,8 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
+        src/cpu/semiempirical/dftb_3ob_sk.cpp
+        src/cpu/semiempirical/dftb3_3ob.cpp
         src/cpu/semiempirical/dftb3.cpp
         src/cpu/semiempirical/dftb3_scc.cpp
         src/cpu/semiempirical/dftb_spin.cpp
@@ -443,6 +445,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_viscous.cpp
         src/cpu/dynamics/fix_move.cpp
+        src/cpu/dynamics/fix_wall_reflect.cpp
         src/cpu/dynamics/fix_dfield.cpp
         src/cpu/dynamics/fix_gravity.cpp
         src/cpu/dynamics/fix_oscillating_efield.cpp
@@ -642,19 +645,21 @@ if(ATV_BUILD_GPU)
         src/cuda/device/event_ring.cu
         src/cuda/driver/driver.cu
         src/cuda/component/zero.cu
+        src/cuda/observe/classical_polarization.cu
     )
-    if(ATV_BUILD_GPU)
-        list(APPEND ATOMIVERSE_SRCS
-            src/cuda/scf/hamiltonian.cu
-            src/cuda/scf/eigen_solver.cu
-            src/cuda/scf/density_builder.cu
-            src/cuda/scf/convergence_check.cu
-            src/cuda/scf/synthetic_scf_cycle.cu
-            src/cuda/scf/scf_evaluator.cu)
-    endif()
+    list(APPEND ATOMIVERSE_SRCS
+        src/cuda/scf/hamiltonian.cu
+        src/cuda/scf/eigen_solver.cu
+        src/cuda/scf/density_builder.cu
+        src/cuda/scf/convergence_check.cu
+        src/cuda/scf/synthetic_scf_cycle.cu
+        src/cuda/scf/scf_evaluator.cu)
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
     if(ATV_BUILD_MC)
         list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/observe/widom.cu)
+        endif()
     endif()
     if(ATV_BUILD_PATH)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
@@ -666,6 +671,10 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
     endif()
     if(ATV_BUILD_MD)
+        if(ATV_BUILD_CUDA)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/dynamics/const_pot_bo.cu
+                src/cuda/electrodes/charging_work.cu)
+        endif()
         # multi_gpu.cu owns multi-rank NVE and links launch_nve_limit_*;
         # must stay under MD (MD=OFF was a silent link hole vs nve_limit).
         list(APPEND ATOMIVERSE_SRCS
@@ -679,12 +688,15 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/fix_settle.cu
             src/cuda/dynamics/virtual_sites.cu
             src/cuda/dynamics/fix_efield.cu
+            src/cuda/dynamics/fix_dfield.cu
             src/cuda/dynamics/qeq.cu
             src/cuda/dynamics/fix_addforce.cu
             src/cuda/dynamics/fix_move.cu
             src/cuda/dynamics/fix_wall_lj1043.cu
             src/cuda/dynamics/fix_wall_lj.cu
+            src/cuda/observe/internal/potential_profile.cu
             src/cuda/dynamics/configurational_temperature.cu
+            src/cuda/observe/electrode_charge.cu
             src/cuda/dynamics/gear_pc.cu
             src/cuda/dynamics/brownian.cu
             src/cuda/dynamics/nose_hoover_nh.cu
@@ -816,6 +828,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/xc_response_kernel.cpp
         src/cpu/scf/xc_grid_engine.cpp
         src/cpu/scf/internal/tda_gradient.cpp
+        src/cpu/scf/internal/tda_nac.cpp
         src/cpu/scf/internal/mp2_gradient.cpp
         src/cpu/scf/internal/ccsd_gradient.cpp
         src/cpu/scf/internal/eom_ccsd_common.cpp
@@ -830,6 +843,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/orbital_canonicalization.cpp
         src/cpu/scf/internal/x2c.cpp
         # Multiscale electrostatic QM/MM (esmm-qmmm-03) — HF engine required.
+        src/cpu/multiscale/nuclear_site_engine.cpp
         src/cpu/multiscale/qmmm_electrostatic.cpp
         src/cpu/scf/stages/fock_stage.cpp
         src/cpu/scf/stages/mix_stage.cpp
@@ -844,8 +858,11 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/orbital_hessian.cpp
         src/cpu/scf/internal/stability.cpp
         src/cpu/scf/tdhf.cpp
+        src/cpu/scf/rt_td.cpp
+        src/cpu/scf/internal/rt_propagator.cpp
         src/cpu/scf/cisd.cpp
         src/cpu/scf/adc.cpp
+        src/cpu/scf/internal/ea_adc.cpp
         src/cpu/scf/g0w0.cpp
         src/cpu/scf/rpa.cpp
         src/cpu/scf/bse.cpp
@@ -867,11 +884,15 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/minao.cpp
         src/cpu/scf/grid.cpp
         src/cpu/scf/internal/integral_derivatives.cpp
+        src/cpu/scf/internal/two_electron_gradient.cpp
+        src/cpu/scf/internal/two_electron_fock_derivative.cpp
+        src/cpu/scf/internal/two_electron_hessian.cpp
         src/cpu/scf/internal/cphf_pack.cpp
         src/cpu/scf/internal/ucphf_pack.cpp
         src/cpu/scf/internal/gradient.cpp
 
         src/cpu/scf/mp2.cpp
+        src/cpu/scf/npa.cpp
         src/cpu/scf/mp3.cpp
         src/cpu/scf/mp4.cpp
         src/cpu/scf/ccsd.cpp
@@ -883,6 +904,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/fci.cpp
         src/cpu/scf/casscf.cpp
         src/cpu/scf/nevpt2.cpp
+        src/cpu/scf/internal/nevpt2_contractions.cpp
         src/cpu/scf/orbital_info_observer.cpp
         # Car–Parrinello fictitious-mass dynamics (cpu/electronic/cpmd.cpp):
         # depends only on cpu/linalg, and every consumer (Gaussian SCF here,
@@ -920,6 +942,8 @@ if(ATV_BUILD_HF)
         target_sources(atomiverse PRIVATE
             src/cuda/observe/hirshfeld.cu
             src/cuda/scf/rhf.cu
+            src/cuda/scf/rt_td.cu
+            src/cuda/scf/rt_moments.cu
             src/cuda/observe/esp_charges.cu
             src/cuda/scf/rks.cu
             src/cuda/scf/lsda_grid.cu
@@ -930,6 +954,8 @@ if(ATV_BUILD_HF)
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_response.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
             src/cuda/scf/mp2.cu
+            src/cuda/scf/npa.cu
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/polar_response.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/uccsd.cu>
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
@@ -1015,68 +1041,65 @@ if(ATV_BUILD_GPW)
         # DFT-D3 engine sources are compiled under ATV_BUILD_HF (shared
         # with molecular D3BJ); GPW zero-damping calls the same symbols.
     )
-    # FFT Poisson needs FFTW, supplied by the ATV_BUILD_PW block (fftw3_stub
-    # is linked into atomiverse there, so the fftw3.h include propagates).
-    if(ATV_BUILD_PW)
+    # PW supplies FFTW through fftw3_stub.
+    target_sources(atomiverse PRIVATE
+        src/cpu/gpw/internal/fft_cache.cpp
+        # Nonlocal grid correlation uses GPW FFTs and compressed kernels,
+        # not the molecular dispersion path shared with Gaussian SCF.
+        src/cpu/gpw/internal/vdw_df.cpp
+        src/cpu/gpw/internal/vdw_df_kernel_data.cpp
+        src/cpu/gpw/internal/rvv10.cpp
+        src/cpu/gpw/internal/rvv10_kernel_data.cpp
+        src/cpu/gpw/internal/poisson_fft.cpp
+        src/cpu/gpw/internal/hartree_grid.cpp
+        src/cpu/gpw/internal/grid_fft.cpp
+        src/cpu/gpw/internal/xc_grid_gga.cpp
+        src/cpu/gpw/internal/mt_poisson.cpp
+        src/cpu/gpw/internal/kpoints.cpp
+        src/cpu/gpw/internal/ks_grid_build.cpp
+        src/cpu/gpw/internal/product_collint.cpp
+        src/cpu/gpw/gpw_solver.cpp
+        src/cpu/gpw/internal/periodic_d2.cpp
+        src/cpu/gpw/bands_dos.cpp
+        src/cpu/gpw/periodic_wannier.cpp
+        src/cpu/gpw/berry_polarization.cpp
+        src/cpu/gpw/internal/gpw_forces.cpp
+        src/cpu/gpw/internal/gpw_stress.cpp
+        src/cpu/gpw/internal/mp2_kernels.cpp
+        src/cpu/gpw/mp2.cpp
+        src/cpu/gpw/rpa.cpp
+        src/cpu/gpw/g0w0.cpp
+        src/cpu/gpw/gpw_evaluator.cpp
+    )
+    # CUDA GPW foothold: Γ-point device Poisson/FFT + Padé LDA XC grid
+    # + product ρ collocate / V·shape integrate + composed KS chain
+    # stage with closed-shell PBE-GGA (spectral ∇ρ / −∇·flux) +
+    # multi-grid product collocate/integrate (spectral prolong/restrict;
+    # not full method product).
+    # Gated on CUDA so OFF builds exclude sources entirely (iron law 8).
+    if(ATV_BUILD_GPU)
         target_sources(atomiverse PRIVATE
-            src/cpu/gpw/internal/fft_cache.cpp
-            # Nonlocal grid correlation uses GPW FFTs and compressed kernels,
-            # not the molecular dispersion path shared with Gaussian SCF.
-            src/cpu/gpw/internal/vdw_df.cpp
-            src/cpu/gpw/internal/vdw_df_kernel_data.cpp
-            src/cpu/gpw/internal/rvv10.cpp
-            src/cpu/gpw/internal/rvv10_kernel_data.cpp
-            src/cpu/gpw/internal/poisson_fft.cpp
-            src/cpu/gpw/internal/hartree_grid.cpp
-            src/cpu/gpw/internal/grid_fft.cpp
-            src/cpu/gpw/internal/xc_grid_gga.cpp
-            src/cpu/gpw/internal/mt_poisson.cpp
-            src/cpu/gpw/internal/kpoints.cpp
-            src/cpu/gpw/internal/ks_grid_build.cpp
-            src/cpu/gpw/internal/product_collint.cpp
-            src/cpu/gpw/gpw_solver.cpp
-            src/cpu/gpw/internal/periodic_d2.cpp
-            src/cpu/gpw/bands_dos.cpp
-            src/cpu/gpw/periodic_wannier.cpp
-            src/cpu/gpw/berry_polarization.cpp
-            src/cpu/gpw/internal/gpw_forces.cpp
-            src/cpu/gpw/internal/gpw_stress.cpp
-            src/cpu/gpw/internal/mp2_kernels.cpp
-            src/cpu/gpw/mp2.cpp
-            src/cpu/gpw/rpa.cpp
-            src/cpu/gpw/g0w0.cpp
-            src/cpu/gpw/gpw_evaluator.cpp
+            src/cuda/gpw/internal/poisson_fft.cu
+            src/cuda/xc/xc_pade.cu
+            src/cuda/gpw/internal/product_collocate.cu
+            src/cuda/gpw/internal/product_integrate.cu
+            src/cuda/gpw/internal/spectral_fft.cu
+            src/cuda/gpw/internal/multigrid_transfer.cu
+            src/cuda/gpw/internal/ks_chain.cu
+            src/cuda/gpw/internal/gpw_forces.cu
+            src/cuda/gpw/internal/periodic_d2.cu
+            src/cuda/gpw/internal/ao_diis_eigen.cu
+            src/cuda/gpw/internal/product_weight_pack.cu
+            src/cuda/gpw/internal/kpoint_collocate.cu
+            src/cuda/gpw/internal/kpoint_integrate.cu
+            src/cuda/gpw/internal/kpoint_diis_eigen.cu
+            src/cuda/gpw/internal/kpoint_stvnl.cu
+            src/cuda/gpw/gpw_solver.cu
         )
-        # CUDA GPW foothold: Γ-point device Poisson/FFT + Padé LDA XC grid
-        # + product ρ collocate / V·shape integrate + composed KS chain
-        # stage with closed-shell PBE-GGA (spectral ∇ρ / −∇·flux) +
-        # multi-grid product collocate/integrate (spectral prolong/restrict;
-        # not full method product).
-        # Gated on CUDA so OFF builds exclude sources entirely (iron law 8).
-        if(ATV_BUILD_GPU)
-            target_sources(atomiverse PRIVATE
-                src/cuda/gpw/internal/poisson_fft.cu
-                src/cuda/xc/xc_pade.cu
-                src/cuda/gpw/internal/product_collocate.cu
-                src/cuda/gpw/internal/product_integrate.cu
-                src/cuda/gpw/internal/spectral_fft.cu
-                src/cuda/gpw/internal/multigrid_transfer.cu
-                src/cuda/gpw/internal/ks_chain.cu
-                src/cuda/gpw/internal/gpw_forces.cu
-                src/cuda/gpw/internal/periodic_d2.cu
-                src/cuda/gpw/internal/ao_diis_eigen.cu
-                src/cuda/gpw/internal/product_weight_pack.cu
-                src/cuda/gpw/internal/kpoint_collocate.cu
-                src/cuda/gpw/internal/kpoint_integrate.cu
-                src/cuda/gpw/internal/kpoint_diis_eigen.cu
-                src/cuda/gpw/internal/kpoint_stvnl.cu
-                src/cuda/gpw/gpw_solver.cu
-            )
-            if(ATV_BUILD_CUDA)
-                target_link_libraries(atomiverse PUBLIC CUDA::cufft)
-            endif()
-            message(STATUS "GPW: CUDA Γ Poisson + Padé/PBE KS chain + multigrid + public GpwDft product enabled")
+        if(ATV_BUILD_CUDA)
+            target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
+        message(STATUS "GPW: CUDA Γ Poisson + Padé/PBE KS chain + multigrid + public GpwDft product enabled")
     endif()
     # vdW-DF kernel tables ship zlib-compressed (float32); inflate at first use.
     find_package(ZLIB REQUIRED)
@@ -1127,6 +1150,7 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/pw_forces.cpp
         src/cpu/planewave/internal/pw_stress.cpp
         src/cpu/planewave/internal/dispersion_term.cpp
+        src/cpu/planewave/internal/ts_dispersion.cpp
         src/cpu/planewave/internal/periodic_d2.cpp
         src/cpu/planewave/internal/periodic_d3.cpp
         src/cpu/planewave/internal/dfpt.cpp
@@ -1174,6 +1198,7 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/poisson.cu
             src/cuda/planewave/internal/grid_map.cu
             src/cuda/xc/xc_pbe.cu
+            src/cuda/xc/internal/pbe_spin_grid.cu
             src/cuda/planewave/internal/veff.cu
             src/cuda/planewave/internal/device_solver.cu
             src/cuda/planewave/internal/frozen_operator_virial.cu
@@ -1183,8 +1208,12 @@ if(ATV_BUILD_PW)
             src/cuda/planewave/internal/pw_forces.cu
             src/cuda/planewave/internal/pw_stress.cu
             src/cuda/planewave/internal/periodic_dispersion.cu
+            src/cuda/planewave/internal/ts_dispersion.cu
             src/cuda/planewave/pw_solver.cu
         )
+        # Preserve the LibXC endpoint partials without changing native PBE.
+        set_property(SOURCE src/cuda/xc/internal/pbe_spin_grid.cu APPEND PROPERTY
+            COMPILE_OPTIONS "$<$<CUDA_COMPILER_ID:NVIDIA>:--fmad=false>")
         if(ATV_BUILD_CUDA)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
@@ -1548,6 +1577,9 @@ if(ATV_BUILD_PYTHON)
     find_package(nanobind CONFIG REQUIRED)
 
     set(_ATV_NB_SRCS python/src/bindings/bind.cpp)
+    if(ATV_BUILD_PATH)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_bias.cpp)
+    endif()
     if(ATV_BUILD_POTENTIALS)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_potentials.cpp)
     endif()
@@ -1571,6 +1603,9 @@ if(ATV_BUILD_PYTHON)
     if(ATV_BUILD_VIB)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp
             python/src/bindings/bind_phonon.cpp)
+        if(ATV_BUILD_CUDA AND ATV_BUILD_POTENTIALS)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda_vib.cu)
+        endif()
     endif()
     if(ATV_BUILD_FEM)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)
@@ -1583,6 +1618,12 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)
+        if(ATV_BUILD_CUDA)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda_xc.cu)
+        endif()
+    endif()
+    if(ATV_BUILD_HF OR ATV_BUILD_PW)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_xc.cpp)
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_semiempirical.cpp)
@@ -1590,7 +1631,8 @@ if(ATV_BUILD_PYTHON)
     # CUDA Evaluate / MD / Minimize handles. Semiempirical is one client,
     # not the gate (bind.cpp mirrors this condition).
     if(ATV_BUILD_GPU AND (ATV_BUILD_SEMIEMPIRICAL OR ATV_BUILD_MD
-                           OR ATV_BUILD_MINIMIZER))
+                           OR ATV_BUILD_MINIMIZER
+                           OR (ATV_BUILD_POTENTIALS AND ATV_BUILD_EVALUATE)))
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda.cu)
     endif()
     if(ATV_BUILD_HF)

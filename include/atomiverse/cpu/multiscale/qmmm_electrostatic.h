@@ -28,9 +28,10 @@ namespace cpu {
 class QmmmElectrostatic : public Potential {
   public:
     bool requires_full_frame() const override { return true; }
+    /// @brief Couple an embedded QM region to selected MM sites.
     /// @param cross_lj QM–MM LJ diagonals/off-diagonals (Lorentz–Berthelot fill).
-    /// @param lj_cutoff LJ cutoff [Å].
-    /// @param embed_cutoff Embedding site collection cutoff [Å].
+    /// @param lj_cutoff LJ cutoff [run length].
+    /// @param embed_cutoff Embedding site collection cutoff [run length].
     QmmmElectrostatic(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff,
                       double embed_cutoff);
 
@@ -63,9 +64,17 @@ class QmmmElectrostatic : public Potential {
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
+    /// @brief Read the embedded engine contribution.
+    /// @return Energy in run units.
     double last_qm_energy() const { return e_qm_; }
+    /// @brief Read the cross LJ contribution.
+    /// @return Energy in run units.
     double last_vdw_energy() const { return e_vdw_; }
+    /// @brief Count the QM/MM cuts.
+    /// @return Number of link hydrogens.
     int last_n_links() const { return sub_.last_n_links(); }
+    /// @brief Read the force sum after embedding scatter, before LJ.
+    /// @return Cartesian components in run force units.
     std::array<double, 3> last_force_residual() const {
         return sub_.last_force_residual();
     }

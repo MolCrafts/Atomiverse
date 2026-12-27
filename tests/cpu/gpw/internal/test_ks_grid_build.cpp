@@ -5,9 +5,7 @@
 #include <cmath>
 #include <vector>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include <gtest/gtest.h>
 
@@ -90,23 +88,19 @@ TEST(KsGridBuild, KsGridBuildUksLocalEnergyHasFixedReductionOrder) {
         expected += (static_cast<long double>(ra[g]) + rb[g]) * vloc[g];
     }
     expected *= grid.weight();
-#ifdef _OPENMP
     const int saved_threads = omp_get_max_threads();
     struct RestoreThreads {
         int count;
         ~RestoreThreads() { omp_set_num_threads(count); }
     } restore{saved_threads};
     omp_set_num_threads(1);
-#endif
     const auto serial = ks_grid_build_uks(grid, ra, rb, ion, vloc, XCType::PADE,
                                           false, false, false, false);
     EXPECT_NEAR(serial.e_locgrid, static_cast<double>(expected), 1e-13);
-#ifdef _OPENMP
     for (int threads : {2, 4}) {
         omp_set_num_threads(threads);
         const auto parallel = ks_grid_build_uks(
             grid, ra, rb, ion, vloc, XCType::PADE, false, false, false, false);
         EXPECT_DOUBLE_EQ(parallel.e_locgrid, serial.e_locgrid);
     }
-#endif
 }

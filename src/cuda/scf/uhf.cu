@@ -9,6 +9,7 @@
 #ifdef ATV_HAS_HF
 
 #include "atomiverse/cuda/scf/ccsd.cuh"
+#include "atomiverse/cuda/scf/internal/npa_device.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
@@ -181,6 +182,7 @@ struct UhfLoopState {
     std::vector<double> positions_bohr;
     std::unique_ptr<cpu::scf::SlaterDeterminant> determinant;
     internal::NuclearIdentity identity;
+    internal::EriPairOrder order;
     bool analyze = false;
     std::shared_ptr<const LowdinOutputs> populations;
     UhfStage fock;
@@ -336,8 +338,10 @@ void UHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool host_current) {
     loop_->slot.cycle =
         make_device_solver(host_Z_.data(), natm, n_alpha, n_beta, charge, tol,
                            max_iter, level_shift);
+    if (host_current)
+        loop_->order.reserve(ctx.stream);
     loop_->slot.cycle->build(
-        ctx.stream, frame,
+        ctx.stream, frame, loop_->order,
         loop_->positions_bohr.empty() ? nullptr : loop_->positions_bohr.data());
 }
 
@@ -409,7 +413,8 @@ void UHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step) {
 
 int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
                      bool host_current, MP2* mp2,
-                     const cpu::scf::SCFInitialGuess* guess) {
+                     const cpu::scf::SCFInitialGuess* guess,
+                     Populations* populations) {
     struct Guard {
         UHF* self;
         cuda::Context& context;
@@ -437,6 +442,11 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (loop_->analyze && (!retrieve || !frame.scalars))
         throw std::invalid_argument("lowdin: requires standalone HF retrieval");
     assemble_(ctx, frame, host_current);
+    std::optional<internal::NpaDevice> npa;
+    if (populations) {
+        npa.emplace(internal::SolverContext{ctx.stream, frame, 0});
+        npa->build(basis, host_Z_, loop_->slot.cycle->workspace().n);
+    }
     const auto& ws = loop_->slot.cycle->workspace();
     const auto& beta = loop_->slot.cycle->beta();
     auto stream = static_cast<cudaStream_t>(ctx.stream);
@@ -512,8 +522,11 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (!this->converged())
         throw std::runtime_error("cuda::scf::UHF: SCF did not converge within "
                                  + std::to_string(cap) + " iterations");
-    if (compute_force && ctx.exec.forces_requested)
+    if (!populations && compute_force && ctx.exec.forces_requested)
         assemble_forces_(ctx, frame);
+    if (npa)
+        npa->evaluate(loop_->slot.cycle->workspace(),
+                      &loop_->slot.cycle->beta());
     if (retrieve && loop_->analyze)
         analysis.enqueue();
     if (mp2) {
@@ -523,6 +536,8 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         pull_energy_(ctx, frame);
     if (retrieve && loop_->analyze)
         loop_->populations = analysis.result();
+    if (npa)
+        *populations = npa->result();
     this->iterations_ = iters;
     energy_available_ = retrieve;
     last_device_sp_ = true;
@@ -533,6 +548,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
 void UHF::build_on(cuda::Context& ctx, cuda::Frame& frame) {
     release_reference_();
     this->build_borrowed_(ctx, frame);
+    loop_->order.reserve(ctx.stream);
 }
 
 int UHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) {
@@ -592,18 +608,21 @@ void UHF::ground_state_(cpu::Frame& frame, CCSD<UHF>& correlation) {
     run(frame);
 }
 
-void UHF::run(cpu::Frame& frame) {
+void UHF::run(cpu::Frame& frame) { run_(frame, nullptr); }
+void UHF::run_(cpu::Frame& frame, Populations* populations) {
     energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic")) {
-        ATV::units::evaluate_in(frame, "electronic",
-                                [&](cpu::Frame& native) { run(native); });
+        ATV::units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) {
+            run_(native, populations);
+        });
         return;
     }
-    solve_(frame, nullptr, nullptr);
+    solve_(frame, nullptr, nullptr, populations);
 }
 
 void UHF::solve_(cpu::Frame& frame, MP2* mp2,
-                 const cpu::scf::SCFInitialGuess* guess) {
+                 const cpu::scf::SCFInitialGuess* guess,
+                 Populations* populations) {
     energy_available_ = false;
     release_reference_();
     cache_host_types(frame);
@@ -627,7 +646,7 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2,
         if (mp2)
             this->backend_->context().exec.forces_requested = false;
         drive_loop_(this->backend_->context(), this->backend_->frame(),
-                    max_iter, /*host_current=*/true, mp2, guess);
+                    max_iter, /*host_current=*/true, mp2, guess, populations);
         if (loop_->correlation) {
             // CC retrieved its pinned scalar packet. No Frame columns or live
             // SCF scalars belong to the accepted result.
@@ -637,7 +656,7 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2,
             return;
         }
         const bool promoted = loop_->promotion != cpu::scf::MomStyle::Off;
-        if (promoted || mp2) {
+        if (promoted || mp2 || populations) {
             release_engine_();
             this->teardown_pass(frame, false);
             if (promoted)

@@ -88,17 +88,26 @@ def test_registration_releases_solver_with_driver():
 
 
 @pytest.mark.parametrize("fixed_charge", [False, True])
-def test_run_requires_every_electrode_type(fixed_charge):
+@pytest.mark.parametrize(
+    ("second_type", "error", "message"),
+    [
+        (9, RuntimeError, "electrode type 9"),
+        (1, ValueError, "duplicate electrode type 1"),
+    ],
+)
+def test_run_requires_distinct_present_electrode_types(
+    fixed_charge, second_type, error, message
+):
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     bo = ConstPotBO(1).add_electrode(1, 0)
     if fixed_charge:
-        bo.add_electrode_charge(9, 1)
+        bo.add_electrode_charge(second_type, 1)
     else:
-        bo.add_electrode(9, 1)
+        bo.add_electrode(second_type, 1)
     sim.set_observer(bo)
-    with pytest.raises(RuntimeError, match="electrode type 9"):
+    with pytest.raises(error, match=message):
         sim.run(cell(), 1)
 
 
@@ -168,5 +177,7 @@ def test_run_rejects_conflicting_electrode_controls(charge_first):
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     sim.set_observer(bo)
-    with pytest.raises(RuntimeError, match="register each type once"):
+    with pytest.raises(
+        ValueError, match="duplicate electrode type 1.*register each type once"
+    ):
         sim.run(cell(), 0)
