@@ -3,8 +3,10 @@
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/hremd.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
+#include <algorithm>
 #include <cmath>
 #include <nanobind/stl/vector.h>
 
@@ -58,20 +60,39 @@ struct HRemdHandle {
     void run(nb::object frame, int rounds) {
         auto ref = borrow_molpy_frame(frame);
         const auto style = driver.units.name();
-        auto incoming = cpu::from_molpy_for_run(*ref, style);
+        auto incoming = cpu::from_molpy(*ref);
+        const auto source = units::has_frame_units(incoming)
+                                ? units::frame_profile(incoming)
+                                : style;
         if (owner.is_valid()
             && (!owner.is(frame)
+                || (units::has_frame_units(work)
+                    && units::frame_profile(work) != source)
+                || units::reduced_reference(work)
+                       != units::reduced_reference(incoming)
                 || written.changes(incoming,
                                    cpu::FrameInputSnapshot::state_input)
                        != InputChange::None))
             throw std::invalid_argument("HRemd: continue on the same unchanged "
                                         "Frame or start a new HRemd");
-        work = std::move(incoming);
-        driver.run(work, rounds);
-        cpu::to_molpy(work, *ref);
+        // Checkpoint exactly the values exported in the caller's units.
+        // Mass is immutable at the molpy boundary, so keep its original bits.
+        if (source != style) {
+            auto converted = units::convert(incoming, style);
+            driver.run(converted, rounds);
+            work = units::convert(std::move(converted), source,
+                                  source == "lj"
+                                      ? units::reduced_reference(incoming)
+                                      : std::nullopt);
+            std::copy_n(incoming.span(kAtom_mass).data(), incoming.nlocal(),
+                        work.span(kAtom_mass).data());
+        } else {
+            work = std::move(incoming);
+            driver.run(work, rounds);
+        }
+        cpu::to_molpy(work, *ref, false);
+        written.capture(work, cpu::FrameInputSnapshot::state_input);
         owner = frame;
-        written.capture(cpu::from_molpy_for_run(*ref, style),
-                        cpu::FrameInputSnapshot::state_input);
     }
 };
 } // namespace
@@ -92,6 +113,7 @@ void bind_hremd(nb::module_& m) {
              nb::arg("thermostat_tau"), nb::arg("units") = nb::none())
         .def("run", &HRemdHandle::run, nb::arg("frame"), nb::arg("n_exchanges"),
              "Write slot-zero coordinates and potential energy to frame. "
+             "Supply finite positive atoms.mass for every atom. "
              "Continue on the same unchanged Frame.")
         .def(
             "exchange_attempts",

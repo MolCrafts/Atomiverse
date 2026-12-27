@@ -1915,6 +1915,9 @@ argument optional and already at its C++ default:
 It is the same class as `atomiverse.path.HRemd` and requires both the MD and path modules.
 Each replica has just one potential, `0.5 * lambda * (r - center)**2`.
 The minimum-image distance `r` joins two atoms identified by distinct tags.
+Provide a finite positive `atoms.mass` for every atom, including those outside
+the selected pair. If a tag or mass is missing, correct the Frame and retry
+the first call on the same ladder.
 Supply at least two positive spring constants with different adjacent values.
 In `metal` units the center is in Å, stiffnesses in eV/Å², temperature in K
 and both the timestep and CSVR coupling time in ps.

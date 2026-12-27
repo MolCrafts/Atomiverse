@@ -55,9 +55,16 @@ void HRemd::ensure_built_(cpu::Frame& frame) {
         throw std::runtime_error(
             "HRemd: set_energy_fn required for dual U(λ) exchange");
 
+    // InitVelocity samples velocities proportional to 1/sqrt(mass).
+    const auto mass = frame.span(kAtom_mass);
+    for (int i = 0; i < frame.nlocal(); ++i)
+        if (!std::isfinite(mass[i]) || mass[i] <= 0)
+            throw std::invalid_argument(
+                "HRemd: supply finite positive atoms.mass for every atom");
+
+    programs_.clear();
     band_ = std::make_unique<ReplicaSet>(frame, *expansion_);
     const int n = band_->size();
-    programs_.clear();
     programs_.reserve(static_cast<std::size_t>(n));
     if (!(thermostat_tau > 0.0))
         throw std::invalid_argument("HRemd: thermostat_tau must be > 0");
@@ -83,7 +90,6 @@ void HRemd::ensure_built_(cpu::Frame& frame) {
         md->build();
         programs_.push_back(std::move(md));
     }
-    built_ = true;
 }
 
 void HRemd::propagate_() {
@@ -162,7 +168,10 @@ void HRemd::run(cpu::Frame& frame, int n_exchanges) {
         throw std::invalid_argument("HRemd::run: n_exchanges must be ≥ 1");
     ensure_built_(frame);
     for (int r = 0; r < n_exchanges; ++r) {
+        // The first propagation resolves evaluator selections. A failed
+        // initialization must rebuild every replica from the corrected Frame.
         propagate_();
+        built_ = true;
         exchange_round_(/*even_edges=*/(r % 2 == 0));
     }
     const auto& first = band_->frame(0);

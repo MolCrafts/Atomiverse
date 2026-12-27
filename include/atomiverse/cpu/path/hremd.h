@@ -86,7 +86,8 @@ class HRemd {
     void set_energy_fn(EnergyFn fn, void* user = nullptr);
 
     /// @brief Propagate replicas and attempt alternating adjacent exchanges.
-    /// @param frame Initial state. Receives slot-zero coordinates in caller tag
+    /// @param frame Initial state with finite positive masses for every atom.
+    /// Receives slot-zero coordinates in caller tag
     /// order and their potential under lambdas[0] in kEnergy (run units).
     /// @param n_exchanges Number of rounds, starting on even edges.
     void run(cpu::Frame& frame, int n_exchanges);
