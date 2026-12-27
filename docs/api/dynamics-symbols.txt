@@ -45,6 +45,7 @@
 ::: ATV::cpu::PimInducedDipole
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cuda::Ewald2D
+::: ATV::cuda::GbObc1
 ::: ATV::cuda::GbObc2
 ::: ATV::cuda::md::FixAddForce
 ::: ATV::cuda::md::FixEfield

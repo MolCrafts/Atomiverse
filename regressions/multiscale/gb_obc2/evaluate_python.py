@@ -14,7 +14,13 @@ from atomiverse.units import from_style
 tokens = iter(sys.stdin.read().split())
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
-model = av.GbObc1 if parser.parse_args().model == "obc1" else av.GbObc2
+parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+args = parser.parse_args()
+if args.device == "cuda":
+    from atomiverse.potentials import cuda as terms
+else:
+    terms = av
+model = terms.GbObc1 if args.model == "obc1" else terms.GbObc2
 mode = model.Mode
 for count in tokens:
     n = int(count)
@@ -39,7 +45,7 @@ for count in tokens:
         solvent * factor,
         gamma,
     )
-    driver = av.Evaluate(units="real").set_evaluator(gb)
+    driver = av.Evaluate(device=args.device, units="real").set_evaluator(gb)
     if cutoff:
         driver.set_neighbor(av.NeighborList(cutoff, 0.5))
 
