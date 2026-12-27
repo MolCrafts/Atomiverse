@@ -107,16 +107,16 @@ def main():
                         runtime.cudaProfilerStop()
                 print(
                     json.dumps(
-                        dict(
-                            backend=backend,
-                            seconds=elapsed,
-                            max_error=max(abs(np.subtract(q, pin["charges"]))),
-                            total_error=abs(sum(q) - args[-1]),
-                        )
+                        {
+                            "backend": backend,
+                            "seconds": elapsed,
+                            "max_error": max(abs(np.subtract(q, pin["charges"]))),
+                            "total_error": abs(sum(q) - args[-1]),
+                        }
                     ),
                     flush=True,
                 )
-        print(json.dumps(dict(load=os.getloadavg())), flush=True)
+        print(json.dumps({"load": os.getloadavg()}), flush=True)
 
 
 if __name__ == "__main__":

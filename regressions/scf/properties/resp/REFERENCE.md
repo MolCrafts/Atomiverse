@@ -50,3 +50,39 @@ derivative divided by qᵢ. Stop when the Euclidean charge change divided by N
 is below 1e−6 e after at least two updates. Report failure after 24 updates.
 Without an effective restraint the ordinary MK fit retains its minimum-norm
 solution for degenerate sites.
+
+## Device replay and larger cluster
+
+Run `python regressions/scf/properties/resp/replay.py --cuda` with the HF
+and CUDA extension. This checks both sets of charges against Amber and
+each device charge against its CPU counterpart at relative tolerance
+1e−9 with zero absolute allowance. A zero must match exactly. The water
+controls must distinguish both hydrogen restraint and zero weight from
+the default.
+
+The device forms the same lower triangle with FP64 cuBLAS SYRK in panels
+of up to 16,384 probes. For H exempt sites the constrained columns must
+have full rank. A symmetric eigensolve checks the smallest eigenvalue
+of A_HᵀA_H + 11ᵀ against (M + 1) times machine epsilon times the largest.
+The check costs O(H³). A conditional CUDA graph rebuilds the bordered
+system, solves by pivoted LU and reduces the charge sum and squared
+change across blocks. It stops on convergence, a solver or charge error,
+or the update limit. The unrestrained fit uses the CUDA MK spectral solve.
+
+The timing deck is a neutral ring of 192 waters at 3 Å oxygen spacing.
+Its potential is a superposition of rotated frozen monomer densities
+(PySCF 2.15.1 RHF/STO-3G). Monomer MK shells are clipped against the two
+nearest neighbours on either side at the outer shell radius. Regenerate
+with `python -m tools.resp_oracle.water_ring DIR` into an empty directory.
+The 576 sites and 29,568 probes in `ring.esp.gz` decompress to SHA256
+`51dfc3d92410b5826c29f90748685443c95c97dd306773a0d07d5725c2b3d89d`.
+The pin script decompresses the archive before invoking Amber.
+
+With one OpenMP and BLAS thread, run
+`python benchmarks/compare/cuda-resp/time_fit.py amber` with AmberTools
+on PATH or replace `amber` with `cuda` for the device comparison.
+Five alternating runs time the public call with parsed samples and the
+Amber process including deck reads and output writes. Decompression and
+the initial CUDA warmup are outside the timers. Use `profile` under
+Nsight Systems with CUDA profiler API capture and node-level graph tracing
+to isolate one warmed public fit.

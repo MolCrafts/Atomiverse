@@ -19,6 +19,8 @@
 ::: ATV::cuda::path::Pimd
 ::: ATV::cuda::PairMieCut
 ::: ATV::cuda::PathDriver
+::: ATV::cuda::RESPCharges
+::: ATV::cuda::RESPCharges::fit_potential
 ::: ATV::cuda::scf::CCSD< RHF >
 ::: ATV::cuda::scf::D3BJ
 ::: ATV::cuda::scf::D3Zero

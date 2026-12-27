@@ -365,6 +365,20 @@ q = RESPCharges().fit_potential([-1.1, 1.1], probes, frame, q_tot=0.0)
 print(q)
 ```
 
+To fit the same samples on a CUDA device, build with `ATV_BUILD_HF=ON`
+and `ATV_BUILD_CUDA=ON`. Use the same Frame and probes from above.
+
+```python
+from atomiverse.scf import CudaRESPCharges
+
+q_gpu = CudaRESPCharges().fit_potential([-1.1, 1.1], probes, frame, q_tot=0.0)
+np.testing.assert_allclose(q_gpu, q, rtol=1e-9, atol=0)
+```
+
+The C++ device interface is `ATV::cuda::RESPCharges` in
+`atomiverse/cuda/observe/resp_charges.cuh`. It accepts a CPU Frame and
+uses double precision for the fit, including in mixed and single builds.
+
 The fit returns a list in atom order and leaves the Frame unchanged.
 Use the Frame's length, potential and charge units. For an unannotated
 Frame use Å, Hartree/e and e. In C++ include

@@ -44,19 +44,20 @@ def check(pin, args, charges, cpu):
     rel = diff / np.where(expected == 0, 1, abs(expected))
     print(
         json.dumps(
-            dict(
-                case=pin["case"],
-                ambertools=pin["ambertools"],
-                qwt=pin["qwt"],
-                ihfree=pin["ihfree"],
-                charges=charges,
-                cpu=cpu,
-                amber_errors=abs(q - pin["charges"]).tolist(),
-                cpu_relative=rel.tolist(),
-                max_error=max(abs(q - pin["charges"])),
-                max_relative=max(rel),
-                total_error=abs(sum(charges) - args[-1]),
-            )
+            {
+                "case": pin["case"],
+                "backend": "cpu" if charges is cpu else "cuda",
+                "ambertools": pin["ambertools"],
+                "qwt": pin["qwt"],
+                "ihfree": pin["ihfree"],
+                "charges": charges,
+                "cpu": cpu,
+                "amber_errors": abs(q - pin["charges"]).tolist(),
+                "cpu_relative": rel.tolist(),
+                "max_error": max(abs(q - pin["charges"])),
+                "max_relative": max(rel),
+                "total_error": abs(sum(charges) - args[-1]),
+            }
         ),
         flush=True,
     )
@@ -77,7 +78,7 @@ if __name__ == "__main__":
         pin = json.loads(line)
         case = pin["case"]
         args = inputs(case)
-        settings = dict(qwt=pin["qwt"], ihfree=bool(pin["ihfree"]))
+        settings = {"qwt": pin["qwt"], "ihfree": bool(pin["ihfree"])}
         cpu = RESPCharges(**settings).fit_potential(*args)
         check(pin, args, cpu, cpu)
         q = cpu
