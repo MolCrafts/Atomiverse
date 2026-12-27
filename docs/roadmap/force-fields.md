@@ -112,6 +112,7 @@ stack, which reduces the total only.
 | Gaussian-charge Coulomb | ✓ | ✓ | `PairGaussianCoul` with per-type widths, hard cutoff and optional self energy. CUDA uses single-device cluster tiles (E2 fixed-charge pins) |
 | Steele 10-4-3 wall | ✓ | ✓ | `FixWallLJ1043` · CPU and CUDA Evaluate match LAMMPS 20250722 on all six faces, including the cutoff |
 | Fixed LJ 9-3 and 12-6 walls | ✓ | ✓ | C++ `FixWallLJ93` and `FixWallLJ126` in Evaluate and MD. [LAMMPS 20250722](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/wall-lj/REFERENCE.md) covers all six faces, cutoff exclusion, normal virial and single-rank wall reactions. CPU Python exposes both faces and their reactions through `atomiverse.md` with Evaluate and MD. |
+| Linear tabulated pair (table linear) | ○ | ○ | Independent energy and radial force samples with explicit type pairs and special-bond weights. |
 | Periodic FMM as MD KSpace | ○ | ○ | Open-boundary FMM math ✓ (powers CFMM-J); not MD drop-in |
 | Damped shifted force Coulomb | ✓ | ✓ | C++ `PairCoulDSF` with polynomial screening, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/REFERENCE.md) CPU Python supports local Evaluate, MD and Minimize. CUDA Python supports local Evaluate and MD. Both drivers match the LAMMPS pins on both backends. |
 | Mie (mie/cut) | ✓ | ○ | Local MD and Evaluate with scalar and mixed typed Mie coefficients, pair cutoffs and optional shifts. [evidence](../../regressions/forcefield/mie-cut) |

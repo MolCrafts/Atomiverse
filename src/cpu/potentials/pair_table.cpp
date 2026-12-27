@@ -47,6 +47,9 @@ PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs,
         auto [i, j] = key;
         grids_[i * width_ + j] = grids_[j * width_ + i] =
             append(samples, length);
+        const auto& grid = grids_[i * width_ + j];
+        common_grid_ &= grid.inner == grids_.front().inner
+                        && grid.outer == grids_.front().outer;
     }
 }
 
@@ -79,8 +82,9 @@ PairTable::Grid PairTable::append(const Samples& samples, int length) {
         rsq && n == static_cast<std::size_t>(length) && rc == radii.back();
     using Values = std::array<double, 2>;
     std::vector<Values> second;
-    auto x = radii;
+    std::vector<double> x;
     if (!matched) {
+        x = radii;
         if (rsq)
             for (std::size_t i = 1; i + 1 < n; ++i)
                 x[i] = std::sqrt(lo + (end - lo) * (double(i) / (n - 1)));
@@ -146,6 +150,7 @@ PairTable::Grid PairTable::append(const Samples& samples, int length) {
     }
     return grid;
 }
+
 std::span<const GhostField> PairTable::declare_ghosts() const {
     static constexpr std::array fields = {
         GhostField::read_stable(kAtom_type, "PairTable")};
@@ -179,45 +184,56 @@ void PairTable::compute(const LaunchContext& ctx) {
             "PairTable requires a NeighborList covering every pair cutoff");
     const auto view = special_.rows(f, *list);
     std::atomic<bool> invalid{false};
-    struct Kernel {
-        const Grid* grids;
-        const Interval* data;
-        std::size_t width;
-        const int* type;
-        int bins;
-        double outer;
-        const double* scales;
-        std::atomic<bool>& invalid;
-        double cutoff_sq() const { return outer; }
-        const Grid* row(int i) const {
-            return type ? grids + width * type[i] : grids;
-        }
-        bool singular_at_zero(int, int) const { return true; }
-        md::PairTerm term(const Grid* row, int j, double w, double q) const {
-            const auto& grid = row[type ? type[j] : 0];
-            if (q >= grid.outer)
-                return {};
-            const double u = (q - grid.inner) * grid.inverse;
-            if (!(q >= grid.inner && u < bins)) {
-                invalid.store(true, std::memory_order_relaxed);
-                return {};
+    // Equal endpoints give every table the same squared grid. Keep its
+    // arithmetic independent of the partner type lookup in that case.
+    auto walk = [&]<bool Common>() {
+        struct Kernel {
+            Grid shared;
+            const Grid* grids;
+            const Interval* data;
+            std::size_t width;
+            const int* type;
+            int bins;
+            double outer;
+            const double* scales;
+            std::atomic<bool>& invalid;
+            double cutoff_sq() const { return outer; }
+            const Grid* row(int i) const {
+                return type ? grids + width * type[i] : grids;
             }
-            const int k = static_cast<int>(u);
-            const double t = (q - (grid.inner + k * grid.step)) * grid.inverse;
-            const auto& v = data[grid.offset + k];
-            return {w * (v.g + t * v.dg), w * (v.energy + t * v.de)};
-        }
-        md::PairTerm operator()(const Grid* row, const md::PairSite& p,
-                                const md::PairChunk&) const {
-            return term(row, p.j, scales ? scales[p.entry] : 1, p.r2);
-        }
+            bool singular_at_zero(int, int) const { return true; }
+            md::PairTerm term(const Grid* row, int j, double w,
+                              double q) const {
+                const auto& pair = row[type ? type[j] : 0];
+                const auto& grid = Common ? shared : pair;
+                if (!Common && q >= grid.outer)
+                    return {};
+                const double u = (q - grid.inner) * grid.inverse;
+                if (!(q >= grid.inner && u < bins)) {
+                    invalid.store(true, std::memory_order_relaxed);
+                    return {};
+                }
+                const int k = static_cast<int>(u);
+                const double t =
+                    (q - (grid.inner + k * grid.step)) * grid.inverse;
+                const auto& v = data[pair.offset + k];
+                return {w * (v.g + t * v.dg), w * (v.energy + t * v.de)};
+            }
+            md::PairTerm operator()(const Grid* row, const md::PairSite& p,
+                                    const md::PairChunk&) const {
+                return term(row, p.j, scales ? scales[p.entry] : 1, p.r2);
+            }
+        };
+        const Kernel kernel{
+            grids_.front(), grids_.data(), intervals_.data(), width_, types,
+            bins_,          rc2,           view.scales,       invalid};
+        return view.direct ? loop_.run(ctx, view.rows,
+                                       internal::SpecialPairRows::Direct{
+                                           kernel, special_.topology(f)})
+                           : loop_.run(ctx, view.rows, kernel);
     };
-    const Kernel kernel{grids_.data(), intervals_.data(), width_, types, bins_,
-                        rc2,           view.scales,       invalid};
-    auto totals = view.direct ? loop_.run(ctx, view.rows,
-                                          internal::SpecialPairRows::Direct{
-                                              kernel, special_.topology(f)})
-                              : loop_.run(ctx, view.rows, kernel);
+    auto totals = common_grid_ ? walk.template operator()<true>()
+                               : walk.template operator()<false>();
     if (invalid.load(std::memory_order_relaxed))
         throw std::runtime_error(
             "PairTable distance outside interpolation intervals");

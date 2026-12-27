@@ -65,6 +65,7 @@ class PairTable final : public PairPotential {
     std::vector<Interval> intervals_;
     std::size_t width_ = 0;
     int bins_;
+    bool common_grid_ = true;
     std::array<double, 3> weights_;
     internal::SpecialPairRows special_;
     md::PairLoop loop_;
