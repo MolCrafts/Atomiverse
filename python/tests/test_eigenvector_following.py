@@ -31,6 +31,27 @@ def freeze(frame, tags, y):
     frame["fixed_axes"] = mask
 
 
+def test_run_reuses_callback_columns_across_probes():
+    frame = geometry()
+    columns = {}
+
+    def force(image):
+        atoms = image["atoms"]
+        for key in ("x", "y", "z", "fx", "fy", "fz"):
+            view = atoms[key]
+            assert np.shares_memory(view, columns.setdefault(key, view))
+        image.meta["energy"] = 0.0
+        for key in "xyz":
+            out = atoms["f" + key]
+            assert np.isnan(out).all()
+            np.multiply(atoms[key], 2 if key == "x" else -2, out=out)
+
+    method = EigenvectorFollowing()
+    method.set_force_fn(force)
+    method.run(frame, 0)
+    assert method.converged
+
+
 def test_run_projects_both_masks_and_exports_reactions():
     frame = geometry()
     freeze(frame, [2], 1)

@@ -4,9 +4,11 @@
 #include "atomiverse/cpu/path/internal/eigenvector_following.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
+#include <utility>
 
 namespace ATV::python {
 struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
@@ -50,7 +52,22 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
         nb::object meta = image.attr("meta");
         const bool tagged = has_molpy_column(*src, "atoms", "tag");
         const auto n = static_cast<size_t>(frame.nlocal());
-        std::vector<double> buffer(n);
+        nb::object atoms = image["atoms"];
+        // Create the output storage once. molpy's numeric Block reads are
+        // writable views. Reborrow after Python, which may replace a column.
+        const std::vector<double> zeros(n);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            molrs::frame_set_column_f64(*ref, key.block, key.key,
+                                        {zeros.data(), n});
+        auto column = [&](const char* name, auto scalar) {
+            nb::ndarray<nb::numpy, decltype(scalar), nb::ndim<1>, nb::c_contig,
+                        nb::device::cpu>
+                view;
+            if (!nb::try_cast(atoms[name], view, false) || view.size() != n)
+                throw std::invalid_argument(
+                    "Supply one value per atom in the original column dtype");
+            return view;
+        };
         set_force_fn([&, callback = fn](cpu::Frame& f) {
             // Step::evaluate poisons energy and forces before every probe.
             meta["energy"] = f.meta.get(kEnergy);
@@ -59,46 +76,43 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
             f.meta.get(kStress) = frame.meta.get(kStress);
             for (auto key :
                  {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
-                std::copy_n(f.span(key).data(), n, buffer.data());
-                molrs::frame_set_column_f64(*ref, key.block, key.key,
-                                            {buffer.data(), n});
+                auto values = column(key.key, double{});
+                std::copy_n(f.span(key).data(), n, values.data());
             }
             callback(image);
-            if (tagged != has_molpy_column(*ref, "atoms", "tag"))
-                throw std::invalid_argument("Evaluator changed atom tags");
-            if (tagged) {
-                auto tags = molrs::frame_column_i32(*ref, "atoms", "tag");
-                if (tags.size() != n
-                    || !std::equal(tags.begin(), tags.end(),
-                                   f.span(kAtom_tag).data()))
-                    throw std::invalid_argument(
-                        "Evaluator changed atom tags or order");
-            }
-            for (auto key : {"type_id", "atomic_number"}) {
-                const bool present = has_molpy_column(*src, "atoms", key);
-                if (present != has_molpy_column(*ref, "atoms", key)
-                    || (present
-                        && !std::ranges::equal(
-                            molrs::frame_column_u64(*src, "atoms", key),
-                            molrs::frame_column_u64(*ref, "atoms", key))))
+            auto check_identity = [&](const char* name, auto key, bool present,
+                                      auto scalar) {
+                if (present != nb::cast<bool>(atoms.attr("__contains__")(name)))
                     throw std::invalid_argument(
                         "Evaluator changed atom identities");
-            }
+                if (present) {
+                    auto values = column(name, scalar);
+                    if (!std::equal(values.data(), values.data() + n,
+                                    f.span(key).data(), [](auto a, auto b) {
+                                        return std::cmp_equal(a, b);
+                                    }))
+                        throw std::invalid_argument(
+                            "Evaluator changed atom identities or order");
+                }
+            };
+            check_identity("tag", kAtom_tag, tagged, std::int32_t{});
+            check_identity("type_id", kAtom_type,
+                           f.has("atoms", kAtom_type.key), std::uint64_t{});
+            check_identity("atomic_number", kAtom_atomic_number,
+                           f.has("atoms", kAtom_atomic_number.key),
+                           std::uint64_t{});
             for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
-                auto values = molrs::frame_column_f64(*ref, key.block, key.key);
-                if (values.size() != n
-                    || !std::equal(values.begin(), values.end(),
-                                   f.span(key).data()))
+                auto values = column(key.key, double{});
+                if (!std::equal(values.data(), values.data() + n,
+                                f.span(key).data()))
                     throw std::invalid_argument("Evaluator moved atoms");
             }
             if (nb::cast<bool>(meta.attr("__contains__")("stress")))
                 f.meta.get(kStress) = nb::cast<MetaF64x6>(meta["stress"]);
             f.meta.get(kEnergy) = nb::cast<double>(meta["energy"]);
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
-                auto values = molrs::frame_column_f64(*ref, key.block, key.key);
-                if (values.size() != n)
-                    throw std::invalid_argument("Supply one force per atom");
-                std::ranges::copy(values, f.span(key).data());
+                auto values = column(key.key, double{});
+                std::copy_n(values.data(), n, f.span(key).data());
             }
         });
         running = true;
