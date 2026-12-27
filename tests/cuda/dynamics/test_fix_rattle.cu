@@ -62,6 +62,47 @@ TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse) {
     EXPECT_EQ(host.span(kAtom_vy)[1], -0.25);
 }
 
+TEST(FixRattle, BuildProjectsBothEndsOfAMultiblockChain) {
+    // 513 disjoint rows in each color, with a shared endpoint between
+    // consecutive colors. Perturb opposite ends in different colors.
+    constexpr int n = 1027;
+    cpu::Frame host(n);
+    host.box = cpu::Box::cubic(1024);
+    for (int i = 0; i < n; ++i) {
+        host.span(kAtom_tag)[i] = i + 1;
+        host.span(kAtom_mass)[i] = 1;
+        host.span(kAtom_x)[i] = 2 + ((i + 1) / 2) % 2;
+        host.span(kAtom_y)[i] = 2 + (i / 2) % 2;
+        host.span(kAtom_z)[i] = 2;
+    }
+    host.span(kAtom_x)[0] -= .125;
+    host.span(kAtom_y)[n - 1] += .125;
+    host.span(kAtom_vx)[0] = 1;
+    host.span(kAtom_vy)[n - 1] = -1;
+    host.clear_tag_index();
+    host.rebuild_tag_index(0, n);
+    for (int i = 1; i < n; ++i)
+        host.add_bond(i, i + 1, 0);
+    atv_test::dynamics::StreamDeviceInput input(host);
+    const ATV::cuda::geom_t cell[9] = {1024, 0, 0, 0, 1024, 0, 0, 0, 1024};
+    input.context.host_box.assign_cell(cell);
+    input.context.md.setup_only = true;
+    Rattle fix(.1);
+    fix.constrain_bond(0, 1);
+    fix.build({input.context, input.frame});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    fix.destroy({input.context, input.frame});
+    ATV::cuda::to_cpu(input.frame, host);
+    for (int i = 1; i < n; ++i) {
+        const double x = host.span(kAtom_x)[i] - host.span(kAtom_x)[i - 1];
+        const double y = host.span(kAtom_y)[i] - host.span(kAtom_y)[i - 1];
+        const double vx = host.span(kAtom_vx)[i] - host.span(kAtom_vx)[i - 1];
+        const double vy = host.span(kAtom_vy)[i] - host.span(kAtom_vy)[i - 1];
+        EXPECT_NEAR(x * x + y * y, 1, Rattle::default_tolerance()) << i;
+        EXPECT_NEAR(x * vx + y * vy, 0, Rattle::default_tolerance()) << i;
+    }
+}
+
 TEST(FixRattle, BuildPreservesIncomingVelocityForFirstDrift) {
     auto host = atv_test::dynamics::rotor(0);
     host.span(kAtom_vx)[0] = 1;

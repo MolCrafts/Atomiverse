@@ -113,3 +113,12 @@ The position matrix can be nonsymmetric. Nearly singular blocks and other
 sizes use scalar sweeps. Both stages remeasure the residual on the updated
 Frame before accepting the result. Each sweep takes linear work in the
 number of edges, with at most 500 sweeps.
+
+For connected components with more than 32 constraints, CUDA greedily
+colors the bonds (including angle-derived distances) at setup. Each color
+has disjoint endpoints, so its corrections commute. A cooperative grid
+applies the colors in sequence, giving a Gauss–Seidel sweep in color order
+with the same row equations and stopping threshold. Each sweep takes
+linear work in the number of constraints and a grid barrier per color.
+This applies to initial repairs, reaction stress, drift and velocity kicks.
+The molecular cases above retain the fused small-cluster solve.
