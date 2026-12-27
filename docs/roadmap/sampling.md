@@ -35,7 +35,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Well-tempered metaD (1D) | ◐ | ○ | `Metadynamics1D`; no external pin, self-pinned case removed |
 | Multi-CV well-tempered metaD | ✓ | ○ | `Metadynamics` |
 | T-REMD | ✓ | ○ | Python Remd with BondHarmonic, cold-slot geometry and exchange counters. Analytic dimer pins in regressions/path/replica-exchange/. [evidence](../../regressions/path/replica-exchange) |
-| H-REMD (λ ladder) | ✓ | ○ | |
+| H-REMD (λ ladder) | ✓ | ○ | [evidence](../../regressions/path/replica-exchange) |
 | Multi-walker / OPES / ABF / REST2 | ○ | ○ | |
 
 ## 3. Free energy
@@ -46,4 +46,5 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | FEP (same soft-core path) | ✓ | ○ | [evidence](../../regressions/sampling/free-energy) |
 | WHAM (multi-window) | ○ | ○ | Needs a molpy WHAM solver; umbrella regression carries a smoke WHAM only |
 | Widom insertion | ✓ | ◐ | Observer / snapshot estimator (Python snapshots use reduced LJ units) [evidence](../../regressions/mc/metropolis/widom_snapshot.py) Reduced LJ snapshots on CPU and CUDA via Widom.sample. End-of-step observer on CPU only. |
+| Bidirectional endpoint work records | ✓ | ✓ | Two fixed-topology Evaluate instances, signed work pinned to OpenMM Reference and the harmonic oscillator partition function |
 | MBAR / absolute solvation / BAR campaigns | ○ | ○ | |

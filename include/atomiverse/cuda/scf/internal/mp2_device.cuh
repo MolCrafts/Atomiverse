@@ -40,9 +40,6 @@ class MP2Device {
         const double *ci, *cj, *ei, *ej;
         int oi, oj;
         bool same_spin;
-        // Non-owning slices of batch_pointers_, fixed during setup.
-        const double **left = nullptr, **coeff = nullptr;
-        double** output = nullptr;
     };
     SpinBlock blocks_[3]{};
     int count_ = 0;
@@ -54,7 +51,7 @@ class MP2Device {
     void* reduction_scratch_ = nullptr;
     void* channels_ = nullptr;
     void* packet_ = nullptr;
-    void* batch_pointers_ = nullptr;
+    int tile_width_ = 0;
     unsigned* h_status_ = nullptr;
     unsigned* d_status_ = nullptr;
     std::size_t reduction_bytes_ = 0;

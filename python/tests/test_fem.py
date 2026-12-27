@@ -19,10 +19,13 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_FEM")
 
 from atomiverse.finite_element import (
+    AxialBar,
     BandCholesky,
     Conduction,
     ConjugateGradient,
     Elasticity,
+    LinearHexahedron,
+    LinearSegment,
     LinearTetrahedron,
     QuadraticTetrahedron,
     StaticProblem,
@@ -129,3 +132,60 @@ class TestStaticProblem:
     def test_run_rejects_the_mesh_of_another_element(self) -> None:
         with pytest.raises(ValueError, match="4 nodes per element"):
             _problem(QuadraticTetrahedron()).run(_pulled_cube(LinearTetrahedron()))
+
+
+def test_bar_follows_hooke() -> None:
+    """A bar of two segments, held at x = 0 and pulled at x = 3: u = F x / EA."""
+    frame = molpy.Frame()
+    nodes = molpy.Block()
+    nodes["x"] = np.array([0.0, 1.0, 3.0])
+    nodes["y"] = np.zeros(3)
+    nodes["z"] = np.zeros(3)
+    nodes["ux"] = np.zeros(3)
+    nodes["ux_load"] = np.array([0.0, 0.0, 5.0])
+    nodes["ux_held"] = np.array([1, 0, 0], dtype=np.int32)
+    elements = molpy.Block()
+    elements["nodes"] = np.array([[0, 1], [1, 2]], dtype=np.uint64)
+    frame["nodes"] = nodes
+    frame["elements"] = elements
+    problem = StaticProblem()
+    problem.set_element(LinearSegment())
+    problem.set_weak_form(AxialBar(axial_stiffness=100.0))
+    problem.set_linear_solver(BandCholesky())
+    problem.run(frame)
+    np.testing.assert_allclose(frame["nodes"]["ux"], [0.0, 0.05, 0.15], atol=1e-14)
+
+
+def test_hexahedron_stretches_and_narrows() -> None:
+    """One unit cell pulled along x: strain F / E, and -nu F / E across."""
+    element, force, youngs, poisson = LinearHexahedron(), 2.0, 100.0, 0.3
+    position = element.nodes()
+    frame = molpy.Frame()
+    nodes = molpy.Block()
+    for d, axis in enumerate("xyz"):
+        nodes[axis] = position[:, d].copy()
+        nodes[f"u{axis}"] = np.zeros(8)
+        nodes[f"u{axis}_load"] = np.zeros(8)
+        nodes[f"u{axis}_held"] = (position[:, d] == 0).astype(np.int32)
+    load = np.zeros(8)
+    for face in element.faces():
+        if all(position[node, 0] == 1 for node, _ in face):
+            for node, share in face:
+                load[node] += force * share
+    nodes["ux_load"] = load
+    elements = molpy.Block()
+    elements["nodes"] = np.arange(8, dtype=np.uint64).reshape(1, 8)
+    frame["nodes"] = nodes
+    frame["elements"] = elements
+    problem = StaticProblem()
+    problem.set_element(element)
+    problem.set_weak_form(Elasticity(youngs_modulus=youngs, poisson_ratio=poisson))
+    problem.set_linear_solver(BandCholesky())
+    problem.run(frame)
+    strain = force / youngs
+    for d, (axis, exact) in enumerate(
+        zip("xyz", (strain, -poisson * strain, -poisson * strain), strict=True)
+    ):
+        np.testing.assert_allclose(
+            frame["nodes"][f"u{axis}"], exact * position[:, d], atol=1e-14
+        )
