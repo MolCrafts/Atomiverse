@@ -1,5 +1,6 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/path/internal/pimd_modes.h"
+#include "pimd_helpers.h"
 #include <cmath>
 #include <gtest/gtest.h>
 
@@ -27,49 +28,10 @@ TEST(PimdModes, ConstructorRejectsNonfiniteInput) {
 }
 
 TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift) {
-    // Independent x and vx pins from regressions/path/pimd/analytic.jsonl.
-    struct Impulse {
-        double mass, thermal, spring, trap, time;
-        std::vector<double> x, vx;
-    };
-    const Impulse cases[] = {
-        {1,
-         0.75,
-         44.41321980490211,
-         0,
-         0.042,
-         {1.4229998407032727, 1.0980001592967272},
-         {-1.313842391109721, 1.813842391109721}},
-        {2,
-         1.5,
-         532.9586376588254,
-         3,
-         0.018000000000000002,
-         {1.4829831599636238, 1.1398022667339875, 1.1398022667339878},
-         {-3.66788414245109, 2.1582300504414045, 2.1582300504414036}},
-        {0.000414570786250487,
-         0.025851999786435535,
-         2.5580877570403535,
-         0.7,
-         0.0024000000000000002,
-         {1.5283806318984365, 1.152229098246969, 1.1452626793066698,
-          1.152229098246969},
-         {-17.87104285153262, 1.4423138180851474, -4.247535787673014,
-          1.4423138180851458}},
-        {0.0002072853931252435,
-         0.012925999893217768,
-         0.39970121203755526,
-         0,
-         0.0042,
-         {1.5564000059681204, 1.1780618369701046, 1.1713631600458352,
-          1.1713631600458352, 1.1780618369701046},
-         {-6.387599959699534, 3.4806074548434105, 0.33819252500635555,
-          0.33819252500635566, 3.4806074548434105}},
-    };
     cpu::Frame f(1);
     f.span(kAtom_x)[0] = 1.25;
     f.span(kAtom_vx)[0] = 0.25;
-    for (const auto& pin : cases) {
+    for (const auto& pin : atv_test::pimd_impulses) {
         const int p = static_cast<int>(pin.x.size());
         PimdModes modes(f, p, pin.mass, pin.thermal, pin.spring, pin.trap, 1);
         // A unit impulse at bead zero projects onto the cosine columns.

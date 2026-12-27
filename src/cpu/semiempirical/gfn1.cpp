@@ -2,22 +2,29 @@
 /// GFN1-xTB energy and analytic nuclear forces (organic H/C/N/O).
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "gfn1_geometry.h"
+#include "gfn1_mixing.h"
+#include "gfn1_single_point.h"
+#include "gfn1_symmetry.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <spdlog/fmt/fmt.h>
 #include <stdexcept>
-#include <string>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
+#include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 
 namespace ATV {
@@ -25,170 +32,24 @@ namespace cpu {
 namespace semiempirical {
 namespace {
 
-using basis_data::Gfn1Element;
 using basis_data::kGfn1D3a1;
 using basis_data::kGfn1D3a2;
 using basis_data::kGfn1D3k1;
 using basis_data::kGfn1D3s6;
 using basis_data::kGfn1D3s8;
-using basis_data::kGfn1Elements;
 using basis_data::kGfn1GExp;
-using basis_data::kGfn1Kdiff;
-using basis_data::kGfn1KEn;
-using basis_data::kGfn1KHH;
-using basis_data::kGfn1KNH;
-using basis_data::kGfn1Kp;
-using basis_data::kGfn1Ks;
-using basis_data::kGfn1Ksp;
-using basis_data::kGfn1NElements;
 using basis_data::kGfn1RepKExp;
+using internal::Gfn1System;
 
-constexpr double kPi = 3.14159265358979323846;
-constexpr double kA2Bohr = units::kAngstromInBohr;
-constexpr double kHa2eV = units::kHartreeInEv;
-
-const Gfn1Element& element_row(int z) {
-    for (std::size_t i = 0; i < kGfn1NElements; ++i)
-        if (kGfn1Elements[i].z == z)
-            return kGfn1Elements[i];
-    throw std::runtime_error(
-        "GFN1: unsupported element Z=" + std::to_string(z)
-        + " (static organic tables cover H/C/N/O only; add a row to "
-          "basis_data/gfn1_tables.h)");
-}
-
-double pyykko_rcov_A(int z) {
-    switch (z) {
-    case 1:
-        return 0.32;
-    case 6:
-        return 0.75;
-    case 7:
-        return 0.71;
-    case 8:
-        return 0.63;
-    default:
-        throw std::runtime_error("GFN1: no D3 rcov for Z=" + std::to_string(z));
-    }
-}
-
-// tblite exp CN uses mctc get_covalent_rad = (4/3) Pyykkö, k=16.
-double d3_rcov_bohr(int z) { return (4.0 / 3.0) * pyykko_rcov_A(z) * kA2Bohr; }
-
-double kshell(int la, int lb) {
-    if ((la == 0 && lb == 1) || (la == 1 && lb == 0))
-        return kGfn1Ksp;
-    const double ka = (la == 0) ? kGfn1Ks : kGfn1Kp;
-    const double kb = (lb == 0) ? kGfn1Ks : kGfn1Kp;
-    return 0.5 * (ka + kb);
-}
-
-double hscale_pair(const Gfn1Element& ea, int ish, const Gfn1Element& eb,
-                   int jsh) {
-    const bool va = ea.valence[ish];
-    const bool vb = eb.valence[jsh];
-    const int la = ea.ang[ish];
-    const int lb = eb.ang[jsh];
-    if (va && vb) {
-        const double den = (ea.en - eb.en) * (ea.en - eb.en);
-        double kpair = 1.0;
-        if (ea.z == 1 && eb.z == 1)
-            kpair = kGfn1KHH;
-        else if ((ea.z == 1 && eb.z == 7) || (ea.z == 7 && eb.z == 1))
-            kpair = kGfn1KNH;
-        const double km = kpair * kshell(la, lb);
-        return km * (1.0 + kGfn1KEn * den);
-    }
-    if (va && !vb)
-        return 0.5 * (kshell(la, la) + kGfn1Kdiff);
-    if (!va && vb)
-        return 0.5 * (kshell(lb, lb) + kGfn1Kdiff);
-    return kGfn1Kdiff;
-}
-
-// Stewart STO-nG (JCP 52, 431 (1970)) as used by tblite basis/slater.f90.
-void sto_ng(int ng, int n, int l, double zeta, std::vector<double>& alpha,
-            std::vector<double>& coeff) {
-    alpha.assign(static_cast<std::size_t>(ng), 0.0);
-    coeff.assign(static_cast<std::size_t>(ng), 0.0);
-    if (ng == 4 && n == 1 && l == 0) {
-        alpha = {5.216844534, 9.546182760e-1, 2.652034102e-1, 8.801862774e-2};
-        coeff = {5.675242080e-2, 2.601413550e-1, 5.328461143e-1,
-                 2.916254405e-1};
-    } else if (ng == 3 && n == 2 && l == 0) {
-        alpha = {2.581578398, 1.567622104e-1, 6.018332272e-2};
-        coeff = {-5.994474934e-2, 5.960385398e-1, 4.581786291e-1};
-    } else if (ng == 6 && n == 2 && l == 0) {
-        alpha = {2.768496241e+1, 5.077140627,    1.426786050,
-                 2.040335729e-1, 9.260298399e-2, 4.416183978e-2};
-        coeff = {-4.151277819e-3, -2.067024148e-2, -5.150303337e-2,
-                 3.346271174e-1,  5.621061301e-1,  1.712994697e-1};
-    } else if (ng == 6 && n == 2 && l == 1) {
-        alpha = {5.868285913,    1.530329631,    5.475665231e-1,
-                 2.288932733e-1, 1.046655969e-1, 4.948220127e-2};
-        coeff = {7.924233646e-3, 5.144104825e-2, 1.898400060e-1,
-                 4.049863191e-1, 4.012362861e-1, 1.051855189e-1};
-    } else {
-        throw std::runtime_error("GFN1: no Stewart STO-nG for n="
-                                 + std::to_string(n) + " l=" + std::to_string(l)
-                                 + " ng=" + std::to_string(ng));
-    }
-    const double z2 = zeta * zeta;
-    for (int i = 0; i < ng; ++i) {
-        alpha[static_cast<std::size_t>(i)] *= z2;
-        const double a = alpha[static_cast<std::size_t>(i)];
-        // Primitive Cartesian norm: (2α/π)^{3/4} (4α)^{l/2} / sqrt((2l-1)!!).
-        const double nrm =
-            std::pow(2.0 * a / kPi, 0.75) * std::pow(4.0 * a, 0.5 * l);
-        coeff[static_cast<std::size_t>(i)] *= nrm;
-    }
-}
-
-struct Prim {
-    double a = 0;
-    double c = 0;
-};
-
-struct Shell {
-    int atom = 0;
-    int l = 0;
-    int ao0 = 0;
-    int nao = 1;
-    bool valence = true;
-    double h = 0;        ///< CN-shifted onsite [Hartree].
-    double kcn = 0;      ///< dh/dCN = −kcn [Hartree].
-    double shpoly = 0;   ///< k_poly.
-    double hardness = 0; ///< η_l [Hartree].
-    double n0 = 0;
-    double gam3 = 0; ///< Atomic Γ (same on every shell of the atom).
-    double rad = 0;
-    std::vector<Prim> prim;
-};
-
-double ov1d(int la, int lb, double alpha, double beta, double Aa, double Ba) {
-    const double gamma = alpha + beta;
-    const double P = (alpha * Aa + beta * Ba) / gamma;
-    const double mu = alpha * beta / gamma;
-    const double dx = Aa - Ba;
-    const double I00 = std::sqrt(kPi / gamma) * std::exp(-mu * dx * dx);
-    if (la == 0 && lb == 0)
-        return I00;
-    const double I10 = (P - Aa) * I00;
-    const double I01 = (P - Ba) * I00;
-    if (la == 1 && lb == 0)
-        return I10;
-    if (la == 0 && lb == 1)
-        return I01;
-    return (P - Aa) * I01 + 0.5 / gamma * I00;
-}
-
-double ov3d(int lxa, int lya, int lza, double alpha, const double A[3], int lxb,
-            int lyb, int lzb, double beta, const double B[3]) {
-    return ov1d(lxa, lxb, alpha, beta, A[0], B[0])
-           * ov1d(lya, lyb, alpha, beta, A[1], B[1])
-           * ov1d(lza, lzb, alpha, beta, A[2], B[2]);
-}
-
+using internal::basis::cart_pow;
+using internal::basis::d3_rcov_bohr;
+using internal::basis::element_row;
+using internal::basis::fill_shell_prims;
+using internal::basis::hscale_pair;
+using internal::basis::kA2Bohr;
+using internal::basis::kPi;
+using internal::basis::ov3d;
+using internal::basis::Shell;
 void ov1d_grad(int la, int lb, double alpha, double beta, double Aa, double Ba,
                double& I, double& dI_dA) {
     const double gamma = alpha + beta;
@@ -234,70 +95,20 @@ void ov3d_grad(int lxa, int lya, int lza, double alpha, const double A[3],
     ds_dA[2] = Ix * Iy * dIz;
 }
 
-void cart_pow(int l, int m, int pows[3][3]) {
-    // m = 0,1,2 → px, py, pz for l=1; ignored for l=0.
-    pows[m][0] = pows[m][1] = pows[m][2] = 0;
-    if (l == 1)
-        pows[m][m] = 1;
-}
-
-double self_overlap(const std::vector<Prim>& prim, int l) {
-    double s = 0;
-    const double A[3] = {0, 0, 0};
-    const int nao = (l == 0) ? 1 : 3;
-    for (int ia = 0; ia < nao; ++ia) {
-        int pa[3][3] = {};
-        cart_pow(l, ia, pa);
-        for (const auto& p : prim)
-            for (const auto& q : prim)
-                s += p.c * q.c
-                     * ov3d(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A, pa[ia][0],
-                            pa[ia][1], pa[ia][2], q.a, A);
-    }
-    return s / static_cast<double>(nao);
-}
-
-void renormalize(std::vector<Prim>& prim, int l) {
-    const double s = self_overlap(prim, l);
-    if (s <= 0)
-        throw std::runtime_error("GFN1: non-positive shell self-overlap");
-    const double nrm = 1.0 / std::sqrt(s);
-    for (auto& p : prim)
-        p.c *= nrm;
-}
-
-double ss_overlap(const std::vector<Prim>& a, const std::vector<Prim>& b) {
-    double s = 0;
-    const double A[3] = {0, 0, 0};
-    for (const auto& p : a)
-        for (const auto& q : b)
-            s += p.c * q.c * ov3d(0, 0, 0, p.a, A, 0, 0, 0, q.a, A);
-    return s;
-}
-
-void orthogonalize_s(std::vector<Prim>& target, const std::vector<Prim>& ref) {
-    const double s = ss_overlap(ref, target);
-    for (const auto& p : ref)
-        target.push_back({p.a, -s * p.c});
-    renormalize(target, 0);
-}
-
-void fill_shell_prims(Shell& sh, const Gfn1Element& el, int ish,
-                      const Shell* ortho_against) {
-    std::vector<double> alpha, coeff;
-    sto_ng(el.nprim[ish], el.pqn[ish], el.ang[ish], el.zeta[ish], alpha, coeff);
-    sh.prim.resize(alpha.size());
-    for (std::size_t i = 0; i < alpha.size(); ++i)
-        sh.prim[i] = {alpha[i], coeff[i]};
-    // tblite leaves Stewart+primitive-norm contractions as-is; only the
-    // Gram–Schmidt 2s (H polarization) is re-normalized.
-    if (ortho_against)
-        orthogonalize_s(sh.prim, ortho_against->prim);
+// Beyond this separation one Cartesian exp(-mu * dx²) rounds to zero
+// even in the subnormal range. Its derivative has the same factor.
+bool primitive_underflows(double alpha, double beta, double max_delta2) {
+    return alpha * beta * max_delta2 > 746. * (alpha + beta);
 }
 
 void add_shell_block(const Shell& a, const double A[3], const Shell& b,
-                     const double B[3], linalg::RealMatrix& S, double scale,
+                     const double B[3], linalg::RealMatrix& S,
                      linalg::RealMatrix& H, double hij) {
+    double max_delta2 = 0;
+    for (int k = 0; k < 3; ++k) {
+        const double delta = A[k] - B[k];
+        max_delta2 = std::max(max_delta2, delta * delta);
+    }
     int pa[3][3] = {}, pb[3][3] = {};
     for (int ia = 0; ia < a.nao; ++ia)
         cart_pow(a.l, ia, pa);
@@ -307,14 +118,17 @@ void add_shell_block(const Shell& a, const double A[3], const Shell& b,
         for (int ib = 0; ib < b.nao; ++ib) {
             double sij = 0;
             for (const auto& p : a.prim)
-                for (const auto& q : b.prim)
+                for (const auto& q : b.prim) {
+                    if (primitive_underflows(p.a, q.a, max_delta2))
+                        continue;
                     sij += p.c * q.c
                            * ov3d(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,
                                   pb[ib][0], pb[ib][1], pb[ib][2], q.a, B);
+                }
             const int mu = a.ao0 + ia;
             const int nu = b.ao0 + ib;
-            S(mu, nu) += scale * sij;
-            H(mu, nu) += scale * sij * hij;
+            S(nu, mu) = S(mu, nu) = sij;
+            H(nu, mu) = H(mu, nu) = sij * hij;
         }
     }
 }
@@ -333,45 +147,99 @@ double d3_cn(double r, double rcovab) {
     return 1.0 / (1.0 + ee);
 }
 
-struct Gfn1System {
-    int n_at = 0;
-    int n_ao = 0;
-    int n_sh = 0;
-    int n_occ = 0;
-    std::vector<const Gfn1Element*> el;
-    std::vector<std::array<double, 3>> xyz; // Bohr
-    std::vector<double> cn;
-    std::vector<Shell> sh;
-    std::vector<int> atom_sh0; // first shell of atom
-    std::vector<int> atom_nsh;
-    linalg::RealMatrix S;
-    linalg::RealMatrix H0;
-    std::vector<double> gamma; // n_sh * n_sh
-};
+double pair_hscale(const Gfn1System& sys, int i, int j) {
+    const Shell& si = sys.sh[static_cast<std::size_t>(i)];
+    const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
+    if (si.atom == sj.atom)
+        return 1.0;
+    const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
+    const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
+    const double dx = Ai[0] - Bj[0];
+    const double dy = Ai[1] - Bj[1];
+    const double dz = Ai[2] - Bj[2];
+    const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+    // tblite get_hamiltonian uses Pyykkö radii in Bohr.
+    const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
+    const double pi = 1.0 + si.shpoly * rr;
+    const double pj = 1.0 + sj.shpoly * rr;
+    const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
+    const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
+    const int ish = i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
+    const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
+    return hscale_pair(ea, ish, eb, jsh) * pi * pj;
+}
 
-Gfn1System build_system(const StorageReal* x, const StorageReal* y,
-                        const StorageReal* z, const int* type, int n_at,
-                        int charge) {
-    Gfn1System sys;
+} // namespace
+
+namespace internal {
+void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge) {
     sys.n_at = n_at;
     sys.el.resize(static_cast<std::size_t>(n_at));
     sys.xyz.resize(static_cast<std::size_t>(n_at));
-    double n_elec = -static_cast<double>(charge);
+    BigInt n_elec = -static_cast<BigInt>(charge);
+    BigInt capacity = 0;
     for (int a = 0; a < n_at; ++a) {
         sys.el[static_cast<std::size_t>(a)] = &element_row(type[a]);
-        n_elec += sys.el[static_cast<std::size_t>(a)]->n_val;
-        sys.xyz[static_cast<std::size_t>(a)] = {
-            static_cast<double>(x[a]) * kA2Bohr,
-            static_cast<double>(y[a]) * kA2Bohr,
-            static_cast<double>(z[a]) * kA2Bohr};
+        n_elec += sys.el[a]->n_val;
+        capacity += 2 * sys.el[a]->n_ao;
     }
-    if (n_elec < 0.5 || std::fabs(n_elec - std::round(n_elec)) > 1e-9
-        || static_cast<int>(std::lround(n_elec)) % 2 != 0)
+    if (n_elec < 0 || n_elec > capacity)
+        throw std::invalid_argument(
+            "GFN1: charge puts electron count outside orbital capacity");
+    if (n_elec % 2 != 0)
         throw std::runtime_error(
-            "GFN1: odd/non-integer valence electron count not supported "
-            "(closed-shell energy foothold; open shell is spin-gfn-xtb)");
-    sys.n_occ = static_cast<int>(std::lround(n_elec)) / 2;
+            "GFN1: closed shell requires an even electron count");
+    sys.n_occ = static_cast<int>(n_elec / 2);
 
+    sys.atom_sh0.resize(static_cast<std::size_t>(n_at) + 1, 0);
+    sys.sh.reserve(2 * static_cast<std::size_t>(n_at));
+    int ao = 0;
+    for (int a = 0; a < n_at; ++a) {
+        const auto& ea = *sys.el[static_cast<std::size_t>(a)];
+        sys.atom_sh0[static_cast<std::size_t>(a)] =
+            static_cast<int>(sys.sh.size());
+        const Shell* s_val = nullptr;
+        for (int ish = 0; ish < ea.n_shell; ++ish) {
+            Shell sh;
+            sh.atom = a;
+            sh.l = ea.ang[ish];
+            sh.nao = (sh.l == 0) ? 1 : 3;
+            sh.ao0 = ao;
+            sh.valence = ea.valence[ish];
+            sh.kcn = ea.kcn[ish];
+            sh.shpoly = ea.shpoly[ish];
+            sh.hardness = ea.gam * ea.lgam[ish];
+            sh.n0 = ea.refocc[ish];
+            sh.gam3 =
+                -ea.gam3; // xtb uses positive charge, q here is electron excess.
+            sh.rad = ea.rad;
+            fill_shell_prims(sh, ea, ish,
+                             (sh.l == 0 && !sh.valence) ? s_val : nullptr);
+            ao += sh.nao;
+            sys.sh.push_back(std::move(sh));
+            if (sys.sh.back().l == 0 && sys.sh.back().valence)
+                s_val = &sys.sh.back();
+        }
+    }
+    sys.atom_sh0[static_cast<std::size_t>(n_at)] =
+        static_cast<int>(sys.sh.size());
+    sys.n_sh = static_cast<int>(sys.sh.size());
+    sys.n_ao = ao;
+
+    auto n = static_cast<std::size_t>(ao);
+    sys.S.resize({n, n});
+    sys.H0.resize({n, n});
+    sys.cn.resize(n_at);
+    sys.gamma.resize(static_cast<std::size_t>(sys.n_sh) * sys.n_sh);
+}
+
+void update_geometry(Gfn1System& sys, const StorageReal* x,
+                     const StorageReal* y, const StorageReal* z,
+                     const int* type, double length) {
+    const int n_at = sys.n_at;
+    for (int a = 0; a < n_at; ++a)
+        sys.xyz[a] = {x[a] * length * kA2Bohr, y[a] * length * kA2Bohr,
+                      z[a] * length * kA2Bohr};
     sys.cn.assign(static_cast<std::size_t>(n_at), 0.0);
     for (int a = 0; a < n_at; ++a) {
         const double ra = d3_rcov_bohr(type[a]);
@@ -390,118 +258,45 @@ Gfn1System build_system(const StorageReal* x, const StorageReal* y,
         }
     }
 
-    sys.atom_sh0.resize(static_cast<std::size_t>(n_at) + 1, 0);
-    sys.atom_nsh.resize(static_cast<std::size_t>(n_at), 0);
-    int ao = 0;
-    for (int a = 0; a < n_at; ++a) {
-        const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-        sys.atom_sh0[static_cast<std::size_t>(a)] =
-            static_cast<int>(sys.sh.size());
-        const Shell* s_val = nullptr;
-        for (int ish = 0; ish < ea.n_shell; ++ish) {
-            Shell sh;
-            sh.atom = a;
-            sh.l = ea.ang[ish];
-            sh.nao = (sh.l == 0) ? 1 : 3;
-            sh.ao0 = ao;
-            sh.valence = ea.valence[ish];
-            sh.h = ea.level[ish]
-                   - ea.kcn[ish] * sys.cn[static_cast<std::size_t>(a)];
-            sh.kcn = ea.kcn[ish];
-            sh.shpoly = ea.shpoly[ish];
-            sh.hardness = ea.gam * ea.lgam[ish];
-            sh.n0 = ea.refocc[ish];
-            sh.gam3 = ea.gam3;
-            sh.rad = ea.rad;
-            fill_shell_prims(sh, ea, ish,
-                             (sh.l == 0 && !sh.valence) ? s_val : nullptr);
-            if (sh.l == 0 && sh.valence)
-                s_val = nullptr; // set after push
-            ao += sh.nao;
-            sys.sh.push_back(std::move(sh));
-            if (sys.sh.back().l == 0 && sys.sh.back().valence)
-                s_val = &sys.sh.back();
-            ++sys.atom_nsh[static_cast<std::size_t>(a)];
+    for (int a = 0; a < n_at; ++a)
+        for (int j = 0; j < sys.el[a]->n_shell; ++j) {
+            auto& sh = sys.sh[sys.atom_sh0[a] + j];
+            sh.h = sys.el[a]->level[j] - sh.kcn * sys.cn[a];
         }
-        (void)s_val;
-    }
-    sys.atom_sh0[static_cast<std::size_t>(n_at)] =
-        static_cast<int>(sys.sh.size());
-    sys.n_sh = static_cast<int>(sys.sh.size());
-    sys.n_ao = ao;
-
-    // Polarization 2s must be orthogonalized against the atom's valence s.
-    // fill_shell_prims saw a pointer into a vector that may reallocate — redo.
-    for (int a = 0; a < n_at; ++a) {
-        const int s0 = sys.atom_sh0[static_cast<std::size_t>(a)];
-        const int ns = sys.atom_nsh[static_cast<std::size_t>(a)];
-        const Shell* val_s = nullptr;
-        for (int i = 0; i < ns; ++i) {
-            Shell& sh = sys.sh[static_cast<std::size_t>(s0 + i)];
-            if (sh.l == 0 && sh.valence)
-                val_s = &sh;
-        }
-        for (int i = 0; i < ns; ++i) {
-            Shell& sh = sys.sh[static_cast<std::size_t>(s0 + i)];
-            if (sh.l == 0 && !sh.valence && val_s) {
-                const auto& ea = *sys.el[static_cast<std::size_t>(a)];
-                int ish = i;
-                fill_shell_prims(sh, ea, ish, val_s);
-            }
-        }
-    }
-
-    sys.S = xt::zeros<double>({sys.n_ao, sys.n_ao});
-    sys.H0 = xt::zeros<double>({sys.n_ao, sys.n_ao});
+    sys.S.fill(0.);
+    sys.H0.fill(0.);
     for (int i = 0; i < sys.n_sh; ++i) {
         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
         const double* Ai = sys.xyz[static_cast<std::size_t>(si.atom)].data();
-        for (int j = 0; j < sys.n_sh; ++j) {
+        for (int j = 0; j <= i; ++j) {
             const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
             const double* Bj =
                 sys.xyz[static_cast<std::size_t>(sj.atom)].data();
-            double hij = 0.5 * (si.h + sj.h);
-            if (si.atom != sj.atom) {
-                const double dx = Ai[0] - Bj[0];
-                const double dy = Ai[1] - Bj[1];
-                const double dz = Ai[2] - Bj[2];
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                const double r = std::sqrt(r2);
-                // tblite get_hamiltonian: rr = sqrt(rab / (rad_i+rad_j))
-                // with Pyykkö radii in Bohr (get_atomic_rad).
-                const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
-                const double pi = 1.0 + si.shpoly * rr;
-                const double pj = 1.0 + sj.shpoly * rr;
-                const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
-                const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
-                const int ish =
-                    i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
-                const int jsh =
-                    j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
-                hij *= hscale_pair(ea, ish, eb, jsh) * pi * pj;
-            }
-            add_shell_block(si, Ai, sj, Bj, sys.S, 1.0, sys.H0, hij);
+            const double hij = 0.5 * (si.h + sj.h) * pair_hscale(sys, i, j);
+            add_shell_block(si, Ai, sj, Bj, sys.S, sys.H0, hij);
         }
     }
 
-    sys.gamma.assign(static_cast<std::size_t>(sys.n_sh * sys.n_sh), 0.0);
     for (int i = 0; i < sys.n_sh; ++i) {
         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
         const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
-        for (int j = 0; j < sys.n_sh; ++j) {
+        for (int j = 0; j <= i; ++j) {
             const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
             const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
             const double dx = Ai[0] - Bj[0];
             const double dy = Ai[1] - Bj[1];
             const double dz = Ai[2] - Bj[2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] =
-                gamma_ko(r, si.hardness, sj.hardness);
+            sys.gamma[static_cast<std::size_t>(j * sys.n_sh + i)] =
+                sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] =
+                    gamma_ko(r, si.hardness, sj.hardness);
         }
     }
-    return sys;
 }
 
+} // namespace internal
+
+namespace {
 double repulsive_e(const Gfn1System& sys) {
     double e = 0;
     for (int a = 0; a < sys.n_at; ++a) {
@@ -524,21 +319,8 @@ double repulsive_e(const Gfn1System& sys) {
     return e;
 }
 
-double dispersion_e(const Gfn1System& sys, const int* type) {
-    std::vector<int> Z(static_cast<std::size_t>(sys.n_at));
-    std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(sys.n_at));
-    for (int a = 0; a < sys.n_at; ++a) {
-        Z[static_cast<std::size_t>(a)] = type[a];
-        pos[static_cast<std::size_t>(a)] = sys.xyz[static_cast<std::size_t>(a)];
-    }
-    const double cell[3] = {0, 0, 0};
-    const auto d3 =
-        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2,
-                          kGfn1D3s6, kGfn1D3s8, kGfn1D3a1, kGfn1D3a2);
-    return d3.energy;
-}
-
 struct SccOut {
+    double entropy = 0, electron_count = 0;
     double energy_eh = 0;
     double residual = 0;
     int iterations = 0;
@@ -548,161 +330,180 @@ struct SccOut {
     std::vector<double> V;
 };
 
-SccOut scc_energy(const Gfn1System& sys, double scc_tol, int max_scc,
-                  double mix_beta, Runtime* host = nullptr) {
-    std::vector<double> q(static_cast<std::size_t>(sys.n_sh), 0.0);
-    internal::ChargeMixer mixer(mix_beta, 6);
+struct ThermalScc {
+    Gfn1System sys;
     SccOut out;
-    linalg::RealMatrix H = sys.H0;
-    std::pair<linalg::RealVector, linalg::RealMatrix> sol;
-    linalg::RealMatrix P_it;
-    std::vector<double> q_out;
+    std::optional<internal::ChargeMixer> mixer;
+    std::vector<double> q_out, q_at, ao_shift;
+    linalg::RealMatrix H;
+    linalg::RealVector energies;
+    std::optional<internal::FactoredOrbitals> orbitals;
+    std::optional<internal::Gfn1Filling> filling;
+    double tolerance = 0;
+    double shell_boost = 0;
+    internal::SccResidual criterion{out.residual, tolerance};
     SccDriver scc;
-    const SccOutcome outcome = scc.solve(
-        host, max_scc, scc_tol,
-        [&] {
-            std::vector<double> q_at(static_cast<std::size_t>(sys.n_at), 0.0);
-            for (int i = 0; i < sys.n_sh; ++i)
-                q_at[static_cast<std::size_t>(
-                    sys.sh[static_cast<std::size_t>(i)].atom)] +=
-                    q[static_cast<std::size_t>(i)];
-            std::vector<double> V(static_cast<std::size_t>(sys.n_sh), 0.0);
-            for (int i = 0; i < sys.n_sh; ++i) {
-                double v = 0;
-                for (int j = 0; j < sys.n_sh; ++j)
-                    v += sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)]
-                         * q[static_cast<std::size_t>(j)];
-                const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
-                v += sys.sh[static_cast<std::size_t>(i)].gam3
-                     * q_at[static_cast<std::size_t>(ia)]
-                     * q_at[static_cast<std::size_t>(ia)];
-                V[static_cast<std::size_t>(i)] = v;
-            }
-            H = sys.H0;
-            for (int i = 0; i < sys.n_sh; ++i) {
-                const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-                for (int j = 0; j < sys.n_sh; ++j) {
-                    const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-                    const double vij = 0.5
-                                       * (V[static_cast<std::size_t>(i)]
-                                          + V[static_cast<std::size_t>(j)]);
-                    for (int ia = 0; ia < si.nao; ++ia)
-                        for (int ja = 0; ja < sj.nao; ++ja)
-                            H(si.ao0 + ia, sj.ao0 + ja) +=
-                                vij * sys.S(si.ao0 + ia, sj.ao0 + ja);
-                }
-            }
-        },
-        [&] {
-            sol = linalg::diagonalize_fock_generalized(H, sys.S);
-            const auto& C = sol.second;
-            P_it = xt::zeros<double>({sys.n_ao, sys.n_ao});
-            for (int o = 0; o < sys.n_occ; ++o)
-                for (int mu = 0; mu < sys.n_ao; ++mu)
-                    for (int nu = 0; nu < sys.n_ao; ++nu)
-                        P_it(mu, nu) += 2.0 * C(mu, o) * C(nu, o);
-        },
-        [&] {
-            q_out.assign(static_cast<std::size_t>(sys.n_sh), 0.0);
-            for (int i = 0; i < sys.n_sh; ++i) {
-                const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-                double pop = 0;
-                for (int ia = 0; ia < si.nao; ++ia)
-                    for (int nu = 0; nu < sys.n_ao; ++nu)
-                        pop += P_it(si.ao0 + ia, nu) * sys.S(si.ao0 + ia, nu);
-                // Electron excess Δn = pop − n0 (DFTB2 / GFN2 / tblite SCC).
-                q_out[static_cast<std::size_t>(i)] = pop - si.n0;
-            }
-            out.residual = 0;
-            for (int i = 0; i < sys.n_sh; ++i)
-                out.residual = std::max(
-                    out.residual, std::fabs(q_out[static_cast<std::size_t>(i)]
-                                            - q[static_cast<std::size_t>(i)]));
-            scc.set_residual(out.residual);
-        },
-        [&] { q = q_out; }, [&] { q = mixer.next(q, q_out); });
-    out.iterations = outcome.iterations;
-    out.residual = outcome.residual;
-    if (!outcome.converged)
-        throw std::runtime_error(
-            "GFN1: SCC did not converge in " + std::to_string(max_scc)
-            + " iterations (residual " + std::to_string(out.residual)
-            + " e > scc_tol " + std::to_string(scc_tol)
-            + "); raise max_scc or lower mix_beta");
 
-    // Rebuild P, W from the last diagonalization (q already mixed to q_out
-    // on the converged iteration).
-    const auto& eps = sol.first;
-    const auto& C = sol.second;
-    out.P = xt::zeros<double>({sys.n_ao, sys.n_ao});
-    out.W = xt::zeros<double>({sys.n_ao, sys.n_ao});
-    for (int o = 0; o < sys.n_occ; ++o)
+    void prepare(double kelvin) {
+        const int n = sys.n_ao;
+        orbitals.emplace(n);
+        energies.resize({static_cast<std::size_t>(n)});
+        for (auto* matrix : {&H, &out.P, &out.W})
+            matrix->resize(sys.S.shape());
+        filling.emplace(n, sys.n_occ, kelvin);
+        ao_shift.resize(n);
+        q_out.resize(sys.n_sh);
+        q_at.resize(sys.n_at);
+        out.V.resize(sys.n_sh);
+        out.q.resize(sys.n_sh);
+        mixer.emplace(0.4, internal::gfn1_history_depth(sys.n_sh));
+        mixer->reset(sys.n_sh, 0.4);
+        using Phase = ATV::scc::Phase;
+        using internal::SccStep;
+        scc.on(Phase::shift)
+            .add(SccStep{
+                Phase::shift, "scc_shift", [this] {
+                    auto& q = out.q;
+                    std::fill(q_at.begin(), q_at.end(), 0.);
+                    for (int i = 0; i < sys.n_sh; ++i)
+                        q_at[static_cast<std::size_t>(
+                            sys.sh[static_cast<std::size_t>(i)].atom)] +=
+                            q[static_cast<std::size_t>(i)];
+                    auto& V = out.V;
+                    for (int i = 0; i < sys.n_sh; ++i) {
+                        double v = 0;
+                        for (int j = 0; j < sys.n_sh; ++j)
+                            v += sys.gamma[static_cast<std::size_t>(i * sys.n_sh
+                                                                    + j)]
+                                 * q[static_cast<std::size_t>(j)];
+                        const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
+                        v += sys.sh[static_cast<std::size_t>(i)].gam3
+                             * q_at[static_cast<std::size_t>(ia)]
+                             * q_at[static_cast<std::size_t>(ia)];
+                        V[static_cast<std::size_t>(i)] = v;
+                    }
+                    // Expand each shell shift once, then stream contiguous AO columns.
+                    for (int i = 0; i < sys.n_sh; ++i) {
+                        const Shell& sh = sys.sh[i];
+                        std::fill_n(ao_shift.data() + sh.ao0, sh.nao, V[i]);
+                    }
+                    for (int j = 0; j < sys.n_ao; ++j)
+                        for (int i = 0; i < sys.n_ao; ++i)
+                            H(i, j) = sys.H0(i, j)
+                                      + 0.5 * (ao_shift[i] + ao_shift[j])
+                                            * sys.S(i, j);
+                }});
+        scc.on(Phase::diagonalize)
+            .add(SccStep{Phase::diagonalize, "scc_diagonalize", [this] {
+                             orbitals->diagonalize(H, energies);
+                             filling->fill(energies);
+                             orbitals->backtransform(H,
+                                                     filling->active_columns());
+                             filling->density(H, out.P, false);
+                         }});
+        scc.on(Phase::charges)
+            .add(SccStep{
+                Phase::charges, "scc_charges", [this] {
+                    auto& q = out.q;
+                    out.electron_count = 0;
+                    for (int i = 0; i < sys.n_sh; ++i) {
+                        const Shell& si = sys.sh[static_cast<std::size_t>(i)];
+                        double pop = 0;
+                        for (int ia = 0; ia < si.nao; ++ia)
+                            for (int nu = 0; nu < sys.n_ao; ++nu)
+                                pop += out.P(nu, si.ao0 + ia)
+                                       * sys.S(nu, si.ao0 + ia);
+                        out.electron_count += pop;
+                        // Electron excess Δn = pop − n0 (DFTB2 / GFN2 / tblite SCC).
+                        q_out[static_cast<std::size_t>(i)] = pop - si.n0;
+                    }
+                    out.residual = 0;
+                    for (int i = 0; i < sys.n_sh; ++i) {
+                        const auto shell = static_cast<std::size_t>(i);
+                        const double delta = std::fabs(q_out[shell] - q[shell]);
+                        // Preserve invalid inputs for SccResidual::accepts().
+                        if (!std::isfinite(delta)) {
+                            out.residual = delta;
+                            break;
+                        }
+                        out.residual = std::max(out.residual, delta);
+                    }
+                }});
+        scc.on(Phase::mix).add(SccStep{Phase::mix, "scc_mix", [this] {
+                                           mix();
+                                       }});
+        scc.add_criterion_ref(criterion);
+    }
+    void mix() {
+        if (criterion.accepts()) {
+            out.q = q_out;
+            return;
+        }
+        // Only the atomic monopole couples through the long-range 1/r
+        // term. Relax the neutral shell contrast more aggressively,
+        // keeping the raw residual for convergence and the accepted q.
+        for (int a = 0; a < sys.n_at; ++a) {
+            const int first = sys.atom_sh0[a];
+            const int end = sys.atom_sh0[a + 1];
+            double mean = 0;
+            for (int i = first; i < end; ++i)
+                mean += q_out[i] - out.q[i];
+            mean /= end - first;
+            for (int i = first; i < end; ++i)
+                q_out[i] += shell_boost * (q_out[i] - out.q[i] - mean);
+        }
+        out.q = mixer->next(out.q, q_out);
+    }
+    void solve(Runtime& host, int max_scc, double scc_tol, double mix_beta,
+               bool want_grad) {
+        if (max_scc < 0 || !std::isfinite(scc_tol) || !(scc_tol > 0))
+            throw std::invalid_argument(
+                "GFN1: invalid SCC budget or tolerance");
+        tolerance = scc_tol;
+        auto& q = out.q;
+        std::fill(q.begin(), q.end(), 0.);
+        mixer->reset(sys.n_sh, mix_beta);
+        shell_boost = 1 - mix_beta; // Neutral relaxation 1 - (1 - β)².
+        // S = L L^T is independent of the SCC charge shifts.
+        orbitals->factor(sys.S);
+        out.residual = 0;
+        out.iterations = scc.run_nested(host.context(), host.frame(), max_scc);
+        if (!scc.converged())
+            throw std::runtime_error(fmt::format(
+                "GFN1: SCC did not converge in {} iterations (residual {:.12e} "
+                "e >= scc_tol {:.12e}); raise max_scc or lower mix_beta",
+                max_scc, out.residual, scc_tol));
+
+        // At fixed N the occupation derivative cancels against -T dS.
+        if (want_grad)
+            filling->density(H, out.W, true);
+        out.entropy = filling->entropy;
+
+        double e_h0 = 0;
         for (int mu = 0; mu < sys.n_ao; ++mu)
-            for (int nu = 0; nu < sys.n_ao; ++nu) {
-                const double cc = C(mu, o) * C(nu, o);
-                out.P(mu, nu) += 2.0 * cc;
-                out.W(mu, nu) += 2.0 * eps(o) * cc;
-            }
-
-    double e_h0 = 0;
-    for (int mu = 0; mu < sys.n_ao; ++mu)
-        for (int nu = 0; nu < sys.n_ao; ++nu)
-            e_h0 += out.P(mu, nu) * sys.H0(mu, nu);
-    double e2 = 0;
-    for (int i = 0; i < sys.n_sh; ++i)
-        for (int j = 0; j < sys.n_sh; ++j)
-            e2 += 0.5 * q[static_cast<std::size_t>(i)]
-                  * sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)]
-                  * q[static_cast<std::size_t>(j)];
-    std::vector<double> q_at(static_cast<std::size_t>(sys.n_at), 0.0);
-    for (int i = 0; i < sys.n_sh; ++i)
-        q_at[static_cast<std::size_t>(
-            sys.sh[static_cast<std::size_t>(i)].atom)] +=
-            q[static_cast<std::size_t>(i)];
-    double e3 = 0;
-    for (int a = 0; a < sys.n_at; ++a) {
-        const int s0 = sys.atom_sh0[static_cast<std::size_t>(a)];
-        const double qa = q_at[static_cast<std::size_t>(a)];
-        e3 += (1.0 / 3.0) * sys.sh[static_cast<std::size_t>(s0)].gam3 * qa * qa
-              * qa;
+            for (int nu = 0; nu < sys.n_ao; ++nu)
+                e_h0 += out.P(mu, nu) * sys.H0(mu, nu);
+        double e2 = 0;
+        for (int i = 0; i < sys.n_sh; ++i)
+            for (int j = 0; j < sys.n_sh; ++j)
+                e2 += 0.5 * q[static_cast<std::size_t>(i)]
+                      * sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)]
+                      * q[static_cast<std::size_t>(j)];
+        std::fill(q_at.begin(), q_at.end(), 0.);
+        for (int i = 0; i < sys.n_sh; ++i)
+            q_at[static_cast<std::size_t>(
+                sys.sh[static_cast<std::size_t>(i)].atom)] +=
+                q[static_cast<std::size_t>(i)];
+        double e3 = 0;
+        for (int a = 0; a < sys.n_at; ++a) {
+            const int s0 = sys.atom_sh0[static_cast<std::size_t>(a)];
+            const double qa = q_at[static_cast<std::size_t>(a)];
+            e3 += (1.0 / 3.0) * sys.sh[static_cast<std::size_t>(s0)].gam3 * qa
+                  * qa * qa;
+        }
+        out.energy_eh = e_h0 + e2 + e3;
     }
-    out.energy_eh = e_h0 + e2 + e3;
-    out.q = q;
-    out.V.assign(static_cast<std::size_t>(sys.n_sh), 0.0);
-    for (int i = 0; i < sys.n_sh; ++i) {
-        double v = 0;
-        for (int j = 0; j < sys.n_sh; ++j)
-            v += sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)]
-                 * q[static_cast<std::size_t>(j)];
-        const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
-        v += sys.sh[static_cast<std::size_t>(i)].gam3
-             * q_at[static_cast<std::size_t>(ia)]
-             * q_at[static_cast<std::size_t>(ia)];
-        out.V[static_cast<std::size_t>(i)] = v;
-    }
-    return out;
-}
-
-double pair_hscale(const Gfn1System& sys, int i, int j) {
-    const Shell& si = sys.sh[static_cast<std::size_t>(i)];
-    const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
-    if (si.atom == sj.atom)
-        return 1.0;
-    const auto& Ai = sys.xyz[static_cast<std::size_t>(si.atom)];
-    const auto& Bj = sys.xyz[static_cast<std::size_t>(sj.atom)];
-    const double dx = Ai[0] - Bj[0];
-    const double dy = Ai[1] - Bj[1];
-    const double dz = Ai[2] - Bj[2];
-    const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-    const double rr = std::sqrt(r / ((si.rad + sj.rad) * kA2Bohr));
-    const double pi = 1.0 + si.shpoly * rr;
-    const double pj = 1.0 + sj.shpoly * rr;
-    const auto& ea = *sys.el[static_cast<std::size_t>(si.atom)];
-    const auto& eb = *sys.el[static_cast<std::size_t>(sj.atom)];
-    const int ish = i - sys.atom_sh0[static_cast<std::size_t>(si.atom)];
-    const int jsh = j - sys.atom_sh0[static_cast<std::size_t>(sj.atom)];
-    return hscale_pair(ea, ish, eb, jsh) * pi * pj;
-}
+};
 
 double dgamma_ko_dr(double r, double eta_a, double eta_b) {
     if (r < 1e-14)
@@ -716,14 +517,15 @@ double dgamma_ko_dr(double r, double eta_a, double eta_b) {
 
 // dE/dR [Hartree/Bohr] of the GFN1 energy at frozen SCC density.
 void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
-                      std::vector<std::array<double, 3>>& g) {
+                      std::vector<std::array<double, 3>>& g,
+                      std::vector<double>& dEdh, std::vector<double>& dEdcn) {
     const int n_at = sys.n_at;
     g.assign(static_cast<std::size_t>(n_at), {0.0, 0.0, 0.0});
     const auto& P = scc.P;
     const auto& W = scc.W;
     const auto& q = scc.q;
 
-    std::vector<double> dEdh(static_cast<std::size_t>(sys.n_sh), 0.0);
+    std::fill(dEdh.begin(), dEdh.end(), 0.);
     for (int i = 0; i < sys.n_sh; ++i) {
         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
         for (int j = 0; j < sys.n_sh; ++j) {
@@ -736,7 +538,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
                         * sys.S(si.ao0 + ia, sj.ao0 + ja);
         }
     }
-    std::vector<double> dEdcn(static_cast<std::size_t>(n_at), 0.0);
+    std::fill(dEdcn.begin(), dEdcn.end(), 0.);
     for (int i = 0; i < sys.n_sh; ++i) {
         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
         dEdcn[static_cast<std::size_t>(si.atom)] +=
@@ -785,6 +587,7 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
             const double qg = q[static_cast<std::size_t>(i)]
                               * q[static_cast<std::size_t>(j)] * dgdR;
 
+            const double max_delta2 = std::max({dx * dx, dy * dy, dz * dz});
             int pb[3][3] = {};
             for (int ib = 0; ib < sj.nao; ++ib)
                 cart_pow(sj.l, ib, pb);
@@ -794,6 +597,8 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
                     double ds[3] = {0, 0, 0};
                     for (const auto& p : si.prim) {
                         for (const auto& qq : sj.prim) {
+                            if (primitive_underflows(p.a, qq.a, max_delta2))
+                                continue;
                             double sp = 0;
                             double dsp[3];
                             ov3d_grad(pa[ia][0], pa[ia][1], pa[ia][2], p.a, A,
@@ -877,68 +682,140 @@ void nuclear_gradient(const Gfn1System& sys, const SccOut& scc, const int* type,
             }
         }
     }
-
-    std::vector<int> Z(static_cast<std::size_t>(n_at));
-    std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(n_at));
-    for (int a = 0; a < n_at; ++a) {
-        Z[static_cast<std::size_t>(a)] = type[a];
-        pos[static_cast<std::size_t>(a)] = sys.xyz[static_cast<std::size_t>(a)];
-    }
-    const double cell[3] = {0, 0, 0};
-    const auto d3 =
-        gpw::dftd3_pbe_bj(Z, pos, cell, false, dispersion::D3Params{}, 94.2,
-                          kGfn1D3s6, kGfn1D3s8, kGfn1D3a1, kGfn1D3a2);
-    for (int a = 0; a < n_at; ++a) {
-        g[static_cast<std::size_t>(a)][0] -=
-            d3.forces[static_cast<std::size_t>(a)][0];
-        g[static_cast<std::size_t>(a)][1] -=
-            d3.forces[static_cast<std::size_t>(a)][1];
-        g[static_cast<std::size_t>(a)][2] -=
-            d3.forces[static_cast<std::size_t>(a)][2];
-    }
-}
-
-struct TotalOut {
-    double energy_ev = 0;
-    double residual = 0;
-    int iterations = 0;
-    std::vector<std::array<double, 3>> grad_ha_bohr;
-};
-
-TotalOut total_energy_eV(const StorageReal* x, const StorageReal* y,
-                         const StorageReal* z, const int* type, int n_at,
-                         int charge, double scc_tol, int max_scc,
-                         double mix_beta, bool want_grad,
-                         Runtime* host = nullptr) {
-    const Gfn1System sys = build_system(x, y, z, type, n_at, charge);
-    const SccOut scc = scc_energy(sys, scc_tol, max_scc, mix_beta, host);
-    const double e_rep = repulsive_e(sys);
-    const double e_disp = dispersion_e(sys, type);
-    TotalOut out;
-    out.energy_ev = (scc.energy_eh + e_rep + e_disp) * kHa2eV;
-    out.residual = scc.residual;
-    out.iterations = scc.iterations;
-    if (want_grad)
-        nuclear_gradient(sys, scc, type, out.grad_ha_bohr);
-    return out;
 }
 
 } // namespace
 
-void GFN1::build(const BuildContext&) {}
+struct GFN1::Workspace {
+    ThermalScc thermal;
+    gpw::D3MolecularWorkspace d3;
+    std::vector<std::array<double, 3>> forces, grad_ha_bohr;
+    std::vector<double> dEdh, dEdcn;
+    std::optional<Runtime> local;
+    std::optional<Runtime::ScopedFrame> binding;
+    std::exception_ptr invalid_basis;
+    double length = 1, energy = 1, force = 1;
 
-void GFN1::launch(const LaunchContext& ctx) {
-    if (units::needs_conversion(ctx.frame, "electronic")) {
-        units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
-            std::optional<Runtime::ScopedFrame> binding;
-            if (ctx.runtime.exec.runtime)
-                binding.emplace(*ctx.runtime.exec.runtime, native);
-            launch({ctx.runtime, native, ctx.stage, ctx.step,
-                    ctx.forces_requested, ctx.stress_requested});
-        });
+    double evaluate(const LaunchContext& ctx, const GFN1& method,
+                    bool want_grad) {
+        auto& f = ctx.frame;
+        const int* type = f.span(kAtom_atomic_number);
+        const int n_at = f.nlocal();
+        if (invalid_basis)
+            std::rethrow_exception(invalid_basis);
+        if (n_at != thermal.sys.n_at
+            || !std::equal(d3.z.begin(), d3.z.end(), type))
+            throw std::runtime_error("GFN1: rebuild after changing species");
+        auto& sys = thermal.sys;
+        update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z),
+                        type, length);
+        thermal.solve(local ? *local : *ctx.runtime.exec.runtime,
+                      method.max_scc, method.scc_tol, method.mix_beta,
+                      want_grad);
+        const double e_rep = repulsive_e(sys);
+        // The CP2K subset lacks C and N. Use the full molecular BJ references.
+        d3.pos = sys.xyz;
+        double e_disp = 0;
+        std::fill(forces.begin(), forces.end(), std::array<double, 3>{});
+        d3.evaluate(gpw::d3_molecular_reference(), kGfn1D3s6, kGfn1D3s8,
+                    kGfn1D3a1, kGfn1D3a2, 40., 94.2, e_disp, forces);
+        if (want_grad) {
+            nuclear_gradient(sys, thermal.out, type, grad_ha_bohr, dEdh, dEdcn);
+            internal::Gfn1Symmetry symmetry;
+            for (int k = 0; k < 3; ++k) {
+                auto [lo, hi] = std::minmax_element(
+                    sys.xyz.begin(), sys.xyz.end(),
+                    [k](const auto& a, const auto& b) { return a[k] < b[k]; });
+                symmetry.center[k] = 0.5 * ((*lo)[k] + (*hi)[k]);
+            }
+            unsigned group = 0xff;
+            for (int i = 0; i < n_at && group != 1; ++i) {
+                unsigned row = 0;
+                for (int j = 0; j < n_at; ++j)
+                    if (type[i] == type[j])
+                        row |= symmetry.matches(sys.xyz[i].data(),
+                                                sys.xyz[j].data());
+                group &= row;
+            }
+            for (int a = 0; a < n_at; ++a)
+                for (int k = 0; k < 3; ++k)
+                    grad_ha_bohr[a][k] -= forces[a][k];
+            for (int a = 0; a < n_at; ++a)
+                symmetry.project(group, sys.xyz[a].data(),
+                                 grad_ha_bohr[a].data());
+        }
+        return (thermal.out.energy_eh + e_rep + e_disp) * units::kHartreeInEv;
+    }
+};
+
+GFN1::GFN1(int charge, int multiplicity, double kelvin)
+    : charge(charge), multiplicity(multiplicity),
+      electronic_temperature(kelvin) {
+    electronic::internal::Gfn1Fermi::width(kelvin);
+}
+
+void GFN1::run(cpu::Frame& frame) {
+    cpu::semiempirical::internal::gfn1_single_point(frame, *this, false);
+}
+
+void GFN1::forces(cpu::Frame& frame) {
+    cpu::semiempirical::internal::gfn1_single_point(frame, *this, true);
+}
+
+void GFN1::build(const BuildContext& ctx) {
+    (void)gpw::d3_molecular_reference();
+    auto& f = ctx.frame;
+    const int n = f.nlocal();
+    work_ = std::make_shared<Workspace>();
+    auto& w = *work_;
+    if (n < 1)
+        return;
+    const int* type = f.span(kAtom_atomic_number);
+    try {
+        prepare_basis(w.thermal.sys, type, n, charge);
+    } catch (const std::logic_error&) {
+        w.invalid_basis = std::current_exception();
+        return;
+    } catch (const std::runtime_error&) {
+        w.invalid_basis = std::current_exception();
         return;
     }
+    if (units::needs_conversion(f, "electronic")) {
+        const auto from = units::PhysicalUnits::from_style(
+            units::frame_profile(f), units::reduced_reference(f));
+        const auto to = units::PhysicalUnits::from_style("electronic");
+        w.length = units::convert(1., from.length(), to.length());
+        w.energy = units::convert(1., to.energy(), from.energy());
+        w.force = units::convert(1., to.force(), from.force());
+    }
+    w.thermal.prepare(electronic_temperature);
+    w.d3.resize(n);
+    std::copy_n(type, n, w.d3.z.begin());
+    w.grad_ha_bohr.resize(n);
+    w.forces.resize(n);
+    w.dEdh.resize(w.thermal.sys.n_sh);
+    w.dEdcn.resize(n);
+    occupations_.reserve(w.thermal.sys.n_ao);
+    charges_.reserve(n);
+    auto* host = ctx.runtime.exec.runtime;
+    if (!host) {
+        host = &w.local.emplace();
+        host->init();
+        w.binding.emplace(*host, f);
+    }
+    w.thermal.scc.build_on(*host);
+    // Register nested profiling sites before the first geometry launch.
+    Runtime::ScopedPlan prepare_sites(*host, w.thermal.scc.plan());
+}
 
+void GFN1::destroy(const DestroyContext& ctx) {
+    if (work_ && work_->thermal.scc.execution_plan())
+        work_->thermal.scc.destroy_on(work_->local ? *work_->local
+                                                   : *ctx.runtime.exec.runtime);
+    work_.reset();
+}
+
+void GFN1::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)
@@ -949,33 +826,38 @@ void GFN1::launch(const LaunchContext& ctx) {
         throw std::runtime_error(
             "GFN1: open shell (multiplicity!=1) is not a product path; "
             "closed-shell only (see queue spin-gfn-xtb)");
-    const auto type = f.span(kAtom_atomic_number);
-    const StorageReal* x = f.span(kAtom_x);
-    const StorageReal* y = f.span(kAtom_y);
-    const StorageReal* z = f.span(kAtom_z);
     AccReal* fx = f.span(kAtom_fx);
     AccReal* fy = f.span(kAtom_fy);
     AccReal* fz = f.span(kAtom_fz);
 
     const bool do_f = with_forces && ctx.forces_requested;
-    const TotalOut out =
-        total_energy_eV(x, y, z, type, n_at, charge, scc_tol, max_scc, mix_beta,
-                        do_f, ctx.runtime.exec.runtime);
-    energy_ = out.energy_ev;
+    internal_energy_ = work_->evaluate(ctx, *this, do_f);
+    auto& thermal = work_->thermal;
+    const auto& out = thermal.out;
+    occupations_ = thermal.filling->occ;
+    charges_.resize(n_at);
+    for (int i = 0; i < n_at; ++i)
+        charges_[i] = -thermal.q_at[i];
+    electron_count_ = out.electron_count;
+    entropy_ = out.entropy;
+
+    energy_ = internal_energy_
+              - units::kB_ev_per_k * electronic_temperature * entropy_;
     scc_residual_ = out.residual;
     scc_iterations_ = out.iterations;
-    f.meta.get(kEnergy) += energy_;
-    f.meta.get(kEnergyElectronic) += energy_;
+    f.meta.get(kEnergy) += energy_ * work_->energy;
+    f.meta.get(kEnergyElectronic) += energy_ * work_->energy;
 
     if (do_f) {
-        const double fac = units::kHartreePerBohrInEvPerAngstrom;
+        const double fac = units::kHartreePerBohrInEvPerAngstrom * work_->force;
+        const auto& grad_ha_bohr = work_->grad_ha_bohr;
         for (int a = 0; a < n_at; ++a) {
             fx[a] += static_cast<AccReal>(
-                -out.grad_ha_bohr[static_cast<std::size_t>(a)][0] * fac);
+                -grad_ha_bohr[static_cast<std::size_t>(a)][0] * fac);
             fy[a] += static_cast<AccReal>(
-                -out.grad_ha_bohr[static_cast<std::size_t>(a)][1] * fac);
+                -grad_ha_bohr[static_cast<std::size_t>(a)][1] * fac);
             fz[a] += static_cast<AccReal>(
-                -out.grad_ha_bohr[static_cast<std::size_t>(a)][2] * fac);
+                -grad_ha_bohr[static_cast<std::size_t>(a)][2] * fac);
         }
     }
 }

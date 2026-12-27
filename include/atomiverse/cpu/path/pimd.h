@@ -87,13 +87,9 @@ class Pimd {
     double free_particle_rg2_analytic() const;
 
   private:
-    void validate_() const;
     void ensure_built_(cpu::Frame& frame);
     void propagate_();
     void collapse_centroid_(cpu::Frame& out);
-    static double compute_k_spring_(double temperature_K, int n_beads,
-                                    double mass_amu,
-                                    const units::UnitSystem& u);
 
     ProgramBuilder builder_ = nullptr;
     void* builder_user_ = nullptr;

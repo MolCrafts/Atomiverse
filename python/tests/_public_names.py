@@ -114,6 +114,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "GearPC": ("atomiverse.md.integrator", "GearPC"),
     "GeneralizedReptationMove": ("atomiverse.montecarlo", "GeneralizedReptationMove"),
     "GFN0": ("atomiverse.semiempirical", "GFN0"),
+    "GFN1": ("atomiverse.semiempirical", "GFN1"),
     "GFN2": ("atomiverse.semiempirical", "GFN2"),
     "GHF": ("atomiverse.scf", "GHF"),
     "GpwDft": ("atomiverse.gpw", "GpwDft"),

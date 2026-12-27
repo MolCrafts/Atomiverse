@@ -632,6 +632,8 @@ height range grows by more than `1 / alpha` from its initial value.
 
 Use `av.PairGaussianCoul` (also `av.potentials.pair.GaussianCoul`) with
 `Evaluate` to compute the real-space energy and forces for fixed charges.
+Select the device on `Evaluate`. To run the example on one GPU, change
+`device="cpu"` to `device="cuda"` and keep the same potential and neighbor list.
 In this example type 0 is a point ion and type 1 has inverse width
 0.8 Å⁻¹. The hard cutoff excludes pairs at or beyond 3 Å.
 
@@ -667,6 +669,10 @@ zero force and virial. Set `include_self=False` to omit it. This evaluator
 leaves charges fixed and performs no reciprocal sum. Each driver copies
 the parameters at registration, so you can reuse the same
 `PairGaussianCoul` object across drivers.
+
+On CUDA, each positive inverse width in `eta_by_type` must remain finite
+and nonzero when converted to the force precision (`float` in mixed and
+single builds). Otherwise, `set_evaluator` raises `ValueError` at registration.
 
 ### Implicit TIP4P water with cutoff electrostatics
 
@@ -1730,6 +1736,43 @@ For `JointIsotropicRelax`, add both `ForceConverged` and `PressureConverged`.
 Both must pass on the same step. The force test uses atomic forces,
 displacements and energy change. The pressure test uses the virial and
 current volume.
+
+For an orthorhombic cell with periodic harmonic bonds, select
+`Minimize(device="cuda")` or `Minimize(device="cpu")`. This example
+expands x while keeping z fixed. Each active edge and its coordinates
+scale together, preserving fractional coordinates. The criterion requires
+every checked pressure to differ from its target by strictly less than
+`stol`. Select at least one axis in each mask. The CUDA optimizer accepts
+harmonic bonds only and rejects electronic evaluators in either order.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.potentials.bond import Harmonic
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(16)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1., 15.]))
+atoms.insert("y", np.ones(2))
+atoms.insert("z", np.ones(2))
+atoms.insert("mass", np.full(2, 12.))
+atoms.insert("atomic_number", np.full(2, 6, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 0)]:
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+opt = av.Minimize(device="cuda", units="metal")
+opt.set_optimizer(av.AnisotropicCellRelax(alpha0=512, max_scale=0.125, relax_z=False))
+opt.add_criterion(av.StressConverged(stol=1e-12, check_z=False))
+opt.set_evaluator(Harmonic([2.0], [2.25]))
+result = opt.run(frame, 8)
+print(result.iterations, frame.box.lengths)  # One step to 18, 16, 16 Å
+```
 
 For a shear step, choose an evaluator that supports triclinic cells.
 `TriclinicCellRelax` drives all six stress components toward zero.
@@ -3119,18 +3162,25 @@ for name, value in {"mass": 1.0, "x": 1.0, "y": 0.0, "z": 0.0, "vx": 0.25}.items
 frame["atoms"] = atoms
 
 polymer = Pimd(n_beads=4, temperature=0.75, dt=0.007, steps_per_block=3,
-               seed=42, k_external=0.0, units="lj")
+               seed=42, k_external=0.0, units="lj", device="cpu")
 polymer.run(frame, n_blocks=2)
 print(frame["atoms"]["x"], polymer.radius_of_gyration_sq())
 polymer.run(frame, n_blocks=2)
 print(polymer.n_beads_count(), polymer.free_particle_rg2_analytic())
 ```
 
+Use `device="cuda"` in the same example to keep the modes on the GPU.
+The default is `device="cpu"`. Each backend has its own random stream,
+so equal seeds reproduce a draw on that backend but need not give the same
+internal modes across devices. Local PILE requires the CPU driver.
+
 The initial positions and velocities set the centroid. Missing velocities
 start at zero. The seed selects independent Gaussian internal coordinates
 and velocities at the requested temperature. By default each call advances the exact
 harmonic modes by `dt * steps_per_block * n_blocks` and writes centroid
 positions back to the Frame. Reuse the same unchanged Frame to continue.
+With `device="cuda"`, `steps_per_block` accepts positive integers through
+`2**63 - 1`. Elapsed time is computed in double precision.
 Start a fresh `Pimd` with a different seed for an independent sample.
 
 Zero `k_external` gives a free particle. A positive value K adds
