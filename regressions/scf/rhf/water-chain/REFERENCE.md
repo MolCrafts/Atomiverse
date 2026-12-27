@@ -60,3 +60,23 @@ and absolute force checks pass. Small longitudinal forces near the center
 are sensitive to cancellation. Independent PySCF runs also differ by more
 than 1e-9 relative there. The replay exits unsuccessfully for any failed
 case after printing the whole sweep.
+
+### Checking the precision of a pin
+
+The replay reports `pin_reflection_atoms` and `pin_reflection_bound`.
+For two corresponding atoms in opposite monomers let the printed x
+forces be a and b. Reflection requires exact forces f and −f. If each
+relative error is at most r, the triangle inequality gives
+|a+b| ≤ |a−f| + |b+f| ≤ r (|a|+|b|). The largest lower bound over
+noncentral pairs measures how well a reflection-symmetric answer could
+possibly match this pin. It leaves the comparison and verdict unchanged.
+
+For example, in the 30-water record the x forces on atoms 43 and 46
+are 1.2638506745061423e-9 and −1.2638504610267345e-9 Ha/Bohr.
+This pair alone requires r ≥ 8.4455e-8. The discrepancy in the reference
+does not explain the entire observed CPU error.
+
+With a CUDA-enabled installation, run `python -B "$d/check.py" cuda`
+for the same coordinates and energy tolerance. The standalone CUDA
+constructor exposes no separate density or orbital threshold. The
+replay records exceptions for each operation and continues the sweep.

@@ -27,7 +27,19 @@ def check_forces(case, actual, results):
     diff = abs(actual - expected)
     relative = diff[~zero] / abs(expected[~zero])
     worst = tuple(np.argwhere(~zero)[relative.argmax()])
+    # A reflected pair must have opposite x forces. By the triangle
+    # inequality |a+b| <= r (|a|+|b|) for any such fit at relative error r.
+    # Exclude the central plane, where both the exact forces vanish.
+    left = expected.reshape(waters, 3, 3)[: waters // 2, :, 0]
+    right = expected.reshape(waters, 3, 3)[::-1][: waters // 2, :, 0]
+    bound = abs(left + right) / (abs(left) + abs(right))
+    pair = np.unravel_index(bound.argmax(), bound.shape)
     results.update(
+        pin_reflection_bound=bound[pair],
+        pin_reflection_atoms=[
+            int(3 * pair[0] + pair[1]),
+            int(3 * (waters - 1 - pair[0]) + pair[1]),
+        ],
         worst_atom=int(worst[0]),
         axis="xyz"[worst[1]],
         actual_au=actual[worst],
@@ -63,7 +75,14 @@ def check(case, method):
             rhf.init_guess = case["guess"]
             rhf.conv_tol_grad = case["commutator_tol"]
             rhf.conv_tol_dm = case["density_tol"]
-        value = getattr(rhf, operation)(frame)
+        try:
+            value = getattr(rhf, operation)(frame)
+        except RuntimeError as exc:
+            # A failed standalone CUDA solve has no energy to retrieve.
+            # Still exercise the independent force solve and later sizes.
+            results[operation] = {"error": str(exc)}
+            passed = False
+            continue
         error = abs(rhf.energy() - case["energy_ha"])
         results[operation] = {
             "converged": rhf.converged(),
