@@ -240,6 +240,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "StaticProblem": ("atomiverse.finite_element", "StaticProblem", "cpu::fem::StaticProblem"),
     "SteepestDescent": ("atomiverse.minimizer", "SteepestDescent", "cpu::minimizer::SteepestDescent"),
     "StillingerWeber": ("atomiverse.potentials", "StillingerWeber", "cpu::StillingerWeber"),
+    "Tersoff": ("atomiverse.potentials", "Tersoff", "cpu::Tersoff"),
     "StressConverged": ("atomiverse.minimizer", "StressConverged", "cpu::StressConverged"),
     "StringMethod": ("atomiverse.path", "StringMethod", "cpu::path::StringMethod"),
     "TDA": ("atomiverse.scf", "TDA", "cpu::scf::TDA<RHF>"),

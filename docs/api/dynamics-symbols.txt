@@ -62,6 +62,7 @@
 ::: ATV::cpu::path::Pimd::set_local_pile
 ::: ATV::cpu::path::Remd
 ::: ATV::cpu::PimInducedDipole
+::: ATV::cpu::Tersoff
 ::: ATV::cpu::VoronoiVolume
 ::: ATV::cpu::vib::Hessian::run_from_cartesian
 ::: ATV::cuda::Ewald2D

@@ -135,7 +135,8 @@ stack, which reduces the total only.
 | ---------- | :-: | :--: | ----- |
 | EAM | ✓ | ○ | MPI; ghost-of-ghost halo |
 | Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See `regressions/forcefield/sw/REFERENCE.md`. CPU Python Evaluate supports both tables and angular settings. |
-| Tersoff / MEAM / ReaxFF / AIREBO | ○ | ○ | |
+| MEAM / ReaxFF / AIREBO | ○ | ○ |  |
+| Tersoff | ✓ | ○ | Original style with ordered triples and radial shift through Evaluate in metal units. [evidence](../../regressions/forcefield/tersoff) |
 
 ## 5. Coarse-grained / ML
 
