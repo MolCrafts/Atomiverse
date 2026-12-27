@@ -816,7 +816,8 @@ void analytic_forces_stress(
     const linalg::RealMatrix& Ca, const linalg::RealMatrix& Cb,
     const linalg::RealVector& eps_a_orb, const linalg::RealVector& eps_b_orb,
     AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
-    double* stress_voigt /* nullable, length 6 */) {
+    double* stress_voigt /* nullable, length 6 */,
+    const internal::ShellSpin* shells = nullptr) {
     // ε^σ_A = Σ_B γ_AB Δq_B ± W_A m_A (γ_AB already lattice-summed).
     std::vector<double> eps_at_a(static_cast<std::size_t>(n_at), 0.0);
     std::vector<double> eps_at_b(static_cast<std::size_t>(n_at), 0.0);
@@ -824,8 +825,9 @@ void analytic_forces_stress(
         double shift = 0;
         for (int b = 0; b < n_at; ++b)
             shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
-        const double vs = spin_w_ev[static_cast<std::size_t>(a)]
-                          * mspin[static_cast<std::size_t>(a)];
+        const double vs = shells ? 0.0
+                                 : spin_w_ev[static_cast<std::size_t>(a)]
+                                       * mspin[static_cast<std::size_t>(a)];
         eps_at_a[static_cast<std::size_t>(a)] = shift + vs;
         eps_at_b[static_cast<std::size_t>(a)] = shift - vs;
     }
@@ -903,9 +905,20 @@ void analytic_forces_stress(
                             for (int j = 0; j < nb; ++j) {
                                 const double dh = dH0[k](i, j);
                                 const double ds = dS[k](i, j);
-                                acc += Pa(ia + i, ib + j) * (dh + shift_a * ds)
+                                const double spin =
+                                    shells
+                                        ? 0.5
+                                              * (shells->shift
+                                                     [shells->ao_shell[ia + i]]
+                                                 + shells
+                                                       ->shift[shells->ao_shell
+                                                                   [ib + j]])
+                                        : 0.0;
+                                acc += Pa(ia + i, ib + j)
+                                           * (dh + (shift_a + spin) * ds)
                                        - Wa(ia + i, ib + j) * ds;
-                                acc += Pb(ia + i, ib + j) * (dh + shift_b * ds)
+                                acc += Pb(ia + i, ib + j)
+                                           * (dh + (shift_b - spin) * ds)
                                        - Wb(ia + i, ib + j) * ds;
                             }
                         // Factor 2: only the A–B upper block is contracted.
@@ -1902,7 +1915,9 @@ struct DFTB2::Workspace {
     std::array<std::vector<AccReal>, 3> force;
     std::array<std::vector<StorageReal>, 3> probe_positions;
     std::vector<int> predictor_species;
-    std::vector<double> predictor_spin;
+    std::vector<double> predictor_spin, accepted_shell_spin;
+    bool predictor_resolved = false;
+    std::optional<internal::ShellSpin> shells;
     std::array<int, 3> predictor_mesh{};
     DftbBoundary predictor_boundary = DftbBoundary::cluster;
     bool predictor_time_reversal = false;
@@ -1937,8 +1952,11 @@ struct DFTB2::Workspace {
     std::vector<double> mix_in, mix_out;
 
     void prepare_gamma(int n_at, int n_ao, const int* type, bool unrestricted) {
+        const std::size_t spins =
+            unrestricted ? (shells ? shells->shift.size() : n_at) : 0;
         const bool same =
-            eigen && gamma_species.size() == static_cast<std::size_t>(n_at)
+            mix_in.size() == n_at + spins && eigen
+            && gamma_species.size() == static_cast<std::size_t>(n_at)
             && std::equal(gamma_species.begin(), gamma_species.end(), type)
             && H0.shape(0) == static_cast<std::size_t>(n_ao)
             && static_cast<bool>(eigen_beta) == unrestricted;
@@ -1963,7 +1981,7 @@ struct DFTB2::Workspace {
         dVs.resize(unrestricted ? n_at : 0);
         shift_a.resize(unrestricted ? n_at : 0);
         shift_b.resize(unrestricted ? n_at : 0);
-        mix_in.resize(unrestricted ? 2 * n_at : n_at);
+        mix_in.resize(n_at + spins);
         mix_out.resize(mix_in.size());
         gamma_species.assign(type, type + n_at);
     }
@@ -2341,25 +2359,26 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
 
     const std::size_t n = static_cast<std::size_t>(n_at);
     std::vector<double> dq(n, 0.0);
-    std::vector<double> mspin(n, 0.0);
+    const auto ns = mix_in.size() - n;
+    std::vector<double> mspin(ns, 0.0);
     if (dq_guess)
         std::copy(dq_guess, dq_guess + n, dq.begin());
     if (spin_guess)
-        std::copy(spin_guess, spin_guess + n, mspin.begin());
+        std::copy(spin_guess, spin_guess + ns, mspin.begin());
     std::vector<double> dq_out(n, 0.0);
-    std::vector<double> mspin_out(n, 0.0);
+    std::vector<double> mspin_out(ns, 0.0);
     // Seed high-spin magnetization so the first iteration is not spin-null.
     if (!spin_guess && n_alpha != n_beta) {
         const double m_tot = static_cast<double>(n_alpha - n_beta);
         for (int a = 0; a < n_at; ++a)
-            mspin[static_cast<std::size_t>(a)] =
+            mspin[shells ? shells->offset[a + 1] - 1 : a] =
                 m_tot / static_cast<double>(n_at);
     }
 
     double e_scc = 0, e_spin = 0, residual = 0;
     int iterations = 0;
     // dq and m are coupled by the same density: mix them as one vector.
-    mixer.reset(2 * n, mix_beta);
+    mixer.reset(n + ns, mix_beta);
     auto& Pa = P;
     auto& Ha = H;
     const auto& CA = eigen->eigenvectors();
@@ -2381,9 +2400,30 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
                 for (int b = 0; b < n_at; ++b)
                     shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
                 dVc[static_cast<std::size_t>(a)] = shift;
-                dVs[static_cast<std::size_t>(a)] =
-                    spin_w_ev[static_cast<std::size_t>(a)]
-                    * mspin[static_cast<std::size_t>(a)];
+                if (!shells)
+                    dVs[static_cast<std::size_t>(a)] =
+                        spin_w_ev[static_cast<std::size_t>(a)]
+                        * mspin[static_cast<std::size_t>(a)];
+            }
+            if (shells) {
+                shells->contract(mspin);
+                eps_shift_a.resize(n_ao);
+                eps_shift_b.resize(n_ao);
+                for (int a = 0; a < n_at; ++a)
+                    for (int i = ao0[a]; i < ao0[a + 1]; ++i) {
+                        const double u = shells->shift[shells->ao_shell[i]];
+                        eps_shift_a[i] = dVc[a] + u;
+                        eps_shift_b[i] = dVc[a] - u;
+                    }
+                for (int j = 0; j < n_ao; ++j)
+                    for (int i = 0; i < n_ao; ++i) {
+                        const double half_s = 0.5 * S(i, j);
+                        Ha(i, j) = H0(i, j)
+                                   + half_s * (eps_shift_a[i] + eps_shift_a[j]);
+                        Hb(i, j) = H0(i, j)
+                                   + half_s * (eps_shift_b[i] + eps_shift_b[j]);
+                    }
+                return;
             }
             // ε^σ_A = dVc + σ dVs  (σ = +1 α, −1 β)
             eps_shift_a.resize(static_cast<std::size_t>(n_at));
@@ -2408,6 +2448,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
         [&] {
             ps_diagonal(Pa, S, n_ao, ps_diag);
             ps_diagonal(Pb, S, n_ao, ps_diag_beta);
+            std::fill(mspin_out.begin(), mspin_out.end(), 0.0);
             residual = 0;
             for (int a = 0; a < n_at; ++a) {
                 double qa = 0, qb = 0;
@@ -2416,17 +2457,21 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
                 for (int i = 0; i < na; ++i) {
                     qa += ps_diag[ia + i];
                     qb += ps_diag_beta[ia + i];
+                    if (shells)
+                        mspin_out[shells->ao_shell[ia + i]] +=
+                            ps_diag[ia + i] - ps_diag_beta[ia + i];
                 }
                 dq_out[static_cast<std::size_t>(a)] =
                     (qa + qb) - el[static_cast<std::size_t>(a)]->n_val;
-                mspin_out[static_cast<std::size_t>(a)] = qa - qb;
+                if (!shells)
+                    mspin_out[a] = qa - qb;
                 residual = std::max(
                     residual, std::abs(dq_out[static_cast<std::size_t>(a)]
                                        - dq[static_cast<std::size_t>(a)]));
-                residual = std::max(
-                    residual, std::abs(mspin_out[static_cast<std::size_t>(a)]
-                                       - mspin[static_cast<std::size_t>(a)]));
             }
+            for (std::size_t i = 0; i < ns; ++i)
+                residual =
+                    std::max(residual, std::abs(mspin_out[i] - mspin[i]));
             scc.set_residual(residual);
         },
         [&] {
@@ -2439,10 +2484,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
             std::copy(dq_out.begin(), dq_out.end(), mix_out.begin());
             std::copy(mspin_out.begin(), mspin_out.end(), mix_out.begin() + n);
             const auto& mixed = mixer.next(mix_in, mix_out);
-            for (std::size_t a = 0; a < n; ++a) {
-                dq[a] = mixed[a];
-                mspin[a] = mixed[n + a];
-            }
+            std::copy_n(mixed.begin(), n, dq.begin());
+            std::copy_n(mixed.begin() + n, ns, mspin.begin());
         });
     iterations = outcome.iterations;
     residual = outcome.residual;
@@ -2454,10 +2497,15 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
             e_scc += 0.5 * gam.pair(a, b) * dq[static_cast<std::size_t>(a)]
                      * dq[static_cast<std::size_t>(b)];
     e_spin = 0;
-    for (int a = 0; a < n_at; ++a)
-        e_spin += 0.5 * spin_w_ev[static_cast<std::size_t>(a)]
-                  * mspin[static_cast<std::size_t>(a)]
-                  * mspin[static_cast<std::size_t>(a)];
+    if (shells) {
+        shells->contract(mspin);
+        for (std::size_t i = 0; i < ns; ++i)
+            e_spin += 0.5 * mspin[i] * shells->shift[i];
+    } else
+        for (int a = 0; a < n_at; ++a)
+            e_spin += 0.5 * spin_w_ev[static_cast<std::size_t>(a)]
+                      * mspin[static_cast<std::size_t>(a)]
+                      * mspin[static_cast<std::size_t>(a)];
 
     const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el);
     double e_band = 0;
@@ -2477,7 +2525,14 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(
     out.residual = residual;
     out.iterations = iterations;
     out.dq = std::move(dq);
-    out.spin = std::move(mspin);
+    if (shells) {
+        out.spin.resize(n);
+        for (int a = 0; a < n_at; ++a)
+            for (int i = shells->offset[a]; i < shells->offset[a + 1]; ++i)
+                out.spin[a] += mspin[i];
+        accepted_shell_spin = std::move(mspin);
+    } else
+        out.spin = std::move(mspin);
     out.Ca = &CA;
     out.Cb = &CB;
     out.eps_a = &epsA;
@@ -2869,11 +2924,11 @@ double DFTB2::Workspace::launch_mio(
 
     double stress_buf[6] = {0, 0, 0, 0, 0, 0};
     if (occ.unrestricted)
-        analytic_forces_stress(n_at, n_ao, res.n_alpha, res.n_beta, el, ao0,
-                               type, x, y, z, f.box, gam, res.dq, res.spin,
-                               spin_w_ev, *res.Ca, *res.Cb, *res.eps_a,
-                               *res.eps_b, fx, fy, fz, with_forces,
-                               with_stress ? stress_buf : nullptr);
+        analytic_forces_stress(
+            n_at, n_ao, res.n_alpha, res.n_beta, el, ao0, type, x, y, z, f.box,
+            gam, res.dq, res.spin, spin_w_ev, *res.Ca, *res.Cb, *res.eps_a,
+            *res.eps_b, fx, fy, fz, with_forces,
+            with_stress ? stress_buf : nullptr, shells ? &*shells : nullptr);
     else
         // Restricted: C^α = C^β = C, ε^α = ε^β = ε, n_α = n_β = n_occ,
         // m ≡ 0 ⇒ P^α = P^β = P/2, W^α = W^β = W/2.
@@ -3397,11 +3452,13 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     // so the closed-shell case simply carries a zero spin half.
     const int n_at_launch = f.nlocal();
     std::vector<double> spin_w_ev(static_cast<std::size_t>(n_at_launch), 0.0);
+    auto& shells = workspace_->shells;
+    shells.reset();
     if (multiplicity != 1) {
-        if (shell_resolved_spin)
+        if (shell_resolved_spin
+            && (lattice_bc || sk_set != DftbSkSet::MioSketch))
             throw std::runtime_error(
-                "DFTB2::launch: shell_resolved_spin = true is not implemented "
-                "— dftb-shell-resolved-spin");
+                "DFTB2: shell_resolved_spin requires a mio cluster");
         if (spin_w_ha.empty())
             throw std::invalid_argument(
                 std::string("DFTB2::launch: spin_w_ha is unset — ")
@@ -3410,8 +3467,16 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         std::vector<int> z_per_atom(static_cast<std::size_t>(n_at_launch));
         for (int a = 0; a < n_at_launch; ++a)
             z_per_atom[static_cast<std::size_t>(a)] = ztype[a];
-        spin_w_ev = internal::collapse_spin_w_ev(spin_w_ha, z_per_atom);
+        if (shell_resolved_spin) {
+            shells.emplace();
+            for (int z : z_per_atom)
+                shells->append(z, element_row(z).n_ao, spin_w_ha);
+        } else
+            spin_w_ev = internal::collapse_spin_w_ev(spin_w_ha, z_per_atom);
     }
+    const int nspin = shells ? shells->offset.back() : n_at_launch;
+    const int state_size = n_at_launch + nspin;
+    const auto& spin_identity = shells ? shells->w_ev : spin_w_ev;
     std::vector<double> guess_state;
     const double* guess_dq = nullptr;
     const double* guess_spin = nullptr;
@@ -3424,17 +3489,18 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
                == static_cast<std::size_t>(n_at_launch)
         && std::equal(workspace_->predictor_species.begin(),
                       workspace_->predictor_species.end(), species.data())
-        && workspace_->predictor_spin == spin_w_ev
+        && workspace_->predictor_resolved == shells.has_value()
+        && workspace_->predictor_spin == spin_identity
         && workspace_->predictor_mesh == k_mesh
         && workspace_->predictor_boundary == boundary
         && workspace_->predictor_time_reversal == k_time_reversal
         && workspace_->predictor_ewald_cutoff == ewald_cutoff
         && workspace_->predictor_ewald_accuracy == ewald_accuracy;
     if (dq_predictor_ && history_step) {
-        aspc_predicted = xt::zeros<double>({2 * n_at_launch, 1});
+        aspc_predicted = xt::zeros<double>({state_size, 1});
         if (same_identity && dq_predictor_->predict(aspc_predicted)) {
-            guess_state.resize(static_cast<std::size_t>(2 * n_at_launch));
-            for (int i = 0; i < 2 * n_at_launch; ++i)
+            guess_state.resize(static_cast<std::size_t>(state_size));
+            for (int i = 0; i < state_size; ++i)
                 guess_state[static_cast<std::size_t>(i)] = aspc_predicted(i, 0);
             guess_dq = guess_state.data();
             guess_spin = guess_state.data() + n_at_launch;
@@ -3477,6 +3543,8 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         break;
     }
     }
+    // Keep the accepted predictor input independent of displaced +U probes.
+    const auto shell_state = std::move(workspace_->accepted_shell_spin);
     e_band_ = terms.band;
     e_scc_ = terms.scc;
     e_rep_ = terms.repulsive;
@@ -3681,23 +3749,24 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
             predictor_n_at_ = n_at_launch;
             workspace_->predictor_species.assign(species.data(),
                                                  species.data() + n_at_launch);
-            workspace_->predictor_spin = spin_w_ev;
+            workspace_->predictor_resolved = shells.has_value();
+            workspace_->predictor_spin = spin_identity;
             workspace_->predictor_mesh = k_mesh;
             workspace_->predictor_boundary = boundary;
             workspace_->predictor_time_reversal = k_time_reversal;
             workspace_->predictor_ewald_cutoff = ewald_cutoff;
             workspace_->predictor_ewald_accuracy = ewald_accuracy;
         }
-        xt::xtensor<double, 2> state = xt::zeros<double>({2 * n_at_launch, 1});
+        xt::xtensor<double, 2> state = xt::zeros<double>({state_size, 1});
         for (int i = 0; i < n_at_launch; ++i) {
             state(i, 0) = last_dq_[static_cast<std::size_t>(i)];
-            state(n_at_launch + i, 0) =
-                last_spin_.empty() ? 0.0
-                                   : last_spin_[static_cast<std::size_t>(i)];
         }
+        const auto& spin_state = shells ? shell_state : last_spin_;
+        for (int i = 0; i < nspin && !spin_state.empty(); ++i)
+            state(n_at_launch + i, 0) = spin_state[i];
         if (aspc_used_prediction) {
             xt::xtensor<double, 2> corrected =
-                xt::zeros<double>({2 * n_at_launch, 1});
+                xt::zeros<double>({state_size, 1});
             dq_predictor_->correct(state, aspc_predicted, corrected);
             dq_predictor_->record(corrected);
         } else {

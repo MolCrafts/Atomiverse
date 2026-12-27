@@ -480,19 +480,19 @@ void bind_semiempirical(nb::module_& m) {
                 "1 = closed shell (the default); anything else runs the "
                 "collinear spin-polarized path and requires spin_w_ha "
                 "(typically kDftbSpinConstantsPbeHa).")
-        .def_rw("spin_w_ha", &DFTB2::spin_w_ha,
-                "Per-element collinear spin constants W^A_ll' [Hartree], as "
-                "in DFTB+ SpinConstants — NOT eV. Empty = unset. Required "
-                "when multiplicity != 1; ignored on a closed shell. Assign "
-                "kDftbSpinConstantsPbeHa (mio / 3ob are PBE-parameterized). "
-                "launch() collapses each element's matrix to the HOAO "
-                "diagonal (H W_ss, C/N/O W_pp) and converts Ha→eV, which is "
-                "DFTB+ ShellResolvedSpin = No.")
+        .def_rw(
+            "spin_w_ha", &DFTB2::spin_w_ha,
+            "Per-element collinear spin constants W^A_ll' [Hartree], as "
+            "in DFTB+ SpinConstants — NOT eV. Empty = unset. Required "
+            "when multiplicity != 1; ignored on a closed shell. Assign "
+            "kDftbSpinConstantsPbeHa (mio / 3ob are PBE-parameterized). "
+            "By default launch() collapses each element's matrix to the HOAO "
+            "diagonal (H W_ss, C/N/O W_pp) and converts Ha→eV, which is "
+            "DFTB+ ShellResolvedSpin = No.")
         .def_rw("shell_resolved_spin", &DFTB2::shell_resolved_spin,
-                "When true, request DFTB+ ShellResolvedSpin = Yes "
-                "(unimplemented). The default false path is the HOAO "
-                "collapse. true raises RuntimeError naming "
-                "dftb-shell-resolved-spin when the spin channel is taken.")
+                "Use full symmetric spin_w_ha matrices for open-shell mio "
+                "clusters. False uses the HOAO diagonal. Closed shells ignore "
+                "this flag. Triplet TD and periodic spin require False.")
         .def_rw("scc_tol", &DFTB2::scc_tol,
                 "Convergence threshold on max|dq_out - dq_in| [e]. DFTB+'s "
                 "default SCCTolerance is 1e-5; this defaults tighter, at "

@@ -1,9 +1,5 @@
 /// @file cpu/semiempirical/internal/dftb_spin.h
-/// @brief **PRIVATE WORKSPACE** — HOAO collapse of shell-resolved DFTB W.
-///
-/// Users never call this; `DFTB2::launch` / `DFTB2::td_casida` consume
-/// `DFTB2::spin_w_ha` and pass the collapsed per-atom scalars [eV] down the
-/// existing spin channel. Frame is the only I/O currency.
+/// @brief Private spin constants and molecular Mulliken shell layout.
 #pragma once
 
 #include <vector>
@@ -14,6 +10,16 @@ namespace ATV {
 namespace cpu {
 namespace semiempirical {
 namespace internal {
+
+/// Active mio shells in atom order, with a contiguous W block per atom.
+struct ShellSpin {
+    std::vector<int> offset{0}, ao_shell;
+    std::vector<double> w_ev, shift;
+
+    void append(int z, int nao,
+                const std::vector<basis_data::DftbSpinConstant>& table);
+    void contract(const std::vector<double>& spin);
+};
 
 /// @brief Collapse shell-resolved \(W^A_{ll'}\) [Ha] to a per-atom HOAO
 ///        scalar [eV].

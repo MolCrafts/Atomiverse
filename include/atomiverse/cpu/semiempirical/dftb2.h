@@ -285,18 +285,13 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// with \(W_A\) that HOAO scalar [eV] and
     /// \(m_A=N_{\alpha,A}-N_{\beta,A}\) the Mulliken spin population [e].
-    /// This is DFTB+ `ShellResolvedSpin = No`. Setting
-    /// `shell_resolved_spin` true throws (`dftb-shell-resolved-spin`); the
-    /// unimplemented shell-resolved path (per-shell Mulliken spin \(p_{Al}\)
-    /// [e] contracted with the full \(W_{ll'}\) matrix) is not computed.
+    /// This is the default (DFTB+ ShellResolvedSpin = No).
     std::vector<basis_data::DftbSpinConstant> spin_w_ha{};
 
-    /// @brief When true, request DFTB+ `ShellResolvedSpin = Yes` (unimplemented).
-    ///
-    /// Default path collapses `spin_w_ha` [Ha] to the highest-occupied
-    /// atomic orbital (HOAO) diagonal and converts Ha→eV, equivalent to
-    /// DFTB+ `ShellResolvedSpin = No`. `true` throws `std::runtime_error`
-    /// naming `dftb-shell-resolved-spin` when the spin channel is taken.
+    /// @brief Use full symmetric W [Ha] for open-shell mio clusters.
+    /// Each atom contributes half the quadratic form of its Mulliken shell
+    /// spins [e] with W converted to eV. Closed shells ignore this flag.
+    /// Periodic open shells and triplet TD require the default false.
     bool shell_resolved_spin = false;
 
     /// @brief SCC-DFTB2.
@@ -414,8 +409,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @throws std::invalid_argument when `sk_set` is `Unset`, when
     ///         `multiplicity != 1` and `spin_w_ha` is empty, when the Frame
     ///         is empty, or when a numeric parameter is out of range.
-    /// @throws std::runtime_error when `shell_resolved_spin` is true on an
-    ///         open-shell run, or when a requested SK / k-mesh / boundary
+    /// @throws std::runtime_error for an unsupported SK / k-mesh / boundary
     ///         combination is not implemented.
     void launch(const LaunchContext& ctx) override;
 

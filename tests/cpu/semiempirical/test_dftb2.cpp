@@ -121,14 +121,25 @@ TEST(DFTB2, RunRejectsOpenShellWithoutSpinConstants) {
         {"spin_w_ha", "d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;"});
 }
 
-TEST(DFTB2, RunRejectsShellResolvedSpinForOpenShell) {
+TEST(DFTB2, RunAcceptsMolecularShellSpin) {
     auto f = make_o2();
     DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/3};
     d.boundary = DftbBoundary::cluster;
     d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
     d.shell_resolved_spin = true;
+    EXPECT_NO_THROW(d.run(f));
+    ASSERT_EQ(d.last_mulliken_spin().size(), 2u);
+    EXPECT_NEAR(d.last_mulliken_spin()[0], 1.0, 1e-8);
+}
+
+TEST(DFTB2, RunRejectsPeriodicShellSpin) {
+    auto f = make_o2();
+    DFTB2 d{DftbSkSet::MioSketch, 0, 3};
+    d.boundary = DftbBoundary::lattice;
+    d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
+    d.shell_resolved_spin = true;
     qm::expect_throw_has<std::runtime_error>([&] { d.run(f); },
-                                             {"dftb-shell-resolved-spin"});
+                                             {"mio cluster"});
 }
 
 TEST(DFTB2, RunAcceptsOpenShellWithSpinConstants) {
