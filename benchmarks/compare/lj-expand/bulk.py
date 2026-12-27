@@ -15,7 +15,7 @@ N = 4 * CELLS**3
 DT = 0.002
 DELTA = -0.05
 CUTOFF = 2.5
-STEPS = 50
+STEPS = 100
 DECK = f"""
 clear
 units lj
@@ -94,7 +94,6 @@ run 500 post no
                     t_oracle_s=oracle,
                     energy=pe,
                     oracle_energy=ref,
-                    sites={s["key"]: s["total_s"] for s in profile["sites"]},
                 )
             ),
             flush=True,

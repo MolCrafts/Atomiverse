@@ -34,5 +34,5 @@ For the liquid comparison run
 `OMP_NUM_THREADS=1 python -m benchmarks.compare.lj-expand.bulk` with both
 packages installed. It equilibrates an FCC start at density 0.8 and compares
 five alternating NVE runs from the same positions and velocities. Each
-timed call includes initialization and 50 steps. The neighbor skin is 0.3
+timed call includes initialization and 100 Verlet steps. The neighbor skin is 0.3
 and both programs check displacement every step.

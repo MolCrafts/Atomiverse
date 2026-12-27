@@ -3,8 +3,6 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "atomiverse/core/pair_kernel.h"
-
 namespace ATV::cpu {
 namespace {
 
@@ -41,29 +39,25 @@ struct ExpandKernel {
 
 PairLJExpand::PairLJExpand(double epsilon, double sigma, double delta,
                            double cutoff, bool energy_shift)
-    : Pair(cutoff + delta), epsilon_(epsilon), sigma_sq_(sigma * sigma),
-      delta_(delta) {
+    : cutoff_(cutoff + delta), delta_(delta),
+      lj_{epsilon, sigma * sigma, cutoff_ * cutoff_, 0} {
     if (!(epsilon > 0 && sigma > 0 && cutoff > 0 && cutoff_ > 0)
-        || !std::isfinite(epsilon) || !std::isfinite(sigma_sq_)
-        || !std::isfinite(cutoff) || !std::isfinite(cutoff_ * cutoff_))
+        || !std::isfinite(epsilon) || !std::isfinite(lj_.sigma_sq)
+        || !std::isfinite(cutoff) || !std::isfinite(lj_.cutoff_sq))
         throw std::invalid_argument(
             "PairLJExpand requires finite positive epsilon, sigma, cutoff and "
             "cutoff + delta");
     if (energy_shift) {
         // LAMMPS 20250722 PairLJExpand::init_one uses the physical radius.
-        const potentials::LJKernel lj{epsilon_, sigma_sq_, cutoff_ * cutoff_,
-                                      0};
-        shift_ = lj.raw(lj.cutoff_sq, 0., 0.).energy;
+        lj_.v_shift = lj_.raw(lj_.cutoff_sq, 0., 0.).energy;
     }
 }
 
-void PairLJExpand::compute(const LaunchContext& ctx) {
-    const potentials::LJKernel lj{epsilon_, sigma_sq_, cutoff_ * cutoff_,
-                                  shift_};
+void PairLJExpand::launch(const LaunchContext& ctx) {
     const auto sums =
         delta_ == 0
-            ? loop_.run(ctx, ExpandKernel<false>{lj, delta_}, "PairLJExpand")
-            : loop_.run(ctx, ExpandKernel<true>{lj, delta_}, "PairLJExpand");
+            ? loop_.run(ctx, ExpandKernel<false>{lj_, delta_}, "PairLJExpand")
+            : loop_.run(ctx, ExpandKernel<true>{lj_, delta_}, "PairLJExpand");
     if (sums.extra != 0)
         throw std::runtime_error("PairLJExpand: singular pair at r = delta");
     sums.flush_to(ctx);

@@ -15,7 +15,14 @@ TEST(PairLJExpand, ConstructorRejectsInvalidParameters) {
 }
 
 TEST(PairLJExpand, NeighborCutoffIncludesSignedDisplacement) {
-    EXPECT_EQ(cpu::PairLJExpand(1, 1, -0.25, 2.5).neighbor_cutoff(), 2.25);
+    cpu::PairLJExpand pair(1, 1, -0.25, 2.5);
+    EXPECT_EQ(pair.pair_cutoff(), 2.25);
+    EXPECT_EQ(pair.neighbor_cutoff(), 2.25);
+}
+
+TEST(PairLJExpand, RespaTermUsesPairLevel) {
+    EXPECT_EQ(cpu::PairLJExpand(1, 1, 0.25, 2.5).respa_term(),
+              ATV::md::RespaTerm::pair);
 }
 
 TEST(PairLJExpand, LaunchUsesSignedDerivativeAndPhysicalShiftAcrossBoundary) {
