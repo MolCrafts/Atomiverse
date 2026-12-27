@@ -16,7 +16,7 @@ def fields(values):
     return " ".join(map(str, values))
 
 
-def run(sim, name, positions, params, interaction, *, types=None, side=40):
+def run(sim, name, positions, params, interaction, *, types=None, side=40, deck=SINGLE):
     if types is None:
         types = [1] * len(positions)
     atoms = "\n".join(
@@ -24,7 +24,7 @@ def run(sim, name, positions, params, interaction, *, types=None, side=40):
         for t, pos in zip(types, positions, strict=True)
     )
     sim.commands_string(
-        SINGLE.format(
+        deck.format(
             side=side, ntypes=max(types), atoms=atoms, interaction=interaction
         )
     )

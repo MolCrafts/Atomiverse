@@ -296,19 +296,17 @@ Frame internal::materialize(const molrs::FrameRef& src,
     const std::vector<TagInt> tags(atom_tags, atom_tags + n);
     const int nb = topology_rows(src, "bonds");
     if (nb > 0) {
-        // molpy already identifies the owning row. Size the fresh Frame
-        // once and fill each owner's slots in input order without resolving
-        // its tag back to the same row for every bond.
         const auto owners =
             endpoint_rows(src, "bonds", "atomi", nb, tags.size());
         const auto partners =
             endpoint_rows(src, "bonds", "atomj", nb, tags.size());
         const auto kind = topology_column(src, "bonds", "type_id", nb);
-        std::vector<int> degree(n);
+        // The new Frame still has molpy row order. Size the bond columns
+        // once before resolving spans, then append in source order.
+        std::vector<int> slots(n);
         int width = 0;
         for (auto row : owners)
-            width = std::max(width, ++degree[row]);
-        frame.ensure_bonded_storage();
+            width = std::max(width, ++slots[row]);
         frame.grow_bond_per_atom(width);
         auto counts = frame.span(kAtom_num_bond);
         auto atoms = frame.span(kAtom_bond_atom);

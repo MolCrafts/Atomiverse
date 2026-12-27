@@ -230,6 +230,32 @@ def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
     assert "force_converged" in result.stop_reason
 
 
+def test_lbfgs_keeps_stationary_dimer_at_roundoff() -> None:
+    """Exact minimum from regressions/minimizer/lbfgs-stationary-roundoff."""
+    frame = _dimer_frame(1.0, 20.0)
+    frame.meta["units_style"] = "metal"
+    frame["atoms"].insert("type_id", np.ones(2, dtype=np.uint32))
+    bonds = molpy.Block()
+    for key, index in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+        bonds.insert(key, np.array([index], dtype=np.uint32))
+    frame["bonds"] = bonds
+    opt = Minimize(device="cpu", units="metal")
+    opt.set_optimizer(LBFGS(memory=5, alpha0=1.0, max_ls=40))
+    opt.add_criterion(ForceConverged(1e-9, 1e-9, 1e-9, 1e-9, 1e-13))
+    opt.set_neighbor(NeighborList(1.5, 0.3))
+    opt.set_evaluator(LJCut(1.0, (19 / 40) ** (1 / 6), 1.5, s12=1.0))
+    opt.set_evaluator(BondHarmonic([57 / 200], [2.0]))
+
+    result = opt.run(frame, 250)
+    assert result.converged and result.stop_reason == "force_converged"
+    assert result.iterations == 2
+    assert abs(frame.meta["energy"] + 0.5526520394549912) <= 1e-12
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"][axis], [0, int(axis == "x")])
+        force = np.asarray(frame["atoms"]["f" + axis])
+        assert np.isfinite(force).all() and np.max(np.abs(force)) <= 1e-9
+
+
 def test_rejected_fixed_cg_keeps_lbfgs_dispatchable() -> None:
     """A refused registration must leave the launcher payload unchanged."""
     from atomiverse.minimizer import CG

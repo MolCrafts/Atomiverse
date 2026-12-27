@@ -79,7 +79,7 @@ PySCF's native `GHF.nuc_grad_method()` is unimplemented. This benchmark therefor
 does not invent a GHF force oracle from archived values or a custom derivative.
 That force capability remains an explicit catalog migration gap. Other HF
 capabilities, including periodic/spinor methods, response and integral/solver
-infrastructure, also remain explicit gaps in [`../roadmap.toml`](../roadmap.toml).
+infrastructure, also remain explicit gaps in [`../roadmap/`](../roadmap/).
 Ordinary molecular rows do not silently certify those broader capabilities.
 
 The O2/def2-SVP CPU rows are deliberately retained. Their open-shell
