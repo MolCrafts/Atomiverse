@@ -320,12 +320,13 @@ struct LJCutSimdKernel : LJCutKernel {
     using Batch = xsimd::batch<double>;
     std::pair<Batch, Batch> masked_term(Batch r2) const {
         const auto mask = r2 < Batch(rc_sq);
-        const Batch inv = Batch(1.) / xsimd::select(mask, r2, Batch(1.));
+        // The reciprocal can run alongside the cutoff comparison. Masking
+        // it zeros both radial powers, leaving only the energy shift to mask.
+        const Batch inv = xsimd::select(mask, Batch(1.) / r2, Batch(0.));
         const Batch r6 = inv * inv * inv * Batch(sig6);
         const Batch force = Batch(eps24) * inv * (Batch(2.) * r6 * r6 - r6);
         const Batch energy = Batch(eps4) * (r6 * r6 - r6) - Batch(vshift);
-        return {xsimd::select(mask, force, Batch(0.)),
-                xsimd::select(mask, energy, Batch(0.))};
+        return {force, xsimd::select(mask, energy, Batch(0.))};
     }
 
     void walk(const md::PairRows& L, int ii_begin, int ii_end,
@@ -451,8 +452,10 @@ struct LJCutSimdKernel : LJCutKernel {
         // 16-byte alignment suffices but 64 is cheap and harmless.
         alignas(64) double xj_buf[16], yj_buf[16], zj_buf[16];
         alignas(64) double fxp_buf[16], fyp_buf[16], fzp_buf[16];
+        alignas(64) double r2_buf[16], r6inv_buf[16];
         alignas(64) double lj1_buf[16], lj2_buf[16], lj3_buf[16];
         alignas(64) double lj4_buf[16], offset_buf[16], cutsq_buf[16];
+        alignas(64) std::int32_t mask_buf[16];
 
         batch_t acc_vxx(0.0), acc_vyy(0.0), acc_vzz(0.0);
         batch_t acc_vxy(0.0), acc_vxz(0.0), acc_vyz(0.0);
@@ -476,13 +479,21 @@ struct LJCutSimdKernel : LJCutKernel {
             // Per-type coefficients and partial weights use the gathered loop below.
             for (; !Gather && jj + static_cast<int>(W) <= jnum;
                  jj += static_cast<int>(W)) {
-                // Reuse one index batch for all three coordinate gathers.
-                // xsimd supplies scalar loads on targets without gather.
-                const auto indices =
-                    xsimd::batch<std::int64_t>::load_unaligned(nb + jj);
-                const auto v_xj = batch_t::gather(x, indices);
-                const auto v_yj = batch_t::gather(y, indices);
-                const auto v_zj = batch_t::gather(z, indices);
+                // Manual gather: pack the next W neighbor coords into the
+                // aligned stack buffers. j-indices are non-contiguous (NL
+                // is a permutation), so a true SIMD gather instruction
+                // would be needed for 1-cycle load -- on NEON64 there is
+                // no double-precision gather, so the scalar-load loop is
+                // the right thing here.
+                for (std::size_t lane = 0; lane < W; ++lane) {
+                    const int j = nb[jj + static_cast<int>(lane)];
+                    xj_buf[lane] = x[j];
+                    yj_buf[lane] = y[j];
+                    zj_buf[lane] = z[j];
+                }
+                batch_t v_xj = batch_t::load_aligned(xj_buf);
+                batch_t v_yj = batch_t::load_aligned(yj_buf);
+                batch_t v_zj = batch_t::load_aligned(zj_buf);
 
                 batch_t v_dx = v_xi - v_xj;
                 batch_t v_dy = v_yi - v_yj;
@@ -522,6 +533,9 @@ struct LJCutSimdKernel : LJCutKernel {
                         fz[j] -= fzp_buf[lane];
                     }
                 }
+                (void)mask_buf;
+                (void)r2_buf;
+                (void)r6inv_buf;
             }
 
             // ── Gathered SIMD ket loop: per-type table and/or per-pair special
