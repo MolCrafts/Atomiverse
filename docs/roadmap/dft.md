@@ -493,14 +493,23 @@ Complete-method solves stay outside unit tests: archived cases go to
   the densities before evaluation. With screening at 1e-14, the recovered
   case passes the CP2K energy and CPU/CUDA level checks.
   [Contract and compatibility study](../developer/xc-spin-domain.md).
-- [ ] `gpw-cuda-residency`: retain accepted SCF grid/density state for force
-  assembly without re-upload, implement device AO Pulay and cold start, then
-  close multi-k setup/payload and stress transfers. Native consistency and
-  Driver conformance do not close these device-residency defects.
-- [x] `gpw-cuda-gamma-force-handoff`: Γ RKS single-grid force assembly
-  consumes accepted device P, physical raw-H W and resident potentials, with
-  cold immutable derivative tables and no host AO contraction or field
-  re-upload. Native acceptance passes 45 units, four Driver cases, four
+- [x] `gpw-cuda-scf-control`: [periodic GPW](../tutorial/ch09-gpw.md#periodic-gpw-on-cuda)
+  evaluates energy, residuals, DIIS and stopping criteria on the GPU for
+  Γ RKS, coupled Γ UKS and multi-k calculations. The driver keeps at most
+  two chunks of four iterations in flight and reports the first terminal
+  iteration. SCF setup rejects host-only criteria and extra phase
+  components. All 27 CPU/CUDA pairs passed the CP2K 2026.2
+  checks. Multigrid force and stress differences above 1e−9 relative
+  stayed within the corresponding CPU replay ranges.
+- [ ] `gpw-cuda-residency`: implement device cold start, retain SCF grid
+  and density data on the device for force paths that still re-upload them,
+  and eliminate remaining multi-k setup, payload and stress transfers.
+- [x] `gpw-cuda-gamma-force-handoff`: Γ RKS single-grid calculations use
+  the accepted SCF density for the energy and potentials. Force assembly
+  uses the occupied projector P and energy-weighted density matrix W from
+  the final physical Hamiltonian. The GPU contracts the AO Pulay terms
+  with precomputed derivative tables and reuses the resident potentials
+  without re-upload. Native acceptance passes 45 units, four Driver cases, four
   public PBE-family twins and five p-shell water cases (90 force lanes).
   Captured H2D is zero; only the 4-byte eigensolver status and independently
   proven 8-byte vendor matrix-norm scalar return to the host. Memcheck reports
@@ -1067,7 +1076,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 | Capability | Status | Notes |
 | ---------- | :----: | ----- |
 | Γ RKS energy, forces and diagonal stress | ◐ | Job 5956311 compared periodic H₂ PBEsol, revPBE and RPBE with CP2K. The PBEsol cases also covered automatic, explicit and commensurate grid levels. The [single-grid CPU and CUDA replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/pbe-family/REFERENCE.md#single-grid-γ-rks-derivative-check) passed CP2K 2026.2. The three H₂ cases and the PBEsol water dimer passed 1e−9 relative for energy, each force component and all three diagonal stresses. CUDA contracts forces on device. Strain runs on the host after retrieval. Shear is unsupported. [GPW RKS](../tutorial/methods/gpw-rks.md) |
-| Γ UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE, PBEsol, revPBE and RPBE passed against CP2K and the same-node CPU for these quantities. Both backends match CP2K 2026.2 for the signed α HOMO, β HOMO and β LUMO within 1e−5 Ha. All eight empty-β H₂ spin levels agree between backends within 1e−9 relative at default screening. SCF control and UKS force assembly still use the host. [GPW UKS](../tutorial/methods/gpw-uks.md) |
+| Γ UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE, PBEsol, revPBE and RPBE passed against CP2K and the same-node CPU for these quantities. Both backends match CP2K 2026.2 for the signed α HOMO, β HOMO and β LUMO within 1e−5 Ha. All eight empty-β H₂ spin levels agree between backends within 1e−9 relative at default screening. CUDA controls both spins through one SCF gate. UKS force assembly uses the host after retrieval. [GPW UKS](../tutorial/methods/gpw-uks.md) |
 | Two-k-point RKS energy, forces and diagonal stress | ◐ | Displaced periodic Si₄ PBE passed with one and three grid levels. [Three-grid Si₄ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/si4-rks-kpoints-multigrid-pbe.inp) |
 | Two-k-point UKS energy, forces and diagonal stress | ◐ | Single-grid H₃ PBE passed against CP2K and the same-node CPU. Three-grid H₃ remains open on CUDA. [Single-grid H₃ input](https://github.com/MolCrafts/Atomiverse/blob/63bd02471e72aca6a759e73520454c557889338b/benchmarks/periodic/fixtures/h3-uks-kpoints-pbe.inp) |
 | Full method parity with CPU | ○ | Table stays ◐ until production depth + external pins |

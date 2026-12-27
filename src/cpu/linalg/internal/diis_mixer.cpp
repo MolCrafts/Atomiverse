@@ -104,7 +104,13 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum,
     return result;
 }
 
-DIISMixer::DIISMixer(int depth) : DIISMixer(depth, 0, 0) { source_ = false; }
+DIISMixer::DIISMixer(int depth, double relative_shift)
+    : DIISMixer(depth, 0, 0) {
+    if (!std::isfinite(relative_shift) || relative_shift < 0.)
+        throw std::invalid_argument("DIIS: invalid relative Gram shift");
+    source_ = false;
+    relative_shift_ = relative_shift;
+}
 
 DIISMixer::DIISMixer(int depth, int rollback, double damp)
     : max_vectors_(depth), rollback_(rollback), damp_(damp) {
@@ -225,6 +231,8 @@ DIISMixer::update(const RealMatrix& f, const RealMatrix& e, const RealMatrix* b,
                 gram(i, j) = gram(j, i) =
                     xt::sum(legacy_ea_[i] * legacy_ea_[j])()
                     + xt::sum(legacy_eb_[i] * legacy_eb_[j])();
+        for (int i = 0; i < m; ++i)
+            gram(i, i) *= 1. + relative_shift_;
         try {
             auto c = pulay_coefficients(gram);
             RealMatrix a = xt::zeros<double>(f.shape()),
@@ -329,8 +337,7 @@ DIISMixer::update(const RealMatrix& f, const RealMatrix& e, const RealMatrix* b,
 
 void DIISMixer::reset() {
     // Swap with a new owner to release capacities, including all physical slots.
-    const bool source = source_;
-    *this = DIISMixer(max_vectors_, rollback_, damp_);
-    source_ = source;
+    *this = source_ ? DIISMixer(max_vectors_, rollback_, damp_)
+                    : DIISMixer(max_vectors_, relative_shift_);
 }
 } // namespace ATV::cpu::linalg::internal

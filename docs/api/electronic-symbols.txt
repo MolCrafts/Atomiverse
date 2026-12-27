@@ -108,6 +108,7 @@
 ::: ATV::cpu::semiempirical::TdDftbResult
 ::: ATV::cpu::xc::has_pbe_correlation
 ::: ATV::cpu::xc::XCType
+::: ATV::cuda::gpw::GpwDft
 ::: ATV::cuda::scf::ADC
 ::: ATV::cuda::scf::RTTDHF
 ::: ATV::cuda::scf::SelectedCI
