@@ -15,3 +15,36 @@ For second-order splitting, coarse error against the quarter step must be
 within 4/3 times the coarse to half-step difference plus numerical resolution
 (1e-9 times peak magnitude). Require successive differences and peak absolute
 Hamiltonian drift to shrink by a factor between 3.8 and 4.2 under halving.
+
+Run `python check_rpmd.py` with the matching Atomiverse extension. The
+analytic deck in `analytic()` superposes the centroid and first cyclic
+wave for two different masses. Its free forces vanish identically because
+there is no physical potential. Only exact zeros use the absolute bound.
+The wrong-mass control divides propagation masses by P while leaving the
+initial velocities, physical springs and reported Hamiltonian unchanged.
+This multiplies internal frequencies by √P and must fail the free P=2
+coordinate comparison. The independent estimator replays are
+`python ../pimd/check_harmonic.py` and `python ../pimd/check_pile.py`.
+
+## Propagation
+
+The comparison follows OpenMM 8.6.1
+`plugins/rpmd/openmmapi/src/RPMDIntegrator.cpp` (step, getState,
+getTotalEnergy) and `plugins/rpmd/platforms/reference/src/ReferenceRpmdKernels.cpp`
+(ReferenceIntegrateRPMDStepKernel::execute and computeForces).
+For each bead b the energy is the physical potential plus
+M (|v_b|² + Ω² |q_b − q_{b−1}|²)/2 per atom, with M = m mvv2e
+and Ω = P kBT/ℏ. Sum all P links, including both directions at P = 2.
+
+Each bond kick adds dt F/(2M), once before and once after the rotation.
+The final physical forces are reused. The free rotation diagonalizes in
+the orthonormal cyclic basis B at frequencies w_j = 2Ω sin(πj/P).
+For each mode the two rows of the propagator are
+(cos wt, sin(wt)/w) and (−w sin wt, cos wt), with sin(wt)/w = t at zero.
+For a pure trap replace w² by w² + K/M and rotate over the entire elapsed
+time. The combined propagator is circulant because the spring matrix
+commutes with cyclic shifts. For each rotation entry R, precompute
+C_b = Σ_j B_0j R_j B_bj and use C_((b−s) mod P) from input b to output s.
+This uses O(NP) storage and O(NP²) arithmetic per rotation. All Cartesian
+components share the same coefficients. Bond splitting is symmetric
+with global error O(dt²). Only the free and pure trap rotations are exact.

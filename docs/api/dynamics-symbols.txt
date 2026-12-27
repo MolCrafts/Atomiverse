@@ -61,6 +61,7 @@
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Pimd::set_local_pile
 ::: ATV::cpu::path::Remd
+::: ATV::cpu::path::Rpmd
 ::: ATV::cpu::PimInducedDipole
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::VoronoiVolume

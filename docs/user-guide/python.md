@@ -3293,6 +3293,54 @@ has no stationary distribution. Reuse the driver and unchanged Frame to
 preserve the modes and random streams. Local PILE supports free and
 harmonically trapped modes only and excludes custom bead programs.
 
+### Physical-mass ring-polymer dynamics
+
+Use `Rpmd` for a deterministic microcanonical trajectory. Temperature sets
+the cyclic spring frequency. It does not resample the velocities.
+The following two beads start on opposite sides of their centroid.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import Rpmd
+
+
+def bead(x):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "lj"
+    atoms = molpy.Block()
+    for key, value in zip(("mass", "x", "y", "z", "vx", "vy", "vz"),
+                          (2., x, 0., 0., .1, 0., 0.)):
+        atoms.insert(key, np.array([value]))
+    frame["atoms"] = atoms
+    return frame
+
+
+centroid = bead(0.)
+ring = Rpmd(n_beads=2, temperature=.7, dt=.001, k_external=1., units="lj")
+ring.initialize([bead(-.2), bead(.2)])
+ring.run(centroid, 0)
+ring.run(centroid, 20)
+print(ring.steps, ring.total_energy, ring.bead(0)["atoms"]["x"])
+```
+
+Omit `initialize` to copy the input positions and velocities to every bead.
+Provide positive masses and matching atom order, tags, topology, units and
+nonperiodic boxes. Masses can differ between atoms. Continue on the same
+unchanged Frame. A zero-step call publishes the initial observables.
+The centroid receives mean positions, velocities, physical forces and potential
+energy. `bead(i)` returns a detached Frame with the physical force and potential
+at that copy. `kinetic`, `spring`, `potential` and `total_energy` are sums
+over the ring in run energy units.
+
+The default is free motion. A positive `k_external` adds an isotropic
+potential K |r|²/2. Both cases use exact mode rotations. For a bonded system,
+leave `k_external` at zero, supply a bonds block on each Frame and call
+`ring.set_evaluator(atomiverse.BondHarmonic([K], [r0]))` before the first run
+for type zero. This uses K (r − r0)² and second-order splitting. Reduce
+`dt` to control energy drift. Constraints, thermostats, periodic cells and
+ring contraction are outside this method.
+
 ## Plane-wave DFT (`pw` module)
 
 ```python
