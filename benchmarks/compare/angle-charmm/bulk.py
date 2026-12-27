@@ -11,6 +11,12 @@ STEPS = 100
 FOURIER = (10, 0.625, 0.5, 0.5)
 
 
+# A smooth bending well, sampled on a nonuniform degree grid.
+DEGREES = np.array([0, 30, 55, 85, 100, 110, 140, 160, 180])
+DELTA = np.radians(DEGREES - 105)
+TABLE = np.column_stack((DEGREES, 25 * DELTA**2, -50 * DELTA * np.pi / 180))
+
+
 def prepare():
     # Tile each 3 x 2 rectangle with two bent molecules.
     shape = (12, 19, 37) if N == 50001 else (12, 18, 36)
@@ -63,6 +69,17 @@ def reference(mode, style="charmm"):
             if style == "harmonic"
             else f"angle_coeff 1 {' '.join(map(str, coeffs))}"
         )
+        if style == "table":
+            if mode == "prepare":
+                np.savetxt(
+                    "bend.table",
+                    np.column_stack((np.arange(1, len(TABLE) + 1), TABLE)),
+                    header=f"BEND\nN {len(TABLE)}\n",
+                    comments="",
+                    fmt=["%d", "%.17g", "%.17g", "%.17g"],
+                )
+            style = "table spline 1025"
+            coefficients = "angle_coeff 1 bend.table BEND"
         sim.commands_string(f"""units lj
 atom_style molecular
 read_data trimers.data
@@ -151,6 +168,10 @@ def atomiverse(mode, style):
     md.set_evaluator(Harmonic([200], [1]))
     if style == "harmonic":
         md.set_evaluator(angle.Harmonic([25, 30], np.deg2rad([105, 110]).tolist()))
+    elif style == "table":
+        md.set_evaluator(
+            angle.Table(*([col.tolist()] for col in TABLE.T), 1025, "spline")
+        )
     elif style == "fourier":
         md.set_evaluator(angle.Fourier(*([value] for value in FOURIER)))
     else:
@@ -209,7 +230,7 @@ if __name__ == "__main__":
         ],
     )
     parser.add_argument(
-        "--style", choices=["charmm", "fourier", "harmonic"], default="charmm"
+        "--style", choices=["charmm", "fourier", "harmonic", "table"], default="charmm"
     )
     parser.add_argument("--atoms", type=int, choices=[46656, 50001], default=46656)
     args = parser.parse_args()
