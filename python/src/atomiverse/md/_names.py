@@ -12,7 +12,6 @@ ChargingWork = _cpp.ChargingWork  # electrode work in eV from fixed potentials [
 ClassicalPolarization = _cpp.ClassicalPolarization
 ConstPotBO = _cpp.ConstPotBO
 ElastanceObserver = _cpp.ElastanceObserver
-ElectrodeChargeObserver = _cpp.ElectrodeChargeObserver
 FixGravity = _cpp.FixGravity
 FixLincs = _cpp.FixLincs
 FixOscillatingEfield = _cpp.FixOscillatingEfield

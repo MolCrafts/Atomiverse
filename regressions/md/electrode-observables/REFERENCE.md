@@ -501,6 +501,17 @@ PYTHONDONTWRITEBYTECODE=1 python3 regressions/md/electrode-observables/pin_elect
     python3 -B regressions/md/electrode-observables/check_electrode_charge.py
 ```
 
+The replay defaults to `--device cpu`. Use `--device cuda` to probe the
+same public entry point or `--device both` to compare independent trajectories
+in FP64. A missing device implementation fails the probe. The paired replay
+requires relative agreement within \(10^{-9}\) for nonzero entries. Empty
+groups and padding must be exactly zero. Each sample checks every indexed
+getter and the full snapshot separately from the three Frame entries.
+
+To test sensitivity, swap entries 3 and 4 (zero-based) of the third record's
+`totals` without changing `prefix`. The replay must reject the snapshot.
+Separately swap entries 0 and 1 of its `prefix` alone to check Frame publication.
+
 The pin printed these records.
 
 ```jsonl
@@ -509,6 +520,13 @@ The pin printed these records.
 {"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [-0.8, 0.19999999999999998, 0.0, 0.4, -0.5, 0.7], "prefix": [-0.8, 0.19999999999999998, 0.0]}
 {"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [-0.4, 0.2, -1.0, 0.1, -0.9, 0.6, 0.3, -0.7], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [0.6, -0.30000000000000004, 0.0, -0.7, 0.5, -0.9], "prefix": [0.6, -0.30000000000000004, 0.0]}
 ```
+
+CUDA sorts the E requested IDs once with their original output indices.
+Each owned atom binary-searches this table. Matching lanes in a warp
+reduce by output index and atomically add their FP64 partials. Each
+selected row contributes exactly once, so this computes the same sum in
+O(N log(E + 1)) work per step. CUDA Python MD keeps one additional O(N)
+FP64 column for fixed charges when the force column is narrower.
 
 ## Species density in a changing slab
 

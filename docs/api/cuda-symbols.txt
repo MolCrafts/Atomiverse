@@ -1,6 +1,7 @@
 ::: ATV::cuda::BandOperation
 ::: ATV::cuda::ChelpgCharges
 ::: ATV::cuda::ChelpgCharges::fit
+::: ATV::cuda::ElectrodeChargeObserver
 ::: ATV::cuda::Evaluate
 ::: ATV::cuda::lowdin_charge
 ::: ATV::cuda::lowdin_spin
