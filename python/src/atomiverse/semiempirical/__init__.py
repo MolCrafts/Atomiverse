@@ -114,6 +114,7 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
 
 
 #: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
+IPEA = _cpp.IPEA
 DFTB0 = _cpp.DFTB0
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).
@@ -171,6 +172,7 @@ __all__ = [
     "RM1Result",
     "MNDOResult",
     "PM3Result",
+    "IPEA",
     "DFTB0",
     "DFTB2",
     "DftbBoundary",

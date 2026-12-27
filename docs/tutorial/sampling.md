@@ -95,3 +95,103 @@ bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
 specified Hamiltonian over allowed labeled bond graphs. It conserves the
 number of chains and beads, and retains a minimum of two beads per chain.
 Combine it with components whose applicability survives the bond change.
+
+## Estimate an excess chemical potential from snapshots
+
+`Widom.sample(frame)` tries uniform ghost insertions without changing the host.
+Use a complete single-species snapshot with float64 coordinates and a fully
+periodic, zero-origin orthorhombic box. Declare `lj` units explicitly. All
+lengths, energies and temperatures are reduced, with $k_B = 1$.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+for axis in "xyz":
+    atoms.insert(axis, np.array([0.0], dtype=np.float64))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(12.0)
+
+w = av.Widom(temperature=298.15, diameter=2.0, n_trials=500_000,
+             seed=20260723, potential=av.WidomPotential.hard_sphere)
+w.sample(frame)
+print(w.n_insertions, w.boltzmann_avg, w.mu_ex)
+```
+
+Here `diameter` is the minimum allowed center separation. For a cut-and-shifted
+Lennard-Jones interaction, use `av.Widom(temperature=1.0, epsilon=1.0,
+sigma=1.0, cutoff=2.5, n_trials=1000, seed=1)` on the same frame.
+
+Each call reads the current snapshot and adds another batch to the running
+mean weight. Hard-sphere overlaps and exact Lennard-Jones coincidences count
+as attempts with zero weight. The estimator
+reports $\mu_\mathrm{ex}=-T\log(A)$ in reduced energy
+units, where $A$ is the mean insertion weight. At low temperatures,
+`w.boltzmann_avg` can round to zero or infinity. The estimator scales the
+weights by the largest weight before summing, so `w.mu_ex` remains finite
+for finite insertion energies. It returns NaN until at least one insertion
+has finite energy. Call
+`w.reset()` to clear both totals and replay the seeded sequence.
+
+## Temperature replica exchange
+
+Use `Remd` to sample a cold configuration while allowing exchanges with
+warmer replicas. Each slot starts from the same geometry and has its own
+velocity Verlet integrator, velocity draw and CSVR thermostat. The Python
+interface accepts one `BondHarmonic` evaluator. Supply a nonempty bonds block
+with zero-based endpoint rows and positive coefficients for each raw
+`type_id`. Calling `set_evaluator` again replaces the copied tables.
+
+Supply finite positive masses for all atoms. Each bond must have a finite,
+nonzero minimum-image length. Invalid inputs and nonfinite replica energies
+abort the call before it writes results to the Frame.
+
+This dimer uses metal units. Both time arguments are in ps, temperatures
+are in K and the energy is in eV. The spring energy is
+\(2.5(r-4)^2\) for a distance in Å.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([13.0, 17.0]))
+for key in ("y", "z"):
+    atoms.insert(key, np.full(2, 15.0))
+atoms.insert("mass", np.full(2, 39.948))
+atoms.insert("type_id", np.zeros(2, dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+run = av.Remd([200, 600, 1800, 5400], dt=0.001, steps_per_exchange=800,
+              seed=7, thermostat_tau=0.1, units="metal")
+run.set_evaluator(av.BondHarmonic([2.5], [4.0]))
+run.run(frame, n_exchanges=4)
+assert run.exchange_attempts == 6
+print(run.exchange_accepts, frame.meta["energy"])
+```
+
+Choose at least two strictly increasing positive temperatures. Starting
+with slots (0, 1), (2, 3), …, alternate with (1, 2), (3, 4), … after each
+MD interval. A two-slot ladder has no pair on the second round.
+
+Each call starts fresh from the supplied Frame and restarts the seed.
+The counters describe the last completed call. The Frame receives the
+coldest slot's coordinates in input order and its serializable metadata,
+including potential energy and the configurational virial (`stress`).
+The kinetic energy and kinetic tensor describe the replica after CSVR and
+exchange rescaling. Accumulated thermostat work stays with its temperature
+slot, so `conserved` is the sum of the final potential, kinetic and bath
+energies and may jump at an exchange. The Frame's velocities, forces and box retain their
+input values. Recompute forces before using them at the returned geometry.

@@ -1,6 +1,59 @@
 # response/phonons
 
-One case; every section below is run by `atv_regressions --case response/phonons` and keeps its own oracle record.
+## Analytic nearest-neighbour chains
+
+Run `python -B regressions/response/phonons/analytic_chain.py` from the repository
+root. This closed form uses only scalar arithmetic. The public comparison
+is `python/tests/test_phonon.py`. Use four periodic repeats along x and one
+along y and z. Set \(d=64\) Å, transverse lengths \(4d\), and place carbon
+at zero (unit length \(d\)) or carbon at zero and silicon at \(d\) (unit
+length \(2d\)). Both species share LJ parameters \(\epsilon=1\) eV,
+\(\sigma=d/1.2\), cutoff \(1.5d\) and neighbour skin 0.3 Å. Equal opposite
+forces cancel. The IUPAC-2013 masses are 12.011 and 28.085 amu.
+
+For \(s=(\sigma/d)^6\), the radial and transverse curvatures of
+\(V(d)=4\epsilon(s^2-s)\) are
+\(k_x=V''(d)=24\epsilon(26s^2-7s)/d^2\) and
+\(k_y=k_z=V'(d)/d=24\epsilon(s-2s^2)/d^2\).
+For each curvature \(k\), the two neighbours of a Bloch displacement
+give \(\lambda=2k[1-\cos(2\pi q)]/m\) for one site.
+For two sites, the diagonal entries are \(2k/m_A,2k/m_B\) and the
+off-diagonal pair is \(-k(1+e^{-2\pi i q})/\sqrt{m_A m_B}\) and its
+conjugate. With \(t=1/m_A+1/m_B\) and \(p=4\sin^2(\pi q)/(m_A m_B)\),
+the roots are \(k(t\pm\sqrt{t^2-p})\). Evaluate the acoustic root as
+\(kp/(t+\sqrt{t^2-p})\) to avoid cancellation near Γ.
+
+Multiply \(\sqrt{\lambda}\) by
+\(\sqrt{1.6021766208\,10^{-19}\,10^{20}\,6.022140857\,10^{23}\,10^3}/
+(2\pi\,299792458\,100)\) for cm⁻¹ (CODATA 2014).
+Python 3.12.3 printed these ascending wavenumbers for \((q,0,0)\).
+
+| Basis | q | cm⁻¹ |
+| --- | --- | --- |
+| C | 0 | 0, 0, 0 |
+| C | 1/8 | 2.9314551603409895, 2.9314551603409895, 6.665811188319797 |
+| C | 1/4 | 5.416622846227265, 5.416622846227265, 12.316813048946797 |
+| C | 1/2 | 7.660261491394556, 7.660261491394556, 17.418604059034475 |
+| C, Si | 0 | 0, 0, 0, 6.472050654963578, 6.472050654963578, 14.716741450075746 |
+| C, Si | 1/8 | 1.152949186602808, 1.152949186602808, 2.6216814405331856, 6.368527918877832, 6.368527918877832, 14.481341972784891 |
+| C, Si | 1/4 | 2.233510684905334, 2.233510684905334, 5.078761126587378, 6.074443982853755, 6.074443982853755, 13.812626988644936 |
+| C, Si | 1/2 | 3.5422643354418533, 3.5422643354418533, 5.416622846227265, 5.416622846227265, 8.054725024833031, 12.316813048946797 |
+
+Require relative error ≤ \(10^{-6}\) for every nonzero frequency and
+absolute error ≤ \(10^{-4}\) cm⁻¹ for each unprojected Γ translation.
+The folded supercell Γ modes are the union at 0, ±¼ and ½.
+At ⅛ the unsigned translations 1 and 3 incorrectly cancel in the
+monatomic sum, giving the ¼ frequencies after Hermitian projection.
+The raw spring tests retain \(2\,10^{-13}\) eV/Å².
+
+For interpolation, minimize \(|r_j-r_i+H(R+Sm)|\) over integer \(m\),
+where \(H\) has unit lattice vectors as columns and \(S\) is diagonal
+with the repeats. Average \(\exp(2\pi i q\cdot(R+Sm))\) over tied minima.
+Only the translation enters this phase. All choices agree for integer
+\(Sq\). Grouping the weighted blocks by translation once costs storage
+proportional to the number of retained images. Each q then needs one
+phase per group and one 3×3 accumulation per retained image, followed by
+a dense eigensolve cubic in the unit-cell mode count.
 
 
 ## Reference — phonon dispersion q-path (diamond Si, SW IFC Fourier)

@@ -36,6 +36,17 @@ per face with constant scratch per thread.
 
 ## Public replay
 
+With the FP64 Python extension and matching molpy installed, run
+`python regressions/forcefield/wall-lj/replay_python.py` from the repository
+root. The [Python client](replay_python.py) checks all 82 records through
+`Evaluate` and `MD`, including the last reaction on each borrowed face.
+Python `set_thermo(1)` prints step 1 with the default energy columns.
+MD exports the extensive virial directly in `frame.meta["stress"]` on
+that step. The comparison uses the six LAMMPS pressure components converted
+as above. As a negative control the client increases the cutoff by one
+floating-point increment and requires the exact-cutoff force check to fail
+for each style.
+
 Compile [wall_lj.cpp](wall_lj.cpp) as a C++20 client linked with
 `atomiverse` (MD, Evaluate, FP64). From this directory run
 
