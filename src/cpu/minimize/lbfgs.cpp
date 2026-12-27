@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 
@@ -244,6 +245,21 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
         // No descent (step 0, or degenerate): leave the geometry unchanged;
         // the convergence check decides whether we are already at a minimum.
         if (!(ls_gd0_ < 0))
+            return;
+
+        // Allow two measurements at the origin for the criterion's ΔE.
+        // If it continues, resume the search even at roundoff.
+        const bool at_start = (step_ == 1 && trace_.empty())
+                              || (step_ == 2 && trace_.size() == 1
+                                  && trace_.front().max_displacement == 0);
+
+        // For p = -g, bound both the largest force and the predicted
+        // unit-step drop so a large energy offset cannot hide a real force.
+        // See regressions/minimizer/lbfgs-stationary-roundoff.
+        constexpr double eps = std::numeric_limits<double>::epsilon();
+        if (at_start && steepest_ && ls_dir_max_ <= 128 * eps
+            && std::isfinite(ls_phi0_)
+            && -ls_gd0_ <= 4 * eps * std::abs(ls_phi0_))
             return;
 
         // phi(alpha) writes the trial geometry, replays the force phase via

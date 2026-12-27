@@ -1,0 +1,7 @@
+chapter = "optimization.md"
+label = "Basin / minima hopping"
+scope = "Single-rank fixed-cell Metropolis basin hopping with a borrowed Minimize."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic double-well replay in regressions/minimizer/basin-hopping. No live benchmark row."
