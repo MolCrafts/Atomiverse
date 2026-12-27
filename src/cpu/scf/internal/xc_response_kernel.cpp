@@ -124,13 +124,17 @@ RealVector XcResponseKernel::apply(const RealVector& v) const {
 
     // δP_β = +δP_α (singlet) or −δP_α (triplet).
     const double sb = (ch_ == Channel::singlet) ? 1.0 : -1.0;
-    const RealMatrix Pa_p = P0_ + kStep * Ds, Pa_m = P0_ - kStep * Ds;
-    const RealMatrix Pb_p = P0_ + sb * kStep * Ds, Pb_m = P0_ - sb * kStep * Ds;
+    // The optB88 gradient enhancement gives appreciable truncation error
+    // in the low-density tail at 1e-4. Use the dense stencil's scale.
+    const double step =
+        functional_.type() == xc::XCType::OptB88VdW ? 1e-5 : kStep;
+    const RealMatrix Pa_p = P0_ + step * Ds, Pa_m = P0_ - step * Ds;
+    const RealMatrix Pb_p = P0_ + sb * step * Ds, Pb_m = P0_ - sb * step * Ds;
     const XCGridResult xp =
         evaluate_xc_batched(basis_, grid_, Pa_p, Pb_p, functional_);
     const XCGridResult xm =
         evaluate_xc_batched(basis_, grid_, Pa_m, Pb_m, functional_);
-    const RealMatrix dV = (xp.Vxc_alpha - xm.Vxc_alpha) * (norm / (2 * kStep));
+    const RealMatrix dV = (xp.Vxc_alpha - xm.Vxc_alpha) * (norm / (2 * step));
 
     // (K v)_jb = Co_jᵀ dV Cv_b.
     const RealMatrix Kmo = xt::linalg::dot(
