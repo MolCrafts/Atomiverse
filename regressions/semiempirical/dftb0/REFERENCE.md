@@ -469,7 +469,11 @@ A = L⁻¹H⁰L⁻ᵀ. For AU = Uε the coefficients C = L⁻ᵀU satisfy
 H⁰C = SCε and CᵀSC = I. Up to 32 orbitals the solver uses batched
 cuSOLVER Jacobi. Above 32 orbitals a cooperative grid pairs four-column
 panels in a round-robin schedule. Each warp computes one 8×8 factor
-using seven disjoint pivot matchings with a 1e-14 eV threshold.
+using seven disjoint pivot matchings. The rotation threshold starts at
+1 eV and falls tenfold per sweep to 1e-14 eV. Deferring weak pivots
+keeps more factors equal to the identity during early sweeps, so their
+matrix and eigenvector updates can be skipped. The convergence test
+always uses 1e-14 eV, including during these early sweeps.
 Missing columns have identity rotations. Together the factors define
 a block orthogonal Q in the current panel order. The pivot warp updates its diagonal tile.
 For each off-diagonal tile a warp computes \(Q_r^T(A_{rc}Q_c)\) in shared memory

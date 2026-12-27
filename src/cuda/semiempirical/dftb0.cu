@@ -247,6 +247,11 @@ __global__ void blocked_jacobi(double* a, double* vectors, double* factors,
         *info = 0;
     }
     grid.sync();
+    // Defer weak pivots while large rotations still mix the panels. This
+    // leaves more identity factors for the tile and eigenvector updates.
+    // Only the original full-precision test below can end the solve.
+    constexpr double tolerance = 1e-14;
+    double threshold = 1.0; // eV
     for (int sweep = 1; sweep <= 64; ++sweep) {
         for (int round = 0; round < ring; ++round) {
             for (int pair = rank / 32; pair < pairs; pair += stride / 32) {
@@ -264,12 +269,12 @@ __global__ void blocked_jacobi(double* a, double* vectors, double* factors,
                 for (int step = 0; step < 7; ++step) {
                     int x = (step + k) % 7, y = k ? (step + 7 - k) % 7 : 7;
                     double z = .5 * (b[x][y] + b[y][x]);
-                    if (!__any_sync(0xffffffff, fabs(z) > 1e-14))
+                    if (!__any_sync(0xffffffff, fabs(z) > threshold))
                         continue;
                     active = true;
                     double gap = .5 * (b[y][y] - b[x][x]);
                     double t =
-                        fabs(z) > 1e-14
+                        fabs(z) > threshold
                             ? z / (gap + copysign(sqrt(gap * gap + z * z), gap))
                             : 0;
                     double c = rsqrt(1 + t * t), s = c * t;
@@ -372,13 +377,14 @@ __global__ void blocked_jacobi(double* a, double* vectors, double* factors,
         for (int i = rank; i < n * n; i += stride) {
             int r = i % n, c = i / n;
             if (r < c)
-                active |= !(fabs(.5 * (a[i] + a[c + n * r])) <= 1e-14);
+                active |= !(fabs(.5 * (a[i] + a[c + n * r])) <= tolerance);
         }
         if (__syncthreads_or(active) && !threadIdx.x)
             atomicExch(pending, sweep);
         grid.sync();
         if (*pending != sweep)
             return;
+        threshold = fmax(tolerance, threshold * .1);
     }
     if (!rank)
         *info = 1;
