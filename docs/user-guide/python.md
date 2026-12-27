@@ -2677,6 +2677,11 @@ uses 100 K. The first step uses 97.5 K and the eighth uses 80 K.
 Continuing on the same Frame preserves the clock. These temperatures
 are thermostat targets, so the measured kinetic temperature can differ.
 
+For one CUDA GPU, use `av.MD(device="cuda", units="metal")` below.
+The graph reads the current step on the device at each replay. CUDA uses
+tagged Philox noise, so equal seeds give the same target schedule but
+different random forces on CPU and CUDA.
+
 ```python
 import atomiverse as av
 from examples.python.md_lj_argon import build_argon_frame
