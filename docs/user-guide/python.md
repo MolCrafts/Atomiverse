@@ -1642,6 +1642,25 @@ opt.run(frame, 1)
 np.testing.assert_array_equal(frame["atoms"]["x"], [15.25, 24.75])
 ```
 
+For **FIRE**, use the same dimer and replace the block starting at
+`opt = av.Minimize(...)` with the following lines. The first kick would
+move each atom 0.25 Å. The cap limits the drift to 0.125 Å while retaining
+the full pseudo-velocity for the next move.
+
+```python
+opt = av.Minimize(device="cuda", units="metal")
+opt.set_optimizer(av.FIRE(dt0=0.5, dt_max=1.0, max_step=0.125))
+opt.set_evaluator(Harmonic([0.25], [8.0]))
+result = opt.run(frame, 1)
+np.testing.assert_array_equal(frame["atoms"]["x"], [15.125, 24.875])
+```
+
+Use `device="cpu"` for the same check on CPU. CUDA FIRE accepts local,
+fixed-cell harmonic bonds and `ForceConverged`. Electronic evaluators
+require steepest descent. Each run starts with zero pseudo-velocity and
+leaves the physical velocities unchanged. A zero budget evaluates the
+initial forces without moving the atoms.
+
 `FIRE`'s defaults are ASE's and assume O(1) eV/Å forces. A soft system — an Ar
 Lennard-Jones dimer has a residual of ~10⁻² eV/Å — needs a longer pseudo-time
 scale, hence the `dt0=1.0, dt_max=20.0` retune above
