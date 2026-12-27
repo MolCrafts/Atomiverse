@@ -215,7 +215,11 @@ void Box::min_image_triclinic_(double& dx, double& dy,
             return;
         best[i] = y[i];
     }
-    bool unshifted = nearest[0] == 0 && nearest[1] == 0 && nearest[2] == 0;
+    const auto zero_shift = [&] {
+        return index[0] == -nearest[0] && index[1] == -nearest[1]
+               && index[2] == -nearest[2];
+    };
+    bool unshifted = zero_shift();
     auto search = [&](auto&& self, int level) -> void {
         long double t = y[level];
         for (int j = level + 1; j < 3; ++j)
@@ -248,9 +252,7 @@ void Box::min_image_triclinic_(double& dx, double& dy,
                     improvement +=
                         (best[j] - residual[j]) * (best[j] + residual[j]);
                 if (improvement > 0) {
-                    unshifted = index[0] == -nearest[0]
-                                && index[1] == -nearest[1]
-                                && index[2] == -nearest[2];
+                    unshifted = zero_shift();
                     for (int j = 0; j < 3; ++j)
                         best[j] = residual[j];
                 }

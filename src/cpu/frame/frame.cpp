@@ -1012,7 +1012,7 @@ void Frame::build_special_list() {
         }
     }
 
-    int* counts = span(kAtom_nspecial).data();
+    auto counts = span(kAtom_nspecial);
     // Stamp visits by root so a three-bond search touches only its local
     // neighborhood. Each shell keeps the original row order, even when
     // tags are permuted or several shortest paths reach the same atom.
@@ -1025,7 +1025,7 @@ void Frame::build_special_list() {
     for (int root = 0; root < n; ++root) {
         const auto start = pending.size();
         visited[root] = root;
-        int* shells = counts + 3 * static_cast<std::size_t>(root);
+        int* shells = &counts(root, 0);
         bool expandable = false;
         auto visit = [&](int row) {
             for (auto j = offsets[row]; j < offsets[row + 1]; ++j) {
@@ -1059,12 +1059,12 @@ void Frame::build_special_list() {
 
     grow_maxspecial(widest);
     // Growing special invalidates all atom spans.
-    counts = span(kAtom_nspecial).data();
+    counts = span(kAtom_nspecial);
     const TagInt* tags = span(kAtom_tag).data();
     auto values = span(kAtom_special);
     std::size_t pos = 0;
     for (int row = 0; row < n; ++row) {
-        for (int i = 0; i < counts[3 * static_cast<std::size_t>(row) + 2]; ++i)
+        for (int i = 0; i < counts(row, 2); ++i)
             values(row, i) = tags[pending[pos++]];
     }
 }

@@ -22,14 +22,17 @@ a = rng.random((n // 2, 3))
 d = rng.normal(size=a.shape)
 d *= rng.uniform(1.9, 2.6, (len(a), 1)) / np.linalg.norm(d, axis=1)[:, None]
 b = a + d @ np.linalg.inv(H)
-xyz = np.stack([a, b % 1], axis=1).reshape(n, 3) @ H
+wrapped = b % 1
+xyz = np.stack([a, wrapped], axis=1).reshape(n, 3) @ H
 xyz = (
     np.rint(xyz * 1048576 / 10) * 10 / 1048576
 )  # exact same coordinates in nm and angstrom
-print("crossing", np.sum((b % 1 != b).any(axis=1)))
+print("crossing", np.sum((wrapped != b).any(axis=1)))
 f = molpy.Frame()
 f.meta["units_style"] = "metal"
-f.box = molpy.Box.from_lengths_tilts([96] * 3, [12, 6, 9])
+f.box = molpy.Box.from_lengths_tilts(
+    H.diagonal().tolist(), H[np.tril_indices(3, -1)].tolist()
+)
 atoms = molpy.Block()
 for k, v in zip("xyz", xyz.T):
     atoms.insert(k, v.copy())

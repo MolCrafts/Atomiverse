@@ -286,13 +286,15 @@ Frame internal::materialize(const molrs::FrameRef& src,
 
         // molpy already supplies owner rows. Size the fresh Frame once, then
         // append in input order without resolving tags or columns per bond.
-        std::vector<int> degree(x.size());
+        auto counts = frame.span(kAtom_num_bond);
         int width = 0;
         for (auto row : owners)
-            width = std::max(width, ++degree[row]);
+            width = std::max(width, ++counts[row]);
         frame.grow_bond_per_atom(width);
         const auto tags = frame.span(kAtom_tag);
-        auto counts = frame.span(kAtom_num_bond);
+        // Growth invalidates spans. Reuse the degree column as insertion cursors.
+        counts = frame.span(kAtom_num_bond);
+        std::fill_n(counts.data(), n, 0);
         auto partner = frame.span(kAtom_bond_atom);
         auto type = frame.span(kAtom_bond_type);
         const auto* owner_rows = owners.data();
