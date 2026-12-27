@@ -160,11 +160,11 @@ TEST(DiisMixer, CdiisCoefficientsProjectsClusteredChainResiduals) {
     // SciPy 1.18.1 eigh(driver="evd") on the bordered matrix.
     // Allow for roundoff at unit scale in the nearly null modes.
     constexpr double expected[] = {
-        -2.82842712,    1.18414311e-18, 3.19934655e-16,
-        4.23303125e-14, 9.97546974e-13, 2.93561125e-11,
-        3.07245410e-9,  8.10432263e-8,  2.82842713};
+        -2.8284271162333354, 1.18414311e-18, 3.19934655e-16,
+        4.23303125e-14,      9.97546974e-13, 2.93561125e-11,
+        3.07245410e-9,       8.10432263e-8,  2.828427133259047};
     for (std::size_t i = 0; i < spectrum.size(); ++i)
-        EXPECT_NEAR(spectrum(i), expected[i], i == 0 || i == 8 ? 5e-9 : 5e-15);
+        EXPECT_NEAR(spectrum(i), expected[i], 5e-15);
     ASSERT_EQ(c.size(), 8u);
     double sum = 0.;
     for (std::size_t i = 0; i < c.size(); ++i) {

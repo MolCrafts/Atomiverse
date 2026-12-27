@@ -1510,3 +1510,64 @@ absolute agreement within 1e-8 Ha for both water bases at both stages,
 converged energy spread below 1e-9 Ha, and rejection of the zero-shift
 update against the 2 Ha pin. The live `rhf_level_shift` benchmark uses
 the same energy tolerance and includes chains of 16 and 32 waters.
+
+## Eight-slot CDIIS on displaced water chains
+
+Run the energy benchmark from the repository root with the dependencies in
+[the SCF benchmark guide](../../../benchmarks/scf/README.md).
+
+```sh
+python -m benchmarks.scf.bench_rhf_cdiis_chain --tier acceptance --threads 8 \
+  --no-snapshot --out build/rhf-chain
+```
+
+To reproduce just the original failure, add `--system water_chain8_11_plus`.
+This moves atom 3 along z by +0.0001 Bohr (zero-based indices). The
+`benchmarks.scf.hf.atv_adapter` call constructs a fresh `scf.RHF`, calls
+`run(frame)` and reads the total in Ha. The acceptance set moves each of
+the 72 Cartesian coordinates of eight waters by ±0.0001 Bohr separately.
+The intact eight- and twelve-water chains use the first 24 and 36 atoms
+of `water_chain16` in `benchmarks/systems/hf.json`, with parallel monomers
+4 Å apart as in `benchmarks/perf/scf/water_chain.h`. The sixteen-water
+chain is also available under `--tier performance`.
+
+Each neutral singlet uses Cartesian STO-3G, MINAO, eight history slots,
+start cycle 1, zero damping and level shift, at most 200 cycles and an
+energy threshold of 1e-12 Ha. The gradient threshold is 1e-10, with a
+second twelve-water run at 1e-12. Atomiverse checks the Frobenius norm of
+the CDIIS error and PySCF checks the orbital gradient norm. Neither adds a
+density threshold. Require convergence, finite totals and absolute errors
+at most 1e-8 Ha. The largest difference across 147 comparisons was
+2.28e-12 Ha or less. The six-slot MP2 Hessian deck is unchanged.
+
+### Reference and numerical recovery
+
+Regenerate `rhf_cdiis_chain_pyscf.jsonl` with PySCF 2.15.1. The archived
+runs used separate processes and OpenBLAS Haswell dispatch on x86-64.
+SciPy 1.18.1 can itself raise an internal LAPACK error in PySCF's
+`lib/diis.py:DIIS.extrapolate` on these histories. A failed or incomplete
+run supplies no reference for its row. Check for 146 records and one
+strict record before combining them.
+
+```sh
+export OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8
+export OPENBLAS_CORETYPE=Haswell
+python -B -m tools.pyscf_oracle.pin_rhf_cdiis_chain --row rhf.sto3g.cdiis.chain > normal.jsonl
+python -B -m tools.pyscf_oracle.pin_rhf_cdiis_chain --row rhf.sto3g.cdiis.chain.strict > strict.jsonl
+wc -l normal.jsonl strict.jsonl
+cat normal.jsonl strict.jsonl > rhf_cdiis_chain_pyscf.jsonl
+```
+
+PySCF's `scf/hf.py:get_fock` uses `scf/diis.py:CDIIS.update` to minimize
+the squared norm of the mixed residual. For the residual Gram matrix B,
+solve H x = e₀ with H = [[0, 1ᵀ], [1, B]]. On the displaced geometry,
+OpenBLAS 0.3.26 DSYEVR reported INFO=1 with nine finite eigenpairs.
+The unit test in `tests/cpu/linalg/internal/test_diis_mixer.cpp` preserves
+that matrix and checks the spectrum against SciPy `eigh(driver="evd")`.
+
+On numerical failure, missing modes or nonfinite eigenpairs, repeat the
+symmetric eigensolve on the original H using DSYEVD. This costs O(m³)
+for history depth m only on recovery. If any |λ| < 1e-14, use
+x = Σ q (qᵀ e₀) / λ over eigenpairs with |λ| > 1e-14, retaining each sign.
+Otherwise solve the original system directly. Drop the multiplier x₀ and
+mix the stored Fock matrices in physical slot order without rescaling.
