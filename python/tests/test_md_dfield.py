@@ -52,3 +52,17 @@ def test_run_refreshes_first_kick_after_edits(device, argon_frame, n_atoms):
         )
     assert field.last_energy == pytest.approx(argon_frame.meta["energy"], abs=1e-12)
     assert field.last_Ez == pytest.approx(0.5 - 4 * np.pi * field.last_Pz, abs=1e-12)
+
+
+def test_run_unwraps_crossing_charge(device, argon_frame, n_atoms):
+    atoms = argon_frame["atoms"]
+    atoms.insert("charge", np.ones(n_atoms))
+    atoms.insert("vz", np.full(n_atoms, 4.0))
+    initial = np.asarray(atoms["z"]).sum()
+    field = FixDfield(0, 0, 0, device=device)
+    sim = MD(dt=1.0, units="lj", device=device)
+    sim.set_neighbor(NeighborList(2.0, 0.5))
+    sim.set_evaluator(field)
+    sim.run(argon_frame, 1)
+    assert max(argon_frame["atoms"]["iz"]) == 1
+    assert field.last_Pz == pytest.approx((initial + 4 * n_atoms) / 6.8**3, abs=1e-12)

@@ -517,7 +517,7 @@ vacuum-foothold twin that must not move.
 
 ### Method
 
-In metal units (eV, Å, e, fs; \(k_e =\) `units::coulomb` \(= 14.399645\)
+In metal units (eV, Å, e, ps; \(k_e =\) `units::coulomb` \(= 14.39964547849\)
 eV·Å/e²), along the cell z axis:
 
 \[
@@ -568,20 +568,59 @@ Gate A pins (static, \(D_z = 0.5\) V/Å):
 | Quantity | Value | Units |
 | -------- | ----: | ----- |
 | \(P_z\) | 2.0e−3 | e/Å² |
-| \(E_z\) | 1.3809744842959204e−1 | V/Å |
-| \(U_D\) | 5.2696244279044818e−2 | eV |
-| \(F_z(+q)\) | 1.3809744842959204e−1 | eV/Å |
+| \(E_z\) | 0.13809743640387992 | V/Å |
+| \(U_D\) | 0.05269623335027438 | eV |
+| \(F_z(+q)\) | 0.13809743640387992 | eV/Å |
 | foothold twin \(E_z\) | 0.5 (= \(D_z\), unscreened) | V/Å |
 
-Gate B (dynamics, \(D_z = 0\)): \(\omega =\) **5.9091697154893236e−2** fs⁻¹
+Gate B (dynamics, \(D_z = 0\)): \(\omega =\) **0.059091699116584** fs⁻¹
 (period 106.329 fs), \(d(t) = d_0\cos\omega t\) with \(d_0 = 2\) Å, total
-energy \(U_0 =\) **3.6190255157040796e−1** eV.
+energy \(U_0 =\) **0.3619025635961201** eV.
 
 **Out of scope:** constant-D along x/y; Berry-phase / electronic polarization
 (point charges only); coupling to induced dipoles or electrode charge solvers in
 this pin (compose `FixDfield` with `ConstPotBO` separately).
 
 ### Usage
+
+For local Python MD, pass the same `device` to the driver and the field.
+Supply point charges and an orthorhombic cell. Feedback requires positive
+volume. The field uses signed image columns `ix`, `iy`, `iz` for unwrapping.
+Here a pair at rest screens the applied field along z.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import NeighborList
+from atomiverse.md import MD, FixDfield
+
+device = "cpu"
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.ones(2, dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([1., -1.]))
+atoms.insert("x", np.full(2, 5.))
+atoms.insert("y", np.full(2, 5.))
+atoms.insert("z", np.array([6., 4.]))
+frame["atoms"] = atoms
+field = FixDfield(0, 0, 0.5, polarization_feedback=True, device=device)
+sim = MD(dt=0.0001, units="metal", device=device)
+sim.set_neighbor(NeighborList(2., 0.5))
+sim.set_evaluator(field)
+sim.run(frame, 0)
+print(field.last_Pz, field.last_Ez, field.last_energy)
+field.Dz = 0.
+sim.run(frame, 266)
+```
+
+Read the diagnostics after each run. Set `field.polarization_feedback = False`
+to return to vacuum coupling. Changes to any field component or the feedback
+flag take effect from the next run's first kick. The field unit is V/Å for
+`metal` and `real`, and reduced field for `lj`. The energy is in the run's
+energy unit and polarization in charge per area. No field virial is added.
 
 Static single evaluation (Gate A):
 
@@ -596,6 +635,7 @@ cpu::md::FixDfield d(/*Dx=*/0.0, /*Dy=*/0.0, /*Dz [V/Å]=*/0.5);
 d.polarization_feedback = true;        // constant-D ensemble (default: foothold)
 
 cpu::Evaluate eval;
+eval.set_units("metal");
 eval.set_evaluator_ref(d);
 eval.build();
 eval.run(f);
@@ -606,11 +646,8 @@ double U  = d.last_energy();   // [eV]    V E_z² / (8π k_e)
 // forces q_i E_z added to frame.span(kAtom_fz)
 ```
 
-Constant-D MD (Gate B) starts from the pair at rest. Select `real` on both
-drivers so the force seed and the first velocity-Verlet half-kick agree.
-The default `lj` uses reduced time. In `real`, the timestep is in fs and
-energies are in kcal/mol. Divide the total energy by 23.06055 to compare
-with the eV pin below.
+Constant-D MD (Gate B) starts from rest. Select `metal` on both drivers.
+The timestep is 0.0001 ps (0.1 fs) and the energy is in eV.
 
 ```cpp
 cpu::Frame frame(2);
@@ -628,16 +665,16 @@ cpu::md::FixDfield dfield(0.0, 0.0, 0.0);
 dfield.polarization_feedback = true;
 {
     cpu::Evaluate seed;
-    seed.set_units("real");
+    seed.set_units("metal");
     seed.set_evaluator_ref(dfield);
     seed.build();
     seed.run(frame);
 }
 
 cpu::md::MD sim;
-sim.set_units("real");
+sim.set_units("metal");
 sim.set_threads(1);
-sim.set_integrator(cpu::md::VelocityVerlet{0.1});  // fs
+sim.set_integrator(cpu::md::VelocityVerlet{0.0001});  // ps
 sim.on(ATV::md::Phase::post_force).add_ref(dfield, 100);
 sim.build();
 sim.run(frame, 266);           // probe at 26.6 fs
@@ -668,9 +705,9 @@ ATV::cuda::md::FixDfield field(0.0, 0.0, 0.5);
 field.polarization_feedback = true;  // omit for vacuum
 ATV::cuda::md::ClassicalPolarization observer;
 ATV::cuda::md::MD sim;
-sim.set_units("real");
+sim.set_units("metal");
 sim.set_neighbor(ATV::cuda::NeighborList{2.0, 0.1});
-sim.set_integrator(ATV::cuda::md::VelocityVerlet{0.1});
+sim.set_integrator(ATV::cuda::md::VelocityVerlet{0.0001});
 sim.on(ATV::md::Phase::post_force).add_ref(field, 100);
 sim.on(ATV::md::Phase::end_of_step).add_ref(observer, 50);
 sim.build();
@@ -689,25 +726,24 @@ clear its retrieved sample without registering it again.
 | Quantity | ATV | Oracle pin (closed-form constant-D) | Tol | Notes |
 | -------- | --- | ----------------------------------: | --- | ----- |
 | A: \(P_z\) [e/Å²] | `last_Pz()` | **2.0e−3** | abs ≤ **1e-13** | \(q\,d/V\), static |
-| A: \(E_z\) [V/Å] | `last_Ez()` | **1.3809744842959204e−1** | abs ≤ **1e-13** | \(D_z - 4\pi k_e P_z\), screened below \(D_z=0.5\) |
-| A: \(U_D\) [eV] | `last_energy()` | **5.2696244279044818e−2** | abs ≤ **1e-13** | \(V E_z^2/(8\pi k_e)\) |
-| A: \(F_z(+q)\) [eV/Å] | `span(kAtom_fz)[0]` | **1.3809744842959204e−1** | abs ≤ **1e-13** | \(q_i E_z\) = exact gradient |
+| A: \(E_z\) [V/Å] | `last_Ez()` | **0.13809743640387992** | abs ≤ **1e-13** | \(D_z - 4\pi k_e P_z\), screened below \(D_z=0.5\) |
+| A: \(U_D\) [eV] | `last_energy()` | **0.05269623335027438** | abs ≤ **1e-13** | \(V E_z^2/(8\pi k_e)\) |
+| A: \(F_z(+q)\) [eV/Å] | `span(kAtom_fz)[0]` | **0.13809743640387992** | abs ≤ **1e-13** | \(q_i E_z\) = exact gradient |
 | A: twin \(E_z\) [V/Å] | feedback off | **0.5** (= \(D_z\), unscreened) | exact | vacuum foothold |
-| B: \(d(t{=}26.6\,\mathrm{fs})\) [Å] | VV, dt = 0.1 fs | \(d_0\cos(\omega\,26.6)\), \(\omega=\) **5.9091697154893236e−2** fs⁻¹ | abs ≤ **5e-5** | VV error ≤ 4.6e−6 Å |
+| B: \(d(t{=}26.6\,\mathrm{fs})\) [Å] | VV, dt = 0.1 fs | \(d_0\cos(\omega\,26.6)\), \(\omega=\) **0.059091699116584** fs⁻¹ | abs ≤ **5e-5** | VV error ≤ 4.6e−6 Å |
 | B: \(d(t{=}53.2\,\mathrm{fs})\) [Å] | VV, dt = 0.1 fs | \(d_0\cos(\omega\,53.2)\approx-d_0\) | abs ≤ **5e-5** | half period (106.329 fs / 2) |
-| B: \(KE + U_D\) [eV] | at step 532 | **3.6190255157040796e−1** | abs ≤ **1e-6** | energy conservation, \(U_0\) |
+| B: \(KE + U_D\) [eV] | at step 532 | **0.3619025635961201** | abs ≤ **1e-6** | energy conservation, \(U_0\) |
 | B: \(E_z + 4\pi k_e P_z\) [V/Å] | every probe | **0** (self-consistency at \(D_z=0\)) | abs ≤ **1e-13** | field tracks motion |
 | C: \(z_+, z_-\) [Å] | after 532 steps | **6.0, 4.0** (unmoved) | exact | feedback off, \(D=0\) → zero force |
 | C: \(E_z\) [V/Å] | after 532 steps | **0** (= \(D_z\)) | exact | foothold twin |
 
-Runtime is ~1064 MD steps of a 2-atom system, well under 60 s. Offline repro:
-`python <MetalWalls oracle pin for this case>`.
+Regenerate the closed-form pins and replay them from the repository root.
+Append `cuda` to the second command for the FP64 device comparison.
 
-### Performance
-
-`perf_exempt`: no MetalWalls binary on the agent host and no LAMMPS constant-D
-ensemble for a fair twin; the O(N) field evaluation on 2 atoms is sub-second
-(`ratio_atv_over_oracle` n/a, `within_10x` exempt).
+```sh
+python3 regressions/md/electric-fields/pin_dfield.py > regressions/md/electric-fields/dfield.jsonl
+python3 regressions/md/electric-fields/check_dfield.py
+```
 
 ### Limitations
 

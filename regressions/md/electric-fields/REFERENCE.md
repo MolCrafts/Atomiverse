@@ -646,3 +646,36 @@ PRB93-144201+JCP151-064506/Python-3.12.16 metal additive 1 -3.9425910189267044 -
 PRB93-144201+JCP151-064506/Python-3.12.16 metal additive 2 -3.681145248908153 -2.42112715790838 -1.1499797699543075 0.00842757097270066 0.012000172295235935 -0.014381182107933627 0.00842757097270066 20.16028945599637 -24.160385941328492 14.15831923413711 0.1875 -0.25 -1.1499797699543075 2 -2 1 -1 1 -1
 PRB93-144201+JCP151-064506/Python-3.12.16 metal additive 7 -2.162170124836202 -0.7831985100889813 -1.3524422633724906 0.009546449443228045 0.013133062997592577 -0.015514718917425023 0.009546449443228045 22.06354583595553 -26.06472778127404 16.038035064623116 0.1875 -0.25 -1.3524422633724906 2 -2 1 -1 1 -1
 ```
+
+### Python displacement field and physical oscillation
+
+From the repository root run
+
+```sh
+python3 regressions/md/electric-fields/pin_dfield.py > regressions/md/electric-fields/dfield.jsonl
+python3 regressions/md/electric-fields/check_dfield.py cuda
+```
+
+Omit `cuda` for a host replay. The pins use Zhang and Sprik (PRB 93,
+144201, 2016) and Cox and Sprik (JCP 151, 064506, 2019). The static
+deck uses decimal arithmetic with e = 1.602176634e−19 C, Avogadro's
+constant 6.02214076e23 and Coulomb constant 8.9875517923e9 SI.
+For a cube of side 10, sum charge times unwrapped position to get M.
+With c = e N_A / 4184 in real units and 1 otherwise, set d = c D.
+Use k = c k_SI e / 1e−10 in physical units and 1 in LJ. Vacuum energy
+is −d·M. Feedback replaces the axial term with V(d_z − 4πk M_z/V)²/(8πk).
+Its negative derivative gives the screened force. The field readout divides
+by c. Static absolute limits are 1e−12 in vacuum and 1e−13 with feedback.
+Compare every force and all six zero virials, field diagnostics and Frame
+energy. FP64 parity requires 1e−9 relative per nonzero value and 1e−12
+absolute at zero.
+
+The archived LJ driver cannot reproduce the physical table. The rounded
+historical k = 14.399645 gave E_z = 0.13809744842959204 V/Å and
+U = 0.052696244279044818 eV. With SI constants the metal deck gives
+0.13809743640387992 V/Å and 0.05269623335027438 eV. At zero D the
+unit mass pair starts at rest at z = 6 and 4. Its separation is
+2 cos(ωt), ω² = 8πk ftm2v/V. Compare at 266 and 532 velocity-Verlet
+steps of 0.0001 ps (0.1 fs) within 5e−5 Å, the final total energy
+within 1e−6 eV and the field identity within 1e−13 V/Å. The zero-field
+vacuum twin stays at rest exactly.
