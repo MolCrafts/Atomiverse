@@ -1,45 +1,50 @@
 #pragma once
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
+#include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
 
 namespace ATV::cuda::gpw::internal {
 namespace {
-// One thread owns one sparse grid point. Reproduce the legacy compact-basis
-// triangular contraction, including its exact screened chi support and order.
+// A warp shares one point. Lanes read adjacent entries of its screened
+// basis and contract distinct columns of the upper triangle.
+constexpr int compact_warps = 8;
 __global__ void compact_density_kernel(DeviceCbgView cbg, int nb,
                                        const double* P, double* rho) {
-    const int a = blockIdx.x * blockDim.x + threadIdx.x;
+    const int a = blockIdx.x * compact_warps + threadIdx.y;
     if (a >= cbg.n_active)
         return;
     const auto start = cbg.off[a], end = cbg.off[a + 1];
+    using Reduce = cub::WarpReduce<double, 32>;
+    __shared__ typename Reduce::TempStorage scratch[compact_warps];
     double total = 0;
-    for (auto i = start; i < end; ++i) {
-        const int u = cbg.fu[i];
-        const double value = cbg.fv[i];
-        const double* row = P + static_cast<std::size_t>(u) * nb;
-        total += value * value * row[u];
+    for (auto j = start + threadIdx.x; j < end; j += 32) {
+        const int v = cbg.fu[j];
+        const double value = cbg.fv[j];
         double upper = 0;
-        for (auto j = i + 1; j < end; ++j)
-            upper += row[cbg.fu[j]] * cbg.fv[j];
-        total += 2 * value * upper;
+        for (auto i = start; i < j; ++i)
+            upper += P[cbg.fu[i] * nb + v] * cbg.fv[i];
+        total += value * (value * P[v * nb + v] + 2 * upper);
     }
-    rho[cbg.gidx[a]] = total;
+    total = Reduce(scratch[threadIdx.y]).Sum(total);
+    if (threadIdx.x == 0)
+        rho[cbg.gidx[a]] = total;
 }
 // Scatter one screened outer product per active grid point. Accumulate
 // one triangle so both projections see exactly the same symmetric matrix.
 __global__ void compact_potential_kernel(DeviceCbgView cbg, int nb,
                                          double weight, const double* veff,
                                          double* V) {
-    const int a = blockIdx.x * blockDim.x + threadIdx.x;
+    const int a = blockIdx.x * compact_warps + threadIdx.y;
     if (a >= cbg.n_active)
         return;
     const double vw = weight * veff[cbg.gidx[a]];
-    const auto end = cbg.off[a + 1];
-    for (auto i = cbg.off[a]; i < end; ++i) {
-        const double vi = vw * cbg.fv[i];
-        for (auto j = i; j < end; ++j) {
-            const int u = cbg.fu[i], v = cbg.fu[j];
-            atomicAdd(V + min(u, v) + nb * max(u, v), vi * cbg.fv[j]);
+    const auto start = cbg.off[a], end = cbg.off[a + 1];
+    for (auto j = start + threadIdx.x; j < end; j += 32) {
+        const int v = cbg.fu[j];
+        const double vj = vw * cbg.fv[j];
+        for (auto i = start; i <= j; ++i) {
+            const int u = cbg.fu[i];
+            atomicAdd(V + min(u, v) + nb * max(u, v), vj * cbg.fv[i]);
         }
     }
 }

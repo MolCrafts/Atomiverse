@@ -454,9 +454,9 @@ void GpwForceWorkspace::collocate(const double* P) {
                                 state.stream),
                 "initialize compact density");
     if (state.cbg.n_active) {
-        compact_density_kernel<<<(state.cbg.n_active + 255) / 256, 256, 0,
-                                 state.stream>>>(state.cbg, state.nb, P,
-                                                 state.rho);
+        compact_density_kernel<<<(state.cbg.n_active - 1) / compact_warps + 1,
+                                 dim3(32, compact_warps), 0, state.stream>>>(
+            state.cbg, state.nb, P, state.rho);
         force_check(cudaGetLastError(), "resident compact density contraction");
     }
 }
@@ -471,8 +471,8 @@ void GpwForceWorkspace::integrate(const double* veff, double* V) const {
                 "zero compact potential");
     if (!state.cbg.n_active)
         return;
-    compact_potential_kernel<<<(state.cbg.n_active + kBlock - 1) / kBlock,
-                               kBlock, 0, state.stream>>>(
+    compact_potential_kernel<<<(state.cbg.n_active - 1) / compact_warps + 1,
+                               dim3(32, compact_warps), 0, state.stream>>>(
         state.cbg, state.nb, state.weight, veff, V);
     force_check(cudaGetLastError(), "compact potential projection");
     complete_symmetric_kernel<<<(nn + kBlock - 1) / kBlock, kBlock, 0,
