@@ -1,9 +1,11 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA SCF methods.
+#include "atomiverse/cuda/observe/esp_charges.cuh"
 #include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/npa.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
+#include "bind_esp_potential.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -160,6 +162,29 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
         nb::arg("max_iter") = 100);
     bind_method(rhf);
+    auto bind_esp = [&]<class Model>(const char* name, const char* doc) {
+        using Handle = CudaHfHandle<RHF>;
+        nb::class_<Model> cls(m, name, doc);
+        bind_esp_potential<Model, Handle::require_local>(cls);
+        cls.def(
+            "fit",
+            [](const Model& model, Handle& method, nb::object frame) {
+                Handle::require_local();
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                nb::gil_scoped_release release;
+                return model.fit(method.method, work);
+            },
+            nb::arg("rhf"), nb::arg("frame"),
+            "Run fresh CudaRHF on a read-only Frame and fit its resident "
+            "density. Return charges in Frame order and units. Energy and "
+            "iterations remain available, prior references are cleared.");
+    };
+    bind_esp.operator()<ATV::cuda::MKCharges>(
+        "CudaMKCharges", "CUDA Merz-Kollman ESP fit on nested Bondi shells.");
+    bind_esp.operator()<ATV::cuda::ChelpgCharges>(
+        "CudaChelpgCharges",
+        "CUDA CHELPG ESP fit on a 0.3 angstrom cubic grid.");
     bind_npa<ATV::cuda::scf::NPA>(rhf);
 #ifndef ATV_GPU_HIP
     bind_rhf_polarizability<CudaHfHandle<RHF>::require_local>(

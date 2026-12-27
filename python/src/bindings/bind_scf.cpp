@@ -55,6 +55,7 @@
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
+#include "bind_esp_potential.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -834,38 +835,26 @@ void bind_scf(nb::module_& m) {
         "Auxiliary basis for fitted RHF and RI-MP2 (def2-universal-jkfit).");
 
     auto bind_esp = [&]<class Model>(const char* name, const char* doc) {
-        nb::class_<Model>(m, name, doc)
-            .def(nb::init<>())
-            .def(
-                "grid",
-                [](const Model& model, nb::object frame) {
-                    auto ref = borrow_molpy_frame(frame);
-                    auto work = ATV::cpu::from_molpy(*ref);
-                    nb::gil_scoped_release release;
-                    return model.grid(work);
-                },
-                nb::arg("frame"),
-                "Return ordered probe triples in Frame length units. "
-                "Nonfinite coordinates or missing Bondi radii raise "
-                "ValueError.")
-            .def(
-                "fit",
-                [](const Model& model, const MethodHandle<RHF>& rhf,
-                   nb::object frame) {
-                    if (!rhf.completed || !rhf.method.converged()
-                        || !rhf.method.has_result())
-                        throw std::runtime_error(
-                            "ESP fit requires a completed, converged RHF run");
-                    auto ref = borrow_molpy_frame(frame);
-                    auto work = ATV::cpu::from_molpy(*ref);
-                    auto outputs = rhf.method.result_handle();
-                    nb::gil_scoped_release release;
-                    return model.fit(outputs, work);
-                },
-                nb::arg("rhf"), nb::arg("frame"),
-                "Fit charges in Frame order and charge units from the latest "
-                "converged RHF density. Supply the same geometry, species and "
-                "atom order as the solve. This is not checked.");
+        nb::class_<Model> cls(m, name, doc);
+        bind_esp_potential(cls);
+        cls.def(
+            "fit",
+            [](const Model& model, const MethodHandle<RHF>& rhf,
+               nb::object frame) {
+                if (!rhf.completed || !rhf.method.converged()
+                    || !rhf.method.has_result())
+                    throw std::runtime_error(
+                        "ESP fit requires a completed, converged RHF run");
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                auto outputs = rhf.method.result_handle();
+                nb::gil_scoped_release release;
+                return model.fit(outputs, work);
+            },
+            nb::arg("rhf"), nb::arg("frame"),
+            "Fit charges in Frame order and charge units from the latest "
+            "converged RHF density. Supply the same geometry, species and "
+            "atom order as the solve. This is not checked.");
     };
     bind_esp.operator()<ATV::cpu::MKCharges>(
         "MKCharges", "Merz-Kollman ESP fit on nested Bondi shells.");
