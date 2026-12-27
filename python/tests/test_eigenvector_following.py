@@ -152,3 +152,21 @@ def test_minimize_certifies_only_the_followed_saddle():
         assert result.iterations == 0
         assert result.converged == search.converged == (sign == 2)
         assert result.stop_reason == ("index_one_saddle" if sign == 2 else "")
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_minimize_releases_callback_capturing_driver():
+    import gc
+    import weakref
+
+    from atomiverse import Minimize, SaddleConverged
+
+    def configure():
+        search = EigenvectorFollowing()
+        driver = Minimize(SaddleConverged(search)).set_optimizer(search)
+        search.set_force_fn(lambda image: driver.units_style)
+        return weakref.ref(driver)
+
+    reference = configure()
+    gc.collect()
+    assert reference() is None

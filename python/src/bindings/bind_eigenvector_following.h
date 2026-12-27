@@ -160,9 +160,19 @@ inline void bind_eigenvector_following(nb::module_& m) {
         .def_prop_ro("curvature",
                      [](const E& self) { return self.curvature(); });
     nb::class_<cpu::path::SaddleConverged>(
-        m, "SaddleConverged",
+        m, "SaddleConverged", nb::dynamic_attr(),
         "Require stationarity and a single negative curvature on the followed "
         "mode.")
-        .def(nb::init<const E&>(), nb::arg("search"), nb::keep_alive<1, 2>());
+        .def(
+            "__init__",
+            [](nb::pointer_and_handle<cpu::path::SaddleConverged> self,
+               E& search) {
+                // A force callback may close over its driver. Expose the
+                // borrowed search to Python's cycle collector.
+                self.h.attr("_search") =
+                    nb::cast(&search, nb::rv_policy::reference);
+                new (self.p) cpu::path::SaddleConverged(search);
+            },
+            nb::arg("search"));
 }
 } // namespace ATV::python

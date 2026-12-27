@@ -104,8 +104,8 @@ struct MinimizeHandle {
     MinimizeCriterionParams convergence{};
     bool user_criterion = false;
 #ifdef ATV_HAS_PATH
-    ATV::python::PythonFollowing* following = nullptr;
-    cpu::path::SaddleConverged* saddle = nullptr;
+    bool following = false;
+    bool saddle = false;
     TaskResult saddle_result;
 
     void require_saddle_slot() const {
@@ -373,15 +373,22 @@ struct MinimizeHandle {
             if (gate.active())
                 throw std::runtime_error(
                     "EigenvectorFollowing requires a single rank");
-            auto owner = nb::cast(following, nb::rv_policy::reference);
+            auto self = nb::cast(this, nb::rv_policy::reference);
+            nb::object owner = self.attr("_following");
+            nb::object policy = self.attr("_saddle");
+            if (!policy.attr("_search").is(owner))
+                throw std::invalid_argument(
+                    "SaddleConverged must observe this optimizer");
+            auto& search = nb::cast<ATV::python::PythonFollowing&>(owner);
+            auto& criterion = nb::cast<cpu::path::SaddleConverged&>(policy);
             if (!nb::hasattr(owner, "_force_fn"))
                 throw std::invalid_argument("Call set_force_fn before run");
-            auto moves = following->search(
-                frame_obj, max_iter,
-                nb::cast<nb::callable>(owner.attr("_force_fn")), saddle,
-                driver.units().name());
-            saddle_result = {moves, following->converged(),
-                             following->converged() ? saddle->name() : ""};
+            auto moves =
+                search.search(frame_obj, max_iter,
+                              nb::cast<nb::callable>(owner.attr("_force_fn")),
+                              &criterion, driver.units().name());
+            saddle_result = {moves, search.converged(),
+                             search.converged() ? criterion.name() : ""};
             ran_ = true;
             return saddle_result;
         }
@@ -838,7 +845,7 @@ void bind_minimizer(nb::module_& m) {
     // ── Minimize driver (categorical setters) ──
 
     nb::class_<MinimizeHandle> minimize(
-        m, "Minimize",
+        m, "Minimize", nb::dynamic_attr(),
         "CPU geometry-minimization driver.\n\n"
         "Configure it fully before the first run(): the execution plan is "
         "compiled exactly once, so every setter — and on(phase) — raises "
@@ -860,18 +867,22 @@ void bind_minimizer(nb::module_& m) {
             "set_optimizer",
             [](MinimizeHandle& self, ATV::python::PythonFollowing& search) {
                 self.require_saddle_slot();
-                self.following = &search;
+                nb::cast(&self, nb::rv_policy::reference).attr("_following") =
+                    nb::cast(&search, nb::rv_policy::reference);
+                self.following = true;
             },
-            nb::arg("comp"), nb::keep_alive<1, 2>())
+            nb::arg("comp"))
         .def(
             "add_criterion",
             [](MinimizeHandle& self, cpu::path::SaddleConverged& criterion) {
                 self.require_saddle_slot();
                 if (self.saddle)
                     throw std::invalid_argument("SaddleConverged already set");
-                self.saddle = &criterion;
+                nb::cast(&self, nb::rv_policy::reference).attr("_saddle") =
+                    nb::cast(&criterion, nb::rv_policy::reference);
+                self.saddle = true;
             },
-            nb::arg("criterion"), nb::keep_alive<1, 2>())
+            nb::arg("criterion"))
 #endif
         .def("set_optimizer", &MinimizeHandle::set_optimizer, nb::arg("comp"))
         .def(
