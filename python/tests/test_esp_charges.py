@@ -28,10 +28,10 @@ def test_fit_potential_units_and_total(prefix, name):
         values=values * 27.211386245988, grid=grid, frame=frame, q_tot=1
     )
     del frame.meta["units_style"]
-    atomic = model.fit_potential(values, grid, frame, 1)
+    with pytest.raises(ValueError, match="units_style"):
+        model.fit_potential(values, grid, frame, 1)
     del model, frame
-    for result in (electronic, atomic):
-        np.testing.assert_allclose(result, expected, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(electronic, expected, atol=1e-12, rtol=0)
 
 
 @pytest.mark.skipif("Cuda" not in backends, reason="requires CUDA HF")

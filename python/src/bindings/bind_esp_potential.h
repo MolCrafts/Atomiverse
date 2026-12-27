@@ -36,6 +36,6 @@ void bind_esp_potential(nb::class_<Model>& cls) {
             nb::arg("q_tot"),
             "Fit charges in atom order with total q_tot, without RHF. Use "
             "Frame units for potentials, probe positions and charges "
-            "(eV/e, angstrom and e for electronic, Hartree/e, angstrom "
-            "and e when unannotated).");
+            "(eV/e, angstrom and e for electronic). The Frame must "
+            "declare units_style.");
 }
