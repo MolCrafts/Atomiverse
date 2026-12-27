@@ -6,7 +6,7 @@ import sys
 
 import numpy as np
 
-from check_fd_hessian import HERE, check_modes, curvature
+from check_fd_hessian import HERE, check_modes, curvature, spring_pins
 
 
 def replay(case, pins, client):
@@ -46,9 +46,6 @@ def replay(case, pins, client):
 
 
 if __name__ == "__main__":
-    records = [
-        json.loads(line)
-        for line in (HERE / "fd_hessian_openmm.jsonl").read_text().splitlines()
-    ]
+    records = spring_pins()
     for fixture in json.loads((HERE / "fd_hessian.json").read_text()):
-        replay(fixture, [p for p in records if p["id"] == fixture["id"]], sys.argv[1])
+        replay(fixture, records[fixture["id"]], sys.argv[1])

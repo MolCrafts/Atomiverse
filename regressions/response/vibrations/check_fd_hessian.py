@@ -12,6 +12,20 @@ HERE = Path(__file__).parent
 CM = np.sqrt(1.6021766208e-19 * 1e20 * 6.022140857e26) / (2 * np.pi * 29979245800)
 
 
+def spring_pins():
+    """Group the OpenMM samples and PySCF mode pins by spring fixture."""
+    pins = {}
+    for line in (HERE / "fd_hessian_openmm.jsonl").read_text().splitlines():
+        record = json.loads(line)
+        pins.setdefault(record["id"], []).append(record)
+    return pins
+
+
+def wavenumber(value):
+    """Convert mass-weighted curvature to signed cm⁻¹."""
+    return np.sign(value) * np.sqrt(abs(value)) * CM
+
+
 def spectrum(xyz, mass, k):
     """Analytic eigenvalues and orthonormal bases for the fixture symmetries."""
     if len(mass) == 2:
@@ -65,13 +79,12 @@ def check(case, pins, client):
             positions.flat[key[0]] += key[1]
         virial = positions.T @ record["force_ev_angstrom"]
         expected.extend(virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]])
-    np.testing.assert_allclose(
-        np.array(samples.split(), float), expected, rtol=1e-9, atol=1e-12
-    )
+    samples = np.array(samples.split(), float)
+    np.testing.assert_allclose(samples, expected, rtol=1e-9, atol=1e-12)
 
     exact, bound = curvature(case)
     groups, _ = check_modes(case, pins, h, freq, modes, exact, bound)
-    return np.array(samples.split(), float), h, freq, modes, groups, float(abs(h - exact).max())
+    return samples, h, freq, modes, groups, float(abs(h - exact).max())
 
 
 def curvature(case):
@@ -124,7 +137,7 @@ def check_modes(case, pins, h, freq, modes, exact, bound, *, precomputed=False):
     for value, basis in groups:
         last = first + basis.shape[1]
         interval = value + np.array([-eps, eps])
-        low, high = np.sign(interval) * np.sqrt(abs(interval)) * CM
+        low, high = wavenumber(interval)
         np.testing.assert_array_less(low, freq[first:last])
         np.testing.assert_array_less(freq[first:last], high)
         gap = min(
@@ -137,7 +150,7 @@ def check_modes(case, pins, h, freq, modes, exact, bound, *, precomputed=False):
         max_projector_error = max(max_projector_error, float(error))
         np.testing.assert_array_less(error, 2 * eps / (gap - eps))
         if precomputed:
-            target = np.sign(value) * np.sqrt(abs(value)) * CM
+            target = wavenumber(value)
             np.testing.assert_allclose(freq[first:last], target, rtol=1e-6, atol=0)
             np.testing.assert_array_less(error, 1e-7)
         first = last
@@ -165,12 +178,9 @@ def report(case, h, freq, modes, exact_error):
 
 
 if __name__ == "__main__":
-    records = [
-        json.loads(line)
-        for line in (HERE / "fd_hessian_openmm.jsonl").read_text().splitlines()
-    ]
+    records = spring_pins()
     for fixture in json.loads((HERE / "fd_hessian.json").read_text()):
-        pins = [r for r in records if r["id"] == fixture["id"]]
+        pins = records[fixture["id"]]
         samples, h, freq, modes, groups, error = check(fixture, pins, sys.argv[1])
         if len(sys.argv) > 2:
             other, matrix, values, vectors, _, _ = check(fixture, pins, sys.argv[2])

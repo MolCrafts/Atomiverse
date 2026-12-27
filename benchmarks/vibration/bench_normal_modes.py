@@ -7,11 +7,12 @@ import numpy as np
 from benchmarks.framework.provenance import file_hash
 from benchmarks.framework.specification import Check, Method, Participant, Row, System
 from regressions.response.vibrations.check_fd_hessian import (
-    CM,
     HERE,
     check_modes,
     curvature,
     spectrum,
+    spring_pins,
+    wavenumber,
 )
 
 CASES = {c["id"]: c for c in json.loads((HERE / "fd_hessian.json").read_text())}
@@ -25,7 +26,7 @@ def analytic(row, system, participant, threads):
             np.asarray(system.positions_angstrom), np.asarray(case["mass"]), case["k"]
         )
         frequencies = [
-            float(np.sign(value) * np.sqrt(abs(value)) * CM)
+            float(wavenumber(value))
             for value, basis in groups
             for _ in range(basis.shape[1])
         ]
@@ -53,10 +54,7 @@ def evaluate(row, system, participant, threads):
     digest = file_hash(require_cpp().__file__)
     case = CASES[system.id]
     exact, bound = curvature(case)
-    records = (HERE / "fd_hessian_openmm.jsonl").read_text().splitlines()
-    pins = [
-        p for p in map(json.loads, records) if p["id"] == system.id and "pyscf" in p
-    ]
+    pins = spring_pins()[system.id]
 
     def run():
         frame = molpy.Frame()

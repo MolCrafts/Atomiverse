@@ -8,7 +8,7 @@ import platform
 
 import numpy as np
 
-from regressions.response.vibrations.check_fd_hessian import CM, HERE, spectrum
+from regressions.response.vibrations.check_fd_hessian import HERE, spectrum, wavenumber
 
 if __name__ == "__main__":
     for case in json.loads((HERE / "fd_hessian.json").read_text()):
@@ -17,7 +17,7 @@ if __name__ == "__main__":
         groups = [
             dict(
                 eigenvalue=float(value),
-                frequency_cm=float(np.sign(value) * np.sqrt(abs(value)) * CM),
+                frequency_cm=float(wavenumber(value)),
                 multiplicity=basis.shape[1],
                 projector=(basis @ basis.T).tolist(),
             )
