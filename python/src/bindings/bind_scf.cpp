@@ -70,6 +70,7 @@
 #include "atomiverse/cpu/observe/resp_charges.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
+#include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/post_hf.h"
@@ -198,7 +199,7 @@ void bind_single_point(
             "dispatched to worker ranks. Raises RuntimeError when the frame "
             "lacks a required column (atoms.x/y/z/atomic_number) and, for "
             "UHF/UKS, ValueError when n_alpha + n_beta does not equal the "
-            "electron count N_e = sum(Z) - charge.")
+            "electron count N_e = sum(Z - N_core) - charge.")
         .def("forces", &Handle::forces, nb::arg("frame"),
              "Run one SCF and return the analytic nuclear forces "
              "F = -dE/dR — the negative gradient of the total energy with "
@@ -264,6 +265,23 @@ void bind_single_point(
             [](Handle& self, bool enabled) { self.method.mpi = enabled; },
             "Collective HF J/K on initialized MPI_COMM_WORLD; all ranks must "
             "participate.")
+        .def_prop_rw(
+            "ecp", [](const Handle& self) { return self.method.ecp; },
+            [](Handle& self, const std::string& family) {
+                if (!family.empty())
+                    ATV::cpu::scf::EcpPotential::family_table(family);
+                self.method.ecp = family;
+            },
+            "Effective core potential family for the next solve. Set "
+            "'def2-ECP' or use the empty string for the orbital basis "
+            "default. Atoms without a family entry retain all electrons.")
+        .def_prop_ro(
+            "electron_count",
+            [](const Handle& self) {
+                return self.method.determinant().n_electrons_total();
+            },
+            "Electron count of the last determinant after core removal "
+            "and molecular charge, zero before the first solve.")
         .def_prop_rw(
             "init_guess",
             [](const Handle& self) {
@@ -715,7 +733,7 @@ void bind_scf(nb::module_& m) {
            "the energy change per iteration [Hartree] and the iteration cap. "
            "n_alpha - n_beta = M - 1 for spin multiplicity M = 2S + 1 "
            "(1 singlet, 2 doublet, 3 triplet), and n_alpha + n_beta must "
-           "equal the electron count N_e = sum(Z) - charge of the frame — a "
+           "equal N_e = sum(Z - N_core) - charge. An occupation "
            "mismatch raises ValueError at run() / forces(), when the frame "
            "fixes N_e. An unknown basis name raises ValueError here.")
         .def_prop_ro(
@@ -946,7 +964,7 @@ void bind_scf(nb::module_& m) {
            "(beta) electron counts, exchange-correlation functional name, "
            "molecular charge [e], SCF tolerance on the energy change per "
            "iteration [Hartree] and the iteration cap. As for UHF, "
-           "n_alpha + n_beta must equal N_e = sum(Z) - charge, checked at "
+           "n_alpha + n_beta must equal N_e = sum(Z - N_core) - charge at "
            "run() / forces().")
         .def_prop_ro(
             "n_alpha",
