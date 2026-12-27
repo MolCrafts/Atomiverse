@@ -3720,9 +3720,14 @@ Python-side run therefore wants a small cell, a low `ecut_ry` and a modest
 
 | Member | What it takes |
 |--------|---------------|
-| `potentials` | Sequence of immutable `GthPseudopotential(atomic_number, name)` and `UpfPseudopotential(path)` providers, keyed by atomic number. GTH selects a published table for an explicit element; UPF loads its declared element and integral valence once. |
+| `potentials` | Ordered sequence of immutable `GthPseudopotential(atomic_number, name)` and `UpfPseudopotential(path)` providers. Each position is a zero-based provider slot. GTH selects a published table for an explicit element; UPF loads its declared element and integral valence once. |
 
-Supply exactly one provider for each element in the Frame. A single
+To use multiple providers for the same element, set `atoms.pw_species` to a
+`uint64` column of zero-based indices into `potentials`. Each selected
+provider must match the atom’s `atomic_number`. Without this column, supply
+exactly one provider for each element in the Frame.
+
+A single
 calculation can combine GTH and NC-UPF providers. XML NC-UPF nonlinear core
 corrections are applied; USPP, PAW and spin-orbit channels are rejected at
 admission. The CPU PW path uses one

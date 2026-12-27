@@ -991,6 +991,7 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Periodic RI-MP2 / SCS-MP2 (Γ) | ✓ | ○ | [gpw/periodic-mp2][gpw-mp2]: CP2K correlation-energy pins; declared CPU sections rechecked |
 | PW signed MP1 forces from an empty minority seed | ✓ | ○ | PBE and PBEsol H at Γ and 2×2×2, plus PBE H₂ on the mesh. Ten polarized QE 7.6 pins, including signed .002 Ry tails. Stress remains numerical. [evidence](../../regressions/pw/empty-spin) |
 | PW PBE fixed empty-spin mesh energy and forces | ✓ | ○ | The 4.20 Å triplet H₂ mesh in regressions/pw/empty-spin passes against a fully polarized QE 7.6 start on CPU. The original cold start misses both limits. No stress qualification. |
+| PW same-element species | ✓ | ○ | [evidence](../../regressions/pw/same-element-species) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [evidence](../../regressions/pw/blyp) |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
 | Periodic dRPA / URPA | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |

@@ -1006,8 +1006,12 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference) {
                         compact.bind(prob.mesh.point(ik));
                     auto& orbitals = ws.wfc_k[ik];
                     std::swap(band_ws.wfc, orbitals);
+                    // Bound corrections on improving warm predictors. Once
+                    // the band schedule reaches its target, fully converge
+                    // even trial bands before feeding them to Pulay.
                     davidson_->step(band_ws, &seeds[ik], trial_only,
-                                    &panels[ik], /*converge_trial=*/true);
+                                    &panels[ik],
+                                    /*converge_trial=*/band_tol.at_target());
                     // Accumulate density on the requested grid.
                     if (compact.fft) {
                         std::swap(compact.wfc, ws.wfc);

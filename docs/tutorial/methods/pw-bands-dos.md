@@ -349,7 +349,7 @@ absolute-eigenvalue parity, GTH+Gaussian vs NC-UPF PW).
   ([berry-spin-si](pw-berry-phase.md#berry-spin-si),
   [periodic-wannier-si](pw-wannier.md#periodic-wannier-si),
   [dfpt-metallic-si](response-dfpt.md#dfpt-metallic-si), `dfpt-spin-si`).
-- The method requires one scalar NC provider per element. Every section
+- Use one scalar NC provider per element or select ordered providers with `atoms.pw_species` as in the [PW tutorial](../ch08-plane-wave.md). Every section
   uses the in-tree ONCV Si UPF.
 
 ## References

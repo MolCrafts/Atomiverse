@@ -1,0 +1,7 @@
+chapter = "dft.md"
+label = "PW same-element species"
+scope = "Explicit atoms.pw_species slots for scalar NC providers with matching atomic number."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Archived QE 7.6 energy, force and stress pins in regressions/pw/same-element-species. No live benchmark row."
