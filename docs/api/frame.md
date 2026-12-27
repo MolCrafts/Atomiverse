@@ -7,6 +7,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::Frame
 
+::: ATV::cpu::MetaMap::merge_missing
+
 ::: ATV::Mat3
 
 ::: ATV::StorageReal

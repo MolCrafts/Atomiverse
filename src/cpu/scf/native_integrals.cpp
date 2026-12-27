@@ -804,32 +804,30 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
 
     // Build R^0_{t,u,v} by recurrence. Table up to (Lx, Ly, Lz).
     //   R^m_{t+1,u,v} = t*R^{m+1}_{t-1,u,v} + PC_x*R^{m+1}_{t,u,v}
-    // Each pass writes its entries with t+u+v <= Ltot-m before use.
-    // Its inputs at m+1 have degree at least one lower, so the seeded
-    // origins suffice. Avoid clearing the full buffer for every primitive.
-    double R_tab[kRDim][kRDim][kRDim][kRDim];
-
-    // Initialize: R^m_{0,0,0}
-    for (int m = 0; m <= Ltot; ++m)
-        R_tab[m][0][0][0] = R000[m];
-
-    // Build R^m for m = Ltot-1 down to 0.
+    // Each order reads only the next order. The three passes assign every
+    // entry with t+u+v <= Ltot-m inside the axis bounds before it is read,
+    // so the two alternating layers need no clearing between primitives.
+    double R_tab[2][kRDim][kRDim][kRDim];
+    R_tab[Ltot % 2][0][0][0] = R000[Ltot];
     for (int m = Ltot - 1; m >= 0; --m) {
+        auto& current = R_tab[m % 2];
+        const auto& next = R_tab[(m + 1) % 2];
+        current[0][0][0] = R000[m];
         const int max_tuv = Ltot - m;
 
         // x-pass
         for (int t = 1; t <= Lx && t <= max_tuv; ++t) {
-            R_tab[m][t][0][0] = PC[0] * R_tab[m + 1][t - 1][0][0];
+            current[t][0][0] = PC[0] * next[t - 1][0][0];
             if (t >= 2)
-                R_tab[m][t][0][0] += (t - 1) * R_tab[m + 1][t - 2][0][0];
+                current[t][0][0] += (t - 1) * next[t - 2][0][0];
         }
 
         // y-pass
         for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
             for (int u = 1; u <= Ly && t + u <= max_tuv; ++u) {
-                R_tab[m][t][u][0] = PC[1] * R_tab[m + 1][t][u - 1][0];
+                current[t][u][0] = PC[1] * next[t][u - 1][0];
                 if (u >= 2)
-                    R_tab[m][t][u][0] += (u - 1) * R_tab[m + 1][t][u - 2][0];
+                    current[t][u][0] += (u - 1) * next[t][u - 2][0];
             }
         }
 
@@ -837,10 +835,9 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma,
         for (int t = 0; t <= Lx && t <= max_tuv; ++t) {
             for (int u = 0; u <= Ly && t + u <= max_tuv; ++u) {
                 for (int v = 1; v <= Lz && t + u + v <= max_tuv; ++v) {
-                    R_tab[m][t][u][v] = PC[2] * R_tab[m + 1][t][u][v - 1];
+                    current[t][u][v] = PC[2] * next[t][u][v - 1];
                     if (v >= 2)
-                        R_tab[m][t][u][v] +=
-                            (v - 1) * R_tab[m + 1][t][u][v - 2];
+                        current[t][u][v] += (v - 1) * next[t][u][v - 2];
                 }
             }
         }

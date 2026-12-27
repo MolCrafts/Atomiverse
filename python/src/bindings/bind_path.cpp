@@ -11,6 +11,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/neb.h"
 #include "atomiverse/cpu/path/path_driver.h"
+#include "atomiverse/cpu/path/string_method.h"
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
@@ -103,6 +104,109 @@ auto bonds(const cpu::Frame& f) {
     return rows;
 }
 
+// Both paths compare identities after establishing row correspondence.
+std::string_view check_endpoints(const cpu::Frame& initial,
+                                 const cpu::Frame& end,
+                                 const std::string& method) {
+    const auto style = units::frame_profile(initial);
+    if (style != units::frame_profile(end)
+        || (style == "lj"
+            && units::reduced_reference(initial)
+                   != units::reduced_reference(end)))
+        throw std::invalid_argument(method + " endpoint units differ");
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j)
+            if (initial.box.cell()(i, j) != end.box.cell()(i, j))
+                throw std::invalid_argument(method + " endpoint boxes differ");
+    auto check_identity = [&](auto key) {
+        const bool present = initial.has("atoms", key.key);
+        if (present != end.has("atoms", key.key)
+            || (present
+                && !std::equal(initial.span(key).data(),
+                               initial.span(key).data() + initial.nlocal(),
+                               end.span(key).data())))
+            throw std::invalid_argument(method
+                                        + " endpoint atom identities differ");
+    };
+    check_identity(kAtom_type);
+    check_identity(kAtom_atomic_number);
+    return style;
+}
+
+// Preserve input-only molpy fields when exporting native image snapshots.
+struct PythonString {
+    cpu::path::StringMethod method;
+    nb::object prototype;
+    std::vector<double> coordinates;
+    bool running = false;
+
+    PythonString(int count, double step, int budget, double tolerance)
+        : method(count, step, budget, tolerance) {}
+
+    void require_idle() const {
+        if (running)
+            throw std::runtime_error("StringMethod already running");
+    }
+
+    void set_force_fn(nb::callable fn) {
+        require_idle();
+        method.set_force_fn([this, fn = std::move(fn)](cpu::Frame& image) {
+            nb::gil_scoped_acquire acquire;
+            auto copy = prototype.attr("copy")();
+            auto ref = borrow_molpy_frame(copy);
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+                std::copy_n(image.span(key).data(), image.nlocal(),
+                            coordinates.begin());
+                molrs::frame_set_column_f64(
+                    *ref, key.block, key.key,
+                    ::rust::Slice<const double>(coordinates.data(),
+                                                coordinates.size()));
+            }
+            fn(copy);
+            image.meta.get(kEnergy) =
+                nb::cast<double>(copy.attr("meta")["energy"]);
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz}) {
+                auto values = molrs::frame_column_f64(*ref, key.block, key.key);
+                if (values.size() != static_cast<size_t>(image.nlocal()))
+                    throw std::invalid_argument(
+                        "StringMethod requires forces fx, fy, fz");
+                std::copy(values.begin(), values.end(), image.span(key).data());
+            }
+        });
+    }
+
+    int run(nb::object start, nb::object end) {
+        require_idle();
+        auto a = cpu::from_molpy(*borrow_molpy_frame(start));
+        auto b = cpu::from_molpy(*borrow_molpy_frame(end));
+        if (a.nlocal() != b.nlocal()
+            || !std::equal(a.span(kAtom_tag).data(),
+                           a.span(kAtom_tag).data() + a.nlocal(),
+                           b.span(kAtom_tag).data()))
+            throw std::invalid_argument(
+                "StringMethod needs matching atom rows and tags");
+        check_endpoints(a, b, "StringMethod");
+        // Every copy starts with missing outputs, even for evaluated endpoints.
+        prototype = start.attr("copy")();
+        const double missing = std::numeric_limits<double>::quiet_NaN();
+        prototype.attr("meta")["energy"] = missing;
+        coordinates.assign(a.nlocal(), missing);
+        auto ref = borrow_molpy_frame(prototype);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            molrs::frame_set_column_f64(
+                *ref, key.block, key.key,
+                ::rust::Slice<const double>(coordinates.data(),
+                                            coordinates.size()));
+        running = true;
+        struct Guard {
+            bool& flag;
+            ~Guard() { flag = false; }
+        } guard{running};
+        nb::gil_scoped_release release;
+        return method.run(a, b);
+    }
+};
+
 struct NEB {
     cpu::Frame final;
     int count;
@@ -153,28 +257,7 @@ struct NEB {
         if (!end.restore_import_order(initial.span(kAtom_tag).data(), n))
             throw std::invalid_argument(
                 "NEB endpoints need matching unique tags");
-        const auto style = units::frame_profile(initial);
-        if (style != units::frame_profile(end)
-            || (style == "lj"
-                && units::reduced_reference(initial)
-                       != units::reduced_reference(end)))
-            throw std::invalid_argument("NEB endpoint units differ");
-        for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j)
-                if (initial.box.cell()(i, j) != end.box.cell()(i, j))
-                    throw std::invalid_argument("NEB endpoint boxes differ");
-        auto check_identity = [&](auto key) {
-            const bool present = initial.has("atoms", key.key);
-            if (present != end.has("atoms", key.key)
-                || (present
-                    && !std::equal(initial.span(key).data(),
-                                   initial.span(key).data() + n,
-                                   end.span(key).data())))
-                throw std::invalid_argument(
-                    "NEB endpoint atom identities differ");
-        };
-        check_identity(kAtom_type);
-        check_identity(kAtom_atomic_number);
+        const auto style = check_endpoints(initial, end, "NEB");
         const auto topology = bonds(initial);
         if (topology != bonds(end))
             throw std::invalid_argument("NEB endpoint bonds differ");
@@ -234,6 +317,59 @@ struct NEB {
 } // namespace
 
 void bind_path(nb::module_& m) {
+    nb::class_<PythonString>(m, "StringMethod",
+                             "Fixed-image Cartesian string. Step is "
+                             "length/force and f_tol is force.")
+        .def(nb::init<int, double, int, double>(), nb::arg("n_images") = 12,
+             nb::arg("step") = 0.01, nb::arg("max_iter") = 200,
+             nb::arg("f_tol") = 0.05)
+        .def(
+            "use_muller_brown",
+            [](PythonString& s) {
+                s.require_idle();
+                s.method.use_muller_brown();
+            },
+            "Select the one-particle dimensionless Müller–Brown surface.")
+        .def("set_force_fn", &PythonString::set_force_fn, nb::arg("fn"),
+             "Fill meta['energy'] and atoms fx, fy, fz on each supplied Frame "
+             "snapshot.")
+        .def("run", &PythonString::run, nb::arg("start_frame"),
+             nb::arg("end_frame"),
+             "Return completed updates between fixed endpoints with matching "
+             "units, cells, atom rows, tags and optional types and species.")
+        .def(
+            "image",
+            [](const PythonString& s, int i) {
+                s.require_idle();
+                cpu::Frame f;
+                s.method.image(i, f);
+                auto copy = s.prototype.attr("copy")();
+                cpu::to_molpy(f, *borrow_molpy_frame(copy));
+                return copy;
+            },
+            nb::arg("i"),
+            "Copy a final Frame with physical energy and forces (zero-based).")
+        .def(
+            "energy",
+            [](const PythonString& s, int i) {
+                s.require_idle();
+                return s.method.energy(i);
+            },
+            nb::arg("i"), "Final physical energy at image i.")
+        .def(
+            "max_energy",
+            [](const PythonString& s) {
+                s.require_idle();
+                return s.method.max_energy();
+            },
+            "Largest final physical energy.")
+        .def_prop_ro("converged",
+                     [](const PythonString& s) {
+                         s.require_idle();
+                         return s.method.converged();
+                     })
+        .def_prop_ro("n_images",
+                     [](const PythonString& s) { return s.method.n_images; });
     nb::class_<NEB>(m, "NEB",
                     "Cartesian nudged elastic band. Use matching tagged bond "
                     "Frames in one unit style. Spring is energy/length², ftol "

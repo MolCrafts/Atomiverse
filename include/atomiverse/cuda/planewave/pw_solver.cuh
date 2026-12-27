@@ -79,7 +79,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
   public:
     bool uses_electronic_frame() const override { return true; }
     // ── Identity (constructor arguments, fixed after construction) ────
-    /// @brief Shared immutable builtin NC providers, keyed by atomic number.
+    /// @brief Shared immutable NC providers, keyed by atomic number.
     const std::vector<
         std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>
         potentials;
@@ -134,8 +134,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     ///        Fixed-occupation runs ignore this (solve \(n_e/2\) bands).
     int extra_bands = 4;
 
-    /// @brief Plane-wave DFT using builtin GTH and/or scalar NC-UPF providers.
-    /// @param potentials One builtin provider per atomic number in the frame.
+    /// @brief Plane-wave DFT using scalar norm-conserving providers.
+    /// @param potentials One non-null provider per atomic number in the frame.
     /// @param ecut_ry Wavefunction cutoff [Ry].
     /// @param k_mesh Monkhorst-Pack mesh per dimension.
     /// @param xc Exchange-correlation functional with a device kernel.
@@ -187,6 +187,8 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @return The complete SCF result that produced the forces, including
     ///         convergence, iterations, occupations and k-point counts.
     /// @throws std::invalid_argument for unsupported members, as in `run`.
+    /// @throws std::invalid_argument if the NLCC force path does not support the
+    ///         requested filling or k mesh. The previous result is preserved.
     PWResult& forces(cpu::Frame& frame);
 
     /// @brief One reference SCF plus six-component cell stress.
@@ -209,11 +211,12 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     std::array<double, 6> stress(cpu::Frame& frame);
 
     /// @brief Most recent SCF result.
-    /// @return Owned `PWResult` (`energy` [Ry], `energy_ha` [Hartree]);
-    ///         zero-initialised before the first `run()` and re-initialised
-    ///         at the start of each `run()`. Derivative members also replace
-    ///         it with their own SCF result; a truncated solve cannot retain
-    ///         a previous call's convergence or occupation metadata.
+    /// @return Owned `PWResult` (`energy` [Ry], `energy_ha` [Hartree]),
+    ///         zero-initialised before the first solve. Input rejection
+    ///         preserves the previous accepted result. Each electronic solve,
+    ///         including one for forces or stress, resets the result when it
+    ///         begins so a truncated solve cannot retain convergence or
+    ///         occupation metadata from an earlier solve.
     const PWResult& last_result() const { return result_; }
 
     /// @brief Electronic energy/force/virial source for an outer CUDA Driver.

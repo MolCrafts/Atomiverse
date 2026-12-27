@@ -1,3 +1,4 @@
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
 
 #include <limits>
@@ -73,6 +74,64 @@ TEST(Mp2Pack, Ump2EnergyScalesRectangularSpinBlocksAfterExchange) {
     EXPECT_DOUBLE_EQ(result.e_corr_os, -2);
     EXPECT_DOUBLE_EQ(result.e_corr, -3.5);
     EXPECT_DOUBLE_EQ(result.e_tot, -13.5);
+
+    // No shells exist here, so a dense reconstruction cannot mask a
+    // failure to consume the exact packed rows.
+    ints.n_basis = 4;
+    internal::ExactJK cache;
+    cache.prepare(ints.view());
+    ints.ERI = {};
+    const auto packed = ump2_energy(ints.view(), det, -10, 1.5, 0.5, &cache);
+    EXPECT_DOUBLE_EQ(packed.e_corr_ss, result.e_corr_ss);
+    EXPECT_DOUBLE_EQ(packed.e_corr_os, result.e_corr_os);
+    EXPECT_DOUBLE_EQ(packed.e_tot, result.e_tot);
+}
+
+TEST(Mp2Pack, Ump2EnergyRestoresScreenedNonzeroOppositeSpinIntegral) {
+    ATV::cpu::Frame frame(2);
+    for (int i = 0; i < 2; ++i) {
+        frame.span(ATV::kAtom_atomic_number)[i] = 1;
+        frame.span(ATV::kAtom_x)[i] = 8. * i;
+        frame.span(ATV::kAtom_y)[i] = frame.span(ATV::kAtom_z)[i] = 0.;
+    }
+    internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
+    internal::ExactJK cache;
+    cache.prepare(ints.view());
+    ASSERT_TRUE(cache.cached());
+    double row[4];
+    cache.unpack_coulomb_cache_row(1, row);
+    ASSERT_EQ(row[1], 0.);
+    const double integral = ints.view().eri_working()(0, 1, 0, 1);
+    ASSERT_GT(integral, 0.);
+    // The only excitation samples (01|01). Its small nonzero energy
+    // cannot be certified from a screened value of zero.
+    RealMatrix c = xt::eye<double>(2);
+    SlaterDeterminant det(c, {-1, 1}, {1, 0}, 1, c, {-1, 1}, {1, 0}, 1);
+    const auto result = ump2_energy(ints.view(), det, -1, 1, 1, &cache);
+    EXPECT_DOUBLE_EQ(result.e_corr_os, -integral * integral / 4);
+}
+
+TEST(Mp2Pack, Ump2EnergyIncludesLastOccupiedColumnAcrossPanels) {
+    internal::IntegralWorkspace ints;
+    ints.ERI = xt::zeros<double>({19, 19, 19, 19});
+    // The last occupied alpha orbital couples to the only occupied beta
+    // orbital. Both same-spin blocks vanish for this single integral.
+    for (int p : {16, 18})
+        for (int r : {0, 1})
+            ints.ERI(p, 34 - p, r, 1 - r) = ints.ERI(r, 1 - r, p, 34 - p) = 2.;
+    RealMatrix c = xt::eye<double>(19);
+    RealVector ea = xt::ones<double>({19}), eb = ea;
+    RealVector fa = xt::zeros<double>({19}), fb = fa;
+    for (int i = 0; i < 17; ++i) {
+        ea(i) = -1.;
+        fa(i) = 1.;
+    }
+    eb(0) = -1.;
+    fb(0) = 1.;
+    const SlaterDeterminant det(c, ea, fa, 17, c, eb, fb, 1);
+    const auto result = ump2_energy(ints.view(), det, -10.);
+    EXPECT_DOUBLE_EQ(result.e_corr_os, -1.);
+    EXPECT_EQ(result.e_corr_ss, 0.);
 }
 
 TEST(Mp2Pack, Ump2EnergyHasOnlyOppositeSpinForOneDoublyOccupiedOrbital) {

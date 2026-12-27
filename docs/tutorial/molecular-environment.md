@@ -134,7 +134,50 @@ double dg_kcal = sol.e_solvent() * 627.509474;
 auto g = sol.forces(frame); // eV/Å on frame fx/fy/fz
 ```
 
-Gas phase is the unwrapped method. `eps = 0` is vacuum.
+In Python, compare gas and solvated closed-shell molecular RHF at the
+same geometry in Å. Use positive finite values for the dielectric and
+modified Bondi radius scale. C-PCM fixes x at zero and starts each sphere
+with 302 Lebedev points. A unit dielectric gives zero reaction field.
+
+Check both the cavity radii and the basis set for every element in your
+molecule. The cavity has radii only for H, He, C, N, O, F, Ne, P, S, Cl and Br.
+For example, STO-3G covers lithium, but `CPCM.run(frame)` raises `ValueError`
+for LiH because the cavity has no radius for lithium.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+gas = scf.RHF("6-31G*", tol=1e-10, max_iter=100)
+sol = scf.CPCM("6-31G*", eps=78.4, radii_scale=1.2, tol=1e-10, max_iter=100)
+gas.run(frame)
+sol.run(frame)
+if not (gas.converged() and sol.converged()):
+    raise RuntimeError("RHF did not converge")
+print("Electrostatic contribution (kcal/mol)", sol.e_solvent() * 627.5094740631)
+print("Total energy change (Ha)", sol.energy() - gas.energy())
+print("Solvated total (eV)", frame.meta["energy"])
+```
+
+`e_solvent()` gives the electrostatic charging energy in Hartree.
+The difference between the two totals also includes the cost of polarizing
+the electronic density. Neither quantity includes cavitation or dispersion.
+
+When reusing a C-PCM solver, check `converged()` after each run. Before the
+first successful solve and after a failed or unconverged run, it returns
+`False` and both energy accessors raise `RuntimeError`.
 
 ### Results
 

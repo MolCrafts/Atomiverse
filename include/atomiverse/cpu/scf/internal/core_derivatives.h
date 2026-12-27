@@ -41,6 +41,13 @@ class CoreDerivatives {
     // Output cannot alias density. Its storage belongs to the caller.
     const Response& evaluate(const double* density,
                              double* publication = nullptr);
+    // One Cartesian block in publication order, without a density contraction.
+    // out holds (14 + 3*nuclei.size()) * bra.n_cart * ket.n_cart doubles.
+    // Optional overlap stores three more planes for the bra derivative.
+    static void cartesian_pair(const native::ShellBlock& bra,
+                               const native::ShellBlock& ket,
+                               const std::vector<native::Atom>& nuclei,
+                               double* out, double* overlap = nullptr);
     // Bounded inspection of any ordered shell pair, same component layout.
     // Uses reserved worker scratch; calls on one owner must not overlap.
     std::vector<double> inspect(int bra, int ket) const;

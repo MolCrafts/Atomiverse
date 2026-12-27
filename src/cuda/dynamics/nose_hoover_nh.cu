@@ -62,6 +62,12 @@ __global__ void initialize_history(NptHistory* history, NptParameters p,
         h.dotdot_b[k] = -h.kt / h.qb[k];
 }
 
+/// Number of independent strain rates, which the barostat chain thermostats:
+/// one when all three edges move together.
+__device__ int strain_dof(const NptParameters& p) {
+    return p.pressure_dimensions == 3 ? 1 : p.pressure_dimensions;
+}
+
 __device__ void barostat_chain(NptHistory& h, const NptParameters& p) {
     if (!p.barostat_chain)
         return;
@@ -71,9 +77,8 @@ __device__ void barostat_chain(NptHistory& h, const NptParameters& p) {
             ke += h.mass * h.eps[a] * h.eps[a];
     ke *= 0.5;
     const double scale = ATV::md::nhc_half_step(
-        h.eta_b, h.dot_b, h.qb, p.barostat_chain, ke,
-        (p.pressure_dimensions == 3 ? 1 : p.pressure_dimensions) * h.kt, h.kt,
-        0.5 * p.dt, 1.0 - p.drag * p.dt / p.tau_p, h.dotdot_b);
+        h.eta_b, h.dot_b, h.qb, p.barostat_chain, ke, strain_dof(p) * h.kt,
+        h.kt, 0.5 * p.dt, 1.0 - p.drag * p.dt / p.tau_p, h.dotdot_b);
     for (int a = 0; a < 3; ++a)
         if (p.coupled[a])
             h.eps[a] *= scale;
@@ -186,7 +191,7 @@ __device__ void publish_energy(NptHistory& h, const NptParameters& p,
     for (int k = 0; k < p.barostat_chain; ++k)
         energy += 0.5 * h.qb[k] * h.dot_b[k] * h.dot_b[k];
     if (p.barostat_chain)
-        energy += p.pressure_dimensions * h.kt * h.eta_b[0];
+        energy += strain_dof(p) * h.kt * h.eta_b[0];
     for (int k = 1; k < p.barostat_chain; ++k)
         energy += h.kt * h.eta_b[k];
     if (p.pressure_dimensions)
