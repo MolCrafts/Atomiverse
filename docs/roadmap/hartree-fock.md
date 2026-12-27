@@ -8,22 +8,24 @@ Shares one SCF solver with [Kohn–Sham DFT](dft.md): the 2×2 product
 
 ## Current benchmark evidence
 
-The status block below is generated from the new HF benchmark catalog and
-the complete GH200 acceptance record (campaign `2026-10-26-gh200`).
-Its 20-row method/backend matrix (campaign `2026-10-26-gh200`)
-records accuracy, full-call time and hardware. All 60 required numerical cells
-passed. Public reachability, numerical acceptance, source/build qualification
-and CUDA-only trace qualification remain distinct evidence requirements.
-
-The first campaigns use a dirty frozen source snapshot and retain
-`build_verified=false`; missing native oracles and unmigrated cases stay
-explicit. Consequently this bootstrap evidence does not award official ✓/⚡.
-The technical inventory below describes APIs/envelopes and carries no separate
-hand-maintained status symbols.
+The HF benchmark catalog combines two acceptance campaigns. Public
+reachability, numerical acceptance, source/build qualification and CUDA-only
+trace qualification remain distinct requirements. The technical inventory
+below describes APIs and limits without separate status symbols.
 
 <!-- benchmark-evidence:start -->
 
-Campaign `2f1b284cb0b74db1b52b9b82e632d6ec`; profile `linux-aarch64-cpu8-acceptance`; tier `acceptance`.
+The CPU checkmarks for ROHF molecular energy (`hf.rohf.energy`) and analytic
+gradient (`hf.rohf.gradient`) come from campaign
+`d71a0d1461c146fea6e011d39267cd0e` (profile `linux-x86_64-cpu1-acceptance`).
+It used commit `840d153e9` with `dirty=false` and `build_verified=true`.
+
+The remaining rows retain the GH200 evidence from `2026-10-26-gh200`,
+campaign `2f1b284cb0b74db1b52b9b82e632d6ec` (profile
+`linux-aarch64-cpu8-acceptance`). Its 20-row method/backend matrix records
+accuracy, full-call time and hardware. All 60 required numerical cells passed.
+The dirty source snapshot and `build_verified=false` prevent that campaign
+from awarding official ✓/⚡ marks.
 
 Numerical acceptance and roadmap qualification are separate. A local dirty or unverified build cannot promote ✓/⚡. Unmigrated capabilities retain explicit gaps.
 
