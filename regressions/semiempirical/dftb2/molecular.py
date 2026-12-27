@@ -1,5 +1,6 @@
 """Replay molecular SCC-DFTB2 pins through the public Python API."""
 
+import argparse
 import json
 from itertools import product
 from pathlib import Path
@@ -37,6 +38,11 @@ def cluster(geo):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--cuda", action="store_true", help="also check FP64 CUDA parity"
+    )
+    args = parser.parse_args()
     # Total energy [Ha] from detailed.out, DFTB+ 26.1.
     for case, sk, hartree, bound in (
         ("h2_mio_scc", av.DftbSkSet.mio, -0.6749509324, 1e-3),
@@ -73,31 +79,44 @@ def main():
         for path in (geo, ROOT / "dftb_in.hsd"):
             assert digest(path) == pin["sha256"][path.name]
         expected.remove((pin["sk"], geo.name))
-        frame = cluster(geo)
-        method = av.DFTB2(getattr(av.DftbSkSet, pin["sk"]), charge=pin["charge"])
-        method.boundary = av.DftbBoundary.cluster
-        method.scc_tol = 1e-11
-        method.max_scc = 100
-        method.run(frame)
-        energy = method.last_energy()
-        forces = np.ravel(method.forces(frame))
-        charges = -np.array(method.last_mulliken_dq())
-        assert method.last_scc_residual() <= method.scc_tol
-        print(
-            pin["program"],
-            pin["sk"],
-            geo.name,
-            method.last_scc_iterations(),
-            abs(energy - pin["energy_eV"]),
-            max(abs(forces - pin["forces_eV_A"])),
-            max(abs(charges - pin["charges_e"])),
-        )
-        for ref in (pin, pin["tight"]):
-            np.testing.assert_allclose(
-                [energy, method.last_energy()], ref["energy_eV"], atol=1e-6, rtol=0
+        for device in ("cpu", "cuda") if args.cuda else ("cpu",):
+            options = {"device": device} if device == "cuda" else {}
+            frame = cluster(geo)
+            method = av.DFTB2(
+                getattr(av.DftbSkSet, pin["sk"]), charge=pin["charge"], **options
             )
-            np.testing.assert_allclose(forces, ref["forces_eV_A"], atol=1e-5, rtol=0)
-            np.testing.assert_allclose(charges, ref["charges_e"], atol=1e-7, rtol=0)
+            method.boundary = av.DftbBoundary.cluster
+            method.scc_tol = 1e-11
+            method.max_scc = 100
+            method.run(frame)
+            energy = method.last_energy()
+            forces = np.ravel(method.forces(frame)).copy()
+            charges = -np.array(method.last_mulliken_dq())
+            assert method.last_scc_residual() <= method.scc_tol
+            print(
+                device,
+                pin["program"],
+                pin["sk"],
+                geo.name,
+                method.last_scc_iterations(),
+                abs(energy - pin["energy_eV"]),
+                max(abs(forces - pin["forces_eV_A"])),
+                max(abs(charges - pin["charges_e"])),
+            )
+            for ref in (pin, pin["tight"]):
+                np.testing.assert_allclose(
+                    [energy, method.last_energy()], ref["energy_eV"], atol=1e-6, rtol=0
+                )
+                np.testing.assert_allclose(
+                    forces, ref["forces_eV_A"], atol=1e-5, rtol=0
+                )
+                np.testing.assert_allclose(charges, ref["charges_e"], atol=1e-7, rtol=0)
+            results = (energy, method.last_energy(), forces, charges)
+            if device == "cpu":
+                baseline = results
+            else:
+                for actual, cpu in zip(results, baseline, strict=True):
+                    np.testing.assert_allclose(actual, cpu, atol=0, rtol=1e-9)
 
     assert not expected
 
