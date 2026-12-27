@@ -441,11 +441,33 @@ void GeneralizedReptationMove::build(const BuildContext& ctx) {
     const ParticleIdentity identity(frame);
     std::optional<int> first;
     int kind = 0;
+    const auto tags = frame.span(kAtom_tag);
+    const auto partners = frame.span(kAtom_angle_atom);
+    const auto types = frame.span(kAtom_angle_type);
+    std::optional<int> angle_type;
+    for (int row = 0; row < frame.nlocal(); ++row)
+        if (angles[row]) {
+            angle_type = types(row, 0);
+            break;
+        }
+    std::vector<bool> visited(frame.nlocal());
     for (int row = 0; row < frame.nlocal(); ++row) {
-        if (angles[row] || dihedrals[row] || impropers[row])
-            throw std::invalid_argument(
-                "GeneralizedReptationMove supports a bond-only force field");
+        if (dihedrals[row] || impropers[row])
+            throw std::invalid_argument("GeneralizedReptationMove does not "
+                                        "support dihedrals or impropers");
         const auto& bonds = topology.neighbors[row];
+        if (angles[row] != (angle_type && bonds.size() == 2))
+            throw std::invalid_argument(
+                "Expected one angle per interior bead and none at endpoints");
+        if (angles[row]) {
+            const auto left = tags[bonds[0].first],
+                       right = tags[bonds[1].first];
+            const auto a = partners(row, 0), b = partners(row, 1);
+            if (types(row, 0) != *angle_type
+                || !((a == left && b == right) || (a == right && b == left)))
+                throw std::invalid_argument(
+                    "Expected uniform angles between bonded neighbors");
+        }
         if (bonds.empty())
             continue;
         if (!first) {
@@ -459,6 +481,23 @@ void GeneralizedReptationMove::build(const BuildContext& ctx) {
                 "GeneralizedReptationMove requires identical beads and bonds "
                 "on unbranched chains");
     }
+    // Every path is reachable from an endpoint. A ring has none.
+    for (int row = 0; row < frame.nlocal(); ++row) {
+        if (topology.neighbors[row].size() != 1 || visited[row])
+            continue;
+        int current = row;
+        while (!visited[current]) {
+            visited[current] = true;
+            const auto& edges = topology.neighbors[current];
+            current =
+                edges[visited[edges.front().first] && edges.size() == 2 ? 1 : 0]
+                    .first;
+        }
+    }
+    for (int row = 0; row < frame.nlocal(); ++row)
+        if (!visited[row] && !topology.neighbors[row].empty())
+            throw std::invalid_argument(
+                "GeneralizedReptationMove rejects cycles");
     // A linear chain needs at most two owned bonds and six 1-2/1-3/1-4
     // neighbors. Fix the strides before the first transactional snapshot.
     frame.grow_bond_per_atom(2);
@@ -545,6 +584,14 @@ void GeneralizedReptationMove::launch(const LaunchContext& ctx) {
     write_displacement(frame, {donor}, {new_bond}, {topology.points[recipient]},
                        {recipient_image});
     frame.add_bond(donor_tag, recipient_tag, kind);
+    auto angles = frame.span(kAtom_num_angle);
+    if (angles[previous]) {
+        const int type = frame.span(kAtom_angle_type)(previous, 0);
+        angles[previous] = 0;
+        frame.add_angle(donor_tag, recipient_tag,
+                        tags[topology.neighbors[recipient].front().first],
+                        type);
+    }
     frame.build_special_list();
 }
 
