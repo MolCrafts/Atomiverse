@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/vec3.h"
 #include "atomiverse/cpu/component/mover.h"
 
 namespace ATV::cpu::mc {
@@ -204,6 +205,8 @@ class CBMCMove : public Mover {
     bool move_branches_;
     void build(const BuildContext& ctx) override;
     std::vector<int> parent_, moving_;
+    std::vector<Vec3> deltas_, original_;
+    std::vector<std::array<ImageInt, 3>> original_images_;
     std::vector<std::size_t> offsets_;
     std::vector<double> log_weights_;
     Proposal proposal_{};

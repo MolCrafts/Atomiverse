@@ -212,29 +212,31 @@ void write_displacement(
     }
 }
 
-struct Displacement {
-    Displacement(Frame& frame, Transaction& txn, const std::vector<int>& rows,
-                 const std::vector<Vec3>& original)
-        : frame(frame), rows(rows) {
-        txn.begin(Transaction::Verb::Displace, frame,
-                  static_cast<int>(rows.size()));
-        const auto image = frame.span(kAtom_image);
-        for (const int row : rows) {
-            txn.record_touch(frame, row);
-            points.push_back(original[row]);
-            images.push_back({image(row, 0), image(row, 1), image(row, 2)});
-        }
+void record_displacement(Frame& frame, Transaction& txn,
+                         std::span<const int> rows,
+                         std::span<const Vec3> original,
+                         std::vector<Vec3>& points,
+                         std::vector<std::array<ImageInt, 3>>& images) {
+    txn.begin(Transaction::Verb::Displace, frame,
+              static_cast<int>(rows.size()));
+    const auto image = frame.span(kAtom_image);
+    points.resize(rows.size());
+    images.resize(rows.size());
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const int row = rows[i];
+        txn.record_touch(frame, row);
+        points[i] = original[row];
+        images[i] = {image(row, 0), image(row, 1), image(row, 2)};
     }
+}
 
-    void write(const std::vector<Vec3>& deltas) const {
-        write_displacement(frame, rows, deltas, points, images);
-    }
-
-    Frame& frame;
-    const std::vector<int>& rows;
+void displace(Frame& frame, Transaction& txn, std::span<const int> rows,
+              std::span<const Vec3> original, std::span<const Vec3> deltas) {
     std::vector<Vec3> points;
     std::vector<std::array<ImageInt, 3>> images;
-};
+    record_displacement(frame, txn, rows, original, points, images);
+    write_displacement(frame, rows, deltas, points, images);
+}
 
 std::vector<DefaultBinding> proposal_binding() {
     return {make_binding(sampling::Phase::propose, 0)};
@@ -359,7 +361,7 @@ void PolymerRotationMove::launch(const LaunchContext& ctx) {
         displacements.push_back(updated[row] - old_positions[row]);
     }
     auto& txn = *ctx.runtime.mc.proposal;
-    Displacement(frame, txn, moving, topology.points).write(displacements);
+    displace(frame, txn, moving, topology.points, displacements);
     txn.log_proposal_ratio = 0;
 }
 
@@ -415,7 +417,7 @@ void ReptationMove::launch(const LaunchContext& ctx) {
         return;
     bonds.push_back(added);
     auto& txn = *ctx.runtime.mc.proposal;
-    Displacement(frame, txn, chain, topology.points).write(bonds);
+    displace(frame, txn, chain, topology.points, bonds);
     txn.log_proposal_ratio = ratio;
 }
 
@@ -918,7 +920,7 @@ void PolymerClosureMove::launch(const LaunchContext& ctx) {
         }
     }
     auto& txn = *ctx.runtime.mc.proposal;
-    Displacement(frame, txn, moving, topology.points).write(displacements);
+    displace(frame, txn, moving, topology.points, displacements);
     txn.log_proposal_ratio = *log_ratio;
 }
 
@@ -1093,8 +1095,12 @@ std::vector<DefaultBinding> CBMCMove::default_bindings() const {
 
 void CBMCMove::build(const BuildContext& ctx) {
     parent_.reserve(ctx.frame.capacity());
-    moving_.reserve(move_branches_ ? ctx.frame.capacity()
-                                   : offsets_.size() - 1);
+    const auto rows =
+        move_branches_ ? ctx.frame.capacity() : offsets_.size() - 1;
+    moving_.reserve(rows);
+    deltas_.reserve(rows);
+    original_.reserve(rows);
+    original_images_.reserve(rows);
 }
 
 void CBMCMove::launch(const LaunchContext& ctx) {
@@ -1163,12 +1169,14 @@ void CBMCMove::launch(const LaunchContext& ctx) {
                  + mic(frame.box,
                        topology.points[path[i]] - topology.points[path[i - 1]]);
 
-    const Displacement displacement(frame, txn, moving_, topology.points);
-    std::vector<Vec3> deltas(moving_.size());
+    // Every candidate starts from the same wrapped coordinates and images.
+    record_displacement(frame, txn, moving_, topology.points, original_,
+                        original_images_);
+    deltas_.resize(moving_.size());
     const auto install = [&](const std::vector<Vec3>& points) {
         for (std::size_t j = 1; j < end; ++j)
-            std::fill(deltas.begin() + offsets_[j - 1],
-                      deltas.begin() + offsets_[j], points[j] - old[j]);
+            std::fill(deltas_.begin() + offsets_[j - 1],
+                      deltas_.begin() + offsets_[j], points[j] - old[j]);
         // A score can resize the ghost halo and invalidate old column views.
         // Rebind once per candidate write under its own resolution window.
         struct RestoreWindow {
@@ -1177,7 +1185,8 @@ void CBMCMove::launch(const LaunchContext& ctx) {
             ~RestoreWindow() { frame.restore_resolution_window(saved); }
         } restore{frame, frame.resolution_window()};
         frame.begin_resolution_window(kResolveBudgetPerLaunch);
-        displacement.write(deltas);
+        write_displacement(frame, moving_, deltas_, original_,
+                           original_images_);
         frame.end_resolution_window("CBMC trial coordinates");
     };
 

@@ -110,7 +110,7 @@ void check_cbmc_trees(bool bridge) {
     f.add_bond(11, 19, 0);
     f.build_special_list();
     f.span(kAtom_image)(5, 1) = -2;
-    const auto before = f;
+    auto before = f;
     const int owner[] = {-1, 1, 2, bridge ? -1 : 2, 1, 1, 2, 1, -1};
     bool crossed = false;
     auto check = [&](bool restored) {
@@ -169,6 +169,7 @@ void check_cbmc_trees(bool bridge) {
         path.push_back(14);
     for (double bias : {0., 1.}) {
         Move move({path}, 2, 0.3, bias, true);
+        static_cast<cpu::Component&>(move).build({h.ctx, f});
         h.rng.seed(191);
         move.launch(h.launch());
         EXPECT_EQ(calls, bias == 0 ? 0 : 8);
@@ -180,6 +181,10 @@ void check_cbmc_trees(bool bridge) {
         h.txn.rollback(f);
         check(true);
         if (bias > 0) {
+            // A reused snapshot must reflect the next attempt's starting state.
+            f.span(kAtom_x)[5] += 0.125;
+            f.span(kAtom_image)(5, 1) += 1;
+            before = f;
             fail = true;
             EXPECT_THROW(move.launch(h.launch()), std::runtime_error);
             EXPECT_EQ(move.last_proposal(), nullptr);
