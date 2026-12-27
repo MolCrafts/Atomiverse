@@ -126,10 +126,7 @@ __global__ void projector_rotation(System s, double* rotation) {
     int i = k % s.n, j = k / s.n;
     double gap = s.eps[j] - s.eps[i];
     rotation[k] =
-        s.occ[j] > s.occ[i]
-                && fabs(gap) > sqrt(std::numeric_limits<double>::epsilon())
-            ? rotation[k] / gap
-            : 0.;
+        s.occ[j] > s.occ[i] && fabs(gap) > 0x1p-26 ? rotation[k] / gap : 0.;
 }
 
 __global__ void coordinates(System s, Frame f) {
