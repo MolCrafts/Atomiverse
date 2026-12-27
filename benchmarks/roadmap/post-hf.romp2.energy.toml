@@ -1,0 +1,8 @@
+chapter = "post-hf.md"
+label = "All-electron molecular ROMP2 energy"
+scope = "Fresh ROHF and MP2 in Cartesian STO-3G for triplet oxygen alone and with sixteen waters. Compare reference, spin channels, correlation and total with PySCF UMP2."
+rows = ["romp2.sto3g.energy"]
+cpu_rows = ["romp2.sto3g.energy"]
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Python scf.MP2 accepts ROHF with frozen=0 on CPU. This benchmark requires a Python open-shell MP2 binding."

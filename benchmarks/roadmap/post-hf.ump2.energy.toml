@@ -1,0 +1,8 @@
+chapter = "post-hf.md"
+label = "All-electron molecular UMP2 energy"
+scope = "Fresh UHF and MP2 in Cartesian STO-3G for triplet oxygen alone and with sixteen waters. Compare reference, spin channels, correlation and total with PySCF UMP2."
+rows = ["ump2.sto3g.energy"]
+cpu_rows = ["ump2.sto3g.energy"]
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Python scf.MP2 accepts UHF with frozen=0 on CPU. This benchmark requires a Python open-shell MP2 binding."

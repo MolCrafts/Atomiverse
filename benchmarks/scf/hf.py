@@ -46,6 +46,21 @@ def systems(*names: str) -> list[System]:
     return [System.model_validate(canonical[name]) for name in names]
 
 
+def hydrated_oxygen() -> System:
+    from benchmarks.framework.specification import System
+
+    oxygen, chain = systems("o2_triplet", "water_chain16")
+    return System(
+        id="o2_water16",
+        label="Triplet oxygen beside a 16-water chain",
+        spin=oxygen.spin,
+        tiers=["performance"],
+        atomic_numbers=oxygen.atomic_numbers + chain.atomic_numbers,
+        positions_angstrom=[[x - 4.0, y, z] for x, y, z in oxygen.positions_angstrom]
+        + chain.positions_angstrom,
+    )
+
+
 def eight_water_chain() -> System:
     from benchmarks.framework.specification import System
 
@@ -589,7 +604,9 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
         raise BindingMissing(f"{participant.engine} public {row.model['method']} is not implemented")
     correlation_method = row.model.get("correlation")
     ri = row.model.get("ri")
-    mp2 = importlib.import_module("pyscf.mp.dfmp2" if ri else "pyscf.mp.mp2") if correlation_method == "MP2" else None
+    mp2 = None
+    if correlation_method == "MP2":
+        mp2 = importlib.import_module("pyscf.mp.dfmp2" if ri else "pyscf.mp")
     cc2 = importlib.import_module("pyscf.cc.rccsd") if correlation_method == "CC2" else None
     uccsd = importlib.import_module("pyscf.cc.uccsd") if correlation_method == "UCCSD" else None
     tdscf = importlib.import_module("pyscf.tdscf") if row.task == "cis" else None
@@ -864,8 +881,14 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     row, correlation, total, vector, *vector._strs,
                     converged=correlation.converged, tol=correlation.conv_tol)
             elif mp2 is not None:
-                method = mp2.DFRMP2 if ri else mp2.MP2
+                if row.model["method"] in {"UHF", "ROHF"}:
+                    method = mp2.UMP2
+                else:
+                    method = mp2.DFRMP2 if ri else mp2.MP2
                 correlation = method(mf, frozen=row.model["frozen"])
+                if row.model["method"] == "ROHF" and hasattr(correlation, "exclude_t1"):
+                    # PySCF 2.15 otherwise iterates noncanonical amplitudes.
+                    correlation.exclude_t1 = True
                 correlation.kernel(with_t2=False)
                 observables = _correlation_observables(
                     energy, correlation.e_tot, correlation.e_corr,
