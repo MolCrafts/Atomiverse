@@ -707,6 +707,7 @@ if(ATV_BUILD_GPU)
             src/cuda/observe/internal/potential_profile.cu
             src/cuda/dynamics/configurational_temperature.cu
             src/cuda/observe/electrode_charge.cu
+            src/cuda/observe/voronoi_volume.cu
             src/cuda/dynamics/gear_pc.cu
             src/cuda/dynamics/brownian.cu
             src/cuda/dynamics/nose_hoover_nh.cu

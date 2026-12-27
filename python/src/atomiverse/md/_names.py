@@ -9,6 +9,7 @@ from ._dfield import FixDfield as FixDfield
 from ._sites import FixWallLJ126 as FixWallLJ126
 from ._sites import FixWallLJ93 as FixWallLJ93
 from ._sites import VirtualSites as VirtualSites
+from ._voronoi_volume import VoronoiVolume as VoronoiVolume
 
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
@@ -31,5 +32,4 @@ InitVelocity = _cpp.InitVelocity
 PotentialProfile = _cpp.PotentialProfile
 QEq = _cpp.QEq
 SpeciesDensityProfile = _cpp.SpeciesDensityProfile
-VoronoiVolume = _cpp.VoronoiVolume
 ZeroMomentum = _cpp.ZeroMomentum

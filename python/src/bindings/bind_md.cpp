@@ -29,6 +29,7 @@
 #include "potential_headers.h"
 #include "radial_setters.h"
 #include "respa_schedule.h"
+#include "voronoi_volume.h"
 
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
@@ -1072,31 +1073,7 @@ void bind_md(nb::module_& m) {
                      "T_C1 [temperature] at the last predicted state "
                      "(configurational thermostat only).");
 
-    nb::class_<cpu::VoronoiVolume>(
-        m, "VoronoiVolume",
-        "Unweighted periodic Voronoi cells for all sites in a snapshot.")
-        .def(nb::init<>())
-        .def(
-            "volumes",
-            [](const cpu::VoronoiVolume& self, nb::object frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work =
-                    units::convert(cpu::internal::materialize(
-                                       *ref, cpu::internal::EmptyHost::allow),
-                                   "metal");
-                nb::gil_scoped_release release;
-                return self.volumes(work);
-            },
-            nb::arg("frame"),
-            "Return a list of volumes in Å³ in molpy.Frame row order. "
-            "Nonfinite coordinates raise ValueError with the zero-based row "
-            "index. "
-            "The input is unchanged. Supply physical units and a zero-origin, "
-            "fully periodic orthorhombic box. Empty frames and missing or "
-            "triclinic boxes raise ValueError. Missing coordinates, nonzero "
-            "origins and partial periodicity raise RuntimeError. Sites closer "
-            "than 1e-6 Å under periodic images raise RuntimeError with their "
-            "row indices.");
+    python::bind_voronoi_volume<cpu::VoronoiVolume>(m, "VoronoiVolume");
 
     using cpu::SpeciesDensityProfile;
     nb::class_<SpeciesDensityProfile, cpu::Component>(

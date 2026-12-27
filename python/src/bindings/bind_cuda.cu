@@ -77,8 +77,10 @@
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
+#include "atomiverse/cuda/observe/voronoi_volume.cuh"
 #include "atomiverse/cuda/potentials/angle_charmm.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
+#include "voronoi_volume.h"
 #ifndef ATV_GPU_HIP
 #include "atomiverse/cuda/electrodes/charging_work.cuh"
 #include "charging_work.h"
@@ -763,6 +765,7 @@ void bind_cuda(nb::module_& m) {
 #endif
     nb::class_<CudaEvaluateHandle> eval(m, "_CudaEvaluate");
 #ifdef ATV_HAS_MD
+    python::bind_voronoi_volume<cuda::VoronoiVolume>(m, "_CudaVoronoiVolume");
 #ifndef ATV_GPU_HIP
     ATV::python::bind_charging_work<cuda::electrodes::ChargingWork>(
         m, "_CudaChargingWork", "cuda");

@@ -6,6 +6,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/observe/internal/voronoi_snapshot.h"
 
 #include <algorithm>
 #include <array>
@@ -170,7 +171,7 @@ double cell_volume(const Cell& cell) {
 
 } // namespace
 
-std::vector<double> VoronoiVolume::volumes(const Frame& frame) const {
+void internal::validate_voronoi_snapshot(const Frame& frame) {
     const int n = frame.nlocal();
     if (n <= 0)
         throw std::invalid_argument("VoronoiVolume: empty frame");
@@ -194,6 +195,16 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const {
                 "VoronoiVolume: coordinates must be finite at row "
                 + std::to_string(i));
     }
+}
+
+std::vector<double> VoronoiVolume::volumes(const Frame& frame) const {
+    internal::validate_voronoi_snapshot(frame);
+    const int n = frame.nlocal();
+    const Box& box = frame.box;
+    const double L[3] = {box.length(0), box.length(1), box.length(2)};
+    auto x = frame.span(kAtom_x);
+    auto y = frame.span(kAtom_y);
+    auto z = frame.span(kAtom_z);
 
     const double diag = std::sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
     // Neighbor images with |dr| >= diag cannot cut the initial cuboid

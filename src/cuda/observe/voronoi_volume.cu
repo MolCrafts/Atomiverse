@@ -1,0 +1,266 @@
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/observe/internal/voronoi_snapshot.h"
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/observe/voronoi_volume.cuh"
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <string>
+
+namespace ATV::cuda {
+namespace {
+constexpr int threads = 128;
+constexpr int max_planes = 512;
+constexpr int max_vertices = 64;
+
+struct Point {
+    double v[3];
+};
+
+struct Grid {
+    Point length;
+    int bins[3];
+
+    __device__ int bin(double x, int d) const {
+        return min(bins[d] - 1, int(x / length.v[d] * bins[d]));
+    }
+};
+
+__global__ void index_sites(int n, Grid g, const double* xyz, Point* sites,
+                            int* heads, int* next) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    int key = 0;
+    for (int d = 0; d < 3; ++d) {
+        double l = g.length.v[d], x = xyz[d * n + i];
+        x -= floor(x / l) * l;
+        sites[i].v[d] = x;
+        key = key * g.bins[d] + g.bin(x, d);
+    }
+    next[i] = atomicExch(heads + key, i);
+}
+
+// The image displacement a encodes the half space a.p <= |a|²/2.
+struct Plane {
+    Point a;
+    double half_norm2;
+};
+
+// Project along the largest normal component. The other two coordinates
+// start in the exact bounding rectangle of the self-image cuboid.
+__device__ double face_volume(const Plane* planes, int count, int face,
+                              Point lengths, double& radius2, int* overflow) {
+    const Plane f = planes[face];
+    int k = 0;
+    for (int d = 1; d < 3; ++d)
+        if (fabs(f.a.v[d]) > fabs(f.a.v[k]))
+            k = d;
+    int u = (k + 1) % 3, v = (k + 2) % 3;
+    double h = f.half_norm2 / f.a.v[k], a = f.a.v[u] / f.a.v[k],
+           b = f.a.v[v] / f.a.v[k];
+    double x = lengths.v[u] * 0.5, y = lengths.v[v] * 0.5;
+    double2 polygon[2][max_vertices];
+    polygon[0][0] = {-x, -y};
+    polygon[0][1] = {x, -y};
+    polygon[0][2] = {x, y};
+    polygon[0][3] = {-x, y};
+    int size = 4, side = 0;
+    for (int j = 0; j < count; ++j) {
+        if (j == face)
+            continue;
+        Plane p = planes[j];
+        // Substitute z = h - a*x - b*y into this bisector.
+        double A = p.a.v[u] - p.a.v[k] * a, B = p.a.v[v] - p.a.v[k] * b;
+        double C = p.half_norm2 - p.a.v[k] * h;
+        auto prev = polygon[side][size - 1];
+        double last = A * prev.x + B * prev.y - C;
+        int m = 0;
+        for (int i = 0; i < size; ++i) {
+            auto cur = polygon[side][i];
+            double dist = A * cur.x + B * cur.y - C;
+            if ((last < 0 && dist > 0) || (last > 0 && dist < 0)) {
+                double t = last / (last - dist);
+                if (m == max_vertices) {
+                    atomicExch(overflow, 1);
+                    return 0;
+                }
+                polygon[1 - side][m++] = {prev.x + t * (cur.x - prev.x),
+                                          prev.y + t * (cur.y - prev.y)};
+            }
+            if (dist <= 0) {
+                if (m == max_vertices) {
+                    atomicExch(overflow, 1);
+                    return 0;
+                }
+                polygon[1 - side][m++] = cur;
+            }
+            last = dist;
+            prev = cur;
+        }
+        if (m < 3)
+            return 0;
+        side = 1 - side;
+        size = m;
+    }
+    double area2 = 0;
+    auto prev = polygon[side][size - 1];
+    for (int i = 0; i < size; ++i) {
+        auto cur = polygon[side][i];
+        double z = h - a * cur.x - b * cur.y;
+        radius2 = fmax(radius2, cur.x * cur.x + cur.y * cur.y + z * z);
+        area2 += prev.x * cur.y - prev.y * cur.x;
+        prev = cur;
+    }
+    // The projection Jacobian cancels the normal length in the pyramid height.
+    return fabs(h * area2) / 6;
+}
+
+__global__ void volumes_kernel(Grid g, double range, double diagonal,
+                               const Point* sites, const int* heads,
+                               const int* next, double* out, int* collision) {
+    __shared__ Plane planes[max_planes];
+    __shared__ int count, overflow;
+    __shared__ double radius[threads], volume[threads];
+    int row = blockIdx.x, lane = threadIdx.x;
+    Point origin = sites[row];
+    if (lane < 6) {
+        double l = g.length.v[lane / 2];
+        Plane p{{}, 0.5 * l * l};
+        p.a.v[lane / 2] = (lane % 2 ? l : -l);
+        planes[lane] = p;
+    }
+    while (true) {
+        if (lane == 0) {
+            count = 6;
+            overflow = 0;
+        }
+        __syncthreads();
+        int width[3], start[3], total = 1;
+        for (int d = 0; d < 3; ++d) {
+            int n = g.bins[d];
+            int span = int(ceil(fmin(1., range / g.length.v[d]) * n));
+            width[d] = 2 * span + 1;
+            start[d] = g.bin(origin.v[d], d) - span;
+            total *= width[d];
+        }
+        for (int idx = lane; idx < total; idx += threads) {
+            int q = idx, key = 0;
+            Point shift;
+            for (int d = 0; d < 3; ++d) {
+                int bin = start[d] + q % width[d], n = g.bins[d];
+                q /= width[d];
+                int image = (bin >= n) - (bin < 0);
+                shift.v[d] = image * g.length.v[d];
+                key = key * n + bin - image * n;
+            }
+            for (int j = heads[key]; j != -1; j = next[j]) {
+                if (j == row)
+                    continue;
+                Point a;
+                double r2 = 0;
+                for (int d = 0; d < 3; ++d) {
+                    double dx = sites[j].v[d] - origin.v[d] + shift.v[d];
+                    a.v[d] = dx;
+                    r2 += dx * dx;
+                }
+                if (r2 < 1e-12) {
+                    atomicMin(collision + row, j);
+                    continue;
+                }
+                if (r2 > range * range)
+                    continue;
+                int slot = atomicAdd(&count, 1);
+                if (slot < max_planes)
+                    planes[slot] = {a, 0.5 * r2};
+            }
+        }
+        __syncthreads();
+        if (count > max_planes) {
+            if (!lane)
+                out[row] = -1;
+            return;
+        }
+        double sum = 0, r2 = 0;
+        for (int i = lane; i < count; i += threads)
+            sum += face_volume(planes, count, i, g.length, r2, &overflow);
+        radius[lane] = r2;
+        volume[lane] = sum;
+        __syncthreads();
+        for (int step = threads / 2; step; step /= 2) {
+            if (lane < step) {
+                radius[lane] = fmax(radius[lane], radius[lane + step]);
+                volume[lane] += volume[lane + step];
+            }
+            __syncthreads();
+        }
+        if (overflow || range >= diagonal || 4 * radius[0] <= range * range) {
+            if (!lane)
+                out[row] = overflow ? -1 : volume[0];
+            return;
+        }
+        range = fmin(diagonal, 2 * range);
+        __syncthreads();
+    }
+}
+} // namespace
+
+std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const {
+    cpu::internal::validate_voronoi_snapshot(frame);
+    int n = frame.nlocal();
+    Grid grid{{{frame.box.length(0), frame.box.length(1), frame.box.length(2)}},
+              {}};
+    const auto& l = grid.length.v;
+    double spacing = std::cbrt(l[0] * l[1] * l[2] / n);
+    double diagonal = std::hypot(l[0], l[1], l[2]);
+    int bins = 1;
+    for (int d = 0; d < 3; ++d) {
+        grid.bins[d] =
+            std::clamp(int(std::min(double(n), l[d] / spacing)), 1, n / bins);
+        bins *= grid.bins[d];
+    }
+    double* data = nullptr;
+    ATV_CUDA_CHECK(device_malloc(&data, 7ULL * n * sizeof(double)
+                                            + (bins + 2ULL * n) * sizeof(int)));
+    std::unique_ptr<double, decltype(&cudaFree)> storage(data, cudaFree);
+    auto* sites = reinterpret_cast<Point*>(data + 3 * n);
+    auto* out = data + 6 * n;
+    auto* heads = reinterpret_cast<int*>(out + n);
+    auto* next = heads + bins;
+    auto* collision = next + n;
+    auto bytes = n * sizeof(double);
+    ATV_CUDA_CHECK(cudaMemcpy(data, frame.span(kAtom_x).data(), bytes,
+                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(data + n, frame.span(kAtom_y).data(), bytes,
+                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemcpy(data + 2 * n, frame.span(kAtom_z).data(), bytes,
+                              cudaMemcpyHostToDevice));
+    ATV_CUDA_CHECK(cudaMemset(heads, 0xff, bins * sizeof(int)));
+    ATV_CUDA_CHECK(cudaMemset(collision, 0x7f, n * sizeof(int)));
+    index_sites<<<(n + threads - 1) / threads, threads>>>(n, grid, data, sites,
+                                                          heads, next);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    volumes_kernel<<<n, threads>>>(grid, std::max(1e-6, 2.2 * spacing),
+                                   diagonal, sites, heads, next, out,
+                                   collision);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    std::vector<double> result(n);
+    std::vector<int> partner(n);
+    ATV_CUDA_CHECK(
+        cudaMemcpy(result.data(), out, bytes, cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(partner.data(), collision, n * sizeof(int),
+                              cudaMemcpyDeviceToHost));
+    for (int i = 0; i < n; ++i)
+        if (partner[i] < n)
+            throw std::runtime_error("VoronoiVolume: coincident sites (rows "
+                                     + std::to_string(i) + ", "
+                                     + std::to_string(partner[i]) + ")");
+    for (double value : result)
+        if (!(value > 0 && std::isfinite(value)))
+            throw std::runtime_error(
+                "VoronoiVolume: cell workspace exhausted or invalid volume");
+    return result;
+}
+} // namespace ATV::cuda
