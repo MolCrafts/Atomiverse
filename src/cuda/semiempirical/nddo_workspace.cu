@@ -1033,17 +1033,8 @@ __global__ void response_blocks(int n, const NDDOAtom* atoms, double* charge,
 } // namespace
 void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream,
                          const double* projector) {
-    if (unpaired) {
-        const double* ps = p + n * n;
-        const double scale = 1.0;
-        one_center_fock(n_atoms, n, atoms, h, p, ps, f, stream, scale, true);
-        two_center_fock(
-            n_atoms, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
-            reinterpret_cast<const double*>(frame.atoms.y),
-            reinterpret_cast<const double*>(frame.atoms.z), p, ps, f,
-            &metrics->pair_error, stream, scale, true, pair_tiles);
-        return;
-    }
+    const double* spin = unpaired ? p + n * n : p;
+    const double scale = unpaired ? 1.0 : 0.5;
     // The projector argument is chosen at capture, independently of device data.
     if (projector) {
         const auto bytes = sizeof(double) * n * n;
@@ -1054,13 +1045,15 @@ void NddoWorkspace::fock(const cuda::Frame& frame, cudaStream_t stream,
         response_blocks<true><<<n_atoms, 32, 0, stream>>>(n, atoms, next, f);
         ATV_CUDA_CHECK(cudaGetLastError());
     } else {
-        one_center_fock(n_atoms, n, atoms, h, p, p, f, stream, 0.5);
+        one_center_fock(n_atoms, n, atoms, h, p, spin, f, stream, scale,
+                        unpaired != 0);
     }
     two_center_fock(
         n_atoms, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
         reinterpret_cast<const double*>(frame.atoms.y),
         reinterpret_cast<const double*>(frame.atoms.z), projector ? next : p,
-        projector ? projector : p, f, &metrics->pair_error, stream, 0.5);
+        projector ? projector : spin, f, &metrics->pair_error, stream, scale,
+        unpaired != 0, pair_tiles);
     if (projector) {
         response_blocks<false><<<n_atoms, 32, 0, stream>>>(n, atoms, next, f);
         ATV_CUDA_CHECK(cudaGetLastError());

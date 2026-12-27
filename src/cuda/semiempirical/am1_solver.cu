@@ -259,7 +259,7 @@ int AM1::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream, cap);
     const auto publish = [&] {
-        if (!accumulate && ctx.exec.forces_requested)
+        if (ctx.exec.forces_requested)
             workspace_->compute_forces(frame, stream);
         workspace_->publish(frame, stream, accumulate);
     };
