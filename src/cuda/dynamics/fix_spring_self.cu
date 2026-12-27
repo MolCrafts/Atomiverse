@@ -15,12 +15,9 @@ __device__ void unwrap(Frame::Atoms a, int i, Box box, double* r) {
     r[0] = load_position(a.x, a.x_corr, i);
     r[1] = load_position(a.y, a.y_corr, i);
     r[2] = load_position(a.z, a.z_corr, i);
-    const auto* image = a.image + 3 * i;
-    if ((image[0] | image[1] | image[2]) == 0)
-        return;
     for (int d = 0; d < 3; ++d)
         for (int j = 0; j < 3; ++j)
-            r[d] += box.cell[3 * d + j] * image[j];
+            r[d] += box.cell[3 * d + j] * a.image[3 * i + j];
 }
 
 __global__ void snapshot(Frame::Atoms a, int n, Box box, bool all, int type,
