@@ -21,8 +21,11 @@ namespace cpu {
 /// `cpu::Bond` base — derived class only computes per-bond math.
 class BondHarmonic : public Bond {
   public:
-    /// @param K Force constants per bond type [eV/Å²].
-    /// @param r0 Equilibrium distances per bond type [Å].
+    /// @brief Index both tables directly by bond type. Pad entry 0 for one-based types.
+    /// @param K Force constants [energy/length²] in run units.
+    /// @param r0 Equilibrium distances [length] in run units.
+    /// @throws std::invalid_argument on unequal lengths at construction or
+    ///         on a type outside [0, K.size()) during evaluation.
     BondHarmonic(std::vector<double> K, std::vector<double> r0);
 
     std::string name() const override { return "harmonic_bond"; }

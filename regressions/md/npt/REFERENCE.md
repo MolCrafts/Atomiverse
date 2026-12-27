@@ -37,7 +37,9 @@ chain in that order, then potential and kinetic terms in the same order.
 Their respective widths are mt, 1 (iso) or 3 (xz), and mp. The xz vector
 ends with strain energy. The inactive y direction contributes the constant
 −P V₀/2 = −0.54 in `compute_scalar`. The replay checks that term separately
-and adds it to the Frame extended energy for comparison. Initially the
+and adds it to the Frame extended energy for comparison. Under `iso` it
+subtracts the two extra \(k_BT\,\eta_1\) of `compute_scalar` (see *Barostat
+chain energy* below). Initially the
 chains and cell rates are zero, so the initial energy before that offset
 is pe + ke.
 
@@ -108,8 +110,8 @@ Martyna, Tobias and Klein, JCP 101, 4177 (1994), doi:10.1063/1.467468.
 `cpu::md::NoseHooverNH` without the atom thermostat (`tau_T = 0`, LAMMPS
 `fix nph iso`; the barostat chain runs at the starting temperature):
 
-1. The FixNH conserved energy (LAMMPS `econserve`: kinetic + potential +
-   \(P(V-V_0)\) + barostat and barostat-chain energy) written to
+1. The conserved energy (kinetic + potential + \(P(V-V_0)\) + barostat and
+   barostat-chain energy) written to
    `kConserved` stays within a relative drift gate over production.
 2. Volume remains positive and non-runaway.
 
@@ -128,7 +130,7 @@ Martyna, Tobias and Klein, JCP 101, 4177 (1994), doi:10.1063/1.467468.
 
 | Check | Bound |
 | ----- | ----- |
-| \(\max\|\Delta H\|/\max(1,\|H_0\|)\) | \(\le 0.15\) |
+| \(\max\|\Delta H\|/\max(1,\|H_0\|)\) | \(\le 10^{-4}\) |
 | volume | \(0 < V < 10 V_0\) |
 
 ### Literature
@@ -152,11 +154,18 @@ mass) was replaced by `NoseHooverNH` with `tau_T = 0`, the LAMMPS `fix nph`
 algorithm. Compiled on its own the same way: PASS, max |ΔH|/max(1,|H₀|) =
 6.8×10⁻³ (H₀ = −5.672 eV), V 3796 → 4324 Å³. The LAMMPS twin
 [nph_lj.in](nph_lj.in) (22 Jul 2025 update 4, its own velocity seed) drifts
-5.5×10⁻² on its `econserve` over the same 600 steps, with V → 4312 Å³. The
-larger drift than the old integrator's is FixNH NPH on this expanding,
-truncated-LJ cell, not a porting error: the step-by-step agreement with
-LAMMPS `fix nph` is `NphMatchesLammpsFixNph` in
-`benchmarks/compare/lammps-units/lammps_units.cpp`.
+5.5×10⁻² on its `econserve` over the same 600 steps, with V → 4312 Å³. Both
+drifts came from the reported energy, not from the motion; see below.
+
+### Barostat chain energy (2026-12-27)
+
+Under `iso`, `FixNH::nhc_press_integrate` drives the barostat chain with
+\(1\,k_BT\) (one strain rate), but `FixNH::compute_scalar` counts
+\(3\,k_BT\,\eta_1\). `kConserved` had copied that and now counts
+\(1\,k_BT\,\eta_1\). The motion is unchanged. Compiled on its own: PASS,
+max |ΔH|/max(1,|H₀|) = 5.8×10⁻⁶ (H₀ = −5.673 eV), V 3796 → 4312 Å³; the
+bound went from 0.15 to 10⁻⁴. The comparison with LAMMPS subtracts the two
+extra terms from `econserve`.
 
 
 ## pr_npt_lj — Parrinello–Rahman NPT on compressed LJ argon

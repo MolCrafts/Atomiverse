@@ -36,6 +36,7 @@
 #include <mpi.h>
 #include <unistd.h>
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -126,6 +127,15 @@ cpu::Frame make_capacitor() {
 class GhostChargeChecker : public cpu::Component {
   public:
     std::string name() const override { return "ghost_charge_checker"; }
+
+    std::span<const GhostField> declare_ghosts() const override {
+        static constexpr std::array fields = {
+            GhostField::read_stable(kAtom_tag, "GhostChargeChecker"),
+            GhostField::read_stable(kAtom_type, "GhostChargeChecker"),
+            GhostField::read_each_step(kAtom_charge, "GhostChargeChecker"),
+        };
+        return fields;
+    }
 
     void launch(const cpu::LaunchContext& ctx) override {
         auto* dd = ctx.runtime.md.dd;

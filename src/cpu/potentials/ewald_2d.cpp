@@ -55,6 +55,9 @@ void Ewald2D::build(const BuildContext& ctx) {
     count_ = f.nlocal();
     if (ctx.runtime.mpi_size != 1)
         throw std::invalid_argument("Ewald2D: require one rank");
+    if (!f.box.periodic()[0] || !f.box.periodic()[1])
+        throw std::invalid_argument("Ewald2D: make x and y periodic and place "
+                                    "reflecting walls only on z");
     ATV::longrange::internal::validate_slab(f.box.is_orthorhombic(), count_,
                                             lx_, ly_, h(2, 2), cutoff_);
     open_z_.resize(count_);

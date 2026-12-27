@@ -80,9 +80,16 @@ exist) precede warm coefficients. Two projection passes drop squared norms
 below 1e−12; kinetic top-up fills missing bands. Capacity is eight times the
 band count or the larger seed count, capped by the G sphere. The CPU solve
 uses 40 sweeps and a residual tolerance of 0.1 times the SCF tolerance.
-Unlike `PW/src/g_psi.f90:g_psi`, the signed kinetic denominator floor is
-0.01 Ha. Corrections are normalized before two orthogonalization passes;
-the squared-norm floor before and after projection is 1e−24.
+
+The CPU correction uses the smooth denominator from QE 7.6
+`PW/src/g_psi.f90:g_psi` with the kinetic diagonal. In Hartree, set
+`x = T(G+k) − ε` and `a = 0.5` Ha (one Ry). Divide the negative residual
+by `D = (a + x + √(a² + (x−a)²))/2`. This costs one pass over
+the plane waves per unconverged band. The denominator stays positive
+through a kinetic crossing and approaches the kinetic gap at high energy.
+Only the search directions change. The solver still checks the residual
+of the original Hamiltonian and normalizes corrections before two
+orthogonalization passes with a squared-norm floor of 1e−24.
 
 At accepted density, `extract_final_bands` independently reapplies H for
 each spin/k block, checks finite residuals against the same tolerance and
@@ -688,3 +695,59 @@ derivative follow `PW/src/gradcorr.f90` and `PW/src/stres_gradcorr.f90`.
 
 - J. P. Perdew and W. Yue, *Phys. Rev. B* **33**, 8800 (1986) — PW86 exchange.
 - QE 7.6: <https://github.com/QEF/q-e/tree/qe-7.6/XClib>
+
+## Public Python PW
+
+Regenerate the [catalogue pins](qe-periodic-python.jsonl) and the
+separate [Si₁₆](qe-si16.jsonl) and [Si₃₂](qe-si32.jsonl) pins from the repository root with QE 7.6
+`pw.x` on PATH and the Python benchmark dependencies installed.
+
+```bash
+export OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
+python -m tools.pw_oracle.periodic > regressions/pw/pbe-family/qe-periodic-python.jsonl
+python -m tools.pw_oracle.periodic --bulk > regressions/pw/pbe-family/qe-si16.jsonl
+python -m tools.pw_oracle.periodic --bulk 32 > regressions/pw/pbe-family/qe-si32.jsonl
+```
+
+The Si₂ and H₃ inputs (including the PBE and PW86PBE controls),
+[displaced NC-UPF Si₂](../nc-upf-kb-force/input.in), the
+[skew water deck](../../../benchmarks/periodic/fixtures/h2o-rks-pbe.in)
+and [displaced diamond](qe-inputs/si2-rks-pbesol/si16.in) specify Γ and
+equal smooth and dense FFT grids. Si₁₆ doubles a conventional 5.43 Å
+diamond cell along x and displaces one atom by 0.08 Å. It uses 64 electrons,
+40 bands and an 80 × 40 × 40 grid. [Si₃₂](qe-inputs/si2-rks-pbesol/si32.in)
+replicates this displaced cell along y, with 128 electrons, 80 bands and an
+80 × 80 × 40 grid. QE 7.6 prints a total energy of −250.20968539 Ry.
+The same absolute energy limit of 1e-5 Ha applies to the entire cell.
+
+Use `PW(..., qe_pw92=True)` for these comparisons. In QE 7.6,
+`XClib/qe_funct_corr_lda_lsda.f90` uses 0.031091, 0.015545 and 0.016887
+for the PW92 unpolarized, polarized and spin-stiffness coefficients.
+The native defaults are 0.0310907, 0.01554535 and 0.0168869. Spin-polarized
+first-order Methfessel–Paxton (MP1) calculations with PBE, PBEsol,
+RevPBE or RPBE always use the QE values, even with `qe_pw92=False`.
+The difference in correlation energy accumulates over the cell. The option selects the
+coefficients in the existing PW92 expression and its derivatives, so
+energy, potential and stress use the same convention. Displaced and
+strained finite-difference solves preserve the parent solver's selection.
+Water has four fixed bands, the H₃
+hydrogen potential and `tests/data/pw/O_ONCV_PBE-1.2.upf`. The deck lists
+O first while the positions are H, O, H. Providers match by atomic number.
+The H and Si GTH files match the local radii and coefficients and the Si
+s and p projector radii and coupling matrices of `kPot_H_GTH_PBE_q1` and
+`kPot_Si_GTH_PBE_q4` in `include/atomiverse/cpu/gpw/basis_data/gpw_tables.h`.
+Each record includes SHA-256 identities of the executable, input and assets.
+
+QE 7.6 (QEF/q-e `9f93ddec427d2b9a45bb72d828c6d324f62fcabd`) uses
+`PW/src/electrons.f90` for SCF, `mix_rho.f90` for density mixing,
+`weights.f90` for occupations, and `forces.f90` and `stress.f90` for the
+printed derivatives. The common accuracy test is the absolute limits above
+for all observables, including every shear. QE uses its density-error
+metric with `conv_thr` 1e-11 for silicon and 1e-12 otherwise and initial
+Davidson threshold 1e-12. PW uses density-change L2 tolerance 1e-9 except for displaced NC-UPF Si₂,
+which uses its catalogue tolerance of 1e-8 with a 48 Ry cutoff, six bands
+and a 60 × 60 × 60 grid.
+Both must converge at those settings. No numerical equivalence between
+the two residuals is assumed. The client also checks independent and
+derivative energies within 1e-8 Ha and extensive virial publication within
+1e-10 eV. See the [campaign commands](../../../benchmarks/periodic/README.md#public-python-pw-against-qe).

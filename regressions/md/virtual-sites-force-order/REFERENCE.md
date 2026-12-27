@@ -50,6 +50,31 @@ field against equivalent direct parent charges obtained from the field
 pin divided by its nonzero x field component. These checks supplement
 the OpenMM snapshots in the sibling `virtual-sites` case.
 
+Pass `--cuda` to the replay to repeat each case on a local FP64 device.
+The default post-force orders are 100 for external loads, 110 for the
+single reverse pass and 120 for distance constraints. The replay requests
+the CUDA virial with a pressure recorder and compares all six components,
+positions, velocities, forces, energies and reactions to CPU at 1e-9
+relative tolerance (1e-12 absolute for analytic zeros). For either z wall
+alone, reflection about the oxygen's xz plane exchanges the hydrogens,
+preserves the constructed site and leaves the potential invariant. The
+oxygen y force and velocity and the yz moment are therefore zero on
+both snapshots. The replay checks each against zero on both devices.
+A negative control
+that restores order 50 leaves force on M in both the field-only and
+wall-only tests in `python/tests/test_virtual_sites_force_order.py`.
+
+At both snapshots the replay evaluates the shifted wall energy and its
+negative gradient at the returned positions. The wall contributes
+$\sum d F_{\rm inward}$ to the normal virial. The uniform field has no
+direct virial. For $n=u\times v$ the derivative of the cross product under
+a linear deformation $A$ follows from
+$(Au)\times(Av)=\det(A)A^{-T}n$. The additional symmetric moment is
+$c[(n\cdot F_M)I-n F_M^T-F_M n^T]$. Evaluating it directly avoids
+cancellation between parent moments for planar configurations.
+The CUDA kernel maps one thread to each site, adds parent forces through
+the shared fixed-point accumulator and reduces moments by block.
+
 ## Bulk comparison
 
 Run `OMP_NUM_THREADS=1 python benchmarks/compare/virtual-sites-force-order/compare.py`
@@ -66,3 +91,7 @@ forces. Both clocks include the public force call and neighbor setup.
 Input construction and comparison are outside the clocks. One warmup
 pair precedes five alternating pairs. Every sample checks energy and all
 force components.
+
+With `--device cuda`, the comparison alternates device and host MD calls
+in the same process without importing LAMMPS. It checks each sample
+against the host at 1e-9 relative tolerance, with exact zeros for M.

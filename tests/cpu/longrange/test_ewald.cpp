@@ -185,6 +185,18 @@ TEST(KSpaceEwald, LaunchSlabForcesMatchFiniteDifferenceEnergy) {
 
 // ── build ────────────────────────────────────────────────────────────────
 
+TEST(KSpaceEwald, BuildAllowsOnlyOpenZInSlabMode) {
+    cpu::KSpaceEwald e(0.5, 1e-5);
+    e.slab_factor = 3.0;
+    auto frame = make_plate_slab();
+    cpu::Context ctx;
+    cpu::BuildContext bctx{ctx, frame};
+    frame.box = cpu::Box(frame.box.cell(), {false, true, true});
+    EXPECT_THROW(e.build(bctx), std::invalid_argument);
+    frame.box = cpu::Box(frame.box.cell(), {true, true, false});
+    EXPECT_NO_THROW(e.build(bctx));
+}
+
 TEST(KSpaceEwald, BuildRejectsSlabFactorBetweenZeroAndOne) {
     cpu::KSpaceEwald e(0.5, 1e-5);
     e.slab_factor = 0.5; // 0 < f <= 1 is illegal

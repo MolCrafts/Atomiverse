@@ -658,32 +658,47 @@ TEST(Multigrid, IntegrateProductsCellsIsAdjointOfCollocateProductsCells) {
     MultiGrid mg = make_multigrid(cell, 60.0, 2, 5.0);
     const auto basis = cells_toy_basis(cell[0]);
     const int nb = static_cast<int>(basis.size());
-    const ProductSet ps =
-        build_products(mg, basis, cell, 12.0, 1e-12, /*periodic=*/true);
-    const std::size_t nn = static_cast<std::size_t>(nb) * nb;
+    for (bool screened : {false, true}) {
+        const ProductSet ps = build_products(mg, basis, cell, 12.0, 1e-12,
+                                             /*periodic=*/true, screened);
+        const std::size_t nn = static_cast<std::size_t>(nb) * nb;
 
-    std::vector<std::vector<double>> D;
-    for (std::size_t c = 0; c < ps.cells.size(); ++c)
-        D.push_back(cells_rand(nn, 17u + static_cast<unsigned>(c)));
-
-    double lhs = 0.0, rhs = 0.0;
-    for (std::size_t l = 0; l < mg.levels.size(); ++l) {
-        const auto V_r =
-            cells_rand(static_cast<std::size_t>(mg.levels[l].npts()), 23u);
-        const auto rho = collocate_products_cells(
-            mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims,
-            ps.contribs, nb, D, 1e-12);
-        for (std::size_t g = 0; g < rho.size(); ++g)
-            lhs += mg.levels[l].weight() * V_r[g] * rho[g];
-        const auto Vt = integrate_products_cells(
-            mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims,
-            ps.contribs, nb, V_r, ps.cells.size(), 1e-12);
+        std::vector<std::vector<double>> D;
         for (std::size_t c = 0; c < ps.cells.size(); ++c)
-            for (std::size_t e = 0; e < nn; ++e)
-                rhs += D[c][e] * Vt[c][e];
+            D.push_back(cells_rand(nn, 17u + static_cast<unsigned>(c)));
+
+        double lhs = 0.0, rhs = 0.0;
+        for (std::size_t l = 0; l < mg.levels.size(); ++l) {
+            const auto V_r =
+                cells_rand(static_cast<std::size_t>(mg.levels[l].npts()), 23u);
+            const auto rho = collocate_products_cells(
+                mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims,
+                ps.contribs, nb, D, 1e-12);
+            for (std::size_t g = 0; g < rho.size(); ++g)
+                lhs += mg.levels[l].weight() * V_r[g] * rho[g];
+            const auto Vt = integrate_products_cells(
+                mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims,
+                ps.contribs, nb, V_r, ps.cells.size(), 1e-12);
+            if (screened) {
+                auto full = ps.tasks_by_level[l];
+                for (auto& task : full) {
+                    task.transposed = false;
+                    task.transpose_cell = -1;
+                }
+                const auto unfolded = integrate_products_cells(
+                    mg.levels[l], ps.by_level[l], full, ps.prims, ps.contribs,
+                    nb, V_r, ps.cells.size(), 1e-12);
+                for (std::size_t c = 0; c < ps.cells.size(); ++c)
+                    for (std::size_t e = 0; e < nn; ++e)
+                        EXPECT_NEAR(Vt[c][e], unfolded[c][e], 1e-10);
+            }
+            for (std::size_t c = 0; c < ps.cells.size(); ++c)
+                for (std::size_t e = 0; e < nn; ++e)
+                    rhs += D[c][e] * Vt[c][e];
+        }
+        EXPECT_NEAR(lhs, rhs, 1e-8 * (std::abs(lhs) + 1.0))
+            << "per-cell integrate is not the transpose of per-cell collocate";
     }
-    EXPECT_NEAR(lhs, rhs, 1e-8 * (std::abs(lhs) + 1.0))
-        << "per-cell integrate is not the transpose of per-cell collocate";
 }
 
 TEST(Multigrid,
@@ -754,7 +769,6 @@ TEST(Multigrid, CollocateProductsCellsMatchesCollocateDensityK) {
 // The phase-summed V_t stack matches integrate_potential_k (Hermitian per k).
 TEST(Multigrid, IntegrateProductsCellsPhaseSumMatchesIntegratePotentialK) {
     using ATV::cpu::gpw::internal::CplxMatrix;
-    using Cplx = std::complex<double>;
     const KpointPhaseCase k;
     const UniformGrid& grid = k.mg.levels[0];
     const auto& ps = k.ps;
@@ -763,12 +777,8 @@ TEST(Multigrid, IntegrateProductsCellsPhaseSumMatchesIntegratePotentialK) {
     const auto Vt = integrate_products_cells(
         grid, ps.by_level[0], ps.tasks_by_level[0], ps.prims, ps.contribs, nb,
         V_r, ps.cells.size(), 1e-12);
-    CplxMatrix Vk = xt::zeros<Cplx>({nb, nb});
-    for (std::size_t c = 0; c < ps.cells.size(); ++c)
-        for (int i = 0; i < nb; ++i)
-            for (int j = 0; j < nb; ++j)
-                Vk(i, j) += std::conj(k.phase[c])
-                            * Vt[c][static_cast<std::size_t>(i) * nb + j];
+    const auto Vk =
+        ATV::cpu::gpw::internal::phase_bloch_potential(nb, Vt, k.phase);
     const CplxMatrix Vk_ref =
         ATV::cpu::gpw::internal::integrate_potential_k(k.kbg, 0, V_r);
     for (int i = 0; i < nb; ++i)

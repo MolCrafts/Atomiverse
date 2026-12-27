@@ -307,6 +307,9 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider {
     std::array<bool, 3> couple_axis_;
     /// @brief Count of `true` entries in `couple_axis_` — LAMMPS `pdim`.
     int pdim_ = 3;
+    /// @brief Number of independent strain rates, which the barostat chain
+    /// thermostats: one when all three edges move together.
+    int strain_dof() const { return pdim_ == 3 && !couple_xy_ ? 1 : pdim_; }
     /// @brief LAMMPS `couple xy`: lockstep lateral edges + average \f$P_{xx},P_{yy}\f$.
     bool couple_xy_ = false;
     /// @brief Target surface tension [eV/Å²]; 0 disables the \f$P_\perp\f$ offset.

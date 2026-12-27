@@ -57,6 +57,16 @@ def test_run_retains_reference_and_returns_owned_arrays(cis):
     np.testing.assert_array_equal(cis.run(1).energy_ev, energy)
 
 
+@pytest.mark.parametrize("pair", [(0, 0), (-1, 0), (0, 1)])
+def test_nac_rejects_invalid_h2_pair(cis, pair):
+    frame = h2_frame()
+    original = cis.run(1).energy_ev
+    for method in (cis.nac_vectors, cis.nac_strength):
+        with pytest.raises(ValueError):
+            method(frame, *pair)
+    np.testing.assert_array_equal(cis.run(1).energy_ev, original)
+
+
 @pytest.mark.parametrize("state", [-1, 1, 2**31 - 1])
 def test_forces_rejects_invalid_root(cis, state):
     with pytest.raises(ValueError, match="state"):

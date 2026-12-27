@@ -667,10 +667,12 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
         EXPECT_EQ(counts(5, 2), 0);
     }
     {
-        cpu::Frame frame(8);
+        cpu::Frame frame(10);
+        frame.span(kAtom_tag)[9] = 19;
         frame.span(kAtom_tag)[1] = 11;
         frame.clear_tag_index();
-        frame.rebuild_tag_index(0, 8);
+        frame.rebuild_tag_index(0, 10);
+        frame.add_bond(8, 19, 0);
         // Diamond with a tail. Row 3 is reachable twice and row 6 is too far.
         frame.add_bond(0, 2, 0);
         frame.add_bond(0, 11, 0);
@@ -685,6 +687,10 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
         EXPECT_EQ(counts(0, 0), 2);
         EXPECT_EQ(counts(0, 1), 3);
         EXPECT_EQ(counts(0, 2), 4);
+        for (int shell = 0; shell < 3; ++shell)
+            EXPECT_EQ(counts(8, shell), 1);
+        EXPECT_EQ(values(8, 0), 19);
+        EXPECT_EQ(values(9, 0), 8);
         EXPECT_EQ(values(0, 0), 11);
         EXPECT_EQ(values(0, 1), 2);
         EXPECT_EQ(values(0, 2), 3);
@@ -739,6 +745,22 @@ TEST(Frame, BuildSpecialListOrdersUniquePartnersByDistanceThenRow) {
         for (int i = 0; i < 5; ++i)
             EXPECT_EQ(partners(0, i), expected[i]);
         EXPECT_EQ(counts(7, 2), 0);
+    }
+    {
+        cpu::Frame f(5);
+        f.rebuild_tag_index(0, f.nlocal());
+        f.add_bond(3, 1, 0);
+        f.add_bond(0, 3, 0);
+        f.build_special_list();
+        const auto counts = f.span(kAtom_nspecial);
+        for (int shell = 0; shell < 3; ++shell) {
+            EXPECT_EQ(counts(2, shell), 0);
+            EXPECT_EQ(counts(3, shell), 2);
+            EXPECT_EQ(counts(1, shell), shell == 0 ? 1 : 2);
+        }
+        const auto partners = f.span(kAtom_special);
+        EXPECT_EQ(partners(3, 0), 0);
+        EXPECT_EQ(partners(3, 1), 1);
     }
     {
         cpu::Frame frame(8);

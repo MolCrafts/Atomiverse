@@ -1,4 +1,4 @@
-# SHAKE, RATTLE and LINCS distance constraints
+# SHAKE, RATTLE, LINCS and SETTLE distance constraints
 
 `cpu::md::FixShake` / `cuda::md::FixShake` enforce bond and angle 1–3
 distances with iterative force-level SHAKE. `FixRattle` also projects
@@ -169,6 +169,64 @@ constraint error when the driver retrieves the result. For a complete
 force-free example with input, see
 [`client.cpp`](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/dynamics/lincs)
 and the replay instructions in its `REFERENCE.md`.
+
+## SETTLE for rigid water
+
+Use `FixSettle(dt, d_oh=0.9572, d_hh=1.5139)` for three-site water.
+The timestep and distances use the run units (fs and Å with `units="real"`).
+Start each water at the target distances with velocities consistent with
+rigid motion. Give the two hydrogens equal masses. Use three distinct atom
+tags per water, with no tag shared between waters. Row order can change.
+
+The example translates one water. Only the oxygen type has a Lennard-Jones
+site, so the isolated molecule feels no pair force.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import FixSettle, MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.pair import LJCut, LJTypeCoeff
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "real"
+frame.box = molpy.Box.cube(24.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([10, 20, 30], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2, 2], dtype=np.uint64))
+atoms.insert("mass", np.array([15.9994, 1.008, 1.008]))
+half = 1.5139 / 2
+atoms.insert("x", np.array([5, 5 - half, 5 + half]))
+atoms.insert("y", np.array([5 + np.sqrt(0.9572**2 - half**2), 5, 5]))
+atoms.insert("z", np.full(3, 5.0))
+for axis in "xyz":
+    atoms.insert("v" + axis, np.full(3, 0.002))
+frame["atoms"] = atoms
+
+sim = MD(device="cpu", units="real")
+sim.set_integrator(VelocityVerlet(2.0))
+sim.set_neighbor(NeighborList(8.5, 2.0))
+sim.set_evaluator(LJCut([LJTypeCoeff(1, 1, 0.1521, 3.1507)], 8.5))
+water = FixSettle(2.0)
+water.add_water(10, 20, 30)  # oxygen, hydrogen, hydrogen
+sim.set_observer(water)
+sim.run(frame, 10)
+np.testing.assert_allclose(frame["atoms"]["z"], 5.04)
+```
+
+Waters can start at rest. If the force on each oxygen acts along its
+water's symmetry axis and the hydrogens feel no force, all three sites
+accelerate together without rotating. For rotation about the H–H axis,
+both hydrogens have the same velocity. Their velocity relative to oxygen
+is perpendicular to the water plane. This holds even for slow rotation
+(1e-11 rad/fs) with uniform translation. As with any stored velocity,
+motion below the floating-point resolution of the drift can be lost.
+
+Register every water before `set_observer`, which copies the current list.
+Use a local CPU run without the MPI launcher. SETTLE supplies the constraints
+only. Configure nonbonded exclusions separately if the hydrogen sites interact.
+Use `FixRattle` for unequal hydrogen masses or for a constraint virial.
 
 ## Scope
 

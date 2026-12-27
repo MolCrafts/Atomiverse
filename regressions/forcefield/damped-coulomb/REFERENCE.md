@@ -55,13 +55,25 @@ therefore need their own comparison.
 ## Public replay
 
 For the Python replay, install the FP64 extension with POTENTIALS,
-NEIGHBOR and EVALUATE and its matching molpy. From the repository root run
+NEIGHBOR and EVALUATE and its matching molpy. The CPU zero-step MD replay
+requires `ATV_BUILD_MD=ON`. Both CUDA replays require `ATV_BUILD_CUDA=ON`
+and `ATV_BUILD_MD=ON`, including `--device cuda` alone. That command uses
+Evaluate, whose CUDA neighbor and damped Coulomb setters are built with MD.
+
+From the repository root run
 
 ```sh
-ATV_LOG_LEVEL=warn python -B regressions/forcefield/damped-coulomb/replay.py
+export ATV_LOG_LEVEL=warn
+client=regressions/forcefield/damped-coulomb/replay.py
+python -B "$client"
+python -B "$client" --driver md
+python -B "$client" --device cuda
+python -B "$client" --device cuda --driver md
 ```
 
-The client runs CPU `Evaluate.run(frame)` for all 68 keys. For the edited
+Each invocation checks all 68 keys. The default is CPU `Evaluate.run(frame)`.
+MD uses velocity Verlet with `run(frame, 0)` and requests the CUDA virial
+through a pressure recorder writing to the null device. For the edited
 case it reuses the driver and Frame, resolves the bond endpoints by tag
 after sorting and zeros the last two charges by tag. Each line reports
 the values and the largest fraction of the allowed error. A missing key,

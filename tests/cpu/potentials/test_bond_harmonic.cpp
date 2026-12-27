@@ -25,6 +25,48 @@ using namespace ATV;
 
 namespace pot_test = atv_test::potentials;
 
+TEST(BondHarmonic, ConstructorRequiresEqualTableLengths) {
+    EXPECT_THROW(cpu::BondHarmonic({3}, {}), std::invalid_argument);
+    EXPECT_THROW(cpu::BondHarmonic({}, {1}), std::invalid_argument);
+    EXPECT_NO_THROW(cpu::BondHarmonic({}, {}));
+}
+
+TEST(BondHarmonic, LaunchRejectsUnrepresentedTypesBeforeAccumulation) {
+    for (int type : {-1, 1, 17, 0}) {
+        SCOPED_TRACE(type);
+        auto f = pot_test::jittered_chain(3, 1.0, 12.0);
+        f.span(kAtom_bond_type)(1, 0) = type;
+        // Type zero is missing only when both tables are empty.
+        std::vector<double> table(type == 0 ? 0 : 1, 1.0);
+        cpu::BondHarmonic bond(table, table);
+        cpu::Context ctx;
+        cpu::md::ChunkForces arena;
+        ctx.md.chunk_forces = &arena;
+        bond.build({ctx, f});
+        f.meta.get(kEnergy) = 7;
+        f.meta.get(kEnergyBond) = 2;
+        for (int k = 0; k < 6; ++k)
+            f.meta.get(kStress)[k] = k + 1;
+        for (int i = 0; i < 3; ++i)
+            f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 5;
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            EXPECT_THROW(bond.launch({ctx, f, 0, 0, true, true}),
+                         std::invalid_argument);
+            EXPECT_FALSE(arena.pending());
+            EXPECT_EQ(f.meta.get(kEnergy), 7);
+            EXPECT_EQ(f.meta.get(kEnergyBond), 2);
+            for (int k = 0; k < 6; ++k)
+                EXPECT_EQ(f.meta.get(kStress)[k], k + 1);
+            for (int i = 0; i < 3; ++i) {
+                EXPECT_EQ(f.span(kAtom_fx)[i], 5);
+                EXPECT_EQ(f.span(kAtom_fy)[i], 5);
+                EXPECT_EQ(f.span(kAtom_fz)[i], 5);
+            }
+        }
+        bond.destroy({ctx, f});
+    }
+}
+
 TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
     cpu::Frame fresh = pot_test::make_all_trans_alkane(20, 50.0);
 
@@ -56,6 +98,30 @@ TEST(BondHarmonic, LaunchEnergyMatchesClosedFormForStretchedBond) {
     EXPECT_NEAR(fresh.meta.get(kEnergy), v_expected, 1.0e-9)
         << "end-atom shifted by " << dr
         << " Å along bond axis should give K*Δr² = " << v_expected;
+}
+
+TEST(BondHarmonic, LaunchResolvesPermutedAndSparsePartnerTags) {
+    auto frame = pot_test::jittered_chain(4, 1.0, 20.0);
+    const TagInt tags[] = {10, 12, 11, 99};
+    for (int i = 0; i < 4; ++i) {
+        frame.span(kAtom_tag)[i] = tags[i];
+        frame.span(kAtom_x)[i] = i;
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
+        if (i < 3)
+            frame.span(kAtom_bond_atom)(i, 0) = tags[i + 1];
+    }
+    frame.clear_tag_index();
+    frame.rebuild_tag_index(0, 4);
+
+    cpu::Context ctx;
+    cpu::md::ChunkForces arena;
+    ctx.md.chunk_forces = &arena;
+    cpu::BondHarmonic bond({1.0}, {0.5});
+    bond.build({ctx, frame});
+    const auto result = pot_test::evaluate_with_arena(bond, ctx, arena, frame);
+    EXPECT_EQ(result.fx, (std::vector<double>{1, 0, 0, -1}));
+    EXPECT_EQ(result.energy, 0.75);
+    bond.destroy({ctx, frame});
 }
 
 TEST(BondHarmonic, LaunchUsesNearestImageAcrossTiltedFace) {
