@@ -766,9 +766,9 @@ void bind_pw(nb::module_& m) {
         .def_ro("n_atoms", &DfptPhononResult::n_atoms)
         .def_ro("scf_converged", &DfptPhononResult::scf_converged)
         .def_ro("response_converged", &DfptPhononResult::response_converged,
-                "True if the outer response density converged for all 3N "
-                "perturbations. Inner CG failures produce separate warnings. "
-                "Resolve them before interpreting the spectrum.")
+                "All 3N response densities converged. Gaussian and MP1 also "
+                "require converged inner CG solves. Check CG warnings for "
+                "fixed occupations.")
         .def_ro("max_asymmetry", &DfptPhononResult::max_asymmetry,
                 "Maximum half-difference from the transpose before "
                 "symmetrization [eV/Å²].")
@@ -800,9 +800,9 @@ void bind_pw(nb::module_& m) {
             nb::rv_policy::move,
             "Imaginary Cartesian Hessian [eV/Å²], zero at Gamma.");
 
-    nb::class_<DfptPhonon>(
-        m, "DfptPhonon",
-        "Gamma Sternheimer response for fixed occupations and pure LDA or GGA.")
+    nb::class_<DfptPhonon>(m, "DfptPhonon",
+                           "Gamma Sternheimer response for fixed occupations "
+                           "or restricted Gaussian and MP1 smearing.")
         .def(nb::init<>())
         .def_rw("response_tol", &DfptPhonon::response_tol,
                 "Volume-weighted response density L2 tolerance.")
@@ -817,14 +817,12 @@ void bind_pw(nb::module_& m) {
             "compute",
             [](const DfptPhonon& phonon, const PW& method,
                nb::object frame_obj) {
-                if (method.smearing == Smearing::methfessel_paxton)
+                if (method.smearing == Smearing::fermi_dirac
+                    || (method.spin_polarized
+                        && method.smearing != Smearing::none))
                     throw std::invalid_argument(
-                        "Python Gamma DFPT does not support signed "
-                        "Methfessel-Paxton occupations. Use smearing='none'.");
-                if (method.smearing != Smearing::none)
-                    throw std::invalid_argument(
-                        "Python Gamma DFPT requires fixed occupations "
-                        "(smearing='none')");
+                        "Python Gamma DFPT requires fixed occupations or "
+                        "restricted Gaussian or Methfessel-Paxton order 1");
                 auto fref = borrow_molpy_frame(frame_obj);
                 const auto work = periodic_frame(*fref);
                 nb::gil_scoped_release release;
@@ -832,7 +830,8 @@ void bind_pw(nb::module_& m) {
             },
             nb::arg("method"), nb::arg("frame"),
             "Run ground-state SCF and all Gamma responses without modifying "
-            "the periodic Frame. "
+            "the periodic Frame. For restricted Gaussian or MP1 set "
+            "method.degauss in Ry and converge method.extra_bands. "
             "No acoustic sum rule is imposed. Check both convergence flags "
             "and the log for inner CG warnings.");
 #else

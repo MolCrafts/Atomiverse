@@ -1168,6 +1168,7 @@ if(ATV_BUILD_PW)
         src/cpu/planewave/internal/periodic_d2.cpp
         src/cpu/planewave/internal/periodic_d3.cpp
         src/cpu/planewave/internal/dfpt.cpp
+        src/cpu/planewave/internal/metallic_response.cpp
         src/cpu/planewave/internal/pw_subspace.cpp
         src/cpu/planewave/internal/poisson.cpp
         src/cpu/planewave/internal/xc_builder.cpp
