@@ -1,25 +1,16 @@
-/// @file regressions/scf/static-polariz-h2o/reg_static-polariz-h2o.cpp
-/// @brief H₂O RHF/STO-3G static polarizability via CPHF electric-field
-///        response (`Polarizability<RHF>`) vs the externally pinned PySCF
-///        CPHF/finite-field oracle (REFERENCE.md).
-///
-/// Out-of-library consumer: public headers + link atomiverse only. Gates
-/// the three diagonal α_ii components to 1e-5 a.u. Exit non-zero on
-/// mismatch. ≤ 60 s, single CPU.
-
+/// @brief Standalone public RHF response against the two water pins in REFERENCE.md.
 #include <cmath>
 #include <cstdio>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/methods.h"
-#include "harness/registry.h"
+#include "atomiverse/cpu/units/frame.h"
 
-namespace atv_reg_scf_static_polariz_h2o {
-
-int run() {
+int main() {
     using namespace ATV;
 
     cpu::Frame frame(3);
+    units::annotate(frame, "electronic");
     frame.span(kAtom_atomic_number)[0] = 8;
     frame.span(kAtom_x)[0] = 0.0;
     frame.span(kAtom_y)[0] = 0.0;
@@ -52,12 +43,25 @@ int run() {
                     want[a], diff);
         ok = ok && diff < tol;
     }
-    // Off-diagonal should be ~0 for C2v water in this frame.
-    for (int a = 0; a < 3; ++a) {
-        for (int b = 0; b < a; ++b) {
-            const double off = std::fabs(alpha(a, b));
-            std::printf("alpha[%d%d] |got|=%.3e (expect ~0)\n", a, b, off);
-            ok = ok && off < 1e-4;
+    // PySCF 2.15.1 Richardson derivatives in input order (field, component).
+    constexpr double directions[][3] = {
+        {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 2, 3}, {-2, 1, 1}};
+    constexpr double response[][3] = {
+        {0.041908686533, -3.78401e-11, -1.388824e-8},
+        {-2.34563e-13, 5.209732547365, 2.577198e-9},
+        {-1.29087e-13, 7.901087e-11, 2.127158175955},
+        {0.011200558654, 2.784719233765, 1.705520815897},
+        {-0.034218278754, 2.126864480665, 0.868408704737}};
+    for (int k = 0; k < 5; ++k) {
+        const auto& d = directions[k];
+        const double norm = std::hypot(d[0], d[1], d[2]);
+        for (int a = 0; a < 3; ++a) {
+            double projected = 0;
+            for (int b = 0; b < 3; ++b)
+                projected += alpha(a, b) * d[b] / norm;
+            std::printf("direction %d component %d got=%.10f want=%.10f\n", k,
+                        a, projected, response[k][a]);
+            ok = ok && std::abs(projected - response[k][a]) < tol;
         }
     }
     const double iso = (alpha(0, 0) + alpha(1, 1) + alpha(2, 2)) / 3.0;
@@ -71,8 +75,3 @@ int run() {
     std::printf("PASS\n");
     return 0;
 }
-
-} // namespace atv_reg_scf_static_polariz_h2o
-
-ATV_REGRESSION("scf/properties", "static-polariz-h2o",
-               atv_reg_scf_static_polariz_h2o::run);

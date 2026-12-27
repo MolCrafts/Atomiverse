@@ -9,6 +9,7 @@ from ._dfield import FixDfield as FixDfield
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ChargingWork = _cpp.ChargingWork  # electrode work in eV from fixed potentials [V] and current charges [e]
+ClassicalPolarization = _cpp.ClassicalPolarization
 ConstPotBO = _cpp.ConstPotBO
 ElastanceObserver = _cpp.ElastanceObserver
 ElectrodeChargeObserver = _cpp.ElectrodeChargeObserver
@@ -16,6 +17,7 @@ FixGravity = _cpp.FixGravity
 FixLincs = _cpp.FixLincs
 FixOscillatingEfield = _cpp.FixOscillatingEfield
 FixRattle = _cpp.FixRattle
+FixSettle = _cpp.FixSettle
 FixShake = _cpp.FixShake
 FixSpringSelf = _cpp.FixSpringSelf
 FixViscous = _cpp.FixViscous

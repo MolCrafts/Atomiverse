@@ -11,6 +11,7 @@ import pytest
 
 from benchmarks.scf import hf
 from benchmarks.scf.bench_ghf import SPEC as GHF
+from benchmarks.scf.bench_polarizability import SPEC as POLARIZABILITY
 from benchmarks.scf.bench_rhf import SPEC as RHF
 from benchmarks.scf.bench_rhf_cis import SPEC as RHF_CIS
 from benchmarks.scf.bench_rmp2 import SPEC as RMP2
@@ -431,3 +432,9 @@ def test_selected_ci_adapter_constructs_fresh_reference_and_spin_product(lightwe
         assert resolved["ci"] == row.model["ci"]
         assert resolved["dimensions"] == [1, 1]
         assert "frozen" not in resolved
+
+
+def test_polarizability_rows_preserve_scf_thresholds():
+    for row in POLARIZABILITY.rows:
+        assert row.model["conv_tol"] == 1e-14
+        assert row.model["conv_tol_grad"] == 1e-11
