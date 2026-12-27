@@ -27,6 +27,7 @@
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/views/xview.hpp>
 
+#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -785,8 +786,11 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss,
             }
             residuals.push_back(std::move(res));
         }
-        if (residuals.empty())
+        if (residuals.empty()) {
+            ATV_DEBUG_CAT("scf", "{} Davidson iterations={} roots={}", api,
+                          cycle + 1, nroots);
             return roots;
+        }
 
         // Right eigenvectors of a nonsymmetric projection need not be
         // orthogonal. Vᵀ M V assumes an orthonormal basis at every cycle.

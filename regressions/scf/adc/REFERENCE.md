@@ -32,6 +32,17 @@ against the three-root pins in returned order, with absolute error below
 Hartree pins below. RHF and MP2 correlation must each be within 1e-6 Ha
 of −112.353990369522 and −0.117214030417 Ha respectively.
 
+### Multi-root Davidson restart
+
+The three-root replay exercises a restart of the nonsymmetric solver.
+Right Ritz vectors need not be mutually orthogonal. For each retained
+pair `(x, Mx)`, subtract `c q` from `x` and `c Mq` from its image for each
+earlier orthonormal vector `q`, using the same `c = qᵀx`. Divide both by
+the remaining vector norm. Linearity preserves the cached matrix products
+and restores the identity overlap assumed by the projection `Vᵀ M V`.
+This costs O(D k²) for k roots in dimension D and avoids extra applications
+of M. Only residuals above the unchanged 1e-8 threshold expand the basis.
+
 ## H2CO ADC(2)/STO-3G — S1 excitation energy pin
 
 Closed-shell **strict ADC(2)** electronic excitation (singlet EE manifold) for
