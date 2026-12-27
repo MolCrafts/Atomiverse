@@ -271,7 +271,8 @@ void StringMethod::evolve_once_() {
     converged_ = (max_fperp < f_tol);
 }
 
-int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
+void StringMethod::prepare_images_(const cpu::Frame& start,
+                                   const cpu::Frame& end) {
     ready_ = false;
     validate_();
     if (!force_ && !double_well_)
@@ -290,6 +291,10 @@ int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
         }
     images_.assign(n_images, start);
     images_.back() = end;
+}
+int StringMethod::run(const cpu::Frame& start, const cpu::Frame& end) {
+    prepare_images_(start, end);
+    const int n = start.nlocal();
     for (int i = 1; i < n_images - 1; ++i)
         interpolate(images_[i], start, end,
                     static_cast<double>(i) / (n_images - 1));

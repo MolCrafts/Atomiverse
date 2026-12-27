@@ -1,12 +1,16 @@
 """Replay the closed-form strings and OpenMM samples through the public API."""
 
 import json
+import sys
 from pathlib import Path
 
 import molpy
 import numpy as np
 
-from atomiverse.path import StringMethod
+if "--cuda" in sys.argv:
+    from atomiverse.path import CudaStringMethod as StringMethod
+else:
+    from atomiverse.path import StringMethod
 
 here = Path(__file__).resolve().parent
 deck = json.loads(

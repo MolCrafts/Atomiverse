@@ -3,11 +3,11 @@
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
 
+import atomiverse.path
 from atomiverse import BondHarmonic
 from atomiverse.path import NEB
 
@@ -180,10 +180,18 @@ def test_string_run_rejects_inconsistent_endpoints():
             string.run(start, end)
 
 
-def test_string_projected_force_is_an_interior_snapshot():
-    from atomiverse.path import StringMethod
+@pytest.mark.parametrize(
+    "method",
+    [atomiverse.path.StringMethod]
+    + (
+        [atomiverse.path.CudaStringMethod]
+        if hasattr(atomiverse.path, "CudaStringMethod")
+        else []
+    ),
+)
+def test_string_projected_force_is_an_interior_snapshot(method):
 
-    string = StringMethod(3, step=0.125, max_iter=1)
+    string = method(3, step=0.125, max_iter=1)
     string.use_double_well()
     with pytest.raises(RuntimeError, match="run first"):
         string.projected_force(1)

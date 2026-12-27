@@ -12,3 +12,7 @@ if has_domain("md"):
     HRemd = require_cpp().HRemd
     Pimd = require_cpp().Pimd
     __all__.extend(["HRemd", "Pimd"])
+
+if hasattr(require_cpp(), "CudaStringMethod"):
+    CudaStringMethod = require_cpp().CudaStringMethod
+    __all__.append("CudaStringMethod")

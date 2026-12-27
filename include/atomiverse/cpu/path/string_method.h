@@ -8,6 +8,9 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
+namespace ATV::cuda::path {
+class StringMethod;
+}
 namespace ATV {
 namespace cpu {
 namespace path {
@@ -67,6 +70,8 @@ class StringMethod {
     bool converged() const { return ready_ && converged_; }
 
   private:
+    friend class ATV::cuda::path::StringMethod;
+    void prepare_images_(const cpu::Frame&, const cpu::Frame&);
     void validate_() const;
     void evaluate_();
     void reparameterize_();

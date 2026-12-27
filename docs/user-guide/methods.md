@@ -494,6 +494,13 @@ coordinates first. This example follows the dimensionless Müller–Brown
 surface between two wells. The Frame unit label serves only for exchange.
 The model uses x and y and sets the z force to zero.
 
+For CUDA, replace the import below with
+`from atomiverse.path import CudaStringMethod as StringMethod`. Both native
+surfaces use FP64 path arithmetic. Müller–Brown requires one particle.
+The double well accepts multiple particles. Python force callbacks require
+the CPU class. The product of image and particle counts must fit within
+715827882 entries on CUDA.
+
 ```python
 import molpy
 import numpy as np

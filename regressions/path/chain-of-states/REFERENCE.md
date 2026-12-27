@@ -209,3 +209,16 @@ updates does not imply convergence. As a negative control, zero the
 tangent dot product before projection in `StringMethod::evolve_once_`,
 rebuild and rerun the OpenMM replay. The straight band must fail because
 the longitudinal forces at the quarter images survive.
+
+### Native CUDA string
+
+Run the same replay with the additional argument `--cuda`. The native
+surfaces share the analytic derivatives in `core/path/internal/string_surface.h`.
+Each tile sums over a disjoint atom range of one image. Block sums accumulate
+the squared chord length and force dot chord, so subtracting the chord times
+their ratio removes the tangent component. A zero chord keeps the full force.
+The step is capped at one quarter chord length. A prefix sum of distances
+between evolved images gives the arc coordinates. Each target finds its first
+upper knot by binary search before interpolation into the original band.
+For M images of N particles each update costs O(MN + M log M) work and
+O(MN) storage. Physical results are evaluated again after the last update.
