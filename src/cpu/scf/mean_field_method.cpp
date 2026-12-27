@@ -1230,7 +1230,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         int missing_z = 0;
         const bool want_minao =
             request_minao
-            && minao_supported(ints, &missing_z, !is_hf && n_dropped_ == 0);
+            && minao_supported(ints, &missing_z,
+                               (!is_hf || std::is_same_v<D, UHF>)
+                                   && n_dropped_ == 0);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);

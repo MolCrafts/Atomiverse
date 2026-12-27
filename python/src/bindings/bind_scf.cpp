@@ -1578,6 +1578,7 @@ void bind_scf(nb::module_& m) {
         },
         nb::arg("frame"), nb::kw_only(), nb::arg("with_overlap") = false,
         "Return owned (alpha, beta) cold-start densities in native AO order. "
+        "MINAO also projects onto full-rank spherical all-electron targets. "
         "With with_overlap=True append the AO overlap S. No SCF iterations, "
         "history reuse or changes to the frame or last result.");
     uhf.def(
