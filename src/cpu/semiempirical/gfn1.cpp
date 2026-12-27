@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/electronic/internal/gfn1_range.h"
 #include "gfn1_geometry.h"
 #include "gfn1_mixing.h"
 #include "gfn1_single_point.h"
@@ -31,6 +32,10 @@ namespace ATV {
 namespace cpu {
 namespace semiempirical {
 namespace {
+using ATV::electronic::internal::kPairRangeBohr;
+using ATV::electronic::internal::kShortRangeBohr;
+using ATV::electronic::internal::kSwitchWidthBohr;
+using ATV::electronic::internal::screen_primitive;
 
 using basis_data::kGfn1D3a1;
 using basis_data::kGfn1D3a2;
@@ -93,13 +98,6 @@ void ov3d_grad(int lxa, int lya, int lza, double alpha, const double A[3],
     ds_dA[0] = dIx * Iy * Iz;
     ds_dA[1] = Ix * dIy * Iz;
     ds_dA[2] = Ix * Iy * dIz;
-}
-
-// xtb 6.8.0 scf_module.F90: real-space and Gaussian product cutoffs.
-constexpr double kShortRangeBohr = 25.0;
-
-bool screen_primitive(double alpha, double beta, double r2) {
-    return alpha * beta * r2 > 25. * (alpha + beta);
 }
 
 void add_shell_block(const Shell& a, const double A[3], const Shell& b,
@@ -721,10 +719,9 @@ struct GFN1::Workspace {
         // The CP2K subset lacks C and N. Use the full molecular BJ references.
         d3.pos = sys.xyz;
         double e_disp = 0;
-        std::fill(forces.begin(), forces.end(), std::array<double, 3>{});
         d3.evaluate(gpw::d3_molecular_reference(), kGfn1D3s6, kGfn1D3s8,
-                    kGfn1D3a1, kGfn1D3a2, kShortRangeBohr, 50., e_disp, forces,
-                    nullptr, 0.05);
+                    kGfn1D3a1, kGfn1D3a2, kShortRangeBohr, kPairRangeBohr,
+                    e_disp, forces, nullptr, kSwitchWidthBohr);
         if (want_grad) {
             nuclear_gradient(sys, thermal.out, type, grad_ha_bohr, dEdh, dEdcn);
             internal::Gfn1Symmetry symmetry;

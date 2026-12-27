@@ -352,8 +352,8 @@ largest exponent. The derivative of a weight is the weight times its
 logarithmic slope minus the weighted mean slope inside the same product.
 Contract the ordered pairs at half weight for energy and full weight
 for the gradient on each center. The final pass adds both centers’
-coordination responses. The independent cutoffs are 40 Bohr for CN and
-94.2 Bohr for pairs. Work is quadratic in atoms with linear extra storage.
+coordination responses. The independent cutoffs are 25 Bohr for CN and
+50 Bohr for pairs. Work is quadratic in atoms with linear extra storage.
 This implements the two-body observable of xtb 6.8.0
 `src/disp/dftd3.f90::d3_gradient` with the GFN1 damping parameters.
 
@@ -453,12 +453,11 @@ The same command replays the thermal archive including the methane gate.
 
 ### Molecular range conventions and cluster replay
 
-For the CPU spin and singlet calculations use xtb 6.8.0
+For spin and singlet calculations use xtb 6.8.0
 `src/scf_module.F90::scf` at accuracy 0.0001. Screen Gaussian products
 when αβR²/(α+β) exceeds 25 in both overlap and gradient. Truncate
 repulsion and both coordination numbers at 25 Bohr. Keep the full
-Klopman–Ohno interaction. The molecular D3 pair range here supersedes the
-40/94.2 Bohr settings described above for the device implementation.
+Klopman–Ohno interaction.
 Following `src/disp/cutoff.f90::smooth_cutoff`, multiply the pair energy by
 s = x³(10 − 15x + 6x²), with x = clamp((50 − R)/0.05, 0, 1) in Bohr.
 The radial force is sF − E ds/dR. The coordination response scales by s.

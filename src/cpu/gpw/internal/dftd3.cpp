@@ -9,6 +9,7 @@
 /// (the dC6/dCN chain). Energies are in Hartree, forces in Hartree/Bohr.
 
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/core/dispersion/internal/d3_switch.h"
 
 #include <algorithm>
 #include <cmath>
@@ -953,19 +954,8 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6,
                 gdisp =
                     -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
             }
-            // xtb disp/cutoff.f90 smooth_cutoff. gdisp is the radial
-            // derivative divided by r. The CN response uses the switched value.
-            if (width > 0) {
-                const double r = std::sqrt(r2);
-                const double span = std::min(width, pair_cutoff);
-                if (r > pair_cutoff - span) {
-                    const double x = (pair_cutoff - r) / span;
-                    const double sw = x * x * x * (10 + x * (-15 + 6 * x));
-                    const double ds = -30 * x * x * (1 - x) * (1 - x) / span;
-                    gdisp = sw * gdisp + ds * edisp / r;
-                    edisp *= sw;
-                }
-            }
+            ATV::dispersion::internal::switch_d3_pair(r2, pair_cutoff, width,
+                                                      edisp, gdisp);
             energy -= c6 * edisp;
             dedcn[i] -= di * edisp;
             dedcn[j] -= dj * edisp;

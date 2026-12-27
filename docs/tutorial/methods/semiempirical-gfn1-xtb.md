@@ -8,7 +8,7 @@ valence basis: EHT \(H^0\) from overlap, shell-resolved Klopman–Ohno SCC,
 on-site third-order \(\Gamma q^3\), exponential pair repulsion and D3(BJ) with
 the GFN1 damping set. GFN-xTB is **not** DFTB3++ — different Hamiltonian,
 tables, and oracle (xtb only).
-For isolated CPU calculations the xtb 6.8.0 convention limits coordination
+For isolated calculations the xtb 6.8.0 convention limits coordination
 and repulsion to 25 Bohr. Dispersion switches smoothly to zero between
 49.95 and 50 Bohr. The long-range shell Coulomb interaction remains active
 beyond both distances. These limits also apply to the analytic forces.
