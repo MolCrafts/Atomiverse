@@ -1,5 +1,6 @@
 #pragma once
 #include "atomiverse/cpu/driver/criteria.h"
+#include "atomiverse/cpu/frame/frame.h"
 
 namespace ATV::cpu::minimizer::internal {
 struct EscapeMinimum final : Criterion {

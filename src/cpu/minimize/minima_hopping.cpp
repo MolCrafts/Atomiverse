@@ -11,7 +11,7 @@ namespace ATV::cpu::minimizer {
 Verdict internal::EscapeMinimum::verdict(const LoopState& state) {
     const double e = state.frame.meta.get(kEnergy);
     if (!std::isfinite(e))
-        return Verdict::Stop;
+        throw std::runtime_error("Nonfinite MD escape energy");
     if (e > previous) {
         rising = true;
         if (descending && --remaining == 0)
@@ -205,6 +205,8 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
             throw std::invalid_argument("Expected finite positive masses");
         total += masses[i];
     }
+    if (!std::isfinite(total))
+        throw std::invalid_argument("Expected finite total mass");
     for (const auto& direction : directions) {
         if (units::has_frame_units(direction))
             units::require_frame_units(direction, context.units.style);
@@ -253,6 +255,9 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts,
                 sum += masses[i] * v[i] * v[i];
             }
         }
+        if (!(sum > 0 && std::isfinite(sum)))
+            throw std::invalid_argument(
+                "Expected finite nonzero relative motion");
         double scale =
             std::sqrt(2 * policy_.k / context.units.kinetic_energy(sum));
         if (!std::isfinite(scale) || scale <= 0)

@@ -97,3 +97,17 @@ if __name__ == "__main__":
         s = search(1.8, 2, **opts)
         assert s.run(f, 1, [dimers(1, 1, 1)]) == 0 and s.outcome == reason
         check_frame(f, [-0.5, 0.5], 0)
+
+    random_search = search(1.0, 0.99, seed=23)
+    draws = []
+    for _ in range(2):
+        f = dimers(1, 1, 0)
+        random_search.run(f, 1)
+        draws.append(
+            (
+                random_search.outcome,
+                random_search.last_md_steps,
+                random_search.last_trial_energy,
+            )
+        )
+    assert draws[0] == draws[1] and draws[0][0] == "returned", draws
