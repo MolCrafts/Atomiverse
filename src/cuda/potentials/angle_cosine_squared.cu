@@ -43,7 +43,7 @@ void AngleCosineSquared::build(const BuildContext& ctx) {
                               bytes, cudaMemcpyHostToDevice));
 }
 
-void AngleCosineSquared::compute(const LaunchContext& ctx) {
+void AngleCosineSquared::launch(const LaunchContext& ctx) {
     const auto* K = state_->device;
     const int n = state_->types;
     internal::launch_harmonic_angle<false, true>(ctx, K, K + n);

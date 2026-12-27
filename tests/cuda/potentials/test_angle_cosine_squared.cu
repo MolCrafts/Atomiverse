@@ -11,6 +11,16 @@ TEST(AngleCosineSquared, ConstructorRejectsInvalidTables) {
     EXPECT_THROW(cuda::AngleCosineSquared({1}, {NAN}), std::invalid_argument);
 }
 
+TEST(AngleCosineSquared, ProfileCategoryReportsBondedWork) {
+    EXPECT_EQ(cuda::AngleCosineSquared({1}, {2}).profile_category(),
+              ProfileCategory::bond);
+}
+
+TEST(AngleCosineSquared, RespaTermUsesAngleLevel) {
+    EXPECT_EQ(cuda::AngleCosineSquared({1}, {2}).respa_term(),
+              ATV::md::RespaTerm::angle);
+}
+
 TEST(AngleCosineSquared, BuildRejectsUnknownType) {
     ChainsDeviceInput input(chains_frame());
     cuda::AngleCosineSquared angle({1}, {2});
