@@ -1,5 +1,6 @@
 """Replay the analytic pins through the public Pimd Frame interface."""
 
+import argparse
 import json
 import math
 import sys
@@ -10,7 +11,12 @@ import numpy as np
 from atomiverse.path import Pimd
 
 
-def draw(case, seed):
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+device = parser.parse_args().device
+
+
+def draw(case, seed, blocks=2):
     frame = molpy.Frame()
     frame.meta["units_style"] = case["units"]
     frame.box = molpy.Box.cube(20.0)
@@ -28,8 +34,9 @@ def draw(case, seed):
         seed,
         case["trap"],
         units=case["units"],
+        device=device,
     )
-    polymer.run(frame, 2)
+    polymer.run(frame, blocks)
     return polymer, frame
 
 
@@ -80,6 +87,7 @@ for line in Path(__file__).with_name("analytic.jsonl").read_text().splitlines():
     zero_bound = (
         64 * sys.float_info.epsilon * case["p"] * max(1.0, *map(abs, case["x"]))
     )
+    centroid = [float(frame["atoms"][axis][0]) for axis in "xyz"]
     for axis, expected in zip("xyz", case["centroid"]):
         actual = float(frame["atoms"][axis][0])
         if expected:
@@ -87,11 +95,22 @@ for line in Path(__file__).with_name("analytic.jsonl").read_text().splitlines():
         else:
             zero_error = abs(actual)
             assert zero_error <= zero_bound
+    assert centroid[2] == frame["atoms"]["vz"][0] == 0
     series = [polymer.radius_of_gyration_sq()]
     coefficients = recurrence(case)
     for _ in coefficients:
         polymer.run(frame, 2)
         series.append(polymer.radius_of_gyration_sq())
+    whole, end = draw(case, case["seed"], 2 * len(series))
+    final = [float(frame["atoms"][axis][0]) for axis in "xyz"]
+    for axis, actual in zip("xyz", final):
+        expected = float(end["atoms"][axis][0])
+        if expected:
+            errors.append(relative(actual, expected, tol))
+        else:
+            assert actual == 0
+    assert final[2] == end["atoms"]["vz"][0] == frame["atoms"]["vz"][0] == 0
+    errors.append(relative(series[-1], whole.radius_of_gyration_sq(), tol))
     assert max(series) > min(series)
     for start in (0, 1):
         predicted = -math.fsum(a * r for a, r in zip(coefficients[:-1], series[start:]))
@@ -114,6 +133,12 @@ for line in Path(__file__).with_name("analytic.jsonl").read_text().splitlines():
     print(
         json.dumps(
             dict(
+                device=device,
+                centroid=centroid,
+                final=final,
+                spring=polymer.spring_constant(),
+                free=polymer.free_particle_rg2_analytic(),
+                series=series,
                 beads=polymer.n_beads_count(),
                 samples=count,
                 mean=mean,

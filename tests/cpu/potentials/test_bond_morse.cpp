@@ -3,6 +3,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
+#include <string>
 
 using namespace ATV;
 
@@ -100,6 +101,60 @@ TEST_F(BondMorse, LaunchRefreshesMixedTopologyWithSharedEndpoint) {
     EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 3);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -12 * std::log(2.));
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], 12 * std::log(2.));
+}
+
+TEST_F(BondMorse, LaunchRejectsInvalidCountsBeforeReadingAnyTuple) {
+    const int slots = static_cast<int>(f.meta.get(kBondPerAtom));
+    f.span(kAtom_x)[1] = 3;
+    f.meta.get(kEnergy) = 4;
+    f.meta.get(kEnergyBond) = 2;
+    f.meta.get(kStress).fill(7);
+    for (int i = 0; i < 3; ++i)
+        f.span(kAtom_fx)[i] = f.span(kAtom_fy)[i] = f.span(kAtom_fz)[i] = 5;
+
+    // A bad type in the first row must not mask a later count error.
+    f.span(kAtom_bond_type)(0, 0) = -1;
+    for (int count : {-1, slots + 1}) {
+        f.span(kAtom_num_bond)[2] = count;
+        f.rebuild_tag_index(0, 3);
+        try {
+            bond.launch({ctx, f, 0, 0, true, true});
+            FAIL() << "Accepted bond count " << count;
+        } catch (const std::runtime_error& e) {
+            EXPECT_EQ(std::string(e.what()), "BondMorse: invalid bond count "
+                                                 + std::to_string(count)
+                                                 + " on row 2, expected [0, "
+                                                 + std::to_string(slots) + "]");
+        }
+        EXPECT_EQ(f.meta.get(kEnergy), 4);
+        EXPECT_EQ(f.meta.get(kEnergyBond), 2);
+        for (double v : f.meta.get(kStress))
+            EXPECT_EQ(v, 7);
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_EQ(f.span(kAtom_fx)[i], 5);
+            EXPECT_EQ(f.span(kAtom_fy)[i], 5);
+            EXPECT_EQ(f.span(kAtom_fz)[i], 5);
+        }
+    }
+    // Retry the failed revision without another invalidation.
+    f.span(kAtom_num_bond)[2] = 0;
+    f.span(kAtom_bond_type)(0, 0) = 0;
+    bond.launch({ctx, f, 0, 0});
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergyBond), 2.5);
+}
+
+TEST_F(BondMorse, LaunchRechecksCountsAfterFullAndEmptyRows) {
+    f.span(kAtom_x)[1] = 3;
+    ASSERT_EQ(f.span(kAtom_num_bond)[0], f.meta.get(kBondPerAtom));
+    bond.launch({ctx, f, 0, 0});
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergyBond), 0.5);
+
+    f.span(kAtom_num_bond)[0] = -1;
+    f.rebuild_tag_index(0, 3);
+    EXPECT_THROW(bond.launch({ctx, f, 0, 1}), std::runtime_error);
+    f.span(kAtom_num_bond)[0] = 0;
+    bond.launch({ctx, f, 0, 1});
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergyBond), 0.5);
 }
 
 TEST_F(BondMorse, LaunchRejectsGrowthBeyondReservedTuples) {

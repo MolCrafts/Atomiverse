@@ -982,8 +982,8 @@ void analytic_forces_stress(
 /// @param time_reversal True when `kpts` is the ±k-folded mesh.
 /// @param fx,fy,fz      Per-atom force accumulators [eV/Å]; F is **added**.
 /// @param want_forces   Skip the force write (stress-only callers).
-/// @param stress_voigt  Nullable 6-vector; intensive σ [eV/Å³] Voigt
-///                      (xx,yy,zz,xy,xz,yz), **assigned** not accumulated.
+/// @param stress_voigt  Nullable strain derivatives scaled by −1/V [eV/Å³],
+///                      ordered (xx,yy,zz,xy,xz,yz) with paired shear.
 void analytic_forces_restricted_kmesh(
     int n_at, int n_ao, const std::vector<const DftbElementRow*>& el,
     const std::vector<int>& ao0, const int* type, const StorageReal* x,
@@ -1261,10 +1261,8 @@ void analytic_forces_restricted_kmesh(
         if (vol <= 0.0)
             throw std::runtime_error(
                 "DFTB2 multi-k: non-positive box volume for stress");
-        // Symmetric strain varies both off-diagonal entries. Its
-        // derivative contains two copies of the mechanical shear stress.
         for (int v = 0; v < 6; ++v)
-            stress_voigt[v] = -dE_de[v] / (v < 3 ? vol : 2.0 * vol);
+            stress_voigt[v] = -dE_de[v] / vol;
     }
 
     constexpr double kImagTol = 1e-9;
@@ -3105,8 +3103,6 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     }
 
     // Optional Grimme D3(BJ): geometry-only additive correction (no SCC re-entry).
-    // Analytic forces always available from dftd3_pbe_bj; stress is the pair
-    // virial of those forces (molecular) or strain-FD of E_disp (periodic).
     e_disp_ = 0.0;
     if (d3) {
         const int n_at = f.nlocal();
@@ -3181,12 +3177,17 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
             // Analytic pair virial from dftd3 (image-aware when periodic).
             // W [Ha] from Bohr·(Ha/Bohr); σ [eV/Å³] = W·(Ha→eV) / V_Å³.
             const double w2e = units::kHartreeInEv / vol;
-            for (int v = 0; v < 6; ++v) {
-                const double sig = res.virial[v] * w2e;
-                last_stress_[static_cast<std::size_t>(v)] += sig;
-            }
+            for (std::size_t v = 0; v < last_stress_.size(); ++v)
+                last_stress_[v] += res.virial[v] * w2e;
         }
     }
+
+    // Γ, multi-k and D3 vary both off-diagonal strain entries together.
+    // Each paired derivative gives twice the mechanical shear stress.
+    if (want_stress)
+        for (std::size_t v = 3; v < last_stress_.size(); ++v)
+            last_stress_[v] *= 0.5;
+
     if (!std::isfinite(energy_))
         throw std::runtime_error("DFTB2: non-finite total energy");
     for (double q : last_dq_)
