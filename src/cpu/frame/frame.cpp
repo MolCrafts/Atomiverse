@@ -986,10 +986,7 @@ void Frame::build_special_list() {
     // the overflow storage cannot invalidate a chain.
     struct Edge {
         int partner = -1;
-        int visited = -1;     // root stamp on the head edge only
         std::size_t link = 0; // one-based overflow index
-
-        bool leaf() const { return partner >= 0 && !link; }
     };
     std::vector<Edge> adjacency(n);
     std::vector<Edge> overflow;
@@ -998,7 +995,7 @@ void Frame::build_special_list() {
         if (first.partner == -1) {
             first.partner = partner;
         } else {
-            overflow.push_back({.partner = partner, .link = first.link});
+            overflow.push_back({partner, first.link});
             first.link = overflow.size();
         }
     };
@@ -1020,48 +1017,35 @@ void Frame::build_special_list() {
     // Stamp visits by root so a three-bond search touches only its local
     // neighborhood. Each shell keeps the original row order, even when
     // tags are permuted or several shortest paths reach the same atom.
+    std::vector<int> visited(static_cast<std::size_t>(n), -1);
     std::vector<int> pending;
     // Pack only output rows. A leaf can contribute to a shell but its
     // only edge leads back to an already visited row.
-    // Each branching row has at most twice as many edges as overflow links.
-    pending.reserve(2 * overflow.size());
+    pending.reserve(adjacency.size() + overflow.size());
     int widest = 0;
     for (int root = 0; root < n; ++root) {
         const auto start = pending.size();
-        auto& head = adjacency[root];
-        head.visited = root;
+        visited[root] = root;
         int* shells = &counts(root, 0);
         bool expandable = false;
         auto visit = [&](int row) {
             for (auto edge = &adjacency[row]; edge && edge->partner >= 0;
                  edge = edge->link ? &overflow[edge->link - 1] : nullptr) {
                 const int next = edge->partner;
-                if (adjacency[next].visited == root)
+                if (visited[next] == root)
                     continue;
-                adjacency[next].visited = root;
+                visited[next] = root;
                 pending.push_back(next);
                 expandable |= adjacency[next].link != 0;
             }
         };
-        // A leaf already stores its entire first shell in the head edge.
-        // Start the queue at the next shell, retaining the implicit partner
-        // in the cumulative counts. Self loops always have two incidences.
-        const bool leaf = head.leaf();
-        if (leaf) {
-            shells[0] = 1;
-            auto& neighbor = adjacency[head.partner];
-            neighbor.visited = root;
-            if (neighbor.link)
-                visit(head.partner);
-        } else {
-            visit(root);
-        }
+        visit(root);
         auto begin = start;
-        for (int depth = leaf; depth < 3; ++depth) {
+        for (int depth = 0; depth < 3; ++depth) {
             const auto end = pending.size();
             if (end - begin > 1)
                 std::sort(pending.begin() + begin, pending.end());
-            const int count = static_cast<int>(end - start) + leaf;
+            const int count = static_cast<int>(end - start);
             if (!expandable || depth == 2) {
                 std::fill(shells + depth, shells + 3, count);
                 break;
@@ -1082,11 +1066,7 @@ void Frame::build_special_list() {
     auto values = span(kAtom_special);
     std::size_t pos = 0;
     for (int row = 0; row < n; ++row) {
-        const auto& head = adjacency[row];
-        int i = 0;
-        if (head.leaf())
-            values(row, i++) = tags[head.partner];
-        for (; i < counts(row, 2); ++i)
+        for (int i = 0; i < counts(row, 2); ++i)
             values(row, i) = tags[pending[pos++]];
     }
 }
