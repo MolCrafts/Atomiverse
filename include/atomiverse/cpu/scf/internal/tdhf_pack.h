@@ -95,14 +95,15 @@ class TDHFPack {
     ///         (channel instability ⇒ imaginary ω — the link-08 trap; the
     ///         message carries the offending ω² [Hartree²]), or on Davidson
     ///         non-convergence. No fallback values.
-    Roots rpa(int n_states) const;
+    Roots rpa(int n_states, std::span<const Transition> pairs = {}) const;
 
   private:
-    Roots tda_dense_(int n_states) const;     ///< Explicit A build + eigh.
-    Roots tda_davidson_(int n_states) const;  ///< Matrix-free block Davidson.
-    Roots rpa_dense_(int n_states) const;     ///< Dense reduced form.
-    Roots rpa_davidson_(int n_states) const;  ///< Reduced-subspace scheme.
-    void check_n_states_(int n_states) const; ///< [1, n_ov] gate (throws).
+    Roots tda_dense_(int n_states) const;    ///< Explicit A build + eigh.
+    Roots tda_davidson_(int n_states) const; ///< Matrix-free block Davidson.
+    Roots rpa_dense_(int n_states, std::span<const Transition> pairs = {})
+        const;                                    ///< Dense reduced form.
+    Roots rpa_davidson_(int n_states) const;      ///< Reduced-subspace scheme.
+    void check_n_states_(int n_states) const;     ///< [1, n_ov] gate (throws).
     RealVector plus_(const RealVector& v) const;  ///< (A+B)·v.
     RealVector minus_(const RealVector& v) const; ///< (A−B)·v.
 

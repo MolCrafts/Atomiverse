@@ -2057,6 +2057,13 @@ void bind_scf(nb::module_& m) {
 
     struct Response {
         std::variant<MethodHandle<RKS>*, MethodHandle<UKS>*> reference;
+
+        const RKS& restricted() const {
+            auto rks = std::get_if<MethodHandle<RKS>*>(&reference);
+            if (!rks)
+                throw std::invalid_argument("Selected TDDFT requires RKS");
+            return (*rks)->method;
+        }
     };
     nb::class_<Response>(
         m, "TDDFT",
@@ -2075,6 +2082,30 @@ void bind_scf(nb::module_& m) {
                 new (self) Response{&mf};
             },
             nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def(
+            "cvs",
+            [](const Response& self, int n_states, int n_core,
+               ExcitationChannel channel) {
+                return ATV::cpu::scf::TDDFT<RKS>(self.restricted())
+                    .cvs(n_states, n_core, channel);
+            },
+            nb::arg("n_states"), nb::arg("n_core"),
+            nb::arg("channel") = ExcitationChannel::singlet,
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Dense RKS response from the lowest n_core occupied spatial "
+            "orbitals to all virtuals.")
+        .def(
+            "rew",
+            [](const Response& self, int n_states, double min_ev, double max_ev,
+               ExcitationChannel channel) {
+                return ATV::cpu::scf::TDDFT<RKS>(self.restricted())
+                    .rew(n_states, min_ev, max_ev, channel);
+            },
+            nb::arg("n_states"), nb::arg("min_ev"), nb::arg("max_ev"),
+            nb::arg("channel") = ExcitationChannel::singlet,
+            nb::call_guard<nb::gil_scoped_release>(),
+            "Dense RKS response retaining orbital gaps in the inclusive "
+            "interval [min_ev, max_ev] in eV.")
         .def(
             "run",
             [](const Response& self, int n_states, ExcitationChannel channel) {
