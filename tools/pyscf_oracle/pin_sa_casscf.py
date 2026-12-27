@@ -31,7 +31,7 @@ def solve(atoms, weights):
     mc.conv_tol_grad = 1e-8
     mc.max_cycle_macro = 500
     mc.ah_lindep = 1e-24
-    mc.ah_conv_tol = 1e-14
+    mc.ah_conv_tol = 1e-22
     ci = fci.direct_spin1.FCI(mol)
     ci.conv_tol = 1e-13
     ci.lindep = 1e-24
