@@ -416,6 +416,25 @@ void copy_scf_controls(const Method& src, Method& dst) {
     dst.diis_start_iter = src.diis_start_iter;
 }
 
+// Each MP2 displacement starts with a fresh RHF. Copy solver controls only.
+// Hessian::run rejects extensions that change the reference Hamiltonian.
+void copy_displaced_rhf_controls(const RHF& src, RHF& dst, int threads) {
+    copy_scf_controls(src, dst);
+    dst.conv_tol_grad = src.conv_tol_grad;
+    dst.use_diis = src.use_diis;
+    dst.mixer = src.mixer;
+    dst.mixer_switch_tol = src.mixer_switch_tol;
+    dst.level_shift = src.level_shift;
+    dst.lindep_threshold = src.lindep_threshold;
+    dst.max_memory_mb = src.max_memory_mb;
+    dst.soscf = src.soscf;
+    dst.soscf_start = src.soscf_start;
+    dst.soscf_max_micro = src.soscf_max_micro;
+    dst.soscf_trust = src.soscf_trust;
+    dst.mpi = src.mpi;
+    dst.set_threads(threads);
+}
+
 template <typename Method>
 void copy_grid_controls(const Method& src, Method& dst) {
     dst.grid_level = src.grid_level;
@@ -545,20 +564,7 @@ vib::HessianResult Hessian<MP2<RHF>>::run(Frame& frame,
     mf_->run(frame, guess);
     return central_difference_nuclear_hessian(frame, [&](Frame& displaced) {
         RHF fresh(ref.basis, ref.charge);
-        copy_scf_controls(ref, fresh);
-        fresh.conv_tol_grad = ref.conv_tol_grad;
-        fresh.use_diis = ref.use_diis;
-        fresh.mixer = ref.mixer;
-        fresh.mixer_switch_tol = ref.mixer_switch_tol;
-        fresh.level_shift = ref.level_shift;
-        fresh.lindep_threshold = ref.lindep_threshold;
-        fresh.max_memory_mb = ref.max_memory_mb;
-        fresh.soscf = ref.soscf;
-        fresh.soscf_start = ref.soscf_start;
-        fresh.soscf_max_micro = ref.soscf_max_micro;
-        fresh.soscf_trust = ref.soscf_trust;
-        fresh.mpi = ref.mpi;
-        fresh.set_threads(ref.requested_threads_);
+        copy_displaced_rhf_controls(ref, fresh, ref.requested_threads_);
         return MP2<RHF>{fresh}.forces(displaced, guess);
     });
 }
