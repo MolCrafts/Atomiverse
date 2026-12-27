@@ -306,6 +306,12 @@ The client passes the exact spring blocks in eV/Å² to
 atomic numbers for the standard masses. No forces are evaluated.
 Thermochemistry fields are unused zero placeholders.
 
+Run the same seven cases through Python with
+`python -m benchmarks run --method normal-modes --tier acceptance --threads 1 --out results`.
+Each case supplies the exact blocks to `Hessian.run_from_cartesian`. The
+molecular row checks frequencies and projector errors. The atom row
+requires a (3, 0) mode matrix, no frequencies and no imaginary modes.
+
 Retain the signed intervals, spectral gap bounds and 1e−12 checks above.
 Additionally require relative frequency error at most 1e−6 with no
 absolute floor and spectral projector error below 1e−7. For Cartesian

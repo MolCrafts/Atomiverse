@@ -145,7 +145,7 @@ cluster hardware.
 | ---------- | :-: | :--: | ----- |
 | [Harmonic-bond FD Hessian and projected normal modes](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/response/vibrations/REFERENCE.md#finite-differences-and-projected-modes-harmonic-bonds) | ✓ | ✓ | Metal units, 0.001 Å displacements. OpenMM Reference forces and analytic curvature and mode subspaces. |
 | FD Hessian (`cpu::vib::Hessian`, `cuda::vib::Hessian`) | ✓ | ◐ | CUDA supports harmonic bonds in metal units. Both drivers evaluate 6N central displacements and the reference geometry on a private Frame. OpenMM energy, force and virial checks plus closed-form curvature. |
-| Normal modes | ✓ | ◐ | Mass-weighted modes with rigid motions projected out. CUDA uses FP64 QR and a reduced symmetric eigensolve for harmonic bonds. H–O stretch, unstable mode, isolated atom and tetrahedral eigenspaces checked. |
+| Normal modes | ✓ | ◐ | Mass-weighted modes with rigid motions projected out. CUDA uses FP64 QR and a reduced symmetric eigensolve for harmonic bonds. H–O stretch, unstable mode, isolated atom and tetrahedral eigenspaces checked. Python `Hessian.run_from_cartesian` reproduces signed frequencies and mass-weighted eigenspaces for seven analytic spring cases on CPU. [evidence](../../regressions/response/vibrations/REFERENCE.md) |
 | [RRHO thermochemistry](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/response/vibrations/REFERENCE.md#rrho-corrections-on-quadratic-springs) | ✓ | ✓ | PySCF 2.15.1 on five fixed geometries, including an atom and an unstable stretch. |
 | Method analytic Hessian | — | — | See [HF](hartree-fock.md) / [DFT](dft.md); not this generic path |
 | FD phonons / DFPT | — | — | See [DFT §5](dft.md#5-periodic-response-and-analysis) |
