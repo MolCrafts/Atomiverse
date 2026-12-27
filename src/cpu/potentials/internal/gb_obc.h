@@ -230,13 +230,14 @@ struct ObcWalk {
 #pragma omp for schedule(static)
             for (int i = 0; i < n; ++i) {
                 const auto& a = self.types_[type[i]];
-                const double self = 0.5 * self.k_ * q[i] * q[i] / self.born_[i];
+                const double self_energy =
+                    0.5 * self.k_ * q[i] * q[i] / self.born_[i];
                 const double surface =
                     obc_ace(a.area_energy, a.radius / self.born_[i]);
-                polar += self;
+                polar += self_energy;
                 ace += surface;
                 self.chain_[i] *=
-                    reduce(i) - (self + 6 * surface) / self.born_[i];
+                    reduce(i) - (self_energy + 6 * surface) / self.born_[i];
             }
             if (ctx.forces_requested || ctx.stress_requested)
                 pairs([&](int i, int j, double r2, double dx, double dy,
