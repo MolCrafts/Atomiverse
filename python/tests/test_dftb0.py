@@ -88,6 +88,9 @@ def test_forces_rejects_coincident_atoms_without_publication(frame):
 
 def test_evaluate_accepts_selected_method(frame):
     method = av.DFTB0(device="cpu")
-    av.Evaluate(units="electronic").set_evaluator(method).run(frame)
+    frame.meta["units_style"] = "metal"
+    av.Evaluate(units="metal").set_evaluator(method).run(frame)
     assert frame.meta["energy"] == method.last_energy() < 0
     np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    attached = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+    np.testing.assert_allclose(attached, method.forces(frame), atol=1e-10, rtol=0)
