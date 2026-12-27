@@ -11,7 +11,7 @@ from atomiverse.md import MD, ConstPotBO, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
 
 
-def replay(pin, *, contiguous=False, perturb=False):
+def replay(pin, *, stop=None, perturb=False):
     positions = list(pin["sites"])
     types = list(pin["types"])
     charges = [0.0] * len(types)
@@ -42,9 +42,10 @@ def replay(pin, *, contiguous=False, perturb=False):
         2, qb
     )
     sim.set_observer(bo)
+    contiguous = stop is not None
     for ref in pin["trace"]:
         step = ref["step"]
-        if contiguous and not step:
+        if contiguous and step != stop:
             continue
         sim.run(frame, step if contiguous else int(step > 0))
         actual = np.asarray(frame["atoms"]["charge"])
@@ -91,7 +92,8 @@ if [(p["case"], len(p["trace"])) for p in pins] != [
     raise ValueError("Incomplete conq pin set")
 for pin in pins:
     replay(pin)
-replay(pins[-1], contiguous=True)
+for step in range(1, 4):
+    replay(pins[-1], stop=step)
 try:
     replay(pins[0], perturb=True)
 except AssertionError as exc:
