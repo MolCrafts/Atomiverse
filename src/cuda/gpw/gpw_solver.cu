@@ -1756,7 +1756,8 @@ GpwResult& GpwDft::standalone_(const cpu::Frame& geometry,
             if (resident && force)
                 workspace.add_d2_forces(*force);
             if (resident && stress)
-                workspace.add_d2_stress(*stress, assembly.cell, stress_axes);
+                workspace.add_d2_stress(*stress, assembly.geometry.cell,
+                                        stress_axes);
         }
         if (force && !resident)
             *force = forces_from_state_(assembly.geometry, result_, workspace,
