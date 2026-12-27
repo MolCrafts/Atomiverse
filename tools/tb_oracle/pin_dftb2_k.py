@@ -16,6 +16,16 @@ BOHR = 0.529177210903
 GEN_SCALE = 0.529177249 / BOHR  # DFTB+ 26.1 common/constants.F90
 
 
+def scale_gen(geometry, factor):
+    """Scale Cartesian GEN positions, origin and lattice together."""
+    lines = geometry.splitlines()
+    for i in range(2, len(lines)):
+        row = lines[i].split()
+        row[-3:] = [str(float(x) * factor) for x in row[-3:]]
+        lines[i] = " ".join(row)
+    return "\n".join(lines) + "\n"
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -137,12 +147,7 @@ def main():
         )
         if carbon:
             # Undo the GEN conversion for an independent negative control.
-            lines = geometry.splitlines()
-            for i in range(2, len(lines)):
-                row = lines[i].split()
-                row[-3:] = [str(float(x) / GEN_SCALE) for x in row[-3:]]
-                lines[i] = " ".join(row)
-            raw, _ = solve(deck, "\n".join(lines) + "\n")
+            raw, _ = solve(deck, scale_gen(geometry, 1 / GEN_SCALE))
             record.update(
                 unscaled_eV=tagged(raw, "mermin_energy", ())[0] * HA,
                 h0_Ha=float(details.split("Energy H0:")[1].split()[0]),

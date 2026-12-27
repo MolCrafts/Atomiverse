@@ -1,6 +1,7 @@
 """Alternate periodic SCC-DFTB2 calculations on diamond carbon or polar water."""
 
 import argparse
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -15,11 +16,11 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "regressions/semiempirical/dftb2"))
+from dftb2_carbon import diamond_cell
 from dftb2_k import DECK, method, water_cell
 
 sys.path.insert(0, str(ROOT / "tools/tb_oracle"))
-from pin_dftb2_k import BOHR, GEN_SCALE, HA, tagged
-from dftb2_carbon import diamond_cell
+from pin_dftb2_k import BOHR, GEN_SCALE, HA, scale_gen, tagged
 
 
 def main():
@@ -92,15 +93,18 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         (work / "dftb_in.hsd").write_text(hsd)
-        with (work / "geo.gen").open("w") as gen:
-            scale = 1.0 if args.water else GEN_SCALE
-            print(n, f"S\n{species}", file=gen)
-            for i, (z, x, y, zc) in enumerate(
-                zip(*(block[key] for key in ("atomic_number", "x", "y", "z"))), 1
-            ):
-                print(i, 2 if z == 1 else 1, x * scale, y * scale, zc * scale, file=gen)
-            print("0 0 0", file=gen)
-            np.savetxt(gen, np.eye(3) * length * scale)
+        gen = StringIO()
+        print(n, f"S\n{species}", file=gen)
+        for i, (z, x, y, zc) in enumerate(
+            zip(*(block[key] for key in ("atomic_number", "x", "y", "z"))), 1
+        ):
+            print(i, 2 if z == 1 else 1, x, y, zc, file=gen)
+        print("0 0 0", file=gen)
+        np.savetxt(gen, np.eye(3) * length)
+        geometry = gen.getvalue()
+        if not args.water:
+            geometry = scale_gen(geometry, GEN_SCALE)
+        (work / "geo.gen").write_text(geometry)
         for trial in range(-1, 5):
             d = method()
             d.k_mesh = mesh
