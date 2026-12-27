@@ -473,6 +473,12 @@ class MD:
         each step and publishes ``frame.meta["potential_drop"]``. Read
         ``rho``, ``field`` and ``psi`` snapshots on the borrowed observer.
         These components require a local CPU driver.
+
+        Register a single ``ConstPotBO`` before its ``ChargeChargeAutocorr``
+        and ``ElastanceObserver``. Each solver belongs to one live driver.
+        Register each observer instance once. Each electrode type must
+        occur in the Frame. These live components require a charge
+        column and cannot be serialized into an MPI task.
         """
         local = isinstance(
             component, (VirtualSites, FixWallLJ93, FixWallLJ126, FixWallLJ1043, PotentialProfile)
@@ -480,7 +486,9 @@ class MD:
         if local and self.device != "cpu":
             raise ValueError(f"{type(component).__name__} requires a local CPU driver")
         configurational = type(component) in _CONFIGURATIONAL_TEMPERATURE_TYPES
-        if not local and not configurational and type(component) not in (
+        if type(component) in (ConstPotBO, ChargeChargeAutocorr, ElastanceObserver):
+            self._require_same_device(type(component).__name__, "cpu")
+        elif not local and not configurational and type(component) not in (
             _cpp.InitVelocity,
             _cpp.ZeroMomentum,
             _cpp.FixShake,
@@ -489,7 +497,9 @@ class MD:
         ):
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
-                f"FixLincs, VirtualSites, PotentialProfile, a fixed LJ wall or ConfigurationalTemperature, got "
+                "VirtualSites, PotentialProfile, a fixed LJ wall, "
+                "FixLincs, ZeroMomentum, ConfigurationalTemperature, ConstPotBO, "
+                "ChargeChargeAutocorr or ElastanceObserver, got "
                 f"{type(component).__name__}"
             )
         if self.device == "cuda" and type(component) is _cpp.FixLincs:
@@ -513,9 +523,14 @@ class MD:
 
         The slot is plural: each call appends another term and the driver
         sums them, so a full force field is several calls (a pair style, a
-        bond style, an electrostatic model, …). The accepted component
-        types are whatever this extension binds; an unsupported one raises
-        ``TypeError`` listing them.
+        bond style, an electrostatic model, …). On CPU, an unsupported component
+        raises ``TypeError`` listing the accepted types, including both LJ
+        wall styles.
+
+        Register one ``FixWallLJ93`` or ``FixWallLJ126`` per plane. MD keeps
+        each face alive, applies it before the first kick and after each
+        force evaluation, and updates its signed ``last_reaction`` in run
+        force units. Run without the MPI launcher.
 
         ``ChargingWork`` reads ``type_id`` and ``charge`` [e] on each evaluation.
         Use metal units without the MPI launcher. The work [eV] contributes
@@ -542,6 +557,10 @@ class MD:
         cell, ``ecut_ry`` and ``max_iter`` for the number of steps you
         actually want.
 
+        For a neutral slab, register ``Ewald2D`` once with a half neighbor
+        list. It provides the complete electrostatics for local fixed-cell
+        velocity Verlet. Preserve the frame's ``iz`` column between runs.
+
         Three caveats, because they are the ones this dispatch cannot catch
         for you:
 
@@ -562,12 +581,10 @@ class MD:
         method_device = getattr(component, "device", None)
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
-        if self.device == "cuda" or isinstance(
-            component, (_cpp.PairLJSoft, _cpp.PairCoulSoft, _cpp.ChargingWork, FixOscillatingEfield)
-        ):
+        if self.device == "cuda":
             self._cpp.set_evaluator(component)
         else:
-            _bind_evaluator(self._cpp, component)
+            _bind_evaluator(self._cpp, component, _MD_EVALUATORS)
         self._built = False
         return self
 
@@ -779,6 +796,9 @@ class MD:
 # InitVelocity lives next to MD (cpu/dynamics/init.h); integrators,
 # thermostats and barostats live in the sibling modules `md.integrator`,
 # `md.thermostat` and `md.barostat`.
+ConstPotBO = _cpp.ConstPotBO
+ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
+ElastanceObserver = _cpp.ElastanceObserver
 InitVelocity = _cpp.InitVelocity
 FixShake = _cpp.FixShake
 FixRattle = _cpp.FixRattle
@@ -802,6 +822,11 @@ FixWallLJ126 = _cpp.FixWallLJ126
 FixWallLJ93 = _cpp.FixWallLJ93
 VirtualSites = _cpp.VirtualSites
 QEq = _cpp.QEq
+
+_MD_EVALUATORS = (
+    _cpp.PairLJSoft, _cpp.PairCoulSoft, FixWallLJ93, FixWallLJ126,
+    ChargingWork, FixOscillatingEfield, _cpp.Ewald2D,
+)
 
 def ConfigurationalTemperature(every: int = 1, *, device: str = "cpu"):
     """First-order configurational temperature observer.
@@ -831,6 +856,9 @@ __all__ = [
     "VirtualSites",
     "QEq",
     "ConfigurationalTemperature",
+    "ConstPotBO",
+    "ChargeChargeAutocorr",
+    "ElastanceObserver",
     "PhaseBuilder",
     "FixShake",
     "FixRattle",

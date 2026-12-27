@@ -18,6 +18,7 @@
 /// real C++ components on each setter and records the mirror entry.
 
 #include "atomiverse/cpu/electrodes/charging_work.h"
+#include "atomiverse/cpu/potentials/ewald_2d.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
 #include "capture_stats.h"
@@ -40,6 +41,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -51,6 +53,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/dynamics/barostat.h"
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
+#include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
@@ -75,6 +78,8 @@
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/observe/charge_autocorr.h"
+#include "atomiverse/cpu/observe/elastance_observer.h"
 #include "atomiverse/cpu/observe/potential_profile.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
@@ -212,6 +217,13 @@ struct MdHandle {
         driver.set_integrator(std::move(integrator));
     }
 
+    template <typename Wall>
+    void set_wall(Wall& wall) {
+        require_configurable_("set_evaluator");
+        driver.on(ATV::md::Phase::post_force).add_ref(wall, 100);
+        unmirrored_.push_back(wall.name());
+    }
+
     /// @brief Borrow an integrator that has no MPI task representation.
     template <typename Integrator>
     void set_local_integrator_(Integrator& integrator) {
@@ -230,10 +242,39 @@ struct MdHandle {
         driver.set_observer(cpu::md::VirtualSites::Redistribute{snapshot});
     }
 
-    /// @brief Borrow a local observer whose diagnostics remain available to Python.
+    // Registration and teardown hold the GIL. keep_alive keeps each
+    // borrowed address valid until the owning handle is destroyed.
+    inline static std::set<const cpu::md::ConstPotBO*> attached_solvers_;
+    const cpu::md::ConstPotBO* electrode_solver_ = nullptr;
+    std::set<const cpu::Component*> electrode_observers_;
+
+    ~MdHandle() {
+        if (electrode_solver_)
+            attached_solvers_.erase(electrode_solver_);
+    }
+
+    /// @brief Borrow a local observer and its live diagnostics.
     template <typename Observer>
     void set_local_observer_(Observer& observer) {
         require_configurable_("set_observer");
+        if constexpr (std::is_same_v<Observer, cpu::md::ConstPotBO>) {
+            if (electrode_solver_)
+                throw std::invalid_argument("MD already has a ConstPotBO");
+            if (!attached_solvers_.insert(&observer).second)
+                throw std::invalid_argument(
+                    "ConstPotBO already attached to another MD driver");
+            electrode_solver_ = &observer;
+            unmirrored_coulomb_ = true;
+        } else if constexpr (std::is_same_v<Observer, cpu::ChargeChargeAutocorr>
+                             || std::is_same_v<Observer,
+                                               cpu::ElastanceObserver>) {
+            if (observer.solver() != electrode_solver_)
+                throw std::invalid_argument(
+                    "register the same ConstPotBO with MD.set_observer first");
+            if (!electrode_observers_.insert(&observer).second)
+                throw std::invalid_argument("electrode observer already "
+                                            "registered with this MD driver");
+        }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
         if constexpr (std::is_same_v<Observer, cpu::PotentialProfile>)
@@ -904,6 +945,63 @@ void bind_md(nb::module_& m) {
             "potential_drop", &cpu::PotentialProfile::potential_drop,
             "Right minus left edge potential, also in Frame metadata.");
 
+    using BO = cpu::md::ConstPotBO;
+    nb::class_<BO, cpu::Component>(
+        m, "ConstPotBO",
+        "Gaussian constant-potential charge solve before forces. Configure "
+        "groups before running. Each type must occur in the Frame. A solver "
+        "can be attached to only one live MD driver.")
+        .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
+        .def(
+            "add_electrode",
+            [](BO& bo, int type, double psi) -> BO& {
+                return bo.add_electrode(type, psi);
+            },
+            nb::arg("type"), nb::arg("psi"), nb::rv_policy::reference_internal,
+            "Add a Frame atom type at potential psi [V].")
+        .def(
+            "add_electrode",
+            [](BO& bo, int type, double psi, double eta) -> BO& {
+                return bo.add_electrode(type, psi, eta);
+            },
+            nb::arg("type"), nb::arg("psi"), nb::arg("eta"),
+            nb::rv_policy::reference_internal,
+            "Add a type at psi [V] with its own width [1/Å].")
+        .def_rw("electroneutrality", &BO::electroneutrality,
+                "Project total electrode charge to zero by default.")
+        .def_rw("global_electroneutrality", &BO::global_electroneutrality,
+                "Include the electrolyte in the neutrality target.")
+        .def("total_charge", &BO::total_charge, nb::arg("group"),
+             "Charge [e] by zero-based registration order.")
+        .def_prop_ro("neutrality_residual", &BO::neutrality_residual,
+                     "Absolute net electrode charge [e].")
+        .def_prop_ro("matrix_condition", &BO::matrix_condition,
+                     "Diagonal ratio, ignoring mutual coupling.")
+        .def_prop_ro("capacitance", &BO::capacitance,
+                     "Integral capacitance [e/V].");
+
+    using Corr = cpu::ChargeChargeAutocorr;
+    nb::class_<Corr, cpu::Component>(
+        m, "ChargeChargeAutocorr",
+        "Group-zero charge covariance over the last max_lag + 1 samples, every "
+        "MD steps from index zero.")
+        .def(nb::init<BO*, int, int>(), nb::arg("solver"), nb::arg("every") = 1,
+             nb::arg("max_lag") = 50, nb::keep_alive<1, 2>())
+        .def_prop_ro("n_samples", &Corr::n_samples, "Retained sample count.")
+        .def_prop_ro("C0", &Corr::C0, "Population variance [e²].")
+        .def("C_lag", &Corr::C_lag, nb::arg("lag"),
+             "Covariance [e²] at lag in samples, zero if unavailable.");
+
+    using Elastance = cpu::ElastanceObserver;
+    nb::class_<Elastance, cpu::Component>(
+        m, "ElastanceObserver",
+        "End-of-step diagnostics of the registered constant-potential solver.")
+        .def(nb::init<BO*>(), nb::arg("solver"), nb::keep_alive<1, 2>())
+        .def_prop_ro("last_condition", &Elastance::last_condition,
+                     "Spectral condition of the SPD elastance matrix.")
+        .def_prop_ro("last_capacitance", &Elastance::last_capacitance,
+                     "Last integral capacitance [e/V].");
+
     nb::class_<cpu::ConfigurationalTemperature, cpu::Component>(
         m, "ConfigurationalTemperature",
         "Observer of the first-order configurational temperature "
@@ -1322,9 +1420,13 @@ void bind_md(nb::module_& m) {
                  nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallLJ1043>)
             wall.def_prop_ro("last_energy", &Wall::last_energy);
-        else
+        else {
             wall.def_prop_ro("last_reaction", &Wall::last_reaction,
                              "Signed force on the wall along its axis.");
+            wall.def_prop_ro("device", [](const Wall&) { return "cpu"; });
+            md.def("set_evaluator", &MdHandle::set_wall<Wall>, nb::arg("wall"),
+                   nb::keep_alive<1, 2>());
+        }
         md.def(
             "set_observer",
             [](MdHandle& self, Wall& face) { self.set_local_observer_(face); },
@@ -1466,6 +1568,12 @@ void bind_md(nb::module_& m) {
              &MdHandle::set_local_observer_<cpu::PotentialProfile>,
              nb::arg("comp"), nb::keep_alive<1, 2>(),
              "Borrow a planar potential profile for local MD.")
+        .def("set_observer", &MdHandle::set_local_observer_<BO>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<Corr>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<Elastance>,
+             nb::arg("comp"), nb::keep_alive<1, 2>())
         .def(
             "set_observer",
             [](MdHandle& self, cpu::ConfigurationalTemperature& observer) {
@@ -1535,6 +1643,12 @@ void bind_md(nb::module_& m) {
             self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",
                                      coulomb);
         });
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::Ewald2D& slab) {
+            self.set_local_evaluator(slab, "ewald/2d", true);
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
     bind_evaluator_setters(
         md,
         // set_evaluator_pw — the MD reading of the same component.
