@@ -1038,10 +1038,18 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)                    # gas phase
 
 rhf = av.RHF("STO-3G")
+rhf.init_guess = "hcore"
+rhf.damping = 0.4
+rhf.diis_start_cycle = 5
 rhf.run(frame)
 assert rhf.converged()
 print(rhf.energy())        # total energy [Hartree]
 ```
+
+Here `damping = 0.4` retains 40% of the previous density after each
+diagonalization until DIIS has two vectors. The default is zero. Assigning
+a nonfinite value or one outside `[0, 1)` raises `ValueError` and leaves the
+last setting intact. A fraction of one would freeze the density.
 
 The printed energy reproduces **−74.961754 Ha**, the value
 section `h2o_rhf_sto3g` of case `scf/rhf` pins at exactly this geometry (LibreTexts

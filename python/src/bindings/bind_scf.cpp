@@ -310,8 +310,15 @@ void bind_single_point(
             "damping",
             [](const Handle& self) { return self.method.damping_factor; },
             [](Handle& self, double value) {
+                if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>) {
+                    if (!(value >= 0.0 && value < 1.0))
+                        throw std::invalid_argument(
+                            "RHF damping must be finite and in [0, 1)");
+                }
                 self.method.damping_factor = value;
-            })
+            },
+            "Fraction of the previous density retained until DIIS has two "
+            "vectors. RHF accepts finite values in [0, 1), default 0.")
         .def_prop_rw(
             "conv_tol_grad",
             [](const Handle& self) { return self.method.conv_tol_grad; },
