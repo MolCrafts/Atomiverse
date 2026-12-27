@@ -11,7 +11,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Mulliken | ✓ | ✓ | |
-| Löwdin charge and spin | ✓ | ◐ | CUDA standalone `with_lowdin()`, PySCF Cartesian RHF water (STO-3G and 6-31G*) and UHF OH (STO-3G s/p) (`scf/properties/lowdin.cpp`) |
+| Löwdin charge and spin | ✓ | ◐ | CUDA standalone `with_lowdin()`, PySCF Cartesian RHF water (STO-3G and 6-31G*) and UHF OH (STO-3G s/p) (`scf/properties/lowdin.cpp`) CPU Python RHF and UHF match PySCF 2.15.1 for water, OH and AuH with def2-ECP. [evidence](../../regressions/scf/properties) |
 | Merz–Kollman / CHELPG | ✓ | ✓ | C++ RHF/6-31G* water and supplied potentials, PySCF 2.15.1 (`h2o_esp`). [evidence](../../regressions/scf/properties) Python CPU grids and retained RHF fits (`h2o_esp.py`). |
 | AM1-BCC (GAFF) / ABCG2 (GAFF2) | ✓ | ✓ | `AM1BCCCharges` matches AmberTools for phenol and acetate within 6e-4 e per atom. CUDA solves FP64 closed-shell CHNO including ions. molpy performs graph corrections on the host |
 | Gasteiger–Marsili (PEOE) | ✓ | ✓ | `GasteigerCharges.assign` and `Evaluate.run(frame)` match AmberTools 26.0 (`antechamber -c gas -eq 0`) on eight connected explicit-hydrogen graphs, including acetate and methylammonium. GAS labels match exactly and per-atom charges agree within 5 × 10⁻⁷ e. Use `device="cuda"` on a GPU with cooperative launch support. CUDA accepts one connected molecule with distinct bonds and at most 1,073,741,823 bonds (two directed entries per bond). |
@@ -66,3 +66,15 @@ link cuts derived from mask × bonds.
 | ---------- | :-: | :--: | ----- |
 | Counterpoise correction | ✓ | ○ | |
 | SAPT / EDA families | ○ | ○ | |
+
+## 6. Atoms and continuum
+
+Guide: [atoms on a solid](../user-guide/finite-elements.md#tie-atoms-to-a-moving-solid).
+`ContinuumTie` joins atoms to a solid that `ElasticSolid` or another program
+moves; the elements and materials are listed under [Finite elements](finite-elements.md).
+
+| Capability | CPU | CUDA | Notes |
+| ---------- | :-: | :--: | ----- |
+| Atoms tied to an elastic solid | ✓ | ○ | `ContinuumTie` with `ElasticSolid`. 1D against an exact normal mode to 1e-11 of the amplitude; 3D conserves energy to second order (`examples/cpp/13_continuum_3d.cpp`). Follows a barostat and runs on several MPI ranks, but the Python launcher does not carry it [evidence](../../examples/cpp/12_continuum_1d.cpp) |
+| Atoms tied to a solid in another program | ✓ | ○ | Text protocol over a pipe, reduced units; within 1e-13 of a separate reference at every step [evidence](../../examples/extensions/continuum_coupling/elastic_block.py) |
+| Static coupling, heat exchange, moving contact | ○ | ○ | |

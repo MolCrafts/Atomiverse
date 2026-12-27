@@ -317,6 +317,19 @@ OH uses O at the origin and H (0, 0, 0.96966).
 | H₂O RHF/6-31+G* | (5, 5) | −76.01744136076428 | −0.8407657822038175, 0.4203828911019002, 0.42038289110189997 | 0, 0, 0 |
 | OH UHF/STO-3G | (5, 4) | −74.3626332768421 | −0.10959714722699765, 0.1095971472270092 | 1.055914870209958, −0.05591487020995972 |
 
+The Python ECP case uses spherical RHF/def2-SVP on neutral AuH with Au
+at the origin and H at (0, 0, 1.524) Å. The same script selects the
+def2 potential via PySCF's `ecp={"Au": "def2-svp"}`. PySCF 2.15.1
+converged with (10, 10) electrons at −135.34256700791695 Ha and printed
+charges (0.13554696225967433, −0.1355469622596963) e and spin (0, 0).
+The charge uses 79 − 60 = 19 for Au and 1 for H.
+
+With the HF-enabled Python package installed, replay all six cases with
+`python -m pytest python/tests/test_scf.py -k TestLowdin`. The Python
+methods `lowdin_charge(frame)` and `lowdin_spin(frame)` read the converged
+RHF or UHF result with `tol=1e-12` and `max_iter=200`. The five Cartesian
+cases also set `conv_tol_grad=1e-12`.
+
 Compile `lowdin.cpp` as a standalone C++20 client linked to `atomiverse`
 with HF enabled. The absolute limits are 1e-6 e per charge, 1e-6 electrons
 per spin population and 1e-10 for each sum in the same units. Charge sums

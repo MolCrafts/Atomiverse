@@ -4,6 +4,7 @@
 #pragma once
 // clang-format off
 #include "atomiverse/cpu/observe/esp_charges.h"
+#include "atomiverse/cpu/observe/internal/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/ecp_potential.h"
