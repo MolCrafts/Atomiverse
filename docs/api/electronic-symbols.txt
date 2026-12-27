@@ -20,6 +20,8 @@
 ::: ATV::cpu::RESPCharges
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::BasisSet
+::: ATV::cpu::scf::CC2
+::: ATV::cpu::scf::CC2Result
 ::: ATV::cpu::scf::CASCI
 ::: ATV::cpu::scf::CASCIResult
 ::: ATV::cpu::scf::CCSD

@@ -1082,6 +1082,36 @@ void bind_scf(nb::module_& m) {
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
+    using CC2 = ATV::cpu::scf::CC2<RHF>;
+    using ATV::cpu::scf::CC2Result;
+    nb::class_<CC2Result>(
+        m, "CC2Result",
+        "Closed-shell CC2 energies in Hartree and amplitude convergence.")
+        .def_ro("e_corr", &CC2Result::e_corr)
+        .def_ro("e_tot", &CC2Result::e_tot)
+        .def_ro("iterations", &CC2Result::iterations)
+        .def_ro("converged", &CC2Result::converged);
+    nb::class_<CC2>(m, "CC2",
+                    "Closed-shell RHF CC2 energy without gradients. Set "
+                    "diis=False for Jacobi updates. "
+                    "tol bounds the largest absolute amplitude change.")
+        .def(
+            "__init__",
+            [](CC2* self, MethodHandle<RHF>& rhf, bool diis, double tol,
+               int max_iter) {
+                new (self) CC2(rhf.method, diis, tol, max_iter);
+            },
+            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
+            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
+        .def_ro("diis", &CC2::diis)
+        .def_ro("tol", &CC2::tol)
+        .def_ro("max_iter", &CC2::max_iter)
+        .def("converged", &CC2::converged)
+        .def("run", &run_ci<CC2>, nb::arg("frame"),
+             "Run fresh RHF and CC2. Return CC2Result in Hartree and write "
+             "the total to frame.meta['energy'] in Frame units. Raises "
+             "ValueError if amplitudes fail to converge.");
+
     using Nevpt = ATV::cpu::scf::NEVPT2<RHF>;
     using ATV::cpu::scf::NEVPT2Result;
     nb::class_<NEVPT2Result>(

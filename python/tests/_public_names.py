@@ -35,6 +35,8 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "CASCI": ("atomiverse.scf", "CASCI"),
     "CASCIResult": ("atomiverse.scf", "CASCIResult"),
     "CBMCMove": ("atomiverse.montecarlo", "CBMCMove"),
+    "CC2": ("atomiverse.scf", "CC2"),
+    "CC2Result": ("atomiverse.scf", "CC2Result"),
     "CCSD": ("atomiverse.scf", "CCSD"),
     "CCSDResult": ("atomiverse.scf", "CCSDResult"),
     "CG": ("atomiverse.minimizer", "CG"),
