@@ -77,7 +77,7 @@ class Xtb:
         return energy, f
 
 
-def benchmark(lib, parameters, waters):
+def benchmark(lib, parameters, waters, output):
     grid = np.arange(waters)
     shifts = 10 + 4 * np.column_stack((grid % 4, (grid // 4) % 4, grid // 16))
     r = (
@@ -134,7 +134,7 @@ def benchmark(lib, parameters, waters):
             t_s=min(report["cpu_s"]),
             t_oracle_s=min(report["xtb_s"]),
         )
-        print(json.dumps(report, allow_nan=False), flush=True)
+        print(json.dumps(report, allow_nan=False), file=output, flush=True)
     finally:
         oracle.close()
 
@@ -144,6 +144,8 @@ if __name__ == "__main__":
     parser.add_argument("prefix", type=Path, help="xtb 6.8.0 installation")
     parser.add_argument("--waters", type=int, nargs="+", default=[16, 32, 64])
     args = parser.parse_args()
+    output = os.fdopen(os.dup(1), "w")
+    os.dup2(2, 1)
     lib = ct.CDLL(str(args.prefix / "lib/libxtb.so.6.8.0"))
     for kind in ("Environment", "Calculator", "Molecule", "Results"):
         getattr(lib, "xtb_new" + kind).restype = ct.c_void_p
@@ -165,4 +167,4 @@ if __name__ == "__main__":
             finally:
                 api.close()
         for waters in args.waters:
-            benchmark(lib, parameters, waters)
+            benchmark(lib, parameters, waters, output)

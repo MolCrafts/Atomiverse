@@ -4,7 +4,6 @@ import argparse
 import io
 import json
 import os
-import sys
 import tempfile
 from contextlib import nullcontext, redirect_stdout
 from pathlib import Path
@@ -151,7 +150,8 @@ def run(name, dt, directory, records, output):
                         dv_bound=float(np.max(dv)),
                     ),
                     allow_nan=False,
-                )
+                ),
+                file=output,
             )
         previous = x, u, f, ref, impulse_error
         if step == 2:
@@ -182,14 +182,13 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.pin != bool(args.parameters):
         parser.error("use --pin and --parameters together")
+    # Keep native MD logging out of both JSON Lines streams.
+    output = os.fdopen(os.dup(1), "w")
+    os.dup2(2, 1)
     if args.pin:
-        # Keep native MD logging out of the JSON Lines stream.
-        output = os.fdopen(os.dup(1), "w")
-        os.dup2(2, 1)
         records = None
     else:
         records = map(json.loads, PINS.read_text().splitlines())
-        output = sys.stdout
     with staged_ipea(args.parameters) if args.pin else nullcontext() as directory:
         for case in DECK["cases"]:
             for dt in DECK["dt_fs"]:
