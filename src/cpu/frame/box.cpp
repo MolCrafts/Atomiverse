@@ -193,6 +193,22 @@ std::pair<Vec3, Vec3> Box::cartesian_bounds(const Vec3& lo,
 
 void Box::min_image_triclinic_(double& dx, double& dy,
                                double& dz) const noexcept {
+    // A short displacement crossing one face often differs by just one
+    // lattice vector. The same separation bound certifies its residual
+    // directly in Cartesian coordinates, without a QR round trip.
+    for (int j = 0; j < 3; ++j) {
+        for (double sign : {-1., 1.}) {
+            const double x = dx - sign * cell_(0, j);
+            const double y = dy - sign * cell_(1, j);
+            const double z = dz - sign * cell_(2, j);
+            if (x * x + y * y + z * z < mic_interior_sq_) {
+                dx = x;
+                dy = y;
+                dz = z;
+                return;
+            }
+        }
+    }
     const long double input[3] = {dx, dy, dz};
     long double y[3]{}, nearest[3]{};
     for (int i = 0; i < 3; ++i)

@@ -652,6 +652,20 @@ TEST(Box, MinImageMatchesLatticeOracleForRotatedCell) {
     rotation(1, 1) = std::cos(.47);
     h = rotation * h;
     const Box box(h);
+    // Direct subtraction of a single lattice vector preserves the
+    // structural zeros of a short Cartesian residual in a rotated cell.
+    for (int j = 0; j < 3; ++j) {
+        for (double sign : {-1., 1.}) {
+            double x = sign * h(0, j) + .25;
+            double y = sign * h(1, j);
+            double z = sign * h(2, j);
+            const double residual = x - sign * h(0, j);
+            box.min_image(x, y, z);
+            EXPECT_EQ(x, residual);
+            EXPECT_EQ(y, 0);
+            EXPECT_EQ(z, 0);
+        }
+    }
     for (double tiny : {0., 1e-30}) {
         double x = 1.125, y = -.375, z = tiny;
         double rx = x, ry = y, rz = z;
