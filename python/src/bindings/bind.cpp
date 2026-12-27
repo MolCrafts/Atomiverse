@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/gb_obc2.h"
+#include "atomiverse/cpu/potentials/pair_gaussian_coul.h"
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
@@ -286,6 +287,15 @@ NB_MODULE(_atomiverse, m) {
                 self.requires_charge = true;
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](EvaluateHandle& self, const ATV::cpu::PairGaussianCoul& method) {
+                self.driver.set_evaluator(ATV::cpu::PairGaussianCoul{
+                    method.pair_cutoff(), method.eta_by_type(),
+                    method.include_self()});
+                self.requires_charge = true;
+            },
+            nb::arg("method"))
 #endif
         .def(
             "set_evaluator",

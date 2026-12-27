@@ -518,6 +518,46 @@ separately. For fixed-cell `MD` use the same registration with
 so the physical height remains `z + Lz * iz`. Rebuild before the occupied
 height range grows by more than `1 / alpha` from its initial value.
 
+### Fixed Gaussian charges
+
+Use `av.PairGaussianCoul` (also `av.potentials.pair.GaussianCoul`) with
+`Evaluate` to compute the real-space energy and forces for fixed charges.
+In this example type 0 is a point ion and type 1 has inverse width
+0.8 Å⁻¹. The hard cutoff excludes pairs at or beyond 3 Å.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.75, 1.0]))
+atoms.insert("y", np.array([1.50, 1.0]))
+atoms.insert("z", np.array([1.25, 1.0]))
+atoms.insert("mass", np.ones(2))
+atoms.insert("type_id", np.array([1, 0], dtype=np.uint32))
+atoms.insert("charge", np.array([0.75, -0.5]))
+frame["atoms"] = atoms
+
+driver = av.Evaluate(device="cpu", units="metal")
+driver.set_neighbor(av.NeighborList(3.0, 0.3))
+driver.set_evaluator(av.PairGaussianCoul(3.0, eta_by_type=[0.0, 0.8]))
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+Supply both `charge` (in elementary charges here) and `type_id`. Each
+nonpositive entry denotes a point charge. A nonempty table must cover
+every type, even isolated sites. Pass `[]` for all points. By default the
+Gaussian self energy contributes to `energy` and `energy_pair` (eV), with
+zero force and virial. Set `include_self=False` to omit it. This evaluator
+leaves charges fixed and performs no reciprocal sum. Each driver copies
+the parameters at registration, so you can reuse the same
+`PairGaussianCoul` object across drivers.
+
 ## OBC-II implicit solvent
 
 Use `GbObc2` with `Evaluate` for the solvent contribution to energy and

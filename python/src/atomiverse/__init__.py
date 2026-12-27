@@ -55,6 +55,7 @@ Canonical deep path                   Top-level re-export         C++ symbol
 ``potentials.pair.CoulDSF``           ``PairCoulDSF``             ``cpu::PairCoulDSF``
 ``potentials.pair.CoulWolf``          ``PairCoulWolf``            ``cpu::PairCoulWolf``
 ``potentials.pair.CoulCut``           ``PairCoulCut``             ``cpu::PairCoulCut``
+``potentials.pair.GaussianCoul``      ``PairGaussianCoul``        ``cpu::PairGaussianCoul``
 ``potentials.pair.Morse``             ``PairMorse``               ``cpu::PairMorse``
 ``potentials.pair.Buck``              ``PairBuck``                ``cpu::PairBuck``
 ``potentials.pair.Born``              ``PairBorn``                ``cpu::PairBorn``
@@ -322,6 +323,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "PairCoulWolf": ("atomiverse.potentials.pair", "CoulWolf"),
     "GbObc2": ("atomiverse.potentials", "GbObc2"),
     "PairCoulCut": ("atomiverse.potentials.pair", "CoulCut"),
+    "PairGaussianCoul": ("atomiverse.potentials.pair", "GaussianCoul"),
     "PairMorse": ("atomiverse.potentials.pair", "Morse"),
     "PairBuck": ("atomiverse.potentials.pair", "Buck"),
     "PairBorn": ("atomiverse.potentials.pair", "Born"),
@@ -526,6 +528,7 @@ _PUBLIC: tuple[str, ...] = (
     "PairCoulWolf",
     "GbObc2",
     "PairCoulCut",
+    "PairGaussianCoul",
     "PairMorse",
     "PairBuck",
     "PairBorn",
