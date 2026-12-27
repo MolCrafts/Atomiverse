@@ -45,6 +45,9 @@ This zero-timestep example keeps the atoms stationary to show the clock.
 With a pace of two, production calls 3, 5 and 7 add hills. Force setup and
 trial evaluations only read the history. Continue with the same MD object
 and Frame to keep the hills. A new Frame starts a fresh history.
+Register the bias once. Each registration advances the same deposition clock.
+Distance, angle and dihedral biases contribute to the configurational
+virial in `frame.meta["stress"]` (xx, yy, zz, xy, xz, yz in energy units).
 Build with `ATV_BUILD_PATH=ON` and `ATV_BUILD_MD=ON` and run without the
 MPI launcher. The bias owns a copy of the coordinate. For `AngleCV` and
 `DihedralCV`, give the width in radians. Torsion differences are unwrapped,

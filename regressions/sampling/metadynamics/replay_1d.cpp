@@ -45,6 +45,8 @@ int main() {
             for (int i = 0; i < 2; ++i)
                 std::cout << ' ' << f.span(kAtom_fx)[i] << ' '
                           << f.span(kAtom_fy)[i] << ' ' << f.span(kAtom_fz)[i];
+            for (double w : f.meta.get(kStress))
+                std::cout << ' ' << w;
             std::cout << '\n';
         }
     }

@@ -7,6 +7,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
 
 namespace ATV {
@@ -40,21 +41,17 @@ void Metadynamics1D::build(const BuildContext& ctx) {
                 };
             }))
         grad_.resize(3ULL * ctx.frame.capacity());
-    centers_.clear();
-    heights_.clear();
+    hills_.clear();
     step_ = 0;
     last_u_ = last_cv_ = 0;
 }
 
-void Metadynamics1D::reserve_history(BigInt steps) {
-    // At most ceil(steps / pace) deposits regardless of the starting phase.
-    const std::size_t extra = steps / pace_ + (steps % pace_ != 0);
-    const auto needed = centers_.size() + extra;
-    if (needed > centers_.capacity() || needed > heights_.capacity()) {
-        const auto capacity = std::max(needed, 2 * centers_.size());
-        centers_.reserve(capacity);
-        heights_.reserve(capacity);
-    }
+void Metadynamics1D::reserve_history(BigInt launches) {
+    // At most ceil(launches / pace) deposits regardless of the starting phase.
+    const std::size_t extra = launches / pace_ + (launches % pace_ != 0);
+    const auto needed = hills_.size() + extra;
+    if (needed > hills_.capacity())
+        hills_.reserve(std::max(needed, 2 * hills_.size()));
 }
 
 void Metadynamics1D::invalidate_inputs(InputChange, const BuildContext& ctx) {
@@ -64,26 +61,27 @@ void Metadynamics1D::invalidate_inputs(InputChange, const BuildContext& ctx) {
 
 void Metadynamics1D::launch(const LaunchContext& ctx) {
     auto& f = ctx.frame;
-    const bool force = ctx.forces_requested;
+    const bool stress = compact_ && ctx.stress_requested;
+    const bool need_gradient = ctx.forces_requested || stress;
     internal::Tuple tuple{};
     if (compact_) {
-        tuple = compact_(*cv_, f, force);
+        tuple = compact_(*cv_, f, need_gradient);
         last_cv_ = tuple.geometry.value;
     } else {
-        if (force && grad_.size() < 3ULL * f.nlocal())
+        if (need_gradient && grad_.size() < 3ULL * f.nlocal())
             throw std::runtime_error(
                 "Metadynamics1D: rebuild after Frame capacity growth");
-        last_cv_ = cv_->evaluate(f, force ? grad_.data() : nullptr);
+        last_cv_ = cv_->evaluate(f, need_gradient ? grad_.data() : nullptr);
     }
 
     const double inv_s2 = 1.0 / (sigma_ * sigma_);
     last_u_ = 0;
     double scale = 0;
-    for (std::size_t k = 0; k < centers_.size(); ++k) {
-        const double d = last_cv_ - centers_[k];
-        const double g = heights_[k] * std::exp(-0.5 * d * d * inv_s2);
+    for (const auto& hill : hills_) {
+        const double d = last_cv_ - hill.center;
+        const double g = hill.height * std::exp(-0.5 * d * d * inv_s2);
         last_u_ += g;
-        if (force)
+        if (need_gradient)
             scale += d * g;
     }
 
@@ -96,16 +94,22 @@ void Metadynamics1D::launch(const LaunchContext& ctx) {
                 ctx.runtime.units.boltzmann_constant() * temperature_;
             h *= std::exp(-last_u_ / ((gamma_ - 1.0) * kT));
         }
-        centers_.push_back(last_cv_);
-        heights_.push_back(h);
+        hills_.push_back({last_cv_, h});
         last_u_ += h; // A hill at its own center has zero slope.
     }
     if (production)
         ++step_;
     f.meta.get(kEnergy) += last_u_;
-    if (!force || scale == 0)
+    if (scale == 0)
         return;
     scale *= inv_s2;
+    if (stress) {
+        md::Voigt6 virial;
+        tuple.geometry.virial(tuple.count, scale, virial.v);
+        virial.flush_to(f.meta.get(kStress));
+    }
+    if (!ctx.forces_requested)
+        return;
     auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
     const int n = compact_ ? tuple.count : f.nlocal();
     for (int i = 0; i < n; ++i) {

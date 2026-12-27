@@ -117,12 +117,16 @@ TEST(Metadynamics1D, LaunchEnergyOnlyTrialsPreserveClockAndForces) {
     f.span(kAtom_fx)[1] = 17;
     ctx.exec.trial_evaluation = true;
     f.meta.get(kEnergy) = 0;
-    meta.launch({ctx, f, 0, 4, false});
+    f.meta.get(kStress)[0] = 9;
+    meta.launch({ctx, f, 0, 4, false, true});
     const double old = .1 * std::exp(-.125);
+    const double stress = 9 + 2.1 * 2.5 * old;
+    EXPECT_NEAR(f.meta.get(kStress)[0], stress, 1e-13);
     EXPECT_NEAR(f.meta.get(kEnergy), old, 1e-13);
     EXPECT_EQ(meta.n_hills(), 1);
     ctx.exec.trial_evaluation = false;
-    meta.launch({ctx, f, 0, 4, false});
+    meta.launch({ctx, f, 0, 4, false, false});
+    EXPECT_NEAR(f.meta.get(kStress)[0], stress, 1e-13);
     EXPECT_EQ(meta.n_hills(), 2);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], 17);
     const double kB = 1.380649e-23 / 1.602176634e-19;

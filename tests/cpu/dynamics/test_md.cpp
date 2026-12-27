@@ -207,6 +207,25 @@ TEST(MD, RunWithoutCriterionSpendsFullBudget) {
     EXPECT_EQ(integ.step_count, 5);
 }
 
+TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias) {
+    using namespace ATV;
+    struct CountingBias : cpu::Bias {
+        BigInt budget = 0;
+        std::string name() const override { return "counting_bias"; }
+        void reserve_history(BigInt launches) override { budget = launches; }
+        void launch(const cpu::LaunchContext&) override {}
+    } bias;
+    StubIntegrator integ;
+    cpu::md::MD d;
+    d.on(md::Phase::initial_integrate).add_ref(integ);
+    d.set_evaluator_ref(bias);
+    d.set_evaluator_ref(bias);
+    d.build();
+    auto frame = make_trivial_frame();
+    d.run(frame, 4);
+    EXPECT_EQ(bias.budget, 8);
+}
+
 /// B) A component that requests a stop still stops the loop.
 TEST(MD, RunStopsAfterStepThatRequestsStop) {
     using namespace ATV;

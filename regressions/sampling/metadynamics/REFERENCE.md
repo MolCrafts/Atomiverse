@@ -18,7 +18,7 @@ The Python replay requires a matching Atomiverse and molpy installation.
 Both clients run one production step at a time with zero timestep, changing
 the tagged positions on the same Frame. They use the same `check_1d.py`
 comparisons. MD reserves storage for at most $\lceil n/\mathrm{pace}\rceil$
-new hills before each chunk of $n$ steps, doubling capacity on growth
+new hills before each chunk of $n$ production calls, doubling capacity on growth
 to amortize repeated short calls.
 
 The metal-unit deck sets $h_0=a=0.1$ eV, $\sigma=0.2$ Å, $T=300$ K,
@@ -26,6 +26,9 @@ $k_B=1.380649\times10^{-23}/(1.602176634\times10^{-19})$ eV/K.
 At distance $s$, a hill at $s_k$ contributes
 $G_k=h_k\exp[-(s-s_k)^2/(2\sigma^2)]$. Differentiation gives
 $F_2=\hat r_{12}\sum_k (s-s_k)G_k/\sigma^2$ and $F_1=-F_2$.
+The configurational virial is $W=r_{12}\otimes F_2$ in eV. Both clients
+check the six entries (xx, yy, zz, xy, xz, yz) against the pinned displacement
+and force, including shear in the tilted sample.
 The implementation sums energy and slope in one linear pass over history.
 A new hill adds its height to the energy and has zero initial derivative.
 
@@ -39,7 +42,7 @@ with second height $a\exp(-a/D)$. At $\gamma=1$ all heights equal $a$.
 
 Require exact counts, finite values, and relative error at most $10^{-10}$
 for nonzero coordinates, energies, energy increments at deposition and each
-force component. Exact zeros and net force have absolute tolerance $10^{-12}$
+force and virial component. Exact zeros and net force have absolute tolerance $10^{-12}$
 in the corresponding metal units. Consecutive samples at each deposition
 have identical coordinates, so energy increments isolate individual heights.
 

@@ -1,13 +1,11 @@
 """Replay the finite distance decks through the public Python MD binding."""
 
-import json
 from itertools import groupby
 from operator import itemgetter
-from pathlib import Path
 
 import molpy
 import numpy as np
-from check_1d import check
+from check_1d import check, read_pins
 
 import atomiverse as av
 
@@ -36,13 +34,11 @@ def replay(rows):
                 bias.last_bias_energy(),
                 frame.meta["energy"],
                 *(frame["atoms"]["f" + axis][i] for i in range(2) for axis in "xyz"),
+                *frame.meta["stress"],
             ]
 
 
 if __name__ == "__main__":
-    pins = [
-        json.loads(line)
-        for line in Path(__file__).with_name("pin_1d.jsonl").read_text().splitlines()
-    ]
+    pins = read_pins()
     check(pins, replay(pins))
     print(f"Passed {len(pins)} Python MD samples")

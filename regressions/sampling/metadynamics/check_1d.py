@@ -12,7 +12,10 @@ from pathlib import Path
 def check(rows, samples):
     previous = 0.0
     for row, sample in zip(rows, samples, strict=True):
-        count, cv, bias, energy, *forces = sample
+        count, cv, bias, energy, *components = sample
+        forces = components[:6]
+        x, y, z = map(float, row["displacement"])
+        fx, fy, fz = map(float, row["forces"][1])
         if count != row["count"]:
             raise AssertionError(("count", row, sample))
         if row["j"] == 1:
@@ -23,8 +26,14 @@ def check(rows, samples):
             row["bias"],
             *row["forces"][0],
             *row["forces"][1],
+            x * fx,
+            y * fy,
+            z * fz,
+            x * fy,
+            x * fz,
+            y * fz,
         ]
-        actual = [cv, bias, energy, *forces]
+        actual = [cv, bias, energy, *components]
         if row["height"] != "0":
             expected.append(row["height"])
             actual.append(energy - previous)
@@ -38,11 +47,15 @@ def check(rows, samples):
             raise AssertionError(("net force", sample))
 
 
-if __name__ == "__main__":
-    pins = [
+def read_pins():
+    return [
         json.loads(line)
         for line in Path(__file__).with_name("pin_1d.jsonl").read_text().splitlines()
     ]
+
+
+if __name__ == "__main__":
+    pins = read_pins()
     deck = []
     for (gamma, pace), group in groupby(pins, itemgetter("gamma", "pace")):
         block = list(group)
