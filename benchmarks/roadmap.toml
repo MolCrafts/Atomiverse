@@ -840,7 +840,7 @@ scope = "Public MD.run with velocity Verlet, additive drag, independent kick sta
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "CPU pins from LAMMPS 20250722 and the Einstein relation in regressions/md/langevin. Public CUDA replay remains pending."
+reason = "Public CPU and CUDA Verlet replay against LAMMPS 20250722 and the Einstein relation in regressions/md/langevin."
 
 [[capabilities]]
 id = "md.pimd"
