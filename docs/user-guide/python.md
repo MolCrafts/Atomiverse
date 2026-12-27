@@ -1163,6 +1163,39 @@ in e·Bohr with shape `(n_states, 3)`. A dipole's sign depends on the state
 phase. Triplet dipoles and strengths are zero. The result records the
 `channel`, `tda` (false for full response) and `alda` (true for LSDA).
 
+**Open-shell TDDFT.** For triplet oxygen, use a converged UKS reference
+with LSDA. `scf.UKSTDDFT(mf)` accepts only UKS references and gives the
+same spectrum as `scf.TDDFT(mf)`. The response conserves spin projection. Both spin blocks enter
+one spectrum, so the solver ignores the channel argument and reports
+`ExcitationChannel.singlet` as a placeholder. The dense solver accepts up to
+512 occupied–virtual pairs in total and requires occupied orbitals of both
+spins. Here the 9 alpha and 7 beta electrons give 9 × 1 + 7 × 3 = 30 pairs.
+Request between 1 and 30 roots for this example.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import UKS, scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))
+frame["atoms"] = atoms
+
+mf = UKS("STO-3G", 9, 7, "LSDA", tol=1e-12, max_iter=200)
+mf.init_guess = "minao"
+mf.grid = "MatchPySCF"
+mf.run(frame)
+assert mf.converged()
+result = scf.UKSTDDFT(mf).run(5)
+print(result.energy_ev)  # approximately 7.621, 7.642, 7.642, 8.386, 8.386 eV
+```
+
 **Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
 meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
 and `WB97M_D3BJ` raise `ValueError`. This example computes neutral water

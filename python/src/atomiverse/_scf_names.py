@@ -34,3 +34,4 @@ UCCSD = _cpp.UCCSD
 UHF = _cpp.UHF
 UKS = _cpp.UKS
 UKSTDA = _cpp.UKSTDA
+UKSTDDFT = _cpp.UKSTDDFT

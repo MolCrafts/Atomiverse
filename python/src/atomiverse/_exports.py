@@ -183,6 +183,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "UHF": ("atomiverse.scf", "UHF", "cpu::scf::UHF"),
     "UKS": ("atomiverse.scf", "UKS", "cpu::scf::UKS"),
     "UKSTDA": ("atomiverse.scf", "UKSTDA", "cpu::scf::TDA<UKS>"),
+    "UKSTDDFT": ("atomiverse.scf", "UKSTDDFT", "cpu::scf::TDDFT<UKS>"),
     "units_style": ("atomiverse.md", "units_style", "Driver::units default"),
     "UpfPseudopotential": ("atomiverse.pw", "UpfPseudopotential", "cpu::pw::UpfPseudopotential"),
     "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet", "cpu::md::VelocityVerlet"),

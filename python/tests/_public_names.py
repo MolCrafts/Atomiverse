@@ -178,6 +178,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "UHF": ("atomiverse.scf", "UHF"),
     "UKS": ("atomiverse.scf", "UKS"),
     "UKSTDA": ("atomiverse.scf", "UKSTDA"),
+    "UKSTDDFT": ("atomiverse.scf", "UKSTDDFT"),
     "units_style": ("atomiverse.md", "units_style"),
     "VelocityVerlet": ("atomiverse.md.integrator", "VelocityVerlet"),
     "VolumeMove": ("atomiverse.montecarlo", "VolumeMove"),
