@@ -18,6 +18,7 @@
 #include <complex>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -1307,8 +1309,10 @@ struct DFTB2::Workspace {
     std::array<std::vector<AccReal>, 3> force;
     std::array<std::vector<StorageReal>, 3> probe_positions;
     std::vector<int> predictor_species;
-    std::vector<double> predictor_spin, accepted_shell_spin, shell_in,
-        shell_out;
+    std::vector<double> predictor_spin, shell_in, shell_out;
+    // Fixed slots of [atomic charges, active spins], newest weight first.
+    std::vector<double> weights, history, prediction, accepted;
+    std::size_t next = 0, recorded = 0;
     bool predictor_resolved = false;
     std::optional<internal::ShellSpin> shells;
     std::array<int, 3> predictor_mesh{};
@@ -1367,6 +1371,25 @@ struct DFTB2::Workspace {
     std::vector<double> atomic_w;
 
     void prepare_spin(const Frame& frame) {
+        prepare_basis(frame);
+        prepare_predictor();
+    }
+
+    void prepare_predictor() {
+        if (weights.empty())
+            return;
+        const auto n = spin_species.size();
+        predictor_species.reserve(n);
+        predictor_spin.reserve(shells ? shells->w_ev.size() : n);
+        const auto size = n + (shells ? shell_in.size() : n);
+        prediction.resize(size);
+        accepted.resize(size);
+        // A failed solve on a smaller system must not truncate valid history.
+        if (history.size() < size * weights.size())
+            history.resize(size * weights.size());
+    }
+
+    void prepare_basis(const Frame& frame) {
         spin_species.clear();
         const int n = frame.nlocal();
         const auto* species = frame.span(kAtom_atomic_number).data();
@@ -1405,7 +1428,6 @@ struct DFTB2::Workspace {
         owner->last_spin_.reserve(n);
         shell_in.resize(shells->shift.size());
         shell_out.resize(shell_in.size());
-        accepted_shell_spin.resize(shell_in.size());
         prepare_gamma(n, static_cast<int>(shells->ao_shell.size()), true);
         spin_species.assign(species, species + n);
     }
@@ -2641,8 +2663,6 @@ DFTB2::DFTB2(DFTB2&& other)
       energy_(std::move(other.energy_)), e_band_(std::move(other.e_band_)),
       e_scc_(std::move(other.e_scc_)), e_rep_(std::move(other.e_rep_)),
       e_disp_(std::move(other.e_disp_)), e_u_(std::move(other.e_u_)),
-      dq_predictor_(std::move(other.dq_predictor_)),
-      predictor_n_at_(std::move(other.predictor_n_at_)),
       scc_residual_(std::move(other.scc_residual_)),
       scc_iterations_(std::move(other.scc_iterations_)),
       last_stress_(std::move(other.last_stress_)),
@@ -2663,6 +2683,17 @@ int DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
             ctx.exec.stress_requested});
     return scc_iterations_;
 }
+
+DFTB2& DFTB2::predictor(int order) & {
+    if (order < 0)
+        throw std::invalid_argument("ASPC order must be non-negative");
+    workspace_->weights = electronic::kolafa_aspc_weights(order + 2);
+    reset_predictor();
+    workspace_->prepare_predictor();
+    return *this;
+}
+
+void DFTB2::reset_predictor() { workspace_->recorded = workspace_->next = 0; }
 
 void DFTB2::build_on(Runtime& rt) {
     workspace_->prepare_spin(rt.frame());
@@ -2895,38 +2926,35 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         workspace_->prepare_spin(f);
     const auto& shells = workspace_->shells;
     const auto& spin_w_ev = workspace_->atomic_w;
-    const int nspin = shells ? shells->offset.back() : n_at_launch;
-    const int state_size = n_at_launch + nspin;
     const auto& spin_identity = shells ? shells->w_ev : spin_w_ev;
-    std::vector<double> guess_state;
-    const double* guess_dq = nullptr;
-    const double* guess_spin = nullptr;
-    xt::xtensor<double, 2> aspc_predicted;
-    bool aspc_used_prediction = false;
+    auto& w = *workspace_;
+    const auto depth = w.weights.size();
+    const bool record = depth && history_step;
     const bool same_identity =
-        predictor_n_at_ == n_at_launch
-        && workspace_->predictor_species.size()
-               == static_cast<std::size_t>(n_at_launch)
-        && std::equal(workspace_->predictor_species.begin(),
-                      workspace_->predictor_species.end(), species.data())
-        && workspace_->predictor_resolved == shells.has_value()
-        && workspace_->predictor_spin == spin_identity
-        && workspace_->predictor_mesh == k_mesh
-        && workspace_->predictor_boundary == boundary
-        && workspace_->predictor_time_reversal == k_time_reversal
-        && workspace_->predictor_ewald_cutoff == ewald_cutoff
-        && workspace_->predictor_ewald_accuracy == ewald_accuracy;
-    if (dq_predictor_ && history_step) {
-        aspc_predicted = xt::zeros<double>({state_size, 1});
-        if (same_identity && dq_predictor_->predict(aspc_predicted)) {
-            guess_state.resize(static_cast<std::size_t>(state_size));
-            for (int i = 0; i < state_size; ++i)
-                guess_state[static_cast<std::size_t>(i)] = aspc_predicted(i, 0);
-            guess_dq = guess_state.data();
-            guess_spin = guess_state.data() + n_at_launch;
-            aspc_used_prediction = true;
+        record && w.recorded
+        && w.predictor_species.size() == static_cast<std::size_t>(n_at_launch)
+        && std::equal(w.predictor_species.begin(), w.predictor_species.end(),
+                      species.data())
+        && w.predictor_resolved == shells.has_value()
+        && w.predictor_spin == spin_identity && w.predictor_mesh == k_mesh
+        && w.predictor_boundary == boundary
+        && w.predictor_time_reversal == k_time_reversal
+        && w.predictor_ewald_cutoff == ewald_cutoff
+        && w.predictor_ewald_accuracy == ewald_accuracy;
+    const bool warm = same_identity && w.recorded == depth;
+    const auto size = w.prediction.size();
+    if (warm) {
+        std::fill(w.prediction.begin(), w.prediction.end(), 0.0);
+        auto slot = w.next;
+        for (double weight : w.weights) {
+            slot = (slot + depth - 1) % depth;
+            const auto* snapshot = w.history.data() + slot * size;
+            for (std::size_t i = 0; i < size; ++i)
+                w.prediction[i] += weight * snapshot[i];
         }
     }
+    const double* guess_dq = warm ? w.prediction.data() : nullptr;
+    const double* guess_spin = warm ? guess_dq + n_at_launch : nullptr;
 
     switch (sk_set) {
     case DftbSkSet::Unset:
@@ -2964,8 +2992,15 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     }
     }
     // Keep the accepted predictor input independent of displaced +U probes.
-    if (shells && dq_predictor_ && history_step)
-        workspace_->accepted_shell_spin = workspace_->shell_in;
+    if (record) {
+        const auto& spins = shells ? w.shell_in : last_spin_;
+        std::copy(last_dq_.begin(), last_dq_.end(), w.accepted.begin());
+        auto spin = w.accepted.begin() + n_at_launch;
+        if (spins.empty())
+            std::fill(spin, w.accepted.end(), 0.0);
+        else
+            std::copy(spins.begin(), spins.end(), spin);
+    }
     e_band_ = terms.band;
     e_scc_ = terms.scc;
     e_rep_ = terms.repulsive;
@@ -3164,36 +3199,31 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     // Record the converged state for the next launch. On a warm step the
     // corrector output is what goes in — recording the raw SCC result would
     // throw away the time-reversibility the corrector buys.
-    if (dq_predictor_ && history_step) {
+    if (record) {
         if (!same_identity) {
-            dq_predictor_->reset();
-            predictor_n_at_ = n_at_launch;
-            workspace_->predictor_species.assign(species.data(),
-                                                 species.data() + n_at_launch);
-            workspace_->predictor_resolved = shells.has_value();
-            workspace_->predictor_spin = spin_identity;
-            workspace_->predictor_mesh = k_mesh;
-            workspace_->predictor_boundary = boundary;
-            workspace_->predictor_time_reversal = k_time_reversal;
-            workspace_->predictor_ewald_cutoff = ewald_cutoff;
-            workspace_->predictor_ewald_accuracy = ewald_accuracy;
+            reset_predictor();
+            w.predictor_species.assign(species.data(),
+                                       species.data() + n_at_launch);
+            w.predictor_resolved = shells.has_value();
+            w.predictor_spin = spin_identity;
+            w.predictor_mesh = k_mesh;
+            w.predictor_boundary = boundary;
+            w.predictor_time_reversal = k_time_reversal;
+            w.predictor_ewald_cutoff = ewald_cutoff;
+            w.predictor_ewald_accuracy = ewald_accuracy;
         }
-        xt::xtensor<double, 2> state = xt::zeros<double>({state_size, 1});
-        for (int i = 0; i < n_at_launch; ++i) {
-            state(i, 0) = last_dq_[static_cast<std::size_t>(i)];
-        }
-        const auto& spin_state =
-            shells ? workspace_->accepted_shell_spin : last_spin_;
-        for (int i = 0; i < nspin && !spin_state.empty(); ++i)
-            state(n_at_launch + i, 0) = spin_state[i];
-        if (aspc_used_prediction) {
-            xt::xtensor<double, 2> corrected =
-                xt::zeros<double>({state_size, 1});
-            dq_predictor_->correct(state, aspc_predicted, corrected);
-            dq_predictor_->record(corrected);
+        auto* dest = w.history.data() + w.next * size;
+        if (warm) {
+            // Kolafa corrector, depth = K + 2. Blend directly into the ring.
+            const double scf = double(depth) / (2 * depth - 1);
+            const double pred = double(depth - 1) / (2 * depth - 1);
+            for (std::size_t i = 0; i < size; ++i)
+                dest[i] = scf * w.accepted[i] + pred * w.prediction[i];
         } else {
-            dq_predictor_->record(state);
+            std::copy(w.accepted.begin(), w.accepted.end(), dest);
+            ++w.recorded;
         }
+        w.next = (w.next + 1) % depth;
     }
 
     success = true;

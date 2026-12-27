@@ -33,10 +33,13 @@ TEST(DFTB2, LaunchTracksSpinBasisAfterRowReorder) {
             method->shell_resolved_spin = resolved;
             method->scc_tol = 1e-10;
         }
+        mounted.predictor(0);
         mounted.build_on(runtime);
         const auto capacity = mounted.last_mulliken_spin().capacity();
         if (resolved)
             ASSERT_GE(capacity, 3u);
+        mounted.launch({runtime.context(), frame, 0, 0, false, false});
+        mounted.launch({runtime.context(), frame, 1, 0, false, false});
         const TagInt order[] = {2, 3, 1};
         ASSERT_TRUE(frame.restore_import_order(order, 3));
         mounted.launch({runtime.context(), frame, 0, 0, false, false});
@@ -47,6 +50,21 @@ TEST(DFTB2, LaunchTracksSpinBasisAfterRowReorder) {
             mounted.launch({runtime.context(), frame, 1, 0, false, false});
             EXPECT_EQ(mounted.last_mulliken_spin().capacity(), capacity);
             EXPECT_EQ(mounted.last_mulliken_spin(), fresh.last_mulliken_spin());
+
+            // K=0 needs two accepted snapshots. Trial solves bypass history.
+            ASSERT_GT(fresh.last_scc_iterations(), 1);
+            for (int step = 2; step < 6; ++step) {
+                runtime.context().exec.trial_evaluation = step == 3;
+                mounted.launch(
+                    {runtime.context(), frame, step, 0, false, false});
+                EXPECT_EQ(mounted.last_scc_iterations(),
+                          step == 3 ? fresh.last_scc_iterations() : 1);
+                EXPECT_NEAR(mounted.last_energy(), fresh.last_energy(), 1e-10);
+            }
+            mounted.reset_predictor();
+            mounted.launch({runtime.context(), frame, 6, 0, false, false});
+            EXPECT_EQ(mounted.last_scc_iterations(),
+                      fresh.last_scc_iterations());
         }
         mounted.destroy_on(runtime);
         runtime.destroy_components();

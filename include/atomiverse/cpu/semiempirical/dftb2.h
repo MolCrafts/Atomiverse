@@ -4,7 +4,6 @@
 
 #include <array>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,7 +11,6 @@
 #include "atomiverse/cpu/component/qm_engine.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/driver/driver.h"
-#include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
@@ -350,8 +348,8 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// Along a trajectory the converged Mulliken \f$\Delta q\f$ is a smooth
     /// function of time, so the previous steps predict the next one. Kolafa's
-    /// always-stable predictor–corrector (`electronic::ASPCPredictor`, the
-    /// same one Gaussian SCF and GPW use on the density matrix) is applied to
+    /// always-stable predictor–corrector uses the same weights as Gaussian
+    /// SCF and GPW, applied to
     /// the \f$[\Delta q, m]\f$ vector, which is the layout `ChargeMixer`
     /// already mixes.
     ///
@@ -363,32 +361,20 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// Off by default — a single point has no history to extrapolate from.
     ///
-    /// @param order Lagrange extrapolation order K (dimensionless, ≥ 0).
-    ///              Prediction needs K+1 recorded steps.
+    /// @param order Kolafa order K (dimensionless, ≥ 0).
+    ///              Prediction needs K+2 recorded steps.
     /// @return `*this`, so the call chains into a component registration.
     /// @throws std::invalid_argument when `order < 0`.
-    DFTB2& predictor(int order = 3) & {
-        dq_predictor_.emplace(order);
-        predictor_n_at_ = 0;
-        return *this;
-    }
+    DFTB2& predictor(int order = 3) &;
 
     /// @brief Rvalue overload of @ref predictor, for
     ///        `on(phase).add(DFTB2{}.predictor(3))`.
-    /// @param order Lagrange extrapolation order K (dimensionless, ≥ 0).
-    DFTB2&& predictor(int order = 3) && {
-        dq_predictor_.emplace(order);
-        predictor_n_at_ = 0;
-        return std::move(*this);
-    }
+    /// @param order Kolafa order K (dimensionless, ≥ 0).
+    DFTB2&& predictor(int order = 3) && { return std::move(predictor(order)); }
 
     /// @brief Drop the extrapolation history (geometry discontinuity/restart).
     ///        No-op when no predictor is armed.
-    void reset_predictor() {
-        if (dq_predictor_)
-            dq_predictor_->reset();
-        predictor_n_at_ = 0;
-    }
+    void reset_predictor();
 
     /// @brief Component name token `"dftb2"` (dimensionless).
     std::string name() const override { return "dftb2"; }
@@ -555,8 +541,6 @@ class DFTB2 : public cpu::Semiempirical,
     double e_rep_ = 0;
     double e_disp_ = 0;
     double e_u_ = 0;
-    std::optional<electronic::ASPCPredictor> dq_predictor_;
-    int predictor_n_at_ = 0;
     double scc_residual_ = 0;
     int scc_iterations_ = 0;
     std::array<double, 6> last_stress_{};

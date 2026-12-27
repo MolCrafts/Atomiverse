@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -23,14 +24,17 @@ void ShellSpin::append(int z, int nao,
         throw std::invalid_argument(
             "DFTB2: supply spin_w_ha for all active shells of Z="
             + std::to_string(z));
+    std::array<double, 4> block;
+    int count = 0;
     for (int i = 0; i < row->n_shell; ++i)
         for (int j = 0; j < row->n_shell; ++j) {
             const double w = row->w_ha[i][j] * units::kHartreeInEv;
             if (!std::isfinite(w) || row->w_ha[i][j] != row->w_ha[j][i])
                 throw std::invalid_argument(
                     "DFTB2: spin_w_ha must be finite and symmetric");
-            w_ev.push_back(w);
+            block[count++] = w;
         }
+    w_ev.insert(w_ev.end(), block.begin(), block.begin() + count);
     for (int i = 0; i < nao; ++i)
         ao_shell.push_back(offset.back() + (i != 0));
     offset.push_back(offset.back() + row->n_shell);

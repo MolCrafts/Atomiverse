@@ -47,4 +47,9 @@ TEST(ShellSpin, AppendRejectsInvalidActiveBlocks) {
     table.back().w_ha[0][1] = table.back().w_ha[1][0];
     table.back().w_ha[0][0] = std::numeric_limits<double>::infinity();
     EXPECT_THROW(shells.append(8, 4, table), std::invalid_argument);
+
+    shells.append(1, 1, table);
+    shells.contract({1.0});
+    ASSERT_EQ(shells.w_ev.size(), 1u);
+    EXPECT_NEAR(shells.shift[0], -0.072 * ATV::units::kHartreeInEv, 1e-14);
 }
