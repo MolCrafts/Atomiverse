@@ -154,6 +154,7 @@ extract_final_bands(PWGridView grid, const PWIons& ions, const PWKMesh& mesh,
     PWWorkspace ws, compact;
     PoissonSolver poisson;
     XCBuilder xc;
+    xc.configure_spin(method);
     VeffBuilder veff;
     // The independent recheck below rejects any band above `target`; solve
     // with the shared final-solve margin (convergence.h).
