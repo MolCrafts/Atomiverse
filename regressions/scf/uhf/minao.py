@@ -41,18 +41,18 @@ def replay(pin, forces):
         raise RuntimeError(f"{pin['name']}: invalid convergence")
     errors["energy"] = abs(method.energy() - pin["energy_ha"])
     errors["spin"] = abs(method.spin_square() - pin["spin_square"])
-    limits = dict(energy=1e-8, gradient=1e-6, net=1e-8, spin=1e-9)
+    limits = {"energy": 1e-8, "gradient": 1e-6, "net": 1e-8, "spin": 1e-9}
     if any(not value < limits[key] for key, value in errors.items()):
         raise ValueError(f"{pin['name']}: {errors}")
     print(
         json.dumps(
-            dict(
-                name=pin["name"],
-                pyscf=pin["version"],
-                forces=forces,
-                iterations=method.iterations(),
-                errors=errors,
-            )
+            {
+                "name": pin["name"],
+                "pyscf": pin["version"],
+                "forces": forces,
+                "iterations": method.iterations(),
+                "errors": errors,
+            }
         )
     )
 

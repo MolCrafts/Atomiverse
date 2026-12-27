@@ -27,6 +27,31 @@ from cycle 1, 200 cycles maximum, energy tolerance 1e-12 Ha and orbital
 gradient tolerance 1e-8. Compare |ΔE| < 1e-8 Ha, each |Δg| < 1e-6 Ha/Bohr
 and each |Σg| < 1e-8 Ha/Bohr. Convergence alone cannot verify a seed.
 
+### Public Python convergence and spin replay
+
+With the HF-enabled package installed, run the following from the repository
+root. Each record includes the nuclear charges and ordered positions in Å.
+
+```bash
+python regressions/scf/uhf/minao.py
+```
+
+The replay constructs a fresh `atomiverse.UHF` for each `run(frame)` and
+`forces(frame)`. It uses the settings above and eight CDIIS vectors. The
+first energy has no predecessor. Subsequent CPU steps require both the
+energy change and the combined Frobenius norm of the two spin residuals
+to be strictly below their limits. A run that reaches its budget without
+converging has no valid `spin_square()` result.
+
+The replay converts forces from eV/Å to gradients by dividing by
+−(27.211386245988 × 1.8897261245650618). It applies the bounds above and
+requires an absolute error below 1e-9 in ⟨S²⟩ after each call. PySCF
+2.15.1 supplies the final values through `scf/hf.py:kernel`,
+`grad/uhf.py` and `scf/uhf.py:spin_square`. For occupied spin orbitals
+the latter evaluates (Nα − Nβ)²/4 + (Nα + Nβ)/2 − ‖Cαᵀ S Cβ‖²_F.
+The MINAO seed uses `breaksym=0` even for open shells. The O₂ Hcore
+control occupies the two spin channels separately.
+
 ### Initial energies for F, Ne and Na through Cl
 
 Generate the twelve records with PySCF 2.15.1 and one BLAS thread. Run
