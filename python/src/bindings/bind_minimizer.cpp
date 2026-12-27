@@ -17,6 +17,10 @@
 /// method NAME. A force source is a force source: whatever drives MD drives a
 /// geometry optimization.
 
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+#include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
+#endif
 #include "evaluator_setters.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
@@ -128,6 +132,15 @@ struct MinimizeHandle {
     template <typename Evaluator>
     void set_local_evaluator(Evaluator& evaluator, const char* name) {
         require_configurable_("set_evaluator");
+#if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL)                      \
+    && defined(ATV_HAS_POTENTIALS)
+        if constexpr (std::is_same_v<Evaluator, cpu::Component>) {
+            if (dynamic_cast<cpu::QmmmMechanical*>(&evaluator)) {
+                qm_mask_ = true;
+                unmirrored_coulomb_ = true;
+            }
+        }
+#endif
         driver.set_evaluator_ref(evaluator);
         unmirrored_.push_back(name);
     }
@@ -338,7 +351,21 @@ struct MinimizeHandle {
             std::int64_t iterations = 0;
             {
                 nb::gil_scoped_release release;
-                iterations = driver.run(*frame, max_iter);
+                if (qm_mask_) {
+                    for (const char* field : {"type_id", "atomic_number"})
+                        if (!has_molpy_column(*frame, "atoms", field))
+                            throw std::runtime_error(
+                                std::string("QM/MM requires atoms.") + field);
+                    auto work = cpu::internal::materialize(
+                        *frame, cpu::internal::EmptyHost::reject, {},
+                        driver.units().name(), {},
+                        cpu::internal::FixedAtoms::import_mask,
+                        cpu::internal::SpecialList::build, true);
+                    iterations = driver.run(work, max_iter);
+                    cpu::to_molpy(work, *frame);
+                } else {
+                    iterations = driver.run(*frame, max_iter);
+                }
             }
             // Armed only on a COMPLETED run: a run that threw left no
             // compiled plan behind, so the caller must still be able to
@@ -383,6 +410,7 @@ struct MinimizeHandle {
     std::vector<std::string> unmirrored_;
     /// True once an unmirrored registration was electrostatic; see
     /// `require_charge_column`.
+    bool qm_mask_ = false;
     bool unmirrored_coulomb_ = false;
     /// True once a `run()` has completed; see `require_configurable_`.
     bool ran_ = false;
