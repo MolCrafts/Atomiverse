@@ -53,7 +53,7 @@ f_{\mathrm{damp}}=\bigl(1+\exp[-d\,(R/(s_R R_{0,ij})-1)]\bigr)^{-1}.
 
 The prime excludes the singular \(R=0\) self term. Free-atom \(\alpha_0\),
 \(C_6\), \(R_{\mathrm{vdW}}\) come from libMBD `ts_vdw_params` (in-tree
-`basis_data/ts_tables.h`):
+`core/dispersion/internal/ts_tables.h`):
 
 | Z | \(\alpha_0\) [Bohr³] | \(C_6\) [Ha·Bohr⁶] | \(R_{\mathrm{vdW}}\) [Bohr] |
 | - | -------------------: | -----------------: | -------------------------: |

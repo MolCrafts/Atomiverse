@@ -475,3 +475,16 @@ def test_dpd_moving_pair(driver, gamma):
             reference = forces.copy()
         else:
             np.testing.assert_allclose(forces, reference, rtol=1e-9, atol=0)
+
+
+def test_ewald_charged_cell_background_stress():
+    # Below the first reciprocal shell only the uniform background has stress.
+    frame = _frame([(0, 0, 0)], [0], [0.375])
+    alpha = 0.01
+    sim = Evaluate(device="cpu", units="lj")
+    sim.set_neighbor(NeighborList(CUTOFF, 0.5))
+    sim.set_evaluator(CoulLong(alpha, CUTOFF))
+    sim.set_evaluator(KSpaceEwald(alpha, 1e-8))
+    sim.run(frame)
+    bg = -math.pi * 0.375**2 / (2 * alpha**2 * 40**3)
+    np.testing.assert_allclose(frame.meta["stress"], [bg] * 3 + [0] * 3, rtol=1e-12)
