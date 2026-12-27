@@ -28,9 +28,10 @@ TEST(ForceCodec, DecodeForceByScalePreservesUnitForceExactly) {
 }
 
 TEST(ForceCodec, EncodeForcePreservesSignedSubTickRemainders) {
-    for (double x : {0., -1e-15, 1e-15, 0.25 * kForceFixedResolution,
-                     -0.25 * kForceFixedResolution, -1.3262031161120555e-5,
-                     1.3262031161120555e-5}) {
+    for (double x :
+         {0., -6e-18, 6e-18, -1e-15, 1e-15, 0.25 * kForceFixedResolution,
+          -0.25 * kForceFixedResolution, -1.3262031161120555e-5,
+          1.3262031161120555e-5}) {
         ForceWords word{};
         ASSERT_TRUE(encode_force(x, word));
         EXPECT_LT(std::abs(word.residual), kResidualScale);
