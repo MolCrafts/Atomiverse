@@ -429,3 +429,30 @@ ion stride step Q capacitance C0 C1 C2
 1 2 7 -0.07822338467625141 0.07822338467625141 0.0007775857521389114 -9.335181292803125e-08 -0.001166191924582511
 1 2 8 -0.06196077506458927 0.06196077506458927 0.0007292330754648425 -4.101826932816534e-08 -0.0010937675766586076
 ```
+
+## Fixed-charge electrode totals through Python MD
+
+The independent closed form is \(Q_e = \sum_{i:\,t_i=T_e} q_i\) in elementary
+charges over owned atoms. For each distinct requested type the pin filters
+the input anew and uses Python `math.fsum`. The observer visits each atom
+once and stops at the first matching type. Both take at most \(O(NE)\) work
+for \(N\) atoms and \(E\) electrodes. Type 11 is electrolyte and type 13 is
+absent. The fourth record changes charges on the third record's Frame.
+Compare every total and each entry of the zero-padded first three totals
+with absolute tolerance \(10^{-12}\) e and zero relative tolerance.
+
+Run from the repository root with the package installed.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 regressions/md/electrode-observables/pin_electrode_charge.py |
+    python3 -B regressions/md/electrode-observables/check_electrode_charge.py
+```
+
+The pin printed these records.
+
+```jsonl
+{"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [7], "totals": [0.19999999999999998], "prefix": [0.19999999999999998, 0.0, 0.0]}
+{"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [2, 7], "totals": [-0.5, 0.19999999999999998], "prefix": [-0.5, 0.19999999999999998, 0.0]}
+{"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [0.3, -0.6, 1.0, -0.1, 0.7, -0.8, 0.1, 0.4], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [-0.8, 0.19999999999999998, 0.0, 0.4, -0.5, 0.7], "prefix": [-0.8, 0.19999999999999998, 0.0]}
+{"python": "3.12.16", "units": "e", "types": [7, 2, 11, 7, 4, 9, 2, 1], "charges": [-0.4, 0.2, -1.0, 0.1, -0.9, 0.6, 0.3, -0.7], "electrodes": [9, 7, 13, 1, 2, 4], "totals": [0.6, -0.30000000000000004, 0.0, -0.7, 0.5, -0.9], "prefix": [0.6, -0.30000000000000004, 0.0]}
+```

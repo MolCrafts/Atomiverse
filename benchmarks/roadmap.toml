@@ -1148,3 +1148,13 @@ rows = []
 cpu = "implemented"
 cuda = "not_implemented"
 reason = "Two-site closed forms with and without a moving ion in regressions/md/electrode-observables. No live benchmark row."
+
+[[capabilities]]
+id = "electrodes.charge"
+chapter = "electrodes.md"
+label = "Per-electrode charge totals"
+scope = "Local Python MD end-of-step sums by requested atom type and the three-value Frame prefix."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Closed-form fixed-charge sums and Python replay in regressions/md/electrode-observables. No live benchmark row."
