@@ -406,13 +406,13 @@ for coverage.
 ## Semiempirical and tight binding
 
 These parameterized electronic models have distinct accuracy and coverage
-limits. All three families have CPU implementations; native CUDA currently
-adds a restricted AM1/RM1 energy/charge/analytic-force path:
+limits. See the [semiempirical roadmap](../roadmap/semiempirical.md) for
+supported variants and validation cases.
 
-- **NDDO** — `AM1` and `RM1`, with analytic nuclear forces from three-direction
+- **NDDO** — `AM1`, `RM1`, `MNDO` and `PM3`, with analytic nuclear forces from three-direction
   Cartesian derivatives of the pair integrals, contracted with the converged
-  density. CPU convergence requires both density and energy tolerances. Model
-  parameters are unchanged; executed OpenMOPAC 23.2.5 pins cover energy, heat
+  density. Convergence requires both density and energy tolerances.
+  OpenMOPAC 23.2.5 pins cover energy, heat
   of formation, charges and full forces for distorted H₂O, CO and NH₃.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
   shipped Slater-Koster tables for H/C/N/O. DFTB2 supports mio-1-1 and
@@ -445,26 +445,40 @@ Runtime. Standalone `run(Frame&)` overwrites E/q and preserves forces;
 `run(const Frame&)` updates only the method result; `forces(Frame&)` overwrites
 E/q/F. Mounted evaluation adds energy and requested forces and writes charges.
 Both SCF residual criteria must pass, and failed/trial/initial-force solves do
-not replace the accepted electronic guess. CPU methods remain molecular and
-closed shell, with existing charged and s/p-element support; RM1's shipped
-parameters cover H/C/N/O/P/S. Neither supplies periodic NDDO stress or UHF.
+not replace the accepted electronic guess. RM1's CPU parameters cover
+H/C/N/O/P/S. These molecular methods do not provide periodic stress.
 
-`cuda::semiempirical::AM1` and `RM1` expose the same standalone E/q/F semantics
-for neutral closed-shell CHNO isolated molecules in FP64, including heat of
-formation and analytic forces. They explicitly reject stress, nonzero charge,
-open shells, non-CHNO elements and periodic cells. CUDA Evaluate mounts these
-methods directly; standalone/mounted results, additive contributions and
-failure/retry are verified. Both methods pass CUDA MD initial-force preparation,
-2+2 versus four-step continuation and CPU/CUDA four-step agreement at `0.01 fs`.
-Three steepest-descent steps lower energy, without establishing optimization
-convergence. Line-search trial/rejection, host edits between chunks and longer
-NVE/time-step convergence remain unverified.
-Python exposes CPU AM1; RM1 and CUDA NDDO Python parity remain open.
+For a neutral, closed-shell molecule containing only H, C, N and O, select
+`device="cuda"` in an FP64 build. The device checks both residuals after
+each SCF iteration and retains the first terminal iteration. Read the
+iteration count after the call returns. The open-shell CUDA path is limited
+to standalone AM1 with at most 32 atomic orbitals.
 
-See [Chapter 17](../tutorial/ch17-semiempirical-am1.md) for usage and the
-[method-by-method roadmap](../roadmap/semiempirical.md) for executed evidence
-and variant limits. AM1/RM1 support is not completion of the full SQM method
-set or input compatibility.
+This example computes the energy and forces of isolated water. Coordinates
+are in ångströms and the energy is in eV.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
+atoms.insert("z", np.array([0.0, 0.0, 0.1]))
+frame["atoms"] = atoms
+
+method = av.AM1(device="cuda", max_iter=1000, density_tol=1e-10, energy_tol=1e-12)
+method.forces(frame)
+result = method.last_result()
+print(result.iterations, result.total_energy_ev, result.forces_ev_a)
+```
+
+See [Chapter 17](../tutorial/ch17-semiempirical-am1.md) for more examples.
 
 ### AM1-BCC charges (GAFF / GAFF2)
 
