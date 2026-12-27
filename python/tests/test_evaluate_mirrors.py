@@ -1,4 +1,6 @@
-"""CPU Evaluate owns the classical components converted from parameter mirrors."""
+"""Evaluate owns the classical components converted from parameter mirrors."""
+
+import os
 
 import molpy
 import numpy as np
@@ -159,30 +161,89 @@ def test_harmonic_bond_rejects_missing_type_at_run():
         driver.run(_frame("bonds"))
 
 
-@pytest.mark.parametrize("rest", [0, 1.2])
+def _bond_geometry(device):
+    if device == "cuda" and _cpp._cuda_precision != "double":
+        # r = 3/4 and (r - rest) / r = -1/2 are exact even in float32.
+        return 1.125, (0.5, 0.5, 0.25)
+    return 1.2, (0.75, 0.5, 0.25)
+
+
 @pytest.mark.parametrize(
-    "origin,offset", [(4, (0, 0, 0)), (4, (0.75, 0.5, 0.25)), (11.75, (0.75, 0.5, 0.25))]
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
 )
-def test_harmonic_bond_force_and_virial(rest, origin, offset):
+@pytest.mark.parametrize("positive_rest", [False, True])
+@pytest.mark.parametrize("origin,coincident", [(4, True), (4, False), (11.75, False)])
+def test_harmonic_bond_force_and_virial(device, positive_rest, origin, coincident):
+    rest, offset = _bond_geometry(device)
+    if not positive_rest:
+        rest = 0
+    if coincident:
+        offset = (0, 0, 0)
     f = _frame("bonds")
     for key, start, delta in zip("xyz", (origin, 4, 4), offset):
         f["atoms"].insert(key, np.array([float(start), (start + delta) % 12, 5, 6]))
-    Evaluate(units="lj").set_evaluator(bond.Harmonic([0, 3], [0, rest])).run(f)
+    Evaluate(device=device, units="lj").set_evaluator(
+        bond.Harmonic([0, 3], [0, rest])
+    ).run(f)
 
     r = np.linalg.norm(offset)
     energy = 3 * (r - rest) ** 2
     force = 6 * (r - rest) * np.array(offset) / r if r else np.zeros(3)
+    _assert_bond_result(f, device, energy, force, offset, 0)
+
+
+@needs("ATV_BUILD_MD")
+@pytest.mark.parametrize(
+    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"]
+)
+@pytest.mark.parametrize("types", [(1, 2), (2, 1)])
+def test_harmonic_bond_coincidence_in_mixed_chain(device, types):
+    from atomiverse.md import MD
+
+    f = _frame()
+    length, offset = _bond_geometry(device)
+    d = np.array(offset)
+    for key, delta in zip("xyz", d):
+        f["atoms"].insert(key, np.array([4.0, 4.0, 4 + delta, 6.0]))
+        f["atoms"].insert("v" + key, np.zeros(4))
+    f["atoms"].insert("mass", np.ones(4))
+    bonds = molpy.Block()
+    for key, values in zip(("atomi", "atomj", "type_id"), ([0, 1], [1, 2], types)):
+        bonds.insert(key, np.array(values, dtype=np.uint64))
+    f["bonds"] = bonds
+    k, rest = [0, 3, 4], [0, 0, length]
+    driver = MD(device=device, units="lj", dt=0.001)
+    driver.set_evaluator(bond.Harmonic(k, rest))
+    if device == "cuda":
+        driver.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
+    driver.run(f, 0)
+
+    first, second = types
+    r = np.linalg.norm(d)
+    energy = k[first] * rest[first] ** 2 + k[second] * (r - rest[second]) ** 2
+    force = 2 * k[second] * (r - rest[second]) * d / r
+    _assert_bond_result(f, device, energy, force, d, 1)
+
+
+def _assert_bond_result(f, device, energy, force, offset, start):
+    rtol = 1e-12 if device == "cpu" else 1e-9
     virial = -np.outer(offset, force)
-    for key in ("energy", "energy_bond"):
-        assert f.meta[key] == pytest.approx(energy, rel=1e-12, abs=0)
-    forces = np.column_stack([f["atoms"][key] for key in ("fx", "fy", "fz")])
+    if device == "cuda" and _cpp._cuda_precision != "double":
+        # force_codec.h stores 2**32 ticks per kJ/mol/nm. Force columns
+        # scale in float32 before truncation, while virials use raw forces.
+        scale = 2**32 * 964.8533212331002
+        ticks = np.trunc(force.astype(np.float32) * np.float32(scale))
+        force = ticks.astype(np.float64) / scale
     expected = np.zeros((4, 3))
-    expected[:2] = force, -force
-    np.testing.assert_allclose(forces, expected, rtol=1e-12, atol=0)
+    expected[start : start + 2] = force, -force
+    for key in ("energy", "energy_bond"):
+        assert f.meta[key] == pytest.approx(energy, rel=rtol, abs=0)
+    forces = np.column_stack([f["atoms"][key] for key in ("fx", "fy", "fz")])
+    np.testing.assert_allclose(forces, expected, rtol=rtol, atol=0)
     np.testing.assert_allclose(
         f.meta["stress"],
         virial[[0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2]],
-        rtol=1e-12,
+        rtol=rtol,
         atol=0,
     )
 
