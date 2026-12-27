@@ -730,6 +730,15 @@ void bind_scf(nb::module_& m) {
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c; },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
     bind_single_point(rhf);
+    rhf.def(
+        "with_gradient",
+        [](MethodHandle<RHF>& self, bool enabled) -> MethodHandle<RHF>& {
+            self.method.with_gradient(enabled);
+            return self;
+        },
+        nb::arg("enabled"), nb::rv_policy::reference_internal,
+        "Return this RHF with analytic forces enabled (default) or disabled "
+        "for nested evaluations. Set before registering with Evaluate.");
     bind_npa<ATV::cpu::scf::NPA>(rhf);
     rhf.def_prop_rw(
         "conv_tol_dm",

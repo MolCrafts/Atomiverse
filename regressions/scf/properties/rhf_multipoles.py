@@ -23,6 +23,8 @@ def evaluate(pin):
         atoms.insert(key, values.copy())
     frame["atoms"] = atoms
     rhf = av.RHF("6-31G*", pin["charge"], pin["conv_tol"], pin["max_cycle"])
+    rhf.with_gradient(False)
+    rhf.conv_tol_dm = 1e-6
     av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True).run(frame)
     assert rhf.converged()
     origin = np.array(frame.meta["multipole_origin"])
