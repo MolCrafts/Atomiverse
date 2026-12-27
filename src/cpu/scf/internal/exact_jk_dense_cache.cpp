@@ -70,52 +70,60 @@ bool try_contract_dense_cache(int n, int rank, int ranks,
             const double* pb = pk + b * n;
             double* ka = k + a * n;
             double* kb = k + b * n;
-            double j_ab = 0.0;
-            V sum(0.);
-            std::size_t cd = 0;
-            for (int c = 0; c <= a; ++c) {
-                const int end = c == a ? b : c;
-                V ac(0.), bc(0.);
-                int d = 0;
-                for (; d + V::size <= static_cast<std::size_t>(end);
-                     d += V::size, cd += V::size) {
-                    const V v = V::load_unaligned(row + cd);
-                    sum += v * V::load_unaligned(p.data() + cd);
-                    (V::load_unaligned(j + cd) + v * V(p_ab))
-                        .store_unaligned(j + cd);
-                    const V w = v * V(sk[0]);
-                    ac += w * V::load_unaligned(pb + d);
-                    (V::load_unaligned(ka + d) + w * V(pb[c]))
-                        .store_unaligned(ka + d);
-                    if (a != b) {
-                        bc += w * V::load_unaligned(pa + d);
-                        (V::load_unaligned(kb + d) + w * V(pa[c]))
-                            .store_unaligned(kb + d);
+            // The literal J/K comparison bounds SIMD rounding at 2e-10.
+            auto contract = [&]<bool OffDiagonal>() {
+                double j_ab = 0.0;
+                V sum(0.);
+                std::size_t cd = 0;
+                for (int c = 0; c <= a; ++c) {
+                    const int end = c == a ? b : c;
+                    V ac(0.), bc(0.);
+                    int d = 0;
+                    for (; d + V::size <= static_cast<std::size_t>(end);
+                         d += V::size, cd += V::size) {
+                        const V v = V::load_unaligned(row + cd);
+                        sum += v * V::load_unaligned(p.data() + cd);
+                        (V::load_unaligned(j + cd) + v * V(p_ab))
+                            .store_unaligned(j + cd);
+                        const V w = v * V(sk[0]);
+                        ac += w * V::load_unaligned(pb + d);
+                        (V::load_unaligned(ka + d) + w * V(pb[c]))
+                            .store_unaligned(ka + d);
+                        if constexpr (OffDiagonal) {
+                            bc += w * V::load_unaligned(pa + d);
+                            (V::load_unaligned(kb + d) + w * V(pa[c]))
+                                .store_unaligned(kb + d);
+                        }
+                    }
+                    ka[c] += xsimd::reduce_add(ac);
+                    if constexpr (OffDiagonal)
+                        kb[c] += xsimd::reduce_add(bc);
+                    for (; d <= end; ++d, ++cd) {
+                        const double v = row[cd];
+                        j_ab += v * p[cd];
+                        // The self-pair has no second J update and its K
+                        // contributions already include their transposes.
+                        if (c != a || d != b)
+                            j[cd] += v * p_ab;
+                        const double w =
+                            v * sk[0] * (c == a && d == b ? 0.5 : 1.);
+                        ka[c] += w * pb[d];
+                        if constexpr (OffDiagonal)
+                            kb[c] += w * pa[d];
+                        if (c != d) {
+                            ka[d] += w * pb[c];
+                            if constexpr (OffDiagonal)
+                                kb[d] += w * pa[c];
+                        }
                     }
                 }
-                ka[c] += xsimd::reduce_add(ac);
-                if (a != b)
-                    kb[c] += xsimd::reduce_add(bc);
-                for (; d <= end; ++d, ++cd) {
-                    const double v = row[cd];
-                    j_ab += v * p[cd];
-                    // The self-pair has no second J update and its K
-                    // contributions already include their transposes.
-                    if (c != a || d != b)
-                        j[cd] += v * p_ab;
-                    const double w = v * sk[0] * (c == a && d == b ? 0.5 : 1.);
-                    ka[c] += w * pb[d];
-                    if (a != b)
-                        kb[c] += w * pa[d];
-                    if (c != d) {
-                        ka[d] += w * pb[c];
-                        if (a != b)
-                            kb[d] += w * pa[c];
-                    }
-                }
-            }
-            j_ab += xsimd::reduce_add(sum);
-            j[ab] += j_ab;
+                j_ab += xsimd::reduce_add(sum);
+                j[ab] += j_ab;
+            };
+            if (a == b)
+                contract.template operator()<false>();
+            else
+                contract.template operator()<true>();
         }
 
         // Expand the packed J into the upper triangle from the end.
