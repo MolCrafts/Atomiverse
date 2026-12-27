@@ -56,7 +56,8 @@ region cell block 0 {side} 0 {side} 0 {side} units box
 create_box 1 cell
 """)
         n = len(x)
-        assert sim.create_atoms(n, None, [1] * n, x.ravel(), v.ravel()) == n
+        created = sim.create_atoms(n, None, [1] * n, x.ravel(), v.ravel())
+        assert created == n
         sim.commands_string(f"""
 {PAIR}
 timestep {DT}

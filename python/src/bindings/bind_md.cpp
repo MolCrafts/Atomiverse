@@ -1229,9 +1229,8 @@ void bind_md(nb::module_& m) {
         "sample a rigorous NPT distribution — use it to equilibrate a box, "
         "and NoseHooverNH (or ParrinelloRahmanNPT) to produce production "
         "NPT statistics.\n\n"
-        "It rides ALONGSIDE the integrator: install it with set_barostat "
-        "together with VelocityVerlet and a thermostat, unlike the NPT "
-        "integrators, which replace the integrator.")
+        "Install it using set_barostat "
+        "with VelocityVerlet and an optional thermostat.")
         .def(
             "__init__",
             [](cpu::task::BerendsenBarostatParams* p, double P_target,

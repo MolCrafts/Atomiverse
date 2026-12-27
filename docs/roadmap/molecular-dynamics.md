@@ -50,7 +50,7 @@ failures in both reduced modes. Verification of the fixes on HIP remains open.
 | MTK NPT (diagonal) | ✓ | ✓ | `NoseHooverNH` (LAMMPS `fix npt`); CUDA orthorhombic, with PME or Ewald reciprocal virial |
 | Parrinello–Rahman NPT (full cell) | ✓ | ○ | CPU full-cell LJ regression; general-cell neighbor lists and spatial decomposition |
 | Surface-tension NPT | ✓ | ○ | Semi-isotropic |
-| Berendsen barostat | ✓ | ✓ | Protocol reproduction — not for sampling |
+| Berendsen barostat | ✓ | ✓ | Protocol reproduction — not for sampling (CPU isotropic relaxation in LJ and metal units checked against LAMMPS 22 Jul 2025). [evidence](../../regressions/md/berendsen) |
 | Temperature ramp | ✓ | ✓ | |
 
 CPU `Box` uses lattice vectors in columns (`r = H s`) and supports general
