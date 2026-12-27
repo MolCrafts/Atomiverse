@@ -87,6 +87,8 @@ class HRemd {
 
     /// @brief Propagate replicas and attempt alternating adjacent exchanges.
     /// @param frame Initial state with finite positive masses for every atom.
+    /// Continuation requires the same atom count and tags in any order.
+    /// Incompatible output is rejected before any replica advances.
     /// Receives slot-zero coordinates in caller tag
     /// order and their potential under lambdas[0] in kEnergy (run units).
     /// @param n_exchanges Number of rounds, starting on even edges.
@@ -100,8 +102,6 @@ class HRemd {
   private:
     void ensure_built_(cpu::Frame& frame);
     void propagate_();
-    void exchange_round_(bool even_edges);
-    double energy_at_(const cpu::Frame& frame, double lambda);
 
     ProgramBuilder builder_ = nullptr;
     void* builder_user_ = nullptr;

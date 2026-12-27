@@ -297,10 +297,9 @@ comparing it to anything.
 
 `HRemd` now attaches a CSVR thermostat (Bussi, Donadio, Parrinello, *J. Chem.
 Phys.* **126**, 014101 (2007)) at `temperature` to every replica, with the
-coupling time on the public member `thermostat_tau` [fs]. The unit-level pins
-are in `tests/cpu/path/test_hremd.cpp`
-(`ReplicasAreThermostattedAtTheFixedTemperature`,
-`RejectsNonPositiveThermostatTau`).
+coupling time on the public member `thermostat_tau` (ps in metal units).
+The guard is tested in `tests/cpu/path/test_hremd.cpp`. Controlled exchange
+draws and output ordering are tested in `tests/cpu/path/internal/test_hremd_exchange.cpp`.
 
 The exchange swap is also keyed on **tags**, not rows: each replica runs its
 own MD program with its own neighbour list, `atom_modify sort` reorders owned
