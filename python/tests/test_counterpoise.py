@@ -58,6 +58,19 @@ def test_run_preserves_frame_and_restores_ghosts(dimer):
             setattr(r, name, 0)
 
 
+def test_ghost_charge_analyses(dimer):
+    method = scf.RHF("STO-3G")
+    method.ghost_atoms = [1]
+    method.run(dimer)
+    assert sum(method.mulliken()[0]) == pytest.approx(0, abs=1e-12)
+    np.testing.assert_array_equal(method.lowdin_spin(dimer), np.zeros(2))
+    with pytest.raises(ValueError, match="ghost atoms"):
+        method.lowdin_charge(dimer)
+    for model in (scf.MKCharges(), scf.ChelpgCharges()):
+        with pytest.raises(ValueError, match="ghost atoms"):
+            model.fit(method, dimer)
+
+
 def test_run_invalidates_population_cache(dimer):
     method = scf.RHF("STO-3G")
     method.run(dimer)

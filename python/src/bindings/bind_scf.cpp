@@ -407,6 +407,10 @@ void bind_single_point(
                         || !std::isfinite(method.energy()))
                         throw std::runtime_error(
                             "Löwdin analysis requires a converged solve");
+                    if (observe == &Analysis::charge
+                        && !method.ghost_atoms.empty())
+                        throw std::invalid_argument(
+                            "Löwdin charges do not support ghost atoms");
                     auto ref = borrow_molpy_frame(frame);
                     auto work = ATV::cpu::from_molpy(*ref);
                     if (!self.lowdin)
@@ -427,7 +431,8 @@ void bind_single_point(
             "Return ordinary Löwdin charges in Frame charge units as a "
             "fresh float64 array in atom order. ECP centers use the retained "
             "effective nuclear charge. Pass the same geometry "
-            "and species as the latest converged solve.");
+            "and species as the latest converged solve. Ghost atoms raise "
+            "ValueError.");
         bind_lowdin(
             "lowdin_spin", &Analysis::spin,
             "Return ordinary Löwdin alpha minus beta populations in "
@@ -904,6 +909,9 @@ void bind_scf(nb::module_& m) {
                         || !rhf.method.has_result())
                         throw std::runtime_error(
                             "ESP fit requires a completed, converged RHF run");
+                    if (!rhf.method.ghost_atoms.empty())
+                        throw std::invalid_argument(
+                            "ESP fits do not support ghost atoms");
                     auto ref = borrow_molpy_frame(frame);
                     auto work = ATV::cpu::from_molpy(*ref);
                     auto outputs = rhf.method.result_handle();
@@ -913,7 +921,8 @@ void bind_scf(nb::module_& m) {
                 nb::arg("rhf"), nb::arg("frame"),
                 "Fit charges in Frame order and charge units from the latest "
                 "converged RHF density. Supply the same geometry, species and "
-                "atom order as the solve. This is not checked.");
+                "atom order as the solve. This is not checked. Ghost atoms "
+                "raise ValueError.");
     };
     bind_esp.operator()<ATV::cpu::MKCharges>(
         "MKCharges", "Merz-Kollman ESP fit on nested Bondi shells.");

@@ -358,7 +358,12 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 solver.set_threads(threads)
                 solver.conv_tol_dm = row.model["conv_tol_dm"]
                 result = scf.Counterpoise().run(frame, solver)
-                observed = dict(row.model, iterations=result.iterations, converged=True)
+                observed = {key: getattr(solver, key) for key in (
+                    "basis", "charge", "max_memory_mb", "init_guess", "conv_tol_grad", "conv_tol_dm",
+                    "damping", "level_shift", "diis_space", "diis_start_cycle",
+                )}
+                observed.update(method=type(solver).__name__, conv_tol=solver.tol, max_cycle=solver.max_iter,
+                                iterations=result.iterations, converged=solver.converged())
                 return {"observables": {c.observable: getattr(result, c.observable) for c in row.checks},
                         "metadata": {**meta, "resolved_settings": observed}}
             if row.task == "initial_density":
@@ -659,7 +664,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
             pin = calculate(system.positions_angstrom, row.model["conv_tol"],
                             row.model["conv_tol_grad"], row.model["max_cycle"])
             cycles = [leg["iterations"] for leg in pin["legs"].values()]
-            observed = dict(row.model, iterations=cycles, converged=True)
+            observed = dict(pin["settings"], iterations=cycles,
+                            converged=all(leg["converged"] for leg in pin["legs"].values()))
             return {"observables": pin["hartree"], "metadata": {**meta, "resolved_settings": observed}}
         if row.task == "hessian" and correlation_method == "MP2":
             from benchmarks.scf.bench_mp2_hessian import pyscf_hessian

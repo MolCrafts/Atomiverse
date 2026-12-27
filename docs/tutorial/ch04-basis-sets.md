@@ -439,6 +439,11 @@ The method restores its original `ghost_atoms` even when a leg fails.
 Reading this property gives a copy of the zero-based indices. Assign a new
 list to change them. RHF diagnostics describe the last attempted leg.
 Run RHF again on the desired system before requesting populations.
+For a monomer in the dimer basis, set `rhf.ghost_atoms = [3, 4, 5]`, call
+`rhf.run(frame)`, then read `rhf.mulliken()[0]` for charges in atom order.
+Löwdin charges and the MK and CHELPG fits use the nuclear charges from
+the Frame, so these Python calls raise `ValueError` for ghost centers.
+Löwdin spin populations remain available.
 
 For an existing six-row C++ dimer Frame in the same order, replace the
 former index-list constructor with a Frame column.
