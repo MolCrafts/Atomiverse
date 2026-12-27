@@ -299,7 +299,7 @@ if hasattr(_cpp, "_CudaMinimize"):
             opt.run(_periodic_bond(), 1)
 
 
-def _periodic_bond():
+def _periodic_bond() -> molpy.Frame:
     frame = _dimer_frame(14, 16)
     bonds = molpy.Block()
     for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
@@ -311,17 +311,20 @@ def _periodic_bond():
 @pytest.mark.parametrize(
     "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
 )
+@pytest.mark.parametrize("relax_x", [False, True])
 @pytest.mark.parametrize("check_x", [False, True])
-def test_anisotropic_periodic_bond(device, check_x):
-    """The two-angstrom minimum image loads the frozen x edge."""
+def test_anisotropic_periodic_bond(device, relax_x, check_x):
+    """The 2 Å minimum image gives Wxx=2 and uncapped strain 1/16."""
     frame = _periodic_bond()
     opt = Minimize(device=device, units="lj")
-    opt.set_optimizer(av.AnisotropicCellRelax(relax_x=False))
+    opt.set_optimizer(
+        av.AnisotropicCellRelax(alpha0=256, max_scale=0.125, bulk_mod=2, relax_x=relax_x)
+    )
     opt.set_evaluator(BondHarmonic([2.0], [2.25]))
     opt.add_criterion(av.StressConverged(check_x=check_x, stol=1e-12))
     result = opt.run(frame, 1)
-    np.testing.assert_array_equal(frame.box.lengths, [16, 16, 16])
-    assert frame.meta["stress"][0] == 2
+    np.testing.assert_array_equal(frame.box.lengths, [17 if relax_x else 16, 16, 16])
+    assert frame.meta["stress"][0] == (1.0625 if relax_x else 2)
     assert result.converged is (not check_x)
     assert result.iterations == 1
 
@@ -334,9 +337,7 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
         "optimizer",
         [av.CG(fixed_fletcher_reeves=True), av.FIRE(), av.AnisotropicCellRelax()],
     )
-    def test_cuda_rejects_electronic_evaluators(
-        method, optimizer_first, optimizer
-    ) -> None:
+    def test_cuda_rejects_electronic_evaluators(method, optimizer_first, optimizer) -> None:
         from atomiverse.minimizer import SteepestDescent
 
         opt = Minimize(device="cuda")

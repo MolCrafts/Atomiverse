@@ -414,7 +414,6 @@ class BasinHopping(_cpp.BasinHopping):
     Temperature uses run units (K in metal). The initial quench must converge.
     A failed trial quench counts as a rejection with zero probability.
 
-
     run(frame, hops) returns the accepted count and writes the best minimum.
     Read current_energy and best_energy in run units, attempts, accepted,
     last_probability and last_accepted after the run.
@@ -427,6 +426,7 @@ class BasinHopping(_cpp.BasinHopping):
         if not isinstance(local, Minimize) or local.device != "cpu":
             raise TypeError("BasinHopping requires a CPU Minimize")
         super().__init__(local._cpp, temperature, displacement, seed, max_iter)
+
 
 
 __all__ = [
