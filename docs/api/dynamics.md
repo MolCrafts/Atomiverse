@@ -23,6 +23,12 @@ For [fixed-geometry charges](../tutorial/ch20-hf-properties-environment.md#qeq-c
 call `QEq::run(frame, "metal")` after registering the atom types. In MD,
 attach the component at `pre_force` to refresh charges as atoms move.
 
+::: ATV::cpu::md::ConstPotBO
+
+::: ATV::cpu::ChargeChargeAutocorr
+
+::: ATV::cpu::ElastanceObserver
+
 ::: ATV::cpu::md::QEq
 
 ::: ATV::cuda::md::QEq
@@ -234,6 +240,58 @@ has its own optimizer bindings.
 ::: ATV::cuda::StressConverged
 
 ::: ATV::minimizer::kAtomFixed
+
+::: ATV::cpu::minimizer::ProjectedGradient
+
+::: ATV::cpu::minimizer::DistanceConverged
+
+::: ATV::cuda::minimizer::ProjectedGradient
+
+::: ATV::cuda::minimizer::DistanceConverged
+
+::: ATV::minimizer::kDistanceReaction
+
+::: ATV::minimizer::kProjectedGradient
+
+For fixed-cell minimization on one rank, select distances by Frame bond
+type and keep the topology unchanged. For example, constrain type 1 to
+two length units with an initial scale of 0.1 length units per force unit.
+
+```cpp
+ATV::cpu::minimizer::ProjectedGradient step({{1, 2.0}}, 0.1);
+ATV::cpu::minimizer::Minimize opt;
+opt.set_optimizer_ref(step);
+opt.set_evaluator(ATV::cpu::BondHarmonic{{0.5, 0.0}, {0.0, 0.0}});
+opt.add_criterion(ATV::cpu::minimizer::DistanceConverged{1e-10});
+opt.build();
+opt.run(frame, 500);
+```
+
+Each selected pair must occur once. Use unambiguous minimum images.
+Components with up to 24 active bonds need independent constraint rows.
+Larger components must be trees with at most one fixed atom. A bond
+between two fixed atoms must already have its target length within the
+specified relative tolerance. Three fixed atoms may be collinear when
+all three distances satisfy that check.
+Even a zero-step run projects the starting geometry and evaluates forces.
+The criterion checks maximum relative length error and maximum projected
+atomic force together. If you also register `ATV::cpu::ForceConverged`,
+it checks the absolute energy change and the maximum absolute and RMS
+Cartesian displacement components of mobile atoms between consecutive
+accepted geometries. The initial projected geometry supplies the baseline.
+Periodic wrapping does not count as motion.
+
+For CUDA use the same constructors in `ATV::cuda::minimizer` with
+`DistanceConverged` as the sole criterion. Choose a distance tolerance
+attainable at the coordinate precision. The device freezes the first
+terminal state. The driver stops submitting bounded batches as soon as a
+completed batch reports termination. The returned
+count includes only iterations through that state.
+
+Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and
+`kProjectedGradient` as three-component columns in force units. The
+gradient is zero on fixed rows. The reaction includes only distance
+constraints. `kStress` includes their virial in energy units.
 
 ::: ATV::cpu::minimizer::LBFGS
 
