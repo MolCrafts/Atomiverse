@@ -13,6 +13,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
+#include "atomiverse/cuda/scf/internal/dense_eri.h"
 #include "atomiverse/cuda/scf/internal/hermite_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
 #include "cublas_dispatch.cuh"
@@ -25,7 +26,6 @@
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
 #include <cstdio>
-#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -42,15 +42,6 @@ using cuda::work_t;
 
 namespace scf {
 namespace internal {
-
-// Dense ERI kernels use signed-int linear indices. Check before computing
-// n*n or allocating; widening only the allocation would leave kernel overflow.
-static void require_dense_eri_index_range(int n) {
-    if (n <= 0 || n > std::numeric_limits<int>::max() / n / n / n)
-        throw std::invalid_argument(
-            "CUDA RHF: dense ERI requires nAO^4 within signed-int index range; "
-            "reduce the basis or system size");
-}
 
 // Level-shift diagonal kernel lives in diis_mixer.cu (CDIIS owns shift).
 
@@ -743,10 +734,13 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws,
             scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
             scf.d_ao_cart, scf.d_atom_Z, scf.d_atom_pos, n_shells, n, n_prim_,
             natm, stream);
-        ATV::cuda::scf::launch_eri_sp(
-            scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff, scf.d_shell_center,
-            scf.d_shell_L, d_ao_start, scf.d_ao_shell, scf.d_ao_cart, n_shells,
-            n, n_prim_, stream);
+        if (scf.response_reference)
+            internal::launch_response_eri_sp(scf, stream);
+        else
+            ATV::cuda::scf::launch_eri_sp(
+                scf.ERI, scf.d_shell_alpha, scf.d_shell_coeff,
+                scf.d_shell_center, scf.d_shell_L, d_ao_start, scf.d_ao_shell,
+                scf.d_ao_cart, n_shells, n, n_prim_, stream);
     } else {
         scf.hermite = std::make_shared<HermiteIntegrals>();
         scf.hermite->build(scf, L_mol_, atom_of_mol_, nprim_, prim_off_,
@@ -825,7 +819,7 @@ void RHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws) {
     cudaMemsetAsync(scf.work, 0, nn * sizeof(prec_t), stream);
     int threads = cuda::kDefaultBlock;
     int blocks = cuda::grid_size(nn, threads);
-    if (ragged_) {
+    if (scf.orthonormal_diis()) {
         // The setup T and V buffers are dead once Hcore is assembled.
         build_G_kernel<true><<<blocks, threads, 0, stream>>>(
             scf.work, scf.P, scf.ERI, n, scf.Hcore, d_T_);

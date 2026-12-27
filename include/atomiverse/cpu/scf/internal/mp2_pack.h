@@ -28,7 +28,7 @@ class ExactJK;
 ///                 1.2 = SCS-MP2). Dimensionless.
 /// @param ss_scale Same-spin scale \(c_{\mathrm{SS}}\) (1 = plain MP2;
 ///                 1/3 = SCS-MP2). Dimensionless.
-/// @param cached_jk Optional RHF cache for the same geometry and AO basis.
+/// @param cached_jk Optional RHF or RKS cache for the same geometry and AO basis.
 /// @return MP2 correlation and total energies [Hartree]; unscaled OS/SS on
 ///         `e_corr_os` / `e_corr_ss`.
 MP2Result mp2_energy(const internal::IntegralView& ints,

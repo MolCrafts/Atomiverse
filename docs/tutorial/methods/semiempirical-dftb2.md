@@ -279,6 +279,19 @@ is a CC-BY-SA 4.0 transcription of the DFTB.org `.skf`
 (`tools/gen_dftb_3ob_tables.py`, `Dftb3obSkPoint` stored as `double` at 17
 significant digits).
 
+**ThreeOb Hamiltonian and overlap.** Each element pair has its own SK
+cutoff. DFTB2 uses eight-point Lagrange interpolation on the pair's radial
+grid, then a quintic polynomial that brings the integrals smoothly to zero
+one bohr beyond the last grid point. Forces and stress use the analytic
+derivatives of both polynomials.
+
+For unlike heavy atoms, the two orbital orders use distinct tables. For
+example, \(s_\mathrm{C}\)–\(p_\mathrm{O}\) uses C–O, while
+\(p_\mathrm{C}\)–\(s_\mathrm{O}\) uses O–C with the bond direction reversed.
+These changes can shift molecular ThreeOb energies, forces and stress from
+earlier releases, especially for C–N, C–O and N–O bonds and for pairs near
+the cutoff.
+
 | Item | Setting |
 | ---- | ------- |
 | Spin | Closed shell (`multiplicity = 1`), charge 0 |
@@ -317,11 +330,13 @@ DFTB+ 24.1 total energy −3.2291103259 Ha. Decomposition (documentation):
 | \(E_{\mathrm{tot}}\) | **−87.86856831 eV** | **−87.86856831 eV** (−3.2291103259 Ha) | **0.05 eV** | `\|E − pin\| ≤ 0.05` |
 | Finite energy | required | — | finite | |
 
-The **50 meV** band covers linear SK interpolation and Elstner \(\gamma\) vs
-DFTB+ poly-interp / \(\gamma\) implementation differences; it fails gross
-SK-set / geometry / method mistakes. Offline re-pin (human only): DFTB+ 24.1,
-`SCC = Yes`, no ThirdOrder, 3ob-3-1 SK, CH₄ \(r_{\mathrm{CH}}=1.09\) Å; record
-Total Energy [H] and convert via 27.211386245988.
+The methane check retains the **50 meV** absolute energy tolerance. Methane
+contains only C–H and H–H pairs, so this check cannot detect errors in the
+ordered channels for unlike heavy atoms.
+
+To reproduce the pin, run DFTB+ 24.1 with `SCC = Yes`, ThirdOrder off and
+3ob-3-1 SK tables at \(r_{\mathrm{CH}}=1.09\) Å. Multiply the total energy
+in hartree by 27.211386245988 to obtain eV.
 
 ### Performance
 

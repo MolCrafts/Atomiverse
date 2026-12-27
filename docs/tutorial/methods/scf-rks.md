@@ -28,6 +28,44 @@ whose oracle records live in the case `REFERENCE.md`. Background:
 
 Case: `ctest -R '^scf/rks$'` — sources and oracle record in [`regressions/scf/rks/`](../../../regressions/scf/rks/). One section of the case per `##` heading below: `atv_regressions --case scf/rks --section <name>`.
 
+## Semilocal optB88 for asymmetric water
+
+`OptB88VdW` selects optB88 exchange and original PW92 local correlation
+(LibXC 139 and 12). The molecular energy excludes nonlocal vdW-DF
+correlation, dispersion corrections and exact exchange. Choose
+`MatchPySCF` explicitly for the level-3 grid.
+
+The SCF energy change compares successive energies evaluated with a
+consistent density for the core, Coulomb and exchange-correlation terms.
+Both the energy and orbital-gradient criteria must pass for convergence.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import RKS
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+xyz = np.array([[0.2, -0.1, 0.3], [0.97, 0.36, -0.14], [-0.31, 0.64, -0.37]])  # Å
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+method = RKS(basis="STO-3G", xc="OptB88VdW", tol=1e-12, max_iter=200)
+method.grid = "MatchPySCF"
+method.init_guess = "minao"
+method.damping = 0.0
+method.diis_space = 8
+method.diis_start_cycle = 1
+method.conv_tol_grad = 1e-8
+forces = method.forces(frame)
+print(method.energy(), forces)  # Hartree and eV/Å
+```
+
+For energy alone, call `method.run(frame)` and read `method.energy()`.
+
 ## Common setup and oracle
 
 - System: gas-phase H₂O, charge 0, closed shell; O (0, 0, 0.1173),
@@ -129,12 +167,12 @@ E_{\mathrm{tot}} = E_{\mathrm{KS}} + E_{\mathrm{corr}}.
 ### Implementation
 
 ```cpp
-using ATV::cpu::scf::XCType;
+using ATV::cpu::xc::XCType;
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, XCType::B2PLYP};
 rks.tol = 1e-10;
 rks.max_iter = 100;
 
-const double a_c = ATV::cpu::scf::hybrid_pt2_fraction(XCType::B2PLYP); // 0.27
+const double a_c = ATV::cpu::xc::hybrid_pt2_fraction(XCType::B2PLYP); // 0.27
 ATV::cpu::scf::MP2<ATV::cpu::scf::RKS> mp_corr{rks};
 mp_corr.os_scale = a_c;
 mp_corr.ss_scale = a_c;
@@ -159,7 +197,7 @@ Functional metadata (no bag type):
 | `rks.h` | `RKS` ctor / `XCType` latch |
 | `xc_functional.h` | `XCType::B2PLYP`, hybrid/PT2 fractions, `evaluate_xc` |
 | `post_hf.h` | `MP2<Method>`, `os_scale` / `ss_scale` |
-| `src/cpu/scf/xc_functional.cpp` | B2PLYP semi-local grid + fraction tables |
+| `src/cpu/xc/xc_functional.cpp` | B2PLYP semi-local grid + fraction tables |
 
 ### Validation (vs PySCF)
 
@@ -230,6 +268,45 @@ B2PLYP; fair-bench and pin compose the same hybrid string as Atomiverse.
 - Becke, A. D. *Phys. Rev. A* **38**, 3098 (1988) (B88); Lee–Yang–Parr *Phys. Rev. B* **37**, 785 (1988) (LYP).
 
 ## rks-hessian-h2o-sto3g — RKS nuclear Hessian, H₂O / LSDA / STO-3G {#rks-hessian-h2o-sto3g}
+
+### Cartesian Hessian in Python
+
+Use a tight SCF tolerance because the gradient difference is divided by
+twice the displacement (0.0001 Bohr). This example computes the full
+9 × 9 energy Hessian in eV/Å².
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+xyz = np.array([[0., 0., 0.1173], [0., 0.7572, -0.4692], [0., -0.7572, -0.4692]])
+for axis, name in enumerate("xyz"):
+    atoms.insert(name, xyz[:, axis].copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+
+ks = scf.RKS("STO-3G", "LSDA", tol=1e-12, max_iter=200)
+ks.grid = "MatchPySCF"
+ks.init_guess = "minao"
+ks.conv_tol_grad = 1e-8
+ks.level_shift = 0.2  # Hartree
+h = scf.Hessian(ks).run(frame)
+print(ks.energy(), h.shape, h[2, 5])
+```
+
+The reference and both signs of every displacement use the same virtual
+orbital shift during SCF. Omit `ks.level_shift` to use the default of zero.
+If you select an effective core potential with `ks.ecp`, every displaced
+solve uses that potential and the same valence electron count.
+
+Here `h[2, 5]` couples the first two atoms along z. The array owns its
+data. The call updates the reference energy and leaves all coordinates
+and force columns unchanged. A failed SCF raises `RuntimeError`.
 
 ### Summary
 

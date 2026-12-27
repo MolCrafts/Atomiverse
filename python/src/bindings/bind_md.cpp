@@ -21,6 +21,9 @@
 #include "capture_stats.h"
 #include "deform_setter.h"
 #include "evaluator_setters.h"
+#ifdef ATV_HAS_KSPACE
+#include "lj_pme_params.h"
+#endif
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "potential_headers.h"
@@ -58,6 +61,7 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/deform.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
+#include "atomiverse/cpu/dynamics/fix_dfield.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/fix_langevin.h"
@@ -95,6 +99,7 @@
 #include "atomiverse/cpu/observe/potential_profile.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "dfield.h"
 #include "units_binding.h"
 // The eighteen force sources this file used to spell out are registered from
 // `evaluator_setters.h`, which owns their build gates. `potential_headers.h`
@@ -877,6 +882,8 @@ void bind_md(nb::module_& m) {
         .def_prop_ro("last_work", &cpu::electrodes::ChargingWork::last_work,
                      "Charging work at the last evaluation [eV].");
 
+    ATV::python::bind_dfield<cpu::md::FixDfield>(m, "FixDfield", "cpu");
+
     using Gravity = cpu::md::FixGravity;
     nb::class_<Gravity>(
         m, "FixGravity",
@@ -1107,8 +1114,10 @@ void bind_md(nb::module_& m) {
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(
         m, "ConstPotBO",
-        "Gaussian electrode solve before forces at fixed potential or charge. "
-        "Configure groups before running. Each type must occur in the Frame. "
+        "CPU Gaussian electrode solve before forces at fixed potential or "
+        "charge. "
+        "Register each electrode type once before running. Each type must "
+        "occur among owned atoms in the Frame. "
         "A solver can be attached to only one live MD driver.")
         .def(nb::init<double>(), nb::arg("eta"), "Shared Gaussian width [1/Å].")
         .def(
@@ -1294,7 +1303,10 @@ void bind_md(nb::module_& m) {
             "tau_T [time] (LAMMPS `Tdamp`), and timestep [time].");
 
     nb::class_<cpu::task::FixLangevinParams>(
-        m, "Langevin", "Langevin thermostat (LAMMPS `fix langevin`).")
+        m, "Langevin",
+        "Langevin thermostat (LAMMPS `fix langevin`). Setup uses the current "
+        "temperature target. Each Verlet or outer rRESPA step uses the target "
+        "at its end. Set MD.set_run_span before splitting a ramp across runs.")
         .def(
             "__init__",
             [](cpu::task::FixLangevinParams* p, double T_start, double T_stop,
@@ -1888,6 +1900,12 @@ void bind_md(nb::module_& m) {
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",
+        [](MdHandle& self, cpu::md::FixDfield& field) {
+            self.set_local_evaluator(field, "FixDfield", true);
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+    md.def(
+        "set_evaluator",
         [](MdHandle& self, Gravity& gravity) {
             self.set_local_evaluator(gravity, "FixGravity");
         },
@@ -1903,6 +1921,14 @@ void bind_md(nb::module_& m) {
             self.set_local_evaluator(pair, coulomb ? "coul/soft" : "lj/soft",
                                      coulomb);
         });
+#ifdef ATV_HAS_KSPACE
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, const python::LJPMEParams& p) {
+            self.set_unmirrored_evaluator(p.component(), "lj/pme", false);
+        },
+        nb::arg("evaluator"));
+#endif
     md.def(
         "set_evaluator",
         [](MdHandle& self, cpu::Ewald2D& slab) {

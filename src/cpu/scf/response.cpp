@@ -407,10 +407,13 @@ void require_exact_eri(RI ri) {
 
 template <typename Method>
 void copy_scf_controls(const Method& src, Method& dst) {
+    dst.ecp = src.ecp;
     dst.tol = src.tol;
     dst.max_iter = src.max_iter;
+    dst.max_memory_mb = src.max_memory_mb;
     dst.init_guess = src.init_guess;
     dst.damping_factor = src.damping_factor;
+    dst.level_shift = src.level_shift;
     dst.diis_max_vectors = src.diis_max_vectors;
     dst.diis_start_iter = src.diis_start_iter;
 }

@@ -1,0 +1,7 @@
+chapter = "electrodes.md"
+label = "Constant charge (conq)"
+scope = "Prescribed totals, mixed control and solved potentials in the constrained Gaussian BO minimum."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Public MD scalar pins in regressions/md/constant-potential/const-pot-bo-constrained.jsonl. No live scientific benchmark row."

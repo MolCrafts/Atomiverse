@@ -1,11 +1,40 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/dftd4.h"
+#include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include <cmath>
 #include <gtest/gtest.h>
 
 namespace {
 using namespace ATV;
 using cpu::scf::D4;
+
+TEST(Dftd4, FixedChargeDispersionUsesPairedReferencesAndNeutralTriples) {
+    using namespace cpu::scf::internal;
+    const std::vector<int> z{6, 7, 8};
+    const std::vector<std::array<double, 3>> xyz{
+        {0, 0, 0}, {2.6, 0, 0}, {-1, 2, 0}};
+    const std::vector<double> q{0.3, -0.1, -0.2};
+    std::vector<double> eeq, shift, full;
+    const auto original =
+        cpu::scf::dftd4_fixed_charges(z, xyz, q, 1, 2.7, 0.52, 5, 0, eeq);
+    const auto pair = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1,
+                                              2.7, 0.52, 5, 0, shift);
+    const auto atm = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1,
+                                             2.7, 0.52, 5, 5, full);
+    EXPECT_NE(original.energy, pair.energy);
+    EXPECT_NE(eeq, shift);
+    EXPECT_NE(pair.energy, atm.energy);
+    EXPECT_EQ(shift, full);
+}
+
+TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References) {
+    using namespace cpu::scf::internal;
+    std::vector<double> shift;
+    EXPECT_THROW(fixed_charge_dispersion(D4Reference::GFN2, {9, 1},
+                                         {{0, 0, 0}, {2, 0, 0}}, {0, 0}, 1, 2.7,
+                                         0.52, 5, 0, shift),
+                 std::runtime_error);
+}
 
 TEST(D4, EnergyVanishesWithoutAnInteractingPair) {
     const D4 method{.s9 = 1};

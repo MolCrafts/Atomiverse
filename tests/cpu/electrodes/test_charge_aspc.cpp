@@ -71,3 +71,19 @@ TEST(ChargeASPC, PredictReturnsFalseWithInsufficientHistory) {
     std::vector<double> pred;
     EXPECT_FALSE(aspc.predict(pred));
 }
+
+TEST(ChargeASPC, RecordRotatesHistoryAndResetAllowsNewDimension) {
+    cpu::electrodes::ChargeASPC aspc(2);
+    std::vector<double> prediction;
+    for (int i = 0; i < 10; ++i)
+        aspc.record({double(i)});
+    EXPECT_EQ(aspc.history_size(), 4);
+    EXPECT_THROW(aspc.record({1, 2}), std::invalid_argument);
+    ASSERT_TRUE(aspc.predict(prediction));
+    EXPECT_DOUBLE_EQ(prediction[0], 10);
+    aspc.reset();
+    EXPECT_EQ(aspc.history_size(), 0);
+    EXPECT_FALSE(aspc.predict(prediction));
+    aspc.record({1, 2});
+    EXPECT_EQ(aspc.history_size(), 1);
+}

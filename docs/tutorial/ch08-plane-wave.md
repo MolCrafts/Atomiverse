@@ -89,6 +89,53 @@ pseudopotential ships with the repository at
 `tests/data/pw/Si_lda_nc.upf` (for Si,
 $Z_{\mathrm{val}} = 4$).
 
+### Nonlinear core correction in Python
+
+For a scalar norm-conserving XML UPF, `core_correction="T"` must accompany
+one `PP_NLCC` density on the radial mesh. The provider reads it automatically.
+Exchange and correlation see the combined core and valence density. The
+Hartree term and the electron count still use only the valence density.
+
+Run this displaced silicon example from the repository root with PW enabled.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, UpfPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]
+))
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(2, 28.0855))
+atoms.insert("x", np.array([1.4, 3.2]))
+atoms.insert("y", np.array([1.25, 2.45]))
+atoms.insert("z", np.array([1.1, 2.1]))
+frame["atoms"] = atoms
+
+si = UpfPseudopotential("regressions/pw/nlcc/Si.upf")
+pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE")
+pw.fft_grid = [48] * 3
+pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-9, 250
+pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 3
+forces = pw.forces(frame)
+if not pw.last_result.converged:
+    raise RuntimeError("Si SCF did not converge")
+stress = pw.stress(frame)
+print(pw.last_result.energy_ha, pw.last_result.e_entropy / 2)
+print(forces, stress)
+```
+
+The first line gives the free energy and its −TS contribution in Hartree.
+Keep the same method and geometry for both derivatives to reuse the SCF
+state. Forces are in eV/Å. Compression-positive stress is in eV/Å³ in
+`xx, yy, zz, xy, xz, yz` order. For fixed collinear occupations, replace
+the smearing assignment with `pw.spin_polarized, pw.multiplicity = True, 3`.
+This gives five spin-up and three spin-down electrons.
+
 ## Basis cutoff
 
 For lattice vectors $\mathbf{a}_i$ the reciprocal lattice is

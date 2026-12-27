@@ -1,18 +1,19 @@
 """Repeat public molpy evaluations in shuffled input order against OpenMM."""
 
-import json
-from pathlib import Path
+import argparse
 
 import atomiverse as av
 import molpy
 import numpy as np
 from atomiverse.units import from_style
 
-root = Path(__file__).resolve().parent
-deck = json.loads(
-    (root.parents[2] / "tools/openmm_oracle/inputs/gb_obc2.json").read_text()
-)
-pins = [json.loads(line) for line in (root / "openmm.jsonl").read_text().splitlines()]
+from obc_cases import cases
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--model", choices=("obc1", "obc2"), default="obc2")
+parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+args = parser.parse_args()
+deck, pins = cases(args.model)
 
 
 def check_identity(frame, columns, bond):
@@ -24,10 +25,15 @@ def check_identity(frame, columns, bond):
         np.testing.assert_array_equal(endpoints, [17, 24])
 
 
-def replay(case, pin, order, repeat):
+def replay(case, pin, order, repeat, device):
+    if device == "cuda":
+        from atomiverse.potentials import cuda as terms
+    else:
+        terms = av
+    model = terms.GbObc1 if args.model == "obc1" else terms.GbObc2
     particles = np.array(case["atoms"], dtype=float)[order]
     cutoff = 10 * case.get("cutoff", 0)
-    modes = av.GbObc2.Mode
+    modes = model.Mode
     mode = (
         modes.CutoffPeriodic
         if "box" in case
@@ -43,7 +49,7 @@ def replay(case, pin, order, repeat):
         / pin["K"]
     )
     radii, scales = np.array(deck["types"]).T
-    gb = av.GbObc2(
+    gb = model(
         10 * radii,
         scales,
         mode,
@@ -52,7 +58,7 @@ def replay(case, pin, order, repeat):
         solvent * factor,
         deck["gamma"],
     )
-    driver = av.Evaluate(units="real").set_evaluator(gb)
+    driver = av.Evaluate(device=device, units="real").set_evaluator(gb)
     if cutoff:
         driver.set_neighbor(av.NeighborList(cutoff, 0.5))
 
@@ -135,10 +141,10 @@ def replay(case, pin, order, repeat):
     return actual, sorted_inside
 
 
-def check(actual, expected, name):
+def check(actual, expected, name, relative=1e-8):
     if not np.isfinite(actual).all() or not np.isfinite(expected).all():
         raise ValueError(f"{name}: nonfinite result")
-    tolerance = np.where(expected == 0, 1e-10, 1e-8 * np.abs(expected))
+    tolerance = np.where(expected == 0, 1e-10, relative * np.abs(expected))
     if np.any(np.abs(actual - expected) > tolerance):
         i = np.argmax(np.abs(actual - expected) / tolerance)
         raise ValueError(
@@ -151,9 +157,13 @@ for case, pin in zip(deck["cases"], pins, strict=True):
     if case["name"] != pin["name"]:
         raise ValueError("pin order differs from input")
     n = len(case["atoms"])
-    fresh, _ = replay(case, pin, np.arange(n), False)
-    repeated, permuted = replay(case, pin, rng.permutation(n), True)
+    fresh, _ = replay(case, pin, np.arange(n), False, "cpu")
+    order = rng.permutation(n)
+    repeated, permuted = replay(case, pin, order, True, "cpu")
     if n >= 31 and not permuted:
         raise ValueError("cluster did not exercise a spatial sort")
     check(repeated, fresh, case["name"])
+    if args.device == "cuda":
+        gpu, _ = replay(case, pin, order, True, "cuda")
+        check(gpu, repeated, case["name"], 1e-9)
     print(pin["version"], pin["name"], "internal permutation", permuted)
