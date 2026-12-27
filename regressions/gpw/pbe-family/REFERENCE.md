@@ -298,7 +298,8 @@ relative. The restricted CUDA replays cover H₂ and water.
 `python_rks.jsonl` records CP2K 2026.2 on the three archived H₂ decks
 (binary SHA256 `5b32a5171f6ca273d6fa7d8c47784edd9fa891104cde779b8440948ca01ee935`).
 The periodic adapter selects the final unstrained FORCE_EVAL QS energy
-(Ha) and ordered atomic forces (Ha/Bohr) after NUMERICAL STRESS END.
+(Ha), ordered atomic forces (Ha/Bohr) and signed numerical stress
+diagonals (Ha/Bohr³, converted from bar) after NUMERICAL STRESS END.
 From the repository root with the GPW extension installed, set
 `ATV_BENCH_CP2K` to cp2k.psmp and `CP2K_DATA_DIR` to its data directory
 for the first command.
@@ -313,8 +314,20 @@ tolerance 1e−10 Ha, 100 iterations, EPS_DEFAULT 1e−10). CP2K uses Broyden
 mixing with six vectors, α = 0.5, EPS_SCF 1e−10 and 200 iterations.
 The gates above apply separately to the return values and Frame fields.
 Moving atom one by a full cell along each axis preserves the reference.
-A −0.4 Bohr x displacement must fail both gates before the original geometry
-is restored on the same solver. The native benchmark retains its stress gate.
+A −0.4 Bohr x displacement must fail the energy and force gates before
+the original geometry is restored on the same solver.
+
+CP2K 2026.2 `force_env_calc_num_pressure` in `src/force_env_methods.F`
+reconverges at fixed fractional coordinates for cell changes of ±0.001 Bohr.
+For an orthorhombic cell, `write_stress_tensor` in `src/virial_methods.F`
+gives compression-positive σₐₐ = −Lₐ (∂E/∂Lₐ) / Ω. GPW instead takes six
+energy samples at relative strains ±0.002 with the converged density matrix P
+and energy-weighted density W held fixed. The overlap term in E − Tr(W S)
+accounts for the moving basis. Stationarity removes the first-order orbital
+response. Only the diagonal is compared, at 5e−5 Ha/Bohr³ per component.
+PBEsol must also retain signs (+, −, +). Both the SCF snapshot and Frame
+energy must agree within 5e−6 Ha. The replay checks publication of σΩ,
+including zero shear, after overwriting the metadata with sentinels.
 
 ### Restricted periodic grid contractions
 

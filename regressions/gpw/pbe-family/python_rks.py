@@ -8,12 +8,13 @@ import molpy
 import numpy as np
 
 from atomiverse.gpw import GpwDft, Kind
-from benchmarks.periodic.adapters import oracle_adapter
+from benchmarks.periodic.adapters import STRESS_AU_IN_EV_ANG3, oracle_adapter
 from benchmarks.periodic.cases import PBE_VARIANTS, method_spec
 from benchmarks.scf.hf import BOHR_IN_ANGSTROM, HARTREE_IN_EV
 
 ENERGY_ATOL_HA = 5e-6
 FORCE_ATOL_HA_BOHR = 5e-5
+STRESS_ATOL_HA_BOHR3 = 5e-5
 
 
 def frame_at(system, cell, shift):
@@ -64,8 +65,29 @@ def replay(row, pin):
         forces = method.forces(frame)
         stored = np.column_stack([frame["atoms"]["f" + a] for a in "xyz"])
         result = method.last_result
-        energies = np.array([result.e_total, frame.meta["energy"] / HARTREE_IN_EV])
+        energies = [result.e_total, frame.meta["energy"] / HARTREE_IN_EV]
         gradients = np.array([forces, stored]) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
+        xyz = np.column_stack([frame["atoms"][a] for a in "xyz"])
+        samples = []
+        for attempt in range(2):
+            if attempt:
+                frame.meta["energy"] = 42.0
+                frame.meta["stress"] = [42.0] * 6
+            sigma = method.stress(frame)
+            samples.append(sigma.copy())
+            assert method.last_result.converged and np.isfinite(sigma).all()
+            np.testing.assert_array_equal(sigma[3:], 0)
+            np.testing.assert_allclose(frame.meta["stress"], sigma * frame.box.volume())
+            for i, axis in enumerate("xyz"):
+                np.testing.assert_array_equal(frame["atoms"][axis], xyz[:, i])
+                np.testing.assert_array_equal(frame["atoms"]["f" + axis], stored[:, i])
+            energies.extend(
+                [method.last_result.e_total, frame.meta["energy"] / HARTREE_IN_EV]
+            )
+        np.testing.assert_allclose(*samples)
+        energies = np.asarray(energies)
+        stress = sigma[:3] / STRESS_AU_IN_EV_ANG3
+        ds = float(np.max(np.abs(stress - pin["stress"])))
         de = float(np.max(np.abs(energies - pin["energy"])))
         df = float(np.max(np.abs(gradients - pin["forces"])))
         print(
@@ -77,6 +99,8 @@ def replay(row, pin):
                     iters=result.iters,
                     max_dE_Ha=de,
                     max_dF_Ha_Bohr=df,
+                    max_dStress_Ha_Bohr3=ds,
+                    stress_Ha_Bohr3=stress.tolist(),
                 ),
                 allow_nan=False,
             )
@@ -85,9 +109,19 @@ def replay(row, pin):
             if de <= ENERGY_ATOL_HA or df <= FORCE_ATOL_HA_BOHR:
                 raise AssertionError("Displaced geometry matched the original pin")
         else:
-            np.testing.assert_allclose(energies, pin["energy"], atol=ENERGY_ATOL_HA, rtol=0)
+            np.testing.assert_allclose(
+                energies, pin["energy"], atol=ENERGY_ATOL_HA, rtol=0
+            )
+            np.testing.assert_allclose(
+                stress, pin["stress"], atol=STRESS_ATOL_HA_BOHR3, rtol=0
+            )
+            if row.id == "gpw.h2-rks.pbesol":
+                np.testing.assert_array_equal(np.sign(pin["stress"]), [1, -1, 1])
+                np.testing.assert_array_equal(np.sign(stress), [1, -1, 1])
             for array in gradients:
-                np.testing.assert_allclose(array, pin["forces"], atol=FORCE_ATOL_HA_BOHR, rtol=0)
+                np.testing.assert_allclose(
+                    array, pin["forces"], atol=FORCE_ATOL_HA_BOHR, rtol=0
+                )
 
 
 if __name__ == "__main__":
