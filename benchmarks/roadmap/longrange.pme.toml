@@ -3,5 +3,5 @@ label = "Electrostatic smooth particle mesh Ewald"
 scope = "Periodic CoulLong and KSpacePME through Python Evaluate and zero-step MD in neutral orthorhombic and restricted triclinic cells."
 rows = []
 cpu = "implemented"
-cuda = "pending_migration"
-reason = "Archived CPU energy, forces and six virials against LAMMPS direct Ewald in regressions/longrange/ewald-pme. The combined CUDA replay remains pending. No live accuracy row exists."
+cuda = "implemented"
+reason = "Archived CPU and FP64 CUDA energy, forces and six virials against LAMMPS direct Ewald in regressions/longrange/ewald-pme. Run replay.py --cuda for componentwise CPU parity. No live accuracy row exists."

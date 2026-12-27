@@ -1,5 +1,6 @@
 """Replay combined real and smooth mesh electrostatics through public drivers."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -59,6 +60,13 @@ def errors(actual, ref, name):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--cuda",
+        action="store_true",
+        help="also check FP64 CUDA against LAMMPS and CPU",
+    )
+    args = parser.parse_args()
     with Path(__file__).with_name("lammps-20250722.jsonl").open() as stream:
         pins = {
             (row["case"], tuple(row["kmax"])): row for row in map(json.loads, stream)
@@ -76,25 +84,33 @@ if __name__ == "__main__":
             raise ValueError(f"{name}: unconverged Ewald")
         for driver in (Evaluate, MD):
             for spacing, order in ((0.75, 6), (0.25, 10), (0.18, 12)):
-                got = replay(case, driver, spacing, order)
-                err = errors(got, ref, name)
-                print(
-                    json.dumps(
-                        dict(
-                            case=name,
-                            driver=driver.__name__,
-                            spacing=spacing,
-                            order=order,
-                            energy=err[0],
-                            force=err[1:-6].max(),
-                            virial=err[-6:].max(),
+                cpu = replay(case, driver, spacing, order)
+                comparisons = {"cpu": errors(cpu, ref, name)}
+                if args.cuda:
+                    cuda = replay(case, driver, spacing, order, device="cuda")
+                    comparisons["cuda"] = errors(cuda, ref, name)
+                    comparisons["cuda_vs_cpu"] = errors(cuda, cpu, name)
+
+                for label, err in comparisons.items():
+                    row = dict(
+                        case=name,
+                        driver=driver.__name__,
+                        spacing=spacing,
+                        order=order,
+                        energy=err[0],
+                        force=err[1:-6].max(),
+                        virial=err[-6:].max(),
+                    )
+                    if args.cuda:
+                        row["comparison"] = label
+                    print(json.dumps(row))
+                    parity = label == "cuda_vs_cpu"
+                    if spacing == 0.75 and not parity:
+                        if err.max() <= 1e-8:
+                            raise ValueError(
+                                f"{label}: coarse control unexpectedly passed"
+                            )
+                    elif err.max() > (1e-9 if parity else 1e-8):
+                        raise ValueError(
+                            f"{name} {label}: component {err.argmax()} missed tolerance"
                         )
-                    )
-                )
-                if spacing == 0.75:
-                    if err.max() <= 1e-8:
-                        raise ValueError("Coarse control unexpectedly passed")
-                elif err.max() > 1e-8:
-                    raise ValueError(
-                        f"{name}: component {err.argmax()} missed tolerance"
-                    )

@@ -13,6 +13,17 @@ python tools/lammps_oracle/pin_pme.py > regressions/longrange/ewald-pme/lammps-2
 python regressions/longrange/ewald-pme/replay.py
 ```
 
+With an FP64 CUDA build and a GPU, run both backends together.
+
+```sh
+python regressions/longrange/ewald-pme/replay.py --cuda
+```
+
+In this mode the `comparison` field labels errors against LAMMPS as
+`cpu` and `cuda`. Both must fail the coarse control and pass the finer
+meshes. The `cuda_vs_cpu` rows check every component at 1e-9 relative
+on all meshes, including the coarse control. The same zero rules apply.
+
 The pin script builds the cells and runs
 `tools/lammps_oracle/inputs/pme/in.pme`. In [the output](lammps-20250722.jsonl)
 lines 1–3 are orthorhombic, 4–6 restricted triclinic (xy, xz, yz tilts)
