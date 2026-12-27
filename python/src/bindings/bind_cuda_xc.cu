@@ -1,13 +1,13 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
-#include "result_array.h"
 #include "xc_names.h"
-#include <algorithm>
 #include <limits>
 #include <memory>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
 
+namespace nb = nanobind;
 using namespace nb::literals;
 
 void bind_cuda_xc(nb::module_& m) {
@@ -26,29 +26,29 @@ void bind_cuda_xc(nb::module_& m) {
             const auto n = input.shape(1);
             if (!n || n > std::numeric_limits<int>::max())
                 throw std::invalid_argument("grid requires 1..INT_MAX points");
-            // The default stream consumes the input before reusing the
-            // same pinned staging area for the nine output channels.
-            double* host = nullptr;
-            ATV_CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&host),
-                                          9 * n * sizeof(double)));
-            std::unique_ptr<double, decltype(&cudaFreeHost)> staging(
-                host, cudaFreeHost);
-            std::copy_n(input.data(), 8 * n, host);
+            // This standalone call retrieves all channels before returning.
+            // Let CUDA stage pageable transfers directly from and to NumPy.
+            auto output = nb::module_::import_("numpy").attr("empty")(
+                nb::make_tuple(9, n), "float64");
+            using Result = nb::ndarray<nb::numpy, double, nb::shape<9, -1>,
+                                       nb::c_contig, nb::device::cpu>;
+            auto result = nb::cast<Result>(output, false);
             double* r = nullptr;
             ATV_CUDA_CHECK(
                 ATV::cuda::device_malloc(&r, 11 * n * sizeof(double)));
             std::unique_ptr<double, decltype(&cudaFree)> device(r, cudaFree);
-            ATV_CUDA_CHECK(cudaMemcpyAsync(r, host, 8 * n * sizeof(double),
+            ATV_CUDA_CHECK(cudaMemcpyAsync(r, input.data(),
+                                           8 * n * sizeof(double),
                                            cudaMemcpyHostToDevice, nullptr));
             xc_pbe_spin_grid(type, r, r + n, r + 2 * n, r + 3 * n, r + 4 * n,
                              r + 5 * n, r + 6 * n, r + 7 * n, r + 8 * n,
                              r + 9 * n, r + 10 * n, static_cast<int>(n),
                              nullptr, policy, endpoint);
-            ATV_CUDA_CHECK(cudaMemcpyAsync(host, r + 2 * n,
+            ATV_CUDA_CHECK(cudaMemcpyAsync(result.data(), r + 2 * n,
                                            9 * n * sizeof(double),
                                            cudaMemcpyDeviceToHost, nullptr));
             ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
-            return to_matrix_array({host, 9 * n}, 9, n);
+            return output;
         },
         "xc"_a, "grid"_a.noconvert(),
         "policy"_a = SpinDensityPolicy::PositivePart,
