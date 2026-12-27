@@ -122,18 +122,6 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain) {
     }
 }
 
-double scf_energy_ry(const cpu::Frame& frame, const PW& method, int lane,
-                     double strain) {
-    PW solver = copy_pw_params(method);
-    solver.build(frame);
-    const auto& sample = solver.run(frame);
-    if (!sample.converged || !std::isfinite(sample.energy))
-        throw std::runtime_error("pw_stress_fd: invalid SCF sample at lane "
-                                 + std::to_string(lane) + " strain "
-                                 + std::to_string(strain));
-    return sample.energy;
-}
-
 // Fourier coefficients are naturally indexed by fractional lattice modes.
 // A homogeneous strain changes their Cartesian metric and volume, not those
 // labels. Keep them directly, avoiding FFT-shape interpolation or a uniform
@@ -469,6 +457,28 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
     if (!(h > 0.0))
         throw std::invalid_argument("pw_stress_fd: h must be > 0");
 
+    // Cold starts can select different magnetic solutions at ±h. Only
+    // transfer the central guess. Rebuild H and converge each density anew.
+    const bool follow_spin =
+        method.spin_polarized && cpu::xc::is_pbe_family(method.xc)
+        && method.smearing == electronic::Smearing::methfessel_paxton
+        && method.mp_order == 1;
+    PW center = copy_pw_params(method);
+    if (follow_spin && !center.run(frame).converged)
+        throw std::runtime_error(
+            "pw_stress_fd: central spin SCF did not converge");
+    const auto scf_energy_ry = [&](const cpu::Frame& sample_frame, int lane,
+                                   double strain) {
+        PW solver = copy_pw_params(method);
+        const auto& sample =
+            solver.run_native_(sample_frame, follow_spin ? &center : nullptr);
+        if (!sample.converged || !std::isfinite(sample.energy))
+            throw std::runtime_error("pw_stress_fd: invalid SCF sample at lane "
+                                     + std::to_string(lane) + " strain "
+                                     + std::to_string(strain));
+        return sample.energy;
+    };
+
     const double vol = static_cast<double>(frame.box.volume());
     const double ry_to_ev = qe_units::rydberg_to_ev;
 
@@ -489,8 +499,8 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame,
         cpu::Frame fm = frame;
         apply_strain(fp, ep);
         apply_strain(fm, em);
-        const double ep_ry = scf_energy_ry(fp, method, v, h);
-        const double em_ry = scf_energy_ry(fm, method, v, -h);
+        const double ep_ry = scf_energy_ry(fp, v, h);
+        const double em_ry = scf_energy_ry(fm, v, -h);
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
         // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax).
         // Symmetric shear varies ε_ab and ε_ba together: its energy
@@ -592,10 +602,10 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame,
                                         omega0, poisson, xc, veff, davidson,
                                         n_bands, n_alpha, n_beta);
         } else {
-            ep_ry = nscf_energy_ry(fp, method, reference, rho0, omega0, poisson,
-                                   xc, veff, davidson, n_bands);
-            em_ry = nscf_energy_ry(fm, method, reference, rho0, omega0, poisson,
-                                   xc, veff, davidson, n_bands);
+            ep_ry = nscf_energy_ry(fp, reference, rho0, omega0, poisson, xc,
+                                   veff, davidson, n_bands);
+            em_ry = nscf_energy_ry(fm, reference, rho0, omega0, poisson, xc,
+                                   veff, davidson, n_bands);
         }
         const double dE_dev = (ep_ry - em_ry) * ry_to_ev / (2.0 * h);
         // Mechanical / CP2K: σ = −(1/Ω) ∂E/∂ε (matches GPW cell relax).

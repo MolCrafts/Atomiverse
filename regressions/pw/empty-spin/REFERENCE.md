@@ -153,7 +153,13 @@ them against a third combined request. LSDA requires the analytic tensor
 witness. GGA uses numerical stress and extracts the final bands separately
 from the converged density. The final residual limit is 1e−10 Ha per band.
 The `fd` invocation runs independent full SCFs for both signs of each of
-six strains at each step. The `stress` invocation isolates one public call.
+six strains at each step. For PBE-family MP1, converge the central spin
+density first. Otherwise the H .025 Ry mesh can change magnetic state
+and the H₂ .04 Ry mesh can fail to converge in yz shear. Match Miller
+indices after kinetic sorting and scale both seed densities by Ω₀/Ω.
+New modes start at zero. This costs O(G log G) per strain. Each sample
+still rebuilds its cutoff sphere and converges its own SCF with fresh
+orbitals and mixing history. The `stress` invocation isolates one public call.
 The checker compares the minority population sign, exact emptiness and
 presence of each occupation sign against the pin. The separate Python
 client checks public observables only. A passing public energy cannot
