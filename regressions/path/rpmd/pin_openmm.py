@@ -8,12 +8,22 @@ import openmm as mm
 
 def context(data, factor, platform):
     system = mm.System()
-    bonds = mm.HarmonicBondForce()
+    periodic = "box" in data
+    if periodic:
+        system.setDefaultPeriodicBoxVectors(*(np.eye(3) * data["box"]))
+        force = mm.NonbondedForce()
+        force.setNonbondedMethod(mm.NonbondedForce.CutoffPeriodic)
+        force.setCutoffDistance(data["cutoff"])
+        force.setUseDispersionCorrection(False)
+    else:
+        force = mm.HarmonicBondForce()
     for i, m in enumerate(data["mass"]):
         system.addParticle(m)
-        if i:
-            bonds.addBond(i - 1, i, data["r0"], 2 * data["K"])
-    system.addForce(bonds)
+        if periodic:
+            force.addParticle(0.0, data["sigma"], data["epsilon"])
+        elif i:
+            force.addBond(i - 1, i, data["r0"], 2 * data["K"])
+    system.addForce(force)
     integrator = mm.RPMDIntegrator(
         data["beads"], data["temperature_K"], 1.0, data["dt_ps"] / factor
     )
@@ -37,6 +47,7 @@ if __name__ == "__main__":
         dq=[[1.0, 0.0, 0.0]],
         dv=[[0.0, 0.0, 0.0]],
     )
+    calibration.pop("box", None)
     ctx, integrator = context(calibration, 1, "Reference")
     energy = integrator.getTotalEnergy()._value
     print(mm.__version__, "two-copy energy", energy, "kJ/mol", file=sys.stderr)

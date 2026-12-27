@@ -48,3 +48,21 @@ C_b = Σ_j B_0j R_j B_bj and use C_((b−s) mod P) from input b to output s.
 This uses O(NP) storage and O(NP²) arithmetic per rotation. All Cartesian
 components share the same coefficients. Bond splitting is symmetric
 with global error O(dt²). Only the free and pure trap rotations are exact.
+
+## Periodic Lennard-Jones production
+
+Regenerate the second pin with
+`python pin_openmm.py periodic.json > periodic.jsonl`. The same checker,
+thresholds and timestep refinement apply to the unshifted 12-6 potential.
+OpenMM Reference uses CutoffPeriodic with zero charges and no dispersion
+correction. Two atoms interact across the cell boundary. Each bead uses
+a separate neighbor list for the physical kicks. The evaluation copy may
+wrap at a rebuild while the spring rotation keeps continuous coordinates.
+
+From the repository root run `python benchmarks/compare/rpmd/compare.py`.
+Set `ORACLE` to the OpenMM Python executable if it differs. The benchmark
+shares one liquid snapshot at reduced density 0.8 between the two engines,
+adds the same seeded bead perturbations and disables the thermostat for
+production. Each engine advances 2 warmup steps followed by five alternating
+10-step intervals on 2,048 atoms and 32 copies. The OpenMM CPU platform
+provides timings. The double-precision Reference platform supplies the pins.

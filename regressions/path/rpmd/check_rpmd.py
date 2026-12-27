@@ -4,8 +4,8 @@ import json
 from pathlib import Path
 import molpy
 import numpy as np
-from atomiverse import BondHarmonic
-from atomiverse.path import Rpmd
+from atomiverse import BondHarmonic, PairLJCut
+from atomiverse.path import Pimd, Rpmd
 
 root = Path(__file__).parent
 data = json.loads((root / "inputs.json").read_text())
@@ -33,21 +33,33 @@ def frame(q, v, mass, bonds=True):
 
 
 def setup(d, factor):
-    driver = Rpmd(
+    periodic = "box" in d
+    driver = Pimd(
         d["beads"],
         d["omega_per_bead_ps"] / (2 * np.pi),
         d["dt_ps"] / factor,
         units="lj",
+        mode="rpmd",
+        steps_per_block=1,
     )
-    driver.set_evaluator(BondHarmonic([d["K"]], [d["r0"]]))
+    if periodic:
+        driver.set_evaluator(
+            PairLJCut(d["epsilon"], d["sigma"], d["cutoff"], energy_shift=False)
+        )
+    else:
+        driver.set_evaluator(BondHarmonic([d["K"]], [d["r0"]]))
     beads = [
         frame(
             np.array(d["q"]) + b * np.array(d["dq"]),
             np.array(d["v"]) + b * np.array(d["dv"]),
             d["mass"],
+            not periodic,
         )
         for b in range(d["beads"])
     ]
+    if periodic:
+        for bead in beads:
+            bead.box = molpy.Box.ortho([d["box"]] * 3)
     driver.initialize(beads)
     return driver, beads[0].copy()
 
@@ -65,11 +77,9 @@ def check(actual, expected):
     return np.max(np.abs((actual - expected) / np.where(expected, expected, 1)))
 
 
-def replay():
+def replay(data, filename):
     errors = []
-    records = [
-        json.loads(line) for line in (root / "oracle.jsonl").read_text().splitlines()
-    ]
+    records = [json.loads(line) for line in (root / filename).read_text().splitlines()]
     for pin in records:
         factor = pin["factor"]
         if not pin["step"]:
@@ -145,4 +155,5 @@ def analytic():
 
 if __name__ == "__main__":
     analytic()
-    replay()
+    replay(data, "oracle.jsonl")
+    replay(json.loads((root / "periodic.json").read_text()), "periodic.jsonl")

@@ -1,7 +1,7 @@
 chapter = "molecular-dynamics.md"
 label = "Microcanonical ring-polymer molecular dynamics"
-scope = "Physical masses, free motion, isotropic traps or nonperiodic harmonic bonds. No contraction or thermostat."
+scope = "Physical masses, free motion, isotropic traps nonperiodic harmonic bonds or periodic single-type Lennard-Jones liquids. No contraction or thermostat."
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"
-reason = "Public Rpmd replay against analytic modes and OpenMM Reference in regressions/path/rpmd."
+reason = "Public Pimd production and Rpmd replay against analytic modes and OpenMM Reference in regressions/path/rpmd."

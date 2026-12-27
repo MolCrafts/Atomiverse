@@ -109,3 +109,25 @@ def test_run_uses_common_lj_reference():
     other.initialize(frames[1:])
     with pytest.raises(ValueError, match="reference"):
         other.run(frames[0], 0)
+
+
+def test_production_blocks_cross_periodic_face():
+    from atomiverse import PairLJCut
+    from atomiverse.path import Pimd
+
+    f = pair(0.0)
+    f.box = molpy.Box.ortho([8.0] * 3)
+    a = f["atoms"]
+    a.insert("type_id", np.ones(2, np.uint32))
+    a["x"][:] = [7.9999, 1.1999]
+    for axis in "yz":
+        a[axis][:] = 2.0
+    d = Pimd(4, 0.7, 0.001, steps_per_block=2, units="lj", mode="rpmd")
+    d.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
+    d.run(f, n_blocks=0)
+    assert f["atoms"]["fx"][0] == pytest.approx(24 * (1.2**-7 - 2 * 1.2**-13))
+    d.run(f, 1)
+    d.run(f, 2)
+    assert d.steps == 6
+    assert d.bead(0)["atoms"]["x"][0] > 8.0
+    assert d.spring == pytest.approx(0.0, abs=1e-20)

@@ -3295,14 +3295,14 @@ harmonically trapped modes only and excludes custom bead programs.
 
 ### Physical-mass ring-polymer dynamics
 
-Use `Rpmd` for a deterministic microcanonical trajectory. Temperature sets
+Use `Pimd(mode="rpmd")` for a deterministic microcanonical trajectory. Temperature sets
 the cyclic spring frequency. It does not resample the velocities.
 The following two beads start on opposite sides of their centroid.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import Rpmd
+from atomiverse.path import Pimd
 
 
 def bead(x):
@@ -3317,7 +3317,7 @@ def bead(x):
 
 
 centroid = bead(0.)
-ring = Rpmd(n_beads=2, temperature=.7, dt=.001, k_external=1., units="lj")
+ring = Pimd(mode="rpmd", steps_per_block=1, n_beads=2, temperature=.7, dt=.001, k_external=1., units="lj")
 ring.initialize([bead(-.2), bead(.2)])
 ring.run(centroid, 0)
 ring.run(centroid, 20)
@@ -3326,7 +3326,7 @@ print(ring.steps, ring.total_energy, ring.bead(0)["atoms"]["x"])
 
 Omit `initialize` to copy the input positions and velocities to every bead.
 Provide positive masses and matching atom order, tags, topology, units and
-nonperiodic boxes. Masses can differ between atoms. If you annotate the
+boxes. Supply unwrapped positions in a common image across beads. Masses can differ between atoms. If you annotate the
 centroid with an LJ reference, use the same reference on every bead and
 throughout the run. Its mass, length and energy scales set the reduced
 Planck constant used for the springs. Continue on the same
@@ -3342,8 +3342,20 @@ potential K |r|²/2. Both cases use exact mode rotations. For a bonded system,
 leave `k_external` at zero, supply a bonds block on each Frame and call
 `ring.set_evaluator(atomiverse.BondHarmonic([K], [r0]))` before the first run
 for type zero. This uses K (r − r0)² and second-order splitting. Reduce
-`dt` to control energy drift. Constraints, thermostats, periodic cells and
+`dt` to control energy drift. Constraints, thermostats and
 ring contraction are outside this method.
+
+`run(frame, n_blocks)` advances `n_blocks * steps_per_block` steps (default
+10 per block). The direct `Rpmd` entry point takes individual steps.
+For periodic interactions use a fully periodic orthorhombic box with
+every edge longer than twice the cutoff. Set atom tags and type IDs and
+call `ring.set_evaluator(atomiverse.PairLJCut(0.996, 0.34, 0.85, energy_shift=False))`
+before starting a ring with zero trap stiffness. This uses a single species,
+minimum-image forces and a Verlet skin of 0.3 times sigma. The default
+energy shift subtracts the potential at the cutoff. Tail corrections, type
+tables and special bond weights are unsupported. Traps and harmonic bonds
+require nonperiodic Frames. See `benchmarks/compare/rpmd/compare.py` for
+a complete periodic example.
 
 ## Plane-wave DFT (`pw` module)
 
