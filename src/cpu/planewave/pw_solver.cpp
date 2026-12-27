@@ -1241,7 +1241,7 @@ void PW::electronic_derivatives_(const Frame& frame,
     *forces_out = internal::pw_forces_from_bands(frame, setup.ions, setup.gv0,
                                                  setup.mesh.gv_k,
                                                  setup.mesh.kb_proj_k, bands);
-    if (analytic_state)
+    if (!stress_out && analytic_state)
         *analytic_state = bands;
 }
 
