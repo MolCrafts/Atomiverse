@@ -740,6 +740,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
 
     /// @brief Atom-level SCF behind `run(frame)`.
     ///
+    /// @param source_frame Original coordinates in Å for D2, null for atom-only probes.
     /// @param atoms Atom set at the current geometry [Bohr].
     /// @param guess_C Optional warm-start MO coefficients from an earlier run.
     /// @param guess_P Optional initial-density override (n_ao × n_ao) —
@@ -757,7 +758,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @throws std::invalid_argument for partial / wrong-spin / wrong-path
     ///         guesses or shape / count mismatch.
     GpwResult&
-    run_atoms_(std::vector<internal::GpwAtom> atoms,
+    run_atoms_(const Frame* source_frame, std::vector<internal::GpwAtom> atoms,
                const linalg::RealMatrix* guess_C = nullptr,
                const linalg::RealMatrix* guess_P = nullptr,
                const linalg::RealMatrix* guess_P_beta = nullptr,

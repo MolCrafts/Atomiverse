@@ -177,6 +177,26 @@ def test_concurrent_run_and_forces_match_serial(h):
 @pytest.mark.parametrize(
     "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
 )
+def test_run_d2_includes_translated_cutoff_pair(h, method_type):
+    from atomiverse.pw import D2
+
+    frame = hydrogen()
+    frame.box = molpy.Box.cube(5.0)
+    for axis in "yz":
+        frame["atoms"][axis][:] = 2.0
+    model = D2(scale=0.75, cutoff_bohr=1.8897261245650618, elements={1: (5, 1.9)})
+    method = method_type([h], 80, "PBEsol", dispersion=model)
+    method.build(frame)
+    for origin in (1.0625, 1.3125):
+        frame["atoms"]["x"][:] = [origin, origin + 1.0]
+        result = method.run(frame)
+        assert result.converged
+        assert result.e_disp == pytest.approx(-1.7707651014483483e-6, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
+)
 def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     """CP2K 2026.2, regressions/gpw/d2 on and off, in atomic units."""
     from atomiverse.pw import D2

@@ -5651,8 +5651,9 @@ GpwDft::~GpwDft() = default;
 GpwDft::GpwDft(GpwDft&&) = default;
 
 GpwResult&
-GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
-                   const RealMatrix* guess_P, const RealMatrix* guess_P_beta,
+GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> atoms,
+                   const RealMatrix* guess_C, const RealMatrix* guess_P,
+                   const RealMatrix* guess_P_beta,
                    const std::vector<linalg::CplxMatrix>* guess_P_k,
                    const std::vector<linalg::CplxMatrix>* guess_P_k_beta) {
     if (solving_)
@@ -5724,9 +5725,11 @@ GpwDft::run_atoms_(std::vector<GpwAtom> atoms, const RealMatrix* guess_C,
     internal::GpwWorkspace workspace;
     auto result = run_impl_(*geometry, workspace, guess_C, guess_P,
                             guess_P_beta, guess_P_k, guess_P_k_beta);
-    if (d2) {
-        // Include displaced FD geometries as well as standalone and nested
-        // solves. Strain probes at fixed density never enter run_atoms_.
+    if (d2 && source_frame) {
+        // A round trip through Bohr can move a pair across the inclusive cutoff.
+        workspace.apply_d2(internal::periodic_d2(*source_frame, *d2), result);
+    } else if (d2) {
+        // Finite-difference probes supply displaced atoms directly in Bohr.
         Frame sites(static_cast<int>(geometry->atoms.size()));
         constexpr double ang = units::kBohrInAngstrom;
         sites.box =
@@ -5883,7 +5886,8 @@ GpwResult& GpwDft::run(const Frame& frame) {
             "GpwDft::run called before build(frame) — validate the "
             "configuration first (no silent auto-build)");
     cell_ = internal::cell_from_box(frame.box);
-    return run_atoms_(internal::GpwDftAccess::atoms_from_frame(*this, frame));
+    return run_atoms_(&frame,
+                      internal::GpwDftAccess::atoms_from_frame(*this, frame));
 }
 
 GpwResult& GpwDft::run(Frame& frame) {
@@ -6020,7 +6024,7 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
                  nested_budget_};
         nested_active_ = true;
         nested_budget_ = budget;
-        run_atoms_(atoms, pC, pP, pPb, pPk, pPkb);
+        run_atoms_(&frame, atoms, pC, pP, pPb, pPk, pPkb);
     }
     const GpwResult& res = result_;
     // Prepare every requested derivative before publishing any Frame channel.
@@ -6119,8 +6123,8 @@ GpwDftAccess::run(GpwDft& m, const std::vector<GpwAtom>& atoms,
                   const RealMatrix* guess_P_beta,
                   const std::vector<linalg::CplxMatrix>* guess_P_k,
                   const std::vector<linalg::CplxMatrix>* guess_P_k_beta) {
-    return m.run_atoms_(atoms, guess_C, guess_P, guess_P_beta, guess_P_k,
-                        guess_P_k_beta);
+    return m.run_atoms_(nullptr, atoms, guess_C, guess_P, guess_P_beta,
+                        guess_P_k, guess_P_k_beta);
 }
 
 RealMatrix GpwDftAccess::overlap(const GpwDft& m,
