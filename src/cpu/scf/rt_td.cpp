@@ -10,21 +10,21 @@ namespace ATV::cpu::scf {
 namespace {
 class Advance final : public Component {
     internal::RTPropagator& rt_;
-    double dt_;
-    bool frozen_;
+    const ATV::scf::internal::RTImpulse& impulse_;
 
   public:
-    Advance(internal::RTPropagator& rt, double dt, bool frozen)
-        : rt_(rt), dt_(dt), frozen_(frozen) {}
+    Advance(internal::RTPropagator& rt,
+            const ATV::scf::internal::RTImpulse& impulse)
+        : rt_(rt), impulse_(impulse) {}
     std::string name() const override { return "rt_tdhf_advance"; }
     void launch(const LaunchContext&) override {
-        if (frozen_) {
+        if (impulse_.frozen) {
             for (std::size_t j = 0; j < rt_.q.shape()[1]; ++j)
                 for (std::size_t i = 0; i < rt_.q.shape()[0]; ++i)
                     rt_.q(i, j) *= rt_.h(i, i);
             rt_.density(rt_.q);
         } else
-            rt_.midpoint(dt_);
+            rt_.midpoint(impulse_.dt);
     }
 };
 
@@ -69,10 +69,7 @@ class Propagation final : public cpu::Driver<ATV::scf::Phase> {
 
 RTTDHF::RTTDHF(RHF& reference, double timestep, BigInt steps,
                std::array<double, 3> kick, bool frozen, BigInt stride)
-    : reference_(reference), dt_(timestep), steps_(steps), kick_(kick),
-      frozen_(frozen), stride_(stride) {
-    ATV::scf::internal::validate_impulse(dt_, steps_, kick_, stride_);
-}
+    : reference_(reference), impulse_(timestep, steps, kick, frozen, stride) {}
 
 ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
     if (units::needs_conversion(frame, "electronic"))
@@ -106,12 +103,12 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
                 "RTTDHF requires integral Aufbau occupations");
 
     const double n = ints.n_basis, cart = ints.n_ao_cart();
-    const ATV::scf::internal::RTSnapshots snapshots{steps_, stride_};
+    const auto& snapshots = impulse_.snapshots;
     // eri_to_spherical retains the Cartesian input and several intermediate
     // tensors during the four-index transformation. Bound each by cart^4.
     const double eri_bytes =
         ints.ERI.size() ? ints.ERI.size() * sizeof(double)
-        : frozen_
+        : impulse_.frozen
             ? 0.
             : (ints.spherical() ? 6. : 1.) * sizeof(double) * std::pow(cart, 4);
     const double bytes =
@@ -122,11 +119,12 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
         throw std::length_error(
             "RTTDHF workspace and snapshots exceed RHF max_memory_mb");
     ATV::scf::RTTrajectory trace{ints.n_basis, {}};
-    snapshots.prepare(trace, dt_);
+    snapshots.prepare(trace, impulse_.dt);
 
     xt::xtensor<double, 4> eri;
-    const auto* cache = frozen_ ? nullptr : reference_.post_hf_coulomb_cache_();
-    if (!frozen_ && !ints.ERI.size() && !cache)
+    const auto* cache =
+        impulse_.frozen ? nullptr : reference_.post_hf_coulomb_cache_();
+    if (!impulse_.frozen && !ints.ERI.size() && !cache)
         eri = ints.eri_working();
     internal::RTPropagator rt(c, no, ints.Hcore,
                               ints.ERI.size() ? ints.ERI : eri, cache);
@@ -135,20 +133,20 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const {
     for (int a = 0; a < 3; ++a) {
         const RealMatrix temp = xt::linalg::dot(dipoles.position[a], c);
         rt.position[a] = xt::linalg::dot(xt::transpose(c), temp);
-        rt.h += kick_[a] * rt.position[a];
+        rt.h += impulse_.kick[a] * rt.position[a];
     }
     Observe observe(rt, ints, trace, dipoles.nuclear);
     observe.record();
     rt.action(rt.h, 1., rt.q);
     rt.density(rt.q);
     observe.record();
-    if (frozen_) {
+    if (impulse_.frozen) {
         rt.h.fill(0.);
         for (std::size_t i = 0; i < eps.size(); ++i)
-            rt.h(i, i) = std::polar(1., -eps(i) * dt_);
+            rt.h(i, i) = std::polar(1., -eps(i) * impulse_.dt);
     }
-    Advance advance(rt, dt_, frozen_);
-    Propagation{}.run(frame, advance, observe, steps_);
+    Advance advance(rt, impulse_);
+    Propagation{}.run(frame, advance, observe, snapshots.steps);
     return trace;
 }
 } // namespace ATV::cpu::scf

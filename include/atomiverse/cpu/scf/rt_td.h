@@ -32,11 +32,7 @@ class RTTDHF {
 
   private:
     RHF& reference_;
-    double dt_;
-    BigInt steps_;
-    std::array<double, 3> kick_;
-    bool frozen_;
-    BigInt stride_;
+    ATV::scf::internal::RTImpulse impulse_;
 };
 } // namespace scf
 } // namespace ATV::cpu

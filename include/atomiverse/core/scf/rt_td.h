@@ -56,16 +56,25 @@ struct RTSnapshots {
     }
 };
 
-inline void validate_impulse(double dt, BigInt steps,
-                             const std::array<double, 3>& kick, BigInt stride) {
-    if (!(dt > 0) || steps <= 0
-        || steps > std::numeric_limits<BigInt>::max() - 2
-        || !std::isfinite(dt * steps) || stride <= 0)
-        throw std::invalid_argument("RTTDHF requires finite positive time, "
-                                    "step count and snapshot stride");
-    for (double field : kick)
-        if (!std::isfinite(field))
-            throw std::invalid_argument("RTTDHF requires a finite impulse");
-}
+struct RTImpulse {
+    double dt;
+    RTSnapshots snapshots;
+    std::array<double, 3> kick;
+    bool frozen;
+
+    RTImpulse(double timestep, BigInt steps, std::array<double, 3> field,
+              bool frozen_fock, BigInt stride)
+        : dt(timestep), snapshots{steps, stride}, kick(field),
+          frozen(frozen_fock) {
+        if (!(dt > 0) || steps <= 0
+            || steps > std::numeric_limits<BigInt>::max() - 2
+            || !std::isfinite(dt * steps) || stride <= 0)
+            throw std::invalid_argument("RTTDHF requires finite positive time, "
+                                        "step count and snapshot stride");
+        for (double value : kick)
+            if (!std::isfinite(value))
+                throw std::invalid_argument("RTTDHF requires a finite impulse");
+    }
+};
 } // namespace internal
 } // namespace ATV::scf

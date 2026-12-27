@@ -172,16 +172,14 @@ void check_blas(cublasStatus_t status) {
 
 // Advance and sample together so each physical step replays one graph.
 struct Propagator final : cuda::Component {
-    Propagator(const SCFWorkspace& ws, double dt, BigInt steps, double3 kick,
-               bool frozen, BigInt stride)
-        : ws(ws), dt(dt), kick(kick), frozen(frozen), layout{steps, stride} {}
+    Propagator(const SCFWorkspace& ws,
+               const ATV::scf::internal::RTImpulse& pulse)
+        : ws(ws), pulse(pulse) {}
 
     std::string name() const override { return "rt_tdhf_advance_and_sample"; }
     const SCFWorkspace& ws;
-    const double dt;
-    const double3 kick;
-    const bool frozen;
-    const ATV::scf::internal::RTSnapshots layout;
+    const ATV::scf::internal::RTImpulse& pulse;
+    const ATV::scf::internal::RTSnapshots& layout = pulse.snapshots;
     const BigInt count = layout.count(), saved = layout.size();
     size_t bytes{};
     cudaStream_t stream;
@@ -334,8 +332,9 @@ struct Propagator final : cuda::Component {
                    stream>>>(n, ws.ERI, ws.Hcore, p, f);
             transform();
         };
-        initialize<<<blocks, threads, 0, stream>>>(n, ws.C, c, q,
-                                                   moments.position, kick, f);
+        const auto& kick = pulse.kick;
+        initialize<<<blocks, threads, 0, stream>>>(
+            n, ws.C, c, q, moments.position, {kick[0], kick[1], kick[2]}, f);
         sample();
         transform();
         auto capture = [&](bool initial) {
@@ -347,18 +346,18 @@ struct Propagator final : cuda::Component {
                     cudaStreamCaptureModeThreadLocal));
                 if (initial)
                     action(q, 1.);
-                else if (frozen)
+                else if (pulse.frozen)
                     phase<<<(n * no + threads - 1) / threads, threads, 0,
-                            stream>>>(n * no, n, ws.eig, dt, q);
+                            stream>>>(n * no, n, ws.eig, pulse.dt, q);
                 else {
                     rebuild();
                     ATV_CUDA_CHECK(cudaMemcpyAsync(half, q, n * no * sizeof(Z),
                                                    cudaMemcpyDeviceToDevice,
                                                    stream));
-                    action(half, dt * .5);
+                    action(half, pulse.dt * .5);
                     density(half);
                     rebuild();
-                    action(q, dt);
+                    action(q, pulse.dt);
                 }
                 sample();
                 cudaGraph_t tail{};
@@ -391,7 +390,7 @@ struct Propagator final : cuda::Component {
             throw std::runtime_error(
                 "RTTDHF invalid propagation or exponential scaling overflow");
         ATV::scf::RTTrajectory trace{n, {}};
-        layout.prepare(trace, dt);
+        layout.prepare(trace, pulse.dt);
         const auto* densities = reinterpret_cast<const Z*>(host + 1);
         const auto* data =
             reinterpret_cast<const double*>(densities + saved * nn);
@@ -437,10 +436,7 @@ class Propagation final : public cuda::Driver<ATV::scf::Phase> {
 
 RTTDHF::RTTDHF(RHF& reference, double timestep, BigInt steps,
                std::array<double, 3> kick, bool frozen, BigInt stride)
-    : reference_(reference), dt_(timestep), steps_(steps), kick_(kick),
-      frozen_(frozen), stride_(stride) {
-    ATV::scf::internal::validate_impulse(dt_, steps_, kick_, stride_);
-}
+    : reference_(reference), impulse_(timestep, steps, kick, frozen, stride) {}
 
 ATV::scf::RTTrajectory RTTDHF::run(cpu::Frame& frame) const {
     if (units::needs_conversion(frame, "electronic"))
@@ -453,8 +449,7 @@ ATV::scf::RTTrajectory RTTDHF::run(cpu::Frame& frame) const {
 #if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
     ATV::scf::RTTrajectory result;
     reference_.run_(frame, [&](const SCFWorkspace& ws) {
-        Propagator step{ws,      dt_,    steps_, {kick_[0], kick_[1], kick_[2]},
-                        frozen_, stride_};
+        Propagator step{ws, impulse_};
         Propagation{}.run(*reference_.backend_, step, result);
     });
     return result;
