@@ -432,6 +432,26 @@ Require maximum asymmetry ≤ 1e-8 eV/Å². Check the equilibrium single point
 and nine sorted physical modes against both versions with the bounds below.
 The replay also rejects a 1 eV/Å² error in a symmetric carbon–hydrogen pair.
 
+### Contracted shell overlaps
+
+For the Cartesian s and p shells in IPEA, the Gaussian product theorem
+gives the overlap and its analytic derivative with one exponential per
+retained primitive pair. Let \(D=A-B\), \(g=\alpha+\beta\),
+\(\mu=\alpha\beta/g\) and
+\(w=c_a c_b (\pi/g)^{3/2}\exp(-\mu D^2)\).
+For each primitive pair, multiply \(w\) by \(-\beta/g\) for a p shell
+on A and by \(\alpha/g\) for a p shell on B. Sum these products to get
+\(R\). For two p shells also sum the unmodified \(w/(2g)\) to get \(T\).
+
+The overlap is \(R D_i D_j + \delta_{ij}T\), omitting the corresponding
+coordinate for each s shell and the diagonal term unless both shells
+are p. Differentiate the coordinate factors by the product rule. Each
+radial summand contributes its value times \(-2\mu D_k\) to the
+derivative with respect to \(A_k\). This evaluates the same Cartesian
+integrals in \(O(n_a n_b + m_a m_b)\) work per shell pair for primitive
+counts \(n\) and orbital counts \(m\), with the same primitive screening
+in the overlap and force calculations.
+
 ### Neutral decaglycine
 
 Use `tools/tb_oracle/inputs/xtb/gly10_ipea_hess/mol.xyz` with the same
