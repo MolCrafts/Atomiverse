@@ -66,7 +66,7 @@ import molpy
 
 import atomiverse as av
 from atomiverse._binding import _cpp, extension_available
-from _domains import needs
+from _domains import built, needs
 from _public_names import PUBLIC_NAMES
 
 # Capability probes are short-circuited on ``extension_available()``: the
@@ -90,7 +90,10 @@ _CUDA_SCF_METHODS: tuple[str, ...] = tuple(
     name for name in _names_of("atomiverse.scf") if name.startswith("Cuda")
 )
 _SCF_METHODS: tuple[str, ...] = tuple(
-    name for name in _names_of("atomiverse.scf") if name not in _CUDA_SCF_METHODS
+    name
+    for name in _names_of("atomiverse.scf")
+    if name not in _CUDA_SCF_METHODS
+    and built(*PUBLIC_NAMES[name][2:])
 )
 
 # ── Shared surface definitions ──────────────────────────────────────
@@ -310,7 +313,7 @@ class TestPWSurface:
             av.PW(ecut_ry=8.0, k_mesh=1)
 
     @pytest.mark.skipif(_HAS_PW, reason="extension built with ATV_BUILD_PW")
-    @pytest.mark.parametrize("name", ("PW", "PWResult"))
+    @pytest.mark.parametrize("name", ("PW", "PWResult", "DfptPhonon", "DfptPhononResult"))
     def test_pw_types_absent_without_backend(self, name: str) -> None:
         """A PW-disabled wheel exports no pretend plane-wave object types."""
         assert not hasattr(av, name)
@@ -352,6 +355,9 @@ class TestScfSurface:
         expected = {
             *_SCF_METHODS,
             "CCSDResult",
+            "DeltaScfResult",
+            "Hessian",
+            "MomStyle",
             "RESPCharges",
             "UCCSD",
             "backend_info",

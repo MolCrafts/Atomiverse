@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -141,6 +142,7 @@ TEST(XcFunctional, HybridExchangeFractionReturnsExactExchangeAdmixture) {
             << static_cast<int>(type);
     }
     EXPECT_DOUBLE_EQ(hybrid_exchange_fraction(XCType::B3LYP), 0.20);
+    EXPECT_DOUBLE_EQ(hybrid_exchange_fraction(XCType::PBE0), 0.25);
     EXPECT_DOUBLE_EQ(hybrid_exchange_fraction(XCType::CAMB3LYP), 0.19);
 }
 
@@ -169,11 +171,15 @@ TEST(XcFunctional, RshExchangeParamsIsZeroForPureFunctionals) {
     }
 }
 
-TEST(XcFunctional, RshExchangeParamsKeepsB3lypGlobalHybrid) {
-    const auto p = rsh_exchange_params(XCType::B3LYP);
-    EXPECT_DOUBLE_EQ(p.alpha, 0.20);
-    EXPECT_DOUBLE_EQ(p.beta, 0.0);
-    EXPECT_DOUBLE_EQ(p.mu, 0.0);
+TEST(XcFunctional, RshExchangeParamsPreservesGlobalHybridExchange) {
+    for (const auto& [type, alpha] :
+         {std::pair{XCType::B3LYP, 0.20}, std::pair{XCType::PBE0, 0.25}}) {
+        SCOPED_TRACE(static_cast<int>(type));
+        const auto p = rsh_exchange_params(type);
+        EXPECT_DOUBLE_EQ(p.alpha, alpha);
+        EXPECT_DOUBLE_EQ(p.beta, 0.0);
+        EXPECT_DOUBLE_EQ(p.mu, 0.0);
+    }
 }
 
 TEST(XcFunctional, IsPbeFamilyRejectsOtherFunctionals) {
@@ -693,6 +699,50 @@ TEST(BuiltinXc, EvaluateBatchRestrictedLsdaMatchesLibxcAtVacuumBoundary) {
         EXPECT_NEAR(e[i], energy[i], 1e-12);
         EXPECT_NEAR(va[i], potential[i], 1e-12);
         EXPECT_EQ(va[i], vb[i]);
+    }
+}
+
+TEST(BuiltinXc, EvaluateBatchOptB88MatchesOriginalPwLibxc) {
+    using namespace ATV::electronic;
+    // PySCF 2.15.1 / LibXC 7.2.2, regressions/scf/optb88-molecular.
+    struct Pin {
+        double a, b, ga, gb, e, va, vb, saa, sab, sbb;
+    };
+    const Pin pins[] = {
+        {0.3, 0.3, 0, 0, -0.41397393289971524, -0.905659567302918,
+         -0.905659567302918, -0.016773695003837623, 0.0, -0.016773695003837623},
+        {0.3, 0.3, 0.1, 0.1, -0.4143075341424559, -0.9049262173524049,
+         -0.9049262173524049, -0.016590218011788976, 0.0,
+         -0.016590218011788976},
+        {0.4, 0.1, 0.2, -0.1, -0.34714714077772413, -0.9646212782850198,
+         -0.6812479077505523, -0.011208300175201889, 0.0, -0.06358000189255554},
+        {0.1, 0.4, -0.1, 0.2, -0.34714714077772413, -0.6812479077505523,
+         -0.9646212782850198, -0.06358000189255554, 0.0, -0.011208300175201889},
+        {0.5, 0, 0.1, 0, -0.38664110608406593, -1.0231538599211056,
+         -0.28238763638495806, -0.008463580920299826, 0.0, 0.0},
+        {1e-16, 1e-16, 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}};
+    BuiltinXc functional(XCType::OptB88VdW);
+    for (auto p : pins) {
+        XcBatch in;
+        in.spin = p.a == p.b ? XcSpin::Restricted : XcSpin::Collinear;
+        in.rho_alpha = {&p.a, 1};
+        in.rho_beta = {&p.b, 1};
+        double aa = p.ga * p.ga, ab = p.ga * p.gb, bb = p.gb * p.gb;
+        in.sigma_aa = {&aa, 1};
+        in.sigma_ab = {&ab, 1};
+        in.sigma_bb = {&bb, 1};
+        std::array<double, 1> e{}, va{}, vb{}, sa{}, sab{}, sb{}, energy{};
+        XcOutput out{e, va, vb, sa, sab, sb};
+        functional.evaluate(in, XcOrder::First, out);
+        XcOutput only{energy};
+        functional.evaluate(in, XcOrder::Energy, only);
+        EXPECT_DOUBLE_EQ(e[0], energy[0]);
+        EXPECT_NEAR(e[0], p.e, 1e-12);
+        EXPECT_NEAR(va[0], p.va, 1e-12);
+        EXPECT_NEAR(vb[0], p.vb, 1e-12);
+        EXPECT_NEAR(sa[0], p.saa, 1e-12);
+        EXPECT_NEAR(sab[0], p.sab, 1e-12);
+        EXPECT_NEAR(sb[0], p.sbb, 1e-12);
     }
 }
 

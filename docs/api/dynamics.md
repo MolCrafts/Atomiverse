@@ -217,7 +217,10 @@ Both formulas restart along the force if the direction fails to descend.
 
 In Python, `atomiverse.CG(alpha0=0.25, fixed_fletcher_reeves=True)` selects
 this formula together with `LineSearchMode::Fixed`. Use it locally without
-the MPI launcher. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
+the MPI launcher. With `Minimize(device="cuda")` this flag is required for
+CG and only harmonic bonds are supported as force sources for this optimizer.
+Pass `atomiverse.potentials.bond.Harmonic(K, r0)` directly to
+`set_evaluator` on either device. The [harmonic dimer example](../user-guide/python.md#cpu-geometry-minimization)
 shows the fixed displacement per unit force in metal units.
 
 ::: ATV::minimizer::CGFormula
@@ -249,6 +252,11 @@ Install `FixLangevin` with `set_thermostat`. On CPU and CUDA, the integrator's
 published timestep sets the random force amplitude. Langevin uses the full
 `VelocityVerlet` step or the outer rRESPA step. The constructor's `dt` applies
 only if no component publishes a timestep.
+
+Setup evaluates the ramp at the current step. Production uses the end
+of each Verlet or outer rRESPA step. For a span of 0 to 8, step 1 uses
+one eighth of the temperature change and step 8 reaches the stop target.
+Later steps hold that target. See the [Verlet continuation example](../user-guide/python.md#langevin-temperature-ramps-with-verlet).
 
 With rRESPA, Langevin requires `post_force` on the outermost level.
 Use `set_run_span` to continue a temperature ramp across runs on the same
@@ -396,3 +404,32 @@ for the outcome. See the [quartic bond example](../user-guide/methods.md#finding
 ::: ATV::cpu::path::NebCoupling
 
 ::: ATV::cpu::path::BandLBFGS
+
+## Fixed-image strings
+
+`atomiverse.path.StringMethod(n_images=12, step=0.01, max_iter=200, f_tol=0.05)`
+requires at least three images including the two endpoints, positive finite
+`step` (length/force), a positive iteration budget and finite nonnegative
+`f_tol` (force). Zero tolerance disables early stopping.
+
+Call `use_muller_brown()` for the dimensionless one-particle model or
+`set_force_fn(fn)` to retain a Python evaluator. At each evaluation, write
+finite `frame.meta["energy"]` and float64 columns `fx`, `fy`, `fz` in
+`frame["atoms"]` on the supplied snapshot. Use the same energy and length
+units throughout. The return value and other edits are ignored. Exceptions
+propagate to the caller.
+
+`run(start_frame, end_frame)` returns the completed update count.
+Supply nonempty Frames of the same system with matching units, row order
+and tags. The cell matrices must agree. Each of `type_id` and `atomic_number`
+must match row by row or be absent from both Frames. Each callback gets a
+fresh copy of the start Frame with the current coordinates and with energy
+and forces reset to NaN. The start Frame also supplies the template for
+exported images.
+Read `converged` for the force criterion and `n_images` for the fixed count.
+After a successful run, `image(i)` copies a final Frame with physical forces,
+`energy(i)` reads its energy and `max_energy()` returns the largest energy
+including both endpoints. Indices start at zero. See the
+[string example](../user-guide/methods.md#following-a-fixed-image-string).
+
+::: ATV::cpu::path::StringMethod

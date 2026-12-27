@@ -214,10 +214,8 @@ def default_sk_dir() -> Path:
     return cand
 
 
-def regenerate_stamp(sk_dir_cli: Path | None, out: Path) -> str:
+def regenerate_stamp(out: Path) -> str:
     cmd = "python3 tools/gen_dftb_3ob_tables.py"
-    if sk_dir_cli is not None:
-        cmd += f" --sk-dir {sk_dir_cli.as_posix()}"
     cmd += f" --out {out.as_posix()}"
     return cmd
 
@@ -405,7 +403,7 @@ def main() -> int:
     args = ap.parse_args()
 
     sk_dir = args.sk_dir or default_sk_dir()
-    stamp = regenerate_stamp(args.sk_dir, args.out)
+    stamp = regenerate_stamp(args.out)
     pairs = load_pairs(sk_dir)
     text = emit_header(pairs, stamp)
 

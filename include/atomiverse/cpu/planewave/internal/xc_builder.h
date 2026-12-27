@@ -70,7 +70,8 @@ class XCBuilder {
     ///        `XCType::LSDA` remains local-only.
     /// @param ws Plane-wave workspace [ρ_σ in Bohr⁻³, V/E in Hartree].
     /// @param xc Functional selector (default true GGA PBE).
-    /// @param endpoint PBE point convention before local masking.
+    /// @param endpoint PBE point convention before local masking. Explicit
+    ///        Libxc722Analytic overrides the signed MP1 prescription.
     void step_spin(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
                    ATV::electronic::PbeEndpoint endpoint =
                        ATV::electronic::PbeEndpoint::Native);
@@ -94,7 +95,7 @@ class XCBuilder {
     const std::array<AccReal, 6>& virial_ha() const { return virial_ha_; }
 
   private:
-    bool qe_lsda_ = false;
+    bool mp1_ = false;
     std::array<AccReal, 6> virial_ha_{};
     /// Shape-only pruned plans: only density-sphere modes enter or leave a
     /// quadrature grid, so the y/z passes skip empty columns and sticks.

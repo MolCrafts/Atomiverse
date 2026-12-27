@@ -114,30 +114,31 @@ ATV_PBE_HD inline double pbe_ratio(double y) {
 }
 
 struct PW92Params {
-    double A, alpha1, beta1, beta2, beta3, beta4;
+    double A_mod, A_original, alpha1, beta1, beta2, beta3, beta4;
 };
 
 // Paramagnetic (Table I, ζ = 0)
-inline constexpr PW92Params kPW92_P = {0.0310907, 0.21370, 7.5957,
-                                       3.5876,    1.6382,  0.49294};
+inline constexpr PW92Params kPW92_P = {0.0310907, 0.031091, 0.21370, 7.5957,
+                                       3.5876,    1.6382,   0.49294};
 // Ferromagnetic (Table I, ζ = 1)
-inline constexpr PW92Params kPW92_F = {0.01554535, 0.20548, 14.1189,
-                                       6.1977,     3.3662,  0.62517};
+inline constexpr PW92Params kPW92_F = {0.01554535, 0.015545, 0.20548, 14.1189,
+                                       6.1977,     3.3662,   0.62517};
 // Spin-stiffness -α_c (Table I, "α_c" row, stored as positive G; negated when used)
-inline constexpr PW92Params kPW92_A = {0.0168869, 0.11125, 10.357,
-                                       3.6231,    0.88026, 0.49671};
+inline constexpr PW92Params kPW92_A = {0.0168869, 0.016887, 0.11125, 10.357,
+                                       3.6231,    0.88026,  0.49671};
 
 // Carry r_s dG/dr_s directly. The small 1/Q tail needs log1p.
 struct Pw92Value {
     double g, radial;
 };
 ATV_PBE_HD inline Pw92Value pw92_log1p(double r, double root, PW92Params p) {
-    const double a = 2 * p.A;
+    const double a = 2 * p.A_mod;
     const double x = p.beta1 * root, y = p.beta2 * r, z = p.beta3 * (r * root),
                  w = p.beta4 * (r * r);
-    const double sum = p.A == kPW92_P.A
-                           ? w + z + y + x
-                           : (p.A == kPW92_F.A ? w + x + z + y : w + z + x + y);
+    const double sum =
+        p.A_mod == kPW92_P.A_mod
+            ? w + z + y + x
+            : (p.A_mod == kPW92_F.A_mod ? w + x + z + y : w + z + x + y);
     const double q = a * sum, dq = a * (0.5 * x + y + 1.5 * z + 2 * w);
     const double l = endpoint_log1p((1 / a) / sum), t = p.alpha1 * r;
     return {(-a * p.alpha1 * r - a) * l,
