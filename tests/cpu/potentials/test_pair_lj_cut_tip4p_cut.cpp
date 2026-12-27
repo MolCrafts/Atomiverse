@@ -132,6 +132,10 @@ void run_eval(cpu::Frame& f, cpu::PairLJCutTip4pCut pair) {
 
 } // namespace
 
+TEST(PairLJCutTip4pCut, RequiresTagIndexForHydrogenPartners) {
+    EXPECT_TRUE(make_tip4p().requires_tag_index());
+}
+
 TEST(PairLJCutTip4pCut, AlphaIsQdistOverProjectedBond) {
     auto p = make_tip4p();
     // α = qdist / (cos(θ/2) r_OH)

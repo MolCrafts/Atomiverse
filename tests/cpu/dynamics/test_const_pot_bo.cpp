@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -297,6 +298,12 @@ TEST(ConstPotBO, ElectrodePotentialRejectsUnknownGroup) {
     EXPECT_THROW(conq.electrode_potential(2), std::out_of_range);
 }
 
+TEST(ConstPotBO, AddElectrodeChargeRejectsNonfiniteTargetOnTemporary) {
+    EXPECT_THROW(cpu::md::ConstPotBO(2.0).add_electrode_charge(
+                     1, std::numeric_limits<double>::infinity()),
+                 std::invalid_argument);
+}
+
 TEST(ConstPotBO, AddElectrodeRejectsNonPositiveGroupEta) {
     cpu::md::ConstPotBO conp(2.0);
     conp.add_electrode(1, 0.0, 0.955); // valid per-group width
@@ -334,7 +341,15 @@ TEST(ConstPotBO, MatrixConditionIsRatioOfGroupEtas) {
     EXPECT_NEAR(conp.matrix_condition(), 1.979 / 0.955, 1e-12);
 }
 
-// ── build(): Thomas–Fermi inputs ──────────────────────────────────────────
+// ── build(): group and Thomas–Fermi inputs ──────────────────────────────────────────
+
+TEST(ConstPotBO, BuildRejectsUnmatchedGroupAmongMatchingTypes) {
+    auto f = madelung_primary();
+    cpu::md::ConstPotBO conp(2.0);
+    conp.add_electrode(1, 0.0).add_electrode(9, 1.0);
+    cpu::Context ctx;
+    EXPECT_THROW(conp.build({ctx, f}), std::runtime_error);
+}
 
 TEST(ConstPotBO, BuildRejectsThomasFermiWithoutDensityOrVolume) {
     {

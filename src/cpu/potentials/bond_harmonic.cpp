@@ -2,15 +2,14 @@
 /// @brief CPU BondHarmonic — V = K(r − r₀)² implementation.
 
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-
-#ifdef _OPENMP
-#include <omp.h>
-#endif
+#include <numeric>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
@@ -19,15 +18,18 @@ BondHarmonic::BondHarmonic(std::vector<double> K, std::vector<double> r0)
     : K_(std::move(K)), r0_(std::move(r0)) {}
 
 void BondHarmonic::build(const BuildContext& ctx) {
-    int n_threads = 1;
-#ifdef _OPENMP
-    n_threads = omp_get_max_threads();
-#endif
+    const auto counts = ctx.frame.span(kAtom_num_bond);
+    const int n = ctx.frame.nlocal();
+    if (n > 0) {
+        const auto bonds =
+            std::accumulate(counts.data(), counts.data() + n, std::size_t{0});
+        cache_.flat.reserve(3 * bonds);
+    }
     // Chunk accumulators are sized to the full backing-store capacity
     // (`nmax`); only the live `[0, n_force)` rows are touched per step (a
     // partner row may be a ghost, so the range must span owners + ghosts).
     if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
-        arena->reserve(n_threads, ctx.frame.capacity());
+        arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
 void BondHarmonic::compute(const LaunchContext& ctx) {
@@ -82,11 +84,31 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     md::ForcePass forces(ctx);
     const bool do_virial = ctx.stress_requested; // LAMMPS vflag
 
+    // Every nonzero lattice translation spans at least one face height.
+    // Stay below half the shortest height to leave room for roundoff.
+    const double interior =
+        0.49
+        * std::min(
+            {f.box.face_height(0), f.box.face_height(1), f.box.face_height(2)});
+
     // Stiff bonds contribute significantly to the stress tensor. Each chunk
     // keeps its own energy and virial and stores them once; ForcePass sums
     // the chunks in order (deterministic for a given thread count).
     forces.for_each_chunk(
-        n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
+        n_tuples, rv.n_force(), md::ForcePass::kMinTermsPerThread,
+        [&](int begin, int end) {
+            // Owners are ordered by row. Partners can be anywhere, including
+            // across a chunk boundary or in the ghost shell.
+            if (begin == end || !ctx.forces_requested)
+                return std::pair{0, 0};
+            int lo = tup[3 * begin], hi = tup[3 * (end - 1)];
+            for (int t = begin; t < end; ++t) {
+                lo = std::min(lo, tup[3 * t + 1]);
+                hi = std::max(hi, tup[3 * t + 1]);
+            }
+            return std::pair{lo, hi + 1};
+        },
+        [&](int c, int t_begin, int t_end, md::ForceRows tf) {
             double energy_total = 0;
             md::Voigt6 vir_local;
 
@@ -101,14 +123,24 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
                 double dx = x_ptr[i] - x_ptr[j];
                 double dy = y_ptr[i] - y_ptr[j];
                 double dz = z_ptr[i] - z_ptr[j];
-                f.box.min_image(dx, dy, dz);
-
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double dr = r - r0_[type];
-
-                energy_total += K_[type] * dr * dr;
-
-                const double fpair = -double(2) * K_[type] * dr / r;
+                double rsq = dx * dx + dy * dy + dz * dz;
+                if (!(rsq < interior * interior)) {
+                    f.box.min_image(dx, dy, dz);
+                    rsq = dx * dx + dy * dy + dz * dz;
+                }
+                const double k = K_[type];
+                double fpair;
+                if (r0_[type] == 0) {
+                    // The Cartesian gradient exists even at coincidence.
+                    energy_total += k * rsq;
+                    fpair = -2 * k;
+                } else {
+                    const double r = std::sqrt(rsq);
+                    const double dr = r - r0_[type];
+                    energy_total += k * dr * dr;
+                    // LAMMPS assigns zero force when the direction is undefined.
+                    fpair = r > 0 ? -2 * k * dr / r : 0;
+                }
                 const double fx_val = fpair * dx;
                 const double fy_val = fpair * dy;
                 const double fz_val = fpair * dz;

@@ -252,7 +252,13 @@ void Box::min_image_triclinic_(double& dx, double& dy,
                 break;
         }
     };
-    search(search, 2);
+    // For any nonzero integer offset n, its last nonzero coordinate k
+    // gives |(R n)_k| >= R_kk. If the seed's L1 residual is below half
+    // that lower bound, no other image can be as close in Euclidean norm.
+    const auto lower = std::min({mic_r_[0], mic_r_[4], mic_r_[8]});
+    const auto l1 = std::abs(y[0]) + std::abs(y[1]) + std::abs(y[2]);
+    if (2 * l1 >= lower)
+        search(search, 2);
     long double result[3]{};
     for (int d = 0; d < 3; ++d)
         for (int i = 0; i < 3; ++i)

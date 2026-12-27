@@ -260,6 +260,13 @@ density guess), unrestricted spin-orbital CCSD, then EOM spin-flip with
 \bar{H} R_k = \omega_k R_k\quad\text{(singles + doubles; SF-selected)}.
 \]
 
+The UCCSD step uses the same DIIS setting, amplitude tolerance, energy
+criterion and iteration limit as `CCSD<UHF>::run`. A fully polarized
+reference can have zero correlation energy and still admit spin flips.
+For example, a hydrogen atom in STO-3G has one spin-flip root at zero eV.
+Requesting more roots than the spin-flip space contains raises
+`std::invalid_argument`.
+
 ATV builds the dense non-symmetric spin-orbital Jacobian, selects the
 **majority SF subspace** (α-occupied → β-virtual channel weight) and reports
 the lowest real roots; it targets multiplet reconstruction and SF excitations

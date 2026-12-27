@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/scf/internal/x2c.h"
 
 #include <cmath>
+#include <exception>
 #include <stdexcept>
 #include <string>
 
@@ -12,6 +13,7 @@
 #include <xtensor/views/xview.hpp>
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/cdiis_product.h"
 
 namespace ATV {
 namespace cpu {
@@ -36,23 +38,13 @@ RealMatrix get_r(const RealMatrix& S, const RealMatrix& S_tilde) {
             "basis left for the renormalisation matrix R");
 
     // r_mid = s^{−1/2} Vᵀ S̃ V s^{−1/2} over kept directions (m × m).
-    RealMatrix St_proj = xt::zeros<double>({m, m});
-    for (int a = 0; a < m; ++a) {
-        const int ia = first + a;
-        const double inv_sa = 1.0 / std::sqrt(s_eig(ia));
-        for (int b = 0; b < m; ++b) {
-            const int ib = first + b;
-            const double inv_sb = 1.0 / std::sqrt(s_eig(ib));
-            double acc = 0.0;
-            for (int p = 0; p < n; ++p) {
-                double Sp = 0.0;
-                for (int q = 0; q < n; ++q)
-                    Sp += S_tilde(p, q) * V(q, ib);
-                acc += V(p, ia) * Sp;
-            }
-            St_proj(a, b) = inv_sa * acc * inv_sb;
-        }
-    }
+    const RealMatrix kept = xt::view(V, xt::all(), xt::range(first, n));
+    RealMatrix St_proj =
+        xt::linalg::dot(xt::transpose(kept), xt::linalg::dot(S_tilde, kept));
+    for (int a = 0; a < m; ++a)
+        for (int b = 0; b < m; ++b)
+            St_proj(a, b) /=
+                std::sqrt(s_eig(first + a)) * std::sqrt(s_eig(first + b));
 
     auto [w1, v1] = xt::linalg::eigh(St_proj);
     RealMatrix r_mid = xt::zeros<double>({m, m});
@@ -78,20 +70,7 @@ RealMatrix get_r(const RealMatrix& S, const RealMatrix& S_tilde) {
     }
 
     // R = V[:,kept] r_small V[:,kept]ᵀ
-    RealMatrix R = xt::zeros<double>({n, n});
-    for (int i = 0; i < n; ++i) {
-        for (int j = 0; j < n; ++j) {
-            double acc = 0.0;
-            for (int a = 0; a < m; ++a) {
-                double row = 0.0;
-                for (int b = 0; b < m; ++b)
-                    row += r_small(a, b) * V(j, first + b);
-                acc += V(i, first + a) * row;
-            }
-            R(i, j) = acc;
-        }
-    }
-    return R;
+    return xt::linalg::dot(kept, xt::linalg::dot(r_small, xt::transpose(kept)));
 }
 
 /// @brief Modified Dirac matrix and metric, PySCF `_get_h0_s0` / `_gen_h1_s1`.
@@ -132,6 +111,19 @@ void write_fw(RealMatrix& c_fw, const RealMatrix& large,
     }
 }
 
+// The outer OpenMP loop owns whole derivatives. Use the panelled BLAS
+// product inside each worker, keeping intermediates column-major.
+RealMatrix product(const RealMatrix& a, const RealMatrix& b, char ta = 'N',
+                   char tb = 'N') {
+    const auto m = a.shape(ta == 'N' ? 0 : 1);
+    const int k = a.shape(ta == 'N' ? 1 : 0);
+    const auto n = b.shape(tb == 'N' ? 1 : 0);
+    auto out = RealMatrix::from_shape({m, n});
+    linalg::internal::cdiis_product(ta, tb, m, n, k, a.data(), a.shape(0),
+                                    b.data(), b.shape(0), out.data(), m);
+    return out;
+}
+
 /// @brief R¹ of JCP 135, 084114 (2011) Eq. (34). PySCF `_get_r1`.
 ///
 /// `s_nesc0_vbas` is already v_sᵀ S̃ v_s (the caller’s `s_nesc0_vbas`).
@@ -148,10 +140,8 @@ RealMatrix get_r1(const RealVector& w_sqrt, const RealMatrix& v_s,
         wr0_invsqrt(i) = 1.0 / wr0_sqrt(i);
     }
 
-    const RealMatrix s1 =
-        xt::linalg::dot(xt::transpose(v_s), xt::linalg::dot(s1_ao, v_s));
-    const RealMatrix sn1 =
-        xt::linalg::dot(xt::transpose(v_s), xt::linalg::dot(s_nesc1_ao, v_s));
+    const RealMatrix s1 = product(v_s, product(s1_ao, v_s), 'T');
+    const RealMatrix sn1 = product(v_s, product(s_nesc1_ao, v_s), 'T');
 
     RealMatrix s1_sqrt = xt::zeros<double>({n, n});
     RealMatrix s1_invsqrt = xt::zeros<double>({n, n});
@@ -164,19 +154,16 @@ RealMatrix get_r1(const RealVector& w_sqrt, const RealMatrix& v_s,
         }
     }
 
-    RealMatrix R1_mid = xt::linalg::dot(s1_invsqrt, s_nesc0_vbas);
+    RealMatrix R1_mid = product(s1_invsqrt, s_nesc0_vbas);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
             R1_mid(i, j) *= w_invsqrt(j);
-    {
-        const RealMatrix sym = R1_mid + xt::transpose(R1_mid);
-        R1_mid = sym;
-    }
+    R1_mid = R1_mid + xt::transpose(R1_mid);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
             R1_mid(i, j) += w_invsqrt(i) * sn1(i, j) * w_invsqrt(j);
 
-    R1_mid = xt::linalg::dot(xt::transpose(vr0), xt::linalg::dot(R1_mid, vr0));
+    R1_mid = product(vr0, product(R1_mid, vr0), 'T');
     for (int i = 0; i < n; ++i) {
         for (int j = 0; j < n; ++j) {
             R1_mid(i, j) /= -(wr0_invsqrt(i) + wr0_invsqrt(j));
@@ -196,16 +183,10 @@ RealMatrix get_r1(const RealVector& w_sqrt, const RealMatrix& v_s,
         }
     }
 
-    RealMatrix R1 = xt::linalg::dot(xt::transpose(vr0_s0_invsqrt),
-                                    xt::linalg::dot(R1_mid, vr0_s0_sqrt));
-    R1 = R1
-         + xt::linalg::dot(s1_invsqrt,
-                           xt::linalg::dot(vr0_wr0_sqrt, vr0_s0_sqrt));
-    R1 = R1
-         + xt::linalg::dot(
-             xt::transpose(vr0_s0_invsqrt),
-             xt::linalg::dot(xt::transpose(vr0_wr0_sqrt), s1_sqrt));
-    return xt::linalg::dot(v_s, xt::linalg::dot(R1, xt::transpose(v_s)));
+    RealMatrix R1 = product(vr0_s0_invsqrt, product(R1_mid, vr0_s0_sqrt), 'T');
+    R1 = R1 + product(s1_invsqrt, product(vr0_wr0_sqrt, vr0_s0_sqrt));
+    R1 = R1 + product(vr0_s0_invsqrt, product(vr0_wr0_sqrt, s1_sqrt, 'T'), 'T');
+    return product(v_s, product(R1, v_s, 'N', 'T'));
 }
 
 } // namespace
@@ -461,88 +442,82 @@ xt::xtensor<double, 4> x2c_hcore_gradient(
     write_fw(c_fw0, R0, xt::linalg::dot(X, R0));
     const RealMatrix h0_fw_half = xt::linalg::dot(h0, c_fw0);
 
-    // (e_p − e_q); degenerate pairs (|Δε| < 1e-7) get a huge denominator
-    // so their response coefficient vanishes. PySCF `_gen_first_order_quantities`.
+    // (C_S^- - X C_L^-) couples the two branches. The corresponding
+    // positive block vanishes by definition of X, including for rotations
+    // inside a degenerate electronic subspace.
+    const RealMatrix negative = xt::view(c0, xt::all(), xt::range(0, n));
+    const RealMatrix positive = xt::view(c0, xt::all(), xt::range(n, n2));
+    const RealMatrix cl_neg = xt::view(negative, xt::range(0, n), xt::all());
+    const RealMatrix coupling = xt::view(negative, xt::range(n, n2), xt::all())
+                                - xt::linalg::dot(X, cl_neg);
     constexpr double kDegen = 1e-7;
-    RealMatrix epq = xt::zeros<double>({n2, n2});
-    for (int p = 0; p < n2; ++p)
-        for (int q = 0; q < n2; ++q) {
-            const double dep = e0(p) - e0(q);
-            epq(p, q) = (std::abs(dep) < kDegen) ? 1e200 : dep;
+    RealMatrix gap = xt::zeros<double>({n, n});
+    for (int p = 0; p < n; ++p)
+        for (int i = 0; i < n; ++i) {
+            const double dep = e0(n + i) - e0(p);
+            gap(p, i) = std::abs(dep) < kDegen ? 0.0 : 1.0 / dep;
         }
 
     xt::xtensor<double, 4> out = xt::zeros<double>({natm, 3, n, n});
+    std::exception_ptr failure;
+#pragma omp parallel for collapse(2) schedule(static)
     for (int a = 0; a < natm; ++a) {
         for (int d = 0; d < 3; ++d) {
-            const RealMatrix s1 = xt::view(dS, a, d, xt::all(), xt::all());
-            const RealMatrix t1 = xt::view(dT, a, d, xt::all(), xt::all());
-            const RealMatrix v1 = xt::view(dV, a, d, xt::all(), xt::all());
-            const RealMatrix w1 = xt::view(dW, a, d, xt::all(), xt::all());
-
-            RealMatrix h1 = xt::zeros<double>({n2, n2});
-            RealMatrix m1 = xt::zeros<double>({n2, n2});
-            fill_modified_dirac(h1, m1, v1, t1, w1, s1, inv_4c2, inv_2c2);
-
-            const RealMatrix h1mo =
-                xt::linalg::dot(xt::transpose(c0), xt::linalg::dot(h1, c0));
-            const RealMatrix s1mo =
-                xt::linalg::dot(xt::transpose(c0), xt::linalg::dot(m1, c0));
-
-            // Response of the positive-energy eigenvectors only.
-            RealMatrix c1_mo = xt::zeros<double>({n2, n});
-            for (int p = 0; p < n2; ++p) {
-                for (int i = 0; i < n; ++i) {
-                    const int q = n + i;
-                    const double f = h1mo(p, q) - s1mo(p, q) * e0(q);
-                    c1_mo(p, i) = f / -epq(p, q);
-                }
-            }
-            const RealMatrix c1_ao = xt::linalg::dot(c0, c1_mo);
-            const RealMatrix cl1 = xt::view(c1_ao, xt::range(0, n), xt::all());
-            const RealMatrix cs1 = xt::view(c1_ao, xt::range(n, n2), xt::all());
-            const RealMatrix tmp = cs1 - xt::linalg::dot(X, cl1);
-            RealMatrix x1;
             try {
-                x1 = x_from_components(Cl, tmp);
+                const RealMatrix s1 = xt::view(dS, a, d, xt::all(), xt::all());
+                const RealMatrix t1 = xt::view(dT, a, d, xt::all(), xt::all());
+                const RealMatrix v1 = xt::view(dV, a, d, xt::all(), xt::all());
+                const RealMatrix w1 = xt::view(dW, a, d, xt::all(), xt::all());
+
+                RealMatrix h1 = xt::zeros<double>({n2, n2});
+                RealMatrix m1 = xt::zeros<double>({n2, n2});
+                fill_modified_dirac(h1, m1, v1, t1, w1, s1, inv_4c2, inv_2c2);
+
+                RealMatrix response = product(h1, positive);
+                const RealMatrix metric = product(m1, positive);
+                for (int i = 0; i < n; ++i)
+                    for (int p = 0; p < n2; ++p)
+                        response(p, i) -= metric(p, i) * e0(n + i);
+                const RealMatrix amplitudes =
+                    product(negative, response, 'T') * gap;
+                const RealMatrix tmp = product(coupling, amplitudes);
+                RealMatrix x1;
+                try {
+                    x1 = x_from_components(Cl, tmp);
+                } catch (...) {
+                    throw std::runtime_error(
+                        "x2c_hcore_gradient: large-component block C_L is "
+                        "singular while solving for X¹");
+                }
+
+                RealMatrix s_nesc1 = product(x1, t0x0, 'T');
+                s_nesc1 = s_nesc1 + xt::transpose(s_nesc1);
+                const RealMatrix m1_ss =
+                    xt::view(m1, xt::range(n, n2), xt::range(n, n2));
+                s_nesc1 = s_nesc1 + product(X, product(m1_ss, X), 'T') + s1;
+
+                const RealMatrix R1 = get_r1(w_sqrt, v_s, s_nesc0_vbas, s1,
+                                             s_nesc1, wr0_sqrt, vr0);
+
+                RealMatrix c_fw1 = xt::zeros<double>({n2, n});
+                const RealMatrix small = product(X, R1) + product(x1, R0);
+                write_fw(c_fw1, R1, small);
+
+                // hfw¹ = c_fw¹† h c_fw⁰ + h.c. + c_fw⁰† h¹ c_fw⁰.
+                RealMatrix hfw = product(c_fw1, h0_fw_half, 'T');
+                hfw = hfw + xt::transpose(hfw);
+                hfw = hfw + product(c_fw0, product(h1, c_fw0), 'T');
+                xt::view(out, a, d, xt::all(), xt::all()) =
+                    0.5 * (hfw + xt::transpose(hfw));
             } catch (...) {
-                throw std::runtime_error(
-                    "x2c_hcore_gradient: large-component block C_L is "
-                    "singular while solving for X¹");
+#pragma omp critical(x2c_gradient_failure)
+                if (!failure)
+                    failure = std::current_exception();
             }
-
-            RealMatrix s_nesc1 = xt::linalg::dot(xt::transpose(x1), t0x0);
-            {
-                const RealMatrix sym = s_nesc1 + xt::transpose(s_nesc1);
-                s_nesc1 = sym;
-            }
-            const RealMatrix m1_ss =
-                xt::view(m1, xt::range(n, n2), xt::range(n, n2));
-            s_nesc1 =
-                s_nesc1
-                + xt::linalg::dot(xt::transpose(X), xt::linalg::dot(m1_ss, X));
-            s_nesc1 = s_nesc1 + s1;
-
-            const RealMatrix R1 =
-                get_r1(w_sqrt, v_s, s_nesc0_vbas, s1, s_nesc1, wr0_sqrt, vr0);
-
-            RealMatrix c_fw1 = xt::zeros<double>({n2, n});
-            const RealMatrix small =
-                xt::linalg::dot(X, R1) + xt::linalg::dot(x1, R0);
-            write_fw(c_fw1, R1, small);
-
-            // hfw¹ = c_fw¹† h c_fw⁰ + h.c. + c_fw⁰† h¹ c_fw⁰.
-            RealMatrix hfw = xt::linalg::dot(xt::transpose(c_fw1), h0_fw_half);
-            {
-                const RealMatrix sym = hfw + xt::transpose(hfw);
-                hfw = sym;
-            }
-            hfw = hfw
-                  + xt::linalg::dot(xt::transpose(c_fw0),
-                                    xt::linalg::dot(h1, c_fw0));
-            hfw = 0.5 * (hfw + xt::transpose(hfw));
-            xt::view(out, a, d, xt::all(), xt::all()) = hfw;
         }
     }
+    if (failure)
+        std::rethrow_exception(failure);
     return out;
 }
 

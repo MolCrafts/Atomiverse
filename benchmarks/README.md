@@ -5,9 +5,10 @@ of them is registered with CTest. The tree has one axis per directory:
 
 ```text
 benchmarks/
-  README.md  __init__.py  __main__.py  framework/  roadmap.toml
+  README.md  __init__.py  __main__.py  framework/
+  roadmap/      <capability id>.toml, one file per capability
   systems/      hf.json dft.json gaff.json
-  scf/          bench_{rhf,uhf,rohf,ghf,rks,uks,rmp2,rmp3}.py  hf.py  dft.py
+  scf/          bench_{rhf,uhf,rohf,ghf,rks,uks,rmp2,rmp3,fci,selected_ci}.py  hf.py  dft.py
   periodic/     bench_{pw,gpw}.py
   forcefield/   bench_gaff.py
   perf/         CMakeLists.txt  harness/  md/  minimize/  scf/  pw/  periodic/
@@ -16,7 +17,7 @@ benchmarks/
                 nacl-ewald-lammps/
 ```
 
-- **Framework spine** (`__main__.py`, `framework/`, `roadmap.toml`): the
+- **Framework spine** (`__main__.py`, `framework/`, `roadmap/`): the
   `python -m benchmarks` CLI. It discovers methods, runs isolated workers,
   compares observables, and writes reports and roadmap evidence.
 - **`systems/`**: canonical inputs that the Atomiverse and reference
@@ -41,7 +42,7 @@ benchmarks/
    Shared helpers use other names (`hf.py`, `dft.py`).
 2. Native timing lives only under `perf/<domain>/`, built only with
    `-DATV_BUILD_BENCHMARKS=ON`. A new native benchmark is an `ATV_PERF_CASE`
-   in a source listed by `atv_perf_cases()` in `perf/CMakeLists.txt`, linked
+   in a source listed by one `atv_perf_cases()` line of `perf/cases.cmake`, linked
    into `atv_perf`; it is not a new executable. Only harnesses that cannot
    share a process (`count_allocations`, the MPI harnesses) stay standalone.
 3. `compare/` holds only scripts against external engines. They may call

@@ -1,216 +1,132 @@
 /// @file cpu/scf/internal/tda_gradient.cpp
-/// @brief Analytic CIS/TDA forces on the excitation energy ω_n.
-///
-/// Hellmann–Feynman: dω = Xᵀ (dA/dR) X. A is rebuilt at R±h with fixed MO
-/// coefficients C (orbital response via first-order CPHF U^R added to C)
-/// and geometry-exact AO integrals (Foresman / Maurice–Head-Gordon).
-/// Returns −∇ω [eV/Å] to match the FD `tda_forces(..., analytic=false)`
-/// oracle (which differentiates ω only, not E_HF+ω).
-
+/// @brief Total singlet CIS gradient, following PySCF grad.tdrhf.grad_elec.
 #include "atomiverse/cpu/scf/internal/tda_gradient.h"
 
 #include <cmath>
 #include <stdexcept>
-#include <string>
-#include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/containers/xtensor.hpp>
 #include <xtensor/views/xview.hpp>
 
-#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/frame/box.h"
-#include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/scf/basis_set.h"
-#include "atomiverse/cpu/scf/internal/cphf_pack.h"
+#include "atomiverse/cpu/linalg/linear_solve.h"
+#include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
-#include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/tdhf_pack.h"
 
-namespace ATV {
-namespace cpu {
-namespace scf {
-namespace internal {
+namespace ATV::cpu::scf::internal {
 
-namespace {
+using xt::linalg::dot;
 
-RealMatrix dense_A(const OrbitalHessian& oh) {
-    return 0.5
-           * (oh.dense_plus(Channel::singlet)
-              + oh.dense_minus(Channel::singlet));
-}
-
-/// Build singlet A for a trial coefficient matrix and a dense ERI pack.
-RealMatrix A_from_C_eri(const RealMatrix& C, const RealVector& occ_f, int no,
-                        const xt::xtensor<double, 4>& eri,
-                        const RealMatrix& Hcore) {
-    const int n = static_cast<int>(C.shape()[0]);
-    const int n_mo = static_cast<int>(C.shape()[1]);
-    // P = 2 C_occ C_occᵀ
-    RealMatrix Co = xt::view(C, xt::all(), xt::range(0, no));
-    const RealMatrix P = 2.0 * xt::linalg::dot(Co, xt::transpose(Co));
-    RealMatrix G = xt::zeros<double>({n, n});
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            double acc = 0.0;
-            for (int k = 0; k < n; ++k)
-                for (int l = 0; l < n; ++l)
-                    acc += P(k, l) * (eri(i, j, k, l) - 0.5 * eri(i, k, j, l));
-            G(i, j) = acc;
-        }
-    const RealMatrix F = Hcore + G;
-    const RealMatrix Fmo =
-        xt::linalg::dot(xt::transpose(C), RealMatrix(xt::linalg::dot(F, C)));
-    RealVector eps = xt::zeros<double>({static_cast<std::size_t>(n_mo)});
-    for (int p = 0; p < n_mo; ++p)
-        eps(p) = Fmo(p, p);
-    SlaterDeterminant det{C, eps, occ_f, no};
-    OrbitalHessian oh{det, eri};
-    return dense_A(oh);
-}
-
-} // namespace
-
-std::vector<double> tda_analytic_forces(const Frame& frame,
-                                        const internal::IntegralView& pack,
-                                        const SlaterDeterminant& det,
-                                        double /*e_scf_ha*/, int state) {
-    if (!det.restricted())
-        throw std::invalid_argument(
-            "tda_analytic_forces: closed-shell RHF required");
-    if (state < 0)
-        throw std::invalid_argument("tda_analytic_forces: state < 0");
-
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-    const OrbitalHessian oh{det, eri};
-    if (state >= oh.n_ov())
-        throw std::invalid_argument("tda_analytic_forces: state out of range");
-
-    // TDA amplitudes X and reference C
-    TDHFPack tdhf{oh, Channel::singlet};
-    const auto roots = tdhf.tda(state + 1);
-    const std::size_t s = static_cast<std::size_t>(state);
-    const int n_ov = oh.n_ov();
-    const int no = oh.n_occ();
-    RealVector X = xt::zeros<double>({static_cast<std::size_t>(n_ov)});
-    for (int p = 0; p < n_ov; ++p)
-        X(p) = roots.X(s, static_cast<std::size_t>(p));
-
-    const RealMatrix& C0 = det.coefficients(SlaterDeterminant::Spin::alpha);
-    const RealVector& f = det.occupations(SlaterDeterminant::Spin::alpha);
-    const int n_mo = static_cast<int>(C0.shape()[1]);
-    const int natm = static_cast<int>(frame.nlocal());
-
-    // CPHF orbital response U^x [3N, n_ov]
-    IntegralDerivPack dpack{pack};
-    const RealMatrix P = det.density_total();
-    xt::xtensor<double, 4> dF = dpack.dT + dpack.dV;
-    accumulate_two_electron_fock_derivative(dF, pack, P);
-    CphfPack cphf{det, oh, pack, eri, dpack.dS, dF};
-    cphf.solve();
-    const auto& Uov = cphf.response(); // [3N, n_ov]
-
-    // occ/virt maps
-    std::vector<int> occ, virt;
-    for (int p = 0; p < n_mo; ++p)
-        (f(p) > 0.5 ? occ : virt).push_back(p);
-    const int nv = static_cast<int>(virt.size());
-
-    // Basis for displaced packs — use pack's basis via STO3G only when
-    // shells match STO-3G; general case: rebuild from frame + same BasisSet
-    // by reading Z from frame.
-    // Frame-based internal::IntegralWorkspace{frame, basis, charge, compute_eri=true}.
-    // We do not have basis enum on pack; use the same Frame + caller basis
-    // by reconstructing from shell angular momentum: only STO-3G/s,p in tests.
-    // The public API always runs through RHF which sets basis — store not on
-    // pack. Infer: if all shells l<=1 and few prims → STO3G path via frame.
-    // Safer: rebuild using internal::IntegralWorkspace from frame at displaced positions
-    // with the same shell table by shifting centers of pack shells... use
-    // Frame + BasisSet::STO3G for the H2 regression; general: Frame path
-    // with STO3G is wrong for 6-31G.
-    // Fix: the caller RHF has basis member — pass via pack is unavailable.
-    // Use eri_working rebuild: construct internal::IntegralWorkspace from frame with
-    // BasisSet matching n_basis of pack.
-    auto basis_of = [&]() {
-        if (pack.n_basis == 2)
-            return BasisSet::STO3G; // H2
-        if (pack.n_basis == 4)
-            return BasisSet::Pople631G; // H2 6-31G
-        return BasisSet::STO3G;
+RealVector cis_adjoint(const OrbitalHessian& oh, const RealVector& rhs) {
+    constexpr auto ch = Channel::singlet;
+    const double norm = xt::linalg::norm(rhs);
+    if (norm == 0)
+        return rhs;
+    const auto apply = [&](const RealVector& v) {
+        return oh.sigma_plus(v, ch);
     };
-    const BasisSet basis = basis_of();
-    const int charge = 0;
-
-    const double h = 1e-3; // Å — same order as FD oracle
-    std::vector<double> Fout(static_cast<std::size_t>(3 * natm), 0.0);
-
-    StorageReal* coords[3] = {// need mutable frame copy
-                              nullptr, nullptr, nullptr};
-    Frame fwork = frame; // copy
-    coords[0] = fwork.span(kAtom_x);
-    coords[1] = fwork.span(kAtom_y);
-    coords[2] = fwork.span(kAtom_z);
-
-    for (int A = 0; A < natm; ++A) {
-        for (int d = 0; d < 3; ++d) {
-            const int x = 3 * A + d;
-            // Full MO U matrix: U_ai from CPHF, U_ia = −U_ai, U_ij from −½S^x
-            RealMatrix Umo =
-                xt::zeros<double>({static_cast<std::size_t>(n_mo),
-                                   static_cast<std::size_t>(n_mo)});
-            for (int a = 0; a < nv; ++a)
-                for (int i = 0; i < no; ++i) {
-                    const double u = Uov(x, a * no + i);
-                    Umo(virt[static_cast<std::size_t>(a)],
-                        occ[static_cast<std::size_t>(i)]) = u;
-                    Umo(occ[static_cast<std::size_t>(i)],
-                        virt[static_cast<std::size_t>(a)]) = -u;
-                }
-            // occ-occ from −½ S^{(x)} transformed to MO
-            {
-                RealMatrix dS = xt::view(dpack.dS, A, d, xt::all(), xt::all());
-                // convert dS to 1/Å for consistency with h in Å:
-                // dpack.dS is 1/Bohr → (1/Bohr) * (Bohr/Å) wait:
-                // S is dimensionless; dS/dR_Bohr has 1/Bohr.
-                // U is dimensionless; U ≈ response per Bohr.
-                // When we use C' = C + C U * h_bohr with h_bohr = h_ang / Bohr.
-                (void)dS;
-            }
-            const double h_bohr = h * units::kAngstromInBohr;
-            const RealMatrix dC = xt::linalg::dot(C0, Umo); // dC/dR [1/Bohr]
-
-            const double x0 = coords[d][A];
-            coords[d][A] = x0 + h;
-            internal::IntegralWorkspace pp{fwork, basis, charge,
-                                           /*compute_eri=*/true};
-            coords[d][A] = x0 - h;
-            internal::IntegralWorkspace pm{fwork, basis, charge,
-                                           /*compute_eri=*/true};
-            coords[d][A] = x0;
-
-            // C(R±h) ≈ C0 ± dC * h_bohr
-            const RealMatrix Cp = C0 + dC * h_bohr;
-            const RealMatrix Cm = C0 - dC * h_bohr;
-
-            const RealMatrix Ap = A_from_C_eri(Cp, f, no, pp.ERI, pp.Hcore);
-            const RealMatrix Am = A_from_C_eri(Cm, f, no, pm.ERI, pm.Hcore);
-
-            // dA/dR [Hartree/Å]
-            RealMatrix dA = (Ap - Am) / (2.0 * h);
-            double dw = 0.0;
-            for (int p = 0; p < n_ov; ++p)
-                for (int q = 0; q < n_ov; ++q)
-                    dw += X(p) * dA(p, q) * X(q);
-            // F = −dω/dR [eV/Å]
-            Fout[static_cast<std::size_t>(x)] = -dw * units::kHartreeInEv;
-        }
-    }
-    return Fout;
+    RealVector z;
+    if (oh.n_ov() <= 256)
+        z = xt::linalg::solve(oh.dense_plus(ch), rhs);
+    else
+        z = linalg::solve_pcg(apply, oh.diagonal_plus(ch), rhs, 1e-10, 200);
+    const RealVector residual = apply(z) - rhs;
+    if (!(xt::linalg::norm(residual) <= 1e-10 * std::max(1.0, norm)))
+        throw std::runtime_error("CIS orbital response did not converge");
+    return z;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+RealMatrix cis_difference(const RealMatrix& u) {
+    const int nv = u.shape()[0], no = u.shape()[1], n = no + nv;
+    RealMatrix dm = xt::zeros<double>({n, n});
+    auto o = xt::range(0, no), v = xt::range(no, n);
+    xt::view(dm, o, o) = -dot(xt::transpose(u), u);
+    xt::view(dm, v, v) = dot(u, xt::transpose(u));
+    return dm;
+}
+
+std::vector<double> tda_analytic_forces(const IntegralView& pack,
+                                        const ExactJK& jk,
+                                        const SlaterDeterminant& det,
+                                        int state) {
+    const OrbitalHessian oh{det, pack.ERI, &jk};
+    if (state < 0 || state >= oh.n_ov())
+        throw std::invalid_argument("TDA::forces: state out of range");
+    const auto roots = TDHFPack{oh, Channel::singlet}.tda(state + 1);
+    const int no = oh.n_occ(), nv = oh.n_virt(), nm = no + nv;
+    const auto spin = SlaterDeterminant::Spin::alpha;
+    const auto& c = det.coefficients(spin);
+    const auto& eps = det.orbital_energies(spin);
+    const int n = c.shape()[0];
+    auto o = xt::range(0, no), v = xt::range(no, nm);
+    const RealMatrix co = xt::view(c, xt::all(), o);
+    const RealMatrix cv = xt::view(c, xt::all(), v);
+    const RealMatrix u =
+        xt::reshape_view(xt::view(roots.X, state, xt::all()), {nv, no});
+    RealMatrix dm = cis_difference(u);
+    const RealMatrix diff = dot(c, dot(dm, xt::transpose(c)));
+    const RealMatrix t = dot(cv, dot(u, xt::transpose(co)));
+
+    // U = sqrt(2) X. Combining the two exchange channels before the
+    // contraction gives 2J(T)-K(T), where T must remain nonsymmetric.
+    RealMatrix jd, gd, jt, gt;
+    const JKRequest requests[] = {{&diff, &jd, &gd, -1.0},
+                                  {&t, &jt, &gt, -1.0}};
+    jk.compute(requests);
+    gd += 2.0 * jd;
+    gt += 2.0 * jt;
+    const RealMatrix g = dot(xt::transpose(c), dot(gt, c));
+    const RealMatrix goo = xt::view(g, o, o), gvv = xt::view(g, v, v),
+                     gvo = xt::view(g, v, o);
+    const RealMatrix uoo = dot(u, xt::transpose(goo));
+    const RealMatrix rhs = 2.0 * (uoo - dot(xt::transpose(gvv), u))
+                           - 2.0 * dot(xt::transpose(cv), dot(gd, co));
+    const RealVector solution =
+        cis_adjoint(oh, xt::reshape_view(rhs, {oh.n_ov()}));
+    const RealMatrix z = xt::reshape_view(solution, {nv, no});
+    const RealMatrix za = dot(cv, dot(z, xt::transpose(co)));
+    const RealMatrix zs = 0.5 * (za + xt::transpose(za));
+    const CisDerivative cis{diff + zs, t};
+
+    // Add the relaxed response to the occupied overlap multiplier.
+    RealMatrix jz, kz;
+    jk.compute(zs, jz, kz);
+    gd += 2.0 * jz - kz;
+    RealMatrix im = xt::zeros<double>({nm, nm});
+    xt::view(im, o, o) =
+        dot(xt::transpose(co), dot(gd, co)) + dot(xt::transpose(gvo), u);
+    xt::view(im, v, v) = dot(u, xt::transpose(gvo));
+    xt::view(im, v, o) = 2.0 * uoo;
+    xt::view(dm, v, o) = z;
+    for (int i = 0; i < no; ++i)
+        dm(i, i) += 2;
+    for (int i = 0; i < nm; ++i)
+        for (int j = 0; j < nm; ++j)
+            im(i, j) +=
+                dm(i, j)
+                * (i >= no && j < no ? eps(j) : 0.5 * (eps(i) + eps(j)));
+    const RealMatrix weighted = dot(c, dot(im, xt::transpose(c)));
+    const RealMatrix ground = 2.0 * dot(co, xt::transpose(co));
+    const RealMatrix total = ground + cis.relaxed;
+    const IntegralDerivPack deriv{pack};
+    xt::xtensor<double, 2> grad = deriv.dV_nuc;
+    for (std::size_t a = 0; a < grad.shape()[0]; ++a)
+        for (int d = 0; d < 3; ++d)
+            for (int i = 0; i < n; ++i)
+                for (int j = 0; j < n; ++j)
+                    grad(a, d) +=
+                        total(i, j)
+                            * (deriv.dT(a, d, i, j) + deriv.dV(a, d, i, j))
+                        - weighted(i, j) * deriv.dS(a, d, i, j);
+    accumulate_two_electron_gradient(grad, pack, ground, {}, {},
+                                     MeanFieldType::HF, SpinType::Restricted,
+                                     {}, &cis);
+    std::vector<double> forces;
+    forces.reserve(grad.size());
+    for (double value : grad)
+        forces.push_back(-units::convert(value, units::Force::HartreePerBohr,
+                                         units::Force::eVPerAngstrom));
+    return forces;
+}
+} // namespace ATV::cpu::scf::internal
