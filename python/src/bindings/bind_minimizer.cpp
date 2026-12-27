@@ -40,6 +40,7 @@
 // constructor arguments; FIRE, the four cell relaxers and the three criteria
 // come from `task/internal/minimize_builders.h`, and the eighteen force
 // sources from `evaluator_setters.h` — each header owns what it builds.
+#include "atomiverse/cpu/minimize/basin_hopping.h"
 #include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
@@ -371,6 +372,7 @@ struct MinimizeHandle {
     }
 
   private:
+    friend struct BasinHandle;
     bool fixed_cg_ = false;
     /// Names of non-optimizer registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
@@ -380,6 +382,33 @@ struct MinimizeHandle {
     bool unmirrored_coulomb_ = false;
     /// True once a `run()` has completed; see `require_configurable_`.
     bool ran_ = false;
+};
+
+struct BasinHandle {
+    MinimizeHandle& local;
+    cpu::minimizer::BasinHopping search;
+
+    BasinHandle(MinimizeHandle& local, double temperature, double displacement,
+                std::uint64_t seed, BigInt max_iter)
+        : local(local),
+          search(local.driver, temperature, displacement, seed, max_iter) {}
+
+    BigInt run(nb::object frame_obj, BigInt hops) {
+        if (cpu::task::LauncherGate{}.active())
+            throw std::runtime_error("BasinHopping requires a single rank");
+        auto frame = borrow_molpy_frame(frame_obj);
+        local.require_charge_column(*frame);
+        auto work =
+            cpu::from_molpy_for_run(*frame, local.driver.units().name());
+        BigInt accepted;
+        {
+            nb::gil_scoped_release release;
+            accepted = search.run(work, hops);
+        }
+        local.ran_ = true;
+        cpu::to_molpy(work, *frame);
+        return accepted;
+    }
 };
 
 struct MinimizePhaseBuilder {
@@ -930,6 +959,30 @@ void bind_minimizer(nb::module_& m) {
             "Name of the criterion that ended the last run (e.g. "
             "'force_converged', 'pressure_converged'); empty when the "
             "iteration budget ended it.");
+
+    nb::class_<BasinHandle>(m, "BasinHopping")
+        .def(nb::init<MinimizeHandle&, double, double, std::uint64_t, BigInt>(),
+             nb::arg("local"), nb::arg("temperature"), nb::arg("displacement"),
+             nb::arg("seed"), nb::arg("max_iter"), nb::keep_alive<1, 2>())
+        .def("run", &BasinHandle::run, nb::arg("frame"), nb::arg("hops"),
+             "Quench, attempt hops, write the best minimum to frame and return "
+             "the accepted count.")
+        .def_prop_ro(
+            "current_energy",
+            [](const BasinHandle& h) { return h.search.current_energy(); })
+        .def_prop_ro(
+            "best_energy",
+            [](const BasinHandle& h) { return h.search.best_energy(); })
+        .def_prop_ro("attempts",
+                     [](const BasinHandle& h) { return h.search.attempts(); })
+        .def_prop_ro("accepted",
+                     [](const BasinHandle& h) { return h.search.accepted(); })
+        .def_prop_ro(
+            "last_probability",
+            [](const BasinHandle& h) { return h.search.last_probability(); })
+        .def_prop_ro("last_accepted", [](const BasinHandle& h) {
+            return h.search.last_accepted();
+        });
 
     nb::class_<MinimizePhaseBuilder>(
         m, "MinimizePhaseBuilder",
