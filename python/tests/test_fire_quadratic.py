@@ -50,7 +50,7 @@ def test_run_fire_quadratic(device, cap, budget, steps, dt_max, initial, offsets
     frame.box = molpy.Box.cube(64)
     n = 2 * len(offsets)
     atoms = molpy.Block()
-    q = np.array(initial)
+    q = np.array(initial, dtype=np.float64)
     atoms.insert("x", np.column_stack((14 - q, 18 + q)).ravel())
     atoms.insert("y", np.repeat([16.0, 32.0], 2)[:n])
     atoms.insert("z", np.full(n, 16.0))
