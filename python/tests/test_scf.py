@@ -298,6 +298,19 @@ class TestLowdin:
         for key, column in before.items():
             np.testing.assert_array_equal(frame["atoms"][key], column)
 
+    def test_ecp_charge_uses_retained_solve(self):
+        frame = _make_frame([79, 1], [196.97, 1.008], [(0, 0, 0), (0, 0, 1.524)])
+        solver = RHF("def2-SVP", tol=1e-12, max_iter=200)
+        solver.ecp = "def2-ECP"
+        solver.run(frame)
+        assert solver.converged() and solver.electron_count == 20
+        solver.ecp = ""  # Only the next solve should change.
+        charge = solver.lowdin_charge(frame)
+        np.testing.assert_allclose(charge, [0.135546962260, -0.135546962260], atol=1e-6, rtol=0)
+        assert abs(charge.sum()) <= 1e-10
+        assert (solver.lowdin_spin(frame) == 0).all()
+        np.testing.assert_array_equal(frame["atoms"]["atomic_number"], [79, 1])
+
     def test_result_lifetime(self):
         frame = _h2o_pyscf_frame()
         solver = RHF("STO-3G")
