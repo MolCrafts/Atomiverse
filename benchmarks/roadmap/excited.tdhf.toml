@@ -4,4 +4,4 @@ scope = "Singlet and triplet energies, length-gauge transition dipoles, oscillat
 rows = []
 cpu = "implemented"
 cuda = "implemented"
-reason = "Public CPU and CUDA replays against PySCF 2.15.1 in regressions/scf/tddft/tdhf. The native scf.tdhf benchmark times a water chain separately from live campaign rows."
+reason = "Public C++ and Python (tdhf.py, --cuda for CudaRHF) replays against PySCF 2.15.1 in regressions/scf/tddft/tdhf. The native scf.tdhf benchmark times a water chain separately from live campaign rows."

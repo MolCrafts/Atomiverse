@@ -9,7 +9,7 @@ import molpy
 import numpy as np
 
 
-def reference(numbers, xyz, basis):
+def reference(numbers, xyz, basis, cuda=False):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(30.0)
@@ -18,9 +18,11 @@ def reference(numbers, xyz, basis):
     for key, column in zip("xyz", zip(*xyz)):
         atoms.insert(key, np.array(column, dtype=np.float64))
     frame["atoms"] = atoms
-    rhf = av.RHF(basis, tol=1e-12, max_iter=200)
-    rhf.conv_tol_grad = 1e-13
-    with np.testing.assert_raises_regex(RuntimeError, "no SCF result"):
+    rhf = (av.CudaRHF if cuda else av.RHF)(basis, tol=1e-12, max_iter=200)
+    if not cuda:
+        rhf.conv_tol_grad = 1e-13
+    missing = "converged standalone RHF" if cuda else "no SCF result"
+    with np.testing.assert_raises_regex(RuntimeError, missing):
         av.TDHF(rhf).run(1)
     rhf.run(frame)
     if not rhf.converged():
@@ -28,15 +30,17 @@ def reference(numbers, xyz, basis):
     return rhf
 
 
-def replay(geom, basis, numbers, xyz, n, k, prefix=False):
-    rhf = reference(numbers, xyz, basis)
+def replay(geom, basis, numbers, xyz, n, k, prefix=False, cuda=False):
+    rhf = reference(numbers, xyz, basis, cuda)
     solver = av.TDHF(rhf)
     dense = n <= 512
     short, long = (3, k) if prefix else (1, n)
-    for channel in av.ExcitationChannel:
+    channels = [av.ExcitationChannel.singlet] if geom == "znh2" else av.ExcitationChannel
+    for channel in channels:
         if not prefix:
             for count in (-1, 0, n + 1):
-                with np.testing.assert_raises_regex(ValueError, "n_states"):
+                error = "root count" if cuda else "n_states"
+                with np.testing.assert_raises_regex(ValueError, error):
                     solver.run(count, channel)
 
         # check.py expects one root, the full spectrum, then k roots for
@@ -60,7 +64,9 @@ def replay(geom, basis, numbers, xyz, n, k, prefix=False):
                 result.energy_ev, spectrum[:k], atol=1e-9, rtol=0
             )
         if geom == "ch2o-tda" and channel == av.ExcitationChannel.singlet:
-            tda = av.TDA(rhf).run(3).energy_ev
+            # Python CIS uses a CPU reference at exactly the same geometry.
+            cis_ref = reference(numbers, xyz, basis) if cuda else rhf
+            tda = av.TDA(cis_ref).run(3).energy_ev
             np.testing.assert_array_less(result.energy_ev[:3], tda)
             print("TDA first", tda[0])
         for energy, strength, moment in zip(
@@ -77,6 +83,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--prefix", action="store_true", help="check three CH₂O roots separately"
     )
+    parser.add_argument("--cuda", action="store_true", help="use CudaRHF and include ZnH₂")
     args = parser.parse_args()
     replay(
         "ch2o-tda",
@@ -91,6 +98,7 @@ if __name__ == "__main__":
         208,
         8,
         args.prefix,
+        cuda=args.cuda,
     )
     if args.prefix:
         raise SystemExit
@@ -102,6 +110,7 @@ if __name__ == "__main__":
         [(0, 0, 0), (h, h, h), (-h, -h, h), (h, -h, -h), (-h, h, -h)],
         20,
         20,
+        cuda=args.cuda,
     )
     replay(
         "water3",
@@ -120,7 +129,19 @@ if __name__ == "__main__":
         ],
         630,
         1,
+        cuda=args.cuda,
     )
-    stretched = reference([1, 1], [(0, 0, 0), (0, 0, 1.5)], "STO-3G")
-    with np.testing.assert_raises_regex(RuntimeError, "triplet .*unstable"):
+    if args.cuda:
+        replay(
+            "znh2",
+            "def2-TZVPPD-Cartesian",
+            [30, 1, 1],
+            [(0, 0, 0), (0, 0, 1.5), (0.25, 0, -1.5)],
+            16 * (119 - 16),
+            3,
+            cuda=True,
+        )
+    stretched = reference([1, 1], [(0, 0, 0), (0, 0, 1.5)], "STO-3G", args.cuda)
+    unstable = r"unstable A\+B" if args.cuda else "triplet .*unstable"
+    with np.testing.assert_raises_regex(RuntimeError, unstable):
         av.TDHF(stretched).run(1, av.ExcitationChannel.triplet)

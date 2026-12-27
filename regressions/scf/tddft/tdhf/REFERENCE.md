@@ -20,7 +20,7 @@ for channel in singlet triplet; do
     pin_tdhf ch4 sto-3g 20 "$channel"
     pin_tdhf water3 '6-31g*' 630 "$channel"
 done
-pin_tdhf znh2 def2-tzvppd 3 singlet
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 pin_tdhf znh2 def2-tzvppd 3 singlet
 ```
 
 For the first three molecules both channels return the full occupied–virtual dimension in positive,
@@ -158,13 +158,25 @@ set -o pipefail
 export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
 d=regressions/scf/tddft/tdhf
 python "$d/tdhf.py" --prefix
-ATV_LOG_LEVEL=debug python -u "$d/tdhf.py" 2>&1 | python "$d/check.py"
+ATV_LOG_LEVEL=debug python -u "$d/tdhf.py" > cpu.log 2>&1
+python "$d/check.py" < cpu.log
+
+# In a CUDA installation
+python "$d/tdhf.py" --cuda --prefix
+ATV_LOG_LEVEL=debug python -u "$d/tdhf.py" --cuda 2>&1 | python "$d/check.py" --cpu cpu.log
 ```
 
 The replay uses Cartesian RHF with energy tolerance 1e-12 Ha, gradient
-tolerance 1e-13 and at most 200 iterations. The separate three-root
+tolerance 1e-13 on CPU and at most 200 iterations. The separate three-root
 formaldehyde run compares both channels against the complete PySCF pins
 (1e-4 eV) and the eight-root request (1e-9 eV). Keeping it separate preserves
-the diagnostic order of the C++ replay. The second command checks the same
+the diagnostic order of the C++ replay. The debug replay checks the same
 spectra, moments, strengths, metrics and residuals as the native replay.
 It also checks the CIS energy ordering and rejects the stretched H₂ triplet.
+
+With `--cuda`, `av.TDHF` selects `av.CudaTDHF` from the converged
+`av.CudaRHF` and reuses its orbitals. The formaldehyde CIS comparison uses
+a separate CPU RHF solve at the same geometry. The native replay checks
+CUDA CIS. The CUDA Python replay also includes the three ZnH₂ singlets
+against PySCF alone. Use one thread to regenerate that pin because PySCF
+can report an unconverged second root with two threads at the same threshold.
