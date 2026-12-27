@@ -47,6 +47,7 @@ TEST(TranslateMove, LaunchDisplacesOneAtomAndRecordsPatch) {
     // Exactly one atom recorded, index in range, verb stamped.
     ASSERT_EQ(txn.size(), 1u);
     EXPECT_EQ(txn.verb, cpu::mc::Transaction::Verb::Displace);
+    EXPECT_TRUE(txn.coordinates_only);
     const int i = txn.touched(0);
     ASSERT_GE(i, 0);
     ASSERT_LT(i, 3);

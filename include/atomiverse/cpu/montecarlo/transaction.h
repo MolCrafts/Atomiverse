@@ -69,6 +69,7 @@ class Transaction {
     std::optional<double> log_proposal_ratio;
     std::optional<double> exchange_mass; ///< Mass of the exchanged species.
     bool connectivity_changed = false;   ///< Trial changed the bond graph.
+    bool coordinates_only = false; ///< Only positions and image flags changed.
 
     double require_log_proposal_ratio() const;
 

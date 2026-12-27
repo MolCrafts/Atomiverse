@@ -1,6 +1,8 @@
 /// @file cpu/driver/runtime.cpp
 /// @brief cpu::Runtime implementation. Plan dispatch + component lifecycle;
 ///        DD / device / analysis state lives in the composed sub-runtimes.
+// Neighbor decision and forward communication follow LAMMPS src/neighbor.cpp
+// and src/verlet.cpp, e8c4c278a8.
 // Communication/sort scheduling follows LAMMPS src/verlet.cpp,
 // a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b. Copyright (2003) Sandia
 // Corporation. Under Contract DE-AC04-94AL85000, the U.S. Government retains
@@ -35,6 +37,9 @@
 #include <mpi.h>
 #endif
 
+#ifdef ATV_HAS_MC
+#include "atomiverse/cpu/montecarlo/transaction.h"
+#endif
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
@@ -646,8 +651,16 @@ void Runtime::decide_neighbor_() {
     // migrates and rebuilds its ghosts (the conservative default of
     // `NeighborProvider::decide_reneighbor`); a bonded-only or electronic
     // force on several ranks still needs migration and a fresh halo.
-    // MC proposals/rollbacks are discontinuous changes, not MD drift. Their
-    // energy phase always rebuilds, independent of the MD delay/every cadence.
+    // Check displacement against the last build on both trial and rollback.
+    // A crossing or a large jump can invalidate either list. Other proposals
+    // may change ghost identities even at fixed positions and population.
+    bool rebuild_sampling = plan_ && plan_->kind == PhaseKind::Sampling;
+#ifdef ATV_HAS_MC
+    const auto* proposal = context_.mc.proposal;
+    if (rebuild_sampling && proposal && proposal->coordinates_only
+        && !proposal->connectivity_changed)
+        rebuild_sampling = false;
+#endif
     // LAMMPS Min::init drops delay/every/check for a minimization; only an MD
     // plan runs the cadence.
     const bool md_cadence = plan_ && plan_->kind == PhaseKind::MD;
@@ -656,8 +669,7 @@ void Runtime::decide_neighbor_() {
     const bool requested = context_.md.reneighbor_requested;
     context_.md.reneighbor_requested = false;
     context_.md.reneighbor =
-        requested || !verlet_.neighbor
-        || (plan_ && plan_->kind == PhaseKind::Sampling)
+        requested || !verlet_.neighbor || rebuild_sampling
         || verlet_.neighbor->decide_reneighbor(context_, *frame_, md_cadence);
     sync_reneighbor_flag(context_);
 }

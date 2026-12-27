@@ -163,7 +163,9 @@ TEST(Transaction, ClearResetsVerbRowsAndBeginState) {
     t.begin(cpu::mc::Transaction::Verb::Delete, frame);
     t.record_touch(frame, 1);
     ASSERT_EQ(t.size(), 1u);
+    t.coordinates_only = true;
     t.clear();
+    EXPECT_FALSE(t.coordinates_only);
     EXPECT_EQ(t.size(), 0u);
     EXPECT_EQ(t.verb, cpu::mc::Transaction::Verb::None);
     EXPECT_THROW(t.rollback(frame), std::logic_error); // begin state gone too

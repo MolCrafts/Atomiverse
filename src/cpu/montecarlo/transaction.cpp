@@ -81,6 +81,7 @@ void Transaction::clear() {
     log_proposal_ratio.reset();
     exchange_mass.reset();
     connectivity_changed = false;
+    coordinates_only = false;
     touched_.clear();
     patch_.set_nlocal(0);
     nlocal_before_ = -1;

@@ -44,6 +44,9 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#ifdef ATV_HAS_MC
+#include "atomiverse/cpu/montecarlo/transaction.h"
+#endif
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
@@ -1671,6 +1674,43 @@ TEST(Runtime, StepStageHonoursFrequencyAndCountsCompletedSteps) {
     EXPECT_EQ(runtime.profile().steps(), 2);
     loop.flush_live_();
 }
+
+#ifdef ATV_HAS_MC
+TEST(Runtime, StepStageChecksSkinOnTranslationAndRollback) {
+    auto frame = one_atom();
+    SpyNeighbor neighbor;
+    neighbor.delay = 2;
+    SpyComm comm;
+    Hook score;
+    Plan<cpu::Component> plan;
+    plan.kind = PhaseKind::Sampling;
+    fill_slots<sampling::Phase>(plan);
+    add_op(plan, sampling::Phase::energy, neighbor);
+    add_op(plan, sampling::Phase::energy, score);
+    cpu::mc::Transaction proposal;
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(plan);
+    runtime.set_frame(frame);
+    bind_spy(runtime, comm);
+    runtime.build_components();
+    runtime.context().mc.proposal = &proposal;
+    const int energy = slot_of(sampling::Phase::energy);
+    runtime.step_stage(energy, -1);
+    ASSERT_EQ(neighbor.n_launch, 1);
+    proposal.begin(cpu::mc::Transaction::Verb::Displace, frame);
+    proposal.coordinates_only = true;
+    proposal.record_touch(frame, 0);
+    frame.span(kAtom_x)[0] += 0.01;
+    runtime.step_stage(energy, 0);
+    EXPECT_EQ(comm.n_forward, 1);
+    proposal.rollback(frame);
+    runtime.step_stage(energy, 0);
+    EXPECT_EQ(neighbor.n_decide, 2);
+    EXPECT_EQ(neighbor.n_launch, 2);
+    EXPECT_EQ(score.n_launch, 3);
+}
+#endif
 
 TEST(Runtime, StepStageRebuildsNeighborsForEverySamplingScore) {
     auto frame = one_atom();
