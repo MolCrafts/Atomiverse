@@ -45,6 +45,8 @@ __global__ void evolve(Channels g, Lanes a, int n, unsigned long long seed,
     int s = a.state[i];
     double t = a.time[i];
     BigInt done = a.done[i];
+    int last = -1;
+    double last_wait = 0;
     curandStatePhilox4_32_10_t rng;
     curand_init(seed, i, 4 * (a.offset[i] + done), &rng);
     for (int k = 0; k < steps; ++k) {
@@ -76,11 +78,15 @@ __global__ void evolve(Channels g, Lanes a, int n, unsigned long long seed,
         }
         t = next;
         s = g.dest[lo];
-        a.id[i] = g.ids[lo];
-        a.wait[i] = w;
+        last = lo;
+        last_wait = w;
         ++done;
         if (trace)
             trace[k] = {g.ids[lo], g.labels[s], w, t};
+    }
+    if (last >= 0) {
+        a.id[i] = g.ids[last];
+        a.wait[i] = last_wait;
     }
     a.state[i] = s;
     a.time[i] = t;

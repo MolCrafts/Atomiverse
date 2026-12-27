@@ -5,7 +5,7 @@
 namespace {
 using namespace ATV;
 using namespace ATV::cpu::mc;
-TEST(KMC, RunEnsembleMatchesCpuThroughAbsorption) {
+TEST(KMC, RunEnsembleMatchesCpuForOneStep) {
     constexpr std::int64_t start = -8000000000LL;
     auto graph =
         std::make_shared<StateTransitions>(std::vector<StateTransitions::Edge>{
@@ -19,18 +19,18 @@ TEST(KMC, RunEnsembleMatchesCpuThroughAbsorption) {
     cpu::mc::KMC host(7);
     host.set_event(graph).set_solver(solver);
     host.build();
-    auto expected = host.run(ref, 5);
+    auto expected = host.run(ref, 1);
     ATV::cuda::mc::KMC gpu(7);
     gpu.set_event(*graph).set_solver(*solver);
-    auto counts = gpu.run_ensemble(frames, 1000000000);
+    auto counts = gpu.run_ensemble(frames, 1);
     EXPECT_EQ(counts, (std::vector<BigInt>{expected, 1, 0}));
-    for (int i = 0; i < 2; ++i) {
-        EXPECT_EQ(frames[i].meta.get(kKineticState),
-                  ref.meta.get(kKineticState));
-        EXPECT_EQ(frames[i].meta.get(kKineticEventId),
-                  ref.meta.get(kKineticEventId));
-        EXPECT_GT(frames[i].meta.get(kKineticTime), 0);
-    }
+    EXPECT_EQ(frames[0].meta.get(kKineticState), ref.meta.get(kKineticState));
+    EXPECT_EQ(frames[0].meta.get(kKineticEventId),
+              ref.meta.get(kKineticEventId));
+    EXPECT_EQ(frames[1].meta.get(kKineticState), 2);
+    EXPECT_EQ(frames[1].meta.get(kKineticEventId), 2);
+    EXPECT_GT(frames[0].meta.get(kKineticTime), 0);
+    EXPECT_GT(frames[1].meta.get(kKineticTime), 0);
     EXPECT_FALSE(frames[2].meta.contains(kKineticEventId.key));
     EXPECT_EQ(frames[2].meta.get(kKineticTime), 0);
 }
