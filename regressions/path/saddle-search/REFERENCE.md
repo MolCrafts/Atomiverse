@@ -125,6 +125,26 @@ tolerance 1e-9 in double precision and 2e-4 otherwise.
 
 - Fukui, *Acc. Chem. Res.* **14**, 363 (1981)
 - Müller–Brown saddle (−0.822, 0.624), E ≈ −40.665
-- Minima energies ≈ −146.7 and −108.0
+- Müller and Brown, *Theor. Chim. Acta* **53**, 75 (1979). See the adjacent
+  chain-of-states reference for A → saddle 1 → C → saddle 2 → B. The positive
+  y kick reaches A (−146.700), the negative kick C (−80.768). B (−108.167)
+  lies beyond saddle 2.
 
-Gate: both branches end with E < −50.
+For one unit mass, kick by ±0.15 along the normalized planar mode. At every
+point including the kick and last update, compare E and each force component
+to the independent string surface within 1e−10 absolute. With offsets u,v
+from each Gaussian centre, sum g = A exp(a u² + b uv + c v²) for energy
+and −g (2au + bv, bu + 2cv, 0) for force. Reusing g costs four exponentials
+per sample. Stop at |F| < 0.05 or after 300 Euler updates of 0.02 F/|F|.
+Both final energies must be strictly below −50. Require the correct nearest
+minimum within two steps plus √2 × 0.0005 for rounded planar coordinates.
+Fixed steps can oscillate near a minimum. The separate 200-update case
+allows a rise of at most 1.0 per update. Reversing the mode must exchange
+both histories and fail the original direction check.
+
+From this directory with Atomiverse installed, regenerate and replay with
+
+```sh
+python3 -B pin_irc_muller_brown.py irc_muller_brown.json > irc_muller_brown.jsonl
+python3 -B replay_irc_muller_brown.py
+```
