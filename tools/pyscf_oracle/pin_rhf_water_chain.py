@@ -15,6 +15,7 @@ import pyscf
 from pyscf import gto, lib, scf
 from pyscf.grad import rhf
 from pyscf.scf import _vhf, jk
+from scipy.sparse import csr_matrix
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from benchmarks.perf.scf.pin_pyscf import atoms
@@ -29,6 +30,31 @@ def resolved_core(mol, derivative=False):
             core -= np.longdouble(charge) * mol.intor(prefix + "rinv")
     # grad.rhf.get_hcore differentiates the bra centre, not the electron.
     return -core if derivative else core
+
+
+def core_derivatives(gradient, mol, *, primitive=False):
+    """Keep PySCF's in-place operator and bra sum in extended precision."""
+    if primitive:
+        target, coefficients = mol.decontract_basis(aggregate=True)
+        transform = csr_matrix(coefficients.T, dtype=np.longdouble)
+    else:
+        target = mol.copy()
+    intor = target.intor
+
+    def extended_intor(*args, **kwargs):
+        return intor(*args, **kwargs).astype(np.longdouble, copy=False)
+
+    target.intor = extended_intor
+    derivative = rhf.hcore_generator(gradient, target)
+    if not primitive:
+        return derivative
+
+    def contracted(atom):
+        return np.stack(
+            [(transform @ (transform @ axis).T).T for axis in derivative(atom)]
+        )
+
+    return contracted
 
 
 def shell_gradient_jk(mol, dm):
@@ -197,6 +223,7 @@ def solve(settings, waters, width=None):
         extended.zeros = partial(np.zeros, dtype=np.longdouble)
         extended.einsum = partial(np.einsum, dtype=np.longdouble)
         gradient.get_hcore = partial(resolved_core, derivative=True)
+        gradient.hcore_generator = partial(core_derivatives, gradient)
         dm = mf.make_rdm1()
         primary = shell_gradient_jk(mol, dm)
         gradient.get_jk = lambda mol, dm: primary
@@ -222,9 +249,14 @@ def solve(settings, waters, width=None):
             )
             np.testing.assert_array_equal(moved.atom_coords(), shifted)
             with lib.temporary_env(
-                gradient, hcore_generator=lambda _: rhf.hcore_generator(gradient, moved)
+                gradient, hcore_generator=lambda _: core_derivatives(gradient, moved)
             ):
                 translated = gradient.grad_elec()
+            with lib.temporary_env(
+                gradient,
+                hcore_generator=partial(core_derivatives, gradient, primitive=True),
+            ):
+                primitive = gradient.grad_elec()
         with lib.temporary_env(mol, atom_coords=lambda: coords):
             nuclear = gradient.grad_nuc()
         if electronic.dtype != np.longdouble or nuclear.dtype != np.longdouble:
@@ -233,6 +265,7 @@ def solve(settings, waters, width=None):
         forces = gradient.symmetrize(raw) if symmetry else raw
         alternate_raw = np.asarray(-(alternate + nuclear), dtype=float)
         translated_raw = np.asarray(-(translated + nuclear), dtype=float)
+        primitive_raw = np.asarray(-(primitive + nuclear), dtype=float)
         fock = mf.get_hcore() + mf.get_veff(mol, dm)
         fds = fock @ dm @ mf.get_ovlp()
         diagnostics = dict(
@@ -248,6 +281,9 @@ def solve(settings, waters, width=None):
             ).tolist(),
             translated_core_au=(
                 gradient.symmetrize(translated_raw) if symmetry else translated_raw
+            ).tolist(),
+            primitive_core_au=(
+                gradient.symmetrize(primitive_raw) if symmetry else primitive_raw
             ).tolist(),
             correction_au=(forces - raw).tolist(),
             net_au=forces.sum(axis=0).tolist(),

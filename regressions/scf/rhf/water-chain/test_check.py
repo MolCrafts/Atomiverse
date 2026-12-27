@@ -50,16 +50,17 @@ class ForceGate(unittest.TestCase):
             history=[pin["last"], dict(pin["canonical"], canonical_check=True)],
             alternate_jk_au=alternate,
             translated_core_au=pin["forces_au"],
+            primitive_core_au=pin["forces_au"],
         )
         self.assertTrue(check_fixed_density(pin, case)["passed"])
         with self.assertRaises(ValueError):
             check_fixed_density(pin, dict(case, derivative_screening=1e-14))
         alternate[43, 0] *= 1.000000004
         self.assertFalse(check_fixed_density(pin, case)["passed"])
-        translated = dict(
-            case, alternate_jk_au=pin["forces_au"], translated_core_au=alternate
-        )
-        self.assertFalse(check_fixed_density(pin, translated)["passed"])
+        for field in ("translated_core_au", "primitive_core_au"):
+            changed = dict(case, alternate_jk_au=pin["forces_au"])
+            changed[field] = alternate
+            self.assertFalse(check_fixed_density(pin, changed)["passed"])
         for index in (0, 1):
             history = case["history"].copy()
             history[index] = dict(history[index], density=pin["density_tol"])

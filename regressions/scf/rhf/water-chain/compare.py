@@ -43,10 +43,11 @@ def check_fixed_density(pin, case):
     result["passed"] = bool(
         check_forces(case, np.asarray(case["alternate_jk_au"]), result)
     )
-    translated = {}
-    stable = check_forces(case, np.asarray(case["translated_core_au"]), translated)
-    result["translated_core"] = dict(translated, passed=bool(stable))
-    result["passed"] &= bool(stable)
+    for name in ("translated_core", "primitive_core"):
+        differences = {}
+        stable = check_forces(case, np.asarray(case[name + "_au"]), differences)
+        result[name] = dict(differences, passed=bool(stable))
+        result["passed"] &= bool(stable)
     return result
 
 
