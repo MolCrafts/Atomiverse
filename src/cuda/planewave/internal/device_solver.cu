@@ -436,20 +436,19 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width,
             }
             grid.sync();
         }
-        // Scan the exact pivots of the next sweep in parallel. If none
-        // rotates, skip two grid barriers per round. The orientation matters
-        // because the two triangles can differ by roundoff.
+        // Certify that the next sweep would be empty without paying two
+        // grid barriers per round. Check both triangles since the schedule
+        // reads either orientation and roundoff can break exact symmetry.
         bool pending = false;
-        const int pairs = active / 2;
-        for (int index = grid.thread_rank(); index < ring * pairs;
+        for (int index = grid.thread_rank(); index < active * active;
              index += grid.size()) {
-            const int round = index / pairs, pair = index % pairs + active % 2;
-            const int first = (round + pair) % ring;
-            const int second = pair ? (round + ring - pair) % ring : ring;
-            const auto z = matrix[second * width + first];
-            if (!(hypot(z.x, z.y) < pivot)) {
-                pending = true;
-                break;
+            const int row = index % active, col = index / active;
+            if (row != col) {
+                const auto z = matrix[col * width + row];
+                if (!(hypot(z.x, z.y) < pivot)) {
+                    pending = true;
+                    break;
+                }
             }
         }
         if (__syncthreads_or(pending) && !lane)
