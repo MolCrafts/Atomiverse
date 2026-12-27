@@ -472,6 +472,20 @@ correlation of -0.03554565164691782 Ha by more than 1e-6 Ha. The Python
 case also checks the sum to 1e-12 Ha, the Frame total to 1e-8 eV and the
 failure of a one-cycle water solve.
 
+### Doubles contraction
+
+For canonical RHF, PySCF 2.15.1 `cc/rccsd.py:update_amps` has zero
+off-diagonal Fock corrections in the CC2 doubles equation. Define
+\(i'=i+\sum_c t_i^c c\) and \(a'=a-\sum_k t_k^a k\), with the same
+substitutions for \(j,b\). The numerator is \((i'a'|j'b')\).
+Expanding the product gives the bare integral and the two permutations
+of the singles terms. Terms with two occupied substitutions give the
+dressed occupied ladder. Those with two virtual substitutions give the
+virtual ladder, counting the quartic term only in the occupied ladder.
+Applying these substitutions in order \(b,j,a,i\) uses four one-index
+contractions, each at most \(O(N^5)\), with \(O(N^4)\) storage.
+The singles residual, denominators and energy are unchanged.
+
 ## H2 CC2/STO-3G — correlation + total energy pin
 
 Closed-shell **CC2** on H₂ / STO-3G. Product API: `CC2<RHF>{rhf}.run(frame)`
