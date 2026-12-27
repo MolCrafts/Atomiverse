@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 
 #include "atomiverse/core/frame_schema.h"
@@ -49,31 +50,36 @@ void QmSubsystem::resolve_mask_(const Frame& frame) {
     qm_rows_.clear();
     qm_z_.clear();
     const int n = static_cast<int>(frame.nlocal());
+    const auto howto =
+        std::string_view(mask_.key) == kAtomQm.key
+            ? kMaskHowto
+            : "Insert and fill atoms.qm_intermediate (kAtomQmIntermediate) "
+              "before build(): select every QM row and any additional "
+              "intermediate rows with 1, all others with 0.";
     const Block* atoms = nullptr;
     try {
         atoms = &frame.blocks.at("atoms");
     } catch (...) {
         throw std::runtime_error(
-            std::string("QmSubsystem: atoms block missing. ") + kMaskHowto);
+            std::string("QmSubsystem: atoms block missing. ") + howto);
     }
-    if (!atoms->contains(kAtomQm.key)) {
-        throw std::runtime_error(
-            std::string("QmSubsystem: kAtomQm (atoms.qm) column missing. ")
-            + kMaskHowto);
+    if (!atoms->contains(mask_.key)) {
+        throw std::runtime_error("QmSubsystem: atoms." + std::string(mask_.key)
+                                 + " column missing. " + howto);
     }
-    const auto qm = frame.span(kAtomQm);
+    const auto qm = frame.span(mask_);
     for (int i = 0; i < n; ++i) {
         if (qm[i] == 1)
             qm_rows_.push_back(i);
         else if (qm[i] != 0)
             throw std::invalid_argument(
-                "QmSubsystem: kAtomQm values must be 0 (MM) or 1 (QM); row "
-                + std::to_string(i) + " is " + std::to_string(qm[i]));
+                "QmSubsystem: atoms." + std::string(mask_.key)
+                + " values must be 0 (MM) or 1 (QM); row " + std::to_string(i)
+                + " is " + std::to_string(qm[i]));
     }
     if (qm_rows_.empty()) {
-        throw std::runtime_error(
-            std::string("QmSubsystem: kAtomQm is all-zero (no QM atoms). ")
-            + kMaskHowto);
+        throw std::runtime_error("QmSubsystem: atoms." + std::string(mask_.key)
+                                 + " is all-zero (no QM atoms). " + howto);
     }
     // The QM engine keys basis / parameters on species, which is the
     // Frame's species column — never the force-field type.
@@ -101,6 +107,9 @@ void QmSubsystem::allocate_private_frame_() {
 void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
                         bool require_embedding) {
     built_ = false;
+    if (require_embedding && sign_ < 0)
+        throw std::invalid_argument(
+            "Subtractive QM requires mechanical embedding");
     auto& frame = ctx.frame;
     if (units::has_frame_units(frame)
         || ctx.runtime.units.style != units::Style::lj) {
@@ -181,7 +190,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
 
         const auto num_bond = frame.span(kAtom_num_bond);
         const auto bond_atom = frame.span(kAtom_bond_atom);
-        const auto qm_mask = frame.span(kAtomQm);
+        const auto qm_mask = frame.span(mask_);
         for (int i = 0; i < n; ++i) {
             const int nb = num_bond[static_cast<std::size_t>(i)];
             for (int m = 0; m < nb; ++m) {
@@ -243,18 +252,20 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size,
 void QmSubsystem::refresh_(Frame& frame) {
     // The prepared basis and cap slots follow the original tag order.
     const auto tags = frame.span(kAtom_tag);
-    const auto mask = frame.span(kAtomQm);
+    const auto mask = frame.span(mask_);
     const auto species = frame.span(kAtom_atomic_number);
     const int n = static_cast<int>(frame.nlocal());
     int count = 0;
     for (int i = 0; i < n; ++i) {
         if (mask[i] != 0 && mask[i] != 1)
-            throw std::invalid_argument(
-                "QmSubsystem: atoms.qm must contain 0 or 1");
+            throw std::invalid_argument("QmSubsystem: atoms."
+                                        + std::string(mask_.key)
+                                        + " must contain 0 or 1");
         count += mask[i];
     }
     if (count != n_qm_real_)
-        throw std::runtime_error("QmSubsystem: QM atom count changed mid-run");
+        throw std::runtime_error("QmSubsystem: atoms." + std::string(mask_.key)
+                                 + " atom count changed mid-run");
     const auto resolve = [&](int row, TagInt tag) {
         if (row < n && tags[row] == tag)
             return row;
@@ -270,7 +281,8 @@ void QmSubsystem::refresh_(Frame& frame) {
         const int row = resolve(qm_rows_[k], qm_tags_[k]);
         if (!mask[row] || species[row] != qm_z_[k])
             throw std::runtime_error(
-                "QmSubsystem: QM membership or species changed mid-run");
+                "QmSubsystem: atoms." + std::string(mask_.key)
+                + " membership or species changed mid-run");
         qm_rows_[k] = row;
     }
     for (auto& link : resolved_links_) {
@@ -379,7 +391,7 @@ void QmSubsystem::collect_sites_(const Frame& frame) {
     const StorageReal* z = frame.span(kAtom_z);
     const double rc2 = embed_cutoff_ * embed_cutoff_;
 
-    const auto qm = frame.span(kAtomQm);
+    const auto qm = frame.span(mask_);
     auto& sites = embedding_->embedding_sites(0);
     sites.clear();
 
@@ -415,8 +427,8 @@ void QmSubsystem::collect_sites_(const Frame& frame) {
 }
 
 void QmSubsystem::scatter_(Frame& frame, bool forces_requested, double e_qm) {
-    frame.meta.get(kEnergy) += e_qm;
-    frame.meta.get(kEnergyElectronic) += e_qm;
+    frame.meta.get(kEnergy) += sign_ * e_qm;
+    frame.meta.get(kEnergyElectronic) += sign_ * e_qm;
 
     force_residual_ = {{0, 0, 0}};
     if (!forces_requested)
@@ -431,16 +443,17 @@ void QmSubsystem::scatter_(Frame& frame, bool forces_requested, double e_qm) {
 
     for (std::size_t k = 0; k < qm_rows_.size(); ++k) {
         const int i = qm_rows_[k];
-        fx[i] += force_from_qm_(qfx[k]);
-        fy[i] += force_from_qm_(qfy[k]);
-        fz[i] += force_from_qm_(qfz[k]);
+        fx[i] += sign_ * force_from_qm_(qfx[k]);
+        fy[i] += sign_ * force_from_qm_(qfy[k]);
+        fz[i] += sign_ * force_from_qm_(qfz[k]);
     }
     for (const auto& rl : resolved_links_) {
         const int h = rl.fqm_h_row;
-        project_link_force(link_scale, force_from_qm_(qfx[h]),
-                           force_from_qm_(qfy[h]), force_from_qm_(qfz[h]),
-                           fx[rl.qm_row], fy[rl.qm_row], fz[rl.qm_row],
-                           fx[rl.mm_row], fy[rl.mm_row], fz[rl.mm_row]);
+        project_link_force(link_scale, sign_ * force_from_qm_(qfx[h]),
+                           sign_ * force_from_qm_(qfy[h]),
+                           sign_ * force_from_qm_(qfz[h]), fx[rl.qm_row],
+                           fy[rl.qm_row], fz[rl.qm_row], fx[rl.mm_row],
+                           fy[rl.mm_row], fz[rl.mm_row]);
     }
 
     // Site forces from embedding engine (electrostatic/polarizable only).
@@ -466,10 +479,11 @@ void QmSubsystem::scatter_(Frame& frame, bool forces_requested, double e_qm) {
     }
 }
 
-void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm) {
+void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm,
+                         bool accumulate) {
     auto& frame = ctx.frame;
     const bool forces_requested =
-        ctx.forces_requested && ctx.runtime.exec.forces_requested;
+        accumulate && ctx.forces_requested && ctx.runtime.exec.forces_requested;
     if (!built_)
         throw std::runtime_error("QmSubsystem::launch before build()");
     require_finite_inputs(frame);
@@ -489,7 +503,8 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm) {
         ctx.stress_requested && ctx.runtime.exec.stress_requested};
     engine_->evaluate(lctx);
     e_qm = energy_from_qm_(qm_frame_->meta.get(kEnergy));
-    scatter_(frame, forces_requested, e_qm);
+    if (accumulate)
+        scatter_(frame, forces_requested, e_qm);
 }
 
 } // namespace internal

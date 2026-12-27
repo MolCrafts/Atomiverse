@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <type_traits>
@@ -19,6 +20,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/gpw/bands_dos.h"
 #include "atomiverse/cpu/gpw/gpw_solver.h"
+#include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/gpw/gpw_solver.cuh"
@@ -33,6 +35,7 @@ struct Summary {
     double e_disp;
     bool converged;
     int iters;
+    std::vector<double> mulliken_spin;
 
     decltype(GpwResult::k_frac) k_frac;
     decltype(GpwResult::k_weights) k_weights;
@@ -44,9 +47,10 @@ struct Summary {
 
     explicit Summary(const GpwResult& r)
         : e_total(r.e_total), e_disp(r.e_disp), converged(r.converged),
-          iters(r.iters), k_frac(r.k_frac), k_weights(r.k_weights),
-          eps_k(r.eps_k), eps_k_beta(r.eps_k_beta), f_k(r.f_k),
-          f_k_beta(r.f_k_beta), fixed_rks_columns(r.fixed_rks_columns()) {}
+          iters(r.iters), mulliken_spin(r.mulliken_spin), k_frac(r.k_frac),
+          k_weights(r.k_weights), eps_k(r.eps_k), eps_k_beta(r.eps_k_beta),
+          f_k(r.f_k), f_k_beta(r.f_k_beta),
+          fixed_rks_columns(r.fixed_rks_columns()) {}
 };
 
 // A native build infers n_occ only once. Track the species used for that
@@ -92,6 +96,10 @@ struct PeriodicGpw {
                     "nonnegative occupations, smearing and extra bands, and 0 "
                     "< "
                     "mix <= 1");
+            if (static_cast<long long>(alpha) + beta
+                > std::numeric_limits<int>::max())
+                throw std::invalid_argument(
+                    "n_alpha + n_beta exceeds the supported electron count");
             std::copy(mesh.begin(), mesh.end(), solver.k_mesh);
             if (!std::isfinite(residual) || residual <= 0)
                 throw std::invalid_argument(
@@ -160,7 +168,13 @@ void bind_method(nb::module_& m, const char* name) {
               "mesh instead of combining inversion pairs. Explicit k_points "
               "and "
               "k_point_weights override k_mesh without folding and require "
-              "k_gamma_centered=False. Set n_alpha and n_beta for UKS and "
+              "k_gamma_centered=False. Set n_alpha and n_beta to the spin "
+              "electron "
+              "counts for UKS. "
+              "At fixed Gamma occupations their sum must equal the neutral "
+              "valence "
+              "count. "
+              "Two zeros infer restricted occupations. Set "
               "degauss_ry > 0 for Fermi-Dirac smearing. residual_tol bounds "
               "the "
               "SCF "
@@ -229,6 +243,24 @@ void bind_method(nb::module_& m, const char* name) {
                 const int* z = work.span(ATV::kAtom_atomic_number);
                 self.solver.n_occ = 0;
                 nb::gil_scoped_release release;
+                if constexpr (std::is_same_v<Method, GpwDft>) {
+                    const auto& m = self.solver;
+                    if (m.is_uks()
+                        && m.smearing == ATV::electronic::Smearing::none
+                        && m.k_points.empty() && m.k_mesh[0] == 1
+                        && m.k_mesh[1] == 1 && m.k_mesh[2] == 1) {
+                        long long electrons = 0;
+                        for (const auto& atom :
+                             internal::GpwDftAccess::atoms_from_frame(m, work))
+                            electrons += static_cast<long long>(atom.z_val);
+                        if (static_cast<long long>(m.n_alpha) + m.n_beta
+                            != electrons)
+                            throw std::invalid_argument(
+                                "Set n_alpha + n_beta to the neutral valence "
+                                "electron count ("
+                                + std::to_string(electrons) + ")");
+                    }
+                }
                 self.solver.build(work);
                 self.species.assign(z, z + work.nlocal());
             },
@@ -333,6 +365,9 @@ void bind_gpw(nb::module_& m) {
         .def_ro("e_disp", &Summary::e_disp,
                 "Dispersion contribution included in e_total, in Hartree.")
         .def_ro("converged", &Summary::converged, "Whether the SCF converged.")
+        .def_ro("mulliken_spin", &Summary::mulliken_spin,
+                "Alpha minus beta Mulliken populations in electrons, in atom "
+                "order. Empty for RKS.")
         .def_ro("k_frac", &Summary::k_frac)
         .def_ro("k_weights", &Summary::k_weights)
         .def_ro("eps_k", &Summary::eps_k)

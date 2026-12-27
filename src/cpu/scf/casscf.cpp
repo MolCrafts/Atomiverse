@@ -15,8 +15,7 @@
 /// - `casci` is the active-space CI
 /// - `gen_g_hop` is the orbital gradient (antisymmetric generalized Fock)
 /// - `rotate_mo` applies the stored rotation
-/// The generator itself is an inverse BFGS step, not
-/// `rotate_orb_cc`. The product iteration is `CASSCF` (`Driver<mc::Phase>`).
+/// The generator uses inverse BFGS and local symmetric rank-one updates. The product iteration is `CASSCF` (`Driver<mc::Phase>`).
 
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 
@@ -612,6 +611,27 @@ void CasscfCycle::casci() {
     e_cas = ci.ground.energy;
 }
 
+xt::xtensor<double, 2> CasscfCycle::ao_density() {
+    // Full active space skips the orbital gradient and its RDM construction.
+    if (pairs.empty())
+        make_rdm12(ci.ground, ncas, active_density, active_pair_density);
+    using linalg::internal::gemm;
+    const int ao = static_cast<int>(C.shape(0));
+    auto result = xt::xtensor<double, 2>::from_shape({C.shape(0), C.shape(0)});
+    // BLAS sees the row-major coefficients as C^T. Reuse the rotation
+    // workspace for gamma C_active^T after the final macroiteration.
+    first.resize(C.size());
+    const double* active = C.data() + ncore;
+    gemm('N', 'N', ncas, ao, ncas, 1, active_density.data(), ncas, active, n_mo,
+         0, first.data(), ncas);
+    gemm('T', 'N', ao, ao, ncas, 1, active, n_mo, first.data(), ncas, 0,
+         result.data(), ao);
+    if (ncore)
+        gemm('T', 'N', ao, ao, ncore, 2, C.data(), n_mo, C.data(), n_mo, 1,
+             result.data(), ao);
+    return result;
+}
+
 void CasscfCycle::gradient() {
     // No non-redundant rotations ⇒ the orbital gradient is identically zero
     // and CASSCF ≡ CASCI. Do not invent a step.
@@ -657,11 +677,14 @@ void CasscfCycle::gradient() {
     // Retry uphill steps from the last accepted orbitals. Keep each trial
     // visible to the driver's macroiteration budget. Ignore energy changes
     // at roundoff, where only the gradient resolves progress.
+    constexpr double local_limit = 0.02; // PySCF mc1step default, radians
     const auto m = pairs.size();
-    if (have_accepted
+    rejected = false;
+    if (have_accepted && !signed_model
         && e_cas > accepted_energy
                        + 64 * std::numeric_limits<double>::epsilon()
                              * std::max(1.0, std::abs(accepted_energy))) {
+        rejected = true;
         K *= 0.5;
         have_step = true;
         return;
@@ -700,10 +723,32 @@ void CasscfCycle::gradient() {
             std::inner_product(step.begin(), step.end(), step.begin(), 0.0);
         const double yy =
             std::inner_product(y.begin(), y.end(), y.begin(), 0.0);
-        if (sy > std::sqrt(std::numeric_limits<double>::epsilon() * ss * yy)) {
+        // A small step can resolve a negative mode of the relaxed CI
+        // surface even with positive fixed-CI diagonal curvatures. Follow
+        // that stationary point with symmetric rank-one secants. Exclude
+        // large symmetry-breaking rotations from this local model.
+        const double eps = std::numeric_limits<double>::epsilon();
+        const double noise = std::sqrt(eps * ss * yy);
+        if (ss <= local_limit * local_limit && sy < -noise)
+            signed_model = true;
+        if (signed_model || sy > noise) {
             for (std::size_t k = 0; k < m; ++k)
                 by[k] = std::inner_product(y.begin(), y.end(),
                                            &inverse_hessian(k, 0), 0.0);
+        }
+        if (signed_model) {
+            // r = s - B y. SR1 enforces B' y = s even for uphill steps.
+            for (std::size_t k = 0; k < m; ++k)
+                by[k] = step[k] - by[k];
+            const double ry =
+                std::inner_product(by.begin(), by.end(), y.begin(), 0.0);
+            const double rr =
+                std::inner_product(by.begin(), by.end(), by.begin(), 0.0);
+            if (std::abs(ry) > std::sqrt(eps * rr * yy))
+                for (std::size_t i = 0; i < m; ++i)
+                    for (std::size_t j = 0; j < m; ++j)
+                        inverse_hessian(i, j) += by[i] * by[j] / ry;
+        } else if (sy > noise) {
             const double scale =
                 1
                 + std::inner_product(y.begin(), y.end(), by.begin(), 0.0) / sy;
@@ -729,8 +774,11 @@ void CasscfCycle::gradient() {
         K.fill(0);
         K(q, i) = std::copysign(0.5, grad[unstable]);
         K(i, q) = -K(q, i);
-    } else if (largest > 0.5)
-        K *= 0.5 / largest;
+    } else {
+        const double limit = signed_model ? local_limit : 0.5;
+        if (largest > limit)
+            K *= limit / largest;
+    }
     std::copy_n(C.data(), C.size(), accepted_C.data());
     accepted_energy = e_cas;
     previous_gradient.swap(grad);

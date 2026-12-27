@@ -444,6 +444,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/parrinello_rahman_npt.cpp
         src/cpu/dynamics/fix_langevin.cpp
         src/cpu/dynamics/fix_efield.cpp
+        src/cpu/dynamics/fix_force_projection.cpp
         src/cpu/dynamics/fix_addforce.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_viscous.cpp
@@ -658,6 +659,7 @@ if(ATV_BUILD_GPU)
     list(APPEND ATOMIVERSE_SRCS
         src/cuda/scf/hamiltonian.cu
         src/cuda/linalg/eigen_solver.cu
+        src/cuda/linalg/eigen_solver_jacobi.cu
         src/cuda/scf/eigen_solver.cu
         src/cuda/scf/density_builder.cu
         src/cuda/scf/convergence_check.cu
