@@ -39,6 +39,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_setup.h"
 #include "atomiverse/cpu/planewave/internal/pw_stress.h"
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
+#include "atomiverse/cpu/planewave/internal/qe_mp1.h"
 #include "atomiverse/cpu/planewave/internal/restricted_bands.h"
 #include "atomiverse/cpu/planewave/internal/scf_loop.h"
 #include "atomiverse/cpu/planewave/internal/solve_key.h"
@@ -606,35 +607,20 @@ PWResult& PW::run(const cpu::Frame& frame) {
                     all_evals, all_weights, AccReal(prob.ions.n_elec),
                     degauss_ha, smear_kind, mp_order, AccReal(1));
 
-                n_occ = AccReal(0);
-                n_up = AccReal(0);
-                n_dn = AccReal(0);
-                entropy_sum = AccReal(0);
-                std::vector<std::vector<AccReal>> occ_sk(
-                    static_cast<std::size_t>(2 * n_kpts));
-
-                for (int s = 0; s < 2; ++s) {
-                    for (int ik = 0; ik < n_kpts; ++ik) {
-                        const AccReal w =
-                            prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        const auto& ev =
-                            evals_sk[static_cast<std::size_t>(s * n_kpts + ik)];
-                        std::vector<AccReal> w_one(ev.size(), w);
-                        auto fill = ATV::electronic::fill_occupations(
-                            ev, w_one, mu_ha, degauss_ha, smear_kind, mp_order,
-                            AccReal(1));
-                        occ_sk[static_cast<std::size_t>(s * n_kpts + ik)] =
-                            fill.occ;
-                        n_occ += fill.n_occ;
-                        entropy_sum += fill.entropy;
-                        AccReal n_s = AccReal(0);
-                        for (std::size_t b = 0; b < fill.occ.size(); ++b)
-                            n_s += w * fill.occ[b];
-                        if (s == 0)
-                            n_up += n_s;
-                        else
-                            n_dn += n_s;
-                    }
+                if (all_evals.size()
+                    != static_cast<std::size_t>(2 * n_kpts * n_bs))
+                    throw std::runtime_error(
+                        "PW spin filling: incomplete spectrum");
+                const auto fill = internal::fill_pw_spectrum(
+                    all_evals, all_weights, mu_ha, degauss_ha, smear_kind,
+                    mp_order, AccReal(1), n_elec);
+                n_occ = fill.n_occ;
+                entropy_sum = fill.entropy;
+                n_up = n_dn = 0;
+                const auto split = fill.occ.size() / 2;
+                for (std::size_t i = 0; i < split; ++i) {
+                    n_up += all_weights[i] * fill.occ[i];
+                    n_dn += all_weights[i + split] * fill.occ[i + split];
                 }
 
                 e_band = 0;
@@ -652,14 +638,14 @@ PWResult& PW::run(const cpu::Frame& frame) {
 
                         const AccReal weight =
                             prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
-                        const auto& occ = occ_sk[sk];
-                        const int nb = static_cast<int>(occ.size());
+                        const auto* occ = fill.occ.data() + sk * n_bs;
+                        const int nb = n_bs;
                         for (int b = 0; b < nb; ++b)
                             e_band += weight * band_ws.eigenvalues[b]
                                       * occ[static_cast<std::size_t>(b)];
 
                         spin_density.accumulate_kpoint(band_ws, weight, nb,
-                                                       occ.data());
+                                                       occ);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
                     }
                     band_ws.bind(saved_point);
