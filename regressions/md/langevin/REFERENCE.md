@@ -30,11 +30,15 @@ every boundary with fresh prefixes at 1e-9 relative, same zero rule.
 Reject a 10% damping change and a corrupted intermediate force.
 
 For 4096 free unit masses, T = 1, damping time 1 and dt = 0.004, pool
-LAMMPS seeds 12345–12352 and Atomiverse seeds 23456–23463 separately.
+LAMMPS seeds 12345–12352 and the eight Atomiverse seeds 23456 to 23484 in
+steps of four separately. Each tag consumes four uniform draws for two
+Box–Muller pairs per step. Advancing the CPU seed by four keeps those
+draws disjoint across replicas.
 LAMMPS uses centered uniform draws with variance 1/12 scaled by
 $\sqrt{24T/\Delta t}$ and Atomiverse uses tagged standard normals scaled
 by $\sqrt{2T/\Delta t}$. At steps 0, 1, 2 and 12 use
-$z=(F+v^*)/\sqrt{2T/\Delta t}$. Require distinct draws and, for
+$z=(F+v^*)/\sqrt{2T/\Delta t}$. Reject duplicate tag-ordered component vectors across axes, replicas
+and checkpoints. For
 M = 98304 components per checkpoint, absolute mean and adjacent Pearson
 correlations (0–1, 1–2) at most $5/\sqrt M$, second moment within
 $5\sqrt{2/M}$ of one. Independent-engine differences have the same
@@ -45,8 +49,9 @@ count, D, dt, duration and pooled interval above, with unit mass, zero
 initial velocities and damping time 10 fs. Integrating the exponential
 velocity autocorrelation gives $D=k_B T\tau/(m\,\mathrm{mvv2e})$.
 Solve for T and measure displacement at 100 damping times.
-Use seeds 34567 through 34574, a 1000 Å cube and image counters for
-unwrapped displacements. The replay reports each ratio and their mean.
+Use eight seeds from 34567 to 34595 in steps of four, a 1000 Å cube and
+image counters for unwrapped displacements. Reject duplicate displacement
+vectors across axes and replicas. The replay reports each ratio and their mean.
 
 ## Reproduction
 

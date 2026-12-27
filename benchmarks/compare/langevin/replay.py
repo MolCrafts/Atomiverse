@@ -13,6 +13,16 @@ PINS = (
 STEPS = (0, 1, 3, 7, 12)
 NOISE = (0, 1, 2, 12)
 DT = 0.004
+# Two Box–Muller pairs consume four stream increments per tag and step.
+NOISE_SEEDS = range(23456, 23485, 4)
+DIFFUSION_SEEDS = range(34567, 34596, 4)
+
+
+def check_components(samples):
+    # One row per checkpoint, replica and axis, ordered by atom tag.
+    streams = samples.swapaxes(-1, -2).reshape(-1, samples.shape[-2])
+    if len(np.unique(streams, axis=0)) != len(streams):
+        raise ValueError("repeated component stream")
 
 
 def moments(raw, seeds):
@@ -21,8 +31,7 @@ def moments(raw, seeds):
     force, velocity = raw.transpose(2, 1, 0, 3, 4).reshape(2, 4, -1)
     drift = velocity - np.where(np.array(NOISE)[:, None], DT * force / 2, 0)
     z = (force + drift) / np.sqrt(2 / DT)
-    if len(np.unique(z.reshape(32, -1), axis=0)) != 32:
-        raise ValueError("repeated draw")
+    check_components(z.reshape(4, 8, 4096, 3))
     return dict(
         seeds=list(seeds),
         steps=list(NOISE),
@@ -179,9 +188,8 @@ def noise(pin):
     ):
         raise ValueError("unexpected noise pin")
     x = np.indices((16, 16, 16), dtype=float).reshape(3, -1).T
-    seeds = range(23456, 23464)
     raw = np.empty((8, 4, 2, 4096, 3))
-    for i, seed in enumerate(seeds):
+    for i, seed in enumerate(NOISE_SEEDS):
         for j, step in enumerate(NOISE):
             md, frame = system(
                 x,
@@ -194,7 +202,7 @@ def noise(pin):
             )
             md.run(frame, step)
             raw[i, j] = [columns(frame, k) for k in "fv"]
-    cpu = moments(raw, seeds)
+    cpu = moments(raw, NOISE_SEEDS)
     bound = 5 / np.sqrt(8 * 4096 * 3)
     for key, target, limit in (
         ("mean", 0, bound),
@@ -217,7 +225,8 @@ def diffusion():
     temperature = 0.02 * mvv2e / (kb * 10)
     x = np.full((50, 3), 500.0)
     ratios = []
-    for seed in range(34567, 34575):
+    displacements = []
+    for seed in DIFFUSION_SEEDS:
         md, frame = system(
             x,
             np.zeros_like(x),
@@ -231,12 +240,18 @@ def diffusion():
         )
         md.run(frame, 2000)
         delta = columns(frame, "") + 1000 * columns(frame, "i") - x
+        displacements.append(delta)
         ratios.append(float(np.sum(delta**2) / (50 * 6 * 0.02 * 1000)))
+    check_components(np.stack(displacements))
     pooled = float(np.mean(ratios))
     print(
         json.dumps(
             dict(
-                temperature=temperature, first_seed=34567, ratios=ratios, pooled=pooled
+                temperature=temperature,
+                first_seed=DIFFUSION_SEEDS.start,
+                seeds=list(DIFFUSION_SEEDS),
+                ratios=ratios,
+                pooled=pooled,
             )
         )
     )
