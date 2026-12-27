@@ -409,6 +409,13 @@ The 384 atoms give 768 orbitals. Check convergence and the reported iteration co
 for all eight calls. Compare each energy and all 1152 force components per
 method against the CPU call at 1e-9 relative with no absolute allowance.
 
+For the 384-atom force replay the CPU iteration counts in method order
+AM1/RM1/MNDO/PM3 were 19/18/17/17. CUDA took 32/34/29/35.
+Maximum componentwise relative errors were 1.11e-10, 5.66e-10,
+3.26e-10 and 1.29e-10 respectively (rounded up). These are observations,
+not iteration targets. Parallel reductions can change the first qualifying
+energy difference between runs.
+
 On the twelve fixtures, the CUDA cold counts for NH₃, CO and water were
 37/28/28 (AM1), 38/27/31 (RM1), 36/26/27 (MNDO) and 41/25/29 (PM3).
 The Python comparison uses the absolute CPU twin limits from
@@ -442,6 +449,11 @@ Coulomb term at P. CPU restores the on-site J[Z] once in its core matrix.
 CUDA contracts the two-center terms into zeroed atomic blocks before
 adding the on-site terms. This avoids cancellation between large sums
 without changing the SCF Fock matrix or the asymptotic cost.
+
+The force kernel queues its result without waiting. Publication checks the
+device error before writing any charge, energy or force. The terminal
+publication wait also retrieves the force status. Mounted solvers still
+return an iteration count to the parent at the solve boundary.
 
 These isolated molecular methods do not provide system stress.
 

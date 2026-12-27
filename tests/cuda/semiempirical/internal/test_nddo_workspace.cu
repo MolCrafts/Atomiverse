@@ -101,6 +101,36 @@ TEST_F(NddoWorkspace, StagePreservesCapturedDensityAndIsolatesDiscard) {
     EXPECT_EQ(accepted, density);
 }
 
+TEST_F(NddoWorkspace, PublishRejectsForceErrorsBeforeWritingFrame) {
+    sei::NddoWorkspace work(ATV::semiempirical::SemiEmpiricalMethod::AM1);
+    work.n = work.n_atoms = 1;
+    work.p = data;
+    ASSERT_EQ(cudaMemsetAsync(data, 0, sizeof(double), stream), cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&work.atoms, sizeof(sei::NDDOAtom)), cudaSuccess);
+    const sei::NDDOAtom atom{0, 1, 1.};
+    ASSERT_EQ(cudaMemcpyAsync(work.atoms, &atom, sizeof(atom),
+                              cudaMemcpyHostToDevice, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&work.charges, sizeof(double)), cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&work.forces, 3 * sizeof(double)), cudaSuccess);
+    ASSERT_EQ(cudaMalloc(&work.metrics, sizeof(sei::NddoMetrics)), cudaSuccess);
+    ASSERT_EQ(cudaMallocHost(&work.host_metrics, sizeof(sei::NddoMetrics)),
+              cudaSuccess);
+    // No Frame storage is accessible on the error path.
+    ATV::cuda::Frame frame{};
+    for (bool rotation : {false, true}) {
+        sei::NddoMetrics m{};
+        m.rotation_error = rotation;
+        m.pair_error = !rotation;
+        ASSERT_EQ(cudaMemcpyAsync(work.metrics, &m, sizeof(m),
+                                  cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        work.forces_valid = true;
+        EXPECT_THROW(work.publish(frame, stream, false), std::runtime_error);
+        EXPECT_FALSE(work.forces_valid);
+    }
+}
+
 #ifndef ATV_GPU_HIP
 TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix) {
     for (const int n : {513, 768}) {

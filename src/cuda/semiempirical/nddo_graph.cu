@@ -72,7 +72,7 @@ __global__ void padding_bound(int n, const double* f, double* bound) {
     for (int i = threadIdx.x; i < n; i += blockDim.x)
         sum += fabs(f[max(i, j) + n * min(i, j)]);
     sum = Reduce(temp).Sum(sum);
-    if (!threadIdx.x)
+    if (!threadIdx.x && isfinite(sum))
         atomic_max_nonneg(bound, sum);
 }
 

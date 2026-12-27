@@ -255,7 +255,6 @@ int PM3::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget,
     if (ctx.exec.forces_requested)
         workspace_->compute_forces(frame, stream);
     workspace_->publish(frame, stream, accumulate);
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (ctx.exec.forces_requested)
         cuda::throw_if_force_fault(frame);
     workspace_->result.converged = true;
