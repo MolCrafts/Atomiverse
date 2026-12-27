@@ -82,17 +82,56 @@ and traceless quadrupole (Buckingham):
 \]
 
 Origin shift \(\mathbf d\): \(\boldsymbol\mu'=\boldsymbol\mu-q_{\mathrm{tot}}\mathbf d\).
-Neutral systems are origin-independent; charged systems must report the origin.
+A neutral molecule’s dipole is independent of the origin. Its quadrupole can still change when the dipole is nonzero. For an ion, both moments depend on the origin.
 This engine uses the **centre of nuclear charge** (`kMultipoleOrigin`).
 
 ### Practice
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
-rhf.run(frame);
-
 cpu::MultipoleObserver obs{rhf.result_handle()};
-// meta: kDipole, kQuadrupole, kMultipoleOrigin
+cpu::Evaluate eval;
+eval.set_units("metal");
+eval.on(evaluate::Phase::evaluate).add_ref(rhf);
+eval.on(evaluate::Phase::finalize).add_ref(obs);
+eval.build();
+eval.run(frame);
+const auto mu = frame.meta.get(kDipole);             // e Å
+const auto theta = frame.meta.get(kQuadrupole);      // e Å², xx xy xz yy yz zz
+const auto origin = frame.meta.get(kMultipoleOrigin); // Å
+```
+
+In Python, request both moments from one all-electron RHF evaluator.
+The driver keeps the method alive. It clears previous moments on each call
+and publishes new values only after convergence. Ghost centres, explicit
+ECPs and bases with default ECPs are unsupported.
+RHF and the observer use the nearest image of each nucleus relative to the
+first atom. For an isolated molecule, choose a box large enough to keep the
+intended geometry within half a box length of that atom along each axis.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+rhf = av.RHF("6-31G*", tol=1e-12, max_iter=200)
+driver = av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True)
+driver.run(frame)
+if not rhf.converged():
+    raise RuntimeError("RHF did not converge")
+print(frame.meta["multipole_origin"])  # Å
+print(frame.meta["dipole"])           # e Å, x y z
+print(frame.meta["quadrupole"])       # e Å², xx xy xz yy yz zz
 ```
 
 ### Results
@@ -123,6 +162,52 @@ Löwdin uses unit-normalised AOs here so Cartesian d/f norms cancel. ESP
 fitting is ill-conditioned for buried atoms; the CPU solver uses an SVD for rank-deficient
 fits. The CUDA solver obtains the same minimum-norm solution from the
 eigenvectors of the symmetric constrained system.
+
+### Ordinary Löwdin populations in Python
+
+After a converged `RHF` or `UHF` calculation, use the same Frame with
+unchanged species and positions. Both methods read the retained density
+without running SCF again or changing the Frame. A failed or unconverged
+`run` or `forces` call makes the populations unavailable until the next
+successful solve.
+
+For an effective core potential (ECP), `lowdin_charge` subtracts the
+valence population from the effective nuclear charge. For example, gold
+with def2-ECP contributes 19 positive charges after removal of 60 core
+electrons. Changing `ecp` affects the next solve only.
+
+For the OH doublet, the charges sum to zero and the spin populations
+sum to one electron.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.96966]))
+frame["atoms"] = atoms
+
+hf = UHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
+hf.conv_tol_grad = 1e-12
+hf.run(frame)
+print(hf.lowdin_charge(frame))  # [-0.10959715, 0.10959715] e
+print(hf.lowdin_spin(frame))    # [1.05591487, -0.05591487] electrons
+```
+
+Each call returns an independent one-dimensional NumPy float64 array in
+Frame atom order. Charges use the Frame charge unit. Spin counts α minus β
+electrons and vanishes exactly for RHF. Ordinary Löwdin analysis applies
+one symmetric orthogonalisation to all unit-normalised orbitals together.
+PySCF's meta-Löwdin partition treats core, valence and other orbitals in
+separate groups and can give different populations.
 
 ### Practice
 

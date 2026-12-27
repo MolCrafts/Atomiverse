@@ -55,6 +55,21 @@ result within 1e-12 absolute. Removing the self term must lower each
 reciprocal and total energy by α⁶S/12 while leaving real energy, forces
 and virials unchanged.
 
+### Python replay
+
+With the KSPACE, EVALUATE, NEIGHBOR and MD modules installed, run from
+the repository root.
+
+```sh
+python regressions/longrange/lj-pme/lj-pme-proof.py
+```
+
+The script converts the 15 records to zero-based types and bond endpoints.
+It checks all three contributions independently, their sum and the three
+MD snapshots against the limits above. Each output row reports the largest
+component error as a fraction of its limit. As a negative control, changing
+the explicit cross epsilon from 1.6 to 1.5 fails on `explicit-0`.
+
 ## Algorithm
 
 The reference is LAMMPS commit `c7ae612a9497437412cb787b78769570f48653dd`,

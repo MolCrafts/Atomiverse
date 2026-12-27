@@ -28,8 +28,8 @@ constexpr double kStep = 1e-4;
 // Derivative of the alpha energy integrand with respect to (rho, grad rho).
 // Perturb the two spins together for singlets and oppositely for triplets.
 using Fields = std::array<double, 4>;
-Fields potential(xc::XCType type, const Fields& ref, int axis, double step,
-                 double spin) {
+Fields potential(const xc::BuiltinXc& functional, const Fields& ref, int axis,
+                 double step, double spin) {
     Fields alpha = ref, beta = ref;
     alpha[axis] += step;
     beta[axis] += spin * step;
@@ -39,7 +39,19 @@ Fields potential(xc::XCType type, const Fields& ref, int axis, double step,
         ab += alpha[d] * beta[d];
         bb += beta[d] * beta[d];
     }
-    const auto v = xc::evaluate_xc(type, alpha[0], beta[0], aa, ab, bb);
+    // Differentiate the molecular functional used by apply(). The scalar
+    // GPW evaluator uses a different PW92 fit for optB88.
+    electronic::XcBatch in;
+    in.rho_alpha = {alpha.data(), 1};
+    in.rho_beta = {beta.data(), 1};
+    in.sigma_aa = {&aa, 1};
+    in.sigma_ab = {&ab, 1};
+    in.sigma_bb = {&bb, 1};
+    xc::XCOutput v{};
+    electronic::XcOutput out{{&v.energy_density, 1}, {&v.vrho_alpha, 1},
+                             {&v.vrho_beta, 1},      {&v.vsigma_aa, 1},
+                             {&v.vsigma_ab, 1},      {&v.vsigma_bb, 1}};
+    functional.evaluate(in, electronic::XcOrder::First, out);
     Fields result{v.vrho_alpha};
     for (int d = 1; d < 4; ++d)
         result[d] = 2 * v.vsigma_aa * alpha[d] + v.vsigma_ab * beta[d];
@@ -108,7 +120,6 @@ void XcResponseKernel::linearize(const XCGridBasis::Block& block,
                                  std::vector<double>& coeff,
                                  GridResponse& response) const {
     using linalg::internal::gemm;
-    const auto type = functional_.type();
     const int orbitals = no_ + nv_;
     const int fields = basis_.gga ? 4 : 1;
     const double spin = ch_ == Channel::singlet ? 1.0 : -1.0;
@@ -146,8 +157,8 @@ void XcResponseKernel::linearize(const XCGridBasis::Block& block,
         const double h = 1e-5 * (ref[0] - floor);
         const double scale = grid_.points[block.g0 + g].weight / (2 * h);
         for (int d = 0; d < fields; ++d) {
-            const auto plus = potential(type, ref, d, h, spin);
-            const auto minus = potential(type, ref, d, -h, spin);
+            const auto plus = potential(functional_, ref, d, h, spin);
+            const auto minus = potential(functional_, ref, d, -h, spin);
             for (int c = 0; c < fields; ++c)
                 hessian[(c * fields + d) * ng + g] =
                     scale * (plus[c] - minus[c]);
@@ -227,13 +238,17 @@ RealVector XcResponseKernel::apply(const RealVector& v) const {
 
     // δP_β = +δP_α (singlet) or −δP_α (triplet).
     const double sb = (ch_ == Channel::singlet) ? 1.0 : -1.0;
-    const RealMatrix Pa_p = P0_ + kStep * Ds, Pa_m = P0_ - kStep * Ds;
-    const RealMatrix Pb_p = P0_ + sb * kStep * Ds, Pb_m = P0_ - sb * kStep * Ds;
+    // The optB88 gradient enhancement gives appreciable truncation error
+    // in the low-density tail at 1e-4. Use the dense stencil's scale.
+    const double step =
+        functional_.type() == xc::XCType::OptB88VdW ? 1e-5 : kStep;
+    const RealMatrix Pa_p = P0_ + step * Ds, Pa_m = P0_ - step * Ds;
+    const RealMatrix Pb_p = P0_ + sb * step * Ds, Pb_m = P0_ - sb * step * Ds;
     const XCGridResult xp =
         evaluate_xc_batched(basis_, grid_, Pa_p, Pb_p, functional_);
     const XCGridResult xm =
         evaluate_xc_batched(basis_, grid_, Pa_m, Pb_m, functional_);
-    const RealMatrix dV = (xp.Vxc_alpha - xm.Vxc_alpha) * (norm / (2 * kStep));
+    const RealMatrix dV = (xp.Vxc_alpha - xm.Vxc_alpha) * (norm / (2 * step));
 
     // (K v)_jb = Co_jᵀ dV Cv_b.
     const RealMatrix Kmo = xt::linalg::dot(

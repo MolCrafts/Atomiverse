@@ -128,3 +128,23 @@ The manual CI workflow includes an HF benchmark job. CUDA and HPC campaigns
 run through molq on their declared hardware and emit the same result schema.
 Historical regression gates, multi-shard merging and automated profiling are
 not implemented. They are future work, and nothing falls back to them.
+
+## Direct RPA on eight water molecules
+
+Use a Python environment with the HF-enabled Atomiverse package, molpy,
+the benchmark dependencies and PySCF. From the repository root run
+
+```bash
+OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=8 MKL_NUM_THREADS=8 \
+  python -m benchmarks.compare.direct_rpa --system water_chain8 --repeat 5
+```
+
+Each pair runs PySCF then Atomiverse with fresh RHF solvers on the same
+Cartesian STO-3G geometry. Both use a core guess, energy tolerance 1e-12 Ha
+and gradient tolerance 1e-9. Each time includes RHF and the full response.
+The reference diagonalizes the symmetric Casida matrix from PySCF's
+`dRPA.get_ab()` for all 640 singlets. Run zero checks accuracy and warms
+both engines. The final JSON line gives the best measured seconds for
+Atomiverse (`t_s`) and PySCF (`t_oracle_s`). Every pair must agree within
+1e-6 Ha on each ordered pole, trace, correlation and total energy and satisfy
+the plasmon and total energy identities within 1e-12 Ha.

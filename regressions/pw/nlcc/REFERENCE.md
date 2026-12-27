@@ -73,6 +73,38 @@ Limits: 1e-5 Ha (energy and −TS), 1e-4 Ha/Bohr per force component,
 2e-3 eV/Å³ per stress component; the on − off core effect must match QE's
 within twice those limits and QE's must exceed them.
 
+## Public Python replay
+
+From the repository root with PW enabled, use a writable temporary directory
+for the native records. The archived pins and decks stay unchanged.
+
+```sh
+work=$(mktemp -d)
+python3 -m regressions.pw.nlcc.replay "$work/native.jsonl"
+python3 -m tools.qe_oracle.pin_nlcc check regressions/pw/nlcc/pins.jsonl "$work/native.jsonl"
+```
+
+The replay verifies the UPF, deck and output hashes. It transposes QE's
+lattice rows into molpy lattice columns and keeps Cartesian positions in Å.
+Each fresh method calls `forces(frame)` then `stress(frame)` at unchanged
+geometry. The replay checks convergence and Frame publication after both
+calls. Frame energy uses PW's 13.605693 eV/Ry conversion. The energy
+comparison uses `last_result.energy_ha` directly.
+
+The replay requires four distinct converged records, two core effects and
+finite values of the expected shape. Fixed UKS has zero −TS. The restricted
+QE −TS change must exceed 1e-5 Ha and its residual must be at most 2e-5 Ha.
+The standalone pin checker also accepts subsets, so use the replay for the
+complete check.
+
+For a negative control, run the following command. It must exit with status
+1 and print a failed core effect for each spin treatment. It substitutes
+the stripped provider in both on cases while keeping the same QE pins.
+
+```sh
+python3 -m regressions.pw.nlcc.replay --strip-all "$work/stripped.jsonl"
+```
+
 ## Algorithm
 
 `CoreCorrection` (`cpu/planewave/internal/core_correction.h`): with ρ_c(r)
@@ -92,3 +124,35 @@ with V the final V_xc (spin: ½(V↑ + V↓)). The augmented XC point virial
 already holds the core volume term. CUDA evaluates the same contractions on
 the device in the closed-form frozen-functional slice; elsewhere it rejects
 NLCC forces and takes stress by strain finite differences.
+
+### Orbital and density grids
+
+The restricted smeared solve reuses the orbital FFT grid for the valence
+density. A product of orbitals at one k-point has frequencies G − G′.
+The existing `compact_band_grid` requires both those differences and the
+density sphere to fit below Nyquist, so sampling the product there recovers
+the same Fourier coefficients. This reduces the per-band transform cost
+from O(N log N) on the padded grid to O(M log M) on the orbital grid,
+M ≤ N. The core and final nonlinear XC quadrature retain the full grid.
+
+During trial SCF sweeps a complete warm Davidson basis may return after
+two corrections if the largest band residual has decreased. These orbitals
+only predict a density for the next Hamiltonian. Before accepting a density
+the solver restores independent seeds and applies the final residual target.
+The frozen-band calculation uses the same compact grid criterion and
+reapplies H to each final band with an independent, unpruned FFT. The
+local matrix element is V_eff(G − G′), so the same bound prevents aliases
+in this check and reduces its FFT cost to O(M log M) per band. The check
+still includes the kinetic and nonlocal terms and uses the original
+residual threshold.
+
+For each Davidson expansion the CPU solver projects the normalized
+preconditioned residuals as a block D. With V the fixed orthonormal basis,
+it applies D ← D − V(V†D) twice, then removes the preceding accepted
+corrections from each column in band order, also twice. The two subspaces
+are orthogonal, so their projectors commute in exact arithmetic. The
+fallback for a null direction projects the original residual against the
+entire current basis. For G plane waves, m old vectors and b corrections,
+the cost remains O(Gmb + Gb²), but matrix multiplication reuses V across
+columns at the cost of O(Gb + mb) scratch space. The Ritz problem and
+residual thresholds are unchanged.

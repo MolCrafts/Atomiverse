@@ -57,6 +57,7 @@ def system(
     units="lj",
     dt=DT,
     thermostat_dt=None,
+    temperature_stop=None,
 ):
     import atomiverse as av
     import molpy
@@ -79,7 +80,13 @@ def system(
         md.set_evaluator(av.PairLJCut(1.0, 1.0, 2.5, energy_shift=False))
     if temperature is not None:
         md.set_thermostat(
-            av.Langevin(temperature, temperature, damp, thermostat_dt or dt, seed)
+            av.Langevin(
+                temperature,
+                temperature if temperature_stop is None else temperature_stop,
+                damp,
+                thermostat_dt or dt,
+                seed,
+            )
         )
     return md, frame
 
@@ -131,6 +138,7 @@ def trajectories(pins, device="cpu"):
     initial = pins[0]
     x, v = (np.reshape(initial[k], (3, 3)) for k in "xv")
     args = (x, v, np.array([1.0, 2.0, 1.0]), 9.0)
+    parity = 0.0
     setup = []
     worst = 0.0
     for pin, (drag, step) in zip(
@@ -148,6 +156,9 @@ def trajectories(pins, device="cpu"):
             raise ValueError("unexpected Verlet pin")
         result = advance(*liquid(*args, 0 if drag else None), step)
         worst = max(worst, compare(result, pin, 1e-8))
+        if device == "cuda":
+            cpu = system(*args, 0 if drag else None, pair=True, types=[1, 2, 1])
+            parity = max(parity, compare(result, advance(*cpu, step), 1e-9))
         if step == 0:
             setup.append(result["f"])
     reference = np.subtract(pins[len(STEPS)]["f"], initial["f"])
@@ -173,6 +184,7 @@ def trajectories(pins, device="cpu"):
             dict(
                 lammps=20250722,
                 drag_max_error=worst,
+                cpu_cuda_max_error=parity if device == "cuda" else None,
                 continuation_max_error=boundary,
                 controls=2,
             )
