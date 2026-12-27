@@ -20,8 +20,9 @@ from benchmarks.scf.hf import thirty_two_water_chain
 
 def compare(spin, participants=("cpu", "pyscf"), repeats=5):
     chain = thirty_two_water_chain()
+    # Largest complete STO-3G chain whose dense ERI index fits signed int.
     # Remove one terminal hydrogen for the doublet.
-    z = chain.atomic_numbers[: len(chain.atomic_numbers) - spin]
+    z = chain.atomic_numbers[: 3 * 30 - spin]
     xyz = np.asarray(chain.positions_angstrom[: len(z)])
     basis = "STO-3G"
     frame = molpy.Frame()
@@ -56,7 +57,7 @@ def compare(spin, participants=("cpu", "pyscf"), repeats=5):
                     return lowdin_populations(solver)[:2]
 
             else:
-                prefix = "Cuda" if backend == "cuda" else ""
+                prefix = {"cpu": "", "cuda": "Cuda"}[backend]
                 cls = getattr(scf, prefix + ("UHF" if spin else "RHF"))
                 args = (basis, beta + spin, beta) if spin else (basis,)
                 solver = cls(*args, tol=tol, max_iter=cap)

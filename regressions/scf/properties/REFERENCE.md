@@ -492,9 +492,10 @@ absolute tolerance, as well as checking the external pins and sums.
 AuH with def2-ECP is a CPU check only.
 
 Run `python -m benchmarks.scf.lowdin` for alternating CPU and PySCF solves
-or append `cuda` for CPU and CUDA. Use the same thread counts. The 32-water
-chain and the doublet with one terminal hydrogen removed each start from
-MINAO. Compare `total_s` (fresh solve through both observations), since
+or append `cuda` for CPU and CUDA. Use the same thread counts. Use the first 30 waters
+of the 32-water chain (90 atoms, 210 AOs) and remove one terminal hydrogen
+for the doublet (89 atoms, 209 AOs). A 31st water would exceed the signed
+32-bit dense ERI index limit since 217⁴ > 2³¹ − 1. Both start from MINAO. Compare `total_s` (fresh solve through both observations), since
 CUDA includes the paired analysis in `scf_s`. The CPU and PySCF energy
 and gradient thresholds are 1e-10 Ha and 1e-8. CUDA exposes a single
 1e-10 tolerance for the energy change and density residual with an
@@ -565,13 +566,15 @@ O(n² + nk + A) plus solver workspace. Only two A-element arrays and a
 status word cross the device boundary for this analysis.
 
 Compile the replay as CUDA C++20 when linking the CUDA library. For the
-three cases below, the FP64 device replay printed these atomic
+five cases below, the FP64 device replay printed these atomic
 results in electronic units (rounded to 12 decimal places).
 
 | Case | Charge [e] | Spin [electrons] |
 | --- | --- | --- |
 | Water RHF/6-31G* | −0.728401529200, 0.364200764600, 0.364200764600 | 0, 0, 0 |
 | Water RHF/STO-3G | −0.253021726339, 0.126510863169, 0.126510863169 | 0, 0, 0 |
+| Water RHF/6-31G | −0.581565405283, 0.290782702642, 0.290782702642 | 0, 0, 0 |
+| Water RHF/6-31+G* | −0.840765772164, 0.420382886082, 0.420382886082 | 0, 0, 0 |
 | OH UHF/STO-3G | −0.109597147000, 0.109597147000 | 1.055914866335, −0.055914866335 |
 
 ### CUDA evaluation of the molecular potential
