@@ -17,7 +17,7 @@ The sections cover CPU only and pin energies only: the three lowest singlet
 excitations of formaldehyde (ADC(2) and ADC(2)-x), the lowest IP of water and
 the lowest attachment root of H₂, all in STO-3G.
 
-The [archived ADC cases](../../../regressions/scf/adc/) include PySCF
+The [archived ADC cases](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/scf/adc/) include PySCF
 inputs, reference values and a standalone IP client, `cvs-ip-adc2.cpp`.
 Link the client against `atomiverse` with HF enabled.
 
@@ -62,7 +62,7 @@ includes first-order interactions between double excitations.
 For small systems both methods diagonalize the singlet matrix directly.
 Exchanging the two occupied–virtual pairs leaves a singlet double excitation
 unchanged, so it enters the matrix only once. For example, water in the
-[archived STO-3G case](../../../regressions/scf/adc/REFERENCE.md#dense-neutral-singlets-of-water)
+[archived STO-3G case](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/adc/REFERENCE.md#dense-neutral-singlets-of-water)
 has ten singles and 55 independent doubles. Calling `adc.adc2(n_states=10)`
 on that reference gives 55.98957 eV for the tenth excitation.
 
@@ -74,7 +74,7 @@ states lie only 0.00168 eV apart. Compare `adc.adc2x(3).energy_ev` with
 `adc.adc2x(8).energy_ev[:3]` after rerunning RHF at that distance.
 Both methods retain more neighbouring states when the highest occupied
 or lowest virtual level is degenerate. For example, the
-[hydrogen ring](../../../regressions/scf/adc/REFERENCE.md#degenerate-frontier-orbitals-in-h10)
+[hydrogen ring](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/adc/REFERENCE.md#degenerate-frontier-orbitals-in-h10)
 has two ADC(2)-x states at 4.84024 eV. Calling `adc.adc2x(2)` includes
 the first of these, and `adc.adc2x(3)` includes both. Only the
 requested states must meet the Davidson residual threshold of 1e-8.
