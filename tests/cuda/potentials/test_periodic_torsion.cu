@@ -80,7 +80,8 @@ TEST(ImproperCvff, LaunchNearPlanarVirialMatchesCpu) {
 
 TEST(DihedralCharmm, LaunchCombinesAngularAndWeightedForcesAndVirialLikeCpu) {
     using namespace atv_test::potentials;
-    auto frame = chains_frame();
+    // 132 torsions exercise a full reduction block and a four-lane tail.
+    auto frame = chains_frame(22);
     for (int i = 0; i < frame.nlocal(); ++i) {
         for (auto axis : {kAtom_x, kAtom_y, kAtom_z}) {
             auto& coordinate = frame.span(axis)[i];
