@@ -11,8 +11,6 @@ from tempfile import TemporaryDirectory
 
 HA = 27.211386245988
 BOHR = 0.529177210903
-
-
 GEN_SCALE = 0.529177249 / BOHR  # DFTB+ 26.1 common/constants.F90
 
 
