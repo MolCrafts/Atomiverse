@@ -366,7 +366,7 @@ class TestScfSurface:
         }
         if _HAS_CUDA_HF:
             expected.update(
-                (*_CUDA_SCF_METHODS, "CudaUCCSD", "cuda_backend_info", "cuda_synchronize")
+                (*_CUDA_SCF_METHODS, "CudaCC2", "CudaUCCSD", "cuda_backend_info", "cuda_synchronize")
             )
         assert set(scf.__all__) == expected
 

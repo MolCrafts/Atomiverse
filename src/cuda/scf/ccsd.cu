@@ -1,5 +1,5 @@
 /// @file cuda/scf/ccsd.cu
-/// @brief Spatial RCCSD, following PySCF cc/rccsd.py and cc/rintermediates.py.
+/// @brief Spatial RCCSD and CC2, following PySCF cc/rccsd.py and cc/rintermediates.py.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -26,7 +26,7 @@ namespace {
 
 void check(cublasStatus_t status) {
     if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("CCSD: cuBLAS failure "
+        throw std::runtime_error("Restricted CC: cuBLAS failure "
                                  + std::to_string(status));
 }
 
@@ -108,14 +108,15 @@ struct Contractions {
     Layout layout(Axes physical, Axes packed, bool integral = false) const {
         Layout view;
         if (physical.size() != packed.size() || packed.size() > 4)
-            throw std::logic_error("CCSD: inconsistent tensor rank");
+            throw std::logic_error("Restricted CC: inconsistent tensor rank");
         view.rank = packed.size();
         int pitch = 1;
         for (int j = view.rank - 1; j >= 0; --j) {
             char axis = physical[j];
             auto k = packed.find(axis);
             if (k == Axes::npos || view.extent[k])
-                throw std::logic_error("CCSD: inconsistent tensor axes");
+                throw std::logic_error(
+                    "Restricted CC: inconsistent tensor axes");
             view.extent[k] = extent(axis);
             view.size *= extent(axis);
             view.stride[k] = pitch;
@@ -236,13 +237,26 @@ __global__ void criterion(Packet* state, SystemScalars* scalars, double tol,
                                         && state->count < cap);
 }
 
+// Column-major coefficients for occupied and virtual dressed orbitals.
+__global__ void dress(int o, int v, const double* t, double* occ,
+                      double* virt) {
+    const int n = o + v, p = blockIdx.x * blockDim.x + threadIdx.x;
+    if (p >= n * n)
+        return;
+    const int row = p % n, col = p / n;
+    if (col < o)
+        occ[p] = row < o ? double(row == col) : t[col * v + row - o];
+    else
+        virt[p - n * o] = row < o ? -t[row * v + col - o] : double(row == col);
+}
+
 // All index strings follow CcsdSpatialCycle::update. i..l are occupied,
 // a..d virtual. The permutation P(ia,jb) is applied once to the combined
 // singles-driven, one-body and ring contributions.
 struct Amplitudes {
     double *t, *trial, *driving, *g, *tau, *foo, *fvv, *fov, *wo, *wv, *x, *y,
         *u, *p;
-    void update(const Contractions& c) const {
+    void update(const Contractions& c, bool cc2) const {
         int s = c.o * c.v;
         auto t2 = t + s, r2 = trial + s, eri = c.mo;
         c.contract(tau, "ijab", 1, t, "ia", t, "jb", false);
@@ -265,6 +279,30 @@ struct Amplitudes {
         c.contract(trial, "ia", -1, eri, "kcad", tau, "ikcd");
         c.contract(trial, "ia", -2, eri, "lcki", tau, "klac");
         c.contract(trial, "ia", 1, eri, "kcli", tau, "klac");
+
+        if (cc2) {
+            // PySCF rccsd.update_amps, canonical cc2 branch. Rotate the fast
+            // index to the front each time: pqrs -> bpqr -> jbpq -> ajbp
+            // -> iajb. The largest two products bound the ping-pong storage.
+            const int n = c.o + c.v;
+            dress<<<blocks(n * n), threads, 0, c.stream>>>(c.o, c.v, t, wo, wv);
+            double* first = c.left;
+            double* second = first + n * n * n * c.v;
+            const double* input = eri;
+            int rows = n * n * n;
+            constexpr double one = 1., zero = 0.;
+            for (int axis = 0; axis < 4; ++axis) {
+                const int cols = axis % 2 ? c.o : c.v;
+                double* out = axis % 2 ? second : first;
+                check(cublasDgemm(c.blas, CUBLAS_OP_T, CUBLAS_OP_N, rows, cols,
+                                  n, &one, input, n, axis % 2 ? wo : wv, n,
+                                  &zero, out, rows));
+                input = out;
+                rows = rows * cols / n;
+            }
+            c.permute(r2, "ijab", 1, second, "iajb");
+            return;
+        }
 
         // Lvv, Loo overwrite the now-dead Fock intermediates.
         c.contract(fvv, "ac", 2, eri, "kdac", t, "kd");
@@ -336,7 +374,7 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     const int n = ws.n, o = ws.n_occ, v = n - o;
     if (o <= 0 || v < 0 || !ws.C || !ws.ERI || !ws.eig || !scalars)
         throw std::invalid_argument(
-            "CCSD: missing closed-shell reference data");
+            "Restricted CC: missing closed-shell reference data");
     ATV_CUDA_CHECK(device_malloc(&store.state, sizeof(Packet)));
     Packet* state = store.state;
     ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(Packet), stream));
@@ -345,10 +383,10 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     // Every flattened kernel index and cuBLAS dimension fits a signed int.
     if (n > 215)
         throw std::length_error(
-            "CCSD: fourth-power tensor exceeds int indexing");
+            "Restricted CC: fourth-power tensor exceeds int indexing");
     const int s = o * v, d = s * s, len = s + d;
 
-    const internal::CcWorkspace plan(n, o, diis);
+    const internal::CcWorkspace plan(n, o, diis, cc2_);
 
     size_t max_bytes = 0, sum_bytes = 0;
     double* empty = nullptr;
@@ -360,8 +398,8 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     size_t free_bytes, total;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total));
     if (plan.bytes + scratch_bytes > free_bytes - free_bytes / 5)
-        throw std::length_error(
-            "CCSD: insufficient device memory for amplitudes and integrals");
+        throw std::length_error("Restricted CC: insufficient device memory for "
+                                "amplitudes and integrals");
     ATV_CUDA_CHECK(device_malloc(&store.scratch, scratch_bytes));
     ATV_CUDA_CHECK(device_malloc(&store.arena, plan.bytes));
     check(cublasCreate(&store.blas));
@@ -371,7 +409,8 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     store.max_bytes = max_bytes;
     store.sum_bytes = sum_bytes;
 #else
-    throw std::runtime_error("CCSD requires CUDA 12.4 conditional graphs");
+    throw std::runtime_error(
+        "Restricted CC requires CUDA 12.4 conditional graphs");
 #endif
 }
 
@@ -390,7 +429,7 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     auto blas = store.blas;
     auto max_bytes = store.max_bytes, sum_bytes = store.sum_bytes;
     const int n3 = n * n * n, s = o * v, d = s * s, len = s + d;
-    const internal::CcWorkspace plan(n, o, diis);
+    const internal::CcWorkspace plan(n, o, diis, cc2_);
     auto* base = store.arena;
     double* rotation = base + plan.rotation;
     Contractions c{o,
@@ -443,7 +482,7 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx,
     ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(
         stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
     try {
-        a.update(c);
+        a.update(c, cc2_);
         increment<<<blocks(len), threads, 0, stream>>>(len, denom, a.trial, a.t,
                                                        history, errors, state);
         ATV_CUDA_CHECK(cub::DeviceReduce::Max(store.scratch, max_bytes, a.trial,
@@ -475,13 +514,14 @@ double CCSD<RHF>::retrieve_result_(cuda::Context& ctx) {
                                    cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (final.failure)
-        throw std::invalid_argument(
-            "CCSD: invalid denominator or nonfinite amplitudes or energy");
+        throw std::invalid_argument("Restricted CC: invalid denominator or "
+                                    "nonfinite amplitudes or energy");
     result_ = {final.energy, final.reference + final.energy, final.count,
                final.converged};
     return final.reference;
 #else
-    throw std::runtime_error("CCSD requires CUDA 12.4 conditional graphs");
+    throw std::runtime_error(
+        "Restricted CC requires CUDA 12.4 conditional graphs");
 #endif
 }
 
@@ -489,9 +529,9 @@ CCSD<RHF>::CCSD(RHF& mf, bool use_diis, int core, double tolerance, int cap)
     : diis(use_diis), frozen(core), tol(tolerance), max_iter(cap), mf_(mf) {
     if (frozen != 0 || !(tol > 0) || !std::isfinite(tol) || max_iter < 1
         || mf.level_shift != 0)
-        throw std::invalid_argument(
-            "CCSD requires an unshifted all-electron RHF, positive finite "
-            "tolerance and iteration cap");
+        throw std::invalid_argument("Restricted CC requires an unshifted "
+                                    "all-electron RHF, positive finite "
+                                    "tolerance and iteration cap");
 }
 
 cpu::scf::CCSDResult CCSD<RHF>::run(cpu::Frame& frame) {
@@ -511,8 +551,8 @@ cpu::scf::CCSDResult CCSD<RHF>::run(cpu::Frame& frame) {
                         this);
         storage_.reset();
         if (!result_.converged)
-            throw std::invalid_argument(
-                "CCSD: amplitudes did not converge within the iteration cap");
+            throw std::invalid_argument("Restricted CC: amplitudes did not "
+                                        "converge within the iteration cap");
         // The packet already contains the only requested observable. A
         // classical Frame download would round the caller's coordinates.
         mf_.release_backend_();

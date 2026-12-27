@@ -1,5 +1,5 @@
 /// @file cuda/scf/internal/cc_workspace.cuh
-/// @brief Storage for canonical CCSD after validating 0 < occupied < n <= 215.
+/// @brief Storage for canonical CCSD and CC2 after validating 0 < occupied < n <= 215.
 #pragma once
 
 #include <algorithm>
@@ -17,7 +17,7 @@ struct CcWorkspace {
     std::size_t t, trial, driving, g, tau, foo, fvv, fov, wo, wv, x, y, u, p;
     std::size_t denom, history, errors;
 
-    CcWorkspace(int n, int occupied, bool diis) {
+    CcWorkspace(int n, int occupied, bool diis, bool cc2 = false) {
         const std::size_t o = occupied, v = n - occupied;
         const auto s = o * v, d = s * s, len = s + d;
         const int n3 = n * n * n, n4 = n3 * n;
@@ -35,6 +35,10 @@ struct CcWorkspace {
         left = take(capacity);
         right = take(capacity);
         product = take(capacity);
+        // Dressed rotations alternate between two buffers after singles.
+        // They can overwrite all three packing buffers.
+        if (cc2)
+            cursor = std::max(cursor, rotation + v * n3 + s * n * n);
         t = take(len);
         trial = take(len);
         driving = take(d);
@@ -43,12 +47,12 @@ struct CcWorkspace {
         foo = take(oo);
         fvv = take(vv);
         fov = take(s);
-        wo = take(oo * oo);
-        wv = take(vv * vv);
-        x = take(d);
-        y = take(d);
-        u = take(std::max(d, oo * s));
-        p = take(d);
+        wo = take(cc2 ? n * o : oo * oo);
+        wv = take(cc2 ? n * v : vv * vv);
+        x = take(cc2 ? 0 : d);
+        y = take(cc2 ? 0 : d);
+        u = take(cc2 ? d : std::max(d, oo * s));
+        p = take(cc2 ? 0 : d);
         denom = take(len);
         history = take(diis ? 8 * len : 0);
         errors = take(diis ? 8 * len : 0);

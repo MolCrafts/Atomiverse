@@ -557,6 +557,27 @@ def test_cpu_cc2_run_publishes_correlated_energy(geometry, hf, corr, total, diis
             np.testing.assert_array_equal(np.asarray(frame["atoms"][key]), np.full(2, value))
 
 
+@pytest.mark.skipif(not _HAS_CUDA, reason="extension built without CUDA HF")
+@pytest.mark.parametrize("diis", [True, False])
+def test_cuda_cc2_run_matches_cpu_and_preserves_failed_frame(diis):
+    frame = water_frame()
+    cpu = scf.CC2(scf.RHF("STO-3G", tol=1e-12), diis=diis, tol=1e-12).run(frame)
+    rhf = scf.CudaRHF("STO-3G", tol=1e-12)
+    method = scf.CudaCC2(rhf, diis=diis, tol=1e-12)
+    result = method.run(frame)
+    assert isinstance(result, scf.CC2Result)
+    assert result.converged and method.converged() and rhf.last_scf_on_device()
+    assert result.iterations > 0
+    assert (result.e_corr, result.e_tot) == pytest.approx((cpu.e_corr, cpu.e_tot), rel=1e-9, abs=0)
+    assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, rel=1e-12)
+
+    failed = scf.CudaCC2(rhf, max_iter=1)
+    frame.meta["energy"] = 42.0
+    with pytest.raises(ValueError, match="did not converge"):
+        failed.run(frame)
+    assert not failed.converged() and frame.meta["energy"] == 42.0
+
+
 def test_cpu_cc2_keeps_reference_and_recomputes_geometry():
     method = scf.CC2(scf.RHF("STO-3G", tol=1e-12))
     gc.collect()

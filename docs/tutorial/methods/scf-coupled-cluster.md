@@ -495,6 +495,20 @@ print(result.iterations, method.converged())
 print(frame.meta["energy"])  # correlated total in eV
 ```
 
+To run the same Frame on CUDA, use the matching reference and solver.
+
+```python
+from atomiverse.scf import CudaCC2, CudaRHF
+
+gpu = CudaCC2(CudaRHF("STO-3G", tol=1e-12, max_iter=200), tol=1e-12)
+print(gpu.run(frame).e_tot)  # Hartree
+```
+
+This standalone energy calculation requires CUDA 12.4 or newer and an
+unshifted, all-electron closed-shell reference. Dense FP64 integrals need
+storage proportional to the fourth power of the orbital count. The indexing
+limit is 215 orbitals and available device memory can impose a lower limit.
+
 The default amplitude tolerance is 1e-10 on the largest absolute update.
 Set `diis=False` for Jacobi iteration. Invalid controls, nonfinite amplitude
 updates or energies, and exhaustion of the iteration limit raise `ValueError`.

@@ -19,3 +19,10 @@ TEST(CCSD, ConstructorRejectsUnsupportedReferenceAndInvalidControls) {
     EXPECT_THROW(CCSD(mf, true, 0, 0), std::invalid_argument);
     EXPECT_THROW(CCSD(mf, true, 0, 1e-10, 0), std::invalid_argument);
 }
+
+TEST(CC2, ConstructorRejectsInvalidIterationControls) {
+    ATV::cuda::scf::RHF mf;
+    using ATV::cuda::scf::CC2;
+    EXPECT_THROW(CC2(mf, true, 0.), std::invalid_argument);
+    EXPECT_THROW(CC2(mf, false, 1e-10, 0), std::invalid_argument);
+}

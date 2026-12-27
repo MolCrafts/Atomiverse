@@ -88,7 +88,7 @@ def participants(method: str, basis: str, task: str, guess: str) -> list[Partici
     if task == "spin_square":
         return [cpu, reference]
     cuda_reason = None
-    if method not in {"RHF", "UHF"}:
+    if method not in {"RHF", "UHF", "CC2"}:
         cuda_reason = f"CUDA {method} is not implemented"
     elif method == "UHF" and (basis != "STO-3G" or guess != "minao"):
         cuda_reason = "CUDA UHF public envelope is STO-3G with its MINAO start"

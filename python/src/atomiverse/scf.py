@@ -204,6 +204,7 @@ Constructors
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
 ``CC2(rhf, diis=True, tol=1e-10, max_iter=100)``
+    Use ``CudaCC2`` with an unshifted ``CudaRHF`` on CUDA 12.4 or later.
     Each ``run(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
     with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.
     The Frame receives the total in its own units. No gradients are computed.
@@ -385,6 +386,7 @@ if hasattr(_cpp, "CudaRHF"):
 
     CudaFCI = _cpp.CudaFCI
     CudaMP2 = _cpp.CudaMP2
+    CudaCC2 = _cpp.CudaCC2
     CudaRHF = _cpp.CudaRHF
     CudaRKS = _cpp.CudaRKS
     CudaRTTDHF = _cpp.CudaRTTDHF
@@ -395,6 +397,7 @@ if hasattr(_cpp, "CudaRHF"):
     __all__ += [
         "CudaFCI",
         "CudaMP2",
+        "CudaCC2",
         "CudaRHF",
         "CudaRKS",
         "CudaRTTDHF",

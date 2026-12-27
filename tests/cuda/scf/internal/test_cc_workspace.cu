@@ -24,3 +24,13 @@ TEST(CcWorkspace, ConstructorSizesOverlappingArena) {
         }
     }
 }
+
+TEST(CcWorkspace, ConstructorReservesBothDressedRotationsBeforeAmplitudes) {
+    for (int o : {1, 5, 9}) {
+        const int v = 10 - o;
+        const ATV::cuda::scf::internal::CcWorkspace plan(10, o, true, true);
+        EXPECT_GE(plan.t - plan.left, v * 1000 + o * v * 100);
+        EXPECT_GE(plan.wv - plan.wo, 10 * o);
+        EXPECT_GE(plan.u - plan.wv, 10 * v);
+    }
+}

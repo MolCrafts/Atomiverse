@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/scf/npa.cuh"
 #include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
+#include "bind_cc2.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -221,6 +222,8 @@ void bind_cuda_scf(nb::module_& m) {
         });
     bind_method(uhf);
     bind_npa<ATV::cuda::scf::NPA>(uhf);
+    bind_cc2<ATV::cuda::scf::CC2, CudaHfHandle<RHF>,
+             CudaHfHandle<RHF>::require_local>(m, "CudaCC2");
     bind_uccsd<ATV::cuda::scf::CCSD<UHF>, CudaHfHandle<UHF>,
                CudaHfHandle<UHF>::require_local>(m, "CudaUCCSD");
 

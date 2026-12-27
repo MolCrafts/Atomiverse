@@ -55,6 +55,7 @@
 // The functional-name table is shared with the plane-wave binding (`PW.xc`),
 // so it lives in its own header rather than twice in this file.
 #include "basis_names.h"
+#include "bind_cc2.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -1232,7 +1233,6 @@ void bind_scf(nb::module_& m) {
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(
         m, "MP3", "Canonical MP3 on a CPU RHF reference.");
 
-    using CC2 = ReferenceRun<ATV::cpu::scf::CC2<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::CC2Result;
     nb::class_<CC2Result>(
         m, "CC2Result",
@@ -1241,26 +1241,7 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_tot", &CC2Result::e_tot)
         .def_ro("iterations", &CC2Result::iterations)
         .def_ro("converged", &CC2Result::converged);
-    nb::class_<CC2>(m, "CC2",
-                    "Closed-shell RHF CC2 energy without gradients. Set "
-                    "diis=False for Jacobi updates. "
-                    "tol bounds the largest absolute amplitude change.")
-        .def(
-            "__init__",
-            [](CC2* self, MethodHandle<RHF>& rhf, bool diis, double tol,
-               int max_iter) { new (self) CC2(rhf, diis, tol, max_iter); },
-            nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
-            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
-        .def_prop_ro("diis", [](const CC2& self) { return self.solver.diis; })
-        .def_prop_ro("tol", [](const CC2& self) { return self.solver.tol; })
-        .def_prop_ro("max_iter",
-                     [](const CC2& self) { return self.solver.max_iter; })
-        .def("converged",
-             [](const CC2& self) { return self.solver.converged(); })
-        .def("run", &CC2::run<>, nb::arg("frame"),
-             "Run fresh RHF and CC2. Return CC2Result in Hartree and write "
-             "the total to frame.meta['energy'] in Frame units. Raises "
-             "ValueError if amplitudes fail to converge.");
+    bind_cc2<ATV::cpu::scf::CC2<RHF>, MethodHandle<RHF>>(m, "CC2");
 
     using Nevpt = ReferenceRun<ATV::cpu::scf::NEVPT2<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::NEVPT2Result;

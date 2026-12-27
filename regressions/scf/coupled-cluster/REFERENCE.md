@@ -527,6 +527,13 @@ virtual ladder, counting the quartic term only in the occupied ladder.
 Applying these substitutions in order \(b,j,a,i\) uses four one-index
 contractions, each at most \(O(N^5)\), with \(O(N^4)\) storage.
 
+On CUDA the two coefficient matrices have columns \(i'\) and \(a'\).
+Each DGEMM contracts the contiguous index and moves its replacement to the
+front, giving `pqrs → bpqr → jbpq → ajbp → iajb`. Two alternating buffers
+share space with the singles packing scratch. Permuting the result to
+`ijab` lets the restricted CCSD graph apply the same denominators, DIIS,
+maximum increment check and energy reduction as for full doubles.
+
 ### Singles contraction
 
 With \(\tau_{ikcd}=t_{ikcd}+t_{ic}t_{kd}\), form two matrix products

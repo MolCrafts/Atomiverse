@@ -2,6 +2,7 @@
 /// @brief Canonical coupled cluster on a borrowed CUDA reference.
 #pragma once
 
+#include "atomiverse/cpu/scf/cc2.h"
 #include "atomiverse/cpu/scf/ccsd.h"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
@@ -43,6 +44,8 @@ class CCSD<RHF> {
 
   private:
     friend class RHF;
+    friend class CC2;
+    bool cc2_ = false;
     struct Storage;
     std::shared_ptr<Storage> storage_;
     void prepare_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&,
@@ -54,6 +57,48 @@ class CCSD<RHF> {
     cpu::scf::CCSDResult result_{};
 };
 CCSD(RHF&, bool = true, int = 0, double = 1e-10, int = 100) -> CCSD<RHF>;
+
+/// @brief All-electron closed-shell CC2 energy on CUDA 12.4 or newer.
+class CC2 {
+  public:
+    /// @brief Bind an unshifted canonical reference.
+    /// @param mf Borrowed RHF that outlives this solver.
+    /// @param diis_in Enable eight-vector amplitude DIIS.
+    /// @param tol_in Maximum absolute amplitude increment (dimensionless).
+    /// @param max_iter_in Iteration cap (count).
+    explicit CC2(RHF& mf, bool diis_in = true, double tol_in = 1e-10,
+                 int max_iter_in = 100)
+        : diis(diis_in), tol(tol_in), max_iter(max_iter_in),
+          cycle_(mf, diis, 0, tol, max_iter) {
+        cycle_.cc2_ = true;
+    }
+    /// @brief Enable amplitude DIIS.
+    const bool diis;
+    /// @brief Strict amplitude threshold (dimensionless).
+    const double tol;
+    /// @brief Iteration cap (count).
+    const int max_iter;
+    /// @brief Run fresh RHF and CC2 and publish the total in Frame units.
+    /// @param frame Molecular geometry in run units.
+    /// @return Energies in Hartree and amplitude convergence.
+    cpu::scf::CC2Result run(cpu::Frame& frame) {
+        const auto r = cycle_.run(frame);
+        return {r.e_corr, r.e_tot, r.iterations, r.converged};
+    }
+    /// @brief Evaluate without publishing.
+    /// @param frame Molecular geometry in run units.
+    /// @return Energies in Hartree and amplitude convergence.
+    cpu::scf::CC2Result run(const cpu::Frame& frame) {
+        cpu::Frame scratch(frame);
+        return run(scratch);
+    }
+    /// @brief Report the last solve status.
+    /// @return True on successful convergence.
+    bool converged() const { return cycle_.converged(); }
+
+  private:
+    CCSD<RHF> cycle_;
+};
 
 namespace internal {
 class DeltaScf;
