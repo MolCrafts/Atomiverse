@@ -344,7 +344,11 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     double lindep_threshold = 1e-8; ///< S-eigenvalue keep threshold.
     double level_shift = 0.0;       ///< virtual level shift [Hartree].
     bool nonperiodic = false;       ///< isolated (MT) Poisson solver.
-    bool local_pp_on_grid = true;   ///< collocate GTH local SR PP on grid.
+    /// @brief Collocate the local short-range GTH term on the density grid.
+    /// Set false to integrate it analytically. With k-points this also
+    /// screens primitive pairs at sqrt(eps_default) and uses shared Gaussian
+    /// product windows for density, potential and frozen bands.
+    bool local_pp_on_grid = true;
     bool d3 =
         false; ///< Grimme DFT-D3 zero damping (PBE). Exclusive vs d3bj/d4/ts/mbd/xdm.
     /// @brief Grimme DFT-D3 Becke–Johnson damping (PBE params, CP2K CN form).
@@ -425,13 +429,12 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase> {
     /// @brief Monkhorst–Pack k mesh (CP2K `&KPOINTS SCHEME MONKHORST-PACK`
     ///        convention: κ_d = (2r − N_d − 1)/(2N_d), so even N is a
     ///        Γ-avoiding shifted mesh). `{1,1,1}` keeps the Γ-point path.
-    ///        The k-point path is periodic, single-grid, `local_pp_on_grid`
-    ///        only — RKS (`n_occ`) or collinear UKS (`n_alpha`/`n_beta`);
+    ///        The k-point path supports periodic RKS (`n_occ`) or collinear UKS (`n_alpha`/`n_beta`);
     ///        multi-k Dudarev DFT+U (`plus_u`) is supported for SCF energy
     ///        (DIIS and OT, RKS and UKS; with or without metallic smear).
     ///        Multi-k RKS/UKS OT (`use_ot`) is product including all
     ///        OT+DFT+U and OT+DFT+U+smear combos; Γ-UKS OT+DFT+U is
-    ///        product on the Γ path. Multigrid / nonperiodic throw at `build()`.
+    ///        product on the Γ path. Nonperiodic k-point calculations throw at `build()`.
     int k_mesh[3] = {1, 1, 1};
     /// @brief Fold ±k pairs by time reversal (exact for collinear RKS/UKS
     ///        without SOC; weights doubled on the retained partner).

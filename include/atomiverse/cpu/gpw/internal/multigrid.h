@@ -187,6 +187,9 @@ struct PrimRef {
 ///        / integrate iterates tasks; monoms stay the expansion of one
 ///        geometry batch (shell-prim pair × angular products × image).
 struct CollintTask {
+    int transpose_cell = -1; ///< Reverse image sharing this periodic integral.
+    bool transposed =
+        false; ///< Visited through its transpose except for center derivatives.
     double radius =
         -1;       ///< Fixed shell window [Bohr], negative for adaptive windows.
     int beg = 0;  ///< inclusive start index into `by_level[l]`.
@@ -229,6 +232,7 @@ struct ProductSet {
 ///        prefactors and bounds the per-product collocation window).
 /// @param periodic When true, expand lattice images of both factors; false
 ///        (isolated) uses the single in-box pair.
+/// @param screen_orbitals Use primitive orbital radii and common density/potential windows.
 ProductSet build_products(const MultiGrid& mg,
                           const std::vector<GridBasisFunction>& basis,
                           const double L[3], double rel_cutoff, double eps,

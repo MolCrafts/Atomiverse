@@ -679,6 +679,19 @@ TEST(Multigrid, IntegrateProductsCellsIsAdjointOfCollocateProductsCells) {
             const auto Vt = integrate_products_cells(
                 mg.levels[l], ps.by_level[l], ps.tasks_by_level[l], ps.prims,
                 ps.contribs, nb, V_r, ps.cells.size(), 1e-12);
+            if (screened) {
+                auto full = ps.tasks_by_level[l];
+                for (auto& task : full) {
+                    task.transposed = false;
+                    task.transpose_cell = -1;
+                }
+                const auto unfolded = integrate_products_cells(
+                    mg.levels[l], ps.by_level[l], full, ps.prims, ps.contribs,
+                    nb, V_r, ps.cells.size(), 1e-12);
+                for (std::size_t c = 0; c < ps.cells.size(); ++c)
+                    for (std::size_t e = 0; e < nn; ++e)
+                        EXPECT_NEAR(Vt[c][e], unfolded[c][e], 1e-10);
+            }
             for (std::size_t c = 0; c < ps.cells.size(); ++c)
                 for (std::size_t e = 0; e < nn; ++e)
                     rhs += D[c][e] * Vt[c][e];

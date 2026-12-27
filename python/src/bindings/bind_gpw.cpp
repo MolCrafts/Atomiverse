@@ -160,7 +160,9 @@ void bind_gpw(nb::module_& m) {
         "Gaussian screening threshold. k_points and k_point_weights override "
         "the symmetry-reduced k_mesh. Set n_alpha and n_beta for UKS and "
         "degauss_ry > 0 for Fermi-Dirac smearing. residual_tol bounds the SCF "
-        "commutator residual.")
+        "commutator residual. Set local_pp_on_grid=False for analytic "
+        "short-range GTH integration. With k-points this selects screened "
+        "Gaussian products for density and potential integration.")
         .def(nb::init<std::vector<Kind>, double, const std::string&, double,
                       int, int, double, std::array<int, 3>,
                       std::vector<std::array<double, 3>>, std::vector<double>,

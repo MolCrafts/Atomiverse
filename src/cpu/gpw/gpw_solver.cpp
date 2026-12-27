@@ -5591,9 +5591,7 @@ void GpwDft::build_atoms_(const std::vector<GpwAtom>& reference) {
                     "k-point sampling (k_mesh / k_points)");
     }
     if (kpath) {
-        // The k-point branch is periodic + local-PP-on-grid (RKS or collinear
-        // UKS); every other combination is rejected fail-fast (no silent Γ
-        // fallback).
+        // Both local GTH representations support periodic RKS and collinear UKS.
         auto reject = [](const std::string& what) {
             throw std::invalid_argument(
                 "GpwDft::build: k-point sampling does not support " + what

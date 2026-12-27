@@ -762,6 +762,18 @@ ProductSet build_products(const MultiGrid& mg,
             CollintTask task;
             int la = 0, lb = 0;
             task.beg = static_cast<int>(w);
+            if (screen_orbitals && periodic) {
+                // The reverse pair at -T is a translated copy. Fold both
+                // weights into one traversal and scatter its transpose.
+                // Keep both tasks for the distinct bra-center derivatives.
+                const int reverse = cell_of.at({-b.t[0], -b.t[1], -b.t[2]});
+                const auto [u, v] = b.monoms.front();
+                if (tcell != reverse || u != v) {
+                    task.transposed =
+                        tcell != reverse ? tcell > reverse : u > v;
+                    task.transpose_cell = reverse;
+                }
+            }
             // Monoms already sorted by (ua, ub) because mon_a/mon_b were sorted
             // and the nested loop is lexicographic — matches the old
             // (ua,ub,la,lb) tie-break (la/lb determined by ua/ub).
@@ -1417,10 +1429,21 @@ std::vector<double> collocate_products_cells(
     }
     std::vector<double> wts(static_cast<std::size_t>(np), 0.0);
 #pragma omp parallel for schedule(dynamic, 64)
-    for (long ip = 0; ip < np; ++ip) {
-        const GridProduct& prod = prods[static_cast<std::size_t>(ip)];
-        wts[static_cast<std::size_t>(ip)] = product_density_weight(
-            prod, prims, contribs, nb, D[static_cast<std::size_t>(prod.tcell)]);
+    for (long g = 0; g < nt; ++g) {
+        const auto& task = tasks[g];
+        if (task.transposed)
+            continue;
+        for (int ip = task.beg; ip < task.end; ++ip) {
+            const auto& prod = prods[ip];
+            wts[ip] = product_density_weight(prod, prims, contribs, nb,
+                                             D[prod.tcell]);
+            if (task.transpose_cell >= 0) {
+                auto swapped = prod;
+                std::swap(swapped.ua, swapped.ub);
+                wts[ip] += product_density_weight(swapped, prims, contribs, nb,
+                                                  D[task.transpose_cell]);
+            }
+        }
     }
     // One accumulator per *chunk* of the task list, folded in ascending chunk
     // order: both the grouping and the order of summands at a grid point are
@@ -1441,9 +1464,10 @@ std::vector<double> collocate_products_cells(
         std::vector<double> keep_w;
         const long glo = range.begin(c), ghi = range.end(c);
         for (long g = glo; g < ghi; ++g)
-            collocate_task_live(grid, prods, wts,
-                                tasks[static_cast<std::size_t>(g)], eps_drop,
-                                eps_win, keep_i, keep_w, loc);
+            if (!tasks[g].transposed)
+                collocate_task_live(grid, prods, wts,
+                                    tasks[static_cast<std::size_t>(g)],
+                                    eps_drop, eps_win, keep_i, keep_w, loc);
     }
 #pragma omp parallel for schedule(static)
     for (long g = 0; g < static_cast<long>(npts); ++g) {
@@ -1487,7 +1511,7 @@ std::vector<std::vector<double>> integrate_products_cells(
         for (long g = glo; g < ghi; ++g) {
             const CollintTask& task = tasks[static_cast<std::size_t>(g)];
             const int n = task.end - task.beg;
-            if (n <= 0)
+            if (n <= 0 || task.transposed)
                 continue;
             const double mag = integrate_window_mag(
                 grid, V_level, prods[static_cast<std::size_t>(task.beg)],
@@ -1516,8 +1540,12 @@ std::vector<std::vector<double>> integrate_products_cells(
                     for (int j = 0; j < B.cn; ++j) {
                         const PrimContrib& cb =
                             contribs[static_cast<std::size_t>(B.cbeg + j)];
-                        Vcell[row + static_cast<std::size_t>(cb.mu)] +=
-                            cas * cb.coeff;
+                        const double value = cas * cb.coeff;
+                        Vcell[row + static_cast<std::size_t>(cb.mu)] += value;
+                        if (task.transpose_cell >= 0)
+                            Vloc[task.transpose_cell * nn
+                                 + static_cast<std::size_t>(cb.mu) * nb
+                                 + ca.mu] += value;
                     }
                 }
             }
@@ -1615,6 +1643,11 @@ multigrid_integrate_veff_cells(const MultiGrid& mg, const ProductSet& products,
                                int nb, const std::vector<double>& veff,
                                double eps) {
     const std::size_t n_tcells = products.cells.size();
+    if (mg.levels.size() == 1)
+        return integrate_products_cells(
+            mg.levels.front(), products.by_level.front(),
+            products.tasks_by_level.front(), products.prims, products.contribs,
+            nb, veff, n_tcells, eps);
     std::vector<std::vector<double>> Vt(
         n_tcells,
         std::vector<double>(
