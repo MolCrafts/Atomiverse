@@ -252,8 +252,14 @@ def test_mp2_frozen_water_publishes_canonical_spin_sum():
     for energy in (result.e_corr, result.e_corr_os, result.e_corr_ss):
         assert np.isfinite(energy) and energy < 0
     assert result.e_corr == pytest.approx(result.e_corr_os + result.e_corr_ss, abs=1e-10)
-    assert result.e_tot == pytest.approx(rhf.energy() + result.e_corr, abs=1e-10)
+    hf_energy = rhf.energy()
+    assert result.e_tot == pytest.approx(hf_energy + result.e_corr, abs=1e-10)
     assert frame.meta["energy"] / 27.211386245988 == pytest.approx(result.e_tot, abs=1e-10)
+
+    all_electron = scf.MP2(rhf, frozen=0).run(frame)
+    assert rhf.converged()
+    assert rhf.energy() == pytest.approx(hf_energy, abs=1e-8)
+    assert result.e_corr - all_electron.e_corr > 0.002
 
 
 def test_cpu_fci_keeps_temporary_reference_alive_and_recomputes_geometry():
