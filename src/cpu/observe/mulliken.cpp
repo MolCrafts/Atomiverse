@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/uhf.h"
 
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -95,6 +96,74 @@ std::vector<double> mulliken_spin(const IntegralView& pack,
     return a;
 }
 
+std::vector<double> internal::mulliken_ao(const IntegralView& pack,
+                                          const scf::SlaterDeterminant& det,
+                                          scf::SlaterDeterminant::Spin spin) {
+    const auto& c = det.coefficients(spin);
+    const auto& f = det.occupations(spin);
+    const int n = pack.n_basis;
+    if (n <= 0 || c.shape()[0] != static_cast<std::size_t>(n)
+        || pack.S.shape()[0] != c.shape()[0]
+        || pack.S.shape()[1] != c.shape()[0])
+        throw std::invalid_argument(
+            "Mulliken: incompatible orbitals or overlap");
+
+    // Equal occupations give a single GEMM for Aufbau and disjoint panels
+    // for MOM. Never read unoccupied columns, even for an empty spin channel.
+    struct Panel {
+        const double* data;
+        int width;
+        double weight;
+    };
+    std::vector<Panel> panels;
+    for (std::size_t first = 0; first < f.size();) {
+        auto end = first + 1;
+        while (end < f.size() && f(end) == f(first))
+            ++end;
+        if (f(first) > 0)
+            panels.push_back({c.data() + first * n,
+                              static_cast<int>(end - first), f(first)});
+        first = end;
+    }
+
+    // Contract each density tile while hot. Each worker owns complete AO
+    // rows, with no shared atom updates. The population tolerance is 1e-8 e.
+    constexpr int tile = 32;
+    std::vector<double> ao(n);
+    if (panels.empty())
+        return ao;
+#pragma omp parallel for if (n > tile) schedule(static)
+    for (int row = 0; row < n; row += tile) {
+        double d[tile * tile];
+        const int height = std::min(tile, n - row);
+        for (int col = 0; col < n; col += tile) {
+            const int width = std::min(tile, n - col);
+            const double* overlap = pack.S.data() + std::size_t(row) * n + col;
+            bool nonzero = false;
+            for (int i = 0; i < height && !nonzero; ++i)
+                for (int j = 0; j < width; ++j)
+                    nonzero |= overlap[i * n + j] != 0.0;
+            if (!nonzero)
+                continue;
+            double beta = 0;
+            for (const auto& panel : panels) {
+                linalg::internal::gemm('N', 'T', width, height, panel.width,
+                                       panel.weight, panel.data + col, n,
+                                       panel.data + row, n, beta, d, tile);
+                beta = 1;
+            }
+            for (int i = 0; i < height; ++i) {
+                double sum = 0;
+#pragma omp simd reduction(+ : sum)
+                for (int j = 0; j < width; ++j)
+                    sum += d[i * tile + j] * overlap[i * n + j];
+                ao[row + i] += sum;
+            }
+        }
+    }
+    return ao;
+}
+
 template <typename Method>
 internal::Mulliken::Mulliken(const Method& method) {
     if (!method.has_result() || !method.converged()
@@ -104,21 +173,17 @@ internal::Mulliken::Mulliken(const Method& method) {
     const auto pack = method.integral_view_();
     const auto& det = method.determinant();
     using Spin = scf::SlaterDeterminant::Spin;
-    const auto alpha = det.density(Spin::alpha);
-    if (det.restricted()) {
-        charges = populations<false>(pack, alpha, alpha).first;
-        spins.resize(charges.size());
-        for (std::size_t i = 0; i < charges.size(); ++i)
-            charges[i] = pack.atoms[i].Z - 2 * charges[i];
-    } else {
-        auto [a, b] = populations<true>(pack, alpha, det.density(Spin::beta));
-        for (std::size_t i = 0; i < a.size(); ++i) {
-            const double spin = a[i] - b[i];
-            a[i] = pack.atoms[i].Z - (a[i] + b[i]);
-            b[i] = spin;
-        }
-        charges = std::move(a);
-        spins = std::move(b);
+    const auto owners = working_owners(pack);
+    const auto alpha = mulliken_ao(pack, det, Spin::alpha);
+    const auto beta = det.restricted() ? std::vector<double>{}
+                                       : mulliken_ao(pack, det, Spin::beta);
+    for (const auto& atom : pack.atoms)
+        charges.push_back(atom.Z);
+    spins.resize(charges.size());
+    for (std::size_t i = 0; i < owners.size(); ++i) {
+        const double b = det.restricted() ? alpha[i] : beta[i];
+        charges[owners[i]] -= alpha[i] + b;
+        spins[owners[i]] += alpha[i] - b;
     }
 }
 

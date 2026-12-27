@@ -1,3 +1,4 @@
+#include "atomiverse/cpu/observe/internal/mulliken.h"
 #include "atomiverse/cpu/observe/mulliken.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include <gtest/gtest.h>
@@ -15,6 +16,25 @@ class Mulliken : public testing::Test {
         pack.S = {{1., 0.25}, {0.25, 1.}};
     }
 };
+
+TEST_F(Mulliken, MullikenAoContractsSeparatedOccupiedPanelsAcrossTiles) {
+    constexpr int n = 39;
+    pack.n_basis = n;
+    pack.S = xt::eye<double>(n);
+    pack.S(0, n - 1) = pack.S(n - 1, 0) = 0.25;
+    scf::RealMatrix c = xt::zeros<double>({n, 3});
+    c(0, 0) = c(n - 1, 0) = c(0, 2) = 1;
+    c(0, 1) = 10;
+    using Det = scf::SlaterDeterminant;
+    Det det(c, {0., 1., 2.}, {1., 0., 1.}, 2, c, {0., 1., 2.}, {0., 0., 0.}, 0);
+    std::vector<double> expected(n);
+    EXPECT_EQ(internal::mulliken_ao(pack.view(), det, Det::Spin::beta),
+              expected);
+    expected.front() = 2.25;
+    expected.back() = 1.25;
+    EXPECT_EQ(internal::mulliken_ao(pack.view(), det, Det::Spin::alpha),
+              expected);
+}
 
 TEST_F(Mulliken, MullikenChargeUsesSphericalOwnersAfterD) {
     pack.n_basis_cart = 7;

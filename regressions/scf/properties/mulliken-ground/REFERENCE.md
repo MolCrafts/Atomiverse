@@ -25,7 +25,11 @@ overlap, including the Cartesian-to-spherical transformation where applicable.
 For each spin channel the observer forms the occupied density from the
 published orbitals and occupations. It sums
 `p(A) = sum_{i on A,j} D[i,j] S[j,i]` over the working functions of
-each shell. This takes quadratic work after density formation. The charge
+each shell. Each worker forms one density tile at a time by BLAS products
+of orbital panels with equal positive occupation. It contracts the tile with
+the overlap immediately. An exactly zero overlap tile contributes nothing
+and needs no product. For n AOs and k occupied orbitals this costs at most
+O(n²(k+1)) work with O(n+k) storage plus fixed scratch per thread. The charge
 is `Z - p(alpha) - p(beta)` and the spin is `p(alpha) - p(beta)` by
 linearity. RHF uses one density twice. A spherical d shell contributes
 five functions, so the next atom starts one index earlier than in Cartesian
