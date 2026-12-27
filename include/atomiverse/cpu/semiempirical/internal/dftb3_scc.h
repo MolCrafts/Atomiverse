@@ -158,7 +158,10 @@ class Dftb3Scc {
     void molecular_potential(const std::vector<double>& q,
                              std::vector<double>& v) const;
 
+    static double screening_cutoff(double ua, double ub);
+
   private:
+    friend class Dftb3Lattice;
     void require_size(const std::vector<double>& dq) const;
 
     std::vector<double> u_;

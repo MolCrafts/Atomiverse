@@ -27,7 +27,8 @@ Choose one optimizer. For a fixed cell use one of the following.
 ``LBFGS(memory, alpha0, max_ls)``
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
     surface from the last ``memory`` steps and backtracks along the resulting
-    direction. The usual first choice; fastest near a minimum.
+    direction. CPU uses strong Wolfe with a steepest-descent retry on failure.
+    CUDA uses Armijo backtracking and raises RuntimeError on exhaustion.
 ``CG(alpha0=0.01, *, fixed_fletcher_reeves=False)``
     Polak-Ribière⁺ with a strong Wolfe line search by default. For a local
     CPU or CUDA run, set ``fixed_fletcher_reeves=True`` to use Fletcher–Reeves and
@@ -191,13 +192,13 @@ class Minimize:
         default :func:`atomiverse.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
-        harmonic bonds with FIRE, SteepestDescent or fixed-step Fletcher–Reeves
+        harmonic bonds with LBFGS, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
         For orthorhombic harmonic bonds, use AnisotropicCellRelax with
         StressConverged. The relax and check masks are independent. Combining
-        electronic evaluators with CUDA CG, FIRE or AnisotropicCellRelax
-        raises ValueError in either registration order. CPU optimizers
-        are never silently converted to a different CUDA line-search policy.
+        electronic evaluators with CUDA LBFGS, CG, FIRE or AnisotropicCellRelax
+        raises ValueError in either registration order. For PairLJCut use
+        LBFGS and install a NeighborList with set_neighbor.
     """
 
     def __init__(
@@ -239,6 +240,7 @@ class Minimize:
             if not isinstance(
                 component,
                 (
+                    _cpp.LBFGS,
                     _cpp.CG,
                     _cpp.FIRE,
                     _cpp._CudaSteepestDescent,
@@ -246,7 +248,7 @@ class Minimize:
                 ),
             ):
                 raise TypeError(
-                    "CUDA Minimize accepts FIRE, SteepestDescent, fixed-step CG or AnisotropicCellRelax"
+                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG or AnisotropicCellRelax"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
@@ -280,7 +282,7 @@ class Minimize:
           frame.
         """
         if (
-            type(component) is not _cpp.BondHarmonic
+            type(component) not in (_cpp.BondHarmonic, _cpp.PairLJCut)
             and getattr(component, "device", "cpu") != self.device
         ):
             raise ValueError("Evaluator and driver must use the same device")
@@ -293,8 +295,6 @@ class Minimize:
 
     def set_neighbor(self, component: object) -> Minimize:
         """Install the neighbor list (``Driver::set_neighbor``)."""
-        if self.device == "cuda":
-            raise ValueError("CUDA Python set_neighbor is not implemented for this molecular slice")
         if type(component) is not _cpp.NeighborList:
             raise TypeError(
                 f"set_neighbor expects NeighborList, got {type(component).__name__}"
@@ -381,15 +381,13 @@ def SteepestDescent(
 ):
     """Move each mobile atom by alpha times its acceleration, even uphill.
 
-    Alpha is positive in squared run time units. For in-process CPU runs,
+    Alpha is positive in squared run time units. For local runs,
     max_step optionally bounds each displacement norm in run length units.
     Supply positive mobile masses and optionally scalar int32 atoms.fixed
     (1 for an anchor, 0 for a mobile atom) on a single rank.
     """
-    if device == "cuda" and max_step is not None:
-        raise ValueError("max_step requires device='cpu'")
     native = backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")
-    return native(alpha, max_step) if device == "cpu" else native(alpha)
+    return native(alpha, max_step)
 
 
 LBFGS = _cpp.LBFGS
@@ -446,3 +444,31 @@ __all__ = [
     "MinimizeResult",
     "PhaseBuilder",
 ]
+
+if hasattr(_cpp, "MinimaHopping"):
+    class MinimaHopping(_cpp.MinimaHopping):
+        """Search isolated systems by NVE escapes and fixed-cell quenches.
+
+        Use run(frame, attempts, directions=None) to write the best accepted
+        minimum and return the accepted count. Supply one velocity Frame per
+        attempt in unchanged tag order or omit directions for seeded draws.
+        Omit the box for isolated clusters, including those using NeighborList.
+        Time, energy and distance parameters use the local minimizer's units.
+        """
+
+        def __init__(
+            self, local: Minimize, timestep: float, escape_energy: float,
+            threshold: float, mdmin: int = 1, max_md_steps: int = 10000,
+            max_iter: int = 500, seed: int = 0, beta1: float = 1.1,
+            beta2: float = 1.1, beta3: float = 1 / 1.1, alpha1: float = 0.98,
+            alpha2: float = 1 / 0.98, energy_tol: float = 1e-8,
+            distance_tol: float = 1e-5,
+        ) -> None:
+            if not isinstance(local, Minimize) or local.device != "cpu":
+                raise TypeError("MinimaHopping requires a CPU Minimize")
+            super().__init__(
+                local._cpp, timestep, escape_energy, threshold, mdmin, max_md_steps,
+                max_iter, seed, beta1, beta2, beta3, alpha1, alpha2, energy_tol, distance_tol,
+            )
+
+    __all__.append("MinimaHopping")

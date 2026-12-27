@@ -10,7 +10,6 @@ from time import perf_counter
 
 import atomiverse
 import numpy as np
-from lammps import lammps
 
 sys.path.insert(
     0, str(Path(__file__).resolve().parents[3] / "regressions/dynamics/rattle")
@@ -142,8 +141,41 @@ if __name__ == "__main__":
     parser.add_argument(
         "--mixed", action="store_true", help="constrain the angle of every other trimer"
     )
-    mixed = parser.parse_args().mixed
+    parser.add_argument("--cuda", action="store_true", help="time CUDA without LAMMPS")
+    options = parser.parse_args()
+    mixed = options.mixed
     threads = int(os.environ["OMP_NUM_THREADS"])
+    if options.cuda:
+        data, length, bonds, target, angles, distance, _ = lattice(mixed)
+        constraint = (angles, distance) if mixed else None
+        for run in range(5):
+            md, frame = trajectory(
+                data, length, bonds, target, constraint, device="cuda"
+            )
+            md.run(frame, 3)
+            start = perf_counter()
+            md.run(frame, 100)
+            elapsed = perf_counter() - start
+            print(
+                json.dumps(
+                    dict(
+                        cuda=atomiverse.__version__,
+                        atoms=len(data),
+                        angles=len(angles),
+                        bonds=len(bonds),
+                        threads=threads,
+                        steps=100,
+                        warmup=3,
+                        run=run,
+                        t_s=elapsed,
+                        load=os.getloadavg(),
+                    )
+                ),
+                flush=True,
+            )
+        sys.exit()
+    from lammps import lammps
+
     args = ["-log", "none", "-screen", "none"]
     if threads > 1:
         args.extend(["-sf", "omp", "-pk", "omp", str(threads)])

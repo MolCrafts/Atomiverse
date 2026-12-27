@@ -3,5 +3,5 @@ label = "Mie (mie/cut)"
 scope = "Local MD and Evaluate with scalar or typed coefficients, pair cutoffs, energy shift and three mixing rules."
 rows = []
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "LAMMPS 20250722 energy, forces and virials in regressions/forcefield/mie-cut. Public replay and binary liquid comparison in benchmarks/compare/mie-cut."

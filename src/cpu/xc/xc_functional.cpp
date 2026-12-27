@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace ATV {
@@ -209,7 +210,7 @@ static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon,
 }
 
 // Complete PW92 functional: f_c [Hartree/Bohr^3] and df_c/drho_sigma.
-template <bool Original>
+template <bool Original, bool Clip = false>
 static void pw92_correlation(double rho_a, double rho_b, double& fc,
                              double& vc_a, double& vc_b) {
     const double physical_rho = rho_a + rho_b;
@@ -222,9 +223,17 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc,
     // Computing 1 - |zeta| by subtraction loses significant digits in
     // the minority cube root. Form both fractions from the same floored
     // densities for molecular LDA_C_PW.
-    const auto spin = Original
-                          ? SpinPowers(zeta, 2 * rho_a / rho, 2 * rho_b / rho)
-                          : SpinPowers(zeta);
+    auto spin = Original ? SpinPowers(zeta, 2 * rho_a / rho, 2 * rho_b / rho)
+                         : SpinPowers(zeta);
+    if constexpr (Clip) {
+        // LibXC freezes a clipped fraction. Its epsilon^(4/3) contribution
+        // vanishes on addition to the majority term in double precision.
+        constexpr double limit = std::numeric_limits<double>::epsilon();
+        if (spin.za <= limit)
+            spin.a13 = 0;
+        if (spin.zb <= limit)
+            spin.b13 = 0;
+    }
     pw92_epsilon<Original>(rs, spin, epsilon, dec_drs, dec_dz);
     double rs3_dec = (rs / 3.0) * dec_drs;
     vc_a = epsilon - rs3_dec - (zeta - 1.0) * dec_dz;
@@ -584,6 +593,7 @@ double hybrid_exchange_fraction(XCType type) {
     switch (type) {
     case XCType::Custom:
     case XCType::LSDA:
+    case XCType::PW92:
     case XCType::PZ81:
     case XCType::PADE:
         return 0.0;
@@ -633,6 +643,7 @@ double hybrid_pt2_fraction(XCType type) {
         return 0.27; // Grimme B2PLYP a_c
     case XCType::Custom:
     case XCType::LSDA:
+    case XCType::PW92:
     case XCType::PZ81:
     case XCType::PADE:
     case XCType::PBE:
@@ -657,6 +668,7 @@ bool is_gga(XCType type) {
         throw std::invalid_argument(
             "XC: custom ingredients belong to the provider");
     case XCType::LSDA:
+    case XCType::PW92:
     case XCType::PZ81:
     case XCType::PADE:
         return false;
@@ -923,6 +935,12 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b,
             "XC: WB97M requires tau; use the batch interface");
 
     XCOutput out{};
+    if (type == XCType::PW92) {
+        if (rho_a + rho_b >= kSpinDensMin)
+            pw92_correlation<true, true>(rho_a, rho_b, out.energy_density,
+                                         out.vrho_alpha, out.vrho_beta);
+        return out;
+    }
     if (type == XCType::PZ81) {
         const auto p = electronic::internal::pz81_point(rho_a, rho_b);
         out.energy_density = p.energy_density;
@@ -1082,6 +1100,24 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in,
                 out.vtau_alpha[i] = p.vtau[0];
                 out.vtau_beta[i] = p.vtau[1];
             }
+        }
+        return;
+    }
+    if (type_ == XCType::PW92 && in.spin == XcSpin::Restricted) {
+        // LibXC floors the total density only in the unpolarized kernel.
+        for (std::size_t i = 0; i < in.rho_alpha.size(); ++i) {
+            const double rho = in.rho_alpha[i] + in.rho_beta[i];
+            double energy = 0, potential = 0;
+            if (rho >= kSpinDensMin) {
+                const double rs = std::cbrt(3 / (4 * units::pi * rho));
+                double ec, radial;
+                pw92_G<true>(rs, kPW92_P, ec, radial);
+                energy = rho * ec;
+                potential = ec - rs * radial / 3;
+            }
+            out.energy_density[i] = energy;
+            if (order == XcOrder::First)
+                out.vrho_alpha[i] = out.vrho_beta[i] = potential;
         }
         return;
     }

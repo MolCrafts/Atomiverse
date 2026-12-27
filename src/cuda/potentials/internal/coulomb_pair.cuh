@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/potentials/pair_kernel.cuh"
 #include "cluster_tile.cuh"
+#include "shell_weights.cuh"
 #include <cmath>
 #include <stdexcept>
 
@@ -28,28 +29,12 @@ struct CoulombWeights {
 template <bool Screened>
 struct CoulombPair {
     tile::Coulomb base;
-    CoulombWeights weights;
-    const int* counts = nullptr;
-    const std::int64_t *partners = nullptr, *tags = nullptr;
-    int stride = 0;
-
+    ShellWeights weights;
     CoulombPair() = default;
     CoulombPair(const Frame& frame, potentials::CoulKernel kernel,
                 CoulombWeights w)
-        : base{kernel, frame.atoms.charge}, weights(w) {
-        if (w.ordinary())
-            return;
-        const auto& a = frame.atoms;
-        if (frame.n_bonds() && (!a.nspecial || !a.special || !a.maxspecial))
-            throw std::invalid_argument(
-                "Coulomb shell weights require Frame::build_special_list() "
-                "after adding bonds");
-        counts = a.nspecial;
-        partners = a.special;
-        tags = a.tag;
-        stride = a.maxspecial;
-    }
-
+        : base{kernel, frame.atoms.charge},
+          weights(frame, w.shell[0], w.shell[1], w.shell[2]) {}
     struct Param {
         force_t q;
         int row;
@@ -59,18 +44,8 @@ struct CoulombPair {
         return {warp::shuffle_converged(p.q, lane),
                 warp::shuffle_converged(p.row, lane)};
     }
-    __device__ force_t scale(int i, int j) const {
-        if (!counts)
-            return 1;
-        const int* ends = counts + 3 * i;
-        const auto* list = partners + std::size_t(i) * stride;
-        for (int k = 0; k < ends[2]; ++k)
-            if (list[k] == tags[j])
-                return weights.shell[(k >= ends[0]) + (k >= ends[1])];
-        return 1;
-    }
     __device__ tile::Contribution pair(force_t r2, Param a, Param b) const {
-        const force_t s = scale(a.row, b.row);
+        const force_t s = weights.scale(a.row, b.row);
         if constexpr (Screened)
             return base.kernel.raw(r2, a.q, b.q, force_t(1) - s);
         if (s == 0)
@@ -82,7 +57,7 @@ struct CoulombPair {
     __device__ tile::RadialCurvature curvature(force_t r2, Param a,
                                                Param b) const {
         return base.curvature(r2, {a.q}, {b.q},
-                              force_t(1) - scale(a.row, b.row));
+                              force_t(1) - weights.scale(a.row, b.row));
     }
 };
 } // namespace ATV::cuda::internal

@@ -42,6 +42,9 @@
 // come from `task/internal/minimize_builders.h`, and the eighteen force
 // sources from `evaluator_setters.h` — each header owns what it builds.
 #include "atomiverse/cpu/minimize/basin_hopping.h"
+#ifdef ATV_HAS_MD
+#include "atomiverse/cpu/minimize/minima_hopping.h"
+#endif
 #include "atomiverse/cpu/minimize/cg.h"
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/minimize.h"
@@ -377,6 +380,7 @@ struct MinimizeHandle {
 
   private:
     friend struct BasinHandle;
+    friend struct MinimaHandle;
     bool fixed_cg_ = false;
     /// Names of registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
@@ -415,6 +419,51 @@ struct BasinHandle {
     }
 };
 
+#ifdef ATV_HAS_MD
+struct MinimaHandle {
+    MinimizeHandle& local;
+    cpu::minimizer::MinimaHopping search;
+    MinimaHandle(MinimizeHandle& l, double dt, double k, double d, BigInt count,
+                 BigInt steps, BigInt iterations, std::uint64_t seed, double b1,
+                 double b2, double b3, double a1, double a2, double et,
+                 double xt)
+        : local(l), search(l.driver, dt, k, d, count, steps, iterations, seed,
+                           b1, b2, b3, a1, a2, et, xt) {}
+    BigInt run(nb::object obj, BigInt attempts, nb::object directions) {
+        if (cpu::task::LauncherGate{}.active())
+            throw std::runtime_error("MinimaHopping requires a single rank");
+        auto frame = borrow_molpy_frame(obj);
+        local.require_charge_column(*frame);
+        auto work =
+            cpu::from_molpy_for_run(*frame, local.driver.units().name());
+        std::vector<cpu::Frame> schedule;
+        if (!directions.is_none()) {
+            for (auto item : nb::borrow<nb::iterable>(directions)) {
+                auto velocity =
+                    borrow_molpy_frame(nb::borrow<nb::object>(item));
+                for (auto key : {"vx", "vy", "vz", "mass"})
+                    if (!has_molpy_column(*velocity, "atoms", key))
+                        throw std::invalid_argument(
+                            "Velocity Frames require vx, vy, vz and mass");
+                schedule.push_back(cpu::from_molpy_for_run(
+                    *velocity, local.driver.units().name()));
+            }
+            if (BigInt(schedule.size()) != attempts)
+                throw std::invalid_argument(
+                    "Expected one velocity Frame per attempt");
+        }
+        BigInt accepted;
+        {
+            nb::gil_scoped_release release;
+            accepted = search.run(work, attempts, schedule);
+        }
+        local.ran_ = true;
+        cpu::to_molpy(work, *frame);
+        return accepted;
+    }
+};
+#endif
+
 struct MinimizePhaseBuilder {
     MinimizeHandle* handle;
     ATV::minimizer::Phase phase;
@@ -449,15 +498,15 @@ void bind_minimizer(nb::module_& m) {
         "matrix's action on the gradient from how the gradient has changed "
         "over the last few steps. The limited-memory variant keeps only the "
         "last `memory` such pairs, then backtracks along the resulting "
-        "direction until the energy has dropped enough (the Armijo "
-        "condition). Fastest of the fixed-cell optimizers near a "
-        "minimum, where that curvature estimate is meaningful.\n\n"
+        "direction. CPU uses strong Wolfe by default. CUDA uses Armijo "
+        "backtracking starting at alpha0 with at most max_ls trials.\n\n"
         "At a stationary starting geometry, roundoff can leave a tiny "
         "force. LBFGS may measure the unchanged geometry twice to obtain "
         "an energy change. ForceConverged applies your tolerances. If the "
         "criterion continues, a nonzero descent direction goes through "
-        "the usual search. An exhausted search stops unconverged with "
-        "lbfgs_line_search_failed.")
+        "the usual search. Exhaustion after retry on CPU returns "
+        "lbfgs_line_search_failed. CUDA restores the origin and raises "
+        "RuntimeError on exhaustion.")
         .def(
             "__init__",
             [](cpu::task::LBFGSParams* p, int memory, double alpha0,
@@ -520,8 +569,8 @@ void bind_minimizer(nb::module_& m) {
             "Construct with the FIRE 1.0 knobs, all defaulted to the C++ "
             "(ASE-aligned) values. Note alpha0 here is a mixing FRACTION, not "
             "the step size LBFGS and CG call alpha0:\n"
-            "  dt0       initial pseudo-timestep [time].\n"
-            "  dt_max    ceiling on the pseudo-timestep [time].\n"
+            "  dt0       initial pseudo-timestep (dt²: length/force).\n"
+            "  dt_max    ceiling on the pseudo-timestep (dt²: length/force).\n"
             "  n_min     accelerating steps before dt grows [count].\n"
             "  f_inc     dt growth factor while accelerating "
             "(dimensionless, > 1).\n"
@@ -971,6 +1020,40 @@ void bind_minimizer(nb::module_& m) {
             "'force_converged', 'pressure_converged'); empty when the "
             "iteration budget ended it.");
 
+#ifdef ATV_HAS_MD
+    nb::class_<MinimaHandle>(m, "MinimaHopping")
+        .def(nb::init<MinimizeHandle&, double, double, double, BigInt, BigInt,
+                      BigInt, std::uint64_t, double, double, double, double,
+                      double, double, double>(),
+             nb::keep_alive<1, 2>())
+        .def("run", &MinimaHandle::run, nb::arg("frame"), nb::arg("attempts"),
+             nb::arg("directions") = nb::none(),
+             "Write the best accepted minimum and return the accepted escape "
+             "count.")
+        .def_prop_ro(
+            "current_energy",
+            [](const MinimaHandle& h) { return h.search.current_energy(); })
+        .def_prop_ro(
+            "best_energy",
+            [](const MinimaHandle& h) { return h.search.best_energy(); })
+        .def_prop_ro(
+            "last_md_steps",
+            [](const MinimaHandle& h) { return h.search.last_md_steps(); })
+        .def_prop_ro(
+            "last_trial_energy",
+            [](const MinimaHandle& h) { return h.search.last_trial_energy(); })
+        .def_prop_ro(
+            "escape_energy",
+            [](const MinimaHandle& h) { return h.search.escape_energy(); })
+        .def_prop_ro("threshold",
+                     [](const MinimaHandle& h) { return h.search.threshold(); })
+        .def_prop_ro("attempts",
+                     [](const MinimaHandle& h) { return h.search.attempts(); })
+        .def_prop_ro("accepted",
+                     [](const MinimaHandle& h) { return h.search.accepted(); })
+        .def_prop_ro("outcome",
+                     [](const MinimaHandle& h) { return h.search.outcome(); });
+#endif
     nb::class_<BasinHandle>(m, "BasinHopping")
         .def(nb::init<MinimizeHandle&, double, double, std::uint64_t, BigInt>(),
              nb::arg("local"), nb::arg("temperature"), nb::arg("displacement"),

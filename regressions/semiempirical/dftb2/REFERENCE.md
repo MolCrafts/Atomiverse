@@ -1480,6 +1480,41 @@ entries, 1e−5 eV/Å to each force component and 1e−6 eV to each energy
 from `forces`, `stress` and simultaneous `Evaluate` as applicable. Require
 SCC residual ≤ 1e−11 e and maximum absolute charge transfer above 0.1 e.
 
+## Displaced diamond multi-k SCC-DFTB2
+
+The [DFTB+ 26.1 pin](dftb2-carbon-energy.json) uses mio-1-1 C-C,
+the 4×4×4 conventional diamond cell (512 atoms, 3.567 Å lattice constant)
+and a +0.01 Å x displacement of the second fcc sublattice. The four
+representatives (−¼, ±¼, ±¼) have equal weights. Each has 1024 doubly
+occupied bands out of 2048 at zero temperature, with a common gap.
+The SCC and Ewald tolerances are 1e-11.
+
+DFTB+ 26.1 reads Cartesian GEN lengths with 0.529177249 Å/bohr
+(`common/constants.F90`, `type/typegeometryhsd.F90`). Multiply positions
+and cell vectors by 0.529177249 / 0.529177210903 when writing GEN so
+both solvers see the same Bohr coordinates. The public Frame stays in Å.
+The tagged Mermin energy is −888.66746067778 Ha (−24181.873516744425 eV
+at 27.211386245988 eV/Ha). Without scaling, DFTB+ gives
+−24181.873532405283 eV. The increase agrees with the first-order
+prediction −V tr(σ) ΔL/L of +1.5661e-5 eV from the tagged stress.
+
+From the repository root with mio-1-1 in `$MIO` and writable `$TMPDIR`,
+regenerate the pin and replay the public client with
+
+```sh
+I=tools/tb_oracle/inputs/dftbplus/dftb2-kpoints
+R=regressions/semiempirical/dftb2
+python tools/tb_oracle/pin_dftb2_k.py --executable "$(command -v dftb+)" \
+  --sk-dir "$MIO" --input "$I/diamond.hsd" --geometry "$I/diamond.gen" \
+  --scratch "$TMPDIR" --output "$R/dftb2-carbon-energy.json"
+python "$R/dftb2_carbon.py"
+```
+
+The client checks total energy within 1e-6 eV, each force within
+1e-5 eV/Å and all nine mechanical stress entries within 1e-5 eV/Å³.
+It checks the neutral populations and SCC residual within 1e-11 e and
+requires the unscaled control to miss the energy bound.
+
 ## Restricted molecular Fermi filling
 
 Reproduce `fermi.jsonl` with DFTB+ 26.1 and the original licensed mio-1-1

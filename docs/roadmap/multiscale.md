@@ -18,7 +18,7 @@ corrections. Legend: [Roadmap index](index.md). Trajectory observers:
 | Gasteiger–Marsili (PEOE) | ✓ | ✓ | `GasteigerCharges.assign` and `Evaluate.run(frame)` match AmberTools 26.0 (`antechamber -c gas -eq 0`) on eight connected explicit-hydrogen graphs, including acetate and methylammonium. GAS labels match exactly and per-atom charges agree within 5 × 10⁻⁷ e. Use `device="cuda"` on a GPU with cooperative launch support. CUDA accepts one connected molecule with distinct bonds and at most 1,073,741,823 bonds (two directed entries per bond). |
 | Hirshfeld (Gaussian proatoms) | ✓ | ✓ | `hirshfeld_charge` partitions a sampled molecular density with explicit species exponents. [Example](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid) and analytic and PySCF checks in `regressions/multiscale/hirshfeld`. |
 | Single-stage RESP from supplied potentials | ✓ | ○ | Independent charges with one molecular constraint, checked against AmberTools 26.0. [evidence](../../regressions/scf/properties/resp) |
-| QEq (population analysis) | ✓ | ○ | Classical QEq MD: [Force Fields](force-fields.md) · [Fixed-geometry charges and full QEq energy](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry) [evidence](../../regressions/multiscale/qeq_population) |
+| QEq (population analysis) | ✓ | ✓ | Classical QEq MD: [Force Fields](force-fields.md) · [Fixed-geometry charges and full QEq energy](../tutorial/ch20-hf-properties-environment.md#qeq-charges-at-fixed-geometry) [evidence](../../regressions/multiscale/qeq_population) |
 
 ## 2. Implicit solvent
 

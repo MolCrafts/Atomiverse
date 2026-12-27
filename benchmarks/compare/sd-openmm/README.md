@@ -22,3 +22,11 @@ CustomIntegrator.step followed by Context.getState. Each pair checks
 the step counts, exact fixed positions, mobile coordinates within
 1e-9 absolute, and forces and energy within 1e-9 relative with exact
 zeros. Use the best time for each engine.
+
+For the second comparison compile the same file as CUDA C++20
+(`nvcc -x cu`) with the OpenMM include path and the CUDA-enabled
+Atomiverse library. This version uses only the OpenMM Vec3 header.
+Run with `OMP_NUM_THREADS=1 ./compare` on the device host. Each pair
+times the CPU and CUDA drivers on separate copies of the same Frame,
+including the final transfer. The CUDA comparison also checks all six
+virial components against CPU at 1e-9 relative with exact zeros.

@@ -35,7 +35,15 @@ class Hessian final : public Driver<ATV::vib::Phase> {
     /// @return Cartesian curvature (eV/Å²), signed frequencies (cm⁻¹), mass-weighted modes,
     /// RRHO energies (Eh) and entropies (Eh/K).
     cpu::vib::HessianResult run(cpu::Frame& frame);
-    /// @brief Access the most recent successful run.
+    /// @brief Project and diagonalize supplied curvature without building a force plan.
+    /// @param frame Preserved geometry (Å in metal units) and atomic numbers.
+    /// @param hessian_ev_ang2 Finite symmetric 3N by 3N matrix (eV/Å²), xyz per atom.
+    /// @return Signed frequencies (cm⁻¹), mass-weighted modes and input curvature.
+    /// Thermochemistry fields are zero placeholders.
+    cpu::vib::HessianResult
+    run_from_cartesian(cpu::Frame& frame,
+                       xt::xtensor<double, 2> hessian_ev_ang2);
+    /// @brief Access the most recent successful analysis.
     /// @return Cached modes, curvature and RRHO corrections.
     const cpu::vib::HessianResult& last_result() const { return result_; }
 

@@ -321,9 +321,12 @@ case>` prints PIN lines (step, time, Ez, Ufield from fix scalar + potential
 
 ## Measure the classical dipole and polarization in Python
 
-Register `ClassicalPolarization()` on a local MD driver. At the end of each
+Choose the same `device` for the local MD driver and `ClassicalPolarization`. At the end of each
 step, after charge updates, it sums charge times unwrapped position. The
-`polarization` vector is that dipole divided by the orthorhombic box volume.
+`polarization` vector is that dipole divided by the current cell volume.
+For a tilted cell with lattice vectors in the columns of \(H\), each atom
+contributes \(q_i(\mathbf r_i + H\mathbf n_i)\) to the dipole, where
+\(\mathbf n_i\) holds its signed images.
 Supply `atoms.charge` even for zero charges. In metal units the dipole is in
 e·Å and the polarization is in e/Å².
 
@@ -347,11 +350,12 @@ for key in ("x", "y", "vx", "vy", "vz"):
 atoms.insert("z", np.array([12.0, 8.0]))
 frame["atoms"] = atoms
 
-sim = MD(units="metal")
+device = "cpu"  # or "cuda" with a CUDA build
+sim = MD(units="metal", device=device)
 sim.set_integrator(VelocityVerlet(1.0))
 sim.set_neighbor(NeighborList(2.0, 0.3))
 sim.set_evaluator(PairLJCut(0.0, 1.0, 2.0))
-pol = ClassicalPolarization()
+pol = ClassicalPolarization(device=device)
 sim.set_observer(pol)
 sim.run(frame, 1)
 print(pol.dipole, pol.polarization)  # (0, 0, 4) and (0, 0, 0.0005)
@@ -742,9 +746,9 @@ Start with the two-charge `frame` above, immediately after filling its columns.
 The CUDA reduction covers the owned atoms on one device. Use a single rank
 for whole-cell polarization and feedback. In the Python example above, set
 `device = "cuda"` to run both the driver and the field on that device.
-If the cell becomes triclinic during a run, retrieval reports the error even
-if a later step restores the orthorhombic shape.
-Use an orthorhombic cell for both components. Feedback and the observer require
+`FixDfield` requires an orthorhombic cell. Retrieval reports even a temporary
+tilt during a field run. The standalone polarization observer accepts tilted
+cells. Feedback and the observer require
 positive volume. Keep the image flags current because the dipole uses unwrapped
 coordinates.
 

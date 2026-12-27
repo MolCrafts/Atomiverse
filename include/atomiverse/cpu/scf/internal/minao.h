@@ -19,7 +19,7 @@ namespace scf {
 /// @param integrals Target basis and atomic centers.
 /// @param missing_z Optional output for the first missing atomic number,
 ///        or zero if no element caused the fallback.
-/// @param allow_spherical Enable spherical projection for Kohn-Sham guesses.
+/// @param allow_spherical Enable spherical projection for full-rank UHF and KS guesses.
 /// @return Whether the MINAO projector supports this pack.
 bool minao_supported(const internal::IntegralView& integrals,
                      int* missing_z = nullptr, bool allow_spherical = false);
