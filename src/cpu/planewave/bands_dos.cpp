@@ -44,13 +44,15 @@ std::array<double, 3> vec_to_arr(const Vec3& v) {
 }
 
 /// Diagonalize `n_bands` states at every k on the requested mesh (NSCF).
-std::vector<std::vector<double>>
-nscf_evals_ry(const internal::PWKMesh& mesh,
-              const internal::PWWorkspace& frozen, int n_bands,
-              double dav_tol) {
+void nscf_evals_ry(const internal::PWKMesh& mesh,
+                   const internal::PWWorkspace& frozen, int n_bands,
+                   double dav_tol, BandsResult& out,
+                   const xt::xarray<AccReal>* alpha = nullptr) {
     using namespace internal;
     const int n_kpts = static_cast<int>(mesh.kg.kpoints.size());
-    std::vector<std::vector<double>> evals(n_kpts);
+    out.eigenvalues_ry.resize(n_kpts);
+    if (alpha)
+        out.eigenvalues_beta_ry.resize(n_kpts);
     // Limit replicated scratch to about 1 GiB, always allowing one solve.
     // Two 8-band-block Davidson bases, Ritz and residual vectors, projected
     // matrices and FFT grids dominate the worker's peak storage.
@@ -81,6 +83,9 @@ nscf_evals_ry(const internal::PWKMesh& mesh,
             ws.omega = frozen.omega;
             ws.atom_pos_bohr = frozen.atom_pos_bohr;
             ws.V_eff_r = frozen.V_eff_r;
+            xt::xarray<AccReal> other;
+            if (alpha)
+                other = *alpha;
             ws.fft =
                 std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
             // Empty states of a split spin manifold can require more expansions
@@ -116,15 +121,7 @@ nscf_evals_ry(const internal::PWKMesh& mesh,
                 return true;
             };
 
-            for (int ik = worker; ik < n_kpts; ik += workers) {
-                ws.bind(mesh.point(static_cast<std::size_t>(ik)));
-                if (ws.n_g < n_bands)
-                    throw std::invalid_argument(
-                        "PW NSCF: fewer plane waves than requested bands");
-                hpsi.resize(ws.n_g);
-
-                // Equal sphere sizes do not imply equal bases at different k.
-                ws.wfc.resize({std::size_t(0)});
+            const auto solve = [&](std::vector<double>& row) {
                 davidson.step(ws);
                 if (!certified()) {
                     // Restarts at a near-degenerate edge can repeatedly discard
@@ -144,13 +141,32 @@ nscf_evals_ry(const internal::PWKMesh& mesh,
                             "PW NSCF: unconverged band residual");
                 }
 
-                evals[static_cast<std::size_t>(ik)].resize(nb);
+                row.resize(nb);
                 for (int b = 0; b < n_bands; ++b) {
                     // Davidson eigenvalues are Hartree; report Ry.
                     const double e_ha = static_cast<double>(ws.eigenvalues[b]);
-                    evals[static_cast<std::size_t>(ik)]
-                         [static_cast<std::size_t>(b)] =
-                             e_ha / qe_units::rydberg_to_hartree;
+                    row[static_cast<std::size_t>(b)] =
+                        e_ha / qe_units::rydberg_to_hartree;
+                }
+            };
+
+            for (int ik = worker; ik < n_kpts; ik += workers) {
+                ws.bind(mesh.point(static_cast<std::size_t>(ik)));
+                if (ws.n_g < n_bands)
+                    throw std::invalid_argument(
+                        "PW NSCF: fewer plane waves than requested bands");
+                hpsi.resize(ws.n_g);
+
+                // Equal sphere sizes do not imply equal bases at different k.
+                ws.wfc.resize({std::size_t(0)});
+                // Both spins share this k basis. Keep the alpha Ritz vectors
+                // alongside Davidson's independent seeds for the beta solve.
+                if (alpha)
+                    std::swap(ws.V_eff_r, other);
+                solve(out.eigenvalues_ry[ik]);
+                if (alpha) {
+                    std::swap(ws.V_eff_r, other);
+                    solve(out.eigenvalues_beta_ry[ik]);
                 }
             }
 
@@ -161,7 +177,6 @@ nscf_evals_ry(const internal::PWKMesh& mesh,
     for (const auto& failure : failures)
         if (failure)
             std::rethrow_exception(failure);
-    return evals;
 }
 
 std::vector<Vec3> lerp_segment(const Vec3& a, const Vec3& b, int n_seg,
@@ -465,8 +480,8 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
         out.magnetization = 0;
         out.scf_converged = scf.converged;
         out.energy_ry = scf.energy;
-        out.eigenvalues_ry = nscf_evals_ry(
-            mesh, ws, n_bands, internal::band_residual_target(method.tol));
+        nscf_evals_ry(mesh, ws, n_bands,
+                      internal::band_residual_target(method.tol), out);
 
         if (n_bands > n_occ) {
             out.gap_ry = gap_from_spectrum(
@@ -517,36 +532,20 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const {
     out.nspin = 2;
     out.magnetization = scf.magnetization;
 
-    // Freeze V_eff_r per spin before replacing k-tables (NSCF uses V_eff_r).
-    using namespace internal;
-    auto& gv0 = prob.gv0;
-    const int ng0 = gv0.count();
-    const int nr = ws.nr;
-    VeffBuilder veff;
-    veff.prepare(ws);
-    std::vector<AccReal> veff_r[2];
-    for (int s = 0; s < 2; ++s) {
-        for (int ig = 0; ig < ng0; ++ig)
-            ws.V_xc_G[ig] = ws.V_xc_spin_G[s][ig];
-        veff.step(ws);
-        veff_r[s].assign(ws.V_eff_r.begin(), ws.V_eff_r.begin() + nr);
-    }
-
     const auto mesh =
         internal::make_pw_k_mesh(prob.ions, frame.box, method.ecut_ry, kvec);
-
-    // NSCF α
-    ws.V_eff_r.resize({static_cast<std::size_t>(nr)});
-    for (int i = 0; i < nr; ++i)
-        ws.V_eff_r[i] = veff_r[0][static_cast<std::size_t>(i)];
-    out.eigenvalues_ry = nscf_evals_ry(
-        mesh, ws, n_bands, internal::band_residual_target(method.tol));
-
-    // NSCF β
-    for (int i = 0; i < nr; ++i)
-        ws.V_eff_r[i] = veff_r[1][static_cast<std::size_t>(i)];
-    out.eigenvalues_beta_ry = nscf_evals_ry(
-        mesh, ws, n_bands, internal::band_residual_target(method.tol));
+    internal::VeffBuilder veff;
+    veff.prepare(ws);
+    xt::xarray<AccReal> alpha;
+    for (int s = 0; s < 2; ++s) {
+        std::copy_n(ws.V_xc_spin_G[s].begin(), prob.gv0.count(),
+                    ws.V_xc_G.begin());
+        veff.step(ws);
+        if (s == 0)
+            std::swap(alpha, ws.V_eff_r);
+    }
+    nscf_evals_ry(mesh, ws, n_bands, internal::band_residual_target(method.tol),
+                  out, &alpha);
 
     // Integer-fill gap from multiplicity seed (gapped Si under mild FD).
     if (n_bands > std::min(n_alpha, n_beta)) {
