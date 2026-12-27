@@ -60,6 +60,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | Harmonic bond / angle | ✓ | ✓ | CPU harmonic bonds retain K r₀² with zero force and virial at coincidence, including zero-rest tethers. [LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/bond-harmonic-coincident-zero-rest/REFERENCE.md) |
+| Fourier angle | ✓ | ○ | Local Evaluate and MD with per-type K, C0, C1 and C2, including straight angles. [LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/angle-fourier/REFERENCE.md) |
 | FENE bond | ✓ | ✓ | Pure `BondFene` uses the shared law in `core/fene.h`. The LAMMPS pin sets ε=0 inside the WCA range. CUDA tests cover overstretch and untyped bonds. See also the FENE+WCA composition below. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
 | Expanded FENE bond (fene/expand) | ✓ | ○ | BondFeneExpand in local Evaluate and MD. Both spring and repulsive core use the signed offset. [evidence](../../regressions/forcefield/bond-fene-expand) |
 | Morse bond | ✓ | ○ | Single-rank BondMorse in Evaluate and MD, including Python. [LAMMPS pins](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/bond-morse/REFERENCE.md) |
