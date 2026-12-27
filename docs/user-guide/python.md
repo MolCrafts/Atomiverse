@@ -1117,6 +1117,35 @@ write-back contract as MD. `run()` computes **no** forces: after it, a
 frame's `fx`/`fy`/`fz` are whatever they were on the way in (zeros for a
 fresh frame), so call `forces()` when you want them.
 
+**Closed-shell B2PLYP energy.** Call `b2plyp(frame)` directly. It solves
+the hybrid KS reference once, then computes all-electron canonical MP2 on
+those orbitals. A different functional or an unconverged reference raises
+`ValueError`. Ordinary `run(frame)` and `energy()` give the KS reference alone.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+xyz = np.array([[0, 0, 0.1173], [0, 0.7572, -0.4692], [0, -0.7572, -0.4692]])
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+rks = scf.RKS("STO-3G", xc="B2PLYP", tol=1e-12)
+result = rks.b2plyp(frame)
+print(rks.energy(), result.e_corr, result.e_tot)  # Hartree
+print(frame.meta["energy"])  # correlated total in eV
+```
+
+The returned `MP2Result` reports unscaled `e_corr_os` and `e_corr_ss` in
+Hartree. Their sum times 0.27 gives `e_corr`, already included in `e_tot`.
+This correction is energy-only. KS forces omit it.
+
 **When is it converged?** `tol` is the threshold on |ΔE|, the change in total
 energy between two successive iterations. `converged()` is `True` only when
 that *and* a second measure are met: the Frobenius norm of the DIIS error

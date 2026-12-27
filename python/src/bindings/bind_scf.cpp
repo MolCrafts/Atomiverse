@@ -228,9 +228,17 @@ void bind_single_point(
              "frame.meta['energy']. Same error surface as run().")
         .def(
             "energy", [](const Handle& self) { return self.method.energy(); },
-            "Total energy (electronic + nuclear repulsion) of the most recent "
-            "run [Hartree]; frame.meta['energy'] carries the same number in "
-            "eV. 0.0 before the first run.")
+            std::is_same_v<Method, ATV::cpu::scf::RKS>
+                ? "Total KS energy (electronic + nuclear repulsion) [Hartree]. "
+                  "After b2plyp(frame), energy() retains the hybrid KS "
+                  "reference "
+                  "and frame.meta['energy'] holds the correlated total (e_tot) "
+                  "in the frame's units. 0.0 before the first run."
+                : "Total energy (electronic + nuclear repulsion) of the most "
+                  "recent "
+                  "run [Hartree]; frame.meta['energy'] carries the same number "
+                  "in "
+                  "eV. 0.0 before the first run.")
         .def(
             "converged",
             [](const Handle& self) { return self.method.converged(); },
@@ -1356,8 +1364,7 @@ void bind_scf(nb::module_& m) {
         "recipe mapping the density to an energy (named by `xc`). "
         "'Restricted' means closed shell: alpha and beta electrons share one "
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
-        "reference energy; the scaled MP2 correlation correction is a "
-        "separate calculation and is not included here. "
+        "reference energy. Use b2plyp(frame) for the correlated total. "
         "WB97M excludes VV10 and dispersion corrections.");
     rks.def(
            "__init__",
@@ -1395,6 +1402,25 @@ void bind_scf(nb::module_& m) {
                 return self.method.grid_xc_energy();
             },
             "Integrated semilocal XC energy [Hartree].");
+    rks.def(
+        "b2plyp",
+        [](MethodHandle<RKS>& self, nb::object frame) {
+            if (self.method.xc != ATV::cpu::xc::XCType::B2PLYP)
+                throw std::invalid_argument(
+                    "b2plyp requires RKS with xc='B2PLYP'");
+            self.completed = false;
+            ATV::cpu::scf::MP2<RKS> mp2{self.method};
+            mp2.os_scale = mp2.ss_scale =
+                ATV::cpu::xc::hybrid_pt2_fraction(self.method.xc);
+            auto result = run_ci(mp2, frame);
+            self.completed = true;
+            return result;
+        },
+        nb::arg("frame"),
+        "Solve closed-shell B2PLYP once and return an MP2Result in Hartree. "
+        "energy() retains the hybrid KS reference. e_corr is 0.27 times "
+        "the sum of unscaled e_corr_os and e_corr_ss. The Frame receives "
+        "e_tot in its own units. Requires xc='B2PLYP' and SCF convergence.");
     bind_single_point(rks);
     bind_ks_grid(rks);
 

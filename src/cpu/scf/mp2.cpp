@@ -502,7 +502,7 @@ MP2Result mp2_energy(const internal::IntegralView& ints,
             const bool reuse = error <= screening_budget_ha
                                && std::isfinite(result.e_corr)
                                && std::isfinite(result.e_corr_ss);
-            ATV_DEBUG("[rmp2] rhf_cache={} screening_bound_ha={:.3e} ms={:.3f}",
+            ATV_DEBUG("[rmp2] jk_cache={} screening_bound_ha={:.3e} ms={:.3f}",
                       reuse, error, elapsed_ms(start));
             if (reuse)
                 return result;
