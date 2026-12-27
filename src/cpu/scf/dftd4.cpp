@@ -715,7 +715,7 @@ struct ReferenceStates {
     int stride = 0;
 
     ReferenceStates(const std::vector<int>& Z, double ga, double gc,
-                    D4Reference model = D4Reference::EEQ, double width = 0) {
+                    D4Reference model = D4Reference::EEQ) {
         offset.fill(-1);
         for (int z : Z) {
             if (offset[z] >= 0)
