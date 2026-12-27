@@ -20,6 +20,25 @@ TEST(FixLangevin, ProvidesForceIsTrue) {
     EXPECT_TRUE(langevin.provides_force());
 }
 
+TEST(FixLangevin, LaunchAddsMassScaledDragAtZeroTemperature) {
+    ATV::cpu::Frame frame(1);
+    frame.span(ATV::kAtom_tag)[0] = 1;
+    frame.span(ATV::kAtom_mass)[0] = 3;
+    frame.span(ATV::kAtom_vx)[0] = 2;
+    frame.span(ATV::kAtom_vy)[0] = -1;
+    frame.span(ATV::kAtom_vz)[0] = 4;
+    frame.span(ATV::kAtom_fx)[0] = 1;
+    frame.span(ATV::kAtom_fy)[0] = 2;
+    frame.span(ATV::kAtom_fz)[0] = 3;
+    ATV::cpu::Context context;
+    ATV::cpu::md::FixLangevin thermostat{0, 0, 2, 0.004, 42};
+    thermostat.launch(
+        {context, frame, ATV::slot_of(ATV::md::Phase::post_force), 0});
+    EXPECT_DOUBLE_EQ(frame.span(ATV::kAtom_fx)[0], -2);
+    EXPECT_DOUBLE_EQ(frame.span(ATV::kAtom_fy)[0], 3.5);
+    EXPECT_DOUBLE_EQ(frame.span(ATV::kAtom_fz)[0], -3);
+}
+
 // The force-initialisation (setup) noise is repeatable, differs from the step
 // noise of the same step, and equals the noise of the previous completed step.
 TEST(FixLangevin, LaunchDrawsSetupNoiseFromPreviousCompletedStep) {

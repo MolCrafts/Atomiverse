@@ -757,13 +757,19 @@ void add_nonlocal_kb_k(std::vector<CplxMatrix>& V_k,
     }
 }
 
+template <class Matrix>
 void add_nonlocal_kb_k_forces(
     const GpwGeometry& geometry,
     const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
-    std::span<const int> owner, const std::vector<CplxMatrix>& density,
-    double screen, std::vector<std::array<double, 3>>& force) {
+    std::span<const int> owner, std::span<const Matrix> density, double screen,
+    std::vector<std::array<double, 3>>& force) {
     const auto& ao = geometry.ao;
-    const auto& kpts = geometry.kpoints;
+    // Real Γ geometries have no Bloch grid. Their single phase is unity.
+    static const std::vector<KPoint> gamma{KPoint{}};
+    const auto& kpts = geometry.kpoints.empty() ? gamma : geometry.kpoints;
+    if (density.size() != kpts.size())
+        throw std::invalid_argument(
+            "GPW projector forces require one density per k-point");
     const auto* cell = geometry.cell.data();
     const int nk = static_cast<int>(kpts.size());
     const PhaseTables ph(kpts, ao.mimg);
@@ -812,6 +818,17 @@ void add_nonlocal_kb_k_forces(
         }
     }
 }
+
+template void add_nonlocal_kb_k_forces(
+    const GpwGeometry& geometry,
+    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+    std::span<const int> owner, std::span<const linalg::RealMatrix> density,
+    double screen, std::vector<std::array<double, 3>>& force);
+template void add_nonlocal_kb_k_forces(
+    const GpwGeometry& geometry,
+    const std::vector<std::array<GridBasisFunction, 3>>& derivatives,
+    std::span<const int> owner, std::span<const CplxMatrix> density,
+    double screen, std::vector<std::array<double, 3>>& force);
 
 KpointBasisGrid
 build_kpoint_basis_grid(const UniformGrid& grid,

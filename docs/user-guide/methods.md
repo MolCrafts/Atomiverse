@@ -482,6 +482,52 @@ distribution functions, virial stress, Mulliken populations, and electron
 densities. Writing them out is a separate **Recorder** component (XYZ, cube,
 thermo). See [Chapter 13](../tutorial/ch13-observables.md).
 
+## Following a fixed-image string
+
+Use `StringMethod` to relax a fixed number of Cartesian images between
+two endpoints. Use the same cell, units and atom order at both ends.
+Match tags, species and force-field types when present. Unwrap periodic
+coordinates first. This example follows the dimensionless Müller–Brown
+surface between two wells. The Frame unit label serves only for exchange.
+The model uses x and y and sets the z force to zero.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import StringMethod
+
+
+def well(x, y):
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "metal"
+    atoms = molpy.Block()
+    for key, value in zip("xyz", (x, y, 0.0)):
+        atoms.insert(key, np.array([value]))
+    frame["atoms"] = atoms
+    return frame
+
+
+path = StringMethod(n_images=21, step=0.002, max_iter=80, f_tol=0.2)
+path.use_muller_brown()
+updates = path.run(well(-0.558, 1.442), well(0.623, 0.028))
+peak = max(range(path.n_images), key=path.energy)
+print(updates, path.converged, path.max_energy(), path.image(peak)["atoms"]["x"])
+```
+
+Each update moves interior images along the perpendicular physical force,
+limiting the displacement to a quarter of the distance between the two
+neighbors when that distance is positive. It then redistributes the images
+at equal arc intervals along the resulting polyline. The endpoints stay
+fixed. The method stops after the first update whose input forces have
+maximum perpendicular norm below `f_tol`, or at `max_iter`. It reevaluates
+the final coordinates in either case. This example reaches the budget.
+Its peak is a sampled energy near the saddle. Locating a stationary point
+requires further refinement.
+
+For another potential, call [`set_force_fn`](../api/dynamics.md#fixed-image-strings)
+with a function that writes the energy and all three force columns on each
+Frame it receives.
+
 ## Finding a barrier with climbing-image NEB
 
 This quartic bond has minima at lengths of 1 and 3 Å. Stretch it about its center

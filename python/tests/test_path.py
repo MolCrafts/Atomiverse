@@ -98,3 +98,83 @@ def test_run_rejects_invalid_inputs():
             start["atoms"].insert("atomic_number", np.ones(2, dtype=np.uint32))
         with pytest.raises(ValueError, match=field):
             band.run(start, 1)
+
+
+def test_string_run_keeps_callable_and_isolates_frames():
+    from atomiverse.path import StringMethod
+
+    string = StringMethod(3, max_iter=2)
+    with pytest.raises(RuntimeError):
+        string.max_energy()
+    with pytest.raises(RuntimeError):
+        string.image(0)
+
+    positions = []
+
+    class Flat:
+        def __call__(self, frame):
+            assert "vx" not in frame["atoms"]
+            positions.append(frame["atoms"]["x"][1])
+            frame.meta["energy"] = 3.0
+            for key in ("fx", "fy", "fz"):
+                frame["atoms"][key] = np.zeros(2)
+            frame["atoms"]["x"] = np.ones(2)
+
+    string.set_force_fn(Flat())
+    start, end = endpoint(1.0), endpoint(3.0)
+    assert string.run(start, end) == 1
+    assert positions == [1, 2, 3, 1, 2, 3]
+    assert string.converged and string.n_images == 3
+    assert string.energy(1) == string.max_energy() == 3.0
+    middle = string.image(1)
+    np.testing.assert_array_equal(middle["atoms"]["x"], [0, 2])
+    middle["atoms"]["x"] = np.ones(2)
+    np.testing.assert_array_equal(string.image(1)["atoms"]["x"], [0, 2])
+    np.testing.assert_array_equal(start["atoms"]["x"], [0, 1])
+    np.testing.assert_array_equal(end["atoms"]["x"], [0, 3])
+    with pytest.raises(IndexError):
+        string.image(-1)
+    with pytest.raises(IndexError):
+        string.energy(3)
+    string.run(start, endpoint(5.0))
+    np.testing.assert_array_equal(string.image(1)["atoms"]["x"], [0, 3])
+
+
+def test_string_callback_requires_fresh_output_and_propagates_errors():
+    from atomiverse.path import StringMethod
+
+    def incomplete(frame):
+        frame.meta["energy"] = 1.0
+
+    def failed(frame):
+        raise LookupError("force unavailable")
+
+    string = StringMethod(3)
+    start = endpoint()
+    start.meta["energy"] = 1.0
+    for key in ("fx", "fy", "fz"):
+        start["atoms"][key] = np.zeros(2)
+    string.set_force_fn(incomplete)
+    with pytest.raises(ValueError, match="forces"):
+        string.run(start, endpoint(3.0))
+    string.set_force_fn(failed)
+    with pytest.raises(LookupError, match="force unavailable"):
+        string.run(endpoint(), endpoint(3.0))
+    with pytest.raises(RuntimeError):
+        string.energy(0)
+
+
+def test_string_run_rejects_inconsistent_endpoints():
+    from atomiverse.path import StringMethod
+
+    string = StringMethod(3)
+    start, end = endpoint(), endpoint(3.0)
+    end.box = molpy.Box.cube(22.0)
+    with pytest.raises(ValueError, match="boxes"):
+        string.run(start, end)
+    for key in ("atomic_number", "type_id"):
+        start, end = endpoint(), endpoint(3.0)
+        start["atoms"][key] = np.array([1, 1], dtype=np.uint32)
+        end["atoms"][key] = np.array([1, 2], dtype=np.uint32)
+        with pytest.raises(ValueError, match="identities"):
+            string.run(start, end)

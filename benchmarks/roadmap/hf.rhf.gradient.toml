@@ -1,0 +1,27 @@
+chapter = "hartree-fock.md"
+label = "RHF analytic gradient"
+scope = "Cartesian STO-3G and 6-31G*, spherical def2-SVP and def2-TZVPPD (ZnH+, ZnH2), and Cartesian def2-TZVPPD (ZnH2)."
+rows = [
+    "rhf.sto3g.forces",
+    "rhf.631gs.forces",
+    "rhf.def2svp.forces",
+    "rhf.def2tzvppd.forces",
+    "rhf.def2tzvppd.cartesian.forces",
+]
+cpu_rows = [
+    "rhf.sto3g.forces",
+    "rhf.631gs.forces",
+    "rhf.def2svp.forces",
+    "rhf.def2tzvppd.forces",
+    "rhf.def2tzvppd.cartesian.forces",
+]
+cuda_rows = [
+    "rhf.sto3g.forces",
+    "rhf.631gs.forces",
+    "rhf.def2svp.forces",
+    "rhf.def2tzvppd.forces",
+    "rhf.def2tzvppd.cartesian.forces",
+]
+cpu = "implemented"
+cuda = "implemented"
+reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."

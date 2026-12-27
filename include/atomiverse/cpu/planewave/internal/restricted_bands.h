@@ -43,6 +43,17 @@ class RestrictedBands {
         return energies_.at(point);
     }
 
+    /// @brief Refine the restricted FD population after the QE bisection.
+    /// @param spectrum Band energies [Ha].
+    /// @param weights One k-point weight per band.
+    /// @param electrons Target electron count.
+    /// @param width Smearing width [Ha].
+    /// @param mu Bracketed chemical potential [Ha].
+    /// @return Corrected chemical potential [Ha], unchanged on a plateau.
+    static AccReal refine_mu(std::span<const AccReal> spectrum,
+                             std::span<const AccReal> weights,
+                             AccReal electrons, AccReal width, AccReal mu);
+
     /// @brief Solve for the Fermi level and fill every band of the mesh.
     /// @param weights k-point weights (sum 1), one per stored k-point.
     /// @param electrons Valence electron count.
