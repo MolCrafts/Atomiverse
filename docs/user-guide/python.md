@@ -1911,7 +1911,8 @@ argument optional and already at its C++ default:
 
 ## Hamiltonian replica exchange
 
-`atomiverse.path.HRemd` runs a ladder of harmonic springs at one temperature.
+`atomiverse.HRemd` runs a ladder of harmonic springs at one temperature.
+It is the same class as `atomiverse.path.HRemd` and requires both the MD and path modules.
 Each replica has just one potential, `0.5 * lambda * (r - center)**2`.
 The minimum-image distance `r` joins two atoms identified by distinct tags.
 Supply at least two positive spring constants with different adjacent values.
@@ -1921,7 +1922,7 @@ and both the timestep and CSVR coupling time in ps.
 ```python
 import molpy
 import numpy as np
-from atomiverse.path import HRemd
+from atomiverse import HRemd
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "metal"

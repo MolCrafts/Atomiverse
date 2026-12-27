@@ -16,6 +16,7 @@ as a convenience (identity, not copies:
 Canonical deep path                   Top-level re-export         C++ symbol
 =====================================  ==========================  =========================
 ``md.MD``                             ``MD``                      ``cpu::md::MD``
+``path.HRemd``                        ``HRemd``                    ``cpu::path::HRemd``
 ``md.set_units``                      ``set_units``               ``Driver::set_units`` default
 ``md.units_style``                    ``units_style``             ``Driver::units`` default
 ``md.integrator.VelocityVerlet``      ``VelocityVerlet``          ``cpu::md::VelocityVerlet``
@@ -285,6 +286,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
     "BerendsenBarostat": ("atomiverse.md.barostat", "BerendsenBarostat"),
     "Minimize": ("atomiverse.minimizer", "Minimize"),
     "NEB": ("atomiverse.path", "NEB"),
+    "HRemd": ("atomiverse.path", "HRemd"),
     "SteepestDescent": ("atomiverse.minimizer", "SteepestDescent"),
     "LBFGS": ("atomiverse.minimizer", "LBFGS"),
     "CG": ("atomiverse.minimizer", "CG"),
@@ -448,6 +450,7 @@ _COMPUTE_EXPORTS: dict[str, tuple[str, str]] = {
 # by `kspace`, which pulls `potentials` in.
 _NAME_DOMAINS: dict[str, str] = {
     "Remd": "path",
+    "HRemd": "md",
     "BondClass2": "class2",
     "BondClass2Coeff": "class2",
     "AngleClass2": "class2",
@@ -483,6 +486,7 @@ _PUBLIC: tuple[str, ...] = (
     "BerendsenBarostat",
     "Minimize",
     "NEB",
+    "HRemd",
     "SteepestDescent",
     "LBFGS",
     "CG",
