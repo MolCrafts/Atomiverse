@@ -51,8 +51,8 @@ if __name__ == "__main__":
 
     driver = av.Hessian()
     driver.set_evaluator(av.IPEA())
-    result = driver.run(methane(pin))
-    modes = np.sort(result.frequencies)
+    result = driver.run(equilibrium)
+    modes = result.frequencies
     print("modes (cm⁻¹)", modes)
     if result.is_linear or result.n_imaginary or modes.shape != (9,):
         raise ValueError("expected nine real methane modes")
@@ -61,8 +61,9 @@ if __name__ == "__main__":
     archived = [1541.68] * 3 + [1705.89] * 2 + [3548.78] + [3576.13] * 3
     for frequencies in (archived, pin["frequencies_cm1"]):
         np.testing.assert_allclose(modes, sorted(frequencies), atol=10, rtol=0)
-    check_matrix(result.hessian, reference)
-    corrupted = result.hessian.copy()
+    matrix = result.hessian
+    check_matrix(matrix, reference)
+    corrupted = matrix.copy()
     corrupted[0, 3] = corrupted[3, 0] = reference[0, 3] + 1
     with np.testing.assert_raises(AssertionError):
         check_matrix(corrupted, reference)

@@ -870,13 +870,14 @@ class TestIPEA:
         method.max_scc = 1
         xyz = [np.array(ch4_frame["atoms"][key]) for key in "xyz"]
         result = driver.run(ch4_frame)
-        assert result.hessian.shape == (15, 15)
-        assert np.isfinite(result.hessian).all()
-        np.testing.assert_allclose(result.hessian, result.hessian.T, atol=1e-8, rtol=0)
+        matrix, modes = result.hessian, result.frequencies
+        assert matrix.shape == (15, 15)
+        assert np.isfinite(matrix).all()
+        np.testing.assert_allclose(matrix, matrix.T, atol=1e-8, rtol=0)
         assert not result.is_linear and result.n_imaginary == 0
-        assert result.frequencies.shape == (9,)
-        assert np.isfinite(result.frequencies).all() and (result.frequencies > 0).all()
-        np.testing.assert_allclose(driver.run(ch4_frame).hessian, result.hessian)
+        assert modes.shape == (9,)
+        assert np.isfinite(modes).all() and (modes > 0).all()
+        np.testing.assert_allclose(driver.run(ch4_frame).hessian, matrix)
         for key, values in zip("xyz", xyz):
             np.testing.assert_allclose(ch4_frame["atoms"][key], values, atol=1e-12, rtol=0)
         assert not method.with_forces and method.compute_vip and method.compute_vea
