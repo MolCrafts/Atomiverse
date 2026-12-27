@@ -8,6 +8,8 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <functional>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <stdexcept>
@@ -23,27 +25,15 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
+#include "polymer_move_helpers.h"
+
 using namespace ATV;
+using atv_test::montecarlo::initialize_polymer;
 
 namespace {
 Vec3 polymer_point(cpu::Frame& frame, int i) {
     return {frame.span(kAtom_x)[i], frame.span(kAtom_y)[i],
             frame.span(kAtom_z)[i]};
-}
-
-void initialize_polymer(cpu::Frame& frame, const std::vector<Vec3>& points) {
-    frame.box = cpu::Box::cubic(30);
-    for (int i = 0; i < frame.nlocal(); ++i) {
-        frame.span(kAtom_tag)[i] = i + 11;
-        frame.span(kAtom_x)[i] = points[i].x();
-        frame.span(kAtom_y)[i] = points[i].y();
-        frame.span(kAtom_z)[i] = points[i].z();
-    }
-    frame.clear_tag_index();
-    frame.rebuild_tag_index(0, frame.nlocal());
-    for (int i = 1; i < frame.nlocal(); ++i)
-        frame.add_bond(i + 10, i + 11, 0);
-    frame.build_special_list();
 }
 
 struct CandidateEnergy : cpu::Potential {
@@ -165,8 +155,13 @@ TEST(ParallelRotationMove, LaunchTranslatesOutgoingChainRigidly) {
 }
 
 TEST(ExtendedCBMCMove, LaunchReplaysEnergyAndRollsBackFailedCandidate) {
-    cpu::Frame frame(3);
-    initialize_polymer(frame, {{7, 12, 12}, {8, 12, 12}, {9, 12, 12}});
+    cpu::Frame frame(4);
+    initialize_polymer(frame,
+                       {{7, 12, 12}, {8, 12, 12}, {9, 12, 12}, {8, 13, 12}});
+    frame.span(kAtom_num_bond)[2] = 0;
+    frame.add_bond(12, 14, 0);
+    frame.build_special_list();
+    frame.span(kAtom_image)(1, 0) = 3;
     const auto start = polymer_point(frame, 1);
     CandidateEnergy energy;
     cpu::mc::MC mc(1.0, 975);
@@ -175,9 +170,12 @@ TEST(ExtendedCBMCMove, LaunchReplaysEnergyAndRollsBackFailedCandidate) {
     mc.build();
     ASSERT_EQ(mc.run(frame, 0), 0);
     ASSERT_EQ(energy.calls, 1);
+    const auto initial_energy = frame.meta.get(kEnergy);
     energy.fail = true;
     EXPECT_THROW(mc.run(frame, 1), std::runtime_error);
     EXPECT_DOUBLE_EQ((polymer_point(frame, 1) - start).norm(), 0);
+    EXPECT_EQ(frame.span(kAtom_image)(1, 0), 3);
+    EXPECT_EQ(frame.meta.get(kEnergy), initial_energy);
     EXPECT_EQ(mc.attempts(), 0);
     energy.fail = false;
     EXPECT_EQ(mc.run(frame, 1), 1);
@@ -283,4 +281,29 @@ TEST(AtomIdentityExchangeMove, LaunchIsInvolutionAtFixedComposition) {
     move.launch(launch);
     EXPECT_EQ(frame.span(kAtom_x)[0], 3);
     EXPECT_EQ(frame.span(kAtom_image)(0, 0), 1);
+}
+
+TEST(CBMCMove, ConstructorRejectsDuplicateTags) {
+    EXPECT_THROW(cpu::mc::CBMCMove({{11, 12, 11}}, 1, 1, 0),
+                 std::invalid_argument);
+}
+
+TEST(CBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages) {
+    cpu::mc::CBMCMove terminal({{11, 12, 13}}, 3, 0.5, 1);
+    atv_test::montecarlo::check_cbmc_coordinates(terminal, 12);
+    cpu::mc::CBMCMove unbiased({{11, 12, 13}}, 1, 0.5, 0);
+    atv_test::montecarlo::check_cbmc_coordinates(unbiased, 0);
+}
+
+TEST(ExtendedCBMCMove, LaunchScoresOnlyMovingCoordinatesAndRestoresImages) {
+    cpu::mc::ExtendedCBMCMove bridge({{11, 12, 13, 14}}, 3, 0.5, 1);
+    atv_test::montecarlo::check_cbmc_coordinates(bridge, 12);
+}
+
+TEST(CBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
+    atv_test::montecarlo::check_cbmc_invalid_edges<cpu::mc::CBMCMove>();
+}
+
+TEST(ExtendedCBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
+    atv_test::montecarlo::check_cbmc_invalid_edges<cpu::mc::ExtendedCBMCMove>();
 }

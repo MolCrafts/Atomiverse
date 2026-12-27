@@ -21,6 +21,8 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cuda::md::ClassicalPolarization
 
+::: ATV::cpu::md::Brownian
+
 ::: ATV::cpu::md::NVELimit
 
 ::: ATV::cpu::md::FixLincs
@@ -77,9 +79,15 @@ attach the component at `pre_force` to refresh charges as atoms move.
 
 ::: ATV::cpu::md::NeighborList
 
+::: ATV::cpu::BondFeneExpand
+
 ::: ATV::cpu::AngleCharmm
 
 ::: ATV::cpu::PairLJCut
+
+::: ATV::cpu::PairLJSoft
+
+::: ATV::cpu::PairCoulSoft
 
 ::: ATV::cpu::PairLJPME
 
@@ -175,6 +183,8 @@ eval.run(f);
 ::: ATV::cuda::md::FixWallLJ126
 
 ::: ATV::cpu::minimizer::Minimize
+
+::: ATV::cpu::minimizer::BasinHopping
 
 ::: ATV::cpu::path::Dimer
 

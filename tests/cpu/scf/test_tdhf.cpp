@@ -41,6 +41,10 @@ TEST(TDA, RunRejectsRangeSeparatedHybridBeforeReference) {
 // ScaledSlater supports energy and first derivatives only: rejected before
 // any response solve.
 TEST(TDA, RunRejectsProviderWithoutSecondOrderKernel) {
+    cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7,
+                      std::make_shared<xc_example::ScaledSlater>());
+    EXPECT_THROW((cpu::scf::TDA<cpu::scf::UKS>{uks}.run(1)),
+                 std::invalid_argument);
     cpu::scf::RKS method(cpu::scf::BasisSet::STO3G,
                          std::make_shared<xc_example::ScaledSlater>());
     EXPECT_THROW((cpu::scf::TDA<cpu::scf::RKS>{method}.run(1)),
@@ -48,6 +52,9 @@ TEST(TDA, RunRejectsProviderWithoutSecondOrderKernel) {
 }
 
 TEST(TDA, RunRejectsReferenceThatHasNotRun) {
+    cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7);
+    EXPECT_THROW((cpu::scf::TDA<cpu::scf::UKS>{uks}.run(1)),
+                 std::runtime_error);
     cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 1, 0);
     EXPECT_THROW((cpu::scf::TDA<cpu::scf::UHF>{uhf}.run(1)),
                  std::runtime_error);
