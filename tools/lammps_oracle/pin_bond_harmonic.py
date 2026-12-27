@@ -1,6 +1,7 @@
 """Print harmonic dimer energies, forces and extensive virials in LJ units."""
 
 import json
+from importlib.metadata import version as package_version
 
 from lammps import lammps
 from pin_radial import OBLIQUE, run
@@ -15,7 +16,14 @@ if __name__ == "__main__":
                 "pair_style zero 3\npair_coeff * *\nbond_style harmonic\n"
                 f"bond_coeff 1 3 {r0}\ncreate_bonds single/bond 1 1 2"
             )
-            for end in ("4 4 4", OBLIQUE):
-                values = run(sim, interaction, end)
-                row = {"lammps": version, "r0": r0, "end": end, "values": values}
+            for origin, end in ((4, "4 4 4"), (4, OBLIQUE), (11.75, "0.5 4.5 4.25")):
+                values = run(sim, interaction, end, origin=origin)
+                row = {
+                    "lammps": version,
+                    "package": package_version("lammps"),
+                    "origin": origin,
+                    "r0": r0,
+                    "end": end,
+                    "values": values,
+                }
                 print(json.dumps(row, allow_nan=False))

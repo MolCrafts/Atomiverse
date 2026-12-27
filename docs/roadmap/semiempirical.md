@@ -16,7 +16,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| AM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; CUDA E/q/ΔHf/analytic F restricted to neutral closed-shell CHNO in FP64. Broader existing CPU s/p coverage is retained; external full-force pins cover CHNO |
+| AM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; CUDA E/q/ΔHf/analytic F for neutral CHNO in FP64 (see NDDO UHF below). Broader existing CPU s/p coverage is retained; external full-force pins cover CHNO |
 | RM1 | ✓ | ✓ | CPU molecular closed-shell E/q/ΔHf/analytic F; shipped table is H/C/N/O/P/S, not all published RM1 elements. CUDA E/q/ΔHf/analytic F is neutral closed-shell CHNO FP64 only |
 | NDDO one-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: shared parameters, Hcore/Fock, charges and electronic-energy reduction; primitive checks and complete `semiempirical/am1` external/CPU comparisons pass on GH200. Native SCF SE-only linkage passes without HF/PW/GPW/MD/Minimize |
 | NDDO two-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: analytic-STO Hcore, core repulsion, ERI, direct Fock and analytic pair derivatives without a global ERI cache; CPU comparisons, GH200 memcheck and racecheck pass |
@@ -36,15 +36,16 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Native Python AM1/RM1/MNDO/PM3 | ✓ | ✓ | Same-instance run/forces/Evaluate/MD/Minimize, input edits/retry and twelve independent external E/q/ΔHf/full-force fixtures pass on CPU and GH200. All 53 interface checks pass in the CUDA build. Python CUDA exposes VelocityVerlet and steepest descent; the CPU workflow gate uses LBFGS |
 | Host edits between MD chunks | ✓ | ✓ | Direct AM1/RM1/MNDO/PM3+VelocityVerlet continuation passes coordinate/velocity and count/type edits, plus failed-refresh retry. CPU box refresh and CUDA unsupported-box rejection/restore pass. MPI change/error propagation passes two-rank units. The same-owner Python checks pass on both backends |
 | FD Hessian via `vib::Hessian` | ✓ | ○ | Existing CPU AM1 workflow; new MNDO/PM3 and CUDA Hessian workflows have no separate acceptance |
-| Heat of formation (MOPAC-style) | ✓ | ✓ | All four methods' executed OpenMOPAC pins; CUDA restricted to neutral closed-shell CHNO |
-| NDDO UHF / COSMO / Γ-PBC | ○ | ○ | Molecular AM1 under wrap unwraps an isolated fragment |
+| Heat of formation (MOPAC-style) | ✓ | ✓ | OpenMOPAC pins for all four methods. CUDA supports neutral closed-shell CHNO and standalone FP64 AM1 open-shell CHNO molecules up to 32 AOs. [evidence](../../regressions/semiempirical/am1) |
+| NDDO UHF | ◐ | ◐ | CPU and CUDA standalone AM1 run and analytic forces for CH₃, NH₂ and 13-atom aminoalkoxy doublets and CH₂ triplet against OpenMOPAC 23.2.5 energy, heat, populations, charges and all force components (`semiempirical/am1/python_uhf.py`). CUDA requires neutral CHNO in FP64 with at most 32 AOs. The open-shell replay separately checks empty β occupations for H and triplet H₂, warm reuse and recovery after a failed solve. Mounted UHF remains open · The 14-atom aminoperoxy doublet checks the 32-AO boundary and recovery of both spin densities within two iterations after a failed displaced trial. [evidence](../../regressions/semiempirical/am1) |
+| NDDO COSMO / Γ-PBC | ○ | ○ | Molecular AM1 under wrap unwraps an isolated fragment |
 | CPU NDDO SCF acceleration and input guard | ✓ | ○ | Pulay DIIS (six vectors, residual FP−PF), two-center blocks cached once per geometry (OpenMP build, 2 GiB budget), BLAS-3 pseudo-diagonalization once the commutator is below 0.05 eV, BLAS `dsyrk` density, OpenMP Fock and force pair loops; compensated energy sum. Atom pairs closer than 0.6 × the covalent-radius sum are refused before the SCF. 205-atom PBIX-Br trimer and 674-atom chain vs AmberTools SQM: [`benchmarks/compare/am1-sqm`](https://github.com/MolCrafts/Atomiverse/blob/dev/benchmarks/compare/am1-sqm/README.md); CUDA NDDO keeps its own loop and has no contact guard |
 
 ## 2. DFTB
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CPU and CUDA C++ match DFTB+ 26.1 on H₂, water, CO and a 128-atom urea cluster with mio-1-1. FP64 parity includes the weak forces in six aligned waters. |
+| DFTB0 | ✓ | ✓ | Non-SCC energy, Mulliken charges and analytic forces (HF + Pulay + repulsive). CPU and CUDA C++ match DFTB+ 26.1 on H₂, water, CO and a 128-atom urea cluster with mio-1-1. FP64 parity includes the weak forces in six aligned waters. CPU Python verifies all three outputs from one forces(frame) call on the same five decks. [evidence](../../regressions/semiempirical/dftb0) |
 | DFTB2 (SCC) | ✓ | ○ | mio-1-1 + 3ob-3-1 (H/C/N/O); `lattice` γ is Ewald |
 | DFTB3 | ◐ | ○ | Energy + analytic F + Γ-PBC F are implemented, but present gates are internal snapshots/FD consistency, not an external DFTB3 Hamiltonian match; no k / stress / spin / 3ob / D3 |
 | DFTB3 γ^h (DampXH) | ○ | ○ | ζ = 4 X–H damping; MioSketch DFTB3 runs undamped |
@@ -58,7 +59,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | SK beyond H/C/N/O | ○ | ○ | mio-1-1 ships P and S; in-tree tables are H/C/N/O and throw |
 | On-site correction | ○ | ○ | DFTB+ `OnSiteCorrection` |
 | Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only |
-| Multi-k periodic DFTB2 | ◐ | ○ | Reachable; no external pin (self-pinned k-point cases removed) |
+| Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB2 analytic gradient / stress | ✓ | ○ | Supported molecular/periodic variants; +U derivatives remain unavailable; external multi-k and periodic-stress evidence is limited as above |
 | TD-DFTB | ✓ | ○ | Closed-shell Γ MioSketch excitation energies; analytic zero-coupling/transition-charge gates, no absolute external excitation pin. Oscillator strengths, excited-state gradients, 3ob and collinear-reference Casida remain open. See [Excited States](excited-states.md) |
 | LC-DFTB / Fermi filling / GBSA | ○ | ○ | |
@@ -67,11 +68,11 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| GFN0 | ✓ | ✓ | Isolated closed-shell H/C/N/O with integer occupations. FP64 Evaluate publishes energy and EEQ charges with or without analytic forces. FD Hessian evidence covers CPU only |
+| GFN0 | ✓ | ✓ | Isolated closed-shell H/C/N/O with integer occupations. FP64 Evaluate publishes energy and EEQ charges with or without analytic forces. FD Hessian evidence covers CPU only · CPU Python Evaluate replays five xTB 6.8.0 cases. [evidence](../../regressions/semiempirical/gfn0-xtb) |
 | GFN1 | ✓ | ○ | H/C/N/O; analytic G; FD Hessian; integer occ; existing xtb cases pass |
 | GFN2 | ◐ | ○ | H/C/N/O energy, analytic G and FD Hessian implemented; existing xtb cases pass, but tight external full-force-vector acceptance remains open |
 | GFN2 AES (quadrupole) + self-consistent D4 | ◐ | ○ | AES and D4 are present in SCC/Fock and gradient paths; current component/FD checks do not close the full external gradient evidence gap |
-| IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA; CHNO only · Polar energies and signed forces through Python vs xtb 6.8.0 [evidence](../../regressions/semiempirical/ipea-xtb) |
+| IPEA-xTB | ✓ | ○ | Energy + G + FD Hessian + ΔSCC VIP/VEA, CHNO only. Polar energies, signed forces and isolated NVE trajectories through Python vs xtb 6.8.0. [evidence](../../regressions/semiempirical/ipea-xtb) |
 | Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ○ | ○ | `--gbsa` is not ALPB. Extra-Z tables too |
 | GFN-FF | ○ | ○ | Classical FF scope-out |
 
@@ -250,4 +251,4 @@ and memory claims come from the force captures above.
   workflows and 10 fs NVE/time-step refinement pass the checks above.
   Longer-time stability, broader system/resource scaling and complete host
   allocator coverage remain open; current force measurements are scoped above.
-  Stress, charged/open-shell, non-CHNO and periodic requests reject.
+  Stress, charged, non-CHNO and periodic requests reject. Open-shell support is limited to standalone AM1 as described above.

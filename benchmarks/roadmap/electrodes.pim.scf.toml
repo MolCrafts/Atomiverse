@@ -1,0 +1,7 @@
+chapter = "electrodes.md"
+label = "Self-consistent induced dipoles"
+scope = "C++ Evaluate with minimum-image bulk polarization, optional Thole and Tang–Toennies damping, forces and virial."
+rows = []
+cpu = "implemented"
+cuda = "implemented"
+reason = "Archived analytical dimer and isolated MetalWalls checks in regressions/md/polarizable. No live benchmark row exists."

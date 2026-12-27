@@ -14,6 +14,7 @@ class PimdModes {
     PimdModes(const Frame& initial, int beads, double mass,
               double thermal_energy, double spring, double trap,
               std::uint64_t seed);
+    static double link(int mode, int beads);
     void advance(double time);
     double basis(int bead, int mode) const;
 

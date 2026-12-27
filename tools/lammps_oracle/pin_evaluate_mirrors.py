@@ -41,10 +41,22 @@ kspace_style {style} 1e-9
 kspace_modify gewald 0.35 {settings}"""
 
 
-def pins(sim):
+def _version(sim):
     if sim.version() != 20250722:
         raise RuntimeError(f"Expected LAMMPS 20250722, got {sim.version()}")
-    yield "version", sim.version()
+    return sim.version()
+
+
+def rb_pins(sim):
+    yield "version", _version(sim)
+    sim.file(str(Path(__file__).parent / "inputs/evaluate_mirrors/in.rb"))
+    yield "interior", observables(sim)
+    sim.commands_string("displace_atoms all move 7 0 0 units box\nrun 0 post no")
+    yield "wrapped", observables(sim)
+
+
+def pins(sim):
+    yield "version", _version(sim)
     yield (
         "born",
         run(
