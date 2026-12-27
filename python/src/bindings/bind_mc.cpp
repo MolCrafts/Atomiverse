@@ -38,6 +38,7 @@
 #include "atomiverse/cpu/montecarlo/transaction.h"
 #include "atomiverse/cpu/montecarlo/translate_move.h"
 #include "atomiverse/cpu/montecarlo/volume_move.h"
+#include "atomiverse/cpu/montecarlo/wang_landau.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/observe/widom.h"
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
@@ -716,6 +717,61 @@ void bind_mc(nb::module_& m) {
                 self.driver->set_gcmc(temperature, mu, mass);
             },
             nb::arg("temperature"), nb::arg("mu"), nb::arg("mass"))
+        .def(
+            "set_wang_landau",
+            [](McHandle& self, double lower, double upper, int bins,
+               double initial, double terminal, double flatness,
+               BigInt interval, double min_log_growth) {
+                self.require_configurable_("set_wang_landau");
+                self.driver->set_outcome(
+                    cpu::mc::WangLandau{lower, upper, bins, initial, terminal,
+                                        flatness, interval, min_log_growth});
+            },
+            nb::arg("lower"), nb::arg("upper"), nb::arg("bins"),
+            nb::arg("initial") = 1., nb::arg("terminal") = 0x1p-16,
+            nb::arg("flatness") = 0.8, nb::arg("interval") = 100,
+            nb::arg("min_log_growth") = 0.,
+            "Estimate log DOS on [lower, upper) in run energy units with "
+            "fixed-volume displacement moves. Halve the log factor from "
+            "initial at flat checks every interval trials once mean log DOS "
+            "growth in this stage reaches min_log_growth. At or below "
+            "terminal, continue sampling with fixed weights.")
+        .def_prop_ro(
+            "wang_landau_log_dos",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().log_dos();
+            },
+            "Snapshot of log densities up to a common offset.")
+        .def_prop_ro(
+            "wang_landau_histogram",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().histogram();
+            },
+            "Snapshot of visits since the last refinement.")
+        .def_prop_ro(
+            "wang_landau_log_factor",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().log_factor();
+            },
+            "Current log modification factor.")
+        .def_prop_ro(
+            "wang_landau_refinements",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().refinements();
+            },
+            "Completed flat histogram stages.")
+        .def_prop_ro(
+            "wang_landau_current_bin",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().current_bin();
+            },
+            "Zero-based occupied bin, or -1 before initialization.")
+        .def_prop_ro(
+            "wang_landau_complete",
+            [](const McHandle& self) {
+                return self.driver->wang_landau().complete();
+            },
+            "True when the density estimate is frozen.")
         .def(
             "current_volume",
             [](const McHandle& self) {

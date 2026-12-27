@@ -425,6 +425,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
         src/cpu/montecarlo/volume_move.cpp
+        src/cpu/montecarlo/wang_landau.cpp
         src/cpu/montecarlo/insert_delete_move.cpp
     )
 endif()

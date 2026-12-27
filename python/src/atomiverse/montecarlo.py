@@ -20,6 +20,13 @@ temperature. Asymmetric proposals also need the reverse to forward
 proposal probability ratio. Equilibrium averages include the repeated
 state after a rejected trial.
 
+For a density of states at fixed volume and population, call
+``MC(seed=...).set_wang_landau(lower, upper, bins, min_log_growth=1)``
+before the first run. Every bin in the half-open energy window must be
+reachable. Read ``wang_landau_log_dos`` for relative log densities and
+``wang_landau_histogram`` for stage visits. Once ``wang_landau_complete``
+is true, subsequent trials sample at fixed weights.
+
 An *ensemble* is the set of macroscopic quantities held fixed. Configure
 ``MC(seed=...)`` with ``set_nvt(T)``, ``set_npt(T, P)`` or
 ``set_gcmc(T, mu, m)``. The following constructors configure the same driver:
