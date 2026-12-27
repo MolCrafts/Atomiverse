@@ -2007,6 +2007,7 @@ void bind_scf(nb::module_& m) {
                 const auto& f = self.method.determinant().occupations(spin);
                 return to_vector_array({f.data(), f.size()});
             },
+            nb::rv_policy::move,
             "Snapshot of the converged spin occupations in MO order.");
     }
 
