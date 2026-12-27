@@ -806,6 +806,47 @@ sum to the full result. Use the same pair and neighbor settings with local
 single-rank `MD.set_evaluator` and `MD.set_neighbor`. Each driver owns its
 FFT plans. The MPI launcher cannot serialize this evaluator.
 
+## Solvation in a fixed sphere
+
+Use `PbSphere` for the electrostatic reaction of an isolated spherical
+dielectric boundary with a linearized Poisson–Boltzmann exterior. It includes
+each charge's own reaction field. Add direct Coulomb interactions separately
+if needed. There is no nonpolar energy or molecular surface calculation.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1], dtype=np.int32))
+atoms.insert("charge", np.array([1.0]))
+for axis, value in zip("xyz", [11.0, 7.0, 11.0]):
+    atoms.insert(axis, np.array([value]))
+frame["atoms"] = atoms
+pb = av.PbSphere(center=[8, 9, 10], radius=10, solute_dielectric=2,
+                 solvent_dielectric=78.5, kappa=0.125, order=48)
+av.Evaluate(units="metal").set_evaluator(pb).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+Alternatively call `av.single_point(frame, pb)`. The center and radius use
+run lengths (Å here), and `kappa` is the exterior inverse Debye length
+(Å⁻¹ here). Zero selects an unscreened solvent. Use positive relative
+permittivities and leave the global dielectric at one. All finite charges
+must be on one rank and strictly inside the sphere at every evaluation.
+Coordinates are used as supplied, without periodic images. Increase the
+maximum degree `order` until energy and forces stabilize, especially near
+the boundary. Order zero keeps only the monopole.
+
+The fixed cavity can absorb momentum, so forces need not sum to zero.
+The extensive virial in `frame.meta["stress"]` uses displacements from
+the center, deforming the charge coordinates while keeping the center
+and radius fixed.
+
 ## OBC-I and OBC-II implicit solvent
 
 Use `GbObc1` (Amber `igb=2`, zero salt) or `GbObc2` with `Evaluate`
