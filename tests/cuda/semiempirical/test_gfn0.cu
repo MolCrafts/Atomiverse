@@ -104,6 +104,7 @@ TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces) {
     for (int i = 0; i < 13; ++i)
         cluster.span(kAtom_tag)[i] = i + 1;
     compare_launch(cluster, 0, true, true);
+    compare_launch(cluster, 0, false, true);
 }
 
 TEST(GFN0, OnRetrieveReportsCoincidentAtoms) {

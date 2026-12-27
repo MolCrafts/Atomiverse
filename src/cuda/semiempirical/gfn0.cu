@@ -8,10 +8,10 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include <algorithm>
-#include <cub/device/device_radix_sort.cuh>
 #include <cub/warp/warp_reduce.cuh>
 #include <cublas_v2.h>
 #include <cusolverDn.h>
@@ -53,80 +53,6 @@ __global__ void check_info(int* error, const int* info, int code) {
         atomicCAS(error, 0, code);
 }
 
-// Round-robin Jacobi above the batched library range. All supported bases
-// have even order. Disjoint rotations update two columns (A and U), then
-// two rows (A) per task. Global scratch removes the shared-memory order limit.
-__global__ void diagonalize(System s, double* rotation, double* values,
-                            int* indices) {
-    int m = s.m, half = m / 2, t = threadIdx.x;
-    // Always define the radix-sort inputs, including the failure path.
-    for (int i = t; i < m; i += blockDim.x) {
-        values[i] = 0;
-        indices[i] = i;
-    }
-    if (*s.error)
-        return;
-    for (int k = t; k < m * m; k += blockDim.x)
-        s.p[k] = (k % (m + 1) == 0);
-    __syncthreads();
-    for (int sweep = 0; sweep < 100; ++sweep) {
-        bool changed = false;
-        for (int round = 0; round < m - 1; ++round) {
-            for (int pair = t; pair < half; pair += blockDim.x) {
-                int i = pair ? (round + pair) % (m - 1) : m - 1;
-                int j = (round - pair + m - 1) % (m - 1);
-                double x = s.h[i + i * m], y = s.h[j + j * m],
-                       b = s.h[i + j * m];
-                double tangent = 0;
-                if (fabs(b) > 2.e-16 * fmax(1., fabs(x) + fabs(y))) {
-                    double d = 0.5 * (y - x);
-                    tangent = b / (d + copysign(hypot(d, b), d));
-                    changed = true;
-                }
-                double c = 1 / sqrt(1 + tangent * tangent);
-                rotation[pair] = c;
-                rotation[pair + half] = c * tangent;
-            }
-            __syncthreads();
-            for (int pass = 0; pass < 2; ++pass) {
-                for (int task = t; task < half * m; task += blockDim.x) {
-                    int pair = task / m, k = task % m;
-                    int i = pair ? (round + pair) % (m - 1) : m - 1;
-                    int j = (round - pair + m - 1) % (m - 1);
-                    double c = rotation[pair], sn = rotation[pair + half];
-                    if (sn == 0)
-                        continue;
-                    int a = pass ? i + k * m : k + i * m;
-                    int b = pass ? j + k * m : k + j * m;
-                    double u = s.h[a], v = s.h[b];
-                    s.h[a] = c * u - sn * v;
-                    s.h[b] = sn * u + c * v;
-                    if (!pass) {
-                        u = s.p[a];
-                        v = s.p[b];
-                        s.p[a] = c * u - sn * v;
-                        s.p[b] = sn * u + c * v;
-                    }
-                }
-                __syncthreads();
-            }
-        }
-        if (!__syncthreads_or(changed)) {
-            for (int i = t; i < m; i += blockDim.x) {
-                values[i] = s.h[i + i * m];
-            }
-            return;
-        }
-    }
-    if (!t)
-        atomicCAS(s.error, 0, 4);
-}
-
-__global__ void reorder(System s, const int* order) {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < s.m * s.m && !*s.error)
-        s.h[i] = s.p[i % s.m + s.m * order[i / s.m]];
-}
 template <bool Grad>
 __global__ void occupied_levels(System s) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -177,19 +103,15 @@ struct GFN0::Workspace {
     std::vector<void*> allocations;
     cublasHandle_t blas{};
     cusolverDnHandle_t solver{};
-    syevjInfo_t params{};
-    int *pivots, *info, *species, *indices{}, *order{};
-    double **batch, *scratch{}, *rotation{}, *values{};
-    int scratch_size{};
-    size_t bytes{};
+    linalg::EigenSolver eigen;
+    int *pivots, *info, *species;
+    double** batch;
     Orbital* ao;
     PairAtom* pair;
     D4Atom* d4;
     D4Table* table;
 
     ~Workspace() {
-        if (params)
-            cusolverDnDestroySyevjInfo(params);
         if (solver)
             cusolverDnDestroy(solver);
         if (blas)
@@ -266,7 +188,7 @@ struct GFN0::Workspace {
         double* pointers[] = {s.j, s.jd, s.q, s.qd, s.adj, s.ad, s.overlap};
         batch = allocate(7, pointers);
         pivots = allocate<int>(2 * d);
-        info = allocate<int>(4);
+        info = allocate<int>(5);
         library(cublasCreate(&blas));
         library(cublasSetStream(blas, stream));
         constexpr size_t blas_bytes = 4 << 20;
@@ -274,23 +196,7 @@ struct GFN0::Workspace {
             cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
         library(cusolverDnCreate(&solver));
         library(cusolverDnSetStream(solver, stream));
-        if (m <= 32) {
-            library(cusolverDnCreateSyevjInfo(&params));
-            library(cusolverDnXsyevjSetSortEig(params, 1));
-            library(cusolverDnDsyevjBatched_bufferSize(
-                solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
-                s.h, m, s.eps, &scratch_size, params, 1));
-            scratch = allocate<double>(scratch_size);
-        } else {
-            rotation = allocate<double>(m);
-            values = allocate<double>(m);
-            indices = allocate<int>(m);
-            order = allocate<int>(m);
-            ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
-                nullptr, bytes, values, s.eps, indices, order, m, 0, 64,
-                stream));
-            scratch = allocate<double>((bytes + 7) / 8);
-        }
+        eigen.build(m, s.p, s.eps, stream);
     }
 
     // Two independent indefinite bordered systems in a single pivoted batch.
@@ -345,18 +251,11 @@ struct GFN0::Workspace {
         };
         triangular(CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
         triangular(CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
-        if (params) {
-            library(cusolverDnDsyevjBatched(
-                solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m,
-                s.h, m, s.eps, scratch, scratch_size, info + 3, params, 1));
-            check_info<<<1, 1, 0, stream>>>(s.error, info + 3, 4);
-        } else {
-            diagonalize<<<1, 256, 0, stream>>>(s, rotation, values, indices);
-            ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(
-                scratch, bytes, values, s.eps, indices, order, m, 0, 64,
-                stream));
-            reorder<<<(m * m + 255) / 256, 256, 0, stream>>>(s, order);
-        }
+        eigen.launch(m, s.h, s.p, s.eps, stream, info + 3);
+        check_info<<<1, 1, 0, stream>>>(s.error, info + 3, 4);
+        check_info<<<1, 1, 0, stream>>>(s.error, info + 4, 4);
+        // Keep the eigenvectors in place and reuse the input for density.
+        std::swap(s.h, s.p);
         if constexpr (Grad)
             triangular(CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
         occupied_levels<Grad>

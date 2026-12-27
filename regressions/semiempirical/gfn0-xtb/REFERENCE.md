@@ -137,8 +137,9 @@ reusing the same factors. The stationary electrostatic term adds
 A warp contracts each AO pair using the CPU Gaussian primitives. Cholesky
 \(S=LL^T\) gives the symmetric problem \(L^{-1}HL^{-T}U=U\varepsilon\)
 and \(C=L^{-T}U\). Up to 32 AOs the solver uses sorted batched Jacobi.
-For larger orders a block applies disjoint Jacobi rotations in round-robin
-order and sorts the diagonal with CUB. Each sweep visits every pair once.
+For larger orders the shared CUDA linalg solver distributes disjoint Jacobi
+rotations across a cooperative grid. Sorted eigenvectors stay in the density
+buffer and the input Hamiltonian storage becomes the density workspace.
 A second contraction evaluates \(\mathrm{tr}(P\,dH-W\,dS)\) from the
 occupied density and energy-weighted density. The charge and coordination
 derivatives feed the radial contractions. With fixed basis size per atom,
