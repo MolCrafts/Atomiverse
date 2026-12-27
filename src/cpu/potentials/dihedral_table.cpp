@@ -1,0 +1,259 @@
+// Linear table convention from LAMMPS stable_22Jul2025_update4
+// src/MOLECULE/dihedral_table.cpp (spline_table, compute_table) and .h (uf_lookup).
+#include "atomiverse/cpu/potentials/dihedral_table.h"
+#include "atomiverse/core/dihedral_geom.h"
+#include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
+#include "atomiverse/cpu/potentials/resolve_view.h"
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numbers>
+#include <stdexcept>
+
+namespace ATV::cpu {
+namespace {
+constexpr double turn = 2 * std::numbers::pi;
+}
+
+DihedralTable::DihedralTable(Samples angles, const Samples& energies,
+                             const Samples& torques, int points)
+    : points_(points), inv_step_(points / turn) {
+    if (points < 3 || angles.empty() || angles.size() != energies.size()
+        || angles.size() != torques.size()
+        || angles.size() > grid_.max_size() / points_)
+        throw std::invalid_argument("DihedralTable: supply matching type rows "
+                                    "and at least three grid points");
+    for (std::size_t t = 0; t < angles.size(); ++t) {
+        auto& x = angles[t];
+        const auto& e = energies[t];
+        const auto& f = torques[t];
+        const auto n = x.size();
+        if (n < 2 || n != e.size() || (!f.empty() && n != f.size()))
+            throw std::invalid_argument(
+                "DihedralTable: supply at least two matching samples per type "
+                "or an empty torque row");
+        for (std::size_t i = 0; i < n; ++i)
+            if (!std::isfinite(x[i]) || !std::isfinite(e[i])
+                || (!f.empty() && !std::isfinite(f[i]))
+                || (i && x[i] <= x[i - 1]) || x[i] - x.front() >= turn)
+                throw std::invalid_argument(
+                    "DihedralTable: supply finite samples at increasing angles "
+                    "spanning less than one turn");
+
+        // Keep all three columns aligned by walking cyclic indices from
+        // the smallest reduced knot. The cursor crosses each knot once.
+        for (auto& a : x) {
+            a = std::fmod(a, turn);
+            if (a < 0)
+                a += turn;
+        }
+        const std::size_t first =
+            std::min_element(x.begin(), x.end()) - x.begin();
+        std::size_t bad = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            const auto prev = (i + n - 1) % n, next = (i + 1) % n;
+            const double left = x[i] - (x[prev] - (i == first ? turn : 0));
+            const double right = (x[next] + (next == first ? turn : 0)) - x[i];
+            if (left <= 0 || right <= 0)
+                throw std::invalid_argument(
+                    "DihedralTable: indistinguishable periodic knots");
+            if (f.empty() || f[i] == 0)
+                continue;
+            // LAMMPS weights each adjacent slope by its own interval.
+            const double estimate = (e[prev] - e[next]) / (left + right);
+            const double ratio = estimate / f[i];
+            if (estimate != 0 && (ratio < 0.5 || ratio > 2))
+                ++bad;
+        }
+        if (bad > 2 && bad > n / 2)
+            throw std::invalid_argument(
+                "DihedralTable: inconsistent torques and energies");
+
+        const auto base = grid_.size();
+        grid_.resize(base + points_);
+        Entry* row = grid_.data() + base;
+        std::size_t hi = first;
+        bool wrapped = false;
+        for (std::size_t j = 0; j < points_; ++j) {
+            const double phi = j / inv_step_;
+            while (!wrapped && x[hi] <= phi) {
+                hi = (hi + 1) % n;
+                wrapped = hi == first;
+            }
+            const auto lo = (hi + n - 1) % n;
+            const double a = x[lo] - (hi == first && !wrapped ? turn : 0);
+            const double b = x[hi] + (wrapped ? turn : 0);
+            const double fraction = (phi - a) / (b - a);
+            row[j].energy = std::lerp(e[lo], e[hi], fraction);
+            if (!f.empty())
+                row[j].torque = std::lerp(f[lo], f[hi], fraction);
+        }
+        if (f.empty())
+            for (std::size_t j = 0; j < points_; ++j)
+                row[j].torque = (row[(j + points_ - 1) % points_].energy
+                                 - row[(j + 1) % points_].energy)
+                                * (0.5 * inv_step_);
+        for (std::size_t j = 0; j < points_; ++j) {
+            const auto& next = row[(j + 1) % points_];
+            row[j].de = next.energy - row[j].energy;
+            row[j].dt = next.torque - row[j].torque;
+            if (!std::isfinite(row[j].de) || !std::isfinite(row[j].dt))
+                throw std::invalid_argument(
+                    "DihedralTable: grid difference overflow");
+        }
+    }
+}
+
+void DihedralTable::build(const BuildContext& ctx) {
+    const std::size_t width = ctx.frame.meta.get(kDihedralPerAtom);
+    const std::size_t capacity = ctx.frame.capacity();
+    if (capacity && width > std::numeric_limits<int>::max() / 5 / capacity)
+        throw std::length_error("DihedralTable: too many tuples");
+    cache_.flat.reserve(5 * capacity * width);
+    if (auto* arena = ctx.runtime.md.chunk_forces)
+        arena->reserve(device::max_team(), ctx.frame.capacity());
+}
+
+void DihedralTable::compute(const LaunchContext& ctx) {
+    auto& f = ctx.frame;
+    const bool rebuild = cache_.stale(ctx);
+    std::string_view issue;
+    if (rebuild) {
+        const auto count = f.span(kAtom_num_dihedral);
+        const auto atom = f.span(kAtom_dihedral_atom);
+        const auto type = f.span(kAtom_dihedral_type);
+        const md::ResolveView rv(ctx);
+        cache_.flat.clear();
+        cache_.dropped_at_build = 0;
+        cache_.rows = 0;
+        for (int j = 0; j < rv.n_local(); ++j) {
+            if (count[j] < 0 || count[j] > f.meta.get(kDihedralPerAtom)
+                || std::size_t(count[j])
+                       > (cache_.flat.capacity() - cache_.flat.size()) / 5) {
+                issue =
+                    "invalid tuple count or topology exceeds setup capacity";
+                continue;
+            }
+            for (int m = 0; m < count[j]; ++m) {
+                const int t = type(j, m);
+                if (t < 0 || std::size_t(t) >= grid_.size() / points_) {
+                    issue = "supply a table for every zero-based dihedral type";
+                    continue;
+                }
+                const int i = rv.resolve(atom(j, 3 * m));
+                const int k = rv.resolve(atom(j, 3 * m + 1));
+                const int l = rv.resolve(atom(j, 3 * m + 2));
+                if (i < 0 || k < 0 || l < 0) {
+                    ++cache_.dropped_at_build;
+                    continue;
+                }
+                cache_.flat.insert(cache_.flat.end(), {i, j, k, l, t});
+                cache_.rows =
+                    std::max({cache_.rows, i + 1, j + 1, k + 1, l + 1});
+            }
+        }
+    }
+    cache_.require_complete(ctx, "DihedralTable", issue);
+    if (rebuild)
+        cache_.mark_built(ctx);
+    const int n_tuples = static_cast<int>(cache_.flat.size()) / 5;
+    if (n_tuples == 0)
+        return;
+    const int* __restrict tup = cache_.flat.data();
+
+    // Dihedral virial = (-b1)⊗F1 + b2⊗(F3+F4) + b3⊗F4 (with i2 as the
+    // reference atom and Newton's 3rd F2 = -(F1+F3+F4)) — translation/PBC
+    // invariant. Each term is one Voigt6::add_pair.
+
+    const StorageReal* __restrict x_ptr = f.span(kAtom_x);
+    const StorageReal* __restrict y_ptr = f.span(kAtom_y);
+    const StorageReal* __restrict z_ptr = f.span(kAtom_z);
+
+    // Open this launch's chunks of the Runtime's accumulators once,
+    // before the parallel region (see md::ForcePass).
+    md::ForcePass forces(ctx);
+
+    // Each chunk keeps its own energy and virial and stores them once;
+    // ForcePass sums the chunks in order (deterministic per thread count).
+    forces.for_each_chunk(
+        n_tuples, cache_.rows, md::ForcePass::kMinTermsPerThread,
+        [&](int, int) { return std::pair{0, cache_.rows}; },
+        [&](int c, int t_begin, int t_end, md::ForceRows tf) {
+            double energy_total = 0;
+            md::Voigt6 vir_local;
+
+            // Hot loop over pre-resolved tuples: atom `i2` (2nd of the
+            // i-j-k-l quadruple) owns the dihedral; partners may be ghosts.
+            for (int t = t_begin; t < t_end; ++t) {
+                const int i1 = tup[5 * t + 0];
+                const int i2 = tup[5 * t + 1];
+                const int i3 = tup[5 * t + 2];
+                const int i4 = tup[5 * t + 3];
+                const int type = tup[5 * t + 4];
+                dihedral_geom::Geometry g;
+                const bool ok = dihedral_geom::fill(
+                    x_ptr[i1], y_ptr[i1], z_ptr[i1], x_ptr[i2], y_ptr[i2],
+                    z_ptr[i2], x_ptr[i3], y_ptr[i3], z_ptr[i3], x_ptr[i4],
+                    y_ptr[i4], z_ptr[i4],
+                    [&](double& ax, double& ay, double& az) {
+                        f.box.min_image(ax, ay, az);
+                    },
+                    g);
+                if (!ok)
+                    continue;
+
+                double u = std::atan2(g.sin_phi, g.cos_phi) * inv_step_;
+                if (u < 0)
+                    u += points_;
+                if (u >= points_)
+                    u = 0;
+                const auto index = static_cast<std::size_t>(u);
+                const double fraction = u - index;
+                const auto& entry = grid_[type * points_ + index];
+                energy_total += entry.energy + fraction * entry.de;
+                if (!ctx.forces_requested && !ctx.stress_requested)
+                    continue;
+                const double torque = entry.torque + fraction * entry.dt;
+                double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y,
+                    f4z;
+                dihedral_geom::forces_from_dE_dphi(g, -torque, f1x, f1y, f1z,
+                                                   f2x, f2y, f2z, f3x, f3y, f3z,
+                                                   f4x, f4y, f4z);
+
+                if (ctx.forces_requested) {
+                    tf.fx[i1] += f1x;
+                    tf.fy[i1] += f1y;
+                    tf.fz[i1] += f1z;
+                    tf.fx[i2] += f2x;
+                    tf.fy[i2] += f2y;
+                    tf.fz[i2] += f2z;
+                    tf.fx[i3] += f3x;
+                    tf.fy[i3] += f3y;
+                    tf.fz[i3] += f3z;
+                    tf.fx[i4] += f4x;
+                    tf.fy[i4] += f4y;
+                    tf.fz[i4] += f4z;
+                }
+
+                if (ctx.stress_requested) {
+                    // Virial: (-b1)⊗F1 + b2⊗(F3+F4) + b3⊗F4.
+                    vir_local.add_pair(-g.b1x, -g.b1y, -g.b1z, f1x, f1y, f1z);
+                    vir_local.add_pair(g.b2x, g.b2y, g.b2z, f3x + f4x,
+                                       f3y + f4y, f3z + f4z);
+                    vir_local.add_pair(g.b3x, g.b3y, g.b3z, f4x, f4y, f4z);
+                }
+            }
+            forces.store(c, energy_total, vir_local);
+        });
+    const double energy_total = forces.energy();
+    const md::Voigt6 vir = forces.virial();
+
+    f.meta.get(kEnergy) += energy_total;
+    f.meta.get(kEnergyDihedral) += energy_total;
+    if (ctx.stress_requested)
+        vir.flush_to(f.meta.get(kStress));
+}
+
+void DihedralTable::destroy(const DestroyContext&) { cache_.clear(); }
+} // namespace ATV::cpu

@@ -788,6 +788,12 @@ void bind_potentials(nb::module_& m) {
 
     using Samples = std::vector<std::vector<double>>;
     using Slopes = std::vector<std::optional<std::array<double, 2>>>;
+    nb::class_<cpu::DihedralTable, cpu::Component>(
+        m, "DihedralTable",
+        "Periodic linear tables per type (rad, energy, energy/rad). "
+        "An empty torque row selects centered grid differences.")
+        .def(nb::init<Samples, Samples, Samples, int>(), nb::arg("angles"),
+             nb::arg("energies"), nb::arg("torques"), nb::arg("points"));
     nb::class_<cpu::BondTable, cpu::Component>(
         m, "BondTable",
         "Linear lookup of spline-resampled energies and outward forces. "

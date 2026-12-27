@@ -79,6 +79,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "DihedralCV": ("atomiverse.bias", "DihedralCV", "cpu::bias::DihedralCV"),
     "DihedralFourier": ("atomiverse.potentials.dihedral", "Fourier", "cpu::DihedralFourier"),
     "DihedralMultiHarmonic": ("atomiverse.potentials.dihedral", "MultiHarmonic", "cpu::DihedralMultiHarmonic"),
+    "DihedralTable": ("atomiverse.potentials.dihedral", "Table", "cpu::DihedralTable"),
     "DimerFlipMove": ("atomiverse.montecarlo", "DimerFlipMove", "cpu::mc::DimerFlipMove"),
     "DirectRPA": ("atomiverse.scf", "DirectRPA", "cpu::scf::DirectRPA<RHF>"),
     "DirectRPAResult": ("atomiverse.scf", "DirectRPAResult", "cpu::scf::DirectRPAResult"),
