@@ -28,18 +28,18 @@ def pin(name, xyz, sections=("UNIFORM",), points=5, error=None):
     with lammps(cmdargs=["-log", "none", "-screen", "none"]) as sim:
         if sim.version() != 20250722 or sim.extract_setting("world_size") != 1:
             raise RuntimeError("Requires single-rank LAMMPS 20250722")
-        case = dict(
-            id=name,
-            version=sim.version(),
-            package=version("lammps"),
-            positions=xyz,
-            bonds=bonds,
-            points=points,
-            sections=sections,
-            units="metal",
-            side=20,
-            tags=list(range(1, len(xyz) + 1)),
-        )
+        case = {
+            "id": name,
+            "version": sim.version(),
+            "package": version("lammps"),
+            "positions": xyz,
+            "bonds": bonds,
+            "points": points,
+            "sections": sections,
+            "units": "metal",
+            "side": 20,
+            "tags": list(range(1, len(xyz) + 1)),
+        }
         try:
             sim.commands_string(deck)
         except Exception as exc:
@@ -63,16 +63,16 @@ def pin(name, xyz, sections=("UNIFORM",), points=5, error=None):
 
 
 if __name__ == "__main__":
-    for name, r in dict(
-        lo=1,
-        hi=3,
-        knot=1.5,
-        fraction=1.75,
-        below=0.875,
-        above=3.125,
-        short=0.375,
-        long=3.625,
-    ).items():
+    for name, r in {
+        "lo": 1,
+        "hi": 3,
+        "knot": 1.5,
+        "fraction": 1.75,
+        "below": 0.875,
+        "above": 3.125,
+        "short": 0.375,
+        "long": 3.625,
+    }.items():
         pin(
             name,
             [(4, 4, 4), (4 + r, 4, 4)],
