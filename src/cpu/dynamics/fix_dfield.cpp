@@ -2,7 +2,6 @@
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/internal/dfield.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -41,7 +40,6 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
     // coordinate once and use the same z moment for feedback and energy.
     const ATV::internal::DisplacementField field(ctx.runtime.units, Dx, Dy, Dz,
                                                  polarization_feedback);
-    const double dx = field.x, dy = field.y;
     // Only z has an independent polarization readout. A zero transverse
     // field contributes neither energy nor force along that axis.
     constexpr int kRowsPerThread = 4096;
@@ -53,19 +51,19 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
         const double qi = q[i];
         if (qi == 0.0)
             continue;
-        if (dx != 0.0) {
+        if (field.x != 0.0) {
             mx += qi * (x[i] + img(i, 0) * Lx);
-            fx[i] += static_cast<AccReal>(qi * dx);
+            fx[i] += static_cast<AccReal>(qi * field.x);
         }
-        if (dy != 0.0) {
+        if (field.y != 0.0) {
             my += qi * (y[i] + img(i, 1) * Ly);
-            fy[i] += static_cast<AccReal>(qi * dy);
+            fy[i] += static_cast<AccReal>(qi * field.y);
         }
         mz += qi * (z[i] + img(i, 2) * Lz);
         if (!polarization_feedback)
             fz[i] += static_cast<AccReal>(qi * field.z);
     }
-    const auto sample = field.evaluate(mx, my, mz, V);
+    last_ = field.evaluate(mx, my, mz, V);
 
     // Only the feedback force along z needs the completed reduction.
     if (polarization_feedback) {
@@ -74,14 +72,11 @@ void FixDfield::launch(const cpu::LaunchContext& ctx) {
         for (int i = 0; i < n; ++i) {
             const double qi = q[i];
             if (qi != 0.0)
-                fz[i] += static_cast<AccReal>(qi * sample.ez);
+                fz[i] += static_cast<AccReal>(qi * last_.ez);
         }
     }
 
-    last_u_ = sample.energy;
-    last_Pz_ = sample.pz;
-    last_Ez_ = sample.reported_ez;
-    f.meta.get(kEnergy) += sample.energy;
+    f.meta.get(kEnergy) += last_.energy;
 }
 
 } // namespace md

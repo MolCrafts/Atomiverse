@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/internal/dfield.h"
 #include "atomiverse/core/internal/force_argument_revision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
@@ -67,20 +68,18 @@ class FixDfield : public cpu::Bias {
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
-    double last_energy() const noexcept { return last_u_; }
+    double last_energy() const noexcept { return last_.energy; }
     /// @brief Itinerant cell polarization \(\sum q_i z_i^{u} / V\) z-component
     ///        [charge/area]
-    double last_Pz() const noexcept { return last_Pz_; }
+    double last_Pz() const noexcept { return last_.pz; }
     /// @brief Maxwell field applied along z [style field unit]: \(D_z\) on
     ///        the foothold path, \(D_z - 4\pi k_e P_z/\texttt{qe2f}\) under
     ///        polarization feedback.
-    double last_Ez() const noexcept { return last_Ez_; }
+    double last_Ez() const noexcept { return last_.reported_ez; }
 
   private:
     mutable ATV::internal::ForceArgumentRevision revision_;
-    double last_u_ = 0.0;
-    double last_Pz_ = 0.0;
-    double last_Ez_ = 0.0;
+    ATV::internal::DfieldSample last_{};
 };
 
 } // namespace md
