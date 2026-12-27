@@ -333,6 +333,9 @@ struct LJSoft {
     using Param = LJ::Param;
     __device__ Param param(int) const { return {}; }
     __device__ static Param shfl(Param p, int) { return p; }
+    __device__ bool singular_at_zero(Param, Param) const {
+        return law.offset == 0;
+    }
     __device__ potentials::internal::SoftContribution<force_t>
     pair(force_t r2, Param, Param) const {
         return law.lj(r2, sigma6, eps4, shift);
@@ -348,6 +351,9 @@ struct CoulSoft {
     __device__ Param param(int row) const { return {charge[row]}; }
     __device__ static Param shfl(Param p, int lane) {
         return Coulomb::shfl(p, lane);
+    }
+    __device__ bool singular_at_zero(Param a, Param b) const {
+        return law.offset == 0 && a.q != 0 && b.q != 0;
     }
     __device__ potentials::internal::SoftContribution<force_t>
     pair(force_t r2, Param a, Param b) const {

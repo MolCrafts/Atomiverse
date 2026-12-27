@@ -277,7 +277,7 @@ std::vector<Case> cases() {
                                                            : "EmptyBeta")
                                       + "_" + names[int(smearing)] + "_K"
                                       + std::to_string(mesh)});
-                if (style) {
+                {
                     auto padded = result.back();
                     padded.name += "_Padded";
                     padded.padded = true;

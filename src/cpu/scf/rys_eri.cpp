@@ -607,6 +607,10 @@ static void rys_eri_block_canonical(const ShellBlock& A, const ShellBlock& B,
                 const double akl = ket_pairs[kk].akl;
                 const double* rkl = ket_pairs[kk].rkl;
                 const double prim_coeff = bra_coeff * ket_pairs[kk].kcd_coeff;
+                // A zero contraction weight (including Gaussian underflow)
+                // contributes nothing to any Cartesian component.
+                if (prim_coeff == 0.0)
+                    continue;
 
                 const double a1 = aij * akl;
                 const double delta = aij + akl;

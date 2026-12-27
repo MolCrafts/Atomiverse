@@ -375,6 +375,18 @@ TEST(PairLJCut, LaunchUsesExplicitCrossRowOverMix) {
                                                       pot_test::NoExtra{});
 }
 
+TEST(PairLJCut, LaunchKeepsCrossOnlyTypesWithFractionalWeight) {
+    using namespace typed_lj_cases;
+    const double r = 4.0;
+    pot_test::expect_pair(
+        pot_test::evaluate_typed(
+            pot_test::typed_dimer(0, 1, r, true),
+            cpu::PairLJCut{{{0, 1, kEps01, kSig01}}, kCut01}.set_special_bonds(
+                0.5, 1.0, 1.0)),
+        0.5 * lj_shifted(kEps01, kSig01, kCut01, r),
+        0.5 * lj_force(kEps01, kSig01, kCut01, r), r);
+}
+
 TEST(PairLJCut, SetR4AttractionAddsToLJ) {
     pot_test::expect_r4_attraction_adds_to_lj(typed_lj, pot_test::NoExtra{});
 }

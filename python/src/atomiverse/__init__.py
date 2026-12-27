@@ -48,10 +48,11 @@ the ``atomic_number`` column, Z = 1..18), the rotational symmetry number you
 must supply yourself, and the units. Like Monte Carlo it is CPU-only and takes
 no ``device=``.
 
-``StaticProblem`` solves a static finite-element problem on a mesh of
-tetrahedra held by a ``molpy.Frame``. It is assembled from an element, a weak
+``StaticProblem`` solves a static finite-element problem on a mesh held by a
+``molpy.Frame``. It is assembled from an element, a weak
 form and a linear solver; ``help(atomiverse.finite_element)`` gives the parts
-and the mesh columns.
+and the mesh columns. In an ``MD`` run, ``ElasticSolid`` moves such a mesh and
+``ContinuumTie`` ties atoms to it; see ``help(atomiverse.multiscale)``.
 
 ``LBFGS`` / ``CG`` / ``FIRE`` are the three fixed-cell geometry optimizers
 and ``IsotropicCellRelax`` / ``AnisotropicCellRelax`` /
@@ -91,7 +92,7 @@ build flag of its own — and ``help(atomiverse.potentials)`` gives the deep
 spellings and the units.
 
 Every compute name belongs to one product module (``md``, ``minimize``,
-``mc``, ``vib``, ``fem``, ``am1``, ``hf``, ``pw``, ``kspace``,
+``mc``, ``vib``, ``fem``, ``am1``, ``hf``, ``gpw``, ``pw``, ``kspace``,
 ``potentials``). On an extension built without that module, importing the
 deep module raises ``MissingDomainError`` (an ``ImportError``) and the
 top-level name raises ``AttributeError``, both naming the ``ATV_BUILD_*`` flag to turn on.

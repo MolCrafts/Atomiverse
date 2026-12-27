@@ -516,6 +516,16 @@ class TestChainContinuation:
     def n_atoms(self) -> int:
         return _NVT_N_ATOMS
 
+    def test_zero_trials_republish_chain_after_frame_edit(self, argon_frame: "molpy.Frame") -> None:
+        sim = _nvt_handle()
+        sim.run(argon_frame, 0)
+        original = np.array(argon_frame["atoms"]["x"], copy=True)
+        argon_frame["atoms"].insert("x", original + 0.25)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], original + 0.25)
+        sim.run(argon_frame, 0)
+        np.testing.assert_array_equal(argon_frame["atoms"]["x"], original)
+        assert sim.attempts() == sim.accepts() == 0
+
     def test_attempts_accumulate_across_runs(self, argon_frame: "molpy.Frame") -> None:
         sim = _nvt_handle()
         sim.run(argon_frame, _NVT_TRIALS // 2)

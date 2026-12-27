@@ -30,3 +30,8 @@ TEST(ADC, IpAdc2RequiresReference) {
     RHF hf{BasisSet::STO3G};
     EXPECT_THROW(ADC{hf}.ip_adc2(), std::runtime_error);
 }
+
+TEST(ADC, EaAdc2RequiresReference) {
+    RHF hf{BasisSet::STO3G};
+    EXPECT_THROW(ADC{hf}.ea_adc2(), std::runtime_error);
+}

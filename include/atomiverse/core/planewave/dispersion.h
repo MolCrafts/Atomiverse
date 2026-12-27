@@ -1,9 +1,9 @@
 /// @file core/planewave/dispersion.h
 /// @brief The dispersion term of a plane-wave calculation (both backends).
 ///
-/// A plane-wave `PW` owns at most one geometry-only dispersion correction.
+/// A plane-wave `PW` owns at most one dispersion correction.
 /// It adds to the SCF energy and, through its analytic derivatives, to the
-/// forces and the stress; it never changes the density or the bands.
+/// forces and the stress. TS also changes the density and bands.
 #pragma once
 
 #include <map>
@@ -60,10 +60,18 @@ struct D2 {
     std::map<int, dispersion::D2Element> elements;
 };
 
+/// @brief Periodic self-consistent Tkatchenko–Scheffler dispersion for
+/// restricted PBE at Gamma with Fermi–Dirac occupations and UPF atomic
+/// densities (Z = 1..18). See QE 7.6 Modules/tsvdw.f90.
+struct TS {
+    /// @brief Absolute convergence threshold per translation shell [Ha].
+    double shell_tolerance_ha = 1e-8;
+};
+
 /// @brief The dispersion term of a `PW`: none, or one model.
 ///
 /// Every model contributes energy, forces and stress; each new model is one
 /// more alternative of this variant.
-using Dispersion = std::variant<std::monostate, D3, D2>;
+using Dispersion = std::variant<std::monostate, D3, D2, TS>;
 
 } // namespace ATV::pw

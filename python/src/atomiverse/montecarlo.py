@@ -229,16 +229,33 @@ the Mayer activity expansion.
 
 from __future__ import annotations
 
-from atomiverse._binding import _cpp, require_domain
+from atomiverse._binding import _cpp, backend_type, require_domain
 
 require_domain(__name__, "mc")
 
 MC = _cpp.MC
 KMC = _cpp.KMC
-Widom = _cpp.Widom
 WidomPotential = _cpp.WidomPotential
 StateTransitions = _cpp.StateTransitions
 LinearKineticSolver = _cpp.LinearKineticSolver
+
+
+class Widom(_cpp.Widom):
+    """Sample a periodic orthorhombic snapshot in reduced LJ units.
+
+    Use (temperature, epsilon, sigma, cutoff, n_trials=1000, seed=1)
+    for shifted LJ or (temperature, diameter, n_trials, seed,
+    WidomPotential.hard_sphere) for exclusion. Pass device="cuda" for
+    GPU insertion or omit device for CPU. Use one estimator per thread.
+    """
+
+    def __new__(cls, *args, device="cpu", **kwargs):
+        if device == "cpu":
+            return super().__new__(cls)
+        return backend_type(device, "Widom", "_CudaWidom")(*args, **kwargs)
+
+    def __init__(self, *args, device="cpu", **kwargs):
+        super().__init__(*args, **kwargs)
 
 
 def NptMC(

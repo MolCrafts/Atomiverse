@@ -157,7 +157,8 @@ TEST(DensityStage, LaunchUsesInputDensityEnergyForRestrictedKs) {
     RealMatrix P_new = db.step(C, 1, 2, 2.0);
     double e_one = frob_dot(Hcore, P_old);
     double e_coulomb = 0.5 * frob_dot(J, P_old);
-    double e_total = e_one + e_coulomb + e_exact + e_xc + v_nuc;
+    // In thousandths of a hartree, P_old gives H:P = -1780 and J:P = 1490.
+    constexpr double e_total = (-1780 + 1490 / 2 - 550 + 700) / 1000.0;
 
     EXPECT_TRUE(MatBitEqual(got.Pa_out, P_new));
     EXPECT_TRUE(ScalarBitEqual(got.e_one, e_one));

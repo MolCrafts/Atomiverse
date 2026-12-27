@@ -67,3 +67,27 @@ TEST(DFTB0, RunPublishesNeutralChargesAndPreservesForces) {
     }
     EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
 }
+
+TEST(DFTB0, ForcesFactorizeForSeparatedDimers) {
+    // A block diagonal problem exercises the threaded contractions with
+    // degenerate occupied levels and no inter-dimer matrix elements.
+    auto pair = atv_test::semiempirical::make_h2();
+    DFTB0 method;
+    method.forces(pair);
+    constexpr int count = 32;
+    cpu::Frame frame(2 * count);
+    frame.box = cpu::Box::cubic(20.0 * count);
+    for (int i = 0; i < 2 * count; ++i) {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = pair.span(kAtom_x)[i % 2];
+        frame.span(kAtom_y)[i] = 20.0 * (i / 2);
+        frame.span(kAtom_z)[i] = 0;
+    }
+    method.forces(frame);
+    for (int i = 0; i < 2 * count; ++i) {
+        EXPECT_NEAR(frame.span(kAtom_fx)[i], pair.span(kAtom_fx)[i % 2], 1e-10);
+        EXPECT_NEAR(frame.span(kAtom_fy)[i], 0, 1e-10);
+        EXPECT_NEAR(frame.span(kAtom_fz)[i], 0, 1e-10);
+        EXPECT_NEAR(frame.span(kAtom_charge)[i], 0, 1e-10);
+    }
+}

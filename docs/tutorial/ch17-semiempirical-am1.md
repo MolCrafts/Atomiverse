@@ -99,13 +99,43 @@ DFTB/xTB stay out of the NDDO family by design.
 
 ## Backend and method boundaries
 
-CPU AM1/RM1 solve closed-shell molecules; open-shell requests throw. CPU retains
-its existing parameter coverage and closed-shell charged calculations. RM1's
+AM1 defaults to a singlet. For an isolated radical, pass the spin multiplicity
+$2S+1$ to standalone AM1. The electron count after subtracting the charge must
+allow integer alpha and beta occupations within the valence basis. For example,
+a hydrogen atom has one alpha electron and an empty beta space.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in ("x", "y", "z"):
+    atoms.insert(axis, np.zeros(1))
+atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
+atoms.insert("mass", np.array([1.008]))
+frame["atoms"] = atoms
+frame.meta["units_style"] = "electronic"
+method = av.AM1(multiplicity=2, energy_tol=1e-12)
+method.run(frame)
+print(method.last_result().total_energy_ev)  # -11.396427 eV
+print(method.forces(frame))  # eV/Å
+```
+
+The second call reuses the converged spin densities. Both spins and the total
+density must meet the requested tolerance or 1e-13, whichever is tighter.
+If the SCF runs out of iterations, raise `method.max_iter` and retry.
+A failed trial never supplies a new warm start. Use `device="cuda"` for
+neutral isolated CHNO radicals in FP64 with at most 32 valence orbitals.
+Keep open shells on the standalone AM1 entry points.
+
+CPU AM1 also accepts charged molecules. RM1's
 shipped table covers H/C/N/O/P/S; a parameter row is not evidence that every
 chemical environment has been externally validated. The independent complete
 force fixtures currently cover CHNO. A wrapping box can be used to unwrap one
 isolated CPU fragment; it does not introduce periodic electronic interactions.
-There is no NDDO lattice stress, solvent model or UHF implementation.
+There is no NDDO lattice stress or solvent model.
 
 The C++ CUDA types are `cuda::semiempirical::AM1` and `RM1`. They provide total
 energy, Mulliken charges, heat of formation and analytic forces for **neutral
@@ -113,7 +143,7 @@ closed-shell CHNO isolated molecules in FP64**. `run(frame)` writes energy and c
 preserving existing forces. `run(const frame)` updates only the method result.
 `forces(frame)` overwrites energy, charges and forces. An explicit
 `last_result()` after a nested solve can download charges and requested forces.
-Stress, non-CHNO species, nonzero charge, open shells and periodic cells are
+Stress, non-CHNO species, nonzero charge and periodic cells are
 rejected. CUDA Evaluate mounts the method directly and accumulates requested
 energy/force contributions; its results and failure/retry behavior are checked
 against standalone calls. Both CUDA methods pass initial-force preparation,
@@ -217,6 +247,52 @@ double E_eV = frame.meta.get(ATV::kEnergy);
 ```
 
 Like Gaussian SCF, bind it with `.on(phase).add(...)` (or `set_evaluator`).
+
+## A short AM1 water trajectory
+
+Use the same Frame, evaluator and driver for each interval. In metal units,
+a 0.1 fs step takes 0.0001 ps and a velocity of 0.01 Å/fs becomes 10 Å/ps.
+This isolated water molecule starts with zero total momentum.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame({"atoms": {
+    "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+    "mass": np.array([16., 1., 1.]),
+    "x": np.array([0., .96, -.24]),
+    "y": np.array([0., 0., .93]),
+    "z": np.array([0., 0., .1]),
+    "vx": np.array([-7./16, 10., -3.]),
+    "vy": np.array([-10./16, 2., 8.]),
+    "vz": np.array([-1./16, 0., 1.]),
+}})
+frame.meta["units_style"] = "metal"
+method = av.AM1(device="cpu", max_iter=400, density_tol=1e-10, energy_tol=1e-12)
+md = av.MD(device="cpu", units="metal")
+md.set_evaluator(method)
+md.set_integrator(av.VelocityVerlet(0.1 / 1000))
+for sample in range(21):
+    md.run(frame, 0 if sample == 0 else 5)
+    assert method.last_result().converged
+    print(sample * 0.5, frame.meta["energy"] + frame.meta["kinetic"])
+```
+
+The first call prepares the forces. The columns give time in fs and total
+energy in eV. Halve the step and take ten steps per interval to check the
+drift over the same 10 fs. For an independent check, compare the
+potential changes and forces at each sample with OpenMOPAC 23.2.5 single
+points. The [water replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/am1/REFERENCE.md)
+uses this convention because native AM1 evaluates analytic Slater overlaps.
+AmberTools SQM uses an STO-6G expansion and gives different water forces
+even at the starting geometry. To propagate with the SQM Hamiltonian,
+replace the method line above with
+`method = av.AM1(device="cpu", sqm=True, max_iter=400, density_tol=1e-10, energy_tol=1e-12)`.
+This local option accepts closed-shell molecules containing H, C, N and O.
+It changes both overlaps and electrostatic constants. Compare single points
+at identical coordinates because the two trajectories will separate.
 
 ## Geometry optimization
 
