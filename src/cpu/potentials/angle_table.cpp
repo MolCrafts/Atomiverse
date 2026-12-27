@@ -55,7 +55,9 @@ AngleTable::AngleTable(
         std::vector<double> theta(points), energy(points), force(points);
         std::size_t i = 0;
         for (int k = 0; k < points; ++k) {
-            theta[k] = k * step;
+            // Form the fraction first so the midpoint is exactly pi/2
+            // even when the rounded step does not divide pi evenly.
+            theta[k] = (double(k) / (points - 1)) * units::pi;
             std::tie(energy[k], force[k]) =
                 internal::sample_spline(x, e, q, de, dq, theta[k], i);
         }
@@ -99,14 +101,13 @@ void AngleTable::launch(const LaunchContext& ctx) {
             [&]<bool Gradient>(int type, double cosine) {
                 const auto& grid = grids_[type];
                 const double theta = std::acos(cosine);
-                double u = cosine == -1 ? grid.size() - 1 : theta * inv_step;
-                // Reciprocal scaling can put an exact knot on either side
-                // of its index. Compare in radians as in grid construction.
-                const double nearest = std::floor(u + 0.5);
-                if (theta == nearest * step_)
-                    u = nearest;
-                const auto i = static_cast<std::size_t>(u);
-                const double b = u - i;
+                // Measure from the nearest knot in radians. Scaling theta
+                // directly can round a nearby angle onto the knot.
+                const double nearest = std::floor(theta * inv_step + 0.5);
+                const double knot = (nearest / (grid.size() - 1)) * units::pi;
+                const double offset = (theta - knot) * inv_step;
+                const auto i = static_cast<std::size_t>(nearest) - (offset < 0);
+                const double b = offset < 0 ? 1 + offset : offset;
                 auto value = [&](const auto& c) {
                     if constexpr (Spline)
                         return c[0] + b * (c[1] + b * (c[2] + b * c[3]));
