@@ -334,6 +334,42 @@ a net charge, distinct from a GPW volume ratio.
 
 ---
 
+### Natural populations from Python
+
+Call `npa(frame)` on a molecular RHF or UHF method to solve for the
+orbitals and partition the electrons in one call. Use an all-electron
+basis through f without ghost centers. For the OH doublet the atomic
+spin populations sum to one electron.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.scf import UHF
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(40.0)
+frame.meta["units_style"] = "electronic"
+frame["atoms"] = molpy.Block(dict(
+    x=np.zeros(2), y=np.zeros(2), z=np.array([0.0, 0.96966]),
+    mass=np.array([15.999, 1.008]),
+    atomic_number=np.array([8, 1], dtype=np.uint32),
+))
+hf = UHF("STO-3G", 5, 4, tol=1e-12)
+hf.npa(frame)
+atoms = frame["atoms"]
+p, m = atoms["npa_population"], atoms["npa_spin"]
+alpha, beta = (p + m) / 2, (p - m) / 2
+print(alpha, beta, atoms["npa_charge"])
+assert abs(m.sum() - 1) < 1e-10
+```
+
+Population and spin count electrons. Charge uses the Frame charge unit
+(elementary charges here). Repeating `npa` replaces these three columns
+and preserves the force columns. For a different calculation keep a copy
+of the input Frame before calling `npa`, since the general Frame importer
+does not accept property columns. With `CudaUHF`, call `run` again on that
+input before a response calculation because NPA releases the UHF reference.
+
 ## Further reading
 
 - Jensen, *Introduction to Computational Chemistry* (properties, solvation, relativity).

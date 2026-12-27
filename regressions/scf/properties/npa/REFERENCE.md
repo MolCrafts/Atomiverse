@@ -17,6 +17,21 @@ its orbital threshold.
 
 ## Public calculation
 
+With an HF-enabled Python installation, save the oracle output above
+as `pins.jsonl`. Run from the repository root. The last argument to the
+checker is optional for CPU-only checks. Use a double-precision CUDA build
+for the paired check.
+
+```sh
+case_dir=regressions/scf/properties/npa
+python "$case_dir/client.py" cpu > cpu.jsonl
+python "$case_dir/client.py" cuda > cuda.jsonl
+python "$case_dir/check.py" pins.jsonl cpu.jsonl cuda.jsonl
+```
+
+The Python client reconstructs both spin populations from the total and
+spin difference. The checker reads the JSON records among the SCF logs.
+
 For a standalone comparison configure with HF enabled and
 `-DCMAKE_PROJECT_Atomiverse_INCLUDE="$PWD/regressions/scf/properties/npa/client.cmake"`.
 Build `verify_npa` and, with CUDA enabled, `verify_npa_cuda`. Run both
