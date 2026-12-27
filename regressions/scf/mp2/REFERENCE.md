@@ -244,17 +244,39 @@ Cross-check: \(E_{\mathrm{corr}}^{\mathrm{SCS}} = \tfrac13 E_{\mathrm{SS}} + 1.2
 recovers the pin to machine precision; SCS is more negative than plain RMP2
 on this system by \(\sim 5.3\,\mathrm{mHa}\) (OS up-weighted, SS down-weighted).
 
+### Python spin scaling
+
+Regenerate [the PySCF 2.15.1 records](spin-scaling.jsonl) from the same
+water geometry above with Cartesian STO-3G and no frozen orbitals.
+
+```sh
+for method in mp2 scs-mp2 sos-mp2; do
+    python tools/pyscf_oracle/pin_scf.py "$method" --geom water --basis sto-3g --cart --conv-tol 1e-12 || exit 1
+done | jq -c . > regressions/scf/mp2/spin-scaling.jsonl
+```
+
+PySCF `mp/mp2.py:kernel` contracts the occupied–virtual integrals with
+the doubles amplitudes. Opposite spin is the direct sum D and same spin
+is D minus the exchange sum. For `scf.MP2(rhf, os_scale=a, ss_scale=b)`,
+compare the unchanged channels and the correlation a OS + b SS.
+The correlated total is `e_tot_mp2_ha`. The pin's `e_tot_ha` is RHF.
+Jung SOS uses (1.3, 0). Weighting the SCS record's raw channels by
+(0.25, 1.75) and (0, 1) gives -0.011931160254477 and
+-0.002029831561832 Ha. Add `e_hf_ha` to each for the total.
+The Python water gate is absolute 1e-8 Ha for every energy and
+1e-8 eV for conversion of the computed total to Frame units.
+
 ### Notes
 
 - Product regression `reg_scs-mp2-h2o-sto3g.cpp` asserts the hard-coded
   SCS \(E_{\mathrm{corr}}\) (and \(E_{\mathrm{tot}}\)) pins — no live PySCF, no
   reading this file at ctest time. Public path:
   ```cpp
-  rhf.mp2_os_scale = 1.2;
-  rhf.mp2_ss_scale = 1.0 / 3.0;
-  auto r = rhf.mp2(frame);   // r.e_corr is SCS; r.e_corr_os/ss unscaled
+  ATV::cpu::scf::MP2 mp(rhf);
+  mp.os_scale = 1.2;
+  mp.ss_scale = 1.0 / 3.0;
+  auto r = mp.run(frame);
   ```
-  Members, not a Config bag (iron law).
 - Grimme, S. *J. Chem. Phys.* **118**, 9095 (2003). Scales match PySCF’s
   `emp2_scs` property (`e_corr_ss/3 + e_corr_os*1.2`).
 - Domain path under `regressions/scf/` matches other Gaussian post-HF cases

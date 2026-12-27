@@ -24,6 +24,13 @@ count by default; ``set_threads(n)`` overrides it. Other controls include
 combinations raise in the native solver. CUDA controls retain their native
 constructor settings rather than claiming unsupported CPU controls.
 
+For RKS and UKS, ``method.init_guess = "minao"`` projects neutral atomic
+densities into the target basis. Spherical bases such as def2-SVP use the
+projection for all-electron systems with real centers H through F when
+orthogonalization retains every direction. Other spherical cases start
+from the core Hamiltonian. Set ``method.init_guess = "hcore"`` explicitly
+to reproduce that starting point when comparing different SCF solutions.
+
 For RHF, UHF, ROHF, GHF, RKS and UKS, set ``method.ecp = "def2-ECP"``
 before ``run(frame)`` to replace the tabulated cores. Atoms without an
 entry keep all electrons. The default empty string uses the orbital
@@ -135,10 +142,14 @@ Constructors
     gives the lowest singlet and triplet roots in Hartree, stability flags
     and an owned alpha orbital seed in ``rotated_C``.
 
-``MP2(rhf, frozen=0)`` / ``CudaMP2(rhf, frozen=0)``
+``MP2(rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0)`` / ``CudaMP2(rhf, frozen=0)``
     ``MP2`` uses the backend of its ``RHF`` or ``CudaRHF`` reference.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each
     ``run(frame)`` performs fresh RHF followed by MP2.
+    For RHF, finite coefficients weight the raw channels as
+    ``e_corr = os_scale * e_corr_os + ss_scale * e_corr_ss``.
+    Use (1.2, 1/3) for SCS or (1.3, 0) for SOS. CudaRHF requires both
+    coefficients to be 1 in this Python interface.
     On CPU both fitted RHF modes reuse the same auxiliary basis for RI-MP2
     and set ``result.ri`` to true. The fit is rebuilt for each new geometry.
     The total, correlation, opposite-spin and same-spin energies in
@@ -163,6 +174,13 @@ Constructors
     total correlation energy and its second- and third-order contributions
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``frozen`` excludes the lowest occupied orbitals as in ``MP2``.
+
+``DirectRPA(rhf)``
+    Retains a closed-shell RHF reference. After a converged ``rhf.run(frame)``,
+    ``DirectRPA(rhf).run()`` returns a ``DirectRPAResult`` without changing
+    the Frame. Correlation energy ``e_corr``, total energy ``e_tot``, trace
+    ``tr_A`` and all ascending singlet poles ``omega_ha`` are in Hartree.
+    A failed solve invalidates the reference until the next successful run.
 
 ``G0W0(rhf)``
     After ``rhf.run(frame)``, call ``G0W0(rhf).run()`` for the complete
@@ -284,8 +302,10 @@ if hasattr(_cpp, "CudaRHF"):
     class MP2(_cpp.MP2):
         """MP2 on the supplied RHF reference, including fitted CPU references."""
 
-        def __new__(cls, rhf, frozen=0):
+        def __new__(cls, rhf, frozen=0, *, os_scale=1.0, ss_scale=1.0):
             if isinstance(rhf, CudaRHF):
+                if os_scale != 1.0 or ss_scale != 1.0:
+                    raise ValueError("Python MP2 spin scaling requires a CPU RHF reference")
                 return CudaMP2(rhf, frozen=frozen)
             return super().__new__(cls)
 

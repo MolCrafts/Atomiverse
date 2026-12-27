@@ -482,6 +482,10 @@ the potential and force toward zero at the cutoff. Wolf shifts the
 energy and force independently. Both include self energy for every charge,
 even an isolated one. Neither takes a reciprocal solver.
 
+To use `device="cuda"` in either example below, build the Python extension
+with `ATV_BUILD_CUDA=ON` and `ATV_BUILD_MD=ON`. The CUDA `Evaluate` and
+`MD` drivers share the neighbor and damped Coulomb bindings.
+
 ```python
 import atomiverse as av
 import molpy
@@ -497,12 +501,29 @@ atoms.insert("mass", np.ones(2))
 atoms.insert("charge", np.array([0.75, -0.5]))
 frame["atoms"] = atoms
 
+device = "cpu"  # Set to "cuda" for a GPU run.
 for pair in (av.PairCoulDSF, av.PairCoulWolf):
-    sim = av.Evaluate(device="cpu", units="lj")
+    sim = av.Evaluate(device=device, units="lj")
     sim.set_neighbor(av.NeighborList(7, 0.5))
     sim.set_evaluator(pair(alpha=0.32, cutoff=7))
     sim.run(frame)
     print(pair.__name__, frame.meta["energy"], frame.meta["stress"])
+```
+
+For a zero-step force evaluation with the same Frame, use
+
+```python
+import os
+
+md = av.MD(device=device, units="lj")
+md.set_integrator(av.VelocityVerlet(0.001))
+md.set_neighbor(av.NeighborList(7, 0.5))
+md.set_evaluator(av.PairCoulWolf(0.32, 7))
+if device == "cuda":
+    # Request the virial without keeping a pressure file.
+    md.set_pressure_series(os.devnull, every=1, epsilon_ev=1.0, direction=0)
+md.run(frame, 0)
+print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 ```
 
 Use finite `alpha >= 0` in inverse run length and a finite positive
@@ -873,12 +894,18 @@ the typed frame.
 
 ## AM1 semiempirical single point, forces and BOMD
 
-This section uses **CPU AM1**. C++ also has CPU RM1 and a restricted CUDA
-AM1/RM1 energy/charge/analytic-force implementation with short MD and
-steepest-descent composition checks. Neither RM1 nor CUDA NDDO has matching
-Python bindings yet; these C++ checks do not establish Python CUDA support. `device="cuda"` does not turn `av.AM1` into the native
-CUDA method. CPU NDDO is molecular and closed shell; non-singlet requests
-are rejected even though the constructor accepts a `multiplicity` argument.
+The examples below use CPU AM1, which defaults to a singlet. For an isolated
+open shell, set the spin multiplicity $2S+1$ and call `run(frame)` or
+`forces(frame)` on the standalone method. For example, use
+`av.AM1(multiplicity=2)` for a doublet or `av.AM1(multiplicity=3)` for a
+triplet. CPU AM1 also accepts charged open shells when the electron count
+allows the requested spin.
+
+For the native CUDA method, use `av.AM1(multiplicity=2, device="cuda")`.
+Open shells on CUDA require FP64 and a neutral, isolated molecule containing
+only H, C, N or O with at most 32 valence orbitals. Keep AM1 mounted in
+Evaluate, MD or Minimize workflows closed shell. See the
+[runnable hydrogen radical example](../tutorial/ch17-semiempirical-am1.md#backend-and-method-boundaries).
 
 **AM1** — *Austin Model 1* — is a **semiempirical** electronic-structure
 method: it solves an approximate quantum model of the valence electrons in
@@ -2335,7 +2362,18 @@ sim.run(frame, 100)
 The first `run` rejects a standalone `NoseHoover` thermostat under rRESPA.
 The `NoseHooverNH` integrator has its own level hooks.
 
-#### Harmonic bonds at zero separation
+#### Harmonic bond types and zero separation
+
+Pass equally long lists of force constants `K` and rest lengths `r0` to
+`bond.Harmonic`. The default CPU `Evaluate` raises `ValueError` at
+`set_evaluator` if the lengths differ. During `run`, Frame conversion raises
+`RuntimeError` if an unsigned bond `type_id` exceeds the maximum value of
+a C++ `int`. For types that fit in an `int`, evaluation raises `ValueError`
+if `type_id >= len(K)`.
+
+Type 0 uses the first entries. For one-based types, pad both lists at
+index 0. Empty lists can only describe a frame without bonds. Zero force
+constants and zero rest lengths are valid.
 
 For a zero-rest tether, let `d` be the minimum-image displacement from
 atom j to atom i. The energy is `K * dot(d, d)` and the force on i is
