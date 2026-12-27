@@ -554,12 +554,14 @@ void QEq::run(cpu::Frame& frame, std::string_view style) {
     }
     auto types = frame.span(kAtom_type);
     auto& params = state_->params;
-    for (int t : types.first(n))
+    for (int i = 0; i < n; ++i) {
+        const int t = types[i];
         if (std::none_of(params.begin(), params.end(),
                          [&](Param p) { return p.type == t; }))
             throw std::runtime_error(
                 "QEq: no set_type parameters for atom type "
                 + std::to_string(t));
+    }
     State work;
     int blocks = work.blocks = grid_size(n);
     work.w.n = n;
