@@ -14,7 +14,10 @@ from atomiverse.md import FixEfield, MD
 from atomiverse.md.integrator import VelocityVerlet
 
 
-@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
+DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"]
+
+
+@pytest.fixture(params=DEVICES)
 def device(request):
     return request.param
 
@@ -126,9 +129,9 @@ def test_run_reads_edited_charges(local_run, device):
     assert work.last_work == frame.meta["energy"] == frame.meta["energy_charging_work"] == 0.25
 
 
-def test_run_permuted_groups_preserve_field_by_tag(device):
+def test_run_permuted_groups_preserve_field_by_tag():
     baseline = None
-    for backend in dict.fromkeys(("cpu", device)):
+    for backend in DEVICES:
         for order in (np.arange(4), np.array([3, 2, 0, 1])):
             for include_work in (False, True):
                 frame = _frame([7, 2, 11, 99], [0.25, -0.5, 0.125, 0.125], order=order)
@@ -140,6 +143,7 @@ def test_run_permuted_groups_preserve_field_by_tag(device):
                 md.run(frame, 2)
                 atoms = frame["atoms"]
                 forces = np.column_stack([atoms[k] for k in ("fx", "fy", "fz")])
+                np.testing.assert_array_equal(np.sort(atoms["tag"]), [1, 2, 3, 4])
                 forces = forces[np.argsort(atoms["tag"])]
                 stress = frame.meta["stress"]
                 energy = frame.meta["energy"]
@@ -153,7 +157,7 @@ def test_run_permuted_groups_preserve_field_by_tag(device):
                 result = np.r_[forces.ravel(), stress, energy]
                 if baseline is None:
                     baseline = result
-                np.testing.assert_allclose(result, baseline, rtol=1e-9, atol=0)
+                np.testing.assert_allclose(result, baseline, rtol=1e-9, atol=0, equal_nan=False)
 
 
 if hasattr(_cpp, "_CudaMD"):

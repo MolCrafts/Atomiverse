@@ -177,7 +177,7 @@ struct CudaEvaluateHandle {
         if (charging_work)
             require_charging_work_inputs(*frame, driver.units().name());
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
-            throw std::runtime_error("Coulomb evaluation requires a charge "
+            throw std::runtime_error("Evaluate requires a charge "
                                      "column in frame['atoms']");
         if (requires_type && !has_molpy_column(*frame, "atoms", "type_id"))
             throw std::runtime_error("GB requires type_id in frame['atoms']");
