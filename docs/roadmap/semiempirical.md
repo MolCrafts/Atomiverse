@@ -58,7 +58,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | SK beyond H/C/N/O | ○ | ○ | mio-1-1 ships P and S; in-tree tables are H/C/N/O and throw |
 | On-site correction | ○ | ○ | DFTB+ `OnSiteCorrection` |
 | Γ-point periodic DFTB2 | ✓ | ○ | Ewald γ energy pinned vs DFTB+; analytic F/σ on MioSketch (periodic σ unit-gated); ThreeOb is molecular only |
-| Multi-k periodic DFTB2 | ◐ | ○ | Reachable; no external pin (self-pinned k-point cases removed) |
+| Multi-k periodic DFTB2 | ✓ | ○ | DFTB+ 26.1 polar mio-1-1 cell, folded and full 3×1×1 meshes, energy, forces and tensor stress [evidence](../../regressions/semiempirical/dftb2) |
 | DFTB2 analytic gradient / stress | ✓ | ○ | Supported molecular/periodic variants; +U derivatives remain unavailable; external multi-k and periodic-stress evidence is limited as above |
 | TD-DFTB | ✓ | ○ | Closed-shell Γ MioSketch excitation energies; analytic zero-coupling/transition-charge gates, no absolute external excitation pin. Oscillator strengths, excited-state gradients, 3ob and collinear-reference Casida remain open. See [Excited States](excited-states.md) |
 | LC-DFTB / Fermi filling / GBSA | ○ | ○ | |

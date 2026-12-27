@@ -551,7 +551,8 @@ void bind_semiempirical(nb::module_& m) {
             },
             nb::arg("frame"),
             "Overwrite energy, charges and extensive virial [eV]; return "
-            "intensive Voigt stress [eV/A^3].")
+            "intensive Voigt stress (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
+            "Multi-k shear components are tensor entries.")
         .def("last_energy", &DFTB2::last_energy,
              "Total energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,

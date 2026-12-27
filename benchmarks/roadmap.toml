@@ -1160,6 +1160,16 @@ cuda = "implemented"
 reason = "Archived OpenMM and analytical cases in regressions/minimizer/internal-coordinates and native minimize.internal_coordinates.cpu and minimize.internal_coordinates.cuda timing cases."
 
 [[capabilities]]
+id = "dftb2-k-pin"
+chapter = "semiempirical.md"
+label = "Multi-k periodic DFTB2"
+scope = "Restricted insulating mio-1-1 water with Ewald charges, folded and full 3x1x1 meshes, forces and intensive stress."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "DFTB+ 26.1 pin in regressions/semiempirical/dftb2/dftb2-k-pin.json and replicated-cell comparison in benchmarks/compare/dftb2-k."
+
+[[capabilities]]
 id = "dftb0-energy"
 chapter = "semiempirical.md"
 label = "Non-SCC DFTB0 energy"
