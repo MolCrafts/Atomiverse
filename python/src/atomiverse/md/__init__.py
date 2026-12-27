@@ -703,12 +703,16 @@ class MD:
         self._built = False
         return self
 
-    def set_thermo(self, every: int) -> MD:
+    def set_thermo(self, every: int, *, keywords: list[str] | None = None) -> MD:
         """Set thermo print cadence (``Driver::set_thermo(N)``).
 
         Both backends: CPU ``cpu::md::MD::set_thermo``, CUDA
         ``cuda::md::MD::set_thermo`` (lines printed by a worker thread from
         the driver's shared capture buffer, never a stepping-thread sync).
+
+        Local CUDA MD accepts custom columns, for example
+        ``keywords=["pe", "press"]`` to request energy and the virial for
+        pressure. An empty list retains the default columns on either device.
 
         LAMMPS ``thermo`` step convention: the ``step`` column counts
         completed MD steps and each line is the state after that many
@@ -718,7 +722,12 @@ class MD:
         ``every=0`` prints the first and last step of each run only
         (LAMMPS ``thermo 0``).
         """
-        self._cpp.set_thermo(int(every))
+        if keywords:
+            if self.device != "cuda":
+                raise ValueError("custom thermo keywords require local CUDA MD")
+            self._cpp.set_thermo(int(every), keywords)
+        else:
+            self._cpp.set_thermo(int(every))
         self._built = False
         return self
 

@@ -86,7 +86,8 @@ def install(driver, p, cutoff):
     driver.set_evaluator(p)
 
 
-def replay(case, ref, witness):
+def replay(case, ref, witness, cpu):
+    device = "cpu" if cpu is None else "cuda"
     name, cutoff = case["name"], case["cutoff"]
     options = {}
     if case["alpha"]:
@@ -111,15 +112,17 @@ def replay(case, ref, witness):
         raise AssertionError((name, p.alpha, case["alpha"]))
     if "mesh" in options:
         p = KSpacePPPM(order=case["order"], **options)
-    evaluator = Evaluate(device="cpu", units="lj")
+    evaluator = Evaluate(device=device, units="lj")
     install(evaluator, p, cutoff)
     evaluator.run(frame)
     evaluated = snapshot(frame)
     compare(name, evaluated, ref, external=True)
 
     frame = frame_for(case)
-    md = MD(device="cpu", units="lj", dt=0.001)
+    md = MD(device=device, units="lj", dt=0.001)
     install(md, p, cutoff)
+    if cpu is not None:
+        md.set_thermo(1, keywords=["pe", "press"])
     live = name == LIVE
     if live:
         np.testing.assert_allclose(p.alpha, 0.7519347934093744, rtol=1e-14, atol=0)
@@ -148,6 +151,12 @@ def replay(case, ref, witness):
             "alpha": p.alpha,
             "md": state,
         }
+        if cpu is not None:
+            baseline = cpu.pop(key)
+            for field in ("name", "version", "grid", "alpha"):
+                if baseline[field] != record[field]:
+                    raise ValueError((key, field))
+            compare(key, state, baseline["md"], external=False)
         if live:
             cell = np.reshape(case["cell"], (3, 3)).copy()
             cell[0] *= 1 + min(segment, 2) * 0.001
@@ -164,20 +173,32 @@ def replay(case, ref, witness):
                 mesh=list(p.mesh),
             )
             fresh = frame_for(frozen)
-            evaluator = Evaluate(device="cpu", units="lj")
+            evaluator = Evaluate(device=device, units="lj")
             install(evaluator, KSpacePPPM(p.alpha, mesh=p.mesh, order=p.order), cutoff)
             evaluator.run(fresh)
             evaluated = snapshot(fresh)
-            oracle = pin(frozen)
+            oracle = pin(frozen) if cpu is None else baseline["oracle"]
+            if oracle["version"] != 20250722 or oracle["name"] != key:
+                raise ValueError(key)
             np.testing.assert_array_equal(oracle["grid"], p.mesh)
             compare(key, state, evaluated, external=False)
             compare(key, state, oracle, external=True)
             compare(key, evaluated, oracle, external=True)
             record["oracle"] = oracle
+        if cpu is not None:
+            compare(key, evaluated, baseline["evaluate"], external=False)
         print(json.dumps(dict(record, evaluate=evaluated), allow_nan=False), flush=True)
 
 
-def main(executable):
+def main(executable, cpu_records=None):
+    cpu = None
+    if cpu_records is not None:
+        cpu = {}
+        for line in Path(cpu_records).read_text().splitlines():
+            record = json.loads(line)
+            if record["name"] in cpu:
+                raise ValueError("Duplicate CPU record")
+            cpu[record["name"]] = record
     rows = Path(__file__).with_name("lammps-20250722.jsonl").read_text().splitlines()
     pins = {r["name"]: r for r in map(json.loads, rows)}
     inputs = list(cases())
@@ -216,10 +237,12 @@ def main(executable):
     )
     witness = map(json.loads, result.stdout.splitlines())
     for case in inputs:
-        replay(case, pins[case["name"].replace("boundary", "effective")], witness)
+        replay(case, pins[case["name"].replace("boundary", "effective")], witness, cpu)
+    if cpu:
+        raise ValueError("Unexpected CPU records")
     if next(witness, None) is not None:
         raise ValueError("Unexpected companion record")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:])
