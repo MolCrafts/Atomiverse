@@ -40,6 +40,8 @@
 ::: ATV::cpu::scf::MeanFieldType
 ::: ATV::cpu::scf::MP2
 ::: ATV::cpu::scf::MP2Result
+::: ATV::cpu::scf::NEVPT2
+::: ATV::cpu::scf::NEVPT2Result
 ::: ATV::cpu::scf::RHF
 ::: ATV::cpu::scf::RKS
 ::: ATV::cpu::scf::RKS::grid_electrons
@@ -59,8 +61,10 @@
 ::: ATV::cpu::scf::XDM
 ::: ATV::cpu::semiempirical::AM1
 ::: ATV::cpu::semiempirical::AM1BCCCharges
+::: ATV::cpu::semiempirical::basis_data::k3obHubbardDerivsHa
 ::: ATV::cpu::semiempirical::DFTB0
 ::: ATV::cpu::semiempirical::DFTB2
+::: ATV::cpu::semiempirical::DFTB3
 ::: ATV::cpu::semiempirical::GasteigerCharges
 ::: ATV::cpu::semiempirical::GFN0
 ::: ATV::cpu::semiempirical::GFN1

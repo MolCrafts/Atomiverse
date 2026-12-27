@@ -11,6 +11,9 @@ namespace ATV::cpu::internal {
 /// Empty snapshots are meaningful for test-particle insertion.
 enum class EmptyHost { reject, allow };
 
+/// Only a minimization run can consume a Cartesian fixed mask.
+enum class FixedAtoms { reject, import_mask };
+
 /// Bonded forces need endpoints but no nonbonded exclusion shells.
 enum class SpecialList { build, omit };
 
@@ -22,6 +25,7 @@ Frame materialize(const molrs::FrameRef& src, EmptyHost empty_host,
                   TagIndex index = {},
                   std::optional<std::string_view> run_profile = std::nullopt,
                   std::span<const std::string_view> elsewhere = {},
+                  FixedAtoms fixed = FixedAtoms::reject,
                   SpecialList special = SpecialList::build);
 
 } // namespace ATV::cpu::internal

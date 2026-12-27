@@ -378,6 +378,8 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/gfn0.cpp
+        src/cpu/semiempirical/dftb_3ob_sk.cpp
+        src/cpu/semiempirical/dftb3_3ob.cpp
         src/cpu/semiempirical/dftb3.cpp
         src/cpu/semiempirical/dftb3_scc.cpp
         src/cpu/semiempirical/dftb_spin.cpp
@@ -892,6 +894,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/fci.cpp
         src/cpu/scf/casscf.cpp
         src/cpu/scf/nevpt2.cpp
+        src/cpu/scf/internal/nevpt2_contractions.cpp
         src/cpu/scf/orbital_info_observer.cpp
         # Car–Parrinello fictitious-mass dynamics (cpu/electronic/cpmd.cpp):
         # depends only on cpu/linalg, and every consumer (Gaussian SCF here,

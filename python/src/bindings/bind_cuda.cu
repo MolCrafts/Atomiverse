@@ -617,7 +617,8 @@ struct CudaMinimizeHandle {
         using cpu::internal::SpecialList;
         auto work = cpu::internal::materialize(
             *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(),
-            {}, has_cg ? SpecialList::omit : SpecialList::build);
+            {}, cpu::internal::FixedAtoms::reject,
+            has_cg ? SpecialList::omit : SpecialList::build);
         BigInt iterations;
         {
             nb::gil_scoped_release release;

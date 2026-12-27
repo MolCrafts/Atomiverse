@@ -18,8 +18,11 @@ steps chosen to lower the energy.
 
 Choosing an optimizer
 ---------------------
-The slot is singular — the seven components below are alternatives, never a
-stack. Three work at fixed cell:
+Choose one optimizer. For a fixed cell use one of the following.
+
+``SteepestDescent(alpha, device="cpu", max_step=None)``
+    Take a mass-weighted step without a line search. ForceConverged uses
+    mobile forces and energy change. Displacement checks are unavailable.
 
 ``LBFGS(memory, alpha0, max_ls)``
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
@@ -55,8 +58,8 @@ Criteria: the optimizer never judges itself
 Termination is a separate object, and that separation is what makes the
 optimizers interchangeable: an optimizer publishes force / displacement /
 energy metrics and a *criterion* judges them. ``ForceConverged`` is the
-fixed-cell policy (and the build-time default; all five of its tolerances must
-hold at once). A variable-cell run judges ``PressureConverged`` (isotropic
+fixed-cell policy (and the build-time default; all available metrics must
+meet their tolerances together). A variable-cell run judges ``PressureConverged`` (isotropic
 mean) or ``StressConverged`` (per axis, maskable) instead, because a cell
 relaxer moves the box and can sit at zero force while far from the target
 pressure. The slot is plural and verdicts compose by severity, so a joint
@@ -98,8 +101,8 @@ dispatch table (``atomiverse._dispatch``), exposed on each as
 ``_EVALUATOR_DISPATCH``. One exception applies only when this interpreter is
 hosted by the multi-rank MPI launcher: the configuration is re-sent to the
 worker ranks as a task payload each run, and that payload carries
-``PairLJCut``, the ``NeighborList`` and the seven optimizers with CG limited
-to its default policy. Fixed Fletcher–Reeves and unsupported evaluators
+``PairLJCut``, the ``NeighborList`` and the cell relaxers, LBFGS, FIRE and default CG.
+Steepest descent, fixed Fletcher–Reeves and unsupported evaluators
 raise ``RuntimeError`` naming the components.
 
 Configuration is one-shot: the execution plan is compiled exactly once, so
@@ -131,6 +134,7 @@ _PHASE_MAP: dict[str, object] = {
 # `cpu/minimize/`, which `ATV_BUILD_MINIMIZER` (ON by default) compiles as a
 # unit — there is no per-optimizer build flag to probe for.
 _OPTIMIZER_TYPES: tuple[type, ...] = (
+    _cpp._CpuSteepestDescent,
     _cpp.LBFGS,
     _cpp.CG,
     _cpp.FIRE,
@@ -219,7 +223,7 @@ class Minimize:
     def set_optimizer(self, component: object) -> Minimize:
         """Install the optimizer (``Minimize::set_optimizer``).
 
-        The slot is singular — ``LBFGS``, ``CG``, ``FIRE`` and the four
+        The slot is singular — ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
         variable-cell relaxers are alternatives. Pair a cell relaxer with
         ``PressureConverged`` or ``StressConverged``. For joint relaxation,
         add ``ForceConverged`` to check atomic motion as well.
@@ -356,9 +360,20 @@ class Minimize:
 # (`cpu/driver/criteria.h`) share this module: `cpu/minimize/` is the one
 # backend-root directory the whole geometry-optimization surface belongs to,
 # and ForceConverged has been re-exported from here since the first binding.
-def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda"):
-    """Construct native CUDA steepest descent; no CPU binding is provided."""
-    return backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")(alpha)
+def SteepestDescent(
+    alpha: float = 0.01, *, device: str = "cuda", max_step: float | None = None
+):
+    """Move each mobile atom by alpha times its acceleration, even uphill.
+
+    Alpha is positive in squared run time units. For in-process CPU runs,
+    max_step optionally bounds each displacement norm in run length units.
+    Supply positive mobile masses and optionally scalar int32 atoms.fixed
+    (1 for an anchor, 0 for a mobile atom) on a single rank.
+    """
+    if device == "cuda" and max_step is not None:
+        raise ValueError("max_step requires device='cpu'")
+    native = backend_type(device, "_CpuSteepestDescent", "_CudaSteepestDescent")
+    return native(alpha, max_step) if device == "cpu" else native(alpha)
 
 
 LBFGS = _cpp.LBFGS
