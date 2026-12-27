@@ -134,6 +134,7 @@
 ::: ATV::electronic::ExchangeEnhancement
 ::: ATV::electronic::PbeEndpoint
 ::: ATV::electronic::XcFunctional
+::: ATV::kAtomPwSpecies
 ::: ATV::pw::D2
 ::: ATV::pw::D3
 ::: ATV::pw::D3Damping

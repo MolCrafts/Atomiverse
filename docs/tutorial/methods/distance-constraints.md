@@ -56,6 +56,13 @@ together. Separate RATTLE observers must constrain disjoint sets of atoms.
 A nonfinite position or velocity residual fails the projection, even if
 every other constraint is within tolerance.
 
+For an open chain, register each bond type once. Bonds may appear in any
+order and either orientation. Choose `max_iter` for both projection stages.
+Allow at least two iterations for a correction and a check of every bond
+against `tolerance`. Long chains may need more iterations. See the
+[SHAKE / RATTLE roadmap entry](../../roadmap/molecular-dynamics.md#3-constraints-and-virtual-sites)
+for solver details.
+
 This example starts an unequal-mass dimer with a slightly stretched bond
 and a radial velocity. With a complete frame on one CPU rank or one GPU, the first
 `run(frame, 0)` repairs the positions before the neighbor list and physical

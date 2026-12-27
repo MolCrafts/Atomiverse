@@ -1,3 +1,4 @@
+#include "bind_eigenvector_following.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include <type_traits>
@@ -400,6 +401,7 @@ static void bind_string(nb::module_& m, const char* name) {
             "snapshot.");
 }
 void bind_path(nb::module_& m) {
+    ATV::python::bind_eigenvector_following(m);
     bind_string<cpu::path::StringMethod>(m, "StringMethod");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_string<ATV::cuda::path::StringMethod>(m, "CudaStringMethod");

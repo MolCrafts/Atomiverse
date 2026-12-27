@@ -1,4 +1,4 @@
-"""Print OpenMM Reference energies and forces at prescribed CG coordinates."""
+"""Print OpenMM Reference energies and forces at prescribed Cartesian coordinates."""
 
 import json
 import sys
@@ -12,12 +12,18 @@ deck = json.loads(Path(sys.argv[1]).read_text())
 for case in deck["cases"]:
     system = mm.System()
     system.addParticle(1)
-    well = mm.CustomExternalForce("0.5*(kx*(x-x0)^2+ky*(y-y0)^2+kz*(z-z0)^2)")
-    for axis, center, spring in zip(
-        "xyz", deck["center_A"], case["spring_eV_A2"], strict=True
-    ):
-        well.addGlobalParameter(axis + "0", center / 10)
-        well.addGlobalParameter("k" + axis, spring * 100 * KJ_MOL_PER_EV)
+    if "expression_eV" in case:
+        well = mm.CustomExternalForce("ev*(" + case["expression_eV"] + ")")
+        well.addGlobalParameter("ev", KJ_MOL_PER_EV)
+        for name, value in case["parameters"].items():
+            well.addGlobalParameter(name, value)
+    else:
+        well = mm.CustomExternalForce("0.5*(kx*(x-x0)^2+ky*(y-y0)^2+kz*(z-z0)^2)")
+        for axis, center, spring in zip(
+            "xyz", deck["center_A"], case["spring_eV_A2"], strict=True
+        ):
+            well.addGlobalParameter(axis + "0", center / 10)
+            well.addGlobalParameter("k" + axis, spring * 100 * KJ_MOL_PER_EV)
     well.addParticle(0, [])
     system.addForce(well)
     context = mm.Context(

@@ -83,7 +83,8 @@ ewald_refresh_k(const EwaldTables* __restrict__ tables, Box box_arg,
     kx[k] = g[0];
     ky[k] = g[1];
     kz[k] = g[2];
-    kw[k] = exp(-g2 * inv4a2) / g2;
+    // Each retained mode represents both G and -G.
+    kw[k] = 2.0 * exp(-g2 * inv4a2) / g2;
     if constexpr (Virial) {
         const double vt = -2.0 * (1.0 / g2 + inv4a2);
         const int pairs[6][2] = {{0, 0}, {1, 1}, {2, 2},
@@ -170,7 +171,7 @@ ewald_forces(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
              EnergyTerm energy) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     const double qi = i < n ? double(q[i]) : 0;
-    if (energy) { // uniform: a step without eflag skips it
+    if (energy && blockIdx.y == 0) { // Self energy once per atom.
         using Reduce = cub::BlockReduce<double, kDefaultBlock>;
         __shared__ typename Reduce::TempStorage reduction;
         const double self_energy = Reduce(reduction).Sum(self_pref * qi * qi);
@@ -182,7 +183,8 @@ ewald_forces(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
     const double K = qqrd2e * 2.0 * ATV::units::pi / box_arg.current().volume();
     const double xi = double(x[i]), yi = double(y[i]), zi = double(z[i]);
     double fxi = 0, fyi = 0, fzi = 0;
-    for (int k = 0; k < ng; ++k) {
+    // Split the mode sum across blocks even when few atoms are owned.
+    for (int k = blockIdx.y; k < ng; k += gridDim.y) {
         const double phase = kx[k] * xi + ky[k] * yi + kz[k] * zi;
         const double c = cos(phase), s = sin(phase);
         const double fac = 2.0 * K * kw[k] * qi * (s * sr[k] - c * si[k]);
@@ -190,10 +192,9 @@ ewald_forces(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
         fyi += fac * ky[k];
         fzi += fac * kz[k];
     }
-    // One thread owns atom i in this kernel.
-    add_force_owned(fx, i, fxi, fault);
-    add_force_owned(fy, i, fyi, fault);
-    add_force_owned(fz, i, fzi, fault);
+    add_force(fx, i, fxi, fault);
+    add_force(fy, i, fyi, fault);
+    add_force(fz, i, fzi, fault);
 }
 
 /// @brief Field structure factor T(k) = Σ_j q_j (k·u_j) exp(i k·r_j) of
@@ -229,8 +230,8 @@ ewald_field_factor(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
 }
 
 /// @brief Reciprocal curvature of atom i (`cpu::KSpaceEwald::
-///        add_curvature`, full k sphere with K = 2π k_e / V and
-///        A = exp(−k²/4α²)/k²). With c, s = cos, sin(k·r_i):
+///        add_curvature`, paired k sphere with K = 2π k_e / V and
+///        A = 2 exp(−k²/4α²)/k²). With c, s = cos, sin(k·r_i):
 ///        (Hu)_i = 2K Σ A q_i k [c T_r + s T_i − (k·u_i)(c S_r + s S_i)],
 ///        ∇_i²E = 2K Σ A k² q_i [q_i − (c S_r + s S_i)],
 ///        ∇_i Σ_j ∇_j²E = 4K Σ A k² q_i k (s S_r − c S_i).
@@ -281,8 +282,10 @@ ewald_curvature(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
 
 KSpaceEwald::KSpaceEwald(double alpha, double accuracy)
     : alpha_(alpha), accuracy_(accuracy) {
-    if (alpha <= 0.0)
+    if (!(alpha > 0.0))
         throw std::invalid_argument("KSpaceEwald: alpha must be > 0");
+    if (!(accuracy > 0.0 && accuracy < 1.0))
+        throw std::invalid_argument("KSpaceEwald: accuracy must be in (0, 1)");
 }
 
 KSpaceEwald::~KSpaceEwald() {}
@@ -296,20 +299,20 @@ void KSpaceEwald::build(const BuildContext& ctx) {
     for (int i = 0; i < 3; ++i)
         for (int c = 0; c < 3; ++c)
             b[i][c] = tp * double(box.inv_cell[i * 3 + c]);
-    auto blen = [&](int i) {
-        return std::sqrt(b[i][0] * b[i][0] + b[i][1] * b[i][1]
-                         + b[i][2] * b[i][2]);
-    };
     const double gcut = 2.0 * alpha_ * std::sqrt(-std::log(accuracy_));
     const double gcut2 = gcut * gcut;
     int kmax[3];
-    for (int i = 0; i < 3; ++i)
-        kmax[i] = std::max(1, static_cast<int>(std::ceil(gcut / blen(i))));
+    // m_i = G·a_i/(2π). Reciprocal basis vectors can cancel in tilted cells.
+    for (int i = 0; i < 3; ++i) {
+        const double length =
+            std::hypot(box.cell[i], box.cell[3 + i], box.cell[6 + i]);
+        kmax[i] = static_cast<int>(std::ceil(gcut * length / tp));
+    }
     std::vector<int> modes;
     for (int mx = -kmax[0]; mx <= kmax[0]; ++mx)
         for (int my = -kmax[1]; my <= kmax[1]; ++my)
-            for (int mz = -kmax[2]; mz <= kmax[2]; ++mz) {
-                if (mx == 0 && my == 0 && mz == 0)
+            for (int mz = 0; mz <= kmax[2]; ++mz) {
+                if (mz == 0 && (my < 0 || (my == 0 && mx <= 0)))
                     continue;
                 const double gx = mx * b[0][0] + my * b[1][0] + mz * b[2][0];
                 const double gy = mx * b[0][1] + my * b[1][1] + mz * b[2][1];
@@ -319,18 +322,20 @@ void KSpaceEwald::build(const BuildContext& ctx) {
                 modes.insert(modes.end(), {mx, my, mz});
             }
     ng_ = static_cast<int>(modes.size() / 3);
-    const size_t bytes = ng_ * sizeof(double);
-    ATV_CUDA_CHECK(
-        ATV::cuda::device_malloc(&d_modes_, modes.size() * sizeof(int)));
-    ATV_CUDA_CHECK(cudaMemcpy(d_modes_, modes.data(),
-                              modes.size() * sizeof(int),
-                              cudaMemcpyHostToDevice));
-    for (double** table :
-         {&d_kx_, &d_ky_, &d_kz_, &d_kw_, &d_sr_, &d_si_, &d_tr_, &d_ti_})
-        ATV_CUDA_CHECK(ATV::cuda::device_malloc(table, bytes));
-    // Strain coefficients refresh with the wave vectors on every cell change,
-    // so a later vflag step never reads a stale table.
-    ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_virial_, 6 * bytes));
+    if (ng_) {
+        const size_t bytes = ng_ * sizeof(double);
+        ATV_CUDA_CHECK(
+            ATV::cuda::device_malloc(&d_modes_, modes.size() * sizeof(int)));
+        ATV_CUDA_CHECK(cudaMemcpy(d_modes_, modes.data(),
+                                  modes.size() * sizeof(int),
+                                  cudaMemcpyHostToDevice));
+        for (double** table :
+             {&d_kx_, &d_ky_, &d_kz_, &d_kw_, &d_sr_, &d_si_, &d_tr_, &d_ti_})
+            ATV_CUDA_CHECK(ATV::cuda::device_malloc(table, bytes));
+        // Strain coefficients refresh with the wave vectors on every cell change,
+        // so a later vflag step never reads a stale table.
+        ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_virial_, 6 * bytes));
+    }
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_tables_, sizeof(EwaldTables)));
     // Revision ~0 never matches a published Box: the first launch fills them.
     ATV_CUDA_CHECK(cudaMemset(d_tables_, 0xff, sizeof(EwaldTables)));
@@ -352,7 +357,7 @@ void KSpaceEwald::compute(const LaunchContext& ctx) {
     auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const int n = frame.n_local();
-    if (ng_ == 0 || n == 0)
+    if (n == 0)
         return;
 
     const cuda::Box& box = ctx.runtime.host_box;
@@ -371,6 +376,8 @@ void KSpaceEwald::compute(const LaunchContext& ctx) {
     auto run = [&]<bool Virial>() {
         kernels::ewald_refresh_tables<Virial><<<1, 1, 0, stream>>>(
             box, tables, background_coef_, energy, stress);
+        if (!ng_)
+            return;
         kernels::ewald_refresh_k<true><<<grid_size(ng_), blk, 0, stream>>>(
             tables, box, d_modes_, ng_, inv4a2, d_kx_, d_ky_, d_kz_, d_kw_,
             d_virial_);
@@ -386,7 +393,8 @@ void KSpaceEwald::compute(const LaunchContext& ctx) {
         run.template operator()<true>();
     else
         run.template operator()<false>();
-    kernels::ewald_forces<<<grid_size(n), blk, 0, stream>>>(
+    const dim3 tiles(grid_size(n), std::clamp(grid_size(ng_, 512), 1, 65535));
+    kernels::ewald_forces<<<tiles, blk, 0, stream>>>(
         frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, frame.force_fault,
         frame.atoms.x, frame.atoms.y, frame.atoms.z, frame.atoms.charge, n,
         d_kx_, d_ky_, d_kz_, d_kw_, d_sr_, d_si_, ng_, box, qqrd2e, self_pref,

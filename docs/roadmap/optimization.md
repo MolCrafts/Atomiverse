@@ -43,6 +43,6 @@ triclinic cell updates require an evaluator with triclinic support.
 | Growing string | ○ | ○ | Growing a path requires inserting images during optimization. |
 | Fixed-image simplified string | ✓ | ✓ | [evidence](../../regressions/path/chain-of-states) |
 | IRC | ✓ | ○ | |
-| Eigenvector-following TS | ○ | ○ | |
+| Eigenvector-following TS | ✓ | ○ | [evidence](../../regressions/path/ef-ts) |
 | MECP / conical intersection | ○ | ○ | |
 | Basin / minima hopping | ✓ | ○ | Single-rank fixed-cell Metropolis [basin hopping](../../regressions/minimizer/basin-hopping) and isolated-system minima hopping with adaptive NVE escapes in C++ and Python. [evidence](../../regressions/minimizer/minima-hopping) |

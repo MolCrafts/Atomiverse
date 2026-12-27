@@ -693,15 +693,35 @@ void bind_mc(nb::module_& m) {
         .def(nb::init<double>(), nb::arg("bond_sigma"));
     nb::class_<cpu::mc::CBMCMove, cpu::Mover>(
         m, "CBMCMove",
-        "Regrow a bonded path after its first tag. Side branches stay fixed.")
-        .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
-             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
+        "Regrow a bonded path after its first tag. Set move_branches=True to "
+        "translate attached trees.")
+        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"),
+             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"),
+             nb::arg("move_branches") = false)
+        .def_prop_ro(
+            "last_proposal",
+            [](const cpu::mc::CBMCMove& move) -> nb::object {
+                const auto* p = move.last_proposal();
+                if (!p)
+                    return nb::none();
+                nb::dict result;
+                result["forward"] = p->forward;
+                result["reverse"] = p->reverse;
+                result["chosen"] = p->chosen;
+                result["log_forward"] = p->log_forward;
+                result["log_reverse"] = p->log_reverse;
+                result["log_ratio"] = p->log_ratio;
+                return result;
+            },
+            "Last completed proposal statistics including stage-major pool "
+            "probabilities, or None on an incomplete attempt.");
     nb::class_<cpu::mc::ExtendedCBMCMove, cpu::mc::CBMCMove>(
         m, "ExtendedCBMCMove",
-        "Regrow a bonded path interior. Endpoints and side branches stay "
-        "fixed.")
-        .def(nb::init<TagPaths, int, double, double>(), nb::arg("paths"),
-             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"));
+        "Regrow a bonded path interior. Endpoints stay fixed. Set "
+        "move_branches=True to translate attached trees.")
+        .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"),
+             nb::arg("trials"), nb::arg("bond_sigma"), nb::arg("bias_beta"),
+             nb::arg("move_branches") = false);
 
     nb::class_<cpu::mc::Event>(m, "_Event");
     nb::class_<cpu::mc::KineticSolver>(m, "_KineticSolver");

@@ -27,8 +27,10 @@ namespace cuda {
 /// @brief Reciprocal-space Ewald summation for periodic electrostatics (CUDA).
 class KSpaceEwald : public KSpace, public CurvatureSource {
   public:
-    /// @param alpha    Ewald splitting parameter α [1/Å] (match CoulLong).
-    /// @param accuracy Relative accuracy target (sets the k-vector cutoff).
+    /// @brief Set the Ewald split and reciprocal cutoff.
+    /// @param alpha Splitting parameter [1/length], `alpha > 0`. Match CoulLong.
+    /// @param accuracy Relative cutoff target, `0 < accuracy < 1`.
+    /// @throws std::invalid_argument if either parameter is outside its range.
     explicit KSpaceEwald(double alpha, double accuracy = 1e-5);
     ~KSpaceEwald() override;
 
@@ -75,7 +77,7 @@ class KSpaceEwald : public KSpace, public CurvatureSource {
     double* d_kx_ = nullptr;
     double* d_ky_ = nullptr;
     double* d_kz_ = nullptr;
-    double* d_kw_ = nullptr; ///< exp(-k²/4α²)/k².
+    double* d_kw_ = nullptr; ///< 2 exp(-k²/4α²)/k².
     double* d_sr_ = nullptr; ///< Re S(k).
     double* d_si_ = nullptr; ///< Im S(k).
     double* d_tr_ = nullptr; ///< Re T(k) = Σ q_j (k·u_j) cos(k·r_j).

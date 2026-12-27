@@ -582,6 +582,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
+        src/cpu/path/eigenvector_following.cpp
         src/cpu/path/string_method.cpp
         src/cpu/path/irc.cpp
         src/cpu/bias/distance_cv.cpp
@@ -858,6 +859,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/xc_response_kernel.cpp
         src/cpu/scf/xc_grid_engine.cpp
         src/cpu/scf/internal/tda_gradient.cpp
+        src/cpu/scf/internal/transition_space.cpp
         src/cpu/scf/internal/tda_nac.cpp
         src/cpu/scf/internal/mp2_gradient.cpp
         src/cpu/scf/internal/ccsd_gradient.cpp

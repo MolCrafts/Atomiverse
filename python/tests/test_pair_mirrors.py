@@ -477,14 +477,70 @@ def test_dpd_moving_pair(driver, gamma):
             np.testing.assert_allclose(forces, reference, rtol=1e-9, atol=0)
 
 
-def test_ewald_charged_cell_background_stress():
+@pytest.mark.parametrize("device", DEVICES)
+def test_ewald_charged_cell_background_stress(device):
     # Below the first reciprocal shell only the uniform background has stress.
     frame = _frame([(0, 0, 0)], [0], [0.375])
     alpha = 0.01
-    sim = Evaluate(device="cpu", units="lj")
+    sim = Evaluate(device=device, units="lj")
     sim.set_neighbor(NeighborList(CUTOFF, 0.5))
     sim.set_evaluator(CoulLong(alpha, CUTOFF))
     sim.set_evaluator(KSpaceEwald(alpha, 1e-8))
     sim.run(frame)
     bg = -math.pi * 0.375**2 / (2 * alpha**2 * 40**3)
+    expected = bg - alpha * 0.375**2 / math.sqrt(math.pi)
+    np.testing.assert_allclose(frame.meta["energy"], expected, rtol=1e-12, atol=0)
     np.testing.assert_allclose(frame.meta["stress"], [bg] * 3 + [0] * 3, rtol=1e-12)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_ewald_cubic_jellium_energy_and_virial(device):
+    # Cubic Madelung constant from tests/cpu/planewave/internal/test_ewald.cpp.
+    # E scales as 1/L, so cubic symmetry gives W_ii = E/3.
+    frame = _frame([(0, 0, 0)], [0], [0.375])
+    alpha = 0.15
+    sim = Evaluate(device=device, units="lj")
+    sim.set_neighbor(NeighborList(CUTOFF, 0.5))
+    sim.set_evaluator(CoulLong(alpha, CUTOFF))
+    sim.set_evaluator(KSpaceEwald(alpha, 1e-14))
+    sim.run(frame)
+    energy = -2.837297479480619 * 0.375**2 / (2 * 40)
+    np.testing.assert_allclose(frame.meta["energy"], energy, rtol=1e-10, atol=0)
+    stress = frame.meta["stress"]
+    np.testing.assert_allclose(stress[:3], energy / 3, rtol=1e-10, atol=0)
+    np.testing.assert_allclose(stress[3:], 0, atol=1e-15)
+
+
+def test_ewald_tilted_cell_retains_cancelling_modes():
+    alpha = 0.4
+    unit = 2 * math.pi / 40
+
+    def evaluate(device, radius_squared):
+        accuracy = math.exp(-radius_squared * (unit / (2 * alpha)) ** 2)
+        frame = _frame([(0, 0, 0), (4, 2, 3)], [0, 0], [1.0, -0.75])
+        frame.box = molpy.Box(molpy.core.Cell.matrix([[40, 18, 0], [0, 40, 0], [0, 0, 40]]))
+        sim = Evaluate(device=device, units="lj")
+        sim.set_neighbor(NeighborList(CUTOFF, 0.5))
+        sim.set_evaluator(CoulLong(alpha, CUTOFF))
+        sim.set_evaluator(KSpaceEwald(alpha, accuracy))
+        sim.run(frame)
+        atoms = frame["atoms"]
+        order = np.argsort(atoms["charge"])
+        forces = np.column_stack([atoms["f" + axis] for axis in "xyz"])
+        return np.r_[frame.meta["energy"], forces[order].ravel(), frame.meta["stress"]]
+
+    # In units of 2π/40, (12, 5, 0) gives G = (12, -0.4, 0).
+    # Squared radii are multiples of 1/400. Only ±G have radius² 144.16,
+    # so crossing this shell adds just their paired structure-factor energy.
+    below = evaluate("cpu", 144.159)
+    above = evaluate("cpu", 144.161)
+    g2 = 144.16 * unit**2
+    phase = unit * (12 * 4 - 0.4 * 2)
+    structure2 = 1 + 0.75**2 - 1.5 * math.cos(phase)
+    expected = 4 * math.pi / 40**3 * math.exp(-g2 / (4 * alpha**2)) * structure2 / g2
+    np.testing.assert_allclose(above[0] - below[0], expected, rtol=1e-9, atol=0)
+
+    if "cuda" in DEVICES:
+        cpu = evaluate("cpu", 12.05**2)
+        cuda = evaluate("cuda", 12.05**2)
+        np.testing.assert_allclose(cuda, cpu, rtol=1e-9, atol=0)
