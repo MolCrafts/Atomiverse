@@ -62,7 +62,7 @@ bool try_contract_screened_symmetric_cache(
         ks[tid].assign(nn, 0.0);
         double* const k = ks[tid].data();
 #ifdef _OPENMP
-#pragma omp for schedule(dynamic, 4) nowait
+#pragma omp for schedule(static, 4) nowait
 #endif
         for (std::int64_t i = 0; i < end; ++i) {
             const auto& [a, b, ab] = active_pairs[i];
@@ -80,14 +80,42 @@ bool try_contract_screened_symmetric_cache(
                     continue;
                 j_ab += v * p[cd];
                 j[cd] += v * p_ab;
-                exchange_distinct(n, pk, k, v * sk[0], a, b, inner.a, inner.b);
+                // Accumulate one pair ordering into columns a and b.
+                // The other ordering contributes its transpose because
+                // pk is symmetric. Fold once per thread after the walk.
+                const int c = inner.a, d = inner.b;
+                const double w = v * sk[0];
+                k[c + a * n] += w * pk[d + b * n];
+                if (a != b)
+                    k[c + b * n] += w * pk[d + a * n];
+                if (c != d) {
+                    k[d + a * n] += w * pk[c + b * n];
+                    if (a != b)
+                        k[d + b * n] += w * pk[c + a * n];
+                }
             }
             const double diagonal = row[ab];
-            if (diagonal != 0.0) {
+            if (diagonal != 0.0)
                 j_ab += diagonal * p_ab;
-                exchange_same_pair(n, pk, k, diagonal * sk[0], a, b);
-            }
             j[ab] += j_ab;
+        }
+
+        for (int a = 0; a < n; ++a)
+            for (int b = 0; b <= a; ++b)
+                k[a + b * n] += k[b + a * n];
+
+        // Equal pairs have no distinct transpose partner. Assign them
+        // to the same worker as their row in the first pass.
+#ifdef _OPENMP
+#pragma omp for schedule(static, 4) nowait
+#endif
+        for (std::int64_t i = 0; i < end; ++i) {
+            const auto& [a, b, ab] = active_pairs[i];
+            if (ranks > 1 && ab % ranks != static_cast<std::size_t>(rank))
+                continue;
+            const double diagonal = eri[ab * (ab + 1) / 2 + ab];
+            if (diagonal != 0.0)
+                exchange_same_pair(n, pk, k, diagonal * sk[0], a, b);
         }
 
         // Expand the packed J into the upper triangle from the end.

@@ -16,13 +16,15 @@
 ///      in AO order.
 #include "atomiverse/cpu/scf/internal/minao.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 #include <vector>
 
 #include <xtensor-blas/xlinalg.hpp>
 
-#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/minao_data.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
@@ -146,21 +148,34 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals) {
             "MINAO: target shell count != n_basis (expected one Shell per AO)");
 
     // ── 3. Cross-overlap S_cross[i, j] = <target_i | minao_j> ──────────
-    RealMatrix S_cross = xt::zeros<double>({n_target, n_minao});
+    // Share primitive recurrences across all Cartesian components of a
+    // contraction. Each auxiliary block owns complete columns of S_cross.
+    const auto target = blocks_from_shells(target_shells);
+    std::vector<native::Shell> auxiliary;
+    auxiliary.reserve(minao_aos.size());
+    for (const auto& ao : minao_aos)
+        auxiliary.push_back(ao.shell);
+    const auto blocks = blocks_from_shells(auxiliary);
+    RealMatrix S_cross = xt::empty<double>({n_target, n_minao});
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for schedule(dynamic)
 #endif
-    for (int j = 0; j < n_minao; ++j) {
-        for (int i = 0; i < n_target; ++i) {
-            S_cross(i, j) =
-                native::overlap(target_shells[i], minao_aos[j].shell);
+    for (int j = 0; j < static_cast<int>(blocks.size()); ++j) {
+        const auto& b = blocks[j];
+        double buf[kMaxNCart * kMaxNCart];
+        for (const auto& a : target) {
+            std::fill_n(buf, a.n_cart * b.n_cart, 0.0);
+            native::overlap_block(a, b, buf);
+            for (int ib = 0; ib < b.n_cart; ++ib)
+                for (int ia = 0; ia < a.n_cart; ++ia)
+                    S_cross(a.ao_start + ia, b.ao_start + ib) =
+                        buf[ia * b.n_cart + ib];
         }
     }
 
     // ── 4. Solve S_target * mo = S_cross ───────────────────────────────
     //       xt::linalg::solve dispatches to LAPACK dgesv.
-    RealMatrix S_target = integrals.S; // copy (dgesv overwrites A)
-    RealMatrix mo = xt::linalg::solve(S_target, S_cross);
+    RealMatrix mo = xt::linalg::solve(integrals.S, S_cross);
 
     // ── 5. Assemble P = mo * diag(occ) * mo^T ──────────────────────────
     //        Rewrite as (mo * occ) · mo^T for a single DGEMM.
