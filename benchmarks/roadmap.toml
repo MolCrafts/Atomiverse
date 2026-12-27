@@ -940,6 +940,16 @@ cpu = "implemented"
 cuda = "implemented"
 reason = "Analytic and one-primitive PySCF checks in regressions/multiscale/hirshfeld. Native observe.hirshfeld-cpu and observe.hirshfeld-cuda include a compact water cube (--size waters per edge) at 0.3 Å spacing."
 [[capabilities]]
+id = "mc-local-closure"
+chapter = "sampling.md"
+label = "ConRot and parallel rotation on a reversible local branch"
+scope = "One ordered backbone path with a nonsingular retraceable root. No enumeration of closure roots."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "Analytic determinant ratios, stationary weights and public MC rollback in regressions/mc/metropolis/local_closure."
+
+[[capabilities]]
 id = "mc-nvt"
 chapter = "sampling.md"
 label = "Canonical Metropolis translations"

@@ -19,7 +19,7 @@ suite, not a PLUMED replacement. Legend: [Roadmap index](index.md).
 | Weighted mover composition | ✓ | ○ | One fixed-weight draw per trial, including nested selectors |
 | Local polymer rotations, pivot, reptation | ✓ | ○ | Tag-selected paths, ordinary reptation uses linear homopolymers |
 | CBMC / fixed-endpoint CBMC | ◐ | ○ | Flexible branch-free growth paths and full-energy candidate scores |
-| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction |
+| ConRot / parallel rotation | ◐ | ○ | Reversible local closure branch with Jacobian correction verified by analytic determinants and public MC rollback. Global root enumeration remains open. [evidence](../../regressions/mc/metropolis/local_closure) |
 | Intra-chain / inter-chain concerted rotation for semicrystalline interphases | ○ | ○ | Requires a defined topology and interphase ensemble |
 | Generalized reptation | ◐ | ○ | Bond-only linear homopolymers with variable chain lengths |
 | Atom identity exchange | ◐ | ○ | Fixed-composition site swaps between unbonded particles |
