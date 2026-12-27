@@ -61,8 +61,17 @@ Register `cpu::semiempirical::GFN2{charge}` on `evaluate::Phase::evaluate`.
 For a finite-difference Hessian, enable forces and register the method
 on `vib::Phase::force` of `cpu::vib::Hessian`.
 
+For an extended molecule, choose a box side greater than twice its
+largest Cartesian span. The Gly53 aldehyde case uses the same call as
+water with `method.max_scc = 250` and `method.scc_tol = 1e-8`.
+The energy includes charge-dependent D4 pairs out to 50 Bohr and neutral
+three-body dispersion with each edge limited to 25 Bohr. Contributions
+decrease smoothly to zero over the last 0.05 Bohr of each range.
+This affects both the total energy and the forces on long chains.
+
 Run `python regressions/semiempirical/gfn2-xtb/public.py` from the source
-root with the matching Python extension. It checks all signed force
+root with the matching Python extension. It checks Gly24 and Gly53 aldehyde
+energies with and without forces, Mulliken charges and all signed force
 components against xtb 6.8.0, including the two water components affected
 by the 6.7.1 orientation error. The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.

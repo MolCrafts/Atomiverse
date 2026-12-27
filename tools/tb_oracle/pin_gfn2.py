@@ -87,6 +87,14 @@ def pin(case, accuracy=0.01, etemp=None):
             "doubly_occupied": occ.count(2),
             "empty": occ.count(0),
         }
+        for label, expected in (
+            ("accuracy", accuracy),
+            ("electronic temp.", etemp),
+            ("max. iterations", settings["max_iterations"]),
+        ):
+            match = re.search(r":\s+" + re.escape(label) + r"\s+(\S+)", out)
+            if not match or float(match[1]) != expected:
+                raise ValueError(f"{case}: xtb did not use {label} {expected}")
         for key, label in (("scf_tol_Eh", "SCF"), ("wf_tol_e", "wf.")):
             match = re.search(re.escape(label) + r" convergence\s+(\S+)", out)
             if not match:
