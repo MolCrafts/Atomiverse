@@ -8,6 +8,7 @@
 /// The correlation solves themselves stay in regressions/scf/.
 
 #include <array>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -16,11 +17,13 @@
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/electronic/aimd_method.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/rhf.h"
+#include "atomiverse/cpu/scf/uhf.h"
 
 #include "cpu/scf/driver_plan_helpers.h"
 
@@ -200,6 +203,24 @@ TEST(CCSD, PlanHoldsOneStagePerCcPhaseAndAmplitudeCriterion) {
         "ccsd_amplitude");
 }
 
+TEST(AmplitudeConverged, VerdictRequiresResidualStrictlyBelowTolerance) {
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    Ccsd ccsd{rhf, true, 0, 1e-8};
+    const auto& criteria = ccsd.plan().lifecycle_only;
+    ASSERT_EQ(criteria.size(), 1u);
+    auto* criterion = dynamic_cast<cpu::Criterion*>(criteria.front());
+    ASSERT_NE(criterion, nullptr);
+
+    cpu::Frame frame;
+    cpu::Context context;
+    ConvergenceMetrics metrics;
+    const cpu::LoopState state{0, frame, context, metrics};
+    metrics.residual = ccsd.tol;
+    EXPECT_EQ(criterion->verdict(state), Verdict::Continue);
+    metrics.residual = std::nextafter(ccsd.tol, 0.0);
+    EXPECT_EQ(criterion->verdict(state), Verdict::Converged);
+}
+
 TEST(CCSD, ForcesRejectsFrozenCoreBeforeSolve) {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     Ccsd ccsd{rhf, /*diis=*/false, /*frozen=*/1, /*tol=*/1e-8,
@@ -273,4 +294,21 @@ TEST(CC2, PlanHoldsOneStagePerCcPhaseAndAmplitudeCriterion) {
         std::array<const char*, 4>{"cc2_update", "cc2_mix", "cc2_energy",
                                    "cc2_check"},
         "cc2_amplitude");
+}
+
+TEST(CCSD, ConstructorRejectsUnrestrictedFrozenCoreAndInvalidBudget) {
+    cpu::scf::UHF mf{cpu::scf::BasisSet::STO3G, 5, 4};
+    using Method = cpu::scf::CCSD<cpu::scf::UHF>;
+    EXPECT_THROW((Method{mf, true, 1}), std::invalid_argument);
+    EXPECT_THROW((Method{mf, true, 0, 1e-10, 0}), std::invalid_argument);
+    EXPECT_THROW((Method{mf, true, 0, NAN}), std::invalid_argument);
+}
+
+TEST(CCSD, ForcesRefusesUhfBeforeReferenceSolve) {
+    cpu::scf::UHF mf{cpu::scf::BasisSet::STO3G, 5, 4};
+    cpu::scf::CCSD method{mf};
+    cpu::Frame frame;
+    EXPECT_FALSE(method.provides_force());
+    EXPECT_FALSE(method.converged());
+    EXPECT_THROW(method.forces(frame), std::invalid_argument);
 }

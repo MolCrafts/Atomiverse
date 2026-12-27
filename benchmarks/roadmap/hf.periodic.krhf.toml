@@ -1,0 +1,7 @@
+chapter = "hartree-fock.md"
+label = "k-point RHF"
+scope = "CPU and partial CUDA public periodic surfaces need separate matched model and residency rows."
+rows = []
+cpu = "pending_migration"
+cuda = "pending_migration"
+reason = "CPU and partial CUDA public periodic surfaces need separate matched model and residency rows."

@@ -186,7 +186,7 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
   No two tests check the same function in the same direction.
 - A check shared by sibling classes is written once as a template in a
   `<topic>_helpers.h` beside the tests, with one short test per class.
-- Each file is one line in the table of `tests/CMakeLists.txt`
+- Each file is one line of `tests/unit_tests.cmake`
   (`atv_unit_test(<file> [REQUIRES <domain>...] [RANKS <n>...] [SERIAL]
   [OWN_EXE ...])`).
 - **Hardware is a configure-time fact, never a runtime skip.** A CUDA test
@@ -261,6 +261,13 @@ job, never duplicate an uncertain submission. `tools/gpu_job.sh` /
 The HF scientific campaign runs through `tools/check.py benchmark-hf`
 (see `benchmarks/README.md`).
 
+### Lists that many branches extend
+
+Two branches must never edit the same line. Add one line at its sorted place to the
+list file (`.gitattributes` names them all; a top-level Python name goes into
+`_exports.py` and `python/tests/_public_names.py`), or one new file
+`benchmarks/roadmap/<id>.toml`. Never repeat a list, and never write its count.
+
 ## Architecture
 
 Pillars: **Driver** (owns the loop), **Component** (one single-step
@@ -319,7 +326,8 @@ The manual is built with Zensical and the shared MolCrafts theme from
 `::: ATV::<qualified name>` blocks, which the `cpp` mkdocstrings handler of
 `molcrafts-zensical-theme` renders from the header comments (it runs the
 `doxygen` executable internally; there is no Doxyfile).
-A new public entry point gets a `:::` line on the matching `docs/api/` page.
+A new public entry point gets a `:::` line in `docs/api/<page>-symbols.txt`, or on
+the page itself when prose there introduces it.
 
 ```bash
 uv run --with zensical --with molcrafts-zensical-theme zensical serve   # live preview

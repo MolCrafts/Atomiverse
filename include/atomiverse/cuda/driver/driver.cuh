@@ -579,11 +579,12 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        require_*. Single pass over `pending_`.
     struct InfraScan {
         bool has_neighbor_list = false; ///< A NeighborProvider is registered.
-        bool has_energy = false;        ///< Some plugin provides_energy().
-        bool has_force = false;         ///< Some plugin provides_force().
-        bool has_integrator = false;    ///< An Integrator kind is registered.
-        bool has_optimizer = false;     ///< An Optimizer kind is registered.
-        bool has_hessian = false;       ///< Some plugin provides_hessian().
+        bool has_charge_updater = false;
+        bool has_energy = false;     ///< Some plugin provides_energy().
+        bool has_force = false;      ///< Some plugin provides_force().
+        bool has_integrator = false; ///< An Integrator kind is registered.
+        bool has_optimizer = false;  ///< An Optimizer kind is registered.
+        bool has_hessian = false;    ///< Some plugin provides_hessian().
         std::string neighbor_consumer_name; ///< First NeighborConsumer.
     };
 
@@ -595,6 +596,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     InfraScan scan_pending_infra_() const {
         InfraScan s;
         for_each_pending([&](const cuda::Component& c) {
+            if (c.updates_owned_charges())
+                s.has_charge_updater = true;
             if (c.provides_energy())
                 s.has_energy = true;
             if (c.provides_force())

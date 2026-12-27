@@ -187,6 +187,22 @@ void apply_hamiltonian(const PWWorkspace& ws,
             const AccReal D = projector.d;
             if (D == AccReal(0))
                 continue;
+            // A single Hψ (e.g. Sternheimer CG) needs only rank-one
+            // updates D β_m <β_m|ψ>. Keep the overlap local to the caller
+            // so parallel solves never contend for GEMM packing buffers.
+            if (columns == 1 && partner.empty()) {
+                for (int m = 0; m < nm; ++m) {
+                    const auto* component = projector.beta_G.data()
+                                            + static_cast<std::size_t>(m) * ng;
+                    Complex overlap{};
+                    for (int i = 0; i < ng; ++i)
+                        overlap += std::conj(component[i]) * psi_g[i];
+                    overlap *= D;
+                    for (int i = 0; i < ng; ++i)
+                        Hpsi_g[i] += component[i] * overlap;
+                }
+                continue;
+            }
             const auto* beta =
                 reinterpret_cast<const double*>(projector.beta_G.data());
             const double scale[] = {D, 0};
@@ -233,6 +249,11 @@ void DavidsonSolver::step(PWWorkspace& ws,
     int ng = ws.n_g;
     int nb = n_bands_;
     int nr = ws.nr;
+
+    if (ng < nb)
+        throw std::invalid_argument(
+            "PW: too few plane waves at a k-point for the requested bands, "
+            "increase ecut_ry.");
 
     ws.eigenvalues.resize({static_cast<std::size_t>(nb)});
 

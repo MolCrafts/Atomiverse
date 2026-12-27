@@ -1,6 +1,6 @@
 # scf/solvation
 
-One case; every section below is run by `atv_regressions --case scf/solvation` and keeps its own oracle record.
+Each archived case keeps its own oracle record.
 
 
 ## H₂O RHF/6-31G* C-PCM electrostatic free energy
@@ -224,3 +224,35 @@ Public API: `WithSolvent<RHF>{std::move(rhf), SolventModel::CPCM, eps}`
 
 Refs: Barone & Cossi, *J. Phys. Chem. A* **102**, 1995 (1998),
 DOI 10.1021/jp9716997; Lange & Herbert, *J. Chem. Phys.* **133**, 244111 (2010).
+
+## Python C-PCM replay with PySCF 2.15.1
+
+The neutral singlet water geometry above uses Å. The first command repeats
+the spherical 2.14.0 deck. The other two use Cartesian d functions as in
+Atomiverse. All three calculations converged at 1e-10 Ha.
+
+```bash
+python tools/pyscf_oracle/pin_scf.py rhf --geom water --basis '6-31g*' --no-cart --pcm --pcm-method C-PCM --pcm-eps 78.4 --pcm-scale 1.2 --pcm-lebedev-order 29 --conv-tol 1e-10
+python tools/pyscf_oracle/pin_scf.py rhf --geom water --basis '6-31g*' --cart --pcm --pcm-method C-PCM --pcm-eps 78.4 --pcm-scale 1.2 --pcm-lebedev-order 29 --conv-tol 1e-10
+python tools/pyscf_oracle/pin_scf.py rhf --geom water --basis '6-31g*' --cart --conv-tol 1e-10
+```
+
+| pyscf | cart | nao | converged | e_tot_ha | e_solvent_ha | ΔG_el (kcal/mol) |
+|---|---|---:|---|---:|---:|---:|
+| 2.15.1 | false | 18 | true | -76.02066073847449 | -0.012684650212829204 | -7.95973818 |
+| 2.15.1 | true | 19 | true | -76.0220980104444 | -0.01274509533852977 | -7.99766807 |
+| 2.15.1 | true | 19 | true | -76.010504988256 | — | — |
+
+PySCF `solvent/pcm.py` (`gen_surface`, `get_D_S`, `PCM.build`, `_get_vind`)
+and `solvent/_attach_solvent.py` (`SCFWithSolvent.energy_elec`) define the
+observable. C-PCM has symmetric S, so the forward and adjoint charges agree.
+The native solver caches the inverse once per geometry and applies
+q = −(ε−1)/ε S⁻¹V each iteration. The electrostatic term is ½ qᵀV.
+The gas and solvent densities differ, so subtracting totals gives a different
+quantity.
+
+Run `timeout 60 python regressions/scf/solvation/cpcm.py` from the repository
+root. The acceptance target remains the spherical 2.14.0 value above within
+0.1 kcal/mol. The unit-dielectric control must yield zero and miss that pin.
+The live benchmark compares electrostatic energy per water for chains
+with the same solvent settings.

@@ -30,19 +30,14 @@ class StabilityAnalysis {
     /// @brief Rotation-space size at or below which `lowest` uses the dense
     ///        eigensolve; above it, the matrix-free Davidson path
     ///        (dimensionless; member, not a config bag).
-    int dense_threshold = 512;
+    static constexpr int default_dense_threshold = 512;
+    int dense_threshold = default_dense_threshold;
 
     /// @brief Lowest eigenvalue of (A + B)_ch — dense for
     ///        n_ov ≤ dense_threshold, Davidson otherwise.
     /// @param ch Excitation channel.
     /// @return λ_min [Hartree].
     double lowest(Channel ch) const;
-
-    /// @brief Normalized eigenvector of λ_min[(A + B)_ch] — the instability
-    ///        mode when λ_min < 0 (composite index a·n_occ + i).
-    /// @param ch Excitation channel.
-    /// @return Unit-norm mode vector, length n_ov (dimensionless).
-    RealVector lowest_vector(Channel ch) const;
 
     /// @brief Dense-path lowest eigenvalue (always builds the n_ov × n_ov
     ///        matrix; parity anchor for the Davidson path).
@@ -58,18 +53,40 @@ class StabilityAnalysis {
     ///         the iteration cap (no fallback values).
     double lowest_davidson(Channel ch) const;
 
-  private:
     /// Eigenpair of one solve: value [Hartree] + unit-norm vector.
     struct Root {
         double value = 0.0;
         RealVector vector;
     };
 
-    Root solve_(Channel ch) const;          ///< Dispatch on dense_threshold.
+    /// @brief Solve once for the lowest eigenvalue and its mode.
+    /// @param ch Excitation channel.
+    /// @return Lowest root [Hartree] and unit vector in ai order.
+    Root lowest_pair(Channel ch) const;
+
+  private:
     Root solve_dense_(Channel ch) const;    ///< Explicit build + eigh.
     Root solve_davidson_(Channel ch) const; ///< Matrix-free lowest root.
 
     const OrbitalHessian& hessian_; ///< Borrowed kernel.
+};
+
+class ExactJK;
+
+/// Real RHF A+B action without an AO tensor or MO quarter transforms.
+class StabilityResponse {
+  public:
+    /// Borrow the J/K engine and extract the integer-occupied and virtual MOs.
+    StabilityResponse(const SlaterDeterminant& det, const ExactJK& jk);
+    /// Apply the channel Hessian to an ai-ordered trial vector.
+    RealVector sigma_plus(const RealVector& trial, Channel ch) const;
+    /// Lowest Davidson eigenpair with the orbital gaps as preconditioner.
+    StabilityAnalysis::Root lowest_pair(Channel ch) const;
+
+  private:
+    const ExactJK& jk_;
+    RealMatrix occupied_, virtual_;
+    RealVector gaps_;
 };
 
 } // namespace internal

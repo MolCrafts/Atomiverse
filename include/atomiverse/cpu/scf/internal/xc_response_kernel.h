@@ -54,11 +54,17 @@ class XcResponseKernel {
     /// @throws std::invalid_argument when v.size() != n_ov().
     RealVector apply(const RealVector& v) const;
 
-    /// @brief Explicit symmetric K (n_ov applications) for dense solves.
+    /// @brief Explicit symmetric K from blockwise grid contractions.
     /// @return n_ov × n_ov matrix [Hartree].
     RealMatrix dense() const;
 
   private:
+    struct GridResponse {
+        std::vector<double> mo, hessian;
+    };
+    void linearize(const XCGridBasis::Block& block, std::vector<double>& coeff,
+                   GridResponse& response) const;
+    std::vector<GridResponse> local_;
     xc::BuiltinXc functional_;
     MolecularGrid grid_;
     XCGridBasis basis_;

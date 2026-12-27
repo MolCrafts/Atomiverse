@@ -1,0 +1,15 @@
+chapter = "post-hf.md"
+label = "Canonical UCCSD ground-state energy"
+scope = "All-electron UHF and UCCSD in Cartesian STO-3G for triplet oxygen, water and hydrogen. Compare energies and packed residuals with PySCF."
+rows = [
+    "uccsd.sto3g.energy",
+]
+cpu_rows = [
+    "uccsd.sto3g.energy",
+]
+cuda_rows = [
+    "uccsd.sto3g.energy",
+]
+cpu = "implemented"
+cuda = "implemented"
+reason = "The public UCCSD energy path uses a borrowed UHF reference. No frozen core, triples or gradients."
