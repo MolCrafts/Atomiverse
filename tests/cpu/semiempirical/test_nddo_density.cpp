@@ -71,3 +71,16 @@ TEST(NDDODensityBuilder, BuildPackedRejectsInvalidInputAndAllowsRetry) {
     builder.build_packed(coefficients, valid, density);
     EXPECT_EQ(density, (std::vector<double>{2.0, 0.0, 0.0}));
 }
+
+TEST(NDDODensityBuilder, BuildPackedSpinProjectorsIncludeEmptyAndFullSpaces) {
+    NDDODensityBuilder builder;
+    std::vector<double> density;
+    for (int occupied : {1, 2, 0}) {
+        builder.build_packed({0.6, -0.8, 0.8, 0.6},
+                             {2, 2, occupied, 1.0, occupied}, density);
+        EXPECT_NEAR(density[0] + density[2], occupied, 1e-14);
+        EXPECT_NEAR(density[1], occupied == 1 ? 0.48 : 0.0, 1e-14);
+        EXPECT_NEAR(density[0] * density[0] + density[1] * density[1],
+                    density[0], 1e-14);
+    }
+}

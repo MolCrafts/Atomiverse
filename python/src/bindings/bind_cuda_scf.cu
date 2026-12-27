@@ -1,7 +1,12 @@
 /// @file python/src/bindings/bind_cuda_scf.cu
 /// @brief Synchronous Python boundaries for the public CUDA SCF methods.
+#include "atomiverse/cuda/scf/ccsd.cuh"
+#include "atomiverse/cuda/scf/rt_td.cuh"
 #include "basis_names.h"
 #include "bind_restricted_mp.h"
+#include "bind_rhf_polarizability.h"
+#include "bind_rt_td.h"
+#include "bind_uccsd.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "xc_names.h"
@@ -9,6 +14,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/scf/fci.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/rks.cuh"
@@ -152,10 +158,44 @@ void bind_cuda_scf(nb::module_& m) {
         nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-9,
         nb::arg("max_iter") = 100);
     bind_method(rhf);
+#ifndef ATV_GPU_HIP
+    bind_rhf_polarizability<CudaHfHandle<RHF>::require_local>(
+        rhf, &RHF::polarizability);
+#endif
 
+    bind_rt_td<ATV::cuda::scf::RTTDHF, CudaHfHandle<RHF>,
+               CudaHfHandle<RHF>::require_local>(m, "CudaRTTDHF");
     bind_restricted_mp<MP2, CudaHfHandle<RHF>,
                        CudaHfHandle<RHF>::require_local>(
         m, "CudaMP2", "Canonical MP2 on a CUDA RHF reference.");
+
+    using FullCI = ATV::cuda::scf::FCI<RHF>;
+    nb::class_<FullCI>(m, "CudaFCI",
+                       "Full CI on a retained CudaRHF reference with up to "
+                       "14 spatial orbitals and 2,000 determinants.")
+        .def(
+            "__init__",
+            [](FullCI* self, CudaHfHandle<RHF>& reference) {
+                new (self) FullCI(reference.method);
+            },
+            nb::arg("rhf"), nb::keep_alive<1, 2>())
+        .def(
+            "run",
+            [](FullCI& method, nb::object frame) {
+                CudaHfHandle<RHF>::require_local();
+                auto fref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*fref);
+                ATV::cpu::scf::FCIResult result;
+                {
+                    nb::gil_scoped_release release;
+                    result = method.run(work);
+                }
+                ATV::cpu::to_molpy(work, *fref);
+                return result;
+            },
+            nb::arg("frame"),
+            "Run fresh RHF and full CI. Return read-only FCIResult energies "
+            "in Hartree and leave the RHF energy in Frame units.");
 
     nb::class_<CudaHfHandle<UHF>> uhf(
         m, "CudaUHF",
@@ -177,6 +217,8 @@ void bind_cuda_scf(nb::module_& m) {
             return self.method.n_beta;
         });
     bind_method(uhf);
+    bind_uccsd<ATV::cuda::scf::CCSD<UHF>, CudaHfHandle<UHF>,
+               CudaHfHandle<UHF>::require_local>(m, "CudaUCCSD");
 
     using ATV::cuda::scf::RKS;
     nb::class_<CudaHfHandle<RKS>> rks(

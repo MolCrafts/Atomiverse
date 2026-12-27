@@ -254,3 +254,110 @@ TEST(NDDOSolver, ScfPrepareRefusesOverlapBeforeScfAndCanRetry) {
         EXPECT_NO_THROW(solver.scf_prepare(frame));
     }
 }
+
+TEST(NDDOSolver, BuildRejectsInvalidSpinOccupations) {
+    auto frame = make_h2_frame();
+    for (int multiplicity : {0, 2, 5, std::numeric_limits<int>::max()}) {
+        NDDOSolver solver{NDDOConfig{.multiplicity = multiplicity}};
+        EXPECT_THROW(solver.build(frame), std::runtime_error);
+        EXPECT_FALSE(solver.built());
+    }
+    NDDOSolver rm1{
+        NDDOConfig{.method = ATV::semiempirical::SemiEmpiricalMethod::RM1,
+                   .multiplicity = 3}};
+    EXPECT_THROW(rm1.build(frame), std::runtime_error);
+}
+
+TEST(NDDOSolver, BuildSeedsSeparateSpinTraces) {
+    auto frame = make_h2_frame();
+    frame.span(kAtom_atomic_number)[0] = 6;
+    frame.span(kAtom_x)[1] = 1.1;
+    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    solver.build(frame);
+    const auto& state = solver.state();
+    double alpha = 0, beta = 0;
+    for (int i = 0; i < solver.system().n_orbitals; ++i) {
+        const auto k = packed_index(i, i);
+        alpha += state.initial_spin_density[k];
+        beta += state.initial_packed_density[k] - state.initial_spin_density[k];
+    }
+    EXPECT_NEAR(alpha, 3, 1e-12);
+    EXPECT_NEAR(beta, 2, 1e-12);
+}
+
+TEST(NDDOSolver, CommitStagedDensityHonorsDiscardAndFailedRebuild) {
+    auto frame = make_h2_frame();
+    NDDOSolver solver{NDDOConfig{.multiplicity = 3}};
+    solver.build(frame);
+    solver.scf_prepare(frame);
+    ASSERT_EQ(solver.system().n_beta, 0);
+    solver.result().converged = true;
+    solver.stage_density();
+    solver.discard_staged_density();
+    solver.commit_staged_density();
+    EXPECT_FALSE(solver.has_density());
+    solver.commit_density();
+    EXPECT_TRUE(solver.has_density());
+    solver.stage_density();
+    frame.span(kAtom_atomic_number)[0] = 6;
+    frame.span(kAtom_atomic_number)[1] = 1;
+    EXPECT_THROW(solver.build(frame), std::runtime_error);
+    solver.commit_staged_density();
+    EXPECT_FALSE(solver.has_density());
+    EXPECT_FALSE(solver.built());
+}
+
+TEST(NDDOSolver, StageDensityRejectsUnconvergedReplacement) {
+    auto frame = make_h2_frame();
+    NDDOSolver solver{NDDOConfig{.multiplicity = 3}};
+    solver.build(frame);
+    solver.scf_prepare(frame);
+    solver.result().converged = true;
+    solver.commit_density();
+
+    frame.span(kAtom_x)[1] += 0.05;
+    solver.scf_prepare(frame);
+    EXPECT_THROW(solver.stage_density(), std::runtime_error);
+    EXPECT_TRUE(solver.has_density());
+}
+
+TEST(NDDOSolver, ScfCheckCancelsOneElectronSelfInteraction) {
+    cpu::Frame atom(1);
+    atom.span(kAtom_atomic_number)[0] = 1;
+    atom.span(kAtom_x)[0] = atom.span(kAtom_y)[0] = atom.span(kAtom_z)[0] = 0;
+    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    solver.build(atom);
+    solver.scf_prepare(atom);
+    // The initial projector is exact for a single 1s AO. No SCF loop.
+    solver.scf_check();
+    EXPECT_NEAR(solver.result().total_energy_ev, solver.state().packed_hcore[0],
+                1e-12);
+    EXPECT_DOUBLE_EQ(solver.result().mulliken_charges[0], 0);
+}
+
+TEST(NDDOSolver, ScfDensityIncludesReinforcingSpinChanges) {
+    cpu::Frame chain(3);
+    for (int i = 0; i < 3; ++i) {
+        chain.span(kAtom_atomic_number)[i] = 1;
+        chain.span(kAtom_x)[i] = 0.9 * i;
+        chain.span(kAtom_y)[i] = chain.span(kAtom_z)[i] = 0;
+    }
+    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    solver.build(chain);
+    solver.scf_prepare(chain);
+    solver.scf_diagonalize();
+    solver.scf_density();
+    // From the diagonal guess each spin projector has off-diagonals
+    // bounded by 1/2 and diagonal changes bounded by 2/3. Both spins
+    // contribute to the nearest-neighbour bond in the total density.
+    EXPECT_GT(solver.density_residual(), 2.0 / 3.0);
+}
+
+TEST(NDDOSolver, SetScfControlsCapsOnlyLooseOpenShellDensityTolerance) {
+    NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
+    solver.set_scf_controls(200, 1e-10, 1e-12);
+    EXPECT_DOUBLE_EQ(solver.config().density_tol, 1e-13);
+    EXPECT_DOUBLE_EQ(solver.config().energy_tol, 1e-12);
+    solver.set_scf_controls(200, 1e-14, 1e-12);
+    EXPECT_DOUBLE_EQ(solver.config().density_tol, 1e-14);
+}

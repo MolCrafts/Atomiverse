@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/planewave/internal/xc_quadrature.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
+#include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
@@ -418,9 +419,10 @@ DeviceDensity::DeviceDensity(
     if (pulay_depth < 1)
         throw std::invalid_argument(
             "cuda::pw::internal::DeviceDensity: pulay_depth must be >= 1");
-    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc_))
+    if (!cpu::xc::internal::is_slater_lsda(xc_)
+        && !cpu::xc::has_pbe_correlation(xc_))
         throw std::invalid_argument(
-            "cuda::pw::internal::DeviceDensity: device XC supports LSDA, "
+            "cuda::pw::internal::DeviceDensity: device XC supports LSDA, PZ81, "
             "PBE, PBEsol, revPBE, RPBE and PW86PBE");
     if (ng0_ <= 0 || nr_ <= 0 || nc_ <= 0)
         throw std::invalid_argument(
@@ -804,7 +806,7 @@ void DeviceDensity::restricted_xc(const cufftDoubleComplex* valence) {
         return;
     } else {
         // Pointwise LSDA + the E_xc quadrature (dV = Ω/nr, as on the CPU).
-        ::ATV::cuda::xc::internal::xc_lsda_pw_grid(d_rho_r_in_, d_V_xc_r_,
+        ::ATV::cuda::xc::internal::xc_lsda_pw_grid(xc_, d_rho_r_in_, d_V_xc_r_,
                                                    d_exc_r_, nr, stream_);
         ::ATV::cuda::xc::xc_energy(d_rho_r_in_, d_exc_r_, nr,
                                    omega_ / static_cast<double>(nr),
@@ -824,8 +826,29 @@ void DeviceDensity::restricted_xc(const cufftDoubleComplex* valence) {
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+__global__ void add_ts(cufftDoubleComplex* v, const cufftDoubleComplex* u,
+                       int n) {
+    int i = blockIdx.x * 256 + threadIdx.x;
+    if (i < n) {
+        v[i].x += u[i].x;
+        v[i].y += u[i].y;
+    }
+}
+void DeviceDensity::update_ts() {
+    const int nx = fft_.nx(), ny = fft_.ny(), nz = fft_.nz();
+    scatter_g_to_halfcomplex(d_rho_G_, d_h_, d_k_, d_l_, ng0_, d_half_, nx, ny,
+                             nz, stream_);
+    fft_.c2r(d_half_, d_rho_r_in_);
+    fft_.r2c(ts->evaluate(d_rho_r_in_), d_half_);
+    gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_, ts->potential_g(),
+                            nx, ny, nz, 1. / nr_, stream_);
+}
+
 void DeviceDensity::assemble_veff() {
     veff_assemble_g(d_V_loc_G_, d_V_H_G_, d_V_xc_G_, d_V_eff_G_, ng0_, stream_);
+    if (ts)
+        add_ts<<<(ng0_ + 255) / 256, 256, 0, stream_>>>(
+            d_V_eff_G_, ts->potential_g(), ng0_);
     scatter_g_to_halfcomplex(d_V_eff_G_, d_h_, d_k_, d_l_, ng0_, d_half_,
                              fft_.nx(), fft_.ny(), fft_.nz(), stream_);
     // Unnormalized c2r: V_eff(r) = Σ_G V_eff(G) e^{iGr}, matching VeffBuilder.
@@ -906,10 +929,11 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output,
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-const double* DeviceDensity::reduce_device(double vol_bohr) {
+const double* DeviceDensity::reduce_device(double vol_bohr, bool input_energy) {
     pw_reduce_terms_kernel<<<kReduceBlocks, kBlock, 0, stream_>>>(
-        d_rho_G_, d_rho_G_old_, d_V_H_G_, d_V_xc_G_, d_V_loc_G_, ng0_,
-        d_partials_);
+        input_energy ? d_rho_G_old_ : d_rho_G_,
+        input_energy ? d_rho_G_ : d_rho_G_old_, d_V_H_G_, d_V_xc_G_, d_V_loc_G_,
+        ng0_, d_partials_);
     ATV_CUDA_CHECK(cudaGetLastError());
 
     FinalizeSpec spec{};
@@ -1179,10 +1203,6 @@ void DeviceDensity::spin_xc(const cufftDoubleComplex* up,
         throw std::runtime_error(
             "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
             "not a spin density object");
-    if (xc_ != cpu::xc::XCType::LSDA && !cpu::xc::has_pbe_correlation(xc_))
-        throw std::runtime_error(
-            "cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
-            "only LSDA and the PBE family are implemented");
 
     const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
     const int nr = xc_fft_.nr();
@@ -1217,9 +1237,9 @@ void DeviceDensity::spin_xc(const cufftDoubleComplex* up,
         project_gga(d_grad_dn_r_, d_V_xc_spin_G_[1]);
     } else {
         // Pointwise collinear LSDA + E_xc (real-space).
-        ::ATV::cuda::xc::xc_lsda_spin_grid(d_rho_spin_r_[0], d_rho_spin_r_[1],
-                                           d_V_xc_spin_r_[0], d_V_xc_spin_r_[1],
-                                           d_exc_r_, nr, stream_);
+        ::ATV::cuda::xc::xc_lsda_spin_grid(
+            xc_, d_rho_spin_r_[0], d_rho_spin_r_[1], d_V_xc_spin_r_[0],
+            d_V_xc_spin_r_[1], d_exc_r_, nr, stream_);
         ::ATV::cuda::xc::xc_energy_spin(d_rho_spin_r_[0], d_rho_spin_r_[1],
                                         d_exc_r_, nr, dV, d_scalars_ + 0,
                                         d_xc_partials_, stream_);

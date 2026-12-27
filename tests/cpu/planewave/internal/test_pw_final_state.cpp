@@ -17,6 +17,7 @@ struct Case {
     int style; // 0 restricted, 1 populated spin, 2 empty beta seed
     electronic::Smearing smearing;
     std::string name;
+    bool padded = false;
 };
 cpu::Frame silicon() {
     cpu::Frame frame(2);
@@ -83,7 +84,12 @@ TEST_P(PwFinalState,
     method.extra_bands = 2;
     PWSetup problem;
     PWWorkspace ws;
-    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws);
+    const std::array<int, 3> padded{32, 36, 40};
+    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws,
+                     c.padded ? padded : std::array<int, 3>{});
+    if (c.padded)
+        ASSERT_NE(compact_band_grid(problem.gv0, problem.mesh.gv_k, padded),
+                  padded);
     ASSERT_EQ(problem.ions.n_elec, 8);
     ASSERT_EQ(problem.ions.species.front()->n_proj(), 3);
     if (c.style) {
@@ -298,6 +304,12 @@ std::vector<Case> cases() {
                                                            : "EmptyBeta")
                                       + "_" + names[int(smearing)] + "_K"
                                       + std::to_string(mesh)});
+                {
+                    auto padded = result.back();
+                    padded.name += "_Padded";
+                    padded.padded = true;
+                    result.push_back(std::move(padded));
+                }
             }
     return result;
 }

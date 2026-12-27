@@ -3,10 +3,12 @@
 ///        (internal::IntegralWorkspace private static members) + nuclear repulsion energy.
 
 #include "atomiverse/cpu/scf/internal/one_electron.h"
+#include "nuclear_recurrence.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
@@ -61,18 +63,30 @@ void for_each_canonical_block_pair(
     xt::xtensor<double, 2>& M, const std::vector<native::ShellBlock>& blocks,
     Kernel&& kernel) {
     const int nb = static_cast<int>(blocks.size());
-    double buf[kBlockBuf1e];
+    // Each canonical pair owns both matrix blocks. As in PySCF
+    // lib/gto/fill_int2c.c GTOint2c, distribute shell rows dynamically.
+    std::exception_ptr failure;
+#pragma omp parallel for schedule(dynamic, 1)
     for (int i = 0; i < nb; ++i) {
-        for (int j = 0; j <= i; ++j) {
-            const auto& A = blocks[static_cast<std::size_t>(i)];
-            const auto& B = blocks[static_cast<std::size_t>(j)];
-            const int nab = A.n_cart * B.n_cart;
-            for (int k = 0; k < nab; ++k)
-                buf[k] = 0.0;
-            kernel(A, B, buf);
-            scatter_block(M, A, B, buf, /*diag=*/(i == j));
+        double buf[kBlockBuf1e];
+        try {
+            for (int j = 0; j <= i; ++j) {
+                const auto& A = blocks[static_cast<std::size_t>(i)];
+                const auto& B = blocks[static_cast<std::size_t>(j)];
+                const int nab = A.n_cart * B.n_cart;
+                for (int k = 0; k < nab; ++k)
+                    buf[k] = 0.0;
+                kernel(A, B, buf);
+                scatter_block(M, A, B, buf, /*diag=*/(i == j));
+            }
+        } catch (...) {
+#pragma omp critical(one_electron_failure)
+            if (!failure)
+                failure = std::current_exception();
         }
     }
+    if (failure)
+        std::rethrow_exception(failure);
 }
 
 // Transplanted from libcint v6.2.0 src/cart2sph.c, s/p/d/f_bra_cart2spheric
@@ -268,50 +282,6 @@ internal::IntegralWorkspace::nuclear_attraction(const ShellList& shells,
 
 namespace {
 
-/// @brief ⟨∂g_a/∂x_d | 1/r_C | ∂g_b/∂x_d⟩ for one Cartesian direction via
-///        the Gaussian derivative identity (without −Z).
-///
-/// ∂_d g(a,α) = 2α g(a+e_d) − a_d g(a−e_d). Expanding the product yields
-/// four nuclear-attraction primitives of raised/lowered angular momenta.
-inline double pvp_prim_dir(const int a_ang[3], const int b_ang[3], double aa,
-                           double ab, double gamma, const double PA[3],
-                           const double PB[3], const double PC[3], double K_AB,
-                           int d) {
-    int a_plus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-    int b_plus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-    a_plus[d] += 1;
-    b_plus[d] += 1;
-
-    // (2α_a)(2α_b) ⟨a+e|1/r|b+e⟩
-    double acc =
-        4.0 * aa * ab
-        * native::nuclear_prim(a_plus, b_plus, gamma, PA, PB, PC, K_AB);
-
-    if (b_ang[d] > 0) {
-        int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-        b_minus[d] -= 1;
-        // − (2α_a) b_d ⟨a+e|1/r|b−e⟩
-        acc -= 2.0 * aa * static_cast<double>(b_ang[d])
-               * native::nuclear_prim(a_plus, b_minus, gamma, PA, PB, PC, K_AB);
-    }
-    if (a_ang[d] > 0) {
-        int a_minus[3] = {a_ang[0], a_ang[1], a_ang[2]};
-        a_minus[d] -= 1;
-        // − a_d (2α_b) ⟨a−e|1/r|b+e⟩
-        acc -= static_cast<double>(a_ang[d]) * 2.0 * ab
-               * native::nuclear_prim(a_minus, b_plus, gamma, PA, PB, PC, K_AB);
-        if (b_ang[d] > 0) {
-            int b_minus[3] = {b_ang[0], b_ang[1], b_ang[2]};
-            b_minus[d] -= 1;
-            // + a_d b_d ⟨a−e|1/r|b−e⟩
-            acc += static_cast<double>(a_ang[d] * b_ang[d])
-                   * native::nuclear_prim(a_minus, b_minus, gamma, PA, PB, PC,
-                                          K_AB);
-        }
-    }
-    return acc;
-}
-
 /// @brief Cartesian pVp shell-block: Σ_d ⟨∂A|V|∂B⟩ with V = −Σ Z/r.
 void pvp_block(const native::ShellBlock& A, const native::ShellBlock& B,
                const native::Atom* atoms, int natm, double* out) {
@@ -332,30 +302,30 @@ void pvp_block(const native::ShellBlock& A, const native::ShellBlock& B,
             const double K_AB = std::exp(-mu * R2_AB);
             const double cpq = A.coeff[p] * B.coeff[q];
 
-            double P_c[3], PA[3], PB[3];
-            for (int d = 0; d < 3; ++d) {
+            double P_c[3];
+            for (int d = 0; d < 3; ++d)
                 P_c[d] = (aa * A.center[d] + ab * B.center[d]) / gamma;
-                PA[d] = P_c[d] - A.center[d];
-                PB[d] = P_c[d] - B.center[d];
-            }
-
+            using namespace internal::nuclear;
             for (int c = 0; c < natm; ++c) {
-                if (atoms[c].Z == 0)
+                if (!atoms[c].Z)
                     continue;
-                double PC[3];
-                for (int d = 0; d < 3; ++d)
-                    PC[d] = P_c[d] - atoms[c].pos[d];
-                const double mz = -static_cast<double>(atoms[c].Z);
-
-                for (int ia = 0; ia < A.n_cart; ++ia) {
-                    for (int ib = 0; ib < B.n_cart; ++ib) {
-                        double w_ab = 0.0;
-                        for (int d = 0; d < 3; ++d)
-                            w_ab += pvp_prim_dir(a_ang[ia], b_ang[ib], aa, ab,
-                                                 gamma, PA, PB, PC, K_AB, d);
-                        out[ia * B.n_cart + ib] += cpq * mz * w_ab;
-                    }
-                }
+                const double factor =
+                    -atoms[c].Z * 2.0 * units::pi / gamma * K_AB * cpq;
+                integrate(
+                    B.l + 1, A.l + B.l + 2, gamma, P_c, A.center, B.center,
+                    atoms[c].pos, factor, [&](const Recurrence& root) {
+                        for (int ia = 0; ia < A.n_cart; ++ia) {
+                            for (int ib = 0; ib < B.n_cart; ++ib) {
+                                const auto* i = a_ang[ia];
+                                const auto* j = b_ang[ib];
+                                const auto v = root.moments(i, j);
+                                for (int t = 0; t < 3; ++t)
+                                    out[ia * B.n_cart + ib] +=
+                                        didj(root.g[t], i[t], j[t], aa, ab)
+                                        * v[(t + 1) % 3] * v[(t + 2) % 3];
+                            }
+                        }
+                    });
             }
         }
     }

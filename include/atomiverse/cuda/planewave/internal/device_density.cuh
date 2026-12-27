@@ -172,6 +172,8 @@ class DeviceDensity {
     /// @brief V_eff(G) = V_loc + V_H + V_xc, then the UNNORMALIZED c2r to
     ///        V_eff(r) [Hartree]. Mirrors `VeffBuilder::step`.
     void assemble_veff();
+    class TsDispersion* ts = nullptr;
+    void update_ts();
 
     /// @brief Collinear: V_eff_σ from V_loc + V_H + V_xc_σ, then V_eff(r).
     /// @param spin 0 = α, 1 = β.
@@ -214,7 +216,7 @@ class DeviceDensity {
     ///
     /// @param iter Zero-based SCF iteration index (selects the ring slot).
     void mix(int iter, const int* step = nullptr);
-    const double* reduce_device(double vol_bohr);
+    const double* reduce_device(double vol_bohr, bool input_energy = false);
     const double* reduce_spin_device(double vol_bohr);
 
     /// @brief Device reductions producing every per-iteration scalar.

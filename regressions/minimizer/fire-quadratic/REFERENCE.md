@@ -35,7 +35,7 @@ Run `python3 -B pin.py input.json` in this directory. The fixed products
 use rational arithmetic up to the radical. The offline output was
 
 ```text
-Python 3.12.16 {'units': 'metal', 'r0': 4, 'q0': 1, 'K': [1, 4], 'dt0': '1/4', 'dt_max': '3/8', 'n_min': 1, 'f_inc': '3/2', 'f_dec': '1/2', 'alpha0': '1/2', 'f_alpha': '1/2', 'caps': ['0', '1/8', '15/16']}
+Python 3.12.16 {'units': 'metal', 'r0': 4, 'q0': 1, 'K': [1, 4], 'dt0': '1/4', 'dt_max': '3/8', 'n_min': 1, 'f_inc': '3/2', 'f_dec': '1/2', 'alpha0': '1/2', 'f_alpha': '1/2', 'cg_alpha': '1/128', 'cg_stops': [31, 32, 33, 35, 63, 64, 65], 'caps': ['0', '1/8', '15/16']}
 free 0 q 1 E 4 Fx_right -4
 free 1 q 3/4 E 9/4 Fx_right -3
 free 2 q 5/16 E 25/64 Fx_right -5/4
@@ -150,3 +150,65 @@ g·d, test E(x + αd) − E(x) ≤ c₁α g·d. A rejection contracts α and rec
 the wrapped position from x. On failure the optimizer restores the saved
 images, coordinates, force words and scalar bundle. The snapshot costs O(N)
 work and storage. The pair ring and cluster tile traversal are unchanged.
+
+The FIRE sampler counts every submitted index on the host separately
+from enabled device polls. For a stop at move two, budget four submits
+four moves and budget 2^40 submits 32 or 64. Both require two polls.
+As a negative control, add 64 to the observed submission count in
+`replay.cpp`. The submission check must fail even with the correct energy.
+
+### OpenMM force and energy pins
+
+From the repository root, regenerate the prescribed geometries' results with
+
+```sh
+python3 -B tools/openmm_oracle/pin_cell_relax.py tools/openmm_oracle/inputs/fire_quadratic.json > regressions/minimizer/fire-quadratic/openmm.jsonl
+```
+
+OpenMM Reference evaluates each bond separately at the archived offsets
+without stepping the integrator. Its harmonic coefficient is
+200 K × 96.48533212331002 kJ/mol/nm² for the half-spring convention.
+The replay sums bond energies and concatenates forces in atom order.
+It checks these pins against the analytic states before running either
+driver. OpenMM checks the force law. The transfer matrices determine the
+trajectory.
+
+### Public Python replay
+
+With molpy and a Python build including MINIMIZER, run these commands in
+this directory.
+
+```sh
+python3 -B pin.py input.json
+python3 -B replay.py
+```
+
+Add `--cuda` to `replay.py` on a double-precision CUDA build to check
+the same prefixes against CPU and both references. Each JSON record names
+the device. In a scratch build set `fire.max_step = 0` in `bind_cuda.cu`
+to check that small move one fails after the free path passes.
+
+Checkpoint order, counts and termination checks also run under `python -O`.
+Compare the ten free, small and mixed lines with the first output block
+above. The replay reads their archived offsets and calls
+`Minimize(device="cpu", units="metal").run(frame, budget)` on fresh frames.
+It emits one JSON record per prefix with the termination result, actual
+values, targets and absolute errors. The initial evaluation costs zero
+moves. Free move four tests the first reset. Mixed move two tests global
+mixing after clipping only the stiff bond's drift.
+
+The atom columns give xyz in Å and forces in eV/Å. Frame metadata
+`energy` and `stress` give the total energy and six extensive virial
+components in eV, with xx first. The relative limit is 1e-9 per component
+with zero absolute tolerance. All values must be finite. Physical velocities
+(0.125, −0.25, 0.5) Å/ps must stay unchanged. Budget exhaustion gives
+`converged=False` and an empty reason. With `ForceConverged(2, 1, 1, 1, 2)`,
+budgets 4 and 2^40 must both return the complete free move-two state with
+`converged=True` and reason `force_converged`. Use the C++ client for
+criterion poll counts and trace fields.
+
+For a negative control, rebuild the extension in a scratch copy after
+changing the mixing scale in `FIRE::launch` in `src/cpu/minimize/fire.cpp`
+to use each atom's own velocity and force norms. Run the same replay.
+The free and small prefixes and mixed moves zero and one must pass before
+the coordinates fail at mixed move two.

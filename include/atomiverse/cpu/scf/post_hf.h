@@ -38,10 +38,12 @@
 #include "atomiverse/cpu/scf/mp4.h"
 #include "atomiverse/cpu/scf/nevpt2.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
+#include <type_traits>
 
 namespace ATV {
 namespace cpu {
 namespace scf {
+class UHF;
 
 /// @brief Canonical MP2 on a mean-field reference.
 ///
@@ -83,6 +85,8 @@ class MP2 {
     GradientResult forces(Frame& frame, const SCFInitialGuess* guess = nullptr);
 
   private:
+    template <typename>
+    friend class Hessian;
     Method* mf_ = nullptr;
 };
 
@@ -136,11 +140,14 @@ class FCI {
 template <typename Method>
 class CASCI {
   public:
+    /// @brief Borrow a closed-shell RHF reference.
+    /// @param mf Reference that must outlive this calculation.
     explicit CASCI(Method& mf);
-    /// @param frame Geometry [Å].
+    /// @brief Converge RHF and diagonalize at fixed orbitals.
+    /// @param frame Geometry [Å]. Energy remains the RHF total in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
-    /// @return CASCI total and correlation energy [Hartree].
+    /// @return CASCI active, total and correlation energies [Hartree].
     CASCIResult run(Frame& frame, int ncas, int nelecas);
 
   private:
@@ -250,6 +257,8 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     void validate_components() const override {}
 
   private:
+    template <typename>
+    friend class NEVPT2;
     enum class Write { None, Overwrite, Accumulate };
     struct Loop;
     struct PriorEnergy {
@@ -273,6 +282,9 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     ///        on the parent.
     CASSCFResult solve(Frame& frame, Write write, int cap,
                        cpu::Context* nested);
+    /// @brief Drive an open orbital cycle while its caller retains the state.
+    CASSCFResult iterate(Frame& frame, Write write, int cap,
+                         cpu::Context* nested, const PriorEnergy& prior);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CASSCFResult finish(Frame& frame, int executed, int cap, Write write,
                         const PriorEnergy& prior);
@@ -283,14 +295,15 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase> {
     int executed_ = 0;
 };
 
-/// @brief Closed-shell SC-NEVPT2. Drives the same RHF→CASSCF→PT2 sequence as
-///        the previous `MeanFieldMethod::nevpt2` entry (PySCF
-///        `mrpt.NEVPT(mc).kernel()` on that CASSCF reference).
+/// @brief Strongly contracted NEVPT2 on a state-specific closed-shell CASSCF reference.
 template <typename Method>
 class NEVPT2 {
   public:
+    /// @brief Borrow the mean-field method for subsequent runs.
+    /// @param mf Closed-shell RHF instance that outlives this object.
     explicit NEVPT2(Method& mf);
-    /// @param frame Geometry [Å].
+    /// @brief Solve RHF and CASSCF, then contract the eight external classes.
+    /// @param frame Geometry [Å]. Retains the RHF energy in Frame units.
     /// @param ncas Active spatial orbitals.
     /// @param nelecas Active electrons (even, closed-shell).
     /// @return NEVPT2 total and PT2 correlation [Hartree].
@@ -300,7 +313,7 @@ class NEVPT2 {
     Method* mf_ = nullptr;
 };
 
-/// @brief Closed-shell CCSD. Mirrors `pyscf.cc.ccsd.CCSD(mf)`.
+/// @brief CCSD on RHF or all-electron UHF (energy only).
 ///
 /// The amplitude iteration is `cpu::Driver<cc::Phase>` (`update → mix →
 /// energy → check`), the same preset shape as `cpu::md::MD`: stages are
@@ -324,10 +337,10 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @brief Bind a mean-field reference.
     /// @param mf Mean-field method (not copied).
     /// @param diis_in Amplitude DIIS. False = Jacobi, same fixed point.
-    /// @param frozen_in Frozen-core gate for `forces`. Nonzero throws —
-    ///        frozen-core CCSD gradients are not implemented. The energy
-    ///        path does not freeze orbitals.
-    /// @param tol_in Amplitude residual tolerance, max|Δt| [dimensionless].
+    /// @param frozen_in Frozen core count. UHF and RHF gradients require
+    ///        zero. RHF energies correlate all orbitals regardless of this flag.
+    /// @param tol_in Dimensionless amplitude tolerance, max|Δt| on RHF
+    ///        and packed L2 on UHF. UHF also requires |ΔE| < 1e-12 Ha.
     /// @param max_iter_in Amplitude iteration cap [dimensionless].
     explicit CCSD(Method& mf, bool diis_in = true, int frozen_in = 0,
                   double tol_in = 1e-10, int max_iter_in = 100);
@@ -344,7 +357,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     const bool diis;
     /// @brief Frozen-core gate for `forces` (0 = correlate every occupied MO).
     const int frozen;
-    /// @brief max|Δt| tolerance [dimensionless].
+    /// @brief Amplitude tolerance [dimensionless].
     const double tol;
     /// @brief Amplitude iteration cap [dimensionless].
     const int max_iter;
@@ -353,7 +366,24 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     bool provides_energy() const override { return true; }
 
     /// @brief Nuclear forces are `forces(Frame&)`.
-    bool provides_force() const override { return true; }
+    bool provides_force() const override {
+        return !std::is_same_v<Method, UHF>;
+    }
+
+    /// @brief Unmixed update at the returned UHF amplitudes.
+    /// @return Packed Euclidean norm [dimensionless].
+    double residual_l2() const
+        requires std::is_same_v<Method, UHF>
+    {
+        return l2_;
+    }
+    /// @brief Largest absolute update at the returned UHF amplitudes.
+    /// @return Maximum absolute increment [dimensionless].
+    double residual_max() const
+        requires std::is_same_v<Method, UHF>
+    {
+        return maximum_;
+    }
 
     /// @brief Whole-molecule evaluator.
     bool requires_full_frame() const override { return true; }
@@ -423,7 +453,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     /// @param guess Optional density guess for the reference UHF.
     /// @return SF excitation energies [eV] plus UCCSD energetics [Hartree].
     /// @throws std::invalid_argument on a restricted reference, a
-    ///         non-converged SCF, or an empty SF manifold.
+    ///         non-converged SCF or UCCSD, or an empty SF manifold.
     EOMSFCCSDResult eom_sf_ccsd(Frame& frame, int n_states = 1,
                                 const SCFInitialGuess* guess = nullptr);
 
@@ -464,6 +494,9 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
     CCSDResult solve_amplitudes(Frame& frame, Write write,
                                 const PriorEnergy& prior, int cap,
                                 cpu::Context* nested);
+    /// @brief Run the open cycle on this driver's runtime.
+    CCSDResult walk_amplitudes(Frame& frame, Write write,
+                               const PriorEnergy& prior, int cap);
     /// @brief Read the cycle the criterion accepted and write energy if asked.
     CCSDResult finish(Frame& frame, int executed, int cap, Write write,
                       const PriorEnergy& prior);
@@ -473,6 +506,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase> {
 
     Method* mf_ = nullptr;
     std::unique_ptr<Loop> loop_;
+    double l2_ = 0, maximum_ = 0;
     CCSDResult last_{};
     int executed_ = 0;
 };

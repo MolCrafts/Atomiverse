@@ -1,0 +1,7 @@
+chapter = "multiscale.md"
+label = "Electrostatic embedding"
+scope = "Single-rank Python Evaluate with RHF, RKS or bare nuclear charges, whole-site selection and reciprocal forces."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "OpenMM nuclear cross terms and PySCF water gradients in regressions/multiscale/qmmm_electrostatic."

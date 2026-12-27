@@ -1,7 +1,111 @@
 # multiscale/qmmm
 
-One case; every section below is run by `atv_regressions --case multiscale/qmmm` and keeps its own oracle record.
+## Mechanical embedding
 
+Replay the archived observations with an installed Python build supporting
+RHF, potentials and mechanical embedding.
+
+```sh
+python regressions/multiscale/qmmm/compare_mechanical.py
+```
+
+Regenerate `mechanical.jsonl` offline with OpenMM 8.6.1.dev-b399af4
+(Reference) and PySCF 2.15.1. The input uses Å, eV and elementary charges.
+Each record contains the real coordinates, the vacuum energy in Ha, analytic
+gradients in Ha/Bohr and both raw OpenMM groups in kJ/mol and kJ/mol/nm.
+
+```sh
+python tools/openmm_oracle/pin_qmmm_mechanical.py --input tools/openmm_oracle/inputs/qmmm_mechanical.json --platform Reference --conv-tol 1e-12 > regressions/multiscale/qmmm/mechanical.jsonl
+python tools/pyscf_oracle/pin_scf.py rhf --geom water --basis sto-3g --grad --conv-tol 1e-12
+```
+
+The uncut molecule and the cut at g = 0.709 both reproduce the archived
+STO-3G water geometry (`regressions/scf/rhf/REFERENCE.md`). The third case
+keeps the real geometry fixed and moves the cap to g = 0.78. In cut cases,
+the O–H bond between rows 0 and 2 crosses the mask. Its real pair enters
+both classical groups. Only the QM calculation includes the cap.
+
+### Independent observables
+
+For a pairwise energy, subtracting the two intraregion energies from the
+whole classical energy leaves exactly the interaction group Q × M.
+OpenMM's `ReferenceCalcCustomNonbondedForceKernel` in
+`platforms/reference/src/ReferenceKernels.cpp` compiles the two expressions
+and their Lepton derivatives. `ReferenceCustomNonbondedIxn::calculatePairIxn`
+and `calculateOneIxn` in `SimTKReference/ReferenceCustomNonbondedIxn.cpp`
+evaluate the group with no exclusions, switching or tail correction.
+
+For \(0<r<r_c\), define \(s=(\sigma/r)^6\) and \(c=(\sigma/r_c)^6\).
+The LJ energy is \(4\epsilon(s^2-s-c^2+c)\) and Coulomb is \(kq_iq_j/r\).
+The force on j is
+
+\[
+ (R_j-R_i)\left[24\epsilon(2s^2-s)/r^2+kq_iq_j/r^3\right].
+\]
+
+Both terms vanish at and beyond the cutoff. The metal-unit prefactor is
+\(8.9875517923\times10^9\times1.602176634\times10^{-19}/10^{-10}\)
+in eV Å per squared elementary charge. One eV corresponds to
+96.48533212331002 kJ/mol. Type 5 has no LJ site. Types 1 and 3 have an
+explicit override. Other covered pairs use arithmetic σ and geometric ε.
+
+The production traversal walks the MM intervals between ordered QM rows,
+computes one minimum image and cutoff test, then looks up precomputed
+squared σ, ε and shift for accepted pairs. This uses O(QN) time and
+O(1) traversal storage beyond the pair table and mask-derived rows.
+
+PySCF `pyscf/grad/rhf.py` (`Gradients.kernel`, `grad_elec`, `grad_nuc`)
+supplies the vacuum gradient. Negate it and multiply by
+27.211386245988 × 1.8897261245650618 for eV/Å. Since the link coordinate
+is \((1-g)R_a+gR_b\), add \((1-g)F_H\) to the host and \(gF_H\) to the
+partner, then add the two OpenMM groups to obtain physical forces.
+
+### Gates
+
+- Compare neutral LJ minus vacuum and charged minus neutral forces against
+  each group at 1e-8 relative per component, requiring exact structural
+  zeros. Use the same relative bound on each group energy.
+- Require identical QM energy across all three charge/LJ settings and
+  agreement with vacuum RHF within 1e-8 Ha. Check link count, recovered
+  cap and direct host forces, and every capped component within 1e-6 Ha/Bohr.
+- For physical totals sum absolute component bounds with the Jacobian
+  weights above. Require each net force component within 1e-8 Ha/Bohr.
+
+The separate single-thread comparison runs
+`python benchmarks/compare/qmmm-mechanical-openmm/compare.py /path/to/atv_perf`.
+Both sides evaluate forces and energy on a 37³ lattice at 3.1 Å spacing,
+with a central 4³ QM region and a 10 Å cutoff. It alternates five warm
+measurements excluding setup and RHF. OpenMM CPU uses a combined
+`CustomNonbondedForce` interaction group. The correctness pins use
+OpenMM Reference for double precision.
+
+### Reflection symmetry on a solvent lattice
+
+Run `python regressions/multiscale/qmmm/compare_lattice.py` with OpenMM
+Reference and the same Python build. Water sits inside a 32³ lattice at
+3.1 Å spacing. Type and charge depend only on the z index. Reflection in
+x therefore pairs equal and opposite x forces on all three QM sites at
+x = 0. The same argument applies in y to oxygen at y = 0.
+
+In grid order OpenMM 8.6.1.dev-b399af4 reported O x/y and H x forces of
+3.682128257857959e-17, −3.682128257857959e-17, 2.356562085029094e-16 and
+−2.595900421789861e-16 eV/Å. The literal comparison failed on these four
+components because Atomiverse returned zero. Reversing the corresponding
+axis in the site order reversed the sign of each residual.
+
+Keep Atomiverse in grid order. Enumerate the same OpenMM particles in
+quartets (x,y), (−x,y), (x,−y), (−x,−y) at fixed z, permuting parameters
+with coordinates. Each x pair cancels immediately. Oxygen's y terms
+accumulate as a, a, −a, −a. Undo the permutation on the raw Reference
+forces and require all four zeros exactly. Compare all 98,313 components
+and the cross energy at 1e-8 relative with zero absolute tolerance.
+The Reference QM rows in eV/Å were
+
+```text
+O   0   0                   1.1306347315009195
+H   0  -5.31997540427795    6.692946500082438
+H   0   5.3101129459105225  6.614690062457819
+```
 
 ## qmmm_es_h2o_pyscf
 

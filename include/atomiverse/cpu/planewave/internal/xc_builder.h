@@ -28,6 +28,7 @@
 namespace ATV {
 namespace cpu {
 namespace pw {
+class PW;
 namespace internal {
 
 /// @brief Computes V_xc(r), E_xc, and V_xc(G) from ρ(G).
@@ -41,7 +42,12 @@ namespace internal {
 /// allocated in `prepare()`; `step()` performs no heap allocation beyond
 /// workspace array resizes already owned by `PWWorkspace`.
 class XCBuilder {
+    bool qe_pw92_;
+
   public:
+    /// @brief Select the PW92 coefficients for all quadratures and responses.
+    explicit XCBuilder(bool qe_pw92 = false) : qe_pw92_(qe_pw92) {}
+
     /// @brief Reserve fixed LDA/GGA XC quadrature plans and shared scratch (idempotent).
     /// @param ws Plane-wave workspace (grid dims must be final).
     void prepare(const PWWorkspace& ws);
@@ -58,6 +64,10 @@ class XCBuilder {
     /// smaller LDA grid for GGA. The functional and gradients are unchanged.
     void step(PWWorkspace& ws, cpu::xc::XCType xc = cpu::xc::XCType::PBE,
               Quadrature quadrature = Quadrature::full);
+
+    /// @brief Select the signed-density prescription for the next spin steps.
+    /// @param method Current PW settings, including smearing order.
+    void configure_spin(const PW& method);
 
     /// @brief Collinear spin XC from `ws.rho_spin_G[0/1]`.
     ///        Writes `V_xc_spin_G`, `E_xc`, and `e_xc_int_spin`.
@@ -86,6 +96,7 @@ class XCBuilder {
     const std::array<AccReal, 6>& virial_ha() const { return virial_ha_; }
 
   private:
+    bool mp1_ = false;
     std::array<AccReal, 6> virial_ha_{};
     /// Shape-only pruned plans: only density-sphere modes enter or leave a
     /// quadrature grid, so the y/z passes skip empty columns and sticks.

@@ -25,6 +25,7 @@
 /// 10480 (2020) EDL profiles.
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -35,6 +36,9 @@
 #include "atomiverse/cpu/component/observer.h"
 
 namespace ATV {
+namespace cuda::md::internal {
+class PotentialProfile;
+}
 namespace cpu {
 
 /// @brief Planar electrostatic potential profile observer \(\Psi(z)\).
@@ -47,16 +51,20 @@ class PotentialProfile : public Observer {
     /// @param n_bins Number of bins along \(z\) (must be \(> 0\)).
     /// @param z_min Left edge of the binning window [Å].
     /// @param z_max Right edge of the binning window [Å] (\(> z_{\min}\)).
-    /// @throws std::invalid_argument if \(n_{\mathrm{bins}}\le 0\) or
-    ///         \(z_{\max}\le z_{\min}\).
+    /// @throws std::invalid_argument unless the bin count is positive, both
+    ///         bounds are finite and the bin width is finite and positive.
     PotentialProfile(int n_bins, double z_min, double z_max)
         : n_bins_(n_bins), z_min_(z_min), z_max_(z_max) {
         if (n_bins_ <= 0)
             throw std::invalid_argument("PotentialProfile: n_bins must be > 0");
-        if (!(z_max_ > z_min_))
+        if (!std::isfinite(z_min_) || !std::isfinite(z_max_))
             throw std::invalid_argument(
-                "PotentialProfile: z_max must be > z_min");
+                "PotentialProfile: z_min and z_max must be finite");
         dz_ = (z_max_ - z_min_) / static_cast<double>(n_bins_);
+        if (!std::isfinite(dz_) || dz_ <= 0.0)
+            throw std::invalid_argument(
+                "PotentialProfile: choose z_max > z_min and n_bins so the bin "
+                "width is finite and positive");
         q_bin_.assign(static_cast<std::size_t>(n_bins_), 0.0);
         rho_.assign(static_cast<std::size_t>(n_bins_), 0.0);
         field_.assign(static_cast<std::size_t>(n_bins_), 0.0);
@@ -74,6 +82,7 @@ class PotentialProfile : public Observer {
 
     /// @brief Bin charges, integrate planar Poisson, publish profiles.
     /// @param ctx Launch context (frame + optional domain decomposition).
+    /// @throws std::invalid_argument if the box lacks a finite, positive xy area.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Number of bins.
@@ -117,6 +126,10 @@ class PotentialProfile : public Observer {
     double potential_drop() const { return potential_drop_; }
 
   private:
+    friend class ATV::cuda::md::internal::PotentialProfile;
+    static double area(const Frame& frame);
+    void publish_drop(Frame& frame, double drop);
+
     int n_bins_ = 0;
     double z_min_ = 0.0;
     double z_max_ = 0.0;

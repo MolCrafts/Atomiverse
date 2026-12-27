@@ -3,21 +3,19 @@
 
 #include "exact_jk_contraction.h"
 
+#include "ao_transform.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
-#include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
@@ -51,13 +49,14 @@ double resident_mb() {
 }
 // Visit each symmetry-unique AO quartet once. Block-pair order is not AO-pair
 // order, so only a diagonal block quartet needs the ab >= cd filter.
-// `bound(bra, ket)` scales the Schwarz product by the largest density element
-// the quartet can touch (1 for cache construction).
-template <typename Consume, typename Bound>
+// The cache and its complement use opposite selections on the same bounds.
+template <typename Consume, typename Select>
 void visit_quartets(const ShellBlockPairList& pairs, int left,
-                    Consume&& consume, Bound&& bound, double omega,
+                    Consume&& consume, Select&& select, double omega,
                     const std::vector<RealMatrix>* transforms = nullptr,
-                    const std::vector<int>* starts = nullptr) {
+                    const std::vector<int>* starts = nullptr,
+                    const double* central = nullptr,
+                    std::span<const char> stationary = {}) {
     const auto& bra = pairs.pairs[left];
     const auto& A = pairs.blocks[bra.si];
     const auto& B = pairs.blocks[bra.sj];
@@ -67,19 +66,23 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
         const auto& ket = pairs.pairs[right];
         // erf(ω r)/r ≤ 1/r in Fourier space, so Coulomb Schwarz bounds the
         // attenuated quartets too.
-        if (bra.schwarz * ket.schwarz * bound(bra, ket) < pairs.threshold)
+        if (!select(bra, ket))
             continue;
         const auto& C = pairs.blocks[ket.si];
         const auto& D = pairs.blocks[ket.sj];
-        const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
-        std::fill_n(block, size, 0.0);
-        if (omega > 0)
-            native::rys_eri_erf_block(A, B, C, D, omega, block);
-        else
-            native::eri_block(A, B, C, D, block);
         std::array<int, 4> dims{A.n_cart, B.n_cart, C.n_cart, D.n_cart};
         std::array<int, 4> offsets{A.ao_start, B.ao_start, C.ao_start,
                                    D.ao_start};
+        const bool reuse = central && stationary[bra.si] && stationary[bra.sj]
+                           && stationary[ket.si] && stationary[ket.sj];
+        if (!reuse) {
+            const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
+            std::fill_n(block, size, 0.0);
+            if (omega > 0)
+                native::rys_eri_erf_block(A, B, C, D, omega, block);
+            else
+                native::eri_block(A, B, C, D, block);
+        }
         if (transforms) {
             // Transform one shell quartet, never a dense n^4 intermediate.
             // Each axis is a small contraction with the existing basis map.
@@ -89,6 +92,11 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
             for (int axis = 0; axis < 4; ++axis) {
                 const auto& T = (*transforms)[shells[axis]];
                 const int old_dim = dims[axis], new_dim = T.shape()[1];
+                offsets[axis] = (*starts)[shells[axis]];
+                if (reuse) {
+                    dims[axis] = new_dim;
+                    continue;
+                }
                 int before = 1, after = 1;
                 for (int i = 0; i < axis; ++i)
                     before *= dims[i];
@@ -105,7 +113,6 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
                         }
                 std::copy_n(scratch, before * new_dim * after, block);
                 dims[axis] = new_dim;
-                offsets[axis] = (*starts)[shells[axis]];
             }
         }
         for (int ia = 0; ia < dims[0]; ++ia) {
@@ -122,8 +129,10 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
                         if (c < d || (left == right && ab < pair_index(c, d)))
                             continue;
                         const double v =
-                            block[((ia * dims[1] + ib) * dims[2] + ic) * dims[3]
-                                  + id];
+                            reuse ? central[pair_index(ab, pair_index(c, d))]
+                                  : block[((ia * dims[1] + ib) * dims[2] + ic)
+                                              * dims[3]
+                                          + id];
                         consume(a, b, c, d, v);
                     }
                 }
@@ -164,7 +173,10 @@ inline void contract_k(int n, int m, const double* p, double* k,
 } // namespace
 
 void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
-                      double omega) {
+                      double omega, double threshold) {
+    if (!std::isfinite(threshold) || threshold < 0)
+        throw std::invalid_argument(
+            "Schwarz cutoff must be finite and nonnegative");
     if (!std::isfinite(memory_mb) || memory_mb < 0)
         throw std::invalid_argument(
             "max_memory_mb must be finite and nonnegative");
@@ -206,6 +218,9 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     block_dj_.clear();
     block_dk_.clear();
     direct_tasks_.clear();
+    direct_cache_bytes_ = 0;
+    std::vector<QuartetRow>().swap(quartet_rows_);
+    std::vector<unsigned char>().swap(quartet_ready_);
     // Release the previous geometry before deciding/allocating the next cache.
     std::vector<double>().swap(eri_);
     pairs_ = {};
@@ -228,8 +243,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     if (!from_dense) {
         if (ints.shells.empty())
             throw std::invalid_argument("ExactJK requires shells or ERIs");
-        // Match PySCF's default direct-SCF integral threshold.
-        pairs_ = ShellBlockPairList(ints, 1e-13);
+        pairs_ = ShellBlockPairList(ints, threshold);
     }
     // PySCF RHF._is_mem_enough: nbf**4 / 1e6 + current_memory < .95 * max_memory.
     // Use actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.
@@ -245,9 +259,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
     if (cache) {
         eri_.assign(count, 0.0);
         if (from_dense) {
-#ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
-#endif
             for (int a = 0; a < n_; ++a)
                 for (int b = 0; b <= a; ++b) {
                     const auto ab = pair_index(a, b);
@@ -259,46 +271,83 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi,
                         }
                 }
         } else {
-            std::vector<RealMatrix> transforms;
-            std::vector<int> starts;
-            if (ints.spherical()) {
-                int offset = 0;
-                for (const auto& block : pairs_.blocks) {
-                    const int ns = 2 * block.l + 1;
-                    RealMatrix T = xt::zeros<double>({block.n_cart, ns});
-                    for (int i = 0; i < block.n_cart; ++i)
-                        for (int j = 0; j < ns; ++j)
-                            T(i, j) = ints.c2s(block.ao_start + i, offset + j);
-                    transforms.push_back(std::move(T));
-                    starts.push_back(offset);
-                    offset += ns;
-                }
-            }
-            const auto unit = [](const ShellBlockPair&, const ShellBlockPair&) {
-                return 1.0;
-            };
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-            for (int left = 0; left < static_cast<int>(pairs_.pairs.size());
-                 ++left)
-                visit_quartets(
-                    pairs_, left,
-                    [&](int a, int b, int c, int d, double v) {
-                        eri_[pair_index(pair_index(a, b), pair_index(c, d))] =
-                            v;
-                    },
-                    unit, omega_, transforms.empty() ? nullptr : &transforms,
-                    transforms.empty() ? nullptr : &starts);
+            fill_cache(ints, 0.);
         }
     } else {
         n_ = ints.n_ao_cart();
         if (ints.spherical())
             c2s_ = ints.c2s;
-        prepare_direct();
+        prepare_direct((.95 * memory_mb - resident_mb()) * 1e6);
     }
     ATV_INFO("[exact_jk] cache_bytes={} build_ms={:.3f} mpi_ranks={} omega={}",
              cache_bytes(), elapsed_ms(start), ranks_, omega_);
+}
+
+ExactJK::ExactJK(const IntegralView& ints, const ExactJK& source,
+                 double threshold) {
+    if (!source.coulomb_cache_screening_bound() || source.pairs_.blocks.empty()
+        || source.n_ != ints.n_basis || ints.shells.empty()
+        || !(threshold > 0 && threshold < source.pairs_.threshold))
+        throw std::invalid_argument("ExactJK: expected a screened Coulomb "
+                                    "cache and a smaller positive threshold");
+    n_ = source.n_;
+    pairs_ = ShellBlockPairList(ints, threshold);
+    eri_ = source.eri_;
+    fill_cache(ints, source.pairs_.threshold);
+}
+
+void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold) {
+    std::vector<RealMatrix> transforms;
+    std::vector<int> starts;
+    if (ints.spherical()) {
+        int offset = 0;
+        for (const auto& block : pairs_.blocks) {
+            const int ns = 2 * block.l + 1;
+            RealMatrix T = xt::zeros<double>({block.n_cart, ns});
+            for (int i = 0; i < block.n_cart; ++i)
+                for (int j = 0; j < ns; ++j)
+                    T(i, j) = ints.c2s(block.ao_start + i, offset + j);
+            transforms.push_back(std::move(T));
+            starts.push_back(offset);
+            offset += ns;
+        }
+    }
+    // A fixed-basis displacement leaves quartets of four stationary
+    // shells unchanged. Reuse them in working AO order after screening.
+    const auto* ref = ints.central_jk;
+    std::vector<char> stationary;
+    if (ref && ref->cached() && ref->omega_ == omega_ && ref->n_ == n_
+        && ref->pairs_.threshold == pairs_.threshold
+        && ref->pairs_.blocks.size() == pairs_.blocks.size()) {
+        for (std::size_t i = 0; i < pairs_.blocks.size(); ++i) {
+            const auto& block = pairs_.blocks[i];
+            const auto& old = ref->pairs_.blocks[i];
+            stationary.push_back(
+                std::equal(block.center, block.center + 3, old.center));
+        }
+    }
+    // The old list retained a pair only above its cutoff. A quartet
+    // of retained pairs was computed at or above the product cutoff.
+    const auto missing = [this, previous_threshold](const ShellBlockPair& bra,
+                                                    const ShellBlockPair& ket) {
+        if (bra.schwarz * ket.schwarz < pairs_.threshold)
+            return false;
+        if (previous_threshold > 0 && bra.schwarz > previous_threshold
+            && ket.schwarz > previous_threshold
+            && bra.schwarz * ket.schwarz >= previous_threshold)
+            return false;
+        return true;
+    };
+#pragma omp parallel for schedule(dynamic)
+    for (int left = 0; left < static_cast<int>(pairs_.pairs.size()); ++left)
+        visit_quartets(
+            pairs_, left,
+            [&](int a, int b, int c, int d, double v) {
+                eri_[pair_index(pair_index(a, b), pair_index(c, d))] = v;
+            },
+            missing, omega_, transforms.empty() ? nullptr : &transforms,
+            transforms.empty() ? nullptr : &starts,
+            stationary.empty() ? nullptr : ref->eri_.data(), stationary);
 }
 
 std::optional<double> ExactJK::coulomb_cache_screening_bound() const {
@@ -312,6 +361,101 @@ std::optional<double> ExactJK::coulomb_cache_screening_bound() const {
     for (const auto& pair : pairs_.pairs)
         max_schwarz = std::max(max_schwarz, pair.schwarz);
     return pairs_.threshold * max_schwarz;
+}
+
+bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri,
+                                        bool spherical) const {
+    if (!cached() || omega_ != 0)
+        return false;
+    const auto blocks = pairs_.blocks.size();
+    const bool complete =
+        pairs_.pairs.size() == blocks * (blocks + 1) / 2
+        && std::all_of(
+            pairs_.pairs.begin(), pairs_.pairs.end(), [&](const auto& pair) {
+                return pair.schwarz * pair.schwarz >= pairs_.threshold;
+            });
+    // Omitted spherical quartets need the original shell transforms.
+    if (!complete && spherical)
+        return false;
+    const auto n = static_cast<std::size_t>(n_);
+    const auto pairs = n * (n + 1) / 2;
+    eri.resize({n, n, pairs});
+#pragma omp parallel for schedule(dynamic)
+    for (int i = 0; i < n_; ++i)
+        for (int j = 0; j <= i; ++j) {
+            auto* row = &eri(i, j, 0);
+            const auto ab = pair_index(i, j);
+            std::copy_n(eri_.data() + pair_index(ab, 0), ab + 1, row);
+            for (auto cd = ab + 1; cd < pairs; ++cd)
+                row[cd] = eri_[pair_index(cd, ab)];
+            if (i != j)
+                std::copy_n(row, pairs, &eri(j, i, 0));
+        }
+    if (complete)
+        return true;
+
+    // Reconstruct the canonical list, marking absent pairs with zero. The
+    // cache owns the primitive data referenced by these shell descriptors.
+    ShellBlockPairList all;
+    all.blocks = pairs_.blocks;
+    all.pairs.resize(blocks * (blocks + 1) / 2);
+    for (int i = 0; i < static_cast<int>(blocks); ++i)
+        for (int j = 0; j <= i; ++j)
+            all.pairs[pair_index(i, j)] = {i, j, 0};
+    for (const auto& pair : pairs_.pairs)
+        all.pairs[pair_index(pair.si, pair.sj)] = pair;
+    const auto omitted = [&](const ShellBlockPair& a, const ShellBlockPair& b) {
+        return a.schwarz == 0 || b.schwarz == 0
+               || a.schwarz * b.schwarz < pairs_.threshold;
+    };
+#pragma omp parallel for schedule(dynamic)
+    for (int left = 0; left < static_cast<int>(all.pairs.size()); ++left)
+        visit_quartets(
+            all, left,
+            [&](int a, int b, int c, int d, double value) {
+                const auto ab = pair_index(a, b), cd = pair_index(c, d);
+                eri(a, b, cd) = eri(b, a, cd) = value;
+                eri(c, d, ab) = eri(d, c, ab) = value;
+            },
+            omitted, 0);
+    return true;
+}
+
+std::optional<double> ExactJK::coulomb_cache_frobenius_bound() const {
+    if (!cached() || omega_ != 0.0)
+        return std::nullopt;
+    if (pairs_.blocks.empty())
+        return 0.0;
+
+    // Count ordered Cartesian pairs. A missing pair has Q <= threshold.
+    // For retained pairs only products below threshold were discarded.
+    const double threshold = pairs_.threshold;
+    double missing = double(pairs_.n_basis) * pairs_.n_basis;
+    double retained_norm2 = 0;
+    std::vector<std::pair<double, double>> weights;
+    weights.reserve(pairs_.pairs.size());
+    for (const auto& p : pairs_.pairs) {
+        const double count = pairs_.blocks[p.si].n_cart
+                             * pairs_.blocks[p.sj].n_cart
+                             * (p.si == p.sj ? 1 : 2);
+        missing -= count;
+        const double weight = count * p.schwarz * p.schwarz;
+        retained_norm2 += weight;
+        weights.emplace_back(p.schwarz, weight);
+    }
+    const double dropped = missing * threshold * threshold;
+    double sum = dropped * (2 * retained_norm2 + dropped);
+    // Descending bra bounds make the discarded ket prefix grow monotonically.
+    std::sort(weights.begin(), weights.end());
+    std::size_t end = 0;
+    double prefix = 0;
+    for (auto bra = weights.rbegin(); bra != weights.rend(); ++bra) {
+        while (end < weights.size()
+               && bra->first * weights[end].first < threshold)
+            prefix += weights[end++].second;
+        sum += bra->second * prefix;
+    }
+    return std::sqrt(sum);
 }
 
 void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const {
@@ -344,8 +488,7 @@ void ExactJK::compute(std::span<const JKRequest> requests,
         if (q.P->shape()[0] != nao || q.P->shape()[1] != nao)
             throw std::invalid_argument("ExactJK density dimension mismatch");
         if (c2s_.size())
-            engine[r] = xt::linalg::dot(
-                c2s_, RealMatrix(xt::linalg::dot(*q.P, xt::transpose(c2s_))));
+            engine[r] = transform_ao_matrix(*q.P, c2s_);
         if (q.J)
             j_densities.push_back(c2s_.size() ? engine[r].data() : q.P->data());
         if (q.K)
@@ -361,9 +504,7 @@ void ExactJK::compute(std::span<const JKRequest> requests,
         return;
     }
     int nt = 1;
-#ifdef _OPENMP
     nt = omp_get_max_threads();
-#endif
     const std::size_t nn = static_cast<std::size_t>(n_) * n_;
     // Interleaved J and K densities (element-major) and their requests.
     std::vector<std::size_t> jr, kr;
@@ -391,14 +532,10 @@ void ExactJK::compute(std::span<const JKRequest> requests,
     if (!exact_jk_detail::try_contract_cached(
             pairs_, n_, rank_, ranks_, eri_, mj, mk, dj_in.data(), dk_in.data(),
             scale.data(), js, ks)) {
-#ifdef _OPENMP
 #pragma omp parallel
-#endif
         {
             int tid = 0;
-#ifdef _OPENMP
             tid = omp_get_thread_num();
-#endif
             js[tid].assign(nn * mj, 0.0);
             ks[tid].assign(nn * mk, 0.0);
             double* jt = js[tid].data();
@@ -418,9 +555,7 @@ void ExactJK::compute(std::span<const JKRequest> requests,
 
             // As in PySCF nr_incore, schedule canonical AO-pair rows in
             // small dynamic chunks, keeping heavy rows balanced across threads.
-#ifdef _OPENMP
 #pragma omp for schedule(dynamic, 4)
-#endif
             for (std::int64_t ab = rank_;
                  ab < static_cast<std::int64_t>(n_) * (n_ + 1) / 2;
                  ab += ranks_) {
@@ -457,8 +592,7 @@ void ExactJK::compute(std::span<const JKRequest> requests,
         }
 #endif
         if (c2s_.size())
-            M = xt::linalg::dot(xt::transpose(c2s_),
-                                RealMatrix(xt::linalg::dot(M, c2s_)));
+            M = transform_ao_matrix(M, xt::transpose(c2s_));
         *out = std::move(M);
     };
     for (int t = 0; t < mj; ++t)

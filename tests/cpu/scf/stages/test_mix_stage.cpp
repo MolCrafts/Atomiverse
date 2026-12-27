@@ -102,37 +102,43 @@ TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationRestricted) {
     RealMatrix P = sym2(1.0, 0.3, 0.8);
 
     // A sequence of distinct Fock matrices — one "built" F per iteration.
-    RealMatrix F_seq[3] = {sym2(-1.0, 0.4, -0.6), sym2(-1.1, 0.35, -0.55),
-                           sym2(-1.15, 0.33, -0.52)};
+    RealMatrix F_seq[4] = {sym2(-0.7, 0.1, -0.3), sym2(-1.0, 0.4, -0.6),
+                           sym2(-1.1, 0.35, -0.55), sym2(-1.15, 0.33, -0.52)};
 
-    int iter = 0;
-    double e_tot = 0.0;
-    RealMatrix F_a, F_b, err_a, err_b;
-    cpu::scf::MixStage mix(/*restricted=*/true, /*use_diis=*/true,
-                           /*diis_start_iter=*/0, /*diis_max_vectors=*/6,
-                           /*level_shift=*/0.0, cpu::scf::MixerKind::CDIIS,
-                           /*mixer_switch_tol=*/1e-2, /*soscf=*/false,
-                           /*soscf_start=*/0.25, S, X, P, P, iter, e_tot, F_a,
-                           F_b, err_a, err_b, soscf_latch);
-    cpu::Context rt;
-    cpu::Frame fr = atv_test::make_trivial_frame();
-    cpu::BuildContext bc{rt, fr};
-    mix.build(bc);
+    // Cover immediate activation and a delayed history that must evict
+    // the first stored pair on cycle 3.
+    for (auto [start, depth] : {std::pair{0, 6}, std::pair{1, 2}}) {
+        int iter = 0;
+        double e_tot = 0.0;
+        RealMatrix F_a, F_b, err_a, err_b;
+        cpu::scf::MixStage mix(/*restricted=*/true, /*use_diis=*/true, start,
+                               depth,
+                               /*level_shift=*/0.0, cpu::scf::MixerKind::CDIIS,
+                               /*mixer_switch_tol=*/1e-2, /*soscf=*/false,
+                               /*soscf_start=*/0.25, S, X, P, P, iter, e_tot,
+                               F_a, F_b, err_a, err_b, soscf_latch);
+        cpu::Context rt;
+        cpu::Frame fr = atv_test::make_trivial_frame();
+        cpu::BuildContext bc{rt, fr};
+        mix.build(bc);
 
-    DIISMixer oracle_diis(6, 0, 0);
-    for (iter = 0; iter < 3; ++iter) {
-        F_a = F_seq[iter]; // fresh Fock into the wired in/out reference
-        F_b = F_seq[iter];
-        auto lc = at_stage(rt, fr, scf::Phase::mix, iter);
-        mix.launch(lc);
+        DIISMixer oracle_diis(depth, 0, 0);
+        for (iter = 0; iter < 4; ++iter) {
+            F_a = F_seq[iter]; // fresh Fock into the wired in/out reference
+            F_b = F_seq[iter];
+            auto lc = at_stage(rt, fr, scf::Phase::mix, iter);
+            mix.launch(lc);
 
-        RealMatrix err_ref = DIISMixer::error(F_seq[iter], P, S, &X);
-        RealMatrix F_ref = oracle_diis.step(F_seq[iter], err_ref);
+            RealMatrix err_ref = DIISMixer::error(F_seq[iter], P, S, &X);
+            RealMatrix F_ref = iter < start
+                                   ? F_seq[iter]
+                                   : oracle_diis.step(F_seq[iter], err_ref);
 
-        EXPECT_TRUE(MatBitEqual(err_a, err_ref)) << "iter " << iter;
-        EXPECT_TRUE(MatBitEqual(F_a, F_ref)) << "iter " << iter;
-        EXPECT_TRUE(MatBitEqual(F_b, F_ref))
-            << "restricted β mirrors α, iter " << iter;
+            EXPECT_TRUE(MatBitEqual(err_a, err_ref)) << "iter " << iter;
+            EXPECT_TRUE(MatBitEqual(F_a, F_ref)) << "iter " << iter;
+            EXPECT_TRUE(MatBitEqual(F_b, F_ref))
+                << "restricted β mirrors α, iter " << iter;
+        }
     }
 }
 
@@ -173,6 +179,40 @@ TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationUnrestricted) {
         EXPECT_TRUE(MatBitEqual(err_b, eb_ref)) << "iter " << iter;
         EXPECT_TRUE(MatBitEqual(F_a, Fa_ref)) << "iter " << iter;
         EXPECT_TRUE(MatBitEqual(F_b, Fb_ref)) << "iter " << iter;
+    }
+}
+
+TEST(MixStage, LaunchMatchesRestrictedPyScfCoreGuessUpdate) {
+    // HeH+ at 0.8 Angstrom, STO-3G. See rhf_level_shift_pyscf.jsonl.
+    const cdiis_test::Threads threads;
+    auto S = sym2(1.0000000000000002, 0.5190687731963756, 1.0000000000000002);
+    auto X = sym2(1., 0., 1.); // Compare the error directly in AO space.
+    auto P = sym2(1.917392889031248, 0.07662289590580397, 0.003062005815593692);
+    auto F = sym2(-1.5327654185045683, -0.963811991789701, -0.7617651454320478);
+    cpu::Context rt;
+    cpu::Frame fr = atv_test::make_trivial_frame();
+    cpu::BuildContext bc{rt, fr};
+    int iter = 0;
+    double energy = 0.;
+    for (const auto& [lambda, expected] :
+         {std::pair{0., F},
+          std::pair{0.5, sym2(-1.5322061679379433, -0.9778065432479488,
+                              -0.4115688609662003)},
+          std::pair{2., sym2(-1.5305284162380683, -1.019790197622692,
+                             0.639019992431342)}}) {
+        RealMatrix a = F, b = F, err, unused;
+        cpu::scf::MixStage mix(
+            true, true, 1, 8, lambda, cpu::scf::MixerKind::CDIIS, 1e-2, false,
+            0.25, S, X, P, P, iter, energy, a, b, err, unused, soscf_latch);
+        mix.build(bc);
+        auto lc = at_stage(rt, fr, scf::Phase::mix, iter);
+        mix.launch(lc);
+        for (int i = 0; i < 2; ++i)
+            for (int j = 0; j < 2; ++j) {
+                EXPECT_NEAR(a(i, j), expected(i, j), 1e-10);
+                EXPECT_NEAR(b(i, j), expected(i, j), 1e-10);
+                EXPECT_NEAR(err(i, j), (j - i) * 0.2616912987157092, 1e-10);
+            }
     }
 }
 

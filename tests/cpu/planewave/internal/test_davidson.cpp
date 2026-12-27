@@ -346,6 +346,33 @@ TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors) {
     }
 }
 
+TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance) {
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    DavidsonSolver solver(1, 1e-11, 40);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.step(ws, &seeds);
+    // Perturb a converged orbital without triggering a cold restart.
+    ws.wfc(0, 10) += 1e-3;
+    const auto residual = [&] {
+        std::vector<Complex> image(ws.n_g);
+        pw_apply_h(ws, ws.wfc.data(), image.data());
+        double norm2 = 0;
+        for (int i = 0; i < ws.n_g; ++i)
+            norm2 += std::norm(image[i] - ws.eigenvalues[0] * ws.wfc(0, i));
+        return std::sqrt(norm2);
+    };
+    const auto initial = residual();
+    solver.step(ws, &seeds, true);
+    const auto predicted = residual();
+    EXPECT_LT(predicted, initial);
+    EXPECT_GT(predicted, 1e-11);
+    solver.step(ws, &seeds);
+    EXPECT_LE(residual(), 1e-11);
+}
+
 TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual) {
     GVectorList modes;
     PWWorkspace ws;

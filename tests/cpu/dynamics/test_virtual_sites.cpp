@@ -10,6 +10,15 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/dynamics/fix_addforce.h"
+#include "atomiverse/cpu/dynamics/fix_dfield.h"
+#include "atomiverse/cpu/dynamics/fix_efield.h"
+#include "atomiverse/cpu/dynamics/fix_langevin.h"
+#include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
+#include "atomiverse/cpu/dynamics/fix_rattle.h"
+#include "atomiverse/cpu/dynamics/fix_shake.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj.h"
+#include "atomiverse/cpu/dynamics/fix_wall_lj1043.h"
 #include "atomiverse/cpu/dynamics/virtual_sites.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -340,4 +349,72 @@ TEST(Redistribute, LaunchAddsOnlyRequestedNonlinearMoment) {
             EXPECT_EQ(f.span(kAtom_fz)[i], 0);
         }
     }
+}
+
+TEST(Redistribute, LaunchPreservesZeroPlanarShear) {
+    auto f = water_parents(1);
+    f.span(kAtom_x)[1] = f.span(kAtom_x)[2] = .58;
+    f.span(kAtom_y)[1] = .76;
+    f.span(kAtom_y)[2] = -.76;
+    f.span(kAtom_z)[1] = f.span(kAtom_z)[2] = 0;
+    cpu::md::VirtualSites sites;
+    sites.add_out_of_plane3(4, 1, 2, 3, .1, .1, -.3);
+    sites.place(f);
+    f.span(kAtom_fz)[3] = -.052;
+    cpu::Context context;
+    cpu::md::VirtualSites::Redistribute(sites).launch(
+        {context, f, slot_of(md::Phase::post_force), 0, true, true});
+    EXPECT_EQ(f.meta.get(kStress)[3], 0);
+}
+
+TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraintsAndLangevin) {
+    using namespace cpu::md;
+    VirtualSites sites;
+    const auto bindings = VirtualSites::Redistribute(sites).default_bindings();
+    ASSERT_EQ(bindings.size(), 1u);
+    EXPECT_EQ(bindings.front().phase, slot_of(ATV::md::Phase::post_force));
+    const auto check = [&](const cpu::Component& component, bool before) {
+        for (const auto& b : component.default_bindings()) {
+            if (b.phase == bindings.front().phase) {
+                if (before) {
+                    EXPECT_LT(b.order, bindings.front().order)
+                        << component.name();
+                } else {
+                    EXPECT_GT(b.order, bindings.front().order)
+                        << component.name();
+                }
+                return;
+            }
+        }
+        FAIL() << component.name();
+    };
+    check(FixEfield{1, 0, 0}, true);
+    check(FixOscillatingEfield{1, 0, 0, 1, .001}, true);
+    check(FixDfield{1, 0, 0}, true);
+    check(FixAddForce{1, 0, 0, 0}, true);
+    check(FixWallLJ93{0, -1, 0, 1, 1, 3}, true);
+    check(FixWallLJ126{0, -1, 0, 1, 1, 3}, true);
+    check(FixWallLJ1043{0, -1, 0, 1, 1, 3}, true);
+    check(FixShake{.001}, false);
+    check(FixRattle{.001}, false);
+    check(FixLangevin{300, 300, 1, .001, 42}, false);
+}
+
+TEST(VirtualSites, RedistributeAddsAccumulatedLoadsToSharedParentsOnce) {
+    auto frame = water_parents(2);
+    cpu::md::VirtualSites sites;
+    sites.add_weighted3(4, 1, 2, 3, .5);
+    sites.add_weighted3(5, 1, 2, 3, .25);
+    auto fx = frame.span(kAtom_fx);
+    fx[0] = 1;
+    fx[1] = -2;
+    fx[3] = 5;
+    fx[3] += 3;
+    fx[4] = -4;
+    sites.redistribute(frame);
+    EXPECT_DOUBLE_EQ(fx[0], 2);
+    EXPECT_DOUBLE_EQ(fx[1], -.5);
+    EXPECT_DOUBLE_EQ(fx[2], 1.5);
+    EXPECT_DOUBLE_EQ(fx[3], 0);
+    EXPECT_DOUBLE_EQ(fx[4], 0);
 }

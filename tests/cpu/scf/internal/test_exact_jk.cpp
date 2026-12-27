@@ -20,13 +20,11 @@
 #include <gtest/gtest.h>
 #include <iterator>
 #include <numbers>
+#include <omp.h>
 #include <span>
 #include <stdexcept>
 #include <vector>
 #include <xtensor/generators/xbuilder.hpp>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -122,6 +120,64 @@ void expect_close(const RealMatrix& a, const RealMatrix& b, double tol) {
 
 // ── prepare ──────────────────────────────────────────────────────────
 
+TEST(ExactJK, ExpandUnscreenedCoulombRestoresWorkingBasis) {
+    internal::IntegralWorkspace ints(water(), BasisSet::STO3G, 0, true);
+    auto reference = std::move(ints.ERI);
+    ints.ERI = {};
+    internal::ExactJK engine;
+    const auto n = reference.shape(0);
+    // The large cutoff deliberately omits nonzero Cartesian integrals.
+    for (double threshold : {1e-13, 0.2}) {
+        engine.prepare(ints.view(), 4000, false, 0, threshold);
+        xt::xtensor<double, 3> packed;
+        ASSERT_TRUE(engine.expand_unscreened_coulomb(packed, false));
+        ASSERT_EQ(packed.shape(), (std::array{n, n, n * (n + 1) / 2}));
+        for (std::size_t a = 0; a < n; ++a)
+            for (std::size_t b = 0; b < n; ++b)
+                for (std::size_t c = 0; c < n; ++c)
+                    for (std::size_t d = 0; d <= c; ++d)
+                        EXPECT_NEAR(packed(a, b, c * (c + 1) / 2 + d),
+                                    reference(a, b, c, d), 1e-12);
+    }
+}
+
+TEST(ExactJK, ExpandUnscreenedCoulombRejectsScreenedSphericalCache) {
+    internal::IntegralWorkspace ints(separated_water(), BasisSet::Def2SVP, 0,
+                                     false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 4000);
+    xt::xtensor<double, 3> packed;
+    ASSERT_TRUE(ints.view().spherical());
+    EXPECT_FALSE(engine.expand_unscreened_coulomb(packed, true));
+    EXPECT_EQ(packed.size(), 0u);
+}
+
+TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource) {
+    auto f = water();
+    f.span(kAtom_x)[1] = 4;
+    f.span(kAtom_x)[2] = -4;
+    internal::IntegralWorkspace ints(f, BasisSet::STO3G);
+    internal::ExactJK original;
+    original.prepare(ints.view());
+    ASSERT_TRUE(original.cached());
+    const internal::ExactJK refined(ints.view(), original, 1e-24);
+    const auto dense = ints.view().eri_working();
+    const int n = ints.n_basis;
+    // The two outer H functions have a nonzero self interaction below
+    // the SCF Schwarz cutoff. Refinement must recover it.
+    const int a = n - 1, b = n - 2;
+    const auto pair = a * (a + 1) / 2 + b;
+    std::vector<double> row(n * n);
+    original.unpack_coulomb_cache_row(pair, row.data());
+    ASSERT_EQ(row[a * n + b], 0.);
+    ASSERT_GT(dense(a, b, a, b), 1e-24);
+    refined.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
+    EXPECT_NEAR(row[0], dense(a, b, 0, 0), 1e-18);
+    EXPECT_THROW((internal::ExactJK{ints.view(), original, 1e-10}),
+                 std::invalid_argument);
+}
+
 // A positive budget caches the packed pair-of-pairs triangle, a zero budget
 // streams; re-preparing switches back. Compact and screened (separated)
 // water, Cartesian and spherical.
@@ -144,6 +200,65 @@ TEST(ExactJK, PrepareSizesCacheFromMemoryBudget) {
                 }
             }
         }
+}
+
+TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs) {
+    internal::IntegralWorkspace ints(separated_water(), BasisSet::STO3G, 0,
+                                     false);
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 0.0);
+    EXPECT_FALSE(engine.coulomb_cache_frobenius_bound());
+    engine.prepare(ints.view(), 4000.0);
+    const auto bound = engine.coulomb_cache_frobenius_bound();
+    ASSERT_TRUE(bound);
+    EXPECT_GT(*bound, 0.0);
+    EXPECT_LT(*bound, ints.n_basis * ints.n_basis
+                          * *engine.coulomb_cache_screening_bound());
+}
+
+TEST(ExactJK, PrepareReusesOnlyStationaryQuartets) {
+    for (auto basis : {BasisSet::STO3G, BasisSet::Def2SVP}) {
+        internal::IntegralWorkspace center(water(), basis, 0, false);
+        internal::ExactJK reference;
+        reference.prepare(center.view());
+        for (auto f : {water(), separated_water()}) {
+            f.span(kAtom_y)[1] += 0.002;
+            internal::IntegralWorkspace moved(f, basis, 0, false);
+            internal::ExactJK fresh, reused;
+            auto view = moved.view();
+            fresh.prepare(view);
+            view.central_jk = &reference;
+            reused.prepare(view);
+            const std::size_t n = view.n_basis;
+            std::vector<double> expected(n * n), actual(n * n);
+            for (std::size_t i = 0; i < n * (n + 1) / 2; ++i) {
+                fresh.unpack_coulomb_cache_row(i, expected.data());
+                reused.unpack_coulomb_cache_row(i, actual.data());
+                ASSERT_EQ(actual, expected);
+            }
+        }
+    }
+}
+
+TEST(ExactJK, PrepareUsesRequestedSchwarzCutoff) {
+    internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
+    internal::ExactJK engine;
+    engine.prepare(ints.view());
+    const auto standard = engine.coulomb_cache_screening_bound();
+    ASSERT_TRUE(standard);
+    engine.prepare(ints.view(), 4000.0, false, 0.0, 1e-30);
+    const auto tight = engine.coulomb_cache_screening_bound();
+    ASSERT_TRUE(tight);
+    EXPECT_GT(*tight, 0.0);
+    EXPECT_NEAR(*tight / *standard, 1e-17, 1e-31);
+}
+
+TEST(ExactJK, PrepareRejectsInvalidSchwarzCutoff) {
+    internal::IntegralWorkspace ints(water(), BasisSet::STO3G);
+    internal::ExactJK engine;
+    for (double cutoff : {-1.0, static_cast<double>(NAN)})
+        EXPECT_THROW(engine.prepare(ints.view(), 4000.0, false, 0.0, cutoff),
+                     std::invalid_argument);
 }
 
 TEST(ExactJK, PrepareRejectsNegativeOrNanMemoryBudget) {
@@ -236,7 +351,9 @@ TEST(ExactJK, ComputeServesSeparateDensitiesFromCache) {
     internal::IntegralWorkspace ints(f, BasisSet::Def2SVP, 0, true);
     const RealMatrix PJ = test_density(ints.n_basis, 0.7);
     const RealMatrix PK = PJ + xt::transpose(PJ);
-    RealMatrix Jref, Kref, unused;
+    const RealMatrix PB = test_density(ints.n_basis, 1.9);
+    RealMatrix Jref, Kref, KBref, unused;
+    literal_jk(ints.ERI, PB, unused, KBref);
     literal_jk(ints.ERI, PJ, Jref, unused);
     literal_jk(ints.ERI, PK, unused, Kref);
     ints.ERI = {};
@@ -250,6 +367,14 @@ TEST(ExactJK, ComputeServesSeparateDensitiesFromCache) {
     engine.compute(requests);
     expect_close(J, Jref, 2e-10);
     expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
+
+    RealMatrix KB;
+    const internal::JKRequest spin[] = {
+        requests[0], requests[1], {&PB, nullptr, &KB, 0.5, 2}};
+    engine.compute(spin);
+    expect_close(J, Jref, 2e-10);
+    expect_close(K, RealMatrix(-0.3 * Kref), 2e-10);
+    expect_close(KB, RealMatrix(0.5 * KBref), 2e-10);
 }
 
 // Per-block-pair density screening must keep every quartet a sparse density
@@ -357,6 +482,29 @@ TEST(ExactJK, StepMatchesComputePerChannelAcrossGeometryReset) {
     }
 }
 
+TEST(ExactJK, StepRetainsSmallCoreDensityIncrement) {
+    auto f = water();
+    internal::IntegralWorkspace ints(f, BasisSet::STO3G, 0, true);
+    const int n = ints.n_basis;
+    RealMatrix delta = xt::zeros<double>({n, n});
+    delta(0, 0) = 1e-14;
+    RealMatrix Jref, Kref;
+    literal_jk(ints.ERI, delta, Jref, Kref);
+    // The oxygen core contribution lies below the whole trace budget
+    // but above its per-row share.
+    ASSERT_GT(Jref(0, 0), 1e-13 / n);
+    ASSERT_LT(Jref(0, 0), 1e-13);
+    ints.ERI = {};
+    internal::ExactJK engine;
+    engine.prepare(ints.view(), 0.0);
+    RealMatrix P = xt::zeros<double>({n, n});
+    RealMatrix J, K;
+    engine.step(P, J, K);
+    engine.step(delta, J, K);
+    EXPECT_NEAR(J(0, 0), Jref(0, 0), 1e-26);
+    EXPECT_NEAR(K(0, 0), Kref(0, 0), 1e-26);
+}
+
 // Incremental multi-request steps track each channel; a changed exchange
 // scale on a channel restarts its history instead of mixing scales.
 TEST(ExactJK, StepRestartsChannelHistoryOnScaleChange) {
@@ -400,7 +548,6 @@ namespace {
 // the process OMP default during initialization. Honor the explicit environment
 // for these scoped qualifications and record an actual team witness.
 struct DirectThreads {
-#ifdef _OPENMP
     int previous = omp_get_max_threads(), dynamic = omp_get_dynamic();
     DirectThreads() {
         const char* value = std::getenv("OMP_NUM_THREADS");
@@ -422,7 +569,6 @@ struct DirectThreads {
         omp_set_num_threads(previous);
         omp_set_dynamic(dynamic);
     }
-#endif
 };
 void expect_spin_pin(const RealMatrix& matrix, const std::vector<double>& pin,
                      double scale = 1.0) {
@@ -627,6 +773,48 @@ TEST(Wb97mEnergy, UnrestrictedFullAndErfSpinExchange) {
 
 TEST(GaussianJKSpinPins, BoundedSignedNonsymmetricFullAndErf) {
     spin_pins(0, gaussian_jk_erf_nonsymmetric_pins::cases);
+}
+
+TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator) {
+    // Separated oxygen atoms leave a small shell triangle, while the dense
+    // s8 tensor exceeds the budget. Exercise multiple tiles and shell widths.
+    cpu::Frame f(24);
+    for (int i = 0; i < 24; ++i) {
+        f.span(kAtom_atomic_number)[i] = 8;
+        f.span(kAtom_x)[i] = 30. * i;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0.;
+    }
+    f.box = cpu::Box::cubic(800.);
+    internal::IntegralWorkspace ints(f, BasisSet::Def2SVP);
+    const int n = ints.n_basis;
+    internal::ExactJK engine, streamed;
+    for (double omega : {0., .3}) {
+        engine.prepare(ints.view(), 1024., false, omega);
+        ASSERT_FALSE(engine.cached());
+        EXPECT_GT(engine.cache_bytes(), 0u);
+        EXPECT_LE(engine.cache_bytes(), .95 * 1024e6);
+        streamed.prepare(ints.view(), 0., false, omega);
+        RealMatrix p = xt::zeros<double>({n, n});
+        p(0, 0) = 1.;
+        RealMatrix j, k, jref, kref;
+        internal::JKRequest request{&p, &j, &k};
+        internal::ExactJK::Profile stats;
+        engine.compute({&request, 1}, &stats);
+        EXPECT_EQ(stats.reused, 0u);
+        const auto first = stats.accepted;
+        EXPECT_GT(first, 0u);
+        for (int a = 0; a < n; ++a)
+            for (int b = 0; b < n; ++b)
+                p(a, b) = std::sin(a + 2.1 * b + .2);
+        engine.compute({&request, 1}, &stats);
+        EXPECT_EQ(stats.reused, first);
+        EXPECT_GT(stats.accepted, first);
+        streamed.compute(p, jref, kref);
+        EXPECT_LT(xt::amax(xt::abs(j - jref))(), 2e-10);
+        EXPECT_LT(xt::amax(xt::abs(k - kref))(), 2e-10);
+        engine.prepare(ints.view(), 0., false, omega);
+        EXPECT_EQ(engine.cache_bytes(), 0u);
+    }
 }
 
 TEST(ExactJK, BlockedDirectLiteralAndScreeningControls) {

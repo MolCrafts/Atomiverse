@@ -54,6 +54,8 @@ struct SystemScalars {
     /// Accumulated by `cpu::ImproperHarmonic` alongside `energy`. Mirrors
     /// LAMMPS `thermo_style eimp`.
     double energy_improper = 0;
+    /// @brief Applied electrode potential work [run energy].
+    double energy_charging_work = 0;
 
     double kinetic = 0; ///< Kinetic energy [run energy].
 

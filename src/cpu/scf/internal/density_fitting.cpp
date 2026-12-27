@@ -7,9 +7,12 @@
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 
+#include <omp.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -217,12 +220,11 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     const auto t_3c = LogClock::now();
 
     // ── 3-center (μν|P) → spherical aux index → B = (μν|Q) · Wᵀ ───────
-    // Layout note: RealMatrix is COLUMN-major, so with the (μν) pair
-    // index on the rows every auxiliary column of M3 / B_ is one
-    // contiguous n_ao² slice — exactly the M_P matrix k_fitted walks.
     const std::size_t n2 =
         static_cast<std::size_t>(n_ao_) * static_cast<std::size_t>(n_ao_);
-    RealMatrix M3 = xt::zeros<double>({n2, std::size_t(n_aux_)});
+    if (n2 > std::numeric_limits<int>::max())
+        throw std::overflow_error(
+            "DensityFitting: AO pair count exceeds BLAS integer range");
 
     // Canonical orbital block pairs (bi >= bj); each pair writes a
     // disjoint set of (μν) rows of M3, so the pair loop is race-free.
@@ -259,6 +261,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
         q_pair[static_cast<std::size_t>(ip)] = std::sqrt(qmax);
     }
     std::vector<double> q_aux(aux_blocks.size(), 0.0);
+    double max_aux = 0.0;
     for (std::size_t ipb = 0; ipb < aux_blocks.size(); ++ipb) {
         const auto& P = aux_blocks[ipb];
         const auto Pd = dummy.block(P.center);
@@ -271,7 +274,31 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                             std::fabs(qb[static_cast<std::size_t>(c) * P.n_cart
                                          + static_cast<std::size_t>(c)]));
         q_aux[ipb] = std::sqrt(qmax);
+        max_aux = std::max(max_aux, q_aux[ipb]);
     }
+
+    // Whitening acts independently on AO pairs. Pack one block triangle
+    // and omit pairs screened for every auxiliary block. Keep the original
+    // Schwarz threshold and per-block screen below. Within diagonal shell
+    // blocks retain both independently evaluated entries to preserve roundoff
+    // in the SCF trajectory.
+    std::vector<std::size_t> offsets(pairs.size());
+    std::vector<std::pair<int, int>> indices;
+    for (std::size_t ip = 0; ip < pairs.size(); ++ip) {
+        offsets[ip] = indices.size();
+        if (q_pair[ip] * max_aux < kSchwarzThr)
+            continue;
+        const auto [bi, bj] = pairs[ip];
+        const auto& a = orb_blocks[bi];
+        const auto& b = orb_blocks[bj];
+        for (int ia = 0; ia < a.n_cart; ++ia)
+            for (int ib = 0; ib < b.n_cart; ++ib) {
+                const int mu = a.ao_start + ia, nu = b.ao_start + ib;
+                const int mn = mu * n_ao_ + nu;
+                indices.emplace_back(mn, bi == bj ? mn : nu * n_ao_ + mu);
+            }
+    }
+    RealMatrix M3 = xt::zeros<double>({indices.size(), std::size_t(n_aux_)});
 
 #pragma omp parallel for schedule(dynamic)
     for (std::ptrdiff_t ipair = 0;
@@ -280,10 +307,11 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             pairs[static_cast<std::size_t>(ipair)].first)];
         const auto& Bb = orb_blocks[static_cast<std::size_t>(
             pairs[static_cast<std::size_t>(ipair)].second)];
-        const bool diag = (&A == &Bb);
         const int na = A.n_cart;
         const int nb = Bb.n_cart;
         const double q_ab = q_pair[static_cast<std::size_t>(ipair)];
+        if (q_ab * max_aux < kSchwarzThr)
+            continue;
         std::vector<double> buf;
         for (std::size_t ipb = 0; ipb < aux_blocks.size(); ++ipb) {
             if (q_ab * q_aux[ipb] < kSchwarzThr)
@@ -299,26 +327,17 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             const RealMatrix& C = aux_c2s[ipb];
             const int ns = 2 * P.l + 1;
             const int q0 = aux_sph_start[ipb];
+            auto packed = offsets[static_cast<std::size_t>(ipair)];
             for (int ia = 0; ia < na; ++ia) {
-                const std::size_t mu =
-                    static_cast<std::size_t>(A.ao_start + ia);
-                for (int ib = 0; ib < nb; ++ib) {
-                    const std::size_t nu =
-                        static_cast<std::size_t>(Bb.ao_start + ib);
+                for (int ib = 0; ib < nb; ++ib, ++packed) {
                     const double* row =
                         buf.data()
                         + static_cast<std::size_t>(ia * nb + ib) * ncp;
-                    const std::size_t row_mn =
-                        mu * static_cast<std::size_t>(n_ao_) + nu;
-                    const std::size_t row_nm =
-                        nu * static_cast<std::size_t>(n_ao_) + mu;
                     for (int q = 0; q < ns; ++q) {
                         double v = 0.0;
                         for (int c = 0; c < ncp; ++c)
                             v += row[c] * C(c, q);
-                        M3(row_mn, static_cast<std::size_t>(q0 + q)) = v;
-                        if (!diag)
-                            M3(row_nm, static_cast<std::size_t>(q0 + q)) = v;
+                        M3(packed, static_cast<std::size_t>(q0 + q)) = v;
                     }
                 }
             }
@@ -328,32 +347,59 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     ATV_DEBUG("[df] 3-center integrals ms={:.1f}", elapsed_ms(t_3c));
     const auto t_gemm = LogClock::now();
 
-    // B_{μν,P} = Σ_Q (μν|Q) W_PQ — one GEMM; V⁻¹ = Wᵀ·W makes
-    // J = B·(Bᵀ·p) and K = Σ_P B^P C (B^P C)ᵀ the exact robust-fit
-    // contractions. Wᵀ is materialized first: a lazy transpose view
-    // would push xt::linalg::dot off the dgemm fast path onto its
-    // generic fallback (measured 2.3 s vs 30 ms on glycine/def2-SVP).
-    const RealMatrix Wt = xt::transpose(W_);
-    B_ = xt::linalg::dot(M3, Wt);
+    const int rows = static_cast<int>(indices.size());
+    auto fitted = RealMatrix::from_shape(M3.shape());
+    linalg::internal::gemm('N', 'T', rows, n_aux_, n_aux_, 1.0, M3.data(), rows,
+                           W_.data(), n_aux_, 0.0, fitted.data(), rows);
+    M3 = RealMatrix{};
+
+    // Whitening mixes only auxiliary functions. A pair absent from
+    // indices is exactly zero for every P, including its reflection.
+    support_.assign((n_ao_ + kTile - 1) / kTile, {n_ao_, 0});
+    for (const auto& [mn, nm] : indices) {
+        for (const int pair : {mn, nm}) {
+            auto& span = support_[pair / n_ao_ / kTile];
+            const int nu = pair % n_ao_;
+            span.begin = std::min(span.begin, nu);
+            span.end = std::max(span.end, nu + 1);
+        }
+    }
+    if (std::all_of(support_.begin(), support_.end(), [&](Support span) {
+            return span.begin == 0 && span.end == n_ao_;
+        }))
+        support_.clear();
+
+    // Restore contiguous symmetric slices for exchange and RI-MP2.
+    B_ = RealMatrix::from_shape({n2, std::size_t(n_aux_)});
+#pragma omp parallel for schedule(static)
+    for (int q = 0; q < n_aux_; ++q) {
+        double* slice = B_.data() + std::size_t(q) * n2;
+        std::fill_n(slice, n2, 0.0);
+        for (std::size_t r = 0; r < indices.size(); ++r) {
+            const auto [mn, nm] = indices[r];
+            slice[mn] = slice[nm] = fitted(r, q);
+        }
+    }
     ATV_DEBUG("[df] B contraction ms={:.1f}", elapsed_ms(t_gemm));
 }
 
 RealMatrix DensityFitting::j_fitted(const RealMatrix& P_total) const {
-    const std::size_t n = static_cast<std::size_t>(n_ao_);
-    // vec(P) in the row index convention of B_ (r = μ·n + ν); explicit
-    // element loops keep this layout-agnostic (RealMatrix is
-    // column-major).
-    RealVector pvec = xt::zeros<double>({n * n});
-    for (std::size_t mu = 0; mu < n; ++mu)
-        for (std::size_t nu = 0; nu < n; ++nu)
-            pvec(mu * n + nu) = P_total(mu, nu);
-    const RealVector gamma = xt::linalg::dot(xt::transpose(B_), pvec);
-    const RealVector jv = xt::linalg::dot(B_, gamma);
-    RealMatrix J = xt::zeros<double>({n, n});
-    for (std::size_t mu = 0; mu < n; ++mu)
-        for (std::size_t nu = 0; nu < n; ++nu)
-            J(mu, nu) = jv(mu * n + nu);
-    return J;
+    const auto n = static_cast<std::size_t>(n_ao_);
+    if (P_total.shape(0) != n || P_total.shape(1) != n)
+        throw std::invalid_argument(
+            "DensityFitting::j_fitted: expected square AO density");
+    // B indexes pairs as μ*n + ν. Transpose into column-major storage
+    // and reuse the input buffer for J = B (Bᵀ p).
+    RealMatrix pairs = xt::transpose(P_total);
+    const int rows = n_ao_ * n_ao_;
+    RealVector gamma = RealVector::from_shape({std::size_t(n_aux_)});
+    const int inc = 1;
+    const double one = 1.0, zero = 0.0;
+    dgemv_("T", &rows, &n_aux_, &one, B_.data(), &rows, pairs.data(), &inc,
+           &zero, gamma.data(), &inc);
+    dgemv_("N", &rows, &n_aux_, &one, B_.data(), &rows, gamma.data(), &inc,
+           &zero, pairs.data(), &inc);
+    return xt::transpose(pairs);
 }
 
 RealMatrix DensityFitting::k_fitted(const RealMatrix& C_occ) const {
@@ -370,35 +416,71 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const {
     if (C.shape()[0] != n)
         throw std::invalid_argument(
             "DensityFitting::k_fitted: coefficient rows != n_ao");
-    // Two level-3 calls per auxiliary block (Weigend 2002 exchange):
+    // Auxiliary panel contractions (Weigend 2002 exchange):
     //   S = Xᵀ C, with X the (n, n·nb) column-major view of the block's
     //   contiguous B columns, X(ν, μ + n P) = B^P_μν, so
     //   S(μ + n P, i) = Σ_ν B^P_μν C_νi = T^P_μi;
     //   the same memory read as Z (n, nb·ncol), Z(μ, P + nb i) = T^P_μi,
     //   gives K ±= Z Zᵀ = Σ_P T^P (T^P)ᵀ over the positive / negative
     //   column ranges i < n_pos / i ≥ n_pos.
-    // The block bounds the half-transformed buffer to ~256 MB.
-    constexpr std::size_t kBufferDoubles = std::size_t(1) << 25;
+    // Keep the half-transform near cache size for immediate reuse by SYRK.
+    constexpr std::size_t kBufferDoubles = std::size_t(1) << 18;
     const std::size_t nb_block =
         std::min(naux, std::max<std::size_t>(1, kBufferDoubles / (n * ncol)));
-    std::vector<double> S(n * nb_block * ncol);
     const int in = static_cast<int>(n), ic = static_cast<int>(ncol);
     const int n_neg = ic - n_pos;
-    for (std::size_t p0 = 0; p0 < naux; p0 += nb_block) {
-        const int nb = static_cast<int>(std::min(nb_block, naux - p0));
-        const int rows = in * nb;
-        linalg::internal::gemm('T', 'N', rows, ic, in, 1.0,
-                               B_.data() + p0 * n * n, in, C.data(), in, 0.0,
-                               S.data(), rows);
-        if (n_pos > 0)
-            linalg::internal::syrk_lower('N', in, nb * n_pos, 1.0, S.data(), in,
-                                         1.0, K.data(), in);
-        if (n_neg > 0)
-            linalg::internal::syrk_lower(
-                'N', in, nb * n_neg, -1.0,
-                S.data() + static_cast<std::size_t>(rows) * n_pos, in, 1.0,
-                K.data(), in);
+    int workers = 1;
+    workers = std::min(omp_get_max_threads(),
+                       static_cast<int>((naux + nb_block - 1) / nb_block));
+    std::vector<RealMatrix> partial(workers);
+    for (auto& block : partial)
+        block = xt::zeros<double>({n, n});
+    auto scratch = RealVector::from_shape({n * nb_block * ncol * workers});
+#pragma omp parallel for num_threads(workers) schedule(static)
+    for (int worker = 0; worker < workers; ++worker) {
+        auto* S = scratch.data() + worker * n * nb_block * ncol;
+        auto& sum = partial[worker];
+        // Divide slices before blocking so the last panel does not leave
+        // one worker with an extra full panel.
+        const auto end = (worker + 1) * naux / workers;
+        for (std::size_t p0 = worker * naux / workers; p0 < end;
+             p0 += nb_block) {
+            const int nb = static_cast<int>(std::min(nb_block, end - p0));
+            const int rows = in * nb;
+            const auto* B = B_.data() + p0 * n * n;
+            if (support_.empty()) {
+                linalg::internal::gemm('T', 'N', rows, ic, in, 1.0, B, in,
+                                       C.data(), in, 0.0, S, rows);
+            } else {
+                for (int p = 0; p < nb; ++p)
+                    for (int mu = 0; mu < in; mu += kTile) {
+                        const auto [first, last] = support_[mu / kTile];
+                        const int width = std::min(kTile, in - mu);
+                        const int row = p * in + mu;
+                        if (first >= last) {
+                            for (int i = 0; i < ic; ++i)
+                                std::fill_n(S + i * std::size_t(rows) + row,
+                                            width, 0.0);
+                            continue;
+                        }
+                        linalg::internal::gemm(
+                            'T', 'N', width, ic, last - first, 1.0,
+                            B + row * n + first, in, C.data() + first, in, 0.0,
+                            S + row, rows);
+                    }
+            }
+            if (n_pos > 0)
+                linalg::internal::syrk_lower('N', in, nb * n_pos, 1.0, S, in,
+                                             1.0, sum.data(), in);
+            if (n_neg > 0)
+                linalg::internal::syrk_lower(
+                    'N', in, nb * n_neg, -1.0,
+                    S + static_cast<std::size_t>(rows) * n_pos, in, 1.0,
+                    sum.data(), in);
+        }
     }
+    for (const auto& sum : partial)
+        K += sum;
     for (std::size_t mu = 0; mu < n; ++mu)
         for (std::size_t nu = mu + 1; nu < n; ++nu)
             K(mu, nu) = K(nu, mu);

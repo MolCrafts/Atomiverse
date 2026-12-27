@@ -6,11 +6,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -113,7 +115,19 @@ class MD : public Driver<ATV::md::Phase> {
     BigInt run(cpu::Frame& frame, BigInt n_steps) {
         if (n_steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
+        setup_only_ = n_steps == 0;
         this->begin_run_(frame);
+        // History advances per operation, even for repeated bindings of one bias.
+        std::unordered_map<cpu::Bias*, BigInt> bindings;
+        for (const auto& slot : this->plan().slots)
+            for (const auto& op : slot.ops)
+                if (auto* bias = dynamic_cast<cpu::Bias*>(op.component))
+                    ++bindings[bias];
+        for (auto [bias, count] : bindings) {
+            if (n_steps > std::numeric_limits<BigInt>::max() / count)
+                throw std::overflow_error("MD bias launch budget overflow");
+            bias->reserve_history(n_steps * count);
+        }
         this->backend_->prepare_run(this->step_counter_);
         // LAMMPS Run::command → Output::setup: every run writes the current
         // state first (recorders on cadence, never a step twice), so a
@@ -340,6 +354,7 @@ class MD : public Driver<ATV::md::Phase> {
         if (respa_ && context.mpi_size > 1)
             throw std::runtime_error(
                 "run_style respa runs on a single rank only");
+        context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
     }
 
@@ -372,6 +387,7 @@ class MD : public Driver<ATV::md::Phase> {
   private:
     std::optional<std::string> integrator_set_;
     int scalar_reduce_every_ = 1;
+    bool setup_only_ = false;
     std::optional<ATV::md::Respa> respa_;
 };
 

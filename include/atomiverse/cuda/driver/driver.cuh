@@ -380,7 +380,13 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
             units::require_frame_units(frame, this->units_.style);
         if (!this->backend_)
             this->backend_ = std::make_unique<typename Base::BackendT>();
-        this->backend_->init();
+        // Evaluate retrieves immediately after its only step. Retrieval
+        // checks the device fault record before publishing results, so no
+        // later step can consume a poll from the pinned ring.
+        if constexpr (kind_of(PhaseEnum{}) == PhaseKind::Evaluate)
+            this->backend_->init_pass_();
+        else
+            this->backend_->init();
         // LAMMPS `units`: one style for the run, on the Context before any
         // component builds.
         this->backend_->context().units =
@@ -579,11 +585,12 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     ///        require_*. Single pass over `pending_`.
     struct InfraScan {
         bool has_neighbor_list = false; ///< A NeighborProvider is registered.
-        bool has_energy = false;        ///< Some plugin provides_energy().
-        bool has_force = false;         ///< Some plugin provides_force().
-        bool has_integrator = false;    ///< An Integrator kind is registered.
-        bool has_optimizer = false;     ///< An Optimizer kind is registered.
-        bool has_hessian = false;       ///< Some plugin provides_hessian().
+        bool has_charge_updater = false;
+        bool has_energy = false;     ///< Some plugin provides_energy().
+        bool has_force = false;      ///< Some plugin provides_force().
+        bool has_integrator = false; ///< An Integrator kind is registered.
+        bool has_optimizer = false;  ///< An Optimizer kind is registered.
+        bool has_hessian = false;    ///< Some plugin provides_hessian().
         std::string neighbor_consumer_name; ///< First NeighborConsumer.
     };
 
@@ -595,6 +602,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag> {
     InfraScan scan_pending_infra_() const {
         InfraScan s;
         for_each_pending([&](const cuda::Component& c) {
+            if (c.updates_owned_charges())
+                s.has_charge_updater = true;
             if (c.provides_energy())
                 s.has_energy = true;
             if (c.provides_force())

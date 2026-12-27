@@ -16,9 +16,7 @@
 #include <type_traits>
 #include <utility>
 
-#ifdef _OPENMP
 #include <omp.h>
-#endif
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/rhf_reflection.h"
@@ -113,10 +111,8 @@ void MeanFieldMethod<D>::set_threads(int n) {
         return;
     requested_threads_ = n;
     cpu::Driver<ATV::scf::Phase>::set_threads(n);
-#ifdef _OPENMP
     if (n > 0)
         omp_set_num_threads(n);
-#endif
 }
 
 template <typename D>
@@ -243,10 +239,11 @@ void MeanFieldMethod<D>::reset_built_driver_() {
 template <typename D>
 void MeanFieldMethod<D>::ensure_driver_built_() {
     if (driver_built_) {
-        if (wired_self_ == this)
+        if (wired_self_ == this && fock_stage_->ri_ == ri
+            && fock_stage_->aux_basis_ == aux_basis)
             return;
-        // Relocated since it wired (a move after a run) — the stages point at
-        // the moved-from object's members. Drop the stale wiring and rebind.
+        // A move invalidates stage references. Changing either fit setting
+        // invalidates the values captured by the Fock stage.
         reset_built_driver_();
     }
 
@@ -756,8 +753,14 @@ void MeanFieldMethod<D>::materialize_eri_() {
 }
 
 template <typename D>
+const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const {
+    return fock_stage_->hamiltonian_.fitted_pairs();
+}
+
+template <typename D>
 const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const {
-    if constexpr (std::is_same_v<D, RHF>) {
+    if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>
+                  || std::is_same_v<D, RKS>) {
         if (ri == RI::None && coulomb == Coulomb::Direct && fock_stage_
             && ints_ERI_.size() == 0) {
             const auto& engine = fock_stage_->hamiltonian_.coulomb_engine();
@@ -846,10 +849,8 @@ template <typename D>
 void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
                                          const SCFInitialGuess* guess,
                                          const DriveOpts& opts) {
-#ifdef _OPENMP
     if (requested_threads_ > 0)
         omp_set_num_threads(requested_threads_);
-#endif
     // ── Prologue: per-run assembly ────────────────────────────────────────────
     PositionGuard guard(frame, opts.unwrap);
 
@@ -1209,7 +1210,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             init_guess == InitGuess::MINAO && !valid_guess_alpha;
         int missing_z = 0;
         const bool want_minao =
-            request_minao && minao_supported(ints, &missing_z);
+            request_minao
+            && minao_supported(ints, &missing_z, !is_hf && n_dropped_ == 0);
         RealMatrix P_minao;
         if (want_minao)
             P_minao = build_minao_density(ints);
@@ -1290,7 +1292,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         eig_beta_ = eig0;
     } // end !generalized guess flow
 
-    mix_stage_->reset();
+    mix_stage_->reset(use_diis, diis_start_iter, diis_max_vectors);
     converged_stage_->reset();
     soscf_active_ = false; // per-run SOSCF latch + stepper state
     if (soscf_stepper_)
@@ -1378,8 +1380,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
         }
     }
 
-    ATV_INFO("[scf] iterations={} loop_ms={:.3f}", executed,
-             elapsed_ms(loop_start));
+    ATV_INFO("[scf] iterations={} loop_ms={:.3f} level_shift_ha={}", executed,
+             elapsed_ms(loop_start), level_shift);
     if (!host)
         teardown_pass();
     else
@@ -1398,8 +1400,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
             fock_stage_->build_physical_fock_();
             const auto e = internal::mean_field_energy_at_density(
                 restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_alpha_,
-                P_beta_, P_alpha_, P_beta_, e_xc_grid_, e_exact_exchange_,
-                v_nuc_, e_solvent_, e_pcm_fock_half_);
+                P_beta_, e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_,
+                e_pcm_fock_half_);
             e_total_ = e.total;
             e_one_ = e.one_electron;
             e_coulomb_ = e.coulomb;
@@ -1841,8 +1843,8 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons) {
     // 5. The same four-branch functional the SCF loop evaluates, at a density
     //    that is both the Fock's input and this step's output.
     const internal::MeanFieldEnergy e = internal::mean_field_energy_at_density(
-        restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_a, P_b, P_a, P_b,
-        e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
+        restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_a, P_b, e_xc_grid_,
+        e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
     e_total_ = e.total;
     e_one_ = e.one_electron;
     e_coulomb_ = e.coulomb;

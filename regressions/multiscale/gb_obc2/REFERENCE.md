@@ -63,6 +63,54 @@ Compare every component at 1e−8 relative against OpenMM, 1e−9 relative
 for a double-precision backend against CPU, and 1e−10 absolute for
 analytical zeros in the stated OpenMM units.
 
+### Python replay
+
+With the matching double-precision Python package and molpy installed,
+run both row orders from the repository root. The executable uses the
+Python interpreter on PATH.
+
+```sh
+d=regressions/multiscale/gb_obc2
+ATV_LOG_LEVEL=error python "$d/compare.py" "$d/evaluate_python.py"
+GB_PERMUTE=1 ATV_LOG_LEVEL=error python "$d/compare.py" "$d/evaluate_python.py"
+```
+
+Each run checks 13 systems in total, polar-only and ACE-only channels
+with the same pins and bounds. The client reconstructs the input by tag
+after priming, then orders forces by Frame tag and radii by `radius_tags`.
+It converts the extensive `stress` components from kcal/mol to kJ/mol.
+
+For CUDA Python, compare both orders with the same Reference bounds and
+with FP64 CPU at 1e-9 relative per component. Only analytical zeros use
+1e-10 absolute. The last command alternates CPU and CUDA single points
+on the same lattice without requiring an OpenMM installation.
+
+```sh
+d=regressions/multiscale/gb_obc2
+python "$d/compare.py" "$d/evaluate_python.py" --device cuda
+GB_PERMUTE=1 python "$d/compare.py" "$d/evaluate_python.py" --device cuda
+python "$d/repeated_evaluate.py" --device cuda
+OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py --cuda
+```
+
+With OpenMM installed, choose either timing input from the repository root.
+
+```sh
+OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py
+OMP_NUM_THREADS=8 python benchmarks/compare/gb-obc2/compare.py --system villin
+```
+
+The default is the periodic `md.gb-obc2-cpu` lattice with 37 sites per side.
+The second command replicates OpenMM's solvated Villin `test.pdb` twice
+along each axis. Amber99SB and TIP3P supply charges only. Both engines
+evaluate just OBC-II with ACE using the same element radii and scales.
+Both inputs use a 10 Å cutoff and Atomiverse uses a 0.5 Å skin. After one
+warmup, five alternating single points move even and odd type IDs in
+opposite directions by 0.0037 Å per step along x. Each measurement
+includes energy and force retrieval. Input preparation and the separate
+Reference radius probes are outside the timer. OpenMM's CPU platform
+uses approximate arithmetic, so use the Reference replay for accuracy.
+
 ## Algorithm
 
 See OpenMM at the revision above, `openmmapi/src/GBSAOBCForce.cpp` for
@@ -124,6 +172,44 @@ third adds both directed screening derivatives using Hᵢ and Hⱼ, then writes
 each owner's combined force once. Each owner needs a full force and radius
 gradient. Both walks count a distinct pair twice across owners, so only its
 energy and virial receive half weight. Self and surface energies occur once.
-Block reductions collect the two energy channels and six virial components.
+Each block reduces its contributions and adds them atomically to the
+device scalars. After the polar pass completes, one thread in the chain
+pass adds the sum of the polar and ACE channels to the Frame energy.
 For M directed cluster entries, work is O(N + 32² M) with O(N) scratch
 beyond the list and type table. Without a cutoff M = ⌈N/32⌉².
+
+## Repeated evaluations on molpy frames
+
+With the Python extension and molpy installed, run from the repository root
+
+```sh
+python regressions/multiscale/gb_obc2/repeated_evaluate.py
+```
+
+The script uses the same OpenMM deck, pins, dielectric calibration and
+real units as the C++ client. Each pin is checked on a fresh frame and
+twice in shuffled order on one frame. For the 31, 32 and 33 atom clusters,
+the first pass changes one charge and moves its atom by 1 Å. The script
+restores both by tag before the two comparisons. Each CPU cluster must show
+a nonidentity internal permutation through `radius_tags`. CUDA scatters
+radii back to owned rows. The unit test
+`GbObc1.LaunchScattersPartialClusterToOwnedRows` checks the shared walk
+against a nonidentity `cl_orig_index` for 33 atoms.
+
+OpenMM particle indices are persistent. Particle i has tag 17 + 7i in
+this replay. For each input row the engine finds the owned row with the
+same tag and gathers migrating fields before writing results. This costs
+one linear tag scan for unchanged order and an expected linear lookup
+and gather for a permutation. The original type, species, mass and bond
+endpoints keep their meaning. The replay checks identity exactly after
+each call and verifies that swapping two different types at fixed tags
+fails the check.
+
+Total, polar and ACE energies, Born radii, every Cartesian force and all
+six virial components must be finite and agree to 1e-8 relative, with
+1e-10 absolute only for zero references. Multiply kcal/mol by 4.184 and
+kcal/mol/Å by 41.84. Divide radii in Å by ten. The bulk timing client
+in `benchmarks/compare/gb-obc2/compare.py` uses the OpenMM CPU platform
+with float GBSA buffers. Its wrapped force moments measure reduction
+work only. The periodic virial check uses the image-consistent Reference
+pins above.
