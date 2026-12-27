@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -790,6 +791,11 @@ ExcitedStatesResult TDDFT<RKS>::run(int n_states,
 template <>
 std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
                                      bool analytic) const {
+    if (state < 0 || state == std::numeric_limits<int>::max())
+        throw std::invalid_argument("TDA::forces: state out of range");
+    if (!analytic && (!(h > 0) || !std::isfinite(h)))
+        throw std::invalid_argument(
+            "TDA::forces: h must be finite and positive");
     if (units::needs_conversion(frame, "electronic")) {
         const auto source = units::PhysicalUnits::from_style(
             units::frame_profile(frame), units::reduced_reference(frame));
@@ -805,62 +811,47 @@ std::vector<double> TDA<RHF>::forces(cpu::Frame& frame, int state, double h,
     }
     const RHF& src = *mf_;
 
-    auto make_rhf = [&src]() {
-        return RHF{src.basis, src.charge, src.tol, src.max_iter};
-    };
-
-    if (analytic) {
-        RHF probe = make_rhf();
-        probe.run(frame);
+    auto converge = [&src](RHF& probe, const Frame& geometry) {
+        probe.conv_tol_grad = src.conv_tol_grad;
+        probe.init_guess = src.init_guess;
+        probe.damping_factor = src.damping_factor;
+        probe.diis_max_vectors = src.diis_max_vectors;
+        probe.diis_start_iter = src.diis_start_iter;
+        probe.use_diis = src.use_diis;
+        probe.run(geometry);
         if (!probe.converged())
             throw std::runtime_error("TDA::forces: SCF did not converge");
+    };
+    if (analytic) {
+        RHF probe{src.basis, src.charge, src.tol, src.max_iter};
+        converge(probe, frame);
         probe.materialize_eri_();
-        auto es0 = TDA<RHF>{probe}.run(state + 1);
-        if (state < 0 || state >= static_cast<int>(es0.energy_ev.size()))
-            throw std::invalid_argument("TDA::forces: state out of range");
         return internal::tda_analytic_forces(frame, probe.integral_view_(),
                                              probe.determinant(),
                                              probe.energy(), state);
     }
-
-    if (!(h > 0.0))
-        throw std::invalid_argument("TDA::forces: h must be > 0");
-    const int n = frame.nlocal();
-    {
-        RHF probe = make_rhf();
-        probe.run(frame);
-        if (!probe.converged())
-            throw std::runtime_error("TDA::forces: SCF did not converge");
-        auto es0 = TDA<RHF>{probe}.run(state + 1);
-        if (state < 0 || state >= static_cast<int>(es0.energy_ev.size()))
-            throw std::invalid_argument("TDA::forces: state out of range");
-    }
-
-    std::vector<double> F(static_cast<std::size_t>(3 * n), 0.0);
-    StorageReal* coords[3] = {frame.span(kAtom_x), frame.span(kAtom_y),
-                              frame.span(kAtom_z)};
-    for (int a = 0; a < n; ++a) {
+    Frame work(frame);
+    auto energy = [&]() {
+        RHF probe{src.basis, src.charge, src.tol, src.max_iter};
+        converge(probe, work);
+        return probe.energy() * units::kHartreeInEv
+               + TDA<RHF>{probe}.run(state + 1).energy_ev.at(state);
+    };
+    std::vector<double> forces(3 * frame.nlocal());
+    StorageReal* coords[3] = {work.span(kAtom_x), work.span(kAtom_y),
+                              work.span(kAtom_z)};
+    for (int a = 0; a < frame.nlocal(); ++a) {
         for (int d = 0; d < 3; ++d) {
-            const double x0 = coords[d][a];
-            coords[d][a] = x0 + h;
-            RHF rp = make_rhf();
-            rp.run(frame);
-            const double Ep = TDA<RHF>{rp}
-                                  .run(state + 1)
-                                  .energy_ev[static_cast<std::size_t>(state)];
-            coords[d][a] = x0 - h;
-            RHF rm = make_rhf();
-            rm.run(frame);
-            const double Em = TDA<RHF>{rm}
-                                  .run(state + 1)
-                                  .energy_ev[static_cast<std::size_t>(state)];
-            coords[d][a] = x0;
-            F[static_cast<std::size_t>(3 * a + d)] = -(Ep - Em) / (2.0 * h);
+            const double x = coords[d][a];
+            coords[d][a] = x + h;
+            const double plus = energy();
+            coords[d][a] = x - h;
+            const double minus = energy();
+            coords[d][a] = x;
+            forces[3 * a + d] = (minus - plus) / (2 * h);
         }
     }
-    RHF r0 = make_rhf();
-    r0.run(frame);
-    return F;
+    return forces;
 }
 
 template <>
@@ -892,9 +883,7 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
     const bool swap = state_i > state_j;
     const int lo = swap ? state_j : state_i;
     const int hi = swap ? state_i : state_j;
-    // Use FD forces for the vector construction so the gap factor and force
-    // difference share one consistent oracle (analytic CIS 2-RDM path is
-    // still calibrating against FD on H2).
+    // The common RHF force cancels between the two FD total forces.
     auto Flo = forces(frame, lo, 2e-3, /*analytic=*/false);
     auto Fhi = forces(frame, hi, 2e-3, /*analytic=*/false);
     RHF r{src.basis, src.charge, src.tol, src.max_iter};

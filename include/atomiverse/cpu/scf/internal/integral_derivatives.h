@@ -102,6 +102,10 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
                                       MeanFieldType method, SpinType spin,
                                       xc::XCType xc_type);
 
+namespace internal {
+struct CisDerivative;
+}
+
 /// @brief Same contraction from explicit spin densities (no determinant).
 ///
 /// The Car–Parrinello force is taken at a propagated electronic state, which
@@ -119,13 +123,12 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
 /// @param spin      Restricted or unrestricted spin treatment.
 /// @param xc_type   XC functional (KS hybrid exact-exchange fraction).
 /// @throws std::invalid_argument when `spin == SpinType::Generalized`.
-void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad,
-                                      const internal::IntegralView& integrals,
-                                      const xt::xtensor<double, 2>& P_total,
-                                      const xt::xtensor<double, 2>& P_alpha,
-                                      const xt::xtensor<double, 2>& P_beta,
-                                      MeanFieldType method, SpinType spin,
-                                      xc::XCType xc_type);
+void accumulate_two_electron_gradient(
+    xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
+    const xt::xtensor<double, 2>& P_total,
+    const xt::xtensor<double, 2>& P_alpha, const xt::xtensor<double, 2>& P_beta,
+    MeanFieldType method, SpinType spin, xc::XCType xc_type,
+    const internal::CisDerivative* cis = nullptr);
 
 // ── Second derivatives (hf-capability-gaps-13-cphf) ──────────────────
 
