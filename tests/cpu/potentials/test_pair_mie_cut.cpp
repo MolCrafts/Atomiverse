@@ -149,6 +149,23 @@ TEST(PairMieCut, LaunchPreservesTinyMixedWellDepth) {
 }
 
 TEST(PairMieCut, LaunchPreservesMixedExponentGap) {
+    // Unequal diagonals whose independently rounded sixth-power means coincide.
+    {
+        cpu::Frame f(2);
+        f.box = cpu::Box::cubic(12);
+        f.span(kAtom_type)[1] = 1;
+        const double m =
+            std::pow((std::pow(5., 6) + std::pow(9., 6)) / 2, 1. / 6);
+        f.span(kAtom_x)[1] = std::exp(1. / m);
+        PairMieCut pair({{{0, 0}, {1, 1, std::nextafter(5., 6.), 5}},
+                         {{1, 1}, {1, 1, std::nextafter(9., 10.), 9}}},
+                        3, "sixthpower");
+        double energy;
+        pt::Voigt stress;
+        pt::run_style(pair, f, energy, stress);
+        EXPECT_NEAR(energy, -1, 1e-13);
+        EXPECT_NEAR(f.span(kAtom_fx)[0], 0, 1e-12);
+    }
     for (const char* mix : {"arithmetic", "geometric", "sixthpower"}) {
         for (double x : {5., 6., 9., 10.}) {
             cpu::Frame f(2);
@@ -232,6 +249,24 @@ TEST(PairMieCut, LaunchMatchesLennardJonesForceAndVirial) {
     for (int k = 0; k < 6; ++k)
         EXPECT_NEAR(stress.v[k], ref.v[k],
                     1e-11 * std::max(1., std::abs(ref.v[k])));
+}
+
+TEST(PairMieCut, LaunchExcludesMixedPairAtCommonCutoff) {
+    for (const char* mix : {"arithmetic", "geometric", "sixthpower"}) {
+        cpu::Frame f(2);
+        f.box = cpu::Box::cubic(12);
+        f.span(kAtom_type)[1] = 1;
+        f.span(kAtom_x)[1] = 0.125;
+        PairMieCut pair({{{0, 0}, {1, 0.1, 12, 6}}, {{1, 1}, {1, 0.1, 12, 6}}},
+                        0.125, mix);
+        EXPECT_EQ(pair.pair_cutoff(), 0.125);
+        double energy;
+        pt::Voigt stress;
+        pt::run_style(pair, f, energy, stress);
+        EXPECT_EQ(energy, 0);
+        EXPECT_EQ(f.span(kAtom_fx)[0], 0);
+        EXPECT_EQ(f.span(kAtom_fx)[1], 0);
+    }
 }
 
 TEST(PairMieCut, LaunchUsesCrossOverrideAndStrictPairCutoff) {

@@ -88,8 +88,12 @@ PairMieCut::PairMieCut(
     const auto distance = [&](double x, double y) {
         if (mix == "arithmetic")
             return std::midpoint(x, y);
-        if (mix == "sixthpower")
-            return std::pow(0.5 * (std::pow(x, 6) + std::pow(y, 6)), 1.0 / 6);
+        if (mix == "sixthpower") {
+            if (x == y)
+                return x;
+            const auto [lo, hi] = std::minmax(x, y);
+            return hi * std::pow(0.5 * (1 + std::pow(lo / hi, 6)), 1.0 / 6);
+        }
         return geometric(x, y);
     };
     const auto radius = [cutoff](const auto& v) {
@@ -117,9 +121,11 @@ PairMieCut::PairMieCut(
                 const auto& y = coeffs.at({j, j});
                 interacting = x[0] > 0 && y[0] > 0;
                 eps = geometric(x[0], y[0]);
-                if (mix == "sixthpower")
-                    eps *= 2 * std::pow(x[1] * y[1], 3)
-                           / (std::pow(x[1], 6) + std::pow(y[1], 6));
+                if (mix == "sixthpower") {
+                    const auto [lo, hi] = std::minmax(x[1], y[1]);
+                    const double ratio = std::pow(lo / hi, 3);
+                    eps *= 2 * ratio / (1 + ratio * ratio);
+                }
                 sigma = distance(x[1], y[1]);
                 n = distance(x[2], y[2]);
                 m = distance(x[3], y[3]);
@@ -132,6 +138,18 @@ PairMieCut::PairMieCut(
                     const double dx = (x[2] - x[3]) / x[2];
                     const double dy = (y[2] - y[3]) / y[2];
                     gap = n * (dx + (x[3] / x[2]) * dy) / (1 + m / n);
+                } else if (mix == "sixthpower") {
+                    // Factor a^6-b^6 = (a-b) D(a,b). Scale all D by n^5
+                    // so the diagonal gaps survive even when n rounds to m.
+                    const auto divided = [](double a, double b) {
+                        const double aa = a * a, bb = b * b;
+                        return (a + b) * (aa * aa + aa * bb + bb * bb);
+                    };
+                    const auto contribution = [&](const auto& v) {
+                        return (v[2] - v[3]) * divided(v[2] / n, v[3] / n);
+                    };
+                    gap = std::midpoint(contribution(x), contribution(y))
+                          / divided(1, m / n);
                 }
                 rc = distance(radius(x), radius(y));
             }

@@ -37,6 +37,12 @@ T types. With C = n/(n−m) (n/m)^(m/(n−m)), cache A = C ε σ^n, B = C ε σ^
 nA, mB, the squared radius and optional energy offset. The unshifted
 minimum at σ (n/m)^(1/(n−m)) is −ε.
 
+Sixth-power mixing returns equal inputs exactly to keep the cutoff strict.
+For adjacent exponents, write D(a,b) = (a+b)(a⁴+a²b²+b⁴). Since
+a⁶−b⁶ = (a−b)D(a,b), the mixed gap is the mean of the two diagonal
+(nᵢ−mᵢ)D(nᵢ/n,mᵢ/n) divided by D(1,m/n). Scaling by the mixed n cancels
+the common fifth power without subtracting rounded means.
+
 Inside the pair cutoff, q = 1/r² is positive, so one vector logarithm
 of r² per batch gives both R = exp(−n log(r²)/2) and S = exp(−m log(r²)/2).
 For a uniform exponent choice of 12 and 6 use S = q³ and R = S².
