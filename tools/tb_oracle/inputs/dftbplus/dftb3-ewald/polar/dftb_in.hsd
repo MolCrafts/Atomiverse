@@ -5,6 +5,7 @@ Geometry = GenFormat {
 Hamiltonian = DFTB {
   KPointsAndWeights = { 0 0 0 1 }
   SCC = Yes
+  EwaldTolerance = 1e-13
   SCCTolerance = 1e-10
   MaxSCCIterations = 200
   ThirdOrderFull = Yes
