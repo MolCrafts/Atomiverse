@@ -96,6 +96,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "GearPC": ("atomiverse.md.integrator", "GearPC", "cpu::md::GearPC"),
     "GeneralizedReptationMove": ("atomiverse.montecarlo", "GeneralizedReptationMove", "cpu::mc::GeneralizedReptationMove"),
     "GFN0": ("atomiverse.semiempirical", "GFN0", "cpu::semiempirical::GFN0"),
+    "GFN2": ("atomiverse.semiempirical", "GFN2", "cpu::semiempirical::GFN2"),
     "GHF": ("atomiverse.scf", "GHF", "cpu::scf::GHF"),
     "GpwDft": ("atomiverse.gpw", "GpwDft", "cpu::gpw::GpwDft"),
     "GpwResult": ("atomiverse.gpw", "GpwResult", "cpu::gpw::GpwResult"),
