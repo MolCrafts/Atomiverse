@@ -179,6 +179,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "StateTransitions": ("atomiverse.montecarlo", "StateTransitions"),
     "StaticProblem": ("atomiverse.finite_element", "StaticProblem"),
     "SteepestDescent": ("atomiverse.minimizer", "SteepestDescent"),
+    "StillingerWeber": ("atomiverse.potentials", "StillingerWeber"),
     "StressConverged": ("atomiverse.minimizer", "StressConverged"),
     "StringMethod": ("atomiverse.path", "StringMethod"),
     "TDA": ("atomiverse.scf", "TDA"),
