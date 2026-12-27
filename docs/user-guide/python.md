@@ -428,8 +428,8 @@ height range grows by more than `1 / alpha` from its initial value.
 
 Give each oxygen tag `t` and its hydrogens tags `t+1` and `t+2`. Put
 the negative charge on the oxygen row. The pair places that charge on
-the bisector and returns its force to the three atoms. Supply equilibrium
-O–H length and H–O–H angle (in radians) even for distorted waters.
+the bisector at the M site and returns its force to the three atoms.
+Supply the equilibrium O–H length and H–O–H angle (in radians).
 Lengths, charges and energies follow the run style.
 
 This single point uses two waters in real units. The bond endpoints
@@ -472,10 +472,17 @@ sim.run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"], frame.meta["stress"])
 ```
 
-The final optional `cut_coul` defaults to the LJ cutoff. Use
-`neighbor_cutoff()` to include both charge displacements before adding
-the skin. This local `Evaluate` pair uses shifted O–O LJ and unshifted
-cutoff electrostatics. It does not constrain the molecular geometry.
+The optional `cut_coul` defaults to the LJ cutoff. This local `Evaluate`
+pair uses shifted O–O LJ and unshifted cutoff electrostatics. Pass
+`neighbor_cutoff()` to the neighbor list before adding the skin.
+
+The pair does not constrain the water geometry. Its cutoff screening
+assumes that each instantaneous O–M distance stays at or below `qdist`,
+the equilibrium displacement. If a distortion moves M farther from O,
+the pair can miss an interaction between charge sites inside `cut_coul`.
+For example, it skips the M–M interaction when the O–O distance is at
+least `cut_coul + 2 * qdist` (9.30 Å here). Increasing the neighbor skin
+cannot change this internal check.
 
 ## OBC-II implicit solvent
 
