@@ -11,14 +11,11 @@
 namespace {
 struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
     using EigenvectorFollowing::EigenvectorFollowing;
-    nb::callable fn;
     bool running = false;
-    ATV::BigInt search(nb::object input, ATV::BigInt budget) {
+    ATV::BigInt search(nb::object input, ATV::BigInt budget, nb::callable fn) {
         using namespace ATV;
         if (running)
             throw std::runtime_error("EigenvectorFollowing already running");
-        if (!fn.is_valid())
-            throw std::invalid_argument("Call set_force_fn before run");
         auto src = borrow_molpy_frame(input);
         constexpr std::array<std::string_view, 1> extra{"fixed_axes"};
         auto frame = cpu::internal::materialize(
@@ -111,7 +108,9 @@ struct PythonFollowing : ATV::cpu::path::EigenvectorFollowing {
 };
 void bind_eigenvector_following(nb::module_& m) {
     using E = PythonFollowing;
-    nb::class_<E>(m, "EigenvectorFollowing",
+    // A Python callback can capture its search. Store it in the instance
+    // dictionary so Python can see and collect that reference cycle.
+    nb::class_<E>(m, "EigenvectorFollowing", nb::dynamic_attr(),
                   "Cartesian index-one saddle search. Distances, force "
                   "tolerance and curvature threshold use the Frame units.")
         .def(nb::init<double, double, double, double, double, int>(),
@@ -120,12 +119,23 @@ void bind_eigenvector_following(nb::module_& m) {
              nb::arg("curvature_tol") = 1e-8, nb::arg("initial_mode") = 0)
         .def(
             "set_force_fn",
-            [](E& self, nb::callable fn) { self.fn = std::move(fn); },
+            [](nb::object self, nb::callable fn) {
+                self.attr("_force_fn") = std::move(fn);
+            },
             nb::arg("fn"),
             "Write energy and physical fx, fy, fz on each isolated Frame.")
-        .def("run", &E::search, nb::arg("frame"), nb::arg("max_iter"),
-             "Return accepted moves. Check converged for index-one "
-             "certification.")
+        .def(
+            "run",
+            [](nb::object self, nb::object frame, ATV::BigInt budget) {
+                if (!nb::hasattr(self, "_force_fn"))
+                    throw std::invalid_argument("Call set_force_fn before run");
+                return nb::cast<E&>(self).search(
+                    frame, budget,
+                    nb::cast<nb::callable>(self.attr("_force_fn")));
+            },
+            nb::arg("frame"), nb::arg("max_iter"),
+            "Return accepted moves. Check converged for index-one "
+            "certification.")
         .def_prop_ro("converged",
                      [](const E& self) { return self.converged(); })
         .def_prop_ro("iterations",

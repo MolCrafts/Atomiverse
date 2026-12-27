@@ -89,3 +89,20 @@ def test_run_isolates_callback_and_requires_fresh_outputs(fault):
     assert frame.meta["energy"] == 1
     np.testing.assert_array_equal(frame["atoms"]["x"], [1, 0])
     np.testing.assert_array_equal(frame["atoms"]["tag"], [7, 2])
+
+
+def test_set_force_fn_allows_callback_cycle_collection():
+    import gc
+    import weakref
+
+    class Evaluator:
+        def __call__(self, image):
+            raise AssertionError("not running a search")
+
+    callback = Evaluator()
+    callback.search = EigenvectorFollowing()
+    callback.search.set_force_fn(callback)
+    ref = weakref.ref(callback)
+    del callback
+    gc.collect()
+    assert ref() is None
