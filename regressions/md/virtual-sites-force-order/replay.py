@@ -37,6 +37,13 @@ def check(actual, expected, rtol=1e-8):
     )
 
 
+def parent_forces(raw, u, v, a, c):
+    m = raw[3]
+    h1 = a * m + c * np.cross(v, m)
+    h2 = a * m + c * np.cross(m, u)
+    return raw[:3] + np.stack([m - h1 - h2, h1, h2])
+
+
 def run(device, wall=None, field=False, constraint=None, direct=False, cross=False):
     frame = molpy.Frame()
     frame.box = molpy.Box.cube(32.0)
@@ -79,12 +86,10 @@ def run(device, wall=None, field=False, constraint=None, direct=False, cross=Fal
     if wall:
         face, *args = wall["walls"].split()
         cls = {"lj93": FixWallLJ93, "lj126": FixWallLJ126}[wall["style"]]
-        surface = cls(
-            "xyz".index(face[0]),
-            -1 if face.endswith("lo") else 1,
-            *map(float, args),
-            device=device,
-        )
+        axis = "xyz".index(face[0])
+        side = -1 if face.endswith("lo") else 1
+        plane, eps, sigma, cutoff = map(float, args)
+        surface = cls(axis, side, plane, eps, sigma, cutoff, device=device)
         sim.set_observer(surface)
     snapshots = []
     for steps in (0, 1):
@@ -107,9 +112,6 @@ def run(device, wall=None, field=False, constraint=None, direct=False, cross=Fal
             total = np.zeros(3)
             virial = np.zeros((3, 3))
             if wall:
-                axis = "xyz".index(face[0])
-                side = -1 if face.endswith("lo") else 1
-                plane, eps, sigma, cutoff = map(float, args)
                 d = side * (plane - xyz[:, axis])
                 assert np.all((d > 0) & (d < cutoff))
                 p, r, scale, coeff = (
@@ -135,12 +137,10 @@ def run(device, wall=None, field=False, constraint=None, direct=False, cross=Fal
             check(force.sum(axis=0), total)
             check(energy, pe)
             m = raw[3]
-            h1 = a * m + c * np.cross(v, m)
-            h2 = a * m + c * np.cross(m, u)
             n = np.cross(u, v)
             virial += c * (np.dot(n, m) * np.eye(3) - np.outer(n, m) - np.outer(m, n))
             check(frame.meta["stress"], virial[VOIGT])
-            check(force[:3], raw[:3] + np.stack([m - h1 - h2, h1, h2]))
+            check(force[:3], parent_forces(raw, u, v, a, c))
             # Compare the residual against zero, including symmetry cancellations.
             check(np.cross(xyz - xyz[0], force - raw).sum(axis=0), np.zeros(3))
         torque = np.cross(xyz - xyz[0], force).sum(axis=0)
@@ -161,6 +161,7 @@ def run(device, wall=None, field=False, constraint=None, direct=False, cross=Fal
 def replay(cuda):
     pin = PINS[0]
     check(pin["off"], np.zeros(9))
+    field_forces = np.array(pin["forces"]).reshape(3, 3)
     cases = [(None, True, False), (None, True, True)]
     cases.extend(
         (wall, field, wall["case"] == "cross")
@@ -168,11 +169,25 @@ def replay(cuda):
         for field in (False, True)
     )
     for wall, field, cross in cases:
+        # The TIP4P field pin applies only to the weighted site.
+        has_wall_pin = wall and (not field or not cross)
+        if has_wall_pin:
+            raw = np.array(wall["forces"]).reshape(4, 3)
+            u, v = WATER[1:] - WATER[0]
+            a, c = (0.1, -0.3) if cross else (ALPHA / 2, 0.0)
+            pinned_force = parent_forces(raw, u, v, a, c)
+            pinned_energy = wall["pe"]
+            if field:
+                pinned_force += field_forces
+                pinned_energy += pin["pe"]
         for device in ("cpu", "cuda") if cuda else ("cpu",):
             snapshots = run(device, wall, field, cross=cross)
-            if not wall and not cross:
+            if has_wall_pin:
+                check(snapshots[0]["force"][:3], pinned_force)
+                check(snapshots[0]["energy"], pinned_energy)
+            elif not wall and not cross:
                 for state in snapshots:
-                    check(state["force"][:3], np.array(pin["forces"]).reshape(3, 3))
+                    check(state["force"][:3], field_forces)
                 check(snapshots[0]["energy"], pin["pe"])
                 check(
                     snapshots[0]["torque"],
