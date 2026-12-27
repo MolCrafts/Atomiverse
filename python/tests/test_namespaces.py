@@ -23,6 +23,8 @@ from __future__ import annotations
 import json
 
 import importlib
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -173,6 +175,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.md": ("ATV_BUILD_MD",),
     "atomiverse.md.integrator": ("ATV_BUILD_MD",),
     "atomiverse.md.thermostat": ("ATV_BUILD_MD",),
+    "atomiverse.md.barostat": ("ATV_BUILD_MD",),
     "atomiverse.recorder": ("ATV_BUILD_MD",),
     "atomiverse.minimizer": ("ATV_BUILD_MINIMIZER",),
     "atomiverse.path": ("ATV_BUILD_PATH",),
@@ -184,6 +187,7 @@ _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
     "atomiverse.potentials.dihedral": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.potentials.improper": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.longrange": ("ATV_BUILD_POTENTIALS",),
+    "atomiverse.forcefield": ("ATV_BUILD_POTENTIALS",),
     "atomiverse.montecarlo": ("ATV_BUILD_MC",),
     "atomiverse.driver": (),
     "atomiverse.perturbation": ("ATV_BUILD_POTENTIALS",),
@@ -199,6 +203,7 @@ _DEEP_MODULES: tuple[str, ...] = (
     "atomiverse.md",
     "atomiverse.md.integrator",
     "atomiverse.md.thermostat",
+    "atomiverse.md.barostat",
     "atomiverse.minimizer",
     "atomiverse.path",
     "atomiverse.neighbor",
@@ -208,6 +213,8 @@ _DEEP_MODULES: tuple[str, ...] = (
     "atomiverse.potentials.angle",
     "atomiverse.potentials.dihedral",
     "atomiverse.potentials.improper",
+    "atomiverse.longrange",
+    "atomiverse.forcefield",
     "atomiverse.recorder",
     "atomiverse.montecarlo",
     "atomiverse.driver",
@@ -232,6 +239,33 @@ class TestDeepModulesImportable:
     def test_deep_module_imports(self, module_name: str) -> None:
         """Each deep canonical module imports on its own."""
         importlib.import_module(module_name)
+
+    @pytest.mark.parametrize(
+        "module_name",
+        [pytest.param(m, marks=needs(*_MODULE_FLAGS[m])) for m in _DEEP_MODULES],
+    )
+    def test_deep_path_resolves_after_importing_only_the_package(
+        self, module_name: str
+    ) -> None:
+        """``av.md.integrator`` works in an interpreter that has imported
+        nothing but ``atomiverse``.
+
+        A fresh interpreter per path: this process has already imported every
+        deep module, which sets the attributes and hides a gap.
+        """
+        path = module_name.removeprefix("atomiverse.")
+        script = (
+            "import importlib\n"
+            "import atomiverse as av\n"
+            f"assert av.{path} is importlib.import_module({module_name!r})\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
 
 
 # ── Top-level names are identity re-exports of the deep truth ───────

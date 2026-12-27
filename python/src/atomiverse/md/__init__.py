@@ -32,6 +32,11 @@ from atomiverse._dispatch import (
 )
 from atomiverse._units import resolve as _resolve_units
 from atomiverse._units import set_units as set_units, units_style as units_style
+from atomiverse.md import (
+    barostat as barostat,
+    integrator as integrator,
+    thermostat as thermostat,
+)
 
 # ---------------------------------------------------------------------------
 # Phase name → C++ enum (escape hatch for on(phase).add)
