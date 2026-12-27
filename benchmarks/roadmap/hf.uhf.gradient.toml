@@ -1,0 +1,19 @@
+chapter = "hartree-fock.md"
+label = "UHF analytic gradient"
+scope = "Cartesian STO-3G and spherical def2-SVP; O2 UHF MINAO and Hcore branches are distinct."
+rows = [
+    "uhf.sto3g.minao.forces",
+    "uhf.sto3g.hcore.forces",
+    "uhf.def2svp.forces",
+]
+cpu_rows = [
+    "uhf.sto3g.minao.forces",
+    "uhf.sto3g.hcore.forces",
+    "uhf.def2svp.forces",
+]
+cuda_rows = [
+    "uhf.sto3g.minao.forces",
+]
+cpu = "implemented"
+cuda = "implemented"
+reason = "Live independent oracle and actual participant results determine acceptance; unavailable bindings never inherit a pass."

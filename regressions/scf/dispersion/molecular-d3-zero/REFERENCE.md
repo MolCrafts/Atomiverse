@@ -29,7 +29,25 @@ only a negative control. All others use s9=0, s6=1, s8=0.722, rs6=1.217,
 rs8=1, α6=14 and α8=16. No SCF, basis, periodic images or stress enter
 this isolated correction.
 
-## Public replay
+## Public Python replay
+
+With HF and Evaluate enabled in the Python extension, run the following
+from the repository root.
+
+```sh
+python regressions/scf/dispersion/molecular-d3-zero/replay.py
+```
+
+The client uses `av.Evaluate(device="cpu", units="metal")` with
+`av.D3Zero()`. It checks all ten two-body decks before and after a
+1.25 Å translation in y, including the reversed atom order and cutoff
+checks below. Divide eV by 27.211386245988 for Ha and divide the negated
+forces in eV/Å by that factor and 1.8897261245650618 for Ha/Bohr.
+The JSON lines give signed energy and gradient errors. The ATM triangle
+must miss the energy limit and reversing the dimer force sign must miss
+the gradient limit.
+
+## Public C++ replay
 
 Build [evaluate.cpp](evaluate.cpp) as a standalone C++20 client linked to
 `atomiverse` with HF and Evaluate enabled. For example, pass an absolute

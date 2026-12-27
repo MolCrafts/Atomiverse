@@ -352,3 +352,25 @@ TEST(DFTB2, TdCasidaRejectsShellResolvedSpin) {
         [&] { d.td_casida(f, 1, TdDftbChannel::triplet); },
         {"dftb-shell-resolved-spin"});
 }
+
+TEST(DFTB2, StressMultiKReturnsTensorShear) {
+    // No hopping to other cells. The bond virial is proportional to r ⊗ r.
+    auto f = qm::make_h2(0.6);
+    f.span(kAtom_y)[1] = -0.6;
+    f.span(kAtom_z)[1] = 0.6;
+    DFTB2 d{DftbSkSet::MioSketch};
+    d.k_mesh = {3, 1, 1};
+    const auto s = d.stress(f);
+    ASSERT_GT(std::abs(s[0]), 1e-6);
+    EXPECT_NEAR(s[3], -s[0], 1e-12);
+    EXPECT_NEAR(s[4], s[0], 1e-12);
+    EXPECT_NEAR(s[5], -s[0], 1e-12);
+}
+
+TEST(DFTB2, RunRejectsMultiKCluster) {
+    auto f = qm::make_h2();
+    DFTB2 d{DftbSkSet::MioSketch};
+    d.boundary = DftbBoundary::cluster;
+    d.k_mesh = {1, 2, 1};
+    EXPECT_THROW(d.run(f), std::runtime_error);
+}

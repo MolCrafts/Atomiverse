@@ -1,7 +1,7 @@
 /// @file cuda/xc/xc_lsda.cu
 /// @brief Device port of the LSDA XC path used by
 ///        `cpu::pw::internal::XCBuilder::step(ws, XCType::LSDA)` — Slater
-///        exchange + VWN5 correlation from src/cpu/xc/xc_functional.cpp.
+///        exchange + VWN5 or original PZ81 correlation.
 ///
 /// NUMERICAL PARITY CONTRACT (device vs CPU, per grid point):
 ///   * `pow` / `log` / `atan2` / `sqrt` come from libdevice here and from
@@ -15,7 +15,9 @@
 #include "atomiverse/cuda/device/compat/cub/block/block_reduce.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
+#include "atomiverse/electronic/pz81.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
+#include <stdexcept>
 
 namespace ATV {
 namespace cuda {
@@ -45,7 +47,7 @@ constexpr double kCx = electronic::internal::kSlaterExchange;
 __global__ void xc_lsda_kernel(const double* __restrict__ rho_r,
                                double* __restrict__ vxc_r,
                                double* __restrict__ exc_r, int nr,
-                               double cutoff) {
+                               double cutoff, bool pz81) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= nr)
         return;
@@ -55,6 +57,14 @@ __global__ void xc_lsda_kernel(const double* __restrict__ rho_r,
         exc_r[i] = 0.0;
         return;
     }
+    if (pz81) {
+        const auto point =
+            electronic::internal::pz81_point(rho * 0.5, rho * 0.5);
+        exc_r[i] = point.energy_density / rho;
+        vxc_r[i] = point.vrho_alpha;
+        return;
+    }
+
     constexpr auto para = electronic::internal::kVwnPara;
     const double root = cbrt(rho);
     const double x = sqrt(cbrt(3.0 / (4.0 * kPi)) / root);
@@ -68,7 +78,8 @@ __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
                                     const double* __restrict__ rho_b,
                                     double* __restrict__ vxc_a,
                                     double* __restrict__ vxc_b,
-                                    double* __restrict__ exc_r, int nr) {
+                                    double* __restrict__ exc_r, int nr,
+                                    bool pz81) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= nr)
         return;
@@ -82,7 +93,9 @@ __global__ void xc_lsda_spin_kernel(const double* __restrict__ rho_a,
         return;
     }
 
-    const auto point = electronic::internal::signed_lsda_point(ra_raw, rb_raw);
+    const auto point =
+        pz81 ? electronic::internal::pz81_point(ra_raw, rb_raw)
+             : electronic::internal::signed_lsda_point(ra_raw, rb_raw);
     exc_r[i] = point.energy_density / density.total();
     vxc_a[i] = point.vrho_alpha;
     vxc_b[i] = point.vrho_beta;
@@ -159,25 +172,30 @@ void xc_lsda_grid(const double* d_rho_r, double* d_vxc_r, double* d_exc_r,
     if (nr <= 0)
         return;
     xc_lsda_kernel<<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
-        d_rho_r, d_vxc_r, d_exc_r, nr, kSpinDensMin);
+        d_rho_r, d_vxc_r, d_exc_r, nr, kSpinDensMin, false);
 }
 
-void internal::xc_lsda_pw_grid(const double* rho, double* v, double* eps,
-                               int nr, cudaStream_t stream) {
+void internal::xc_lsda_pw_grid(cpu::xc::XCType type, const double* rho,
+                               double* v, double* eps, int nr,
+                               cudaStream_t stream) {
+    if (!cpu::xc::internal::is_slater_lsda(type))
+        throw std::invalid_argument("Local grid requires LSDA or PZ81");
     if (nr <= 0)
         return;
     xc_lsda_kernel<<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0, stream>>>(
-        rho, v, eps, nr, kRhoMin);
+        rho, v, eps, nr, kRhoMin, type == cpu::xc::XCType::PZ81);
 }
 
-void xc_lsda_spin_grid(const double* d_rho_a, const double* d_rho_b,
-                       double* d_vxc_a, double* d_vxc_b, double* d_exc_r,
-                       int nr, cudaStream_t stream) {
+void xc_lsda_spin_grid(cpu::xc::XCType type, const double* d_rho_a,
+                       const double* d_rho_b, double* d_vxc_a, double* d_vxc_b,
+                       double* d_exc_r, int nr, cudaStream_t stream) {
+    if (!cpu::xc::internal::is_slater_lsda(type))
+        throw std::invalid_argument("Local grid requires LSDA or PZ81");
     if (nr <= 0)
         return;
     xc_lsda_spin_kernel<<<::ATV::cuda::grid_size(nr, kBlock), kBlock, 0,
                           stream>>>(d_rho_a, d_rho_b, d_vxc_a, d_vxc_b, d_exc_r,
-                                    nr);
+                                    nr, type == cpu::xc::XCType::PZ81);
 }
 
 void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double dV,

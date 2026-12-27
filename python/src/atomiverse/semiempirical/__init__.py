@@ -55,7 +55,14 @@ require_domain(__name__, "am1")
 #: (``charge``, ``multiplicity``, ``max_iter``, ``density_tol``, ``energy_tol``).
 def AM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
         density_tol: float = 1e-8, energy_tol: float = 1e-10, *, device: str = "cpu"):
-    """Construct native AM1; CUDA currently accepts neutral closed-shell CHNO."""
+    """Construct AM1 with spin multiplicity 2S+1.
+
+    Use multiplicity=2 for a doublet or 3 for a triplet. Standalone run
+    and forces solve separate spin densities above multiplicity 1, with
+    density_tol capped at 1e-13. CUDA requires neutral, isolated CHNO in
+    FP64 and limits open shells to 32 orbitals. Forces use eV/Å in
+    electronic units. Reusing the method retains converged densities.
+    """
     return backend_type(device, "AM1", "_CudaAM1")(
         charge, multiplicity, max_iter, density_tol, energy_tol)
 
@@ -116,6 +123,7 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
 #: Non-SCC mio-1-1 energy, charges and forces for neutral closed-shell CHNO.
 IPEA = _cpp.IPEA
 DFTB0 = _cpp.DFTB0
+GFN0 = _cpp.GFN0
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).
 #:
@@ -176,6 +184,7 @@ __all__ = [
     "PM3Result",
     "IPEA",
     "DFTB0",
+    "GFN0",
     "DFTB2",
     "TdDftbChannel",
     "TdDftbResult",

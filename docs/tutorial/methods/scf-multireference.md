@@ -416,7 +416,36 @@ not exercised).
 
 ## casci-h2-sto3g — CASCI, H₂ / STO-3G {#casci-h2-sto3g}
 
-*No section of the case runs this variant.*
+For H₂ the two active spatial orbitals span the whole STO-3G basis.
+Run a fresh RHF calculation and keep its orbitals fixed during CI.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import CASCI, RHF
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+rhf = RHF("STO-3G", tol=1e-12)
+result = CASCI(rhf).run(frame, ncas=2, nelecas=2)
+print(result.e_cas, result.e_casci, result.e_corr, result.ncore)
+```
+
+All three energies are in Hartree. Subtract nuclear repulsion and the
+frozen-core energy from the total `e_casci` to obtain the active energy
+`e_cas`. Subtract the RHF total instead to obtain `e_corr`.
+The Frame retains the RHF energy in its own units (eV here).
+For N electrons, the lowest `ncore = (N - nelecas) // 2` orbitals stay
+doubly occupied. Choose an even `nelecas` from zero through N that fits
+the next `ncas` orbitals. The window must fit the RHF basis. Dense CI
+allows 1 to 14 active orbitals and at most 2000 determinants.
 
 CASCI expands all determinants with `nelecas` active electrons in the active
 orbitals, with orbitals frozen at RHF (no orbital optimization):
@@ -431,7 +460,7 @@ E_{\mathrm{corr}} = E_{\mathrm{CASCI}} - E_{\mathrm{RHF}}.
 \]
 
 `CASCI<RHF>{rhf}.run(frame, ncas, nelecas)` returns `CASCIResult{e_casci,
-e_corr, ncas, nelecas, ncore}` (`casci.h`; private pack
+e_corr, ncas, nelecas, ncore, e_cas}` (`casci.h`; private pack
 `internal/casci_pack.h`; kernel `src/cpu/scf/fci.cpp`). Twin:
 `pyscf.mcscf.CASCI(mf, ncas=2, nelecas=2)` on the same RHF orbitals.
 

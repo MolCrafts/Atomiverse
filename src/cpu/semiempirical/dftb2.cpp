@@ -28,7 +28,9 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/linalg/orbital_tangent.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2.h"
@@ -46,6 +48,15 @@
 // points by hand: these are rank-k updates on raw buffers in the SCC inner
 // loop, and they must not go through an expression-template temporary.
 extern "C" {
+void zpotrf_(const char* uplo, const int* n, std::complex<double>* a,
+             const int* lda, int* info);
+void zhegst_(const int* itype, const char* uplo, const int* n,
+             std::complex<double>* a, const int* lda,
+             const std::complex<double>* b, const int* ldb, int* info);
+void ztrsm_(const char* side, const char* uplo, const char* transa,
+            const char* diag, const int* m, const int* n,
+            const std::complex<double>* alpha, const std::complex<double>* a,
+            const int* lda, std::complex<double>* b, const int* ldb);
 void dgemm_(const char* transa, const char* transb, const int* m, const int* n,
             const int* k, const double* alpha, const double* a, const int* lda,
             const double* b, const int* ldb, const double* beta, double* c,
@@ -550,23 +561,6 @@ Cplx bloch_phase(const double kappa[3], int n0, int n1, int n2) {
     return Cplx(std::cos(ang), std::sin(ang));
 }
 
-/// Row-major complex product C = A B.
-CplxMatrix cplx_mul(const CplxMatrix& A, const CplxMatrix& B) {
-    const int n = static_cast<int>(A.shape(0));
-    const int m = static_cast<int>(A.shape(1));
-    const int p = static_cast<int>(B.shape(1));
-    CplxMatrix C = xt::zeros<Cplx>({n, p});
-    for (int i = 0; i < n; ++i)
-        for (int k = 0; k < m; ++k) {
-            const Cplx a = A(i, k);
-            if (a == Cplx(0, 0))
-                continue;
-            for (int j = 0; j < p; ++j)
-                C(i, j) += a * B(k, j);
-        }
-    return C;
-}
-
 /// Write directed real SK block scaled by complex phase into H0/S.
 void fill_sk_block_phased(const DftbElementRow& ea, const DftbElementRow& eb,
                           const DftbPairSkRow& sk, double dx, double dy,
@@ -678,39 +672,59 @@ void apply_shift_k(int n_at, const std::vector<const DftbElementRow*>& el,
     }
 }
 
-/// Generalized Hermitian eigen: H C = S C ε via Löwdin S^{-1/2} + zheevd.
-std::pair<std::vector<double>, CplxMatrix>
-diagonalize_fock_generalized_k(const CplxMatrix& H, const CplxMatrix& S) {
-    const int n = static_cast<int>(H.shape(0));
-    std::vector<double> s_eig;
-    CplxMatrix Us;
-    linalg::eigh_hermitian(S, s_eig, Us);
-    // X = U s^{-1/2}
-    CplxMatrix X = xt::zeros<Cplx>({n, n});
-    for (int j = 0; j < n; ++j) {
-        if (s_eig[static_cast<std::size_t>(j)] <= 1e-12)
-            throw std::runtime_error(
-                "DFTB2 multi-k: non-positive overlap eigenvalue at k");
-        const double inv_sqrt =
-            1.0 / std::sqrt(s_eig[static_cast<std::size_t>(j)]);
-        for (int i = 0; i < n; ++i)
-            X(i, j) = Us(i, j) * inv_sqrt;
-    }
-    // H' = X† H X
-    CplxMatrix HX = cplx_mul(H, X);
-    CplxMatrix Hp = xt::zeros<Cplx>({n, n});
+/// Cache S = L L† throughout SCC. The column-major view of row-major
+/// S is Sᵀ, so LAPACK's upper factor is U = Lᵀ.
+CplxMatrix overlap_factor_k(const CplxMatrix& S) {
+    const int n = static_cast<int>(S.shape(0));
+    CplxMatrix L = S;
+    // S - δI is positive definite exactly when every eigenvalue exceeds
+    // δ. Preserve the overlap cutoff without perturbing the physical S.
     for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            Cplx s(0, 0);
-            for (int k = 0; k < n; ++k)
-                s += std::conj(X(k, i)) * HX(k, j);
-            Hp(i, j) = s;
-        }
-    hermitize_in_place(Hp);
+        L(i, i) -= 1e-12;
+    int info = 0;
+    zpotrf_("U", &n, L.data(), &n, &info);
+    if (info != 0)
+        throw std::runtime_error(
+            "DFTB2 multi-k: non-positive overlap eigenvalue at k");
+    L = S;
+    zpotrf_("U", &n, L.data(), &n, &info);
+    if (info != 0)
+        throw std::runtime_error("DFTB2 multi-k: overlap factorization failed");
+    return L;
+}
+
+std::pair<std::vector<double>, CplxMatrix>
+diagonalize_fock_k(CplxMatrix& H, const CplxMatrix& L) {
+    // Reduce H in place to L⁻¹ H L⁻†. The upper triangle in Fortran
+    // storage is the logical lower triangle read by eigh_hermitian.
+    const int n = static_cast<int>(H.shape(0));
+    const int itype = 1;
+    int info = 0;
+    zhegst_(&itype, "U", &n, H.data(), &n, L.data(), &n, &info);
+    if (info != 0)
+        throw std::runtime_error("DFTB2 multi-k: Fock reduction failed");
     std::vector<double> eps;
-    CplxMatrix Cp;
-    linalg::eigh_hermitian(Hp, eps, Cp);
-    return {std::move(eps), cplx_mul(X, Cp)};
+    CplxMatrix C;
+    linalg::eigh_hermitian(H, eps, C);
+    // Solve L† C = C' as Cᵀ U† = C'ᵀ.
+    const Cplx one(1, 0);
+    ztrsm_("R", "U", "C", "N", &n, &n, &one, L.data(), &n, C.data(), &n);
+    return {std::move(eps), std::move(C)};
+}
+
+/// P = 2 L_occ R_occ†. The column-major view of the row-major result
+/// is Pᵀ = 2 conj(R_occ) L_occᵀ. Read the occupied rows of each transpose
+/// with the original leading dimension, including when n_occ is zero.
+void occupied_product_k(const CplxMatrix& L, const CplxMatrix& R, int n_occ,
+                        CplxMatrix& P) {
+    const int n = static_cast<int>(L.shape(0));
+    P.resize({n, n});
+    const Cplx two(2, 0), zero(0, 0);
+    zgemm_("C", "N", &n, &n, &n_occ, reinterpret_cast<const double*>(&two),
+           reinterpret_cast<const double*>(R.data()), &n,
+           reinterpret_cast<const double*>(L.data()), &n,
+           reinterpret_cast<const double*>(&zero),
+           reinterpret_cast<double*>(P.data()), &n);
 }
 
 double re_trace_product_k(const CplxMatrix& P, const CplxMatrix& H0) {
@@ -1325,8 +1339,10 @@ void analytic_forces_restricted_kmesh(
         if (vol <= 0.0)
             throw std::runtime_error(
                 "DFTB2 multi-k: non-positive box volume for stress");
+        // Symmetric strain varies both off-diagonal entries. Its
+        // derivative contains two copies of the mechanical shear stress.
         for (int v = 0; v < 6; ++v)
-            stress_voigt[v] = -dE_de[v] / vol;
+            stress_voigt[v] = -dE_de[v] / (v < 3 ? vol : 2.0 * vol);
     }
 
     constexpr double kImagTol = 1e-9;
@@ -2189,10 +2205,12 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
 
     const std::vector<KPoint> kpts = monkhorst_pack_mesh(mesh, time_reversal);
     const std::size_t nk = kpts.size();
-    std::vector<CplxMatrix> H0k(nk), Sk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik)
+    std::vector<CplxMatrix> H0k(nk), Sk(nk), Lk(nk);
+    for (std::size_t ik = 0; ik < nk; ++ik) {
         build_h0_s_k(n_at, n_ao, el, ao0, type, x, y, z, box, kpts[ik].frac,
                      H0k[ik], Sk[ik]);
+        Lk[ik] = overlap_factor_k(Sk[ik]);
+    }
 
     const std::size_t n = static_cast<std::size_t>(n_at);
     // A neutral start is only the *default* guess; an MD caller can hand over
@@ -2206,10 +2224,9 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     int iterations = 0;
     mixer.reset(n, mix_beta);
 
-    // Last-iterate densities for the energy assembly after SCC; Wk is the
-    // energy-weighted twin the Pulay (−∂S) force term contracts against.
-    std::vector<CplxMatrix> Pk(nk);
-    std::vector<CplxMatrix> Wk(nk);
+    // Keep each density and its eigensystem together until the SCC verdict.
+    std::vector<CplxMatrix> Pk(nk), Ck(nk);
+    std::vector<std::vector<double>> eps_k(nk);
     std::vector<double> dV;
     std::vector<double> q_ao;
 
@@ -2230,20 +2247,20 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
             for (std::size_t ik = 0; ik < nk; ++ik) {
                 CplxMatrix Hk;
                 apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], dV, Hk);
-                auto sol = diagonalize_fock_generalized_k(Hk, Sk[ik]);
-                const CplxMatrix& C = sol.second;
-
-                CplxMatrix P = xt::zeros<Cplx>({n_ao, n_ao});
-                for (int o = 0; o < n_occ; ++o)
-                    for (int mu = 0; mu < n_ao; ++mu)
-                        for (int nu = 0; nu < n_ao; ++nu)
-                            P(mu, nu) += 2.0 * C(mu, o) * std::conj(C(nu, o));
-                Pk[ik] = P;
-
-                const CplxMatrix PS = cplx_mul(P, Sk[ik]);
-                const double w = kpts[ik].weight;
-                for (int mu = 0; mu < n_ao; ++mu)
-                    q_ao[static_cast<std::size_t>(mu)] += w * PS(mu, mu).real();
+                auto sol = diagonalize_fock_k(Hk, Lk[ik]);
+                eps_k[ik] = std::move(sol.first);
+                Ck[ik] = std::move(sol.second);
+                occupied_product_k(Ck[ik], Ck[ik], n_occ, Pk[ik]);
+                // Only diag(PS) enters Mulliken populations. Hermiticity
+                // lets both rows stream contiguously.
+                for (int mu = 0; mu < n_ao; ++mu) {
+                    double population = 0;
+                    for (int nu = 0; nu < n_ao; ++nu)
+                        population +=
+                            (Pk[ik](mu, nu) * std::conj(Sk[ik](mu, nu))).real();
+                    q_ao[static_cast<std::size_t>(mu)] +=
+                        kpts[ik].weight * population;
+                }
             }
         },
         [&] {
@@ -2267,40 +2284,21 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     residual = outcome.residual;
     require_scc_converged(outcome.converged, residual, scc_tol, max_scc);
 
-    // Rebuild final densities from the converged dq (last Pk is from the
-    // residual check with dq_out; re-evaluate once for energy consistency).
-    // Σ_i n_i ε_i (k-weighted) is accumulated here — the DFTB+ "Band energy"
-    // line, which is NOT the Tr(ρH⁰) that assembles the total below.
+    // As at Γ, dq is the Mulliken output of the accepted P. Use those
+    // same eigenpairs for the band sum and Pulay density. Another solve
+    // at dq would produce a different P whose charges were never checked.
     double e_band_neps = 0;
-    {
-        std::vector<double> dV(n, 0.0);
-        for (int a = 0; a < n_at; ++a) {
-            double shift = 0;
-            for (int b = 0; b < n_at; ++b)
-                shift += gam.pair(a, b) * dq[static_cast<std::size_t>(b)];
-            dV[static_cast<std::size_t>(a)] = shift;
-        }
-        for (std::size_t ik = 0; ik < nk; ++ik) {
-            CplxMatrix Hk;
-            apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], dV, Hk);
-            auto sol = diagonalize_fock_generalized_k(Hk, Sk[ik]);
-            const std::vector<double>& eps_k = sol.first;
-            const CplxMatrix& C = sol.second;
-            CplxMatrix P = xt::zeros<Cplx>({n_ao, n_ao});
-            CplxMatrix W = xt::zeros<Cplx>({n_ao, n_ao});
-            for (int o = 0; o < n_occ; ++o) {
-                const double e_o = eps_k[static_cast<std::size_t>(o)];
-                for (int mu = 0; mu < n_ao; ++mu)
-                    for (int nu = 0; nu < n_ao; ++nu) {
-                        const Cplx cc = C(mu, o) * std::conj(C(nu, o));
-                        P(mu, nu) += 2.0 * cc;
-                        W(mu, nu) += 2.0 * e_o * cc;
-                    }
-                e_band_neps += kpts[ik].weight * 2.0 * e_o;
-            }
-            Pk[ik] = std::move(P);
-            Wk[ik] = std::move(W);
-        }
+    std::vector<CplxMatrix> Wk(nk);
+    for (std::size_t ik = 0; ik < nk; ++ik) {
+        CplxMatrix C = std::move(Ck[ik]);
+        CplxMatrix weighted = C;
+        for (int mu = 0; mu < n_ao; ++mu)
+            for (int o = 0; o < n_occ; ++o)
+                weighted(mu, o) *= eps_k[ik][static_cast<std::size_t>(o)];
+        occupied_product_k(weighted, C, n_occ, Wk[ik]);
+        for (int o = 0; o < n_occ; ++o)
+            e_band_neps +=
+                kpts[ik].weight * 2.0 * eps_k[ik][static_cast<std::size_t>(o)];
     }
 
     double e_band = 0;
@@ -2513,10 +2511,12 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
 
     const std::vector<KPoint> kpts = monkhorst_pack_mesh(mesh, time_reversal);
     const std::size_t nk = kpts.size();
-    std::vector<CplxMatrix> H0k(nk), Sk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik)
+    std::vector<CplxMatrix> H0k(nk), Sk(nk), Lk(nk);
+    for (std::size_t ik = 0; ik < nk; ++ik) {
         build_h0_s_k(n_at, n_ao, el, ao0, type, x, y, z, box, kpts[ik].frac,
                      H0k[ik], Sk[ik]);
+        Lk[ik] = overlap_factor_k(Sk[ik]);
+    }
 
     const std::size_t n = static_cast<std::size_t>(n_at);
     std::vector<double> dq(n, 0.0), mspin(n, 0.0);
@@ -2571,8 +2571,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
                 CplxMatrix Ha, Hb;
                 apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, Ha);
                 apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, Hb);
-                auto sol_a = diagonalize_fock_generalized_k(Ha, Sk[ik]);
-                auto sol_b = diagonalize_fock_generalized_k(Hb, Sk[ik]);
+                auto sol_a = diagonalize_fock_k(Ha, Lk[ik]);
+                auto sol_b = diagonalize_fock_k(Hb, Lk[ik]);
                 const CplxMatrix& Ca = sol_a.second;
                 const CplxMatrix& Cb = sol_b.second;
 
@@ -2589,8 +2589,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
                 Pak[ik] = Pa;
                 Pbk[ik] = Pb;
 
-                const CplxMatrix PSa = cplx_mul(Pa, Sk[ik]);
-                const CplxMatrix PSb = cplx_mul(Pb, Sk[ik]);
+                const CplxMatrix PSa = linalg::c_mul(Pa, Sk[ik]);
+                const CplxMatrix PSb = linalg::c_mul(Pb, Sk[ik]);
                 const double w = kpts[ik].weight;
                 for (int mu = 0; mu < n_ao; ++mu) {
                     qa_ao[static_cast<std::size_t>(mu)] +=
@@ -2670,8 +2670,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
             CplxMatrix Ha, Hb;
             apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, Ha);
             apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, Hb);
-            auto sol_a = diagonalize_fock_generalized_k(Ha, Sk[ik]);
-            auto sol_b = diagonalize_fock_generalized_k(Hb, Sk[ik]);
+            auto sol_a = diagonalize_fock_k(Ha, Lk[ik]);
+            auto sol_b = diagonalize_fock_k(Hb, Lk[ik]);
             const auto& ea = sol_a.first;
             const auto& eb = sol_b.first;
             const CplxMatrix& Ca = sol_a.second;

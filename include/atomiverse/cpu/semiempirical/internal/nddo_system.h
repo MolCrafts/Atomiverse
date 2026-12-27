@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -68,14 +69,13 @@ inline std::size_t packed_index(int i, int j) noexcept {
     return hi * (hi + 1) / 2 + lo;
 }
 
-/// @brief NDDO reference `chrge`: sum density diagonal entries over each atom's AO range.
-std::vector<double> atomic_populations_from_packed_density(
-    const NDDOSystem& system, const std::vector<double>& packed_density);
-
-/// @brief Net Mulliken-like atom charges: core charge minus electron population.
-std::vector<double>
-atomic_charges_from_packed_density(const NDDOSystem& system,
-                                   const std::vector<double>& packed_density);
+/// @brief Net Mulliken charges from the NDDO reference `chrge` diagonal sum.
+/// @param system Atom and orbital ranges.
+/// @param packed_density Total lower-triangle density [e].
+/// @param charges Output charge per atom [e].
+void atomic_charges_from_packed_density(
+    const NDDOSystem& system, const std::vector<double>& packed_density,
+    std::span<double> charges);
 
 /// @brief NDDO reference initial diagonal density guess (`pdiag`) for AM1 RHF setup.
 std::vector<double> initial_diagonal_density_guess(const NDDOSystem& system);
