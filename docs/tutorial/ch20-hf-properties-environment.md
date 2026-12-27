@@ -139,6 +139,19 @@ print(frame.meta["dipole"])           # e Å, x y z
 print(frame.meta["quadrupole"])       # e Å², xx xy xz yy yz zz
 ```
 
+For a standalone CUDA calculation, use the same input Frame with an
+unembedded, all-electron RHF basis through g. The method accepts Cartesian
+and spherical functions. It writes the same three metadata fields in Frame
+units and leaves forces unchanged.
+
+```python
+from atomiverse.scf import CudaRHF
+
+gpu = CudaRHF("6-31G*", tol=1e-12, max_iter=200).with_multipoles()
+gpu.run(frame)
+print(frame.meta["dipole"], frame.meta["quadrupole"])
+```
+
 ### Results
 
 | System | Quantity | Engine | PySCF 2.14.0 | Tol. |

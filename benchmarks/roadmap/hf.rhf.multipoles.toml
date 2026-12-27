@@ -4,5 +4,5 @@ scope = "All-electron RHF moments about the centre of nuclear charge."
 rows = ["rhf.multipoles"]
 cpu_rows = ["rhf.multipoles"]
 cpu = "implemented"
-cuda = "not_implemented"
+cuda = "implemented"
 reason = "Live Cartesian water and eight-water comparisons supplement the archived PySCF water and hydronium origin checks."

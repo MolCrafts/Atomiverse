@@ -1,5 +1,6 @@
 """Replay PySCF moments through Evaluate, including two negative controls."""
 
+import argparse
 import json
 from pathlib import Path
 
@@ -11,7 +12,7 @@ BOHR_PER_ANGSTROM = 1.8897261245650618
 PACK = np.triu_indices(3)
 
 
-def evaluate(pin):
+def evaluate(pin, cuda):
     names, coords = zip(*pin["atoms_angstrom"], strict=True)
     numbers = np.array([{"O": 8, "H": 1}[s] for s in names], dtype=np.uint32)
     frame = molpy.Frame()
@@ -22,10 +23,17 @@ def evaluate(pin):
     for key, values in zip("xyz", np.array(coords).T, strict=True):
         atoms.insert(key, values.copy())
     frame["atoms"] = atoms
-    rhf = av.RHF("6-31G*", pin["charge"], pin["conv_tol"], pin["max_cycle"])
-    rhf.with_gradient(False)
-    rhf.conv_tol_dm = 1e-6
-    av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True).run(frame)
+    if cuda:
+        from atomiverse.scf import CudaRHF
+
+        rhf = CudaRHF("6-31G*", pin["charge"], pin["conv_tol"], pin["max_cycle"])
+        rhf.with_multipoles().run(frame)
+        assert rhf.last_scf_on_device()
+    else:
+        rhf = av.RHF("6-31G*", pin["charge"], pin["conv_tol"], pin["max_cycle"])
+        rhf.with_gradient(False)
+        rhf.conv_tol_dm = 1e-6
+        av.Evaluate(units="metal").set_evaluator(rhf, multipoles=True).run(frame)
     assert rhf.converged()
     origin = np.array(frame.meta["multipole_origin"])
     np.testing.assert_allclose(
@@ -42,12 +50,15 @@ def check(actual, expected):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cuda", action="store_true")
+    args = parser.parse_args()
     results = {}
     for line in Path(__file__).with_suffix(".jsonl").read_text().splitlines():
         pin = json.loads(line)
         case = pin["case"]
         if pin["origin"] == "nuclear":
-            results[case] = evaluate(pin)
+            results[case] = evaluate(pin, args.cuda)
         origin, mu, theta = results[case]
         matrix = np.array(pin["quadrupole_au"])
         check(matrix, matrix.T)

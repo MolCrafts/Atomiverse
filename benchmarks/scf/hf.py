@@ -411,9 +411,12 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
 
                 frame.meta["units_style"] = "metal"
                 frame.box = molpy.Box.cube(2 * float(np.ptp(xyz, axis=0).max()) + 40)
-                solver.with_gradient(False)
-                solver.conv_tol_dm = row.model["conv_tol_dm"]
-                Evaluate(units="metal").set_evaluator(solver, multipoles=True).run(frame)
+                if participant.backend == "cuda":
+                    solver.with_multipoles().run(frame)
+                else:
+                    solver.with_gradient(False)
+                    solver.conv_tol_dm = row.model["conv_tol_dm"]
+                    Evaluate(units="metal").set_evaluator(solver, multipoles=True).run(frame)
             elif row.task == "polarizability":
                 alpha = solver.polarizability(frame)
                 if alpha.shape != (3, 3) or not np.isfinite(alpha).all() or np.max(np.abs(alpha-alpha.T)) > 1e-10:

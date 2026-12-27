@@ -646,3 +646,13 @@ energy change below 1e-12 Ha, orbital residual below 1e-6 and Frobenius
 density change below 1e-8 within 200 cycles. The last condition uses
 PySCF’s `check_convergence` callback and RHF’s `conv_tol_dm`. Each timed
 call includes the solve and both moments, without analytic forces.
+
+Run `python regressions/scf/properties/rhf_multipoles.py --cuda` to replay
+the same PySCF pins and origin and packing controls on CUDA. The density
+is spin summed. For spherical orbitals two matrix products form the Cartesian
+density T P Tᵀ in O(n³). In each Cartesian pair, raising the bra exponent
+once or twice gives S₁ and S₂. With a = A − origin, the centred moments
+are S₁ + a S₀ and S₂ + 2a S₁ + a² S₀. Products across axes give the mixed
+terms. The triangle contraction counts off-diagonal pairs twice, costs
+O(n²) for bounded contractions and stores no moment matrices. Nuclear
+terms enter with positive charge before the Buckingham trace subtraction.
