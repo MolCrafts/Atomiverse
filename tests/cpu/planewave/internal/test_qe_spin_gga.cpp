@@ -47,4 +47,31 @@ TEST(QeSpinGga, QeSpinGgaMasksVacuumAndIndependentGradientThresholds) {
     EXPECT_EQ(sample(1e-6, 2e-6).flux[1][0], 0);
     EXPECT_GT(sample(2e-6, 2e-6).flux[1][0], 0);
 }
+
+// In the interior both enhancement terms are active and differentiable.
+TEST(QeSpinGga, QeSpinGgaMatchesEnergyVariationsInBothSpinChannels) {
+    XcPointInput input{{.06, .02}, {{.008, .02, -.01}, {.014, -.005, .003}}};
+    for (auto parameters :
+         {electronic::kPbeParameters, electronic::kPbeSolParameters,
+          electronic::kRevPbeParameters, electronic::kRpbeParameters}) {
+        const auto point = qe_spin_gga(input, parameters);
+        const auto derivative = [&](double& value) {
+            constexpr double step = 1e-7;
+            const double original = value;
+            value = original + step;
+            const auto plus = qe_spin_gga(input, parameters).energy;
+            value = original - step;
+            const auto minus = qe_spin_gga(input, parameters).energy;
+            value = original;
+            return (plus - minus) / (2 * step);
+        };
+        for (int spin = 0; spin < 2; ++spin) {
+            EXPECT_NEAR(point.potential[spin], derivative(input.rho[spin]),
+                        1e-9);
+            for (int d = 0; d < 3; ++d)
+                EXPECT_NEAR(point.flux[spin][d],
+                            derivative(input.gradient[spin][d]), 1e-9);
+        }
+    }
+}
 } // namespace ATV::cpu::pw::internal

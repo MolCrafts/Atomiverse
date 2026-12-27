@@ -42,10 +42,9 @@ inline XcPointOutput qe_spin_gga(const XcPointInput& input,
             A * r * (b1 + r * (2 * b2 + r * (3 * b3 + r * 4 * b4)));
         const double l = std::log1p(1 / q);
         const double e = -2 * A * (1 + alpha * rs) * l;
-        return Radial{e, e
-                             + 2 * A / 3
-                                   * (alpha * rs * l
-                                      - (1 + alpha * rs) * dq / (q * (1 + q)))};
+        const double radial =
+            alpha * rs * l - (1 + alpha * rs) * dq / (q * (1 + q));
+        return Radial{e, e + 2 * A / 3 * radial};
     };
     const auto p = channel(.031091, .21370, 7.5957, 3.5876, 1.6382, .49294);
     const auto f = channel(.015545, .20548, 14.1189, 6.1977, 3.3662, .62517);

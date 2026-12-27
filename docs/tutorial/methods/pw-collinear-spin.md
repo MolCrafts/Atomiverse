@@ -82,7 +82,7 @@ Gradient correlation vanishes outside the physical polarization interval.
 At an initially empty minority, GTH uses an atomic Gaussian guess and
 stress uses numerical strains. Check magnetization as well as convergence
 when comparing metastable states. Very small MP1 tails can vanish in
-floating-point evaluation. See the [QE decks and limits](../../../regressions/pw/empty-spin/REFERENCE.md)
+floating-point evaluation. See the [QE decks and limits](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/empty-spin/REFERENCE.md)
 for the separate .002 Ry failures.
 
 ## Method
