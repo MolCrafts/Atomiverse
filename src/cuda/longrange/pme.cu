@@ -43,6 +43,7 @@
 #include "atomiverse/cuda/frame/energy_term.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include "atomiverse/cuda/longrange/internal/charge_mesh.cuh"
 #include "atomiverse/cuda/longrange/pme.cuh"
 #include "pme_stencil.cuh"
 
@@ -82,36 +83,13 @@ __device__ __forceinline__ force_t pick(const force_t (&theta)[Extent], int k) {
     return value;
 }
 
-/// @brief Fixed-point charge-mesh scale [1 / e]: 2^44.
-///
-/// Integer addition makes the deposited mesh independent of atomic order
-/// within range. Subsequent FFT and reductions retain floating-point error.
-/// Each rounded contribution differs by at most 2^-45 elementary charges.
-constexpr double kMeshFixedScale = 17592186044416.0; // 2^44
-
-/// @brief Encode one mesh contribution and add it to the fixed-point mesh.
-__device__ __forceinline__ void add_to_mesh(unsigned long long* site,
-                                            double value, ForceFault* fault,
-                                            int row) {
-    const double scaled = value * kMeshFixedScale;
-    if (!(scaled < 0x1p63 && scaled >= -0x1p63)) {
-        raise_force_fault(fault, ForceFault::kAccumulation, row);
-        return;
-    }
-    const auto encoded = static_cast<unsigned long long>(llrint(scaled));
-    const unsigned long long old = atomicAdd(site, encoded);
-    const unsigned long long sum = old + encoded;
-    if (((old ^ sum) & (encoded ^ sum)) >> 63)
-        raise_force_fault(fault, ForceFault::kAccumulation, row);
-}
-
 /// @brief Decode the fixed-point mesh into the real FFT input.
 __global__ void pme_decode_mesh(const unsigned long long* __restrict__ fixed,
                                 force_t* __restrict__ grid, int ntot) {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < ntot)
-        grid[i] =
-            force_t(double(static_cast<long long>(fixed[i])) / kMeshFixedScale);
+        grid[i] = force_t(double(static_cast<long long>(fixed[i]))
+                          / internal::kMeshFixedScale);
 }
 
 /// @brief Spread owned charges; order adjacent threads share one atom.
@@ -160,7 +138,7 @@ pme_spread(const pos_t* __restrict__ x, const pos_t* __restrict__ y,
             const int g1 = wrap_idx(start[1] + b, K1);
             const force_t wab = wa * th[1][b];
             const int idx = g2 + K2 * (g1 + K1 * g0);
-            add_to_mesh(&grid[idx], double(wab * wz), fault, i);
+            internal::add_to_mesh(&grid[idx], double(wab * wz), fault, i);
         }
     }
 }

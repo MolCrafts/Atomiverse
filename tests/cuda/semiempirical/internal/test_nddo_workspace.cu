@@ -417,15 +417,6 @@ TEST_F(NddoWorkspace, CheckRestartsSingularHistoryWithNewestFocks) {
     EXPECT_DOUBLE_EQ(f[0], 2);
     EXPECT_DOUBLE_EQ(f[1], 3);
 }
-#else
-TEST_F(NddoWorkspace, EnsureRejectsReducedPrecisionForOpenShell) {
-    work.unpaired = 1;
-    EXPECT_THROW(work.ensure(ATV::cuda::Frame{}, stream),
-                 std::invalid_argument);
-}
-#endif
-} // namespace
-
 TEST_F(NddoWorkspace, StageKeepsClosedShellGraphInputStableAcrossCommit) {
     prepare_hydrogen();
     work.unpaired = 0;
@@ -442,3 +433,50 @@ TEST_F(NddoWorkspace, StageKeepsClosedShellGraphInputStableAcrossCommit) {
     EXPECT_EQ(work.accepted_p, trial);
     EXPECT_FALSE(work.pending);
 }
+
+#ifndef ATV_GPU_HIP
+TEST_F(NddoWorkspace, DiagonalizeCapturesLargeClosedShellWithCallerStorage) {
+    // A nondegenerate diagonal spectrum above the old batched solver limit.
+    constexpr int n = 514;
+    ATV::cpu::Frame atoms(n);
+    for (int i = 0; i < n; ++i) {
+        atoms.span(ATV::kAtom_atomic_number)[i] = 1;
+        atoms.span(ATV::kAtom_mass)[i] = 1;
+        atoms.span(ATV::kAtom_x)[i] = i;
+        atoms.span(ATV::kAtom_y)[i] = atoms.span(ATV::kAtom_z)[i] = 0;
+    }
+    auto frame = ATV::cpu::to_cuda(atoms);
+    work.ensure(frame, stream);
+    ATV::cuda::destroy(frame);
+    std::vector<double> matrix(n * n);
+    for (int i = 0; i < n; ++i)
+        matrix[i * (n + 1)] = n - i;
+    ASSERT_EQ(cudaSuccess, cudaMemcpyAsync(work.f, matrix.data(),
+                                           matrix.size() * sizeof(double),
+                                           cudaMemcpyHostToDevice, stream));
+    ASSERT_EQ(cudaSuccess,
+              cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
+    work.diagonalize(stream);
+    cudaGraph_t graph;
+    ASSERT_EQ(cudaSuccess, cudaStreamEndCapture(stream, &graph));
+    cudaGraphExec_t exec;
+    ASSERT_EQ(cudaSuccess, cudaGraphInstantiate(&exec, graph, 0));
+    ASSERT_EQ(cudaSuccess, cudaGraphLaunch(exec, stream));
+    ASSERT_EQ(cudaSuccess, cudaMemcpyAsync(matrix.data(), work.eigenvalues,
+                                           n * sizeof(double),
+                                           cudaMemcpyDeviceToHost, stream));
+    ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
+    cudaGraphExecDestroy(exec);
+    cudaGraphDestroy(graph);
+    for (int i = 0; i < n; ++i)
+        EXPECT_NEAR(matrix[i], i + 1, 1e-10);
+}
+#endif
+#else
+TEST_F(NddoWorkspace, EnsureRejectsReducedPrecisionForOpenShell) {
+    work.unpaired = 1;
+    EXPECT_THROW(work.ensure(ATV::cuda::Frame{}, stream),
+                 std::invalid_argument);
+}
+#endif
+} // namespace

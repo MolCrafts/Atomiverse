@@ -193,40 +193,45 @@ class MD : public cuda::Driver<ATV::md::Phase> {
             BigInt iterations = 0;
             bool early = false;
             const BigInt first_step = step_counter_;
-            for (BigInt s = 0; s < n_steps; ++s) {
-                this->mutable_outer_status().reset();
-                step_once(step_counter_);
-                ++step_counter_;
-                ++iterations;
-                // A device fault froze the state at its step; issuing more
-                // steps only burns GPU time. An outgrown neighbor reserve is
-                // regrown and its step finished from the frozen state (the
-                // steps issued since are issued again); any other fault is
-                // reported by retrieve().
-                if (iterations == n_steps || this->backend_->fault_observed()) {
-                    const BigInt k = this->backend_->recover_capacity_fault(
-                        first_step, step_counter_);
-                    if (k >= first_step) {
-                        typename cuda::Driver<ATV::md::Phase>::DispatchGuard
-                            guard{*this};
-                        this->backend_->resume_step(k);
-                        step_counter_ = k + 1;
-                        iterations = step_counter_ - first_step;
-                        s = iterations - 1;
-                    } else if (this->backend_->fault_observed())
+            const auto resume = [&] {
+                const BigInt k = this->backend_->recover_capacity_fault(
+                    first_step, step_counter_);
+                if (k < first_step)
+                    return false;
+                typename cuda::Driver<ATV::md::Phase>::DispatchGuard guard{
+                    *this};
+                this->backend_->resume_step(k);
+                step_counter_ = k + 1;
+                iterations = step_counter_ - first_step;
+                return true;
+            };
+            for (;;) {
+                while (iterations < n_steps) {
+                    this->mutable_outer_status().reset();
+                    step_once(step_counter_);
+                    ++step_counter_;
+                    ++iterations;
+                    if (this->backend_->fault_observed() && !resume())
                         break;
+                    if (this->poll_criteria_(iterations - 1)
+                        != Verdict::Continue) {
+                        early = iterations < n_steps;
+                        break;
+                    }
                 }
-                if (this->poll_criteria_(s) != Verdict::Continue) {
-                    early = s + 1 < n_steps;
+                if (early)
+                    this->backend_->evaluate_current(step_counter_);
+                try {
+                    this->backend_->retrieve(frame);
                     break;
+                } catch (const std::runtime_error&) {
+                    // A late overflow is first visible in to_cpu's fault
+                    // check, before any host column has been overwritten.
+                    if (early || !resume())
+                        throw;
                 }
             }
             this->backend_->set_report_step(-1);
-            // A criterion stopped before the reported step: evaluate the
-            // current state once so the retrieved scalars belong to it.
-            if (early)
-                this->backend_->evaluate_current(step_counter_);
-            this->backend_->retrieve(frame);
             return iterations;
         } catch (...) {
             if (this->backend_) {

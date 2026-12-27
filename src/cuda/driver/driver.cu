@@ -210,6 +210,8 @@ __global__ void finish_step_k(ForceFault* fault, const std::int64_t* tag,
                               const int* enabled = nullptr) {
     if (enabled && !*enabled)
         return;
+    if (!step && fault && (fault->kinds & ForceFault::kCapacity))
+        fault->kinds |= ForceFault::kSetupCapacity;
     forces_consumable(fault, tag, step, setup_step);
     if (step)
         ++*step;
@@ -705,7 +707,7 @@ BigInt Backend::recover_capacity_fault(BigInt first, BigInt end) {
     if (!plan_ || plan_->kind != PhaseKind::MD || !respa_events_.empty()
         || frame_.force_fault == nullptr)
         return -1;
-    // At retrieval or after an asynchronous fault notification.
+    // Only reached after a failed retrieval or an asynchronous fault notification.
     sync();
     ForceFault fault{};
     ATV_CUDA_CHECK(cudaMemcpy(&fault, frame_.force_fault, sizeof(fault),
