@@ -33,7 +33,8 @@ def solve(z, r, tight, records, basis="sto-3g"):
     td.conv_tol = 1e-11 if tight else 1e-9
     td.max_cycle = 200
     td.lindep = 1e-16
-    e, xy = td.kernel(nstates=4)
+    p = mol.nelec[0] * (mol.nao - mol.nelec[0])
+    e, xy = td.kernel(nstates=4, x0=np.eye(p) if p <= 512 else None)
     assert mf.converged and len(e) == 4 and all(td.converged)
     x = np.array([a for a, b in xy])
     u = x.reshape(4, -1) * np.sqrt(2)
