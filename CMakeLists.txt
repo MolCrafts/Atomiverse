@@ -402,6 +402,9 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/gfn2.cpp
         src/cpu/semiempirical/ipea.cpp
     )
+    if(NOT ATV_BUILD_PW)
+        list(APPEND ATOMIVERSE_SRCS src/cpu/electronic/smearing.cpp)
+    endif()
     # Grimme D3 (DFTB2::d3) and D4 (GFN2) under SE-only cmake.
     # When HF is on, the same sources are listed under ATV_BUILD_HF — do
     # not double-compile.
@@ -554,6 +557,11 @@ endif()
 if(ATV_BUILD_PATH)
     if(ATV_BUILD_CUDA)
         list(APPEND ATOMIVERSE_SRCS src/cuda/path/path_driver.cu)
+        if(ATV_BUILD_MD)
+            list(APPEND ATOMIVERSE_SRCS
+                src/cuda/path/pimd.cu
+                src/cuda/path/internal/pimd_modes.cu)
+        endif()
     endif()
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/replica/replica_expansion.cpp
@@ -650,6 +658,7 @@ if(ATV_BUILD_GPU)
     )
     list(APPEND ATOMIVERSE_SRCS
         src/cuda/scf/hamiltonian.cu
+        src/cuda/linalg/eigen_solver.cu
         src/cuda/scf/eigen_solver.cu
         src/cuda/scf/density_builder.cu
         src/cuda/scf/convergence_check.cu
@@ -731,10 +740,14 @@ if(ATV_BUILD_GPU)
         endif()
         list(APPEND ATOMIVERSE_SRCS
             $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
+            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn1.cu>
             src/cuda/semiempirical/nddo_fock.cu
             src/cuda/semiempirical/nddo_hcore.cu
             src/cuda/semiempirical/nddo_forces.cu
             src/cuda/semiempirical/nddo_two_electron.cu
+            src/cuda/semiempirical/gfn1_filling.cu
+            src/cuda/semiempirical/gfn1_scc.cu
+            src/cuda/semiempirical/gfn1_geometry.cu
             src/cuda/semiempirical/nddo_workspace.cu
             src/cuda/semiempirical/am1_solver.cu
             src/cuda/semiempirical/rm1_solver.cu
@@ -1060,7 +1073,6 @@ if(ATV_BUILD_GPW)
         src/cpu/gpw/internal/ks_grid_build.cpp
         src/cpu/gpw/internal/product_collint.cpp
         src/cpu/gpw/gpw_solver.cpp
-        src/cpu/gpw/internal/periodic_d2.cpp
         src/cpu/gpw/bands_dos.cpp
         src/cpu/gpw/periodic_wannier.cpp
         src/cpu/gpw/berry_polarization.cpp
@@ -1088,7 +1100,6 @@ if(ATV_BUILD_GPW)
             src/cuda/gpw/internal/multigrid_transfer.cu
             src/cuda/gpw/internal/ks_chain.cu
             src/cuda/gpw/internal/gpw_forces.cu
-            src/cuda/gpw/internal/periodic_d2.cu
             src/cuda/gpw/internal/ao_diis_eigen.cu
             src/cuda/gpw/internal/product_weight_pack.cu
             src/cuda/gpw/internal/kpoint_collocate.cu

@@ -300,7 +300,12 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals,
     if (n_atom_states >= nb) {
         n_sub = n_atom_states; // QE: start from atomic wavefunctions
     } else {
-        n_sub = std::min(ng, nb * 4);
+        // Pad the occupied kinetic sphere by a surface-sized shell.
+        // A fixed multiple of its volume makes the cubic Ritz solve
+        // expensive even before any residual directions are added.
+        const int shell =
+            static_cast<int>(std::ceil(std::cbrt(double(nb) * nb)));
+        n_sub = std::min(ng, nb + 3 * shell);
         if (!partner.empty()) {
             // Close the kinetic pool under reflection even when the cutoff
             // splits a degenerate shell. Keep every original direction.

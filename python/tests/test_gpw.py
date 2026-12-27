@@ -10,7 +10,6 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_GPW")
 
-from atomiverse import gpw
 from atomiverse.gpw import GpwDft, Kind
 
 BASIS = "DZV-GTH-PADE"
@@ -89,7 +88,7 @@ def test_build_requires_cell_and_mapped_species(h):
 def test_rebuild_infers_occupations(h):
     method = GpwDft([h], 80, "PBE")
     frame = hydrogen()
-    for call in (method.run, method.forces):
+    for call in (method.run, method.forces, method.stress):
         with pytest.raises(RuntimeError, match="build"):
             call(frame)
     method.build(frame)
@@ -136,6 +135,66 @@ def test_forces_publishes_and_owns_array(h):
     np.testing.assert_array_equal(forces, saved)
 
 
+def test_stress_publishes_virial_and_owns_array(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBEsol")
+    method.build(frame)
+    sigma = method.stress(frame)
+    assert sigma.shape == (6,) and sigma.dtype == np.float64
+    assert np.isfinite(sigma).all() and np.any(sigma[:3])
+    np.testing.assert_array_equal(sigma[3:], 0)
+    saved = sigma.copy()
+    frame.meta["stress"] = [42.0] * 6
+    frame.meta["energy"] = 42.0
+    repeated = method.stress(frame)
+    np.testing.assert_allclose(repeated, saved)
+    np.testing.assert_allclose(frame.meta["stress"], repeated * frame.box.volume())
+    assert frame.meta["energy"] == pytest.approx(
+        method.last_result.e_total * 27.211386245988
+    )
+    real = hydrogen()
+    real.meta["units_style"] = "real"
+    np.testing.assert_allclose(method.stress(real), saved)
+    kcal_per_mol_per_ev = 23.060547830619
+    assert real.meta["energy"] == pytest.approx(frame.meta["energy"] * kcal_per_mol_per_ev)
+    np.testing.assert_allclose(
+        real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev
+    )
+    assert not np.allclose(method.stress(hydrogen(shift=0.1)), saved)
+    np.testing.assert_array_equal(sigma, saved)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        dict(n_alpha=1, n_beta=1),
+        dict(k_mesh=(1, 2, 1)),
+        dict(k_points=[(0, 0, 0)], k_point_weights=[1]),
+        dict(degauss_ry=0.01),
+    ],
+)
+def test_stress_rejects_other_scf_paths(h, options):
+    method = GpwDft([h], 80, "PBE", **options)
+    frame = hydrogen()
+    method.build(frame)
+    with pytest.raises(ValueError, match="fixed-occupation Gamma RKS"):
+        method.stress(frame)
+    assert frame.meta["energy"] == 42.0
+
+
+def test_stress_invalid_cell_and_nonconvergence_do_not_publish(h):
+    method = GpwDft([h], 80, "PBE", max_iter=1)
+    frame = hydrogen()
+    method.build(frame)
+    with pytest.raises(ValueError, match="box"):
+        method.stress(hydrogen(box=False))
+    frame.meta["stress"] = [42.0] * 6
+    with pytest.raises(RuntimeError, match="did not converge"):
+        method.stress(frame)
+    assert frame.meta["energy"] == 42.0
+    np.testing.assert_array_equal(frame.meta["stress"], [42.0] * 6)
+
+
 def test_forces_nonconvergence_does_not_publish(h):
     method = GpwDft([h], 80, "PBE", max_iter=1)
     frame = hydrogen()
@@ -174,86 +233,12 @@ def test_concurrent_run_and_forces_match_serial(h, options):
         list(pool.map(solve, [False, True] * 9))
 
 
-@pytest.mark.parametrize(
-    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
-)
-@pytest.mark.parametrize(
-    "scale,c6", [(0.75, 5), (0.75e-160, 5e160), (0.75e160, 5e-160)]
-)
-def test_run_d2_includes_translated_cutoff_pair(h, method_type, scale, c6):
-    from atomiverse.pw import D2
-
-    frame = hydrogen()
-    frame.box = molpy.Box.cube(5.0)
-    for axis in "yz":
-        frame["atoms"][axis][:] = 2.0
-    model = D2(scale=scale, cutoff_bohr=1.8897261245650618, elements={1: (c6, 1.9)})
-    method = method_type([h], 80, "PBEsol", dispersion=model)
-    method.build(frame)
-    for origin in (1.0625, 1.3125):
-        frame["atoms"]["x"][:] = [origin, origin + 1.0]
-        result = method.run(frame)
-        assert result.converged
-        assert result.e_disp == pytest.approx(-1.7707651014483483e-6, rel=1e-12)
-
-
-@pytest.mark.parametrize(
-    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
-)
-def test_run_d2_rejects_frame_overflow(h, method_type):
-    from atomiverse.pw import D2
-
-    frame = hydrogen()
-    frame["atoms"]["x"][1] = 3.4
-    model = D2(scale=1, cutoff_bohr=3, elements={1: (1.6e308, 0.2)})
-    method = method_type([h], 80, "PBEsol", dispersion=model)
-    method.build(frame)
-    with pytest.raises(RuntimeError, match="GPW D2"):
-        method.run(frame)
-    assert frame.meta["energy"] == 42.0
-
-
-@pytest.mark.parametrize(
-    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
-)
-def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
-    """CP2K 2026.2, regressions/gpw/d2 on and off, in atomic units."""
-    from atomiverse.pw import D2
-
-    frame = hydrogen()
-    bohr = 1 / 1.8897261245650618
-    frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
-    for axis, positions in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.4, 4.8])):
-        frame["atoms"][axis][:] = np.array(positions) * bohr
-    opts = dict(tol=1e-10, eps_default=1e-10, max_iter=200)
-    bare = method_type([h], 80, "PBEsol", **opts)
-    bare.build(frame)
-    off = bare.run(frame)
-    assert off.converged and off.e_disp == 0
-    model = D2(scale=0.75, cutoff_bohr=16, elements={1: (5, 1.9)})
-    method = method_type(
-        [h], 80, "PBEsol", dispersion=model, stress_axes=(True, False, False), **opts
-    )
-    method.build(frame)
-    result = method.run(frame)
-    assert result.converged
-    assert result.e_total == pytest.approx(-1.158402818256711, abs=5e-6)
-    assert result.e_disp == pytest.approx(-0.00001771699841, abs=1e-9)
-    assert result.e_total - off.e_total == pytest.approx(result.e_disp, abs=1e-9)
-    hartree = 27.211386
-    forces = method.forces(frame)
-    assert forces[0, 0] * bohr / hartree == pytest.approx(0.201425144514393, abs=5e-5)
-    xx, *masked = method.stress(frame)
-    assert xx * bohr**3 / hartree == pytest.approx(0.00017636871887680928, abs=5e-5)
-    assert masked == [0.0] * 5
-    assert method.last_result.e_disp == result.e_disp
-
-
 def test_spectral_inputs(h):
     from atomiverse.gpw import Bands, Dos, integrate_dos_to
 
     for options in (
         dict(k_mesh=(2, 0, 2)),
+        dict(k_mesh=(1, 1, -2)),
         dict(k_points=[(0, 0, 0)]),
         dict(n_beta=-1),
         dict(degauss_ry=np.nan),
@@ -267,6 +252,38 @@ def test_spectral_inputs(h):
             spectrum.compute(method, hydrogen())
     with pytest.raises(ValueError, match="size mismatch"):
         integrate_dos_to([0.0, 1.0], [1.0], 0.5)
+
+
+def test_mesh_input_conflicts(h):
+    with pytest.raises(TypeError):
+        GpwDft([h], 80, "PBE", k_mesh=(1, 2))
+    method = GpwDft(
+        [h], 80, "PBE", k_gamma_centered=True, k_points=[(0, 0, 0)], k_point_weights=[1]
+    )
+    with pytest.raises(ValueError, match="requires a generated k_mesh"):
+        method.build(hydrogen())
+
+
+@pytest.mark.parametrize(
+    "options, z",
+    [
+        ({}, [-0.25]),
+        (dict(k_time_reversal=False), [-0.25, 0.25]),
+        (dict(k_gamma_centered=True), [0, 0.5]),
+        (dict(k_gamma_centered=True, k_time_reversal=False), [0, 0.5]),
+        (
+            dict(k_points=[(0, 0, -0.125), (0, 0, 0.125)], k_point_weights=[2, 2]),
+            [-0.125, 0.125],
+        ),
+    ],
+)
+def test_mesh_snapshot(h, options, z):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE", k_mesh=(1, 1, 2), **options)
+    method.build(frame)
+    mesh = method.run(frame)
+    np.testing.assert_array_equal(mesh.k_frac, [[0, 0, k] for k in z])
+    assert mesh.k_weights == [1 / len(z)] * len(z)
 
 
 @pytest.mark.parametrize("grid_local", [True, False])
