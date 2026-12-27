@@ -3,13 +3,13 @@
 
 #include "exact_jk_contraction.h"
 
+#include "ao_transform.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <limits>
 #include <stdexcept>
-#include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/cart.h"
@@ -383,8 +383,7 @@ void ExactJK::compute(std::span<const JKRequest> requests,
         if (q.P->shape()[0] != nao || q.P->shape()[1] != nao)
             throw std::invalid_argument("ExactJK density dimension mismatch");
         if (c2s_.size())
-            engine[r] = xt::linalg::dot(
-                c2s_, RealMatrix(xt::linalg::dot(*q.P, xt::transpose(c2s_))));
+            engine[r] = transform_ao_matrix(*q.P, c2s_);
         if (q.J)
             j_densities.push_back(c2s_.size() ? engine[r].data() : q.P->data());
         if (q.K)
@@ -496,8 +495,7 @@ void ExactJK::compute(std::span<const JKRequest> requests,
         }
 #endif
         if (c2s_.size())
-            M = xt::linalg::dot(xt::transpose(c2s_),
-                                RealMatrix(xt::linalg::dot(M, c2s_)));
+            M = transform_ao_matrix(M, xt::transpose(c2s_));
         *out = std::move(M);
     };
     for (int t = 0; t < mj; ++t)

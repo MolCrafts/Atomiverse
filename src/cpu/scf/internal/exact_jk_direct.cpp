@@ -8,6 +8,7 @@
 // Adaptation: ATV column-major outputs; conservative maximum bounds at both
 // block and shell levels; interleaved channels and 16 bounded 64-AO tiles.
 // Value integrals, Rys roots and attenuation remain in the existing evaluator.
+#include "ao_transform.h"
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
@@ -16,7 +17,7 @@
 #include <limits>
 #include <omp.h>
 #include <type_traits>
-#include <xtensor-blas/xlinalg.hpp>
+
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
@@ -596,8 +597,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
             profile->reduction_s += elapsed_ms(reduction_start) * .001;
         const auto output_start = LogClock::now();
         if (c2s_.size())
-            matrix = xt::linalg::dot(xt::transpose(c2s_),
-                                     RealMatrix(xt::linalg::dot(matrix, c2s_)));
+            matrix = transform_ao_matrix(matrix, xt::transpose(c2s_));
         *output = std::move(matrix);
         if (profile)
             profile->output_s += elapsed_ms(output_start) * .001;
