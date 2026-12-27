@@ -12,9 +12,9 @@ for name, geometry, cores in [
     ("formaldehyde", "O 0 0 1.21; C 0 0 0; H .94 .01 -.59; H -.93 0 -.58", [1, 2]),
 ]:
     mol = gto.M(atom=geometry, basis="sto-3g", cart=True, verbose=0)
-    mf = scf.RHF(mol).run(conv_tol=1e-12, conv_tol_grad=1e-10)
-    ground = cc.CCSD(mf).run(conv_tol=1e-12, conv_tol_normt=1e-11)
-    assert mf.converged and ground.converged
+    mf = scf.RHF(mol).run(max_cycle=300, conv_tol=1e-12, conv_tol_grad=1e-10)
+    ground = cc.CCSD(mf).run(max_cycle=300, conv_tol=1e-12, conv_tol_normt=1e-11)
+    assert mf.converged and ground.converged, (name, mf.converged, ground.converged)
     ip = ground.eomip_method()
     imds = ip.make_imds()
     o = int(ip.nocc)
