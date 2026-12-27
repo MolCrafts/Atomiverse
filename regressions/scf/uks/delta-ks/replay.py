@@ -8,7 +8,7 @@ import numpy as np
 from atomiverse.scf import UKS
 
 
-def solve(pin):
+def solve(pin, **metadata):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(40.0)
@@ -36,6 +36,7 @@ def solve(pin):
     print(
         json.dumps(
             dict(
+                **metadata,
                 seconds=elapsed,
                 ground=result.e_ground,
                 excited=result.e_excited,

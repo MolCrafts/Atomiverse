@@ -40,3 +40,26 @@ particle character must exceed hole character. As a negative control,
 replace the excited IMOM assignment in UKS::delta_scf by MomStyle::Off
 in a scratch build. Replaying the first promotion must raise the
 collapsed or ambiguous root error.
+
+## Conjugated chain comparison
+
+From the repository root, run each command in the environment for that
+engine. Keep the thread settings above for both.
+
+```sh
+python benchmarks/compare/delta-ks/run.py --engine cpu
+python benchmarks/compare/delta-ks/run.py --engine pyscf
+```
+
+`chain.json` contains the Cartesian coordinates in Å and the PySCF 2.15.1
+record for neutral planar C19H20O (40 atoms, 120 STO-3G functions).
+The hole is the orbital with the largest summed squared oxygen 2px and
+2py coefficients among the five highest occupied alpha orbitals in the
+reference. Both commands use that fixed zero-based promotion, 70→71,
+with 71 electrons of each spin and the LSDA settings above.
+
+Each JSON line reports the two energies in Ha, iteration counts in
+ground/excited order, hole and particle projections (`q`) and elapsed
+seconds for both solves together. Timing excludes imports, input
+construction and comparison to the archived record. Check the exit
+status before using a result. Both commands enforce the tolerances above.

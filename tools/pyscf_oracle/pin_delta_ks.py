@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+from time import perf_counter
 
 import pyscf
 from pyscf import dft, gto, scf
@@ -25,6 +26,12 @@ def pin(hole, particle, basis="sto-3g", acetone=False):
             [-1.37, 0.89, -1.38],
             [-1.37, -0.89, -1.38],
         ]
+    record, _ = promotion(numbers, xyz, basis, hole, particle)
+    return record
+
+
+def promotion(numbers, xyz, basis, hole, particle):
+    """Return the reference record and seconds spent on both UKS solves."""
     mol = gto.M(
         atom=list(zip(numbers, xyz)), unit="Angstrom", basis=basis, cart=True, verbose=0
     )
@@ -43,6 +50,7 @@ def pin(hole, particle, basis="sto-3g", acetone=False):
         mf.max_cycle = 200
         return mf
 
+    start = perf_counter()
     ground = solver()
     eg = ground.kernel()
     occ = ground.mo_occ.copy()
@@ -50,11 +58,12 @@ def pin(hole, particle, basis="sto-3g", acetone=False):
     c = ground.mo_coeff
     excited = scf.addons.mom_occ_(solver(), c, occ)
     ee = excited.kernel(dm0=ground.make_rdm1(c, occ))
+    seconds = perf_counter() - start
     v = ground.get_ovlp() @ c[0][:, [hole, particle]]
     h, p = (v.T @ excited.make_rdm1()[0] @ v).diagonal()
     if not (ground.converged and excited.converged and ee > eg and p > h):
         raise ValueError((ground.converged, excited.converged, eg, ee, h, p))
-    return dict(
+    record = dict(
         version=pyscf.__version__,
         xyz=xyz,
         numbers=numbers,
@@ -75,6 +84,7 @@ def pin(hole, particle, basis="sto-3g", acetone=False):
         grid=len(ground.grids.weights),
         weights=ground.grids.weights.sum(),
     )
+    return record, seconds
 
 
 if __name__ == "__main__":
