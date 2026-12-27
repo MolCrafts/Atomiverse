@@ -24,6 +24,48 @@ double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
 
+## Compare UMP2 and ROMP2 on triplet oxygen
+
+Pass either reference to `scf.MP2`. Each call to `run` solves the reference
+again at the Frame geometry. Use MINAO to reach the low-energy triplet
+with nine α and seven β electrons. The UHF solution has independent spin
+orbitals. ROHF shares its spatial orbitals between spins.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 15.999))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 1.2075]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+for reference in (scf.UHF, scf.ROHF):
+    mf = reference("STO-3G", 9, 7, tol=1e-12, max_iter=200)
+    mf.init_guess = "minao"
+    mf.conv_tol_grad = 1e-11
+    mf.diis_space = 12
+    result = scf.MP2(mf).run(frame)
+    print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os,
+          result.e_corr, result.e_tot)  # Hartree
+    print(frame.meta["energy"])  # correlated total in eV
+```
+
+Expect totals near −147.730340 Ha for UMP2 and −147.728886 Ha for ROMP2.
+The open-shell Python paths use all electrons (`frozen=0`), canonical
+integrals and unit spin scales. The two channels add to `e_corr`.
+ROHF uses the diagonal of each spin Fock matrix in the shared orbital
+basis for the unprojected doubles sum. To reproduce that choice in
+PySCF 2.15.1, use `mp.UMP2(rohf).set(exclude_t1=True)`. The default
+can iterate noncanonical amplitudes including singles.
+
 ## Cartesian MP2 Hessian
 
 Use `scf.MP2Hessian` for the curvature of the total closed-shell MP2
@@ -522,8 +564,8 @@ lead to a different stationary point and change both results.
 
 ROMP2 is second-order Møller–Plesset correlation on a **spin-pure ROHF**
 reference: shared spatial orbitals, occupations \(n_\alpha / n_\beta\), and
-semi-canonical spin-Fock orbital energies in the UMP2 doubles sum (PySCF
-`mp.UMP2(ROHF)` convention). Use it when open-shell spin purity of the
+diagonal spin-Fock orbital energies in the UMP2 doubles sum (PySCF
+2.14.0 `mp.UMP2(ROHF)` convention). Use it when open-shell spin purity of the
 reference matters and a full UHF/UMP2 path is not required. Roadmap:
 [post-hf.md](../../roadmap/post-hf.md) — Restricted open-shell MP2.
 
