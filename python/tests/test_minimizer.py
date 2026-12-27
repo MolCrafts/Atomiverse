@@ -1116,15 +1116,8 @@ def test_pppm_minimization_reproduces_across_processes() -> None:
 
     env = dict(os.environ, OMP_NUM_THREADS="2")
     runs = [
-        subprocess.run(
-            [sys.executable, "-c", _REPRO_SCRIPT],
-            env=env,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        .stdout.strip()
-        .splitlines()[-1]
+        subprocess.run([sys.executable, "-c", _REPRO_SCRIPT], env=env, check=True,
+                       capture_output=True, text=True).stdout.strip().splitlines()[-1]
         for _ in range(2)
     ]
     assert runs[0] == runs[1], runs
