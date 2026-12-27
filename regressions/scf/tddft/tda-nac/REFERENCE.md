@@ -71,3 +71,17 @@ matcher uses the unique entry above 0.8 in absolute value in each requested
 row. Orthonormality excludes any competitor in that row or column.
 One central and 6N displaced RHF/TDA solves include orbital relaxation.
 The diagonal force difference lacks the off-diagonal overlap information.
+
+## Integral reuse and timing
+
+Each geometry uses its own RHF packed Coulomb cache for both occupied–virtual
+integral transformations when available. This retains RHF Schwarz screening
+and avoids a second integral build and an additional 8n⁴ bytes for n working
+AOs. Without a cache the solver constructs dense integrals as before.
+Setting `mf.max_memory_mb = 0` before the RHF run in `check.py` exercises
+this path with the same component bounds.
+
+Run `python benchmarks/compare/tda-nac-pyscf/compare.py` with both packages
+installed to time the complete 127-solve stencil on seven asymmetric waters.
+The timing uses the checked factored overlap on the PySCF side. Explicit
+determinants remain the reference for the accuracy checks above.

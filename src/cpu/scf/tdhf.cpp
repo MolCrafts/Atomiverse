@@ -1008,10 +1008,14 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i,
         r.run(work);
         if (!r.converged())
             throw std::runtime_error("TDA NAC: RHF did not converge");
-        r.materialize_eri_();
+        // Use the same packed Coulomb integrals as this geometry's RHF
+        // solve. Direct builds without a cache still need the dense ERIs.
+        const auto* cache = r.post_hf_coulomb_cache_();
+        if (!cache)
+            r.materialize_eri_();
         const auto pack = r.integral_view_();
         const auto& det = r.determinant();
-        const internal::OrbitalHessian hessian{det, pack.ERI};
+        const internal::OrbitalHessian hessian{det, pack.ERI, cache};
         if (hi >= hessian.n_ov())
             throw std::invalid_argument("TDA NAC: root out of range");
         if (occupied && occupied != hessian.n_occ())
