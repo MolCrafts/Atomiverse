@@ -477,6 +477,7 @@ NB_MODULE(_atomiverse, m) {
                             using namespace ATV::cpu;
                             return dynamic_cast<const Bond*>(c)
                                    || dynamic_cast<const BondMorse*>(c)
+                                   || dynamic_cast<const BondTable*>(c)
                                    || dynamic_cast<const Angle*>(c)
                                    || dynamic_cast<const ZeroForces*>(c)
                                    || dynamic_cast<const ZeroEnergy*>(c)

@@ -2403,6 +2403,7 @@ own.
 | `set_evaluator` | `PairDpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD — a *thermostat* as well as a potential, so install it instead of one; stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·fs/Å²], `temperature` [K], `cutoff` [Å], `dt` [fs] and must equal the integrator's |
 | `set_evaluator` | `BondHarmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
 | `set_evaluator` | `BondMorse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
+| `set_evaluator` | `BondTable(radii, energies, forces, points, fp=[])` | Tabulated bonds with independent linear energy and force lookup. |
 | `set_evaluator` | `BondFene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `AngleHarmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `AngleCharmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
@@ -2716,6 +2717,60 @@ Use `special=(s12, s13, s14)` for bonded shell weights, all one by default.
 Local `MD` accepts the same evaluator and requires a neighbor list covering
 `pair.cutoff`, the largest interaction radius. Launcher serialization is
 unsupported.
+
+#### Tabulated bonds
+
+Use `atomiverse.BondTable` (also `atomiverse.potentials.bond.Table`) with
+`Evaluate` or `MD`. Each zero-based bond type selects one row in each
+array. Give at least two strictly increasing nonnegative radii per row,
+with matching energies and signed radial forces. Positive forces push
+atoms apart. All values use run units.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.driver import Evaluate
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([4.0, 5.5]))
+atoms.insert("y", np.full(2, 4.0))
+atoms.insert("z", np.full(2, 4.0))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0], dtype=np.uint64))
+bonds.insert("atomj", np.array([1], dtype=np.uint64))
+bonds.insert("type_id", np.array([0], dtype=np.uint64))
+frame["bonds"] = bonds
+
+driver = Evaluate(device="cpu", units="metal")
+driver.set_evaluator(av.BondTable(
+    radii=[[1.0, 1.5, 2.0]],
+    energies=[[0.25, 0.0, 0.25]],
+    forces=[[1.0, 0.0, -1.0]],
+    points=101,
+    fp=[(-2.0, -2.0)],
+))
+driver.run(frame)
+print(frame.meta["energy_bond"])  # 0.0 eV at 1.5 Å
+```
+
+The constructor fits separate cubic splines for energy and force and
+samples them at `points` equally spaced radii (at least three). Endpoint
+energy slopes are minus the supplied forces. The optional `fp` gives two
+force slopes per type in energy/length². Omit it or use `None` for a row
+to use the adjacent secants. Both quantities are then interpolated
+linearly and independently, so the force can differ from the negative
+slope of the reported energy.
+
+Use positive minimum-image distances within the sampled range. For
+LAMMPS compatibility, lookup also extrapolates less than one uniform
+grid spacing past either endpoint. Greater excursions, exactly one
+spacing outside, and coincident atoms raise a run error.
 
 #### Morse bonds
 
