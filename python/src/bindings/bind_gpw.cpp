@@ -17,7 +17,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 
-#ifdef __CUDACC__
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/gpw/gpw_solver.cuh"
 #endif
 
@@ -208,7 +208,7 @@ void bind_gpw(nb::module_& m) {
         .def_ro("converged", &Summary::converged, "Whether the SCF converged.")
         .def_ro("iters", &Summary::iters, "SCF iteration count.");
     bind_method<GpwDft>(m, "GpwDft");
-#ifdef __CUDACC__
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
     bind_method<ATV::cuda::gpw::GpwDft>(m, "CudaGpwDft");
 #endif
 }
