@@ -262,7 +262,7 @@ class TestPwKnobDefaults:
             pw.qe_pw92 = False
         blyp = PW(**args, xc="BLYP")
         assert blyp.xc == "BLYP" and not blyp.qe_pw92
-        for name in ("LSDA", "BLYP", "SLATERPW92"):
+        for name in ("LSDA", "BLYP", "PW92"):
             with pytest.raises(ValueError, match="qe_pw92"):
                 PW(**args, xc=name, qe_pw92=True)
 
@@ -289,7 +289,7 @@ class TestPwKnobRoundTrip:
     """Assignment → read-back for each new member (pass-through only; the
     physics of these switches is pinned by regressions/pw/)."""
 
-    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "SLATERPW92", "PBE", "PW86PBE"))
+    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PW92", "PBE", "PW86PBE"))
     def test_xc_name_roundtrip(self, name: str) -> None:
         """A supported functional name survives the enum mapping."""
         assert _si2_method(xc=name).xc == name
@@ -301,7 +301,7 @@ class TestPwKnobRoundTrip:
         with pytest.raises(ValueError, match="LSDA|PBE"):
             _si2_method(xc="NOTAFUNCTIONAL")
         with pytest.raises(ValueError, match="supported: "):
-            _si2_method(xc="PW92")
+            _si2_method(xc="SLATERPW92")
         with pytest.raises(ValueError, match="supported: ") as error:
             _si2_method(xc="WB97M")
         assert "WB97M" not in str(error.value).split("supported: ")[1]

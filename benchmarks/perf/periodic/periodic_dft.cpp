@@ -41,7 +41,7 @@ int cuda_unavailable(const std::string& representation) {
 #endif
 
 XCType functional(const std::string& name) {
-    if (name == "SLATERPW92")
+    if (name == "PW92")
         return XCType::SlaterPW92;
     if (name == "PZ81")
         return XCType::PZ81;

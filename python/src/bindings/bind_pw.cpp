@@ -302,7 +302,7 @@ void bind_method(nb::module_& m, const char* name) {
     if constexpr (cpu) {
         const std::string cpu_init_doc =
             std::string(init_doc)
-            + " Select xc='SLATERPW92' for Slater exchange with original PW92 "
+            + " Select xc='PW92' for Slater exchange with original PW92 "
               "correlation. Leave qe_pw92=False.";
         method
             .def(

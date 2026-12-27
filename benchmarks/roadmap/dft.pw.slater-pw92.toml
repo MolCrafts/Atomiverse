@@ -1,7 +1,7 @@
 chapter = "dft.md"
 label = "PW Slater exchange with PW92 correlation"
 scope = "Gamma Al2 RKS and magnetic H3 UKS with Fermi–Dirac occupations and fixed fully polarized H2."
-rows = ["pw.al2-rks-local.slaterpw92", "pw.h3-uks-local.slaterpw92", "pw.h2-empty.slaterpw92"]
+rows = ["pw.al2-rks-local.pw92", "pw.h3-uks-local.pw92", "pw.h2-empty.pw92"]
 cuda_rows = []
 cpu = "implemented"
 cuda = "not_implemented"
