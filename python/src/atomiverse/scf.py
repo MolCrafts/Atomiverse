@@ -118,6 +118,12 @@ Constructors
     ``ExcitedStatesResult`` holds energies in eV, moments in atomic units
     and dimensionless strengths. Triplet moments and strengths vanish.
 
+``TDA(rhf).forces(frame, state=0, h=1e-3, analytic=True)``
+    Solve fresh molecular RHF and return total forces on an isolated singlet.
+    State zero is the first excitation. The owned (N, 3) array uses Frame
+    force units. No Frame fields change. With analytic=False the central
+    difference step h uses Frame length units.
+
 ``TDHF(rhf).run(n_states, channel=ExcitationChannel.singlet)``
     Full response including de-excitations on the retained RHF reference.
     Request 1 through the number of occupied–virtual pairs. The result uses

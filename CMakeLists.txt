@@ -501,11 +501,20 @@ if(ATV_BUILD_FEM)
         src/cpu/finite_element/weak_form.cpp
         src/cpu/finite_element/sparse_matrix.cpp
         src/cpu/finite_element/linear_solver.cpp
+        src/cpu/finite_element/assembly.cpp
         src/cpu/finite_element/static_problem.cpp
     )
+    if(ATV_BUILD_MD)
+        list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/continuum_tie.cpp
+            src/cpu/multiscale/elastic_solid.cpp)
+    endif()
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS
             src/cpu/finite_element/molpy_exchange.cpp)
+    endif()
+    if(ATV_BUILD_MD AND ATV_BUILD_MOLPY)
+        list(APPEND ATOMIVERSE_SRCS
+            src/cpu/multiscale/molpy_exchange.cpp)
     endif()
 endif()
 
@@ -547,6 +556,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
+        src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
@@ -1543,6 +1553,7 @@ if(ATV_BUILD_PYTHON)
         if(ATV_BUILD_PATH)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_remd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_hremd.cpp)
         endif()
     endif()
     if(ATV_BUILD_MC)
@@ -1560,6 +1571,12 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_FEM)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_fem.cpp)
+        if(ATV_BUILD_MD)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_continuum.cpp)
+        endif()
+    endif()
+    if(ATV_BUILD_GPW)
+        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_gpw.cpp)
     endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)

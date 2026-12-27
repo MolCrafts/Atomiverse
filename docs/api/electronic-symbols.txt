@@ -1,7 +1,11 @@
 ::: ATV::cpu::gpw::GpwDft
+::: ATV::cpu::gpw::GpwResult
+::: ATV::cpu::gpw::Kind
 ::: ATV::cpu::gpw::PlusU
 ::: ATV::cpu::gpw::PlusUOccupation
 ::: ATV::cpu::gpw::PlusUProjector
+::: ATV::cpu::lowdin_charge
+::: ATV::cpu::lowdin_spin
 ::: ATV::cpu::pw::BerryPolarization
 ::: ATV::cpu::pw::BerryPolarizationResult
 ::: ATV::cpu::pw::DfptPhonon
