@@ -2352,7 +2352,9 @@ GpwResult& GpwDft::solve_(const GpwGeometry& geometry, GpwWorkspace& workspace,
         energies.check(loop_->criterion.device, residual, nullptr, tol,
                        residual_tol, true, loop_->trace);
     };
-    loop_->advance = [&]() { ao_scf.advance(loop_->criterion.device); };
+    loop_->advance = [&]() {
+        ao_scf.advance(loop_->criterion.device, /*point_scatter=*/!use_mg);
+    };
     drive_stages_(ctx, frame, budget);
     // Final physical KS at accepted P. A force request consumes that device
     // state before any scientific payload is retrieved or any workspace dies.

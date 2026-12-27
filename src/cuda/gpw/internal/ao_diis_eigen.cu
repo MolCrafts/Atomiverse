@@ -344,7 +344,8 @@ void AoDiisEigenDevice::form_error_() {
 }
 
 void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
-                                          AoDiisEigenDevice* beta) {
+                                          AoDiisEigenDevice* beta,
+                                          double pivot_floor) {
     if (!use_diis_)
         return;
     Pulay mixer(stream_, max_vectors_, control, d_c_);
@@ -368,8 +369,7 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control,
     push(*this, false);
     if (beta)
         push(*beta, true);
-    // Small residuals near convergence can still be independent.
-    mixer.solve(/*pivot_floor=*/0., /*relative_floor=*/1e-14);
+    mixer.solve(pivot_floor);
     mixer.mix(d_H_, d_H_hist_, nn, nn);
     if (beta) {
         mixer.mix(beta->d_H_, beta->d_H_hist_, nn, nn);
@@ -540,9 +540,13 @@ const double* AoDiisEigenDevice::residual_device(const double* d_H) {
     return d_t1_;
 }
 
-void AoDiisEigenDevice::advance(ScfControl* control) {
+void AoDiisEigenDevice::advance(ScfControl* control, bool point_scatter) {
     ensure_built_();
-    diis_extrapolate_(control, nullptr);
+    // Direct atomic projection sums one contribution per grid point.
+    // Use the Bloch solver's singularity guard for that noise floor.
+    // Product integration first reduces each Gaussian pair, preserving
+    // small independent directions used by the CPU Gamma mixer.
+    diis_extrapolate_(control, nullptr, point_scatter ? 1e-14 : 0.);
     diagonalize_and_density_(control);
 }
 
@@ -556,7 +560,7 @@ void AoDiisEigenDevice::advance_paired(AoDiisEigenDevice& other,
         || hist_count_ != other.hist_count_ || hist_start_ != other.hist_start_)
         throw std::invalid_argument(
             "paired GPW DIIS needs synchronized matching channels");
-    diis_extrapolate_(control, &other);
+    diis_extrapolate_(control, &other, 0.);
     diagonalize_and_density_(control);
     other.diagonalize_and_density_(control);
 }

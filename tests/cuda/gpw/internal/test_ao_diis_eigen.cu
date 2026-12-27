@@ -505,7 +505,8 @@ struct PairedDiisProbe {
 };
 } // namespace ATV::cuda::gpw::internal
 
-TEST(AoDiisEigenDevice, StepKeepsLatestOperatorForUnresolvedPulayPivot) {
+TEST(AoDiisEigenDevice,
+     AdvanceKeepsLatestOperatorForUnresolvedPointScatterPivot) {
     using Probe = ATV::cuda::gpw::internal::PairedDiisProbe;
     RealMatrix identity = xt::eye<double>(2);
     RealMatrix p = {{2., 0.}, {0., 0.}};
@@ -519,7 +520,8 @@ TEST(AoDiisEigenDevice, StepKeepsLatestOperatorForUnresolvedPulayPivot) {
     for (double v : {0.1, 0.2, 0.3}) {
         h(0, 1) = h(1, 0) = v;
         device.upload_P(p.data());
-        device.step(h.data());
+        device.residual(h.data());
+        device.advance(nullptr, /*point_scatter=*/true);
     }
     const auto latest = Probe::H(device);
     EXPECT_EQ(latest(0, 1), h(0, 1));

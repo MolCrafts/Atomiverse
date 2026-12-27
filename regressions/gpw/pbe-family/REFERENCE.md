@@ -465,16 +465,15 @@ additional n × n buffer and no extra diagonalization.
 
 ### Numerical dependence of Γ residuals
 
-The parallel single-grid projections above combine partial contributions
-in arbitrary block order. Nearly dependent residuals can amplify the
-last few bits of a grid integral into a different SCF decision. At Γ, CUDA
-treats a residual pivot below 1e−14 times the largest absolute entry of
-its original Gram column as numerically singular. Scaling every residual
-by the same factor scales that column quadratically. An absolute cutoff
-would discard independent directions as the residuals shrink. The unit
-constraint and the multi-k policy are unchanged. The accepted history remains
-available and the step uses the newest physical Hamiltonian for each
-spin. This changes neither the energy nor residual stopping thresholds.
+Direct compact RKS projection adds one term per grid point to the AO
+matrix with FP64 atomics. Roundoff in this long sum can leave a small
+nonzero pivot even for collinear commutators. For this projection CUDA
+uses the multi-k solver's 1e−14 pivot floor on the bordered system. An
+unresolved pivot retains the latest physical Hamiltonian. The product
+grid reduces each Gaussian pair before matrix assembly and compact UKS
+reduces pairs over tiles. These paths retain the CPU Γ singular-pivot
+rule, since tiny independent residuals can still resolve a unique mix.
+Energy and residual stopping tolerances are unchanged.
 
 ### Grid energy and the stop decision
 

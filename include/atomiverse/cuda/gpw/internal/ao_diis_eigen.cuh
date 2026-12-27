@@ -92,7 +92,9 @@ class AoDiisEigenDevice {
     ///
     /// Call after `residual` when the SCF iteration is not yet converged.
     /// Pushes (H, e) into history when DIIS is enabled.
-    void advance(ScfControl* control = nullptr);
+    /// @param control Device verdict and SCF state, null for a standalone step.
+    /// @param point_scatter True when individual grid points atomically update H.
+    void advance(ScfControl* control = nullptr, bool point_scatter = false);
 
     /// Coupled UKS Pulay step: sum both error Grams and use one coefficient
     /// vector for both H histories, then the original two eigen/density steps.
@@ -163,8 +165,8 @@ class AoDiisEigenDevice {
     void ensure_built_() const;
     void form_error_(); ///< d_err_ = Xᵀ(HPS−SPH)X using d_H_
     void diis_extrapolate_(
-        ScfControl* control,
-        AoDiisEigenDevice* beta); ///< d_H_ ← extrapolated H (or unchanged)
+        ScfControl* control, AoDiisEigenDevice* beta,
+        double pivot_floor); ///< d_H_ ← extrapolated H (or unchanged)
     void diagonalize_and_density_(
         ScfControl* control = nullptr); ///< d_H_ → d_C_, d_eig_, d_P_
 
